@@ -187,21 +187,9 @@ moving `due` moves a relative reminder to a genuinely new instant, which
 
 ### Delivery never fails
 
-The always-compiled backend writes one line to stderr and returns. That is the
-headless/CI-safe path: with no notification transport anywhere, delivery
-degrades to a logged line and exit 0 — never an error.
-
-Native OS toasts (Windows, macOS, Linux/D-Bus) live behind the off-by-default
-`notify-os` build feature *and* need an explicit opt-in:
-
-```
-# config.toml
-[notify]
-enabled = true
-```
-
-Even then the stderr line still comes first, so the verifiable surface never
-depends on which backend is live.
+A reminder is delivered as one line on the daemon's stderr, and that is the
+whole delivery: tasqx raises no desktop notification. It works the same on a
+headless box or in CI, and it never fails — exit 0, never an error.
 
 ### Firing one by hand
 

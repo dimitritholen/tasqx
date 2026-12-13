@@ -27,7 +27,7 @@
 //!  * [`recur`]     — the v1 recurrence subset (D2) and the next-occurrence rule.
 //!  * [`remind`]    — reminder specs: `due`-anchored offsets + absolute instants.
 //!  * [`scheduler`] — the daemon's reminder min-heap (§9), ripeness by injected now.
-//!  * [`notify`]    — the `Notifier` trait; log backend always, OS behind `notify-os`.
+//!  * [`notify`]    — the `Notifier` trait and its stderr log backend.
 //!  * [`daemon`]    — the long-lived socket transport over that same table.
 //!  * [`mcp`]       — the bundled stdio MCP server (§7), a thin dispatch client.
 //!  * [`markdown`]  — the one task-detail rendering: pure, caller-independent.
@@ -172,9 +172,8 @@ mod doc_gate_tests {
         );
         assert!(
             step.contains("--all-features"),
-            "without --all-features the `notify-os` backend is documented by \
-             nothing, which is the same hole the notify-feature job exists to \
-             close for the build:\n{step}"
+            "without --all-features the `conformance` suite is documented by \
+             nothing:\n{step}"
         );
         assert!(
             step.contains("RUSTDOCFLAGS: -D warnings"),

@@ -1,36 +1,20 @@
 //! Notification delivery (DESIGN.md §9).
 //!
-//! One [`Notifier`] abstraction, two backends:
-//!  * [`LogNotifier`] — **always compiled**. Writes one line to stderr and
-//!    returns. This is the headless/CI-safe path §9 demands: with no
-//!    notification transport, delivery degrades to a logged line and exit 0,
-//!    never an error.
-//!  * `OsNotifier` — behind the **off-by-default `notify-os` feature**, using
-//!    `notify-rust` (WinRT toast / `NSUserNotification` / D-Bus). It is gated
-//!    because `notify-rust` drags WinRT in on Windows and a visual toast is not
-//!    headlessly verifiable — neither belongs in the default build. A code span
-//!    and not an intra-doc link on purpose: the item is `cfg`-gated, so a link
-//!    resolves to nothing on a default-feature `cargo doc` and renders as bare
-//!    text anyway. The CI doc gate runs `--all-features` so the gated code below
-//!    is still documented; this one reference is what would break it.
+//! One [`Notifier`] seam, which the daemon takes through
+//! `DaemonOptions::notifier` and its tests fill with a collecting double, and
+//! one shipped backend: [`LogNotifier`] writes one line to stderr and returns. That is the headless/CI-safe path §9 demands: with no
+//! notification transport, delivery is a logged line and exit 0, never an error.
+//! Native OS notifications were removed (D261): no shipped build compiled them.
 //!
-//! Two rules hold across every backend:
-//!  * **The log line is invariant.** `OsNotifier` logs *and then* attempts the
-//!    toast, so the verifiable surface never depends on which backend is live
-//!    (and a toast that fails is already covered).
-//!  * **Delivery never fails.** `notify` returns `()`. A dead D-Bus, a missing
-//!    Action Center, an unregistered AppUserModelID — all degrade to the line
-//!    that was already written.
+//! **Delivery never fails.** `notify` returns `()`; a failed write is dropped.
 //!
 //! Quiet by default (§9) is enforced by the *caller*, not here: the scheduler
-//! only ever tracks tasks that carry an explicit `remind`, and [`default_notifier`]
-//! hands back the log backend unless the user opted in via `[notify] enabled`.
+//! only ever tracks tasks that carry an explicit `remind`.
 
 use std::io::Write;
-use std::sync::Arc;
 
-/// One reminder to deliver. Deliberately flat and owned — a backend may hand it
-/// to an OS API on another thread.
+/// One reminder to deliver. Deliberately flat and owned, so it can cross to the
+/// daemon's reminder thread.
 #[derive(Debug, Clone)]
 pub struct Notification {
     /// The task's stable `short_id`, so a user can act on it (`tasqx done 12`).
@@ -42,7 +26,7 @@ pub struct Notification {
 }
 
 impl Notification {
-    /// The single stderr line every backend emits. One format, one place.
+    /// The single stderr line a reminder emits. One format, one place.
     fn log_line(&self) -> String {
         if self.body.is_empty() {
             format!("tasqx reminder: [#{}] {}", self.short_id, self.title)
@@ -69,63 +53,14 @@ pub trait Notifier: Send + Sync {
     fn notify(&self, n: &Notification);
 }
 
-/// The always-available backend: one stderr line, no dependencies, no failure
-/// mode. Also the default for `daemon::serve` so CI never grows a toast habit.
+/// The shipped backend: one stderr line, no dependencies, no failure mode. The
+/// default `DaemonOptions::notifier`.
 pub struct LogNotifier;
 
 impl Notifier for LogNotifier {
     fn notify(&self, n: &Notification) {
         n.write_log_line(&mut std::io::stderr().lock());
     }
-}
-
-/// The OS backend (`notify-os` feature): logs the line, then attempts a native
-/// notification. A delivery failure is swallowed — the line already landed.
-#[cfg(feature = "notify-os")]
-pub struct OsNotifier;
-
-#[cfg(feature = "notify-os")]
-impl Notifier for OsNotifier {
-    fn notify(&self, n: &Notification) {
-        // The log line first, unconditionally: it is the verifiable surface and
-        // must not depend on the toast succeeding.
-        n.write_log_line(&mut std::io::stderr().lock());
-        let summary = format!("tasqx #{}", n.short_id);
-        let body = if n.body.is_empty() {
-            n.title.clone()
-        } else {
-            format!("{}\n{}", n.title, n.body)
-        };
-        // `show()` can fail on a headless box, a dead session bus, or an
-        // unregistered AppUserModelID. All of those degrade to the logged line.
-        if let Err(e) = notify_rust::Notification::new()
-            .summary(&summary)
-            .body(&body)
-            .show()
-        {
-            eprintln!("tasqx reminder: OS notification unavailable ({e}); logged only");
-        }
-    }
-}
-
-/// Pick a backend. `os_enabled` is the user's `[notify] enabled` opt-in (§9
-/// "quiet by default" — Tasqx never surprises you on first run).
-///
-/// Without the `notify-os` feature this always yields [`LogNotifier`], so the
-/// default build has no OS notification surface at all and `os_enabled` is
-/// simply inert.
-pub fn default_notifier(os_enabled: bool) -> Arc<dyn Notifier> {
-    #[cfg(feature = "notify-os")]
-    {
-        if os_enabled {
-            return Arc::new(OsNotifier);
-        }
-    }
-    #[cfg(not(feature = "notify-os"))]
-    {
-        let _ = os_enabled; // inert without the feature; keeps one signature.
-    }
-    Arc::new(LogNotifier)
 }
 
 #[cfg(test)]

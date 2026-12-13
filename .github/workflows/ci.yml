@@ -192,20 +192,6 @@ jobs:
       - run: TASQX=target/debug/tasqx scripts/docs-capture.sh --check
       - run: TASQX=target/debug/tasqx scripts/docs-capture.sh --dir=crates/tasqx-cli/docs-fixtures/baseline --check
 
-  # The OS-notification backend is off by default and therefore compiled by
-  # nothing in the normal test run — a break in it would surface only on a
-  # user's machine, at the moment a reminder fires.
-  notify-feature:
-    name: build --features notify-os
-    runs-on: ubuntu-latest
-    if: github.event_name != 'push'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
-      - run: cargo build -p tasqx-core --features notify-os
-
   # A REAL GATE as of the clippy cleanup. The tree was carrying ~11 findings,
   # which is why this used to be advisory: a job that is always yellow teaches
   # everyone to scroll past it, so it may as well not exist. All of them are now
@@ -230,11 +216,9 @@ jobs:
       # warn-by-default, so RUSTDOCFLAGS is what turns the report into a gate —
       # without it `cargo doc` prints the drift and still exits 0.
       #
-      # --all-features, not the default set: `OsNotifier` is behind `notify-os`,
-      # so a default-feature doc run compiles none of that module's public
-      # surface — the same hole the notify-feature job exists to close for the
-      # build. No apt step is needed for it; notify-rust 4 talks D-Bus through
-      # zbus (pure Rust), so nothing here links libdbus.
+      # --all-features, not the default set: `remote::conformance` is behind
+      # the `conformance` feature, so a default-feature doc run compiles none
+      # of its public surface.
       #
       # --workspace, because the three public doc comments that linked to
       # private items (filter.rs `MAX_NESTING`, config.rs `read_table_in`,
