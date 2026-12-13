@@ -822,6 +822,37 @@ struct OriginDoc {
     origin_size: Option<i64>,
 }
 
+/// Every doc that names an origin file, in the order `memory.refresh`
+/// reports them.
+fn origin_docs(conn: &Connection) -> Result<Vec<OriginDoc>, ApiError> {
+    let mut stmt = conn.prepare(
+        "SELECT id, source, rev, title, body, origin_path, origin_mtime, origin_size \
+         FROM docs WHERE origin_path IS NOT NULL ORDER BY created, id",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(OriginDoc {
+            id: r.get(0)?,
+            source: r.get(1)?,
+            rev: r.get(2)?,
+            title: r.get(3)?,
+            body: r.get(4)?,
+            origin_path: r.get(5)?,
+            origin_mtime: r.get(6)?,
+            origin_size: r.get(7)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// What `memory.refresh` found on disk for one [`OriginDoc`].
+struct OriginProbe {
+    /// [`rekey_target`]'s answer.
+    rekey: Option<String>,
+    /// `None` when the file is gone or unreadable, `Some(None)` when it still
+    /// matches the doc, and the fresh title, body and metadata when it changed.
+    file: Option<Option<(String, String, Option<std::fs::Metadata>)>>,
+}
+
 /// D257: the D203 key for `d`'s file when `d.source` is a strict path-suffix
 /// of it — a legacy spelling of the same file — and `None` otherwise (a
 /// source set by hand to something unrelated, a missing file, or a file
@@ -1213,29 +1244,32 @@ impl Engine {
     /// volume, and a sweep that removed knowledge for either would be a data
     /// loss nobody asked for. Retiring the doc stays `tasqx memory rm`, a
     /// human act.
+    ///
+    /// Every file is read before the write transaction opens, so a hung
+    /// `open()` holds no write lock. Inside it the docs are read again: if any
+    /// doc's `rev` moved, or a doc gained or lost its origin, the whole
+    /// refresh is refused with `conflict` and nothing is written.
     pub fn memory_refresh(&self, p: &Value) -> Result<Value, ApiError> {
         let dry_run = opt_bool(p, "dry_run")?.unwrap_or(false);
         let ts = now();
+        let docs = origin_docs(&self.conn)?;
+        let probes = docs
+            .iter()
+            .map(|d| self.probe_origin(d))
+            .collect::<Result<Vec<_>, _>>()?;
+
         let tx = self.begin_mutation()?;
-        let docs: Vec<OriginDoc> = {
-            let mut stmt = tx.prepare(
-                "SELECT id, source, rev, title, body, origin_path, origin_mtime, origin_size \
-                 FROM docs WHERE origin_path IS NOT NULL ORDER BY created, id",
-            )?;
-            let rows = stmt.query_map([], |r| {
-                Ok(OriginDoc {
-                    id: r.get(0)?,
-                    source: r.get(1)?,
-                    rev: r.get(2)?,
-                    title: r.get(3)?,
-                    body: r.get(4)?,
-                    origin_path: r.get(5)?,
-                    origin_mtime: r.get(6)?,
-                    origin_size: r.get(7)?,
-                })
-            })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
-        };
+        let held_now: Vec<(String, i64)> = origin_docs(&tx)?
+            .into_iter()
+            .map(|d| (d.id, d.rev))
+            .collect();
+        let probed: Vec<(String, i64)> = docs.iter().map(|d| (d.id.clone(), d.rev)).collect();
+        if held_now != probed {
+            return Err(ApiError::conflict(
+                "a doc with an origin file changed while memory.refresh was reading the files \
+                 — nothing was refreshed; run the refresh again",
+            ));
+        }
 
         let checked = docs.len();
         let mut refreshed = Vec::new();
@@ -1243,7 +1277,7 @@ impl Engine {
         let mut unchanged = 0i64;
         let mut rekeyed = Vec::new();
         let mut rekey_blocked = Vec::new();
-        for d in &docs {
+        for (d, probe) in docs.iter().zip(probes) {
             // D257: a legacy bare source is re-keyed to what `import_source`
             // gives the file now, content changed or not.
             let mut source = d.source.clone();
@@ -1251,7 +1285,7 @@ impl Engine {
             // Reported only once the file proves readable below: an unreadable
             // one lands under `missing` and nothing is written.
             let mut rekey_note: Option<(bool, Value)> = None;
-            if let Some(to) = rekey_target(d) {
+            if let Some(to) = probe.rekey {
                 let held: Option<String> = tx
                     .query_row(
                         "SELECT id FROM docs WHERE source = ?1 AND source <> '' AND id <> ?2",
@@ -1274,27 +1308,20 @@ impl Engine {
                     }
                 }
             }
-            let changed = self.origin_changed(
-                &d.origin_path,
-                d.origin_mtime,
-                d.origin_size,
-                &d.title,
-                &d.body,
-            );
-            if changed.is_some() {
+            if probe.file.is_some() {
                 match rekey_note {
                     Some((true, v)) => rekeyed.push(v),
                     Some((false, v)) => rekey_blocked.push(v),
                     None => {}
                 }
             }
-            match changed {
+            match probe.file {
                 None => missing.push(json!({
                     "id": d.id,
                     "source": d.source,
                     "origin_path": d.origin_path,
                 })),
-                Some(false) => {
+                Some(None) => {
                     unchanged += 1;
                     if rekey_pending && !dry_run {
                         let new_rev = d.rev + 1;
@@ -1316,14 +1343,7 @@ impl Engine {
                         )?;
                     }
                 }
-                Some(true) => {
-                    let path = std::path::Path::new(&d.origin_path);
-                    let (title, body) = crate::memory_doc::read_doc(path)?;
-                    // Read AFTER the file, not before: the numbers have to
-                    // describe the bytes just stored, or the next sweep
-                    // compares a fresh doc against a stale stamp and
-                    // refreshes it again forever.
-                    let meta = std::fs::metadata(path).ok();
+                Some(Some((title, body, meta))) => {
                     if !dry_run {
                         upsert_doc(
                             &tx,
@@ -1362,6 +1382,33 @@ impl Engine {
             "rekeyed": rekeyed,
             "rekey_blocked": rekey_blocked,
         }))
+    }
+
+    /// Everything `memory.refresh` needs from the filesystem for `d`, read
+    /// while no transaction is open: the D257 re-key target, and the file as
+    /// [`Engine::origin_changed`] finds it.
+    fn probe_origin(&self, d: &OriginDoc) -> Result<OriginProbe, ApiError> {
+        let rekey = rekey_target(d);
+        let file = match self.origin_changed(
+            &d.origin_path,
+            d.origin_mtime,
+            d.origin_size,
+            &d.title,
+            &d.body,
+        ) {
+            None => None,
+            Some(false) => Some(None),
+            Some(true) => {
+                let path = std::path::Path::new(&d.origin_path);
+                let (title, body) = crate::memory_doc::read_doc(path)?;
+                // Read AFTER the file, not before: the numbers have to
+                // describe the bytes just stored, or the next sweep
+                // compares a fresh doc against a stale stamp and
+                // refreshes it again forever.
+                Some(Some((title, body, std::fs::metadata(path).ok())))
+            }
+        };
+        Ok(OriginProbe { rekey, file })
     }
 
     // ---- memory.search -------------------------------------------------------
