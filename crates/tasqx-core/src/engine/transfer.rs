@@ -376,7 +376,7 @@ impl Engine {
         if !merge {
             tx.execute("DELETE FROM annotations WHERE task_id = ?1", params![id])?;
         }
-        if let Some(anns) = import_field(id, "annotations", opt_array(tv, "annotations"))? {
+        if let Some(anns) = import_field("task", id, "annotations", opt_array(tv, "annotations"))? {
             for a in anns {
                 // `Value::get` answers None on a non-object, so every field
                 // fell back to its default: `annotations:[42]` MINTED a
@@ -390,12 +390,16 @@ impl Engine {
                     a,
                     IMPORT_ANNOTATION_KEYS,
                 )?;
-                let aid = import_field(id, "annotations[].id", opt_str_nonempty(a, "id"))?
+                let aid = import_field("task", id, "annotations[].id", opt_str_nonempty(a, "id"))?
                     .unwrap_or_else(|| crate::clock::uuid_v7().to_string());
-                let body = import_field(id, "annotations[].body", req_str(a, "body"))?;
-                let acreated =
-                    import_field(id, "annotations[].created", opt_str_nonempty(a, "created"))?
-                        .unwrap_or_else(now);
+                let body = import_field("task", id, "annotations[].body", req_str(a, "body"))?;
+                let acreated = import_field(
+                    "task",
+                    id,
+                    "annotations[].created",
+                    opt_str_nonempty(a, "created"),
+                )?
+                .unwrap_or_else(now);
                 let holder = child_owner(
                     tx,
                     "annotations",
@@ -478,7 +482,7 @@ impl Engine {
         if !merge {
             tx.execute("DELETE FROM checks WHERE task_id = ?1", params![id])?;
         }
-        let Some(rows) = import_field(id, "checks", opt_array(tv, "checks"))? else {
+        let Some(rows) = import_field("task", id, "checks", opt_array(tv, "checks"))? else {
             return Ok(false);
         };
         let sql = "INSERT INTO checks (id, task_id, body, state, evidence, position, created, \
@@ -489,10 +493,10 @@ impl Engine {
         let mut updated = false;
         for (n, c) in rows.iter().enumerate() {
             import_keys(&format!("task {id}, "), "checks[]", c, IMPORT_CHECK_KEYS)?;
-            let cid = import_field(id, "checks[].id", opt_str_nonempty(c, "id"))?
+            let cid = import_field("task", id, "checks[].id", opt_str_nonempty(c, "id"))?
                 .unwrap_or_else(|| crate::clock::uuid_v7().to_string());
-            let body = import_field(id, "checks[].body", req_str(c, "body"))?;
-            let state = import_field(id, "checks[].state", opt_str_nonempty(c, "state"))?
+            let body = import_field("task", id, "checks[].body", req_str(c, "body"))?;
+            let state = import_field("task", id, "checks[].state", opt_str_nonempty(c, "state"))?
                 .unwrap_or_else(|| CHECK_STATES[0].to_string());
             if !CHECK_STATES.contains(&state.as_str()) {
                 return Err(ApiError::bad_request(format!(
@@ -500,16 +504,31 @@ impl Engine {
                     CHECK_STATES.join("|")
                 )));
             }
-            let evidence = import_field(id, "checks[].evidence", opt_str_nonempty(c, "evidence"))?;
+            let evidence = import_field(
+                "task",
+                id,
+                "checks[].evidence",
+                opt_str_nonempty(c, "evidence"),
+            )?;
             // Absent falls back to the array's own order, which is what an
             // export emits anyway — a payload hand-written without positions
             // still round-trips in the order it was written.
-            let position =
-                import_field(id, "checks[].position", opt_i64(c, "position"))?.unwrap_or(n as i64);
-            let created = import_field(id, "checks[].created", opt_when(c, "created", now_ts))?
-                .unwrap_or_else(now);
-            let modified = import_field(id, "checks[].modified", opt_when(c, "modified", now_ts))?
-                .unwrap_or_else(|| created.clone());
+            let position = import_field("task", id, "checks[].position", opt_i64(c, "position"))?
+                .unwrap_or(n as i64);
+            let created = import_field(
+                "task",
+                id,
+                "checks[].created",
+                opt_when(c, "created", now_ts),
+            )?
+            .unwrap_or_else(now);
+            let modified = import_field(
+                "task",
+                id,
+                "checks[].modified",
+                opt_when(c, "modified", now_ts),
+            )?
+            .unwrap_or_else(|| created.clone());
             // The same last-writer-wins the scalars follow, read off the row
             // itself: a check this task already holds stands unless the
             // payload's copy was written strictly later. A tie keeps the
@@ -563,36 +582,45 @@ impl Engine {
         // the store's row is there either way — so the payload's own repeats
         // are counted here instead of read off the table.
         let mut seen: HashSet<String> = HashSet::new();
-        if let Some(measurements) = import_field(id, "tokens", opt_array(tv, "tokens"))? {
+        if let Some(measurements) = import_field("task", id, "tokens", opt_array(tv, "tokens"))? {
             for m in measurements {
                 import_keys(&format!("task {id}, "), "tokens[]", m, IMPORT_TOKEN_KEYS)?;
-                let mid = import_field(id, "tokens[].id", opt_str_nonempty(m, "id"))?
+                let mid = import_field("task", id, "tokens[].id", opt_str_nonempty(m, "id"))?
                     .unwrap_or_else(|| crate::clock::uuid_v7().to_string());
-                let tool = import_field(id, "tokens[].tool", req_str(m, "tool"))?;
-                let source = import_field(id, "tokens[].source", req_str(m, "source"))?;
+                let tool = import_field("task", id, "tokens[].tool", req_str(m, "tool"))?;
+                let source = import_field("task", id, "tokens[].source", req_str(m, "source"))?;
                 import_field(
+                    "task",
                     id,
                     "tokens[].source",
                     crate::tokens::require_source(&source),
                 )?;
-                let confidence = import_field(id, "tokens[].confidence", req_str(m, "confidence"))?;
+                let confidence =
+                    import_field("task", id, "tokens[].confidence", req_str(m, "confidence"))?;
                 import_field(
+                    "task",
                     id,
                     "tokens[].confidence",
                     crate::tokens::require_confidence(&confidence),
                 )?;
-                let model = import_field(id, "tokens[].model", opt_str_nonempty(m, "model"))?;
+                let model =
+                    import_field("task", id, "tokens[].model", opt_str_nonempty(m, "model"))?;
                 let count = |key: &str| -> Result<i64, ApiError> {
                     Ok(import_field(
+                        "task",
                         id,
                         &format!("tokens[].{key}"),
                         super::tokens::opt_token_count(m, key),
                     )?
                     .unwrap_or(0))
                 };
-                let mcreated =
-                    import_field(id, "tokens[].created", opt_str_nonempty(m, "created"))?
-                        .unwrap_or_else(now);
+                let mcreated = import_field(
+                    "task",
+                    id,
+                    "tokens[].created",
+                    opt_str_nonempty(m, "created"),
+                )?
+                .unwrap_or_else(now);
                 // Plain INSERT, unlike the annotations upsert above: this
                 // task's rows were just deleted, so a surviving row with
                 // the same id means the payload reuses one measurement id
@@ -622,6 +650,7 @@ impl Engine {
                     continue;
                 }
                 import_field(
+                    "task",
                     id,
                     "tokens[].id",
                     if repeat || holder.is_some() {
@@ -1273,17 +1302,19 @@ impl ImportState {
                     pv,
                     IMPORT_PROJECT_KEYS,
                 )?;
-                let description = import_project_field(
+                let description = import_field(
+                    "project",
                     &name,
                     "description",
                     opt_str_nonempty(pv, "description"),
                 )?;
-                let archived = import_project_field(&name, "archived", opt_bool(pv, "archived"))?
-                    .unwrap_or(false);
+                let archived =
+                    import_field("project", &name, "archived", opt_bool(pv, "archived"))?
+                        .unwrap_or(false);
                 let created =
-                    import_project_field(&name, "created", opt_str_nonempty(pv, "created"))?
+                    import_field("project", &name, "created", opt_str_nonempty(pv, "created"))?
                         .unwrap_or_else(now);
-                let payload_id = import_project_field(&name, "id", opt_str_nonempty(pv, "id"))?;
+                let payload_id = import_field("project", &name, "id", opt_str_nonempty(pv, "id"))?;
                 let (row_id, dropped_description) = upsert_project(
                     tx,
                     &name,
@@ -1406,10 +1437,11 @@ impl ImportState {
                 // #88: the task branch's date gate, so a foreign stamp lands in
                 // canonical form for D144's sort; RFC3339 short-circuits (D12).
                 let now_ts = crate::clock::now();
-                let created = import_doc_field(&did, "created", opt_when(dv, "created", now_ts))?
-                    .unwrap_or_else(now);
+                let created =
+                    import_field("doc", &did, "created", opt_when(dv, "created", now_ts))?
+                        .unwrap_or_else(now);
                 let modified =
-                    import_doc_field(&did, "modified", opt_when(dv, "modified", now_ts))?
+                    import_field("doc", &did, "modified", opt_when(dv, "modified", now_ts))?
                         .unwrap_or_else(now);
                 // #134/#135: additive, so a legacy export (or hand-written
                 // import) carrying neither key still imports — an unscoped
@@ -1829,7 +1861,7 @@ impl ImportState {
                  restored anywhere"
             )));
         }
-        let short_id = import_field(id, "short_id", req_i64(tv, "short_id"))?;
+        let short_id = import_field("task", id, "short_id", req_i64(tv, "short_id"))?;
         // D17's rule where the value ENTERS: `short_id` is untrusted i64 and
         // the mint floor is `short_id + 1`, which panicked in debug and
         // wrapped in release at `i64::MAX` — leaving a floor of `i64::MIN`, so
@@ -1849,14 +1881,14 @@ impl ImportState {
         // D35 + D16: `task.add` refuses an empty title through `req_str`, so
         // import does too. `title: ""` used to store a titleless task that
         // `add` cannot create and every listing renders as a blank row.
-        let title = import_field(id, "title", req_str(tv, "title"))?;
+        let title = import_field("task", id, "title", req_str(tv, "title"))?;
         // Validated, not carried verbatim: an unrecognized status used to be
         // written to the row as-is and then laundered back to `pending` by
         // `map_task_row`, so a `done` task with a mis-cased status resurfaced
         // as open work while still carrying `completed`. Reject like D12 does
         // for a bad reference, and store the canonical spelling so the reader
         // never has to guess.
-        let raw_status = import_field(id, "status", opt_str_nonempty(tv, "status"))?
+        let raw_status = import_field("task", id, "status", opt_str_nonempty(tv, "status"))?
             .unwrap_or_else(|| "pending".to_string());
         let raw_status = raw_status.as_str();
         let status = Status::parse(raw_status)
@@ -1867,7 +1899,8 @@ impl ImportState {
                 ))
             })?
             .as_str();
-        let priority = match import_field(id, "priority", opt_str_nonempty(tv, "priority"))? {
+        let priority = match import_field("task", id, "priority", opt_str_nonempty(tv, "priority"))?
+        {
             Some(raw) => Some(Priority::parse(&raw).map(Priority::as_str).ok_or_else(|| {
                 ApiError::bad_request(format!(
                     "store.import: task {id} has priority {raw:?} — expected one of {}",
@@ -1878,7 +1911,7 @@ impl ImportState {
         };
         // D35: D18's rule on the import path — `project: ""` used to become
         // NULL, the ghost-bucket state D18 exists to prevent.
-        let project = import_field(id, "project", opt_str_nonempty(tv, "project"))?;
+        let project = import_field("task", id, "project", opt_str_nonempty(tv, "project"))?;
         // D37 / N3b: D23 closed this for `task.add` and `task.modify` — "an
         // unknown --project exits 4 naming it, because a typo lost the task
         // silently" — and left import open, so a payload could mint a task in
@@ -1934,17 +1967,23 @@ impl ImportState {
         // failing task out of a thousand-line export is useless without its
         // id and column.
         let now_ts = crate::clock::now();
-        let due = import_field(id, "due", opt_when(tv, "due", now_ts))?;
-        let scheduled = import_field(id, "scheduled", opt_when(tv, "scheduled", now_ts))?;
-        let wait = import_field(id, "wait", opt_when(tv, "wait", now_ts))?;
+        let due = import_field("task", id, "due", opt_when(tv, "due", now_ts))?;
+        let scheduled = import_field("task", id, "scheduled", opt_when(tv, "scheduled", now_ts))?;
+        let wait = import_field("task", id, "wait", opt_when(tv, "wait", now_ts))?;
         // The EXTRACTION is wrapped as well as the parse. These three read
         // their value outside `import_field`, so `estimate:""` was refused
         // by a message that never said which of a thousand exported tasks
         // held it, while `estimate:"3 fortnights"` — the same field, one
         // error path over — named it. Both doors now go through the wrapper
         // that exists for exactly this reason.
-        let estimate = match import_field(id, "estimate", opt_str_nonempty(tv, "estimate"))? {
-            Some(s) => Some(import_field(id, "estimate", datetime::parse_duration(&s))?),
+        let estimate = match import_field("task", id, "estimate", opt_str_nonempty(tv, "estimate"))?
+        {
+            Some(s) => Some(import_field(
+                "task",
+                id,
+                "estimate",
+                datetime::parse_duration(&s),
+            )?),
             None => None,
         };
         // The last two fields D28 skipped, now through the SAME two parsers
@@ -1957,47 +1996,60 @@ impl ImportState {
         // code comment, never a decision: normalization runs the same
         // functions that WROTE the stored form, so it is idempotent on
         // anything an export produced (D12 stays byte-identical).
-        let recurrence = match import_field(id, "recurrence", opt_str_nonempty(tv, "recurrence"))? {
-            Some(s) => Some(
-                import_field(id, "recurrence", recur::parse_rule(&s))
-                    .map(|r| recur::rule_to_string(&r))?,
-            ),
-            None => None,
-        };
+        let recurrence =
+            match import_field("task", id, "recurrence", opt_str_nonempty(tv, "recurrence"))? {
+                Some(s) => Some(
+                    import_field("task", id, "recurrence", recur::parse_rule(&s))
+                        .map(|r| recur::rule_to_string(&r))?,
+                ),
+                None => None,
+            };
         // `parse_remind` validates the SHAPE without collapsing it: an
         // offset stays the symbolic `-1h` that re-anchors when `due` moves,
         // and only the absolute branch resolves — exactly as on `add`.
         // D139. Absent on a legacy export, which is NULL — no threshold,
         // which is the same thing the store said before the column existed.
-        let budget_tokens = match import_field(id, "budget_tokens", opt_i64(tv, "budget_tokens"))? {
-            Some(n) if n < 0 => {
-                return Err(ApiError::bad_request(format!(
-                    "task {id}: budget_tokens must be a non-negative integer"
-                )))
-            }
-            other => other,
-        };
+        let budget_tokens =
+            match import_field("task", id, "budget_tokens", opt_i64(tv, "budget_tokens"))? {
+                Some(n) if n < 0 => {
+                    return Err(ApiError::bad_request(format!(
+                        "task {id}: budget_tokens must be a non-negative integer"
+                    )))
+                }
+                other => other,
+            };
         // D165. Absent is NULL: no pin, and the card falls back to the
         // newest note, exactly as on a task completed before the pin.
         let delivered_annotation_id = import_field(
+            "task",
             id,
             "delivered_annotation_id",
             opt_str_nonempty(tv, "delivered_annotation_id"),
         )?;
-        let spawned_from = import_field(id, "spawned_from", opt_str_nonempty(tv, "spawned_from"))?;
+        let spawned_from = import_field(
+            "task",
+            id,
+            "spawned_from",
+            opt_str_nonempty(tv, "spawned_from"),
+        )?;
         // D236: a claim is a pair, so half of one is refused.
-        let claimed_by = import_field(id, "claimed_by", opt_str_nonempty(tv, "claimed_by"))?;
-        let claim_expires =
-            import_field(id, "claim_expires", opt_when(tv, "claim_expires", now_ts))?;
+        let claimed_by =
+            import_field("task", id, "claimed_by", opt_str_nonempty(tv, "claimed_by"))?;
+        let claim_expires = import_field(
+            "task",
+            id,
+            "claim_expires",
+            opt_when(tv, "claim_expires", now_ts),
+        )?;
         if claimed_by.is_some() != claim_expires.is_some() {
             return Err(ApiError::bad_request(format!(
                 "store.import: task {id}, claimed_by and claim_expires: a claim is a pair; \
                  send both, or neither"
             )));
         }
-        let remind = match import_field(id, "remind", opt_str_nonempty(tv, "remind"))? {
+        let remind = match import_field("task", id, "remind", opt_str_nonempty(tv, "remind"))? {
             Some(s) => Some(
-                import_field(id, "remind", remind::parse_remind(&s, now_ts))
+                import_field("task", id, "remind", remind::parse_remind(&s, now_ts))
                     .map(|r| remind::spec_to_string(&r))?,
             ),
             None => None,
@@ -2010,16 +2062,17 @@ impl ImportState {
         // every list is sorted by. The store writes all six as RFC3339, which
         // `parse_when` short-circuits on, so D12's byte-identical round trip
         // is untouched.
-        let created =
-            import_field(id, "created", opt_when(tv, "created", now_ts))?.unwrap_or_else(now);
-        let modified =
-            import_field(id, "modified", opt_when(tv, "modified", now_ts))?.unwrap_or_else(now);
-        let completed = import_field(id, "completed", opt_when(tv, "completed", now_ts))?;
-        let rev = import_field(id, "_rev", opt_i64(tv, "_rev"))?.unwrap_or(1);
+        let created = import_field("task", id, "created", opt_when(tv, "created", now_ts))?
+            .unwrap_or_else(now);
+        let modified = import_field("task", id, "modified", opt_when(tv, "modified", now_ts))?
+            .unwrap_or_else(now);
+        let completed = import_field("task", id, "completed", opt_when(tv, "completed", now_ts))?;
+        let rev = import_field("task", id, "_rev", opt_i64(tv, "_rev"))?.unwrap_or(1);
         // Stays `Option` all the way to the bind: absent is not zero. A
         // negative total is refused rather than stored, because it would
         // make `report.summary`'s `tracked_total` subtract time.
         let tracked_seconds = import_field(
+            "task",
             id,
             "tracked_seconds",
             opt_i64(tv, "tracked_seconds").and_then(|v| match v {
@@ -2031,13 +2084,19 @@ impl ImportState {
         )?;
         // D166: signed, since a correction goes either way.
         let tracked_adjustment_seconds = import_field(
+            "task",
             id,
             "tracked_adjustment_seconds",
             opt_i64(tv, "tracked_adjustment_seconds"),
         )?;
         // Through the same date gate as created/modified/completed, so a
         // malformed anchor is named rather than stored.
-        let active_since = import_field(id, "active_since", opt_when(tv, "active_since", now_ts))?;
+        let active_since = import_field(
+            "task",
+            id,
+            "active_since",
+            opt_when(tv, "active_since", now_ts),
+        )?;
         let urgency = urgency::score_at(
             priority.and_then(Priority::parse),
             due.as_deref(),
@@ -2435,6 +2494,7 @@ impl ImportState {
             tx.execute("DELETE FROM task_tags WHERE task_id = ?1", params![id])?;
         }
         for tg in import_field(
+            "task",
             id,
             "tags",
             opt_str_array(tv, "tags").and_then(normalize_tags),
@@ -2458,7 +2518,8 @@ impl ImportState {
         if !merging {
             tx.execute("DELETE FROM dependencies WHERE task_id = ?1", params![id])?;
         }
-        let mut depends_on = import_field(id, "depends_on", opt_str_array(tv, "depends_on"))?;
+        let mut depends_on =
+            import_field("task", id, "depends_on", opt_str_array(tv, "depends_on"))?;
         depends_on.retain(|d| !removed(merge_removals::dependency_key(d)));
         self.edges.push((id.to_string(), depends_on));
         let removals_applied = match &removals {
@@ -2679,9 +2740,13 @@ impl ImportState {
                 // column verbatim, so `link.list` handed it straight back as
                 // garbage. `now()` only when the key is absent, which is what
                 // lets a hand-written link omit it.
-                let created =
-                    import_link_field(&lid, "created_at", opt_when(lv, "created_at", now_ts))?
-                        .unwrap_or_else(now);
+                let created = import_field(
+                    "link",
+                    &lid,
+                    "created_at",
+                    opt_when(lv, "created_at", now_ts),
+                )?
+                .unwrap_or_else(now);
                 if self.merge
                     && link_removals
                         .removal(&merge_removals::link_keys(
