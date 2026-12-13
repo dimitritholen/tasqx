@@ -1511,45 +1511,12 @@ impl Engine {
         let task = self.resolve_ref_on(&tx, p)?;
         guard_rev(expected_rev, &task)?;
         if let Some(pin) = merge {
-            if !matches!(
-                task.status,
-                Status::Pending | Status::Active | Status::Backlog
-            ) {
-                return Ok(MergeDone::NotOpen(task.status));
-            }
-            let held = self.merge_hold_back(&tx, &task.id)?;
-            if !held.is_empty() {
-                return Ok(MergeDone::Held(held));
-            }
-            let pinned: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM annotations WHERE id = ?1 AND task_id = ?2 \
-                 AND removed IS NULL",
-                params![pin, task.id],
-                |r| r.get(0),
-            )?;
-            if pinned == 0 {
-                return Ok(MergeDone::NeedsNote);
+            if let Some(early) = self.merge_done_gate(&tx, &task, pin)? {
+                return Ok(early);
             }
         }
         let pin = merge.flatten();
-        match task.status {
-            Status::Pending | Status::Active => {}
-            Status::Backlog if merge.is_some() => {}
-            Status::Triage => return Err(Self::triage_refusal(&task, "complete")),
-            Status::Backlog => {
-                return Err(ApiError::conflict(format!(
-                    "cannot complete a backlog task (only pending|active -> done){}",
-                    Self::backlog_escape_hint(&task, crate::clock::now())
-                )));
-            }
-            other => {
-                return Err(ApiError::conflict(format!(
-                    "cannot complete {} {} task (only pending|active -> done)",
-                    article_for_status(other),
-                    other.as_str()
-                )));
-            }
-        }
+        Self::done_status_gate(&task, merge.is_some())?;
 
         // D236, after the status check so the first refusal names the cause.
         // One read: the check, and the claim the UPDATE below clears.
@@ -1678,33 +1645,8 @@ impl Engine {
         if let Some(u) = &usage {
             done_payload["tokens"] = tokens::record_token_usage(&tx, &task.id, u)?;
         }
-        // D138. Refused WHOLE rather than half-applied: a completion that
-        // marked what it could and reported an error about the rest would
-        // leave the caller unable to tell which happened, and this is inside
-        // the same transaction as the completion, so the refusal takes the
-        // completion with it.
-        // D215: what each proven criterion held before, for `undo`.
-        let mut checks_before: Vec<Value> = Vec::new();
-        for id in &checks_passed {
-            let prior: Option<(String, Option<String>)> = tx
-                .query_row(
-                    "SELECT state, evidence FROM checks WHERE id = ?1 AND task_id = ?2",
-                    params![id, task.id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()?;
-            if let Some((state, ev)) = prior {
-                checks_before.push(json!({ "id": id, "state": state, "evidence": ev }));
-            }
-            let changed = tx.execute(
-                "UPDATE checks SET state = 'passed', evidence = COALESCE(?1, evidence), \
-                 modified = ?2 WHERE id = ?3 AND task_id = ?4",
-                params![evidence, ts, id, task.id],
-            )?;
-            if changed == 0 {
-                return Err(relationships::no_such_check(&tx, &task, id)?);
-            }
-        }
+        let checks_before =
+            Self::pass_checks(&tx, &task, &checks_passed, evidence.as_deref(), &ts)?;
         if !checks_before.is_empty() {
             done_payload["checks_before"] = json!(checks_before);
         }
@@ -1748,6 +1690,105 @@ impl Engine {
         if let Some(sp) = spawned {
             out["spawned"] = sp;
         }
+        self.done_hints(&mut out, &task, usage.is_none(), &named_tool, &named_model)?;
+        Ok(MergeDone::Completed(out))
+    }
+
+    fn merge_done_gate(
+        &self,
+        tx: &Connection,
+        task: &Task,
+        pin: Option<&str>,
+    ) -> Result<Option<MergeDone>, ApiError> {
+        if !matches!(
+            task.status,
+            Status::Pending | Status::Active | Status::Backlog
+        ) {
+            return Ok(Some(MergeDone::NotOpen(task.status)));
+        }
+        let held = self.merge_hold_back(tx, &task.id)?;
+        if !held.is_empty() {
+            return Ok(Some(MergeDone::Held(held)));
+        }
+        let pinned: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM annotations WHERE id = ?1 AND task_id = ?2 \
+             AND removed IS NULL",
+            params![pin, task.id],
+            |r| r.get(0),
+        )?;
+        if pinned == 0 {
+            return Ok(Some(MergeDone::NeedsNote));
+        }
+        Ok(None)
+    }
+
+    fn done_status_gate(task: &Task, merging: bool) -> Result<(), ApiError> {
+        match task.status {
+            Status::Pending | Status::Active => {}
+            Status::Backlog if merging => {}
+            Status::Triage => return Err(Self::triage_refusal(task, "complete")),
+            Status::Backlog => {
+                return Err(ApiError::conflict(format!(
+                    "cannot complete a backlog task (only pending|active -> done){}",
+                    Self::backlog_escape_hint(task, crate::clock::now())
+                )));
+            }
+            other => {
+                return Err(ApiError::conflict(format!(
+                    "cannot complete {} {} task (only pending|active -> done)",
+                    article_for_status(other),
+                    other.as_str()
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn pass_checks(
+        tx: &Connection,
+        task: &Task,
+        checks_passed: &[String],
+        evidence: Option<&str>,
+        ts: &str,
+    ) -> Result<Vec<Value>, ApiError> {
+        // D138. Refused WHOLE rather than half-applied: a completion that
+        // marked what it could and reported an error about the rest would
+        // leave the caller unable to tell which happened, and this is inside
+        // the same transaction as the completion, so the refusal takes the
+        // completion with it.
+        // D215: what each proven criterion held before, for `undo`.
+        let mut checks_before: Vec<Value> = Vec::new();
+        for id in checks_passed {
+            let prior: Option<(String, Option<String>)> = tx
+                .query_row(
+                    "SELECT state, evidence FROM checks WHERE id = ?1 AND task_id = ?2",
+                    params![id, task.id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            if let Some((state, ev)) = prior {
+                checks_before.push(json!({ "id": id, "state": state, "evidence": ev }));
+            }
+            let changed = tx.execute(
+                "UPDATE checks SET state = 'passed', evidence = COALESCE(?1, evidence), \
+                 modified = ?2 WHERE id = ?3 AND task_id = ?4",
+                params![evidence, ts, id, task.id],
+            )?;
+            if changed == 0 {
+                return Err(relationships::no_such_check(tx, task, id)?);
+            }
+        }
+        Ok(checks_before)
+    }
+
+    fn done_hints(
+        &self,
+        out: &mut Value,
+        task: &Task,
+        usage_missing: bool,
+        named_tool: &Option<String>,
+        named_model: &Option<String>,
+    ) -> Result<(), ApiError> {
         // D50: a completion with no self-report nudges the machine caller
         // toward the primary channel. Response key only — built after the
         // commit, so it can never leak into the done event — and it asserts
@@ -1822,13 +1863,13 @@ impl Engine {
                 ));
             }
         }
-        if usage.is_none() {
+        if usage_missing {
             let already_self_reported: bool = self.conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM token_usage WHERE task_id = ?1 AND source = ?2)",
                 params![task.id, crate::tokens::SOURCE_SELF_REPORT],
                 |r| r.get(0),
             )?;
-            let recorded: Vec<&str> = [("tool", &named_tool), ("model", &named_model)]
+            let recorded: Vec<&str> = [("tool", named_tool), ("model", named_model)]
                 .into_iter()
                 .filter_map(|(k, v)| v.as_ref().map(|_| k))
                 .collect();
@@ -1853,7 +1894,7 @@ impl Engine {
                 )
             });
         }
-        Ok(MergeDone::Completed(out))
+        Ok(())
     }
 
     /// What holds a merged task back (D239), worded for its note: the checks
