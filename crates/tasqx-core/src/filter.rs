@@ -100,6 +100,7 @@
 //! parameter, never `Timestamp::now()`, for the reason [`crate::datetime`]
 //! states: no hidden clock in logic that has to be testable.
 
+use jiff::civil::Date;
 use jiff::Timestamp;
 
 use crate::datetime;
@@ -147,6 +148,8 @@ predicate  := \"+\" VALUE                    # require tag; VALUE not empty, low
             | \"-\" VALUE                    # exclude tag; VALUE not empty, not starting with a dash, lowercased
             | \"@working\"                   # status in {pending,active} AND not blocked; a chooser (next, pick, a list with an actor) also skips other holders' live claims (D236)
             | \"@blocked\" | \"+blocked\" | \"status:blocked\"   # the blocked flag
+            | \"@overdue\"                   # open, not triage, and past its deadline (D131, D264)
+            | \"@today\"                     # open, not triage, and due on today's UTC day (D264)
             | \"@claimed\"                   # under a live claim, anyone's (D236)
             | \"project:\" VALUE
             | \"proj:\" VALUE                  # alias of project: (#229 item 5)
@@ -156,8 +159,10 @@ predicate  := \"+\" VALUE                    # require tag; VALUE not empty, low
             | WORD | QUOTED                    # a bare word or quoted phrase is \"title:\" of itself
             | \"due.before:\" DATE
             | \"due.after:\"  DATE
+            | \"due.is:\"     DATE             # due on the UTC day DATE names (D264)
             | \"completed.before:\" DATE       # when the task was finished
             | \"completed.after:\"  DATE
+            | \"completed.is:\"     DATE       # finished on the UTC day DATE names (D264)
 
 VALUE      := CHUNK*                       # chunks abut; nothing may come between them
 CHUNK      := WORD | QUOTED
@@ -216,6 +221,16 @@ pub enum Pred {
     CompletedBefore(Timestamp),
     /// `completed.after:VALUE` — the bound the weekly report is built on.
     CompletedAfter(Timestamp),
+    /// `due.is:VALUE` (D264): due on the UTC day VALUE resolves to (D53's
+    /// "days are UTC days").
+    DueOn(Date),
+    /// `completed.is:VALUE` (D264): finished on the UTC day VALUE resolves to.
+    CompletedOn(Date),
+    /// `@overdue` (D264): [`is_overdue`] at the query's `now`, on a status
+    /// that can be overdue — the one definition every surface reads (D131).
+    Overdue(Timestamp),
+    /// `@today` (D264): an open, non-triage task due on this UTC day.
+    Today(Date),
     /// `@working`: pending|active AND not blocked.
     Working,
     /// The blocked flag: an open task with >=1 dependency not yet resolved —
@@ -598,6 +613,10 @@ impl Filter {
             // than inheriting `None` and quietly dropping its own candidates.
             Pred::DueBefore(_)
             | Pred::DueAfter(_)
+            | Pred::DueOn(_)
+            | Pred::CompletedOn(_)
+            | Pred::Overdue(_)
+            | Pred::Today(_)
             | Pred::AnyStatus
             | Pred::Title(_)
             | Pred::CompletedBefore(_)
@@ -667,7 +686,21 @@ fn eval_pred(p: &Pred, ctx: &MatchCtx) -> bool {
         // one, so the two date fields cannot answer a boundary differently.
         Pred::CompletedBefore(bound) => instant_cmp(ctx.completed, *bound, true),
         Pred::CompletedAfter(bound) => instant_cmp(ctx.completed, *bound, false),
+        Pred::DueOn(day) => day_of(ctx.due) == Some(*day),
+        Pred::CompletedOn(day) => day_of(ctx.completed) == Some(*day),
+        Pred::Overdue(now) => is_overdue(ctx.status.can_be_overdue(), ctx.due, *now),
+        Pred::Today(day) => ctx.status.can_be_overdue() && day_of(ctx.due) == Some(*day),
     }
+}
+
+/// The UTC calendar day of an instant (D53).
+fn utc_day(at: Timestamp) -> Date {
+    at.to_zoned(jiff::tz::TimeZone::UTC).date()
+}
+
+/// The UTC day of one of a task's stored date fields, `None` when it has none.
+fn day_of(field: Option<&str>) -> Option<Date> {
+    field.and_then(parse_ts).map(utc_day)
 }
 
 /// Compare one of a task's date fields against an already-resolved bound as
@@ -783,7 +816,7 @@ pub enum Vocabulary {
 /// list is exported instead, and its consumers read it rather than restating it.
 ///
 /// The order is the grammar's, and is what a completion menu shows.
-pub const VALUE_PREFIXES: [(&str, Vocabulary); 11] = [
+pub const VALUE_PREFIXES: [(&str, Vocabulary); 13] = [
     ("project:", Vocabulary::Project),
     ("proj:", Vocabulary::Project),
     ("status:", Vocabulary::Status),
@@ -792,6 +825,8 @@ pub const VALUE_PREFIXES: [(&str, Vocabulary); 11] = [
     ("due.after:", Vocabulary::Date),
     ("completed.before:", Vocabulary::Date),
     ("completed.after:", Vocabulary::Date),
+    ("due.is:", Vocabulary::Date),
+    ("completed.is:", Vocabulary::Date),
     ("+", Vocabulary::Tag),
     ("-", Vocabulary::Tag),
     ("title:", Vocabulary::Text),
@@ -809,7 +844,7 @@ pub const VALUE_PREFIXES: [(&str, Vocabulary); 11] = [
 /// canonical one, and it is the one the grammar lists first.
 ///
 /// Pinned to [`GRAMMAR`] in both directions by `keywords_match_the_grammar`.
-pub const KEYWORDS: [&str; 2] = ["@working", "@blocked"];
+pub const KEYWORDS: [&str; 4] = ["@working", "@blocked", "@overdue", "@today"];
 
 /// D236's valueless predicate, kept apart from [`KEYWORDS`] so that public
 /// array's type stays the one tasqx-core released. A consumer offering the
@@ -837,9 +872,9 @@ pub const OPERATORS: [&str; 2] = ["and", "or"];
 /// `VALUE_PREFIXES` so a seventh `key:` predicate cannot be advertised by the
 /// grammar and omitted from the refusal.
 const TOKEN_SHAPES: &str =
-    "+tag, -tag, @working, @blocked, @claimed, project: (or proj:), status:, \
-                            priority:, title:, due.before:, due.after:, completed.before: or \
-                            completed.after:";
+    "+tag, -tag, @working, @blocked, @overdue, @today, @claimed, project: (or proj:), \
+                            status:, priority:, title:, due.before:, due.after:, due.is:, \
+                            completed.before:, completed.after: or completed.is:";
 
 /// Compose one filter string from argv by joining the elements with a space.
 ///
@@ -1185,6 +1220,12 @@ fn predicate(tok: &str, now: Timestamp) -> Result<Pred, FilterError> {
     if tok == "@blocked" || tok == "+blocked" || tok == "status:blocked" {
         return Ok(Pred::Blocked);
     }
+    if tok == "@overdue" {
+        return Ok(Pred::Overdue(now));
+    }
+    if tok == "@today" {
+        return Ok(Pred::Today(utc_day(now)));
+    }
     if let Some(rest) = tok.strip_prefix('+') {
         if !rest.is_empty() {
             return Ok(Pred::TagInclude(rest.to_lowercase()));
@@ -1284,6 +1325,12 @@ fn predicate(tok: &str, now: Timestamp) -> Result<Pred, FilterError> {
     }
     if let Some(v) = tok.strip_prefix("completed.after:") {
         return Ok(Pred::CompletedAfter(bound(v, "completed.after", now)?));
+    }
+    if let Some(v) = tok.strip_prefix("due.is:") {
+        return Ok(Pred::DueOn(utc_day(bound(v, "due.is", now)?)));
+    }
+    if let Some(v) = tok.strip_prefix("completed.is:") {
+        return Ok(Pred::CompletedOn(utc_day(bound(v, "completed.is", now)?)));
     }
     Err(FilterError::UnknownToken(tok.to_string()))
 }
@@ -2071,7 +2118,10 @@ mod tests {
         }
         // Without this the guard passes by matching nothing if GRAMMAR is
         // reformatted — the failure mode every text-scanning guard has.
-        assert_eq!(seen, 9, "expected nine `key:`-shaped predicates in GRAMMAR");
+        assert_eq!(
+            seen, 11,
+            "expected eleven `key:`-shaped predicates in GRAMMAR"
+        );
     }
 
     /// The refusal message must offer every token the grammar accepts.
@@ -2865,6 +2915,57 @@ mod tests {
         let f = Filter::parse(&flat, anchor())
             .unwrap_or_else(|e| panic!("5000 sibling groups nest one deep, so: {e}"));
         assert!(f.matches(&ctx));
+    }
+
+    /// D264: `@overdue` is D131's overdue on an open, non-triage task, and
+    /// `@today` an open task due on today's UTC day.
+    #[test]
+    fn overdue_and_today_are_the_open_tasks_late_or_due_today() {
+        let due = |status: Status, at: &'static str| MatchCtx {
+            due: Some(at),
+            ..ctx_for(status)
+        };
+        let overdue = parsed("@overdue");
+        assert!(overdue.matches(&due(Status::Pending, "2026-07-19T09:00:00Z")));
+        assert!(overdue.matches(&due(Status::Active, "2026-07-18T00:00:00Z")));
+        assert!(!overdue.matches(&due(Status::Pending, "2026-07-19T00:00:00Z")));
+        assert!(!overdue.matches(&due(Status::Done, "2026-07-18T00:00:00Z")));
+        assert!(!overdue.matches(&due(Status::Triage, "2026-07-18T00:00:00Z")));
+        assert!(!overdue.matches(&ctx_for(Status::Pending)));
+
+        let today = parsed("@today");
+        assert!(today.matches(&due(Status::Pending, "2026-07-19T00:00:00Z")));
+        assert!(today.matches(&due(Status::Backlog, "2026-07-19T23:59:59Z")));
+        assert!(!today.matches(&due(Status::Pending, "2026-07-18T23:59:59Z")));
+        assert!(!today.matches(&due(Status::Pending, "2026-07-20T00:00:00Z")));
+        assert!(!today.matches(&due(Status::Done, "2026-07-19T10:00:00Z")));
+        assert!(!today.matches(&ctx_for(Status::Pending)));
+    }
+
+    /// D264: `.is` matches the UTC day its value names, on `due` and on
+    /// `completed`, and refuses a value `parse_when` cannot read.
+    #[test]
+    fn is_matches_the_utc_day_the_value_names() {
+        let due = |at: &'static str| MatchCtx {
+            due: Some(at),
+            ..ctx_for(Status::Pending)
+        };
+        let on = parsed("due.is:2026-07-28");
+        assert!(on.matches(&due("2026-07-28T00:00:00Z")));
+        assert!(on.matches(&due("2026-07-28T23:30:00Z")));
+        assert!(!on.matches(&due("2026-07-29T00:00:00Z")));
+        assert!(!on.matches(&ctx_for(Status::Pending)));
+        assert!(parsed("due.is:tomorrow").matches(&due("2026-07-20T09:00:00Z")));
+        assert!(parsed("due.is:today").matches(&due("2026-07-19T01:00:00Z")));
+
+        let done = MatchCtx {
+            completed: Some("2026-07-19T08:00:00Z"),
+            ..ctx_for(Status::Done)
+        };
+        assert!(parsed("completed.is:today").matches(&done));
+        assert!(!parsed("completed.is:yesterday").matches(&done));
+        assert!(Filter::parse("due.is:someday", anchor()).is_err());
+        assert!(Filter::parse("due.is:", anchor()).is_err());
     }
 
     /// D131: a deadline with a time is late once that instant has passed; a

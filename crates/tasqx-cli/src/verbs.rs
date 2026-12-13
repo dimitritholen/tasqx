@@ -412,7 +412,7 @@ pub(crate) fn run_list(
     // reading of `filter:""` is untouched (D35's recorded exception still
     // holds for `tasqx api`/MCP callers); this is CLI sugar deciding what
     // string to send, same layer `filter.is_empty()` already lived at.
-    let joined = tasqx_core::filter::from_argv(filter);
+    let joined = crate::config::filter_from_argv(filter)?;
     let filter_str = if joined.trim().is_empty() {
         "@working".to_string()
     } else {
@@ -460,8 +460,8 @@ pub(crate) fn run_list(
 /// Derived from `Status::ALL` rather than written out, for the reason that
 /// constant's own doc gives — the names used to live by hand in ten places, and
 /// a status missing from one of them makes tasks stop appearing without anything
-/// failing. There is no `@open` keyword in the grammar to lean on: `KEYWORDS` is
-/// `@working` and `@blocked`, and neither is this set.
+/// failing. There is no `@open` keyword in the grammar to lean on, and none of
+/// `KEYWORDS` is this set.
 ///
 /// `triage` is open and left out (D238): a proposal has no date anyone has
 /// agreed to, so it is neither scheduled nor overdue until it is accepted.
@@ -559,7 +559,7 @@ pub(crate) fn run_agenda(
     let asked = if filter.is_empty() {
         String::new()
     } else {
-        tasqx_core::filter::from_argv(filter)
+        crate::config::filter_from_argv(filter)?
     };
     let names_status = tasqx_core::filter::Filter::parse(&asked, now)
         .map(|f| f.constrains_status())
@@ -1470,7 +1470,7 @@ pub(crate) fn report_params(
         "metrics": tasqx_core::engine::SUMMARY_METRICS,
     });
     if !rest.is_empty() {
-        params["filter"] = Value::String(tasqx_core::filter::from_argv(rest));
+        params["filter"] = Value::String(crate::config::filter_from_argv(rest)?);
     }
     // Sent only when set: core already defaults `all` to false, and an explicit
     // `false` would be the same thing said twice.
@@ -2592,7 +2592,7 @@ pub(crate) fn run_export(
 ) -> CmdOutcome {
     let mut params = json!({});
     if !filter.is_empty() {
-        params["filter"] = Value::String(tasqx_core::filter::from_argv(filter));
+        params["filter"] = Value::String(crate::config::filter_from_argv(filter)?);
     }
     if include_unscoped {
         params["include_unscoped"] = Value::Bool(true);
@@ -2861,7 +2861,7 @@ pub(crate) fn run_next(
     // `@working` itself.
     let mut params = json!({});
     if !filter.is_empty() {
-        params["filter"] = json!(tasqx_core::filter::from_argv(filter));
+        params["filter"] = json!(crate::config::filter_from_argv(filter)?);
     }
     // D236: whose claims stay in the pick; absent is the engine's `user`.
     if let Some(h) = holder {

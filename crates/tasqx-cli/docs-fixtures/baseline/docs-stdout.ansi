@@ -533,6 +533,8 @@ predicate  := &quot;+&quot; VALUE                    # require tag; VALUE not em
             | &quot;-&quot; VALUE                    # exclude tag; VALUE not empty, not starting with a dash, lowercased
             | &quot;@working&quot;                   # status in {pending,active} AND not blocked; a chooser (next, pick, a list with an actor) also skips other holders&#39; live claims (D236)
             | &quot;@blocked&quot; | &quot;+blocked&quot; | &quot;status:blocked&quot;   # the blocked flag
+            | &quot;@overdue&quot;                   # open, not triage, and past its deadline (D131, D264)
+            | &quot;@today&quot;                     # open, not triage, and due on today&#39;s UTC day (D264)
             | &quot;@claimed&quot;                   # under a live claim, anyone&#39;s (D236)
             | &quot;project:&quot; VALUE
             | &quot;proj:&quot; VALUE                  # alias of project: (#229 item 5)
@@ -542,8 +544,10 @@ predicate  := &quot;+&quot; VALUE                    # require tag; VALUE not em
             | WORD | QUOTED                    # a bare word or quoted phrase is &quot;title:&quot; of itself
             | &quot;due.before:&quot; DATE
             | &quot;due.after:&quot;  DATE
+            | &quot;due.is:&quot;     DATE             # due on the UTC day DATE names (D264)
             | &quot;completed.before:&quot; DATE       # when the task was finished
             | &quot;completed.after:&quot;  DATE
+            | &quot;completed.is:&quot;     DATE       # finished on the UTC day DATE names (D264)
 
 VALUE      := CHUNK*                       # chunks abut; nothing may come between them
 CHUNK      := WORD | QUOTED
@@ -563,8 +567,12 @@ DATE       := any date `due:` accepts      # tomorrow, friday, 2026-07-25,
 <tr><td data-label="Predicate" headers="filters-tbl0-h0"><code>@blocked</code></td><td data-label="Matches" headers="filters-tbl0-h1">Open, with at least one dependency that is not yet done or cancelled. Also spelled <code>+blocked</code> or <code>status:blocked</code>.</td></tr>
 <tr><td data-label="Predicate" headers="filters-tbl0-h0"><code>due.before:&lt;date&gt;</code></td><td data-label="Matches" headers="filters-tbl0-h1">Due strictly before that instant. Takes any date <code>due:</code> takes — <code>tomorrow</code>, <code>friday</code>, <code>2026-07-25</code>, <code>eom</code>, <code>"in 3 days"</code>, or a full RFC3339 instant.</td></tr>
 <tr><td data-label="Predicate" headers="filters-tbl0-h0"><code>due.after:&lt;date&gt;</code></td><td data-label="Matches" headers="filters-tbl0-h1">Due strictly after that instant. Same date grammar.</td></tr>
+<tr><td data-label="Predicate" headers="filters-tbl0-h0"><code>due.is:&lt;date&gt;</code></td><td data-label="Matches" headers="filters-tbl0-h1">Due on the UTC day that date names: <code>due.is:today</code>, <code>due.is:2026-07-25</code>. Same date grammar.</td></tr>
 <tr><td data-label="Predicate" headers="filters-tbl0-h0"><code>completed.before:&lt;date&gt;</code></td><td data-label="Matches" headers="filters-tbl0-h1">Finished strictly before that instant. Same date grammar; pair with <code>status:done</code>.</td></tr>
 <tr><td data-label="Predicate" headers="filters-tbl0-h0"><code>completed.after:&lt;date&gt;</code></td><td data-label="Matches" headers="filters-tbl0-h1">Finished strictly after that instant. Same date grammar.</td></tr>
+<tr><td data-label="Predicate" headers="filters-tbl0-h0"><code>completed.is:&lt;date&gt;</code></td><td data-label="Matches" headers="filters-tbl0-h1">Finished on the UTC day that date names. Same date grammar.</td></tr>
+<tr><td data-label="Predicate" headers="filters-tbl0-h0"><code>@overdue</code></td><td data-label="Matches" headers="filters-tbl0-h1">Open and past its deadline. A deadline without a time is late once its day has ended. A task in <code>triage</code> is never overdue.</td></tr>
+<tr><td data-label="Predicate" headers="filters-tbl0-h0"><code>@today</code></td><td data-label="Matches" headers="filters-tbl0-h1">Open and due today (the UTC day), overdue or not. A task in <code>triage</code> is left out.</td></tr>
 <tr><td data-label="Predicate" headers="filters-tbl0-h0"><code>@claimed</code></td><td data-label="Matches" headers="filters-tbl0-h1">Under a live claim, whoever holds it.</td></tr>
 </tbody></table></div><h3 id="h-values-with-spaces">Values with spaces</h3>
 <p>A space separates predicates, so a project whose name contains one must be
@@ -595,7 +603,26 @@ keywords are case-insensitive.</p>
 
   ID          URG  TASK                         PROJECT     DUE        TAGS
    1  H ▄▄▄▄ 15.7  Ship the v1 JSON API freeze  work.tasqx  Fri        +api +release
-   3  - ▄▄▄▄ 12.0  Renew the TLS cert           work.tasqx  yesterday  +ops</code></pre></div><h3 id="h-two-behaviours-worth-knowing">Two behaviours worth knowing</h3>
+   3  - ▄▄▄▄ 12.0  Renew the TLS cert           work.tasqx  yesterday  +ops</code></pre></div><h3 id="h-saved-filters">Saved filters</h3>
+<p>Name a filter you type often in the <code>[filters]</code> table of <code>config.toml</code>
+(<code>tasqx config path</code> prints where it is):</p>
+<pre class="plain" data-lang="toml"><code>[filters]
+mine = &quot;+me or +team&quot;
+urgent = &quot;@overdue or priority:H&quot;</code></pre>
+<p>Then <code>@mine</code> works anywhere the command line takes a filter:
+<code>tasqx list @mine and project:work</code>. The CLI puts the saved text in parentheses
+before it sends the filter, so its <code>or</code> stays inside it. <code>tasqx config list</code>
+shows each one as <code>filters.&lt;name&gt;</code>; edit them in the file, because
+<code>tasqx config set</code> refuses them.</p>
+<ul>
+<li>A saved filter cannot use another saved filter; the command is refused and
+names both.</li>
+<li>A name a built-in already has (<code>working</code>, <code>blocked</code>, <code>overdue</code>, <code>today</code>,
+<code>claimed</code>) is ignored with a warning, and the built-in wins.</li>
+<li>Saved filters belong to the command line. <code>task.list</code> and the MCP tools take
+the built-ins only and refuse any other <code>@name</code>.</li>
+</ul>
+<h3 id="h-two-behaviours-worth-knowing">Two behaviours worth knowing</h3>
 <p><strong>Dates compare as instants, not strings.</strong> <code>due.before:</code> and <code>due.after:</code> parse
 both sides to timestamps and compare those. <code>2026-07-17T00:00:00Z</code> and
 <code>2026-07-17T02:00:00+02:00</code> are the same instant, and the filter knows it — a
@@ -1061,14 +1088,21 @@ with <code>+ - |</code>.</p>
 <tr><td data-label="Filter" headers="wiki-finding-tasks-tbl2-h0"><code>due.after:monday</code></td><td data-label="Matches" headers="wiki-finding-tasks-tbl2-h1">Due after a date</td></tr>
 <tr><td data-label="Filter" headers="wiki-finding-tasks-tbl2-h0"><code>completed.before:friday</code></td><td data-label="Matches" headers="wiki-finding-tasks-tbl2-h1">Finished before a date</td></tr>
 <tr><td data-label="Filter" headers="wiki-finding-tasks-tbl2-h0"><code>completed.after:monday</code></td><td data-label="Matches" headers="wiki-finding-tasks-tbl2-h1">Finished after a date (pair it with <code>status:done</code>)</td></tr>
+<tr><td data-label="Filter" headers="wiki-finding-tasks-tbl2-h0"><code>due.is:friday</code></td><td data-label="Matches" headers="wiki-finding-tasks-tbl2-h1">Due on that day (UTC)</td></tr>
+<tr><td data-label="Filter" headers="wiki-finding-tasks-tbl2-h0"><code>completed.is:yesterday</code></td><td data-label="Matches" headers="wiki-finding-tasks-tbl2-h1">Finished on that day (UTC)</td></tr>
 <tr><td data-label="Filter" headers="wiki-finding-tasks-tbl2-h0"><code>weekly review</code></td><td data-label="Matches" headers="wiki-finding-tasks-tbl2-h1">Title contains every word, any case</td></tr>
 <tr><td data-label="Filter" headers="wiki-finding-tasks-tbl2-h0"><code>'"memory explorer"'</code></td><td data-label="Matches" headers="wiki-finding-tasks-tbl2-h1">Title contains the phrase</td></tr>
 <tr><td data-label="Filter" headers="wiki-finding-tasks-tbl2-h0"><code>title:review</code></td><td data-label="Matches" headers="wiki-finding-tasks-tbl2-h1">The same, spelled as a key</td></tr>
 <tr><td data-label="Filter" headers="wiki-finding-tasks-tbl2-h0"><code>status:any</code></td><td data-label="Matches" headers="wiki-finding-tasks-tbl2-h1">Every status, done and cancelled too (<code>status:all</code> is the same)</td></tr>
 <tr><td data-label="Filter" headers="wiki-finding-tasks-tbl2-h0"><code>@working</code></td><td data-label="Matches" headers="wiki-finding-tasks-tbl2-h1">Pending or active and not blocked — what a bare <code>list</code> shows. <code>next</code>, <code>pick</code> and <code>list --holder</code> with <code>@working</code> also leave out a task someone else has claimed</td></tr>
 <tr><td data-label="Filter" headers="wiki-finding-tasks-tbl2-h0"><code>@blocked</code></td><td data-label="Matches" headers="wiki-finding-tasks-tbl2-h1">Open, with a dependency that is not yet done or cancelled</td></tr>
+<tr><td data-label="Filter" headers="wiki-finding-tasks-tbl2-h0"><code>@overdue</code></td><td data-label="Matches" headers="wiki-finding-tasks-tbl2-h1">Open and past its deadline</td></tr>
+<tr><td data-label="Filter" headers="wiki-finding-tasks-tbl2-h0"><code>@today</code></td><td data-label="Matches" headers="wiki-finding-tasks-tbl2-h1">Open and due today</td></tr>
 <tr><td data-label="Filter" headers="wiki-finding-tasks-tbl2-h0"><code>@claimed</code></td><td data-label="Matches" headers="wiki-finding-tasks-tbl2-h1">Under a live claim, whoever holds it (<a href="#wiki-working-on-tasks--tasqx-claim">claims</a>)</td></tr>
 </tbody></table></div>
+<p>Your own named filters go in the <code>[filters]</code> table of <code>config.toml</code>, as
+<code>mine = "+me or +team"</code>; then <code>tasqx list @mine</code> uses it. See
+<a href="#h-saved-filters">the filter grammar</a> for the rules.</p>
 <p>A bare word is a title search, so <code>tasqx list weekly review</code> finds "Weekly
 planning review". A word that looks like a token but is not one — <code>remind:x</code>,
 <code>due.before:</code> with no value — is still refused. <code>%</code> and <code>_</code> in a word are plain

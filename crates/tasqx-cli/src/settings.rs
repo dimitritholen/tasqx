@@ -145,6 +145,7 @@ pub(crate) fn config_file_warnings_in(dir: &std::path::Path) -> Vec<String> {
         Ok(Some(doc)) => {
             let mut unknown: Vec<(&str, &str)> = doc
                 .iter()
+                .filter(|(section, _)| *section != config::FILTERS_SECTION)
                 .filter_map(|(section, item)| item.as_table_like().map(|t| (section, t)))
                 .flat_map(|(section, inner)| inner.iter().map(move |(key, _)| (section, key)))
                 .filter(|(section, key)| config::find(&format!("{section}.{key}")).is_none())
@@ -156,6 +157,7 @@ pub(crate) fn config_file_warnings_in(dir: &std::path::Path) -> Vec<String> {
             unknown
                 .into_iter()
                 .map(|(section, key)| unknown_key(&format!("{section}.{key}")).message)
+                .chain(config::filters_in(&doc).1)
                 .collect()
         }
     }
@@ -675,6 +677,15 @@ pub(crate) fn run_theme(ctx: &Ctx, action: &ThemeAction) -> CmdOutcome {
 /// Persist one setting and describe the write. The single implementation behind
 /// `tasqx config set <key> <value>` and `tasqx theme set <name>`.
 pub(crate) fn set_setting(key: &str, value: &str) -> CmdOutcome {
+    if key.starts_with(&format!("{}.", config::FILTERS_SECTION)) {
+        let path = config::config_path()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "config.toml".to_string());
+        return Err(ApiError::bad_request(format!(
+            "{key} is a saved filter: edit the [{}] table in {path}",
+            config::FILTERS_SECTION
+        )));
+    }
     let s = config::find(key).ok_or_else(|| unknown_key(key))?;
     validate_setting(s.key, value)?;
     let path = config::write_value(None, s, value)?;
@@ -944,6 +955,16 @@ pub(crate) fn run_config(
                         config::Home::Toml => "config.toml",
                     },
                     "summary": s.summary,
+                }));
+            }
+            for (name, filter) in config::saved_filters(None) {
+                rows.push(json!({
+                    "key": format!("{}.{name}", config::FILTERS_SECTION),
+                    "value": filter,
+                    "source": "config.toml",
+                    "default": "",
+                    "home": "config.toml",
+                    "summary": "A saved filter: @name in any filter expands to it (D264).",
                 }));
             }
             let text = render_config_table(ctx, &rows);

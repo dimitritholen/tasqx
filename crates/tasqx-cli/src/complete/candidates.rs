@@ -699,7 +699,11 @@ fn group_by_candidates(typed: &str) -> Vec<CompletionCandidate> {
 /// else is asking what shapes exist at all.
 fn filter_candidates(typed: &str) -> Vec<CompletionCandidate> {
     let Some((prefix, vocabulary, value)) = value_prefix_of(typed) else {
-        return token_shapes(typed);
+        let saved: Vec<String> = crate::config::saved_filters(None)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        return token_shapes(typed, &saved);
     };
     // Matched variant by variant with no wildcard, which is why
     // `filter::Vocabulary` is deliberately not `#[non_exhaustive]`: a ninth
@@ -845,13 +849,20 @@ fn value_prefix_of(word: &str) -> Option<(&'static str, Vocabulary, &str)> {
 /// candidate no shell delivers — bash calls it a syntax error and PowerShell
 /// opens a subexpression, which is precisely the class
 /// [`deliverable_as_one_word`] refuses for a stored value.
-fn token_shapes(typed: &str) -> Vec<CompletionCandidate> {
+fn token_shapes(typed: &str, saved: &[String]) -> Vec<CompletionCandidate> {
     let quote_at_signs = super::shell_is_powershell();
+    let saved = saved.iter().map(|name| format!("@{name}"));
     filter::KEYWORDS
         .into_iter()
         .chain(filter::CLAIM_KEYWORDS)
-        .chain(filter::OPERATORS)
-        .chain(filter::VALUE_PREFIXES.iter().map(|&(prefix, _)| prefix))
+        .map(str::to_string)
+        .chain(saved)
+        .chain(filter::OPERATORS.into_iter().map(str::to_string))
+        .chain(
+            filter::VALUE_PREFIXES
+                .iter()
+                .map(|&(prefix, _)| prefix.to_string()),
+        )
         // Matched on the BARE spelling, always: it is what the user is typing,
         // and filtering on the quoted one would make `@<TAB>` answer nothing.
         .filter(|shape| shape.starts_with(typed))
@@ -1626,7 +1637,7 @@ mod tests {
             .chain(filter::VALUE_PREFIXES.iter().map(|&(p, _)| p))
             .map(str::to_string)
             .collect();
-        assert_eq!(values(filter_candidates("")), want);
+        assert_eq!(values(token_shapes("", &[])), want);
         // The registries really do carry the tokens a reader expects to see, so
         // the assertion above is not satisfiable by two empty lists.
         for shape in ["@working", "@blocked", "and", "or", "project:", "status:"] {
@@ -1636,18 +1647,23 @@ mod tests {
         // Filtered by what has been typed, case-sensitively, exactly as clap's
         // engine filters a possible value.
         assert_eq!(
-            values(filter_candidates("@")),
-            ["@working", "@blocked", "@claimed"]
+            values(token_shapes("@", &[])),
+            ["@working", "@blocked", "@overdue", "@today", "@claimed"]
         );
-        assert_eq!(values(filter_candidates("@w")), ["@working"]);
+        assert_eq!(values(token_shapes("@w", &[])), ["@working"]);
+        assert_eq!(
+            values(token_shapes("@m", &["mine".to_string()])),
+            ["@mine"],
+            "a saved filter from config.toml is offered too (D264)"
+        );
         // #229 item 5: `proj:` joined `project:` as a real read-side prefix,
         // so both now complete a "pro" partial.
         assert_eq!(values(filter_candidates("pro")), ["project:", "proj:"]);
         assert_eq!(
             values(filter_candidates("due.")),
-            ["due.before:", "due.after:"]
+            ["due.before:", "due.after:", "due.is:"]
         );
-        assert_eq!(values(filter_candidates("@W")), Vec::<String>::new());
+        assert_eq!(values(token_shapes("@W", &[])), Vec::<String>::new());
         // Prose is not a filter shape and must offer nothing rather than the
         // whole grammar — the same rule the sugar dispatcher applies to a title.
         assert_eq!(values(filter_candidates("zzq")), Vec::<String>::new());
@@ -1719,7 +1735,7 @@ mod tests {
             );
             assert!(filter_candidates(&format!("{prefix}tomo")).is_empty());
         }
-        assert_eq!(seen, 4, "the grammar declares four date bounds");
+        assert_eq!(seen, 6, "the grammar declares six date bounds");
     }
 
     /// The round-trip gate, and the case that makes it a VALUE check rather than

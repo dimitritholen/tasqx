@@ -138,13 +138,21 @@ Everything that lists tasks (`list`, `agenda`, `pick`, `watch`, `report`,
 | `due.after:monday` | Due after a date |
 | `completed.before:friday` | Finished before a date |
 | `completed.after:monday` | Finished after a date (pair it with `status:done`) |
+| `due.is:friday` | Due on that day (UTC) |
+| `completed.is:yesterday` | Finished on that day (UTC) |
 | `weekly review` | Title contains every word, any case |
 | `'"memory explorer"'` | Title contains the phrase |
 | `title:review` | The same, spelled as a key |
 | `status:any` | Every status, done and cancelled too (`status:all` is the same) |
 | `@working` | Pending or active and not blocked — what a bare `list` shows. `next`, `pick` and `list --holder` with `@working` also leave out a task someone else has claimed |
 | `@blocked` | Open, with a dependency that is not yet done or cancelled |
+| `@overdue` | Open and past its deadline |
+| `@today` | Open and due today |
 | `@claimed` | Under a live claim, whoever holds it ([claims](Working-on-Tasks.md#tasqx-claim)) |
+
+Your own named filters go in the `[filters]` table of `config.toml`, as
+`mine = "+me or +team"`; then `tasqx list @mine` uses it. See
+[the filter grammar](../site/filters.md#saved-filters) for the rules.
 
 A bare word is a title search, so `tasqx list weekly review` finds "Weekly
 planning review". A word that looks like a token but is not one — `remind:x`,

@@ -753,6 +753,112 @@ pub fn toml_value(dir: Option<&std::path::Path>, s: &Setting) -> Option<String> 
     coerce(s, lookup(&doc, s)?)
 }
 
+/// The `config.toml` table that holds saved filters (D264): `name = "filter"`.
+pub const FILTERS_SECTION: &str = "filters";
+
+/// Whether a built-in `@` keyword already names this saved filter.
+fn is_builtin_filter(name: &str) -> bool {
+    tasqx_core::filter::KEYWORDS
+        .into_iter()
+        .chain(tasqx_core::filter::CLAIM_KEYWORDS)
+        .any(|k| k[1..].eq_ignore_ascii_case(name))
+}
+
+/// The saved filters in a parsed `config.toml`, in file order, and a warning
+/// for each entry left out: one a built-in names, or one that is no string.
+pub fn filters_in(doc: &toml_edit::DocumentMut) -> (Vec<(String, String)>, Vec<String>) {
+    let (mut saved, mut warnings) = (Vec::new(), Vec::new());
+    let Some(table) = doc.get(FILTERS_SECTION).and_then(|t| t.as_table_like()) else {
+        return (saved, warnings);
+    };
+    for (name, item) in table.iter() {
+        match item.as_str() {
+            _ if is_builtin_filter(name) => warnings.push(format!(
+                "[{FILTERS_SECTION}] {name} is ignored: @{name} is a built-in filter"
+            )),
+            Some(filter) => saved.push((name.to_string(), filter.to_string())),
+            None => warnings.push(format!(
+                "[{FILTERS_SECTION}] {name} is ignored: expected a filter string, found {}",
+                type_str(item)
+            )),
+        }
+    }
+    (saved, warnings)
+}
+
+/// The saved filters in `config.toml` under `dir` (the user's own for `None`),
+/// read silently like [`toml_value`]: an unreadable file has none.
+pub fn saved_filters(dir: Option<&std::path::Path>) -> Vec<(String, String)> {
+    dir_or_default(dir)
+        .and_then(|d| read_table_strict(&d).ok().flatten())
+        .map(|doc| filters_in(&doc).0)
+        .unwrap_or_default()
+}
+
+/// The byte ranges of the unquoted `@word` tokens in a filter string.
+fn at_tokens(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut out = Vec::new();
+    let (mut quoted, mut escaped, mut start) = (false, false, None);
+    let mut prev = ' ';
+    for (i, c) in text.char_indices() {
+        if let Some(s) = start {
+            if c.is_whitespace() || matches!(c, '(' | ')' | '"') {
+                out.push(s..i);
+                start = None;
+            }
+        }
+        if quoted {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => quoted = false,
+                _ => {}
+            }
+        } else if c == '"' {
+            quoted = true;
+        } else if c == '@' && start.is_none() && (prev.is_whitespace() || prev == '(') {
+            start = Some(i);
+        }
+        prev = c;
+    }
+    if let Some(s) = start {
+        out.push(s..text.len());
+    }
+    out
+}
+
+/// Expand every `@name` that names a saved filter into `(its filter)` (D264).
+///
+/// A built-in or unknown `@word` is left for the parser to read or refuse. A
+/// saved filter that uses another saved filter is refused, naming both.
+pub fn expand_filters(text: &str, saved: &[(String, String)]) -> Result<String, ApiError> {
+    let find = |token: &str| saved.iter().find(|(name, _)| token[1..] == *name);
+    let mut out = String::new();
+    let mut last = 0;
+    for range in at_tokens(text) {
+        let Some((name, filter)) = find(&text[range.clone()]) else {
+            continue;
+        };
+        if let Some(inner) = at_tokens(filter).into_iter().find_map(|r| find(&filter[r])) {
+            return Err(ApiError::bad_request(format!(
+                "saved filter @{name} uses @{}; a saved filter cannot use another",
+                inner.0
+            )));
+        }
+        out.push_str(&text[last..range.start]);
+        out.push_str(&format!("({filter})"));
+        last = range.end;
+    }
+    out.push_str(&text[last..]);
+    Ok(out)
+}
+
+/// A filter argv joined as [`tasqx_core::filter::from_argv`] joins it, with the
+/// user's saved filters expanded.
+pub fn filter_from_argv(args: &[String]) -> Result<String, ApiError> {
+    expand_filters(&tasqx_core::filter::from_argv(args), &saved_filters(None))
+}
+
 /// Load a `config.toml` as an editable document, preserving comments and
 /// layout. An absent file is an empty document; an unparseable one is an error,
 /// because the caller is about to write and must not clobber content it cannot
@@ -957,6 +1063,23 @@ pub fn clear_value(dir: Option<&std::path::Path>, s: &Setting) -> Result<bool, A
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// D264: only an unquoted `@name` that names a saved filter expands, and it
+    /// expands grouped so its `or` cannot bind to the words around it.
+    #[test]
+    fn a_saved_filter_expands_only_where_it_is_a_token() {
+        let saved = vec![("mine".to_string(), "+me or +team".to_string())];
+        let x = |t: &str| expand_filters(t, &saved).unwrap();
+        assert_eq!(x("@mine status:pending"), "(+me or +team) status:pending");
+        assert_eq!(x("(@mine)"), "((+me or +team))");
+        assert_eq!(x("@working @today"), "@working @today");
+        assert_eq!(
+            x("\"@mine\" title:\"a @mine\""),
+            "\"@mine\" title:\"a @mine\""
+        );
+        assert_eq!(x("me@mine"), "me@mine");
+        assert_eq!(x("@miner"), "@miner");
+    }
 
     /// D9's chain is flag > env > config.toml > default. Before this registry it
     /// existed in exactly one place (`theme::resolve_name`) and every other

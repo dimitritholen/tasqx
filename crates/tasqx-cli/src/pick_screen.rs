@@ -48,7 +48,7 @@ pub(crate) fn run_pick(
     let filter_str = if filter.is_empty() {
         "@working".to_string()
     } else {
-        tasqx_core::filter::from_argv(filter)
+        crate::config::filter_from_argv(filter)?
     };
     // D236: `pick` chooses work, as `next` does, so it always names a chooser.
     let chooser = holder

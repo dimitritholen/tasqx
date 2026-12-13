@@ -23,8 +23,12 @@ One small grammar, used everywhere a query is taken: `list`, `report`, `export`,
 | `@blocked` | Open, with at least one dependency that is not yet done or cancelled. Also spelled `+blocked` or `status:blocked`. |
 | `due.before:<date>` | Due strictly before that instant. Takes any date `due:` takes — `tomorrow`, `friday`, `2026-07-25`, `eom`, `"in 3 days"`, or a full RFC3339 instant. |
 | `due.after:<date>` | Due strictly after that instant. Same date grammar. |
+| `due.is:<date>` | Due on the UTC day that date names: `due.is:today`, `due.is:2026-07-25`. Same date grammar. |
 | `completed.before:<date>` | Finished strictly before that instant. Same date grammar; pair with `status:done`. |
 | `completed.after:<date>` | Finished strictly after that instant. Same date grammar. |
+| `completed.is:<date>` | Finished on the UTC day that date names. Same date grammar. |
+| `@overdue` | Open and past its deadline. A deadline without a time is late once its day has ended. A task in `triage` is never overdue. |
+| `@today` | Open and due today (the UTC day), overdue or not. A task in `triage` is left out. |
 | `@claimed` | Under a live claim, whoever holds it. |
 
 ## Values with spaces
@@ -68,6 +72,30 @@ $ tasqx list "(+api or +ops) and status:pending"
    1  H ▄▄▄▄ 15.7  Ship the v1 JSON API freeze  work.tasqx  Fri        +api +release
    3  - ▄▄▄▄ 12.0  Renew the TLS cert           work.tasqx  yesterday  +ops
 ```
+
+## Saved filters
+
+Name a filter you type often in the `[filters]` table of `config.toml`
+(`tasqx config path` prints where it is):
+
+```toml
+[filters]
+mine = "+me or +team"
+urgent = "@overdue or priority:H"
+```
+
+Then `@mine` works anywhere the command line takes a filter:
+`tasqx list @mine and project:work`. The CLI puts the saved text in parentheses
+before it sends the filter, so its `or` stays inside it. `tasqx config list`
+shows each one as `filters.<name>`; edit them in the file, because
+`tasqx config set` refuses them.
+
+- A saved filter cannot use another saved filter; the command is refused and
+  names both.
+- A name a built-in already has (`working`, `blocked`, `overdue`, `today`,
+  `claimed`) is ignored with a warning, and the built-in wins.
+- Saved filters belong to the command line. `task.list` and the MCP tools take
+  the built-ins only and refuse any other `@name`.
 
 ## Two behaviours worth knowing
 

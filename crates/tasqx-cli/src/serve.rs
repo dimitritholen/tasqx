@@ -161,7 +161,13 @@ pub(crate) fn run_watch(socket_flag: Option<&str>, no_daemon: bool, filter: &[St
     let filter_str = if filter.is_empty() {
         "@working".to_string()
     } else {
-        tasqx_core::filter::from_argv(filter)
+        match crate::config::filter_from_argv(filter) {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("tasqx watch: {}", e.message);
+                exit(2);
+            }
+        }
     };
     let tty = std::io::stdout().is_terminal();
 

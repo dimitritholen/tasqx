@@ -603,7 +603,7 @@ pub(crate) fn burndown_members(
     let (filter, label) = if joined.trim().is_empty() {
         (None, "all tasks".to_string())
     } else {
-        (Some(joined.clone()), joined)
+        (Some(crate::config::filter_from_argv(filter)?), joined)
     };
     // No `NOT_CANCELLED` any more. It existed because the old reconstruction
     // guessed "open" for a task whose closing event it could not see, so a

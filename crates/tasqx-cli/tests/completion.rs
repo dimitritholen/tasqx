@@ -1740,6 +1740,7 @@ fn the_at_shapes_are_quoted_for_the_one_shell_that_eats_them() {
             .env(BUDGET, GENEROUS)
             .env("TASQX_DB", &db)
             .env("TASQX_SOCK", &socket)
+            .env("TASQX_CONFIG_DIR", "")
             .env("_CLAP_COMPLETE_INDEX", cursor.to_string());
         if shell == "bash" {
             cmd.env("_CLAP_IFS", SEP.to_string());
@@ -1763,7 +1764,13 @@ fn the_at_shapes_are_quoted_for_the_one_shell_that_eats_them() {
     let ps = complete_in("powershell", &["tasqx", "list", "@"], 2);
     assert_eq!(
         ps,
-        ["'@working'", "'@blocked'", "'@claimed'"],
+        [
+            "'@working'",
+            "'@blocked'",
+            "'@overdue'",
+            "'@today'",
+            "'@claimed'"
+        ],
         "PowerShell throws an unquoted `@word` away, so the candidate must carry \
          its quotes or completing it silently lists every task"
     );
@@ -1788,7 +1795,7 @@ fn the_at_shapes_are_quoted_for_the_one_shell_that_eats_them() {
     // And bash, which delivers `@` intact, keeps the bare spelling.
     assert_eq!(
         complete_in("bash", &["tasqx", "list", "@"], 2),
-        ["@working", "@blocked", "@claimed"],
+        ["@working", "@blocked", "@overdue", "@today", "@claimed"],
         "quoting these outside PowerShell would insert literal quote characters \
          into a command line that does not need them"
     );

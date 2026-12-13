@@ -6884,3 +6884,60 @@ fn agenda_leaves_proposals_out_unless_asked() {
     let asked = String::from_utf8_lossy(&run(&["agenda", "status:triage"]).stdout).to_string();
     assert!(asked.contains("Late proposal"), "{asked}");
 }
+
+/// D264: a `[filters]` entry is a saved filter the CLI expands as `(…)`; one
+/// that names a built-in, or uses another saved filter, is not used.
+#[test]
+fn saved_filters_from_config_expand_on_the_command_line() {
+    let dir = fresh_config_dir("saved-filters");
+    std::fs::write(
+        dir.join("config.toml"),
+        "[filters]\nmine = \"+me or +team\"\nworking = \"+x\"\nnested = \"@mine +y\"\nodd = 3\n",
+    )
+    .unwrap();
+    for title in [["alpha", "+me"], ["beta", "+team"], ["gamma", "+other"]] {
+        let out = bin("saved-filters", &dir)
+            .arg("add")
+            .args(title)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    let run = |args: &[&str]| bin("saved-filters", &dir).args(args).output().unwrap();
+
+    let out = run(&["list", "@mine", "and", "title:a"]);
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{out:?}");
+    assert!(s.contains("alpha") && s.contains("beta"), "{s}");
+    assert!(!s.contains("gamma"), "{s}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("[filters] working"),
+        "a built-in name is warned about: {err}"
+    );
+    assert!(
+        err.contains("[filters] odd"),
+        "so is a value that is no string: {err}"
+    );
+    assert!(!err.contains("unknown setting"), "{err}");
+
+    let out = run(&["list", "@nested"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("@nested") && err.contains("@mine"), "{err}");
+
+    let out = run(&["config", "list"]);
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        s.contains("filters.mine") && s.contains("+me or +team"),
+        "{s}"
+    );
+    assert!(!s.contains("filters.working"), "{s}");
+
+    let out = run(&["config", "set", "filters.mine", "+x"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("config.toml"),
+        "{out:?}"
+    );
+}
