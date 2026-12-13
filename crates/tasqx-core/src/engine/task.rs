@@ -2874,7 +2874,7 @@ impl Engine {
         // wait/schedule release, and the recomputed urgencies below all
         // resolve against this one instant.
         let now_ts = crate::clock::now();
-        let filter = Filter::parse(&filter_str, now_ts).map_err(ApiError::bad_request)?;
+        let mut filter = Filter::parse(&filter_str, now_ts).map_err(ApiError::bad_request)?;
         validate_filter_projects(self.conn(), &filter)?;
         // D236: a list chooses work — and leaves out what someone ELSE holds
         // a live claim on — only when it names its `actor` AND asks for
@@ -2945,7 +2945,7 @@ impl Engine {
         // D215: the working set is what to do next, and a shelved project is
         // not. Its tasks stay in every other read; `@working` leaves them out
         // unless the filter names the project.
-        let shelved: Vec<String> = if filter.mentions_working() {
+        if filter.mentions_working() {
             let named = filter.project_names();
             let mut stmt = self
                 .conn
@@ -2958,19 +2958,11 @@ impl Engine {
                     v.push(n);
                 }
             }
-            v
-        } else {
-            Vec::new()
-        };
+            filter.shelve(v);
+        }
         for mut snapshot in all.drain(..) {
             let t = &mut snapshot.task;
             t.urgency = urgency::score_at(t.priority, t.due.as_deref(), &t.created, now_ts);
-            if matches!(t.status, Status::Pending | Status::Active)
-                && !snapshot.blocked
-                && t.project.as_ref().is_some_and(|p| shelved.contains(p))
-            {
-                continue;
-            }
             let ctx = MatchCtx::from(&snapshot);
             // D236: the live claim, decided once for this row.
             let claim = snapshot

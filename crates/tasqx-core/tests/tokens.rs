@@ -27,6 +27,15 @@ fn done_payload(completed: &str, transcript_path: &str) -> String {
     .to_string()
 }
 
+/// The attribution queue without its located neighbours.
+fn pending_entries(e: &Engine) -> Vec<tasqx_core::attribution::PendingAttribution> {
+    tasqx_core::attribution::pending_attributions_located(e)
+        .unwrap()
+        .into_iter()
+        .map(|(pa, _)| pa)
+        .collect()
+}
+
 fn engine() -> Engine {
     Engine::open_in_memory().expect("open in-memory store")
 }
@@ -874,7 +883,7 @@ fn tokens_hint_reflects_a_self_report_already_on_the_task() {
 // ---- D50 refusal, end to end (#79 / ATTACK 3) -----------------------------------
 
 /// The #79 mechanism, driven through the real store and the real attribution
-/// pipeline (`pending_attributions` → `compute_attribution` → `attribute_one`),
+/// pipeline (`pending_attributions_located` → `compute_attribution` → `attribute_one`),
 /// in the exact shape of `attack78.sh` ATTACK 3: task X is completed WITHOUT
 /// ever being started (its window falls back to `tasks.created`), task Y is
 /// started and completed entirely inside X's span, both name the same
@@ -885,7 +894,7 @@ fn tokens_hint_reflects_a_self_report_already_on_the_task() {
 /// are unresolved: the store must never end with the same spend on two tasks.
 #[test]
 fn one_spend_is_never_billed_to_two_tasks() {
-    use tasqx_core::attribution::{attribute_one, compute_attribution, pending_attributions};
+    use tasqx_core::attribution::{attribute_one, compute_attribution};
 
     let dir = std::env::temp_dir().join(format!(
         "tasqx-attack3-{}-{}",
@@ -965,7 +974,7 @@ fn one_spend_is_never_billed_to_two_tasks() {
 
     // One attribution pass, minutes after the completions (well inside the
     // give-up deadline), exactly as the daemon's tick drives it.
-    let pending = pending_attributions(&e).unwrap();
+    let pending = pending_entries(&e);
     assert_eq!(pending.len(), 2, "both completions are pending");
     let now: jiff::Timestamp = "2026-07-25T10:05:00Z".parse().unwrap();
     for pa in &pending {
@@ -1015,7 +1024,7 @@ fn one_spend_is_never_billed_to_two_tasks() {
 /// cannot contest.
 #[test]
 fn a_still_active_neighbour_contests_a_shared_session_window() {
-    use tasqx_core::attribution::{compute_attribution, pending_attributions};
+    use tasqx_core::attribution::compute_attribution;
     use tasqx_core::otlp::OtlpSample;
     use tasqx_core::tokens::UsageSample;
 
@@ -1079,7 +1088,7 @@ fn a_still_active_neighbour_contests_a_shared_session_window() {
         .unwrap();
     pin_done_session(&e, &child_id, "2026-07-25T10:30:00Z", "sess-ov");
 
-    let pending = pending_attributions(&e).unwrap();
+    let pending = pending_entries(&e);
     let pa = pending
         .iter()
         .find(|p| p.short_id == child.as_i64().unwrap())
@@ -1569,7 +1578,7 @@ fn stored_buckets(e: &Engine, where_sql: &str, params: impl rusqlite::Params) ->
 /// counts into money, thrown away at the moment it was available.
 #[test]
 fn a_log_parse_measurement_that_agrees_on_a_model_records_it() {
-    use tasqx_core::attribution::{attribute_one, compute_attribution, pending_attributions};
+    use tasqx_core::attribution::{attribute_one, compute_attribution};
 
     let dir = scratch_dir("model-log-parse");
     let transcript = dir.join("sess-model.jsonl");
@@ -1595,7 +1604,7 @@ fn a_log_parse_measurement_that_agrees_on_a_model_records_it() {
     pin_done(&e, &id, "2026-07-25T10:30:00Z", &path);
 
     let now: jiff::Timestamp = "2026-07-25T10:35:00Z".parse().unwrap();
-    let pending = pending_attributions(&e).unwrap();
+    let pending = pending_entries(&e);
     let pa = pending
         .iter()
         .find(|p| p.task_id == id)
@@ -1626,7 +1635,7 @@ fn a_log_parse_measurement_that_agrees_on_a_model_records_it() {
 /// dropped it exactly the same way.
 #[test]
 fn an_otel_measurement_that_agrees_on_a_model_records_it() {
-    use tasqx_core::attribution::{attribute_one, compute_attribution, pending_attributions};
+    use tasqx_core::attribution::{attribute_one, compute_attribution};
     use tasqx_core::otlp::OtlpSample;
     use tasqx_core::tokens::UsageSample;
 
@@ -1671,7 +1680,7 @@ fn an_otel_measurement_that_agrees_on_a_model_records_it() {
     pin_done_session(&e, &id, "2026-07-25T10:30:00Z", "sess-model-otel");
 
     let now: jiff::Timestamp = "2026-07-25T10:35:00Z".parse().unwrap();
-    let pending = pending_attributions(&e).unwrap();
+    let pending = pending_entries(&e);
     let pa = pending
         .iter()
         .find(|p| p.short_id == sid.as_i64().unwrap())
@@ -1705,11 +1714,11 @@ fn an_otel_measurement_that_agrees_on_a_model_records_it() {
 /// and every existing OTEL test used equal or zero values for the two,
 /// leaving a swap invisible all the way through to the stored measurement.
 /// Four DISTINCT counts, checked at both the buffered-sample read
-/// (`pending_attributions`) and the banked measurement (`task.get`), close
+/// (`pending_attributions_located`) and the banked measurement (`task.get`), close
 /// that gap.
 #[test]
 fn an_otel_measurement_keeps_cache_read_and_cache_creation_in_their_own_columns() {
-    use tasqx_core::attribution::{attribute_one, compute_attribution, pending_attributions};
+    use tasqx_core::attribution::{attribute_one, compute_attribution};
     use tasqx_core::otlp::OtlpSample;
     use tasqx_core::tokens::UsageSample;
 
@@ -1753,7 +1762,7 @@ fn an_otel_measurement_keeps_cache_read_and_cache_creation_in_their_own_columns(
         .unwrap();
     pin_done_session(&e, &id, "2026-07-25T10:30:00Z", "sess-cache-cols");
 
-    let pending = pending_attributions(&e).unwrap();
+    let pending = pending_entries(&e);
     let pa = pending
         .iter()
         .find(|p| p.short_id == sid.as_i64().unwrap())
@@ -2641,7 +2650,7 @@ fn recompute_collapses_reopen_duplicates_to_one_row() {
 /// The general shape of #81, where the two duplicate rows do NOT happen to
 /// hold the identical total: the first claim covers only its own cycle's
 /// sample, the second (post-reopen) claim's window widens back to the task's
-/// first-ever start (`WindowScan`/`pending_attributions` window a task by its
+/// first-ever start (`WindowScan`/`pending_attributions_located` window a task by its
 /// earliest `start` and latest `done`, not per re-open cycle) and re-sums
 /// BOTH samples, double-banking the first. Unlike
 /// `recompute_collapses_reopen_duplicates_to_one_row`, no stored row equals
@@ -2861,7 +2870,7 @@ fn recompute_refuses_a_non_boolean_dry_run() {
 /// including `sample_ids`. The window is pinned to [10:00, 10:30] on
 /// 2026-07-25 and the tick runs at 10:35.
 fn bank_live(e: &Engine, sid: &serde_json::Value, transcript: &std::path::Path) {
-    use tasqx_core::attribution::{attribute_one, compute_attribution, pending_attributions};
+    use tasqx_core::attribution::{attribute_one, compute_attribution};
 
     e.task_start(&json!({ "ref": sid })).unwrap();
     let path = transcript.to_string_lossy().into_owned();
@@ -2877,7 +2886,7 @@ fn bank_live(e: &Engine, sid: &serde_json::Value, transcript: &std::path::Path) 
     pin_done(e, &id, "2026-07-25T10:30:00Z", &path);
 
     let now: jiff::Timestamp = "2026-07-25T10:35:00Z".parse().unwrap();
-    let pending = pending_attributions(e).unwrap();
+    let pending = pending_entries(e);
     let pa = pending
         .iter()
         .find(|p| p.task_id == id)
@@ -3726,13 +3735,13 @@ fn locate_refuses_a_sample_already_consumed_by_another_task() {
 /// (`compute_attribution` via `attribute_one`) writes the identical shape —
 /// HIGH, no explicit `transcript_path` — for a task that never self-reported
 /// at all, which is the ordinary case once agents stop self-reporting. This
-/// drives that real path (not a hand-inserted row): `pending_attributions` +
+/// drives that real path (not a hand-inserted row): `pending_attributions_located` +
 /// `compute_attribution` + `attribute_one`, exactly like a daemon tick, over
 /// a task with no self-report and no explicit `transcript_path` — then
 /// asserts `tokens.recompute --apply` leaves the HIGH row exactly alone.
 #[test]
 fn locate_via_the_live_attribution_tick_survives_recompute_apply_with_no_self_report() {
-    use tasqx_core::attribution::{attribute_one, compute_attribution, pending_attributions};
+    use tasqx_core::attribution::{attribute_one, compute_attribution};
 
     let dir = scratch_dir("locate-live-tick");
     let _guard = LOCATE_ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -3763,7 +3772,7 @@ fn locate_via_the_live_attribution_tick_survives_recompute_apply_with_no_self_re
 
     let now: jiff::Timestamp = "2026-07-24T10:15:00Z".parse().unwrap();
     with_isolated_home(&dir, || {
-        let pending = pending_attributions(&e).expect("pending_attributions");
+        let pending = pending_entries(&e);
         let pa = pending
             .iter()
             .find(|p| p.short_id == sid)
@@ -3948,7 +3957,7 @@ fn locate_backfill_refuses_an_overlap_two_tasks_share_via_one_located_file() {
 /// append the HIGH row.
 #[test]
 fn locate_reaches_a_done_task_with_no_self_report_and_an_empty_terminal_marker() {
-    use tasqx_core::attribution::{attribute_one, compute_attribution, pending_attributions};
+    use tasqx_core::attribution::{attribute_one, compute_attribution};
 
     let dir = scratch_dir("locate-no-self-report-terminal");
     std::fs::create_dir_all(&dir).unwrap(); // isolated root, deliberately empty at first
@@ -3970,7 +3979,7 @@ fn locate_reaches_a_done_task_with_no_self_report_and_an_empty_terminal_marker()
     // log-parse row, nothing measured at all.
     let now: jiff::Timestamp = "2026-07-24T10:15:00Z".parse().unwrap();
     with_isolated_home(&dir, || {
-        let pending = pending_attributions(&e).expect("pending_attributions");
+        let pending = pending_entries(&e);
         let pa = pending
             .iter()
             .find(|p| p.short_id == sid)

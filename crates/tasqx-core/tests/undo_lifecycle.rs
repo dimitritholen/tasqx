@@ -441,6 +441,11 @@ fn an_archived_projects_tasks_leave_the_working_set_unless_the_filter_names_it()
     assert_eq!(titles("@working"), ["in live", "loose"]);
     assert_eq!(titles("@working and project:live"), ["in live", "loose"]);
     assert_eq!(titles("@working and project:old"), ["in old"]);
+    assert_eq!(
+        titles("@working or title:old"),
+        ["in old", "in live", "loose"],
+        "only the @working branch leaves the shelved task out"
+    );
     // A plain list is not the working set: archiving is a shelf, not a delete.
     assert_eq!(titles("project:old"), ["in old"]);
     assert_eq!(titles("status:pending"), ["in old", "in live", "loose"]);

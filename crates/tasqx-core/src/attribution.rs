@@ -271,7 +271,7 @@ pub fn confidence_for(transcript_path_parsed: bool, session_correlated: bool) ->
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingAttribution {
     /// The task's store id (`tasks.id` / `events.entity_id`), the key every query
-    /// in [`pending_attributions`] joins on and the id the `tokens.attributed`
+    /// in [`pending_attributions_located`] joins on and the id the `tokens.attributed`
     /// marker is written against. Nothing downstream of the build reads it — the
     /// write addresses the task by [`short_id`](Self::short_id) — so it is
     /// effectively the entry's identity for tests and debugging.
@@ -1300,7 +1300,7 @@ struct DoneInfo {
     /// completion — [`completed`](Self::completed) holds the scan's own `now`,
     /// standing in for "not over yet" — and exists *only* to make the task's
     /// still-running window visible to [`WindowScan::foreign_windows_for`].
-    /// [`pending_attributions`] skips these: there is no `done` to attribute,
+    /// [`pending_attributions_located`] skips these: there is no `done` to attribute,
     /// and a window with no known end is exactly the case D50's contest rule
     /// must see, not one it can resolve.
     open: bool,
@@ -1358,7 +1358,7 @@ fn lexical_normalize(p: &Path) -> PathBuf {
 /// The sample ids each task's attribution(s) consumed, read from every
 /// `tokens.attributed` payload (all markers, not just the latest: a reopen +
 /// re-complete can bank twice, and each banked id stays consumed forever).
-/// Shared by the live pending build ([`pending_attributions`], where it feeds
+/// Shared by the live pending build ([`pending_attributions_located`], where it feeds
 /// `consumed_sample_ids`) and the D50 Decision 3 recompute
 /// (`Engine::token_recompute`, which rebuilds these claims in marker order) —
 /// both must read the same record or the migration and the live tick disagree
@@ -1398,7 +1398,7 @@ pub(crate) fn consumed_sample_ids_by_task(
 
 /// Every task with a correlated `done` event, keyed by task id — the first
 /// half of the window scan, cheap enough to run per tick so
-/// [`pending_attributions`] can return early on an all-attributed store
+/// [`pending_attributions_located`] can return early on an all-attributed store
 /// before any path canonicalization or window assembly happens.
 fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, ApiError> {
     let conn = engine.conn();
@@ -1651,7 +1651,7 @@ fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, Ap
 /// The correlated-window map: every task with a correlated `done` event, its
 /// `[window_start, window_end]`, and which OTHER tasks share its sample
 /// source. ONE builder, shared by the live pending build
-/// ([`pending_attributions`]) and the D50 Decision 3 recompute
+/// ([`pending_attributions_located`]) and the D50 Decision 3 recompute
 /// (`Engine::token_recompute`), so the migration can never disagree with the
 /// live tick about what a window is or who contests it.
 pub(crate) struct WindowScan {
@@ -1666,7 +1666,7 @@ pub(crate) struct WindowScan {
 }
 
 impl WindowScan {
-    /// The full scan. [`pending_attributions`] runs the two halves itself so
+    /// The full scan. [`pending_attributions_located`] runs the two halves itself so
     /// it can return early on an all-attributed store; everyone else takes
     /// this one door.
     pub(crate) fn build(engine: &Engine) -> Result<Self, ApiError> {
@@ -2208,18 +2208,17 @@ pub(crate) fn pending_with_sessions(engine: &Engine) -> Result<Vec<PendingWithSe
     Ok(out)
 }
 
-/// Superseded by [`pending_attributions_located`]; remove at the next
-/// tasqx-core minor bump (see #815).
-pub fn pending_attributions(engine: &Engine) -> Result<Vec<PendingAttribution>, ApiError> {
-    Ok(pending_attributions_located(engine)?
-        .into_iter()
-        .map(|(pa, _)| pa)
-        .collect())
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// The pending queue without its located neighbours.
+    fn pending_entries(engine: &Engine) -> Result<Vec<PendingAttribution>, ApiError> {
+        Ok(pending_attributions_located(engine)?
+            .into_iter()
+            .map(|(pa, _)| pa)
+            .collect())
+    }
 
     /// Parse an RFC3339 instant for the `now` argument of `compute_attribution`.
     fn ts(s: &str) -> Timestamp {
@@ -4026,7 +4025,7 @@ pub(crate) mod tests {
             .task_done(&json!({ "ref": sid, "client": "claude-code", "session_id": "sess-42" }))
             .unwrap();
 
-        let pending = pending_attributions(&engine).unwrap();
+        let pending = pending_entries(&engine).unwrap();
         assert_eq!(
             pending.len(),
             1,
@@ -4088,7 +4087,7 @@ pub(crate) mod tests {
             "the self-report is the single measurement"
         );
 
-        let pending = pending_attributions(&engine).unwrap();
+        let pending = pending_entries(&engine).unwrap();
         assert_eq!(pending.len(), 1, "correlated completion is pending");
         let pa = &pending[0];
         assert!(
@@ -4143,7 +4142,7 @@ pub(crate) mod tests {
             "and one terminating marker, so it never re-enters the pending set"
         );
         // A second tick is a clean no-op: the marker now sits past the done.
-        assert!(pending_attributions(&engine).unwrap().is_empty());
+        assert!(pending_entries(&engine).unwrap().is_empty());
     }
 
     /// #13's gap, closed by D50's "one task never mixes channels": a
@@ -4173,7 +4172,7 @@ pub(crate) mod tests {
             }))
             .unwrap();
 
-        let pending = pending_attributions(&engine).unwrap();
+        let pending = pending_entries(&engine).unwrap();
         assert_eq!(
             pending.len(),
             1,
@@ -4279,7 +4278,7 @@ pub(crate) mod tests {
                 .unwrap();
         }
 
-        let pending = pending_attributions(&engine).unwrap();
+        let pending = pending_entries(&engine).unwrap();
         assert_eq!(pending.len(), 1, "A is attributed; only B is pending");
         let pa = &pending[0];
         assert_eq!(pa.short_id, b);
@@ -4435,7 +4434,7 @@ pub(crate) mod tests {
             }))
             .unwrap();
 
-        let pending = pending_attributions(&engine).unwrap();
+        let pending = pending_entries(&engine).unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].short_id, b);
         assert!(
@@ -4515,10 +4514,10 @@ pub(crate) mod tests {
         // nothing — and that was not a worry, it was the state this test shipped
         // in. Its `done` payloads used to be built with `format!` around an OS
         // path, which is malformed JSON on Windows (`C:\Users\…`), so on that
-        // platform `pending_attributions` returned nothing, the loop ran zero
+        // platform `pending_attributions_located` returned nothing, the loop ran zero
         // times and the test reported green. The payload is fixed now; this is
         // what stops the vacuity from coming back through some other door.
-        let pending = pending_attributions(&engine).unwrap();
+        let pending = pending_entries(&engine).unwrap();
         assert_eq!(
             pending.len(),
             2,
@@ -4620,7 +4619,7 @@ pub(crate) mod tests {
         .unwrap();
 
         // Tick: pending set and result built BEFORE the self-report exists.
-        let pending = pending_attributions(&engine).unwrap();
+        let pending = pending_entries(&engine).unwrap();
         assert_eq!(pending.len(), 1);
         assert!(!pending[0].self_reported, "flag captured before the race");
         let r = compute_attribution(&pending[0], ts("2026-07-25T10:35:00Z")).unwrap();
@@ -4735,7 +4734,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         let mut banked = 0;
-        for pa in &pending_attributions(&engine).unwrap() {
+        for pa in &pending_entries(&engine).unwrap() {
             if let Ok(r) = compute_attribution(pa, now) {
                 assert_eq!(pa.short_id, b, "only B can bank at tick N");
                 assert!(r.found);
@@ -4761,7 +4760,7 @@ pub(crate) mod tests {
         .unwrap();
 
         // Tick N+1: A must NOT bank m — B already consumed it, by identity.
-        let pending = pending_attributions(&engine).unwrap();
+        let pending = pending_entries(&engine).unwrap();
         assert_eq!(pending.len(), 1, "only A is still pending");
         assert_eq!(pending[0].short_id, a);
         if let Ok(r) = compute_attribution(&pending[0], now) {
@@ -4872,7 +4871,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         let mut banked = 0;
-        for pa in &pending_attributions(&engine).unwrap() {
+        for pa in &pending_entries(&engine).unwrap() {
             if let Ok(r) = compute_attribution(pa, now) {
                 assert_eq!(pa.short_id, b, "only B can bank at tick N");
                 assert!(r.found);
@@ -4900,7 +4899,7 @@ pub(crate) mod tests {
 
         // Tick N+1: A must NOT bank m — B's identity claim is global and does
         // not dissolve with the dangling symlink.
-        let pending = pending_attributions(&engine).unwrap();
+        let pending = pending_entries(&engine).unwrap();
         assert_eq!(pending.len(), 1, "only A is still pending");
         assert_eq!(pending[0].short_id, a);
         assert!(
@@ -4979,7 +4978,7 @@ pub(crate) mod tests {
         assert_eq!(pa.client.as_deref(), Some("claude"));
         assert_eq!(pa.session_id, None);
         assert!(
-            pending_attributions(&engine).unwrap().is_empty(),
+            pending_entries(&engine).unwrap().is_empty(),
             "the public builders keep their pre-D247 queue"
         );
 
