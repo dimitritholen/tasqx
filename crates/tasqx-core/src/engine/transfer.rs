@@ -1247,6 +1247,24 @@ struct ImportState {
     links_imported: i64,
 }
 
+/// One `docs` entry of a `store.import` document, read and validated.
+struct ImportedDoc {
+    payload_id: Option<String>,
+    did: String,
+    title: String,
+    body: String,
+    source: Option<String>,
+    created: String,
+    modified: String,
+    project: Option<String>,
+    rev: i64,
+    standing: bool,
+    origin_path: Option<String>,
+    origin_mtime: Option<i64>,
+    origin_size: Option<i64>,
+    search_body: String,
+}
+
 impl ImportState {
     fn import_projects(
         &mut self,
@@ -1378,295 +1396,293 @@ impl ImportState {
         }
         if let Some(rows) = docs_param {
             for dv in &rows {
-                let dv = import_shape("", "doc", dv)?;
-                import_keys("", "doc", dv, IMPORT_DOC_KEYS)?;
-                // #801(b): whether the PAYLOAD named an id, kept apart from
-                // `did` (which always holds one, minted here when it did
-                // not) — a merge below reports `dropped_id` from this, not
-                // from `did`, so a doc without an id reports `null` rather
-                // than a mint that D184's rollback then discards, which is
-                // what let a dry run and the real run disagree.
-                let payload_id = opt_str_nonempty(dv, "id")?;
-                let did = payload_id
-                    .clone()
-                    .unwrap_or_else(|| crate::clock::uuid_v7().to_string());
-                let title = req_str(dv, "title").map_err(|e| {
-                    ApiError::bad_request(format!(
-                        "{} — each imported doc requires a `title`",
-                        e.message
-                    ))
-                })?;
-                let body = req_str(dv, "body").map_err(|e| {
-                    ApiError::bad_request(format!(
-                        "{} — each imported doc requires a `body`",
-                        e.message
-                    ))
-                })?;
-                let source = opt_str_nonempty(dv, "source")?;
-                // #88: the task branch's date gate, so a foreign stamp lands in
-                // canonical form for D144's sort; RFC3339 short-circuits (D12).
-                let now_ts = crate::clock::now();
-                let created = import_doc_field(&did, "created", opt_when(dv, "created", now_ts))?
-                    .unwrap_or_else(now);
-                let modified =
-                    import_doc_field(&did, "modified", opt_when(dv, "modified", now_ts))?
-                        .unwrap_or_else(now);
-                // #134/#135: additive, so a legacy export (or hand-written
-                // import) carrying neither key still imports — an unscoped
-                // doc at rev 0, exactly what a fresh `memory.add` would mint.
-                let project = opt_str_nonempty(dv, "project")?;
-                let rev = opt_i64(dv, "_rev")?.unwrap_or(0);
-                // #101: additive on the same terms — an export written before
-                // the flag existed carries no `standing` key, and its docs
-                // restore as ordinary memory rather than as standing orders
-                // nobody issued.
-                let standing = opt_bool(dv, "standing")?.unwrap_or(false);
-                // #788/D180: additive again — a legacy export carries no
-                // origin, and its docs restore with none rather than with one
-                // invented for them.
-                let origin_path = opt_str_nonempty(dv, "origin_path")?;
-                let origin_mtime = opt_i64(dv, "origin_mtime")?;
-                let origin_size = opt_i64(dv, "origin_size")?;
-                // D135: `search_body` is derived, never carried by the export
-                // itself (it is not part of the exported doc shape) — always
-                // recomputed here from the imported `body`, the same way
-                // `memory.add`/`memory.import` compute it at their own write
-                // doors, so a restored store's index matches its content.
-                let search_body = crate::frontmatter::flatten(&body).into_owned();
-                // D183, before the `_rev` guard and before D174's refusal,
-                // because neither one is about this case. Two machines that
-                // each ran `tasqx memory import docs/` hold one file under one
-                // `source` (D179) and two ids, because each store minted its
-                // own — and D174 already says the source IS the doc's
-                // identity, so the arriving row is that doc, not a second
-                // holder of its source. It merges onto the stored row the way
-                // D177's task takes a free number: the id this store addresses
-                // the doc by is kept, the payload's is dropped, and the remap
-                // carries every link and event that named it onto the survivor.
-                //
-                // The `_rev` guard cannot decide which copy is newer here: the
-                // two counters were minted independently, on two stores that
-                // never saw each other's writes, so a payload at `_rev` 99 says
-                // nothing about a stored row at 3. `modified` is the one field
-                // that means the same thing on both machines, so the later edit
-                // carries the text — and a tie keeps the store's copy, which is
-                // what makes importing the same document twice a no-op.
-                // D197: a doc whose removal is the latest word on it, in
-                // either log, is not written back.
-                if self.merge
-                    && doc_removals
-                        .removal(&merge_removals::doc_keys(&did, source.as_deref()))
-                        .is_some()
-                {
-                    self.gone.insert((NodeType::Memory, did));
-                    continue;
-                }
-                let held: Option<(String, String, Option<String>)> =
-                    match source.as_deref().filter(|s| !s.is_empty()) {
-                        Some(s) => tx
-                            .query_row(
-                                // `source <> ''` restates the D174 index's
-                                // predicate so the planner can use it.
-                                "SELECT id, modified, project FROM docs \
-                                 WHERE source = ?1 AND source <> ''",
-                                params![s],
-                                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                            )
-                            .optional()?,
-                        None => None,
-                    };
-                if let Some((kept_id, held_modified, held_project)) =
-                    held.filter(|(id, _, _)| *id != did)
-                {
-                    // D257: a source is one file's identity only inside one
-                    // project. Pre-D203 keys were bare (`README.md`), so two
-                    // projects' files share one; folding them would overwrite
-                    // the stored body and project with the other file's.
-                    if let (Some(a), Some(b)) = (&held_project, &project) {
-                        if a != b {
-                            let s = source.as_deref().unwrap_or_default();
-                            // D203 keys lead with the checkout directory, not
-                            // the project, so the remedy is the key the stored
-                            // doc's own file gets, when this machine has it.
-                            let origin: Option<String> = tx
-                                .query_row(
-                                    "SELECT origin_path FROM docs WHERE id = ?1",
-                                    params![kept_id],
-                                    |r| r.get(0),
-                                )
-                                .optional()?
-                                .flatten();
-                            let remedy = match origin
-                                .as_deref()
-                                .map(std::path::Path::new)
-                                // Outside a git work tree the key depends on
-                                // this process's cwd, as in `rekey_target`.
-                                .filter(|p| {
-                                    std::fs::canonicalize(p).is_ok_and(|c| {
-                                        crate::memory_doc::git_toplevel(&c).is_some()
-                                    })
-                                }) {
-                                Some(p) => format!(
-                                    "`tasqx memory update {kept_id} --source {}`",
-                                    crate::memory_doc::import_source(p)
-                                ),
-                                None => format!(
-                                    "run `tasqx memory refresh` on the machine that holds \
-                                     the file (it re-keys it), or `tasqx memory update \
-                                     {kept_id} --source <checkout dir>/{s}`"
-                                ),
-                            };
-                            return Err(ApiError::conflict(format!(
-                                "store.import: source {s:?} is held by doc {kept_id} (project \
-                                 {a}) and carried by doc {did} (project {b}) — two different \
-                                 files sharing one legacy key, which D183 will not fold. Give \
-                                 the stored one its own key and import again: {remedy}"
-                            )));
-                        }
-                    }
-                    // #800(b): the lookup above matched on `source`, not on
-                    // `did` — so `did` can itself already be a LIVE doc here,
-                    // under some other source, the destination's own second
-                    // identity for a different file. Merging it onto
-                    // `kept_id` would fold two files into one row and drop
-                    // whichever text lost the race, so this is refused
-                    // before anything moves.
-                    let did_is_live: bool = tx
-                        .query_row("SELECT 1 FROM docs WHERE id = ?1", params![did], |_| Ok(()))
-                        .optional()?
-                        .is_some();
-                    if did_is_live {
-                        let s = source.as_deref().unwrap_or_default();
-                        return Err(ApiError::conflict(format!(
-                            "store.import: doc {did} carries source {s:?}, which doc \
-                             {kept_id} already holds, and {did} is itself a different doc \
-                             here — two identities for one file cannot be merged (update \
-                             one of them first)"
-                        )));
-                    }
-                    let took = if parse_ts(&modified) > parse_ts(&held_modified) {
-                        // D143's rule for a text-changing write: the KEPT row's
-                        // own counter, one past where it stands, never the
-                        // payload's. `origin_*` is left alone — D180 says it
-                        // describes one machine's read of one file, and this
-                        // row was read on the other machine.
-                        tx.execute(
-                            "UPDATE docs SET title = ?2, body = ?3, search_body = ?4, \
-                             project = ?5, standing = ?6, modified = ?7, rev = rev + 1 \
-                             WHERE id = ?1",
-                            params![
-                                kept_id,
-                                title,
-                                body,
-                                search_body,
-                                project,
-                                standing,
-                                modified
-                            ],
-                        )?;
-                        "payload"
-                    } else {
-                        "store"
-                    };
-                    self.docs_merged.push(json!({
-                        "source": source,
-                        "kept_id": kept_id,
-                        "dropped_id": payload_id,
-                        "took": took,
-                    }));
-                    // D181's seam, used for the first time: the payload's id is
-                    // not a row here, so a link or an event naming it has to be
-                    // re-pointed at the doc that kept the source.
-                    self.remap
-                        .insert((NodeType::Memory, did.clone()), kept_id.clone());
-                    insert_event(
-                        tx,
-                        Entity::Doc,
-                        &kept_id,
-                        "memory.add",
-                        &json!({ "title": title, "source": source, "via": "store.import" }),
-                    )?;
-                    self.docs_imported += 1;
-                    continue;
-                }
-                // #84: the doc counterpart of the #177 guard above. An older
-                // payload would rewind the doc's body and rev, reopening D143's
-                // stale-`expected_rev` clobber; same or higher rev still passes (D12).
-                let stored: Option<(i64, String)> = tx
-                    .query_row(
-                        "SELECT rev, modified FROM docs WHERE id = ?1",
-                        params![did],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .optional()?;
-                if let Some((_, held_modified)) = stored.as_ref().filter(|_| self.merge) {
-                    // D243: on a merge the two `_rev`s were minted on stores
-                    // that never saw each other's writes, so neither the guard
-                    // nor the plain upsert below may decide; D183's rule does —
-                    // the later `modified` carries the text onto the row's own
-                    // counter (D143), and a tie or an older payload writes nothing.
-                    if parse_ts(&modified) > parse_ts(held_modified) {
-                        tx.execute(
-                            "UPDATE docs SET title = ?2, body = ?3, search_body = ?4, \
-                             project = ?5, standing = ?6, modified = ?7, rev = rev + 1 \
-                             WHERE id = ?1",
-                            params![did, title, body, search_body, project, standing, modified],
-                        )?;
-                    }
-                } else if let Some(held) = stored.map(|(r, _)| r).filter(|s| *s > rev) {
-                    return Err(ApiError::conflict(format!(
-                        "store.import: doc {did} carries _rev {rev}, but the store already \
-                             holds it at _rev {held} — this payload is older than what is \
-                             already here, and importing it would roll its title and body back \
-                             to a stale copy (run `tasqx export` first for a merge target, or \
-                             drop this doc from the payload)"
-                    )));
-                } else {
-                    super::memory::refuse_source_held_elsewhere(tx, source.as_deref(), &did)?;
-                    tx.execute(
-                        "INSERT INTO docs \
-                     (id, source, title, body, search_body, project, rev, standing, \
-                      created, modified, origin_path, origin_mtime, origin_size) \
-                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) \
-                     ON CONFLICT(id) DO UPDATE SET \
-                     source=excluded.source, title=excluded.title, body=excluded.body, \
-                     search_body=excluded.search_body, project=excluded.project, \
-                     rev=excluded.rev, standing=excluded.standing, \
-                     created=excluded.created, modified=excluded.modified, \
-                     origin_path=excluded.origin_path, origin_mtime=excluded.origin_mtime, \
-                     origin_size=excluded.origin_size",
-                        params![
-                            did,
-                            source,
-                            title,
-                            body,
-                            search_body,
-                            project,
-                            rev,
-                            standing,
-                            created,
-                            modified,
-                            origin_path,
-                            origin_mtime,
-                            origin_size
-                        ],
-                    )?;
-                }
-                // D181: the identity today — the upsert keys on the doc's own
-                // id — and stated through the table anyway, so #782's
-                // source-merge has one place to say otherwise.
-                self.remap
-                    .insert((NodeType::Memory, did.clone()), did.clone());
-                insert_event(
-                    tx,
-                    Entity::Doc,
-                    &did,
-                    "memory.add",
-                    &json!({ "title": title, "source": source, "via": "store.import" }),
-                )?;
-                self.docs_imported += 1;
+                self.import_doc(tx, dv, &doc_removals)?;
             }
         }
+        Ok(())
+    }
+
+    fn import_doc(
+        &mut self,
+        tx: &rusqlite::Transaction,
+        dv: &Value,
+        doc_removals: &merge_removals::Ledger,
+    ) -> Result<(), ApiError> {
+        let doc = parse_import_doc(dv)?;
+        // D183, before the `_rev` guard and before D174's refusal,
+        // because neither one is about this case. Two machines that
+        // each ran `tasqx memory import docs/` hold one file under one
+        // `source` (D179) and two ids, because each store minted its
+        // own — and D174 already says the source IS the doc's
+        // identity, so the arriving row is that doc, not a second
+        // holder of its source. It merges onto the stored row the way
+        // D177's task takes a free number: the id this store addresses
+        // the doc by is kept, the payload's is dropped, and the remap
+        // carries every link and event that named it onto the survivor.
+        //
+        // The `_rev` guard cannot decide which copy is newer here: the
+        // two counters were minted independently, on two stores that
+        // never saw each other's writes, so a payload at `_rev` 99 says
+        // nothing about a stored row at 3. `modified` is the one field
+        // that means the same thing on both machines, so the later edit
+        // carries the text — and a tie keeps the store's copy, which is
+        // what makes importing the same document twice a no-op.
+        // D197: a doc whose removal is the latest word on it, in
+        // either log, is not written back.
+        if self.merge
+            && doc_removals
+                .removal(&merge_removals::doc_keys(&doc.did, doc.source.as_deref()))
+                .is_some()
+        {
+            self.gone.insert((NodeType::Memory, doc.did));
+            return Ok(());
+        }
+        let held: Option<(String, String, Option<String>)> =
+            match doc.source.as_deref().filter(|s| !s.is_empty()) {
+                Some(s) => tx
+                    .query_row(
+                        // `source <> ''` restates the D174 index's
+                        // predicate so the planner can use it.
+                        "SELECT id, modified, project FROM docs \
+                         WHERE source = ?1 AND source <> ''",
+                        params![s],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    )
+                    .optional()?,
+                None => None,
+            };
+        if let Some((kept_id, held_modified, held_project)) =
+            held.filter(|(id, _, _)| *id != doc.did)
+        {
+            return self.merge_doc_onto_held(tx, &doc, kept_id, held_modified, held_project);
+        }
+        self.write_doc(tx, &doc)
+    }
+
+    fn merge_doc_onto_held(
+        &mut self,
+        tx: &rusqlite::Transaction,
+        doc: &ImportedDoc,
+        kept_id: String,
+        held_modified: String,
+        held_project: Option<String>,
+    ) -> Result<(), ApiError> {
+        let ImportedDoc {
+            payload_id,
+            did,
+            title,
+            body,
+            source,
+            modified,
+            project,
+            standing,
+            search_body,
+            ..
+        } = doc;
+        // D257: a source is one file's identity only inside one
+        // project. Pre-D203 keys were bare (`README.md`), so two
+        // projects' files share one; folding them would overwrite
+        // the stored body and project with the other file's.
+        if let (Some(a), Some(b)) = (&held_project, &project) {
+            if a != b {
+                let s = source.as_deref().unwrap_or_default();
+                // D203 keys lead with the checkout directory, not
+                // the project, so the remedy is the key the stored
+                // doc's own file gets, when this machine has it.
+                let origin: Option<String> = tx
+                    .query_row(
+                        "SELECT origin_path FROM docs WHERE id = ?1",
+                        params![kept_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .flatten();
+                let remedy = match origin
+                    .as_deref()
+                    .map(std::path::Path::new)
+                    // Outside a git work tree the key depends on
+                    // this process's cwd, as in `rekey_target`.
+                    .filter(|p| {
+                        std::fs::canonicalize(p)
+                            .is_ok_and(|c| crate::memory_doc::git_toplevel(&c).is_some())
+                    }) {
+                    Some(p) => format!(
+                        "`tasqx memory update {kept_id} --source {}`",
+                        crate::memory_doc::import_source(p)
+                    ),
+                    None => format!(
+                        "run `tasqx memory refresh` on the machine that holds \
+                         the file (it re-keys it), or `tasqx memory update \
+                         {kept_id} --source <checkout dir>/{s}`"
+                    ),
+                };
+                return Err(ApiError::conflict(format!(
+                    "store.import: source {s:?} is held by doc {kept_id} (project \
+                     {a}) and carried by doc {did} (project {b}) — two different \
+                     files sharing one legacy key, which D183 will not fold. Give \
+                     the stored one its own key and import again: {remedy}"
+                )));
+            }
+        }
+        // #800(b): the lookup above matched on `source`, not on
+        // `did` — so `did` can itself already be a LIVE doc here,
+        // under some other source, the destination's own second
+        // identity for a different file. Merging it onto
+        // `kept_id` would fold two files into one row and drop
+        // whichever text lost the race, so this is refused
+        // before anything moves.
+        let did_is_live: bool = tx
+            .query_row("SELECT 1 FROM docs WHERE id = ?1", params![did], |_| Ok(()))
+            .optional()?
+            .is_some();
+        if did_is_live {
+            let s = source.as_deref().unwrap_or_default();
+            return Err(ApiError::conflict(format!(
+                "store.import: doc {did} carries source {s:?}, which doc \
+                 {kept_id} already holds, and {did} is itself a different doc \
+                 here — two identities for one file cannot be merged (update \
+                 one of them first)"
+            )));
+        }
+        let took = if parse_ts(modified) > parse_ts(&held_modified) {
+            // D143's rule for a text-changing write: the KEPT row's
+            // own counter, one past where it stands, never the
+            // payload's. `origin_*` is left alone — D180 says it
+            // describes one machine's read of one file, and this
+            // row was read on the other machine.
+            tx.execute(
+                "UPDATE docs SET title = ?2, body = ?3, search_body = ?4, \
+                 project = ?5, standing = ?6, modified = ?7, rev = rev + 1 \
+                 WHERE id = ?1",
+                params![
+                    kept_id,
+                    title,
+                    body,
+                    search_body,
+                    project,
+                    standing,
+                    modified
+                ],
+            )?;
+            "payload"
+        } else {
+            "store"
+        };
+        self.docs_merged.push(json!({
+            "source": source,
+            "kept_id": kept_id,
+            "dropped_id": payload_id,
+            "took": took,
+        }));
+        // D181's seam, used for the first time: the payload's id is
+        // not a row here, so a link or an event naming it has to be
+        // re-pointed at the doc that kept the source.
+        self.remap
+            .insert((NodeType::Memory, did.clone()), kept_id.clone());
+        insert_event(
+            tx,
+            Entity::Doc,
+            &kept_id,
+            "memory.add",
+            &json!({ "title": title, "source": source, "via": "store.import" }),
+        )?;
+        self.docs_imported += 1;
+        Ok(())
+    }
+
+    fn write_doc(&mut self, tx: &rusqlite::Transaction, doc: &ImportedDoc) -> Result<(), ApiError> {
+        let &ImportedDoc {
+            ref did,
+            ref title,
+            ref body,
+            ref source,
+            ref created,
+            ref modified,
+            ref project,
+            rev,
+            standing,
+            ref origin_path,
+            origin_mtime,
+            origin_size,
+            ref search_body,
+            ..
+        } = doc;
+        // #84: the doc counterpart of the #177 guard above. An older
+        // payload would rewind the doc's body and rev, reopening D143's
+        // stale-`expected_rev` clobber; same or higher rev still passes (D12).
+        let stored: Option<(i64, String)> = tx
+            .query_row(
+                "SELECT rev, modified FROM docs WHERE id = ?1",
+                params![did],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((_, held_modified)) = stored.as_ref().filter(|_| self.merge) {
+            // D243: on a merge the two `_rev`s were minted on stores
+            // that never saw each other's writes, so neither the guard
+            // nor the plain upsert below may decide; D183's rule does —
+            // the later `modified` carries the text onto the row's own
+            // counter (D143), and a tie or an older payload writes nothing.
+            if parse_ts(modified) > parse_ts(held_modified) {
+                tx.execute(
+                    "UPDATE docs SET title = ?2, body = ?3, search_body = ?4, \
+                     project = ?5, standing = ?6, modified = ?7, rev = rev + 1 \
+                     WHERE id = ?1",
+                    params![did, title, body, search_body, project, standing, modified],
+                )?;
+            }
+        } else if let Some(held) = stored.map(|(r, _)| r).filter(|s| *s > rev) {
+            return Err(ApiError::conflict(format!(
+                "store.import: doc {did} carries _rev {rev}, but the store already \
+                     holds it at _rev {held} — this payload is older than what is \
+                     already here, and importing it would roll its title and body back \
+                     to a stale copy (run `tasqx export` first for a merge target, or \
+                     drop this doc from the payload)"
+            )));
+        } else {
+            super::memory::refuse_source_held_elsewhere(tx, source.as_deref(), did)?;
+            tx.execute(
+                "INSERT INTO docs \
+             (id, source, title, body, search_body, project, rev, standing, \
+              created, modified, origin_path, origin_mtime, origin_size) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) \
+             ON CONFLICT(id) DO UPDATE SET \
+             source=excluded.source, title=excluded.title, body=excluded.body, \
+             search_body=excluded.search_body, project=excluded.project, \
+             rev=excluded.rev, standing=excluded.standing, \
+             created=excluded.created, modified=excluded.modified, \
+             origin_path=excluded.origin_path, origin_mtime=excluded.origin_mtime, \
+             origin_size=excluded.origin_size",
+                params![
+                    did,
+                    source,
+                    title,
+                    body,
+                    search_body,
+                    project,
+                    rev,
+                    standing,
+                    created,
+                    modified,
+                    origin_path,
+                    origin_mtime,
+                    origin_size
+                ],
+            )?;
+        }
+        // D181: the identity today — the upsert keys on the doc's own
+        // id — and stated through the table anyway, so #782's
+        // source-merge has one place to say otherwise.
+        self.remap
+            .insert((NodeType::Memory, did.clone()), did.clone());
+        insert_event(
+            tx,
+            Entity::Doc,
+            did,
+            "memory.add",
+            &json!({ "title": title, "source": source, "via": "store.import" }),
+        )?;
+        self.docs_imported += 1;
         Ok(())
     }
 
@@ -2851,6 +2867,79 @@ impl ImportState {
             "deduplicated": deduplicated,
         })
     }
+}
+
+fn parse_import_doc(dv: &Value) -> Result<ImportedDoc, ApiError> {
+    let dv = import_shape("", "doc", dv)?;
+    import_keys("", "doc", dv, IMPORT_DOC_KEYS)?;
+    // #801(b): whether the PAYLOAD named an id, kept apart from
+    // `did` (which always holds one, minted here when it did
+    // not) — a merge below reports `dropped_id` from this, not
+    // from `did`, so a doc without an id reports `null` rather
+    // than a mint that D184's rollback then discards, which is
+    // what let a dry run and the real run disagree.
+    let payload_id = opt_str_nonempty(dv, "id")?;
+    let did = payload_id
+        .clone()
+        .unwrap_or_else(|| crate::clock::uuid_v7().to_string());
+    let title = req_str(dv, "title").map_err(|e| {
+        ApiError::bad_request(format!(
+            "{} — each imported doc requires a `title`",
+            e.message
+        ))
+    })?;
+    let body = req_str(dv, "body").map_err(|e| {
+        ApiError::bad_request(format!(
+            "{} — each imported doc requires a `body`",
+            e.message
+        ))
+    })?;
+    let source = opt_str_nonempty(dv, "source")?;
+    // #88: the task branch's date gate, so a foreign stamp lands in
+    // canonical form for D144's sort; RFC3339 short-circuits (D12).
+    let now_ts = crate::clock::now();
+    let created =
+        import_doc_field(&did, "created", opt_when(dv, "created", now_ts))?.unwrap_or_else(now);
+    let modified =
+        import_doc_field(&did, "modified", opt_when(dv, "modified", now_ts))?.unwrap_or_else(now);
+    // #134/#135: additive, so a legacy export (or hand-written
+    // import) carrying neither key still imports — an unscoped
+    // doc at rev 0, exactly what a fresh `memory.add` would mint.
+    let project = opt_str_nonempty(dv, "project")?;
+    let rev = opt_i64(dv, "_rev")?.unwrap_or(0);
+    // #101: additive on the same terms — an export written before
+    // the flag existed carries no `standing` key, and its docs
+    // restore as ordinary memory rather than as standing orders
+    // nobody issued.
+    let standing = opt_bool(dv, "standing")?.unwrap_or(false);
+    // #788/D180: additive again — a legacy export carries no
+    // origin, and its docs restore with none rather than with one
+    // invented for them.
+    let origin_path = opt_str_nonempty(dv, "origin_path")?;
+    let origin_mtime = opt_i64(dv, "origin_mtime")?;
+    let origin_size = opt_i64(dv, "origin_size")?;
+    // D135: `search_body` is derived, never carried by the export
+    // itself (it is not part of the exported doc shape) — always
+    // recomputed here from the imported `body`, the same way
+    // `memory.add`/`memory.import` compute it at their own write
+    // doors, so a restored store's index matches its content.
+    let search_body = crate::frontmatter::flatten(&body).into_owned();
+    Ok(ImportedDoc {
+        payload_id,
+        did,
+        title,
+        body,
+        source,
+        created,
+        modified,
+        project,
+        rev,
+        standing,
+        origin_path,
+        origin_mtime,
+        origin_size,
+        search_body,
+    })
 }
 
 fn preflight_tasks(tx: &rusqlite::Transaction, tasks: &[Value]) -> Result<(), ApiError> {
