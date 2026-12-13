@@ -934,3 +934,38 @@ fn undo_names_what_it_reverted_for_done_cancel_tag_and_modify() {
     assert!(out.contains("project is work again"), "{out}");
     assert!(out.contains("due is cleared again"), "{out}");
 }
+
+/// D262: `tasqx history <ref>` reads the task's own events newest first, so a
+/// stop that was undone reads as the stop and then the undo, not as nothing.
+#[test]
+fn history_reads_a_start_its_stop_and_the_undo_that_took_it_back() {
+    let st = Store::new("history");
+    st.plain(&["init", "work"]);
+    st.plain(&["add", "Write the report"]);
+    st.plain(&["add", "Review the draft"]);
+    st.plain(&["start", "1"]);
+    st.plain(&["stop", "1"]);
+    st.plain(&["undo"]);
+    st.plain(&["tag", "2", "elsewhere"]);
+
+    let out = st.plain(&["history", "1"]);
+    assert!(out.starts_with("#1  Write the report"), "{out}");
+    let ops: Vec<&str> = out
+        .lines()
+        .skip_while(|l| !l.starts_with("WHEN"))
+        .skip(1)
+        .filter_map(|l| l.split_whitespace().nth(2))
+        .collect();
+    assert_eq!(ops, ["undo", "stop", "start", "add"], "{out}");
+    assert!(out.contains("reverted stop"), "{out}");
+    assert!(!out.contains("elsewhere"), "{out}");
+
+    let json = st.json(&["history", "1"]);
+    let ops: Vec<&str> = json["events"]
+        .as_array()
+        .expect("the raw event.list result")
+        .iter()
+        .filter_map(|e| e["op"].as_str())
+        .collect();
+    assert_eq!(ops, ["undo", "stop", "start", "add"], "{json}");
+}

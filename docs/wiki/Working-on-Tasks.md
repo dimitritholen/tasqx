@@ -365,3 +365,22 @@ tasqx undo
 - Undo appends its inverse to the event log rather than erasing anything, so
   your history reads "X happened, then it was undone".
 - There is no redo.
+- `tasqx history <id>` shows that history for one task.
+
+## tasqx history
+
+See everything that happened to one task, newest first.
+
+```console
+tasqx history 42
+tasqx history 42 --limit 200
+```
+
+- One row per recorded event: when it happened (UTC), the operation, what it
+  changed, and who did it when the caller said.
+- Nothing is erased, so an undone `stop` reads as the `stop` and then the
+  `undo` that reverted it. An `adjust` shows its reason, a `reopen` the status
+  it left.
+- It shows the newest 50 events; `--limit` reaches further back, and a full
+  page ends with a line that says so.
+- `--json` prints the `event.list` result unchanged.

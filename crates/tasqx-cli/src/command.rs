@@ -780,6 +780,17 @@ pub(super) enum Command {
     /// name, saying what does take it back.
     #[command(alias = "u", after_help = crate::cmddoc::after_help("undo"))]
     Undo,
+    /// Show one task's recorded events, newest first (maps to event.list).
+    #[command(after_help = crate::cmddoc::after_help("history"))]
+    History {
+        /// short_id or UUID.
+        #[arg(add = crate::complete::candidates::task_ids())]
+        r#ref: String,
+        /// How many events to show, newest first (default 50). Maps to
+        /// `event.list`'s `limit`.
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+        limit: Option<u64>,
+    },
     /// Annotate a task (maps to annotation.add), correct one note in place
     /// with `--edit <annotation>` (maps to annotation.update, D165), or move it
     /// to another task with `--move <annotation> --to <task>` (maps to

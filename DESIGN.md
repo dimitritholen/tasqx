@@ -5386,3 +5386,17 @@ Rulings: `task.brief` takes optional `rulings: true` and `workdir`, and then ans
 **Not in scope.** Saved filters (`@overdue`, `@today`) and `tasqx history` stay promised: other tasks build them.
 
 **Where:** `DESIGN.md` only — §5, §7, §8, §11, §11a, D6, D80, D236.
+
+### D262 — `tasqx history <ref>` reads one task's events newest first, over `event.list` and nothing else (task #52; delivers the §10 Ship row and D54's `tasqx history`)
+
+**Decision.** `tasqx history <ref> [--limit N]` is a CLI verb over `event.list {ref, limit}`. It adds no API method, no MCP tool and no param. The screen opens with the task as `#N  Title`, then one row per event, newest first by time (see Order): WHEN (the UTC day as `list` names it, plus the clock), OP (the stored op name), CHANGE (what the payload says changed) and ACTOR (drawn only when a row carries one). CHANGE has its own words for the ops a task meets every day (`add` the title, `tag.add` `+t`, `tag.remove` `-t`, `dependency.*` `on #N`, `annotation.add`/`update` the first line, `stop` the tracked span, `adjust_tracked` the signed delta and its reason, `undo` the op it reverted). Any other op prints `from -> to` when its payload has both, and otherwise its plain fields as `key value`, or `key` alone for a flag that is set. Ids, lists and objects are left out, and so is `modify`'s `before`. Instants are shown only for `modify`, where they are values it set. The page is `--limit` (default 50, `event.list`'s own default). `event.list` has no total, so a full page ends with a line saying older events may exist and naming `--limit`. `--json` prints the `event.list` result unchanged. The task is read with `task.get` first, for the header, and so the ref resolves once. Each task a dependency event names is read for its short id, because the payload carries the uuid.
+
+**Why.** §10 and D54 promised `tasqx history 42`, and `undo`, `adjust --reason` and `reopen` write history that users could only read through `tasqx api`. One more verb over a method that already takes `ref` costs nothing on the API side, and that surface is frozen (D56).
+
+**Rejected: an MCP tool.** `UNEXPOSED_METHODS` keeps `event.list` off MCP because the log is unbounded and has no offset paging, the `task.get` mistake D63 fixed. A task-scoped tool would bring that question back, and nobody asked for one.
+
+**Rejected: new paging (`--offset`, a cursor).** `event.list` pages by `limit` and bounds by `from`, and adding paging is an API change. The footer says when the page is full.
+
+**Order.** The page is chosen by `event.list`'s id order, which in a store this engine wrote is time order, so it is the newest events; it is displayed sorted by each event's `ts`, newest first, with events of one instant in the order `event.list` gave them, so an imported or synced event shows at the time it happened.
+
+**Where:** `crates/tasqx-cli/src/command.rs` (`History`), `lib.rs`, `verbs.rs` (`run_history`), `render/history.rs`, `cmddoc.rs`, `docs.rs` and `docs/cli_ref.rs` (the drift tables), the `history` fixture and its two baseline rows, `docs/wiki/Working-on-Tasks.md` and `Home.md`, `tests/write_echoes.rs` and `tests/json_contract.rs`.
