@@ -892,8 +892,7 @@ pub(crate) fn draw_panel(p: &Placement, app: &App, theme: &Theme, caps: &Caps, f
         id,
         p.detail,
         &app.dash,
-        inner.width,
-        inner.height,
+        inner.as_size(),
         panels::Cursor {
             row: app.cursor_of(id),
             // The rule already says which panel the keys act on; the glyph says
