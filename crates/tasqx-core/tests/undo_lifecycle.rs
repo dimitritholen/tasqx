@@ -19,11 +19,13 @@ fn fail(e: &Engine, method: &str, params: Value) -> tasqx_core::ApiError {
 }
 
 fn undo(e: &Engine) -> Value {
-    e.event_revert().expect("undo")
+    e.event_revert_with(&json!({})).expect("undo")
 }
 
 fn undo_err(e: &Engine) -> String {
-    let err = e.event_revert().expect_err("undo must refuse");
+    let err = e
+        .event_revert_with(&json!({}))
+        .expect_err("undo must refuse");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     err.message
 }

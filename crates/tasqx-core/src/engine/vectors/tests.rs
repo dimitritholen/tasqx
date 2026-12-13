@@ -1117,13 +1117,13 @@ fn undoing_a_note_operation_leaves_the_index_right() {
     e.annotation_update(&json!({ "ref": task, "annotation_id": note, "body": VOLCANO }))
         .unwrap();
     assert!(found(&e, VOLCANO, Kind::Annotation, &note));
-    e.event_revert().expect("undo the update");
+    e.event_revert_with(&json!({})).expect("undo the update");
     moved(&e, Kind::Annotation, &note, VOLCANO, GIRAFFE);
 
     // `annotation.remove` is not undoable (D113): nothing to restore.
     let second = add_note(&e, &task, ORCHARD);
     assert!(found(&e, ORCHARD, Kind::Annotation, &second));
-    e.event_revert().expect("undo the add");
+    e.event_revert_with(&json!({})).expect("undo the add");
     assert!(!found(&e, ORCHARD, Kind::Annotation, &second), "gone again");
 }
 
