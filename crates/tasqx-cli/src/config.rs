@@ -225,16 +225,6 @@ pub const SETTINGS: &[Setting] = &[
         summary: "The burndown window the dashboard opens on; `w` cycles it live (D58).",
     },
     Setting {
-        key: "notify.enabled",
-        home: Home::Toml,
-        kind: Kind::Bool,
-        default: "false",
-        env: None,
-        flag: None,
-        choices: Choices::Free,
-        summary: "Allow the daemon to raise native OS notifications for reminders.",
-    },
-    Setting {
         key: "tokens.enabled",
         home: Home::Toml,
         kind: Kind::Bool,
@@ -988,7 +978,7 @@ mod tests {
             "[theme]
 name = \"gruvbox\"
 
-[notify]
+[tokens]
 enabled = true
 ",
         )
@@ -999,7 +989,7 @@ enabled = true
             Some("gruvbox")
         );
         assert_eq!(
-            toml_value(Some(&dir), find("notify.enabled").unwrap()).as_deref(),
+            toml_value(Some(&dir), find("tokens.enabled").unwrap()).as_deref(),
             Some("true")
         );
 
@@ -1011,7 +1001,7 @@ name = \"mono\"
         )
         .unwrap();
         assert_eq!(
-            toml_value(Some(&dir), find("notify.enabled").unwrap()),
+            toml_value(Some(&dir), find("tokens.enabled").unwrap()),
             None,
             "absent key is None"
         );
@@ -1033,7 +1023,7 @@ name = \"mono\"
 [theme]
 name = \"gruvbox\"
 
-[notify]
+[tokens]
 enabled = true
 ";
         std::fs::write(&path, original).unwrap();
@@ -1052,7 +1042,7 @@ enabled = true
 {after}"
         );
         assert!(
-            after.find("[theme]") < after.find("[notify]"),
+            after.find("[theme]") < after.find("[tokens]"),
             "sections reordered:
 {after}"
         );
@@ -1225,21 +1215,21 @@ name = broken",
     fn a_wrong_typed_value_falls_back_to_the_default_rather_than_being_coerced() {
         let dir = temp_dir("wrongtype");
         std::fs::create_dir_all(&dir).unwrap();
-        let notify = find("notify.enabled").unwrap();
+        let tokens = find("tokens.enabled").unwrap();
         let theme = find("theme.name").unwrap();
 
         for bad in ["\"true\"", "\" true \"", "1"] {
             std::fs::write(
                 dir.join("config.toml"),
                 format!(
-                    "[notify]
+                    "[tokens]
 enabled = {bad}
 "
                 ),
             )
             .unwrap();
             assert_eq!(
-                toml_value(Some(&dir), notify),
+                toml_value(Some(&dir), tokens),
                 None,
                 "a quoted/numeric boolean must not be read as one: {bad}"
             );
@@ -1247,12 +1237,12 @@ enabled = {bad}
         // The right type still reads.
         std::fs::write(
             dir.join("config.toml"),
-            "[notify]
+            "[tokens]
 enabled = true
 ",
         )
         .unwrap();
-        assert_eq!(toml_value(Some(&dir), notify).as_deref(), Some("true"));
+        assert_eq!(toml_value(Some(&dir), tokens).as_deref(), Some("true"));
 
         // Symmetric: a bare boolean where a string is declared is not a string.
         std::fs::write(
@@ -1303,8 +1293,8 @@ name = true
         );
 
         // Symmetric for the other Kind, so the report is not string-specific.
-        std::fs::write(dir.join("config.toml"), "[notify]\nenabled = \"true\"\n").unwrap();
-        let n = toml_value_strict(Some(&dir), find("notify.enabled").unwrap()).unwrap();
+        std::fs::write(dir.join("config.toml"), "[tokens]\nenabled = \"true\"\n").unwrap();
+        let n = toml_value_strict(Some(&dir), find("tokens.enabled").unwrap()).unwrap();
         let m = n.mismatch.expect("a quoted boolean is a mismatch too");
         assert_eq!((m.declared, m.found), ("boolean", "string"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1328,7 +1318,7 @@ name = true
         );
 
         // An absent key is a fresh install, not a mistake.
-        std::fs::write(dir.join("config.toml"), "[notify]\nenabled = true\n").unwrap();
+        std::fs::write(dir.join("config.toml"), "[tokens]\nenabled = true\n").unwrap();
         let absent = toml_value_strict(Some(&dir), theme).unwrap();
         assert_eq!(absent.value, None);
         assert!(
@@ -1458,18 +1448,18 @@ name = \"nord\"
     }
 
     /// Defaults are user-visible behaviour, and the registry makes flipping one
-    /// a single-token edit. `notify.enabled` was unpinned: changing it from
-    /// "false" to "true" left all 330 tests green while turning native OS
-    /// notifications on for every install. Pinned by literal here rather than
+    /// a single-token edit. An opt-in boolean left unpinned can flip from
+    /// "false" to "true" with every test green while turning the behaviour on
+    /// for every install. Pinned by literal here rather than
     /// by reading `Setting::default`, because a test that derives both sides
     /// from the same constant moves with it and guards nothing.
     #[test]
     fn the_shipped_defaults_are_pinned_by_literal() {
         assert_eq!(find("theme.name").unwrap().default, "nord");
         assert_eq!(
-            find("notify.enabled").unwrap().default,
+            find("tokens.enabled").unwrap().default,
             "false",
-            "toasts are opt-in"
+            "transcript parsing is opt-in"
         );
         assert_eq!(find("default_project").unwrap().default, "");
         assert_eq!(
@@ -1561,7 +1551,7 @@ name = \"nord\"
     #[test]
     fn each_setting_declares_the_value_set_an_editor_can_offer() {
         assert_eq!(find("theme.name").unwrap().choices, Choices::Themes);
-        assert_eq!(find("notify.enabled").unwrap().choices, Choices::Free);
+        assert_eq!(find("tokens.enabled").unwrap().choices, Choices::Free);
         assert_eq!(find("default_project").unwrap().choices, Choices::Free);
         assert_eq!(
             find("detail.time_format").unwrap().choices,
@@ -1650,6 +1640,7 @@ name = \"nord\"
             r#"# top comment
 stray = 3
 notify = { enabled = true }
+mcp = { add_status = "triage" }
 tokens = {
   enabled = true,
 }
@@ -1677,9 +1668,6 @@ idle_timeout = 15
 [detail]
 time_format = "iso"
 
-[mcp]
-add_status = "triage"
-
 [work]
 agent = "codex"
 codex_hook_hint = false
@@ -1698,7 +1686,6 @@ x = 1
             ("dashboard.panels", "tasks,burndown"),
             ("dashboard.refresh", "manual"),
             ("dashboard.window", "30d"),
-            ("notify.enabled", "true"),
             ("tokens.enabled", "true"),
             ("otlp.enabled", "true"),
             ("otlp.port", "4319"),
@@ -1734,6 +1721,7 @@ x = 1
             crate::settings::config_file_warnings_in(&dir),
             vec![
                 unknown("extra.thing"),
+                unknown("notify.enabled"),
                 unknown("theme.alpha"),
                 unknown("theme.zeta")
             ],
@@ -1746,7 +1734,6 @@ x = 1
             ("dashboard.panels", "pulse, tasks"),
             ("dashboard.refresh", "auto"),
             ("dashboard.window", "week"),
-            ("notify.enabled", "false"),
             ("tokens.enabled", "false"),
             ("otlp.enabled", "false"),
             ("otlp.port", "4320"),
@@ -1773,6 +1760,7 @@ x = 1
         for kept in [
             "# top comment",
             "stray = 3",
+            "notify = { enabled = true }",
             "name = \"mono\"  # inline note",
             "# daemon comment",
             "port = 8081  # bookmarked",
@@ -1810,8 +1798,6 @@ enabled = "true"
 panels = "tasks,tasks"
 refresh = "sometimes"
 window = ["week"]
-[notify]
-enabled = 1.5
 [tokens]
 enabled = 1979-05-27
 [otlp]
@@ -1823,6 +1809,8 @@ port = "8080"
 idle_timeout = 99999
 [detail]
 time_format = 'ISO'
+[mcp]
+add_status = 1.5
 "#,
         )
         .unwrap();
@@ -1840,7 +1828,6 @@ time_format = 'ISO'
                 Some("\"sometimes\" is not one of auto, manual"),
             ),
             ("dashboard.window", "array", None),
-            ("notify.enabled", "float", None),
             ("tokens.enabled", "datetime", None),
             ("otlp.enabled", "table", None),
             ("otlp.port", "integer", None),
@@ -1851,6 +1838,7 @@ time_format = 'ISO'
                 "string",
                 Some("\"ISO\" is not one of iso, relative, both"),
             ),
+            ("mcp.add_status", "float", None),
         ];
         for (key, found, reason) in want {
             let s = find(key).unwrap();

@@ -4,7 +4,6 @@ dashboard.enabled     true                                  [2;38;2;76;86;106md
 dashboard.panels      tasks,projects,burndown,pulse,effort  [2;38;2;76;86;106mconfig.toml[0m
 dashboard.refresh     auto                                  [2;38;2;76;86;106mdefault[0m
 dashboard.window      week                                  [2;38;2;76;86;106mdefault[0m
-notify.enabled        false                                 [2;38;2;76;86;106mdefault[0m
 tokens.enabled        false                                 [2;38;2;76;86;106mdefault[0m
 otlp.enabled          false                                 [2;38;2;76;86;106mdefault[0m
 otlp.port             4318                                  [2;38;2;76;86;106mdefault[0m
