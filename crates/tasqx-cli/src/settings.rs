@@ -319,350 +319,8 @@ pub(crate) fn idle_timeout_from_minutes(value: &str) -> Option<Duration> {
 /// terminal's own palette from tasqx's, confirming where the value landed.
 pub(crate) fn run_theme(ctx: &Ctx, action: &ThemeAction) -> CmdOutcome {
     match action {
-        ThemeAction::List => {
-            use crate::columns::{self, Column};
-            use render::CurrentRail;
-
-            struct Row {
-                name: String,
-                user: bool,
-                broken: bool,
-            }
-            let mut rows: Vec<Row> = theme::BUILTINS
-                .iter()
-                .map(|name| Row {
-                    name: (*name).to_string(),
-                    user: false,
-                    broken: false,
-                })
-                .collect();
-            let mut user_block = Value::Null;
-            let dir = themes_dir();
-            if let Some(dir) = &dir {
-                let user = user_theme_names();
-                if !user.is_empty() {
-                    // Load-and-validate each file rather than merely listing
-                    // its stem (#193, completing D46): a `.toml` that cannot
-                    // be parsed used to be offered exactly like a working
-                    // theme, and the first place a theme author would learn
-                    // otherwise was `theme show` or `--theme`, both of which
-                    // silently substituted a different theme under the broken
-                    // name.
-                    let mut broken = Vec::new();
-                    for name in &user {
-                        let bad = theme::load_reporting(name, Some(dir))
-                            .file
-                            .rejection()
-                            .is_some();
-                        if bad {
-                            broken.push(name.clone());
-                        }
-                        rows.push(Row {
-                            name: name.clone(),
-                            user: true,
-                            broken: bad,
-                        });
-                    }
-                    user_block =
-                        json!({ "dir": dir.to_string_lossy(), "names": user, "broken": broken });
-                }
-            }
-
-            // A table since #346, on the house style's terms: the active theme
-            // is marked in the rail (rule 4) rather than by nine cells of
-            // `← active`, the header is a `table.label` rather than a
-            // `Built-in themes` painted as a title (rule 12), and FROM and
-            // STATUS are drawn only when some row has something to put in
-            // them (D51). The directory user themes come from is said once,
-            // under the table, rather than on every row that came from it.
-            // The LAST row of that name that loads: a user file named like a
-            // built-in is the one `theme::load` uses, and user rows come after
-            // the built-ins.
-            let active = rows
-                .iter()
-                .rposition(|r| r.name == ctx.theme.name && !r.broken);
-            let rail = CurrentRail::over([active.is_some()]);
-            let any_user = rows.iter().any(|r| r.user);
-            let any_broken = rows.iter().any(|r| r.broken);
-            let name_w = rows
-                .iter()
-                .map(|r| render::width(&r.name))
-                .max()
-                .unwrap_or(0)
-                .max(render::width("THEME"));
-            let from_w = if any_user {
-                render::width("built-in")
-            } else {
-                0
-            };
-            let status_w = if any_broken {
-                render::width("parse error")
-            } else {
-                0
-            };
-            let w = columns::fit(
-                &[
-                    Column::shrinks(name_w, name_w.min(12)),
-                    Column::drops(from_w, from_w),
-                    Column::drops(status_w, status_w),
-                ],
-                ctx.cols.saturating_sub(rail.width()),
-            );
-            let line = |cells: [(Option<&str>, &str); 3]| render::row_cells(ctx, &w, &cells);
-            let mut text = format!(
-                "{}{}\n",
-                rail.cell(ctx, false),
-                ctx.paint(
-                    "table.label",
-                    &line([(None, "THEME"), (None, "FROM"), (None, "STATUS")])
-                )
-            );
-            for (i, r) in rows.iter().enumerate() {
-                text.push_str(&rail.cell(ctx, active == Some(i)));
-                text.push_str(&line([
-                    (None, &r.name),
-                    (Some("muted"), if r.user { "user" } else { "built-in" }),
-                    (Some("danger"), if r.broken { "parse error" } else { "" }),
-                ]));
-                text.push('\n');
-            }
-            if let (true, Some(dir)) = (any_user, &dir) {
-                text.push('\n');
-                // A path is ONE word to the wrapper, and the wrapper never cuts
-                // a word — by contract, so that a long name keeps its meaning
-                // rather than being sliced mid-token. The path therefore took a
-                // line of its own and ran past the terminal whenever the config
-                // dir was deeper than the screen is wide, which is the DEFAULT
-                // on both Windows (`C:\Users\…\AppData\Local\…`) and macOS
-                // (`/var/folders/…`): the one wrap D120 fits every table to
-                // avoid. Cut from the FRONT, because the front is what every
-                // path on the machine has in common (`/home/<me>/.config`,
-                // `C:\Users\<me>\AppData\Roaming`) while the tail carries the
-                // config dir's own name — WHICH store's themes these are. Note
-                // that the leaf alone would not do it: that is `themes` for
-                // every user alive, and it is the parent directly above it that
-                // tells one of these apart from another. `--json` still carries
-                // the whole path under `user.dir`.
-                let from = render::tail_fit(&dir.to_string_lossy(), ctx.cols, ctx.caps.unicode);
-                text.push_str(&render::prose(
-                    ctx,
-                    Some("muted"),
-                    &format!("user themes are read from {from}"),
-                    "",
-                ));
-            }
-            Ok((
-                json!({ "active": ctx.theme.name, "builtin": theme::BUILTINS, "user": user_block }),
-                text,
-            ))
-        }
-        ThemeAction::Show { name } => {
-            // Preview the requested theme (or the active one) at current caps.
-            let preview = match name {
-                Some(n) => {
-                    let resolved = theme::resolve_name(None, None, Some(n));
-                    // `theme::load` falls back to the default for a name it does
-                    // not know. That is right on the render path — a bad theme
-                    // must never fail a task capture — and wrong here, where
-                    // showing the user a theme they did not ask for is the whole
-                    // failure: a typo'd `gruvbux` printed nord and exited 0, and
-                    // nothing distinguished it from a theme that looks like nord.
-                    // Validated AFTER resolving so a blank argument still means
-                    // "the default", and through the shared validator so this
-                    // cannot drift from `theme set` and `config set` the way an
-                    // inline copy already did once.
-                    validate_setting("theme.name", &resolved)?;
-                    // `validate_setting` only checks that a `themes/<name>.toml`
-                    // EXISTS, not that it loads — so a broken file passed this
-                    // gate and `theme::load` silently substituted the fallback
-                    // theme, still labelled `Theme: nord` (#193, completing
-                    // D46's "`theme show` treats it as fatal"). `load_reporting`
-                    // is what actually knows the difference; refuse the same way
-                    // an unknown NAME is refused three lines up, rather than
-                    // printing another theme's data under the name that was
-                    // asked for.
-                    let loaded = theme::load_reporting(&resolved, themes_dir().as_deref());
-                    if let Some(reason) = loaded.file.rejection() {
-                        return Err(ApiError::bad_request(format!(
-                            "theme {resolved:?} could not be loaded: {reason}"
-                        )));
-                    }
-                    Ctx::new(loaded.theme, ctx.caps).with_cols(ctx.cols)
-                }
-                None => Ctx::new(ctx.theme.clone(), ctx.caps).with_cols(ctx.cols),
-            };
-            use crate::columns::{self, Column};
-            let mut text = String::new();
-            text.push_str(&format!(
-                "{}\n\n",
-                preview.paint("header", &format!("Theme: {}", preview.theme.name))
-            ));
-            // One row per role, since #346: the role's name at the terminal's
-            // own colour, a sample painted in the role, the colour, and the
-            // emphasis in words. It printed `████ sample text` seventeen
-            // times, and under NO_COLOR and in `mono` every one of those was
-            // the same grey bar, so the preview said nothing on exactly the
-            // terminals where a theme author most needs to know what a role
-            // does. The hex and the words say it on every terminal. The name
-            // stays unpainted because painting it in its role made the faint
-            // roles (`muted`, `card.frame`) the hardest rows to read (rule 1).
-            //
-            // Fitted by `columns::fit` like every table (rule 2). Only STYLE
-            // can go: the name, the sample and the colour are the preview.
-            //
-            // The resolved role→colour map is built from the SAME `role_names`
-            // walk that prints the rows, so the two views of one theme cannot
-            // come to differ about which roles it defines.
-            const SAMPLE: &str = "sample";
-            const HEX: usize = 7;
-            let names = preview.theme.role_names();
-            let emphasis = |st: &theme::Style| {
-                [
-                    (st.bold, "bold"),
-                    (st.dim, "dim"),
-                    (st.underline, "underline"),
-                ]
-                .iter()
-                .filter(|(on, _)| *on)
-                .map(|(_, word)| *word)
-                .collect::<Vec<_>>()
-                .join(" ")
-            };
-            let role_w = names
-                .iter()
-                .map(|r| render::width(r))
-                .chain([render::width("urgency.ramp"), render::width("ROLE")])
-                .max()
-                .unwrap_or(0);
-            let style_w = names
-                .iter()
-                .map(|r| render::width(&emphasis(&preview.theme.role(r))))
-                .chain([render::width("STYLE")])
-                .max()
-                .unwrap_or(0);
-            // A column no row fills is not drawn (D51, one screen over): in
-            // `mono` no role has a colour, and COLOUR was seventeen rows of
-            // `-` where the emphasis beside it is the whole preview.
-            let hex_w = if names.iter().any(|r| preview.theme.role(r).fg.is_some()) {
-                HEX.max(render::width("COLOUR"))
-            } else {
-                0
-            };
-            let w = columns::fit(
-                &[
-                    Column::fixed(role_w),
-                    Column::fixed(render::width(SAMPLE)),
-                    Column::fixed(hex_w),
-                    Column::drops(style_w, style_w),
-                ],
-                preview.cols,
-            );
-            let line = |cells: [(Option<&str>, &str); 4]| render::row_cells(&preview, &w, &cells);
-            text.push_str(&preview.paint(
-                "table.label",
-                &line([
-                    (None, "ROLE"),
-                    (None, "SAMPLE"),
-                    (None, "COLOUR"),
-                    (None, "STYLE"),
-                ]),
-            ));
-            text.push('\n');
-            let mut roles = serde_json::Map::new();
-            for role in names {
-                let st = preview.theme.role(&role);
-                let colour = st.fg.map_or_else(|| "-".to_string(), |c| c.hex());
-                text.push_str(&line([
-                    (None, &role),
-                    (Some(&role), SAMPLE),
-                    (Some("muted"), &colour),
-                    (Some("muted"), &emphasis(&st)),
-                ]));
-                text.push('\n');
-                roles.insert(
-                    role.clone(),
-                    json!({
-                        "fg": st.fg.map(|c| c.hex()),
-                        "bold": st.bold, "dim": st.dim, "underline": st.underline,
-                    }),
-                );
-            }
-            // The urgency ramp as the table reads it: each band labelled with
-            // the urgency it starts at (D119), from the SAMPLE column on. A
-            // strip of blended samples previewed a gradient no screen draws.
-            // `mono` has no anchors and still has two bands, plain and bold.
-            let bands = preview.theme.ramp().len().max(2);
-            let starts: Vec<(f64, String)> = (0..bands)
-                .map(|i| {
-                    let t = i as f64 / (bands - 1) as f64;
-                    (t, format!("{:.0}", t * tasqx_core::urgency::DUE_WEIGHT))
-                })
-                .collect();
-            // A swatch only where the terminal draws the band's hue. Under
-            // NO_COLOR and in `mono` the three swatches were identical grey
-            // blocks; there the band starts carry the emphasis each band
-            // keeps (bold on top, D119(d)), which is what the gauge shows.
-            // Rule 6: where no glyph degrades honestly, draw nothing.
-            let hued = preview.caps.depth != theme::ColorDepth::None
-                && starts
-                    .iter()
-                    .any(|(t, _)| preview.theme.ramp_style(*t).fg.is_some());
-            // Block glyphs are Unicode; degrade the swatch to ASCII on the
-            // legacy path so `theme show | cat` never emits mojibake.
-            let swatch = if preview.caps.unicode { "█" } else { "#" }.repeat(3);
-            let strip: Vec<(usize, String)> = starts
-                .iter()
-                .map(|(t, from)| {
-                    let band = preview.theme.ramp_style(*t);
-                    if hued {
-                        (
-                            render::width(&swatch) + 1 + render::width(from),
-                            format!(
-                                "{} {}",
-                                band.paint(&swatch, &preview.caps),
-                                preview.paint("muted", from),
-                            ),
-                        )
-                    } else {
-                        (render::width(from), band.paint(from, &preview.caps))
-                    }
-                })
-                .collect();
-            let head = format!(
-                "{}{}",
-                render::cell(&preview, None, "urgency.ramp", w[0]),
-                " ".repeat(columns::GAP)
-            );
-            // Measured unpainted: the escapes are not cells.
-            let strip_w =
-                strip.iter().map(|(cells, _)| cells).sum::<usize>() + 2 * (strip.len() - 1);
-            let strip = strip
-                .into_iter()
-                .map(|(_, painted)| painted)
-                .collect::<Vec<_>>()
-                .join("  ");
-            // The note explains the preview and is not part of it, so it is
-            // the thing dropped when the line would otherwise wrap (rule 9).
-            let note = format!(
-                "({:.0} = as urgent as overdue)",
-                tasqx_core::urgency::DUE_WEIGHT
-            );
-            let fits = render::width(&head) + strip_w + 2 + render::width(&note) <= preview.cols;
-            text.push_str(&head);
-            text.push_str(&strip);
-            if fits {
-                text.push_str(&format!("  {}", preview.paint("muted", &note)));
-            }
-            text.push('\n');
-            Ok((
-                json!({
-                    "name": preview.theme.name,
-                    "roles": Value::Object(roles),
-                    "ramp": preview.theme.ramp().iter().map(|c| c.hex()).collect::<Vec<_>>(),
-                }),
-                text,
-            ))
-        }
+        ThemeAction::List => theme_list(ctx),
+        ThemeAction::Show { name } => theme_show(ctx, name.as_deref()),
         // Delegated, not reimplemented. `theme set X` and `config set theme.name X`
         // are two spellings of ONE write, and spelling them twice is exactly how
         // they came to disagree: validation lived in one and not the other, and
@@ -670,6 +328,358 @@ pub(crate) fn run_theme(ctx: &Ctx, action: &ThemeAction) -> CmdOutcome {
         // by construction rather than by two developers remembering.
         ThemeAction::Set { name } => set_setting("theme.name", name),
     }
+}
+
+fn theme_list(ctx: &Ctx) -> CmdOutcome {
+    use crate::columns::{self, Column};
+    use render::CurrentRail;
+
+    struct Row {
+        name: String,
+        user: bool,
+        broken: bool,
+    }
+    let mut rows: Vec<Row> = theme::BUILTINS
+        .iter()
+        .map(|name| Row {
+            name: (*name).to_string(),
+            user: false,
+            broken: false,
+        })
+        .collect();
+    let mut user_block = Value::Null;
+    let dir = themes_dir();
+    if let Some(dir) = &dir {
+        let user = user_theme_names();
+        if !user.is_empty() {
+            // Load-and-validate each file rather than merely listing
+            // its stem (#193, completing D46): a `.toml` that cannot
+            // be parsed used to be offered exactly like a working
+            // theme, and the first place a theme author would learn
+            // otherwise was `theme show` or `--theme`, both of which
+            // silently substituted a different theme under the broken
+            // name.
+            let mut broken = Vec::new();
+            for name in &user {
+                let bad = theme::load_reporting(name, Some(dir))
+                    .file
+                    .rejection()
+                    .is_some();
+                if bad {
+                    broken.push(name.clone());
+                }
+                rows.push(Row {
+                    name: name.clone(),
+                    user: true,
+                    broken: bad,
+                });
+            }
+            user_block = json!({ "dir": dir.to_string_lossy(), "names": user, "broken": broken });
+        }
+    }
+
+    // A table since #346, on the house style's terms: the active theme
+    // is marked in the rail (rule 4) rather than by nine cells of
+    // `← active`, the header is a `table.label` rather than a
+    // `Built-in themes` painted as a title (rule 12), and FROM and
+    // STATUS are drawn only when some row has something to put in
+    // them (D51). The directory user themes come from is said once,
+    // under the table, rather than on every row that came from it.
+    // The LAST row of that name that loads: a user file named like a
+    // built-in is the one `theme::load` uses, and user rows come after
+    // the built-ins.
+    let active = rows
+        .iter()
+        .rposition(|r| r.name == ctx.theme.name && !r.broken);
+    let rail = CurrentRail::over([active.is_some()]);
+    let any_user = rows.iter().any(|r| r.user);
+    let any_broken = rows.iter().any(|r| r.broken);
+    let name_w = rows
+        .iter()
+        .map(|r| render::width(&r.name))
+        .max()
+        .unwrap_or(0)
+        .max(render::width("THEME"));
+    let from_w = if any_user {
+        render::width("built-in")
+    } else {
+        0
+    };
+    let status_w = if any_broken {
+        render::width("parse error")
+    } else {
+        0
+    };
+    let w = columns::fit(
+        &[
+            Column::shrinks(name_w, name_w.min(12)),
+            Column::drops(from_w, from_w),
+            Column::drops(status_w, status_w),
+        ],
+        ctx.cols.saturating_sub(rail.width()),
+    );
+    let line = |cells: [(Option<&str>, &str); 3]| render::row_cells(ctx, &w, &cells);
+    let mut text = format!(
+        "{}{}\n",
+        rail.cell(ctx, false),
+        ctx.paint(
+            "table.label",
+            &line([(None, "THEME"), (None, "FROM"), (None, "STATUS")])
+        )
+    );
+    for (i, r) in rows.iter().enumerate() {
+        text.push_str(&rail.cell(ctx, active == Some(i)));
+        text.push_str(&line([
+            (None, &r.name),
+            (Some("muted"), if r.user { "user" } else { "built-in" }),
+            (Some("danger"), if r.broken { "parse error" } else { "" }),
+        ]));
+        text.push('\n');
+    }
+    if let (true, Some(dir)) = (any_user, &dir) {
+        text.push('\n');
+        // A path is ONE word to the wrapper, and the wrapper never cuts
+        // a word — by contract, so that a long name keeps its meaning
+        // rather than being sliced mid-token. The path therefore took a
+        // line of its own and ran past the terminal whenever the config
+        // dir was deeper than the screen is wide, which is the DEFAULT
+        // on both Windows (`C:\Users\…\AppData\Local\…`) and macOS
+        // (`/var/folders/…`): the one wrap D120 fits every table to
+        // avoid. Cut from the FRONT, because the front is what every
+        // path on the machine has in common (`/home/<me>/.config`,
+        // `C:\Users\<me>\AppData\Roaming`) while the tail carries the
+        // config dir's own name — WHICH store's themes these are. Note
+        // that the leaf alone would not do it: that is `themes` for
+        // every user alive, and it is the parent directly above it that
+        // tells one of these apart from another. `--json` still carries
+        // the whole path under `user.dir`.
+        let from = render::tail_fit(&dir.to_string_lossy(), ctx.cols, ctx.caps.unicode);
+        text.push_str(&render::prose(
+            ctx,
+            Some("muted"),
+            &format!("user themes are read from {from}"),
+            "",
+        ));
+    }
+    Ok((
+        json!({ "active": ctx.theme.name, "builtin": theme::BUILTINS, "user": user_block }),
+        text,
+    ))
+}
+
+fn theme_show(ctx: &Ctx, name: Option<&str>) -> CmdOutcome {
+    // Preview the requested theme (or the active one) at current caps.
+    let preview = theme_preview(ctx, name)?;
+    use crate::columns::{self, Column};
+    let mut text = String::new();
+    text.push_str(&format!(
+        "{}\n\n",
+        preview.paint("header", &format!("Theme: {}", preview.theme.name))
+    ));
+    // One row per role, since #346: the role's name at the terminal's
+    // own colour, a sample painted in the role, the colour, and the
+    // emphasis in words. It printed `████ sample text` seventeen
+    // times, and under NO_COLOR and in `mono` every one of those was
+    // the same grey bar, so the preview said nothing on exactly the
+    // terminals where a theme author most needs to know what a role
+    // does. The hex and the words say it on every terminal. The name
+    // stays unpainted because painting it in its role made the faint
+    // roles (`muted`, `card.frame`) the hardest rows to read (rule 1).
+    //
+    // Fitted by `columns::fit` like every table (rule 2). Only STYLE
+    // can go: the name, the sample and the colour are the preview.
+    //
+    // The resolved role→colour map is built from the SAME `role_names`
+    // walk that prints the rows, so the two views of one theme cannot
+    // come to differ about which roles it defines.
+    const SAMPLE: &str = "sample";
+    const HEX: usize = 7;
+    let names = preview.theme.role_names();
+    let emphasis = |st: &theme::Style| {
+        [
+            (st.bold, "bold"),
+            (st.dim, "dim"),
+            (st.underline, "underline"),
+        ]
+        .iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, word)| *word)
+        .collect::<Vec<_>>()
+        .join(" ")
+    };
+    let role_w = names
+        .iter()
+        .map(|r| render::width(r))
+        .chain([render::width("urgency.ramp"), render::width("ROLE")])
+        .max()
+        .unwrap_or(0);
+    let style_w = names
+        .iter()
+        .map(|r| render::width(&emphasis(&preview.theme.role(r))))
+        .chain([render::width("STYLE")])
+        .max()
+        .unwrap_or(0);
+    // A column no row fills is not drawn (D51, one screen over): in
+    // `mono` no role has a colour, and COLOUR was seventeen rows of
+    // `-` where the emphasis beside it is the whole preview.
+    let hex_w = if names.iter().any(|r| preview.theme.role(r).fg.is_some()) {
+        HEX.max(render::width("COLOUR"))
+    } else {
+        0
+    };
+    let w = columns::fit(
+        &[
+            Column::fixed(role_w),
+            Column::fixed(render::width(SAMPLE)),
+            Column::fixed(hex_w),
+            Column::drops(style_w, style_w),
+        ],
+        preview.cols,
+    );
+    let line = |cells: [(Option<&str>, &str); 4]| render::row_cells(&preview, &w, &cells);
+    text.push_str(&preview.paint(
+        "table.label",
+        &line([
+            (None, "ROLE"),
+            (None, "SAMPLE"),
+            (None, "COLOUR"),
+            (None, "STYLE"),
+        ]),
+    ));
+    text.push('\n');
+    let mut roles = serde_json::Map::new();
+    for role in names {
+        let st = preview.theme.role(&role);
+        let colour = st.fg.map_or_else(|| "-".to_string(), |c| c.hex());
+        text.push_str(&line([
+            (None, &role),
+            (Some(&role), SAMPLE),
+            (Some("muted"), &colour),
+            (Some("muted"), &emphasis(&st)),
+        ]));
+        text.push('\n');
+        roles.insert(
+            role.clone(),
+            json!({
+                "fg": st.fg.map(|c| c.hex()),
+                "bold": st.bold, "dim": st.dim, "underline": st.underline,
+            }),
+        );
+    }
+    theme_ramp_line(&preview, w[0], &mut text);
+    Ok((
+        json!({
+            "name": preview.theme.name,
+            "roles": Value::Object(roles),
+            "ramp": preview.theme.ramp().iter().map(|c| c.hex()).collect::<Vec<_>>(),
+        }),
+        text,
+    ))
+}
+
+fn theme_preview(ctx: &Ctx, name: Option<&str>) -> Result<Ctx, ApiError> {
+    Ok(match name {
+        Some(n) => {
+            let resolved = theme::resolve_name(None, None, Some(n));
+            // `theme::load` falls back to the default for a name it does
+            // not know. That is right on the render path — a bad theme
+            // must never fail a task capture — and wrong here, where
+            // showing the user a theme they did not ask for is the whole
+            // failure: a typo'd `gruvbux` printed nord and exited 0, and
+            // nothing distinguished it from a theme that looks like nord.
+            // Validated AFTER resolving so a blank argument still means
+            // "the default", and through the shared validator so this
+            // cannot drift from `theme set` and `config set` the way an
+            // inline copy already did once.
+            validate_setting("theme.name", &resolved)?;
+            // `validate_setting` only checks that a `themes/<name>.toml`
+            // EXISTS, not that it loads — so a broken file passed this
+            // gate and `theme::load` silently substituted the fallback
+            // theme, still labelled `Theme: nord` (#193, completing
+            // D46's "`theme show` treats it as fatal"). `load_reporting`
+            // is what actually knows the difference; refuse the same way
+            // an unknown NAME is refused three lines up, rather than
+            // printing another theme's data under the name that was
+            // asked for.
+            let loaded = theme::load_reporting(&resolved, themes_dir().as_deref());
+            if let Some(reason) = loaded.file.rejection() {
+                return Err(ApiError::bad_request(format!(
+                    "theme {resolved:?} could not be loaded: {reason}"
+                )));
+            }
+            Ctx::new(loaded.theme, ctx.caps).with_cols(ctx.cols)
+        }
+        None => Ctx::new(ctx.theme.clone(), ctx.caps).with_cols(ctx.cols),
+    })
+}
+
+fn theme_ramp_line(preview: &Ctx, label_w: usize, text: &mut String) {
+    // The urgency ramp as the table reads it: each band labelled with
+    // the urgency it starts at (D119), from the SAMPLE column on. A
+    // strip of blended samples previewed a gradient no screen draws.
+    // `mono` has no anchors and still has two bands, plain and bold.
+    let bands = preview.theme.ramp().len().max(2);
+    let starts: Vec<(f64, String)> = (0..bands)
+        .map(|i| {
+            let t = i as f64 / (bands - 1) as f64;
+            (t, format!("{:.0}", t * tasqx_core::urgency::DUE_WEIGHT))
+        })
+        .collect();
+    // A swatch only where the terminal draws the band's hue. Under
+    // NO_COLOR and in `mono` the three swatches were identical grey
+    // blocks; there the band starts carry the emphasis each band
+    // keeps (bold on top, D119(d)), which is what the gauge shows.
+    // Rule 6: where no glyph degrades honestly, draw nothing.
+    let hued = preview.caps.depth != theme::ColorDepth::None
+        && starts
+            .iter()
+            .any(|(t, _)| preview.theme.ramp_style(*t).fg.is_some());
+    // Block glyphs are Unicode; degrade the swatch to ASCII on the
+    // legacy path so `theme show | cat` never emits mojibake.
+    let swatch = if preview.caps.unicode { "█" } else { "#" }.repeat(3);
+    let strip: Vec<(usize, String)> = starts
+        .iter()
+        .map(|(t, from)| {
+            let band = preview.theme.ramp_style(*t);
+            if hued {
+                (
+                    render::width(&swatch) + 1 + render::width(from),
+                    format!(
+                        "{} {}",
+                        band.paint(&swatch, &preview.caps),
+                        preview.paint("muted", from),
+                    ),
+                )
+            } else {
+                (render::width(from), band.paint(from, &preview.caps))
+            }
+        })
+        .collect();
+    let head = format!(
+        "{}{}",
+        render::cell(preview, None, "urgency.ramp", label_w),
+        " ".repeat(columns::GAP)
+    );
+    // Measured unpainted: the escapes are not cells.
+    let strip_w = strip.iter().map(|(cells, _)| cells).sum::<usize>() + 2 * (strip.len() - 1);
+    let strip = strip
+        .into_iter()
+        .map(|(_, painted)| painted)
+        .collect::<Vec<_>>()
+        .join("  ");
+    // The note explains the preview and is not part of it, so it is
+    // the thing dropped when the line would otherwise wrap (rule 9).
+    let note = format!(
+        "({:.0} = as urgent as overdue)",
+        tasqx_core::urgency::DUE_WEIGHT
+    );
+    let fits = render::width(&head) + strip_w + 2 + render::width(&note) <= preview.cols;
+    text.push_str(&head);
+    text.push_str(&strip);
+    if fits {
+        text.push_str(&format!("  {}", preview.paint("muted", &note)));
+    }
+    text.push('\n');
 }
 
 /// Persist one setting and describe the write. The single implementation behind
