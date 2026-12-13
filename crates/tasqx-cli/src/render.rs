@@ -16,6 +16,8 @@ mod detail;
 pub use detail::*;
 mod echo;
 pub use echo::*;
+mod history;
+pub use history::*;
 mod memory;
 pub use memory::*;
 mod notes;

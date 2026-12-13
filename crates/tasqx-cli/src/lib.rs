@@ -1192,6 +1192,7 @@ fn execute(cli: Cli) -> Exit {
             verbs::run_triage(&mut backend, &ctx, r#ref, p)
         }
         Some(Command::Undo) => run_undo(&mut backend, &ctx),
+        Some(Command::History { r#ref, limit }) => run_history(&mut backend, &ctx, r#ref, limit),
         Some(Command::Annotate {
             r#ref,
             edit,

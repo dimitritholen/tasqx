@@ -174,6 +174,7 @@ fn cases(tmp: &str) -> Vec<(Case, Vec<String>)> {
         // preceding case has just written something undoable. It puts
         // `guardtag` back, which no later case reads.
         c("undo", &["undo"]),
+        c("history", &["history", "1"]),
         c("dep", &["dep", "1", "2"]),
         c("undep", &["undep", "1", "2"]),
         c("why", &["why", "1"]),
