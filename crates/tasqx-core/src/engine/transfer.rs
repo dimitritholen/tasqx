@@ -2670,7 +2670,7 @@ impl ImportState {
                         return Err(ApiError::bad_request(format!(
                             "store.import: link {lid}, metadata must be an object, but {} was \
                              given ({other})",
-                            crate::util::type_of(other)
+                            crate::params::type_of(other)
                         )))
                     }
                 };

@@ -355,7 +355,7 @@ impl Engine {
             return Err(ApiError::bad_request(format!(
                 "a node reference must be an integer or a string, but {} was given ({r}) — \
                  send a short id like 42, a uuid, or `<{}>:<id>`",
-                crate::util::type_of(r),
+                crate::params::type_of(r),
                 NodeType::accepted()
             )));
         };
@@ -493,7 +493,7 @@ impl Engine {
                 return Err(ApiError::bad_request(format!(
                     "`metadata` must be an object, but {} was given ({other}) — send {{ … }} or \
                      omit it",
-                    crate::util::type_of(other)
+                    crate::params::type_of(other)
                 )))
             }
         };

@@ -36,7 +36,8 @@
 //!  * [`http`]      — the HTTP/1.1 reader and writer the OTLP receiver and the board share.
 //!  * [`board`]     — the read-only browser kanban behind `tasqx board`: loopback, token, Origin, SSE.
 //!  * [`attribution`] — a task's window turned into a measured token spend (#17).
-//!  * [`util`]      — the shared time/JSON param readers (D17, D32).
+//!  * [`util`]      — the shared time and duration helpers (D17).
+//!  * [`params`]    — the typed JSON param readers (D32).
 //!  * [`exec`]      — run a child: JSON in, JSON out, a kill deadline, capped stdout.
 //!  * [`remote`]    — the storage-connector protocol and its runner (D198).
 //!
@@ -84,6 +85,7 @@ pub mod mcp;
 pub mod memory_doc;
 pub mod notify;
 pub mod otlp;
+pub mod params;
 pub mod recur;
 pub mod remind;
 pub mod remote;

@@ -56,6 +56,10 @@ use uuid::Uuid;
 use crate::datetime;
 use crate::error::ApiError;
 use crate::filter::{is_overdue, ClaimCtx, Filter, MatchCtx};
+use crate::params::{
+    opt_array, opt_bool, opt_i64, opt_str, opt_str_array, opt_str_nonempty, opt_u64, req_array,
+    req_i64, req_object, req_str, req_str_lookup, req_str_value, require_all,
+};
 use crate::recur;
 use crate::remind;
 use crate::storage::{
@@ -65,9 +69,7 @@ use crate::storage::{
 use crate::types::{effective_status, Entity, Priority, Status, Task};
 use crate::urgency;
 use crate::util::{
-    duration_secs, is_future_at, iso_duration, now, opt_array, opt_bool, opt_i64, opt_str,
-    opt_str_array, opt_str_nonempty, opt_u64, parse_ts, req_array, req_i64, req_object, req_str,
-    req_str_lookup, req_str_value, require_all, seconds_between, signed_iso_duration,
+    duration_secs, is_future_at, iso_duration, now, parse_ts, seconds_between, signed_iso_duration,
 };
 
 /// The config key holding the default project name (inherited by `task.add`).
@@ -1243,7 +1245,7 @@ fn import_shape<'a>(ctx: &str, label: &str, v: &'a Value) -> Result<&'a Value, A
     }
     Err(ApiError::bad_request(format!(
         "store.import: {ctx}{label} must be an object, but {} was given ({v})",
-        crate::util::type_of(v)
+        crate::params::type_of(v)
     )))
 }
 
