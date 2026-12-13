@@ -1779,7 +1779,7 @@ pub(crate) fn run_note(
             params["project"] = json!(p);
         }
         let result = be.call("note.add", &params)?;
-        let text = note_echo(ctx, "Noted", &result, true);
+        let text = note_echo(ctx, "Noted", &result, NoteLine::WithBody);
         return Ok((result, text));
     };
     let (result, text) = match action {
@@ -1795,17 +1795,17 @@ pub(crate) fn run_note(
                     "expected_rev": held["_rev"],
                 }),
             )?;
-            let text = note_echo(ctx, "Updated note", &result, true);
+            let text = note_echo(ctx, "Updated note", &result, NoteLine::WithBody);
             (result, text)
         }
         NoteAction::Archive { id } => {
             let result = be.call("note.update", &json!({ "id": id, "status": "archived" }))?;
-            let text = note_echo(ctx, "Archived note", &result, false);
+            let text = note_echo(ctx, "Archived note", &result, NoteLine::HeadOnly);
             (result, text)
         }
         NoteAction::Unarchive { id } => {
             let result = be.call("note.update", &json!({ "id": id, "status": "open" }))?;
-            let text = note_echo(ctx, "Unarchived note", &result, false);
+            let text = note_echo(ctx, "Unarchived note", &result, NoteLine::HeadOnly);
             (result, text)
         }
         NoteAction::Rm { id } => {
@@ -1813,7 +1813,7 @@ pub(crate) fn run_note(
             // and the echo says what is gone.
             let gone = be.call("note.get", &json!({ "id": id }))?;
             let result = be.call("note.remove", &json!({ "id": id }))?;
-            let head = note_echo(ctx, "Removed note", &result, false);
+            let head = note_echo(ctx, "Removed note", &result, NoteLine::HeadOnly);
             let head = head.trim_end();
             let plain = format!("Removed note #{}", result["short_id"]);
             let room = ctx.cols.saturating_sub(render::width(&plain) + 5);
@@ -1841,29 +1841,41 @@ pub(crate) fn run_note(
                     render::san(result["doc"]["title"].as_str().unwrap_or("?"))
                 )
             };
-            text.push_str(&note_echo(ctx, "Archived note", &result["note"], false));
+            text.push_str(&note_echo(
+                ctx,
+                "Archived note",
+                &result["note"],
+                NoteLine::HeadOnly,
+            ));
             (result, text)
         }
     };
     Ok((result, text))
 }
 
+/// Whether a note write's echo carries the note's first line.
+#[derive(Clone, Copy)]
+enum NoteLine {
+    WithBody,
+    HeadOnly,
+}
+
 /// A note write's echo: the verb, the note's number and, for a write that
 /// set the text, its first line, whole, so a URL in it stays copyable. The
 /// outcome carries the weight, as every write echo's does (D126).
-fn note_echo(ctx: &Ctx, verb: &str, note: &Value, with_body: bool) -> String {
+fn note_echo(ctx: &Ctx, verb: &str, note: &Value, line: NoteLine) -> String {
     let head = format!(
         "{} #{}",
         ctx.paint("card.strong", verb),
         note["short_id"].as_i64().unwrap_or(0)
     );
-    match with_body {
-        true => format!(
+    match line {
+        NoteLine::WithBody => format!(
             "{head}  {}  {}\n",
             ctx.mid(),
             render::san(render::note_first_line(note["body"].as_str().unwrap_or("")))
         ),
-        false => format!("{head}\n"),
+        NoteLine::HeadOnly => format!("{head}\n"),
     }
 }
 
