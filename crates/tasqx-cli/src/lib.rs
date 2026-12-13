@@ -76,8 +76,7 @@ use serde_json::{json, Value};
 
 use tasqx_core::markdown::{Borders, CardOpts, DetailOpts, TimeFormat};
 use tasqx_core::{
-    daemon, datetime, dispatch, handle_envelope, notify, ApiError, Engine, ErrorCode, McpServer,
-    Scope,
+    daemon, datetime, dispatch, handle_envelope, ApiError, Engine, ErrorCode, McpServer, Scope,
 };
 
 use command::{
@@ -2076,13 +2075,13 @@ mod tests {
     }
 
     /// The pointer is theme-specific. An unconditional append would satisfy the
-    /// test above while telling someone who toggled notifications to go look at
-    /// a colour swatch.
+    /// test above while telling someone who toggled token attribution to go look
+    /// at a colour swatch.
     #[test]
     fn config_edit_summary_says_nothing_about_themes_for_other_keys() {
-        let saved = vec![("notify.enabled".to_string(), "true".to_string())];
+        let saved = vec![("tokens.enabled".to_string(), "true".to_string())];
         let text = saved_summary(&saved);
-        assert_eq!(text, "notify.enabled = true\n");
+        assert_eq!(text, "tokens.enabled = true\n");
     }
 
     /// The no-op case still has to read as a no-op; folding the pointer in
@@ -2711,7 +2710,7 @@ mod tests {
     ///
     /// `effective_setting` runs for EVERY registered setting, and a first
     /// version handed each one to a validator that hard-coded `theme.name`. So
-    /// `notify.enabled = true` in config.toml was validated as a theme name,
+    /// a boolean `enabled = true` in config.toml was validated as a theme name,
     /// failed, and was discarded in favour of the default — the user's value
     /// silently dropped and reported as `default` by `config get`/`config list`.
     /// That is the silent-drop class (D27/D32/D35) reappearing inside the fix

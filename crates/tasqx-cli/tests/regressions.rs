@@ -284,7 +284,7 @@ fn config_list_still_reports_every_setting_despite_a_bad_line() {
     let s = String::from_utf8_lossy(&out.stdout);
     assert!(s.contains("theme.name"), "{s}");
     assert!(
-        s.contains("notify.enabled"),
+        s.contains("tokens.enabled"),
         "the other keys are still readable: {s}"
     );
     assert!(
@@ -607,16 +607,16 @@ fn saving_a_theme_points_at_theme_show() {
 fn saving_a_non_theme_setting_says_nothing_about_theme_show() {
     let dir = fresh_config_dir("pointer-other");
     let out = bin("pointer-other", &dir)
-        .args(["config", "set", "notify.enabled", "true"])
+        .args(["config", "set", "tokens.enabled", "true"])
         .output()
         .expect("run config set");
 
     assert!(out.status.success());
     let s = String::from_utf8_lossy(&out.stdout);
-    assert!(s.contains("notify.enabled = true"), "{s}");
+    assert!(s.contains("tokens.enabled = true"), "{s}");
     assert!(
         !s.contains("theme show"),
-        "notify.enabled has nothing to do with themes: {s}"
+        "tokens.enabled has nothing to do with themes: {s}"
     );
 }
 

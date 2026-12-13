@@ -43,14 +43,6 @@
     {
       "default": "false",
       "home": "config.toml",
-      "key": "notify.enabled",
-      "source": "default",
-      "summary": "Allow the daemon to raise native OS notifications for reminders.",
-      "value": "false"
-    },
-    {
-      "default": "false",
-      "home": "config.toml",
       "key": "tokens.enabled",
       "source": "default",
       "summary": "Allow the daemon to attribute AI token usage by parsing local tool transcripts (#17).",

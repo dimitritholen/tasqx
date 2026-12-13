@@ -37,14 +37,6 @@ pub(crate) fn run_daemon(socket_flag: Option<&str>, db: Option<&str>) {
         }
     }
 
-    // Quiet by default (DESIGN.md §9): reminders always emit their event + log
-    // line, but a native OS notification needs an explicit `[notify] enabled`
-    // opt-in. Without the `notify-os` feature compiled in, this is inert and the
-    // log backend is used regardless — the flag can never resurrect a backend
-    // that isn't in the binary.
-    let os_notify = config_is_enabled("notify.enabled");
-    let notifier = notify::default_notifier(os_notify);
-
     // #17: token attribution is opt-in (DESIGN §10). When enabled, the daemon
     // spawns a third background thread that parses AI tool transcripts to
     // attribute token usage to completed tasks. Off by default.
@@ -75,11 +67,11 @@ pub(crate) fn run_daemon(socket_flag: Option<&str>, db: Option<&str>) {
     // to print here, ahead of the bind, so a second daemon on a held address
     // announced `listening` and then contradicted itself (#250).
     let options = daemon::DaemonOptions {
-        notifier,
         tokens_enabled,
         otlp_port,
         idle_timeout,
         retired_marker,
+        ..Default::default()
     };
     match daemon::serve_with_options(engine, &socket, shutdown, options) {
         Ok(()) => eprintln!("tasqx daemon: stopped"),

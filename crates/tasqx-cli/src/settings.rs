@@ -41,7 +41,7 @@ use tasqx_core::remote;
 /// did not panic — so disabling the warning outright left the suite green.
 /// `key` is the setting being resolved, NOT a constant. Hard-coding
 /// `"theme.name"` here meant every OTHER setting was validated as a theme name,
-/// so `notify.enabled = true` failed that check and was silently replaced by its
+/// so a boolean `enabled = true` failed that check and was silently replaced by its
 /// default — the caller's value dropped, and `config get` reporting `default`.
 /// `validate_setting` answers `Ok` for a key with no closed value set, so
 /// passing the real key is also what keeps this correct as settings are added.
@@ -219,13 +219,13 @@ pub(crate) fn themes_dir() -> Option<PathBuf> {
         .map(|dirs| dirs.config_dir().join("themes"))
 }
 
-/// Whether a `Kind::Bool` setting — `notify.enabled` (DESIGN.md §9),
-/// `tokens.enabled` (#17), `otlp.enabled` (#18) — is on.
+/// Whether a `Kind::Bool` opt-in setting — `tokens.enabled` (#17),
+/// `otlp.enabled` (#18) — is on.
 ///
-/// All three are opt-in, so every failure mode — no config dir, no file,
+/// Both are opt-in, so every failure mode — no config dir, no file,
 /// malformed TOML, wrong type — lands on off, and a fresh install neither
-/// notifies, parses AI tool transcripts nor opens a local telemetry port until
-/// the user asks.
+/// parses AI tool transcripts nor opens a local telemetry port until the user
+/// asks.
 pub(crate) fn config_is_enabled(key: &str) -> bool {
     let s = config::find(key).unwrap_or_else(|| panic!("{key} is a registered setting"));
     let (v, _) = config::resolve(s, None, config::toml_value(None, s).as_deref());
@@ -792,7 +792,7 @@ pub(crate) fn file_value(s: &config::Setting) -> Result<Option<String>, ApiError
 /// One function, three callers (`theme set`, `config set`, `config edit`),
 /// because a pointer added to one write path and not the others is precisely
 /// how those three drifted apart over validation once already. `None` for every
-/// other key: `notify.enabled = true` has nothing to do with themes.
+/// other key: `tokens.enabled = true` has nothing to do with themes.
 pub(crate) fn theme_pointer(key: &str) -> Option<&'static str> {
     (key == "theme.name").then_some("See it with `tasqx theme show`.")
 }
