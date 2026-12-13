@@ -1003,7 +1003,7 @@ impl<'a> Page<'a> {
                     }
                     if why.is_empty() {
                         why.push(format!(
-                            "oldest ready task, open {}",
+                            "ready task, open {}",
                             age_text(secs(now, x.created))
                         ));
                     }
