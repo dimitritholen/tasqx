@@ -157,6 +157,8 @@ struct ToolSpec {
     idempotent: bool,
     /// What `prepare_args` does to this tool's arguments before dispatch.
     prep: Prep,
+    /// What `present` does to this tool's result after dispatch.
+    present: Present,
     description: &'static str,
     schema: LazyLock<Value>,
 }
@@ -196,6 +198,58 @@ impl Prep {
         pin_self_report: false,
         stamp_client: None,
     };
+}
+
+/// The per-tool result rewrites `present` performs, one field per rewrite,
+/// so every row of [`TOOL_SPECS`] states which of them it takes.
+struct Present {
+    /// Drop `rank` and `score` from the hits at this JSON pointer unless the
+    /// caller sent `include_rank: true`.
+    strip_rank_at: Option<&'static str>,
+    /// Add the [`RETRO`] block unless the caller sent `include_retro: false`.
+    retro: bool,
+    /// Lead with the completed task's card when the caller asked for
+    /// `view: "card"`.
+    closing_card: bool,
+    /// Answer with this rendered view instead of the JSON result.
+    render: Option<Render>,
+    /// Replace the echoed annotation `body` with `body_bytes` when the caller
+    /// sent `include_body: false`.
+    body_opt_out: bool,
+    /// Narrow each `docs` row to its four identifying keys unless the caller
+    /// sent `include_preview: true`.
+    narrow_docs: bool,
+    /// Add the session project's rulings titles to an `@working` page.
+    working_rulings: bool,
+    /// Add the rulings titles of the project the new task landed in.
+    created_rulings: bool,
+    /// Add the task's memory half unless the caller sent
+    /// `include_memory: false`.
+    start_memory: bool,
+}
+
+impl Present {
+    const NONE: Present = Present {
+        strip_rank_at: None,
+        retro: false,
+        closing_card: false,
+        render: None,
+        body_opt_out: false,
+        narrow_docs: false,
+        working_rulings: false,
+        created_rulings: false,
+        start_memory: false,
+    };
+}
+
+/// Which rendered view a tool answers with.
+enum Render {
+    /// `markdown::task_brief` or its card, fitted by `fit_brief_to_budget`.
+    Brief,
+    /// `markdown::task_next`, with no budget bisection.
+    Next,
+    /// `markdown::task_detail` or its card, fitted by `fit_to_budget`.
+    Detail,
 }
 
 /// Whose `_rev` an omitted `expected_rev` is pinned to.
@@ -780,6 +834,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep { list_page: Some(ListPage::Tasks), ..Prep::NONE },
+        present: Present { working_rulings: true, ..Present::NONE },
         description: "List tasks matching a filter-DSL query — the CLI's grammar, e.g. \
             \"project:work status:pending +api due.before:tomorrow\". Paged: the response \
             carries `count`, `total` and `next_offset`, null once nothing is left. Rows \
@@ -848,6 +903,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep { annotation_page: true, body_cap: Some(ANNOTATION_BODY_CAP), ..Prep::NONE },
+        present: Present { render: Some(Render::Detail), ..Present::NONE },
         description: "Get one task's full detail: fields, tags, annotations, \
             dependencies. Annotations come back in pages counted from the newest, oldest \
             first within a page — the response carries `annotations_total`, and \
@@ -908,6 +964,11 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep { annotation_page: true, body_cap: Some(ANNOTATION_BODY_CAP), ..Prep::NONE },
+        present: Present {
+            strip_rank_at: Some("/memory/hits"),
+            render: Some(Render::Brief),
+            ..Present::NONE
+        },
         description: "Everything you need before starting one task, in ONE call (D136): \
             the task, the tasks it depends on with what each of THEM concluded, what it \
             blocks, and memory found under a query tasqx derives from the task's title, \
@@ -973,6 +1034,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present { render: Some(Render::Next), ..Present::NONE },
         description: "The ONE task to work on now (D213): the most urgent unblocked task, \
             as `tasqx next` picks it, with the first paragraph of its opening note. With \
             `resume: true` it also lists the active tasks (and who holds each clock) and \
@@ -1010,6 +1072,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Aggregate report grouped by project, status or priority. Pure read.",
         schema: LazyLock::new(|| json!({
             "type": "object",
@@ -1058,6 +1121,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "How the work went rather than what it cost: rework, estimate \
             calibration, token cost, unannotated completions, started-then-cancelled \
             work, `forced` (overrode blockers), `unbriefed`. \
@@ -1101,6 +1165,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "List projects. By default excludes archived projects.",
         schema: LazyLock::new(|| json!({
             "type": "object",
@@ -1118,6 +1183,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep { session_workdir: true, ..Prep::NONE },
+        present: Present { strip_rank_at: Some("/hits"), ..Present::NONE },
         description: "Search memory — imported docs and task annotations — by meaning and \
             words, fused (D196); each hit's `via` says which matched. Words match by STEM; \
             a hit with only some of them says `partial: true` and makes `relaxed: true` \
@@ -1188,6 +1254,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep { list_page: Some(ListPage::Docs), ..Prep::NONE },
+        present: Present { narrow_docs: true, ..Present::NONE },
         description: "Browse memory docs without a query, which `tasqx_search_memory` \
             needs. Newest-modified first, paged like `tasqx_list_tasks`. A row is `id`, `title`, `source` and `modified`, \
             enough to RECOGNISE a doc; `include_preview: true` adds the rest, and \
@@ -1239,6 +1306,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep { session_workdir: true, ..Prep::NONE },
+        present: Present::NONE,
         description: "Read one knowledge doc whole, by the `id` a search hit carries — \
             `tasqx_search_memory` returns only an excerpt. An annotation id is refused, \
             naming the task to read it from instead.",
@@ -1260,6 +1328,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: false,
         prep: Prep { add_status: true, stamp_client: Some("client"), ..Prep::NONE },
+        present: Present { created_rulings: true, ..Present::NONE },
         description: "Create a task. Returns short_id, urgency and status — `backlog` \
             while `scheduled` or `wait` is in the future, outside `@working`; `triage` for \
             a proposal (D238) — plus the stored title, due, tags and resolved `scheduled`, \
@@ -1345,6 +1414,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: false,
         prep: Prep { pin_rev: Some(RevPin::Task), ..Prep::NONE },
+        present: Present::NONE,
         description: "Change fields on a task via a `set` map. Returns `{short_id, _rev, \
             set}`, where `set` echoes the RESOLVED value stored for each field named. \
             Optimistic concurrency is ON: when `expected_rev` is omitted this server pins \
@@ -1373,6 +1443,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: false,
         prep: Prep { stamp_client: Some("client"), ..Prep::NONE },
+        present: Present { retro: true, closing_card: true, ..Present::NONE },
         description: "Mark a task done. Returns any tasks its completion newly unblocked. \
             Report what this task cost via the *_tokens params, or `total_tokens` alone when \
             you only know one number (D167): a transcript measurement wins when tasqx finds \
@@ -1464,6 +1535,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: false,
         prep: Prep::NONE,
+        present: Present::NONE,
         // D114 narrows D67's UNEXPOSED_METHODS placement of task.cancel:
         // task_modify status:cancelled already reached this, but its
         // schema names no status enum, so the reachable path was
@@ -1490,6 +1562,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: false,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Settle a task in triage (D238): `accept` makes it pending, \
             `decline` cancels it with an optional `reason` note, `duplicate` cancels it, \
             moves its notes to `of` and links the two. A task not in triage is a conflict.",
@@ -1520,6 +1593,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: false,
         prep: Prep::NONE,
+        present: Present::NONE,
         // The inverse of the two closes an agent can reach: `task.done` has
         // its own tool and cancellation goes through `task.modify
         // status:cancelled` (§7). Both were reachable and neither could be
@@ -1540,6 +1614,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: false,
         prep: Prep { stamp_client: Some("client"), ..Prep::NONE },
+        present: Present { start_memory: true, ..Present::NONE },
         description: "Start the timer on a task, moving it to active. The correlation \
             params land on the start event for token attribution.",
         schema: LazyLock::new(|| with_correlation(json!({
@@ -1576,6 +1651,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: false,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Lease a task so parallel agents skip it and cannot start, stop or \
             close it (D236). Claim again to renew. The default holder is this connection, \
             and a restarted server is a NEW holder locked out of its old claims: if you may \
@@ -1602,6 +1678,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: false,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Give up your claim (D236).",
         schema: LazyLock::new(|| json!({
             "type": "object",
@@ -1624,6 +1701,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Stop the timer on a task. Returns `interval` (the duration just \
             closed) and `tracked` (the task's running total, matching `tasqx_get_task`).",
         schema: LazyLock::new(|| json!({
@@ -1644,6 +1722,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: false,
         prep: Prep::NONE,
+        present: Present::NONE,
         description:
             "Correct tracked time by a signed `delta` (`-2h25m`, `+30m`); any status. \
             `tasqx undo` reverts it.",
@@ -1664,6 +1743,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Add one or more tags to a task. Tags are stored lowercase; one containing whitespace is refused. Returns the resulting tag set.",
         schema: LazyLock::new(|| json!({
             "type": "object",
@@ -1681,6 +1761,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Remove one or more tags from a task. Returns the resulting tag set. \
             A tag the task does not carry is `not_found` and removes NONE of the tags \
             named — all or nothing, so a typo can never answer ok.",
@@ -1702,6 +1783,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: false,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Add an acceptance criterion to a task — one thing that must be true \
             for it to count as done (D138). tasqx NEVER RUNS a check: it is a claim you \
             mark later with evidence, not a command.",
@@ -1721,6 +1803,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Mark one acceptance criterion passed or failed, with the evidence \
             for it. `failed` is a normal outcome worth recording. Evidence is stored \
             verbatim and never interpreted.",
@@ -1753,6 +1836,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Drop an acceptance criterion that turned out to be the wrong thing \
             to ask. Use `tasqx_set_check` with `failed` when the criterion was right and \
             the work did not meet it; deleting it would hide the finding.",
@@ -1773,6 +1857,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: false,
         prep: Prep::NONE,
+        present: Present { body_opt_out: true, ..Present::NONE },
         description: "Attach a timestamped note to a task. The body is stored verbatim, \
             newlines and markdown included, so long-form context lives here. The response \
             echoes the body back as proof of that, or `{id, created, body_bytes}` under \
@@ -1803,6 +1888,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: false,
         prep: Prep { pin_self_report: true, stamp_client: Some("tool"), ..Prep::NONE },
+        present: Present::NONE,
         description: "Record token spend on a task after the fact, e.g. a count that arrived \
             after completion (D167). Send the split counts, or `total_tokens` alone when only \
             one number is known — never both. Stored as a self-report at confidence \
@@ -1832,6 +1918,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present::NONE,
         // D113. Stated for the same reason `tasqx_remove_memory`'s
         // description states its own permanence: it is the one property of
         // this tool a caller cannot learn by trying.
@@ -1861,6 +1948,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: true,
         prep: Prep { pin_rev: Some(RevPin::Task), ..Prep::NONE },
+        present: Present::NONE,
         description: "Correct one annotation's body in place, by id, id prefix or position (D165, D211): id, timestamp \
             and position are kept, and search stops finding the old text. `tasqx undo` \
             covers it. An omitted `expected_rev` pins the task's current `_rev`, as on \
@@ -1887,6 +1975,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: false,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Move one annotation to another task (D211): id, body and timestamp \
             are kept and search follows. For a note written on the wrong task. `tasqx \
             undo` puts it back. The same task is `conflict`; a missing one `not_found`.",
@@ -1914,6 +2003,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Make one task depend on another: `ref` is blocked until \
             `depends_on` is done or cancelled, and a `ref` already closed is never \
             blocked. Returns the dependency list and blocked state. A cycle is a conflict.",
@@ -1937,6 +2027,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Cut a dependency edge: `ref` stops waiting on `depends_on`. Returns \
             the remaining dependency list and blocked state.",
         schema: LazyLock::new(|| json!({
@@ -1959,6 +2050,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: false,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Store a knowledge document in memory: patterns, documentation, \
             decisions worth finding again. The body is stored verbatim (markdown fine) \
             and becomes searchable through tasqx_search_memory. `similar` lists up to \
@@ -1986,6 +2078,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: false,
         prep: Prep { pin_rev: Some(RevPin::Doc("memory.get")), ..Prep::NONE },
+        present: Present::NONE,
         description: "Correct a memory doc in place — title, body, source and/or project \
             — by id. Prefer it over a second `tasqx_add_memory`: a correction written as \
             a new doc leaves the stale one polluting search rankings, and \
@@ -2020,6 +2113,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present::NONE,
         // The permanence is stated because it is the one property of this
         // tool a caller cannot learn by trying: every other write reachable
         // through this server is either revertible or restatable, so an
@@ -2052,6 +2146,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: false,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Capture a quick note: an idea, a URL to read later, a throwaway \
             line. Not a task and not memory, so it stays out of `@working`, reports and \
             `tasqx_search_memory` until `tasqx_promote_note` files it (D241).",
@@ -2075,6 +2170,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
             body_cap: Some(NOTE_LIST_BODY_CAP),
             ..Prep::NONE
         },
+        present: Present::NONE,
         description: "List notes, newest first, paged like `tasqx_list_tasks`. A \
             body over `max_body_bytes` is cut and marked `body_truncated`; \
             `tasqx_get_note` reads it whole. Never write a cut body back. `query` is a case-insensitive substring, not \
@@ -2103,6 +2199,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep { body_cap: Some(ANNOTATION_BODY_CAP), ..Prep::NONE },
+        present: Present::NONE,
         description: "Read one note. A body over `max_body_bytes` is cut and marked \
             `body_truncated` with its real `body_bytes`; raise the cap to that to read \
             every byte (D148, D241).",
@@ -2122,6 +2219,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: false,
         prep: Prep { pin_rev: Some(RevPin::Doc("note.get")), refuse_cut_body: true, ..Prep::NONE },
+        present: Present::NONE,
         description: "Change a note's body, project or status; `status: archived` \
             archives it and `open` brings it back. A body that is a prefix of the stored \
             one, as a `body_truncated` row is, is a `conflict`. An omitted `expected_rev` pins the \
@@ -2145,6 +2243,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Delete a note for good. Permanent: `tasqx undo` does not cover \
             notes (D241). Archive it with `tasqx_update_note` to keep it.",
         schema: LazyLock::new(|| json!({
@@ -2162,6 +2261,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: true,
         idempotent: false,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "File a note as a task or a memory doc in one transaction, then \
             archive it with `promoted_to` naming what it became. The title is `title` or \
             the body's first line; a task gets the full body as a note when it says more. \
@@ -2184,6 +2284,7 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         destructive: false,
         idempotent: true,
         prep: Prep::NONE,
+        present: Present::NONE,
         description: "Create a project. Returns its id and name. It does NOT become the \
             default project — MCP exposes no `project.use` (D22) — so pass `project` \
             explicitly on every `tasqx_add_task` that should land here.",
@@ -3337,13 +3438,8 @@ impl<'e> McpServer<'e> {
                 // Keyed on the method, so the default of `false` for the
                 // sixteen tools that do not advertise the argument can never
                 // reach a result that has nothing to do with memory.
-                if !prepared.include_rank {
-                    let hits = match spec.method {
-                        "memory.search" => result.get_mut("hits"),
-                        "task.brief" => result.pointer_mut("/memory/hits"),
-                        _ => None,
-                    };
-                    if let Some(hits) = hits.and_then(Value::as_array_mut) {
+                if let (false, Some(at)) = (prepared.include_rank, spec.present.strip_rank_at) {
+                    if let Some(hits) = result.pointer_mut(at).and_then(Value::as_array_mut) {
                         for hit in hits {
                             if let Some(obj) = hit.as_object_mut() {
                                 // D196: `score` is the same number, negated.
@@ -3373,10 +3469,10 @@ impl<'e> McpServer<'e> {
                 // D222: the retrospective, on every completion. A read-scope
                 // connection never gets here (the write gate above refuses the
                 // tool), so the block is write-scope only by construction.
-                if spec.method == "task.done" && prepared.include_retro {
+                if spec.present.retro && prepared.include_retro {
                     result["retro"] = json!(RETRO);
                 }
-                if spec.method == "task.done" && prepared.view == View::Card {
+                if spec.present.closing_card && prepared.view == View::Card {
                     let card_opts = self.card_opts(crate::clock::now());
                     let read = json!({
                         "ref": result["short_id"],
@@ -3401,7 +3497,7 @@ impl<'e> McpServer<'e> {
                 // tool name to match the `task.modify`/`task.start` checks
                 // above; exactly one tool maps to `task.get`, so this is the
                 // same set either way.
-                if spec.method == "task.brief" {
+                if let Some(Render::Brief) = spec.present.render {
                     let now = crate::clock::now();
                     let opts = crate::markdown::DetailOpts {
                         time: self.time_format,
@@ -3430,7 +3526,7 @@ impl<'e> McpServer<'e> {
                 // D213: small by construction (one summary, at most five
                 // 200-character notes and the active tasks), so no budget
                 // bisection; the view leads and the JSON follows on request.
-                if spec.method == "task.next" {
+                if let Some(Render::Next) = spec.present.render {
                     let opts = crate::markdown::DetailOpts {
                         time: self.time_format,
                         now: crate::clock::now(),
@@ -3442,7 +3538,7 @@ impl<'e> McpServer<'e> {
                         tool_ok_text(&view)
                     };
                 }
-                if spec.method == "task.get" {
+                if let Some(Render::Detail) = spec.present.render {
                     // Stamped HERE, never inside the renderer: that is what
                     // keeps `task_detail` and `task_card` pure and their golden
                     // tests stable.
@@ -3483,7 +3579,7 @@ impl<'e> McpServer<'e> {
                 // returns the full ANNOTATION shape D56 froze, and a caller of
                 // `tasqx api` always gets it whole; only this transport's OWN
                 // presentation of it is rewritten, on request.
-                if spec.method == "annotation.add" && !prepared.include_body {
+                if spec.present.body_opt_out && !prepared.include_body {
                     if let Some(body_len) = result["annotation"]["body"].as_str().map(str::len) {
                         if let Some(obj) = result["annotation"].as_object_mut() {
                             obj.remove("body");
@@ -3518,7 +3614,7 @@ impl<'e> McpServer<'e> {
                 // changes with the data is one a caller has to probe. A doc is
                 // read whole with `tasqx_get_memory`, which is what the tool
                 // description says to do.
-                if spec.method == "memory.list" && !prepared.include_preview {
+                if spec.present.narrow_docs && !prepared.include_preview {
                     if let Some(rows) = result.get_mut("docs").and_then(Value::as_array_mut) {
                         for row in rows {
                             if let Some(obj) = row.as_object_mut() {
@@ -3540,7 +3636,7 @@ impl<'e> McpServer<'e> {
                 // rulings section already answers for. Before the budget
                 // below, like the two narrowings above, so an oversized page
                 // spends this addendum's bytes on the same bisection.
-                if spec.method == "task.list"
+                if spec.present.working_rulings
                     && prepared
                         .args
                         .get("filter")
@@ -3567,7 +3663,7 @@ impl<'e> McpServer<'e> {
                 // scoped to the project it actually landed in (`task.add`'s
                 // own `project` field, D21) rather than the session's —
                 // a task can be filed under a project the session is not in.
-                if spec.method == "task.add" {
+                if spec.present.created_rulings {
                     let titles = self.rulings_titles(result["project"].as_str());
                     if !titles.is_empty() {
                         result["rulings"] = json!(titles);
@@ -3581,7 +3677,7 @@ impl<'e> McpServer<'e> {
                 // proved possible) is silently omitted rather than failing a
                 // completed start, the same degradation D153's card read
                 // uses.
-                if spec.method == "task.start" && prepared.include_memory {
+                if spec.present.start_memory && prepared.include_memory {
                     if let Ok(mut memory) = self
                         .engine
                         .task_start_memory(&prepared.args, Some(START_MEMORY_LIMIT))
