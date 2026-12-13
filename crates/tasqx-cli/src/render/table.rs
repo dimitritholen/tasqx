@@ -158,9 +158,6 @@ impl TaskCols {
     ) -> TaskCols {
         let meter_w = if unicode { Self::METER } else { 0 };
         let max_of = |f: fn(&TaskRow) -> &str| rows.iter().map(|r| width(f(r))).max().unwrap_or(0);
-        // A column is as wide as its widest cell OR its own header, whichever
-        // asks for more — a label that does not fit its column is the same
-        // misalignment one row up.
         let sized = |content: usize, label: &str| {
             if content == 0 {
                 0
@@ -169,9 +166,6 @@ impl TaskCols {
             }
         };
 
-        // The marker column's content isn't measured through `f: fn(&TaskRow)
-        // -> &str` like the others (it lives behind an `Option`), so it gets
-        // its own max rather than going through `max_of`.
         let marker_content = rows
             .iter()
             .filter_map(|r| r.marker.as_ref())
@@ -180,22 +174,12 @@ impl TaskCols {
             .unwrap_or(0);
 
         let mut c = TaskCols {
-            // Droppable like `DUE` and for the same reason (D51): a store with
-            // nothing blocked and no timer running would otherwise indent
-            // every row by two cells to hold a column that can never say
-            // anything.
             rail: if rows.iter().any(|r| r.rail.is_some()) {
                 Self::RAIL
             } else {
                 0
             },
-            // The id column keeps a floor of 4 rather than sizing to its digits:
-            // ids grow monotonically, and a table that shifted left by a cell
-            // the day the store passed #999 would look like the bug this
-            // function fixes.
             id: max_of(|r| &r.sid).max(4),
-            // `r.urg` is the number alone; the cell it is measured for also
-            // holds the priority letter and the gauge in front of it.
             urg: (max_of(|r| &r.urg) + Self::PRIO + meter_w).max(width("URG")),
             title: sized(max_of(|r| &r.title), "TASK").max(width("TASK")),
             marker: sized(marker_content, "STATUS"),
@@ -208,21 +192,6 @@ impl TaskCols {
         c.project = c.project.min(Self::MAX_PROJECT);
         c.tags = c.tags.min(Self::MAX_TAGS);
 
-        // The shrink and drop passes are `columns::fit`'s, which is where they
-        // live for every table (#352). They were found HERE, on a real store:
-        // "shrink the least important column first" cut PROJECT and TAGS to
-        // their floors while a 68-cell TASK column sat untouched, so cells come
-        // off whichever column is widest, and ties go right, so TASK, the
-        // leftmost of these, is cut last. Among the rest, a tie cuts STATUS,
-        // then TAGS, then PROJECT, and DUE last: a date cut to `due 2026-0…`
-        // says nothing, while a project or tag cut by the same cell still
-        // identifies itself. At every floor and still over,
-        // columns drop from the right: TAGS, DUE, PROJECT, then STATUS. STATUS
-        // goes last because on a store where some row is not open work, that
-        // fact is the reason to open the table at all. The rail is never
-        // dropped. It costs two cells, it carries the two facts a reader most
-        // needs off a narrow terminal (what is running, what is stuck), and
-        // there is no smaller version of it to fall back to.
         let w = columns::fit(
             &[
                 Column::fixed(c.head()),
@@ -343,10 +312,6 @@ pub(crate) fn num_line(
 /// The header line for a fitted table. `when_label` must be the same string the
 /// widths were fitted with — see [`TaskCols::fit`].
 pub(crate) fn header_line(c: &TaskCols, when_label: &str) -> String {
-    // The rail has no label — a two-cell column cannot hold one, and the two
-    // glyphs it draws are the kind a reader learns once. It is prefixed to the
-    // id cell rather than joined as a column of its own, so `join_cells` does
-    // not put a GAP between the glyph and the number it belongs to.
     let mut head = vec![
         format!("{}{}", " ".repeat(c.rail), rpad("ID", c.id)),
         rpad("URG", c.urg),
@@ -382,9 +347,6 @@ pub(crate) fn row_line_at(ctx: &Ctx, c: &TaskCols, r: &TaskRow, on_cursor: bool)
         "L" => "priority.L",
         _ => "muted",
     };
-    // The number is padded to whatever the cell has left once the priority
-    // letter, the gauge and their spaces are taken out, so `H ▄▄▄▄ 17.9` and
-    // `L ▁▁▁▁  1.8` end on the same cell and the column reads as one number.
     let meter_w = if ctx.caps.unicode { TaskCols::METER } else { 0 };
     let gauge = if ctx.caps.unicode {
         let (bar, track) = urgency_meter(r.ramp);
@@ -433,8 +395,6 @@ pub(crate) fn row_line_at(ctx: &Ctx, c: &TaskCols, r: &TaskRow, on_cursor: bool)
         line.push(cell(ctx, Some("project"), &r.project, c.project));
     }
     if c.due > 0 {
-        // Painted or bare, the cell went through the SAME fit, so the
-        // overdue branch cannot drift out of width from the ordinary one.
         let role = if r.overdue { Some("overdue") } else { None };
         line.push(cell(ctx, role, &r.due, c.due));
     }
@@ -468,10 +428,6 @@ pub(crate) fn rail_marker(t: &Value, unicode: bool) -> Option<(&'static str, &'s
         return Some(("danger", if unicode { "⊘" } else { "B" }));
     }
     if s(t, "status") == "active" {
-        // `*`, not `>`. Without Unicode `>` is the CURSOR — `pick` and the
-        // dashboard both reserve it for the row the reader is on — and a state
-        // marker that draws as the cursor is two meanings on one glyph, on the
-        // exact terminal that has no colour left to tell them apart.
         return Some(("timer.active", if unicode { "▶" } else { "*" }));
     }
     None
@@ -492,8 +448,6 @@ pub(crate) fn rail_marker(t: &Value, unicode: bool) -> Option<(&'static str, &'s
 /// [`TaskCols::fit`] sizes it to zero when every row answers `None`.
 pub(crate) fn status_marker(t: &Value) -> Option<(&'static str, String)> {
     if status_is_unrecognized(t) {
-        // `status` already carries the raw text here (`Task::status_text`),
-        // so there is nothing to look up — just show what the store holds.
         return Some(("warn", s(t, "status")));
     }
     let status = s(t, "status");
@@ -524,10 +478,6 @@ pub(crate) fn urgency_meter(ramp: f64) -> (String, String) {
     /// The remainder glyphs, all SHORTER than the `▄` a full cell draws.
     const PART: [char; 3] = ['▂', '▃', '▄'];
     const CELLS: usize = 4;
-    // Floored, not rounded (D119). A full gauge claims "as urgent as an overdue
-    // task", and rounding drew 11.5 full while the ramp, which bands by
-    // flooring, still painted it `warn`. The bar and its colour then disagreed
-    // about the one threshold both exist to show.
     let steps = (ramp.clamp(0.0, 1.0) * (CELLS * PART.len()) as f64).floor() as usize;
     let full = (steps / PART.len()).min(CELLS);
     let rest = steps % PART.len();
@@ -536,8 +486,6 @@ pub(crate) fn urgency_meter(ramp: f64) -> (String, String) {
     if full < CELLS && rest > 0 {
         bar.push(PART[rest - 1]);
     }
-    // `▁` rather than a space: an empty gauge reads as a track waiting to fill,
-    // and a gap in the middle of a column of bars reads as a rendering fault.
     let track = "▁".repeat(CELLS - bar.chars().count());
     (bar, track)
 }
@@ -716,22 +664,12 @@ pub(crate) fn task_row(t: &Value, now: Timestamp, unicode: bool) -> TaskRow {
             .to_string(),
         title: s(t, "title"),
         project: s(t, "project"),
-        // Unparseable falls back to itself, the policy `field_ts` already
-        // states and `markdown::fmt_instant` already follows: a stamp this
-        // build cannot read is still a stamp the reader may recognize, and
-        // printing nothing would hide a field the store plainly holds.
         due: match field_ts(t, "due") {
             Some(d) => due_cell(d, now),
             None => s(t, "due"),
         },
         overdue: field_ts(t, "due").is_some_and(|d| overdue_at(d, now))
             && status_is_open(&s(t, "status")),
-        // #228.16: rendered bare (`cardtag`), the one filter spelling that
-        // is not the tag filter (`tasqx list cardtag` matches TITLES, D210) is
-        // exactly the text this table just printed. `+tag` is what `modify`'s
-        // echo already renders and the only spelling `list`'s own filter
-        // grammar accepts, so the table matches it rather than adding a third
-        // spelling of the same tag.
         tags: t
             .get("tags")
             .and_then(Value::as_array)
@@ -825,11 +763,8 @@ pub(crate) fn table_summary(ctx: &Ctx, sum: &Summary) -> String {
         now,
         day_grouped,
     } = *sum;
-    // Collected as (role, plain text) and painted at the END: the line has to
-    // be MEASURED before it is emitted, and an SGR escape is not a cell.
     let mut parts: Vec<(&str, String)> = vec![(
         "card.strong",
-        // #1126: a page the engine cut says "100 of 192 tasks", not "100".
         if total > count {
             format!("{count} of {}", plural_tasks(total))
         } else {
@@ -845,10 +780,6 @@ pub(crate) fn table_summary(ctx: &Ctx, sum: &Summary) -> String {
         parts.push(("overdue", format!("{overdue} overdue")));
     }
 
-    // "Due today" is the rest of THIS day, so a row already past its deadline
-    // is late rather than upcoming and is counted once, above. `due_cell`
-    // spells both of them `today …`, which is the point: the cell says which
-    // day, and this line says which side of now.
     let today = now.to_zoned(TimeZone::UTC).date();
     let due_today = tasks
         .iter()
@@ -860,17 +791,10 @@ pub(crate) fn table_summary(ctx: &Ctx, sum: &Summary) -> String {
             })
         })
         .count();
-    // An agenda prints its own `Today · Thu 10 Sep` heading with the rows
-    // under it, so the count is already on the screen in a form that also says
-    // WHICH rows. Printing it again beside the heading that made it redundant
-    // is the kind of line a reader learns to skip.
     if due_today > 0 && !day_grouped {
         parts.push(("warn", format!("{due_today} due today")));
     }
 
-    // Named by id, not counted. There is normally one timer, and "1 running"
-    // makes the reader run a second command to learn which — the question the
-    // line exists to answer.
     let running: Vec<String> = tasks
         .iter()
         .filter(|t| s(t, "status") == "active")
@@ -882,8 +806,6 @@ pub(crate) fn table_summary(ctx: &Ctx, sum: &Summary) -> String {
         })
         .collect();
     if !running.is_empty() {
-        // The rail glyph leads, so the `*` down the left edge is explained
-        // here rather than left as a mark with no key (#1124).
         let glyph = if ctx.caps.unicode { "▶" } else { "*" };
         parts.push((
             "timer.active",
@@ -981,12 +903,6 @@ pub fn task_table_filtered(
         .and_then(Value::as_array)
         .unwrap_or(&empty);
     if tasks.is_empty() {
-        // #229 item 1: matches `report`'s phrasing for the same situation —
-        // an empty result set from a read verb — rather than the CLI naming
-        // the same outcome two different ways depending which verb answered.
-        // A genuinely empty store gets the onboarding hint regardless of
-        // whether a filter was named; a filter that matched nothing on a
-        // non-empty store gets to see the filter it excluded everything with.
         return if store_is_empty(result) {
             onboarding_hint(ctx)
         } else {
@@ -1009,9 +925,6 @@ pub fn task_table_filtered(
         .and_then(Value::as_i64)
         .unwrap_or(tasks.len() as i64);
 
-    // Summary, blank, header — three lines of chrome where the
-    // header/rule/rule/trailer shape cost four, so `serve::watch_repaint`'s
-    // row budget gains one.
     let mut out = String::new();
     let total = result.get("total").and_then(Value::as_i64).unwrap_or(count);
     let total = if cut_at(result).is_some() {
@@ -1041,9 +954,6 @@ pub fn task_table_filtered(
         out.push('\n');
     }
 
-    // Set off by a blank line. These are sentences carrying a command to
-    // paste, not more rows, and the table no longer has a closing rule to end
-    // it — without the gap the first note reads as a row whose columns broke.
     let notes = store_health_notes(tasks);
     if !notes.is_empty() {
         out.push('\n');
@@ -1074,10 +984,6 @@ pub fn task_table_filtered(
 pub(crate) fn store_health_notes(tasks: &[Value]) -> Vec<String> {
     let mut notes = Vec::new();
 
-    // The STATUS marker (D86) can be dropped by TaskCols::fit under a narrow
-    // terminal or the piped fixed width, so a row the store could not read
-    // back cleanly can still sit in the default view indistinguishable from
-    // ordinary open work — the invisible-field failure this project keeps rebuilding.
     let broken: Vec<String> = tasks
         .iter()
         .filter(|t| status_is_unrecognized(t))
@@ -1090,10 +996,6 @@ pub(crate) fn store_health_notes(tasks: &[Value]) -> Vec<String> {
         })
         .collect();
     if !broken.is_empty() {
-        // Names the offending values and the way out. It is deliberately not
-        // "run tasqx modify": status is not freely settable (§10 routes every
-        // transition through start/stop/done), and the correct value is the
-        // user's call, not ours — export, edit that one field, import.
         notes.push(format!(
             "unrecognized status in the store: {} — `tasqx export` still works; \
              fix the status there and `tasqx import` it back",
@@ -1101,21 +1003,6 @@ pub(crate) fn store_health_notes(tasks: &[Value]) -> Vec<String> {
         ));
     }
 
-    // The same failure shape one field over, and the worse one: a blank title
-    // renders as an EMPTY cell, so the row is not merely unlabelled in the
-    // default view — it is invisible in it. D36 closed every door that could
-    // write one, but a store predating D36 can already hold one, and then its
-    // `tasqx export` is a document that fails its own `tasqx import`, which
-    // costs the user the escape hatch D28 relies on.
-    //
-    // Detection rather than repair, deliberately: D28 allows repair-on-open
-    // only where the correct value is KNOWABLE (D23's stale `default_project`
-    // could only be cleared), and nothing here knows what the title was meant
-    // to say. Guessing would overwrite the user's bytes with no undo.
-    //
-    // `modify` is named as the way out, unlike the status note above, because a
-    // title IS freely settable — there is no reason to route the user through
-    // export/edit/import for a field one command can fix.
     let blank: Vec<String> = tasks
         .iter()
         .filter(|t| s(t, "title").trim().is_empty())
@@ -1173,8 +1060,6 @@ pub(crate) fn truncate(s: &str, max: usize, unicode: bool) -> String {
     if width(s) <= max {
         return s.to_string();
     }
-    // `…` is one cell, `...` is three; reserve the room either way so the
-    // ellipsis lands INSIDE the budget instead of blowing it by its own width.
     let ellipsis = if unicode { "…" } else { "..." };
     let (head, _) = unicode_truncate::UnicodeTruncateStr::unicode_truncate(
         s,

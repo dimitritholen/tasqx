@@ -148,17 +148,10 @@ const VERBS: [(&str, &str, &str); 59] = [
     (
         "memory",
         "—",
-        // The suffix list is read as `memory.<suffix>` by the API reference's
-        // verb map (#647), so `import` belongs in it: `tasqx memory import` is
-        // the ONLY way to reach `memory.import`, and leaving it out printed
-        // "no verb reaches this method" under the one method whose documented
-        // use is a command line.
         "memory.search + get/add/remove/list/update + memory.import + memory.refresh",
     ),
     ("note", "—", "note.add + get/update/remove/promote"),
     ("notes", "—", "note.list"),
-    // `token.add` spelled whole, not as a `/add` suffix: its object is the
-    // singular `token`, and a suffix would expand against `tokens`.
     ("tokens", "—", "tokens.recompute + token.add"),
     ("export", "—", "store.export"),
     ("import", "—", "store.import"),
@@ -1075,8 +1068,6 @@ static PAGES: LazyLock<Vec<Page>> = LazyLock::new(|| {
                 });
             }
         }
-        // The object pages are titled from their own table (#648), so there is
-        // no second list of their ids to keep beside it.
         for o in obj_ref::OBJECTS.iter().filter(|_| sec.id == "objects") {
             out.push(Page {
                 id: o.id.to_string(),
@@ -1099,9 +1090,6 @@ static PAGES: LazyLock<Vec<Page>> = LazyLock::new(|| {
 
 /// Render the whole guide as one self-contained HTML string.
 pub fn generate() -> String {
-    // Table ids (`next_table_id`) are unique per call, not globally — reset
-    // so two `generate()` calls in one test process don't disagree with
-    // themselves.
     TABLE_SEQ.with(|c| c.set(0));
     let mut body = String::new();
 
@@ -1110,9 +1098,6 @@ pub fn generate() -> String {
     body.push_str(&nav());
     body.push_str("<main>");
 
-    // Emitted in PAGES order, which is sidebar order: with no hash in the URL
-    // the document is one long page and that order is the only reading order
-    // there is.
     for pg in PAGES.iter() {
         if let Some(md) = markdown::PAGES.iter().find(|m| m.id == pg.id) {
             body.push_str(&page_markdown(md));
@@ -1145,10 +1130,6 @@ pub fn generate() -> String {
     )
 }
 
-// ============================================================================
-// Chrome
-// ============================================================================
-
 /// The top bar: the drawer toggle, the brand and the version.
 ///
 /// Light or dark is the reader's system preference (`prefers-color-scheme` in
@@ -1176,7 +1157,6 @@ fn nav() -> String {
     for sec in SECTIONS {
         let mut links = String::new();
         for pg in PAGES.iter().filter(|p| p.section == sec.id) {
-            // `label` is a literal above and already entity-safe; ids are literals too.
             links.push_str(&format!(
                 "<a href=\"#{id}\" data-page=\"{id}\">{label}</a>",
                 id = pg.id,
@@ -1205,10 +1185,6 @@ fn nav() -> String {
          </nav>"
     )
 }
-
-// ============================================================================
-// Generated blocks — what a markdown page cannot hold as text
-// ============================================================================
 
 /// The block a `<!-- generated: NAME -->` comment in a markdown page stands
 /// for, or `None` for a name nobody builds (the page's renderer panics).
@@ -1247,8 +1223,6 @@ fn generated(name: &str) -> Option<String> {
                     ]
                 })
                 .collect();
-            // A fixed table id: markdown pages are rendered once per process,
-            // outside any one `generate` call's `tbl-<n>` count.
             table_with_id(
                 "settings",
                 &["Setting", "Home", "Default", "What it does"],
@@ -1297,10 +1271,6 @@ const ARCH_SVG: &str = r##"<figure class="arch"><figcaption class="scrollhint">S
 </g>
 </svg></figure>"##;
 
-// ============================================================================
-// Reference pages — generated, each by its own module
-// ============================================================================
-
 /// The Commands page: the CLI reference, one section per verb.
 ///
 /// The body lives in [`cli_ref`], which derives every section from
@@ -1324,10 +1294,6 @@ fn page_mcp() -> String {
 fn page_api() -> String {
     api_ref::page()
 }
-
-// ============================================================================
-// Small HTML builders — every caller-supplied string goes through `esc`
-// ============================================================================
 
 /// Open a page section, titled from its [`PAGES`] row.
 ///
@@ -1446,8 +1412,6 @@ fn snippet(cmd: &str, output: &str) -> String {
 fn capabilities_snippet() -> String {
     let mut caps = tasqx_core::capabilities();
     caps["default_project"] = serde_json::Value::String("work.tasqx".into());
-    // D74: like `default_project`, `store` belongs to the reader's machine —
-    // the page shows a plausible one rather than this build's.
     caps["store"] = serde_json::Value::String("~/.local/share/tasqx/tasks.db".into());
     serde_json::to_string(&serde_json::json!({
         "tasqx": "1",
@@ -1491,10 +1455,6 @@ fn table_with_id(tid: &str, headers: &[&str], rows: &[Vec<String>]) -> String {
     let mut b = String::new();
     for row in rows {
         b.push_str("<tr>");
-        // `data-label` is the column header a cell shows under 60rem, where a
-        // row stacks into a card; `headers` is the same pairing for
-        // assistive tech, which the stacked breakpoint keeps `thead` visible
-        // to (PR #61 review) rather than `display: none`.
         for (i, cell) in row.iter().enumerate() {
             let label = headers.get(i).copied().unwrap_or_default();
             let hid = header_ids.get(i).map(String::as_str).unwrap_or_default();
@@ -1505,7 +1465,6 @@ fn table_with_id(tid: &str, headers: &[&str], rows: &[Vec<String>]) -> String {
         }
         b.push_str("</tr>");
     }
-    // The wrapper is what scrolls, so a wide table never scrolls the page.
     format!(
         "<div class=\"tw\"><table class=\"grid\"><thead><tr>{h}</tr></thead><tbody>{b}</tbody></table></div>"
     )
@@ -1528,10 +1487,6 @@ fn next_table_id() -> String {
 thread_local! {
     static TABLE_SEQ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
-
-// ============================================================================
-// Reference building blocks — the two-column template, tabs, params, terminal
-// ============================================================================
 
 /// The site's one slug: an ASCII letter or digit lowercased, anything else a
 /// `-` of its own.
@@ -1659,10 +1614,6 @@ fn param_table(section: &str, rows: &[Param]) -> String {
             ),
             None => String::new(),
         };
-        // `dt`/`dd` inside a `<div>` is a valid group in a `<dl>` (the div
-        // carries the id, target highlight and border; the list gives a
-        // screen reader "term, definition" instead of an anonymous pair of
-        // divs — PR #61 review).
         out.push_str(&format!(
             "<div class=\"param\" id=\"{section}-{slug}\" data-param=\"{name}\">\
                <dt class=\"param-h\"><code class=\"pname\">{name}</code>\
@@ -1725,9 +1676,6 @@ fn split_flag(cell: &str) -> (String, String) {
 /// on its own in a code column, next to the prose describing it. `html_inner`
 /// is trusted markup; callers pass [`esc`]aped terminal text.
 fn term_block(html_inner: &str) -> String {
-    // The button rides in a strip above the text, the same shape [`snippet`]
-    // uses, rather than floating over the first line: a long line scrolling
-    // under a translucent button is unreadable exactly where it matters.
     format!(
         "<div class=\"termbox\"><div class=\"snip-h\">\
            <button class=\"copy\" type=\"button\">Copy</button></div>\
@@ -1777,10 +1725,6 @@ fn captured(name: &str) -> String {
     });
     crate::ansi_html::render(screen)
 }
-
-// ============================================================================
-// Inline CSS — light/dark, responsive, wide content scrolls in its own box
-// ============================================================================
 
 /// The light palette, and the default one: `:root` carries it, so a browser
 /// with no colour preference and a document with no stored theme still gets a
@@ -2088,10 +2032,6 @@ footer { max-width: 78rem; margin: 0 auto; padding: 1.5rem 1.5rem 3rem;
 "##;
 
 fn css() -> String {
-    // A system-font stack: no web font can be requested, so none can be missing.
-    //
-    // Two palettes: `:root` is light, and the media query is the reader's
-    // system preference.
     let mut s = String::new();
     s.push_str(":root {\n");
     s.push_str(LIGHT_VARS);
@@ -2099,9 +2039,6 @@ fn css() -> String {
     s.push_str(DARK_VARS);
     s.push_str("}\n}\n");
     s.push_str(RULES);
-    // The sidebar marks the page on screen: the one the hash is in, or the
-    // first one when it is in none. One selector per page, because CSS cannot
-    // compare a link's `data-page` to the id of whatever is targeted.
     let first = &PAGES[0].id;
     let mut on: Vec<String> = vec![format!(
         "body:not(:has(main :target)) nav a[data-page=\"{first}\"]"
@@ -2117,8 +2054,6 @@ fn css() -> String {
         " {\n  background: var(--hover); border-left-color: var(--accent);\n  \
          color: var(--accent); font-weight: 600; }\n",
     );
-    // The JSON blocks the API reference renders carry their own four colours
-    // and a height cap; they live beside the code that emits the spans (#647).
     s.push_str(api_ref::CSS);
     s
 }
@@ -2156,10 +2091,6 @@ pub(crate) fn screen_page(name: &str) -> Option<String> {
         crate::ansi_html::render(screen),
     ))
 }
-
-// ============================================================================
-// Inline JS — search, tabs, copy buttons, the drawer; no framework, no fetch
-// ============================================================================
 
 /// Not the page switch: that is the stylesheet's `:target`, so a page, a deep
 /// link and the back button work with the script off or broken. Navigation

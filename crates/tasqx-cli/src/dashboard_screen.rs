@@ -125,10 +125,6 @@ pub(crate) fn dashboard_enabled_in(
 ) -> bool {
     let s = config::find("dashboard.enabled").expect("dashboard.enabled is registered");
     let (v, _) = config::resolve_with(s, None, file, env);
-    // The env layer arrives verbatim — `resolve` does not coerce it — so the
-    // three spellings a shell user reaches for are matched here rather than
-    // leaving `TASQX_DASHBOARD=0` reading as "on". The file layer is already
-    // normalised to `true`/`false` by `coerce`.
     !matches!(v.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no")
 }
 
@@ -150,10 +146,6 @@ pub(crate) fn dashboard_panels() -> Vec<tui::dashboard::model::PanelId> {
 /// rather than the CLI inventing a second policy for the same string.
 pub(crate) fn parse_panel_list(v: &str) -> Vec<tui::dashboard::model::PanelId> {
     use tui::dashboard::model::PanelId;
-    // Deduplicated, in first-mention order. Five of D80's retired names now
-    // resolve to the same panel, so a config saying `now,next,due` would
-    // otherwise place TASKS three times — and a panel placed twice is a column
-    // drawn twice over the same rows.
     let mut out: Vec<PanelId> = Vec::new();
     for name in v.split(',') {
         if let Some(id) = PanelId::from_slug(name.trim()) {
@@ -204,9 +196,6 @@ pub(crate) fn dashboard_data(
     use jiff::ToSpan;
     const EVENT_LIMIT: usize = 100_000;
 
-    // `task.list` answers one page (100 rows) when no `limit` is named, and the
-    // header counts and every panel are drawn from these rows, so walk the
-    // pages: a store past one page opened on "5 open · 0 active" (#1112).
     let tasks = crate::pick_screen::candidates_in_pages(
         be,
         "",
@@ -223,8 +212,6 @@ pub(crate) fn dashboard_data(
             ]
         }),
     )?;
-    // Archived projects still hold tasks and still get a summary group, so
-    // hiding them here would leave that group unjoinable.
     let projects = be.call("project.list", &json!({ "include_archived": true }))?;
     let from = today.saturating_sub((days as i64 + 1).days());
     let events = be.call(
@@ -264,11 +251,6 @@ pub(crate) fn run_dashboard(be: &mut Backend, ctx: &Ctx) -> Result<Option<String
     use ratatui::crossterm::event::{self, Event};
     use tui::dashboard::{Action, App};
 
-    // One instant per data fetch, `today` DERIVED from it — never a second
-    // clock read beside it, and never captured once for the process: a session
-    // left open across UTC midnight kept bucketing DUE against yesterday
-    // (OVERDUE/TODAY wrong until restart) while `now` moved on without it.
-    // Each refresh below re-derives the pair the same way.
     let now = crate::clock::now();
     let today = now.to_zoned(jiff::tz::TimeZone::UTC).date();
     let days = dashboard_window_days();
@@ -279,55 +261,55 @@ pub(crate) fn run_dashboard(be: &mut Backend, ctx: &Ctx) -> Result<Option<String
         dashboard_auto_refresh(),
     );
 
-    // OUTER loop: the screen comes back after the picker.
-    //
-    // `p` used to hand the terminal back and let `run_pick`'s result become the
-    // command's result — so backing out of the picker exited the whole process
-    // (with the `not_found` that leaving was until D128), and choosing a task
-    // started it and then quit.
-    // Neither is what a key on a read-only overview should do. `pick` opens its
-    // own `with_terminal`, so the dashboard's has to be closed first and
-    // reopened after; D58 asks for one session with a `Screen` enum, which is
-    // the remaining half of this work and would remove the flicker.
     let mut picked: Option<String> = None;
     loop {
-        // What the user asked for on the way out, if anything. `Refresh` never
-        // reaches here — it is served inside the loop, because a refresh that
-        // tore the screen down and rebuilt it would flicker on every `r` and on
-        // every tick of auto-refresh.
         let mut want: Option<Action> = None;
         let mut failed: Option<ApiError> = None;
-        tui::with_terminal(|term| {
-            loop {
-                let mut placed = Vec::new();
-                let mut has_slot = false;
-                // Whether the LAST draw could lay panels out at all. `render`
-                // draws the "too small" sentence instead of a blank frame when
-                // it cannot (#201), but the state machine is never told the
-                // terminal's size — this is what lets the check below answer
-                // the same question without teaching `App` about pixels.
-                let mut fits = true;
-                term.draw(|f| {
-                    tui::dashboard::render(&app, &ctx.theme, &ctx.caps, f);
-                    match app.screen(f.area().width, f.area().height) {
-                        Some(s) => {
-                            placed = s.panels.iter().map(|p| p.id).collect();
-                            has_slot = s.has_slot();
-                        }
-                        None => fits = false,
+        tui::with_terminal(|term| loop {
+            let mut placed = Vec::new();
+            let mut has_slot = false;
+            let mut fits = true;
+            term.draw(|f| {
+                tui::dashboard::render(&app, &ctx.theme, &ctx.caps, f);
+                match app.screen(f.area().width, f.area().height) {
+                    Some(s) => {
+                        placed = s.panels.iter().map(|p| p.id).collect();
+                        has_slot = s.has_slot();
                     }
-                })?;
-                // The state machine is told what was drawn, as data — that is what
-                // keeps Tab from stopping on a panel this size cannot show.
-                app.observe(&placed, has_slot);
+                    None => fits = false,
+                }
+            })?;
+            app.observe(&placed, has_slot);
 
-                // With auto-refresh on, wait at most one tick for a key and then
-                // re-read; otherwise block until the user does something. Polling
-                // rather than a background thread keeps this loop the only thing
-                // that touches the terminal, which is the invariant that lets the
-                // existing panic hook and `Restore` guard stay sufficient.
-                if app.auto_refresh() && !event::poll(std::time::Duration::from_secs(REFRESH_TICK))?
-                {
+            if app.auto_refresh() && !event::poll(std::time::Duration::from_secs(REFRESH_TICK))? {
+                let now = crate::clock::now();
+                let today = now.to_zoned(jiff::tz::TimeZone::UTC).date();
+                match dashboard_data(be, app.window_days(), now, today) {
+                    Ok(data) => app.replace(data),
+                    Err(e) => {
+                        failed = Some(e);
+                        return Ok(());
+                    }
+                }
+                continue;
+            }
+            let Event::Key(key) = event::read()? else {
+                continue;
+            };
+            if !fits {
+                let press = key.kind == event::KeyEventKind::Press;
+                let quits = press
+                    && (matches!(key.code, event::KeyCode::Char('q') | event::KeyCode::Esc)
+                        || (key.code == event::KeyCode::Char('c')
+                            && key.modifiers.contains(event::KeyModifiers::CONTROL)));
+                if quits {
+                    return Ok(());
+                }
+                continue;
+            }
+            match app.on_key(key) {
+                Some(Action::Quit) => return Ok(()),
+                Some(Action::Refresh) => {
                     let now = crate::clock::now();
                     let today = now.to_zoned(jiff::tz::TimeZone::UTC).date();
                     match dashboard_data(be, app.window_days(), now, today) {
@@ -337,81 +319,27 @@ pub(crate) fn run_dashboard(be: &mut Backend, ctx: &Ctx) -> Result<Option<String
                             return Ok(());
                         }
                     }
-                    continue;
                 }
-                // Resize and paste just redraw; only keys are decisions.
-                let Event::Key(key) = event::read()? else {
-                    continue;
-                };
-                // #201: below the floor the frame carries only the "too
-                // small" sentence, so `?` or `⏎` would open an overlay
-                // nobody can see — and a `q` meant to leave would then close
-                // that invisible overlay instead of the program, which is
-                // indistinguishable from a hang. `q`/`esc`/`ctrl-c` are the
-                // only keys this state answers to, matched here rather than
-                // through `app.on_key` so a modal `App` was already holding
-                // open cannot swallow the one key that gets out.
-                if !fits {
-                    let press = key.kind == event::KeyEventKind::Press;
-                    let quits = press
-                        && (matches!(key.code, event::KeyCode::Char('q') | event::KeyCode::Esc)
-                            || (key.code == event::KeyCode::Char('c')
-                                && key.modifiers.contains(event::KeyModifiers::CONTROL)));
-                    if quits {
+                Some(Action::Detail(id)) => match be.call("task.get", &json!({ "ref": id })) {
+                    Ok(v) => match tui::dashboard::model::TaskDetail::from_json(&v) {
+                        Some(card) => app.show_detail(card),
+                        None => {
+                            app.say(format!("#{id} came back in a shape this build cannot read"))
+                        }
+                    },
+                    Err(e) if e.code == tasqx_core::ErrorCode::NotFound => {
+                        app.say(format!("#{id} is gone — r to refresh"));
+                    }
+                    Err(e) => {
+                        failed = Some(e);
                         return Ok(());
                     }
-                    continue;
+                },
+                Some(a) => {
+                    want = Some(a);
+                    return Ok(());
                 }
-                match app.on_key(key) {
-                    Some(Action::Quit) => return Ok(()),
-                    Some(Action::Refresh) => {
-                        // A read that fails mid-session ends the session rather
-                        // than redrawing stale numbers under a live-looking screen.
-                        // The error is carried out and reported on the normal
-                        // terminal, because a message printed here is wiped by the
-                        // restore that follows it.
-                        let now = crate::clock::now();
-                        let today = now.to_zoned(jiff::tz::TimeZone::UTC).date();
-                        match dashboard_data(be, app.window_days(), now, today) {
-                            Ok(data) => app.replace(data),
-                            Err(e) => {
-                                failed = Some(e);
-                                return Ok(());
-                            }
-                        }
-                    }
-                    Some(Action::Detail(id)) => {
-                        // Served HERE, beside `Refresh`, and not carried out
-                        // through `want`: everything that reaches the outer
-                        // loop leaves this screen, so a missing arm would make
-                        // `⏎` quit the dashboard.
-                        match be.call("task.get", &json!({ "ref": id })) {
-                            Ok(v) => match tui::dashboard::model::TaskDetail::from_json(&v) {
-                                Some(card) => app.show_detail(card),
-                                None => app.say(format!(
-                                    "#{id} came back in a shape this build cannot read"
-                                )),
-                            },
-                            // A row can be gone by the time the key arrives —
-                            // auto-refresh redraws every five seconds and
-                            // another terminal can finish the task in between.
-                            // Expected, so it is a line in the footer; anything
-                            // else ends the session as `Refresh` does.
-                            Err(e) if e.code == tasqx_core::ErrorCode::NotFound => {
-                                app.say(format!("#{id} is gone — r to refresh"));
-                            }
-                            Err(e) => {
-                                failed = Some(e);
-                                return Ok(());
-                            }
-                        }
-                    }
-                    Some(a) => {
-                        want = Some(a);
-                        return Ok(());
-                    }
-                    None => {}
-                }
+                None => {}
             }
         })
         .map_err(|e| ApiError::internal(format!("terminal error: {e}")))?;
@@ -420,7 +348,6 @@ pub(crate) fn run_dashboard(be: &mut Backend, ctx: &Ctx) -> Result<Option<String
             return Err(e);
         }
         match want {
-            // `l` is the one key that means "leave", so it does.
             Some(Action::List(scope)) => {
                 return run_list(
                     be,
@@ -436,8 +363,6 @@ pub(crate) fn run_dashboard(be: &mut Backend, ctx: &Ctx) -> Result<Option<String
                 if let Some(said) = after_pick(run_pick(be, ctx, &scope, None), &mut picked)? {
                     app.say(said);
                 }
-                // Whatever happened, the screen shows it: a started task turns
-                // up in NOW, and a cancelled pick redraws unchanged.
                 let now = crate::clock::now();
                 app.replace(dashboard_data(
                     be,
@@ -452,7 +377,6 @@ pub(crate) fn run_dashboard(be: &mut Backend, ctx: &Ctx) -> Result<Option<String
                 {
                     app.say(said);
                 }
-                // A promote there is a task here.
                 let now = crate::clock::now();
                 app.replace(dashboard_data(
                     be,
@@ -461,7 +385,6 @@ pub(crate) fn run_dashboard(be: &mut Backend, ctx: &Ctx) -> Result<Option<String
                     now.to_zoned(jiff::tz::TimeZone::UTC).date(),
                 )?);
             }
-            // Quit, or nothing left to do.
             _ => return Ok(picked),
         }
     }
@@ -482,36 +405,10 @@ pub(crate) fn after_pick(
     picked: &mut Option<String>,
 ) -> Result<Option<String>, ApiError> {
     match outcome {
-        // Backing out of the picker leaves nothing behind. Since D128 that is
-        // an ordinary `Ok` rather than a `not_found`, so this arm has to come
-        // first — without it the empty render below turns `picked` into
-        // `Some("")`, and the dashboard prints a blank line into the
-        // scrollback of a user who pressed `q`.
-        //
-        // The test is `short_id`, NOT D128's `started`, because the two answer
-        // different questions. `started` is "did this invocation open a timer",
-        // and it is false on an idempotent re-start (D105) — but the reader
-        // pressed `s` there and got `render::started`'s "already running"
-        // card back, which may not vanish on the way out of the screen. What
-        // this arm asks is whether the picker acted on a task at all, and only
-        // a leave comes back without one. Reading the render's emptiness
-        // instead would work by accident, and would quietly stop recording a
-        // start whose echo came back empty.
         Ok((body, _)) if body["short_id"].is_null() => {}
-        // Every start of the session reaches the scrollback, not only the
-        // last: each one can have auto-stopped another timer (D124(g)).
         Ok((_, render)) => picked.get_or_insert_with(String::new).push_str(&render),
-        // An empty candidate set still refuses (`no_candidates`, exit 4), and
-        // reached from a screen the user is going back to, that is not the
-        // dashboard's error either: `p` over a project with nothing pending
-        // redraws unchanged rather than ending the session.
         Err(e) if e.code == tasqx_core::ErrorCode::NotFound => {}
-        // A start `task.start` refused: the task changed under the browser,
-        // a race with another writer, since `pick` refuses what it can see
-        // itself. Said on the dashboard's status line; the dashboard stays.
         Err(e) if e.code == tasqx_core::ErrorCode::Conflict => return Ok(Some(e.message)),
-        // Anything else ends the session, as a failed read does everywhere
-        // else in this loop.
         Err(e) => return Err(e),
     }
     Ok(None)
@@ -605,17 +502,6 @@ pub(crate) fn burndown_members(
     } else {
         (Some(joined.clone()), joined)
     };
-    // No `NOT_CANCELLED` any more. It existed because the old reconstruction
-    // guessed "open" for a task whose closing event it could not see, so a
-    // cancelled task hung open on the chart forever and had to be excluded
-    // wholesale. Reconstructing backwards from the snapshot status closes it on
-    // its cancel date instead — and keeping the filter would now DELETE the task
-    // from the days it was genuinely open, which is a different wrong answer.
-    //
-    // Every page, not the first (#1111): a `task.list` naming no `limit` gets
-    // D110's default page of 100, and a done task past it was out of scope, so
-    // its completion vanished from every chart. `next_offset` walks to the end
-    // however large the store grows past `MAX_TASK_LIST_LIMIT`.
     let mut params = json!({
         "fields": ["id", "status", "created"],
         "limit": tasqx_core::engine::task::MAX_TASK_LIST_LIMIT,

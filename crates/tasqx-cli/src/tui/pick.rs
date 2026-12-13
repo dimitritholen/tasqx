@@ -246,8 +246,6 @@ impl App {
     /// The `task.get` answer for `id`, or the sentence saying why there is
     /// none (the task can be gone by the time the key arrives).
     pub fn set_detail(&mut self, id: i64, task: Result<Value, String>) {
-        // The error sentence is built from a store message, and it is painted
-        // through the same seam as everything else, so it is sanitised too.
         self.detail = Some((id, task.map_err(|why| render::san(&why))));
         self.ls.scroll = self.ls.scroll.min(self.max_scroll());
     }
@@ -262,10 +260,6 @@ impl App {
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         self.status = None;
-        // Ctrl-C leaves from any state, mid-query included: a modal screen that
-        // traps the conventional interrupt is how a TUI ends up killed from
-        // another window with the terminal still in raw mode. From the
-        // dashboard it leaves the picker, not the dashboard (#229 item 10).
         if ctrl && key.code == KeyCode::Char('c') {
             return Some(Action::Cancel);
         }
@@ -330,12 +324,9 @@ impl App {
     }
 
     fn detail_key(&mut self, key: KeyEvent) -> Option<Action> {
-        // Read, then start: the card is where the decision gets made.
         if key.code == KeyCode::Char('s') {
             return self.start();
         }
-        // The card is read again the next time it opens, so a failed read
-        // is retried and a card does not outlive the list around it.
         if self
             .ls
             .detail_key(key, self.detail_rows(), self.max_scroll())
@@ -395,10 +386,6 @@ impl App {
     }
 }
 
-// ============================================================================
-// The key tables
-// ============================================================================
-
 /// The list's keys with no search kept. The footer is drawn from this, lowest
 /// rank first, so the way out ranks first of all: at any width the bar says
 /// how to leave. Esc leaves here, so it rides on `q`'s row rather than being
@@ -451,7 +438,6 @@ pub const LIST_KEYS: &[Key] = &[
     },
     Key {
         keys: "q / esc",
-        // "leave", not "quit": opened from the dashboard, `q` goes back to it.
         help: "leave, starting nothing (back to the dashboard, when opened from it)",
         footer: Some(Hint {
             keys: "q",
@@ -793,10 +779,6 @@ fn keys_for(app: &App) -> &'static [Key] {
     }
 }
 
-// ============================================================================
-// Rendering
-// ============================================================================
-
 /// Draw the screen. Decides nothing: `App` made every choice, and every colour
 /// comes from the theme at the terminal's real depth, through the printed
 /// renderers wherever a task is drawn.
@@ -811,9 +793,6 @@ pub fn render(app: &App, frame: &mut Frame) {
         Mode::List | Mode::Search => draw_list(app, &sty, frame, area),
     }
 
-    // The key bar: always the bottom row, always the table for the mode on
-    // screen. A bar that said `j/k move` while j was typing into the query
-    // would be describing a different screen.
     let foot = Rect {
         y: area.bottom() - 1,
         height: 1,
@@ -821,7 +800,6 @@ pub fn render(app: &App, frame: &mut Frame) {
     };
     let mut spans = vec![Span::raw(" ")];
     if let Some(why) = &app.status {
-        // Why the last key did nothing, in place of the bar until the next key.
         spans.push(Span::styled(
             render::truncate(
                 why,
@@ -833,8 +811,6 @@ pub fn render(app: &App, frame: &mut Frame) {
         frame.render_widget(Paragraph::new(Line::from(spans)), foot);
         return;
     }
-    // Where the card is, when it is longer than the screen: `tui::key_bar`
-    // measures that number first, so the hints give way to it.
     let position = (app.ls.mode == Mode::Detail).then(|| {
         let card = app.card().len();
         (app.ls.scroll, app.detail_rows(), card)
@@ -872,12 +848,6 @@ fn draw_list(
     let w = area.width as usize;
     let unicode = app.caps.unicode;
 
-    // One line: the name of the screen, the question that was asked (the
-    // filter), and then either what the answer holds — `list`'s own summary,
-    // non-zero facts only, fitted by dropping from the right (rules 8 and 9)
-    // — or the query and how much of the list it kept. The query lives here
-    // rather than on a line of its own, so the list does not move when a
-    // search opens (the memory browser's lesson).
     let mut head = vec![
         Span::raw(" "),
         Span::styled("pick", sty("header")),
@@ -885,7 +855,6 @@ fn draw_list(
     ];
     let lead_w = 1 + 4 + 3;
     if app.ls.mode == Mode::Search || !app.ls.query.is_empty() {
-        // The memory browser's search line too: one function fits both.
         head.extend(tui::search_spans(
             &tui::SearchLine {
                 filter: &app.filter,
@@ -918,8 +887,6 @@ fn draw_list(
     line_at(frame, area, area.y, head);
 
     if app.ls.matches.is_empty() {
-        // Each mode names the key that does it there: in the search Esc
-        // keeps the filter, so it may not be the key this sentence offers.
         let msg = if app.rows.is_empty() {
             "Nothing to pick.".to_string()
         } else if app.ls.mode == Mode::Search {
@@ -930,8 +897,6 @@ fn draw_list(
         } else {
             format!("Nothing matches {:?}. Esc clears the search.", app.ls.query)
         };
-        // Cut to the width with an ellipsis rather than by the frame, which
-        // would stop it mid-word (rule 2: a line under a record is cut).
         let msg = render::truncate(&msg, w.saturating_sub(3), unicode);
         line_at(
             frame,
@@ -942,13 +907,7 @@ fn draw_list(
         return;
     }
 
-    // `list`'s columns, fitted over EVERY candidate rather than the matches or
-    // the screenful: a layout sized to what is showing would reflow on every
-    // keystroke of a search and every scroll, the same text jumping under a
-    // cursor that has not moved.
     let ctx = app.ctx_at(w);
-    // The whole width less the lead: no right margin, because at 60 columns
-    // one more cell of nothing is what made the fit drop DUE (rule 2).
     let cols = TaskCols::fit(&app.table, w.saturating_sub(LEAD), "DUE", unicode);
     let mut labels = vec![Span::raw(" ".repeat(LEAD))];
     labels.push(Span::styled(
@@ -973,8 +932,6 @@ fn draw_list(
             Span::raw(" "),
         ];
         spans.extend(tui::painted_line(&render::row_line_at(&ctx, &cols, &app.table[i], on)).spans);
-        // Past `list`'s floors a row overflows; cut it with an ellipsis rather
-        // than let the frame stop it mid-word (rule 2).
         let spans = tui::fit_spans(spans, w, unicode);
         line_at(frame, area, top + (n - first) as u16, spans);
     }

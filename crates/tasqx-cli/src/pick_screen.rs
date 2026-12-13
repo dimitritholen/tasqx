@@ -42,15 +42,11 @@ pub(crate) fn run_pick(
     filter: &[String],
     holder: Option<String>,
 ) -> CmdOutcome {
-    // The same default and the same argv-preserving parse as `list`: `pick` is
-    // a chooser over the working set, so the set it offers must be the set
-    // `tasqx` shows, token for token.
     let filter_str = if filter.is_empty() {
         "@working".to_string()
     } else {
         tasqx_core::filter::from_argv(filter)
     };
-    // D236: `pick` chooses work, as `next` does, so it always names a chooser.
     let chooser = holder
         .as_deref()
         .unwrap_or(tasqx_core::engine::task::SHELL_HOLDER);
@@ -67,22 +63,17 @@ pub(crate) fn run_pick(
     let Some(short_id) = chosen else {
         return nothing_picked();
     };
-    // D236: started as the claim holder the pick ran as, the clock anonymous.
     let mut start = json!({ "ref": short_id.to_string(), "keep": false });
     if let Some(h) = &holder {
         start["holder"] = json!(h);
     }
     let result = be.call("task.start", &start)?;
-    // The same read-back and the same displaced-task titles `tasqx start`
-    // gathers (D124: the summary IS `start`'s echo, not a second rendering).
     let task = verbs::read_back(be, &result).unwrap_or_else(|| result.clone());
     let titles = verbs::titles_of(
         be,
         &verbs::ids_in(&result, "auto_stopped", Some("short_id")),
     );
     let text = picked_summary(ctx, &result, &task, &titles);
-    // The title out of the snapshot the screen was built from, for the
-    // `--json` body's identity fields (below).
     let title = app
         .rows()
         .iter()
@@ -145,13 +136,7 @@ pub(crate) fn pick_candidates(
     filter: &str,
     holder: Option<&str>,
 ) -> Result<Value, ApiError> {
-    // D110's ceiling, so the common store is read in one call: `task.list`
-    // scans the whole store each time (D58), and a small page made opening
-    // the screen cost one scan per page.
     let mut listed = candidates_in_pages(be, filter, 10_000, holder)?;
-    // D236: `pick` chooses work whatever its filter, so another holder's
-    // live claim (the rows carry it) is never offered — the list itself
-    // hides one only under `@working`.
     if let (Some(chooser), Some(rows)) = (
         holder,
         listed.get_mut("tasks").and_then(Value::as_array_mut),
@@ -180,8 +165,6 @@ pub(crate) fn candidates_in_pages(
     holder: Option<&str>,
 ) -> Result<Value, ApiError> {
     let mut base = json!({ "filter": filter, "sort": ["-urgency"], "limit": page });
-    // D236: a holder choosing work for itself; without one the list is a
-    // view and shows every claim.
     if let Some(h) = holder {
         base["actor"] = json!(h);
     }
@@ -225,7 +208,6 @@ pub(crate) fn merge_pages(pages: &[Value]) -> Value {
         .filter(|t| seen.insert(t["short_id"].as_i64()))
         .collect();
     let count = tasks.len();
-    // `store_empty` rides along: the agenda's getting-started hint reads it.
     json!({ "tasks": tasks, "count": count, "store_empty": pages.first().map_or(Value::Null, |p| p["store_empty"].clone()) })
 }
 
@@ -260,21 +242,15 @@ pub(crate) fn pick_loop(
     use ratatui::crossterm::event::{self, Event};
 
     loop {
-        // Re-read every iteration, so a resize between key presses changes
-        // the page size and the card's width along with everything else.
         let size = term.size()?;
         app.observe(size.width, size.height);
         if let Some(id) = app.wanted() {
-            // The card `tasqx show` prints (D122), read when it is opened. A
-            // task that cannot be read says so on the card rather than ending
-            // the session: the other tasks are still there to pick.
             let got = be
                 .call("task.get", &json!({ "ref": id.to_string() }))
                 .map_err(|e| format!("#{id} could not be read: {}", e.message));
             app.set_detail(id, got);
         }
         term.draw(|f| tui::pick::render(app, f))?;
-        // Resize and paste events just redraw; only keys are decisions.
         let Event::Key(key) = event::read()? else {
             continue;
         };

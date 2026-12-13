@@ -21,9 +21,6 @@ pub fn project_table(ctx: &Ctx, result: &Value) -> String {
             "No projects.\n".to_string()
         };
     }
-    // D21: `projects` is THE read surface for "where does a bare `tasqx add`
-    // land?" — a fact that drove behavior while being shown nowhere. #346
-    // moved the mark from a seven-cell DEFAULT column into the rail.
     struct Row {
         default: bool,
         name: String,
@@ -42,16 +39,6 @@ pub fn project_table(ctx: &Ctx, result: &Value) -> String {
         .collect();
     let rail = CurrentRail::over(rows.iter().map(|r| r.default));
 
-    // Laid out on `columns::fit` like `list` (#352). It used to be
-    // `format!("{:<7}  {:<24}  {:<9}  {}")`: a project name past 24 cells
-    // pushed its row out of line, and DESCRIPTION had no end at all, so on an
-    // 80-column terminal every described project wrapped and took the grid
-    // with it. The name gives way before it would wrap, down to a floor that
-    // still tells projects apart. DESCRIPTION gives first, being the widest,
-    // and is the first to go. A store where no project has one gets no
-    // column for it (D51), and the same goes for STATUS, which says
-    // `archived` on the rows it is true of (#346). It was an ARCHIVED column
-    // that, without `--all`, could only ever say `no`, on every row.
     const MIN_PROJECT: usize = 12;
     const MAX_PROJECT: usize = 32;
     const MIN_DESC: usize = 12;
@@ -201,16 +188,10 @@ pub fn outcomes(ctx: &Ctx, result: &Value, group_by: &str) -> String {
         return if store_is_empty(result) {
             onboarding_hint(ctx)
         } else {
-            // Not "no matching tasks": the scope test here is that a task
-            // CLOSED, so an open backlog matching the filter perfectly still
-            // lands here, and a reader told "no matching tasks" would go
-            // looking for a filter bug that is not there.
             "No closed work in scope — outcomes are measured on tasks that finished.\n".to_string()
         };
     }
 
-    // `a/b` — the count over the denominator it was computed against. A cell
-    // with nothing to divide by prints `-`, not `0/0`.
     let over = |m: &Value, key: &str| -> String {
         let n = m.get("n").and_then(Value::as_i64).unwrap_or(0);
         if n <= 0 {
@@ -275,9 +256,6 @@ pub fn outcomes(ctx: &Ctx, result: &Value, group_by: &str) -> String {
         }
         if let Some(m) = g.get("calibration") {
             let n = m.get("n").and_then(Value::as_i64).unwrap_or(0);
-            // `×1.8 n7`: the ratio and the sample size it came from, in the
-            // cell, for the same reason the rates carry their denominator. A
-            // median over one completion is not a calibration.
             cells.push(match m.get("median_ratio").and_then(Value::as_f64) {
                 Some(r) if n > 0 => format!("×{r:.2} n{n}"),
                 _ => "-".to_string(),
@@ -290,9 +268,6 @@ pub fn outcomes(ctx: &Ctx, result: &Value, group_by: &str) -> String {
             cells.push(over(m, "count"));
         }
         if let Some(m) = g.get("unproven") {
-            // D205: how many of the unproven had a check FAILED, not just
-            // left open — said only when there is one, so the cell is
-            // unchanged on a store where nothing failed.
             let cell = over(m, "count");
             cells.push(match m.get("failed").and_then(Value::as_i64) {
                 Some(f) if f > 0 => format!("{cell} {f} failed"),
@@ -303,9 +278,6 @@ pub fn outcomes(ctx: &Ctx, result: &Value, group_by: &str) -> String {
             cells.push(over(m, "count"));
         }
         if let Some(m) = g.get("cost") {
-            // The group's dominant bucket, the D92 cell — `cost` is keyed with
-            // `report.summary`'s own bucket names precisely so this helper
-            // reads it unchanged, and so the reader is never shown a blend.
             let cell = crate::tokens::dominant_cell(m);
             cells.push(match m.get("confidence").and_then(Value::as_str) {
                 Some(c) if c != tasqx_core::tokens::CONFIDENCE_HIGH => format!("{cell} ~{c}"),
@@ -339,11 +311,6 @@ pub fn outcomes(ctx: &Ctx, result: &Value, group_by: &str) -> String {
     );
     out.push('\n');
     for r in rows {
-        // REWORK is the one figure here that is a problem when it is nonzero,
-        // so it takes `warn` then and `muted` otherwise — the rule the OVERDUE
-        // column already follows in `report`. Every other column is neutral:
-        // a high SILENT count is a habit to fix, not an alarm, and DROPPED
-        // work is often the right call.
         let cells = r
             .cells
             .into_iter()
@@ -358,9 +325,6 @@ pub fn outcomes(ctx: &Ctx, result: &Value, group_by: &str) -> String {
         out.push('\n');
     }
 
-    // The legend earns its place for the same reason D92's does: `3/12` and
-    // `×1.8 n7` are compact because they are dense, and a dense cell nobody
-    // can read is not compact. Set off by a blank line (rule 7).
     out.push('\n');
     out.push_str(&prose(
         ctx,
@@ -404,9 +368,6 @@ pub fn report(
         })
     });
 
-    // Totals (#234 item 5), accumulated alongside the rows — the report
-    // already holds every group before rendering, so this cannot drift from
-    // what the rows above it show the way a second, independent sum could.
     let mut total_count = 0i64;
     let mut total_est_secs = 0i64;
     let mut total_tracked_secs = 0i64;
@@ -415,23 +376,16 @@ pub fn report(
     let mut any_tokens = false;
     let mut total_confidence: Option<&str> = None;
 
-    // #217: `report.summary` names the group's WORST confidence in
-    // `tokens_confidence` (D50's trust hierarchy). Silent when it is
-    // `high`, or absent — a marker on the common case teaches the reader
-    // to stop noticing it.
     let mark_confidence = |cell: String, confidence: Option<&str>| match confidence {
         Some(c) if c != tasqx_core::tokens::CONFIDENCE_HIGH => format!("{cell} ~{c}"),
         _ => cell,
     };
-    // D167: with all four shown, an unsplit total gets its own column after
-    // them — only when some group carries one, so every other table is as it was.
     let unsplit_of = |g: &Value| {
         g.get(crate::tokens::UNSPLIT.0)
             .and_then(Value::as_i64)
             .unwrap_or(0)
     };
     let show_unsplit = show_all_tokens && groups.iter().any(|g| unsplit_of(g) != 0);
-    // The token cells of one row: all four buckets, or the one that dominates.
     let token_cells = |g: &Value, confidence: Option<&str>| -> Vec<String> {
         if show_all_tokens {
             let mut cells: Vec<String> = crate::tokens::BUCKETS
@@ -449,10 +403,6 @@ pub fn report(
         }
     };
 
-    // Every cell is measured before any is printed, so the columns can be
-    // sized to what they hold (#352). The numeric columns were a fixed 10 or
-    // 12 cells whatever they held, so on a 60-column terminal the key was
-    // crushed to `code-...` and the row still ran two cells past the edge.
     struct Row {
         key: String,
         overdue: i64,
@@ -507,8 +457,6 @@ pub fn report(
         });
     }
 
-    // The totals row — same columns, same widths, "TOTAL" where a group name
-    // would be.
     let total_row = json!({
         "tokens_cache_read": total_bucket.get("tokens_cache_read").copied().unwrap_or(0),
         "tokens_cache_creation": total_bucket.get("tokens_cache_creation").copied().unwrap_or(0),
@@ -544,13 +492,6 @@ pub fn report(
         labels.push("TOKENS".to_string());
     }
 
-    // #234 item 2: the group_by column was once a hardcoded 20 cells, and a
-    // name past it pushed every column after it to the right. It is sized to
-    // its names, capped, and it is the one column that gives when the
-    // terminal is narrow. Every other column is a number, and a number cut to
-    // fit is a different number, while one dropped to fit hides a bucket the
-    // reader may have asked for by name (`--metrics tokens_in`). Past the
-    // key's floor the row overflows.
     let w = num_widths(
         ctx,
         &[&header_label, "TOTAL"],
@@ -568,8 +509,6 @@ pub fn report(
         &line(pad(&header_label, w[0]), plain(labels)),
     );
     out.push('\n');
-    // OVERDUE is `warn` when there is any and `muted` when there is none, on
-    // the TOTAL row as on every other.
     let with_overdue = |overdue: i64, cells: Vec<String>| {
         let role = if overdue > 0 { "warn" } else { "muted" };
         cells
@@ -583,25 +522,13 @@ pub fn report(
         out.push_str(&line(cell(ctx, Some("project"), &r.key, w[0]), cells));
         out.push('\n');
     }
-    // Set off by a blank line (rule 7): in `mono` and under NO_COLOR the
-    // dim label alone did not tell TOTAL from a group named in capitals.
     out.push('\n');
-    // A row with a label, not a title (#346, `docs/maintainers/terminal-style.md`
-    // rule 12). The whole line was painted `header`, the role for `TASQX
-    // MANUAL` and a task's own name, so the sums shouted over the rows they
-    // sum. `TOTAL` is structure and takes the column labels' role; the
-    // figures print as every other row's do.
     out.push_str(&line(
         cell(ctx, Some("table.label"), "TOTAL", w[0]),
         with_overdue(total_overdue, total_cells),
     ));
     out.push('\n');
 
-    // Footnotes — printed only when they have something to say, set off from
-    // the table by a blank line (rule 7: a note flush against the last row
-    // reads as a row whose columns broke), and wrapped at words to the
-    // terminal: the legend is one 171-cell sentence, which a narrow terminal
-    // otherwise broke mid-word on its own (#352).
     let mut first_note = true;
     let mut footnote = |out: &mut String, text: &str| {
         if std::mem::take(&mut first_note) {
@@ -610,10 +537,6 @@ pub fn report(
         out.push_str(&prose(ctx, Some("muted"), text, ""));
     };
     if any_tokens && !show_all_tokens {
-        // #212 (D48a, challenges-design — see the commit and the report for
-        // the reasoning): the cell above is one bucket of four, ranked by
-        // volume rather than a priced ratio (D48a's own wording), and until
-        // now the terminal gave no way to see the other three at all.
         footnote(
             &mut out,
             "TOKENS shows the largest of four buckets (cacheR/cacheW/in/out) by volume; \
@@ -625,9 +548,6 @@ pub fn report(
         .and_then(Value::as_i64)
         .unwrap_or(0);
     if excluded > 0 {
-        // #234 item 12: D24 excludes cancelled tasks from this report by
-        // default (right for counting abandoned work; silent about the spend
-        // already incurred on it, which this line stops being silent about).
         footnote(
             &mut out,
             &if excluded == 1 {
@@ -745,25 +665,16 @@ pub fn tokens_recompute(ctx: &Ctx, result: &Value) -> String {
                 bucket_delta(cell("before"), cell("after"))
             ),
             "downgraded" => {
-                // The result carries counts, not confidences; the engine only
-                // ever downgrades TO low, so the destination is safe to name
-                // and the origin is not restated.
                 "downgraded   confidence -> low (transcript unreadable; counts kept)".to_string()
             }
             "channel_conflict" => {
                 "conflict     log-parse rows removed; the self-report is the measurement"
                     .to_string()
             }
-            // D188 backfill (#817): no log-parse row existed at all — a
-            // transcript located by the task's own start/done call banked a
-            // fresh HIGH row over the self-report, which stays for audit.
             "locate" => format!(
                 "locate       {}",
                 bucket_delta(cell("before"), cell("after"))
             ),
-            // A `locate` candidate with nothing to write: counted in the
-            // totals line rather than listed like `unchanged`, because the
-            // reason varies per task and is worth a line of its own.
             "skipped" => {
                 skipped += 1;
                 let reason = t
@@ -772,8 +683,6 @@ pub fn tokens_recompute(ctx: &Ctx, result: &Value) -> String {
                     .unwrap_or("no evidence found");
                 format!("skipped      {reason}")
             }
-            // A verb action this build has not heard of: show it rather than
-            // silently dropping a task from a report about deletions.
             other => format!("{other}   {}", bucket_delta(cell("before"), cell("after"))),
         };
         out.push_str(&format!(
@@ -833,8 +742,6 @@ pub(crate) fn bucket_delta(before: &Value, after: &Value) -> String {
         })
         .collect();
     if cells.is_empty() {
-        // All-zero rows exist only in strange stores, but a blank cell would
-        // read as a rendering bug rather than an empty measurement.
         return "empty".to_string();
     }
     cells.join(" · ")

@@ -207,8 +207,6 @@ pub(crate) fn open(passphrase: &str, blob: &[u8]) -> Result<Vec<u8>, OpenError> 
     }
     let salt = &header[21..21 + SALT_LEN];
     let nonce: [u8; NONCE_LEN] = header[37..HEADER_LEN].try_into().expect("24 bytes");
-    // Parameters Argon2 itself rejects (m_cost under 8 per lane, zero
-    // passes) cannot have come from `seal`: an altered header.
     let derived = derive(passphrase, salt, kdf).map_err(|_| OpenError::Unauthentic)?;
     XChaCha20Poly1305::new(&Key::from(*derived))
         .decrypt(

@@ -48,17 +48,11 @@ pub fn render(ctx: &Ctx, arg: Option<&str>) -> Result<String, String> {
     let Some(name) = arg else {
         return Ok(toc(ctx));
     };
-    // A name can be a topic AND a command (`projects`, `daemon`). Both pages
-    // print, topic first. The command used to win outright, so the topic page
-    // the table of contents listed under that name could not be opened.
     let topic = Topic::ALL.iter().find(|t| t.slug() == name).copied();
     match (topic, cmddoc::find(name)) {
         (None, None) => Err(unknown(name)),
         (Some(t), None) => Ok(topic_section(ctx, t)),
         (None, Some(d)) => Ok(command_section(ctx, d)),
-        // Two pages, set apart by two blank lines where a page's own sections
-        // take one. The command's See also leaves out what the topic's
-        // Commands line has just offered (house style rule 11).
         (Some(t), Some(d)) => Ok(format!(
             "{}\n\n{}",
             topic_section(ctx, t),
@@ -128,16 +122,6 @@ fn toc(ctx: &Ctx) -> String {
         .collect();
     let mut s = title(ctx, "TASQX MANUAL");
     for (group, rows) in [("TOPICS", &topics), ("COMMANDS", &commands)] {
-        // Each group is fitted on its own. The name is what `tasqx manual
-        // <name>` takes, so it never gives way: cut, it names a different
-        // page. The description takes an ellipsis before its row would wrap
-        // (D120(c)), and only then (rule 2): fitted across both groups,
-        // `getting-started` widened the command column and cut summaries a
-        // 60-column terminal had room for. The whole of a description is one
-        // `tasqx manual <name>` away.
-        //
-        // No paint on a row: `mono` draws `accent` as plain bold, so names in
-        // `accent` weighed as much as the heading over them.
         let name_w = rows.iter().map(|(n, _)| width(n)).max().unwrap_or(0);
         let text_w = rows.iter().map(|(_, d)| width(d)).max().unwrap_or(0);
         let w = columns::fit(
@@ -156,9 +140,6 @@ fn toc(ctx: &Ctx) -> String {
             ));
         }
     }
-    // The footer: a label and the command it names. The command is copied, so
-    // it stays whole; where both do not fit on one line, each command goes
-    // under its label.
     let footer = [
         ("Jump to a topic or command:", "tasqx manual <name>"),
         ("Full browser guide:", "tasqx docs"),
@@ -213,9 +194,6 @@ fn command_section_after(ctx: &Ctx, d: &CmdDoc, offered: &[&str]) -> String {
         s.push_str(&ctx.paint("muted", &aliases));
     }
     s.push('\n');
-    // `dashboard` answers from four methods, which ran past a narrow terminal.
-    // They break between methods, each continuation starting `+ `, rather
-    // than being cut: a cut list hides a method the page exists to name.
     let lead = "API method: ";
     let methods: Vec<String> = d
         .method
@@ -253,10 +231,6 @@ fn command_section_after(ctx: &Ctx, d: &CmdDoc, offered: &[&str]) -> String {
     s.push_str(&heading(ctx, "EXAMPLES"));
     let lead = " ".repeat(INDENT);
     let marker = format!("{} ", ctx.mid());
-    // The command is copied, so it prints whole whatever the width. The notes
-    // go beside their commands when every one of them fits there, and under
-    // every command when one does not: decided once for the block, because a
-    // block with a note on either side reads as two layouts.
     let beside = d.examples.iter().all(|e| {
         e.note
             .filter(|n| !n.is_empty())
@@ -274,8 +248,6 @@ fn command_section_after(ctx: &Ctx, d: &CmdDoc, offered: &[&str]) -> String {
             s.push('\n');
             continue;
         }
-        // Under the command, with a wrapped note hung under its own text
-        // rather than under the marker.
         s.push('\n');
         let under = " ".repeat(INDENT + HANG);
         let width_left = ctx.cols.saturating_sub(INDENT + HANG + width(&marker));
@@ -291,9 +263,6 @@ fn command_section_after(ctx: &Ctx, d: &CmdDoc, offered: &[&str]) -> String {
         }
     }
 
-    // The notes are the page's prose, so they read at the foreground and
-    // under a heading of their own; flush under EXAMPLES they read as more
-    // examples. One paragraph each: wrapped, two notes set flush read as one.
     if !d.notes.is_empty() {
         s.push('\n');
         s.push_str(&heading(ctx, "NOTES"));
@@ -347,9 +316,6 @@ fn usage(ctx: &Ctx, synopsis: &str) -> String {
 /// piece it introduces.
 fn usage_pieces(synopsis: &str) -> Vec<(&'static str, &str)> {
     let bytes = synopsis.as_bytes();
-    // The innermost group each byte sits in, and whether each group holds
-    // another. Bytes, because every delimiter here is ASCII; a multi-byte
-    // `…` never matches one.
     let mut compound: Vec<bool> = Vec::new();
     let mut open: Vec<usize> = Vec::new();
     let mut inside: Vec<Option<usize>> = Vec::with_capacity(bytes.len());
@@ -414,8 +380,6 @@ fn follow_on(ctx: &Ctx, label: &str, names: &[&str]) -> String {
 }
 
 fn topic_section(ctx: &Ctx, t: Topic) -> String {
-    // In the topic's own case: it names the page, and a section heading is
-    // the line in capitals.
     let mut s = title(ctx, t.title());
     s.push('\n');
     s.push_str(&body(ctx, topic_body(t)));
@@ -496,8 +460,6 @@ fn table(ctx: &Ctx, rows: &[(&str, &str)]) -> String {
     );
     let lead = " ".repeat(INDENT);
     let mut out = String::new();
-    // A piece that cannot break (a path, a variable) and is wider than the
-    // column would run past the terminal beside its term, so it stacks too.
     let widest_piece = rows
         .iter()
         .filter(|(term, _)| !term.is_empty())
@@ -505,9 +467,6 @@ fn table(ctx: &Ctx, rows: &[(&str, &str)]) -> String {
         .map(|piece| width(&piece))
         .max()
         .unwrap_or(0);
-    // A code line continuing a row is kept as written. Where it does not fit
-    // beside its term but would fit under it, the table stacks: left in the
-    // definition column, it ran past a terminal that could have held it.
     let kept_fits_only_stacked =
         rows.iter()
             .filter(|(term, _)| term.is_empty())
@@ -664,8 +623,6 @@ fn read_topic(t: Topic) -> String {
 /// the next one. Panics on a name the page does not have, which is a typo in
 /// [`topic_source`] or a heading renamed under it.
 fn wiki_sections(file: &str, src: &str, wanted: &[&str]) -> String {
-    // `(heading, text)`, the opening first under `""`. A `#` inside a fence
-    // is code, not a heading.
     let mut parts: Vec<(String, String)> = vec![(String::new(), String::new())];
     let mut fenced = false;
     for line in src.lines() {

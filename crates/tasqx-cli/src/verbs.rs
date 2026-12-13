@@ -93,14 +93,9 @@ pub(crate) fn run_add(
     if title == ["-"] {
         return Err(ApiError::bad_request(ADD_DASH_IS_NOT_A_TITLE));
     }
-    // argv goes in unjoined: the shell's argument boundaries are information the
-    // parser needs (see `sugar::parse_add`), and joining destroys them.
     let parsed = sugar::parse_add(&title, flags, sugar::ParseContext::Add)?;
-    // Taken before the fields are moved into `params`; see `name_the_cut`.
     let cut = cut_project_name(&parsed);
 
-    // Resolve every natural-language date through the ONE core parser, using the
-    // real `now` (deterministic in tests, which call the parser directly).
     let now = now_ts();
     let mut params = json!({ "title": parsed.title });
     if let Some(p) = parsed.project {
@@ -121,9 +116,6 @@ pub(crate) fn run_add(
     if let Some(r) = parsed.recurrence {
         params["recurrence"] = Value::String(r);
     }
-    // Passed through raw: unlike due/scheduled/wait, a reminder may be a
-    // due-anchored offset that must STAY symbolic (so it re-anchors when due
-    // moves), so the core — not the CLI — decides offset vs. absolute (§9).
     if let Some(r) = parsed.remind {
         params["remind"] = Value::String(r);
     }
@@ -145,12 +137,6 @@ pub(crate) fn run_add(
     let result = be
         .call("task.add", &params)
         .map_err(|e| name_the_cut(e, cut.as_deref()))?;
-    // The echo is `add`'s card (D122, D126) on both paths, and the card
-    // wants fields `task.add`'s frozen five-field result does not carry —
-    // tags, due, priority, estimate — so the task is read back, the same
-    // composite shape `modify` uses for its follow-up `tag.add`. A failed
-    // read-back falls back to the result plus the title that was typed: the
-    // add succeeded, and the echo failing must not turn that into a red exit.
     let mut fallback = result.clone();
     fallback["title"] = Value::String(parsed.title.clone());
     let task = read_back(be, &result).unwrap_or(fallback);
@@ -237,21 +223,15 @@ pub(crate) fn run_modify(
     }: ModifyArgs,
 ) -> CmdOutcome {
     let parsed = sugar::parse_add(&rest, flags, sugar::ParseContext::Modify)?;
-    // Taken before the fields are moved into `set`; see `name_the_cut`.
     let cut = cut_project_name(&parsed);
     let now = now_ts();
 
     let mut set = serde_json::Map::new();
 
-    // Clearing first, so a field named in BOTH is caught rather than resolved by
-    // map-insertion order — "set it and clear it" is a mistake, not a precedence
-    // question, and guessing an answer would be the un-forgiving kind of clever.
     for field in &clear {
         set.insert(field.clone(), Value::Null);
     }
 
-    // Leftover bare words are the new title. An explicit empty title can't be
-    // expressed (and shouldn't be): no words means "leave the title alone".
     if !parsed.title.is_empty() {
         set.insert("title".into(), Value::String(parsed.title.clone()));
     }
@@ -280,10 +260,8 @@ pub(crate) fn run_modify(
     }
     if let Some(r) = parsed.recurrence {
         guard_set_and_clear(&set, "recurrence", &r)?;
-        // Validated + normalized by the core, exactly as in task.add.
         set.insert("recurrence".into(), Value::String(r));
     }
-    // Stays symbolic: an offset must re-anchor when `due` moves (§9).
     if let Some(r) = parsed.remind {
         guard_set_and_clear(&set, "remind", &r)?;
         set.insert("remind".into(), Value::String(r));
@@ -295,9 +273,6 @@ pub(crate) fn run_modify(
             Value::String(datetime::parse_duration(&e)?),
         );
     }
-    // `parsed.tracked` is always `flags.tracked` verbatim (D98): a correction
-    // is meaningful only on an existing task, so it has no inline sugar and
-    // `run_add` always passes `None`.
     if let Some(t) = parsed.tracked {
         guard_set_and_clear(&set, "tracked", &t)?;
         set.insert(
@@ -306,8 +281,6 @@ pub(crate) fn run_modify(
         );
     }
 
-    // D139, the same shape as `tracked` above: flag-only, so `run_add` passes
-    // `None` and the scanner never fills it.
     if let Some(n) = parsed.budget_tokens {
         guard_set_and_clear(&set, "budget_tokens", &n.to_string())?;
         set.insert("budget_tokens".into(), json!(n));
@@ -332,9 +305,6 @@ pub(crate) fn run_modify(
             .map_err(|e| name_the_cut(e, cut.as_deref()))?;
     }
 
-    // Tags: a second call, and deliberately AFTER the modify — if the modify is
-    // rejected (bad value, or a lost `expected_rev` race) nothing at all should
-    // have happened, and a tag applied first would survive the failure.
     if !parsed.tags.is_empty() {
         let tag_params = json!({ "ref": r#ref, "tags": parsed.tags.clone() });
         let tag_result = be.call("tag.add", &tag_params)?;
@@ -394,24 +364,6 @@ pub(crate) fn run_list(
         holder,
     }: ListArgs,
 ) -> CmdOutcome {
-    // Bare `tasqx` (and `tasqx list` with no filter) => the working set.
-    // Otherwise `from_argv`, never `join(" ")`: the shell's argument boundaries
-    // are information the filter parser needs, exactly as on the write path
-    // (see `sugar::parse_add`). Joining loses which spaces the user quoted.
-    //
-    // #149: a filter argv that joins to nothing (no argument at all, or one
-    // that is empty or whitespace-only) takes the SAME `@working` default —
-    // checked on the joined text, not on `filter.is_empty()` alone. `tasqx
-    // list "$FILTER"` is the shape of every wrapper script and every
-    // agent-generated command, and an unset or empty `$FILTER` hands this
-    // function one empty-string argument rather than none. That argument used
-    // to reach the engine as the literal empty filter, which D27/D35 correctly
-    // read as "no filter" — matching everything, done and cancelled included —
-    // silently widening "my open work" into the whole store with no error and
-    // no way to tell the two answers apart in the output. The engine's own
-    // reading of `filter:""` is untouched (D35's recorded exception still
-    // holds for `tasqx api`/MCP callers); this is CLI sugar deciding what
-    // string to send, same layer `filter.is_empty()` already lived at.
     let joined = tasqx_core::filter::from_argv(filter);
     let filter_str = if joined.trim().is_empty() {
         "@working".to_string()
@@ -433,9 +385,6 @@ pub(crate) fn run_list(
     if !fields.is_empty() {
         params["fields"] = json!(fields);
     }
-    // D236: `--holder` makes this list choose work for that holder, so
-    // `@working` leaves out claims anyone else holds. Without it the list is
-    // a view: no claim exclusion, every claim shown with its holder.
     if let Some(h) = holder {
         params["actor"] = json!(h);
     }
@@ -445,9 +394,6 @@ pub(crate) fn run_list(
             eprintln!("hint: {hint}");
         }
     }
-    // Finding #4 (audit-2026-09): an empty result said only "No tasks.",
-    // giving no way to tell "nothing pending" from "this filter excludes
-    // everything" — the same distinction D55 already drew for `pick`.
     let mut text =
         render::task_table_filtered(ctx, &result, crate::clock::now(), Some(&filter_str));
     text.push_str(&render::cut_footer(ctx, &result, Some(&filter_str), sort));
@@ -567,21 +513,13 @@ pub(crate) fn run_agenda(
     let filter_str = match (names_status, asked.is_empty()) {
         (true, _) => asked,
         (false, true) => open_statuses_filter(),
-        // Parenthesised on both sides: the caller's filter may itself be an
-        // `or`, and `a or b and c` would bind the default to `b` alone.
         (false, false) => format!("({asked}) and ({})", open_statuses_filter()),
     };
 
-    // Every page, not task.list's default 100 (D110): an agenda has no
-    // --limit/--offset to reach the rest with, and a horizon that silently
-    // stopped at the hundredth task would be the lie #1126 is about.
     let result = crate::pick_screen::candidates_in_pages(be, &filter_str, 10_000, None)?;
 
     let a = render::agenda_select(&result, days.unwrap_or(AGENDA_DEFAULT_DAYS), now);
     let text = render::agenda_text(ctx, &a);
-    // The result the `--json` terminal prints is the agenda's own, not the raw
-    // `task.list` answer: see `render::agenda_json` for why the two flags have
-    // to describe one set of rows.
     Ok((render::agenda_json(&a), text))
 }
 
@@ -613,9 +551,6 @@ pub(crate) fn run_start(
     correlation: &command::CorrelationArgs,
 ) -> CmdOutcome {
     let mut params = json!({ "ref": r#ref, "keep": keep });
-    // D236: `--holder` sends `holder`, not `actor`: the start acts as that
-    // claim holder and the clock is that holder's (its claims, its own
-    // auto-stop), while D140's `actor` stays absent.
     if let Some(h) = holder {
         params["holder"] = json!(h);
     }
@@ -747,20 +682,6 @@ pub(crate) fn run_done(
     let task = read_back(be, &result).unwrap_or_else(|| result.clone());
     let titles = titles_of(be, &ids_in(&result, "unblocked", None));
     let text = render::done(ctx, &result, &task, &titles, crate::clock::now());
-    // The hint about the write goes to stderr, after the card (D126): the
-    // card is the first thing under the prompt, and core's paragraph was 190
-    // cells of stdout under every completion. `--json` keeps it whole.
-    // D139's overrun goes out FIRST, on the same stderr channel and by the
-    // same rule: it is the one thing on this response that might change what
-    // the reader does next, and unlike the tokens hint it appears precisely
-    // when the spend IS known.
-    // D138's unproven completion, on the same stderr channel as the other two
-    // and first of the three: an open criterion is the one that says the work
-    // may not actually be finished.
-    // D150's forced completion goes out first of all, on the same stderr
-    // channel: `--force` overrode an edge the store held the caller to, and
-    // naming which blockers were overridden is the one fact that says this
-    // "done" did not take the normal path.
     if result.get("forced").and_then(Value::as_bool) == Some(true) {
         let blocked_by = ids_in(&result, "blocked_by", Some("short_id"));
         let unicode = crate::theme::Caps::detect_stderr().unicode;
@@ -844,7 +765,6 @@ fn check_named(r#ref: &str, check_id: &str) -> Value {
 pub(crate) fn run_check(be: &mut Backend, ctx: &Ctx, action: &CheckAction) -> CmdOutcome {
     let (method, params, word) = match action {
         CheckAction::Add { r#ref, body } => {
-            // `argv::prepass` hid the dashes of a body that opens like a flag.
             let body = body
                 .iter()
                 .map(|t| crate::argv::unescaped(t))
@@ -886,8 +806,6 @@ pub(crate) fn run_check(be: &mut Backend, ctx: &Ctx, action: &CheckAction) -> Cm
         ),
     };
     let result = be.call(method, &params)?;
-    // The echo is the card (D126) of the one criterion touched and the tally
-    // (#1124); `show` has the whole list.
     let task = read_back(be, &result).unwrap_or_else(|| result.clone());
     let id = result
         .pointer("/check/id")
@@ -1012,8 +930,6 @@ const TRIAGE_PAGE: u64 = 50;
 pub(crate) fn run_undo(be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     let result = be.call("event.revert", &json!({}))?;
     let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    // An undone `undep` puts a blocker back; the echo names it, so its title
-    // is read here the way every other verb reads the tasks it moved.
     let blocker: Vec<i64> = result
         .get("restored")
         .and_then(|r| r.get("depends_on"))
@@ -1055,8 +971,6 @@ fn annotation_body(be: &mut Backend, task: &str, id: &str) -> Result<String, tas
     t.get("annotations")
         .and_then(Value::as_array)
         .and_then(|a| {
-            // D211: the id, a unique prefix of 8+ characters, or the 1-based
-            // position `show` prints (the page is the whole list here).
             let pos = id.parse::<usize>().ok().filter(|_| id.len() < 8);
             let mut hit = a.iter().enumerate().filter(|(i, n)| {
                 n["id"] == id
@@ -1077,7 +991,6 @@ fn annotation_body(be: &mut Backend, task: &str, id: &str) -> Result<String, tas
 /// Open `editor` (a command line, split on spaces so `code -w` works) on a temp
 /// file holding `initial`; the saved text is the body. An empty or unchanged
 /// file aborts.
-// ponytail: no quoting in `editor`; an editor path with spaces needs a wrapper script.
 fn editor_body(editor: &str, initial: &str) -> Result<String, tasqx_core::ApiError> {
     use tasqx_core::ApiError;
     let path = create_note_file(initial)
@@ -1097,7 +1010,6 @@ fn editor_body(editor: &str, initial: &str) -> Result<String, tasqx_core::ApiErr
     }
     let body =
         edited.map_err(|e| ApiError::bad_request(format!("cannot read the note back: {e}")))?;
-    // Editors end a save with a newline the writer did not mean.
     let body = body.trim_end().to_string();
     if body.is_empty() || body == initial.trim_end() {
         return Err(ApiError::bad_request(
@@ -1248,8 +1160,6 @@ pub(crate) fn run_annotate(
     move_to: Option<(String, String)>,
     text: Vec<String>,
 ) -> CmdOutcome {
-    // #1114: `-` and a bare verb on a pipe read stdin; a bare verb on a
-    // terminal opens the editor (on the note's current text under `--edit`).
     let body = match text.as_slice() {
         _ if move_to.is_some() => String::new(),
         [dash] if dash == "-" => stdin_body()?,
@@ -1421,36 +1331,19 @@ pub(crate) fn report_params(
     until: Option<String>,
     now: jiff::Timestamp,
 ) -> Result<Value, ApiError> {
-    // First token, if a known group_by keyword, selects grouping; the rest is
-    // the filter. Otherwise everything is the filter (group_by defaults).
     let mut group_by = tasqx_core::engine::SUMMARY_GROUP_BY[0].to_string();
     let mut rest: &[String] = args;
     if let Some(first) = args.first() {
-        // The engine's own list, not a third copy. The MCP schema already
-        // renders from this const; the CLI hard-coded the same three names, so
-        // adding a fourth axis would have made the API accept it and the CLI
-        // silently treat it as a filter token instead.
         if tasqx_core::engine::SUMMARY_GROUP_BY.contains(&first.as_str()) {
             group_by = first.clone();
             rest = &args[1..];
         } else if !first.chars().any(|c| ":+-@".contains(c)) {
-            // Finding #11 (audit-2026-09): a bare word carrying no filter
-            // sigil is a group_by ATTEMPT, not a filter term that happens to
-            // be spelled wrong — `tasqx report tags` used to fall straight
-            // into the filter parser and get back a wall of filter grammar
-            // that never mentions grouping at all. Diagnose it here, naming
-            // the three real axes, before the filter parser ever sees it. A
-            // token that DOES look like filter syntax (`project:x`, `+api`,
-            // `-tag`, `@working`) still falls through unchanged.
             return Err(ApiError::bad_request(format!(
                 "unknown group_by {first:?} (expected {})",
                 tasqx_core::engine::SUMMARY_GROUP_BY.join(", ")
             )));
         }
     }
-    // D210: a bare word is a title term, so a SECOND axis name in the filter
-    // (`report project priority`) would quietly narrow the report to titles
-    // containing it. The axis is only legal as the first word; refuse the rest.
     if let Some(w) = rest
         .iter()
         .find(|w| tasqx_core::engine::SUMMARY_GROUP_BY.contains(&w.as_str()))
@@ -1460,11 +1353,6 @@ pub(crate) fn report_params(
              to match titles containing {w:?} write title:{w}"
         )));
     }
-    // Same reasoning as `group_by` above, and the same constant pattern:
-    // `SUMMARY_METRICS` exists to stop the CLI keeping a private second copy of
-    // this list. It had one anyway, sitting three lines from the import — so a
-    // fifth metric would have reached the JSON API and the MCP schema while
-    // `tasqx report` silently kept asking for four.
     let mut params = json!({
         "group_by": group_by,
         "metrics": tasqx_core::engine::SUMMARY_METRICS,
@@ -1472,8 +1360,6 @@ pub(crate) fn report_params(
     if !rest.is_empty() {
         params["filter"] = Value::String(tasqx_core::filter::from_argv(rest));
     }
-    // Sent only when set: core already defaults `all` to false, and an explicit
-    // `false` would be the same thing said twice.
     if all {
         params["all"] = Value::Bool(true);
     }
@@ -1515,12 +1401,6 @@ pub(crate) fn run_report(
         .unwrap_or(tasqx_core::engine::SUMMARY_GROUP_BY[0])
         .to_string();
     if outcomes {
-        // `report_params` seeds `metrics` with `SUMMARY_METRICS`, which is the
-        // other method's vocabulary — sent here it would be refused by name
-        // (D34), so it is dropped rather than translated. Omitting `metrics`
-        // is what asks `report.outcomes` for all of its own, which is the
-        // intended reading of the report anyway (D137). `all` is rejected at
-        // the clap layer, so nothing removes it here.
         if let Some(obj) = params.as_object_mut() {
             obj.remove("metrics");
         }
@@ -1559,9 +1439,6 @@ pub(crate) fn run_memory(be: &mut Backend, ctx: &Ctx, action: &MemoryAction) -> 
                 render::san(result["id"].as_str().unwrap_or("?")),
                 render::san(title)
             );
-            // D156: the soft-cap hint is the engine's only word that a scope
-            // is overfull, and it is present only past the cap — a JSON
-            // caller reads the key, a person reads this line (PR #46 review).
             if let Some(hint) = result["hint"].as_str() {
                 text.push_str(&render::san(hint));
                 text.push('\n');
@@ -1608,14 +1485,7 @@ pub(crate) fn run_memory(be: &mut Backend, ctx: &Ctx, action: &MemoryAction) -> 
             let result =
                 call_with_workdir(&mut |m, p| be.call(m, p), "memory.get", json!({ "id": id }))?;
             let source = result["source"].as_str().unwrap_or("—");
-            // D135: `body` in the JSON result is exactly what was stored —
-            // `--json` on this same command must show the fence, if any, so
-            // a caller can round-trip it. The TEXT rendering, like the D121
-            // memory browser's own, reads a leading frontmatter block as
-            // `key  value` prose instead: one reader should not have to
-            // parse `---`/`key:` lines the browser already stopped printing.
             let body = tasqx_core::frontmatter::flatten(result["body"].as_str().unwrap_or(""));
-            // D235: the cited code gone from this checkout, under the head.
             let stale = render::stale_refs_line(&render::stale_refs(&result))
                 .map(|l| format!("{}\n", ctx.paint("muted", &l)))
                 .unwrap_or_default();
@@ -1642,9 +1512,6 @@ pub(crate) fn run_memory(be: &mut Backend, ctx: &Ctx, action: &MemoryAction) -> 
         } => match (refresh, path) {
             (true, _) => run_memory_refresh(be, ctx),
             (false, Some(path)) => run_memory_import(be, ctx, path, project.as_deref()),
-            // clap's `required_unless_present = "refresh"` refuses this before
-            // the verb runs; the arm is here because a silent `Imported 0` is
-            // the one answer an import must never give.
             (false, None) => Err(tasqx_core::ApiError::bad_request(
                 "memory import needs a path, or --refresh to re-read the files already imported",
             )),
@@ -1746,8 +1613,6 @@ pub(crate) fn run_note(
     let Some(action) = action else {
         let (mark, words) = crate::argv::note_words(&text);
         let first = words.first().map(String::as_str).unwrap_or_default();
-        // `note archive 7`, or a lone `note rm`: a command typed the wrong
-        // way round, refused rather than stored. `note edit the readme` is text.
         if mark == Some(crate::argv::NOTE_SUBVERB)
             && words.get(1).is_none_or(|w| crate::argv::names_a_note(w))
         {
@@ -1758,8 +1623,6 @@ pub(crate) fn run_note(
         }
         if mark.is_none() && crate::argv::names_a_note(first) {
             if words.len() == 1 {
-                // Printing files nothing: refused like `archive --project`,
-                // never silently dropped.
                 if project.is_some() {
                     return Err(tasqx_core::ApiError::bad_request(format!(
                         "`tasqx note {first}` prints a note and takes no --project"
@@ -1784,8 +1647,6 @@ pub(crate) fn run_note(
     };
     let (result, text) = match action {
         NoteAction::Edit { id, text } => {
-            // Pinned to the rev read here, so an edit landing in between is
-            // a conflict rather than overwritten.
             let held = be.call("note.get", &json!({ "id": id }))?;
             let result = be.call(
                 "note.update",
@@ -1809,8 +1670,6 @@ pub(crate) fn run_note(
             (result, text)
         }
         NoteAction::Rm { id } => {
-            // Read first: the removal's answer no longer carries the text,
-            // and the echo says what is gone.
             let gone = be.call("note.get", &json!({ "id": id }))?;
             let result = be.call("note.remove", &json!({ "id": id }))?;
             let head = note_echo(ctx, "Removed note", &result, NoteLine::HeadOnly);
@@ -1901,9 +1760,6 @@ pub(crate) fn run_tokens(be: &mut Backend, ctx: &Ctx, action: &TokensAction) -> 
             let text = render::tokens_recompute(ctx, &result);
             Ok((result, text))
         }
-        // D167: a count that arrives after completion, without a hand-built
-        // `tasqx api` envelope. A person typing a number is a self-report, so
-        // it is stored as one, at the grade `task.done` gives the same claim.
         TokensAction::Add {
             r#ref,
             total,
@@ -1950,10 +1806,6 @@ pub(crate) fn run_memory_import(
     path: &str,
     project: Option<&str>,
 ) -> CmdOutcome {
-    // Two-phase (review finding): ALL file I/O and title derivation happen
-    // before a single write, then one `memory.import` lands the batch in one
-    // transaction with replace-by-source semantics — a failure imports
-    // nothing, and a re-run replaces instead of duplicating.
     let (docs, alias_groups) = memory_docs_from_path(path)?;
     let batch_sources: Vec<(String, Option<String>)> = docs
         .iter()
@@ -1968,14 +1820,7 @@ pub(crate) fn run_memory_import(
     }
     let mut result = be.call("memory.import", &params)?;
     let imported = result["imported"].as_u64().unwrap_or(0);
-    // #178: a re-run that replaces a doc sharing its `source` used to print
-    // this identical line whether it created 3 docs or silently overwrote 3
-    // — the only announcement was `undo`'s refusal, reached only by someone
-    // who thought to try. `replaced` is counted by the engine either way, so
-    // rendering it here is the one thing on the write side that was missing.
     let replaced = result["replaced"].as_u64().unwrap_or(0);
-    // #86/D221: a doc whose title and body were already stored is left alone
-    // and counted apart, so a re-run over unedited files says so.
     let unchanged = result["unchanged"].as_u64().unwrap_or(0);
     let mut text = match (replaced, unchanged) {
         (0, 0) => format!("Imported {imported} doc(s) into memory\n"),
@@ -1989,8 +1834,6 @@ pub(crate) fn run_memory_import(
              text is not recoverable)\n"
         ),
     };
-    // #972: the count never said WHICH doc's text was just lost — the
-    // engine's `replaced_docs` does, one line each, with the title it had.
     for doc in result["replaced_docs"].as_array().into_iter().flatten() {
         text.push_str(&render::note_line(
             ctx,
@@ -2002,13 +1845,6 @@ pub(crate) fn run_memory_import(
             ),
         ));
     }
-    // #797: a symlink alias `memory_docs_from_path` collapsed onto the file it
-    // points at (D179) — named so a caller understands why the directory held
-    // more `.md` names than docs landed. #798: `--json` gets the same fact
-    // structured, under `aliases_skipped`, always present (empty when
-    // nothing was collapsed) — the rule every other additive result field
-    // here already follows — so automation sees the skip too, not just the
-    // text a script never reads.
     for group in &alias_groups {
         text.push_str(&render::note_line(
             ctx,
@@ -2025,18 +1861,6 @@ pub(crate) fn run_memory_import(
         .map(|g| json!({ "source": g.source, "via": g.via }))
         .collect::<Vec<_>>());
 
-    // #784: `import_source` moved what this batch stores in `source` to the
-    // git-toplevel-relative spelling (D174 extends D179). A doc already
-    // holding an older spelling of the SAME file (`./docs/a.md`,
-    // `/abs/.../docs/a.md`) is now a separate, stale-looking doc rather than
-    // the one this batch just replaced — named here so a caller can retire it
-    // by hand. D174's own migration already refuses to delete a doc on a
-    // caller's behalf, so this does the same: it lists, nothing more.
-    //
-    // #797: the scan is best-effort. It runs AFTER `memory.import` already
-    // committed, so a failing `memory.list` must not turn a successful import
-    // into a failed command — `superseded_report` turns the `Err` into one
-    // `note:` line instead of a `?`.
     let (superseded_text, superseded_json) = superseded_report(
         ctx,
         find_superseded_sources(&mut |m, p| be.call(m, p), &batch_sources),
@@ -2058,8 +1882,6 @@ pub(crate) fn call_with_workdir(
     method: &str,
     mut params: Value,
 ) -> Result<Value, tasqx_core::ApiError> {
-    // A directory that is not UTF-8 cannot be named in JSON without loss;
-    // it sends none, and `stale_refs` stays null.
     if let Some(dir) = std::env::current_dir()
         .ok()
         .and_then(|d| d.to_str().map(String::from))
@@ -2139,8 +1961,6 @@ pub(crate) fn run_memory_verify(
             }
             Err(e) => return Err(e),
         };
-        // A fresh file cache per doc: the sweep never holds every cited
-        // file of the store at once.
         if let Some(root) = &root {
             root.clear_cache();
         }
@@ -2210,8 +2030,6 @@ pub(crate) fn run_memory_refresh(be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     let result = be.call("memory.refresh", &json!({}))?;
     let rows = |key: &str| -> Vec<Value> { result[key].as_array().cloned().unwrap_or_default() };
     let (refreshed, missing) = (rows("refreshed"), rows("missing"));
-    // The doc's `source` is what a person recognises; its id is the fallback
-    // for a doc imported over the JSON API with an origin file and no source.
     let source_of = |doc: &Value| {
         render::san(
             doc["source"]
@@ -2228,7 +2046,6 @@ pub(crate) fn run_memory_refresh(be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
             &format!("refreshed {}", source_of(doc)),
         ));
     }
-    // D257: a legacy bare source re-keyed to the D203 key, or held by another doc.
     let field = |doc: &Value, k: &str| render::san(doc[k].as_str().unwrap_or("?"));
     for doc in &rows("rekeyed") {
         text.push_str(&render::note_line(
@@ -2284,9 +2101,6 @@ fn superseded_report(
         Ok(superseded) => {
             let mut text = String::new();
             for s in &superseded {
-                // #972: only a doc read from the very same file is called
-                // one; a legacy doc with no recorded file is a hint, since a
-                // bare `README.md` may be any repo's.
                 let line = if s.same_file {
                     format!(
                         "{} is an older key of the same file as {}; remove it with `tasqx \
@@ -2481,9 +2295,6 @@ pub(crate) fn memory_docs_from_path(
             .map_err(|e| tasqx_core::ApiError::bad_request(format!("cannot read {path}: {e}")))?
             .filter_map(Result::ok)
             .map(|entry| entry.path())
-            // Case-insensitive: README.MD is a markdown file on every
-            // platform, and skipping it silently on the OS whose filesystems
-            // are case-insensitive was the exact wrong place to be strict.
             .filter(|p| {
                 p.is_file()
                     && p.extension()
@@ -2503,11 +2314,6 @@ pub(crate) fn memory_docs_from_path(
         vec![std::path::PathBuf::from(path)]
     };
 
-    // Compute every source before reading a single body, so a group sharing
-    // one source (a symlink alias) is settled — and the losers skipped —
-    // before any content is read. Grouped by first-seen order in `files`,
-    // which is already sorted; within a group, the winner is decided by file
-    // type, not by which entry got there first (#798).
     let sourced: Vec<(String, &std::path::Path)> = files
         .iter()
         .map(|f| (tasqx_core::memory_doc::import_source(f), f.as_path()))
@@ -2541,10 +2347,6 @@ pub(crate) fn memory_docs_from_path(
         }
     }
 
-    // BOM strip, frontmatter cut and title derivation live in
-    // `tasqx_core::memory_doc::read_doc` (#787) — the engine needs the same
-    // file-to-`(title, body)` reader for its own refresh sweep (#789) and
-    // stale-flag check (#790), including under the MCP server.
     let mut docs = Vec::new();
     for (file, source) in &winners {
         let (title, body) = tasqx_core::memory_doc::read_doc(file)?;
@@ -2552,18 +2354,8 @@ pub(crate) fn memory_docs_from_path(
             "title": title,
             "body": body,
             "source": source,
-            // #788/D180: the file this doc was read from, so a later
-            // freshness check (#789) can compare the stored doc against the
-            // file without a directory walk. The ABSOLUTE path, not
-            // `source`'s repo-relative spelling: `source` is identity and has
-            // to read the same on every machine (D179), while this one is a
-            // pointer back at THIS machine's filesystem.
             "origin_path": canonical(file).to_string_lossy(),
         });
-        // Best effort on purpose: a file whose metadata the platform will not
-        // answer for still imports, with the fields it cannot state left out
-        // rather than filled with a zero a freshness check would read as a
-        // real size and a 1970 mtime.
         if let Ok(meta) = std::fs::metadata(file) {
             doc["origin_size"] = json!(meta.len());
             if let Some(secs) = tasqx_core::memory_doc::unix_seconds(&meta) {
@@ -2597,10 +2389,6 @@ pub(crate) fn run_export(
     if include_unscoped {
         params["include_unscoped"] = Value::Bool(true);
     }
-    // #1116: `--out` goes through the core's `out_path` (D201), because only
-    // that answer carries what the document leaves out beside it (D207). It
-    // never overwrites, so it writes a scratch sibling of the target, which is
-    // read back here and written over the target whole.
     let scratch = match &out {
         Some(path) => {
             let target = std::path::absolute(path).map_err(|e| {
@@ -2632,30 +2420,17 @@ pub(crate) fn run_export(
         }
         None => answer.clone(),
     };
-    // A filter selects a subset, so edges pointing out of it are trimmed to keep
-    // the document self-contained. Warn on stderr, never stdout: stdout IS the
-    // JSON and a note there would corrupt every pipe.
     let dropped = result
         .get("dropped_dependencies")
         .and_then(Value::as_i64)
         .unwrap_or(0);
     if dropped > 0 {
-        // Sized from stderr, where it goes: stdout is usually a file here.
         let unicode = crate::theme::Caps::detect_stderr().unicode;
         eprintln!(
             "{}",
             render::export_note(dropped, crate::theme::detect_stderr_cols(), unicode)
         );
     }
-    // Human output IS the canonical JSON document (git-diffable, greppable).
-    //
-    // D37: the whole document, not just its `tasks` array. This is the surface
-    // almost every user actually restores from, and printing one section of a
-    // two-section document made the CLI lose exactly what the core had just
-    // been taught to carry — projects, their archived state, and the default.
-    // `import` has always accepted an object with a `tasks` key as well as a
-    // bare array, so files written by this build and by every earlier one both
-    // still restore; only the direction that can carry MORE has changed.
     let text = format!(
         "{}\n",
         serde_json::to_string_pretty(&result).unwrap_or_default()
@@ -2663,10 +2438,7 @@ pub(crate) fn run_export(
     let Some((target, _)) = scratch else {
         return Ok((result, text));
     };
-    // The same pretty bytes stdout prints, so `--out` and `>` write one file.
     write_atomically(&target, &text)?;
-    // `report --out`'s answer — where the file landed and how big it is —
-    // beside the core's counts of what the document left out.
     let mut summary = answer;
     if let Some(o) = summary.as_object_mut() {
         o.remove("out_path");
@@ -2676,8 +2448,6 @@ pub(crate) fn run_export(
     summary["bytes"] = json!(text.len());
     let tasks = summary["tasks"].as_i64().unwrap_or(0);
     let mut text = format!("Wrote {tasks} tasks → {path}\n");
-    // What a restore will not get back, named so its smaller counts are not
-    // read as a loss (D207). Only the non-zero ones.
     let left_out: Vec<String> = [
         ("removed_annotations", "removed notes"),
         (
@@ -2732,10 +2502,6 @@ pub(crate) fn run_import(
     };
     let parsed: Value = serde_json::from_str(&raw)
         .map_err(|e| tasqx_core::ApiError::bad_request(format!("invalid JSON: {e}")))?;
-    // Accept either a bare array (export output) or a {"tasks":[...]} object.
-    // Anything else used to fall through to an empty array, so a truncated or
-    // wrong file was answered with `Imported 0 task(s)` and exit 0 — the one
-    // outcome a restore must never be told.
     let shape = |found: &str| {
         let src = if file == "-" {
             "stdin".to_string()
@@ -2747,13 +2513,6 @@ pub(crate) fn run_import(
              a bare array of tasks or an object with a `tasks` array"
         ))
     };
-    // D37: an object is forwarded WHOLE, not reduced to its `tasks` array. The
-    // array was all a document used to hold; now it also carries `projects` and
-    // `default_project`, and a verb that unwraps one section discards the rest —
-    // silently, since the import would still report every task restored. A bare
-    // array is still wrapped, because that is precisely what an older export is:
-    // a document with no projects section, which `store.import` reads as "infer
-    // them" rather than refusing.
     let mut params = match parsed {
         Value::Array(_) => json!({ "tasks": parsed }),
         Value::Object(ref o) => {
@@ -2795,20 +2554,14 @@ pub(crate) fn run_next(
     ascii: bool,
     holder: Option<String>,
 ) -> CmdOutcome {
-    // D213: the pick is `task.next`'s, the one implementation `tasqx_next`
-    // shares; the caller's words become its `filter`, and it ANDs them onto
-    // `@working` itself.
     let mut params = json!({});
     if !filter.is_empty() {
         params["filter"] = json!(tasqx_core::filter::from_argv(filter));
     }
-    // D236: whose claims stay in the pick; absent is the engine's `user`.
     if let Some(h) = holder {
         params["actor"] = json!(h);
     }
     let next = be.call("task.next", &params)?;
-    // Re-wrapped as the `task.list` envelope this command has always answered
-    // with, so `--json` and the renderer below are unchanged.
     let tasks: Vec<Value> = next["task"]
         .as_object()
         .map_or_else(Vec::new, |_| vec![next["task"].clone()]);
@@ -2821,13 +2574,6 @@ pub(crate) fn run_next(
         "tasks": tasks,
     });
     if card {
-        // A `task.list` row carries none of what a card draws — no checks, no
-        // unmet_blockers, no annotations (D146's card wants what `show` reads,
-        // not what `list` rows carry) — so `--card` re-reads the picked task
-        // through `task.get`, same as `card_opts`' callers in `run_show`. When
-        // that succeeds, the task.get result becomes BOTH the card and the
-        // JSON half of this call: `tasqx next --json --card` answers with the
-        // full task, not the `task.list` envelope plain `next` returns.
         let picked = result
             .get("tasks")
             .and_then(Value::as_array)
@@ -2848,17 +2594,8 @@ pub(crate) fn run_why(
     card: bool,
     ascii: bool,
 ) -> CmdOutcome {
-    // #150: `--json` used to be a bare `task.get` result, which never carried
-    // the terms `urgency` sums — only the total the human form already showed.
-    // `explain: true` is the additive opt-in (D56/D1) that puts the breakdown
-    // on the wire, so the machine form answers the question the command name
-    // promises instead of handing back the one number the caller already had.
     let result = be.call("task.get", &json!({ "ref": r#ref, "explain": true }))?;
     let text = if card {
-        // The card already carries the title as its header row, so `--card`
-        // follows it with `why_terms` alone rather than `why`'s own header +
-        // terms — printing the title twice would be the one thing a reader
-        // pasting this into a document does not want repeated.
         format!(
             "{}\n{}",
             tasqx_core::markdown::task_card(&result, &card_opts(ctx, ascii)),
@@ -2879,8 +2616,6 @@ pub(crate) fn run_why(
 /// block glyphs back into integers to get them.
 pub(crate) fn run_chart(engine: &Engine, ctx: &Ctx, kind: Option<ChartKind>) -> CmdOutcome {
     let anchor = chart::today();
-    // Bare `chart` is throughput over the whole store: the chart the other two
-    // are variations of (#1124).
     let kind = kind.unwrap_or(ChartKind::Throughput {
         filter: Vec::new(),
         weeks: None,
@@ -2888,9 +2623,6 @@ pub(crate) fn run_chart(engine: &Engine, ctx: &Ctx, kind: Option<ChartKind>) -> 
     Ok(match kind {
         ChartKind::Throughput { filter, weeks } => {
             let weeks = chart::default_weeks(false, weeks);
-            // At least 5 weeks back regardless of the display window (#234
-            // item 4): the 4-wk velocity is always computed over the last four
-            // COMPLETE ISO weeks, which `--weeks 1` alone would clip.
             let events = events_since(engine, anchor, weeks.max(5) * 7 + 7)?;
             let (members, _) = burndown_members(engine, &filter)?;
             let series = chart::throughput(&events, &members, weeks, anchor);
@@ -2934,20 +2666,9 @@ pub(crate) fn run_chart(engine: &Engine, ctx: &Ctx, kind: Option<ChartKind>) -> 
             days,
         } => {
             let days_n = days.unwrap_or(30);
-            // `--project` is shorthand appended to the SAME positional
-            // (#663/D173 review finding): through `filter::quote`, never
-            // interpolated, for the reason the dashboard's own
-            // ⏎-on-PROJECTS composition gives — a project may be
-            // named `Home Renovation` or `a (b)`. Appended rather than
-            // replacing `filter`, so `chart burndown project:work --project
-            // other` (an odd thing to type, but not refused) ANDs both terms
-            // exactly as two positional terms would.
             if let Some(p) = project {
                 filter.push(format!("project:{}", tasqx_core::filter::quote(&p)));
             }
-            // Reported, never swallowed: an unresolvable scope used to render as
-            // a cleared burndown, which is a wrong answer wearing the costume of
-            // a right one.
             let (members, label) = burndown_members(engine, &filter)?;
             let events = events_since(engine, anchor, days_n + 1)?;
             let series = chart::burndown(&events, &members, days_n, anchor);
@@ -2995,8 +2716,6 @@ pub(crate) fn run_html_report(
                 let _ = std::fs::create_dir_all(parent);
             }
             match std::fs::write(&path, &doc) {
-                // The machine-relevant fact of this mode is where the file landed
-                // — the one thing a script needs in order to do anything next.
                 Ok(()) => Ok((
                     json!({ "path": path, "bytes": doc.len() }),
                     format!("Wrote self-contained HTML report → {path}\n"),

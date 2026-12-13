@@ -58,8 +58,6 @@ pub(crate) fn run_notes_screen(
                 Outcome::Quit => return Ok(()),
                 Outcome::Stay => {}
                 Outcome::Do(op) => {
-                    // A refusal is the reader's to see, never the end of the
-                    // session; only a list that cannot be read again ends it.
                     let said = apply(be, &op).map_err(|e| e.message);
                     match read_notes(be, project.as_deref()) {
                         Ok(notes) => app.reload(notes),
@@ -119,8 +117,6 @@ fn apply(be: &mut Backend, op: &Op) -> Result<String, ApiError> {
             })
         }
         Op::Remove { id, short_id, rev } => {
-            // `note.remove` takes no rev, so the one read is compared here:
-            // a note edited since the screen read it is not removed unseen.
             let held = be.call("note.get", &json!({ "id": id }))?;
             if held["_rev"].as_i64() != Some(*rev) {
                 return Err(ApiError::conflict(format!(

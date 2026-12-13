@@ -43,8 +43,6 @@ pub(crate) fn page(theme: &Theme, writes: bool) -> String {
          <meta name=\"color-scheme\" content=\"light dark\">\
          <title>tasqx board</title><style>{}{}</style></head><body data-writes=\"{}\">{}\
          <script nonce=\"{NONCE_SLOT}\">{}</script></body></html>\n",
-        // D236: the holder a call naming no actor is, so the page names any
-        // OTHER holder on a card without a literal of its own.
         tasqx_core::engine::task::SHELL_HOLDER,
         crate::html::palette(theme),
         CSS,

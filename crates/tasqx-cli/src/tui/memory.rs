@@ -247,10 +247,6 @@ impl App {
     }
 }
 
-// ============================================================================
-// The key tables
-// ============================================================================
-
 /// The list's keys. The footer is drawn from this, lowest rank first.
 pub const LIST_KEYS: &[Key] = &[
     Key {
@@ -388,10 +384,6 @@ fn keys_for(mode: Mode) -> &'static [Key] {
     }
 }
 
-// ============================================================================
-// A doc body, as lines
-// ============================================================================
-
 /// What a run of body text is, so `render` can give it a role.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ink {
@@ -418,11 +410,6 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
     let width = width.max(8);
     let mut out: Vec<DocLine> = Vec::new();
 
-    // The block-finding and `key: value` splitting is `frontmatter::split`'s
-    // job (task #12/D135), shared with `render::doc_summary` and
-    // `memory import`'s own cut so there is one parser, not several reading
-    // the same fence by hand. `docs.body` is never rewritten (D135's second
-    // cut), so every doc that ever opened with a fence still does here.
     let (pairs, rest) = frontmatter::split(body);
     if !pairs.is_empty() {
         let key_w = pairs
@@ -432,11 +419,6 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
             .unwrap_or(0);
         let indent = " ".repeat(key_w + 2);
         for (k, v) in &pairs {
-            // A key: `key  value`, labelled and aligned. A colonless line —
-            // a YAML list item, a folded block scalar's continuation — has
-            // no key to label, so it reads as plain text at the same indent
-            // rather than being dropped (the bug a review finding caught in
-            // `flatten`'s own first cut).
             let lead = match k {
                 Some(k) => (Ink::Label, render::pad(k, key_w + 2)),
                 None => (Ink::Text, indent.clone()),
@@ -448,10 +430,6 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
     }
     let lines = rest.lines();
 
-    // Consecutive lines are one block, as in markdown: a note wrapped at 80
-    // columns in its source is still one paragraph, and a bullet's second
-    // source line continues the bullet. Rendered line by line, the second
-    // line of every bullet sat flush against the margin.
     enum Block {
         Para(String),
         Bullet(String),
@@ -519,8 +497,6 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
             flush(&mut out, &mut block);
             block = Some(Block::Bullet(rest.to_string()));
         } else {
-            // A bullet continues only on an indented line; a line back at
-            // the margin ends it and opens a paragraph.
             let indented = raw.starts_with(char::is_whitespace);
             match &mut block {
                 Some(Block::Bullet(t)) if indented => {
@@ -582,7 +558,6 @@ type Word = Vec<(Ink, String)>;
 
 fn words_of(spans: &[(Ink, String)]) -> Vec<Word> {
     let mut words: Vec<Word> = Vec::new();
-    // Whether the previous span ended mid-word, so this one continues it.
     let mut glued = false;
     for (ink, text) in spans {
         let opens_mid_word = glued && !text.starts_with(char::is_whitespace);
@@ -627,7 +602,6 @@ fn wrap(
             used += 1;
         }
         if w > width.saturating_sub(used) {
-            // Longer than a whole line: cut, in the ink it opens with.
             let text: String = word.iter().map(|(_, t)| t.as_str()).collect();
             let cut = render::truncate(&text, width.saturating_sub(used), unicode);
             used += render::width(&cut);
@@ -641,10 +615,6 @@ fn wrap(
     out.push(line);
 }
 
-// ============================================================================
-// Rendering
-// ============================================================================
-
 /// Draw the screen. Decides nothing: `App` made every choice.
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let sty = |role: &str| rt_style(theme.role(role), caps);
@@ -657,16 +627,11 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         Mode::List | Mode::Search => draw_list(app, &sty, frame, area),
     }
 
-    // The key bar: always the bottom row, always the table for the mode on
-    // screen. A bar that said `j/k move` while j was typing into the query
-    // would be describing a different screen.
     let foot = Rect {
         y: area.bottom() - 1,
         height: 1,
         ..area
     };
-    // Where the reader is in a long doc: `tui::key_bar` measures it first,
-    // so the hints give way to it (the one bar `pick`'s card uses too).
     let position = (app.ls.mode == Mode::Detail).then(|| {
         let total = app.body_lines(app.detail_width()).len();
         (app.ls.scroll, app.detail_rows(), total)
@@ -722,11 +687,6 @@ fn draw_list(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: 
     let mid = if app.unicode { "·" } else { "-" };
     let (w, x0, y0) = (area.width as usize, area.x, area.y);
 
-    // One line: the name of the screen, then either what the list holds or
-    // the query and how much of the list it kept (rule 8: say what the reader
-    // cannot count, and only the facts that are there). The query lives here
-    // rather than on a line of its own, so the list does not move when a
-    // search opens and does not sit under empty rows when none is open.
     let total = app.docs.len();
     let mut head = vec![
         Span::raw(" "),
@@ -734,8 +694,6 @@ fn draw_list(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: 
         Span::raw("   "),
     ];
     if app.ls.mode == Mode::Search || !app.ls.query.is_empty() {
-        // `pick`'s search line too: one function fits both, and the count
-        // never gives way (D124).
         head.extend(tui::search_spans(
             &tui::SearchLine {
                 filter: "",
@@ -804,7 +762,6 @@ fn draw_list(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: 
         return;
     }
 
-    // Three cells of lead: a margin, the cursor, a space.
     let budget = left.saturating_sub(4);
     let updated_w = app
         .docs

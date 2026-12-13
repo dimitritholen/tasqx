@@ -176,8 +176,6 @@ impl App {
             Some(pos) => self.ls.cursor = pos,
             None => {
                 self.ls.cursor = at.min(self.ls.matches.len().saturating_sub(1));
-                // The note it was reading is gone from the list, so the
-                // detail view has nothing to show.
                 if self.ls.mode == Mode::Detail {
                     self.ls.mode = Mode::List;
                 }
@@ -230,9 +228,6 @@ impl App {
         if ctrl && key.code == KeyCode::Char('c') {
             return Outcome::Quit;
         }
-        // Shift is how a capital is typed; any other modifier makes a
-        // chord, and a chord never writes (GNU screen's prefix is ctrl-a,
-        // and tmux sends esc+key as alt).
         let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
         self.echo = None;
         if let Some(i) = self.confirm.take() {
@@ -276,16 +271,12 @@ impl App {
                 self.ls.detail_key(key, page, max);
             }
         }
-        // ListState ranks every note; the status and link filter is this
-        // screen's, so it is applied again over whatever it kept.
         self.refilter();
         Outcome::Stay
     }
 
     /// The writes, and `l`. `None` leaves the key to the list.
     fn note_key(&mut self, code: KeyCode, plain: bool) -> Option<Outcome> {
-        // A chord on a note key is swallowed, the list.rs rule: neither a
-        // write nor anything else.
         if !plain && matches!(code, KeyCode::Char('a' | 't' | 'm' | 'x' | 'l')) {
             return Some(Outcome::Stay);
         }
@@ -308,9 +299,6 @@ impl App {
                 self.confirm = Some(i);
                 Outcome::Stay
             }
-            // The key bar offers neither `a` nor a promote on a promoted
-            // note, since the engine refuses both; pressed anyway, the screen
-            // answers rather than asking the API.
             _ if n.promoted.is_some() => {
                 let to = n.promoted.clone().unwrap_or_default();
                 self.echo = Some((
@@ -394,8 +382,6 @@ pub fn wrap_body(body: &str, width: usize) -> Vec<String> {
     for raw in body.lines() {
         let mut line = String::new();
         let mut used = 0;
-        // Whitespace waits here until the word after it is placed: kept when
-        // the word fits behind it, spent when the word wraps.
         let mut gap = String::new();
         let mut at_start = true;
         let mut rest = raw;
@@ -420,8 +406,6 @@ pub fn wrap_body(body: &str, width: usize) -> Vec<String> {
                     out.push(std::mem::take(&mut line));
                     used = 0;
                 } else if at_start && gw < width {
-                    // Indentation in front of a word too long for the
-                    // line: the indentation stays, the word breaks.
                     line.push_str(&gap);
                     used = gw;
                 }
@@ -445,10 +429,6 @@ pub fn wrap_body(body: &str, width: usize) -> Vec<String> {
     }
     out
 }
-
-// ============================================================================
-// The key tables
-// ============================================================================
 
 /// The list's keys. The footer is drawn from this, lowest rank first.
 pub const LIST_KEYS: &[Key] = &[
@@ -651,10 +631,6 @@ pub const CONFIRM_KEYS: &[Key] = &[
     },
 ];
 
-// ============================================================================
-// Rendering
-// ============================================================================
-
 /// Draw the screen. Decides nothing: `App` made every choice.
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let sty = |role: &str| rt_style(theme.role(role), caps);
@@ -667,7 +643,6 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         Mode::List | Mode::Search => draw_list(app, &sty, frame, area),
     }
 
-    // The echo: a question waiting on y/n, what a write did, or why not.
     let echo = match (app.confirm, &app.echo) {
         (Some(i), _) => Some((
             format!(
@@ -704,7 +679,6 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     };
     let position = (app.ls.mode == Mode::Detail && app.confirm.is_none())
         .then(|| (app.ls.scroll, app.detail_rows(), app.body_lines().len()));
-    // `a` is named for what it will do to the note under the cursor.
     let unarchive = app.selected().is_some_and(|n| n.archived);
     let keys: Vec<Key> = app
         .keys()
@@ -815,10 +789,8 @@ fn draw_list(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: 
             Column::shrinks(widest(|n| render::width(&n.first)), 12),
             Column::fixed(link_w),
             Column::drops(project_w, 8),
-            // A day cut to `yesterd…` is no day: whole or not at all.
             Column::drops(added_w, added_w),
         ],
-        // A margin, the cursor and a space.
         w.saturating_sub(4),
     );
 
@@ -832,7 +804,6 @@ fn draw_list(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: 
             (true, false) => ">",
             _ => " ",
         };
-        // An archived note under `--all` recedes, as on the table.
         let text_style = match (on, note.archived) {
             (true, _) => sty("accent").add_modifier(Modifier::BOLD),
             (false, true) => sty("muted"),

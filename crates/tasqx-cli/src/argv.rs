@@ -73,9 +73,6 @@ pub struct Prepass {
 pub fn prepass<I: IntoIterator<Item = OsString>>(raw: I) -> Prepass {
     let mut argv: Vec<OsString> = raw.into_iter().collect();
     let mut cmd = Cli::command();
-    // Globals are attached to subcommands during build; without this the
-    // root-flag lookup below would miss `--theme`'s value and mistake it for
-    // the subcommand.
     cmd.build();
 
     let Some(i) = subcommand_index(&cmd, &argv) else {
@@ -106,43 +103,20 @@ pub fn prepass<I: IntoIterator<Item = OsString>>(raw: I) -> Prepass {
     let sub = cmd
         .find_subcommand(&name)
         .expect("canonical_name resolved it from this tree");
-    // Escape only the tokens that will reach the filter tail. A token clap
-    // consumes as a FLAG VALUE must be left alone: `unescape` runs on the tail
-    // and nothing else, so an escaped value keeps its sentinel all the way to
-    // the user (`--theme -nord` answered `unknown theme "\u{1}nord"`). Which
-    // tokens those are is read out of clap's own arg table here rather than
-    // listed, so a flag added tomorrow is handled the day it is declared.
     let mut j = i + 1;
     while j < argv.len() {
-        // A non-UTF-8 token is neither a flag we know nor a tag; step over it.
         let Some(tok) = argv[j].to_str().map(str::to_string) else {
             j += 1;
             continue;
         };
         if tok == "--" {
-            // Clap stops classifying after this, so every later dash already
-            // reaches the positional intact and escaping would only add work.
             break;
         }
         if let Some(long) = tok.strip_prefix("--") {
-            // `--flag=value` carries its value inside the token; only the
-            // separated spelling puts it in the NEXT one.
             if !long.contains('=') && long_value_follows(sub, long) {
                 j += 1;
             }
         } else if let Some(short) = declared_short(sub, &tok) {
-            // Clap's own short flag, left alone for the same reason a `--flag`
-            // is: escaping it made it unreachable. `-h` is the case that bit —
-            // `tasqx list -h` ran the command and `tasqx export -h` DUMPED THE
-            // STORE instead of printing help, because the help flag was hidden
-            // behind the sentinel and clap never saw it. Read out of clap's arg
-            // table rather than spelled `-h` here: a hardcoded exception is the
-            // hand-maintained registry shape that produced this bug in the
-            // first place (D30 — when a fix can be "derive it from clap", do).
-            // The trade, which the dash grammar already implies: a tag whose
-            // name is exactly one character that clap declares as a short flag
-            // is not excludable from the CLI. `-h` was never a usable tag
-            // exclusion anyway, and the API path takes the filter verbatim.
             if short_takes_value(sub, short) {
                 j += 1;
             }
@@ -312,7 +286,6 @@ fn reorder_note(cmd: &clap::Command, argv: &mut Vec<OsString>, at: usize) {
                 let s = argv.remove(k);
                 let edit = s == "edit";
                 argv.insert(at + 1, s);
-                // The id now sits at j + 1; `edit`'s text follows it.
                 if edit {
                     let (Ok(t) | Err(t)) = note_next(note, argv, j + 2);
                     escape_marker(argv, t);
@@ -461,8 +434,6 @@ pub fn unescape(tokens: &mut [String]) {
 /// that ever stops being true this errs toward withholding a candidate rather
 /// than offering one that runs the wrong command.
 pub(crate) fn reaches_the_filter_tail(tok: &str) -> bool {
-    // Not dash-led, or longer than one character after the dash: the loop above
-    // escapes it, so it reaches the positional intact. No tree needed.
     let Some(rest) = tok.strip_prefix('-') else {
         return true;
     };
@@ -503,7 +474,6 @@ fn is_tag_exclusion(s: &str) -> bool {
 fn subcommand_index(cmd: &clap::Command, argv: &[OsString]) -> Option<usize> {
     let mut i = 1;
     while i < argv.len() {
-        // A non-UTF-8 token cannot be a flag we know; let clap have it.
         let Some(tok) = argv[i].to_str() else {
             return Some(i);
         };
@@ -516,7 +486,6 @@ fn subcommand_index(cmd: &clap::Command, argv: &[OsString]) -> Option<usize> {
                 None => i += 1 + usize::from(long_takes_value(cmd, long)),
             }
         } else if is_tag_exclusion(tok) {
-            // A short flag, possibly a cluster; only the last one can take a value.
             let last = tok.chars().next_back().unwrap_or_default();
             i += 1 + usize::from(short_takes_value(cmd, last));
         } else {
@@ -561,8 +530,6 @@ fn canonical_name(cmd: &clap::Command, tok: &OsString) -> Option<String> {
 /// takes ONE dash. The message comes from `filter.rs` rather than being copied,
 /// so the token list cannot drift from the grammar that enforces it.
 pub fn filter_flag_error(offender: &str) -> Option<String> {
-    // The instant is irrelevant here — this parses a rejected FLAG to borrow
-    // the grammar's own wording for it, and a flag never reaches a date bound.
     tasqx_core::filter::Filter::parse(offender, crate::clock::now())
         .err()
         .map(String::from)

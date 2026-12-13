@@ -265,27 +265,14 @@ static ASKING_SHELL: std::sync::OnceLock<&'static str> = std::sync::OnceLock::ne
 /// before [`crate::argv::prepass`] so the completion words get their own
 /// pre-pass rather than the command line's.
 pub(crate) fn intercept() {
-    // The whole cost of this feature on every ordinary `tasqx` invocation. It
-    // is not merely an optimisation: returning here means argv is never even
-    // collected on the command path, so "behaves exactly as before without
-    // $TASQX_COMPLETE" is a property of the control flow rather than of the code
-    // downstream being careful.
     let Some(shell) = std::env::var_os(COMPLETE_VAR) else {
         return;
     };
 
-    // An unrecognised value is not a completion request, and this is the whole
-    // discriminator. See [`names_a_shell_clap_can_complete`] for why that
-    // implication holds; the consequence is that we return and the ordinary
-    // command RUNS, exactly as it would with the variable unset.
     if !names_a_shell_clap_can_complete(&shell) {
         return;
     }
 
-    // Recorded HERE, and it cannot be done later: `try_complete_` unsets the
-    // variable before it runs the engine, so a provider asking for it finds
-    // nothing. See [`shell_is_powershell`], the one candidate decision that
-    // depends on which shell is asking.
     if let Some(canonical) = canonical_shell_name(&shell) {
         let _ = ASKING_SHELL.set(canonical);
     }
@@ -293,7 +280,6 @@ pub(crate) fn intercept() {
     let raw: Vec<OsString> = std::env::args_os().collect();
     let cwd = std::env::current_dir().ok();
     let (words, on_note_subverb) = prepassed(raw);
-    // On a note's subverb slot `--project` is hidden: no subverb takes it.
     let factory = move || {
         let cmd = Cli::command();
         match on_note_subverb {
@@ -303,29 +289,12 @@ pub(crate) fn intercept() {
     };
     let result = CompleteEnv::with_factory(factory)
         .var(COMPLETE_VAR)
-        // Explicit rather than left to `get_bin_name().or(get_name())`. Both
-        // fallbacks happen to yield "tasqx" today, but which one fires depends
-        // on whether clap has run its bin-name pass, and the string this
-        // produces is what the shell registers `complete -F ... <bin>` against.
-        // A registration bound to the wrong name completes nothing, silently.
         .bin("tasqx")
         .try_complete(words, cwd.as_deref());
 
     match result {
-        // Candidates (or a registration script) were written. Exiting here is
-        // what keeps the completion path from ever reaching the dispatcher.
         Ok(true) => std::process::exit(0),
-        // `$TASQX_COMPLETE` unset, empty, or "0". Unreachable in practice: the guard
-        // above already returned for all three (none of them names a shell), so
-        // this arm agrees with it rather than second-guessing it.
         Ok(false) => {}
-        // The shell IS one clap completes, so this is a genuine completion run
-        // that failed late — `try_complete_` has passed its shell lookup and the
-        // only remaining faults are I/O errors writing the candidates or the
-        // registration to stdout. The failure policy above applies in full:
-        // nothing on stderr, exit 0. Falling through instead would hand the
-        // dispatcher a completion argv (`tasqx -- tasqx list -ne`) and run it as
-        // a command, which is the worse of the two failures by a distance.
         Err(_) => std::process::exit(0),
     }
 }
@@ -466,7 +435,6 @@ fn prepassed(raw: Vec<OsString>) -> (Vec<OsString>, bool) {
     };
     let mut out: Vec<OsString> = raw[..=sep].to_vec();
     let mut tail = raw[sep + 1..].to_vec();
-    // bash names the word under the cursor; the other shells complete the last.
     let cursor = std::env::var("_CLAP_COMPLETE_INDEX")
         .ok()
         .and_then(|i| i.parse().ok())
@@ -512,10 +480,6 @@ fn prepassed(raw: Vec<OsString>) -> (Vec<OsString>, bool) {
 /// Both recognise one of these by ANSWERING [`RESTORE_PROBE`] rather than by any
 /// label it wears; see that constant for why the recognition has to be
 /// behavioural.
-// Live on both halves now: `command.rs` builds `add`'s title and `modify`'s
-// rest with this, and every positional in `argv::FILTER_COMMANDS` with this or
-// with [`escaped_word_completer_at`]. `escaping_drift` no longer tolerates an
-// unattached one.
 pub(crate) fn escaped_word_completer<F>(candidates: F) -> ArgValueCompleter
 where
     F: Fn(&str) -> Vec<CompletionCandidate> + Send + Sync + 'static,
@@ -588,8 +552,6 @@ where
 
     fn complete_at(&self, arg_index: usize, current: &OsStr) -> Vec<CompletionCandidate> {
         let word = crate::argv::unescaped(&current.to_string_lossy());
-        // Answered before the provider is consulted, so the probe never reaches
-        // one and never costs a store lookup. See `RESTORE_PROBE`.
         if word == RESTORE_PROBE {
             return vec![CompletionCandidate::new(RESTORE_PROBE_ANSWER)];
         }
@@ -639,15 +601,6 @@ const RESTORE_PROBE: &str = "-\u{7f}restore-probe";
 /// with. Distinct from the probe so a completer that merely echoes its input
 /// cannot pass by accident.
 const RESTORE_PROBE_ANSWER: &str = "\u{7f}restored";
-
-// ---- the guarded lookup ----------------------------------------------------
-//
-// Everything below is *how* a candidate is fetched safely. *What* the
-// candidates are lives in `complete/candidates.rs`, and the split is the point:
-// a provider author should not be able to reach the store except through
-// [`lookup`], because every property the failure-policy table promises — no
-// creation, no migration, no stderr, no hang, exit 0 — is enforced here and
-// nowhere else.
 
 /// Turn every store lookup off, leaving the structural completion (subcommands,
 /// aliases, flags, closed value sets, path hints) working.
@@ -725,18 +678,10 @@ pub(crate) fn lookup<T>(
 where
     T: Send + 'static,
 {
-    // Before the socket is resolved and before any path is computed, so the
-    // escape hatch really is free rather than merely quiet.
     if std::env::var_os(NO_LOOKUP_VAR).is_some_and(|v| !v.is_empty()) {
         return None;
     }
     let budget = budget();
-    // A zero budget means there is no time to look anything up, so starting
-    // the worker at all is wasted work — and worse, a race: a worker that
-    // opens the store and sends before this thread reaches `recv_timeout`
-    // hands back an answer a zero-duration wait was supposed to make
-    // impossible (#683). Bailing out here, before `guarded` spawns anything,
-    // is what actually makes the empty answer a property of the code.
     if budget.is_zero() {
         return None;
     }
@@ -769,8 +714,6 @@ where
 fn read_only_backend() -> Option<crate::Backend> {
     let socket = crate::resolve_socket(None);
     if let Some(mut conn) = crate::daemon::try_connect(&socket) {
-        // D204: a daemon on another store than `$TASQX_DB` is not the store
-        // a command would write to; complete from the file instead.
         if crate::backend::tasqx_db_elsewhere(&mut conn).is_none() {
             return Some(crate::Backend::Remote { conn, socket });
         }
@@ -835,22 +778,12 @@ fn guarded<T>(
 where
     T: Send + 'static,
 {
-    // Installed BEFORE the worker starts, so there is no window in which an
-    // early panic takes the default hook.
     let silence = SilencedPanics::install();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        // `AssertUnwindSafe` because `work` is `FnOnce` and is consumed here:
-        // there is no state it could leave observably half-updated, since
-        // nothing else holds a reference to anything it owns. A panic yields
-        // `Err`, which collapses to `None` exactly like a provider that found
-        // nothing — the failure-policy table's "panic -> caught, [], exit 0".
         let produced = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
             .ok()
             .flatten();
-        // The receiver may be gone already (the budget expired). Sending into a
-        // dropped channel is an `Err` and nothing more, which is the whole
-        // reason the timeout path needs no cooperation from this thread.
         let _ = tx.send(produced);
     });
     let produced = rx.recv_timeout(budget).ok().flatten();
@@ -901,9 +834,6 @@ struct SilencedPanics {
 
 impl SilencedPanics {
     fn install() -> Self {
-        // A poisoned lock means some other test panicked while holding it. The
-        // data is `()`, so there is nothing to be corrupted and refusing here
-        // would turn one failed test into every later lookup failing.
         let serialised = HOOK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));

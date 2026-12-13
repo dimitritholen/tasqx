@@ -149,12 +149,6 @@ impl App {
         auto_refresh: bool,
     ) -> Self {
         let focus = order.first().copied().unwrap_or(PanelId::Tasks);
-        // The slot opens on the first slot member the reader CONFIGURED, in
-        // their own ordering. It used to open on a hard-coded Burndown, so a
-        // `dashboard.panels` naming only `projects` drew the excluded panel and
-        // hid the requested one — and the slot is sticky, so it stayed wrong.
-        // The fallback is unreachable in practice: with no slot member
-        // configured `layout` builds no slot, so nothing ever draws from here.
         let slot = order
             .iter()
             .copied()
@@ -302,10 +296,6 @@ impl App {
         let Some(row) = self.dash.projects.rows.get(self.cursor_of(self.focus)) else {
             return Vec::new();
         };
-        // The "no project" bucket has no name to filter on; leave it unscoped
-        // rather than emit a token nothing can match. Through `filter::quote`,
-        // never interpolated: a project may be named with spaces (D-shared
-        // lesson with `dashboard_screen`'s own `project:` composition).
         match row.name() {
             Some(name) => vec![format!("project:{}", tasqx_core::filter::quote(name))],
             None => Vec::new(),
@@ -395,47 +385,22 @@ impl App {
     }
 
     pub fn on_key(&mut self, key: KeyEvent) -> Option<Action> {
-        // Windows crossterm sends a Release for every Press. Without this
-        // filter every `j` scrolls two rows and every `?` toggles help back
-        // shut — the bug `pick` and `settings` have each shipped once.
         if key.kind != KeyEventKind::Press {
             return None;
         }
         self.status.clear();
 
         if key.modifiers.contains(KeyModifiers::CONTROL) {
-            // Ctrl-C quits outright, help open or not: it is never "close the
-            // overlay". Nothing else takes a modifier — unlike `pick` there is
-            // no query line here, so plain printable keys are all commands.
             return match key.code {
                 KeyCode::Char('c') => Some(Action::Quit),
                 _ => None,
             };
         }
 
-        // The overlay is MODAL, and it says so on its own last line: "any key
-        // closes this". It used to be a lie in both directions — only `?`, `q`
-        // and `esc` closed it, and every other key fell through and acted on
-        // the screen behind it. `2` moved a focus nobody could see, `j` scrolled
-        // a hidden panel, `p` opened the picker over the top of the help text,
-        // and `l` left the dashboard from behind a modal the reader was still
-        // looking at.
-        //
-        // Ctrl-C is the exception and is handled above: it is never "close the
-        // overlay", it is always "close the program".
-        //
-        // The detail card is modal on exactly those terms, and is checked in
-        // the same place so the two can never be open at once.
         if self.help {
             self.help = false;
             return None;
         }
-        // #228.11: the detail overlay used to close on ANY key, which made it
-        // impossible to scroll: `j` inside it closed the overlay instead of
-        // moving down, and every annotation was truncated to one line with no
-        // way to see the rest — usually the half of the answer to "why is
-        // this blocked" that mattered. Scrolling keys now stay inside the
-        // overlay; only esc, `q` and ctrl-c (handled above) leave it.
         if self.detail.is_some() {
             return match key.code {
                 KeyCode::Char('j') | KeyCode::Down => {
@@ -471,11 +436,6 @@ impl App {
                 } else if self.order.contains(&id) {
                     self.status = format!("{} does not fit at this size", id.title());
                 } else {
-                    // A DIFFERENT refusal, and conflating the two sent readers
-                    // off resizing a window that was never the problem: this
-                    // panel is not in `dashboard.panels`, so no terminal is
-                    // ever big enough to bring it back. Name the setting —
-                    // it is the only thing that fixes this.
                     self.status = format!("{} is not in dashboard.panels", id.title());
                 }
                 None
@@ -495,9 +455,6 @@ impl App {
                 None
             }
             KeyCode::Char('k') | KeyCode::Up => {
-                // Saturating, not `- 1`: an underflow here panics inside a raw
-                // mode alt screen, where the message is wiped before it can be
-                // read.
                 let cur = self.cursor_of(self.focus);
                 self.set_cursor(self.focus, cur.saturating_sub(1));
                 None
@@ -512,37 +469,16 @@ impl App {
                 None
             }
             KeyCode::Char('r') => Some(Action::Refresh),
-            // #228.10: `R` used to write its confirmation into the SAME
-            // transient slot the key legend shares, so the legend — the only
-            // always-visible discoverability the screen has — never came
-            // back once the reader had used the toggle. The state now lives
-            // in its own always-drawn corner (`draw_footer`'s right-aligned
-            // cell) instead of displacing the legend.
             KeyCode::Char('R') => {
                 self.auto_refresh = !self.auto_refresh;
                 None
             }
-            // PROJECTS first (#204): `row_at` is a `Task` reader and answers
-            // `None` on every PROJECTS row on purpose, which used to fall
-            // straight into "has no row to open" — silence from a panel that
-            // draws a row cursor and a project plainly under it. D62's scope
-            // strip is the fuller answer; until it lands, `⏎` here leaves and
-            // prints the working set filtered to the row, the shape `l`
-            // already uses unfiltered.
             KeyCode::Enter if self.focus == PanelId::Projects => {
                 match model::project_at(&self.dash, self.focus, self.cursor_of(self.focus)) {
-                    // `filter::quote` and not a raw `{name}`: a project name
-                    // may hold a space or a quote (the same composition
-                    // `chart burndown --project` does). The D62 scope strip
-                    // is the eventual answer; until it lands `⏎` leaves and
-                    // prints the working set filtered to the row (#204).
                     Some(Some(name)) => Some(Action::List(vec![format!(
                         "project:{}",
                         tasqx_core::filter::quote(name)
                     )])),
-                    // The "(none)" bucket: a real row, but `project:VALUE`
-                    // cannot select "no project", so there is nothing to
-                    // filter to either.
                     Some(None) => {
                         self.status = "(none) has no project name to filter by".into();
                         None
@@ -556,10 +492,6 @@ impl App {
             KeyCode::Enter => {
                 match model::row_at(&self.dash, self.focus, self.cursor_of(self.focus)) {
                     Some(t) => Some(Action::Detail(t.short_id)),
-                    // Named, not silent. A key that advertises itself in the footer
-                    // and then does nothing is this repository's recurring
-                    // silent-drop shape, and the digit refusals already answer the
-                    // same question the same way.
                     None => {
                         self.status = format!("{} has no row to open", self.focus.title());
                         None
@@ -573,10 +505,6 @@ impl App {
                 self.help = !self.help;
                 None
             }
-            // What RECENT was a panel for. Re-sorting is a rebuild of the
-            // grouping as well as the rows — under `touched` there is no
-            // grouping at all — so it goes through the model rather than
-            // shuffling what is already drawn.
             KeyCode::Char('s') => {
                 self.sort = self.sort.next();
                 self.dash.tasks = model::group_tasks(
@@ -592,8 +520,6 @@ impl App {
                 self.status = format!("sorted by {}", self.sort.label());
                 None
             }
-            // The window changes which events are fetched (D59's `from`), so it
-            // must re-read. A `w` that only relabelled the axis would lie.
             KeyCode::Char('w') => {
                 self.window = (self.window + 1) % WINDOW_CHOICES.len();
                 Some(Action::Refresh)
@@ -635,10 +561,6 @@ fn panel_of_digit(d: u8) -> Option<PanelId> {
     .into_iter()
     .find(|p| p.digit() == Some(d))
 }
-
-// ============================================================================
-// Chrome
-// ============================================================================
 
 const UP: u8 = 1;
 const DOWN: u8 = 2;
@@ -741,7 +663,6 @@ fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
         *grid.entry((x, y)).or_insert(0) |= bits;
     };
 
-    // Horizontal: the top rule, every panel's title rule, the closing rule.
     let horiz = |y: u16, x0: u16, x1: u16, m: &mut dyn FnMut(u16, u16, u8)| {
         for x in x0..=x1 {
             let mut bits = 0;
@@ -761,9 +682,6 @@ fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
         horiz(p.y, x0, p.x + p.w - 1, &mut mark);
     }
 
-    // Vertical: the frame's edges over the whole height, the seams from row 1
-    // down. Starting the seams at row 1 rather than 0 is what makes the first
-    // rule read `┬` rather than `┼`.
     for (i, cx) in cols.iter().enumerate() {
         let y0 = if i == 0 || i + 1 == cols.len() { 0 } else { 1 };
         for y in y0..=screen.rule_y {
@@ -790,7 +708,6 @@ fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
         );
     }
 
-    // The labels go on top of the rules they interrupt.
     let accent = rt_style(theme.role("accent"), caps);
     for p in &screen.panels {
         let id = if p.id == PanelId::Slot {
@@ -810,10 +727,6 @@ fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
         );
     }
 }
-
-// ============================================================================
-// Render
-// ============================================================================
 
 /// The message drawn instead of a blank frame when a resize lands below
 /// [`model::MIN_WIDTH`]/[`model::MIN_HEIGHT`] (#201).
@@ -848,12 +761,6 @@ fn draw_too_small(area: Rect, theme: &Theme, caps: &Caps, frame: &mut Frame) {
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let area = frame.area();
     let Some(screen) = app.screen(area.width, area.height) else {
-        // NOT unreachable (#201): the caller only refuses a terminal this
-        // small on the FIRST frame. A SIGWINCH below the floor after the
-        // alternate screen is already entered lands here on every later one,
-        // and an empty frame with the keyboard still live reads as a hang —
-        // `q`/`esc`/`ctrl-c` are the only keys `run_dashboard`'s event loop
-        // answers to at this size, which is what the message says.
         draw_too_small(area, theme, caps, frame);
         return;
     };
@@ -863,9 +770,6 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     }
     draw_status(&screen, app, theme, caps, frame);
     draw_footer(&screen, app, theme, caps, frame);
-    // `on_key` closes one before the other can open, so the order here settles
-    // nothing at runtime — it is written down so a future edit that breaks that
-    // invariant still draws one overlay rather than two overlapping boxes.
     if app.help {
         draw_help(area, theme, caps, frame);
     } else if let Some(card) = &app.detail {
@@ -895,8 +799,6 @@ pub(crate) fn draw_panel(p: &Placement, app: &App, theme: &Theme, caps: &Caps, f
         inner.as_size(),
         panels::Cursor {
             row: app.cursor_of(id),
-            // The rule already says which panel the keys act on; the glyph says
-            // which ROW. Drawn in eight panels at once it would say neither.
             shown: id == app.focus,
         },
         theme,
@@ -926,12 +828,6 @@ fn draw_footer(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
     } else {
         Some(app.status.as_str())
     };
-    // #228.10: auto-refresh's state is drawn every frame, in its own
-    // right-aligned cell — never inside `app.status`, the slot a stale
-    // detail-card or digit-refusal message also borrows. `R`'s confirmation
-    // used to overwrite the whole legend and then nothing ever cleared it,
-    // because nothing after the keypress happens to press another key. A
-    // badge that is simply always current cannot go stale.
     let badge = if app.auto_refresh() {
         "auto-refresh on"
     } else {
@@ -943,16 +839,7 @@ fn draw_footer(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
             render::truncate(t, width as usize, caps.unicode),
             accent,
         )),
-        // The badge never competes with a key hint for room: `footer_spans`
-        // gets the FULL width first, exactly as it always has, and the badge
-        // only claims whatever is left over. A narrow footer keeps every hint
-        // it already fit and simply goes without the badge, rather than the
-        // badge silently displacing one.
         None => {
-            // The Rect this line actually renders into is `width - 1` wide
-            // (see the `render_widget` call below), so the badge's
-            // right-alignment math has to agree with that or it lands one
-            // cell past the edge and gets clipped, not padded.
             let drawable = width.saturating_sub(1);
             let mut spans = footer_spans(KEYS, drawable, accent, muted, caps.unicode);
             let used = spans_width(&spans);
@@ -987,8 +874,6 @@ fn draw_help(area: Rect, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let header = rt_style(theme.role("header"), caps);
     let key_row = |k: &Key| {
         Line::from(vec![
-            // Width from the table itself: a hard-coded 10 fused
-            // `tab / S-tab` (11 cells) into the description beside it.
             Span::styled(
                 format!("  {:<width$}", k.keys, width = key_column()),
                 accent,
@@ -997,17 +882,7 @@ fn draw_help(area: Rect, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         ])
     };
 
-    // `draw_overlay` clips at `area.height` with a plain top-anchored
-    // `Paragraph` — it draws no more than fit and drops the rest, keeping
-    // whatever happened to be first. Below `KEYS.len()` rows of overhead
-    // (2 border + title + its blank line + a blank + MODAL_FOOT = 6), that
-    // silently dropped the TAIL of the key list — `q / esc`, `ctrl-c` and
-    // the modal's own closing sentence — which is exactly backwards: those
-    // are what a lost reader is looking for. So when it does not all fit,
-    // rows are dropped from KEYS starting at the FRONT, one "… N more" line
-    // takes the slot they vacated, and the close instructions at the tail
-    // are never among the dropped.
-    const OVERHEAD: usize = 6; // 2 border + title + blank + blank + MODAL_FOOT
+    const OVERHEAD: usize = 6;
     let avail = area.height as usize;
     let key_budget = avail.saturating_sub(OVERHEAD);
 
@@ -1016,14 +891,11 @@ fn draw_help(area: Rect, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         Line::from(Span::styled(String::new(), muted)),
     ];
     if KEYS.len() <= key_budget || key_budget == 0 {
-        // Either everything fits, or nothing would — in the latter case
-        // showing the whole (truncated-by-the-terminal) list is still more
-        // useful than showing an omission line and nothing else.
         for k in KEYS {
             lines.push(key_row(k));
         }
     } else {
-        let keep = key_budget - 1; // one row spent on the "… N more" marker
+        let keep = key_budget - 1;
         let hidden = KEYS.len() - keep;
         lines.push(Line::from(Span::styled(
             format!("  … {hidden} more — resize the window to see them"),
@@ -1083,9 +955,6 @@ fn draw_overlay_scrolled(
 
 fn draw_overlay(lines: Vec<Line>, area: Rect, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let muted = rt_style(theme.role("muted"), caps);
-    // Wide enough for the longest line it actually holds. A fixed width cut
-    // `focus a panel (or place it in the analytics slot)` mid-word at EVERY
-    // terminal size, so no window ever revealed the tail.
     let widest = lines
         .iter()
         .map(|l| render::width(&l.to_string()))
@@ -1097,10 +966,6 @@ fn draw_overlay(lines: Vec<Line>, area: Rect, theme: &Theme, caps: &Caps, frame:
     let y = (area.height.saturating_sub(h)) / 2;
     let rect = Rect::new(x, y, w, h);
     frame.render_widget(ratatui::widgets::Clear, rect);
-    // A BORDER, not just a cleared rectangle. Without one the overlay reads as
-    // the dashboard having come apart: the panels around it keep their rules,
-    // and the blank region in the middle looks like damage rather than like
-    // something drawn on top.
     let set = if caps.unicode {
         symbols::border::PLAIN
     } else {
@@ -1117,9 +982,6 @@ fn draw_overlay(lines: Vec<Line>, area: Rect, theme: &Theme, caps: &Caps, frame:
     };
     let block = Block::bordered().border_set(set).border_style(muted);
     let inner = block.inner(rect).width as usize;
-    // Cut to the box, not clipped by it: a card holds an annotation body
-    // nobody wrote to fit, and ratatui's own clip would lose the ellipsis
-    // that says something was cut.
     let body: Vec<Line> = lines
         .iter()
         .map(|l| Line::raw(render::truncate(&l.to_string(), inner, caps.unicode)))
@@ -1144,8 +1006,6 @@ fn draw_detail(
     let plain = RtStyle::default();
     let dash = "—";
 
-    // The running marker is NOW's, reused rather than invented: one glyph means
-    // "the timer is on this" everywhere on the screen.
     let running = if card.active_since.is_some() {
         if caps.unicode {
             "▶ "
@@ -1177,13 +1037,6 @@ fn draw_detail(
         muted,
     )));
 
-    // The reason this overlay exists. It is drawn before the dates, and in
-    // `danger`, because a reader who pressed ⏎ on a BLOCKED row asked exactly
-    // one question.
-    // D145: blocked is exactly `unmet_blockers` non-empty, so a satisfied
-    // edge draws nothing. `blocked` with that list empty is an older daemon
-    // that does not send it; `show`'s blocked row falls back to `depends_on`
-    // the same way (render.rs).
     let blockers = if !card.unmet_blockers().is_empty() {
         card.unmet_blockers()
     } else if card.blocked {
@@ -1198,10 +1051,6 @@ fn draw_detail(
             Span::styled(ids.join(" "), accent),
         ]));
     } else if card.blocked {
-        // `blocked` and no edges at all is not a contradiction to hide: D11
-        // computes it, and a reader looking at a BLOCKED row deserves to be
-        // told the panel and the task disagree rather than shown a card with
-        // a gap.
         lines.push(Line::from(Span::styled(
             "  blocked, with no dependency recorded".to_string(),
             danger,
@@ -1232,11 +1081,6 @@ fn draw_detail(
         ),
         muted,
     )));
-    // `completed` where there is one, `modified` where there is not: a closed
-    // task's last edit is rarely the fact anybody wants, and an open task has no
-    // completion date to show. Both are on the card because both are on
-    // `task.get`, and a field fetched and never drawn is a field the reader was
-    // told nothing about.
     let last = match card.completed {
         Some(t) => format!("completed {}", when(Some(t))),
         None => format!("modified {}", when(Some(card.modified))),
@@ -1255,16 +1099,6 @@ fn draw_detail(
         ]));
     }
 
-    // Newest last, which is the order they were written and the order every
-    // other surface in this program prints them.
-    //
-    // #228.11: every annotation used to be ONE `Line`, cut at the frame width
-    // with `…` — and the answer to "why is this blocked" usually lives in the
-    // half of the sentence that got cut. Wrapped instead: `body_width` is
-    // chosen before `draw_overlay` ever sees these lines (it sizes the box
-    // to the widest line it is HANDED, not the other way around), so the
-    // wrap width has to be picked here, from the same `area` the box will
-    // eventually fit inside.
     if !card.annotations().is_empty() {
         lines.push(Line::from(Span::styled(String::new(), muted)));
         let body_width = detail_wrap_width(area.width);
@@ -1283,7 +1117,6 @@ fn draw_detail(
                     Span::styled(first, plain),
                 ]));
             } else {
-                // An empty body still gets its stamp, rather than vanishing.
                 lines.push(Line::from(Span::styled(prefix.clone(), muted)));
             }
             for cont in rows {
@@ -1423,9 +1256,6 @@ pub const KEYS: &[Key] = &[
     },
     Key {
         keys: "p",
-        // `pick` is the task browser now (D124): Enter there reads a task and
-        // `s` starts it. The old "pick a task and start it" described the
-        // chooser, where Enter started.
         help: "browse the tasks: enter reads one, s starts it",
         footer: Some(Hint {
             keys: "p",
@@ -1471,14 +1301,6 @@ pub const KEYS: &[Key] = &[
     },
     Key {
         keys: "ctrl-c",
-        // Not "always": `p` opens `crate::tui::pick`, and there ctrl-c is
-        // that screen's own cancel key (same as Esc, and load-bearing —
-        // `pick::App`'s tests pin it as "leaves even with a query in
-        // progress"), so it backs out of the picker rather than quitting
-        // the dashboard underneath it (#229 item 10).
-        // In `pick` (D124) ctrl-c goes back here, like `q`; Esc there clears a
-        // search first and on the card goes back to the list, so it is not
-        // the key to name.
         help: "close (inside pick, go back to the dashboard)",
         footer: None,
     },

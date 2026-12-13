@@ -16,10 +16,6 @@ use std::io::IsTerminal;
 
 use tasqx_core::markdown::TimeFormat;
 
-// ============================================================================
-// Color primitives
-// ============================================================================
-
 /// A 24-bit color anchor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgb {
@@ -36,9 +32,6 @@ impl Rgb {
     /// Parse `#rrggbb` (leading `#` optional). Returns None on anything else.
     pub fn parse_hex(s: &str) -> Option<Rgb> {
         let h = s.trim().trim_start_matches('#');
-        // Guard the byte-index slicing below against multibyte input: a 6-*byte*
-        // non-ASCII value (e.g. "1€45") would otherwise pass the length check and
-        // panic on a UTF-8 char boundary. Untrusted theme files reach here.
         if h.len() != 6 || !h.is_ascii() {
             return None;
         }
@@ -91,7 +84,6 @@ impl Rgb {
         let cube_idx = 16 + 36 * ri as i32 + 6 * gi as i32 + bi as i32;
         let cube_dist = sqdist(self.r, self.g, self.b, rv as u8, gv as u8, bv as u8);
 
-        // Grayscale ramp 232..=255 (levels 8,18,…,238).
         let gray = (self.r as i32 + self.g as i32 + self.b as i32) / 3;
         let gi2 = ((gray - 8).clamp(0, 238) as f64 / 10.0).round() as i32;
         let gi2 = gi2.clamp(0, 23);
@@ -111,9 +103,9 @@ impl Rgb {
     fn to_ansi16_fg(self) -> String {
         let i = self.to_ansi16();
         if i < 8 {
-            format!("3{}", i) // 30..37
+            format!("3{}", i)
         } else {
-            format!("9{}", i - 8) // 90..97
+            format!("9{}", i - 8)
         }
     }
 
@@ -124,7 +116,6 @@ impl Rgb {
     /// color searches would let the two renderers disagree on a 16-color
     /// terminal.
     pub fn to_ansi16(self) -> u8 {
-        // Canonical xterm 16-color palette.
         const PAL: [(u8, u8, u8); 16] = [
             (0, 0, 0),
             (205, 0, 0),
@@ -162,10 +153,6 @@ fn sqdist(r1: u8, g1: u8, b1: u8, r2: u8, g2: u8, b2: u8) -> i32 {
     let db = b1 as i32 - b2 as i32;
     dr * dr + dg * dg + db * db
 }
-
-// ============================================================================
-// Capability detection (graceful degradation)
-// ============================================================================
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColorDepth {
@@ -251,8 +238,6 @@ fn cols_of(is_terminal: bool) -> usize {
     {
         return n;
     }
-    // A redirected stream has no width — asking the *terminal* would answer
-    // with the size of a window the bytes are not going to, so don't ask.
     if !is_terminal {
         return Ctx::DEFAULT_COLS;
     }
@@ -276,9 +261,6 @@ pub struct EnvCaps {
 impl EnvCaps {
     fn from_env() -> Self {
         EnvCaps {
-            // Honor the de-facto CLICOLOR_FORCE (and a tasqx-specific alias) so color
-            // can be forced through a pipe — standard for tools that feed `less -R`
-            // or CI logs. NO_COLOR still wins (checked in `detect_from`).
             force: std::env::var_os("TASQX_FORCE_COLOR").is_some()
                 || std::env::var("CLICOLOR_FORCE")
                     .map(|v| v != "0")
@@ -295,19 +277,12 @@ impl EnvCaps {
 /// Precedence: dumb → plain; not-a-TTY → plain; NO_COLOR → emphasis only;
 /// else pick the richest color depth the terminal advertises.
 pub fn detect_from(env: &EnvCaps, is_tty: bool, vt_ok: bool) -> Caps {
-    // TERM=dumb: pure ASCII, no cursor control, no escapes.
     if env.term == "dumb" {
         return Caps::PLAIN;
     }
-    // Piped / redirected: plain columns, no ANSI — script-safe by default.
     if !is_tty {
         return Caps::PLAIN;
     }
-    // NO_COLOR: zero SGR color; bold/underline + layout carry meaning. But on a
-    // legacy Windows console with no VT support, SGR/Unicode can't render at all,
-    // so degrade to fully plain (ASCII, no escapes) rather than emitting `←[1m`
-    // and mojibake. NO_COLOR must never *add* color, so we can't fall through to
-    // the 16-color legacy branch below — we drop to plain here instead.
     if env.no_color {
         return if vt_ok {
             Caps {
@@ -320,7 +295,6 @@ pub fn detect_from(env: &EnvCaps, is_tty: bool, vt_ok: bool) -> Caps {
         };
     }
 
-    // Windows legacy console with no VT support: fall back to 16-color + ASCII.
     if !vt_ok {
         return Caps {
             depth: ColorDepth::Ansi16,
@@ -334,10 +308,6 @@ pub fn detect_from(env: &EnvCaps, is_tty: bool, vt_ok: bool) -> Caps {
         ColorDepth::Truecolor
     } else if env.term.contains("256color") {
         ColorDepth::Ansi256
-    } else if env.term.is_empty() {
-        // No hints at all but a TTY with VT (e.g. modern Windows Terminal sets
-        // COLORTERM; a bare TTY is conservatively basic).
-        ColorDepth::Ansi16
     } else {
         ColorDepth::Ansi16
     };
@@ -370,14 +340,12 @@ fn vt_for(stream_is_terminal: bool, probe: impl FnOnce() -> bool) -> bool {
     probe()
 }
 
-// --- Windows VT enabling -----------------------------------------------------
-
 /// `GetStdHandle` ids, named in portable code rather than inside the
 /// `cfg(windows)` module: the mapping is the half that was wrong — stderr's
 /// capability read off stdout's console — and out here it can be tested on
 /// every platform instead of only the one that breaks.
-const STD_OUTPUT_HANDLE: u32 = 0xFFFF_FFF5; // (DWORD)-11
-const STD_ERROR_HANDLE: u32 = 0xFFFF_FFF4; // (DWORD)-12
+const STD_OUTPUT_HANDLE: u32 = 0xFFFF_FFF5;
+const STD_ERROR_HANDLE: u32 = 0xFFFF_FFF4;
 
 #[cfg(windows)]
 fn enable_vt(handle: u32) -> bool {
@@ -417,7 +385,6 @@ mod winvt {
             }
             let mut mode: u32 = 0;
             if GetConsoleMode(h, &mut mode) == 0 {
-                // Not a real console (e.g. redirected) — caller's is_tty guards this.
                 return false;
             }
             if mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0 {
@@ -427,10 +394,6 @@ mod winvt {
         }
     }
 }
-
-// ============================================================================
-// Styles & the theme
-// ============================================================================
 
 /// A concrete, palette-resolved style for a role.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -554,10 +517,6 @@ impl Theme {
     /// The urgency ramp as a `Style` for a position on the urgency scale.
     pub fn ramp_style(&self, t: f64) -> Style {
         let base = self.ramp_band(t).map_or_else(Style::default, Style::fg);
-        // The top band is bold in every theme, `mono` included, because
-        // `NO_COLOR` keeps emphasis and drops hue. The `overdue` role pairs
-        // `danger` with bold for the same reason. Nothing below the top band
-        // is bold, so the one emphasis left spends where it matters.
         if t >= 1.0 {
             base.bold()
         } else {
@@ -570,10 +529,6 @@ impl Theme {
         self.roles.keys().cloned().collect()
     }
 }
-
-// ============================================================================
-// Built-in themes
-// ============================================================================
 
 /// The canonical role set every built-in defines. Palette anchors: `bg`, `fg`,
 /// `accent`, `warn`, `danger`, `muted` plus the role-specific hexes.
@@ -817,10 +772,6 @@ pub const BUILTINS: [&str; 5] = ["nord", "gruvbox", "dracula", "solarized", "mon
 /// The default when nothing selects a theme.
 pub const DEFAULT_THEME: &str = "nord";
 
-// ============================================================================
-// Resolution + user-file loading
-// ============================================================================
-
 /// Resolve which theme *name* wins, by DESIGN.md §8 precedence:
 /// `--theme` flag → `$TASQX_THEME` → `[theme] name` in config → default (nord).
 pub fn resolve_name(flag: Option<&str>, env: Option<&str>, config: Option<&str>) -> String {
@@ -872,10 +823,6 @@ pub fn parse_user_theme(src: &str) -> Result<UserTheme, String> {
                 Some(hex) => {
                     ut.palette.insert(k.to_string(), hex);
                 }
-                // A `filter_map` here left `#gggggg` as a parse-clean file whose
-                // color simply never applies — the quietest failure in the whole
-                // theme path, with nothing on stderr to connect the missing color
-                // to the typo that caused it.
                 None => ut.dropped.push(format!(
                     "palette.{k} = {} is not #rrggbb; ignored",
                     plain(v)
@@ -930,10 +877,8 @@ fn flatten_roles(prefix: &str, table: &dyn toml_edit::TableLike, ut: &mut UserTh
                 .iter()
                 .filter_map(|x| x.as_str().map(str::to_string))
                 .collect();
-            // Any array role is treated as the (single) urgency ramp.
             ut.ramp = Some(ramp);
         } else if v.is_array_of_tables() {
-            // An array of tables holds no strings, so it is an empty ramp.
             ut.ramp = Some(Vec::new());
         } else if let Some(t) = v.as_table_like() {
             if is_style_table(t) {
@@ -954,8 +899,6 @@ fn is_style_table(t: &dyn toml_edit::TableLike) -> bool {
 }
 
 fn style_from_table(t: &dyn toml_edit::TableLike) -> StyleSpec {
-    // `None` for an absent key so merge() inherits that attribute from the base
-    // role; only keys the user actually wrote override.
     StyleSpec {
         fg: t.get("fg").and_then(|v| v.as_str()).map(str::to_string),
         bold: t.get("bold").and_then(|v| v.as_bool()),
@@ -972,7 +915,6 @@ pub fn merge(base: &Theme, user: &UserTheme) -> Theme {
         palette.insert(k.clone(), *v);
     }
 
-    // Resolve an overlay role spec against the *merged* palette.
     let resolve = |fg: Option<&str>| -> Option<Rgb> {
         let s = fg?;
         if let Some(c) = Rgb::parse_hex(s) {
@@ -982,10 +924,6 @@ pub fn merge(base: &Theme, user: &UserTheme) -> Theme {
         }
     };
 
-    // Attribute-partial override: start from the base role's resolved style and
-    // apply only the attributes the overlay actually specifies. A color-only
-    // override (`fg` alone) therefore keeps the base role's bold/dim/underline,
-    // which matters most under NO_COLOR where emphasis is the only signal left.
     let mut roles = base.roles.clone();
     for (k, spec) in &user.roles {
         let mut style = roles.get(k).copied().unwrap_or_default();
@@ -1041,10 +979,6 @@ pub enum FileOutcome {
     Rejected(String),
 }
 
-// Both readers now live in `settings.rs`/`lib.rs` (#193, completing D46): the
-// render path (`build_ctx`) warns and continues, `theme show` refuses a
-// rejection the way it already refuses an unknown *name*, and `theme list`
-// marks a file it could not load rather than offering it plain.
 impl FileOutcome {
     /// The complaint that means "this is not the theme you asked for". `None`
     /// for `Merged`, however many pieces it dropped: the user's name, palette
@@ -1062,8 +996,6 @@ impl FileOutcome {
         match self {
             FileOutcome::Untouched => &[],
             FileOutcome::Merged(v) => v,
-            // One rejection is still one message; `from_ref` avoids storing the
-            // single-element case as a Vec that could then hold two.
             FileOutcome::Rejected(m) => std::slice::from_ref(m),
         }
     }
@@ -1084,8 +1016,6 @@ pub struct Loaded {
 /// rendered every subsequent command in nord and never said why, even though
 /// `parse_user_theme` had already formatted the line and column.
 pub fn load_reporting(name: &str, themes_dir: Option<&std::path::Path>) -> Loaded {
-    // The fallback used by every early return below: the built-in of the same
-    // name if there is one, else the default. Unchanged from before.
     let fallback = || Loaded {
         theme: builtin(name).unwrap_or_else(default_theme),
         file: FileOutcome::Untouched,
@@ -1094,15 +1024,10 @@ pub fn load_reporting(name: &str, themes_dir: Option<&std::path::Path>) -> Loade
         return fallback();
     };
     let path = dir.join(format!("{name}.toml"));
-    // `at` prefixes every message: a user with several theme files needs to know
-    // WHICH one is being skipped, and the path is the only thing that says so.
     let at = format!("theme file {}", path.display());
 
     let src = match std::fs::read_to_string(&path) {
         Ok(src) => src,
-        // "No such file" is how a built-in name resolves, not a problem.
-        // Anything else — a directory, a permission bit, a bad symlink — is a
-        // file the user meant to be read and that they will never see used.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return fallback(),
         Err(e) => {
             return Loaded {
@@ -1114,8 +1039,6 @@ pub fn load_reporting(name: &str, themes_dir: Option<&std::path::Path>) -> Loade
 
     let user = match parse_user_theme(&src) {
         Ok(user) => user,
-        // The toml error carries the line and column; that string was built and
-        // then dropped on the floor by the old `if let Ok`.
         Err(e) => {
             return Loaded {
                 theme: builtin(name).unwrap_or_else(default_theme),
@@ -1124,7 +1047,6 @@ pub fn load_reporting(name: &str, themes_dir: Option<&std::path::Path>) -> Loade
         }
     };
 
-    // Everything below is a file that DID load, with pieces of it dropped.
     let mut dropped: Vec<String> = user
         .dropped
         .iter()
@@ -1138,10 +1060,6 @@ pub fn load_reporting(name: &str, themes_dir: Option<&std::path::Path>) -> Loade
     let base = match builtin(&base_name) {
         Some(base) => base,
         None => {
-            // Say "built-in", not just "unknown": `builtin()` is the only lookup
-            // here, so `extends = "myothertheme"` naming another *user* file is
-            // dropped exactly the same way, and a message that merely listed the
-            // known names would leave that user re-reading their own file.
             dropped.push(format!(
                 "{at}: extends {base_name:?}, which is not a built-in theme (extends must name one of: {}); extended {DEFAULT_THEME} instead",
                 BUILTINS.join(", ")
@@ -1151,11 +1069,6 @@ pub fn load_reporting(name: &str, themes_dir: Option<&std::path::Path>) -> Loade
     };
     let mut merged = merge(&base, &user);
 
-    // `merge` drops unparsable ramp entries and unresolvable role colors through
-    // a filter_map and an `Option`, and neither keeps the raw string, so the
-    // complaints are reconstructed here from the overlay against the *merged*
-    // palette — the same palette `merge` resolved against, so this cannot
-    // disagree with what actually happened.
     if let Some(list) = &user.ramp {
         for h in list.iter().filter(|h| Rgb::parse_hex(h).is_none()) {
             dropped.push(format!(
@@ -1168,9 +1081,6 @@ pub fn load_reporting(name: &str, themes_dir: Option<&std::path::Path>) -> Loade
             continue;
         };
         if Rgb::parse_hex(fg).is_none() && !merged.palette.contains_key(fg) {
-            // Note this is worse than "ignored": `merge` writes the unresolved
-            // `None` over the base role's color, so the role ends up with no
-            // color at all rather than the one it inherited.
             dropped.push(format!(
                 "{at}: roles.{role} fg {fg:?} is neither #rrggbb nor a [palette] key; {role} rendered without color"
             ));
@@ -1201,10 +1111,6 @@ pub fn load(name: &str, themes_dir: Option<&std::path::Path>) -> Theme {
 pub fn default_theme() -> Theme {
     builtin(DEFAULT_THEME).expect("nord is a built-in")
 }
-
-// ============================================================================
-// Render context
-// ============================================================================
 
 /// The bundle every render function receives: the active theme + the detected
 /// terminal capability + how wide the surface is. One lookup surface, so no

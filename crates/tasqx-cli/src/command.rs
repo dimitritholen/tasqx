@@ -78,9 +78,6 @@ impl clap::builder::TypedValueParser for Trimmed {
         arg: Option<&clap::Arg>,
         value: &std::ffi::OsStr,
     ) -> Result<Self::Value, clap::Error> {
-        // A non-UTF-8 value is handed on untouched: it cannot match any spelling
-        // anyway, and the inner parser's own error names the real problem better
-        // than a lossy conversion of it would.
         match value.to_str() {
             Some(s) => self.0.parse_ref(cmd, arg, std::ffi::OsStr::new(s.trim())),
             None => self.0.parse_ref(cmd, arg, value),
@@ -213,26 +210,8 @@ pub(super) struct SelfReportArgs {
 #[command(
     name = "tasqx",
     version = VERSION,
-    // `-V` on a subcommand LISTED TASKS before this. Nothing was wrong at any
-    // one layer: version was declared on the root only, so `-V` was not a flag
-    // `list` knew, and the argv pre-pass then read it — correctly, by the dash
-    // grammar — as the tag exclusion `-V`. But `-h` IS propagated by clap, so
-    // the tool's two shortest conventions disagreed with each other.
-    // Propagating declares `-V` everywhere, and `no_declared_short_flag_is_ever_escaped`
-    // then exempts it from the pre-pass automatically, because that guard reads
-    // clap's own arg table rather than a list of letters (D30).
     propagate_version = true,
     about = "The organiser for your AI: a backlog, a memory and a brief for your coding agent, and a fast, terminal-first task manager for you.",
-    // #228.1: short aliases (`ls`, `d`, `rm`, `mod`, …) are deliberately
-    // HIDDEN from clap — `visible_alias` was tried and reverted, because
-    // hidden is what lets `tasqx mod<TAB>` complete to the canonical `modify`
-    // rather than to `mod` itself (`aliases_complete_when_no_canonical_name_claims_the_prefix`
-    // in `tests/completion.rs` pins that behaviour, and it is a real feature:
-    // a bare `tasqx <TAB>` stays a readable list of ~20 verbs instead of the
-    // ~35 the alias set would add). The one place they ARE all listed is
-    // `tasqx manual`'s COMMANDS table, which this line now says outright
-    // instead of leaving a reader who checks `--help` first to guess that
-    // `ls`/`d`/`rm`/… exist at all.
     after_help = "Run `tasqx manual` for the full in-terminal guide (COMMANDS lists every short alias), or `tasqx <command> -h` for examples.",
     disable_help_subcommand = true
 )]
@@ -308,13 +287,6 @@ pub(super) enum Command {
     #[command(alias = "a", alias = "new", after_help = crate::cmddoc::after_help("add"))]
     Add {
         /// The task title (may carry inline sugar).
-        // The sugar prefix dispatcher: `+`, `project:`, `!` and the value keys.
-        // Both positionals whose words reach `sugar::parse_add` carry this, and
-        // `complete::candidates::tests::every_sugar_positional_offers_sugar`
-        // reads clap's arg table and `sugar::SUGAR_POSITIONALS` to fail the
-        // build for one that does not. A line comment rather than a doc one:
-        // clap renders doc comments into `--help`, and where the candidates come
-        // from is not something a user reading help needs.
         #[arg(add = crate::complete::candidates::sugar_words())]
         title: Vec<String>,
         /// File the task under an existing project (see `tasqx projects`).
@@ -324,9 +296,6 @@ pub(super) enum Command {
         #[arg(long, short, value_parser = priority_parser(), ignore_case = true)]
         priority: Option<String>,
         /// Due date — natural language ok (e.g. friday, "in 3 days", eom, -1d).
-        // `allow_hyphen_values` for the same reason as `--remind` below: a
-        // signed offset (`--due -1d`, capturing something already overdue) is a
-        // leading-hyphen value, and clap reads those as unknown flags.
         #[arg(long, allow_hyphen_values = true)]
         due: Option<String>,
         /// Scheduled date — natural language ok.
@@ -340,9 +309,6 @@ pub(super) enum Command {
         repeat: Option<String>,
         /// Reminder: a due-anchored offset (-1h, -30m, -2d) or an absolute date
         /// ("friday 9am"). Without this, the task never notifies (§9).
-        // `allow_hyphen_values` is required, not cosmetic: the common form
-        // starts with `-`, and clap would otherwise read `--remind -1h` as an
-        // unknown `-1` flag and reject the command.
         #[arg(long, allow_hyphen_values = true)]
         remind: Option<String>,
         /// Effort estimate — human duration (4h, 90m, 1h30m, 2d) or ISO PT4H.
@@ -356,10 +322,6 @@ pub(super) enum Command {
         #[arg(long, value_name = "N")]
         budget_tokens: Option<i64>,
         /// Repeatable tag flag.
-        // `value_name` is what brings this into
-        // `every_tag_valued_arg_offers_tag_names`'s scope; the derive would
-        // otherwise render `<TAGS>` off the plural field name and the guard
-        // would silently not cover it.
         #[arg(
             long = "tag",
             short = 't',
@@ -387,21 +349,11 @@ pub(super) enum Command {
     #[command(alias = "mod", alias = "m", alias = "edit", after_help = crate::cmddoc::after_help("modify"))]
     Modify {
         /// short_id or UUID.
-        // Every positional in this tree that takes a task reference carries
-        // this, and `complete::candidates::tests::every_task_id_positional_offers_ids`
-        // reads clap's own arg table to fail the build for one that does not.
-        // A line comment rather than a doc one: clap renders doc comments into
-        // `--help`, and where the candidates come from is not something a user
-        // reading help needs. The reasoning — why the title travels with the id,
-        // why one provider serves `done` and `reopen` alike — is in
-        // `candidates::task_ids`.
         #[arg(add = crate::complete::candidates::task_ids())]
         r#ref: String,
         /// New title words and/or inline sugar (due:friday, +tag, project:p,
         /// !high, est:4h, repeat:"every week", remind:-1h). Bare words become the
         /// new title; omit them to leave the title alone.
-        // The same dispatcher `add`'s title carries, for the same reason: this
-        // is the other half of `sugar::SUGAR_POSITIONALS`.
         #[arg(add = crate::complete::candidates::sugar_words())]
         rest: Vec<String>,
         /// Move the task to an existing project (see `tasqx projects`).
@@ -424,8 +376,6 @@ pub(super) enum Command {
         #[arg(long)]
         repeat: Option<String>,
         /// Reminder: a due-anchored offset (-1h, -30m) or an absolute date.
-        // `allow_hyphen_values` here for the same reason as on `add`: the common
-        // value starts with `-` and clap would read it as an unknown flag.
         #[arg(long, allow_hyphen_values = true)]
         remind: Option<String>,
         /// Effort estimate — human duration (4h, 90m, 1h30m, 2d) or ISO PT4H.
@@ -476,20 +426,6 @@ pub(super) enum Command {
     #[command(alias = "ls", alias = "l", after_help = crate::cmddoc::after_help("list"))]
     List {
         /// Filter DSL, e.g. "project:work status:pending +api".
-        // Deliberately NOT `allow_hyphen_values`, unlike `--due`/`--remind`.
-        // `-tag` is core filter grammar and must be typable, but the setting
-        // buys that by making this positional swallow every later hyphen
-        // token INCLUDING clap's own flags, which broke `list @working
-        // --json`. The dash is hidden by the `argv` pre-pass instead, leaving
-        // clap full authority over every `--flag` in any position.
-        //
-        // `filter_words()` and not a bare `ArgValueCompleter`: the pre-pass
-        // above escapes into this very positional, so a completer that does not
-        // restore the dash is handed `\u{1}ne` where the user typed `-ne` and
-        // answers nothing for every tag exclusion. `complete::escaping_drift`
-        // fails the build for one, and requires this attachment to exist —
-        // membership comes from `argv::FILTER_COMMANDS`, so a filter command
-        // added tomorrow is a red build until it is completed too.
         #[arg(add = crate::complete::candidates::filter_words())]
         filter: Vec<String>,
         /// Sort key(s), e.g. `due` or `-due` for descending (repeatable, or
@@ -543,23 +479,10 @@ pub(super) enum Command {
     #[command(alias = "ag", alias = "cal", after_help = crate::cmddoc::after_help("agenda"))]
     Agenda {
         /// Filter DSL, e.g. "project:work +api" (default: the working set).
-        // Hyphen-tolerant via the `argv` pre-pass so `-tag` is typable; see
-        // `List::filter` for why the pre-pass and not `allow_hyphen_values`.
-        // Being named `filter` is what puts this positional under
-        // `argv::tests::every_filter_positional_is_registered`, which fails the
-        // build unless `agenda` is in `FILTER_COMMANDS` too.
         #[arg(add = crate::complete::candidates::filter_words())]
         filter: Vec<String>,
         /// How many days ahead to look (1-3650; default 14). Overdue tasks are
         /// shown regardless.
-        //
-        // A `--days N` flag rather than the `agenda week` / `agenda month`
-        // keyword the spec sketched. The keyword form buys a closed vocabulary
-        // that then has to be completed, documented and translated into a
-        // number anyway, and it cannot express "the next three days" — which is
-        // the window a Wednesday afternoon actually wants. One number covers
-        // every case the keywords would have, and the footer already reports the
-        // exact `--days` that would reach whatever the horizon cut.
         #[arg(long, allow_hyphen_values = true, value_parser = window_parser(MAX_AGENDA_DAYS))]
         days: Option<usize>,
     },
@@ -837,11 +760,6 @@ pub(super) enum Command {
         #[arg(add = crate::complete::candidates::task_ids())]
         r#ref: String,
         /// Tag names, with or without the leading `+`.
-        //
-        // `value_name = "TAG"` is load-bearing, not cosmetic: it is what puts
-        // this positional inside `every_tag_valued_arg_offers_tag_names`. The
-        // derive would otherwise render `<TAGS>` off the plural field name and
-        // the guard would silently not cover it.
         #[arg(
             value_name = "TAG",
             required = true,
@@ -859,9 +777,6 @@ pub(super) enum Command {
         #[arg(add = crate::complete::candidates::task_ids())]
         r#ref: String,
         /// Tag names, with or without the leading `+`.
-        //
-        // See `Tag::tags`: the `value_name` is what the tag-completion guard
-        // keys on.
         #[arg(
             value_name = "TAG",
             required = true,
@@ -897,17 +812,6 @@ pub(super) enum Command {
     #[command(after_help = crate::cmddoc::after_help("use"))]
     Use {
         /// An existing, non-archived project name.
-        //
-        // `value_name` is what makes this reachable by
-        // `every_project_valued_arg_offers_project_names`: the guard decides
-        // membership by the name the argument ANNOUNCES for its value, exactly
-        // as `every_path_shaped_arg_declares_how_to_complete_it` does for
-        // PATH/FILE/DIR, rather than by a list of verbs kept in a test. Without
-        // it this positional would announce `<NAME>` and drop out of the guard's
-        // scope while still very much taking a project name.
-        //
-        // `init` deliberately stays `<NAME>`: it CREATES a project, so the
-        // existing ones are precisely the names it will refuse.
         #[arg(value_name = "PROJECT", add = crate::complete::candidates::projects())]
         name: String,
     },
@@ -925,15 +829,6 @@ pub(super) enum Command {
     #[command(after_help = crate::cmddoc::after_help("archive"))]
     Archive {
         /// An existing project name.
-        //
-        // `value_name = "PROJECT"` for the same reason as `Use::name`: it is
-        // what puts this positional inside
-        // `every_project_valued_arg_offers_project_names`, which decides
-        // membership by the name an argument announces for its value rather
-        // than by a list of verbs kept in a test. The candidates deliberately
-        // exclude archived projects — see `candidates::projects`, where the
-        // reason for THIS site is written down, and where the carve-out this
-        // site used to need is recorded as retired.
         #[arg(value_name = "PROJECT", add = crate::complete::candidates::projects())]
         name: String,
     },
@@ -946,8 +841,6 @@ pub(super) enum Command {
     #[command(after_help = crate::cmddoc::after_help("unarchive"))]
     Unarchive {
         /// An archived project name.
-        //
-        // Offers archived projects too: they are exactly what this takes.
         #[arg(value_name = "PROJECT", add = crate::complete::candidates::projects_including_archived())]
         name: String,
     },
@@ -963,15 +856,6 @@ pub(super) enum Command {
     #[command(after_help = crate::cmddoc::after_help("report"))]
     Report {
         /// Optional group_by (project|status|priority) then optional filter DSL.
-        // Hyphen-tolerant because the tail is filter DSL and `-tag` is part of
-        // it — via the `argv` pre-pass, not `allow_hyphen_values`, which would
-        // swallow `--html`; see `List::filter`.
-        //
-        // `report_words()` and not `filter_words()`: this is the one filter
-        // positional whose FIRST word may be something else, and `report_params`
-        // is where that is decided. Offering only filter tokens would leave the
-        // three axes — a closed vocabulary the tool knows exactly — unoffered at
-        // the position they are legal in.
         #[arg(add = crate::complete::candidates::report_words())]
         args: Vec<String>,
         /// Emit a single self-contained HTML report (inline CSS + SVG, no
@@ -1136,8 +1020,6 @@ pub(super) enum Command {
     #[command(after_help = crate::cmddoc::after_help("export"))]
     Export {
         /// Optional filter DSL.
-        // Hyphen-tolerant via the `argv` pre-pass so `-tag` is typable; see
-        // `List::filter`.
         #[arg(add = crate::complete::candidates::filter_words())]
         filter: Vec<String>,
         /// Widen a filtered export's docs/projects to ones that carry no
@@ -1157,11 +1039,6 @@ pub(super) enum Command {
         /// Path to a canonical JSON document (`{tasks, projects,
         /// default_project, docs}`, as `tasqx export` writes) or a bare array
         /// of tasks, or `-` for stdin.
-        // A line comment, not a doc one: clap renders doc comments into
-        // `--help`, and why a hint was chosen is not something a user reading
-        // help needs. `FilePath` even though `-` is also accepted — a shell
-        // offering the stdin sentinel would be noise, and a user who wants it
-        // types one character.
         #[arg(value_hint = ValueHint::FilePath)]
         file: String,
         /// Run the import and roll it back (D184): report every renumbering,
@@ -1351,8 +1228,6 @@ pub(super) enum Command {
     #[command(after_help = crate::cmddoc::after_help("watch"))]
     Watch {
         /// Filter DSL (default: the working set).
-        // Hyphen-tolerant via the `argv` pre-pass so `-tag` is typable; see
-        // `List::filter`.
         #[arg(add = crate::complete::candidates::filter_words())]
         filter: Vec<String>,
     },
@@ -1392,10 +1267,6 @@ pub(super) enum Command {
     Docs {
         /// Write the guide to this path instead of a temp file. Implies --no-open:
         /// naming an output file is asking for the file, not for a browser.
-        // Excludes --stdout: `run_docs` returns on the stdout branch before it
-        // ever looks at `out`, so the pair wrote no file and exited 0. Two
-        // destinations for one document is a usage error — which is what the
-        // manual's `[--out PATH | --no-open | --stdout]` already promised.
         #[arg(
             long,
             value_name = "PATH",
@@ -1412,10 +1283,6 @@ pub(super) enum Command {
         /// Write ONE captured screen as a standalone page — the terminal
         /// styling of the guide, nothing else — to --out, or to stdout. An
         /// unknown name exits 2 listing the screens there are.
-        // Excludes --no-open: nothing here opens a browser, and a flag that
-        // suppresses something that never happens reads as if it did.
-        // `--stdout` stays compatible: it is what this already does without
-        // `--out`, so spelling it changes nothing.
         #[arg(long, value_name = "NAME", conflicts_with = "no_open")]
         screen: Option<String>,
     },
@@ -1447,9 +1314,6 @@ pub(super) enum Command {
     Completions {
         /// Which shell (bash, elvish, fish, powershell, zsh). Detected from
         /// $SHELL when omitted; on Windows nothing sets $SHELL, so name it.
-        // Not a `value_parser` over the five names: `pwsh` and `/usr/bin/zsh`
-        // must resolve through clap's own alias set, the way `$TASQX_COMPLETE`
-        // does (`complete::activation::resolve_shell`).
         #[arg(add = crate::complete::activation::shells())]
         shell: Option<String>,
     },
@@ -1508,12 +1372,7 @@ impl Command {
             | Command::Watch { filter }
             | Command::Pick { filter, .. }
             | Command::Next { filter, .. }
-            // `..` because `agenda` carries `--days` beside its tail; the dash
-            // restoration is about the tail and nothing else.
             | Command::Agenda { filter, .. } => Some(filter),
-            // `report`'s tail is spelled `args`: it carries an optional
-            // group_by word before the filter DSL, and the escape applies to
-            // the whole tail either way.
             Command::Report { args, .. } => Some(args),
             _ => None,
         }
@@ -1562,20 +1421,9 @@ pub(super) enum ChartKind {
         /// Filter DSL, e.g. "project:work" (default: the whole store). Same
         /// grammar `list`/`report`/`agenda` take (#663/D173): only the
         /// scoped tasks' events move a bar.
-        // ponytail: this positional sits one `#[command(subcommand)]` level
-        // below `Cli`, and `argv::prepass`'s dash-escaping only ever walks the
-        // FIRST subcommand token, so a bare `-tag` exclusion here reaches clap
-        // as an unrecognized flag instead of filter text (it errors loudly
-        // rather than misreading, so nothing is silently wrong — just
-        // untypable unquoted). `project:`/`+tag`/`status:` etc. are unaffected.
-        // Upgrade path: teach `argv::subcommand_index`/`canonical_name` to
-        // descend into a matched subcommand's own nested subcommands, the way
-        // `list`/`agenda` already work at the top level.
         #[arg(add = crate::complete::candidates::filter_words())]
         filter: Vec<String>,
         /// Number of weeks to show (1-520; default 12).
-        // Weekly is the only bucketing — the spec's `--weekly` flag was parsed
-        // and dropped for two releases, so it is gone rather than documented.
         #[arg(long, allow_hyphen_values = true, value_parser = window_parser(MAX_CHART_WEEKS))]
         weeks: Option<usize>,
     },
@@ -1605,11 +1453,6 @@ pub(super) enum ChartKind {
         /// positional says the same thing and composes with a second
         /// predicate the flag alone cannot (`chart burndown project:work
         /// +urgent`).
-        // The archived-inclusive provider, unlike every other `--project`. This
-        // is a READ and the engine really does chart an archived project, so the
-        // narrow set would offer less than the command accepts; `add`, `modify`
-        // and `use` all refuse an archived project outright, which is why they
-        // take the narrow one. See `candidates::projects`.
         #[arg(long, add = crate::complete::candidates::projects_including_archived())]
         project: Option<String>,
         /// Number of days to show (1-3650; default 30).
@@ -1888,17 +1731,9 @@ pub(super) enum MemoryAction {
         #[arg(required = true)]
         query: Vec<String>,
         /// Max hits (default 10).
-        // Finding #16 (audit-2026-09): `--limit 0` used to reach `memory.search`
-        // as a genuine zero-wide request and come back "0 hit(s)" with the
-        // same "every term was required" hint a real miss gets — blaming the
-        // query for a limit the user typed. Same floor as `--days`/`--weeks`.
         #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
         limit: Option<u64>,
         /// What to search (default: all).
-        // The spellings used to be listed in the line above as well. Clap now
-        // prints `[possible values: ...]` from the parser itself, and two
-        // renderings of one vocabulary in one help entry is the smaller version
-        // of the drift this whole change is about.
         #[arg(long, value_parser = scope_parser())]
         scope: Option<String>,
         /// Treat the query as raw FTS5 syntax (prefix*, AND/OR, columns).
@@ -1919,10 +1754,6 @@ pub(super) enum MemoryAction {
         source_prefix: Option<String>,
     },
     /// Show one doc whole, by id (maps to memory.get).
-    // #229 item 7: `get` is the name a reader already knows — it is
-    // `memory.get` on the API and `tasqx_get_memory` on MCP — so `memory get`
-    // is an alias here rather than an unrecognised-subcommand error with no
-    // did-you-mean.
     #[command(alias = "get")]
     Show {
         /// The doc UUID, as printed by `memory add` and `memory search`.
@@ -1950,20 +1781,10 @@ pub(super) enum MemoryAction {
     /// Import markdown files as docs: one doc per file (maps to memory.add).
     Import {
         /// A file, or a directory whose *.md files are imported (non-recursive).
-        // `AnyPath`, not `FilePath`: this verb genuinely takes either, and
-        // `FilePath` sorts every directory below every file in the listing —
-        // backwards for the form most people use.
-        //
-        // Optional only because `--refresh` takes no path at all; every other
-        // invocation still has to name one, which is what
-        // `required_unless_present` keeps true.
         #[arg(value_hint = ValueHint::AnyPath, required_unless_present = "refresh")]
         path: Option<String>,
         /// Re-read every already-imported doc whose file changed since, and
         /// name the ones whose file is gone (maps to memory.refresh).
-        // No path and no --project: the sweep reads what the store itself
-        // recorded at import time (D180) and keeps each doc's own scope, so
-        // either argument would be a value it has to ignore.
         #[arg(long, conflicts_with_all = ["path", "project"])]
         refresh: bool,
         /// Scope every imported doc to this project. Omitted, they stay

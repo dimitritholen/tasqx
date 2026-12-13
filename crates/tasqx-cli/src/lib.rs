@@ -172,13 +172,6 @@ const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (", env!("TASQX_BUILD
 fn exit_on_parse_error(e: &clap::Error, filter_command: bool) -> ! {
     if filter_command && e.kind() == ErrorKind::UnknownArgument {
         if let Some(ContextValue::String(offender)) = e.get(ContextKind::InvalidArg) {
-            // #130: `--output` one edit away from `--out` fell straight to the
-            // filter-DSL explanation below ("a tag exclusion takes one dash…"),
-            // which is correct grammar but the wrong story — the token is not
-            // a mistyped filter token, it is a mistyped FLAG NAME. clap has
-            // already found the nearest flag this subcommand declares (its
-            // `suggestions` feature, the "tip: a similar argument exists");
-            // anything with no near flag still falls through.
             if let Some(ContextValue::String(hint)) = e.get(ContextKind::SuggestedArg) {
                 let err = ApiError::bad_request(format!(
                     "unknown flag {offender:?} — did you mean \"{hint}\"?"
@@ -491,30 +484,11 @@ fn unescape_filter_tail(cli: &mut Cli) {
 }
 
 pub fn run() {
-    // FIRST, before anything reads argv or writes a byte of stdout. Unless
-    // `$TASQX_COMPLETE` is set this is one environment lookup and a return; when it is
-    // set, the process serves the shell's Tab press and exits without ever
-    // reaching the parse below, the backend, or the dispatcher. The completion
-    // words get their own `argv::prepass` inside — see `complete::prepassed` for
-    // why it cannot simply reuse the one on the next line.
     complete::intercept();
 
-    // SECOND, and still before argv is parsed or any store is opened: a
-    // `TASQX_NOW` nobody can read is fatal for every command, not only for the
-    // ones that ask what time it is. `add` used to write its row — the ENGINE
-    // stamps and commits it — and exit 2 afterwards while rendering, and
-    // `about`, `docs`, `completions` and `daemon` never noticed the broken
-    // environment at all.
     clock::validate();
 
-    // Not `Cli::parse()`: filter tokens like `-needs` must reach the grammar,
-    // and the only way to keep that from disarming clap's flag handling is to
-    // hide the dash before clap looks. See `argv`.
     let pre = argv::prepass(std::env::args_os());
-    // Not `Cli::try_parse_from`: that builds straight off `Cli::command()`,
-    // whose subcommands still carry clap's hyphen-joined `-V` display names
-    // (#228.7). `cli_command()` is the same command tree with those flattened
-    // to `tasqx` first.
     let mut cli = match cli_command().try_get_matches_from(pre.argv).and_then(|m| {
         use clap::FromArgMatches;
         Cli::from_arg_matches(&m)
@@ -522,16 +496,10 @@ pub fn run() {
         Ok(cli) => cli,
         Err(e) => exit_on_parse_error(&e, pre.filter_command),
     };
-    // Put the dashes back, in ONE place, before any filter value is read.
     unescape_filter_tail(&mut cli);
 
-    // Read before `cli` is moved into `execute`, which consumes it by value.
     let json = cli.json;
 
-    // THE terminal. Every command reaches exactly this point, whether it was
-    // dispatched early or fell through to the bottom match, which is what makes
-    // "honours --json unless declared otherwise" a property of the code shape
-    // rather than a promise five call sites have to keep independently.
     match execute(cli) {
         Exit::SelfFramed => {
             let code = EXIT_AFTER.with(std::cell::Cell::get);
@@ -560,16 +528,6 @@ pub fn run() {
             }
         }
         Exit::Out(Err(e)) => {
-            // `--json` was honoured on the success arm only (#194): every
-            // other command's error path printed English to stderr and left
-            // stdout empty, so `tasqx --json show 999 | jq` failed with a jq
-            // parse error instead of a diagnosable object, and the structured
-            // `data` block naming the offending argument — present on the
-            // identical failure through `tasqx api` — was unreachable from
-            // the CLI at all. This mirrors that same envelope shape on
-            // stdout, keeps the human line on stderr only when `--json` is
-            // absent (a JSON body under a JSON body would be the API's
-            // problem restated), and leaves the exit code exactly as before.
             if json {
                 let body = tasqx_core::error::ErrorBody::from(&e);
                 emit(&format!(
@@ -588,16 +546,6 @@ pub fn run() {
 /// Run the parsed command, yielding whatever the terminal in [`run`] should do
 /// with it. Every `return` in here owes an [`Exit`].
 fn execute(cli: Cli) -> Exit {
-    // `--socket` names a daemon to route through, and these verbs open the
-    // store without ever consulting it: `api` and `mcp serve` host their own
-    // transport over an in-process engine (D73), and charts and the HTML
-    // report render from a direct local read. Accepting the flag while
-    // writing — or reading — somewhere else is the wrong-store trap with the
-    // operator's own routing request in hand, so it is refused with the
-    // reason rather than ignored. `$TASQX_SOCK` is deliberately NOT refused
-    // on these verbs: an exported variable is ambient, not a per-command
-    // request, and refusing it would break every `mcp serve` an MCP host
-    // launches into an environment that happens to export it.
     if cli.socket.is_some() {
         let inert = match &cli.command {
             Some(Command::Api) => Some(
@@ -623,9 +571,6 @@ fn execute(cli: Cli) -> Exit {
         }
     }
 
-    // `api`, `mcp`, and `daemon` are special: they frame their own I/O (response
-    // envelopes / JSON-RPC / the socket server) and do not go through the normal
-    // render path. `daemon` opens its own Engine and blocks.
     match &cli.command {
         Some(Command::Api) => {
             let exit = Exit::self_framed("api", cli.json);
@@ -633,7 +578,6 @@ fn execute(cli: Cli) -> Exit {
             return exit;
         }
         Some(Command::Mcp { action }) => {
-            // `instructions` prints a result like any verb; only `serve` is framed.
             if let McpAction::Instructions { scope } = action {
                 return Exit::Out(mcp_instructions(scope));
             }
@@ -646,7 +590,6 @@ fn execute(cli: Cli) -> Exit {
             run_daemon(cli.socket.as_deref(), db.as_deref());
             return exit;
         }
-        // D248: no store, no theme; exit 0 whatever happens.
         Some(Command::Hook { agent }) => {
             let exit = Exit::self_framed("hook", cli.json);
             work::run_hook(agent);
@@ -655,8 +598,6 @@ fn execute(cli: Cli) -> Exit {
         _ => {}
     }
 
-    // `docs` is pure static content — no store, no theme, no network. Handle it
-    // before anything that could fail for reasons the reader is trying to look up.
     if let Some(Command::Docs {
         out,
         no_open,
@@ -672,33 +613,17 @@ fn execute(cli: Cli) -> Exit {
         ));
     }
 
-    // `completions` needs no store, no theme and no network — it prints one
-    // line, or edits a file the user names. Dispatched beside `docs` and ahead
-    // of `build_ctx` for the same reason: a user who cannot get completion
-    // working must not be stopped by a theme that fails to load.
-    //
-    // It reports failures LOUDLY, on stderr, with a non-zero exit — the
-    // ordinary `CmdOutcome` contract, and the deliberate opposite of the
-    // silence `complete::intercept` keeps on the Tab path. `complete.rs`'s
-    // module doc names this verb as the exemption.
     if let Some(Command::Completions { shell }) = &cli.command {
         return Exit::Out(complete::activation::run(shell.as_deref()));
     }
 
-    // Build the render context: resolve the active theme (flag > env > config >
-    // default) and detect the terminal's real capability (DESIGN.md §8).
     let ctx = build_ctx(cli.theme.as_deref());
-    // Captured before `cli.command` is matched by value below; `config`
-    // needs it to report the flag layer it would otherwise be blind to.
     let theme_flag = cli.theme.clone();
 
-    // `theme` needs no store; handle it before opening the engine.
     if let Some(Command::Theme { action }) = &cli.command {
         return Exit::Out(run_theme(&ctx, action));
     }
 
-    // `about` needs the themed Ctx and the store PATH, but opens neither a
-    // store nor a network; dispatch it beside `manual`.
     if let Some(Command::About { notices }) = &cli.command {
         let exit = Exit::self_framed("about", cli.json);
         if *notices {
@@ -710,18 +635,12 @@ fn execute(cli: Cli) -> Exit {
         return exit;
     }
 
-    // `manual` needs the themed Ctx but no store and no network; dispatch it
-    // here beside `theme`, before the engine is ever opened.
     if let Some(Command::Manual { topic }) = &cli.command {
         let exit = Exit::self_framed("manual", cli.json);
         run_manual(&ctx, topic.as_deref());
         return exit;
     }
 
-    // `setup` installs the Claude Code integration (D159). It needs the themed
-    // Ctx and no store, and it is dispatched ahead of `open_backend` for
-    // `pick`'s reason below: asking what setup would install must not create a
-    // database on a machine where tasqx has never run.
     if let Some(Command::Setup {
         list,
         yes,
@@ -743,14 +662,12 @@ fn execute(cli: Cli) -> Exit {
         ));
     }
 
-    // `watch` is socket-only: it subscribes to a daemon and re-renders on push.
     if let Some(Command::Watch { filter }) = &cli.command {
         let exit = Exit::self_framed("watch", cli.json);
         run_watch(cli.socket.as_deref(), cli.no_daemon, filter, &ctx);
         return exit;
     }
 
-    // `board` is socket-only like `watch`: it serves a page until interrupted.
     if let Some(Command::Board {
         port,
         no_open,
@@ -769,25 +686,9 @@ fn execute(cli: Cli) -> Exit {
         return exit;
     }
 
-    // `pick`'s TTY gate, HERE and not inside `run_pick`, because the ordering is
-    // the property: `open_backend` a few lines down opens the store — and, if
-    // there is none, CREATES and migrates one — for every command that reaches
-    // it. A refused `pick` did exactly that: `TASQX_DB=<empty dir>/tasks.db
-    // tasqx pick | cat` exited 2 with the refusal AND left a 208 KB SQLite file
-    // behind, while three places (D55, this function's own comment, and
-    // `help.rs`) asserted the piped path touches no database.
-    //
-    // The reason to gate before the store rather than to correct the prose: the
-    // refusal is STRUCTURAL. `tasqx pick project:typo` in a pipe cannot run
-    // whatever the filter says, so failing on the filter — or on a store that
-    // cannot be opened at all — reports a problem the caller does not have and
-    // hides the one they do. Gating first also keeps the refusal free for a
-    // script on a machine where tasqx has never been run.
     if matches!(&cli.command, Some(Command::Pick { .. })) && !tui::is_interactive(&ctx.caps) {
         return Exit::Out(Err(ApiError::bad_request(PICK_NEEDS_A_TERMINAL)));
     }
-    // `work` refuses above the store-open for the same reason: a question it
-    // cannot ask off a terminal creates no database (D245).
     let mut work_exit = None;
     if let Some(Command::Work { r#ref, agent }) = &cli.command {
         work_exit = Some(Exit::self_framed("work", cli.json));
@@ -797,21 +698,6 @@ fn execute(cli: Cli) -> Exit {
         }
     }
 
-    // The explicit `tasqx dashboard`, gated in the same place and for the same
-    // reason — and with a second refusal `pick` has no equivalent of: a real
-    // terminal can still be too small to draw on.
-    //
-    // `--json` is excluded from the gate, not from the verb. That path opens no
-    // screen, so neither a pipe nor a 40x10 window is an obstacle, and refusing
-    // it would make D58's "carries a real `--json` result document" false in
-    // every context a script runs in. It does make `dashboard` the first verb
-    // where `--json` decides whether the tty gate applies — `tasqx --json pick`
-    // still refuses — which is why it is ruled on in §12 rather than left to be
-    // discovered.
-    // The terminal facts, read ONCE for both gates that consult them: this
-    // explicit refusal (which must stay ABOVE the store-open — see the pick
-    // gate's comment) and the bare-invocation screen decision further down.
-    // They used to be computed twice, one recomputation per gate.
     let (stdout_tty, stdin_tty) = {
         use std::io::IsTerminal;
         (
@@ -826,8 +712,6 @@ fn execute(cli: Cli) -> Exit {
         }
     }
 
-    // Charts and the HTML report are pure local reads; they render straight from
-    // a direct Engine (safe under WAL even if a daemon is also running).
     if matches!(
         &cli.command,
         Some(Command::Chart { .. }) | Some(Command::Report { html: true, .. })
@@ -841,13 +725,6 @@ fn execute(cli: Cli) -> Exit {
         };
         return Exit::Out(match cli.command {
             Some(Command::Chart { kind }) => run_chart(&engine, &ctx, kind),
-            // `args` carries the optional group_by AND the filter DSL. It used
-            // to be dropped here with `..`, which is the whole of F1a: clap
-            // parsed the filter, `report_params` knew how to read it, and this
-            // one match arm never asked.
-            // D212: the window, `--all` and `--with-notes` reach the page;
-            // `--outcomes` is a section it always carries and `--metrics` is
-            // refused by clap, so neither is read here.
             Some(Command::Report {
                 html: true,
                 args,
@@ -869,49 +746,14 @@ fn execute(cli: Cli) -> Exit {
         });
     }
 
-    // Everything else routes through a reachable daemon (single writer), else
-    // falls back to the in-process Engine exactly as before.
     let mut backend = match open_backend(cli.socket.as_deref(), cli.no_daemon) {
         Ok(b) => b,
         Err(err) => {
-            // #229 item 8: a bare `error:` prefix is otherwise reserved for
-            // clap's own usage errors, and exit 1 appeared nowhere in
-            // DESIGN.md's documented `0/2/4/5/...` contract — a wrapper
-            // branching on the exit code could not tell "the store is
-            // unreachable" from a clap parse failure by either the code or
-            // the message shape. An unopenable store is `internal` (exit 1);
-            // D204's `$TASQX_DB`-versus-socket refusal is `bad_request`.
             eprintln!("error [{}]: {}", code_str(&err), err.message);
             exit(err.exit_code());
         }
     };
 
-    // D74's "$TASQX_DB is not in effect" note is gone with D204: a routed
-    // command now only ever reaches a daemon whose store IS `$TASQX_DB`'s
-    // file (or `$TASQX_DB` is unset), so there is nothing inert to announce.
-
-    // A bare `tasqx` opens the dashboard when — and only when — a human is
-    // watching (D58). Everything else about a bare invocation is unchanged, and
-    // that is the whole promise: `tasqx | cat`, `tasqx > file`, `--json`,
-    // `TERM=dumb`, `TASQX_DASHBOARD=false` and a window under 56x14 all fall
-    // through to the working-set table below, byte for byte.
-    //
-    // Note what is NOT in that list: CI. Nothing here reads a `CI` variable, so
-    // a CI job is safe because it redirects rather than because it was
-    // recognised — and a caller that hands its child a pty is interactive by
-    // this test however unattended it is.
-    //
-    // `Exit::SelfFramed` rather than a `CmdOutcome`, and it is not decoration:
-    // `run()` prints an ordinary outcome's render on the `Exit::Out(Ok)` arm —
-    // AFTER `execute` returns. A dashboard handed back as one would leave the
-    // alternate screen and then write a rendered table into the scrollback of a
-    // user who had just pressed `q`.
-    //
-    // Constructed directly rather than through `Exit::self_framed`, whose job is
-    // to make a command that accepts `--json` and ignores it impossible. That
-    // cannot happen here: `--json` is in the condition above, so the flag never
-    // reaches this path. There is also no command name to declare — this is the
-    // absence of a command.
     let fits = term_size.is_some_and(|(w, h)| {
         dashboard_refusal(&ctx.caps, stdout_tty, stdin_tty, Some((w, h))).is_none()
     });
@@ -937,9 +779,6 @@ fn execute(cli: Cli) -> Exit {
         return Exit::SelfFramed;
     }
 
-    // `memory list` on a terminal is the memory browser (D121), decided here
-    // for the reason the dashboard is decided just above: the screen frames
-    // itself, so it leaves as `SelfFramed` and never reaches `emit`.
     if let Some(Command::Memory {
         action:
             MemoryAction::List {
@@ -963,9 +802,6 @@ fn execute(cli: Cli) -> Exit {
         }
     }
 
-    // `notes` on a terminal is the notes browser (task #929), opened by the
-    // memory browser's rule: `notes` has no paging flags, so nothing else
-    // turns a person's question into a script's.
     if let Some(Command::Notes {
         links,
         archived,
@@ -995,9 +831,6 @@ fn execute(cli: Cli) -> Exit {
 
     Exit::Out(match cli.command {
         None => run_list(&mut backend, &ctx, ListArgs::default()),
-        // Only the `--json` spelling reaches here: the screen leaves as
-        // `SelfFramed` above, for the same D57-hint reason the bare invocation
-        // does.
         Some(Command::Dashboard { panels }) => {
             run_dashboard_json(&mut backend, &ctx, panels.as_deref())
         }
@@ -1320,33 +1153,13 @@ fn execute(cli: Cli) -> Exit {
 }
 
 fn build_ctx(flag: Option<&str>) -> Ctx {
-    // Loud about the FILE ITSELF (#192) before anything reads a setting out of
-    // it — a parse error or an unknown key means every value below is either
-    // the default or a stale idea of what the file said.
     warn_about_config_file();
-    // One chain for every setting (config::resolve), rather than a per-setting
-    // fold. The env layer is read inside the resolver so a caller cannot forget it.
     let s = config::find("theme.name").expect("theme.name is a registered setting");
     let (name, _, warning) = effective_setting(s, flag, config::toml_value(None, s).as_deref());
-    // Every layer, not just the ones typed for THIS run. The older rule warned
-    // for `--theme`/`$TASQX_THEME` only and left a hand-edited `config.toml` to
-    // `tasqx config` — but `config` was reporting the file's value as though it
-    // were in effect, so nothing anywhere said the name had been dropped. A
-    // persisted unknown theme is the loudest case, not the quietest: it is wrong
-    // on every run until someone is told. Warning here rather than in
-    // `setting_value` keeps it to exactly one line per invocation, since
-    // `build_ctx` runs before every command including `config` itself.
     if let Some(msg) = warning {
         eprintln!("{msg}");
     }
     let dir = themes_dir();
-    // `load_reporting`, not `load` (#193, completing D46): a theme FILE that
-    // fails to load must warn the same way an unknown theme NAME already does
-    // a few lines up — before this, `--theme broken`/`$TASQX_THEME=broken`
-    // silently rendered the fallback with nothing on stderr, unlike a typo'd
-    // name. It still never refuses: a broken theme must not block a task
-    // capture, so `Merged`'s dropped-piece warnings and a `Rejected` message
-    // are both just printed and rendering continues on the fallback theme.
     let loaded = theme::load_reporting(&name, dir.as_deref());
     for msg in loaded.file.messages() {
         eprintln!("warning: {msg}");

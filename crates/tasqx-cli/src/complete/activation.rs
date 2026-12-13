@@ -246,8 +246,6 @@ fn fish_target_under(
     xdg_config_home: Option<&str>,
     home: impl FnOnce() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
-    // Empty is treated as unset, which is what the XDG spec says and what fish
-    // does: an exported-but-blank variable is not a relocation.
     let base = match xdg_config_home.filter(|dir| !dir.is_empty()) {
         Some(dir) => PathBuf::from(dir),
         None => home()?.join(".config"),

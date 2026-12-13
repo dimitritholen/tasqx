@@ -168,14 +168,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "dashboard.enabled",
         home: Home::Toml,
         kind: Kind::Bool,
-        // On, because the dashboard IS the new meaning of a bare `tasqx` (D58).
-        // The setting exists as the escape hatch a breaking change owes its
-        // users, not as an opt-in.
         default: "true",
-        // The env is what a CI image needs: one line, no config file to write
-        // into an image layer. It is also the reason this row exists at all —
-        // the drift gate refuses a `TASQX_*` the code reads and the registry
-        // does not declare.
         env: Some("TASQX_DASHBOARD"),
         flag: None,
         choices: Choices::Free,
@@ -185,15 +178,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "dashboard.panels",
         home: Home::Toml,
         kind: Kind::Str,
-        // Spelled out rather than "" standing for the built-in order (D58): an
-        // empty string is already taken — `pick` filters it out, so `panels = ""`
-        // would resolve to this very string and report its source as `default`.
-        // There is deliberately no way to spell "no panels"; a dashboard nobody
-        // wants is `dashboard.enabled = false`.
         default: "tasks,projects,burndown,pulse,effort,tokens",
-        // No TASQX_*: `dashboard.enabled` carries one because a CI image needs a
-        // one-line off switch, and a panel list is not a CI concern. The env
-        // drift gate only demands a row for a variable the code actually reads.
         env: None,
         flag: None,
         choices: Choices::ManyOf(&crate::tui::dashboard::model::ACCEPTED_PANEL_NAMES),
@@ -217,10 +202,6 @@ pub const SETTINGS: &[Setting] = &[
         default: "week",
         env: None,
         flag: None,
-        // Must equal `tui::dashboard::WINDOW_CHOICES`, which the `w` key cycles.
-        // `the_window_vocabulary_matches_the_registry` asserts it rather than
-        // trusting two lists to stay in step — the comment on that const has
-        // promised this since D58 and had nothing behind it until now.
         choices: Choices::OneOf(&["week", "14d", "30d"]),
         summary: "The burndown window the dashboard opens on; `w` cycles it live (D58).",
     },
@@ -324,8 +305,6 @@ pub const SETTINGS: &[Setting] = &[
         key: "work.agent",
         home: Home::Toml,
         kind: Kind::Str,
-        // Unset: `tasqx work` asks once, among the agents on PATH, and
-        // writes the answer here (D245).
         default: "",
         env: None,
         flag: Some("--agent"),
@@ -337,8 +316,6 @@ pub const SETTINGS: &[Setting] = &[
         key: "work.codex_hook_hint",
         home: Home::Toml,
         kind: Kind::Bool,
-        // `tasqx work` sets it false once it has said how to trust its codex
-        // hook (D256).
         default: "true",
         env: None,
         flag: None,
@@ -424,12 +401,6 @@ pub fn config_path() -> Option<PathBuf> {
 /// it.
 fn coerce(s: &Setting, v: &toml_edit::Item) -> Option<String> {
     match s.kind {
-        // A string outside its own closed vocabulary is NOT a value, by the
-        // same doctrine the kinds already apply to `enabled = "true"` and to an
-        // out-of-range port. Without this, `config set` refused a typo with
-        // exit 2 while `config get` and `config list` reported the very same
-        // typo — hand-written into the file — as live with exit 0. The two
-        // surfaces disagreed about what the store's configuration was.
         Kind::Str => {
             let x = v.as_str()?;
             match s.choices {
@@ -438,20 +409,11 @@ fn coerce(s: &Setting, v: &toml_edit::Item) -> Option<String> {
                 Choices::ManyOf(allowed) => parse_many(allowed, x).ok().map(|v| v.join(",")),
             }
         }
-        // A value of the wrong type is not a value. It falls through to the
-        // default, exactly as it did before the registry existed: the old
-        // reader used `as_bool`, so `enabled = "true"` (a quoted boolean, a
-        // common mistake) was a type mismatch that fell to `false`.
         Kind::Bool => v.as_bool().map(|b| b.to_string()),
-        // A port is a TOML integer within the valid range; anything else (a
-        // string "4318", or an out-of-range number) is not a value and falls to
-        // the default.
         Kind::Uint => v
             .as_integer()
             .filter(|&n| is_valid_port(n))
             .map(|n| n.to_string()),
-        // Same rule, its own range — and `0` is inside this one, because for a
-        // timeout it is the off switch rather than "let the OS choose".
         Kind::Minutes => v
             .as_integer()
             .filter(|&n| is_valid_minutes(n))
@@ -649,14 +611,6 @@ pub struct Mismatch {
 
 impl std::fmt::Display for Mismatch {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Deliberately does NOT claim which value is used instead: `$TASQX_THEME`
-        // and `--theme` both outrank the file, so "falling back to the default"
-        // would be a lie in exactly the sessions where it matters most.
-        //
-        // No articles before the type names: "a integer" is what an `a {}`
-        // template produces, and the set of found types is open enough
-        // (integer, array, …) that hand-picking articles is a bug waiting to
-        // happen for one word of polish.
         match &self.reason {
             Some(why) => write!(
                 f,
@@ -709,7 +663,6 @@ pub fn toml_value_strict(
     let Some(v) = lookup(&doc, s) else {
         return Ok(FileValue::default());
     };
-    // A vocabulary refusal knows more than "wrong type" — carry its own words.
     let reason = match (v.as_str(), s.choices) {
         (Some(x), Choices::OneOf(allowed)) if !allowed.contains(&x) => {
             Some(format!("{x:?} is not one of {}", allowed.join(", ")))
@@ -800,8 +753,6 @@ pub fn write_value(
     if s.home != Home::Toml {
         return Err(ApiError::bad_request(store_home_message(s)));
     }
-    // Built once as a bare `Value` so both branches below can use it: the
-    // decor-preserving path needs a Value, the insert path wraps it in an Item.
     let parsed: toml_edit::Value = match s.kind {
         Kind::Bool => match value {
             "true" => true.into(),
@@ -831,14 +782,6 @@ pub fn write_value(
                 )))
             }
         },
-        // A `Str` is free text unless the registry closed the set for it, in
-        // which case the list is the validator — the same shape as the `Bool`
-        // and `Uint` arms above, just with the vocabulary carried in `choices`
-        // instead of implied by the type.
-        // Exhaustive over `Choices` rather than ending in `_ =>`: a wildcard
-        // here is how a new variant lands unvalidated and silently, which is
-        // the failure this whole field exists to prevent. The next variant is
-        // a compile error instead.
         Kind::Str => match s.choices {
             Choices::Free | Choices::Themes => value.into(),
             Choices::OneOf(allowed) if !allowed.contains(&value) => {
@@ -849,34 +792,21 @@ pub fn write_value(
                 )))
             }
             Choices::OneOf(_) => value.into(),
-            // Normalised on the way in: a human hand-edits `panels = "now, next"`
-            // and `resolve` only trims the outer edges, so what lands on disk is
-            // the canonical spelling and every reader sees the same string.
             Choices::ManyOf(allowed) => canonical_many(s, allowed, value)?.into(),
         },
     };
     let path = dir.join("config.toml");
     let mut doc = read_document(&path)?;
     let (section, name) = s.parts();
-    // Seed a real `[section]` table when the file does not have one yet.
-    // Assigning straight into a missing key makes toml_edit emit an implicit
-    // inline table (`theme = { name = "mono" }`), which is valid TOML but not
-    // the hand-editable shape a config file the user opens should have.
     if !doc.contains_key(section) {
         doc.insert(section, toml_edit::Item::Table(toml_edit::Table::new()));
     }
-    // Replace the VALUE, not the Item. `doc[section][name] = parsed` swaps the
-    // whole entry including its decor, which silently drops an inline comment:
-    // `name = "gruvbox"  # for the projector` came back as `name = "mono"`.
-    // That is the spec's own motivating example, and cmddoc tells the user this
-    // command preserves their comments — so losing it made the help text a lie.
     match doc[section].get_mut(name).and_then(|i| i.as_value_mut()) {
         Some(existing) => {
             let decor = existing.decor().clone();
             *existing = parsed;
             *existing.decor_mut() = decor;
         }
-        // The key is absent: a plain insert, with no decor to carry over.
         None => doc[section][name] = toml_edit::Item::Value(parsed),
     }
     write_document(&path, &doc)

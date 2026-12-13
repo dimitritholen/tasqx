@@ -219,12 +219,6 @@ pub struct App {
 
 impl App {
     pub fn new(rows: Vec<Row>, sync: SyncInfo) -> Self {
-        // The module's own invariant, owned HERE instead of asserted in
-        // comments at three call sites: `row()` and the renderer index
-        // `rows[selected]` unconditionally, so an empty screen must fail loud
-        // at construction — before raw mode — not as an index panic mid-frame
-        // inside the alt screen. Unreachable in practice: the rows come from
-        // the SETTINGS registry, which is non-empty and gate-tested.
         assert!(
             !rows.is_empty(),
             "the settings screen needs at least one row to select"
@@ -272,15 +266,9 @@ impl App {
     /// Pure: no terminal, no filesystem, no environment. Everything that needs
     /// the outside world comes back as an [`Action`].
     pub fn on_key(&mut self, key: KeyEvent) -> Option<Action> {
-        // Windows sends a Release event for every Press. Without this filter
-        // every keystroke is applied twice — Down skips a row, Enter opens the
-        // picker and immediately commits. The filter lives here rather than in
-        // the event loop so it is covered by a test instead of by a person on
-        // Windows noticing the cursor jumping.
         if key.kind != KeyEventKind::Press {
             return None;
         }
-        // Ctrl-C is an unconditional exit at every level, including mid-edit.
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             return Some(Action::Quit);
         }
@@ -298,27 +286,12 @@ impl App {
 
     fn on_key_browse(&mut self, code: KeyCode) -> Option<Action> {
         match code {
-            // #228.8: a save/cancel status ("saved tokens.enabled = false")
-            // used to sit in the description's row for the rest of the
-            // session, so moving to a different setting kept showing the OLD
-            // one's status against the NEW one's key — actively misleading,
-            // not just stale. The description is what makes this screen
-            // better than `config list`; it must track the cursor.
-            // #228.8: a save/cancel status ("saved tokens.enabled = false")
-            // used to sit in the description's row for the rest of the
-            // session, so moving to a different setting kept showing the OLD
-            // one's status against the NEW one's key — actively misleading,
-            // not just stale. The description is what makes this screen
-            // better than `config list`; it must track the cursor.
             KeyCode::Up | KeyCode::Char('k') => {
                 self.selected = self.selected.saturating_sub(1);
                 self.status.clear();
                 None
             }
             KeyCode::Down | KeyCode::Char('j') => {
-                // saturating_sub on an empty rows vec would underflow; rows is
-                // never empty in practice (SETTINGS is non-empty) but the
-                // arithmetic must not depend on that.
                 self.selected = (self.selected + 1).min(self.rows.len().saturating_sub(1));
                 self.status.clear();
                 None
@@ -415,9 +388,6 @@ impl App {
                     form.cursor += 1;
                     return None;
                 }
-                // The last field: submitting the whole form. Checked here,
-                // before a single byte reaches a connector, exactly like the
-                // terminal prompt's own two checks (`collect_passphrase`).
                 if form.passphrase.is_empty() {
                     form.error =
                         Some("the sync passphrase must have at least one character".to_string());
@@ -523,10 +493,6 @@ impl App {
     /// Enter on the selected row: toggle, open a picker, or explain why not.
     fn begin_edit(&mut self) -> Option<Action> {
         let s = self.row().setting;
-        // A store-homed setting is shown because leaving it out would make the
-        // screen disagree with `config list` about how many settings exist. It
-        // is not editable here, and the explanation is the registry's one
-        // wording, so it matches what `config set` says.
         if s.home == Home::Store {
             self.status = config::store_home_message(s);
             return None;
@@ -544,8 +510,6 @@ impl App {
             });
         }
         if !self.candidates().is_empty() {
-            // Open on the current value so the first thing the user sees is
-            // where they already are, not the top of an unrelated list.
             let cursor = self
                 .candidates()
                 .iter()
@@ -555,13 +519,6 @@ impl App {
             self.status.clear();
             return None;
         }
-        // A row with no closed value set and nothing to toggle. `otlp.port`
-        // (Toml + Uint + Free) and `daemon.idle_timeout` (Toml + Minutes + Free)
-        // land here: reachability turns on an empty `choices` list, not on the
-        // kind, which is what the earlier "`default_project` is the only
-        // Str + Free entry" reasoning missed.
-        // Say where to set it instead of doing nothing, because a silent no-op
-        // on Enter reads as a broken screen.
         self.status = format!("no inline editor for {} — use `tasqx config set`", s.key);
         None
     }
@@ -581,9 +538,6 @@ impl App {
                 };
                 None
             }
-            // Esc and q close the PICKER, not the app. Quitting outright from a
-            // picker would throw away a deliberate navigation and, worse, leave
-            // the user unsure whether the theme they were previewing got saved.
             KeyCode::Esc | KeyCode::Char('q') => {
                 self.mode = Mode::Browse;
                 self.status = "cancelled".to_string();
@@ -630,23 +584,11 @@ impl App {
     }
 }
 
-// ============================================================================
-// Rendering
-// ============================================================================
-
 /// Draw the whole screen. Decides nothing: every choice was already made in
 /// `App`, and every colour comes from `theme` at `caps`' real depth.
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let sty = |role: &str| rt_style(theme.role(role), caps);
     let area = frame.area();
-    // The footer gets five lines, not two: `store_home_message` is ~130
-    // characters and the summaries are not much shorter, so a single-line
-    // detail area truncated the one sentence that tells the user what to do
-    // instead — "set it with `tas" is worse than no message at all. The fifth
-    // is the Sync section's own one-line status (#884): a fixed line rather
-    // than a row in the registry list, because it is not a registered
-    // setting and its three keys (`c`/`s`/`d`) act outside the row picker's
-    // Enter/toggle vocabulary.
     let [head, body, foot] = Layout::vertical([
         Constraint::Length(2),
         Constraint::Min(1),
@@ -663,7 +605,6 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let marker = if caps.unicode { "▸" } else { ">" };
     let rule = if caps.unicode { "─" } else { "-" };
 
-    // --- header --------------------------------------------------------------
     let title = Line::from(vec![
         Span::styled("tasqx settings", sty("header")),
         Span::raw("   "),
@@ -680,27 +621,6 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         head,
     );
 
-    // --- rows ----------------------------------------------------------------
-    // `anchor` is the index, among the lines below, of the one carrying the
-    // marker — the row in Browse, the candidate under the picker cursor in
-    // Pick. It is tracked in LINE space rather than row space because the rows
-    // are not uniform height: an open picker inserts one line per candidate
-    // under a single row, so a window computed over `app.selected` would put
-    // the marker back off screen the moment the picker opened.
-    // Measured from the rows about to be drawn, plus two cells of separator.
-    // Both columns used to be `format!("{:<18}")` / `{:<22}`, which is the exact
-    // pair of mistakes `render::pad` exists to end: a MINIMUM width with no gap
-    // after it, padded by CHAR COUNT rather than display width. An 18-character
-    // key therefore butted straight against its value — `detail.time_formatboth`
-    // — and a value holding any wide or combining character mis-aligned every
-    // column to its right.
-    //
-    // The value column keeps a cap. `dashboard.panels` resolves to a
-    // 50-character list, and fitting the column to it would push `source` off
-    // the right edge of EVERY row rather than just its own: pick's
-    // invisible-field failure, reached through the widest value instead of the
-    // widest title. `pad` never truncates, so that one row still overflows its
-    // own line and ratatui clips it there.
     match &app.mode {
         Mode::SyncPick { names, cursor } => {
             render_sync_pick(names, *cursor, &sty, caps, body, frame)
@@ -727,11 +647,6 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
                 } else {
                     row.value.as_str()
                 };
-                // A store-homed row, or one with nothing `begin_edit` can do with
-                // Enter (no bool to toggle, no closed choice set to pick from — the
-                // free-form Toml scalars like `otlp.port`), is dimmed so "shown but
-                // not editable here" reads before the user presses Enter on it, not
-                // only after (the muted `Line` returned by `begin_edit` on that press).
                 let has_inline_editor = row.setting.home != Home::Store
                     && (row.setting.kind == Kind::Bool || !row.choices.is_empty());
                 let value_style = if !has_inline_editor {
@@ -755,8 +670,6 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
                     Span::styled(row.source.clone(), sty("muted")),
                 ]));
 
-                // The inline picker sits directly under its own row, so the value being
-                // previewed and the list it came from are never separated on screen.
                 if selected {
                     if let Mode::Pick { cursor } = &app.mode {
                         for (j, cand) in row.choices.iter().enumerate() {
@@ -790,7 +703,6 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         }
     }
 
-    // --- footer --------------------------------------------------------------
     let help = match &app.mode {
         Mode::Browse => "up/down move   enter edit   c/s/d sync   esc quit",
         Mode::Pick { .. } => "up/down preview   enter save   esc cancel",

@@ -59,11 +59,6 @@ impl Facts {
 }
 
 pub(crate) fn render(ctx: &Ctx, f: &Facts) -> String {
-    // `times`: every clock tasqx reads and prints is UTC (D132), and this is
-    // the screen that says what kind of tasqx is in front of you. `clock` sits
-    // directly under it and appears only when the clock is pinned (D149): an
-    // absent row is the ordinary case, and a row that said "wall clock" on
-    // every run would be noise around the one state worth noticing.
     let clock;
     let mut rows: Vec<(&str, &str)> = vec![
         ("made by", AUTHOR),
@@ -74,16 +69,9 @@ pub(crate) fn render(ctx: &Ctx, f: &Facts) -> String {
         ("times", "UTC"),
     ];
     if let Some(pin) = &f.pin {
-        // `ctx.mid()`, not a literal `·`: the separator is a capability, and a
-        // legacy console that cannot draw it gets `-` like every other row on
-        // every other screen.
         clock = format!("pinned by TASQX_NOW {} {pin}", ctx.mid());
         rows.push(("clock", &clock));
     }
-    // `columns::fit` sizes the label column and the gap, as it does for every
-    // other table here. Both columns are FIXED, for the same reason a number
-    // is: a cut label is not a label, and a cut URL is a different URL. When
-    // the row does not fit, it overflows rather than lose either.
     let w = columns::fit(
         &[
             Column::fixed(rows.iter().map(|(l, _)| width(l)).max().unwrap_or(0)),

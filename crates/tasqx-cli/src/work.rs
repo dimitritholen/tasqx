@@ -359,8 +359,6 @@ fn brief_params(task_ref: &str, workdir: Option<&std::path::Path>) -> Value {
 /// Claim, start, spawn, wait; then stop, release and clean up whatever the
 /// child did, and hand its exit code on.
 fn launch(be: &mut Backend, ctx: &Ctx, task_ref: &str, agent: &'static str) -> CmdOutcome {
-    // Reads first: a ref that does not resolve fails here, having written
-    // nothing.
     let workdir = std::env::current_dir().ok();
     let brief = be.call("task.brief", &brief_params(task_ref, workdir.as_deref()))?;
     let sid = brief["task"]["short_id"].as_i64().unwrap_or(0);
@@ -375,30 +373,19 @@ fn launch(be: &mut Backend, ctx: &Ctx, task_ref: &str, agent: &'static str) -> C
     };
     let context = start_context(&brief, &actor, &opts);
     let path = std::env::temp_dir().join(format!("tasqx-work-{session}.md"));
-    // Owner-only and never over an existing file: the brief and the rulings
-    // are nobody else's to read in a shared temp dir.
     verbs::write_new(&path, &context)
         .map_err(|e| ApiError::internal(format!("cannot write {}: {e}", path.display())))?;
-    // Codex picks its own session id, and its SessionStart hook appends it
-    // here (D256); created the same way, so the hook only ever appends.
     let sessions = (agent == "codex").then(|| path.with_extension("sessions"));
     if let Some(file) = &sessions {
         verbs::write_new(file, "")
             .map_err(|e| ApiError::internal(format!("cannot write {}: {e}", file.display())))?;
     }
-    // The agent's own tasqx (its MCP server, a `tasqx` it runs) must reach
-    // the store this claim is in: the daemon this process routed through, or
-    // the file it holds in-process.
-    // Through a daemon that is its socket AND its store file, because `tasqx
-    // mcp serve` opens TASQX_DB and never asks the socket. In-process it is
-    // the file, and no inherited socket that may serve another store.
     let mut route: Vec<(&str, std::ffi::OsString)> = Vec::new();
     let in_process = be.remote_socket().is_none();
     if let Some(sock) = be.remote_socket() {
         route.push(("TASQX_SOCK", sock.into()));
     }
     let db = match in_process {
-        // Absolute, so an agent that changes directory still opens this file.
         true => db_path()
             .ok()
             .map(|db| {
@@ -415,7 +402,6 @@ fn launch(be: &mut Backend, ctx: &Ctx, task_ref: &str, agent: &'static str) -> C
         route.push(("TASQX_DB", db));
     }
 
-    // The store writes, right before the spawn.
     let claim = be.call(
         "task.claim",
         &json!({ "ref": sid, "lease": LEASE, "actor": actor }),
@@ -427,16 +413,10 @@ fn launch(be: &mut Backend, ctx: &Ctx, task_ref: &str, agent: &'static str) -> C
         )
     });
     let was_started = started.is_ok();
-    // When this launch began, read right before the spawn rather than taken
-    // from the timer: a rollout codex started before it is not this
-    // launch's (D256).
     let since = started.as_ref().ok().map(|_| crate::clock::now());
-    // Codex's id file, and where and when codex was launched, for a done
-    // run inside it (`launch_session`).
     let mut codex_env: Vec<(&str, std::ffi::OsString)> = Vec::new();
     if let Some(file) = &sessions {
         codex_env.push(("TASQX_WORK_SESSIONS", file.into()));
-        // The uuid, not the short id: a short id is only unique in one store.
         if let Some(uuid) = brief["task"]["id"].as_str() {
             codex_env.push(("TASQX_WORK_TASK_UUID", uuid.into()));
         }
@@ -448,14 +428,11 @@ fn launch(be: &mut Backend, ctx: &Ctx, task_ref: &str, agent: &'static str) -> C
         }
     }
     let ran = started.and_then(|_| {
-        // Ctrl-C belongs to the agent: tasqx must outlive it to clean up.
         let _ = ctrlc::set_handler(|| {});
         let mut child = std::process::Command::new(&program);
         if in_process {
             child.env_remove("TASQX_SOCK");
         }
-        // A launch inside a codex session must not hand that session's file
-        // on: the child's `tasqx done` would read as codex (D256).
         child
             .env_remove("TASQX_WORK_SESSIONS")
             .env_remove("TASQX_WORK_TASK_UUID")
@@ -472,9 +449,6 @@ fn launch(be: &mut Backend, ctx: &Ctx, task_ref: &str, agent: &'static str) -> C
             .map_err(|e| ApiError::internal(format!("could not run {}: {e}", program.display())))
     });
 
-    // After the child, whatever happened. The connection sat idle for the
-    // whole session, and the daemon drops a client idle for 15 minutes, so
-    // cleanup starts on a fresh one.
     reconnect(be);
     let params = json!({ "ref": sid, "actor": actor });
     if was_started {
@@ -492,7 +466,6 @@ fn launch(be: &mut Backend, ctx: &Ctx, task_ref: &str, agent: &'static str) -> C
         let _ = std::fs::remove_file(file);
     }
 
-    // shortcut: a child killed by a signal reports 1, not 128+signal.
     let code = ran?.code().unwrap_or(1);
     exit_after_output(code);
     Ok((
@@ -525,8 +498,6 @@ fn codex_sessions(
         since,
     );
     if found.is_empty() {
-        // No session at all: codex never got that far, and has no hook to
-        // be told about.
         return found;
     }
     hint_once();
@@ -564,8 +535,6 @@ fn record_session(be: &mut Backend, params: &Value, id: &str) -> Option<String> 
     start["client"] = json!("codex");
     start["keep"] = json!(true);
     match be.call("task.start", &start) {
-        // A clock still running (another actor's, or a cleanup stop lost on
-        // the connection) makes the start a no-op, and it is not ours to stop.
         Ok(v) if v["already_running"] == true => Some("the task's clock is still running".into()),
         Ok(_) => {
             let fix = format!(
@@ -573,8 +542,6 @@ fn record_session(be: &mut Backend, params: &Value, id: &str) -> Option<String> 
                 params["ref"],
                 params["actor"].as_str().unwrap_or("")
             );
-            // The two calls read separate clocks and a stop may be delayed,
-            // so the interval is taken back: the net is exactly zero.
             let secs = cleanup(be, "task.stop", params, &fix)
                 .and_then(|v| tasqx_core::util::duration_secs(v["interval"].as_str()?))
                 .unwrap_or(0);
@@ -641,12 +608,7 @@ pub(crate) fn codex_done_correlation(be: &mut Backend, params: &mut Value) {
     {
         return;
     }
-    // Correlation turns off D247's measure of every session the task's
-    // starts named since its previous done: add it only when this launch's
-    // own is the only one, so an earlier session is never the one lost.
     let own = env.session.as_deref();
-    // In append order, as attribution walks done cycles: a done synced in
-    // from a machine whose clock runs ahead sorts out of place by id.
     let Ok(log) = be.call(
         "event.list",
         &json!({ "ref": params["ref"], "limit": i64::MAX, "order": "append" }),
@@ -665,11 +627,6 @@ pub(crate) fn codex_done_correlation(be: &mut Backend, params: &mut Value) {
     if earlier {
         return;
     }
-    // Never by client alone: that reads every codex rollout in the window,
-    // other projects' too. Unknown, the cycle is under-counted instead.
-    // A session any earlier done already named: a correlated done
-    // measures from the task's earliest start (#4203), so naming it again
-    // would count that cycle twice. Under-counted instead, until #4203.
     let named = |id: &str| {
         events
             .iter()
@@ -760,9 +717,6 @@ fn cleanup(be: &mut Backend, method: &str, params: &Value, fix: &str) -> Option<
 /// for, and never breaks the agent: every fault is a stderr line and the exit
 /// is 0.
 pub(crate) fn run_hook(agent: &str) {
-    // Outside a work session (a hook copied into someone's own settings),
-    // the input is not even read. A codex session is one that named a file
-    // for codex's id.
     let env = WorkEnv::from_env();
     if !env.task || (agent == "codex" && env.sessions.is_none()) {
         return;
@@ -778,8 +732,6 @@ pub(crate) fn run_hook(agent: &str) {
         Ok(v) => v,
         Err(e) => return eprintln!("{command}: unreadable hook input: {e}"),
     };
-    // Claude runs under the id `work` chose, so another id is another
-    // session's hook, a nested `claude` say. Codex picks its own id.
     let session = env.session.as_deref();
     if agent == "claude" && (session.is_none() || hook["session_id"].as_str() != session) {
         return;
@@ -799,8 +751,6 @@ pub(crate) fn run_hook(agent: &str) {
 fn on_event(env: &WorkEnv, agent: &str, event: &str, hook: &Value) -> Result<(), String> {
     match event {
         "SessionStart" if agent == "codex" => append_session(env, hook),
-        // Entry points: the handoff (#4177) and the per-turn push (#4185)
-        // hang off these. Tokens are measured when the task completes.
         "SessionStart" | "SessionEnd" => Ok(()),
         other => Err(format!("no handler for hook event {other:?}")),
     }

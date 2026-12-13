@@ -61,8 +61,6 @@ pub(crate) fn run_memory_screen(
             let size = term.size()?;
             app.observe(size.width, size.height);
             if let Some(id) = app.wanted().map(str::to_string) {
-                // A doc that cannot be read says so in its own preview rather
-                // than ending the session: the other docs are still readable.
                 let body = match be.call("memory.get", &json!({ "id": id })) {
                     Ok(doc) => doc["body"].as_str().unwrap_or("").to_string(),
                     Err(e) => format!("This doc could not be read: {}", e.message),
@@ -70,7 +68,6 @@ pub(crate) fn run_memory_screen(
                 app.set_body(&id, &body);
             }
             term.draw(|f| tui::memory::render(&app, &ctx.theme, &ctx.caps, f))?;
-            // Resize and paste events just redraw; only keys are decisions.
             let Event::Key(key) = event::read()? else {
                 continue;
             };

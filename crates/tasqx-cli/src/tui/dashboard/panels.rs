@@ -154,10 +154,6 @@ impl PanelCtx<'_> {
 /// Build one panel's body.
 pub fn body(
     id: PanelId,
-    // Unused since D80: every body is handed a height and fills it, and the
-    // one builder that branched on the level (`now_body`) folded into TASKS.
-    // Kept in the signature because `layout` still computes a level and the
-    // caller still has one to pass; dropping it there is a separate change.
     _detail: Detail,
     dash: &Dashboard,
     size: Size,
@@ -213,14 +209,8 @@ fn window(cursor: usize, len: usize, visible: usize) -> (usize, usize, usize) {
     let visible = visible.max(1);
     let start = first_visible(cursor, len, visible);
     if len - start <= visible || visible == 1 {
-        // The last screenful, or a viewport with no line to spare: nothing is
-        // hidden below, so no line is reserved and the panel fills.
         return (start, (len - start).min(visible), 0);
     }
-    // Something IS hidden below, so the marker takes a line and the viewport is
-    // placed AGAIN against the room that is left. Placed once, against the
-    // unreduced height, the last row of a scrolled panel is the `…N more` line
-    // and the cursor sits on it.
     let room = visible - 1;
     let start = first_visible(cursor, len, room);
     let drawn = if len - start > room {
@@ -264,15 +254,6 @@ fn tasks_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'sta
         );
     }
 
-    // The drawn body is headings and rows interleaved, but the CURSOR walks
-    // rows only, so the window is computed over rows and the headings are laid
-    // in around whatever it chose.
-    //
-    // Headings are dropped entirely when they would cost more than they say. A
-    // panel with one row of space spent it on `▍ work — 5 open` and drew no
-    // task at all, which is a heading for nothing: the group's whole meaning is
-    // the rows under it. Half the panel is the line — below that the rows win,
-    // and the project is still on every row's own group when the panel grows.
     let headings = t.sort != Sort::Touched && height as usize > t.groups.len() * 2;
     let reserved = if headings { t.groups.len() } else { 0 };
     let visible_rows = (height as usize).saturating_sub(reserved).max(1);
@@ -286,19 +267,14 @@ fn tasks_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'sta
         .max()
         .unwrap_or(3);
     let gauge_w = if unicode { 5 } else { 0 };
-    // cursor(2) + rail(2) + id + gap + priority(1) + space + gauge
-    // + urgency(4) + gap
     let head_w = 2 + 2 + id_w + 2 + 2 + gauge_w + 4 + 2;
 
     let mut out: Vec<Line<'static>> = Vec::new();
-    let mut idx = 0usize; // the row index the cursor is expressed in
+    let mut idx = 0usize;
     for g in &t.groups {
         let first = idx;
         let last = idx + g.rows.len();
         idx = last;
-        // A group entirely above or below the window contributes nothing —
-        // not even its heading, which would otherwise announce a project whose
-        // rows are all off screen.
         if last <= start || first >= start + room {
             continue;
         }
@@ -340,8 +316,6 @@ fn group_heading(g: &TaskGroup, s: &Styles, w: usize, unicode: bool) -> Line<'st
         tail.push_str(&format!(" · {} overdue", g.overdue));
     }
     Line::from(vec![
-        // Two cells of nothing, so the heading starts where the cursor column
-        // does and the bar sits above the rail rather than beside it.
         Span::styled("  ".to_string(), s.muted),
         Span::styled(format!("{bar} "), s.muted),
         Span::styled(
@@ -364,15 +338,9 @@ fn task_line(
 ) -> Line<'static> {
     let (s, w, unicode) = (&ctx.s, ctx.w, ctx.unicode());
 
-    // The rail: what is running and what is stuck, before anything else.
-    // Blocked outranks the timer — a task can be blocked while its own timer
-    // runs, and the thing that stops you working is the one to say first.
     let (rail, rail_style) = if t.blocked {
         (if unicode { "⊘" } else { "B" }, s.danger)
     } else if t.active_since.is_some() {
-        // `*` rather than `>`: the cursor column two cells to the left draws
-        // `>` without Unicode, and the same glyph twice on one row is the
-        // ambiguity the rail exists to remove.
         (if unicode { "▶" } else { "*" }, s.active)
     } else {
         (" ", s.plain)
@@ -393,10 +361,6 @@ fn task_line(
         None
     };
 
-    // Midnight of the dashboard's own `today`, not the wall clock: the screen
-    // has one instant every relative cell is measured against, and a renderer
-    // that read the clock itself would disagree with the row above it whenever
-    // a redraw straddled midnight.
     let midnight = today
         .to_zoned(TimeZone::UTC)
         .map(|z| z.timestamp())
@@ -406,9 +370,6 @@ fn task_line(
         .map(|d| render::due_cell(d, midnight))
         .unwrap_or_default();
     let overdue = t.is_overdue(now);
-    // Capped the way `TaskCols::MAX_TAGS` caps it in `list`: the tail of a tag
-    // list identifies far less than its head, and every cell it takes comes off
-    // the title, which is the column the row is read for.
     let tags = render::truncate(
         &t.tags()
             .iter()
@@ -419,9 +380,6 @@ fn task_line(
         unicode,
     );
 
-    // What is left for the title once the fixed columns are taken out. The
-    // trailing ones are dropped rather than squeezed: a two-cell tag column
-    // says nothing, and the row it truncates is the one being read.
     let tail_w = render::width(&due)
         + if tags.is_empty() {
             0
@@ -431,9 +389,6 @@ fn task_line(
     let title_w = w.saturating_sub(head_w + tail_w + 2).max(10);
 
     let mut spans = vec![
-        // The cursor keeps its own column, reserved on every row whether it is
-        // drawn or not — a marker that only occupies space when it is showing
-        // shifts every row beside it as the reader moves.
         cursor_cell(on_cursor, s, unicode),
         Span::styled(format!("{rail} "), rail_style),
         Span::styled(
@@ -451,9 +406,6 @@ fn task_line(
         spans.push(Span::styled(track, s.muted));
         spans.push(Span::styled(" ".to_string(), s.plain));
     }
-    // The figure takes the ramp, exactly as `list` paints it. Both read
-    // `render::urgency_scale`, so the two screens cannot shade the same task
-    // differently (D119).
     spans.push(Span::styled(
         format!("{:>4}  ", format!("{:.1}", t.urgency)),
         rt_style(
@@ -468,9 +420,6 @@ fn task_line(
     if !tags.is_empty() {
         spans.push(Span::styled(format!("  {tags}"), s.project));
     }
-    // The running task shows how long it has been running, where every other
-    // row shows its deadline. That is the NOW card's number, kept when the card
-    // went: `▶` alone says which task and not for how long.
     if let Some(secs) = t.running_secs {
         spans.push(Span::styled(format!(" {}", dur_compact(secs)), s.active));
     } else if !due.is_empty() {
@@ -503,9 +452,6 @@ fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'
             } else {
                 format!("{} open", r.open)
             };
-            // Estimate and tracked come from `report.summary` and stay there:
-            // deriving them locally would fork D24's scope rule, which is the
-            // thing that decides whether cancelled work counts.
             if r.tracked_secs > 0 || r.est_secs > 0 {
                 let extra = format!(
                     " · {}/{}",
@@ -531,13 +477,6 @@ fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'
         })
         .collect();
 
-    // What is off the bottom, and how much of it is worth scrolling to. The
-    // panel is sized to the projects with work in them (`model::demand`), so on
-    // a real store the rows below the fold are mostly the ones saying `0 open`
-    // — and "…14 more" would send a reader after fourteen rows of nothing. It
-    // says which kind of nothing instead. They stay reachable with `j`: a row
-    // the cursor can land on and the panel will not name is the invisible-field
-    // failure, and counting them is not the same as hiding them.
     if hidden > 0 {
         let idle = rows
             .iter()
@@ -586,9 +525,6 @@ fn pulse_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
         Span::styled("30d".to_string(), s.muted),
     ])];
 
-    // The trend word compares the fortnight against the whole history, which is
-    // the comparison a reader is making anyway — "is this getting faster" has
-    // no answer from one number.
     let cycle = match (p.cycle_days, p.cycle_days_recent) {
         (Some(all), Some(recent)) => {
             let word = if recent < all * 0.9 {
@@ -628,8 +564,6 @@ fn pulse_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
         out.push(Line::from(spans));
     }
 
-    // Growing is the state worth colouring: a backlog that is shrinking needs
-    // no attention drawn to it.
     let (word, style) = if p.churn > 0 {
         (format!("scope +{} over the window", p.churn), s.warn)
     } else if p.churn < 0 {
@@ -662,16 +596,9 @@ fn effort_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
         Span::styled(" est left".to_string(), s.muted),
         Span::styled(mid.to_string(), s.muted),
         Span::styled(dur_compact(e.tracked_secs), s.plain),
-        // "on it", not "tracked": both numbers are scoped to the OPEN rows, so
-        // this is time already spent on the work that REMAINS — not the store's
-        // lifetime total, which is what `report.summary` reports and what
-        // PROJECTS shows per row.
         Span::styled(" tracked on it".to_string(), s.muted),
     ])];
 
-    // A bar per project, scaled to the biggest — the comparison is between
-    // projects, and an absolute scale would draw every row the same length on a
-    // store where nothing is estimated in days.
     let top = e
         .by_project
         .iter()
@@ -728,9 +655,6 @@ fn burndown_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     let first = series.first().map(|p| p.remaining).unwrap_or(0);
     let net = i64::from(last) - i64::from(first);
 
-    // One row goes to the footer, and one more to the clipped warning when
-    // there is one. A plot floored at two rows still shows a direction; at one
-    // it is the sparkline again.
     let reserved = 1 + usize::from(dash.burndown.truncated && height >= 3);
     let plot_rows = (height as usize).saturating_sub(reserved).clamp(2, 12);
     let gutter = format!("{max}").len();
@@ -741,10 +665,6 @@ fn burndown_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     let mut grid = chart::plot_step_line(&values, plot_rows, plot_cols, max, &g);
     chart::lay_ideal(&mut grid, first, plot_rows, plot_cols, max, &g);
 
-    // The axis glyphs go through `unicode` like every other one. Hard-coding
-    // them here is the exact trap the ASCII test exists to catch: box-drawing
-    // bytes on a legacy console are mojibake, and mojibake in a grid misaligns
-    // every column to its right.
     let (tick, spine, foot) = if unicode {
         ('┤', '│', '┴')
     } else {
@@ -806,7 +726,6 @@ fn tokens_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
             Line::from(Span::styled(split_row(name, &total, w, unicode), s.project))
         })
         .collect();
-    // The four buckets, never summed into one number and never priced (D48).
     let legend = tokens::BUCKETS
         .iter()
         .enumerate()
@@ -838,15 +757,12 @@ pub fn status_line(bar: &StatusBar, width: u16, theme: &Theme, caps: &Caps) -> V
     let mut spans = vec![Span::styled("tasqx".to_string(), header)];
     let sep = || Span::styled(" · ".to_string(), s.muted);
 
-    // Zero counts stay legible rather than turning invisible: colour is
-    // emphasis here, never the only channel.
     spans.push(sep());
     spans.push(Span::styled(format!("{} open", bar.open), s.plain));
     let mut budget = width as usize;
     for sp in &spans {
         budget = budget.saturating_sub(render::width(&sp.content));
     }
-    // Narrow terminals drop the tail fields rather than truncating mid-word.
     let extras: [(String, RtStyle); 5] = [
         (
             format!("{} active", bar.active),

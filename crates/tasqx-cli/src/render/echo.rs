@@ -97,8 +97,6 @@ impl Fact {
 
     /// A fact the write changed: its role, made bold.
     fn changed(ctx: &Ctx, role: &str, text: &str) -> Fact {
-        // And never dim: `mono` paints `project` dim, and bold on dim
-        // renders dim, which hid the change it was meant to mark.
         let mut style = ctx.theme.role(role).bold();
         style.dim = false;
         Fact::styled(ctx, style, text)
@@ -155,9 +153,6 @@ fn exact_duration(ctx: &Ctx, iso: &str) -> String {
 /// question a re-run `start` raises (D126 l).
 fn running_for(ctx: &Ctx, since: Timestamp, now: Timestamp) -> Option<Fact> {
     let secs = (now.as_second() - since.as_second()).max(0);
-    // A zero prints as nothing (D126 c): inside the first second `for 0s` is
-    // the zero that rule is about, and `already running` on its own already
-    // says everything true of a timer that has just started.
     if secs == 0 {
         return None;
     }
@@ -268,8 +263,6 @@ fn plus(tags: &[String]) -> String {
         .join(" ")
 }
 
-// --------------------------------------------------------------- list's facts
-
 /// Whether a fact is one the write set, drawn bold, or context beside it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Weight {
@@ -294,15 +287,9 @@ fn urgency_fact(ctx: &Ctx, task: &Value, weight: Weight) -> Fact {
         "L" => "priority.L",
         _ => "muted",
     };
-    // The letter's role is bold for H in every built-in, which on a card
-    // would claim a change that did not happen: bold here is the write's.
     let mut style = ctx.theme.role(prio_role);
     style.bold = changed;
     let letter = style.paint(prio, &ctx.caps);
-    // The ramp's top band is bold in every built-in, which on a card claimed
-    // the write had moved the urgency (D126 b). The figure is never what a
-    // write changed — the priority letter above is — so the band keeps its
-    // hue and gives up its weight, here and on the meter below.
     let mut ramp = ctx.theme.ramp_style(urgency_scale(urg));
     ramp.bold = false;
     let figure = ramp.paint(&format!("{urg:.1}"), &ctx.caps);
@@ -354,15 +341,9 @@ fn due_fact(ctx: &Ctx, task: &Value, now: Timestamp, weight: Weight) -> Option<F
     let cell = echo_cell(due, now);
     let late = overdue_at(due, now) && status_is_open(&s(task, "status"));
     let plain = format!("due {cell}");
-    // A changed fact is bold whole, label and all; an unchanged one keeps
-    // `list`'s weights, where only a late deadline is loud.
     let painted = match (late, changed) {
         (true, true) => ctx.paint("overdue", &plain),
         (false, true) => ctx.paint("card.strong", &plain),
-        // An overdue deadline this write did not touch keeps `list`'s red and
-        // loses its bold: the `overdue` role is bold by default, and on a card
-        // bold is the write's alone (D126 b). Before this, `tag 48 +x` bolded
-        // the deadline it had not moved and left the tag it added unbolded.
         (true, false) => format!(
             "{} {}",
             quiet(ctx, "card.label", "due"),
@@ -411,12 +392,7 @@ fn recur_fact(ctx: &Ctx, task: &Value) -> Option<Fact> {
 
 /// `list`'s facts that are still to say, in `list`'s order.
 fn context_facts(ctx: &Ctx, task: &Value, c: Context, now: Timestamp) -> Vec<(Fact, u8)> {
-    // The ranks are `next`'s (D125): what the reader loses without each, not
-    // where it prints. Urgency and the deadline say why this task at all; the
-    // project and the tags only say where it lives.
     let mut out: Vec<(Fact, u8)> = Vec::new();
-    // A zero is not a fact (D126 c): no priority, no deadline and no age
-    // score `- ▁▁▁▁ 0.0`, which says nothing.
     let urgent = task
         .get("urgency")
         .and_then(Value::as_f64)
@@ -448,8 +424,6 @@ fn rev_fact(ctx: &Ctx, task: &Value, c: Context) -> Option<Fact> {
     let rev = task.get("_rev").and_then(Value::as_i64).filter(|_| c.rev)?;
     Some(Fact::role(ctx, "card.label", &format!("rev {rev}")))
 }
-
-// ------------------------------------------------------------------- drawing
 
 /// Cells between two facts: one more than a table's [`columns::GAP`], so that
 /// a fact's own inner spaces (`H ▄▄▄▄ 17.2`, `due Fri`) never read as a gap.
@@ -548,16 +522,7 @@ fn fit_facts(ctx: &Ctx, all: &[(Fact, Give)], budget: usize) -> Vec<Fact> {
 /// the outcome is already on the line, so a context fact with no room for it
 /// is dropped rather than forced on.
 fn drop_by_rank(all: &[(Fact, Give)], budget: usize) -> Vec<bool> {
-    // Cells as they are actually printed — the fact plus the separator in
-    // front of it. NOT `col_width`, which speaks `columns::fit`'s convention
-    // (the shared gap subtracted, for `fit` to re-add between columns): fed to
-    // `keep_ranked`, whose `sep` is then 0, that measure is two cells short
-    // per fact, and the line kept facts that did not fit. It showed up as a
-    // recurrence fact spilling onto a third line of a two-line card.
     let cells = |i: usize, f: &Fact| width(&f.plain) + gap_before(i, f);
-    // A fact that never drops is spoken for before the rule runs, a title at
-    // its full width: `list`'s context gives way first, and only then does the
-    // title shrink (the second pass below).
     let reserved: usize = all
         .iter()
         .enumerate()
@@ -664,8 +629,6 @@ fn draw(ctx: &Ctx, card: Card, now: Timestamp) -> String {
     );
     facts.extend(rev_fact(ctx, task, card.context).map(|f| (f, Give::Keep)));
 
-    // The rail is drawn where Unicode is; without it the glyph is `*`/`B` at
-    // column 0 and an ordinary line starts at column 0.
     let (rail, rail_w) = if ctx.caps.unicode {
         (format!("{} ", quiet(ctx, rail_role(task), "▌")), 2)
     } else {
@@ -700,9 +663,6 @@ fn draw(ctx: &Ctx, card: Card, now: Timestamp) -> String {
 
     let continuation = |indent: usize| format!("{rail}{}", " ".repeat(indent));
     if let Some(words) = &card.words {
-        // The note is the whole of the change: wrapped under itself, and no
-        // context after it, since facts trailing someone's sentence read as
-        // part of it.
         let head: Vec<Fact> = facts
             .iter()
             .filter(|(_, give)| *give == Give::Keep)
@@ -729,9 +689,6 @@ fn draw(ctx: &Ctx, card: Card, now: Timestamp) -> String {
         }
     } else {
         let kept = fit_facts(ctx, &facts, budget);
-        // A change too long for one line (a long tag set, several fields at
-        // once) continues under itself rather than be cut, since the change
-        // is what the echo is for.
         let indent = width(&kept[0].plain) + FACT_GAP;
         for (i, line) in pack(ctx, &kept, budget, indent).iter().enumerate() {
             if i == 0 {
@@ -761,7 +718,6 @@ fn moved(ctx: &Ctx, glyph: Option<(&str, &str)>, id: i64, what: Fact, titles: &T
     if let Some(title) = titles.get(&id).filter(|t| !t.is_empty()) {
         facts.push((Fact::detail(ctx, title), Give::Cut));
     }
-    // The same fit as the card's line, over the cells after the rail column.
     let facts = if on_terminal(ctx) {
         fit_facts(ctx, &facts, ctx.cols.saturating_sub(2))
     } else {
@@ -791,18 +747,11 @@ fn released(ctx: &Ctx, result: &Value, titles: &Titles) -> Vec<String> {
         .unwrap_or_default()
 }
 
-// --------------------------------------------------------------- the verbs
-
 /// `tasqx add`. `task` is the task as `task.get` reads it back; the write's own
 /// five-field result carries no priority or estimate.
 pub fn added(ctx: &Ctx, task: &Value, now: Timestamp) -> String {
     let mut card = Card::new(task, outcome(ctx, "added"));
     card.context.recur = true;
-    // Finding #10 (audit-2026-09): a task that landed in no project must say
-    // so and name the way out, not just omit the project, which reads like
-    // every other add.
-    // A task filed behind a future `wait` is out of `list`'s default view, so
-    // the echo is the one place the reader learns it went to the backlog.
     if s(task, "status") == "backlog" {
         let until = field_ts(task, "wait")
             .map(|w| format!("backlog until {}", due_cell(w, now)))
@@ -825,8 +774,6 @@ pub fn started(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Ti
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let mut card = if already {
-        // Finding #9: a re-run start is not a start, and nothing changed, so
-        // nothing is bold. Since when is the one thing it can add.
         let mut c = Card::new(task, Fact::new("already running", "already running"));
         if let Some(since) =
             field_ts(result, "interval_started").or_else(|| field_ts(task, "active_since"))
@@ -843,10 +790,6 @@ pub fn started(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Ti
         .map(|a| {
             a.iter()
                 .map(|x| {
-                    // `tracked` on an auto-stopped entry is the interval just
-                    // closed, not the task's total (task.rs: `elapsed_iso`).
-                    // Not bold: bold is the card's, for what this write
-                    // changed on the task it named.
                     let what =
                         Fact::role(ctx, "timer.active", &interval_fact(ctx, &s(x, "tracked")));
                     moved(ctx, None, sid(x), what, titles)
@@ -876,8 +819,6 @@ fn tracked_fact(ctx: &Ctx, tracked: &str, est: &str, weight: Weight) -> Option<F
     }
     let mut text = format!("tracked {}", exact_duration(ctx, tracked));
     if !est.is_empty() {
-        // The estimate at the total's precision: `of 3h30`, not a rounded
-        // `of 4h` that reads as under it when the total is 11m over.
         text.push_str(&format!(" of {}", exact_duration(ctx, est)));
     }
     Some(if changed {
@@ -894,8 +835,6 @@ pub fn stopped(ctx: &Ctx, result: &Value, task: &Value, now: Timestamp) -> Strin
     let est = s(task, "estimate");
     let what = interval_fact(ctx, &interval);
     let mut card = Card::new(task, Fact::changed(ctx, "timer.active", &what));
-    // "Says more" is judged on what the reader sees: a total that reads the
-    // same as the interval beside it is the same fact twice (rule 11).
     if exact_duration(ctx, &tracked) != exact_duration(ctx, &interval) {
         if let Some(f) = tracked_fact(ctx, &tracked, &est, Weight::Changed) {
             card.lead.push(f);
@@ -914,7 +853,6 @@ pub fn claimed(ctx: &Ctx, result: &Value, task: &Value, now: Timestamp) -> Strin
         _ => "claimed",
     };
     let mut until = crate::render::instant_value(ctx, &s(result, "claim_expires"), now);
-    // D132: a clock on screen is UTC and says so, after the clock.
     let (day, rest) = until.split_at(until.find(" (").unwrap_or(until.len()));
     if day.contains(':') && !day.ends_with('Z') {
         until = format!("{day} UTC{rest}");
@@ -957,11 +895,6 @@ pub fn adjusted(ctx: &Ctx, result: &Value, task: &Value, now: Timestamp) -> Stri
 /// dependents it released, and the next occurrence of a recurring task. A
 /// closed task has no urgency to rank, so the cell goes (D126).
 pub fn done(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Timestamp) -> String {
-    // When it was done, as a calendar day (P1b: the moment reaches the human
-    // surface) — through `day_ago`, the past-facing half of the vocabulary,
-    // which prints no clock. `due_cell` spells a deadline, and a deadline's
-    // clock is UTC: rendered at 18:22 CEST it said `done today 16:22`, which
-    // reads as the wall clock and is wrong by the offset (D126 l).
     let when = field_ts(result, "completed")
         .map(|c| format!("done {}", day_ago(c, now)))
         .unwrap_or_else(|| "done".to_string());
@@ -1161,7 +1094,6 @@ pub fn modified(
     card.context.rev = true;
     let cleared = |k: &str| set.get(k).is_some_and(Value::is_null);
     let has = |k: &str| set.get(k).is_some_and(|v| !v.is_null());
-    // Each change, as a card draws it and as words for a line with no bold.
     let mut change: Vec<(Vec<Fact>, String)> = Vec::new();
 
     if has("priority") {
@@ -1187,11 +1119,6 @@ pub fn modified(
         card.context.due = false;
     }
     if !tags.is_empty() {
-        // The tags this command named are bold inside the whole set, the same
-        // rule every other field on this card follows. `tag.add`'s result
-        // cannot say which of them were already there, so one re-added tag is
-        // bold on a write that changed nothing — exactly as a `modify` that
-        // sets a field to the value it already had is (D126 b).
         let all = tag_list(task, "tags");
         let words = format!("tags {}", plus(&merged(&all, tags)));
         change.push((tag_set(ctx, &all, tags, true), words));
@@ -1217,7 +1144,6 @@ pub fn modified(
         }
     }
     if has("remind") {
-        // An offset (`-1h`) stays an offset; an instant is a day (rule 3).
         let r = s(task, "remind");
         let when = r
             .parse::<Timestamp>()
@@ -1248,18 +1174,11 @@ pub fn modified(
     }
     if on_terminal(ctx) {
         card.lead = change.into_iter().flat_map(|(facts, _)| facts).collect();
-        // The new title is line 1 already, so naming it again would say one
-        // thing twice (rule 11) — but line 1's title is bold on every echo,
-        // its own role, and marks nothing. `renamed` is the word that says
-        // which field moved without repeating what it moved to.
         if has("title") {
             card.lead
                 .insert(0, Fact::changed(ctx, "card.strong", "renamed"));
         }
     } else {
-        // Off a terminal there is no bold to mark the change, so say it (the
-        // old echo's `due <- …`): what it set, a new title included, and what
-        // it cleared, each named once.
         let mut set_words: Vec<String> = Vec::new();
         if has("title") {
             set_words.push("title".into());
@@ -1424,14 +1343,10 @@ pub fn dep_changed(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     if change == Change::Added {
-        // Finding #9: an edge that already existed is not a new one.
         let already = result
             .get("inserted")
             .and_then(Value::as_bool)
             .is_some_and(|inserted| !inserted);
-        // Blocked BY THIS edge: the target is among the unmet blockers, or,
-        // when the read-back failed and there is no such list, `blocked`
-        // is all there is to go on.
         let by_target = blocked
             && (task.get("unmet_blockers").is_none() || blocker_title(task, target).is_some());
         let what = match (by_target, already) {
@@ -1462,7 +1377,6 @@ pub fn dep_changed(
                 .and_then(Value::as_i64)
                 .map(|n| (n, String::new()))
         }) {
-            // Not bold: it blocked before this write and still does.
             card.lead.push(Fact::role(
                 ctx,
                 "danger",
@@ -1505,7 +1419,6 @@ pub fn git_event(ctx: &Ctx, result: &Value, task: &Value, now: Timestamp) -> Str
         (true, _) => "recorded",
     };
     let mut card = Card::new(task, outcome(ctx, word));
-    // The note it wrote, and the reason whenever there is one, changed or not.
     let parts: Vec<String> = [s(result, "note"), s(result, "reason")]
         .into_iter()
         .filter(|t| !t.is_empty())
@@ -1560,17 +1473,11 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
     let mut card = Card::new(task, outcome(ctx, &format!("undid {}", san(verb))));
     match op {
         "stop" => {
-            // `▶` in the rail says it is running again (rule 11); what the
-            // reader cannot see is since when. `restored.tracked` is the
-            // interval put back on the clock, not the task's total, so it is
-            // not printed as `tracked`.
             if let Some(since) = field_ts(&restored, "interval_started") {
                 card.lead.extend(running_for(ctx, since, now));
             }
         }
         "tag.remove" => {
-            // The set once, the tags that came back bold (rule 11: not the
-            // restored tags and then `list`'s tags fact holding them again).
             let back = tag_list(&restored, "tags");
             let all = if task.get("tags").is_some() {
                 tag_list(task, "tags")
@@ -1580,7 +1487,6 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
             if on_terminal(ctx) {
                 card.lead.extend(tag_set(ctx, &all, &back, true));
             } else {
-                // No bold off a terminal: say which came back.
                 let text = format!("{} back", plus(&back));
                 card.lead.push(Fact::new(text.clone(), text));
             }
@@ -1593,16 +1499,11 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
                 .unwrap_or(0);
             card.lead
                 .push(outcome(ctx, &format!("waits on #{n} again")));
-            // Which blocker, by name: `waits on #7 again` asks the reader to
-            // remember what #7 was, and every other line that names another
-            // task names it (D126 h). It is a detail, so a narrow terminal
-            // cuts it rather than dropping the id with it.
             if let Some(title) = titles.get(&n).filter(|t| !t.is_empty()) {
                 card.detail.push((Fact::detail(ctx, title), Give::Cut));
             }
         }
         "adjust_tracked" => {
-            // What came off again is the correction; the total is the card's.
             let est = s(task, "estimate");
             if let Some(f) = tracked_fact(ctx, &s(&restored, "tracked"), &est, Weight::Changed) {
                 card.lead.push(f);
@@ -1633,8 +1534,6 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
             card.context = Context::NONE;
         }
         "done" | "cancel" | "accept" => {
-            // The rail says which status it is back in; the line says what the
-            // undo took with it (D215): the spawned next instance, the proofs.
             let status = s(&restored, "status");
             card.lead.push(Fact::changed(
                 ctx,
@@ -1668,8 +1567,6 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
             card.context.tags = false;
         }
         "modify" => {
-            // Every field it put back, with the value it holds again: what was
-            // set is gone from the task, so the line is the only record.
             let fields = restored.get("fields").and_then(Value::as_object);
             let shown: Vec<(String, String)> = fields
                 .into_iter()
@@ -1712,8 +1609,6 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
     }
     draw(ctx, card, now)
 }
-
-// --------------------------------------------------------- not a task: no rail
 
 /// A record that is not a task (D126): its name on the first line in the
 /// title's role, what happened under it, and no rail, because the rail is a
@@ -1803,7 +1698,6 @@ pub fn project_created(ctx: &Ctx, result: &Value) -> String {
             ),
             None => Fact::new("default stays unset", "default stays unset"),
         });
-        // D21's way to steer the default, so it never drops.
         fixed.push(Fact::role(
             ctx,
             "card.label",
@@ -1871,8 +1765,6 @@ pub fn project_archived(ctx: &Ctx, result: &Value) -> String {
         ));
     }
     if cleared {
-        // D22: a store with no default is valid; one the user cannot leave
-        // is not, so the way out is named, and it never drops.
         fixed.push(Fact::changed(ctx, "warn", "it was your default project"));
         fixed.push(Fact::detail(ctx, "tasqx use <project> sets another"));
     } else {
@@ -1934,9 +1826,6 @@ pub fn imported(ctx: &Ctx, result: &Value) -> String {
     } else {
         plural_tasks(n)
     };
-    // D184: `dry_run` echoes the param — true only when the whole import ran
-    // and was then rolled back, so the word leading the line names that
-    // before anything else is read.
     let dry_run = result
         .get("dry_run")
         .and_then(Value::as_bool)
@@ -1973,10 +1862,6 @@ pub fn imported(ctx: &Ctx, result: &Value) -> String {
             "the document carried no `docs` section, so no memory docs were restored",
         ));
     }
-    // D177: one line per task whose number this store was already using. A
-    // renumbering is a write the caller did not ask for, so it is named, with
-    // both numbers and the id the task kept — the id is what every branch name,
-    // annotation and dependency still points at.
     for moved in result
         .get("renumbered")
         .and_then(Value::as_array)
@@ -1993,20 +1878,12 @@ pub fn imported(ctx: &Ctx, result: &Value) -> String {
             ),
         ));
     }
-    // D183: one line per memory doc that landed on a row this store already
-    // held under the same `source`. Named for the renumbering's reason — the
-    // payload's id is gone afterwards, and which copy's text survived is the
-    // thing the caller cannot see from the doc count.
     for merged in result
         .get("docs_merged")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
     {
-        // #801(b): `dropped_id` is null for a payload doc that named no id of
-        // its own (a minted one would disagree between a dry run and the
-        // real run it previews) — said in words rather than as a blank
-        // where an id belongs.
         let dropped = match merged.get("dropped_id").and_then(Value::as_str) {
             Some(id) => format!("payload id {id} dropped"),
             None => "the payload doc named no id of its own".to_string(),
@@ -2021,11 +1898,6 @@ pub fn imported(ctx: &Ctx, result: &Value) -> String {
             ),
         ));
     }
-    // D185: one line per task this store already held and `--merge` unioned.
-    // Named for the doc merge's reason — the counts above cannot say which
-    // side's title, status and dates the task now carries. D189: a merge
-    // decides each field on its own, so the line names the fields that
-    // differed and the side each came from, and how far tracked time moved.
     for task in result
         .get("merged")
         .and_then(Value::as_array)
@@ -2034,13 +1906,6 @@ pub fn imported(ctx: &Ctx, result: &Value) -> String {
     {
         out.push_str(&note_line(ctx, &merged_task_line(task)));
     }
-    // D190: one line per project this store already held whose own
-    // description won over the payload's — a payload description this store
-    // never gets to write silently is a write the caller did not ask for,
-    // named for the same reason `renumbered` and `merged` are. `s()` already
-    // runs both fields through `san` (a stray `\n`/`\t` becomes a space, a
-    // control byte is dropped), so a multi-line or control-byte-carrying
-    // description cannot tear this note across stray lines.
     for conflict in result
         .get("project_description_conflicts")
         .and_then(Value::as_array)
@@ -2056,10 +1921,6 @@ pub fn imported(ctx: &Ctx, result: &Value) -> String {
             ),
         ));
     }
-    // D191: one line per recurrence occurrence folded into an older copy of
-    // itself. The dropped number is gone afterwards, so it is named here, and
-    // so are the two things the fold decided that no count shows: a copy the
-    // other store had already moved on, and an edge dropped to avoid a cycle.
     for fold in result
         .get("deduplicated")
         .and_then(Value::as_array)
@@ -2226,8 +2087,6 @@ pub fn sync_status(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
         outcome(ctx, "sync"),
         Fact::new(connector.clone(), connector),
     ];
-    // Whether snapshots are sealed before they leave (D202); never the
-    // passphrase itself.
     if result.get("encrypted").and_then(Value::as_bool) == Some(true) {
         fixed.push(Fact::role(ctx, "card.label", "encrypted"));
     } else {

@@ -48,22 +48,8 @@ use crate::html::esc;
 /// one red, green, yellow, blue and magenta, so those repeat across the two
 /// halves; that is the palette, not an oversight.
 const PALETTE_16: [&str; 16] = [
-    "#3b4252", // black
-    "#bf616a", // red
-    "#a3be8c", // green
-    "#ebcb8b", // yellow
-    "#81a1c1", // blue
-    "#b48ead", // magenta
-    "#88c0d0", // cyan
-    "#e5e9f0", // white
-    "#4c566a", // bright black
-    "#bf616a", // bright red
-    "#a3be8c", // bright green
-    "#ebcb8b", // bright yellow
-    "#81a1c1", // bright blue
-    "#b48ead", // bright magenta
-    "#8fbcbb", // bright cyan
-    "#eceff4", // bright white
+    "#3b4252", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#88c0d0", "#e5e9f0",
+    "#4c566a", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#8fbcbb", "#eceff4",
 ];
 
 /// The six levels of the xterm 256-colour cube (indices 16..=231).
@@ -101,9 +87,6 @@ impl Style {
             css.push_str("font-weight:700;");
         }
         if self.dim {
-            // Not a dimmer grey: the cell's colour is whatever the stream said,
-            // and opacity is the only rendering of "faint" that keeps working
-            // when the page is light, dark, or the reader's own high-contrast.
             css.push_str("opacity:.6;");
         }
         if self.italic {
@@ -112,7 +95,7 @@ impl Style {
         if self.underline {
             css.push_str("text-decoration:underline;");
         }
-        css.pop(); // the trailing `;`
+        css.pop();
         css
     }
 }
@@ -160,10 +143,6 @@ fn apply_sgr(params: &[u32], style: &mut Style) {
             2 => style.dim = true,
             3 => style.italic = true,
             4 => style.underline = true,
-            // 22 is "normal intensity", which turns off BOTH bold and dim —
-            // there is no separate off-code for either, and a renderer that
-            // cleared only bold left every `\x1b[2m…\x1b[22m` run faint to the
-            // end of the screen.
             22 => {
                 style.bold = false;
                 style.dim = false;
@@ -222,10 +201,6 @@ pub fn render(ansi: &str) -> String {
     out.push_str("<pre class=\"term\">");
 
     let mut style = Style::default();
-    // The run being accumulated, and the style it was opened with. Adjacent
-    // runs that resolve to the same declarations merge into one span: tasqx's
-    // renderer re-states a colour per cell in places, and a span per cell
-    // quadrupled the page for no visible difference.
     let mut run = String::new();
     let mut run_style = Style::default();
 
@@ -236,9 +211,6 @@ pub fn render(ansi: &str) -> String {
             continue;
         }
         match chars.next() {
-            // CSI: parameters, then a final byte in 0x40..=0x7e. Only `m` says
-            // anything a `<pre>` can show; the rest moved a cursor that is not
-            // there any more.
             Some('[') => {
                 let mut params = String::new();
                 let mut final_byte = None;
@@ -250,19 +222,6 @@ pub fn render(ansi: &str) -> String {
                     params.push(c);
                 }
                 if final_byte == Some('m') {
-                    // An EMPTY field is zero: ECMA-48 gives an omitted
-                    // parameter its default, and SGR's default is 0, so
-                    // `\x1b[m` and `\x1b[;m` are resets.
-                    //
-                    // A field that is present and unreadable is SKIPPED, and
-                    // the difference is the whole point. Reading it as a zero
-                    // too meant the colon sub-parameter form — `4:3` (curly
-                    // underline), `58:2:…` (underline colour), which a terminal
-                    // that does not implement it simply ignores — RESET every
-                    // attribute instead, so one unsupported underline style
-                    // stripped the colour and the weight off the rest of the
-                    // line. An attribute this renderer cannot model is absent
-                    // from the run; it is never a reset of it.
                     let nums: Vec<u32> = if params.is_empty() {
                         vec![0]
                     } else {
@@ -286,9 +245,6 @@ pub fn render(ansi: &str) -> String {
                     }
                 }
             }
-            // OSC and the other string sequences: everything up to BEL or ST.
-            // A window title (`\x1b]0;…\x07`) is the one tmux and the TUI both
-            // emit, and its payload is text that would otherwise print.
             Some(']') | Some('P') | Some('_') | Some('^') | Some('X') => {
                 while let Some(c) = chars.next() {
                     if c == '\x07' {
@@ -300,13 +256,9 @@ pub fn render(ansi: &str) -> String {
                     }
                 }
             }
-            // Two-byte escapes (`\x1b(B`, `\x1b)0`, `\x1b#8`) take one more
-            // byte; every other one is complete already. Dropping one byte too
-            // few would print a charset selector as text.
             Some('(') | Some(')') | Some('*') | Some('+') | Some('#') => {
                 chars.next();
             }
-            // A lone ESC at the end of the stream, or a single-byte escape.
             _ => {}
         }
     }

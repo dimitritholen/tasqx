@@ -39,10 +39,6 @@ use super::{
 };
 use crate::html::esc;
 
-// ============================================================================
-// The page
-// ============================================================================
-
 pub(super) fn page() -> String {
     let mut s = page_open("api");
 
@@ -51,11 +47,6 @@ pub(super) fn page() -> String {
          One envelope in, one envelope out.",
     ));
 
-    // Two-column: the sentence about the transport and the invocation of it,
-    // read side by side. The CLI tab is the invocation alone. It used to carry
-    // the `tasqx list` table screen under it — another client of `task.list`,
-    // which says nothing about envelopes on stdin; the real `tasqx api`
-    // response is the captured one the Response section just below shows.
     let cli_transport = term_block(&esc(
         "echo '{\"tasqx\":\"1\",\"method\":\"task.list\"}' | tasqx api",
     ));
@@ -91,17 +82,11 @@ pub(super) fn page() -> String {
 
     s.push_str(&h3("Response"));
     s.push_str(&p("Success carries <code>result</code>; failure carries <code>error</code>. <code>ok</code> tells you which without inspecting further."));
-    // Captured, not typed: this block was a hand-pasted row from before the
-    // list grew `next_offset`, `total` and `store_empty` (D152). The fixture is
-    // the same one `#api-task-list` shows below.
     s.push_str(&term_screen(
         &format!("echo '{}' | tasqx api", example("task.list").request),
         "api-task-list",
     ));
 
-    // The second two-column block: the codes and what they mean on the left,
-    // the two captured envelopes on the right, where a reader comparing them
-    // does not have to scroll between the table and the example.
     let error_prose = format!(
         "{}{}{}",
         p("An error is a value, not a crash. It carries a stable <code>code</code>, a human \
@@ -262,17 +247,11 @@ fn index_table() -> String {
     table_owned(&["Object", "Methods"], &rows)
 }
 
-// ============================================================================
-// One method
-// ============================================================================
-
 fn method_section(method: &str) -> String {
     let id = format!("api-{method}");
     let (_, returns) = method_row(method);
 
     let mut left = p(returns);
-    // The objects this method acts on or answers with — the same function the
-    // object pages list their operations from, so the links run both ways.
     let objects: Vec<String> = super::obj_ref::objects_of(method)
         .iter()
         .map(|o| format!("<a href=\"#{}\">{}</a>", o.id, esc(o.name)))
@@ -407,9 +386,6 @@ pub(super) fn described_property(method: &str, name: &str) -> Option<&'static Va
 /// The JSON-Schema `type` of a property, as a badge: `string`, `integer`,
 /// `array of string`, or `any` when the schema states none.
 pub(super) fn schema_badge(prop: &Value) -> &'static str {
-    // `ref` is `["integer", "string"]` — a short id or a uuid — and a schema
-    // that states two types is answering the question the badge asks, so it is
-    // spelled rather than flattened to "any".
     if let Some(list) = prop["type"].as_array() {
         let names: Vec<&str> = list.iter().filter_map(Value::as_str).collect();
         return match names.as_slice() {
@@ -443,10 +419,6 @@ pub(super) fn tool_for(method: &str) -> Option<&'static tasqx_core::mcp::ToolDoc
 static TOOLS: std::sync::LazyLock<Vec<tasqx_core::mcp::ToolDoc>> =
     std::sync::LazyLock::new(tasqx_core::mcp::tool_docs);
 
-// ============================================================================
-// The response shape
-// ============================================================================
-
 /// One table per object the response carries — `result`, then each nested row
 /// shape under the path that reaches it.
 fn response_tables(method: &str) -> String {
@@ -459,8 +431,6 @@ fn response_tables(method: &str) -> String {
     let mut path = "";
     let mut rows: Vec<(String, String)> = Vec::new();
     for (p, group) in shape {
-        // Consecutive groups under one path are ONE object, composed — the way
-        // the freeze composes it — so they render as one table.
         if *p != path {
             if !rows.is_empty() {
                 out.push_str(&shape_table(path, &rows));
@@ -504,10 +474,6 @@ pub(super) fn presence(null_ok: bool, optional: bool) -> &'static str {
         _ => "<span class=\"pill req\">always</span>",
     }
 }
-
-// ============================================================================
-// The three tabs
-// ============================================================================
 
 /// The request envelope and the response it really produced.
 fn json_tab(method: &str) -> String {
@@ -630,10 +596,6 @@ pub(super) fn verbs_for(method: &str) -> Vec<&'static str> {
     out
 }
 
-// ============================================================================
-// Examples
-// ============================================================================
-
 /// One worked call per method.
 pub(super) struct Example {
     method: &'static str,
@@ -693,10 +655,6 @@ pub(super) fn response_json(ex: &Example) -> Value {
     serde_json::from_str(text.trim())
         .unwrap_or_else(|e| panic!("`{}`'s example response is not JSON: {e}", ex.method))
 }
-
-// ============================================================================
-// JSON, pretty-printed and coloured
-// ============================================================================
 
 /// The same value as HTML: two-space indent, one span class per token kind.
 ///
@@ -773,10 +731,6 @@ pub(super) fn describe(text: &str) -> String {
     }
     out
 }
-
-// ============================================================================
-// The two hand-written tables
-// ============================================================================
 
 /// Parameters no MCP schema describes, because no tool reaches their method.
 ///
@@ -1951,10 +1905,6 @@ const EXAMPLES: &[Example] = &[
         why: "",
     },
 ];
-
-// ============================================================================
-// The colours the JSON blocks use
-// ============================================================================
 
 /// Appended to the guide's stylesheet by `super::css`.
 ///

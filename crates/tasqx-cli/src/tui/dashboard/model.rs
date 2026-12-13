@@ -31,10 +31,6 @@ use crate::chart;
 use crate::render;
 use crate::tokens::BUCKETS;
 
-// ============================================================================
-// Row-level types
-// ============================================================================
-
 /// A task's lifecycle status.
 ///
 /// `Other` is not defensive padding: `engine.rs` passes an unrecognised stored
@@ -193,9 +189,6 @@ impl Task {
         Some(Task {
             short_id: v.get("short_id").and_then(Value::as_i64).unwrap_or(0),
             id,
-            // Every display string goes through the shared sanitiser at
-            // construction (D19), not at draw time — a ratatui cell is written
-            // to the terminal verbatim.
             title: render::san(v.get("title").and_then(Value::as_str).unwrap_or("")),
             project: v.get("project").and_then(Value::as_str).map(render::san),
             priority: v
@@ -234,8 +227,6 @@ impl Task {
                 .get("active_since")
                 .and_then(Value::as_str)
                 .and_then(|s| s.parse().ok()),
-            // The one checked duration reader (D17/D14). A hand-rolled parse
-            // here would be the fourth copy, and the third one was a bug.
             estimate_secs: v
                 .get("estimate")
                 .and_then(Value::as_str)
@@ -248,10 +239,6 @@ impl Task {
         })
     }
 }
-
-// ============================================================================
-// Panel submodels
-// ============================================================================
 
 /// The header line: the numbers that say whether anything needs attention now.
 #[derive(Clone, Debug, Default)]
@@ -344,16 +331,6 @@ impl Sort {
 /// question about the store, not about a project, and grouping it would sort
 /// the answer away from the top of the screen.
 pub fn group_tasks(rows: Vec<Task>, now: Timestamp, sort: Sort) -> Tasks {
-    // Which rows belong in the list is a property of the ORDER it is in.
-    //
-    // Under urgency and due it is open work: a finished task has no urgency to
-    // rank and no deadline left to meet. Under `touched` it is everything —
-    // that ordering is what RECENT was a panel for, and RECENT's whole point
-    // was that "a task finished four minutes ago is exactly what this answers".
-    // Dropping closed rows there would fold the panel in and lose the question
-    // it existed to answer.
-    // D238: a proposal is not ranked and has no agreed deadline, so the urgency
-    // and due orders leave it out; `touched` still shows it.
     let mut rows: Vec<Task> = match sort {
         Sort::Touched => rows,
         _ => rows
@@ -370,9 +347,6 @@ pub fn group_tasks(rows: Vec<Task>, now: Timestamp, sort: Sort) -> Tasks {
             .partial_cmp(&a.urgency)
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.short_id.cmp(&b.short_id)),
-        // Undated last rather than first: `None` sorts before `Some` by
-        // default, which would open the list with every task that has no
-        // deadline at all under a heading about deadlines.
         Sort::Due => a
             .due
             .is_none()
@@ -414,8 +388,6 @@ pub fn group_tasks(rows: Vec<Task>, now: Timestamp, sort: Sort) -> Tasks {
     for g in &mut groups {
         g.overdue = g.rows.iter().filter(|t| overdue_of(t)).count();
     }
-    // The first row of each group is its hottest (or soonest), so the groups
-    // are already comparable by it.
     groups.sort_by(|a, b| match (a.rows.first(), b.rows.first()) {
         (Some(x), Some(y)) => order(x, y),
         _ => std::cmp::Ordering::Equal,
@@ -496,10 +468,6 @@ pub struct Burndown {
 pub struct TokenRow {
     name: Option<String>,
     pub buckets: [i64; 4],
-    // #217: D50's trust hierarchy, carried from `report.summary`'s
-    // `tokens_confidence` — the group's WORST measurement, since the four
-    // buckets above are already a blend across every measurement that fed
-    // them and cannot answer "how sure are we" on their own.
     confidence: Option<String>,
 }
 
@@ -567,10 +535,6 @@ pub struct Dashboard {
     pub effort: Effort,
 }
 
-// ============================================================================
-// The mappers
-// ============================================================================
-
 fn rows_of<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     v.get(key)
         .and_then(Value::as_array)
@@ -631,33 +595,18 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
         .filter_map(Task::from_json)
         .collect();
 
-    // ---- the one list -----------------------------------------------------
-    //
-    // NOW, NEXT UP, DUE, BLOCKED and RECENT each built their own Vec over these
-    // same rows, and each cloned. One grouped list replaces all five (D80);
-    // what they selected on is on the row — `active_since`, `blocked`, `due`,
-    // `modified` — so the marker, the column and the sort read it directly.
     let mut rows: Vec<Task> = all.clone();
     for t in &mut rows {
-        // D166: `tracked` on the wire already includes the open interval, up
-        // to the read this snapshot came from — adding the elapsed time here
-        // again would count the running hour twice.
         if t.active_since.is_some() {
             t.running_secs = Some(t.tracked_secs);
         }
     }
     let overdue_now = rows.iter().filter(|t| t.is_overdue(now)).count();
-    // D238: a proposal counts under triage, never under blocked.
     let blocked_now = rows
         .iter()
         .filter(|t| t.status.is_open() && !t.is_triage() && t.blocked)
         .count();
 
-    // ---- PULSE: how the work is moving -----------------------------------
-    //
-    // Medians, not means: one task that sat open for a year drags a mean into
-    // uselessness, and a cycle time is read to answer "how long does this
-    // usually take".
     let day = 24 * 3600;
     let since = |days: i64| now.as_second() - days * day;
     let done_in = |days: i64| {
@@ -711,12 +660,8 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
         },
     };
 
-    // ---- PROJECTS + TOKENS: one summary, joined to the snapshot ----------
     let (projects_panel, tokens_panel) = build_projects_and_tokens(&all, summary, projects, now);
 
-    // ---- BURNDOWN ---------------------------------------------------------
-    // Status and creation date come from the SAME snapshot the status bar
-    // counts, which is what stops the two from disagreeing about a task.
     let members: Vec<chart::Member> = all
         .iter()
         .map(|t| chart::Member {
@@ -733,7 +678,6 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
         truncated: event_limit > 0 && event_count >= event_limit,
     };
 
-    // ---- the header, counted from the panels ------------------------------
     let week_ago = now.as_second() - 7 * 24 * 3600;
     let status = StatusBar {
         project: rows_of(projects, "projects")
@@ -742,9 +686,6 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
             .map(render::san),
         open: all.iter().filter(|t| t.status.is_open()).count(),
         active: all.iter().filter(|t| t.active_since.is_some()).count(),
-        // Counted from the SAME rows the list draws, so the header cannot
-        // disagree with the body under it — the rule that used to be "taken
-        // from the panels", now that there is one panel to take them from.
         overdue: overdue_now,
         blocked: blocked_now,
         triage: all.iter().filter(|t| t.is_triage()).count(),
@@ -754,12 +695,6 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
             .count(),
     };
 
-    // ---- EFFORT: what the open work will cost ----------------------------
-    //
-    // The estimate is summed over OPEN rows here rather than taken from
-    // `report.summary`, and the difference is the point: D24's scope includes
-    // finished work, so the summary's `est_total` answers "how much was ever
-    // estimated" where this panel asks "how much is left".
     let mut by_project: Vec<(Option<String>, i64, i64)> = Vec::new();
     for t in all.iter().filter(|t| t.status.is_open()) {
         let key = t.project().map(str::to_string);
@@ -810,8 +745,6 @@ fn build_projects_and_tokens(
     projects: &Value,
     now: Timestamp,
 ) -> (Projects, Tokens) {
-    // `report.summary` spells the project-less bucket "(none)" — a name a user
-    // can really create, so it only maps to `None` when no real project owns it.
     let real_names: HashSet<&str> = rows_of(projects, "projects")
         .filter_map(|p| p.get("name").and_then(Value::as_str))
         .collect();
@@ -860,7 +793,6 @@ fn build_projects_and_tokens(
         );
     }
 
-    // Every key any of the three sources knows about.
     let mut keys: Vec<Option<String>> = Vec::new();
     let mut seen: HashSet<Option<String>> = HashSet::new();
     let mut remember = |k: Option<String>, keys: &mut Vec<Option<String>>| {
@@ -912,8 +844,6 @@ fn build_projects_and_tokens(
             }
         })
         .collect();
-    // Live projects first, then by open count, then by name — a stable order, so
-    // a refresh does not reshuffle rows under the reader's eye.
     rows.sort_by(|a, b| {
         a.archived
             .cmp(&b.archived)
@@ -948,10 +878,6 @@ fn build_projects_and_tokens(
         },
     )
 }
-
-// ============================================================================
-// Geometry
-// ============================================================================
 
 /// The panels, in the order they are numbered on screen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -1023,10 +949,6 @@ impl PanelId {
         if RETIRED_PANEL_NAMES.contains(&s) {
             return Some(PanelId::Tasks);
         }
-        // Walked over `PANEL_NAMES` rather than a second list of the same
-        // panels written out here — that pair is exactly the drift
-        // `the_panel_vocabulary_round_trips` exists to catch, and the cheapest
-        // way to pass it is not to have the pair.
         PANEL_NAMES
             .iter()
             .find(|name| **name == s)
@@ -1104,9 +1026,6 @@ struct Spec {
 
 const SPECS: [Spec; 7] = [
     Spec {
-        // The list. It is the screen, so it takes rows until it runs out of
-        // tasks and it never stops at a level: `Detail` reads as a richness
-        // setting, and this panel has exactly one richness.
         id: PanelId::Tasks,
         full: 3,
         compact: Some(2),
@@ -1149,10 +1068,6 @@ const SPECS: [Spec; 7] = [
         grows: true,
     },
     Spec {
-        // No level below `full`. The slot holds a chart or a table, and either
-        // of those in one line is neither — so below three rows it is omitted
-        // rather than shrunk, which is the fit's own rule for a panel that
-        // cannot be drawn whole.
         id: PanelId::Slot,
         full: 3,
         compact: None,
@@ -1228,10 +1143,6 @@ pub enum Rung {
 /// classification — so it lives where both can call it rather than as a field
 /// only the tests read.
 pub fn rung_for(width: u16, height: u16) -> Rung {
-    // Read out of the table rather than repeated as an if-chain: the same
-    // numbers used to live in both, and `every_rung_gives_its_columns_room_to_read`
-    // asserts against the table — so a lowered breakpoint here would have passed
-    // the guard that exists to catch exactly that.
     let by_width = RUNG_MIN_WIDTH
         .iter()
         .find(|(_, min)| width >= *min)
@@ -1246,8 +1157,6 @@ pub fn rung_for(width: u16, height: u16) -> Rung {
     } else {
         Rung::Xs
     };
-    // The most constraining axis wins: a 200x16 tmux split has room for columns
-    // and none for panels.
     by_width.min(by_height)
 }
 
@@ -1361,7 +1270,7 @@ pub fn layout(
     Some(Screen {
         columns,
         status: Placement {
-            id: PanelId::Tasks, // the status bar is not a panel; `id` is unused
+            id: PanelId::Tasks,
             detail: Detail::OneLine,
             x: 0,
             y: 0,
@@ -1378,17 +1287,6 @@ pub fn layout(
 /// only where there is not room for its three members separately.
 fn column_table(rung: Rung) -> Vec<Vec<PanelId>> {
     match rung {
-        // Two columns on every wide rung, not three.
-        //
-        // Three columns divided 120 cells into forty, and forty cells is where
-        // a task title stops being a title. Widening the terminal did not fix
-        // it — at 160 the same three columns held the same content and left the
-        // same holes — because the shortage was never width.
-        //
-        // The list gets a column to itself; everything that gives it context —
-        // where the work is, how it is burning down, what it has cost — shares
-        // the other. That is D80's
-        // arrangement.
         Rung::L => vec![
             vec![
                 PanelId::Projects,
@@ -1399,23 +1297,13 @@ fn column_table(rung: Rung) -> Vec<Vec<PanelId>> {
             ],
             vec![PanelId::Tasks],
         ],
-        // Under 120 a context column would starve the list, so all three
-        // analytics panels fold into the slot — which is what the slot is for,
-        // and drawing PROJECTS both beside the slot and inside it would be the
-        // same panel twice.
         Rung::M => vec![vec![PanelId::Slot], vec![PanelId::Tasks]],
         Rung::S => vec![vec![PanelId::Tasks, PanelId::Slot]],
-        // The floor: nothing but the list. Every other panel is context, and
-        // context is what you drop first.
         Rung::Xs => vec![vec![PanelId::Tasks]],
     }
 }
 
 pub(crate) fn columns_for(r: Rung) -> u16 {
-    // The count IS [`column_table`]'s length. It used to be a second per-rung
-    // literal kept in sync by hand, and the drift mode of that pair was
-    // `extents[i]` indexing out of bounds mid-frame, inside the raw-mode alt
-    // screen. Derived, the two cannot disagree.
     u16::try_from(column_table(r).len()).expect("column_table holds at most a handful of columns")
 }
 
@@ -1435,10 +1323,6 @@ pub(crate) const RUNG_MIN_WIDTH: [(Rung, u16); 4] = [
 /// earns rows before RECENT does, because choosing what to do next is the
 /// question the screen exists to answer.
 const RAISE_ORDER: [PanelId; 7] = [
-    // The list first, and by a distance: it is the question the screen exists
-    // to answer, and everything under it is context for it. Then where the work
-    // is, how it is burning down, how it is moving, what it will cost, what it
-    // has cost — falling order of how often a reader acts on the answer.
     PanelId::Tasks,
     PanelId::Projects,
     PanelId::Burndown,
@@ -1476,15 +1360,6 @@ pub(crate) fn floor_body(id: PanelId) -> u16 {
 pub fn demand(dash: &Dashboard, slot_members: &[PanelId], id: PanelId) -> u16 {
     let n = |len: usize| -> u16 { u16::try_from(len).unwrap_or(u16::MAX).max(1) };
     match id {
-        // The card is three lines about one task; there is no fourth. This is
-        // the one panel whose height is a property of the panel rather than of
-        // how much there is to list — except when there is no task, where
-        // `now_body` has one sentence and asking for three rows leaves two
-        // blank at the top of the first screen anyone ever sees.
-        // Every task, plus a heading per group. An over-estimate where it
-        // cannot be exact, per this function's own rule: a row too many is a
-        // blank line, a row too few hides a task behind a `…1 more` the space
-        // was there for.
         PanelId::Tasks => {
             let headings = if dash.tasks.sort == Sort::Touched {
                 0
@@ -1493,29 +1368,16 @@ pub fn demand(dash: &Dashboard, slot_members: &[PanelId], id: PanelId) -> u16 {
             };
             n(dash.tasks.total + headings)
         }
-        // A step line reads better the taller it is — the shape IS the answer,
-        // and eight rows is where a swing stops being a texture and becomes a
-        // slope (`chart::BURNDOWN_ROWS`). The sparkline this replaced could not
-        // use height at all, and the ceiling said so: "a wider window means a
-        // longer sparkline, never a taller one". It does now.
         PanelId::Burndown => {
             let plot = u16::try_from(crate::chart::BURNDOWN_ROWS).unwrap_or(8);
             plot + 1 + u16::from(dash.burndown.truncated)
         }
-        // Only the projects with work in them, plus the line that accounts for
-        // the rest. A dashboard answers "what now", and a project with nothing
-        // open does not participate in that question — on a real store fourteen
-        // of twenty said `0 open`, and the panel was handed a row for each.
         PanelId::Projects => {
             let live = dash.projects.rows.iter().filter(|r| r.open > 0).count();
             n(live) + u16::from(live < dash.projects.rows.len())
         }
         PanelId::Tokens => n(dash.tokens.rows.len()),
-        // Throughput, cycle time, what is aging, and the churn — four lines,
-        // each of which is a sentence rather than a row of a list, so this one
-        // is a property of the panel and not of the store.
         PanelId::Pulse => 4,
-        // The totals, then a bar per project that has any.
         PanelId::Effort => n(dash.effort.by_project.len() + 1),
         PanelId::Slot => slot_members
             .iter()
@@ -1543,11 +1405,6 @@ pub fn demand(dash: &Dashboard, slot_members: &[PanelId], id: PanelId) -> u16 {
 pub fn row_count(dash: &Dashboard, id: PanelId) -> usize {
     match id {
         PanelId::Tasks => dash.tasks.total,
-        // #228.13: NOW is the one row a reader looks at most — the task
-        // actively running — and it drew no cursor at all, so it was the
-        // only row-bearing panel Enter never reached. It carries at most one
-        // row (the running task, if any), which is exactly what a cursor of
-        // 0/1 already expresses without a new code path.
         PanelId::Projects => dash.projects.rows.len(),
         _ => 0,
     }
@@ -1667,9 +1524,6 @@ impl TaskDetail {
             modified,
             completed: ts("completed"),
             active_since: ts("active_since"),
-            // The one checked duration reader (D17/D14), for the reason
-            // `Task::from_json` gives: a hand-rolled parse here would be the
-            // next copy, and a previous copy was a bug.
             estimate_secs: v
                 .get("estimate")
                 .and_then(Value::as_str)
@@ -1735,8 +1589,6 @@ impl TaskDetail {
 /// one. [`project_at`] is `⏎`'s answer there instead (#204).
 pub fn row_at(dash: &Dashboard, id: PanelId, idx: usize) -> Option<&Task> {
     match id {
-        // Group headings are not rows: the cursor walks the tasks, and the
-        // headings between them are drawn, not landed on.
         PanelId::Tasks => dash.tasks.groups.iter().flat_map(|g| &g.rows).nth(idx),
         _ => None,
     }
@@ -1798,8 +1650,6 @@ fn fit(
     if members.is_empty() || budget == 0 {
         return Vec::new();
     }
-    // Phase 1 — everything at its lowest level, dropping from the BOTTOM of the
-    // column until it fits. A panel that cannot be drawn whole is not drawn.
     let mut live: Vec<(PanelId, Detail)> =
         members.iter().map(|id| (*id, spec(*id).floor())).collect();
     let cost = |v: &[(PanelId, Detail)]| -> u16 {
@@ -1814,31 +1664,11 @@ fn fit(
         return Vec::new();
     }
 
-    // Phase 2 — hand out the leftover rows ONE AT A TIME, in priority order,
-    // cycling until nobody can use another.
-    //
-    // One row at a time is the whole point. This used to be two phases: raise a
-    // panel a whole level (Compact costs +1, Full costs +3), then scatter what
-    // was left over the growers. Both were reasonable and together they were
-    // not MONOTONIC — a taller terminal could show LESS. Measured on the real
-    // ladder at 80 columns:
-    //
-    //     80x28   Now:3  Next:4  Due:2  Blocked:2  Slot:6  Recent:2
-    //     80x29   Now:3  Next:4  Due:5  Blocked:1  Slot:6  Recent:1
-    //
-    // One extra row let DUE jump to Full, which cost three, which emptied the
-    // pool that had been giving BLOCKED and RECENT their extra row each. Five
-    // such inversions existed between 14 and 40 rows.
-    //
-    // Handing out single rows removes the class: one more row in the budget is
-    // one more row for exactly one panel, so no panel can ever lose one.
     let mut rows: HashMap<PanelId, u16> = live
         .iter()
         .map(|(id, d)| (*id, spec(*id).body(*d).unwrap_or(0)))
         .collect();
     let mut leftover = budget - cost(&live);
-    // Priority order first, then anything else in column order — a panel absent
-    // from RAISE_ORDER must still be able to grow.
     let order: Vec<PanelId> = RAISE_ORDER
         .into_iter()
         .filter(|id| live.iter().any(|(l, _)| l == id))
@@ -1848,71 +1678,26 @@ fn fit(
                 .filter(|id| !RAISE_ORDER.contains(id)),
         )
         .collect();
-    // Strict priority, not a round robin.
-    //
-    // This loop used to cycle: one row to NEXT UP, one to RECENT, one to NEXT
-    // UP, and so on until both were capped. That is monotonic, which is what it
-    // was written for — but it is not a PRIORITY, and `RAISE_ORDER`'s own doc
-    // claims to be one ("what a reader wants more of first"). Sharing equally
-    // only lets the order decide who takes the last odd row. Measured at 120x40
-    // on a real store: NEXT UP stopped at fifteen of its twenty-four tasks with
-    // `…9 more`, while RECENT — history, and last in the order — was handed
-    // seventeen rows in the same column.
-    //
-    // Draining one panel to its ceiling before starting the next keeps the
-    // monotonicity (a row added to the budget still only ever ADDS to some
-    // panel, so none can lose one) and makes the order mean what it says.
     for id in &order {
         if leftover == 0 {
             break;
         }
         let have = rows[id];
-        // A panel takes rows until it is Full; a grower then keeps taking
-        // them until it runs out of CONTENT.
-        //
-        // Without the second half a grower took rows forever. At 120x40
-        // against a store with two blocked tasks, BLOCKED was handed a
-        // twelve-row box holding two lines, DUE swallowed the rest of its
-        // column, and BURNDOWN — whose neighbour had nothing left to show —
-        // was left on its floor of two. A third of the screen was blank
-        // INSIDE panels while the panel that could have used the space was
-        // squeezed.
-        //
-        // Capping at demand moves that slack to the bottom of the column,
-        // outside every panel, and lets it reach whichever panel in the
-        // column still has something to put there.
-        //
-        // The floor, not `full`, is the other bound. `Detail` reads as a
-        // richness setting but only [`panels::now_body`] branches on it —
-        // every other builder is handed a height and fills it — so raising
-        // a two-item list to `Full` buys nothing but blank rows. NOW keeps
-        // its three by demanding them, which is where that belongs: it is a
-        // property of the card, not of the ladder.
-        // `grows` is the CEILING, not a switch: every panel takes what it
-        // has content for and at least its floor, and a non-grower simply
-        // stops at `full`. TOKENS saying "no token spend attributed yet" is
-        // one line, and it used to be given three because it was a
-        // non-grower and non-growers took `full` unconditionally.
         let s = spec(*id);
         let want = demand(*id).max(floor_body(*id));
         let want = if s.grows { want } else { want.min(s.full) };
         if have >= want {
             continue;
         }
-        // Everything it can use, or everything that is left. Rows nobody can
-        // use stay unspent and show as a gap at the bottom of the column.
         let take = (want - have).min(leftover);
         *rows.get_mut(id).expect("seeded above") = have + take;
         leftover -= take;
     }
 
     let mut out = Vec::with_capacity(live.len());
-    let mut y = 1u16; // row 0 is the status bar
+    let mut y = 1u16;
     for (id, _) in live {
         let body = rows[&id];
-        // The detail level is a FUNCTION of the rows a panel got, not a
-        // separate decision — that is what keeps the two from disagreeing about
-        // what is drawn in the space it was given.
         let detail = detail_for(id, body);
         let h = body + 1;
         out.push(Placement {

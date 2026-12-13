@@ -121,9 +121,6 @@ pub(crate) fn score_subsequence(haystack: &str, needle: &str) -> Option<i64> {
     let first = first.unwrap_or(0);
     let needle_len = needle.chars().count() as i64;
     let span = (last - first + 1) as i64;
-    // Characters inside the match that the needle did NOT ask for: zero for
-    // "api" hitting a literal "api" substring, large for the same three
-    // letters scattered across an 80-character title.
     let gaps = span - needle_len;
     Some(1_000 - gaps * 10 - first as i64)
 }

@@ -245,10 +245,6 @@ pub(super) fn page() -> String {
     s.push_str(&global_flags());
     s.push_str(&verb_index());
 
-    // One block per topic, in `Topic::ALL`'s order, with the verbs inside it in
-    // `COMMAND_REF`'s — the grouping the terminal manual already uses, so a
-    // reader moving between `tasqx manual` and this page finds the same
-    // neighbourhoods.
     for topic in Topic::ALL {
         let verbs: Vec<&CmdDoc> = COMMAND_REF.iter().filter(|d| d.topic == topic).collect();
         if verbs.is_empty() {
@@ -273,10 +269,6 @@ pub(super) fn page() -> String {
     s
 }
 
-// ============================================================================
-// Page furniture
-// ============================================================================
-
 /// The global flags, as parameter rows. Unchanged from the page this file
 /// replaced: `GLOBAL_FLAGS` is bound to clap's top-level argument list by a
 /// guard in `cmddoc`, and the flag cell is split into a name and a value shape
@@ -294,8 +286,6 @@ fn global_flags() -> String {
         .map(|((name, ty), (_, effect))| Param {
             name,
             ty,
-            // Nothing global is required: each has a defined behaviour when it
-            // is absent, and that behaviour is what the description states.
             required: false,
             default: None,
             html_desc: (*effect).into(),
@@ -365,10 +355,6 @@ fn exit_codes() -> String {
     s
 }
 
-// ============================================================================
-// One verb
-// ============================================================================
-
 /// The id of a command's section: `cli-list`, `cli-config--list`.
 ///
 /// `--` between the levels, and a single `-` between a section and one of its
@@ -384,7 +370,6 @@ fn section_id(path: &[&str]) -> String {
 fn verb_section(d: &CmdDoc, sub: &ClapCommand) -> String {
     let mut left = String::new();
 
-    // The line under the heading: what else it is called, and what it calls.
     let mut meta = String::new();
     if !d.aliases.is_empty() {
         meta.push_str(&format!(
@@ -396,12 +381,6 @@ fn verb_section(d: &CmdDoc, sub: &ClapCommand) -> String {
     left.push_str(&p(&meta));
     left.push_str(&p(&esc(d.summary)));
 
-    // A synopsis, not a command: it WRAPS rather than scrolling, because
-    // `add`'s runs to twelve optional groups and the prose column is 27rem.
-    // Everything else on this page that is terminal text keeps `pre`'s
-    // scrolling, since a wrapped command line is a lie about where it ends.
-    // The style rides on the `code`, not the `pre`: `pre code { white-space:
-    // pre }` is the rule that wins otherwise, and the line went on scrolling.
     left.push_str(&format!(
         "<pre class=\"plain\"><code style=\"white-space: pre-wrap\">{}</code></pre>",
         esc(d.usage)
@@ -422,8 +401,6 @@ fn verb_section(d: &CmdDoc, sub: &ClapCommand) -> String {
             .see_also
             .iter()
             .map(|t| {
-                // `see_also` may name an alias; the anchor is the verb it
-                // resolves to, and the spelling stays the one the author wrote.
                 let verb = crate::cmddoc::find(t).map(|x| x.verb).unwrap_or(t);
                 format!(
                     "<a href=\"#{}\"><code>{}</code></a>",
@@ -435,9 +412,6 @@ fn verb_section(d: &CmdDoc, sub: &ClapCommand) -> String {
         left.push_str(&p(&format!("See also {}.", links.join(" · "))));
     }
 
-    // The right column: every example, minus the ones a screen below already
-    // shows verbatim. A verb whose only example is its captured command keeps
-    // it, because an empty code column reads as an unfinished section.
     let screens: Vec<(&str, &str, &str)> = EXAMPLE_SCREENS
         .iter()
         .copied()
@@ -460,15 +434,10 @@ fn verb_section(d: &CmdDoc, sub: &ClapCommand) -> String {
         }
     }
 
-    // The wide row: real output. Every fixture is at least 100 columns, which
-    // is wider than the 27rem code column, so a screen goes under the section
-    // across its whole width rather than scrolling inside a narrow box.
     let mut wide = String::new();
     for (_, _, fixture) in &screens {
         wide.push_str(&term_screen(&screen_cmd(fixture), fixture));
     }
-    // A verb with no screen still says why, rather than leaving the reader to
-    // wonder whether the section is unfinished.
     if screens.is_empty() {
         if let Some(reason) = NO_SCREEN
             .iter()
@@ -498,18 +467,12 @@ fn verb_block(id: &str, title: &str, left: &str, right: &str, wide: &str) -> Str
     if wide.is_empty() {
         return section;
     }
-    // The span is inline: it is one declaration on one element in one template,
-    // and the stylesheet is shared with the reference pages #647 owns.
     let row = format!("<div class=\"ref-wide\" style=\"grid-column: 1 / -1;\">{wide}</div>");
     match section.strip_suffix("</section>") {
         Some(head) => format!("{head}{row}</section>"),
         None => unreachable!("ref_section always closes its section"),
     }
 }
-
-// ============================================================================
-// Parameters, from clap
-// ============================================================================
 
 /// The arguments this page documents for one command: everything clap declares
 /// except its own `--help`/`--version`, positionals first.
@@ -531,10 +494,6 @@ fn documented_args(cmd: &ClapCommand) -> Vec<&Arg> {
 fn params_block(path: &[&str], cmd: &ClapCommand) -> String {
     let mut s = String::new();
     let args = documented_args(cmd);
-    // Said once, for a verb that takes nothing at all (`undo`, `api`, `about`),
-    // where the silence between the usage line and the notes would otherwise
-    // read as a missing table. A sub-subcommand with no arguments has its own
-    // sentence above it already.
     if args.is_empty() && path.len() == 1 && cmd.get_subcommands().next().is_none() {
         s.push_str(&p(
             "Takes no arguments of its own; the global flags still apply.",
@@ -550,8 +509,6 @@ fn params_block(path: &[&str], cmd: &ClapCommand) -> String {
             id = section_id(&deeper),
             name = esc(&deeper.join(" ")),
         ));
-        // A nested alias (`check rm`, `memory get`) is accepted like a top-level
-        // one, so it is named here the way `verb_section` names those.
         let aliases: Vec<String> = sub.get_all_aliases().map(esc).collect();
         if !aliases.is_empty() {
             s.push_str(&p(&format!(
@@ -572,7 +529,6 @@ fn param_rows(section: &str, args: &[&Arg]) -> String {
     if args.is_empty() {
         return String::new();
     }
-    // Owned first: `Param` borrows, and every cell here is computed.
     let cells: Vec<(String, String, bool, Option<String>, String)> = args
         .iter()
         .map(|a| {
@@ -621,10 +577,6 @@ fn arg_ty(a: &Arg) -> String {
     if matches!(a.get_action(), ArgAction::SetTrue | ArgAction::SetFalse) {
         return "flag".to_string();
     }
-    // Hidden spellings are hidden from the shell's completion for a reason
-    // (`--priority high` parses, and offering seven candidates for a
-    // three-valued field is worse than offering three); the badge lists what
-    // `-h` lists.
     let values: Vec<String> = a
         .get_possible_values()
         .iter()
@@ -636,8 +588,6 @@ fn arg_ty(a: &Arg) -> String {
     }
     let many = matches!(a.get_action(), ArgAction::Append);
     if a.is_positional() {
-        // The name already spells the placeholder — `<ref>`, `<tag…>` — so the
-        // badge says what kind of thing it is instead of repeating it.
         return if many { "strings" } else { "string" }.to_string();
     }
     format!("<{}{}>", value_name(a), if many { "…" } else { "" })
@@ -660,10 +610,6 @@ fn arg_default(a: &Arg) -> Option<String> {
         .collect();
     (!values.is_empty()).then(|| values.join(", "))
 }
-
-// ============================================================================
-// Screens, and the two things that are neither cmddoc nor clap
-// ============================================================================
 
 /// The command a fixture was captured from, read out of the manifest.
 ///
@@ -800,9 +746,6 @@ fn extra_prose(verb: &str) -> String {
             s
         }
         "list" => {
-            // Both lists are rendered from the engine's own constants: this
-            // page is where a reader looks up what `sort` and `fields` accept,
-            // and a stale list here sends them to a key the engine refuses.
             let mut s = p(&format!(
                 "Callers of the JSON API — and <code>--sort</code> here — may use any of {}, each \
                  optionally prefixed with <code>-</code> for descending. An unknown key is \
@@ -826,9 +769,6 @@ fn extra_prose(verb: &str) -> String {
             s
         }
         "dashboard" => {
-            // Both counts are DERIVED, and from DIFFERENT tables, which is the
-            // whole point: the screen's roster and the document's are not the
-            // same list, and a sentence saying so has to read both.
             let mut s = p(&format!(
                 "<code>--json</code> is not the screen in text: the screen has {} panels, and the \
                  document carries a payload for {} of them ({}), beside the <code>status</code> \
@@ -882,11 +822,6 @@ fn extra_prose(verb: &str) -> String {
 /// Output a capture cannot produce, kept because a test binds it to the engine.
 fn extra_output(verb: &str) -> String {
     match verb {
-        // A second `archive` of the same project exits 5, and a row that exits
-        // non-zero is refused by the capture script — rightly, since that is how
-        // a broken fixture would otherwise be committed. So the refusal is
-        // typed, and `the_archive_pages_refusal_is_the_one_the_engine_actually_gives`
-        // compares it to the message `project.archive` really answers.
         "archive" => snippet(
             "tasqx archive home",
             "error [conflict]: project is already archived: home (`tasqx projects --all` \

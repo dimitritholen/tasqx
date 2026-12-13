@@ -44,9 +44,6 @@ impl Backend {
                     .request(method, params)
                     .map_err(|e| ApiError::internal(format!("daemon transport error: {e}")))?;
                 if env.get("ok") == Some(&Value::Bool(true)) {
-                    // Taken, not cloned: the envelope is owned and about to be
-                    // dropped, and for `store.export` through a daemon the
-                    // clone was a full copy of the entire store document.
                     Ok(env
                         .as_object_mut()
                         .and_then(|o| o.remove("result"))
@@ -138,10 +135,6 @@ pub(crate) fn open_backend(
 ) -> Result<Backend, ApiError> {
     let no_daemon = no_daemon || crate::clock::pin().is_some();
     if !no_daemon {
-        // Explicit, not resolved: a note about "no daemon at <addr>" is only
-        // worth printing when the operator named that address themselves —
-        // the default address silently having no daemon is the common case
-        // (`tasqx` with nothing configured), not a transition to flag.
         let explicit =
             socket_flag.is_some() || std::env::var("TASQX_SOCK").is_ok_and(|v| !v.is_empty());
         let target = resolve_socket(socket_flag);
@@ -175,30 +168,13 @@ pub(crate) fn open_backend(
             });
             return Ok(Backend::Local(open_engine().map_err(ApiError::internal)?));
         }
-        // Finding #14 (audit-2026-09): an explicitly named `--socket` that
-        // turns out unreachable used to fall back to in-process silently, exit
-        // 0 — but `--socket`'s own `--help` promises single-writer routing
-        // "when a daemon is reachable", and a caller who passed the flag
-        // stated an intention the fallback then quietly broke. The env-var and
-        // default-discovery paths stay silent on purpose (D74 already covers
-        // them via `report_daemon_retirement`, and neither is a stated
-        // intention the way an explicit flag is).
         if socket_flag.is_some() {
             eprintln!(
                 "tasqx: warning: no daemon at {target}; this command ran in-process instead \
                  (single-writer routing did not happen)"
             );
         }
-        // The connect failed and this command is about to address a different
-        // store than the last one did, if a daemon recently retired here. Say
-        // so once (D74). Deliberately not on the `--no-daemon` path: there the
-        // operator chose the in-process store themselves.
         let reported_retirement = report_daemon_retirement(&target);
-        // #236.4: a daemon killed outright (SIGKILL, a crash) leaves no
-        // retirement marker, so `reported_retirement` is false and — before
-        // this — nothing was said at all. A live daemon announces itself on
-        // every command (the note above); a dead one must not fall back in
-        // silence and look the same.
         if !reported_retirement && explicit {
             eprintln!("tasqx: note: no daemon at {target}; running in-process against $TASQX_DB");
         }
@@ -399,9 +375,6 @@ pub(crate) fn store_location(
                 ),
             )
         }
-        // A path this process could not resolve is a fact, not an omission: it
-        // is exactly the state in which every later command fails, and naming it
-        // here is cheaper than reading that failure off a write.
         Err(e) => (
             json!({ "backend": "local", "path": Value::Null, "error": e }),
             format!("(no store path: {e})\n"),
@@ -440,14 +413,6 @@ pub(crate) fn ambient_socket_note(
     if tasqx_db_set || !daemon_reachable {
         return None;
     }
-    // When the daemon can name its store (D74) and it is the very file this
-    // verb resolves by default, there is nothing divergent to warn about:
-    // opening it in-process answers from the right data, just without the
-    // daemon's single-writer coordination. A reviewer caught the first
-    // version of this fix firing here anyway — "opened X — the daemon there
-    // answers from X" with identical paths — which is the precondition the
-    // task's own Verification annotation names ("daemon serving a
-    // non-default store") and this branch had never checked.
     if daemon_store.is_some_and(|s| same_store(s, local_store)) {
         return None;
     }

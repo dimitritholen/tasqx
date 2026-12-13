@@ -55,8 +55,6 @@
 
 use tasqx_core::{ApiError, Priority};
 
-// The token recogniser lives in core so `task.add`/`task.modify` can name the
-// sugar an MCP/JSON title carries without restating its grammar (#621).
 pub(crate) use tasqx_core::sugar::ValueKey;
 use tasqx_core::sugar::{is_sugar_token, split_key, tag_of, VALUE_KEYS};
 
@@ -232,24 +230,16 @@ pub fn parse_add(
     let mut due = flags.due;
     let mut scheduled = flags.scheduled;
     let mut wait = flags.wait;
-    // `every:X` is a shorthand for the rule `every X`; `repeat:X` is the full rule.
     let mut recurrence = flags.repeat;
     let mut remind = flags.remind;
     let mut estimate = flags.estimate;
     let mut project_may_be_truncated = false;
 
-    // Collected rather than streamed because the truncation hedge is a question
-    // about POSITION: a `project:` token can only have been cut short if some
-    // later token holds the rest of the name, and that is unknowable until the
-    // end of the stream.
     let toks = tokenize_argv(args)?;
     let last_tok = toks.len().saturating_sub(1);
 
     for (i, SugarTok { text: tok, quoted }) in toks.into_iter().enumerate() {
         if let Some(lit) = escaped_sugar_char(&tok) {
-            // `\!`/`\+` (audit-2026-09 #2): the one backslash is consumed and
-            // the sugar character underneath reaches the title literally,
-            // mirroring the `\"` the manual already documents for quotes.
             title_words.push(lit.to_string());
         } else if let Some(tag) = tag_of(&tok) {
             if !tags.iter().any(|t| t == tag) {
@@ -260,9 +250,6 @@ pub fn parse_add(
                 ValueKey::Project => {
                     if project.is_none() {
                         project = Some(v.to_string());
-                        // Unquoted AND something follows it: only then is there
-                        // a word the tokenizer could have taken off the end of
-                        // this name.
                         project_may_be_truncated = !quoted && i < last_tok;
                     }
                 }
@@ -270,9 +257,6 @@ pub fn parse_add(
                 ValueKey::Scheduled => set_if_empty(&mut scheduled, v),
                 ValueKey::Wait => set_if_empty(&mut wait, v),
                 ValueKey::Repeat => set_if_empty(&mut recurrence, v),
-                // `every:X` is the rule `every X`; the key carries the tail only.
-                // Not routed through `set_if_empty`, which would build the rule
-                // string before discovering an explicit `--repeat` already won.
                 ValueKey::Every => {
                     if recurrence.is_none() {
                         recurrence = Some(format!("every {v}"));
@@ -282,29 +266,16 @@ pub fn parse_add(
                 ValueKey::Estimate => set_if_empty(&mut estimate, v),
             }
         } else if let Some(p) = tok.strip_prefix('!') {
-            // Validated even when an explicit --priority already won, so a typo
-            // is never excused by the flag that happened to outrank it: the flag
-            // decides which *valid* value applies, not whether the token parses.
             let v = normalize_prio(p).ok_or_else(|| bad_priority(p))?;
             if priority.is_none() {
                 priority = Some(v);
             }
         } else {
-            // #156: on `modify` a leftover word shaped exactly like a declined
-            // sugar key does not get to become the title — see
-            // `declined_key_shape` for what "exactly like" means.
             if ctx == ParseContext::Modify {
                 if let Some(ident) = declined_key_shape(&tok) {
                     return Err(unrecognised_modify_field(&tok, ident));
                 }
             } else if let Some(ident) = declined_key_shape(&tok) {
-                // #139/D108: `add` keeps D45's fall-through — the same word is
-                // harmless prose here (there is no prior title a typo could
-                // destroy, unlike `modify`) — but silence cost nothing to fix:
-                // a stderr warning names what looked like sugar without
-                // refusing the command or changing its exit code, so
-                // `recur::advance_once`, `note:`, a Windows path or a ratio
-                // typed as a title word still store exactly as typed.
                 eprintln!("{}", declined_key_warning(&tok, ident));
             }
             title_words.push(tok);
@@ -390,7 +361,6 @@ pub fn tag_arguments(words: &[String]) -> Result<Vec<String>, ApiError> {
         }
         out.push(name.to_string());
     }
-    // D172: the core's spelling, so the echo marks the tag that was stored.
     tasqx_core::storage::normalize_tags(out)
 }
 
@@ -488,69 +458,21 @@ pub(crate) fn classify_partial(word: &str) -> Option<Partial<'_>> {
 fn tokenize_argv(args: &[String]) -> Result<Vec<SugarTok>, ApiError> {
     let mut out = Vec::new();
     for arg in args {
-        // `split_key`, not a bare `starts_with` over VALUE_KEYS: an element the
-        // parse loop will hand to the title must not first be honored whole as a
-        // "value". Otherwise `add "fix recur::advance_once and bound it"` became
-        // ONE title word carrying the whole element, since the value it was
-        // honored as was then declined downstream.
         let shell_quoted_value = !arg.contains('"')
             && arg.chars().any(char::is_whitespace)
             && (split_key(arg).is_some() || is_spaced_tag(arg));
         if shell_quoted_value {
-            // The shell drew this boundary, so the value is quoted in every
-            // sense that matters here — nothing about it was guessed.
             out.push(SugarTok {
                 text: arg.clone(),
                 quoted: true,
             });
         } else if arg.contains('"') && !could_contain_sugar(arg) {
-            // #140: a literal `"` is grammar to the ONE shared scanner (D30)
-            // — it opens a quoted span there and nothing tells it "this one
-            // is just a quote the user typed". That is right for a sugar
-            // VALUE (`project:"Home Renovation"`) and wrong for prose that
-            // never meant to delimit anything: `add 'He said "hello" to me'`
-            // silently dropped both quotes at exit 0, and the escape the
-            // resulting "unterminated quote" error recommends does not even
-            // work outside an already-open span — `\"` mid-prose opens a NEW
-            // quote (the backslash is an ordinary character until then),
-            // which then runs off the end of input and refuses the whole
-            // command. An element with no `+`, `!` or `VALUE_KEYS` spelling
-            // anywhere cannot contain sugar no matter how its quotes scan, so
-            // it is never handed to the scanner: whatever quotes or
-            // backslashes were typed reach the title exactly as typed.
             out.push(SugarTok {
                 text: arg.clone(),
                 quoted: false,
             });
         } else {
             let toks = tokenize(arg)?;
-            // D36's STORAGE half — "accepted values are stored as given; the
-            // trim decides validity, not storage" — which held on the JSON door
-            // and not here. An element carrying no sugar IS the title text the
-            // user typed, so it is handed over whole instead of as words that
-            // the title branch later rejoins with a single space. Rejoining did
-            // not merely trim the ends: it rewrote the MIDDLE of the title
-            // (`a    b` became `a b`, a literal tab became a space), so
-            // `tasqx add "  x  "` and `task.add {"title":"  x  "}` wrote
-            // different bytes for one intent — the CLI-vs-API divergence this
-            // project keeps paying for.
-            //
-            // Deliberately narrow. The moment ANY token in the element is sugar
-            // the classic one-big-quoted-string capture form is in play
-            // (`add "Ship it due:friday +api"`), and there the words are all
-            // that can honestly be reconstructed — the sugar tokens are being
-            // removed from the middle, so the original spacing no longer
-            // describes the title that remains.
-            //
-            // An element that tokenizes to NOTHING (whitespace only) must keep
-            // falling through: dropping it is what makes `tasqx add "   "`
-            // reach `req_str` empty and be refused, which D36 requires.
-            //
-            // The element ITSELF is tested, not only its words, because it is
-            // the element that gets pushed. `+ foo` tokenizes to two innocent
-            // words (`+` names no tag, `foo` is a word) yet is sugar whole — the
-            // loop would read the pushed element as the tag `" foo"`, which is
-            // the very mint-a-space-tag outcome `is_spaced_tag` exists to stop.
             let is_pure_title = !arg.contains('"')
                 && !toks.is_empty()
                 && !is_sugar_token(arg)

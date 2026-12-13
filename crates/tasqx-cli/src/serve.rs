@@ -22,13 +22,6 @@ pub(crate) fn run_daemon(socket_flag: Option<&str>, db: Option<&str>) {
         }
     };
 
-    // Ctrl-C (SIGINT) OR a plain `kill` (SIGTERM — what systemd `stop`,
-    // `docker stop` and supervisord send) flips the shutdown flag; `serve`
-    // then unwinds its accept loop and removes the Unix socket file (a no-op
-    // for Windows named pipes). The `termination` feature on `ctrlc` (Cargo.toml)
-    // is what makes SIGTERM reach this handler on Unix — without it, only
-    // SIGINT did, so an operator who is not watching a terminal killed the
-    // daemon silently and left a stale socket behind (#236.1).
     let shutdown = Arc::new(AtomicBool::new(false));
     {
         let sd = shutdown.clone();
@@ -37,43 +30,20 @@ pub(crate) fn run_daemon(socket_flag: Option<&str>, db: Option<&str>) {
         }
     }
 
-    // Quiet by default (DESIGN.md §9): reminders always emit their event + log
-    // line, but a native OS notification needs an explicit `[notify] enabled`
-    // opt-in. Without the `notify-os` feature compiled in, this is inert and the
-    // log backend is used regardless — the flag can never resurrect a backend
-    // that isn't in the binary.
     let os_notify = config_is_enabled("notify.enabled");
     let notifier = notify::default_notifier(os_notify);
 
-    // #17: token attribution is opt-in (DESIGN §10). When enabled, the daemon
-    // spawns a third background thread that parses AI tool transcripts to
-    // attribute token usage to completed tasks. Off by default.
     let tokens_enabled = config_is_enabled("tokens.enabled");
 
-    // #18: the local OTLP receiver is opt-in (DESIGN §10). When `[otlp] enabled`,
-    // the daemon binds a std TcpListener on 127.0.0.1:<port> to ingest token
-    // telemetry from AI tools; off by default => no listener thread.
     let otlp_port = config_is_enabled("otlp.enabled").then(config_otlp_port);
 
-    // D5: a daemon may self-terminate once nothing needs it. Off unless
-    // `[daemon] idle_timeout` says otherwise — see `DaemonOptions::idle_timeout`
-    // for why the 15 minutes D5 names is the auto-spawn default and not this
-    // one. Announced on its own line only when armed, so the banner an operator
-    // who never configured it sees is byte-for-byte the one they saw before.
     let idle_timeout = config_daemon_idle_timeout();
 
-    // D74: a retirement note this daemon may have left on a previous idle exit
-    // is stale the moment a daemon serves this address again — clear it before
-    // any client can read yesterday's transition as today's.
     let retired_marker = daemon_retired_marker(&socket);
     if let Some(marker) = &retired_marker {
         let _ = std::fs::remove_file(marker);
     }
 
-    // The banner — listening, D74's store line, and the idle arming — is
-    // printed by `serve_with_options` itself, after the bind succeeds. It used
-    // to print here, ahead of the bind, so a second daemon on a held address
-    // announced `listening` and then contradicted itself (#250).
     let options = daemon::DaemonOptions {
         notifier,
         tokens_enabled,
@@ -133,10 +103,6 @@ fn watch_reconnect(socket: &str) -> daemon::Conn {
 /// frame stays on screen, with a `reconnecting…` status line on stderr, until
 /// a new daemon answers.
 pub(crate) fn run_watch(socket_flag: Option<&str>, no_daemon: bool, filter: &[String], ctx: &Ctx) {
-    // Before the `--no-daemon` refusal below, because this is the more specific
-    // answer: `watch` is the one command that CANNOT run in-process, so a pin
-    // has nowhere to go here (D149). Its whole job is to re-render as a daemon's
-    // clock moves, which is the opposite of a frozen one.
     clock::refuse_to_serve_a_pin();
     if no_daemon {
         eprintln!("tasqx watch: --no-daemon is set, but watch requires a running daemon");
@@ -156,8 +122,6 @@ pub(crate) fn run_watch(socket_flag: Option<&str>, no_daemon: bool, filter: &[St
         exit(1);
     }
 
-    // `from_argv`, not `join(" ")` — see `run_list`. `watch` re-sends this
-    // string on every event, so a mis-split here would be wrong forever.
     let filter_str = if filter.is_empty() {
         "@working".to_string()
     } else {
@@ -165,12 +129,6 @@ pub(crate) fn run_watch(socket_flag: Option<&str>, no_daemon: bool, filter: &[St
     };
     let tty = std::io::stdout().is_terminal();
 
-    // #206: everything below returns an exit code instead of calling `exit`
-    // directly, so the TTY path's `WatchScreen` guard is still on the stack
-    // — and therefore still able to leave the alternate screen — at every one
-    // of those returns. `exit` runs no destructors, and a `watch` left in the
-    // alternate screen is exactly the stuck pane a live view must never leave
-    // behind.
     let code = watch_session(&mut conn, &socket, &filter_str, ctx, tty);
     exit(code);
 }
@@ -196,7 +154,6 @@ fn watch_session(
         None
     };
 
-    // Initial paint.
     match watch_render(conn, filter_str, ctx, tty, None) {
         Ok(true) => {}
         Ok(false) => return 0,
@@ -206,18 +163,10 @@ fn watch_session(
         }
     }
 
-    // Live loop: block on the next frame; on each change, refresh. A dead
-    // connection reconnects in place rather than ending the process.
     loop {
         match conn.next_frame() {
             Ok(Some(daemon::Frame::Event(evt))) => {
                 if tty {
-                    // Folded into the SAME frame as a note line, rather than a
-                    // separate `eprintln!` ahead of it (the previous design):
-                    // that relied on the note surviving in the plain screen's
-                    // scrollback once the repaint scrolled past it (#249), and
-                    // the alternate screen this path now draws into has no
-                    // such scrollback for it to land in.
                     let note = dropped_note(&evt);
                     match watch_render(conn, filter_str, ctx, true, note.as_deref()) {
                         Ok(true) => {}
@@ -230,19 +179,14 @@ fn watch_session(
                 } else {
                     let data = evt.get("data").cloned().unwrap_or(Value::Null);
                     if !emit_open(&format!("{}\n", watch_stream_line(&data))) {
-                        // `watch | head`: the reader left, so the stream is
-                        // over — cleanly, not as a BrokenPipe panic.
                         return 0;
                     }
                 }
             }
-            // A stray response (none expected here) is harmless; ignore it.
             Ok(Some(daemon::Frame::Response(_))) => {}
             Ok(None) | Err(_) => {
                 eprintln!("tasqx watch: connection lost; reconnecting…");
                 *conn = watch_reconnect(socket);
-                // The working set may have moved while disconnected; a fresh
-                // full repaint is the only way to know it is current again.
                 match watch_render(conn, filter_str, ctx, tty, None) {
                     Ok(true) => {}
                     Ok(false) => return 0,
@@ -280,10 +224,6 @@ impl WatchScreen {
             ratatui::crossterm::cursor::Hide
         )?;
         tui::IN_RAW_MODE.store(true, Ordering::SeqCst);
-        // Best-effort: if a handler is already installed (unusual — nothing
-        // else in this process sets one before `watch` runs), Ctrl-C falls
-        // back to the OS default and the panic-hook/Drop paths below still
-        // cover every other exit.
         let _ = ctrlc::set_handler(|| {
             tui::restore_once(&tui::IN_RAW_MODE, &mut std::io::stdout());
             exit(0);
@@ -391,22 +331,13 @@ pub(crate) fn watch_render(
             env.get("error").map(|e| e.to_string()).unwrap_or_default()
         ));
     }
-    // Taken, not cloned — this repaints the whole working set on every push.
     let mut result = env
         .as_object_mut()
         .and_then(|o| o.remove("result"))
         .unwrap_or(Value::Null);
 
-    // #206: a side pane is short. Bound the row list to what THIS terminal
-    // can actually show before rendering, so the frame draws the top of the
-    // already-`-urgency`-sorted list — never whatever tail a too-tall frame
-    // used to be left showing once the terminal scrolled past the rest of
-    // it. A `size()` failure (rare, and no worse than the old unbounded
-    // behaviour) just skips the trim for this one frame.
     if tty {
         if let Ok((_, rows)) = ratatui::crossterm::terminal::size() {
-            // Summary, blank, header (D117), plus the status note when there
-            // is one.
             let chrome = if note.is_some() { 4 } else { 3 };
             result = bound_to_viewport(result, rows, chrome);
         }
@@ -417,9 +348,6 @@ pub(crate) fn watch_render(
         text = format!("{}\n{text}", note_line(ctx, n));
     }
     let painted = if tty {
-        // Clear screen + cursor home, then reprint the fresh (bounded) frame
-        // — inside the alternate screen `WatchScreen::enter` opened, so this
-        // never touches the scrollback the shell prompt lives in.
         format!("\x1b[2J\x1b[H{text}")
     } else {
         text
@@ -533,15 +461,6 @@ pub(crate) fn run_api() {
     };
 
     let response = handle_envelope(&engine, &input);
-    // The manual (`tasqx manual json-api`) promises "exit codes mirror the
-    // error model: 0 ok, 2 bad_request, 4 not_found, 5 conflict" — the same
-    // mapping every CLI verb already applies to its `ApiError`. Before this,
-    // `run_api` printed the envelope and fell off the end, so the process's
-    // own exit code stayed 0 regardless of `ok`, and a `set -e` wrapper or a
-    // `tasqx api ... || rollback` around a refused write saw success (#169).
-    // `api_error_from_env` is the same reconstruction the daemon-routed path
-    // already uses to turn an error envelope back into an `ApiError`, so this
-    // reuses it rather than re-deriving the code->exit table a second time.
     let code = if response.get("ok") == Some(&Value::Bool(true)) {
         0
     } else {
@@ -618,8 +537,6 @@ pub(crate) fn mcp_instructions(scope: &str) -> CmdOutcome {
 /// credential. Diagnostics go to stderr only, while stdout carries nothing but
 /// newline-delimited JSON-RPC responses.
 pub(crate) fn run_mcp_serve(scope: Scope) {
-    // One line either way: the specific note when a live daemon answers from
-    // another store, the generic one otherwise.
     let sock_set = std::env::var("TASQX_SOCK").is_ok_and(|s| !s.is_empty());
     if !note_ambient_socket_if_unused("mcp serve") && sock_set {
         eprintln!("{MCP_SOCK_IGNORED}");
@@ -633,17 +550,12 @@ pub(crate) fn run_mcp_serve(scope: Scope) {
     };
     eprintln!("tasqx mcp: serving over stdio (scope={})", scope.as_str());
 
-    // #96/D157: the launch directory names the project whose standing
-    // rulings the handshake carries.
     let server = McpServer::new(&engine, scope)
         .with_time_format(config_detail_time_format())
         .with_add_status(&config_mcp_add_status())
         .with_workdir(std::env::current_dir().ok());
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
-    // Hold both locks for the whole session: this process writes nothing else
-    // to either handle while serving, and the guard is what keeps a stray
-    // `println!` from ever interleaving with a response frame on stdout.
     mcp_stdio_loop(
         &mut stdin.lock(),
         &mut stdout.lock(),
@@ -667,32 +579,17 @@ pub(crate) fn mcp_stdio_loop(
     loop {
         line.clear();
         match reader.read_line(&mut line) {
-            Ok(0) => break, // EOF: peer closed stdin.
+            Ok(0) => break,
             Ok(_) => {
                 let trimmed = line.trim();
                 if trimmed.is_empty() {
                     continue;
                 }
                 let resp = match serde_json::from_str::<Value>(trimmed) {
-                    // Contain a dispatch panic the way the daemon does
-                    // (daemon.rs, `handle_conn`): this server runs unsupervised
-                    // inside an agent's process, so a panic reachable from any
-                    // tool call — today the recurrence overflow, tomorrow
-                    // whatever a new verb introduces — must cost that one call,
-                    // not the whole session. `AssertUnwindSafe` is required
-                    // because rusqlite's `Connection` is not `RefUnwindSafe`,
-                    // and sufficient because `MutationContext` rolls its
-                    // `Transaction` back while unwinding and the `Engine` is
-                    // held bare (no lock to poison, hence no `lock_recover`
-                    // analogue here).
                     Ok(msg) => match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         dispatch(&msg)
                     })) {
                         Ok(v) => v,
-                        // Gate the envelope on a present, non-null `id`: a
-                        // notification is answered with silence by contract, and
-                        // an `id: null` error would put a frame nobody asked for
-                        // on the stdout channel reserved for responses.
                         Err(_) => msg.get("id").filter(|id| !id.is_null()).map(|id| {
                             json!({
                                 "jsonrpc": "2.0", "id": id.clone(),
@@ -710,9 +607,6 @@ pub(crate) fn mcp_stdio_loop(
                     let _ = out.flush();
                 }
             }
-            // A read failure ends the session, so it is the operator's last
-            // chance to learn why: dropping `e` made an I/O fault or a non-UTF-8
-            // byte on stdin indistinguishable from the peer closing cleanly.
             Err(e) => {
                 let _ = writeln!(errs, "tasqx mcp: stdin read failed: {e}");
                 break;

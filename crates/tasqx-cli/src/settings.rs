@@ -85,8 +85,6 @@ pub(crate) fn effective_setting(
             .filter(|s| !s.is_empty())
             .map(str::to_string)
     }
-    // The env layer is read here, not passed in, for the same reason
-    // `config::resolve` reads it internally: a caller cannot forget it.
     let env = s.env.and_then(|e| std::env::var(e).ok());
     let candidates = [
         (pick(flag), config::Source::Flag),
@@ -94,11 +92,6 @@ pub(crate) fn effective_setting(
         (pick(file), config::Source::File),
     ];
 
-    // The highest-precedence layer that supplied a value tasqx could not use —
-    // named in the eventual warning regardless of which lower layer rescues
-    // it, or of "the default" when none does. Only the first is kept: one
-    // warning line per invocation, same as before this walked more than one
-    // layer.
     let mut rejected: Option<(String, config::Source)> = None;
     for (value, source) in candidates {
         let Some(value) = value else { continue };
@@ -115,9 +108,6 @@ pub(crate) fn effective_setting(
         rejected.get_or_insert((value, source));
     }
 
-    // Nothing validated: `unknown_theme_warning`'s own wording is exactly this
-    // case's message, so build it from the same function rather than a second
-    // copy of the sentence.
     let warning = rejected.map(|(name, source)| {
         unknown_theme_warning(s.key, &name, &source.label(s)).expect("already known invalid")
     });
@@ -149,9 +139,6 @@ pub(crate) fn config_file_warnings_in(dir: &std::path::Path) -> Vec<String> {
                 .flat_map(|(section, inner)| inner.iter().map(move |(key, _)| (section, key)))
                 .filter(|(section, key)| config::find(&format!("{section}.{key}")).is_none())
                 .collect();
-            // Sorted, as the `toml::Table` this was read through before #737
-            // iterated: a warning's place must not depend on where in the file
-            // the stray key sits.
             unknown.sort_unstable();
             unknown
                 .into_iter()
@@ -341,13 +328,6 @@ pub(crate) fn run_theme(ctx: &Ctx, action: &ThemeAction) -> CmdOutcome {
             if let Some(dir) = &dir {
                 let user = user_theme_names();
                 if !user.is_empty() {
-                    // Load-and-validate each file rather than merely listing
-                    // its stem (#193, completing D46): a `.toml` that cannot
-                    // be parsed used to be offered exactly like a working
-                    // theme, and the first place a theme author would learn
-                    // otherwise was `theme show` or `--theme`, both of which
-                    // silently substituted a different theme under the broken
-                    // name.
                     let mut broken = Vec::new();
                     for name in &user {
                         let bad = theme::load_reporting(name, Some(dir))
@@ -368,16 +348,6 @@ pub(crate) fn run_theme(ctx: &Ctx, action: &ThemeAction) -> CmdOutcome {
                 }
             }
 
-            // A table since #346, on the house style's terms: the active theme
-            // is marked in the rail (rule 4) rather than by nine cells of
-            // `← active`, the header is a `table.label` rather than a
-            // `Built-in themes` painted as a title (rule 12), and FROM and
-            // STATUS are drawn only when some row has something to put in
-            // them (D51). The directory user themes come from is said once,
-            // under the table, rather than on every row that came from it.
-            // The LAST row of that name that loads: a user file named like a
-            // built-in is the one `theme::load` uses, and user rows come after
-            // the built-ins.
             let active = rows
                 .iter()
                 .rposition(|r| r.name == ctx.theme.name && !r.broken);
@@ -428,21 +398,6 @@ pub(crate) fn run_theme(ctx: &Ctx, action: &ThemeAction) -> CmdOutcome {
             }
             if let (true, Some(dir)) = (any_user, &dir) {
                 text.push('\n');
-                // A path is ONE word to the wrapper, and the wrapper never cuts
-                // a word — by contract, so that a long name keeps its meaning
-                // rather than being sliced mid-token. The path therefore took a
-                // line of its own and ran past the terminal whenever the config
-                // dir was deeper than the screen is wide, which is the DEFAULT
-                // on both Windows (`C:\Users\…\AppData\Local\…`) and macOS
-                // (`/var/folders/…`): the one wrap D120 fits every table to
-                // avoid. Cut from the FRONT, because the front is what every
-                // path on the machine has in common (`/home/<me>/.config`,
-                // `C:\Users\<me>\AppData\Roaming`) while the tail carries the
-                // config dir's own name — WHICH store's themes these are. Note
-                // that the leaf alone would not do it: that is `themes` for
-                // every user alive, and it is the parent directly above it that
-                // tells one of these apart from another. `--json` still carries
-                // the whole path under `user.dir`.
                 let from = render::tail_fit(&dir.to_string_lossy(), ctx.cols, ctx.caps.unicode);
                 text.push_str(&render::prose(
                     ctx,
@@ -457,30 +412,10 @@ pub(crate) fn run_theme(ctx: &Ctx, action: &ThemeAction) -> CmdOutcome {
             ))
         }
         ThemeAction::Show { name } => {
-            // Preview the requested theme (or the active one) at current caps.
             let preview = match name {
                 Some(n) => {
                     let resolved = theme::resolve_name(None, None, Some(n));
-                    // `theme::load` falls back to the default for a name it does
-                    // not know. That is right on the render path — a bad theme
-                    // must never fail a task capture — and wrong here, where
-                    // showing the user a theme they did not ask for is the whole
-                    // failure: a typo'd `gruvbux` printed nord and exited 0, and
-                    // nothing distinguished it from a theme that looks like nord.
-                    // Validated AFTER resolving so a blank argument still means
-                    // "the default", and through the shared validator so this
-                    // cannot drift from `theme set` and `config set` the way an
-                    // inline copy already did once.
                     validate_setting("theme.name", &resolved)?;
-                    // `validate_setting` only checks that a `themes/<name>.toml`
-                    // EXISTS, not that it loads — so a broken file passed this
-                    // gate and `theme::load` silently substituted the fallback
-                    // theme, still labelled `Theme: nord` (#193, completing
-                    // D46's "`theme show` treats it as fatal"). `load_reporting`
-                    // is what actually knows the difference; refuse the same way
-                    // an unknown NAME is refused three lines up, rather than
-                    // printing another theme's data under the name that was
-                    // asked for.
                     let loaded = theme::load_reporting(&resolved, themes_dir().as_deref());
                     if let Some(reason) = loaded.file.rejection() {
                         return Err(ApiError::bad_request(format!(
@@ -497,22 +432,6 @@ pub(crate) fn run_theme(ctx: &Ctx, action: &ThemeAction) -> CmdOutcome {
                 "{}\n\n",
                 preview.paint("header", &format!("Theme: {}", preview.theme.name))
             ));
-            // One row per role, since #346: the role's name at the terminal's
-            // own colour, a sample painted in the role, the colour, and the
-            // emphasis in words. It printed `████ sample text` seventeen
-            // times, and under NO_COLOR and in `mono` every one of those was
-            // the same grey bar, so the preview said nothing on exactly the
-            // terminals where a theme author most needs to know what a role
-            // does. The hex and the words say it on every terminal. The name
-            // stays unpainted because painting it in its role made the faint
-            // roles (`muted`, `card.frame`) the hardest rows to read (rule 1).
-            //
-            // Fitted by `columns::fit` like every table (rule 2). Only STYLE
-            // can go: the name, the sample and the colour are the preview.
-            //
-            // The resolved role→colour map is built from the SAME `role_names`
-            // walk that prints the rows, so the two views of one theme cannot
-            // come to differ about which roles it defines.
             const SAMPLE: &str = "sample";
             const HEX: usize = 7;
             let names = preview.theme.role_names();
@@ -540,9 +459,6 @@ pub(crate) fn run_theme(ctx: &Ctx, action: &ThemeAction) -> CmdOutcome {
                 .chain([render::width("STYLE")])
                 .max()
                 .unwrap_or(0);
-            // A column no row fills is not drawn (D51, one screen over): in
-            // `mono` no role has a colour, and COLOUR was seventeen rows of
-            // `-` where the emphasis beside it is the whole preview.
             let hex_w = if names.iter().any(|r| preview.theme.role(r).fg.is_some()) {
                 HEX.max(render::width("COLOUR"))
             } else {
@@ -587,10 +503,6 @@ pub(crate) fn run_theme(ctx: &Ctx, action: &ThemeAction) -> CmdOutcome {
                     }),
                 );
             }
-            // The urgency ramp as the table reads it: each band labelled with
-            // the urgency it starts at (D119), from the SAMPLE column on. A
-            // strip of blended samples previewed a gradient no screen draws.
-            // `mono` has no anchors and still has two bands, plain and bold.
             let bands = preview.theme.ramp().len().max(2);
             let starts: Vec<(f64, String)> = (0..bands)
                 .map(|i| {
@@ -598,17 +510,10 @@ pub(crate) fn run_theme(ctx: &Ctx, action: &ThemeAction) -> CmdOutcome {
                     (t, format!("{:.0}", t * tasqx_core::urgency::DUE_WEIGHT))
                 })
                 .collect();
-            // A swatch only where the terminal draws the band's hue. Under
-            // NO_COLOR and in `mono` the three swatches were identical grey
-            // blocks; there the band starts carry the emphasis each band
-            // keeps (bold on top, D119(d)), which is what the gauge shows.
-            // Rule 6: where no glyph degrades honestly, draw nothing.
             let hued = preview.caps.depth != theme::ColorDepth::None
                 && starts
                     .iter()
                     .any(|(t, _)| preview.theme.ramp_style(*t).fg.is_some());
-            // Block glyphs are Unicode; degrade the swatch to ASCII on the
-            // legacy path so `theme show | cat` never emits mojibake.
             let swatch = if preview.caps.unicode { "█" } else { "#" }.repeat(3);
             let strip: Vec<(usize, String)> = starts
                 .iter()
@@ -633,7 +538,6 @@ pub(crate) fn run_theme(ctx: &Ctx, action: &ThemeAction) -> CmdOutcome {
                 render::cell(&preview, None, "urgency.ramp", w[0]),
                 " ".repeat(columns::GAP)
             );
-            // Measured unpainted: the escapes are not cells.
             let strip_w =
                 strip.iter().map(|(cells, _)| cells).sum::<usize>() + 2 * (strip.len() - 1);
             let strip = strip
@@ -641,8 +545,6 @@ pub(crate) fn run_theme(ctx: &Ctx, action: &ThemeAction) -> CmdOutcome {
                 .map(|(_, painted)| painted)
                 .collect::<Vec<_>>()
                 .join("  ");
-            // The note explains the preview and is not part of it, so it is
-            // the thing dropped when the line would otherwise wrap (rule 9).
             let note = format!(
                 "({:.0} = as urgent as overdue)",
                 tasqx_core::urgency::DUE_WEIGHT
@@ -663,11 +565,6 @@ pub(crate) fn run_theme(ctx: &Ctx, action: &ThemeAction) -> CmdOutcome {
                 text,
             ))
         }
-        // Delegated, not reimplemented. `theme set X` and `config set theme.name X`
-        // are two spellings of ONE write, and spelling them twice is exactly how
-        // they came to disagree: validation lived in one and not the other, and
-        // then `--json` landed on one and not the other. One function, one shape,
-        // by construction rather than by two developers remembering.
         ThemeAction::Set { name } => set_setting("theme.name", name),
     }
 }
@@ -719,10 +616,6 @@ pub(crate) fn setting_value(
     match s.home {
         config::Home::Store => Ok((store(s.key)?.unwrap_or_default(), "store".to_string())),
         config::Home::Toml => {
-            // The EFFECTIVE value, never the one a layer asked for and the tool
-            // discarded. The warning is dropped here rather than printed:
-            // `build_ctx` has already resolved the same setting from the same
-            // layers this run and said it once.
             let (v, src, _) = effective_setting(s, flag, file_value(s)?.as_deref());
             Ok((v, src.label(s)))
         }
@@ -824,11 +717,6 @@ pub(crate) fn setting_flag_value<'a>(
 }
 
 pub(crate) fn validate_setting(key: &str, value: &str) -> Result<(), ApiError> {
-    // Dispatch on the registry's declared vocabulary, never the key string —
-    // config.rs declares `choices: Choices::Themes` precisely so callers do
-    // not test keys. Matched on the key, a second Themes-valued setting
-    // silently skipped validation: the `theme set bogus` bug this function
-    // was created to fix, re-armed.
     let themed = config::find(key).is_some_and(|s| s.choices == config::Choices::Themes);
     if themed {
         let known = theme::BUILTINS.contains(&value)
@@ -852,7 +740,6 @@ pub(crate) fn run_config(
     action: &ConfigAction,
     theme_flag: Option<&str>,
 ) -> CmdOutcome {
-    // The flag layer applies per setting — see `setting_flag_value`.
     let flag_for = |s: &config::Setting| -> Option<&str> { setting_flag_value(s, theme_flag) };
     match action {
         ConfigAction::Edit => run_config_edit(be, ctx, theme_flag),
@@ -863,10 +750,6 @@ pub(crate) fn run_config(
             Ok((json!({ "path": p }), format!("{p}\n")))
         }
         ConfigAction::Store => {
-            // D74: through a daemon, ask it — `core.capabilities` carries the
-            // store the answering engine writes to, which is the one fact D47
-            // established a client cannot compute for itself. An older daemon
-            // without the field degrades to the pre-D74 output, not an error.
             let daemon_store = if be.remote_socket().is_some() {
                 be.call("core.capabilities", &json!({}))
                     .ok()
@@ -885,12 +768,6 @@ pub(crate) fn run_config(
         ConfigAction::Get { key } => {
             let s = config::find(key).ok_or_else(|| unknown_key(key))?;
             let (value, _) = setting_value(&mut |k| store_value(be, k), s, flag_for(s))?;
-            // stdout stays exactly the value, unconditionally — pinned by
-            // `config_get_is_silent_about_a_well_typed_value` and
-            // `a_wrong_typed_value_stays_silent_outside_config` so
-            // `x=$(tasqx config get key)` keeps working. The summary — the
-            // same string `config list --json` already carries per row — is
-            // additive JSON only, for `--json` callers (#223).
             let text = format!("{value}\n");
             Ok((
                 json!({ "key": s.key, "value": value, "summary": s.summary }),
@@ -958,9 +835,6 @@ pub(crate) fn run_config(
 /// the TTY gate, the row snapshot (which reads the store and `config.toml`), and
 /// the writes. Everything between them is `tui::settings`.
 pub(crate) fn run_config_edit(be: &mut Backend, ctx: &Ctx, theme_flag: Option<&str>) -> CmdOutcome {
-    // Refuse before a single escape byte is written. Piped, redirected or dumb
-    // stdout gets a message on stderr and exit 2, not an alt screen it cannot
-    // clear and a command that looks hung.
     if !tui::is_interactive(&ctx.caps) {
         return Err(ApiError::bad_request(
             "`tasqx config edit` needs an interactive terminal (stdout is piped, redirected, \
@@ -968,9 +842,6 @@ pub(crate) fn run_config_edit(be: &mut Backend, ctx: &Ctx, theme_flag: Option<&s
         ));
     }
 
-    // The picker's candidate list. The registry says a setting HAS a closed set
-    // and where it comes from; resolving it to values is this layer's job,
-    // because it is a filesystem question the state machine must stay free of.
     let mut themes: Vec<String> = theme::BUILTINS.iter().map(|t| t.to_string()).collect();
     for name in user_theme_names() {
         if !themes.contains(&name) {
@@ -986,9 +857,6 @@ pub(crate) fn run_config_edit(be: &mut Backend, ctx: &Ctx, theme_flag: Option<&s
     let saved = tui::with_terminal(|term| settings_loop(term, &mut app, caps, theme_flag, be, ctx))
         .map_err(|e| ApiError::internal(format!("terminal error: {e}")))?;
 
-    // Printed after the alt screen is gone, so the user's scrollback keeps a
-    // record of what the session changed — an interactive screen that leaves no
-    // trace is impossible to audit afterwards.
     let text = saved_summary(&saved);
     let changed: Vec<Value> = saved
         .iter()
@@ -1039,17 +907,6 @@ pub(crate) fn build_row(
             config::Choices::Themes => themes.to_vec(),
             config::Choices::Free => Vec::new(),
             config::Choices::OneOf(values) => values.iter().map(|v| (*v).to_string()).collect(),
-            // No candidates, so `begin_edit` falls to its existing "no inline
-            // editor — use `tasqx config set`" branch, and the row is still
-            // listed with its value and source.
-            //
-            // Deliberately NOT an ordered multi-select. That would be a fourth
-            // interaction mode in a screen D26 kept to two, to save one
-            // `tasqx config set dashboard.panels now,next,due` — and the panel
-            // order is already discoverable on the dashboard itself, where the
-            // numbers are drawn into the panel headings. The write path
-            // validates the list either way, which is where a typo actually
-            // needs catching.
             config::Choices::ManyOf(_) => Vec::new(),
         },
     }
@@ -1064,9 +921,6 @@ pub(crate) fn build_row(
 /// in directly, so it proved `render` honours what it is given and nothing
 /// about where that came from.
 pub(crate) fn frame_theme_name(app: &tui::settings::App, theme_flag: Option<&str>) -> String {
-    // A `--theme` flag outranks everything, including a preview: the user asked
-    // for that theme for this invocation, and previewing another would be the
-    // screen disagreeing with the terminal it is drawn in.
     if let Some(f) = theme_flag.map(str::trim).filter(|f| !f.is_empty()) {
         return f.to_string();
     }
@@ -1091,15 +945,8 @@ pub(crate) fn apply_save(
     mut write: impl FnMut(&'static config::Setting, &str) -> Result<(), ApiError>,
 ) {
     let s = config::find(key).expect("the screen only names registered settings");
-    // The same validator `config set` uses. The picker can only offer valid
-    // values today, but a validator applied on one write path and not the other
-    // is how `theme set` and `config set` diverged once already.
     match validate_setting(key, value).and_then(|()| write(s, value)) {
         Ok(()) => {
-            // Re-resolve rather than assume: a `$TASQX_THEME` or a `--theme`
-            // flag still outranks the file we just wrote, and the screen has to
-            // say so instead of reporting a change the user's next command will
-            // not show.
             let flag = setting_flag_value(s, theme_flag);
             let (v, src) = config::resolve(s, flag, config::toml_value(None, s).as_deref());
             app.refresh(key, v, src.label(s));
@@ -1132,7 +979,6 @@ pub(crate) fn settings_loop(
         let active = theme::load(&name, dir.as_deref());
         term.draw(|f| tui::settings::render(app, &active, &caps, f))?;
 
-        // Resize and paste events just redraw; only keys are decisions.
         let Event::Key(key) = event::read()? else {
             continue;
         };
@@ -1288,23 +1134,7 @@ pub(crate) fn disconnect_sync(be: &mut Backend) -> Result<(), ApiError> {
 pub(crate) fn render_config_table(ctx: &Ctx, rows: &[Value]) -> String {
     use crate::columns::{self, Column};
 
-    // Widths come from the rows about to be printed (D51's rule, one table
-    // over), then from the terminal (#352). They were plain `18` and `22`, and
-    // both were guesses about data the renderer was holding: the registry grew
-    // a `daemon.idle_timeout` (19 cells), which overflowed the key column and
-    // shoved SOURCE one cell right on that row alone. That is the misalignment
-    // `the_config_table_stays_aligned_when_a_value_is_not_ascii` exists to
-    // catch, arriving from the column that was never suspected. Then the table
-    // was sized to its content and never to the terminal, so a long value
-    // wrapped the row on a narrow one.
-    //
-    // A key and a value are the data the reader came for, so neither is cut
-    // while the terminal can hold it, and the value keeps a wide floor.
-    // SOURCE is where a setting came from, which matters less than what it
-    // is, and it is what goes first. `config get <key>` prints a cut value
-    // whole.
     let field = |r: &Value, name: &str| r[name].as_str().unwrap_or("").to_string();
-    // The empty value renders as `(unset)`, which is what has to fit.
     let shown = |r: &Value| {
         let v = field(r, "value");
         if v.is_empty() {
@@ -1343,9 +1173,6 @@ pub(crate) fn render_config_table(ctx: &Ctx, rows: &[Value]) -> String {
     );
     out.push('\n');
     for r in rows {
-        // `render::cell` measures terminal CELLS, not chars, so a value
-        // carrying CJK or an emoji — an editor path, a project name — does
-        // not shove the SOURCE column sideways.
         out.push_str(&line([
             (None, field(r, "key")),
             (None, shown(r)),

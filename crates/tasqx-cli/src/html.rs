@@ -74,8 +74,6 @@ fn generate_at(
     let filter = params.get("filter").and_then(Value::as_str);
     let period = Period::new(params, now)?;
     let export = dispatch(engine, "store.export", &scoped(json!({}), filter))?;
-    // The engine's own outcomes over the same period, so every figure in that
-    // section is the one `report --outcomes --since … --until …` prints.
     let outcomes = dispatch(
         engine,
         "report.outcomes",
@@ -88,7 +86,6 @@ fn generate_at(
             filter,
         ),
     )?;
-    // Blocked and startable are the engine's answers, not a re-derivation.
     let blocked = short_ids(engine, filter, "@blocked")?;
     let working = short_ids(engine, filter, "@working")?;
     let members = chart::members_of(&export);
@@ -139,10 +136,6 @@ fn short_ids(engine: &Engine, filter: Option<&str>, extra: &str) -> Result<HashS
         }
     }
 }
-
-// ============================================================================
-// The period
-// ============================================================================
 
 /// The days the page counts, inclusive, in UTC. `until` is exclusive, so
 /// `--until 2026-10-01` ends the period on 30 Sep.
@@ -227,10 +220,6 @@ fn midnight(d: Date) -> Timestamp {
 fn days_between(a: Date, b: Date) -> i64 {
     b.since(a).map(|s| i64::from(s.get_days())).unwrap_or(0)
 }
-
-// ============================================================================
-// The model: one record per exported task, and the questions asked of it
-// ============================================================================
 
 struct Task<'a> {
     v: &'a Value,
@@ -366,7 +355,6 @@ impl<'a> Model<'a> {
             }
             tasks[i].deps = deps;
         }
-        // The newest start and reopen per task, off the export's own events.
         for ev in array_at(export, "events") {
             let op = ev.get("op").and_then(Value::as_str).unwrap_or("");
             if op != "start" && op != "reopen" {
@@ -445,7 +433,6 @@ impl<'a> Model<'a> {
     /// ponytail: past days read today's `due`; a due date moved since is not
     /// replayed.
     fn overdue_on(&self, i: usize, d: Date) -> bool {
-        // D238: a proposal is not overdue. ponytail: judged by today's status.
         self.open_on(i, d)
             && !self.is(i, "triage")
             && self.tasks[i]
@@ -553,10 +540,6 @@ fn median(sorted: &[f64]) -> Option<f64> {
         n => Some(sorted[n / 2]),
     }
 }
-
-// ============================================================================
-// The page
-// ============================================================================
 
 struct Page<'a> {
     theme: &'a Theme,
@@ -704,8 +687,6 @@ impl<'a> Page<'a> {
             stamp = esc(&stamp(self.m.now)),
         )
     }
-
-    // ---- band -------------------------------------------------------------
 
     /// The period's five numbers, each against the prior period.
     fn figures(&self, ix: &[usize]) -> [(&'static str, i64, i64); 5] {
@@ -875,8 +856,6 @@ impl<'a> Page<'a> {
         format!("Biggest change against {against}: {what}{driver}.")
     }
 
-    // ---- standup ----------------------------------------------------------
-
     fn standup(&self, s: &Scope) -> String {
         let m = self.m;
         let now = m.now;
@@ -1029,8 +1008,6 @@ impl<'a> Page<'a> {
         let next_rows = list(&next_ids, "Nothing ready.", |i| {
             let x = t(i);
             let over = x.due.is_some_and(|d| d < now);
-            // D236: whose it is, when someone else holds a live claim on it.
-            // The export carries the claim as stored; liveness is the one rule.
             let held = match (
                 x.v.get("claimed_by").and_then(Value::as_str),
                 x.v.get("claim_expires").and_then(Value::as_str),
@@ -1052,8 +1029,6 @@ impl<'a> Page<'a> {
             )
         });
 
-        // D238: proposals are not ranked until accepted, so they are counted
-        // under the ranking rather than in it.
         let triage = s.ix.iter().filter(|&&i| m.is(i, "triage")).count();
         format!(
             "<div><h3>Done yesterday <span class=\"count\">{}</span></h3>{done_rows}</div>\
@@ -1066,8 +1041,6 @@ impl<'a> Page<'a> {
             ids.len(),
         )
     }
-
-    // ---- projects ---------------------------------------------------------
 
     fn group(&self, project: &str) -> Option<&'a Value> {
         array_at(self.outcomes, "groups")
@@ -1177,8 +1150,6 @@ impl<'a> Page<'a> {
         )
     }
 
-    // ---- chart ------------------------------------------------------------
-
     fn chart(&self, s: &Scope) -> String {
         let bins = self.m.bins(s.ix);
         let narrow = &bins[bins.len().saturating_sub(NARROW_BINS)..];
@@ -1188,8 +1159,6 @@ impl<'a> Page<'a> {
             net_flow(narrow, 360.0, self.m.store_start),
         )
     }
-
-    // ---- outcomes ---------------------------------------------------------
 
     fn outcomes(&self, s: &Scope) -> String {
         let m = self.m;
@@ -1313,8 +1282,6 @@ impl<'a> Page<'a> {
         )
     }
 
-    // ---- search -----------------------------------------------------------
-
     /// The compact index the search and the overlay read: one array per task,
     /// as text inside a hidden element (the guard's one-script rule, and no
     /// title is ever parsed as markup or code). Days count from the store's
@@ -1409,8 +1376,6 @@ impl<'a> Page<'a> {
             "t": rows,
             "n": notes,
         });
-        // Text-node escaping only: a quote needs none there, and `&quot;` on
-        // every JSON string cost a fifth of the index.
         doc.to_string()
             .replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -1455,10 +1420,6 @@ impl<'a> Page<'a> {
         )
     }
 }
-
-// ============================================================================
-// Small renderers
-// ============================================================================
 
 #[derive(Clone, Copy)]
 enum Judge {
@@ -1609,7 +1570,6 @@ fn net_flow(bins: &[Bin], w: f64, start: Date) -> String {
     let mut pts = Vec::new();
     for (k, b) in bins.iter().enumerate() {
         let xx = x(k) + pad;
-        // Tooltips on the wide chart only: a phone has no hover to show them.
         let tip = |n: i64, what: &str| {
             if narrow {
                 String::new()
@@ -1848,10 +1808,6 @@ fn array_at<'a>(payload: &'a Value, key: &str) -> &'a [Value] {
         .map(Vec::as_slice)
         .unwrap_or(&[])
 }
-
-// ============================================================================
-// Palette: the theme's roles onto the page's tokens
-// ============================================================================
 
 /// The light and dark token blocks. `accent`, `warn`, `danger` and `good`
 /// (`timer.active`) come from the active theme, moved just far enough to clear
@@ -2159,10 +2115,6 @@ $("theme").addEventListener("click", function () { th = (th + 1) % 3; try { loca
 setScope("*");
 })();"##;
 
-// ============================================================================
-// Escaping, contrast and durations
-// ============================================================================
-
 /// HTML-escape text so titles/tags can never inject markup (also keeps the file
 /// well-formed as a single document).
 ///
@@ -2172,11 +2124,6 @@ setScope("*");
 pub(crate) fn esc(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
-        // Drop terminal control bytes before escaping markup. `report --html`
-        // defaults to stdout, so this text lands in the same terminal
-        // `render::san` protects — escaping `<` while passing `ESC ]0;` through
-        // would leave the two output paths holding different standards. Tab and
-        // newline are legitimate document whitespace and stay.
         if c.is_control() && c != '\t' && c != '\n' {
             continue;
         }
@@ -2195,17 +2142,6 @@ pub(crate) fn esc(s: &str) -> String {
 fn parse_ts(s: &str) -> Option<jiff::Timestamp> {
     s.parse().ok()
 }
-
-// ---- WCAG contrast (#163) --------------------------------------------------
-//
-// Theme roles (`accent`/`warn`/`danger`) are colors picked for a dark
-// terminal ground. The report used to hand them to the light scheme
-// verbatim, so `mono`'s white accent — 21:1 against its own dark background —
-// became 1:1 (invisible) on the light card, and every other built-in theme's
-// `warn` landed between 1.1:1 and 3.2:1 on white, all under the 4.5:1 WCAG AA
-// floor for text. These functions compute that ratio and, where it
-// fails, darken the color just enough to clear it — one algorithm covering
-// every current and future theme rather than a second hand-picked palette.
 
 /// WCAG relative luminance of an sRGB color (0.0 = black, 1.0 = white).
 fn relative_luminance(c: Rgb) -> f64 {

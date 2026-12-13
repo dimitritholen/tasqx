@@ -77,8 +77,6 @@ pub fn notes_table(ctx: &Ctx, result: &Value, now: Timestamp, open_only: bool) -
             content.max(width(label))
         }
     };
-    // A lone link overflows its own row rather than widening the column, so
-    // one long URL does not drop the project and the date off every row.
     let body_w = rows
         .iter()
         .filter(|r| !lone_url(&r.body))
@@ -91,9 +89,6 @@ pub fn notes_table(ctx: &Ctx, result: &Value, now: Timestamp, open_only: bool) -
     let w = columns::fit(
         &[
             Column::fixed(id_w),
-            // Half the terminal, not `memory list`'s all of it: a note's line
-            // is long prose, and the project and day beside it are short, so
-            // the text gives a little before they go.
             Column::shrinks(
                 body_w,
                 lead_floor(body_w, ctx.cols, id_w + link_w)
@@ -101,7 +96,6 @@ pub fn notes_table(ctx: &Ctx, result: &Value, now: Timestamp, open_only: bool) -
             ),
             Column::fixed(link_w),
             Column::drops(widest(|r| &r.project, "PROJECT"), 8),
-            // A day cut to `yesterd…` is no day: it goes whole or not at all.
             Column::drops(added_w, added_w),
         ],
         ctx.cols,
@@ -142,7 +136,6 @@ pub fn notes_table(ctx: &Ctx, result: &Value, now: Timestamp, open_only: bool) -
             &[
                 (Some("muted"), r.id.as_str()),
                 (r.archived.then_some("muted"), &r.body),
-                // No paint on an empty cell, which would be escapes around nothing.
                 ((!r.link.is_empty()).then_some("accent"), r.link),
                 ((!r.project.is_empty()).then_some("project"), &r.project),
                 (Some("muted"), &r.added),

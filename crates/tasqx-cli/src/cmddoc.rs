@@ -104,7 +104,6 @@ pub struct CmdDoc {
     pub topic: Topic,
 }
 
-// Ergonomic shorthands for the table below.
 use RunKind::{NoRun, Safe};
 const fn ex(cmd: &'static str) -> Example {
     Example {
@@ -234,10 +233,6 @@ pub const COMMAND_REF: &[CmdDoc] = &[
         summary: "What is coming up, when — `list` ordered by time.",
         usage: "tasqx agenda [filter…] [--days N]",
         examples: &[
-            // `Safe`, and it runs against the same scratch store the `add`
-            // examples above have already filled — including `add Ship it
-            // due:friday`, so `safe_examples_all_exit_zero` renders a real day
-            // group rather than an empty agenda.
             ex("tasqx agenda"),
             ex("tasqx agenda --days 3"),
             ex("tasqx agenda project:work"),
@@ -250,9 +245,6 @@ pub const COMMAND_REF: &[CmdDoc] = &[
             "Days are UTC days, because a date typed without a time is stored as midnight UTC; grouping by local time would file `--due 2026-08-05` under the 4th west of Greenwich.",
         ],
         see_also: &["list", "next", "add", "modify"],
-        // Its own topic page is the one about `due`/`scheduled`, which is the
-        // entire subject of this verb — and until now the only topic in the
-        // manual with no command on it.
         topic: Topic::Dates,
     },
     CmdDoc {
@@ -284,11 +276,6 @@ pub const COMMAND_REF: &[CmdDoc] = &[
         summary: "Open the overview screen, or ask for its panels as data.",
         usage: "tasqx dashboard [--json] [--panels <LIST>]",
         examples: &[
-            // `NoRun` for the screen, and `Safe` for the document — the split
-            // is the point of this verb. The executable-examples guard runs a
-            // Safe example with `Command::output()`, which gives it a piped
-            // stdout; that is the exact situation the screen refuses and the
-            // exact situation `--json` is built for.
             ex_norun("tasqx dashboard", "open the overview screen"),
             exn(
                 "tasqx --json dashboard",
@@ -313,14 +300,6 @@ pub const COMMAND_REF: &[CmdDoc] = &[
         summary: "Browse tasks on a full-screen list: read one, search them, start one.",
         usage: "tasqx pick [filter…] [--holder ID]",
         examples: &[
-            // `NoRun`, like `config edit`, and for the same reason rather than
-            // out of caution: the executable-examples guard runs each Safe
-            // example with `Command::output()`, which gives it a piped stdout —
-            // the exact situation this verb refuses with exit 2. There is no
-            // non-interactive spelling of it to run instead, because the whole
-            // command IS the screen. What the refusal does on that path is
-            // covered for real by `help.rs::pick_refuses_a_piped_stdout_with_a_
-            // nonzero_exit`, which drives the binary and asserts the code.
             ex_norun("tasqx pick", "browse the working set, and start a task from it"),
             ex_norun("tasqx pick project:work +api", "narrow the candidates first"),
         ],
@@ -341,7 +320,6 @@ pub const COMMAND_REF: &[CmdDoc] = &[
         summary: "Launch your agent CLI (claude or codex) bound to a task.",
         usage: "tasqx work [<ref>] [--agent claude|codex]",
         examples: &[
-            // `NoRun`: each one starts a real agent on your terminal.
             ex_norun("tasqx work", "choose the task in the browser, the agent you use"),
             ex_norun("tasqx work 12 --agent claude", "work on #12 with Claude Code"),
         ],
@@ -362,7 +340,6 @@ pub const COMMAND_REF: &[CmdDoc] = &[
         summary: "The hook command `tasqx work` registers with the agent.",
         usage: "tasqx hook claude|codex",
         examples: &[
-            // `NoRun`: the agent runs it, with its event JSON on stdin.
             ex_norun("tasqx hook claude", "what Claude Code runs on a session event"),
             ex_norun("tasqx hook codex", "what Codex runs on a session event"),
         ],
@@ -790,13 +767,6 @@ pub const COMMAND_REF: &[CmdDoc] = &[
         summary: "Retire a project — out of rotation, tasks untouched.",
         usage: "tasqx archive <name>",
         examples: &[
-            // `Safe`, and it is the only mutating example in the reference that
-            // is: `safe_examples_all_exit_zero` runs the Safe set in
-            // declaration order against a scratch store, where `init
-            // keuken-verbouwen` (the first `init` example, and therefore that
-            // store's default project) has already run. So this line executes
-            // the default-clearing path for real on every test run, which is
-            // the branch worth executing.
             exn(
                 "tasqx archive keuken-verbouwen",
                 "retire it; archiving your default project clears the default",
@@ -953,9 +923,6 @@ pub const COMMAND_REF: &[CmdDoc] = &[
             ex("tasqx report --outcomes"),
             ex("tasqx report --outcomes project --since -30d"),
             ex_norun("tasqx report --html --out review.html", "self-contained HTML"),
-            // The usage line always promised `[filter…]` alongside `--html`; for a
-            // long time only the terminal path kept that promise. Documented as an
-            // example so the scoped form is discoverable, not just legal.
             ex_norun("tasqx report +urgent --html --out sprint.html", "scoped HTML"),
             ex_norun(
                 "tasqx report --html --since 2026-09-01 --until 2026-10-01 --out september.html",
@@ -1049,12 +1016,6 @@ pub const COMMAND_REF: &[CmdDoc] = &[
     CmdDoc {
         verb: "memory",
         aliases: &[],
-        // `memory.import` is named in full, and as its own ` + ` part rather
-        // than a seventh suffix, for two reasons: the verb reaches it and
-        // nothing else does — the omission printed "no CLI verb reaches this
-        // method" on the API reference under the one method whose documented
-        // use is a command line (#647) — and a seventh suffix makes the
-        // slash-joined token unbreakable past a 40-column manual page.
         method: "memory.search + get/add/remove/list/update + memory.import + memory.refresh",
         summary: "Store and search knowledge: docs, patterns, and your task annotations (D41).",
         usage: "tasqx memory <add <title> <body> [--source s] [--project p] [--standing]|search <words…> [--limit n] [--scope s] [--mode m] [--min-similarity n] [--source-prefix p] [--raw]|list [--limit n] [--offset n] [--project p] [--standing] [--include-unscoped] [--unscoped-only]|show <id>|update <id> [--title t] [--body b] [--source s] [--project p|--no-project] [--standing true|false] [--expected-rev n]|rm <id>|import <path> [--project p]|import --refresh|verify [<id>] [--project p]>",
@@ -1395,10 +1356,6 @@ pub const COMMAND_REF: &[CmdDoc] = &[
         summary: "Turn on Tab completion for your shell.",
         usage: "tasqx completions [<shell>]",
         examples: &[
-            // Safe: printing reads nothing and writes nothing, so
-            // `tests/help.rs` executes it for real. The redirect is NoRun —
-            // that guard runs on the developer's own machine, and a Safe one
-            // would append to their real `.bashrc` every time the suite ran.
             ex("tasqx completions bash"),
             ex_norun(
                 "tasqx completions bash >> ~/.bashrc",
@@ -1409,10 +1366,6 @@ pub const COMMAND_REF: &[CmdDoc] = &[
             "tasqx never edits a startup file: add the printed line yourself. `tasqx manual completion` names the file for each shell.",
         ],
         see_also: &["manual", "docs"],
-        // Its own topic rather than `GettingStarted`, because the prose a user
-        // needs here does not fit in a verb's notes: five activation lines and
-        // their files, a variable that is not the one every clap tutorial names, and the fact that a Tab press reads the
-        // store. `tasqx manual completion` is where all of that lives.
         topic: Topic::Completion,
     },
     CmdDoc {
@@ -1422,9 +1375,6 @@ pub const COMMAND_REF: &[CmdDoc] = &[
         summary: "Install the Claude Code, Codex and Gemini integrations: the MCP server and the bundled skills.",
         usage: "tasqx setup [--list | --yes [--force]] [--only NAME]... [--home DIR]",
         examples: &[
-            // Safe: `--list` only reads each tool's MCP config and skill files.
-            // Every example that installs is NoRun — `tests/help.rs` runs the
-            // Safe ones on the developer's own machine.
             exn("tasqx setup --list", "what is installed; writes nothing"),
             ex_norun(
                 "tasqx setup",
@@ -1470,10 +1420,6 @@ pub fn after_help(verb: &str) -> String {
     for e in d.examples {
         s.push_str("  ");
         s.push_str(e.cmd);
-        // #229 item 14: `ex_norun(cmd, "")` sets `note: Some("")`, so a
-        // bare `if let Some` printed the `#` marker with nothing after it —
-        // guarded here so an empty note can never render a dangling comment,
-        // on top of fixing the four call sites that produced one.
         if let Some(n) = e.note.filter(|n| !n.is_empty()) {
             s.push_str("    # ");
             s.push_str(n);

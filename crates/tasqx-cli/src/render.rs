@@ -141,14 +141,6 @@ fn summary_line(ctx: &Ctx, label: Option<&str>, parts: Vec<(&str, String)>) -> S
         .collect::<Vec<_>>()
         .join(&sep);
     match label {
-        // What was ASKED, echoed on every run rather than only on an empty
-        // result. For `list` that is the filter — it defaults to `@working`
-        // (`verbs::list`), and a reader who cannot see which question was
-        // asked cannot tell a short answer from a narrow one. For `agenda` it
-        // is the horizon, which its own trailer already stated on every run
-        // and for the same reason: "N tasks" cannot be read as "and that is
-        // all there is" unless the window it is all there is WITHIN is on the
-        // same line.
         Some(l) => format!(
             "{}   {facts}",
             ctx.paint("muted", &truncate(l, ctx.cols / 2, ctx.caps.unicode))
@@ -183,8 +175,6 @@ pub fn width(s: &str) -> usize {
 /// this half of the pair only ever adds spaces.
 pub fn pad(s: &str, max: usize) -> String {
     let mut out = s.to_string();
-    // `push_str` on a run of spaces rather than `format!("{s:<max$}")`, because
-    // that macro pads by char count — the exact bug this function exists to end.
     out.push_str(&" ".repeat(max.saturating_sub(width(s))));
     out
 }

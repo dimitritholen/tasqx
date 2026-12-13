@@ -83,8 +83,6 @@ fn task(t: &Task) -> Value {
         "id": t.id,
         "title": t.title(),
         "project": t.project(),
-        // The store's spelling, not a prettier one: a script that filters on
-        // this must be able to compare it with what `task.list` returns.
         "priority": t.priority.map(|p| p.as_str()),
         "urgency": t.urgency,
         "status": t.status.as_str(),
@@ -142,14 +140,6 @@ pub fn document(d: &Dashboard, days: usize, order: &[PanelId]) -> Value {
         }),
     );
     if want(PanelId::Tasks) {
-        // One key where there were five (D80). `now`, `next`, `due`, `blocked`
-        // and `recent` described five panels over the same rows; a consumer
-        // that wanted "the open work" had to union four of them and dedupe.
-        // The facts they carried are on the row instead — `active_since` is
-        // what NOW selected, `blocked` is what BLOCKED selected, `due` is what
-        // DUE bucketed by, `modified` is what RECENT sorted on — so nothing
-        // moved out of reach, and the grouping and order the screen is showing
-        // are stated rather than inferred.
         let t = &d.tasks;
         let groups: Vec<Value> = t
             .groups
@@ -196,8 +186,6 @@ pub fn document(d: &Dashboard, days: usize, order: &[PanelId]) -> Value {
             "burndown".to_string(),
             json!({
                 "days": d.burndown.days,
-                // Says when the window may be clipped rather than presenting
-                // a partial series as complete.
                 "truncated": d.burndown.truncated,
                 "series": d.burndown.series.iter().map(|p| json!({
                     "date": p.date.to_string(),
@@ -210,21 +198,12 @@ pub fn document(d: &Dashboard, days: usize, order: &[PanelId]) -> Value {
         obj.insert(
             "tokens".to_string(),
             json!({
-                // The four buckets, named by their `report.summary` metric
-                // keys and in the fixed D48 order, so a reader can line the
-                // arrays up with the API they came from. Never summed: D50
-                // removed `tokens_total` because the buckets do not mean the
-                // same thing.
                 "buckets": BUCKETS.map(|(key, _, _)| key),
                 "totals": d.tokens.totals,
                 "rows": d.tokens.rows.iter().map(|r| json!({
                     "name": r.name(),
                     "buckets": r.buckets,
                     "total": r.total(),
-                    // #217 (D50): the group's WORST measurement confidence, or
-                    // absent when `report.summary` sent none. Every bucket
-                    // above is already a blend across measurements, so this
-                    // is the one field that answers "how sure are we" at all.
                     "confidence": r.confidence(),
                 })).collect::<Vec<_>>(),
             }),

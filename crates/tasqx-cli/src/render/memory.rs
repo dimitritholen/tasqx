@@ -194,9 +194,6 @@ pub fn memory_hits(
     if count < total {
         parts.push(("muted", format!("{count} shown")));
     }
-    // The expression that ran (D69), not the words as typed: a plain query
-    // comes back with each term quoted, which sets it off from the count
-    // where dim does not reach the screen, and it is what a miss has to name.
     let asked = result.get("matched").and_then(Value::as_str).map_or_else(
         || san(query),
         |m| {
@@ -210,10 +207,6 @@ pub fn memory_hits(
     let mut out = summary_line(ctx, Some(&asked), parts);
     out.push('\n');
 
-    // #838: hybrid fuses D193's any-word list beside every-word hits. A page
-    // of nothing but partial hits keeps D193's one note; a page that mixes
-    // them tags the partial ones, so the tag goes only where it tells hits
-    // apart.
     let is_partial = |h: &Value| h.get("partial").and_then(Value::as_bool) == Some(true);
     let all_partial = !hits.is_empty() && hits.iter().all(is_partial);
     let mixed = hits.iter().any(is_partial) && !all_partial;
@@ -247,8 +240,6 @@ pub fn memory_hits(
                     .strip_prefix("task:#")
                     .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
                 let (source, handle) = match (s(h, "kind").as_str(), task) {
-                    // The source already names the task, and the handle says
-                    // it, so the source column stays empty (rule 11).
                     ("annotation", Some(n)) => (String::new(), format!("annotation on #{n}")),
                     _ => (source, s(h, "id")),
                 };
@@ -257,8 +248,6 @@ pub fn memory_hits(
                     source,
                     handle,
                     stale: h.get("stale").and_then(Value::as_bool).unwrap_or(false),
-                    // The engine's snippet keeps the body's line breaks,
-                    // which a one-line cell cannot.
                     snippet: s(h, "snippet")
                         .split_whitespace()
                         .collect::<Vec<_>>()
@@ -273,14 +262,6 @@ pub fn memory_hits(
             .collect();
         out.push('\n');
         for r in &rows {
-            // Each record's head line is fitted to its OWN handle (round 2
-            // review): fitted as one table, a 36-cell doc id set the title
-            // width for an annotation whose handle is 17 cells, and cut its
-            // title beside 19 empty ones. The title is data and is not cut
-            // to make room for the handle: where the two cannot share a line,
-            // the handle takes the next one, and the title is cut only where
-            // it is wider than the terminal itself. A path cut in the middle
-            // names no file, so SOURCE is whole or gone, and it goes first.
             let (title_w, handle_w) = (width(&r.title), width(&r.handle));
             if title_w + columns::GAP + handle_w <= ctx.cols {
                 let source_w = width(&r.source);
@@ -320,12 +301,6 @@ pub fn memory_hits(
                 ));
             }
             if !r.snippet.is_empty() {
-                // Four cells, under the handle's two: `muted` draws nothing
-                // under NO_COLOR, so indent is what ranks these lines there.
-                // D196: a hit found by meaning alone leads its passage with
-                // the mark and its similarity — the modifier in the cell it
-                // modifies (rule 5), and at the start, where the cut to the
-                // width cannot reach it.
                 let line = match r.meaning {
                     Some(sim) => format!("{} {sim:.2}  {}", meaning_mark(ctx), r.snippet),
                     None if r.some_words => format!("{SOME_WORDS}  {}", r.snippet),
@@ -351,13 +326,7 @@ pub fn memory_hits(
         }
     }
 
-    // Prose after the records stands off them by a blank line (rule 7), and
-    // wraps rather than running past the terminal.
     let mut notes: Vec<(Option<&str>, String)> = Vec::new();
-    // D193: no entry held every word, so the any-word list answered — a
-    // fact about the store (`relaxed`), said so a partial match is never
-    // read as a full one. When meaning filled the page beside it, only the
-    // first half is true of every hit.
     let relaxed = result
         .get("relaxed")
         .and_then(Value::as_bool)
@@ -378,8 +347,6 @@ pub fn memory_hits(
             format!("{SOME_WORDS} marks a hit that has only some of the words"),
         ));
     }
-    // D196: the mark on a snippet line is new to every reader, so it says
-    // once what it means — only when a hit on screen carries it.
     let by_meaning = hits.iter().any(|h| {
         h.get("via").and_then(Value::as_str) == Some("semantic")
             && h.get("similarity").is_some_and(Value::is_number)
@@ -393,10 +360,6 @@ pub fn memory_hits(
             ),
         ));
     }
-    // #1124: static embeddings relate unrelated text a little (the floor is
-    // 0.30), so a page that meaning alone filled, every hit under
-    // `WEAK_SIMILARITY`, is the store's nearest guess rather than an answer.
-    // Human output only: `--json` carries the similarities themselves.
     let meaning_sims: Vec<f64> = hits
         .iter()
         .filter(|h| h.get("via").and_then(Value::as_str) == Some("semantic"))
@@ -420,27 +383,9 @@ pub fn memory_hits(
         .and_then(|s| s.get("min_similarity"))
         .and_then(Value::as_f64);
     if count < total {
-        // At the terminal's own weight, like the miss hint below: both name
-        // the command that shows what this screen could not.
         notes.push((None, format!("--limit {total} shows every hit")));
     }
-    // On a miss, name the expression that ran and why it came back empty
-    // (D69). The summary's label is cut to half the width, so a twelve-term
-    // question showed only its first terms there; this note carries the
-    // expression WHOLE, wrapped by `prose` rather than cut, because advice
-    // about the words cannot be acted on by a reader who cannot see which
-    // words ran. That is why it is not a repeat of the summary (rule 11): it
-    // is the only complete copy. At the terminal's own weight, because it is
-    // the only line that says what to do next. The advice fits the search
-    // that ran. A raw expression is the caller's own and is widened with OR.
-    // A plain miss that relaxed (D193) already tried any word, so only other
-    // words can help, and it says where it looked. A plain miss that did not
-    // relax had one content word, or nothing the any-word search could add,
-    // so dropping words or ORing them is no help either: other words or a
-    // prefix are.
     if count == 0 && result.get("matched").is_some_and(Value::is_null) {
-        // D196: `--mode semantic` ran no expression. Either meaning ran and
-        // found nothing at the floor, or the query had nothing to embed.
         let asked = san(query);
         notes.push((
             None,
@@ -449,7 +394,6 @@ pub fn memory_hits(
                     "nothing is close in meaning to {asked} at {floor:.2} — --min-similarity \
                      lower widens it, --mode hybrid adds its words"
                 ),
-                // Keyed on the engine's stable code, never its wording.
                 None => match result
                     .pointer("/semantic_skipped/code")
                     .and_then(Value::as_str)
@@ -475,8 +419,6 @@ pub fn memory_hits(
     }
     if count == 0 {
         if let Some(matched) = result.get("matched").and_then(Value::as_str) {
-            // A relaxed miss names the any-word expression that last ran
-            // (#838: in hybrid mode `matched` stays the all-words one).
             let expr = match result.get("matched_any").and_then(Value::as_str) {
                 Some(any) if relaxed => san(any),
                 _ => san(matched),
@@ -484,8 +426,6 @@ pub fn memory_hits(
             notes.push((
                 None,
                 if raw {
-                    // Quoted like the summary's label: the engine quotes a
-                    // plain query's terms for us, a raw expression it does not.
                     format!("nothing matched \"{expr}\" — OR widens it")
                 } else if relaxed {
                     let place = match scope {
@@ -493,8 +433,6 @@ pub fn memory_hits(
                         Some("annotations") => "no annotation",
                         _ => "nothing in docs or annotations",
                     };
-                    // D196: in hybrid mode meaning ran beside the OR and
-                    // found nothing either, so the miss is both.
                     let meaning = if semantic_floor.is_some() {
                         " is close in meaning or"
                     } else {

@@ -98,9 +98,6 @@ impl ListState {
                     self.scroll = 0;
                 }
             }
-            // Esc undoes the search first, and only leaves once there is
-            // nothing left to undo, so the key that ends a search is never the
-            // key that quits the screen by surprise.
             KeyCode::Esc if !self.query.is_empty() => {
                 self.query.clear();
                 self.refilter(len, score);
@@ -119,22 +116,16 @@ impl ListState {
         score: impl Fn(usize, &[&str]) -> Option<i64>,
     ) {
         match key.code {
-            // Both keep the filter: the search is finished, not abandoned.
-            // Esc in the list clears it afterwards, one press further on.
             KeyCode::Enter | KeyCode::Esc => self.mode = Mode::List,
             KeyCode::Down => self.step(1),
             KeyCode::Up => self.step(-1),
             KeyCode::Char('n') if ctrl => self.step(1),
             KeyCode::Char('p') if ctrl => self.step(-1),
-            // The readline pair that goes with ctrl-n/ctrl-p: clear the line,
-            // and delete the word behind the cursor.
             KeyCode::Char('u') if ctrl => {
                 self.query.clear();
                 self.refilter(len, score);
             }
             KeyCode::Char('w') if ctrl => {
-                // Trailing whitespace, then the word behind it — a shell's
-                // ctrl-w, so `"foo "` becomes `""` in one press.
                 let cut = self
                     .query
                     .trim_end()

@@ -28,21 +28,10 @@ pub fn next_task(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
             "Nothing actionable — you're clear.\n".to_string()
         };
     };
-    // D122: the "what now" answer says why this one, and what to type next.
-    // It printed `#48  (urgency 18.1)  <title>`: no deadline (the task was two
-    // days overdue), no project, and a score in parentheses that explained
-    // nothing. The title comes first because it is the answer; the reasons
-    // follow on `list`'s own terms (the urgency cell, the project, the
-    // deadline as a calendar day); the last line is the two commands a reader
-    // reaches for next, so neither has to be remembered.
     let sid = t.get("short_id").and_then(Value::as_i64).unwrap_or(0);
     let urg = t.get("urgency").and_then(Value::as_f64).unwrap_or(0.0);
-    // The lines under the title start where `#N` does, measured rather than
-    // counted: a hand-counted indent drew the facts one column short of it.
     let label = "next  ";
     let pad = " ".repeat(width(label) + 2);
-    // Fitted to the terminal (#346): the title is cut where the width ends,
-    // as `add`'s echo cuts it, and the facts go through `keep_ranked`.
     let id = format!("#{sid}");
     let title = truncate(
         &s(t, "title"),
@@ -63,10 +52,6 @@ pub fn next_task(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
         _ => "muted",
     };
     let ramp = ctx.theme.ramp_style(urgency_scale(urg));
-    // Ranked by what the reader loses without each (`keep_ranked`): the
-    // urgency cell and the deadline say why this task, the running timer what
-    // state it is in (the command line below says so too), the project and
-    // the tags only where it lives.
     let mut facts: Vec<(u8, String, String)> = vec![if ctx.caps.unicode {
         let (bar, track) = urgency_meter(urgency_scale(urg));
         (
@@ -123,8 +108,6 @@ pub fn next_task(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
             facts.push((4, joined.clone(), ctx.paint("tag", &joined)));
         }
     }
-    // Each fact is `(rank, plain text for measuring, painted text)`, taken
-    // whole or not at all, three cells apart.
     let widths: Vec<usize> = facts.iter().map(|(_, plain, _)| width(plain)).collect();
     let ranks: Vec<u8> = facts.iter().map(|(rank, _, _)| *rank).collect();
     let keep = keep_ranked(&widths, &ranks, 3, ctx.cols.saturating_sub(width(&pad)));

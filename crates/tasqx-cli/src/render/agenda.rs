@@ -12,10 +12,6 @@ use tasqx_core::filter::overdue_at;
 use crate::theme::Ctx;
 use crate::AGENDA_MAX_DAYS;
 
-// ============================================================================
-// Agenda — the same `task.list` answer, ordered by time instead of urgency
-// ============================================================================
-
 /// Which dated field put a task on the agenda.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum When {
@@ -136,24 +132,12 @@ pub(crate) const AGENDA_OVERDUE_CAP: usize = 20;
 /// resolution order. Filtering again here would be a second opinion about a
 /// question the filter grammar already answers, and the two would drift.
 pub fn agenda_select(result: &Value, days: usize, now: Timestamp) -> Agenda<'_> {
-    // Borrowed with the payload's own lifetime — a local empty-vec fallback
-    // would tie the borrow to this frame and forbid returning it.
     let tasks: &[Value] = result
         .get("tasks")
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice);
 
-    // Everything the store holds is UTC (`datetime.rs`: a naive date resolves to
-    // 00:00 UTC), so the day boundaries are UTC too. Grouping by the LOCAL day
-    // was considered and rejected: `--due 2026-08-05` is stored as midnight UTC,
-    // and west of Greenwich that instant is the 4th, so a local-day agenda would
-    // file the task one day before the date the user typed. Matching the
-    // parser's zone is the only arrangement in which a date round-trips.
     let today = now.to_zoned(TimeZone::UTC).date();
-    // `--days` is bounded at parse time at `AGENDA_MAX_DAYS`, so this
-    // addition cannot overflow. `Date::MAX` on failure anyway, because the
-    // failure direction that matters is "show it" — a horizon that cannot be
-    // computed must not silently swallow the rows past it.
     let through = today.checked_add((days as i64).days()).unwrap_or(Date::MAX);
 
     let mut a = Agenda {
@@ -170,8 +154,6 @@ pub fn agenda_select(result: &Value, days: usize, now: Timestamp) -> Agenda<'_> 
         store_empty: store_is_empty(result),
     };
 
-    // Kept separate from the future side while the cap decision is made: the
-    // two are re-merged below, once `overdue` has been trimmed to its cap.
     let mut overdue: Vec<Entry> = Vec::new();
     for t in tasks {
         let (at, kind) = match (field_ts(t, "due"), field_ts(t, "scheduled")) {
@@ -186,12 +168,6 @@ pub fn agenda_select(result: &Value, days: usize, now: Timestamp) -> Agenda<'_> 
         let day = at.to_zoned(TimeZone::UTC).date();
         if day > through {
             a.beyond += 1;
-            // The reach is REPORTED, not guessed: the footer will name the
-            // exact `--days` that brings the furthest of these into view, so
-            // the reader does not have to widen the window by trial. A raw
-            // distance, deliberately — `omissions()` decides what to do with
-            // one that no window can reach, because that is a question about
-            // advice and this loop only knows facts.
             let need = day
                 .since((Unit::Day, today))
                 .map(|s| s.get_days().max(0) as usize)
@@ -214,13 +190,6 @@ pub fn agenda_select(result: &Value, days: usize, now: Timestamp) -> Agenda<'_> 
         }
     }
 
-    // Rule 3 gives the past side no horizon at all, so on a store with years
-    // of open work this is the one place left that can grow without bound.
-    // Kept: the [`AGENDA_OVERDUE_CAP`] rows the caller's own sort already
-    // ranked hottest — `overdue` was filled in the engine's `-urgency` order
-    // (the same request `list` sends, `run_agenda` asks for it byte for
-    // byte), so truncating it keeps exactly "the most urgent N" without a
-    // second sort here that could disagree with the engine's.
     if overdue.len() > AGENDA_OVERDUE_CAP {
         a.overdue_oldest = overdue[AGENDA_OVERDUE_CAP..].iter().map(|e| e.day).min();
         a.overdue_cut = overdue.len() - AGENDA_OVERDUE_CAP;
@@ -228,9 +197,6 @@ pub fn agenda_select(result: &Value, days: usize, now: Timestamp) -> Agenda<'_> 
     }
     a.entries.extend(overdue);
 
-    // STABLE, and by the instant alone. The rows arrive in the engine's
-    // `-urgency` order, so two tasks landing on the same instant keep the
-    // ranking the rest of the tool would give them instead of an arbitrary one.
     a.entries.sort_by_key(|e| (!e.overdue, e.at));
     a
 }
@@ -297,17 +263,7 @@ pub(crate) fn when_cell(kind: When, at: Timestamp, overdue_now: Option<Timestamp
         format!("{:02}:{:02}", t.hour(), t.minute())
     };
     match (stamp.is_empty(), kind) {
-        // A deadline on the day its own heading names, with no time in the
-        // store: the heading is the whole answer, and a column of rows reading
-        // `due` `due` `due` beneath `Tomorrow · Fri 11 Sep` spends cells
-        // repeating it. Blank here means "the heading said it" — and if every
-        // row on the agenda is one of these, `TaskCols::fit` drops the column
-        // outright, which is the correct answer to a view whose day headings
-        // carry all of the time information there is (D51, D117).
         (true, When::Due) => String::new(),
-        // `sched` is not the default reading, so it says so even bare: this row
-        // is on this day because you meant to START it, not because anything is
-        // owed. (The overdue group never reaches here: it returned above.)
         (true, When::Scheduled) => kind.label().to_string(),
         (false, _) => format!("{} {stamp}", kind.label()),
     }
@@ -322,22 +278,6 @@ pub(crate) fn when_cell(kind: When, at: Timestamp, overdue_now: Option<Timestamp
 pub fn agenda_text(ctx: &Ctx, a: &Agenda) -> String {
     let mut out = String::new();
 
-    // The horizon is stated on every run, not only when it cut something: "5
-    // tasks" alone cannot be read as "and that is all there is" unless the
-    // window it is all there is WITHIN is on the same line. No weekday here,
-    // unlike the day headings — the count can be four digits and this line has
-    // to survive a 40-cell terminal, and the headings already carry the days.
-    //
-    // That claim stops being true when every visible row is overdue: `--days
-    // 14` did not put any of them on screen, so "through <date> (+14d)"
-    // attached to a set that is 100% before today would be advertising a
-    // horizon none of the rows are anywhere near. `has_future` asks the rows
-    // that actually made it past the cap, not the raw counts, so a store cut
-    // down to nothing-but-overdue prints the same honest line as one that
-    // never had a future row to begin with.
-    //
-    // D117 moved it from a trailer to the head of the table, where `list`'s
-    // filter sits: both views open by naming the question they answered.
     let has_future = a.entries.iter().any(|e| !e.overdue);
     let horizon = if a.entries.is_empty() || has_future {
         format!(
@@ -358,10 +298,6 @@ pub fn agenda_text(ctx: &Ctx, a: &Agenda) -> String {
                 let mut r = task_row(e.task, a.at_start_of_today(), ctx.caps.unicode);
                 let overdue = e.overdue;
                 r.due = when_cell(e.kind, e.at, overdue.then(|| a.at_start_of_today()));
-                // Repainted from the AGENDA instant, not from `due` alone: a
-                // task scheduled last week and due next month is late on the
-                // thing this row is about, and `task_row`'s answer is about the
-                // deadline only.
                 r.overdue = overdue && status_is_open(&s(e.task, "status"));
                 r
             })
@@ -389,10 +325,6 @@ pub fn agenda_text(ctx: &Ctx, a: &Agenda) -> String {
         for (e, r) in a.entries.iter().zip(&rows) {
             let g = group_of(e);
             if current != Some(g) {
-                // A blank line ahead of every heading but the first. Groups run
-                // flush otherwise, and a heading with no air above it reads as
-                // one more row of the group it is ending rather than the start
-                // of the next.
                 if current.is_some() {
                     out.push('\n');
                 }
@@ -409,21 +341,13 @@ pub fn agenda_text(ctx: &Ctx, a: &Agenda) -> String {
         }
     }
 
-    // An agenda with nothing on it draws no table at all, so the line that
-    // names the horizon has to be printed here too — it is the only thing on
-    // screen saying what was looked at and found empty.
     if a.entries.is_empty() {
         out.push_str(&ctx.paint("muted", &format!("{}   {}", horizon, plural_tasks(0))));
         out.push('\n');
-        // #233.1: an empty agenda on a genuinely empty store is the same dead
-        // end as `list`'s and `next`'s — append the getting-started hint rather
-        // than leaving that one line alone on the screen.
         if a.store_empty {
             out.push_str(&onboarding_hint(ctx));
         }
     }
-    // Same blank line as `task_table`'s, and for the same reason: prose that
-    // starts flush against the last row reads as a row that came out wrong.
     let omissions = a.omissions();
     if !omissions.is_empty() || !a.health.is_empty() {
         out.push('\n');
@@ -431,10 +355,6 @@ pub fn agenda_text(ctx: &Ctx, a: &Agenda) -> String {
     for note in omissions {
         out.push_str(&prose(ctx, Some("muted"), &note, ""));
     }
-    // Last, and in `warn` rather than `muted`, because these are not this
-    // view's own omissions: they are damage in the store that this layout —
-    // like `list`'s, which it shares — cannot show in a cell. See
-    // `store_health_notes` for why both views read one implementation.
     for note in &a.health {
         out.push_str(&prose(ctx, Some("warn"), note, ""));
     }
@@ -467,28 +387,6 @@ impl Agenda<'_> {
             ));
         }
         if self.beyond > 0 {
-            // The exact flag that reaches the furthest one, so widening the
-            // window is one paste rather than a guess-and-retry — but only when
-            // the CLI would accept it. `--days` is bounded at 3650
-            // (`AGENDA_MAX_DAYS`) and the reach is a raw distance, so a task due
-            // in 2060 used to print ``tasqx agenda --days 12204``, which exits 2
-            // with `12204 is not in 1..=3650`. A footer that hands out a refused
-            // command is worse than one that admits the row is out of range: the
-            // reader spends the retry before learning anything.
-            //
-            // So past the ceiling the note says the widest window still does not
-            // reach, and names `tasqx list` — the view with no horizon at all —
-            // exactly as the undated note does. The count stays either way,
-            // which is the promise that actually matters: nothing is dropped in
-            // silence.
-            //
-            // One line either way, including the mixed case where some cut rows
-            // ARE reachable and the furthest is not. This note has only ever
-            // named one number — the furthest — so the mixed case loses nothing
-            // it used to have, and a second line ("--days 3650 reaches all but
-            // one") would need a second counter to be true, which is more
-            // machinery than a footer is worth. `tasqx list` shows every one of
-            // them regardless.
             let reach = self.reach_days.unwrap_or(self.days);
             v.push(if reach > AGENDA_MAX_DAYS {
                 format!(
@@ -504,9 +402,6 @@ impl Agenda<'_> {
             });
         }
         if self.overdue_cut > 0 {
-            // Same style as `undated`/`beyond`: a count, and the command that
-            // shows the rest — `list`'s own horizon-free filter, since
-            // `--days` (rule 3) never reaches the past side anyway.
             let oldest = self
                 .overdue_oldest
                 .map(|d| calendar_date(d, self.today))
@@ -541,15 +436,8 @@ pub fn agenda_json(a: &Agenda) -> Value {
             "undated": a.undated,
             "beyond_horizon": a.beyond,
             "reach_days": a.reach_days,
-            // The past-side counterpart of `beyond_horizon`/`reach_days`: how
-            // many overdue rows the screenful cap held back, and the oldest
-            // of them. Zero/null on any agenda the cap did not touch.
             "overdue_cut": a.overdue_cut,
             "overdue_oldest": a.overdue_oldest.map(|d| d.to_string()),
-            // The ceiling, so a script can make the decision the footer makes.
-            // `reach_days` is a distance and may exceed it, and without this
-            // field the obvious `tasqx agenda --days $(jq .agenda.reach_days)`
-            // is the same exit-2 the text note used to walk the reader into.
             "max_days": AGENDA_MAX_DAYS,
         }
     })

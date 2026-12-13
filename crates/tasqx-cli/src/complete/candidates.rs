@@ -65,16 +65,9 @@ fn task_id_candidates() -> Vec<CompletionCandidate> {
             .call(
                 "task.list",
                 &json!({
-                    // Explicitly empty rather than omitted. D27 ruled the empty
-                    // filter matches everything, so this states "every task" as
-                    // a decision a reader can disagree with, instead of leaving
-                    // it to look like a forgotten parameter.
                     "filter": "",
                     "sort": ["-urgency"],
                     "limit": MAX_TASK_CANDIDATES,
-                    // The projection is half the budget argument: without it a
-                    // store's every task ships its tags, dates, urgency and
-                    // rev over the socket to have all of it thrown away.
                     "fields": ["short_id", "title"],
                 }),
             )
@@ -102,9 +95,6 @@ fn from_rows(result: &Value) -> Vec<CompletionCandidate> {
         .filter_map(|row| {
             let short_id = row.get("short_id")?.as_i64()?;
             let candidate = CompletionCandidate::new(short_id.to_string());
-            // `help` takes `Option<StyledStr>` — NOT an `impl Into<…>` — and
-            // `StyledStr` has no `From<&'a str>` for a borrow that is not
-            // 'static, so the owned round trip is required rather than clumsy.
             Some(match row.get("title").and_then(Value::as_str) {
                 Some(title) if !title.is_empty() => candidate.help(Some(title.to_string().into())),
                 _ => candidate,
@@ -112,8 +102,6 @@ fn from_rows(result: &Value) -> Vec<CompletionCandidate> {
         })
         .collect()
 }
-
-// ---- project and tag values, and the sugar prefix dispatcher ---------------
 
 /// Most project or tag names one Tab press will offer.
 ///
@@ -222,9 +210,6 @@ fn project_names(include_archived: bool) -> Vec<String> {
         backend
             .call(
                 "project.list",
-                // Explicit rather than omitted, exactly as `task_id_candidates`
-                // spells its empty filter: this is the decision above, written
-                // where a reader can disagree with it, not a forgotten param.
                 &json!({ "include_archived": include_archived }),
             )
             .ok()
@@ -342,13 +327,6 @@ fn tags_from(result: &Value) -> Vec<String> {
         .collect();
     tags.sort_unstable();
     tags.dedup();
-    // NOT capped here. The cap belongs after the user's prefix has been applied
-    // ([`prefixed`]), and truncating the sorted vocabulary first is the defect
-    // this function's own doc argues against one paragraph up: it reinstates the
-    // silent tag loss that sending no `limit` was chosen to avoid, merely
-    // ordering it alphabetically instead of by row order. Measured on a store
-    // with 251 tags: `+api<TAB>` answered nothing while an api-tagged task sat
-    // in the store, because `api` sorted past the two-hundredth name.
     tags
 }
 
@@ -486,28 +464,11 @@ pub(crate) fn sugar_words() -> ArgValueCompleter {
 /// than as a prefix that silently offers nothing.
 fn sugar_candidates(current: &str) -> Vec<CompletionCandidate> {
     match crate::sugar::classify_partial(current) {
-        // Ordinary title text. Offering the sugar vocabulary here would put a
-        // menu in front of somebody typing prose, and the user has not asked a
-        // question a menu answers.
         None => Vec::new(),
         Some(Partial::Tag(typed)) => prefixed("+", typed, tag_names()),
         Some(Partial::Priority(typed)) => priority_candidates(typed),
-        // Matched variant by variant with no wildcard, so the compiler asks
-        // whoever adds a key to `VALUE_KEYS` what its Tab press should do.
         Some(Partial::Key(key, spelling, typed)) => match key {
-            // The narrow set, for the same reason `--project` takes it: this
-            // sugar reaches `add` and `modify`, both of which refuse an
-            // archived project.
             ValueKey::Project => prefixed(spelling, typed, project_names(false)),
-            // Every remaining key takes an OPEN vocabulary and offers nothing.
-            // Dates, recurrence rules, reminder offsets and estimates are
-            // natural-language expressions parsed by `tasqx_core::datetime` and
-            // `recur`, which hold no list of accepted words — the grammar is
-            // `in 3 days`, `every 3 days`, `-30m`, `1h30m`. There is no registry
-            // to read, and a hand-written menu of `today`/`tomorrow`/`friday`
-            // would be a fourth copy of a vocabulary that has three already
-            // (D30). Offering nothing is the honest answer to a question whose
-            // answer is "anything a human can write".
             ValueKey::Due
             | ValueKey::Scheduled
             | ValueKey::Wait
@@ -599,8 +560,6 @@ fn priority_candidates(typed: &str) -> Vec<CompletionCandidate> {
         .collect()
 }
 
-// ---- the read-side filter grammar ------------------------------------------
-
 /// The filter DSL, for the positional tail of a command in
 /// `argv::FILTER_COMMANDS` whose words are filter grammar and nothing else.
 ///
@@ -669,8 +628,6 @@ pub(crate) fn filter_words() -> ArgValueCompleter {
 /// where that shows up.
 pub(crate) fn report_words() -> ArgValueCompleter {
     super::escaped_word_completer_at(|arg_index, word| {
-        // The axes first: at the first word they are the likelier intent, and
-        // clap's engine preserves the order a provider returns within one tag.
         let mut out = match arg_index {
             0 => group_by_candidates(word),
             _ => Vec::new(),
@@ -701,45 +658,14 @@ fn filter_candidates(typed: &str) -> Vec<CompletionCandidate> {
     let Some((prefix, vocabulary, value)) = value_prefix_of(typed) else {
         return token_shapes(typed);
     };
-    // Matched variant by variant with no wildcard, which is why
-    // `filter::Vocabulary` is deliberately not `#[non_exhaustive]`: a ninth
-    // prefix added to core has to be a compile error here rather than a menu
-    // that is silently empty for exactly the predicate nobody remembered.
     match vocabulary {
-        // Both tag prefixes take the same vocabulary and the composed word is
-        // what tells them apart — which is the round-trip gate's business, not
-        // this arm's. `-` is the one that only works because of the escape
-        // seam above.
         Vocabulary::Tag => composed(prefix, value, tag_names()),
-        // ARCHIVED PROJECTS INCLUDED, unlike `--project` on a write command, and
-        // the difference is what the receiving command does. `add`, `modify` and
-        // `use` refuse an archived project outright, so offering one there is a
-        // menu entry whose only outcome is an error. A filter is a READ and the
-        // engine really does serve it: measured against the built binary, with a
-        // project archived through `project.archive`, `tasqx list
-        // project:oldstuff` prints its task, `export` exports it and `report`
-        // counts it, all at exit 0. Withholding the name would make completion
-        // offer LESS than the command accepts, which reads as "that project is
-        // gone" — the same under-offer `projects_including_archived` was split
-        // out to fix on `chart burndown --project`, which is now also reachable
-        // through this same filter positional's own `project:<name>` (#663/D173).
         Vocabulary::Project => composed(prefix, value, project_names(true)),
-        // The one closed vocabulary in the grammar, and the only arm that needs
-        // no store at all. `Status::ALL` is the same five variants `Status::parse`
-        // accepts, so the menu and the refusal cannot disagree.
-        //
-        // `status:blocked` is deliberately absent although the grammar accepts
-        // it: it is a third spelling of `@blocked`, which the keyword menu
-        // already offers, and `Status::parse` refuses it anyway — so it falls out
-        // of this list rather than being excluded by a rule stated here.
         Vocabulary::Status => composed(
             prefix,
             value,
             Status::ALL.iter().map(|s| s.as_str().to_string()).collect(),
         ),
-        // The other closed vocabulary, on the same terms as `Status` above:
-        // `Priority::ALL` is the same three variants `Priority::parse` accepts,
-        // so the menu and the filter's refusal cannot disagree.
         Vocabulary::Priority => composed(
             prefix,
             value,
@@ -748,24 +674,7 @@ fn filter_candidates(typed: &str) -> Vec<CompletionCandidate> {
                 .map(|p| p.as_str().to_string())
                 .collect(),
         ),
-        // An OPEN natural-language vocabulary, for the reason the sugar
-        // dispatcher's date keys record: `due.before:` takes whatever
-        // `datetime::parse_when` takes — `tomorrow`, `friday`, `in 3 days`,
-        // `eom`, `2026-07-25` — and no module exports a list of accepted words
-        // because there is no list. A hand-written menu of three of them would
-        // be a fifth copy of a vocabulary that has four already (D30), and it
-        // would teach that the other spellings do not work.
-        //
-        // This arm is belt-and-braces, and that was found by mutation rather
-        // than reasoned: replacing it with `composed(prefix, value, [today,
-        // tomorrow, friday])` changes NOTHING, because the round-trip gate
-        // refuses every one of them — a date bound resolves its value away at
-        // parse time, so `Filter::sole_value` answers `None` and no composed
-        // date can ever survive. Emitting one takes bypassing `composed`
-        // entirely, which is the shape `a_date_bound_offers_nothing_because_its
-        // _vocabulary_is_open` was re-pointed at once that was measured.
         Vocabulary::Date => Vec::new(),
-        // A title is free text with no list to offer.
         Vocabulary::Text => Vec::new(),
     }
 }
@@ -852,8 +761,6 @@ fn token_shapes(typed: &str) -> Vec<CompletionCandidate> {
         .chain(filter::CLAIM_KEYWORDS)
         .chain(filter::OPERATORS)
         .chain(filter::VALUE_PREFIXES.iter().map(|&(prefix, _)| prefix))
-        // Matched on the BARE spelling, always: it is what the user is typing,
-        // and filtering on the quoted one would make `@<TAB>` answer nothing.
         .filter(|shape| shape.starts_with(typed))
         .map(|shape| {
             if quote_at_signs && shape.starts_with('@') {
@@ -907,12 +814,6 @@ fn composed(prefix: &str, typed: &str, values: Vec<String>) -> Vec<CompletionCan
         .filter(|value| value.starts_with(typed))
         .filter_map(|value| {
             let word = format!("{prefix}{value}");
-            // TWO parsers, because two of them stand between the candidate and
-            // the filter. `crate::argv` decides whether the word reaches the
-            // filter tail at all on the CLI; `filter::Filter` decides what the
-            // tail then means. Asking only the second offered `-h` for a tag
-            // named `h` — valid filter grammar, and clap's help flag before it
-            // ever gets there, so choosing it printed help at exit 0.
             (crate::argv::reaches_the_filter_tail(&word) && parses_back_to(&word, &value))
                 .then_some(word)
         })

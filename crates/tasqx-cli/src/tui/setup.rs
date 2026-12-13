@@ -98,7 +98,6 @@ impl App {
     }
 
     pub fn on_key(&mut self, key: KeyEvent) -> Option<Action> {
-        // Windows reports a release for every press.
         if key.kind != KeyEventKind::Press {
             return None;
         }
@@ -163,7 +162,6 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let mut group = "";
     for (i, r) in app.rows.iter().enumerate() {
         if r.item.tool.label != group {
-            // A blank line ahead of every heading but the first (house rule 7).
             if !group.is_empty() {
                 lines.push(Line::raw(""));
             }

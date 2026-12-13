@@ -18,10 +18,6 @@ pub(crate) fn run_docs(
     to_stdout: bool,
     screen: Option<&str>,
 ) -> CmdOutcome {
-    // `--screen` asks for one captured screen rather than the guide, so it
-    // answers before `generate()` runs: the page it writes shares the site's
-    // stylesheet but none of its content, and building the whole guide first
-    // would be work nobody asked for.
     if let Some(name) = screen {
         return run_docs_screen(name, out);
     }
@@ -29,23 +25,15 @@ pub(crate) fn run_docs(
     let doc = docs::generate();
 
     if to_stdout {
-        // The human rendering is the guide itself; `emit` in the terminal is what
-        // keeps `tasqx docs --stdout | head` from panicking on a closed pipe.
-        // Under `--json` the same bytes travel as a string, so a script gets the
-        // guide without having to distinguish this mode from the others.
         return Ok((
             json!({ "path": Value::Null, "opened": false, "bytes": doc.len(), "html": doc }),
             doc,
         ));
     }
 
-    // An explicit --out means "give me the file"; opening a browser onto a path
-    // the user chose (and may be about to commit, or serve) would be presumptuous.
     let explicit = out.is_some();
     let path = match out {
         Some(p) => PathBuf::from(p),
-        // No home dir means no private place to put it. Say so and name the way
-        // out rather than silently writing into a shared directory.
         None => docs_default_path().ok_or_else(|| {
             ApiError::internal(
                 "cannot determine a cache directory for the guide — write it somewhere explicit \
@@ -56,9 +44,6 @@ pub(crate) fn run_docs(
 
     write_page(&path, &doc)?;
 
-    // The machine-relevant facts are the same in all three branches — where the
-    // guide is, and whether a viewer was launched — so they are one shape, and
-    // only the sentence differs.
     let result = |opened: bool| json!({ "path": path.to_string_lossy(), "opened": opened, "bytes": doc.len() });
 
     if explicit || no_open {
@@ -74,8 +59,6 @@ pub(crate) fn run_docs(
             format!("Opened the tasqx user guide → {}\n", path.display()),
         )),
         Err(e) => {
-            // The whole point: no browser is not an error. Say what happened, say
-            // where the file is, and exit 0 so a CI step never goes red over it.
             eprintln!("note: could not open a browser ({e})");
             Ok((
                 result(false),
@@ -105,8 +88,6 @@ fn run_docs_screen(name: &str, out: Option<&str>) -> CmdOutcome {
     })?;
 
     let Some(path) = out.map(PathBuf::from) else {
-        // Same shape as `--stdout` for the guide: the page is the human
-        // rendering, and under `--json` the same bytes travel as `html`.
         return Ok((
             json!({ "path": Value::Null, "screen": name, "bytes": page.len(), "html": page }),
             page,
@@ -183,8 +164,6 @@ pub(crate) fn browser_candidates(path: &std::path::Path) -> Vec<(String, Vec<Str
 
     #[cfg(target_os = "windows")]
     {
-        // `start` is a cmd builtin, not an exe. The empty "" is the window title —
-        // without it, cmd reads a quoted path AS the title and opens nothing.
         vec![(
             "cmd".to_string(),
             vec!["/C".into(), "start".into(), String::new(), p],
@@ -198,8 +177,6 @@ pub(crate) fn browser_candidates(path: &std::path::Path) -> Vec<(String, Vec<Str
 
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        // xdg-open is the standard; the rest cover desktops that lack it. A
-        // headless box has none of them — exactly the degrade-to-a-path case.
         vec![
             ("xdg-open".to_string(), vec![p.clone()]),
             ("gio".to_string(), vec!["open".into(), p.clone()]),
@@ -246,7 +223,7 @@ pub(crate) fn run_manual(ctx: &Ctx, topic: Option<&str>) {
         Ok(page) => emit(&format!("{page}\n")),
         Err(msg) => {
             eprintln!("{msg}");
-            exit(ErrorCode::BadRequest.exit_code()); // exit 2
+            exit(ErrorCode::BadRequest.exit_code());
         }
     }
 }

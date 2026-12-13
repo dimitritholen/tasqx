@@ -371,7 +371,6 @@ fn build() -> Vec<MdPage> {
         for (file, src) in table {
             let id = page_id(prefix, file);
             let (title, mut body) = render(&id, file, src, &ids);
-            // A page that absorbed site pages answers to their old ids.
             for (old, _) in MERGED_PAGES.iter().filter(|(_, f)| *f == *file) {
                 body.insert_str(0, &format!("<span id=\"{old}\"></span>"));
             }
@@ -431,10 +430,6 @@ fn page_id(prefix: &str, file: &str) -> String {
     format!("{prefix}-{}", stem.to_ascii_lowercase())
 }
 
-// ============================================================================
-// Rendering
-// ============================================================================
-
 /// Render one file: its `# ` title, and the body HTML under it.
 fn render(
     page_id: &str,
@@ -448,38 +443,22 @@ fn render(
 
     let mut out: Vec<Event> = Vec::with_capacity(events.len());
     let mut title: Option<String> = None;
-    // The `# ` heading is the page title and is dropped from the body; while
-    // this is set, inline text is collected into `title` instead of emitted.
     let mut in_title = false;
     let mut heading_tags: Vec<&'static str> = Vec::new();
-    // What to emit when a link closes: `</a>` for a rewritten one, the URL for
-    // an external one, nothing for a link that became plain text.
     let mut link_closers: Vec<String> = Vec::new();
-    // The open table's column headers, and where a body cell is: each `<td>`
-    // carries its header as `data-label`, which is what a phone shows once
-    // the row stacks into a card, and each `<th>`/`<td>` pair carries a
-    // matching id/`headers` for assistive tech (the builders' `table_owned`
-    // does both the same way — PR #61 review). `page_id` already makes the
-    // id unique to this page, so a per-page counter is enough to make it
-    // unique to this table too.
     let mut labels: Vec<String> = Vec::new();
     let mut header_ids: Vec<String> = Vec::new();
     let mut table_n = 0usize;
     let mut in_body = false;
     let mut col = 0usize;
 
-    // A site page opens on a lead paragraph, the way the hand-built pages it
-    // replaced did: the first block under the title, if it is a paragraph.
     let mut lead = is_site(page_id);
     let mut in_lead = false;
 
-    // The screen a `<!-- fixture: NAME -->` comment names for the next fence.
     let mut fixture: Option<String> = None;
 
     let mut i = 0;
     while i < events.len() {
-        // The title is collected, not emitted: everything between `# ` and its
-        // end belongs to the page's `h2`, which `page_open` draws.
         if in_title {
             match &events[i] {
                 Event::Text(t) | Event::Code(t) => {
@@ -518,12 +497,8 @@ fn render(
                     let text = inline_text(&events[i + 1..end]);
                     let anchor = format!("{}{}", heading_prefix(page_id), super::slug(&text));
                     let tag = shifted(*level);
-                    // `unique` is applied to the whole id, not the slug, so two
-                    // pages may both have a "tasqx why" heading.
                     let anchor = unique(anchor, &out);
                     out.push(html(format!("<{tag} id=\"{anchor}\">")));
-                    // The `#h-…` ids this heading inherited from a site page
-                    // that merged into this one: empty anchors, same place.
                     let slug = super::slug(&text);
                     for (old, ..) in MERGED_HEADINGS
                         .iter()
@@ -574,9 +549,6 @@ fn render(
                 continue;
             }
 
-            // The site's table: the wrapper is what scrolls, so a wide table
-            // never takes the page sideways. Only the outer tags are replaced —
-            // the rows keep the renderer's own escaping.
             Event::Start(Tag::Table(_)) => {
                 lead = false;
                 out.push(html("<div class=\"tw\"><table class=\"grid\">".to_string()));
@@ -640,8 +612,6 @@ fn render(
                 let (kind, tag, next) = callout_kind(&events, i);
                 out.push(html(callout_open(kind, tag)));
                 if next > i + 1 {
-                    // The `**Note**` marker was consumed; the paragraph that
-                    // carried it is the callout's own first paragraph.
                     out.push(Event::Start(Tag::Paragraph));
                     if let Some(Event::Text(t)) = events.get(next) {
                         out.push(Event::Text(CowStr::from(t.trim_start().to_string())));
@@ -660,14 +630,6 @@ fn render(
                  into a code fence instead."
             ),
 
-            // Raw HTML in a source file is shown, not run: this document is
-            // assembled from trusted builders and a markdown file is the one
-            // input that a hand could put a `<script>` in.
-            // The one comment that is read: `<!-- generated: NAME -->` is a
-            // block the page cannot hold as text — a table or a grammar
-            // rendered from the code it documents — and [`super::generated`]
-            // builds it. GitHub shows nothing there; an unknown name stops the
-            // build, like an unresolved link.
             Event::Html(s) if s.trim().starts_with(GENERATED) => {
                 lead = false;
                 let name = s.trim()[GENERATED.len()..].trim_end_matches("-->").trim();
@@ -675,11 +637,6 @@ fn render(
                     panic!("{file}: no generated block named `{name}`")
                 })));
             }
-            // `<!-- fixture: NAME -->` above a ```console session: the site
-            // shows the captured screen NAME in place of the typed output;
-            // GitHub shows the typed excerpt. [`fixture_block`] draws it, and
-            // `every_fixture_excerpt_is_in_its_capture` (tests/wiki.rs) keeps
-            // the excerpt a piece of the capture.
             Event::Html(s) if s.trim().starts_with(FIXTURE) => {
                 fixture = Some(
                     s.trim()[FIXTURE.len()..]
@@ -842,7 +799,6 @@ fn flush(out: &mut String, cmd: &mut Vec<&str>, output: &mut Vec<&str>) {
     let printed = output.join("\n");
     let printed = printed.trim_matches('\n');
     if cmd.is_empty() {
-        // Output with no command above it: terminal text, not a session.
         if !printed.is_empty() {
             out.push_str(&super::term_block(&esc(printed)));
         }
@@ -908,10 +864,6 @@ fn callout_kind(events: &[Event], i: usize) -> (&'static str, &'static str, usiz
     }
 }
 
-// ============================================================================
-// Links
-// ============================================================================
-
 /// Where a markdown link ends up.
 enum Target {
     /// An in-page anchor, including the leading `#`.
@@ -935,9 +887,6 @@ fn resolve(file: &str, page_id: &str, dest: &str, ids: &BTreeMap<&'static str, S
         return Target::External(dest.to_string());
     }
     if let Some(anchor) = dest.strip_prefix('#') {
-        // A site page's ids are the document's own (`h-…`, `cli-dashboard`),
-        // so its anchor is one already. Anywhere else a heading's id carries
-        // the page id, so the link must too.
         return Target::Anchor(if is_site(page_id) {
             dest.to_string()
         } else {
@@ -956,7 +905,6 @@ fn resolve(file: &str, page_id: &str, dest: &str, ids: &BTreeMap<&'static str, S
         });
     }
     if name == "README.md" {
-        // The README's job here is the Overview page's job there.
         return Target::Anchor("#overview".to_string());
     }
     if let Some((_, why)) = NOT_A_PAGE.iter().find(|(f, _)| *f == name) {

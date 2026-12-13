@@ -27,9 +27,6 @@ pub(crate) fn prose(ctx: &Ctx, role: Option<&str>, text: &str, indent: &str) -> 
     /// private-use character, so `split_whitespace` cannot see it and no note
     /// can contain it.
     const HELD: char = '\u{E000}';
-    // Only PAIRED backticks open and close a span. A stray one (raw store
-    // text, a query as typed) would otherwise hold the rest of the note as
-    // one word, and the note would run past the terminal it exists to fit.
     let mut toggles = text.matches('`').count() / 2 * 2;
     let mut quoted = false;
     let held: String = text
@@ -123,8 +120,6 @@ impl CheckNumbers {
 }
 
 pub fn task_detail(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
-    // The card is the interactive rendering (D76); everything below it is the
-    // byte-stable plain layout every pipe, script and docs example reads.
     if ctx.caps.unicode {
         return task_detail_card(ctx, result, now);
     }
@@ -146,9 +141,6 @@ pub fn task_detail(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
             ));
             continue;
         }
-        // D138: the marker carries the state, so it is painted and the
-        // criterion is not — a failed check should catch the eye at the marker
-        // rather than shouting its whole line.
         if matches!(row.field, DetailField::Check) {
             let role = match row.label {
                 "[x]" => "ok",
@@ -163,8 +155,6 @@ pub fn task_detail(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
             ));
             continue;
         }
-        // The plain layout's emphasis map over the SAME row set the card
-        // renders — the facts and their conditions live in `detail_rows`.
         let cell = match row.field {
             DetailField::Project => ctx.paint("project", &row.value),
             DetailField::Remind | DetailField::Repeats => ctx.paint("accent", &row.value),
@@ -212,7 +202,6 @@ pub fn task_brief(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
         )
     };
 
-    // D170: what the previous occurrence of a recurring task delivered.
     if let Some(last) = result.get("last_time").filter(|v| !v.is_null()) {
         heading(&mut out, "LAST TIME");
         let sid = last.get("short_id").and_then(Value::as_i64).unwrap_or(0);
@@ -235,10 +224,6 @@ pub fn task_brief(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
         for d in &depends_on {
             out.push_str(&ref_line(d));
             out.push('\n');
-            // The prerequisite's last word, wrapped to the terminal under it.
-            // This is the row the section exists for: what the upstream task
-            // concluded is what a reader needs before starting, and reading it
-            // used to cost a second `tasqx show`.
             if let Some(a) = d.get("annotation").filter(|a| !a.is_null()) {
                 for line in wrap_words(&san(&s(a, "body")), ctx.cols.saturating_sub(6).max(20)) {
                     out.push_str(&format!("    {}\n", ctx.paint("muted", &line)));
@@ -264,11 +249,6 @@ pub fn task_brief(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
         .unwrap_or_default();
     if !hits.is_empty() {
         heading(&mut out, "FROM MEMORY");
-        // D147 (#616): the markdown tail's grouping, on the terminal. Docs
-        // first, then annotations, each labelled shown-of-matched; a hit that
-        // names neither kind (a response recorded before D147) still prints,
-        // unlabelled, because dropping what we do not recognise is the failure
-        // the labels exist to prevent.
         let total_of = |key: &str| {
             result
                 .get("memory")
@@ -308,12 +288,8 @@ pub fn task_brief(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
                 out.push('\n');
             }
             written = true;
-            // Hits sit two columns under their label; an unlabelled group
-            // has no label to sit under.
             let pad = if label.is_empty() { "  " } else { "    " };
             if !label.is_empty() {
-                // No denominator when an older response carries none: the
-                // count shown is true, a number invented from the page is not.
                 let text = match group_total {
                     Some(m) => format!("{label} — {} of {m}", group.len()),
                     None => format!("{label} — {}", group.len()),
@@ -322,16 +298,8 @@ pub fn task_brief(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
             }
             for h in group {
                 let source = s(h, "source");
-                // #657: which project this hit is scoped to — empty (global, or
-                // an older recorded response with no `project` key) prints
-                // nothing, since a bracket that never says anything is noise.
                 let project = s(h, "project");
-                // #790/D180: nothing when false or null — an annotation and a
-                // doc `memory.add` wrote both have no origin to be behind.
                 let stale = h.get("stale").and_then(Value::as_bool).unwrap_or(false);
-                // D196 (#838): a hit found by meaning alone says so, with its
-                // similarity. The brief's words side is its derived OR, which
-                // never claims every word, so no hit here is partial.
                 let why = if h.get("via").and_then(Value::as_str) == Some("semantic") {
                     h.get("similarity")
                         .and_then(Value::as_f64)
@@ -371,8 +339,6 @@ pub fn task_brief(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
                 }
             }
         }
-        // D70's rule one surface over: a bounded page that does not say it is
-        // bounded is read as the whole answer.
         let total = result
             .get("memory")
             .and_then(|m| m.get("total"))
@@ -425,8 +391,6 @@ pub(crate) fn instant_value(ctx: &Ctx, v: &str, now: Timestamp) -> String {
     if ctx.time_format == TimeFormat::Relative {
         return day;
     }
-    // `both`: the elapsed words, unless the day already is elapsed words
-    // (`yesterday`, `3d ago`), where they would say it twice.
     let days = (at.as_second() - now.as_second()).abs() / 86_400;
     if at < now && days < 7 && !day.starts_with("today") {
         return day;
@@ -501,16 +465,6 @@ fn annotation_base(result: &Value) -> usize {
 }
 
 pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<DetailRow> {
-    // `detail.time_format` (D49's "on the one retreat", now reaching `show` —
-    // see `Ctx::with_time_format`), read through the same pure formatters
-    // `tasqx_get_task` uses, so `PT4H` becomes `4h` and an ISO instant becomes
-    // `Thu 10 Sep` / `in 2 days` identically on both surfaces. Only the
-    // *values* converge here; the layout stays each renderer's own (D78's rail
-    // card is untouched by this).
-    // D132: every clock on this screen is UTC, and the first one that shows a
-    // clock says so — once, after the clock, not on every cell. `iso` prints
-    // the stored `…Z`, which already says it, and a card with no clock on it
-    // has nothing to mark.
     let marked = std::cell::Cell::new(false);
     let fmt_i = |v: &str| {
         let out = instant_value(ctx, v, now);
@@ -538,17 +492,11 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
         });
     };
 
-    // D122: a running task says so in its status, not on a `running` row of
-    // its own beside `status active`, which said the same thing twice. Since
-    // D166 `tracked` includes the open interval, and the moment it started
-    // rides on the status: that is what tells "running" from "done running".
     let mut status = status_cell(ctx, result);
     if !s(result, "active_since").is_empty() && !status_is_unrecognized(result) {
         status = format!("{status} · since {}", fmt_i(&s(result, "active_since")));
     }
     row("status", DetailField::Status, status);
-    // D236: a live claim names its holder and when the lease runs out. The core
-    // answers null for an expired one, so a row here is always a live claim.
     if !s(result, "claimed_by").is_empty() {
         let mut claimed = san(&s(result, "claimed_by"));
         if !s(result, "claim_expires").is_empty() {
@@ -556,9 +504,6 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
         }
         row("claimed", DetailField::Plain, claimed);
     }
-    // D122: blocked is a line only when it is true, and it names what blocks
-    // the task. It used to be `blocked true` beside `depends_on #51`, two rows
-    // for one fact, and `blocked false` on every other task, which is noise.
     let blocked = result
         .get("blocked")
         .and_then(Value::as_bool)
@@ -581,8 +526,6 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
             })
             .collect();
         let named = if blockers.is_empty() {
-            // An older core, or a caller that trimmed the field: the edge is
-            // still in `depends_on`.
             result
                 .get("depends_on")
                 .and_then(Value::as_array)
@@ -599,9 +542,6 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
         };
         row("blocked", DetailField::Blocked, format!("by {named}"));
     }
-    // D122 (rule 5): priority sits in the urgency cell it modifies, as in
-    // `list`, rather than on a row of its own describing a number two rows
-    // away.
     let urg = result.get("urgency").and_then(Value::as_f64).unwrap_or(0.0);
     let prio = result
         .get("priority")
@@ -622,7 +562,6 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
         }
     }
     if !s(result, "recurrence").is_empty() {
-        // D170: a spawn names the occurrence it came from.
         let repeats = match result.get("spawned_from").and_then(Value::as_i64) {
             Some(from) => format!("{} from #{from}", s(result, "recurrence")),
             None => s(result, "recurrence"),
@@ -636,12 +575,6 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
             fmt_d(&s(result, "estimate")),
         );
     }
-    // Conditional for the reason `tracked` is: only a closed task HAS a
-    // completion moment, and an empty `completed` row on every pending task is
-    // noise. It was stored, returned by `task.get` and rendered by `done` — the
-    // one surface that scrolls away — so the detail view, whose whole job is
-    // showing a task's fields, was the only place the moment could be looked up
-    // later and the only place it did not appear.
     if !s(result, "completed").is_empty() {
         row(
             "completed",
@@ -649,13 +582,8 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
             fmt_i(&s(result, "completed")),
         );
     }
-    // Conditional, unlike `blocked`: every task has a blocked answer worth
-    // reading, but "tracked PT0S" on the many tasks that were never timed is
-    // noise on the detail of every one of them. Shown from the first tracked
-    // second onward, which is when the number starts meaning something.
     let tracked = s(result, "tracked");
     if !tracked.is_empty() && tracked != "PT0S" {
-        // D166: the net of the `adjust` corrections inside the total, signed.
         let adj = s(result, "tracked_adjustment");
         let value = match adj.strip_prefix('-') {
             _ if adj.is_empty() || adj == "PT0S" => fmt_d(&tracked),
@@ -666,8 +594,6 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
     }
     if let Some(tags) = result.get("tags").and_then(Value::as_array) {
         if !tags.is_empty() {
-            // `+tag`, matching `list`'s table and its own filter grammar — see
-            // the `tags:` field comment on `TaskRow` (#228.16).
             let names: Vec<String> = tags
                 .iter()
                 .filter_map(Value::as_str)
@@ -676,9 +602,6 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
             row("tags", DetailField::Tags, names.join(" "));
         }
     }
-    // Only while the task is not blocked: a blocked task's `blocked` line
-    // already names what it waits on, and the edges to finished tasks no
-    // longer stop anything.
     if let Some(deps) = result.get("depends_on").and_then(Value::as_array) {
         if !deps.is_empty() && !blocked {
             let refs: Vec<String> = deps
@@ -689,10 +612,6 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
             row("depends_on", DetailField::Plain, refs.join(" "));
         }
     }
-    // The reverse edge (tasqx audit #159): `depends_on` names what blocks
-    // this task, `blocks` names what THIS task blocks. Conditional like its
-    // sibling above — a leaf that blocks nothing is the common case and an
-    // empty row on every one of them would be noise.
     if let Some(blocks) = result.get("blocks").and_then(Value::as_array) {
         if !blocks.is_empty() {
             let refs: Vec<String> = blocks
@@ -703,11 +622,6 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
             row("blocks", DetailField::Plain, refs.join(" "));
         }
     }
-    // D139: the gauge, and only when a threshold was set — `fresh_tokens`
-    // alone is a number with nothing to read it against, and the TOKENS row
-    // below already says what was spent. Sits above `created` for the reason
-    // `tracked` sits where it does: it is a fact about the work, not about the
-    // row's bookkeeping.
     if let Some(budget) = result.get("budget_tokens").and_then(Value::as_i64) {
         let fresh = result
             .get("fresh_tokens")
@@ -725,11 +639,6 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
             ),
         );
     }
-    // Always rendered, unconditionally — the same rule D49 states for
-    // `tasqx_get_task`: `status`, `priority`, `project`, `created`, `modified`
-    // and `_rev` are never the noisy zero a reader would want hidden, and
-    // `_rev` in particular is the value `--expected-rev` needs, which used to
-    // force a `--json` round trip just to read it back (audit #188).
     row("created", DetailField::Plain, fmt_i(&s(result, "created")));
     row(
         "modified",
@@ -745,11 +654,6 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
             .unwrap_or(0)
             .to_string(),
     );
-    // D39: AI token spend renders here or it is data nobody reported.
-    // Conditional like `tracked`: most tasks never get a measurement, and four
-    // zeroes on every one of them is noise. Totals, not per-measurement rows —
-    // the detail view answers "what did this task cost", and `--json` carries
-    // the individual measurements for anyone who needs them.
     if let Some(tokens) = result.get("tokens").and_then(Value::as_array) {
         if !tokens.is_empty() {
             let sum = |key: &str| -> u64 {
@@ -758,12 +662,6 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
                     .filter_map(|m| m.get(key).and_then(Value::as_u64))
                     .fold(0u64, u64::saturating_add)
             };
-            // #217: the sum above blends every measurement's counts together
-            // with no way back to which row contributed what, so the WORST
-            // confidence across them is appended — the one fact a reader
-            // needs to know before budgeting against this total. Silent when
-            // every measurement is `high`: a marker on the common case would
-            // train the reader to stop noticing it.
             let worst_confidence = tasqx_core::tokens::worst_confidence(
                 tokens
                     .iter()
@@ -780,13 +678,9 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
             );
         }
     }
-    // D239: where the work went — the branch, the PR, the merge commit.
     for line in tasqx_core::markdown::git_ref_lines(result) {
         row("git", DetailField::Git, san(&line));
     }
-    // D138: the criteria, above the annotations and below the facts — each on
-    // its own line with the state as a marker, and its evidence indented under
-    // it, because a citation is only meaningful beside the claim it supports.
     if let Some(checks) = result.get("checks").and_then(Value::as_array) {
         for c in checks {
             let mark = match s(c, "state").as_str() {
@@ -807,14 +701,6 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
     }
     if let Some(anns) = result.get("annotations").and_then(Value::as_array) {
         for a in anns {
-            // #76.2: `san` neutralises a stray `\n` into a space because most
-            // fields it guards (title, source, a search snippet) are meant to
-            // be ONE line, and a newline in them is itself part of the hazard
-            // (see `san`'s doc). An annotation body is not one of those — it
-            // round-trips `\n` through storage and `task.get` intact, and
-            // holds markdown a human wrote on purpose (headers, lists,
-            // tables) — so it wants `san_multiline`, exactly the swap #195
-            // already made for `memory show`.
             row(
                 "·",
                 DetailField::Annotation,
@@ -824,20 +710,6 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
     }
     rows
 }
-
-// ============================================================================
-// The task card (D76)
-// ============================================================================
-//
-// The interactive body of `show` (the write echoes, `add`'s among them, are
-// built in `echo`, D126). Gated on
-// `caps.unicode` — true exactly when stdout is a VT-capable terminal — so
-// every piped, dumb-terminal and legacy-console caller keeps the byte-stable
-// plain rendering above, and a script diffing two runs sees what it always
-// saw. Output-only formatting, so stdout alone decides; the dashboard demands
-// stdin too because it reads keys, and that stricter gate must not be copied
-// here. Tones come from the `card.*` roles — see `theme::builtin` for why
-// they are deliberately achromatic in every built-in.
 
 /// Which parts of a line of facts survive the width, by the one rule every
 /// such line follows (`docs/maintainers/terminal-style.md` rule 9): the parts are taken
@@ -869,11 +741,6 @@ pub(crate) fn keep_ranked(widths: &[usize], ranks: &[u8], sep: usize, budget: us
     }
     keep
 }
-
-// The `show` card: the status-colored left rail (the C variant that
-// superseded the D76 ledger — D78). One loud signal per card — the rail
-// down the left edge, keyed by [`rail_role`] — with everything inside it
-// quiet.
 
 /// The rail's one decision: which role colors the edge. Blocked outranks
 /// every status (it is the fact that stops the reader working), an
@@ -953,12 +820,9 @@ pub(crate) fn wrap_hanging<'a>(
 }
 
 pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
-    // The label column: "depends_on" (the widest label) plus a two-cell gap.
     const LW: usize = 12;
-    // Where the second column of a paired line starts.
     const COL2: usize = 30;
     let rail = ctx.paint(rail_role(result), "▌");
-    // Everything renders inside the rail's two-cell gutter.
     let avail = ctx.cols.saturating_sub(2).max(20);
     let push = |out: &mut String, content: String| {
         out.push_str(&rail);
@@ -977,8 +841,6 @@ pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> Str
     };
     let mut out = String::new();
 
-    // Title block: `#N` in gray, the title strong and WRAPPED — the ledger
-    // let a long title run past the terminal edge.
     let sid = result.get("short_id").and_then(Value::as_i64).unwrap_or(0);
     let id = format!("#{sid}");
     let ind = width(&id) + 2;
@@ -996,20 +858,11 @@ pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> Str
     }
     push(&mut out, String::new());
 
-    // The same row set the plain layout renders — the facts and their
-    // conditions live in `detail_rows`, once. The card only re-maps emphasis
-    // and geometry: short facts pair two to a line, long values wrap with a
-    // hanging indent, annotations become their own block below.
     struct MetaCell {
         label: &'static str,
         value: String,
         role: Option<&'static str>,
-        // The one pre-painted value (an unrecognized status arrives from
-        // `status_cell` with its warn SGR already applied), whose width
-        // cannot be measured — it is emitted alone and never wrapped.
         prepainted: bool,
-        // A value painted here whose width is known from its plain form (the
-        // urgency cell), so it can still pair with a neighbour.
         width: Option<usize>,
     }
     let unrecognized = status_is_unrecognized(result);
@@ -1025,9 +878,6 @@ pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> Str
                 annotations.push(r.value);
                 continue;
             }
-            // #714: a check is a sentence, not a fact — through the pairing
-            // below it landed beside `rev`, and short ones filled the left
-            // column. Its own block under the facts, like the notes.
             DetailField::Check => {
                 checks.push((r.label, r.value));
                 continue;
@@ -1036,10 +886,6 @@ pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> Str
                 gits.push(r.value);
                 continue;
             }
-            // D122: the one fact that stops the reader working opens the
-            // card, under the title, in the rail's own colour: `⊘ blocked by
-            // #51 · <title>`. A row among the others was the same fact at the
-            // same weight as `created`.
             DetailField::Blocked => {
                 let glyph = if ctx.caps.unicode { "⊘ " } else { "B " };
                 push(
@@ -1053,10 +899,6 @@ pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> Str
                 push(&mut out, String::new());
                 continue;
             }
-            // D122: `list`'s urgency cell, priority letter and gauge
-            // included, so a task reads the same on both screens. Painted
-            // here and measured from the plain value, whose width it shares
-            // once the gauge's cells are added.
             DetailField::Urgency => {
                 let urg = result.get("urgency").and_then(Value::as_f64).unwrap_or(0.0);
                 let prio = r.value.split(' ').next().unwrap_or("-").to_string();
@@ -1086,8 +928,6 @@ pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> Str
                 continue;
             }
             DetailField::Status => (None, unrecognized),
-            // An open task past its deadline reads in `overdue`, as its row
-            // does in `list`: the same fact in the same colour on both.
             DetailField::Due => (
                 Some(
                     if field_ts(result, "due").is_some_and(|d| overdue_at(d, now))
@@ -1122,7 +962,6 @@ pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> Str
     while i < cells.len() {
         let a = &cells[i];
         let aw = LW + value_w(a);
-        // Pair two short facts on one line when both fit their columns.
         if !a.prepainted && aw + 3 <= COL2 && i + 1 < cells.len() {
             let b = &cells[i + 1];
             if !b.prepainted && COL2 + LW + value_w(b) <= avail {
@@ -1147,8 +986,6 @@ pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> Str
                 format!("{}{}", lab(a.label), paint_val(a, &a.value)),
             );
         } else {
-            // A value wider than the line wraps under itself — wrapped, not
-            // truncated, because the value is the user's own text.
             let vw = avail.saturating_sub(LW).max(10);
             for (j, line) in wrap_words(&a.value, vw).iter().enumerate() {
                 if j == 0 {
@@ -1164,7 +1001,6 @@ pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> Str
         i += 1;
     }
 
-    // D239: one ref a line, under the facts, wrapped under itself.
     for g in &gits {
         let vw = avail.saturating_sub(LW).max(10);
         for (j, line) in wrap_words(g, vw).iter().enumerate() {
@@ -1173,8 +1009,6 @@ pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> Str
         }
     }
 
-    // D138: one criterion per line, the marker painted as the plain layout
-    // paints it, a long one wrapped under itself and its evidence under it.
     if !checks.is_empty() {
         push(&mut out, String::new());
         let cw = avail.saturating_sub(4 + numbers.0 + 1).max(10);
@@ -1182,8 +1016,6 @@ pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> Str
         for (mark, body) in &checks {
             let evidence = mark.trim().is_empty();
             let lead = numbers.lead(mark, &mut at);
-            // Each source line wraps on its own, as the plain layout keeps
-            // them, and an empty one is still a row so its marker shows.
             let lines = body.split('\n').flat_map(|l| {
                 let w = wrap_words(l, cw);
                 if w.is_empty() {
@@ -1207,25 +1039,13 @@ pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> Str
         }
     }
 
-    // Annotations: the content-rich block the ledger rendered as one
-    // unwrapped line each. A blank rail line above, `·` markers, a two-cell
-    // hanging indent, wrapped at the terminal width.
     if !annotations.is_empty() {
         push(&mut out, String::new());
         let base = annotation_base(result);
-        // The widest marker sets the hanging indent, so a page that crosses
-        // 9 -> 10 keeps its text in one column.
         let mw = format!("[{}]", base + annotations.len()).len();
         let aw = avail.saturating_sub(mw + 1).max(10);
         for (i, body) in annotations.iter().enumerate() {
             let marker = format!("{:<mw$}", format!("[{}]", base + i + 1));
-            // #76.2: `wrap_words` reflows on `str::split_whitespace`, which
-            // reads a `\n` as just another space — so a markdown annotation
-            // (headers, a table, a list) came out as one run-on paragraph,
-            // its line breaks gone. Each of the AUTHOR'S OWN lines is now
-            // wrapped on its own; only a line too wide for the terminal still
-            // gets `wrap_words`'s reflow, and a blank line (a paragraph
-            // break) still prints as one.
             let mut first = true;
             for src_line in body.split('\n') {
                 if src_line.is_empty() {

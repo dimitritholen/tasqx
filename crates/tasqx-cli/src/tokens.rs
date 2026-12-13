@@ -69,10 +69,6 @@ pub fn dominant(group: &Value) -> Option<(&'static str, i64)> {
         .chain([&UNSPLIT])
         .map(|(key, short, _)| (*short, group.get(key).and_then(Value::as_i64).unwrap_or(0)))
         .filter(|(_, n)| *n > 0)
-        // `max_by_key` returns the LAST maximum, so iterate reversed to keep the
-        // first — the bucket that comes earliest in BUCKETS, which is a fixed
-        // answer rather than a cost-ranked one (see BUCKETS: that order is not a
-        // price gradient).
         .rev()
         .max_by_key(|(_, n)| *n)
 }

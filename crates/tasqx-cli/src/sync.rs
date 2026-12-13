@@ -156,14 +156,9 @@ struct WorkDir(PathBuf);
 impl WorkDir {
     fn new(root: &Path, attempt: u32) -> Result<WorkDir, ApiError> {
         let dir = root.join(format!("tasqx-sync-{}-{attempt}", std::process::id()));
-        // Never into a directory somebody else made: a leftover of our own
-        // (a crashed run under a recycled pid) is cleared first, and then the
-        // create is non-recursive, so it fails rather than adopt one.
         let _ = std::fs::remove_dir_all(&dir);
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(false);
-        // On Windows a directory under the user's temp dir is already
-        // private to them, so only Unix narrows the mode.
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
@@ -268,9 +263,6 @@ fn same_store(snapshot: &[u8], export: &Value) -> bool {
                 }
             }
         }
-        // Export bookkeeping, not data: the count of withheld `memory.add`
-        // events of removed docs (D197) differs between a store that removed
-        // the doc and one that only merged the removal (#1127).
         if let Some(o) = v.as_object_mut() {
             o.remove("dropped_events");
         }
@@ -334,8 +326,6 @@ fn run_loop(
          pushed. Everything pulled is merged into this store and kept; run `tasqx sync` again"
     )))
 }
-
-// ------------------------------------------------------------------- state
 
 /// Where this store's sync state lives: a file beside the store, named after
 /// it, so it follows `$TASQX_DB` exactly as the store does and two stores in
@@ -455,8 +445,6 @@ pub(crate) fn connector_at(store: &Path, name: &str) -> Result<Connector, ApiErr
 pub(crate) fn short_version(v: &str) -> String {
     v.trim_matches('"').chars().take(8).collect()
 }
-
-// ---------------------------------------------------------------- commands
 
 /// `tasqx sync`.
 pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
@@ -589,8 +577,6 @@ pub(crate) fn apply_setup(
             "{name} refused these settings: {error}"
         ))),
         remote::Configured::Ok => {
-            // The same connector set up again keeps its last sync; another one
-            // starts with none, since that version names a different remote.
             let path = state_path(store);
             let (version, synced_at) = match read_state(&path)? {
                 Some(old) if old.connector == name => (old.version, old.synced_at),

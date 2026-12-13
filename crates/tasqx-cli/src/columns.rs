@@ -140,8 +140,6 @@ pub(crate) fn fit(cols: &[Column], budget: usize) -> Vec<usize> {
 fn shrink(cols: &[Column], w: &mut [usize], budget: usize) {
     let mut over = total(w).saturating_sub(budget);
     while over > 0 {
-        // `max_by_key` keeps the LAST of equal maxima, so after the rank a
-        // tie goes right.
         let Some(widest) = (0..cols.len())
             .filter(|&i| w[i] > cols[i].floor)
             .max_by_key(|&i| (w[i], cols[i].tie_rank))

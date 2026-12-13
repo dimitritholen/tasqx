@@ -210,12 +210,6 @@ pub(super) const OBJECTS: [Object; 12] = [
         namespaces: &["link"],
         linked: &[],
         groups: &[("", "", d::LINK_ROW)],
-        // Not `link.list`: its captured example is the empty page (no link
-        // touches task 51, D149's reproducibility rule for a freshly minted
-        // v7 id keeps a seeded one out of the demo store), so a real row
-        // comes from `link.add`'s illustrative example instead, with its
-        // extra `created` flag sliced off — `obj-dependency`'s same move,
-        // one object down.
         example: (
             "link.add",
             "",
@@ -439,10 +433,6 @@ pub(super) fn field_rows(o: &Object) -> Vec<FieldRow> {
     out
 }
 
-// ============================================================================
-// The pages
-// ============================================================================
-
 pub(super) fn page(o: &Object) -> String {
     let mut s = page_open(o.id);
     s.push_str(&lead(o.lead));
@@ -478,8 +468,6 @@ fn fields_html(o: &Object) -> String {
             .iter()
             .filter(|r| r.caption == caption)
             .map(|r| {
-                // A labelled row is one contract of a field that differs by
-                // response; the label names those responses and links them.
                 let label = if r.contexts.is_empty() {
                     String::new()
                 } else {
@@ -581,10 +569,6 @@ fn operations_html(o: &Object) -> String {
         id = o.id,
     )
 }
-
-// ============================================================================
-// Task: lifecycle and urgency
-// ============================================================================
 
 /// The status machine, as `engine/task.rs` enforces it. `triage` (D238) sits
 /// above the box: a proposal that `task.triage` accepts into it or cancels.

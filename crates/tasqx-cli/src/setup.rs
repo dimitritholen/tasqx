@@ -15,8 +15,6 @@
 //! own edit, and without a record of what was installed those two cannot be
 //! told apart, so both are kept unless `--force` (or a tick on the screen)
 //! says to replace them.
-// ponytail: no install manifest, so an outdated copy reads as `differs`; a
-// hash of each shipped version would tell "old" from "edited" if that matters.
 
 use std::path::{Path, PathBuf};
 
@@ -213,9 +211,6 @@ fn mcp_entry(tool: &Tool, home: &Path) -> Option<Value> {
             let doc: toml_edit::DocumentMut =
                 std::fs::read_to_string(home.join(f)).ok()?.parse().ok()?;
             let e = doc.get("mcp_servers")?.get("tasqx")?;
-            // Only the two keys `is_ours` reads; tasqx's one TOML parser
-            // (D229) carries no serde. A non-string `args` element stays
-            // unequal to `SERVE`, as it was through serde.
             let mut m = serde_json::Map::new();
             if let Some(c) = e.get("command").and_then(|c| c.as_str()) {
                 m.insert("command".into(), c.into());
@@ -233,18 +228,14 @@ fn mcp_entry(tool: &Tool, home: &Path) -> Option<Value> {
 
 pub fn status(item: &Item, home: &Path) -> Status {
     match item.skill {
-        None => {
-            match mcp_entry(item.tool, home) {
-                None => Status::NotInstalled,
-                Some(e) if is_ours(&e) => Status::Installed,
-                // A read-only or hand-made registration is kept, not trusted.
-                Some(_) => Status::Differs,
-            }
-        }
+        None => match mcp_entry(item.tool, home) {
+            None => Status::NotInstalled,
+            Some(e) if is_ours(&e) => Status::Installed,
+            Some(_) => Status::Differs,
+        },
         Some(body) => match std::fs::read(skill_path(home, item)) {
             Ok(bytes) if bytes == body.as_bytes() => Status::Current,
             Ok(_) => Status::Differs,
-            // A dangling symlink is the user's own link, not an absent file.
             Err(e)
                 if e.kind() == std::io::ErrorKind::NotFound
                     && !std::fs::symlink_metadata(skill_path(home, item))
@@ -252,7 +243,6 @@ pub fn status(item: &Item, home: &Path) -> Status {
             {
                 Status::NotInstalled
             }
-            // Unreadable is not absent: never overwrite what cannot be compared.
             Err(_) => Status::Differs,
         },
     }
@@ -274,8 +264,6 @@ fn is_ours(entry: &Value) -> bool {
 fn cli(tool: &Tool, home: &Path, argv: &[&str]) -> Result<(), String> {
     let mut c = std::process::Command::new(tool.bin);
     c.env("HOME", home);
-    // Codex puts its config under $CODEX_HOME when set, which would split what
-    // setup reads (`<home>/.codex`) from where `codex mcp add` writes.
     c.env_remove("CODEX_HOME");
     #[cfg(windows)]
     c.env("USERPROFILE", home);
@@ -493,7 +481,6 @@ fn list(ctx: &Ctx, home: &Path, items: &[&Item]) -> (Value, String) {
         "tools": tools,
         "items": found.iter().map(|(i, s)| json!({ "name": i.name, "status": s.label() })).collect::<Vec<_>>(),
     });
-    // Nothing on offer: no empty tables, `run` adds the install hint.
     (json, if items.is_empty() { String::new() } else { out })
 }
 
@@ -544,8 +531,6 @@ pub fn run(ctx: &Ctx, a: Args) -> crate::CmdOutcome {
         text.push_str(&ctx.paint("muted", NO_TOOL_HINT));
         text.push('\n');
     }
-    // D178: tasqx never fetches ripwire, only says once whether it is there;
-    // silent when found, so this never grows into a nag on every run.
     if !tasqx_core::mcp::ripwire_on_path() {
         text.push('\n');
         text.push_str(&ctx.paint("muted", RIPWIRE_INSTALL_HINT));
@@ -581,7 +566,6 @@ fn screen(ctx: &Ctx, home: &Path, items: &[&'static Item]) -> crate::CmdOutcome 
     if !go {
         return Ok((json!({ "items": [] }), String::new()));
     }
-    // A tick is the consent `--force` gives on the command line.
     let chosen: Vec<(&Item, bool)> = app.ticked().map(|i| (i, true)).collect();
     apply(ctx, home, &chosen)
 }

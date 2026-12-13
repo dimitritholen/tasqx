@@ -18,10 +18,6 @@ use serde_json::Value;
 
 use crate::theme::Ctx;
 
-// ============================================================================
-// Shared helpers
-// ============================================================================
-
 /// The UTC civil date of an RFC3339 timestamp string (events store UTC).
 fn ev_date(ts: &str) -> Option<Date> {
     let t: Timestamp = ts.parse().ok()?;
@@ -51,10 +47,6 @@ fn ts_of(ev: &Value) -> Option<&str> {
 fn entity_id_of(ev: &Value) -> Option<&str> {
     ev.get("entity_id").and_then(Value::as_str)
 }
-
-// ============================================================================
-// Throughput — added vs done per ISO week
-// ============================================================================
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WeekBucket {
@@ -107,7 +99,6 @@ pub fn throughput(
     anchor: Date,
 ) -> Vec<WeekBucket> {
     let weeks = weeks.max(1);
-    // Build the ordered list of (iso_year, iso_week) keys for the window.
     let mut keys: Vec<(i16, i8)> = Vec::with_capacity(weeks);
     let mut d = anchor;
     for _ in 0..weeks {
@@ -115,7 +106,7 @@ pub fn throughput(
         keys.push((iso.year(), iso.week()));
         d = d.saturating_sub(7i64.days());
     }
-    keys.reverse(); // oldest first
+    keys.reverse();
     let mut buckets: Vec<WeekBucket> = keys
         .iter()
         .map(|(y, w)| WeekBucket {
@@ -127,10 +118,6 @@ pub fn throughput(
         .collect();
 
     use std::collections::HashMap;
-    // Doubles as the membership scope (#162): an id absent from `members` has
-    // no entry here at all, so `status_of.get(id)` returning `None` excludes
-    // it from both `added` and `done` just as surely as a separate id-set
-    // would — one lookup answers "in scope?" and "what status?" together.
     let status_of: HashMap<&str, &str> = members
         .iter()
         .map(|m| (m.id.as_str(), m.status.as_str()))
@@ -146,9 +133,6 @@ pub fn throughput(
         }
     };
 
-    // Each currently-done member's LATEST `done` event date — a task closed,
-    // reopened and closed again must count once, on the completion that
-    // actually stands today, not once per historical event.
     let mut latest_done: HashMap<&str, Date> = HashMap::new();
 
     for ev in events_of(result) {
@@ -160,7 +144,7 @@ pub fn throughput(
         }
         let Some(id) = entity_id_of(ev) else { continue };
         let Some(&status) = status_of.get(id) else {
-            continue; // not in scope
+            continue;
         };
         let Some(date) = ev_date(ts) else { continue };
         match op {
@@ -246,10 +230,6 @@ pub fn render_throughput(
     velocity: f64,
     store_empty: bool,
 ) -> String {
-    // An entirely empty store is a fact, not a grid of zeros to draw —
-    // twelve identical "added 0 done 0 net 0" rows plus "WIP steady" reads
-    // as a broken tool, and `report` already has the right one-line
-    // treatment for this.
     if store_empty {
         return "No events recorded yet — add a task to start the history.\n".to_string();
     }
@@ -261,8 +241,6 @@ pub fn render_throughput(
         .max(1);
     let width = 10usize;
 
-    // The facts open the chart, where `list` and `agenda` put theirs (D117
-    // rule 8), so the rows underneath are only rows.
     let recent_net: i64 = buckets.iter().rev().take(4).map(|b| b.net()).sum();
     let trend = if recent_net < 0 {
         "WIP trending down"
@@ -283,10 +261,6 @@ pub fn render_throughput(
         )
     );
 
-    // A header row, once, instead of the words `added`, `done` and `net`
-    // printed on every line — thirty-six of them on a twelve-week chart, each
-    // saying what the column above it already said. D117 rule 11, and rule 12
-    // for the role it is painted in: a column label is not a title.
     out.push_str(&ctx.paint(
         "table.label",
         &format!(
@@ -298,12 +272,6 @@ pub fn render_throughput(
 
     let last_idx = buckets.len().saturating_sub(1);
     for (i, b) in buckets.iter().enumerate() {
-        // The counts sit LEFT of their bars and the bars are padded out to a
-        // fixed cell budget, so every number in the column starts at the same
-        // place. Drawn the other way round — a ragged-length bar and then its
-        // number — each row's figures landed wherever that row's bar happened to
-        // end, and the chart read as four columns that could not agree on where
-        // they were. A bar is a magnitude; a magnitude belongs on a grid.
         let added_s = bar_cell(b.added, max, width, ctx, "accent");
         let done_s = bar_cell(b.done, max, width, ctx, "timer.active");
         let net = b.net();
@@ -312,14 +280,7 @@ pub fn render_throughput(
         } else {
             net.to_string()
         };
-        // The sign already says which way the week went, so "burning down"
-        // beside a negative number is the same fact twice. `partial` stays:
-        // nothing else on the row says the week is still running.
         let note = if i == last_idx { "  partial" } else { "" };
-        // Padded first, painted second. `format!("{:<4}", painted)` counts the
-        // escape bytes as width, so the cell comes out unpadded and every
-        // column to its right drifts by however long the SGR happened to be —
-        // the failure `render::cell` exists to prevent, rebuilt here.
         out.push_str(&format!(
             "  {}  {:>3} {added_s}  {:>4} {done_s}   {}{}\n",
             ctx.paint("muted", &format!("{:<4}", b.label())),
@@ -354,26 +315,13 @@ fn bar(n: u32, max: u32, width: usize, ctx: &Ctx) -> String {
         return String::new();
     }
     let filled = ((n as f64 / max as f64) * width as f64).round() as usize;
-    // A week with one task in it rounds to nothing against a peak of
-    // forty-four, and a bar of nothing reads exactly like a bar for zero. Any
-    // non-zero count draws at least one cell: the number beside it carries the
-    // magnitude, and what the bar has to carry is "this week was not empty".
     let filled = filled.max(usize::from(n > 0)).min(width);
     if ctx.caps.unicode {
-        // `▄`, not `█`. A full block fills its cell top to bottom, so bars on
-        // consecutive rows touch and a column of them reads as one L-shaped
-        // mass rather than as a bar per week. The half block leaves a gap above
-        // each bar, which is the only thing separating one row from the next in
-        // a chart with no rules on it.
         "▄".repeat(filled)
     } else {
         "#".repeat(filled)
     }
 }
-
-// ============================================================================
-// Heatmap — completions per day (GitHub-style density)
-// ============================================================================
 
 /// One cell of the completion heatmap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -398,7 +346,6 @@ pub fn heatmap(result: &Value, members: &[Member], weeks: usize, anchor: Date) -
         .filter(|m| m.status == "done")
         .map(|m| m.id.as_str())
         .collect();
-    // Each currently-done member's LATEST `done` event date.
     let mut latest_done: HashMap<&str, Date> = HashMap::new();
     for ev in events_of(result) {
         if op_of(ev) != "done" {
@@ -424,8 +371,6 @@ pub fn heatmap(result: &Value, members: &[Member], weeks: usize, anchor: Date) -
         *tally.entry(d).or_insert(0) += 1;
     }
 
-    // Window: from the Monday `weeks-1` weeks before the anchor's Monday,
-    // through the anchor's Sunday — a whole-week grid.
     let days_from_mon = anchor.weekday().to_monday_zero_offset() as i64;
     let this_monday = anchor.saturating_sub(days_from_mon.days());
     let start = this_monday.saturating_sub((((weeks - 1) * 7) as i64).days());
@@ -500,18 +445,14 @@ pub fn render_heatmap(ctx: &Ctx, days: &[DayCount], anchor: Date, store_empty: b
     ));
     out.push_str(&format!("   {}\n", heatmap_legend(ctx)));
 
-    // A month strip over the columns. Twelve weeks of grid with no date on it
-    // anywhere is a shape a reader cannot place: "when was that gap" has no
-    // answer. A label is written once, at the first column whose week opens a
-    // new month, and only where it fits without colliding with the last one.
     const ROW: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     let mut months = String::new();
     let mut last_month: Option<i8> = None;
-    let mut written = 0usize; // columns of `months` already committed
+    let mut written = 0usize;
     for w in 0..weeks_n {
         let Some(dc) = days.get(w * 7) else { continue };
         let m = dc.date.month();
-        let at = w * 2; // each column is a glyph plus its trailing space
+        let at = w * 2;
         if last_month != Some(m) && at >= written {
             let name = tasqx_core::datetime::month_abbrev(m).unwrap_or("???");
             months.push_str(&" ".repeat(at - written));
@@ -526,26 +467,11 @@ pub fn render_heatmap(ctx: &Ctx, days: &[DayCount], anchor: Date, store_empty: b
         total += dc.count;
     }
     for (wd, label) in ROW.iter().enumerate() {
-        // Show alternate weekday labels only (Mon/Wed/Fri/Sun) to stay compact.
         let shown = if wd % 2 == 0 { *label } else { "   " };
         let mut line = format!("  {} ", ctx.paint("muted", shown));
         for w in 0..weeks_n {
             let idx = w * 7 + wd;
             if let Some(dc) = days.get(idx) {
-                // #234 item 8: the grid is padded to whole weeks, so the
-                // current (incomplete) week always carries a few days that
-                // have not happened yet. Those must not draw as "zero
-                // completions" — a day that has not occurred is not an idle
-                // one — so they get their own blank glyph instead of `cell`'s
-                // 0-count glyph.
-                // Two glyphs per day, with no gap between days.
-                //
-                // A terminal cell is about twice as tall as it is wide, so one
-                // glyph per day drew a grid of tall thin bars — the shape read
-                // as twelve vertical stripes rather than as a calendar of days.
-                // Two glyphs is a square, which is what a day should look like
-                // beside the day next to it, and it costs the same two columns
-                // the glyph-plus-separator already spent.
                 if dc.date > anchor {
                     line.push_str(&ctx.paint("muted", "  "));
                 } else {
@@ -668,10 +594,6 @@ fn day_word(n: impl Into<i64>) -> &'static str {
         "days"
     }
 }
-
-// ============================================================================
-// Burndown — remaining open tasks over the last N days
-// ============================================================================
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RemainingPoint {
@@ -821,8 +743,6 @@ pub(crate) fn lifecycle_moves<'a>(
     use std::collections::{HashMap, HashSet};
     let ids: HashSet<&str> = members.iter().map(|m| m.id.as_str()).collect();
 
-    // Births are deliberately
-    // absent — `Member::created` carries existence.
     let mut moves: HashMap<&str, Vec<(Timestamp, Lifecycle)>> = HashMap::new();
     for ev in events_of(result) {
         let Some(id) = entity_id_of(ev) else { continue };
@@ -833,10 +753,6 @@ pub(crate) fn lifecycle_moves<'a>(
         let state = match op_of(ev) {
             "done" | "cancel" => Lifecycle::Closed,
             "reopen" => Lifecycle::Open,
-            // `task.modify {status: "cancelled"}` is a cancellation wearing a
-            // `modify`, and it is the only cancel the JSON API and MCP can
-            // write. Read the payload rather than the op name, or every
-            // agent-cancelled task hangs open on the chart forever.
             "modify" => match ev
                 .get("payload")
                 .and_then(|p| p.get("status"))
@@ -861,9 +777,6 @@ pub(crate) fn open_on(m: &Member, d: Date, moves: Option<&[(Timestamp, Lifecycle
     if m.created > d {
         return false;
     }
-    // The first change strictly AFTER day d tells us what it was just before:
-    // something that closed had been open, something that reopened had been
-    // closed.
     let next = moves.and_then(|v| {
         v.iter()
             .find(|(at, _)| at.to_zoned(TimeZone::UTC).date() > d)
@@ -875,10 +788,6 @@ pub(crate) fn open_on(m: &Member, d: Date, moves: Option<&[(Timestamp, Lifecycle
         None => m.open_now,
     }
 }
-
-// ============================================================================
-// The step-line plotter
-// ============================================================================
 
 /// The glyphs a step line is drawn from, in whichever alphabet the terminal
 /// can hold.
@@ -961,7 +870,6 @@ pub(crate) fn plot_step_line(
     let top = top.max(1);
     let last_row = rows.saturating_sub(1);
 
-    // Value -> row, with 0 on the bottom row and `top` on the first.
     let row_of = |v: u32| -> usize {
         let t = f64::from(v.min(top)) / f64::from(top);
         let r = ((1.0 - t) * last_row as f64).round() as usize;
@@ -970,23 +878,12 @@ pub(crate) fn plot_step_line(
 
     let ys: Vec<usize> = (0..cols)
         .map(|x| {
-            // Columns are sampled from the series rather than the series
-            // stretched over the columns: a 30-day window in 90 cells should
-            // hold each day three times, not smear thirty values across ninety
-            // interpolated ones.
             let n = values.len();
             let i = if cols == 1 || n == 1 {
                 n - 1
             } else if n <= cols {
-                // Fewer values than columns: each holds for its share, which is
-                // what makes a step a step.
                 (x * (n - 1)) / (cols - 1)
             } else {
-                // More values than columns: each column takes its bucket's LAST
-                // value, `downsample`'s rule and for its reason — a burndown
-                // reads "as of this column", so the newest state in a bucket is
-                // the one that should draw, not an average that blurs a sharp
-                // drop into the plateau before it.
                 (((x + 1) * n) / cols).clamp(x + 1, n) - 1
             };
             row_of(values[i])
@@ -1002,16 +899,11 @@ pub(crate) fn plot_step_line(
         if a == b {
             continue;
         }
-        // The riser lives in column x+1, between the level it left and the one
-        // it arrived at. Corners name the two edges the line uses, so the one
-        // at the old level opens LEFT (where it came from) and the one at the
-        // new level opens RIGHT (where it goes on).
         let (lo, hi) = if a < b { (a, b) } else { (b, a) };
         for row in grid.iter_mut().take(hi).skip(lo + 1) {
             row[x + 1] = g.vertical;
         }
         if b < a {
-            // Rising on screen: up and to the right.
             grid[a][x + 1] = g.up_left;
             grid[b][x + 1] = g.down_right;
         } else {
@@ -1121,9 +1013,6 @@ pub fn render_burndown_sized(
     let delta = i64::from(last) - i64::from(first);
     let day = day_word(series.len() as i64);
 
-    // The facts go on the line the chart opens with, where `list` and `agenda`
-    // put theirs (D117 rule 8): the shape says whether it is burning down, and
-    // this line says by how much and from what.
     let trend = if delta < 0 {
         format!("down {} over {} {day}", -delta, series.len())
     } else if delta > 0 {
@@ -1145,8 +1034,6 @@ pub fn render_burndown_sized(
         ctx.paint("muted", &facts)
     ));
 
-    // The gutter holds the two labels the axis needs and nothing else. A row
-    // per value would be a table with a picture in it.
     let gutter = format!("{max}").len().max(1);
     let plot_cols = ctx
         .cols
@@ -1164,9 +1051,6 @@ pub fn render_burndown_sized(
         ('+', '|', '+', '-')
     };
 
-    // A tick means "this row is labelled". Drawing one on every row put five
-    // unlabelled `┤` down the axis, which reads as a scale whose numbers went
-    // missing rather than as a scale with two.
     let last_row = rows.saturating_sub(1);
     for (y, row) in grid.iter().enumerate() {
         let (label, mark) = if y == 0 {
@@ -1176,9 +1060,6 @@ pub fn render_burndown_sized(
         } else {
             (" ".repeat(gutter), spine)
         };
-        // The ideal is a reference and recedes; the line is the data and does
-        // not. Painting them apart is what lets one row carry both without the
-        // reader having to work out which is which.
         let painted: String = split_runs(row.iter().copied(), g.ideal)
             .into_iter()
             .map(|(is_ideal, part)| {
@@ -1272,8 +1153,6 @@ fn project_finish(len: usize, last: i64, delta: i64, mid: &str) -> String {
         return format!(" {mid} cleared");
     }
     if delta >= 0 {
-        // Flat (delta == 0) or rising (delta > 0): the window's own rate is
-        // not falling, so "days to clear" has no window to project from.
         return String::new();
     }
     let per_day = (-delta) as f64 / (len - 1) as f64;

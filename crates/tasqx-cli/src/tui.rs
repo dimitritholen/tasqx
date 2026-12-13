@@ -81,9 +81,6 @@ pub fn is_interactive_with(caps: &Caps, stdout_tty: bool, stdin_tty: bool) -> bo
 /// left with no echo and no cursor after a panic) cannot be discovered by
 /// running the test suite, only by a user hitting it.
 pub fn write_restore(w: &mut impl Write) -> io::Result<()> {
-    // Written literally rather than through `execute!` so the test can name the
-    // exact sequences. These are the standard xterm codes crossterm emits for
-    // `LeaveAlternateScreen` and `cursor::Show`.
     w.write_all(b"\x1b[?1049l\x1b[?25h")?;
     w.flush()
 }
@@ -137,7 +134,6 @@ impl<W: Write> Restore<W> {
 
 impl<W: Write> Drop for Restore<W> {
     fn drop(&mut self) {
-        // Copied out because the closure and `self.out` both borrow `self`.
         let raw = self.raw;
         restore_terminal(&IN_RAW_MODE, &mut self.out, || {
             if raw {
@@ -166,8 +162,6 @@ fn restore_terminal(flag: &AtomicBool, w: &mut impl Write, disable_raw: impl FnO
         disable_raw();
         true
     } else {
-        // Lost the latch: somebody else already handed the terminal back, and
-        // this process may no longer own a console to reconfigure.
         false
     }
 }
@@ -234,12 +228,6 @@ fn install_signal_teardown() {
             restore_terminal(&IN_RAW_MODE, &mut io::stdout(), || {
                 let _ = ratatui::crossterm::terminal::disable_raw_mode();
             });
-            // Reset to the default disposition and re-raise, so the process
-            // still dies of the exact signal it was sent — a shell or
-            // supervisor reading the exit status (`$?`, `WIFSIGNALED`) sees
-            // the same thing it would have without any handler installed.
-            // `signal_hook`'s own `Signals::forever` docs use this identical
-            // pattern to let SIGTSTP take effect after cleanup.
             let _ = signal_hook::low_level::emulate_default_handler(sig);
         });
     });
@@ -321,8 +309,6 @@ fn spawn_signal_listener(sigs: &[i32], on_signal: impl FnOnce(i32) + Send + 'sta
 /// `cursor - start < height`. The marker is therefore on screen for every
 /// (cursor, length, height) any of these screens can be in.
 pub fn first_visible(cursor: usize, len: usize, height: usize) -> usize {
-    // `min` against the tail: without it the last screenful would scroll past
-    // the end of the list and draw blank rows below the final entry.
     len.saturating_sub(height)
         .min(cursor.saturating_sub(height / 2))
 }
@@ -361,7 +347,6 @@ pub fn rt_style(s: crate::theme::Style, caps: &Caps) -> ratatui::style::Style {
             ColorDepth::Truecolor => Some(Color::Rgb(rgb.r, rgb.g, rgb.b)),
             ColorDepth::Ansi256 => Some(Color::Indexed(rgb.to_xterm256())),
             ColorDepth::Ansi16 => Some(Color::Indexed(rgb.to_ansi16())),
-            // NO_COLOR: emphasis survives, color does not.
             ColorDepth::None => None,
         };
         if let Some(c) = color {
@@ -371,10 +356,6 @@ pub fn rt_style(s: crate::theme::Style, caps: &Caps) -> ratatui::style::Style {
     if s.bold {
         out = out.add_modifier(Modifier::BOLD);
     }
-    // Dim is a colour substitute, so `NO_COLOR` drops it with the colour, as
-    // `Style::paint` does (§8's degradation table, #234 item 7). It used to
-    // survive here, so under `NO_COLOR` a `mono` screen dimmed what `list`
-    // printed plain (D124).
     if s.dim && caps.depth != ColorDepth::None {
         out = out.add_modifier(Modifier::DIM);
     }
@@ -400,9 +381,6 @@ pub fn with_terminal<T>(
     install_panic_hook();
     install_signal_teardown();
     enable_raw_mode()?;
-    // Arming happens only once the alt screen is actually entered, so a failure
-    // here cannot leave a guard that emits a leave-alt-screen for a screen we
-    // never entered — that sequence on a normal screen eats scrollback.
     if let Err(e) = ratatui::crossterm::execute!(
         io::stdout(),
         EnterAlternateScreen,
@@ -412,18 +390,12 @@ pub fn with_terminal<T>(
         return Err(e);
     }
     IN_RAW_MODE.store(true, Ordering::SeqCst);
-    // From here every exit — `?`, an early return inside `body`, or a panic
-    // unwinding through this frame — runs the guard's Drop.
     let guard = Restore::new(io::stdout(), true);
     let backend = ratatui::backend::CrosstermBackend::new(io::stdout());
     let out = ratatui::Terminal::new(backend).and_then(|mut t| body(&mut t));
     drop(guard);
     out
 }
-
-// ============================================================================
-// The printed renderers, drawn inside a screen (D124)
-// ============================================================================
 
 /// A line the terminal renderers painted (`render::row_line_at`,
 /// `render::task_detail`, `render::table_summary`), as the ratatui spans that
@@ -459,10 +431,7 @@ pub(crate) fn painted_line(s: &str) -> ratatui::text::Line<'static> {
             continue;
         }
         match chars.next() {
-            // CSI: parameter and intermediate bytes, then one final byte in
-            // `@`..`~`. Only a final `m` with plain digits is the painter's.
             Some('[') => {}
-            // OSC (a window title, a hyperlink): everything up to BEL or ST.
             Some(']') => {
                 while let Some(o) = chars.next() {
                     if o == '\x07' || (o == '\x1b' && chars.next_if_eq(&'\\').is_some()) {
@@ -471,8 +440,6 @@ pub(crate) fn painted_line(s: &str) -> ratatui::text::Line<'static> {
                 }
                 continue;
             }
-            // Any other escape: its one following byte, and a charset
-            // designation's one more (`ESC ( B`).
             Some('(' | ')' | '*' | '+') => {
                 chars.next();
                 continue;
@@ -546,10 +513,8 @@ pub(crate) fn fit_spans(
             out.push(s);
             continue;
         }
-        // The span the edge falls in: keep what fits, less a cell for the mark.
         let cut = crate::render::truncate(s.content.trim_end(), width - used, unicode);
         let cut = if cut == s.content.trim_end() {
-            // Only padding crossed the edge; the mark still says the row went on.
             let dots = if unicode { "…" } else { "..." };
             let room = (width - used).saturating_sub(crate::render::width(dots));
             let keep: String = cut.chars().take(room).collect();
@@ -655,10 +620,6 @@ pub(crate) fn key_bar(
     spans
 }
 
-// ============================================================================
-// The key bar: one table drives the footer and the help (D62)
-// ============================================================================
-
 /// One binding, in the ONE table a screen's help and its footer both read.
 ///
 /// They used to be two. The overlay iterated `KEYS`; the footer built from a
@@ -725,8 +686,6 @@ pub(crate) fn footer_spans(
 ) -> Vec<ratatui::text::Span<'static>> {
     use ratatui::text::Span;
 
-    // A hint's keys may be arrows; a terminal without Unicode gets words, as
-    // every other glyph on these screens degrades.
     let spell = |k: &str| -> String {
         if unicode {
             k.to_string()
@@ -747,8 +706,6 @@ pub(crate) fn footer_spans(
     let mut budget = width as usize;
     let mut taken: Vec<(usize, &Hint)> = Vec::new();
     for (i, h) in ranked {
-        // The keys, a space, the word, and the three cells of gutter that
-        // separate this hint from the next one.
         let need = crate::render::width(&spell(h.keys)) + 1 + crate::render::width(h.word) + 3;
         if need > budget {
             continue;

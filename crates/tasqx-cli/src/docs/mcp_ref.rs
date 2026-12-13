@@ -69,8 +69,6 @@ pub(super) fn page() -> String {
         ]),
     ));
 
-    // The second two-column block on this page: the transport described on the
-    // left, the two captured exchanges beside it.
     let talking_prose = format!(
         "{}{}",
         p("Newline-delimited JSON-RPC 2.0 on stdin/stdout. Diagnostics go to stderr <em>only</em> — \
@@ -84,12 +82,6 @@ pub(super) fn page() -> String {
         "{}{}",
         snippet(
         "echo '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"demo\",\"version\":\"1\"}}}' | tasqx mcp serve 2>/dev/null | sed 's/\"instructions\":\"[^\"]*\"/\"instructions\":\"…\"/'",
-        // The version comes from the crate, not from a copy of it. This snippet
-        // shipped `"version":"0.1.0"` for the whole of 0.2.x: a captured output
-        // is a claim about what the binary answers, and a hand-typed one stops
-        // being true at the next release with nothing to notice. `Mcp::initialize`
-        // fills the field from `CARGO_PKG_VERSION`, so read it from the same
-        // place and the page cannot drift again.
         &format!(
             "{{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{{\"capabilities\":{{\"tools\":{{}}}},\
              \"instructions\":\"…\",\"protocolVersion\":\"2024-11-05\",\
@@ -301,11 +293,6 @@ fn arguments(tool: &'static tasqx_core::mcp::ToolDoc) -> Vec<Param<'static>> {
         .iter()
         .map(|(name, prop)| {
             let forwarded = accepted.contains(&name.as_str());
-            // A forwarded argument IS a method param, so it is described by the
-            // JSON API reference's own lookup — schema first, fallback table
-            // for the keys no schema describes. Reading the schema directly
-            // here would leave those arguments blank on this page while
-            // the other page describes them.
             let (ty, desc) = if forwarded {
                 let (ty, _, desc) = super::api_ref::param_doc(tool.method, name);
                 (ty, desc.to_string())
