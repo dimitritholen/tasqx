@@ -205,7 +205,10 @@ fn configure_tightens_an_open_state_dir() {
 
 fn sha(bytes: &[u8]) -> String {
     use sha2::Digest;
-    format!("{:x}", sha2::Sha256::digest(bytes))
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// Put a blob in the remote as another machine's push would have, and a file
