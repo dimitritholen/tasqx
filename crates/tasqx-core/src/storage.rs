@@ -199,13 +199,8 @@ fn reconcile_task_git_refs(conn: &Connection) -> Result<(), ApiError> {
         .map_err(|e| ApiError::internal(format!("cannot recreate task_git_refs: {e}")))
 }
 
-/// Idempotent schema migration. Creates all MVP entity tables plus the
-/// append-only event log and the `meta` counter table, with indices sized for
-/// the §5 list filters (status, project, due, tag).
-fn migrate(conn: &Connection) -> Result<(), ApiError> {
-    reconcile_task_git_refs(conn)?;
-    conn.execute_batch(
-        r#"
+/// The tables, indices and seed rows [`migrate`] creates on every open.
+const SCHEMA: &str = r#"
         CREATE TABLE IF NOT EXISTS meta (
             key   TEXT PRIMARY KEY,
             value INTEGER NOT NULL
@@ -500,8 +495,14 @@ fn migrate(conn: &Connection) -> Result<(), ApiError> {
         -- the dedupe check seeks on the whole key. `idx_events_entity_id` still
         -- serves `event.list {ref}`, which has no `op` to lead with.
         CREATE INDEX IF NOT EXISTS idx_events_op ON events(op, entity_id);
-        "#,
-    )?;
+        "#;
+
+/// Idempotent schema migration. Creates all MVP entity tables plus the
+/// append-only event log and the `meta` counter table, with indices sized for
+/// the §5 list filters (status, project, due, tag).
+fn migrate(conn: &Connection) -> Result<(), ApiError> {
+    reconcile_task_git_refs(conn)?;
+    conn.execute_batch(SCHEMA)?;
 
     // `CREATE TABLE IF NOT EXISTS` above is a no-op on a store that predates a
     // column, so additive columns need an explicit ALTER for existing files.
