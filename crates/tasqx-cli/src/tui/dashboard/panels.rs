@@ -10,6 +10,7 @@
 //! cell is exactly the artefact `unicode-truncate` exists to prevent. Widths are
 //! measured in CELLS via `render::width`, never in chars.
 
+use ratatui::layout::Size;
 use ratatui::style::Style as RtStyle;
 use ratatui::text::{Line, Span};
 
@@ -151,7 +152,6 @@ impl PanelCtx<'_> {
 }
 
 /// Build one panel's body.
-#[allow(clippy::too_many_arguments)]
 pub fn body(
     id: PanelId,
     // Unused since D80: every body is handed a height and fills it, and the
@@ -160,12 +160,12 @@ pub fn body(
     // caller still has one to pass; dropping it there is a separate change.
     _detail: Detail,
     dash: &Dashboard,
-    width: u16,
-    height: u16,
+    size: Size,
     cursor: Cursor,
     theme: &Theme,
     caps: &Caps,
 ) -> Vec<Line<'static>> {
+    let Size { width, height } = size;
     let ctx = PanelCtx {
         s: styles(theme, caps),
         w: width as usize,
