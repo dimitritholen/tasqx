@@ -733,6 +733,54 @@ fn a_task_someone_else_claimed_stays_next_and_names_its_holder() {
     );
 }
 
+/// Next ranks by the urgency the export carries, the score every other view
+/// ranks by, and still says why: an M task outranks an L one that unblocks
+/// another, where the report's old hand weights put the unblocker first.
+#[test]
+fn next_ranks_by_the_exported_urgency_and_keeps_the_reason() {
+    let mut fx = Fx {
+        tasks: Vec::new(),
+        events: Vec::new(),
+    };
+    let at = "2026-10-01T09:00:00Z";
+    fx.task(
+        1,
+        "low unblocker",
+        "alpha",
+        "pending",
+        at,
+        None,
+        json!({ "priority": "L" }),
+    );
+    fx.task(
+        2,
+        "medium plain",
+        "alpha",
+        "pending",
+        at,
+        None,
+        json!({ "priority": "M" }),
+    );
+    fx.task(
+        3,
+        "waits on the unblocker",
+        "alpha",
+        "pending",
+        at,
+        None,
+        json!({ "priority": "L", "depends_on": [uuid(1)] }),
+    );
+    let e = Engine::open_in_memory().unwrap();
+    dispatch(&e, "store.import", &fx.build()).expect("the store imports");
+    let th = theme::builtin("nord").unwrap();
+    let doc = generate_at(&e, &th, &json!({}), Options::default(), now()).expect("renders");
+    let su = block(&doc, "standup", "*");
+    let next = &su[su.find("Next").expect("a Next list")..];
+    let at = |t: &str| next.find(t).unwrap_or_else(|| panic!("no {t}: {next}"));
+    assert!(at("medium plain") < at("low unblocker"), "{next}");
+    assert!(next.contains("unblocks 1 task"), "{next}");
+}
+
 /// D238: the stand-up grid counts the proposals waiting in triage under the
 /// ranking they are not part of.
 #[test]

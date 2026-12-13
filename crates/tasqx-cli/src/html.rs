@@ -983,35 +983,24 @@ impl<'a> Page<'a> {
                 .filter(|&i| t(i).working && m.is(i, "pending") && !t(i).blocked_now)
                 .map(|i| {
                     let x = t(i);
-                    let mut score = 0.0;
                     let mut why: Vec<String> = Vec::new();
                     if let Some(due) = x.due {
                         if due < now {
-                            score += 100.0 + secs(now, due) as f64 / 86_400.0;
                             why.push(format!("overdue by {}", age_text(secs(now, due))));
                         } else if secs(due, now) < 4 * 86_400 {
-                            score += 60.0;
                             why.push(format!("due {}", day_name(day_of(due))));
                         }
                     }
-                    match x.priority {
-                        "H" => {
-                            score += 40.0;
-                            why.push("high priority".to_string());
-                        }
-                        "M" => score += 10.0,
-                        _ => {}
+                    if x.priority == "H" {
+                        why.push("high priority".to_string());
                     }
                     let unblocks = x.blocks.iter().filter(|&&j| m.open_on(j, today)).count();
                     if unblocks > 0 {
-                        score += 12.0 * unblocks as f64;
                         why.push(format!("unblocks {}", count(unblocks, "task")));
                     }
                     if let Some(r) = x.reopened {
-                        score += 15.0;
                         why.push(format!("reopened {} ago", age_text(secs(now, r))));
                     }
-                    score += secs(now, x.created) as f64 / 86_400.0 * 0.3;
                     if why.is_empty() {
                         why.push(format!(
                             "oldest ready task, open {}",
@@ -1019,7 +1008,8 @@ impl<'a> Page<'a> {
                         ));
                     }
                     why.truncate(2);
-                    (i, score, why.join(" · "))
+                    let urgency = x.v.get("urgency").and_then(Value::as_f64).unwrap_or(0.0);
+                    (i, urgency, why.join(" · "))
                 })
                 .collect();
         next.sort_by(|a, b| b.1.total_cmp(&a.1).then(t(a.0).short.cmp(&t(b.0).short)));
