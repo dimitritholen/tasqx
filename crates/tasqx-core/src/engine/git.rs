@@ -117,15 +117,25 @@ enum Upsert {
     Kept(String),
 }
 
+/// Who reports a ref to [`upsert_ref`].
+enum RefSource<'a> {
+    /// `git.event`: a change reported now.
+    Event,
+    /// `store.import`: the payload's row id and stored fact.
+    Import {
+        id: Option<&'a str>,
+        noted: Option<&'a str>,
+    },
+}
+
 /// The one writer of a ref row, for `git.event` and `store.import` alike.
 ///
 /// `merged` is terminal: nothing moves a merged ref, and a merge moves any
 /// other. Between `open` and `closed` (a PR reopened, closed again) the later
-/// recorded change (`at` against the row's `modified`) wins. `noted` is `None`
-/// to leave the stored fact alone (an event) and `Some` to take the payload's
-/// with its state (an import). `ties_win` lets a change stamped the same
-/// instant as the recorded one through (an event, not an import).
-#[allow(clippy::too_many_arguments)]
+/// recorded change (`at` against the row's `modified`) wins. An
+/// [`RefSource::Event`] leaves the stored fact alone and lets a change stamped
+/// the same instant as the recorded one through; an [`RefSource::Import`]
+/// takes the payload's fact with its state, and its row id for a new row.
 fn upsert_ref(
     conn: &Connection,
     task_id: &str,
@@ -133,10 +143,12 @@ fn upsert_ref(
     r: &str,
     state: &str,
     at: &str,
-    id: Option<&str>,
-    noted: Option<Option<&str>>,
-    ties_win: bool,
+    source: RefSource<'_>,
 ) -> Result<Upsert, ApiError> {
+    let (id, noted, ties_win) = match source {
+        RefSource::Event => (None, None, true),
+        RefSource::Import { id, noted } => (id, Some(noted), false),
+    };
     let held: Option<(String, String, Option<String>)> = conn
         .query_row(
             "SELECT state, modified, noted FROM task_git_refs \
@@ -240,9 +252,10 @@ pub(super) fn import_refs(
             &r,
             &state,
             &modified,
-            rid.as_deref(),
-            Some(noted.as_deref()),
-            false,
+            RefSource::Import {
+                id: rid.as_deref(),
+                noted: noted.as_deref(),
+            },
         )? == Upsert::Wrote;
         if wrote {
             // The row's first sighting keeps its own `created`, compared as
@@ -378,7 +391,7 @@ impl Engine {
         let mut wrote = false;
         let mut anchor_kept: Option<String> = None;
         for (k, r) in &rows {
-            match upsert_ref(&tx, &task.id, k, r, state, &ts, None, None, true)? {
+            match upsert_ref(&tx, &task.id, k, r, state, &ts, RefSource::Event)? {
                 Upsert::Wrote => wrote = true,
                 Upsert::Same => {}
                 Upsert::Kept(held) if *k == anchor.0 && *r == anchor.1 => anchor_kept = Some(held),
