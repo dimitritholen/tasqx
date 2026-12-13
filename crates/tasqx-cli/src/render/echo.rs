@@ -270,10 +270,18 @@ fn plus(tags: &[String]) -> String {
 
 // --------------------------------------------------------------- list's facts
 
+/// Whether a fact is one the write set, drawn bold, or context beside it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Weight {
+    Changed,
+    Unchanged,
+}
+
 /// `list`'s urgency cell, `H ▄▄▄▄ 17.2` (D117c, D119), with the priority letter
 /// bold when this write set the priority. Without Unicode the gauge goes and
 /// the cell is `H 17.2`.
-fn urgency_fact(ctx: &Ctx, task: &Value, changed: bool) -> Fact {
+fn urgency_fact(ctx: &Ctx, task: &Value, weight: Weight) -> Fact {
+    let changed = weight == Weight::Changed;
     let urg = task.get("urgency").and_then(Value::as_f64).unwrap_or(0.0);
     let prio = task
         .get("priority")
@@ -312,7 +320,8 @@ fn urgency_fact(ctx: &Ctx, task: &Value, changed: bool) -> Fact {
     )
 }
 
-fn project_fact(ctx: &Ctx, task: &Value, changed: bool) -> Option<Fact> {
+fn project_fact(ctx: &Ctx, task: &Value, weight: Weight) -> Option<Fact> {
+    let changed = weight == Weight::Changed;
     let p = s(task, "project");
     if p.is_empty() {
         return None;
@@ -339,7 +348,8 @@ fn echo_cell(at: Timestamp, now: Timestamp) -> String {
 
 /// `due Fri`, in `overdue` when an open task is past it, as its row in
 /// `list` is.
-fn due_fact(ctx: &Ctx, task: &Value, now: Timestamp, changed: bool) -> Option<Fact> {
+fn due_fact(ctx: &Ctx, task: &Value, now: Timestamp, weight: Weight) -> Option<Fact> {
+    let changed = weight == Weight::Changed;
     let due = field_ts(task, "due")?;
     let cell = echo_cell(due, now);
     let late = overdue_at(due, now) && status_is_open(&s(task, "status"));
@@ -371,7 +381,8 @@ fn tags_fact(ctx: &Ctx, task: &Value) -> Option<Fact> {
     Some(Fact::role(ctx, "tag", &plus(&tags)))
 }
 
-fn est_fact(ctx: &Ctx, task: &Value, changed: bool) -> Option<Fact> {
+fn est_fact(ctx: &Ctx, task: &Value, weight: Weight) -> Option<Fact> {
+    let changed = weight == Weight::Changed;
     let est = s(task, "estimate");
     if est.is_empty() {
         return None;
@@ -411,19 +422,19 @@ fn context_facts(ctx: &Ctx, task: &Value, c: Context, now: Timestamp) -> Vec<(Fa
         .and_then(Value::as_f64)
         .is_some_and(|u| u > 0.0);
     if c.urgency && urgent {
-        out.push((urgency_fact(ctx, task, false), 0));
+        out.push((urgency_fact(ctx, task, Weight::Unchanged), 0));
     }
     if c.project {
-        out.extend(project_fact(ctx, task, false).map(|f| (f, 3)));
+        out.extend(project_fact(ctx, task, Weight::Unchanged).map(|f| (f, 3)));
     }
     if c.due {
-        out.extend(due_fact(ctx, task, now, false).map(|f| (f, 1)));
+        out.extend(due_fact(ctx, task, now, Weight::Unchanged).map(|f| (f, 1)));
     }
     if c.tags {
         out.extend(tags_fact(ctx, task).map(|f| (f, 4)));
     }
     if c.est {
-        out.extend(est_fact(ctx, task, false).map(|f| (f, 5)));
+        out.extend(est_fact(ctx, task, Weight::Unchanged).map(|f| (f, 5)));
     }
     if c.recur {
         out.extend(recur_fact(ctx, task).map(|f| (f, 6)));
@@ -858,7 +869,8 @@ fn interval_fact(ctx: &Ctx, interval: &str) -> String {
 /// `tracked 3h41 of 4h`; `None` for a zero total. Bold only where the write
 /// is known to have changed the total: `stop` closed an interval into it, and
 /// `done` may or may not have, which its result does not say.
-fn tracked_fact(ctx: &Ctx, tracked: &str, est: &str, changed: bool) -> Option<Fact> {
+fn tracked_fact(ctx: &Ctx, tracked: &str, est: &str, weight: Weight) -> Option<Fact> {
+    let changed = weight == Weight::Changed;
     if secs(tracked) == 0 {
         return None;
     }
@@ -885,7 +897,7 @@ pub fn stopped(ctx: &Ctx, result: &Value, task: &Value, now: Timestamp) -> Strin
     // "Says more" is judged on what the reader sees: a total that reads the
     // same as the interval beside it is the same fact twice (rule 11).
     if exact_duration(ctx, &tracked) != exact_duration(ctx, &interval) {
-        if let Some(f) = tracked_fact(ctx, &tracked, &est, true) {
+        if let Some(f) = tracked_fact(ctx, &tracked, &est, Weight::Changed) {
             card.lead.push(f);
             card.context.est = false;
         }
@@ -929,7 +941,12 @@ pub fn adjusted(ctx: &Ctx, result: &Value, task: &Value, now: Timestamp) -> Stri
     };
     let what = format!("adjusted {sign}{}", exact_duration(ctx, &magnitude));
     let mut card = Card::new(task, outcome(ctx, &what));
-    if let Some(f) = tracked_fact(ctx, &s(result, "tracked"), &s(task, "estimate"), true) {
+    if let Some(f) = tracked_fact(
+        ctx,
+        &s(result, "tracked"),
+        &s(task, "estimate"),
+        Weight::Changed,
+    ) {
         card.lead.push(f);
         card.context.est = false;
     }
@@ -951,7 +968,7 @@ pub fn done(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Times
     let mut card = Card::new(task, outcome(ctx, &when));
     card.context.urgency = false;
     let est = s(result, "estimate");
-    if let Some(f) = tracked_fact(ctx, &s(result, "tracked"), &est, false) {
+    if let Some(f) = tracked_fact(ctx, &s(result, "tracked"), &est, Weight::Unchanged) {
         card.lead.push(f);
         if !est.is_empty() {
             card.context.est = false;
@@ -1150,20 +1167,20 @@ pub fn modified(
     if has("priority") {
         let prio = s(task, "priority");
         change.push((
-            vec![urgency_fact(ctx, task, true)],
+            vec![urgency_fact(ctx, task, Weight::Changed)],
             format!("priority {prio}"),
         ));
         card.context.urgency = false;
     }
     if has("project") {
-        if let Some(f) = project_fact(ctx, task, true) {
+        if let Some(f) = project_fact(ctx, task, Weight::Changed) {
             let words = format!("project {}", f.plain);
             change.push((vec![f], words));
         }
         card.context.project = false;
     }
     if has("due") {
-        if let Some(f) = due_fact(ctx, task, now, true) {
+        if let Some(f) = due_fact(ctx, task, now, Weight::Changed) {
             let words = f.plain.clone();
             change.push((vec![f], words));
         }
@@ -1181,7 +1198,7 @@ pub fn modified(
         card.context.tags = false;
     }
     if has("estimate") {
-        if let Some(f) = est_fact(ctx, task, true) {
+        if let Some(f) = est_fact(ctx, task, Weight::Changed) {
             let words = f.plain.clone();
             change.push((vec![f], words));
         }
@@ -1308,6 +1325,13 @@ fn tag_set(ctx: &Ctx, all: &[String], new: &[String], known: bool) -> Vec<Fact> 
         .collect()
 }
 
+/// Which way a `tag`/`untag` or `dep`/`undep` write went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    Added,
+    Removed,
+}
+
 /// `tasqx tag` / `tasqx untag`. A tag names what it added inside the whole
 /// set, once (rule 11); an untag names what went, and `list`'s tags fact
 /// says what remains.
@@ -1315,11 +1339,11 @@ pub fn tag_changed(
     ctx: &Ctx,
     result: &Value,
     task: &Value,
-    added: bool,
+    change: Change,
     asked: &[String],
     now: Timestamp,
 ) -> String {
-    if added {
+    if change == Change::Added {
         let mut card = Card::new(task, outcome(ctx, "tagged"));
         let all = if task.get("tags").is_some() {
             tag_list(task, "tags")
@@ -1389,7 +1413,7 @@ pub fn dep_changed(
     ctx: &Ctx,
     result: &Value,
     task: &Value,
-    added: bool,
+    change: Change,
     target: &str,
     now: Timestamp,
 ) -> String {
@@ -1399,7 +1423,7 @@ pub fn dep_changed(
         .or_else(|| result.get("blocked"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    if added {
+    if change == Change::Added {
         // Finding #9: an edge that already existed is not a new one.
         let already = result
             .get("inserted")
@@ -1580,7 +1604,7 @@ pub fn undone(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Tim
         "adjust_tracked" => {
             // What came off again is the correction; the total is the card's.
             let est = s(task, "estimate");
-            if let Some(f) = tracked_fact(ctx, &s(&restored, "tracked"), &est, true) {
+            if let Some(f) = tracked_fact(ctx, &s(&restored, "tracked"), &est, Weight::Changed) {
                 card.lead.push(f);
                 card.context.est = false;
             }

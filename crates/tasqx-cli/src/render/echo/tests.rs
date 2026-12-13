@@ -217,7 +217,7 @@ fn only_the_rail_column_carries_a_state_glyph() {
             &ctx,
             &json!({ "inserted": true }),
             &blocked,
-            true,
+            Change::Added,
             "7",
             now(),
         ),
@@ -309,7 +309,7 @@ fn bold_on_the_second_line_is_the_outcome_and_the_change() {
         &ctx,
         &json!({}),
         &t,
-        true,
+        Change::Added,
         &["urgent".into()],
         now(),
     ));
@@ -382,7 +382,14 @@ fn an_undep_that_leaves_a_blocker_names_it() {
     let mut t = task();
     t["blocked"] = json!(true);
     t["unmet_blockers"] = json!([{ "short_id": 2, "title": "Review the draft" }]);
-    let out = dep_changed(&ctx, &json!({ "blocked": true }), &t, false, "1", now());
+    let out = dep_changed(
+        &ctx,
+        &json!({ "blocked": true }),
+        &t,
+        Change::Removed,
+        "1",
+        now(),
+    );
     let l = out.lines().nth(1).unwrap();
     assert!(l.starts_with('⊘'), "{out}");
     assert!(l.contains("no longer waits on #1"), "{out}");
@@ -707,27 +714,55 @@ fn every_echo(ctx: &Ctx) -> Vec<(&'static str, String, Vec<&'static str>)> {
         ),
         (
             "tag (the tags the command named)",
-            tag_changed(ctx, &json!({}), &t, true, &["bug".into()], n),
+            tag_changed(ctx, &json!({}), &t, Change::Added, &["bug".into()], n),
             vec!["tagged", "+bug"],
         ),
         (
             "untag",
-            tag_changed(ctx, &json!({ "removed": ["bug"] }), &t, false, &[], n),
+            tag_changed(
+                ctx,
+                &json!({ "removed": ["bug"] }),
+                &t,
+                Change::Removed,
+                &[],
+                n,
+            ),
             vec!["untagged", "+bug"],
         ),
         (
             "dep",
-            dep_changed(ctx, &json!({ "inserted": true }), &blocked, true, "7", n),
+            dep_changed(
+                ctx,
+                &json!({ "inserted": true }),
+                &blocked,
+                Change::Added,
+                "7",
+                n,
+            ),
             vec!["blocked by #7"],
         ),
         (
             "dep again",
-            dep_changed(ctx, &json!({ "inserted": false }), &blocked, true, "7", n),
+            dep_changed(
+                ctx,
+                &json!({ "inserted": false }),
+                &blocked,
+                Change::Added,
+                "7",
+                n,
+            ),
             vec![],
         ),
         (
             "undep, still blocked",
-            dep_changed(ctx, &json!({ "blocked": true }), &blocked, false, "1", n),
+            dep_changed(
+                ctx,
+                &json!({ "blocked": true }),
+                &blocked,
+                Change::Removed,
+                "1",
+                n,
+            ),
             vec!["no longer waits on #1"],
         ),
         (
@@ -939,7 +974,7 @@ fn bold_is_the_write_on_an_overdue_task_in_the_danger_band() {
             &ctx,
             &json!({}),
             &t,
-            true,
+            Change::Added,
             &["urgent".into()],
             now(),
         ));
@@ -1158,7 +1193,7 @@ fn a_blockers_title_is_cut_not_dropped() {
         &unicode(60),
         &json!({ "blocked": true }),
         &t,
-        false,
+        Change::Removed,
         "51",
         now(),
     );
@@ -1166,7 +1201,7 @@ fn a_blockers_title_is_cut_not_dropped() {
         &unicode(60),
         &json!({ "inserted": true }),
         &t,
-        true,
+        Change::Added,
         "53",
         now(),
     );
@@ -1567,7 +1602,7 @@ fn start_and_dep_say_already_instead_of_claiming_a_fresh_action() {
 
     let fresh_dep =
         json!({ "short_id": 250, "depends_on": [249], "blocked": true, "inserted": true });
-    let out = dep_changed(&ctx, &fresh_dep, &fresh_dep, true, "249", now);
+    let out = dep_changed(&ctx, &fresh_dep, &fresh_dep, Change::Added, "249", now);
     assert!(
         out.contains("blocked by #249") && !out.contains("already"),
         "{out:?}"
@@ -1575,7 +1610,14 @@ fn start_and_dep_say_already_instead_of_claiming_a_fresh_action() {
 
     let existing_dep =
         json!({ "short_id": 250, "depends_on": [249], "blocked": true, "inserted": false });
-    let out = dep_changed(&ctx, &existing_dep, &existing_dep, true, "249", now);
+    let out = dep_changed(
+        &ctx,
+        &existing_dep,
+        &existing_dep,
+        Change::Added,
+        "249",
+        now,
+    );
     assert!(
         out.contains("already blocked by #249"),
         "must not claim a fresh edge: {out:?}"
@@ -1691,7 +1733,7 @@ fn an_untag_line_names_what_went_and_what_remains() {
         &ctx,
         &result,
         &result,
-        false,
+        Change::Removed,
         &["api".to_string()],
         crate::clock::now(),
     );
@@ -1713,13 +1755,27 @@ fn a_tag_line_names_the_added_tag_and_an_empty_set_says_so() {
     let ctx = Ctx::new(theme::default_theme(), Caps::PLAIN);
     let now = crate::clock::now();
     let added = json!({ "short_id": 7, "tags": ["api", "release"] });
-    let out = tag_changed(&ctx, &added, &added, true, &["api".to_string()], now);
+    let out = tag_changed(
+        &ctx,
+        &added,
+        &added,
+        Change::Added,
+        &["api".to_string()],
+        now,
+    );
     assert!(out.contains("#7") && out.contains("tagged"), "{out:?}");
     assert!(out.contains("+api") && out.contains("+release"), "{out:?}");
     assert!(!out.contains("untagged"), "the verb must not flip: {out:?}");
 
     let emptied = json!({ "short_id": 7, "tags": [], "removed": ["api"] });
-    let out = tag_changed(&ctx, &emptied, &emptied, false, &["api".to_string()], now);
+    let out = tag_changed(
+        &ctx,
+        &emptied,
+        &emptied,
+        Change::Removed,
+        &["api".to_string()],
+        now,
+    );
     assert!(out.contains("untagged   +api"), "{out:?}");
     assert!(
         !out.contains("(none)") && !out.contains("tags:"),
@@ -1738,7 +1794,14 @@ fn tag_result_sanitizes_control_bytes_in_a_tag_name() {
         "tags": ["]0;evilsafe"],
         "removed": ["[2Jgone"],
     });
-    let out = tag_changed(&ctx, &result, &result, false, &[], crate::clock::now());
+    let out = tag_changed(
+        &ctx,
+        &result,
+        &result,
+        Change::Removed,
+        &[],
+        crate::clock::now(),
+    );
     assert!(
         !out.contains(''),
         "escape byte reached the terminal: {out:?}"

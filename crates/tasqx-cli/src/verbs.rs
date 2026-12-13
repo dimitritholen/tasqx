@@ -1331,8 +1331,12 @@ pub(crate) fn run_tag(
     let names = sugar::tag_arguments(tags)?;
     let result = be.call(method, &json!({ "ref": r#ref, "tags": names }))?;
     let task = read_back(be, &result).unwrap_or_else(|| result.clone());
+    let change = match method {
+        "tag.add" => render::Change::Added,
+        _ => render::Change::Removed,
+    };
     let now = crate::clock::now();
-    let text = render::tag_changed(ctx, &result, &task, method == "tag.add", &names, now);
+    let text = render::tag_changed(ctx, &result, &task, change, &names, now);
     Ok((result, text))
 }
 
@@ -1345,8 +1349,18 @@ pub(crate) fn run_dep(
 ) -> CmdOutcome {
     let result = be.call(method, &json!({ "ref": r#ref, "depends_on": depends_on }))?;
     let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    let added = method == "dependency.add";
-    let text = render::dep_changed(ctx, &result, &task, added, &depends_on, crate::clock::now());
+    let change = match method {
+        "dependency.add" => render::Change::Added,
+        _ => render::Change::Removed,
+    };
+    let text = render::dep_changed(
+        ctx,
+        &result,
+        &task,
+        change,
+        &depends_on,
+        crate::clock::now(),
+    );
     Ok((result, text))
 }
 
