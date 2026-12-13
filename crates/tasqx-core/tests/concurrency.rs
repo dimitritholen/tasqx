@@ -623,3 +623,70 @@ fn inherited_add_observes_a_racing_default_archive() {
         .expect("read added task");
     assert_eq!(task["project"], Value::Null);
 }
+
+/// #56: `memory.refresh` reads the origin files with no transaction open, so
+/// another writer can commit while a read hangs — and when that write moved a
+/// doc the refresh probed, the refresh refuses whole rather than overwrite it.
+/// A FIFO is the origin file: the probe's read blocks on it until the writer
+/// thread, having committed its `memory.update`, writes the bytes the doc was
+/// imported from — unchanged, so the probe reads the FIFO only once.
+#[cfg(unix)]
+#[test]
+fn memory_refresh_reads_files_outside_its_transaction_and_refuses_a_doc_moved_meanwhile() {
+    let store = Store::new("refresh-probe");
+    let engine = store.engine();
+    let fifo = store.path.with_extension("fifo");
+    let _ = std::fs::remove_file(&fifo);
+    let fifo_str = fifo.to_str().expect("UTF-8 temp path").to_string();
+    let imported = engine
+        .memory_import(&json!({ "docs": [{
+            "title": "A",
+            "body": "# A\n\nbefore",
+            "origin_path": fifo_str,
+        }] }))
+        .expect("import the doc");
+    let id = imported["docs"][0]["id"]
+        .as_str()
+        .expect("an id")
+        .to_string();
+    let status = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("run mkfifo");
+    assert!(status.success(), "mkfifo failed");
+
+    let db = store.path.to_str().expect("UTF-8 temp path").to_string();
+    let writer = {
+        let id = id.clone();
+        let fifo = fifo.clone();
+        thread::spawn(move || {
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&fifo)
+                .expect("open the fifo once the refresh reads it");
+            let (tx, rx) = mpsc::channel();
+            thread::spawn(move || {
+                let other = Engine::open(&db).expect("open a second engine");
+                let _ =
+                    tx.send(other.memory_update(&json!({ "id": id, "body": "# A\n\nby hand" })));
+            });
+            let updated = rx.recv_timeout(Duration::from_secs(10));
+            std::io::Write::write_all(&mut file, b"# A\n\nbefore").expect("write");
+            updated
+        })
+    };
+
+    let refreshed = engine.memory_refresh(&json!({}));
+    let updated = writer.join().expect("writer thread");
+    let _ = std::fs::remove_file(&fifo);
+
+    updated
+        .expect("the update must not wait on the refresh's transaction")
+        .expect("the update commits while the refresh reads the file");
+    let err = refreshed.expect_err("a doc moved under the refresh must refuse it");
+    assert_eq!(err.code, ErrorCode::Conflict, "{err:?}");
+    let doc = engine
+        .memory_get(&json!({ "id": id }))
+        .expect("read the doc back");
+    assert_eq!(doc["body"], "# A\n\nby hand", "{doc}");
+}
