@@ -308,16 +308,12 @@ fn not_synced(file: &str, hash: &str, what: &str) -> String {
 /// match names gets merged and later deleted.
 fn is_conflict_copy(name: &str) -> bool {
     let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
-    // Dropbox: `HEAD (<device>'s conflicted copy <date>)`, with or without the
-    // device, and with a number when that name was taken.
     if let Some(inner) = name
         .strip_prefix("HEAD (")
         .and_then(|r| r.strip_suffix(')'))
     {
         return inner.starts_with("conflicted copy ") || inner.contains("'s conflicted copy ");
     }
-    // Syncthing: `<name>.sync-conflict-<yyyymmdd>-<hhmmss>-<short device id>`,
-    // the extension (HEAD has none) after it. The device id may be empty.
     if let Some(rest) = name.strip_prefix("HEAD.sync-conflict-") {
         let mut parts = rest.splitn(3, '-');
         let (Some(date), Some(time), Some(device)) = (parts.next(), parts.next(), parts.next())
@@ -328,7 +324,6 @@ fn is_conflict_copy(name: &str) -> bool {
             && digits(time, 6)
             && device.bytes().all(|b| b.is_ascii_alphanumeric());
     }
-    // iCloud Drive: `HEAD 2`, `HEAD 3`, …
     if let Some(n) = name.strip_prefix("HEAD ") {
         return !n.is_empty()
             && !n.starts_with('0')
@@ -377,8 +372,6 @@ fn pull(root: &Path, out_dir: &Path) -> Result<Value, Stop> {
     let mut hashes: Vec<String> = Vec::new();
     let mut snapshots = Vec::new();
     if let Some(head) = read_head(root)? {
-        // HEAD's own blob missing is retryable, never skipped: HEAD is what
-        // the next push must compare with.
         let bytes = read_blob(root, &head).map_err(|what| not_synced("HEAD", &head, &what))?;
         let out = out_dir.join(&head);
         write_atomic(&out, &bytes, false)?;
@@ -396,7 +389,6 @@ fn pull(root: &Path, out_dir: &Path) -> Result<Value, Stop> {
         if hashes.contains(&hash) {
             continue;
         }
-        // Its blob may still be on its way; the next pull looks again.
         let bytes = match read_blob(root, &hash) {
             Ok(b) => b,
             Err(what) => {
@@ -412,8 +404,6 @@ fn pull(root: &Path, out_dir: &Path) -> Result<Value, Stop> {
         snapshots.push(json!({ "version": hash, "path": out }));
         hashes.push(hash);
     }
-    // Every hash handed back, so the push that follows knows which conflict
-    // copies its caller has merged.
     write_atomic(
         &state_dir()?.join(PULLED),
         json!(hashes).to_string().as_bytes(),
@@ -451,29 +441,21 @@ fn push(root: &Path, in_path: &Path, expected: Option<&str>) -> Result<Value, St
     let blob = blob_path(root, &hash);
     std::fs::create_dir_all(blob.parent().expect("a blob has a parent"))
         .map_err(|e| format!("cannot create the snapshots folder: {e}"))?;
-    // The blob goes up BEFORE the lock, so a slow upload holds nobody up.
     let wrote = store_blob(&blob, &bytes, &hash)?;
 
     let _lock = Lock::acquire(root)?;
     let head = read_head(root)?;
     if head.as_deref() != expected {
-        // Our own upload is garbage now, unless it is the very blob HEAD
-        // names; a same-content push racing us rewrites it under the lock.
         if wrote && head.as_deref() != Some(hash.as_str()) {
             let _ = std::fs::remove_file(&blob);
         }
         return Err(Stop::Conflict);
     }
-    // Another push's prune may have removed a blob we found already present.
     store_blob(&blob, &bytes, &hash)?;
     write_atomic(&root.join("HEAD"), format!("{hash}\n").as_bytes(), false)?;
     if let Err(e) = supersede(root, &merged()) {
-        // The push landed; the copies come back on the next pull.
         eprintln!("tasqx-remote-dir: pushed, but removing merged conflict copies failed: {e}");
     }
-    // Consumed: a later push without a pull in between merged nothing. A
-    // conflicting push never gets here and leaves it for the next pull to
-    // overwrite.
     if let Ok(state) = state_dir() {
         match std::fs::remove_file(state.join(PULLED)) {
             Ok(()) => {}
@@ -482,7 +464,6 @@ fn push(root: &Path, in_path: &Path, expected: Option<&str>) -> Result<Value, St
         }
     }
     if let Err(e) = prune(root, &hash) {
-        // The push landed; a failed cleanup only costs disk.
         eprintln!("tasqx-remote-dir: pushed, but pruning old snapshots failed: {e}");
     }
     Ok(json!({ "version": hash }))
@@ -515,8 +496,6 @@ fn prune(root: &Path, head: &str) -> Result<(), String> {
     history.push(head.to_string());
     let mut keep = history.split_off(history.len().saturating_sub(KEEP));
     write_atomic(&file, format!("{}\n", keep.join("\n")).as_bytes(), false)?;
-    // A copy nobody has merged yet still needs its blob. Listing and reading
-    // every copy must work: pruning on partial knowledge could delete one.
     for name in conflict_copies(root)? {
         let hash = read_copy(root, &name).map_err(|why| {
             format!("conflict copy {name:?} cannot be read ({why}), so nothing is pruned")
@@ -530,7 +509,6 @@ fn prune(root: &Path, head: &str) -> Result<(), String> {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        // Temp files are another push's upload in flight; leave them be.
         if is_hash(name) && !keep.iter().any(|h| h == name) {
             let _ = std::fs::remove_file(entry.path());
         }
