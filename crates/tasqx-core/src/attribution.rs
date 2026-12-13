@@ -65,8 +65,7 @@ const MAX_DISCOVERY_DEPTH: usize = 6;
 /// asynchronously and lag the completion hook, so a brief retry is correct — but
 /// a path that is still unusable a full day later never will be (deleted,
 /// rotated, wrong path, a directory, or owned by another user), and retrying it
-/// forever forces a full pending-set rebuild every tick for the life of the
-/// daemon.
+/// forever keeps re-parsing it for the life of the daemon.
 const TRANSCRIPT_GIVE_UP_SECS: i64 = 24 * 60 * 60;
 
 /// A per-tool transcript parser. Internal enum wrapping the free functions each
@@ -507,10 +506,8 @@ impl AttributionResult {
 /// failure — absent or unreadable — once the completion is more than
 /// `TRANSCRIPT_GIVE_UP_SECS` old (`now` is used only for that cutoff): the two
 /// share one deadline, because an unreadable path (a directory, a root-owned
-/// file) repeats forever just as reliably as an absent one, and each repeat
-/// costs a full pending-set rebuild on the next tick. The lone remaining
-/// retry-forever case is a `window_end` that does not parse — deliberate, see
-/// `transcript_gave_up`.
+/// file) repeats forever just as reliably as an absent one. A `window_end`
+/// that does not parse gives up at once, see `transcript_gave_up`.
 ///
 /// `neighbours` is `pa`'s [`LocatedNeighbour`] set, from
 /// [`pending_attributions_located`] — kept out of [`PendingAttribution`]
@@ -891,9 +888,8 @@ fn compute_one(
                 // A read that failed once may succeed on the next tick, so this
                 // is transient exactly like the absent case above and gets the
                 // SAME deadline: without it the read fails identically on every
-                // tick forever, and each failure makes `attribution_tick` return
-                // -1, rebuilding the whole pending set at the tick rate for the
-                // life of the daemon while the task never terminates.
+                // retry for the life of the daemon while the task never
+                // terminates.
                 Err(e) => {
                     if transcript_gave_up(now, &pa.window_end) {
                         return Ok(otel_result.unwrap_or_else(|| AttributionResult::empty(tool)));
@@ -985,8 +981,8 @@ fn compute_one(
     // inside a single 500 ms tick.
     //
     // Same deadline as absent and unreadable, and for the same reason: a task
-    // that genuinely cost nothing must still leave the pending set, or every tick
-    // rebuilds it forever. Only the explicit-path branch qualifies —
+    // that genuinely cost nothing must still leave the pending set, or it is
+    // retried forever. Only the explicit-path branch qualifies —
     // `transcript_parsed` is false for discovery, which has no named file to wait
     // on and whose empty result means "no candidate carried anything".
     if transcript_parsed && !found && !transcript_gave_up(now, &pa.window_end) {
@@ -1037,14 +1033,12 @@ pub fn compute_attribution(
 
 /// Whether an unusable explicit transcript — absent, or present but unreadable —
 /// has been retried long enough to give up: true once `now` is more than
-/// [`TRANSCRIPT_GIVE_UP_SECS`] past the completion instant. An unparseable
-/// `window_end` never gives up (keeps the old retry-forever behavior for that
-/// pathological case rather than discarding a possibly-real completion), so this
-/// bound is not a guarantee that retries always terminate.
+/// [`TRANSCRIPT_GIVE_UP_SECS`] past the completion instant. A `window_end` that
+/// does not parse has no age to wait out, so it gives up at once.
 fn transcript_gave_up(now: Timestamp, window_end: &str) -> bool {
     match window_end.parse::<Timestamp>() {
         Ok(end) => now.duration_since(end).as_secs() > TRANSCRIPT_GIVE_UP_SECS,
-        Err(_) => false,
+        Err(_) => true,
     }
 }
 
@@ -2706,13 +2700,34 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_unparseable_window_end_gives_up_like_an_expired_one() {
+        let pa = PendingAttribution {
+            task_id: "t".into(),
+            short_id: 1,
+            window_start: "2026-07-24T10:00:00Z".into(),
+            window_end: "not a timestamp".into(),
+            client: Some("claude-code".into()),
+            transcript_path: Some("/no/such/transcript.jsonl".into()),
+            session_id: None,
+            otel_samples: Vec::new(),
+            otel_tool: None,
+            self_reported: false,
+            foreign_windows: vec![],
+            consumed_sample_ids: HashSet::new(),
+        };
+        let r = compute_attribution(&pa, ts("2026-07-24T11:05:00Z")).unwrap();
+        assert!(!r.found);
+        assert_eq!(r.samples, 0);
+    }
+
+    #[test]
     fn an_unreadable_transcript_retries_then_gives_up_on_the_same_deadline() {
         // A directory at the transcript path: `exists()` is true (so the absent
         // branch never fires) but every `std::fs::read` fails with EISDIR, exactly
         // like a root-owned session file or a `--transcript-path` typo pointing at
         // a folder. Before this test the unreadable case had NO cutoff at all: it
-        // errored on every tick forever, and each error makes `attribution_tick`
-        // return -1, which rebuilds the whole pending set twice a second for the
+        // errored on every tick forever, and each error made `attribution_tick`
+        // return -1, which rebuilt the whole pending set twice a second for the
         // life of the daemon and never terminates the task.
         let dir = std::env::temp_dir().join(format!(
             "tasqx-attr-unreadable-{}-{}",

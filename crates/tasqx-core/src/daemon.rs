@@ -85,10 +85,16 @@ const POLL_MS: u64 = 400;
 const REMINDER_TICK_MS: u64 = 200;
 
 /// Token-attribution tick (#17). Attribution is post-hoc bookkeeping, not
-/// interactive, so a slower cadence than reminders keeps the idle thread cheap;
-/// a transient failure (a transcript that has not flushed yet) simply retries on
-/// the next tick.
+/// interactive, so a slower cadence than reminders keeps the idle thread cheap.
 const ATTRIBUTION_TICK_MS: u64 = 500;
+
+/// The first wait before a task whose attribution failed transiently (a
+/// transcript that has not flushed yet) is tried again. Each further failure
+/// doubles it, up to [`ATTRIBUTION_RETRY_MAX_SECS`].
+const ATTRIBUTION_RETRY_FIRST_SECS: i64 = 1;
+
+/// The longest wait between two tries of one waiting task.
+const ATTRIBUTION_RETRY_MAX_SECS: i64 = 30;
 
 /// Per-connection outbound queue depth. Responses *and* event pushes share this
 /// bounded channel, so a subscriber that stops reading its socket can never make
@@ -1354,6 +1360,14 @@ impl ErrorTransition {
             eprintln!("tasqx daemon: {message}");
         }
     }
+
+    /// Carry `subject`'s last report into this tick without printing it, for a
+    /// subject that was not tried this tick and so has not recovered.
+    fn carry(&mut self, subject: i64) {
+        if let Some(message) = self.previous.remove(&subject) {
+            self.current.insert(subject, message);
+        }
+    }
 }
 
 /// One tick of [`reminder_loop`]: rebuild if the log moved, fire what is ripe.
@@ -1474,6 +1488,7 @@ fn attribution_loop(sh: Shared, shutdown: Arc<AtomicBool>) {
     // catch-up-on-start scan over the whole store (§10).
     let mut seen_rowid: i64 = -1;
     let mut errors = ErrorTransition::default();
+    let mut retries = HashMap::new();
 
     while !shutdown.load(Ordering::Relaxed) {
         match attribution_tick(
@@ -1482,6 +1497,7 @@ fn attribution_loop(sh: Shared, shutdown: Arc<AtomicBool>) {
             crate::clock::now(),
             &attribution::attribute_one,
             &mut errors,
+            &mut retries,
         ) {
             Ok(next) => seen_rowid = next,
             // A tick returns Err ONLY for a genuinely fatal store fault (the
@@ -1548,21 +1564,24 @@ fn attribution_summary_line(count: usize, tokens: u64, any_low_confidence: bool)
 ///
 /// The returned watermark obeys the same invariant as [`reminder_tick`]: it may
 /// only be a rowid the pending set was actually built from. A transient per-task
-/// failure (a not-yet-flushed transcript) leaves no `tokens.attributed` row, so
-/// the rowid has not moved for that task — returning `-1` forces the next tick to
-/// rebuild and retry rather than adopting `cur` and skipping it forever.
+/// failure (a not-yet-flushed transcript, a failed write) leaves no
+/// `tokens.attributed` row, so the task stays pending; `retries` holds, per
+/// task and completion, when to try it again and the wait after that. A tick
+/// rebuilds when the log moved or a retry is due, and parses only the pending
+/// tasks that are not waiting out a retry.
 fn attribution_tick(
     sh: &Shared,
     seen_rowid: i64,
     now: jiff::Timestamp,
     attribute: &AttributeFn,
     errors: &mut ErrorTransition,
+    retries: &mut HashMap<(String, String), (jiff::Timestamp, i64)>,
 ) -> Result<i64, ApiError> {
     let cur = {
         let g = lock_recover(&sh.engine);
         max_event_rowid(&g)?
     };
-    if cur == seen_rowid {
+    if cur == seen_rowid && retries.values().all(|(due, _)| *due > now) {
         return Ok(seen_rowid);
     }
 
@@ -1572,9 +1591,13 @@ fn attribution_tick(
         let g = lock_recover(&sh.engine);
         attribution::pending_with_sessions(&g)?
     };
+    retries.retain(|(task, end), _| {
+        pending
+            .iter()
+            .any(|(pa, _, _)| &pa.task_id == task && &pa.window_end == end)
+    });
 
     let mut wrote_any = false;
-    let mut failed_any = false;
     // #218: how many of this tick's writes carried real spend, their summed
     // total, and whether any leaned on the lowest-trust confidence — the
     // makings of the one-line summary `attribution_summary_line` renders
@@ -1589,6 +1612,13 @@ fn attribution_tick(
     // tasks alternate and count every line as a transition.
     errors.begin_tick();
     for (pa, neighbours, sessions) in &pending {
+        if retries
+            .get(&(pa.task_id.clone(), pa.window_end.clone()))
+            .is_some_and(|(due, _)| *due > now)
+        {
+            errors.carry(pa.short_id);
+            continue;
+        }
         // Heavy transcript parse, OFF the lock.
         let result = match attribution::compute_attribution_sessions(pa, neighbours, sessions, now)
         {
@@ -1601,7 +1631,7 @@ fn attribution_tick(
                         pa.short_id, e.message
                     ),
                 );
-                failed_any = true;
+                back_off(retries, pa, now);
                 continue;
             }
         };
@@ -1648,7 +1678,7 @@ fn attribution_tick(
                         pa.short_id, e.message
                     ),
                 );
-                failed_any = true;
+                back_off(retries, pa, now);
             }
         }
     }
@@ -1665,11 +1695,23 @@ fn attribution_tick(
         pump(sh)?;
     }
 
-    if failed_any {
-        Ok(-1)
-    } else {
-        Ok(cur)
-    }
+    Ok(cur)
+}
+
+/// Schedule `pa`'s next try after a transient failure: [`ATTRIBUTION_RETRY_FIRST_SECS`]
+/// after the first, then twice the previous wait, up to [`ATTRIBUTION_RETRY_MAX_SECS`].
+fn back_off(
+    retries: &mut HashMap<(String, String), (jiff::Timestamp, i64)>,
+    pa: &attribution::PendingAttribution,
+    now: jiff::Timestamp,
+) {
+    let key = (pa.task_id.clone(), pa.window_end.clone());
+    let wait = retries
+        .get(&key)
+        .map_or(ATTRIBUTION_RETRY_FIRST_SECS, |(_, wait)| {
+            (wait * 2).min(ATTRIBUTION_RETRY_MAX_SECS)
+        });
+    retries.insert(key, (now + jiff::SignedDuration::from_secs(wait), wait));
 }
 
 /// One connection: a reader loop (this thread) + a writer thread draining a
@@ -3877,12 +3919,14 @@ mod tests {
         );
 
         let mut errors = ErrorTransition::default();
+        let mut retries = HashMap::new();
         let seen = attribution_tick(
             &sh,
             -1,
             crate::clock::now(),
             &attribution::attribute_one,
             &mut errors,
+            &mut retries,
         )
         .unwrap();
         assert_ne!(seen, -1, "a clean tick adopts a real watermark");
@@ -3964,6 +4008,7 @@ mod tests {
         };
         crate::attribution::tests::with_isolated_roots(&dir, || {
             let mut errors = ErrorTransition::default();
+            let mut retries = HashMap::new();
             for _ in 0..2 {
                 attribution_tick(
                     &sh,
@@ -3971,6 +4016,7 @@ mod tests {
                     crate::clock::now(),
                     &attribution::attribute_one,
                     &mut errors,
+                    &mut retries,
                 )
                 .unwrap();
             }
@@ -4038,12 +4084,14 @@ mod tests {
             }),
         );
         let mut errors = ErrorTransition::default();
+        let mut retries = HashMap::new();
         attribution_tick(
             &sh,
             -1,
             crate::clock::now(),
             &attribution::attribute_one,
             &mut errors,
+            &mut retries,
         )
         .unwrap();
         assert_eq!(count(&sh, N_MEASUREMENTS), 1, "first completion attributed");
@@ -4074,6 +4122,7 @@ mod tests {
             crate::clock::now(),
             &attribution::attribute_one,
             &mut errors,
+            &mut retries,
         )
         .unwrap();
         assert_eq!(
@@ -4100,18 +4149,41 @@ mod tests {
         );
 
         let mut errors = ErrorTransition::default();
+        let mut retries = HashMap::new();
         let now = crate::clock::now();
-        let seen =
-            attribution_tick(&sh, -1, now, &attribution::attribute_one, &mut errors).unwrap();
+        let seen = attribution_tick(
+            &sh,
+            -1,
+            now,
+            &attribution::attribute_one,
+            &mut errors,
+            &mut retries,
+        )
+        .unwrap();
         assert_eq!(count(&sh, N_MEASUREMENTS), 1);
         // A second tick must not duplicate the row or the marker.
-        let seen2 =
-            attribution_tick(&sh, seen, now, &attribution::attribute_one, &mut errors).unwrap();
+        let seen2 = attribution_tick(
+            &sh,
+            seen,
+            now,
+            &attribution::attribute_one,
+            &mut errors,
+            &mut retries,
+        )
+        .unwrap();
         assert_eq!(count(&sh, N_MEASUREMENTS), 1, "no duplicate measurement");
         assert_eq!(count(&sh, N_ATTRIBUTED), 1, "no duplicate marker");
         // Once everything settles the tick is a pure no-op.
         assert_eq!(
-            attribution_tick(&sh, seen2, now, &attribution::attribute_one, &mut errors).unwrap(),
+            attribution_tick(
+                &sh,
+                seen2,
+                now,
+                &attribution::attribute_one,
+                &mut errors,
+                &mut retries
+            )
+            .unwrap(),
             seen2,
             "a settled tick neither rebuilds nor writes"
         );
@@ -4128,12 +4200,14 @@ mod tests {
         complete(&sh, json!({ "ref": id, "client": "cursor" }));
 
         let mut errors = ErrorTransition::default();
+        let mut retries = HashMap::new();
         attribution_tick(
             &sh,
             -1,
             crate::clock::now(),
             &attribution::attribute_one,
             &mut errors,
+            &mut retries,
         )
         .unwrap();
 
@@ -4176,19 +4250,39 @@ mod tests {
         );
 
         let mut errors = ErrorTransition::default();
+        let mut retries = HashMap::new();
         let now = crate::clock::now();
         // Tick 1: the transcript has not been flushed yet. This is transient —
         // no marker, no fatal (fatal is None here; the tick must still return Ok),
-        // and the watermark is invalidated so the next tick retries.
-        let seen =
-            attribution_tick(&sh, -1, now, &attribution::attribute_one, &mut errors).unwrap();
-        assert_eq!(seen, -1, "a not-yet-available transcript forces a retry");
+        // and the task is scheduled for a retry.
+        let seen = attribution_tick(
+            &sh,
+            -1,
+            now,
+            &attribution::attribute_one,
+            &mut errors,
+            &mut retries,
+        )
+        .unwrap();
+        assert_eq!(
+            retries.len(),
+            1,
+            "a not-yet-available transcript is retried"
+        );
         assert_eq!(count(&sh, N_ATTRIBUTED), 0, "no premature marker");
         assert_eq!(count(&sh, N_MEASUREMENTS), 0);
 
         // The transcript appears; the retry attributes it.
         std::fs::write(&path, transcript(&in_window)).unwrap();
-        attribution_tick(&sh, seen, now, &attribution::attribute_one, &mut errors).unwrap();
+        attribution_tick(
+            &sh,
+            seen,
+            now + jiff::SignedDuration::from_secs(ATTRIBUTION_RETRY_FIRST_SECS),
+            &attribution::attribute_one,
+            &mut errors,
+            &mut retries,
+        )
+        .unwrap();
         assert_eq!(
             count(&sh, N_MEASUREMENTS),
             1,
@@ -4199,8 +4293,95 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// #55: a task waiting on its transcript is retried on its own backoff, so
+    /// another completion's tick does not re-parse it, and once it is due it
+    /// lands the same measurement it always would have.
     #[test]
-    fn a_failed_write_is_retried_on_the_next_tick() {
+    fn a_waiting_task_is_retried_on_its_own_backoff_not_on_every_tick() {
+        let sh = shared(Engine::open_in_memory().unwrap());
+        let dir = attr_test_dir("backoff");
+        let late = dir.join("late.jsonl");
+        let a = add_task(&sh, "waiting");
+        let in_window = crate::clock::now().to_string();
+        complete(
+            &sh,
+            json!({ "ref": a, "client": "claude-code", "transcript_path": late.to_string_lossy() }),
+        );
+
+        let mut errors = ErrorTransition::default();
+        let mut retries = HashMap::new();
+        let t0 = crate::clock::now();
+        let seen = attribution_tick(
+            &sh,
+            -1,
+            t0,
+            &attribution::attribute_one,
+            &mut errors,
+            &mut retries,
+        )
+        .unwrap();
+        assert_eq!(
+            count(&sh, N_ATTRIBUTED),
+            0,
+            "the transcript is not there yet"
+        );
+
+        let late_lines = transcript(&in_window).replace(r#""id":""#, r#""id":"late-"#);
+        std::fs::write(&late, late_lines).unwrap();
+        let b = add_task(&sh, "other");
+        let other = dir.join("other.jsonl");
+        std::fs::write(&other, transcript(&crate::clock::now().to_string())).unwrap();
+        complete(
+            &sh,
+            json!({ "ref": b, "client": "claude-code", "transcript_path": other.to_string_lossy() }),
+        );
+
+        let soon = t0 + jiff::SignedDuration::from_millis(500);
+        let seen = attribution_tick(
+            &sh,
+            seen,
+            soon,
+            &attribution::attribute_one,
+            &mut errors,
+            &mut retries,
+        )
+        .unwrap();
+        assert_eq!(
+            count(&sh, N_ATTRIBUTED),
+            1,
+            "the new completion is attributed, the waiting one is not re-parsed yet"
+        );
+        assert!(
+            errors.current.contains_key(&a),
+            "a task waiting out its retry keeps its log line throttled"
+        );
+
+        let due = t0 + jiff::SignedDuration::from_secs(2);
+        attribution_tick(
+            &sh,
+            seen,
+            due,
+            &attribution::attribute_one,
+            &mut errors,
+            &mut retries,
+        )
+        .unwrap();
+        assert_eq!(
+            count(&sh, N_ATTRIBUTED),
+            2,
+            "the waiting task is retried once due"
+        );
+        assert_eq!(
+            count(&sh, "SELECT SUM(input_tokens) FROM token_usage"),
+            220,
+            "both measured in full"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_write_is_retried_once_due() {
         let sh = shared(Engine::open_in_memory().unwrap());
         let dir = attr_test_dir("flaky");
         let path = dir.join("session.jsonl");
@@ -4226,12 +4407,14 @@ mod tests {
         };
 
         let mut errors = ErrorTransition::default();
+        let mut retries = HashMap::new();
         let now = crate::clock::now();
-        let seen = attribution_tick(&sh, -1, now, &flaky, &mut errors).unwrap();
-        assert_eq!(seen, -1, "a failed write forces a rebuild next tick");
+        let seen = attribution_tick(&sh, -1, now, &flaky, &mut errors, &mut retries).unwrap();
+        assert_eq!(retries.len(), 1, "a failed write is retried");
         assert_eq!(count(&sh, N_ATTRIBUTED), 0, "nothing recorded yet");
 
-        attribution_tick(&sh, seen, now, &flaky, &mut errors).unwrap();
+        let due = now + jiff::SignedDuration::from_secs(ATTRIBUTION_RETRY_FIRST_SECS);
+        attribution_tick(&sh, seen, due, &flaky, &mut errors, &mut retries).unwrap();
         assert_eq!(
             count(&sh, N_MEASUREMENTS),
             1,
@@ -4264,12 +4447,14 @@ mod tests {
 
         // The very first tick (seen = -1) is the whole-store catch-up scan.
         let mut errors = ErrorTransition::default();
+        let mut retries = HashMap::new();
         attribution_tick(
             &sh,
             -1,
             crate::clock::now(),
             &attribution::attribute_one,
             &mut errors,
+            &mut retries,
         )
         .unwrap();
         assert_eq!(
@@ -4290,12 +4475,14 @@ mod tests {
         complete(&sh, json!({ "ref": id }));
 
         let mut errors = ErrorTransition::default();
+        let mut retries = HashMap::new();
         let seen = attribution_tick(
             &sh,
             -1,
             crate::clock::now(),
             &attribution::attribute_one,
             &mut errors,
+            &mut retries,
         )
         .unwrap();
         assert_ne!(seen, -1, "nothing failed");
