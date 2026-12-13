@@ -50,8 +50,6 @@ pub fn parse_remind(input: &str, now: Timestamp) -> Result<Remind, ApiError> {
             ))
         });
     }
-    // No sign: an absolute date expression, resolved once through the single
-    // natural-language date parser so `remind:` and `due:` accept the same forms.
     Ok(Remind::At(datetime::parse_when(raw, now)?))
 }
 

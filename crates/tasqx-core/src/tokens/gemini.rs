@@ -123,8 +123,6 @@ fn split_json_objects(content: &str) -> Vec<&str> {
                 }
                 depth += 1;
             }
-            // A stray closing brace (depth already 0) is noise between
-            // objects; the guard ignores it rather than underflowing.
             b'}' if depth > 0 => {
                 depth -= 1;
                 if depth == 0 {
@@ -141,9 +139,6 @@ fn split_json_objects(content: &str) -> Vec<&str> {
 /// api_response event or has no usable timestamp.
 fn sample_from_record(value: &Value) -> Option<UsageSample> {
     let record = value.as_object()?;
-    // OTLP log records nest event fields under `attributes`; some serializers
-    // flatten them onto the record. Prefer the attributes bag, fall back to the
-    // record itself, so both shapes parse.
     let attrs = record
         .get("attributes")
         .and_then(Value::as_object)

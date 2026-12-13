@@ -5,24 +5,6 @@ use serde_json::Value;
 
 use crate::error::ApiError;
 
-// ---- typed params extraction ------------------------------------------------
-//
-// D32. Every params value the engine reads comes through this layer, and the
-// rule it enforces is one line: a PRESENT value of the WRONG TYPE is a
-// `bad_request`; an ABSENT value keeps its default.
-//
-// The shape it replaces was `p.get(key).and_then(Value::as_i64)` — an accessor
-// that answers `None` for "not given" and "given as the wrong type" alike, so
-// every caller's `.unwrap_or(default)` silently swallowed the second case. That
-// is not a lint about tidiness: `expected_rev: "1"` skipped the optimistic
-// concurrency guard entirely and the stale write landed, which is a lost update
-// caused by a guard failing OPEN. A stringified number is exactly what a
-// JavaScript client sends, so the protection evaporated for the callers most
-// likely to be relying on it.
-//
-// `null` counts as ABSENT, not as a type error: it is how a JS client spells
-// "no value", and treating it as a mistake would refuse requests that work today.
-
 /// Human name for the JSON type of `v`, for use in an error message.
 pub fn type_of(v: &Value) -> &'static str {
     match v {
@@ -94,10 +76,6 @@ pub fn req_str(p: &Value, key: &str) -> Result<String, ApiError> {
 /// data D28 promises will survive. Strictness is for values arriving; bytes
 /// already on disk are read back as they are.
 pub fn req_str_value(key: &str, v: Option<&Value>) -> Result<String, ApiError> {
-    // An empty string is "missing" rather than a type error: it is the shape
-    // `use "$UNSET"` produces, and D23 already fixed that wording in place.
-    // Stated HERE rather than inherited from `opt_str`, which since D35 hands
-    // back the `""` the caller actually sent.
     let s = match v {
         None => {
             return Err(ApiError::bad_request(format!(
@@ -111,9 +89,6 @@ pub fn req_str_value(key: &str, v: Option<&Value>) -> Result<String, ApiError> {
             "missing or empty required field: {key}"
         )));
     }
-    // D23 ruled this for a project name — `init " "` minted a row that printed
-    // blank and could never be re-selected. A blank title is that same failure
-    // one noun over, so it gets the same answer rather than a second opinion.
     if s.trim().is_empty() {
         return Err(ApiError::bad_request(format!(
             "{key} cannot be blank: got {s:?} — a {key} needs at least one non-whitespace character"
@@ -201,8 +176,6 @@ pub fn opt_u64(p: &Value, key: &str) -> Result<Option<u64>, ApiError> {
     match present(p, key) {
         None => Ok(None),
         Some(v) => v.as_u64().map(Some).ok_or_else(|| match v.as_i64() {
-            // "but an integer was given (-1)" would name the right type and
-            // still not say what is wrong with it.
             Some(n) => ApiError::bad_request(format!(
                 "`{key}` must be a non-negative integer, but {n} was given — send 0 or more, or omit `{key}`"
             )),

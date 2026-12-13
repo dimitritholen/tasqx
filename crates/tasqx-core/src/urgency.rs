@@ -91,7 +91,7 @@ pub fn breakdown_at(
 
     let mut age_term = 0.0;
     if let Some(age) = days_until(created, now) {
-        let age_days = (-age).max(0.0); // created is in the past => negative
+        let age_days = (-age).max(0.0);
         age_term = (age_days * AGE_PER_DAY).min(AGE_CAP);
     }
     parts.push(("age", age_term));

@@ -297,9 +297,6 @@ pub(super) fn scan_missing(
     reuse: &mut HashMap<(Kind, String), Pending>,
 ) -> rusqlite::Result<(Vec<Pending>, usize)> {
     let mut embedded = 0;
-    // An entry embedded earlier and not yet stored is taken as it is while
-    // its text is unchanged (#838): a writer holding the lock across a
-    // moving generation costs the changed entries alone.
     let mut take = |kind: Kind, id: &str, a: &str, b: &str| {
         reuse
             .remove(&(kind, id.to_string()))
@@ -312,7 +309,6 @@ pub(super) fn scan_missing(
                  AND v.owner_id = {alias}.id AND v.model = ?1)"
             )
         } else {
-            // `?1` still needs a home.
             "AND ?1 IS NOT NULL".to_string()
         }
     };
@@ -710,8 +706,6 @@ impl Engine {
             Ok(r) => r,
             Err(e) => {
                 absorb(&e);
-                // A caller's transaction may fail for reasons of its own;
-                // the warm copy was read committed, and stays.
                 if !in_transaction {
                     self.vectors.borrow_mut().reset();
                 }
@@ -730,15 +724,6 @@ impl Engine {
         }
         let indexed = indexed(conn)?;
         if !conn.is_autocommit() {
-            // Inside a caller's transaction. The copy answers when its key is
-            // the generation visible here: every key it holds was read
-            // committed, and a transaction that changed memory sees a
-            // generation no committed read has reached yet, so an equal key
-            // means this snapshot's memory is the copy's. Otherwise the
-            // vectors are computed for this call and handed back, never kept
-            // — the transaction may roll back, and another commit then reach
-            // the same generation with other memory (ABA) — and the warm copy
-            // is left as it was for the next search.
             let key = read_key(conn, indexed)?;
             if cache.key == Some(key) && cache.complete {
                 return Ok(Reconciled::Copy);
@@ -757,15 +742,7 @@ impl Engine {
             absorb_into(&mut entries, &pending);
             return Ok(Reconciled::ThisCall(entries));
         }
-        // Read-only, or a store without the index: vectors are kept in the
-        // copy only, with no texts waiting for a write that cannot happen
-        // and no last-used bookkeeping.
         let writable = indexed && !conn.is_readonly("main").unwrap_or(true);
-        // The generation, the stored vectors and the missing entries are read
-        // in ONE read transaction: a consistent snapshot, so they agree by
-        // construction however many writers commit meanwhile. The copy is
-        // keyed on the generation read inside it. A writer that commits after
-        // the snapshot moves the generation, so the next search reloads.
         {
             let snapshot = rusqlite::Transaction::new_unchecked(
                 conn,
@@ -773,8 +750,6 @@ impl Engine {
             )?;
             let key = read_key(&snapshot, indexed)?;
             if cache.key != Some(key) {
-                // What was embedded and not yet stored is kept: the scan
-                // below reuses each one whose text is unchanged.
                 cache.reset_copy();
                 cache.entries = load(&snapshot, indexed)?;
                 #[cfg(test)]
@@ -815,10 +790,6 @@ impl Engine {
         if cache.unpersisted.is_empty() && touch.is_none() {
             return Ok(Reconciled::Copy);
         }
-        // Written after the snapshot, each entry only while its row still
-        // holds the text that was embedded. One the guard refuses changed
-        // after the snapshot, which moved the generation: the next search
-        // reloads and embeds its new text.
         match persist(conn, &cache.unpersisted, touch, &cache.lost_timeout) {
             Ok(_) => {
                 cache.unpersisted.clear();
@@ -826,7 +797,6 @@ impl Engine {
                     cache.touched = touch;
                 }
             }
-            // Kept: the next search retries the write.
             Err(NotPersisted::Skipped) => {}
             Err(NotPersisted::Failed(e)) => absorb(&e),
         }
@@ -927,8 +897,6 @@ impl Engine {
         keys: &HashSet<(Kind, &'k str)>,
         pass: &SemanticPass,
     ) -> HashMap<(Kind, &'k str), f64> {
-        // Keyed by position so a lookup with the copy's own `&str` finds a
-        // caller's key without cloning either.
         let wanted: Vec<(Kind, &'k str)> = keys.iter().copied().collect();
         let index: HashMap<(Kind, &str), usize> =
             wanted.iter().enumerate().map(|(i, k)| (*k, i)).collect();

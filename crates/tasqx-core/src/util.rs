@@ -56,17 +56,13 @@ pub fn duration_secs(iso: &str) -> Option<i64> {
                 let n: i64 = num.parse().ok()?;
                 num.clear();
                 saw_any = true;
-                // Checked throughout: an estimate large enough to overflow is
-                // client-supplied (import, JSON API, MCP) and must fail the
-                // read, not abort the process. Unchecked `*`/`+=` here made
-                // `report` panic in debug and print a wrapped total in release.
                 let part = match c {
                     'Y' => n.checked_mul(365 * 86_400)?,
                     'W' => n.checked_mul(604_800)?,
                     'D' => n.checked_mul(86_400)?,
                     'H' if in_time => n.checked_mul(3_600)?,
                     'M' if in_time => n.checked_mul(60)?,
-                    'M' => n.checked_mul(30 * 86_400)?, // months (date position)
+                    'M' => n.checked_mul(30 * 86_400)?,
                     'S' if in_time => n,
                     _ => return None,
                 };

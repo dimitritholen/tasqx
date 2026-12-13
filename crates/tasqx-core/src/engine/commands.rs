@@ -133,17 +133,6 @@ impl SelfReport {
             ],
         )?;
         if !any_count {
-            // No counts, no measurement — a zero-count `token_usage` row is a
-            // phantom every later sum treats as real, which is worse than none.
-            //
-            // `tool`/`model` without a count used to be REFUSED here, on the
-            // D33 rule that a value which changes nothing must not answer `ok`.
-            // The rule was right and applied to the wrong half: an agent does
-            // not know its own token spend, so the refusal read "supply a
-            // number you cannot observe, or forfeit the tool and model you
-            // can", and callers took the second option. `task.done` now writes
-            // both onto the completion event (D65), so the value changes
-            // something and the D33 objection is answered rather than waived.
             return Ok(None);
         }
         let tool = self

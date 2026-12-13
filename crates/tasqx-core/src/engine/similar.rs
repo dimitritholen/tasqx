@@ -46,9 +46,6 @@ pub(crate) const MAX: usize = 3;
 const INLINE_BELOW: usize = 64;
 
 /// The most open-task vectors one engine keeps, across all projects.
-// ponytail: drop-oldest past the bound, not LRU; a store with more open
-// tasks than this re-embeds the overflow on each add. Raise it, or make it
-// LRU, if a real store gets there.
 const CACHE_BOUND: usize = 20_000;
 
 /// The model the thresholds were tuned for.
@@ -157,7 +154,6 @@ fn par_map<T: Sync, R: Send + Clone + Default>(items: &[T], f: impl Fn(&T) -> R 
             })
             .collect();
         for h in handles {
-            // A worker's panic is re-raised here, which the caller catches.
             for (i, v) in h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)) {
                 out[i] = v;
             }
@@ -203,9 +199,6 @@ impl Engine {
             return Ok(json!([]));
         };
         cache.embedded += 1;
-        // The note is cut in SQL to more than its summary can use, after its
-        // leading whitespace, so a long note costs no more than a short one;
-        // `opening_summary` cuts the rest.
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT t.id, t.short_id, t.title, \
              (SELECT substr(ltrim(a.body, ' ' || char(9, 10, 13)), 1, 2000) FROM annotations a WHERE a.task_id = t.id \
@@ -237,7 +230,6 @@ impl Engine {
             .collect();
         let mut fresh = par_map(&todo, |(t, s)| embed_task(t, s)).into_iter();
         drop(todo);
-        // The rows move into the cache, so a cold add copies no text.
         let mut open: Vec<(String, i64)> = Vec::with_capacity(rows.len());
         for (id, short_id, title, summary) in rows {
             match cache.tasks.get_mut(&id) {
@@ -264,12 +256,6 @@ impl Engine {
             }
             open.push((id, short_id));
         }
-        // This project's tasks that are no longer open leave; every other
-        // project's stay, until the bound pushes the least recently used out.
-        // This project's are never pushed out: they are what is compared.
-        // ponytail: a project with more open tasks than the bound is kept and
-        // compared whole, so the bound is exceeded by that much; fine until a
-        // real store does it.
         let keep: HashSet<&str> = open.iter().map(|(id, _)| id.as_str()).collect();
         cache
             .tasks
@@ -291,8 +277,6 @@ impl Engine {
                     .retain(|_, c| c.project.as_deref() == project || c.stamp > cut);
             }
         }
-        // A task with the very same title is named at 1.0 and first, whatever
-        // its note says (#2350).
         let mut hits: Vec<(bool, f64, i64, String, String)> = open
             .into_iter()
             .filter_map(|(id, short_id)| {
@@ -344,7 +328,6 @@ impl Engine {
         {
             let mut cache = self.similar.borrow_mut();
             cache.injected()?;
-            // The new doc, embedded once by `doc_vectors` for the index too.
             cache.embedded += 1;
         }
         let queries: Vec<QueryVector> = chunks
@@ -361,7 +344,6 @@ impl Engine {
             exclude_task: None,
             doc_ids: None,
             min_similarity: floor,
-            // Room for a doc that vanishes before its title is read.
             depth: MAX * 2,
         };
         let hits = self.stored_pass(&queries, &filter)?;
@@ -370,7 +352,6 @@ impl Engine {
             .prepare_cached("SELECT title FROM docs WHERE id = ?1")?;
         let mut out = Vec::with_capacity(MAX);
         for h in hits.into_iter().filter(|h| h.kind == Kind::Doc) {
-            // A doc removed since the pass read it is simply not named.
             let Some(title) = stmt
                 .query_row(params![h.owner_id], |r| r.get::<_, String>(0))
                 .optional()?

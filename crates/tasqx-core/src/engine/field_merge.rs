@@ -48,7 +48,6 @@ pub(super) const GROUPS: &[(&str, &[&str])] = &[
     ("recurrence", &["recurrence"]),
     ("budget_tokens", &["budget_tokens"]),
     ("spawned_from", &["spawned_from"]),
-    // D236: a lease moves as one unit; half of each side is nobody's claim.
     ("claim", &["claimed_by", "claim_expires"]),
 ];
 
@@ -101,12 +100,8 @@ fn touches(ev: &LoggedEvent, group: &str) -> bool {
     match ev.op.as_str() {
         "add" => true,
         "start" | "stop" | "reopen" | "accept" => group == "status",
-        // D236: `done`/`cancel` end a claim. A start that renews one writes
-        // its own `renew` event, so `start` itself does not touch the group.
         "done" | "cancel" => group == "status" || group == "claim",
         "claim" | "renew" | "release" | "takeover" => group == "claim",
-        // D215: an undone `done` or `cancel` writes the status group back like
-        // an undone `stop`; an undone `modify` writes the groups it restored.
         "undo" => match ev.payload["reverted_op"].as_str() {
             Some("stop" | "done" | "cancel" | "accept") => group == "status",
             Some("modify") => ev.payload["restored"]["fields"]
@@ -363,11 +358,6 @@ fn count<'a>(logs: &[&[&'a LoggedEvent]], running: Option<Timestamp>) -> Counted
                         t.last = None;
                     }
                 }
-                // A `done` or `cancel` closes only the interval it names: one
-                // that names none was written on a machine with no timer
-                // running (or before closes named theirs), and closing the
-                // log's open interval with it would read a length off two
-                // machines' clocks. That interval is banked instead, below.
                 if let Some(since) = named.filter(|_| closes(ev)) {
                     t.close(&ev.id, since, secs_between(since, ts));
                     if open == Some(since) {
@@ -378,8 +368,6 @@ fn count<'a>(logs: &[&[&'a LoggedEvent]], running: Option<Timestamp>) -> Counted
         }
     }
 
-    // Intervals no close ended, other than the running one: banked up to the
-    // next status event after them, unless that is a start.
     let mut banked = 0i64;
     let mut seen: HashSet<Timestamp> = HashSet::new();
     for (since, at) in opened {
@@ -391,12 +379,9 @@ fn count<'a>(logs: &[&[&'a LoggedEvent]], running: Option<Timestamp>) -> Counted
         if next.is_none_or(|e| e.op == "start" || e.op == "undo") {
             continue;
         }
-        // The span runs to the FIRST event of any kind after the start: a
-        // bound no later than the next event the start's own machine wrote.
         let Some(end) = after.first().and_then(|e| parse_ts(&e.ts)) else {
             continue;
         };
-        // Only what lies after the latest reset counts.
         let from = reset.and_then(|r| r.0).map_or(since, |r| r.max(since));
         banked = banked.saturating_add(secs_between(from, Some(end)));
     }
@@ -457,9 +442,6 @@ pub(super) fn merged_tracked(
     .into_iter()
     .flatten()
     .collect();
-    // Never below zero: a residual is time a total holds that its history
-    // does not explain, and a history can only over-explain a total when it
-    // was misread.
     let rest_t = kept.iter().map(|r| r.0).max().unwrap_or(0).max(0);
     let rest_a = kept.iter().map(|r| r.1).max().unwrap_or(0);
     let tracked = union.tracked.saturating_add(rest_t);

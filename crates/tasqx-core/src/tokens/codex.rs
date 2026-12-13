@@ -119,10 +119,6 @@ fn map_fields(u: CodexUsage) -> (u64, u64, u64) {
 /// changed total are all skipped, and a file with nothing usable returns
 /// `Ok(vec![])`.
 pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
-    // Read bytes and decode lossily: only *opening* the file is a hard error, so
-    // a stray non-UTF8 byte must not sink an otherwise-parseable file. The bad
-    // byte becomes U+FFFD, that one line fails to parse as JSON, and every other
-    // line is still processed.
     let bytes = std::fs::read(path).map_err(|e| {
         ApiError::internal(format!(
             "cannot read Codex rollout file {}: {e}",
@@ -132,16 +128,8 @@ pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
     let content = String::from_utf8_lossy(&bytes);
 
     let mut samples = Vec::new();
-    // The last kept event's cumulative totals; `None` until the first kept
-    // event, which the dedup rule always keeps.
     let mut prev_total: Option<CodexUsage> = None;
-    // The model from the most recent `turn_context` line, stamped onto every
-    // sample that follows it.
     let mut current_model: Option<String> = None;
-    // Set when a changed-total event was dropped for a bad timestamp. Its
-    // tokens fold into the next emitted sample's delta (baseline is not
-    // advanced), so that delta legitimately spans more than one request and
-    // must not be compared against a single `last_token_usage`.
     let mut dropped_pending = false;
 
     for line in content.lines() {
@@ -150,7 +138,6 @@ pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
             continue;
         }
         let Ok(value) = serde_json::from_str::<Value>(line) else {
-            // A malformed line is skipped, never fatal — later lines still parse.
             continue;
         };
 
@@ -175,31 +162,20 @@ pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
                     continue;
                 };
 
-                // THE dedup rule: keep only events whose cumulative total moved.
                 let changed = prev_total.is_none_or(|p| p.total != cumulative.total);
                 if !changed {
                     continue;
                 }
 
-                // A sample with usage but no usable timestamp is skipped, and
-                // parsing normalizes it to canonical RFC3339 so cross-tool
-                // sample timestamps compare byte-for-byte (the other parsers do
-                // the same via jiff).
                 let Some(ts) = value
                     .get("timestamp")
                     .and_then(Value::as_str)
                     .and_then(crate::util::parse_ts)
                 else {
-                    // Do not advance `prev_total`: a dropped event must not make
-                    // the next real one look unchanged. Its tokens instead fold
-                    // into the next kept sample's delta.
                     dropped_pending = true;
                     continue;
                 };
 
-                // Per-request usage: normally `last_token_usage`, but the totals
-                // are authoritative. When the verified invariant
-                // `Δtotal == last` breaks, emit the delta and trip the wire.
                 let baseline = prev_total.unwrap_or_default();
                 let delta = CodexUsage {
                     input: cumulative.input.saturating_sub(baseline.input),
@@ -209,9 +185,6 @@ pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
                 };
                 let last = info.get("last_token_usage").and_then(read_usage);
                 let usage = match last {
-                    // A pending dropped event means this delta spans more than
-                    // one request, so `delta != last` is expected, not drift:
-                    // use the authoritative delta silently.
                     _ if dropped_pending => delta,
                     Some(last) if last == delta => last,
                     Some(last) => {
@@ -224,7 +197,6 @@ pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
                         );
                         delta
                     }
-                    // No `last_token_usage` at all: fall back to the delta.
                     None => delta,
                 };
                 dropped_pending = false;
@@ -260,8 +232,6 @@ pub fn session_meta(path: &Path) -> Result<Option<CodexSessionMeta>, ApiError> {
 /// start rides beside the public struct, not on it, so that struct keeps its
 /// released shape (D235's pattern): `tasqx-core` stays semver-minor.
 fn meta_and_start(path: &Path) -> Result<Option<(CodexSessionMeta, Option<String>)>, ApiError> {
-    // See `samples_from_file`: lossy decode so a non-UTF8 byte cannot turn a
-    // best-effort read into a hard error.
     let bytes = std::fs::read(path).map_err(|e| {
         ApiError::internal(format!(
             "cannot read Codex rollout file {}: {e}",
@@ -296,7 +266,6 @@ fn meta_and_start(path: &Path) -> Result<Option<(CodexSessionMeta, Option<String
             cwd: str_field("cwd"),
             cli_version: str_field("cli_version"),
         };
-        // Some rollouts carry the start only on the outer record.
         let start = str_field("timestamp").or_else(|| {
             value
                 .get("timestamp")

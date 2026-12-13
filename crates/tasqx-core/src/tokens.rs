@@ -12,17 +12,11 @@
 //! fresh ones and every tool defines them differently (research rule #5), so
 //! a single number destroys exactly the information a cost report needs.
 
-// Per-tool transcript parsers. Keep this list alphabetical to minimize merge
-// conflicts as sibling parsers land in parallel.
 pub mod claude_code;
 pub mod codex;
 pub mod copilot;
 pub mod gemini;
 
-// Scaffolding shared by the two OTEL-record parsers (`copilot`, `gemini`):
-// the file-level lossy read and the small attribute-map lookups. The
-// envelope shapes and timestamp encodings differ enough between the two that
-// only this narrow layer, not a full parser, is shared (#736 part A).
 mod otel;
 
 use std::path::PathBuf;

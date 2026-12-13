@@ -174,13 +174,9 @@ fn fold(
         params![NodeType::Task.as_str(), kept],
     )?;
 
-    // Both copies' logs, read before the dropped copy's events move.
     let kept_log = copy_log(tx, kept, payload_events)?;
     let dropped_log = copy_log(tx, dropped, payload_events)?;
 
-    // The status group follows the latest status event in either log, D189's
-    // rule, with its tie-break; a fixed rank would let a copy that was
-    // started once stay running after a later stop on the other.
     let group = |c: &Copy| {
         [
             json!(c.status),
@@ -217,11 +213,6 @@ fn fold(
     changed |= (&status, &completed, &active_since, &delivered)
         != (&k.status, &k.completed, &k.active_since, &k.delivered);
 
-    // Time, D189's way: both copies are one task, so their two logs are its
-    // history. The total is what the union of the logs counts plus the
-    // larger unexplained residual, a symmetric function of the two copies,
-    // and an event arriving twice (the other store folded first) is one
-    // event, so nothing is counted twice and later work on either copy is.
     let running = |c: &Copy| {
         (c.status == "active")
             .then(|| c.active_since.as_deref().and_then(parse_ts))
@@ -251,8 +242,6 @@ fn fold(
         params![kept, dropped],
     )?;
     tx.execute("DELETE FROM tasks WHERE id = ?1", params![dropped])?;
-    // `rev` moves when the survivor did, so an export taken before the fold
-    // is stale to the #177 guard; `modified` stays, since nobody edited it.
     tx.execute(
         "UPDATE tasks SET status = ?1, completed = ?2, active_since = ?3, \
          delivered_annotation_id = ?4, tracked_seconds = ?5, \

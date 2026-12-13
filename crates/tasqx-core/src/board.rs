@@ -75,12 +75,10 @@ pub const WRITE_METHODS: &[(&str, &[&str])] = &[
     ("task.cancel", &["ref", "expected_rev"]),
     ("task.reopen", &["ref", "expected_rev"]),
     ("task.modify", &["ref", "expected_rev", "set"]),
-    // The card panel (#639): one check, one note, one edge, one dated field.
     ("check.set", &["ref", "expected_rev", "check_id", "state"]),
     ("annotation.add", &["ref", "expected_rev", "body"]),
     ("dependency.add", &["ref", "expected_rev", "depends_on"]),
     ("dependency.remove", &["ref", "expected_rev", "depends_on"]),
-    // Undo: the core refuses unless the newest event is this task's, at this rev.
     ("event.revert", &["ref", "expected_rev"]),
 ];
 
@@ -143,7 +141,6 @@ struct Hub {
 impl Hub {
     fn broadcast(&self, frame: &str) {
         let mut subs = self.subscribers.lock().unwrap_or_else(|p| p.into_inner());
-        // A full or closed channel is a stream that fell behind or left.
         subs.retain(|s| s.try_send(frame.to_string()).is_ok());
     }
 
@@ -235,10 +232,6 @@ impl Board {
     /// Accept until the shutdown flag given to [`Board::bind`] is set. Blocks.
     /// A thread follows the daemon's pushes; each connection gets its own.
     pub fn serve(self) {
-        // ponytail: the pump and any open stream are detached and notice
-        // shutdown on their next wake; the process exits right after, so a
-        // join would only slow Ctrl-C. Join them if board ever embeds in a
-        // long-lived process.
         let shared = self.shared.clone();
         let shutdown = shared.shutdown.clone();
         {
@@ -410,12 +403,9 @@ fn handle(stream: TcpStream, shared: &Shared) {
         Err(HttpError::Io) => return,
     };
 
-    // DNS rebinding: the page reaches this socket under its own hostname.
     if !req.header("host").is_some_and(|h| host_ok(h, shared.port)) {
         return respond(&stream, shared, 403, "text/plain", b"forbidden host");
     }
-    // CSRF: a browser names the page that sent it. Absent is a non-browser
-    // client (the token still gates it); present must be this origin.
     if req
         .header("origin")
         .is_some_and(|o| !origin_ok(o, shared.port))
@@ -425,7 +415,6 @@ fn handle(stream: TcpStream, shared: &Shared) {
 
     let (path, query) = req.path.split_once('?').unwrap_or((&req.path, ""));
 
-    // The one unauthenticated door: trade the token for a cookie.
     if path == "/" && req.method == "GET" {
         if let Some(t) = query_token(query) {
             if same_secret(t, &shared.opts.token) {
@@ -528,8 +517,6 @@ fn api(stream: &TcpStream, shared: &Shared, req: &HttpRequest) {
                 &format!("this board is read-only (--scope read): `{method}` is refused"),
             );
         }
-        // A write needs the page's own Origin (checked equal above): absent is
-        // not this page in a browser, and a write is no place to guess.
         Some(_) if req.header("origin").is_none() => {
             return refuse(
                 403,
@@ -592,7 +579,6 @@ fn write_params_ok(params: &Value, allowed: &[&str]) -> Result<(), String> {
 /// or the board stops.
 fn stream_events(mut stream: TcpStream, shared: &Shared) {
     let (tx, rx) = mpsc::sync_channel::<String>(STREAM_BACKLOG);
-    // Subscribe before reading `online`, so a flip in between is not missed.
     shared
         .hub
         .subscribers
@@ -612,7 +598,6 @@ fn stream_events(mut stream: TcpStream, shared: &Shared) {
     if stream.write_all(first.as_bytes()).is_err() || stream.flush().is_err() {
         return;
     }
-    // A stream is long-lived: the request deadline no longer applies.
     let mut quiet = Duration::ZERO;
     while !shared.shutdown.load(Ordering::Relaxed) {
         let out = match rx.recv_timeout(STREAM_TICK) {
@@ -628,7 +613,6 @@ fn stream_events(mut stream: TcpStream, shared: &Shared) {
                 quiet = Duration::ZERO;
                 ": keepalive\n\n".to_string()
             }
-            // Dropped by `broadcast` for falling behind: the page reconnects.
             Err(RecvTimeoutError::Disconnected) => return,
         };
         if stream.write_all(out.as_bytes()).is_err() || stream.flush().is_err() {

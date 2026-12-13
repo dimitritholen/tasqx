@@ -166,8 +166,6 @@ fn upsert_ref(
         )?;
         return Ok(Upsert::Wrote);
     };
-    // An event reported now wins a tie with the stamp it follows; an import
-    // of the same row twice does not.
     let later = match ties_win {
         true => parse_ts(at) >= parse_ts(&held_at),
         false => parse_ts(at) > parse_ts(&held_at),
@@ -268,8 +266,6 @@ pub(super) fn import_refs(
             },
         )? == Upsert::Wrote;
         if wrote {
-            // The row's first sighting keeps its own `created`, compared as
-            // instants: `…:10Z` and `…:10.5Z` order wrongly as text.
             let held: String = tx.query_row(
                 "SELECT created FROM task_git_refs WHERE task_id = ?1 AND kind = ?2 AND ref = ?3",
                 params![id, kind, r],
@@ -313,8 +309,6 @@ enum Then {
 }
 
 impl Engine {
-    // ---- git.event -------------------------------------------------------------
-
     /// `git.event` — record a branch's PR event on its task and move the task
     /// (D239). Params: `event` (`opened`|`merged`|`closed`), `branch`, `pr?`
     /// (the PR URL), `sha?` (the merge commit), `task?` (a ref overriding the
@@ -339,7 +333,6 @@ impl Engine {
                 GIT_EVENTS.join("|")
             )));
         }
-        // One spelling per branch, PR and commit, however it was pasted.
         let raw = req_str(p, "branch")?;
         let branch = raw.trim();
         let branch = branch
@@ -375,12 +368,10 @@ impl Engine {
         if let (Some(s), "merged") = (&sha, kind.as_str()) {
             rows.push(("commit", s.clone()));
         }
-        // The ref whose state the event is about; the facts live on the branch.
         let anchor = match &pr {
             Some(url) => ("pr", url.clone()),
             None => ("branch", branch.clone()),
         };
-        // Which PR the facts are about: its URL, else the merge, else the branch.
         let key = pr
             .clone()
             .or_else(|| sha.clone())
@@ -391,9 +382,6 @@ impl Engine {
             None => format!("Merged {label}"),
         };
 
-        // One IMMEDIATE transaction: the refs, the facts read under the write
-        // lock, the decision and the note it writes. A second report for the
-        // branch waits here and sees the first one's facts.
         let tx = self.begin_mutation()?;
         let task = self.resolve_ref_value_on(&tx, &target)?;
         let status = task.status;
@@ -424,8 +412,6 @@ impl Engine {
         let mut note: Option<(String, String)> = None;
         let mut then = Then::Nothing;
         let mut transition: Option<&str> = None;
-        // A note is due when the fact it states is not the one last noted;
-        // it reads and moves the CURRENT facts, never a copy taken earlier.
         fn due(facts: &mut Facts, fact: String, body: String) -> Option<(String, String)> {
             if facts.note.as_deref() == Some(fact.as_str()) {
                 return None;
@@ -442,7 +428,6 @@ impl Engine {
                     reason = Some(format!("{label} already started this task once"));
                 }
                 "opened" if matches!(status, Status::Pending | Status::Active) => {
-                    // Recorded for an active task too: the user's later stop stands.
                     facts.started.push(label.clone());
                     if status == Status::Pending {
                         then = Then::Start;
@@ -514,8 +499,6 @@ impl Engine {
             self.store_facts(&tx, &task.id, &branch, &facts, &ts)?;
         }
         if wrote || facts_moved || note.is_some() {
-            // One rev bump and one event per commit: the note's own (which
-            // bumps the rev), else the bookkeeping one.
             match &note {
                 Some((id, body)) => super::write_note(&tx, &task, id, body, &ts)?,
                 None => {
@@ -546,8 +529,6 @@ impl Engine {
             transition = Some("annotated");
         }
 
-        // D236: a git event acts for the task's live claim holder, else as
-        // the shell, so the claim's own guards pass and `done` ends it.
         let holder = self.live_claim_holder(&task.id)?;
         let r = json!(task.id);
         match then {
@@ -577,7 +558,6 @@ impl Engine {
                         transition = Some("completed");
                         note_text = Some(merged.clone());
                     }
-                    // Changed between the decision and the completion.
                     MergeDone::NotOpen(st) => {
                         reason = Some(format!("the task is {} now", st.as_str()));
                     }
@@ -600,7 +580,6 @@ impl Engine {
             "status": status_now,
             "transition": transition,
             "note": note_text,
-            // Whenever there is one, changed or not.
             "reason": reason.or_else(|| (!changed).then(|| "already recorded".to_string())),
         }))
     }

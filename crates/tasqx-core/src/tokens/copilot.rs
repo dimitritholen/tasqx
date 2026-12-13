@@ -80,21 +80,6 @@ fn roots_from(home: Option<&Path>, exporter_path: Option<&str>) -> Vec<PathBuf> 
 pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
     let content = otel::read_lossy(path, "Copilot otel")?;
 
-    // Copilot re-emits one model response under several record shapes (a chat
-    // span, an inference-details log, an agent-turn log) and the copies expose
-    // DIFFERENT subsets of the usage breakdown — e.g. a lean span with no cache
-    // fields written before a detailed log that carries the cache_read /
-    // cache_creation split. Collapsing to the first-seen copy would silently
-    // drop that detail and misattribute fresh vs. cached input. Instead we
-    // accumulate the RAW counts per `gen_ai.response.id`, keeping the largest
-    // value seen for each field, and derive fresh input once at the end. That
-    // makes the COUNTS order-independent — whichever copy arrives first, the
-    // merged totals are the same — and still counts each response exactly once.
-    // `ts` and `model` are not merged that way: `merge_max` leaves `ts` at the
-    // first copy that carried a usable instant and fills `model` only while it
-    // is still unknown, so for those two the file order decides. That is the
-    // tolerable half, because the copies describe one and the same response —
-    // the choice can move a timestamp, never a token count.
     let mut accs: Vec<ResponseAcc> = Vec::new();
     let mut slot_by_response: std::collections::HashMap<String, usize> =
         std::collections::HashMap::new();
@@ -105,10 +90,10 @@ pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
             continue;
         }
         let Ok(record) = serde_json::from_str::<Value>(line) else {
-            continue; // malformed JSON: skip this line, never fail the file
+            continue;
         };
         let Some(attributes) = record.get("attributes").and_then(Value::as_object) else {
-            continue; // not a usage-bearing OTEL record
+            continue;
         };
 
         let cache_read = attr_number(attributes, "gen_ai.usage.cache_read.input_tokens");
@@ -116,11 +101,9 @@ pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
         let raw_input = attr_number(attributes, "gen_ai.usage.input_tokens");
         let output = attr_number(attributes, "gen_ai.usage.output_tokens");
         if raw_input == 0 && output == 0 && cache_read == 0 && cache_creation == 0 {
-            continue; // no token usage on this record
+            continue;
         }
 
-        // Skip before touching the dedup map so a later, timestamped copy of the
-        // same response can still win if this one lacks a usable timestamp.
         let Some(ts) = resolve_timestamp(&record) else {
             continue;
         };
@@ -136,15 +119,12 @@ pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
 
         match attr_string(attributes, "gen_ai.response.id") {
             Some(id) => match slot_by_response.get(&id) {
-                // Same model response under another record shape: merge, keeping
-                // the richest value for each field so no breakdown is lost.
                 Some(&idx) => accs[idx].merge_max(incoming),
                 None => {
                     slot_by_response.insert(id, accs.len());
                     accs.push(incoming);
                 }
             },
-            // No response id to dedupe on: keep every such record on its own.
             None => accs.push(incoming),
         }
     }
@@ -212,8 +192,6 @@ fn exporter_override_dir(raw: &str) -> Option<PathBuf> {
     if trimmed.is_empty() {
         return None;
     }
-    // A bare filename (`export.jsonl`) has an empty parent; its directory is the
-    // current one, so map that to `.` rather than injecting an empty path.
     Path::new(trimmed).parent().map(|p| {
         if p.as_os_str().is_empty() {
             PathBuf::from(".")
@@ -227,13 +205,11 @@ fn exporter_override_dir(raw: &str) -> Option<PathBuf> {
 /// yields a usable instant. Priority follows the exporter's own field order:
 /// span end/start times, high-resolution `hrTime` arrays, then epoch scalars.
 fn resolve_timestamp(record: &Value) -> Option<String> {
-    // JS OTEL SDK `[seconds, nanos]` arrays.
     for key in ["endTime", "startTime", "hrTime", "_hrTime", "time"] {
         if let Some(millis) = record.get(key).and_then(hrtime_to_millis) {
             return millis_to_rfc3339(millis);
         }
     }
-    // RFC3339 strings (already an instant): normalize to UTC `Z`.
     for key in ["time", "timestamp", "observedTimestamp"] {
         if let Some(text) = record.get(key).and_then(Value::as_str) {
             if let Some(ts) = normalize_rfc3339(text) {
@@ -241,7 +217,6 @@ fn resolve_timestamp(record: &Value) -> Option<String> {
             }
         }
     }
-    // Epoch scalars in unknown units, plus explicit nanos.
     for key in ["timestamp", "observedTimestamp"] {
         if let Some(millis) = record.get(key).and_then(scalar_epoch_to_millis) {
             return millis_to_rfc3339(millis);

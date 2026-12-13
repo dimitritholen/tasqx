@@ -142,8 +142,6 @@ fn task_effects(ev: &LoggedEvent, by_id: &HashMap<&str, &LoggedEvent>) -> Vec<(S
         "tag.remove" => strings(&p["tags"]).map(|t| (tag_key(t), true)).collect(),
         "check.add" | "check.set" => id(check_key, "id").map(|k| (k, false)).collect(),
         "check.remove" => id(check_key, "id").map(|k| (k, true)).collect(),
-        // Final: no write to an annotation is ever counted against its
-        // removal (module docs).
         "annotation.remove" => id(annotation_key, "id").map(|k| (k, true)).collect(),
         "dependency.add" => id(dependency_key, "depends_on")
             .map(|k| (k, false))
@@ -151,8 +149,6 @@ fn task_effects(ev: &LoggedEvent, by_id: &HashMap<&str, &LoggedEvent>) -> Vec<(S
         "dependency.remove" => id(dependency_key, "depends_on")
             .map(|k| (k, true))
             .collect(),
-        // An undone removal puts back what the removal named: a write, at
-        // the undo's own place in the order.
         "undo" => match p["reverted_op"].as_str() {
             Some("tag.remove" | "dependency.remove") => p["reverted"]
                 .as_str()
@@ -162,7 +158,6 @@ fn task_effects(ev: &LoggedEvent, by_id: &HashMap<&str, &LoggedEvent>) -> Vec<(S
                 .into_iter()
                 .map(|(k, _)| (k, false))
                 .collect(),
-            // D215: an undone `tag.add` takes off the tags it attached.
             Some("tag.add") => strings(&p["restored"]["removed"])
                 .map(|t| (tag_key(t), true))
                 .collect(),

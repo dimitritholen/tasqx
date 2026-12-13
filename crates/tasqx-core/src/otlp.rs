@@ -126,8 +126,6 @@ pub struct OtlpSample {
     pub sample: UsageSample,
 }
 
-// ---- receiver thread --------------------------------------------------------
-
 /// Bind `127.0.0.1:<port>` and serve OTLP/HTTP until `shutdown` is set. Spawned
 /// by `daemon::serve_with_options` only when `[otlp] enabled` (opt-in, off by
 /// default). Blocking; runs on its own supervised thread.
@@ -180,13 +178,6 @@ fn accept_loop(
     while !shutdown.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((stream, _addr)) => {
-                // Stamped on ACCEPT rather than after a successful parse: a
-                // peer that connects and then dribbles a 1 MiB body is using
-                // the receiver for as long as it takes, and a daemon that
-                // walked out on it mid-export would drop the export with no
-                // error anywhere. The stamp is what D5 reads, so the cheap
-                // failure direction — call a malformed request "activity" —
-                // is the one that keeps a running daemon running.
                 *activity.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
                 if let Some(permit) = admission.try_acquire() {
                     let engine = engine.clone();
@@ -200,9 +191,7 @@ fn accept_loop(
                     write_response(&stream, 503, &[], b"too many connections");
                 }
             }
-            // No pending connection: sleep one step and re-check shutdown.
             Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(ACCEPT_STEP),
-            // A transient accept error must not spin the thread hot; step and retry.
             Err(_) => thread::sleep(ACCEPT_STEP),
         }
     }
@@ -213,11 +202,6 @@ fn accept_loop(
 fn handle_connection(stream: TcpStream, engine: &Arc<Mutex<Engine>>) {
     prepare_stream(&stream);
 
-    // `&TcpStream` implements both Read and Write, so the reader borrows the
-    // stream immutably and the response write below takes a second shared borrow.
-    // The read side is wrapped in a `DeadlineReader` so the whole request is
-    // bounded in wall-clock time (defeating a slow-drip peer the per-read
-    // `IO_TIMEOUT` alone cannot catch).
     let (status, body) = {
         let mut reader = io::BufReader::new(DeadlineReader::new(&stream, REQUEST_DEADLINE));
         match read_http_request(&mut reader, MAX_BODY_BYTES, &["POST"]) {
@@ -225,7 +209,6 @@ fn handle_connection(stream: TcpStream, engine: &Arc<Mutex<Engine>>) {
             Err(HttpError::MethodNotAllowed) => (405, "method not allowed".to_string()),
             Err(HttpError::PayloadTooLarge) => (413, "payload too large".to_string()),
             Err(HttpError::BadRequest) => (400, "bad request".to_string()),
-            // The peer closed or timed out mid-request: nothing to answer.
             Err(HttpError::Io) => return,
         }
     };
@@ -241,19 +224,10 @@ fn handle_connection(stream: TcpStream, engine: &Arc<Mutex<Engine>>) {
 /// [`read_http_request`]). `/v1/logs` and `/v1/metrics` are accepted; only logs
 /// are parsed (see module docs). Any other path is `404`.
 fn dispatch(req: &HttpRequest, engine: &Arc<Mutex<Engine>>) -> (u16, String) {
-    // Strip a query string; OTLP exporters do not use one, but be lenient.
     let path = req.path.split(['?', '#']).next().unwrap_or(&req.path);
     if path != "/v1/logs" && path != "/v1/metrics" {
         return (404, "not found".to_string());
     }
-    // #236.6: `http/protobuf` is OTel's default protocol — what an exporter
-    // sends if it follows generic OpenTelemetry docs rather than tasqx's own
-    // (which says JSON). This receiver is JSON-only and always was; a body
-    // declared `application/x-protobuf` can never parse as JSON, so today
-    // that already 400s — this only replaces the bare "invalid json" with the
-    // one diagnostic that actually gets a misconfigured exporter fixed. Any
-    // OTHER declared content type (including none) is unchanged: version
-    // tolerance for the JSON shape itself is still the prime directive.
     if req.content_type.as_deref() == Some("application/x-protobuf") {
         log_rejected_content_type_once("application/x-protobuf");
         return (
@@ -263,9 +237,6 @@ fn dispatch(req: &HttpRequest, engine: &Arc<Mutex<Engine>>) -> (u16, String) {
                 .to_string(),
         );
     }
-    // A body that is not valid JSON is a genuine client error: 400. A body that
-    // is valid JSON but an unknown shape yields zero samples and still succeeds
-    // (version tolerance) — an old/new tool schema must not read as a failure.
     let Ok(root) = serde_json::from_slice::<Value>(&req.body) else {
         return (400, "invalid json".to_string());
     };
@@ -273,18 +244,9 @@ fn dispatch(req: &HttpRequest, engine: &Arc<Mutex<Engine>>) -> (u16, String) {
     if !outcome.samples.is_empty() {
         let guard = engine.lock().unwrap_or_else(|p| p.into_inner());
         if let Err(e) = guard.otlp_ingest(&outcome.samples) {
-            // A store fault here must not fail the export (the exporter would
-            // retry the same batch forever); log and still answer 200.
             eprintln!("tasqx daemon: OTLP ingest failed: {}", e.message);
         }
     }
-    // #222: a record recognized as coming from a known tool but missing a
-    // usable timestamp or any token counts used to vanish behind an unqualified
-    // `{"partialSuccess":{}}` — the same body a fully healthy export gets. Per
-    // the OTLP/HTTP partial-success contract, a dropped record is named in
-    // `rejectedLogRecords` (plus a human-readable `errorMessage`), which is
-    // what an exporter's own diagnostics read; an unrecognized tool namespace
-    // is version tolerance (module docs) and is deliberately NOT counted here.
     if outcome.rejected == 0 {
         (200, PARTIAL_SUCCESS.to_string())
     } else {
@@ -330,8 +292,6 @@ fn log_rejected_content_type_once(content_type: &str) {
         );
     }
 }
-
-// ---- OTLP/HTTP JSON -> UsageSample (pure, per-tool) -------------------------
 
 /// The tool label stored for an OTLP export, keyed off the namespace prefix of
 /// the event name (`claude_code…`, `gemini_cli…`, `codex…`, which
@@ -410,8 +370,6 @@ enum RecordOutcome {
 fn sample_from_record(record: &Value) -> RecordOutcome {
     let attrs = record.get("attributes").and_then(Value::as_array);
 
-    // The event name lives in the record body for Claude Code / Codex, and in an
-    // `event.name` attribute for Gemini CLI — accept either.
     let Some(event) = record
         .get("body")
         .and_then(|b| b.get("stringValue"))
@@ -420,19 +378,12 @@ fn sample_from_record(record: &Value) -> RecordOutcome {
         .map(str::to_string)
         .or_else(|| attr_str(attrs, "event.name"))
     else {
-        // No event name at all: there is no namespace to recognize, so this is
-        // an unrecognizable shape rather than a known tool's malformed record.
         return RecordOutcome::UnrecognizedTool;
     };
     let Some(tool) = tool_of(&event) else {
         return RecordOutcome::UnrecognizedTool;
     };
 
-    // From here the tool is known, so anything that stops this record from
-    // becoming a sample is a reportable rejection, not silent tolerance.
-
-    // Timestamp: nanoseconds since the epoch, as a JSON string or number. Fall
-    // back to the observed time. A record with no usable time is unbucketable.
     let Some(ts) = read_unix_nanos(record, "timeUnixNano")
         .or_else(|| read_unix_nanos(record, "observedTimeUnixNano"))
         .and_then(nanos_to_rfc3339)
@@ -442,9 +393,6 @@ fn sample_from_record(record: &Value) -> RecordOutcome {
 
     let (input, output, cache_read, cache_creation) = match tool {
         "codex" => {
-            // Codex: `cached_input_tokens` is a *subset* of `input_tokens`, and
-            // there is no cache-creation concept — mirror the file parser so the
-            // four-field schema stays comparable across tools.
             let raw_input = attr_u64(attrs, "input_tokens");
             let cached = attr_u64(attrs, "cached_input_tokens");
             (
@@ -455,8 +403,6 @@ fn sample_from_record(record: &Value) -> RecordOutcome {
             )
         }
         "gemini-cli" => {
-            // Gemini: thought tokens are billed as output; cached taken as-is
-            // (not subtracted); no cache-creation counter. Mirrors the file parser.
             let output = attr_u64(attrs, "output_token_count")
                 .saturating_add(attr_u64(attrs, "thoughts_token_count"));
             (
@@ -466,21 +412,14 @@ fn sample_from_record(record: &Value) -> RecordOutcome {
                 0,
             )
         }
-        _ => {
-            // Claude Code: four disjoint counters, taken as-is (its cache fields
-            // are separate from input, exactly like its transcript usage block).
-            (
-                attr_u64(attrs, "input_tokens"),
-                attr_u64(attrs, "output_tokens"),
-                attr_u64(attrs, "cache_read_tokens"),
-                attr_u64(attrs, "cache_creation_tokens"),
-            )
-        }
+        _ => (
+            attr_u64(attrs, "input_tokens"),
+            attr_u64(attrs, "output_tokens"),
+            attr_u64(attrs, "cache_read_tokens"),
+            attr_u64(attrs, "cache_creation_tokens"),
+        ),
     };
 
-    // A record with no tokens at all is a known tool's export that carried no
-    // usage attributes (#222's exact repro) — a genuine drop, not noise from
-    // an unrecognized shape, so it is rejected rather than silently skipped.
     if input == 0 && output == 0 && cache_read == 0 && cache_creation == 0 {
         return RecordOutcome::Rejected;
     }

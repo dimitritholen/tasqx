@@ -40,9 +40,6 @@ use crate::tokens::{env_path, home_dir, UsageSample};
 /// error (it names the path); every per-line problem is skipped, so a file with
 /// no usable samples returns `Ok(vec![])`.
 pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
-    // Read bytes and decode lossily: only *opening* the file is a hard error, so
-    // a stray non-UTF8 byte must not sink an otherwise-parseable file. The bad
-    // byte becomes U+FFFD and only that line fails to parse; the rest survive.
     let bytes = std::fs::read(path).map_err(|e| {
         ApiError::internal(format!(
             "failed to read Claude Code transcript {}: {e}",
@@ -67,7 +64,6 @@ pub fn session_matches(path: &Path, session_id: &str) -> bool {
     if path.file_stem().and_then(|s| s.to_str()) == Some(session_id) {
         return true;
     }
-    // The file may have been renamed; fall back to the id stamped on each line.
     let Ok(bytes) = std::fs::read(path) else {
         return false;
     };
@@ -168,9 +164,6 @@ fn line_targets_task(
     start: Timestamp,
     end: Timestamp,
 ) -> bool {
-    // Every call this can match names `tasqx` (the MCP tool or the Bash
-    // command), so a substring test skips the JSON parse for nearly every
-    // line of a multi-megabyte transcript, on every attribution retry.
     if !line.contains("tasqx") {
         return false;
     }
@@ -327,14 +320,7 @@ struct Usage {
 
 fn parse_samples(content: &str) -> Vec<UsageSample> {
     let mut samples: Vec<UsageSample> = Vec::new();
-    // Primary dedupe key: (message id, requestId). A line with no requestId
-    // keys on the message id alone (both share the constant `None` second
-    // component), which is today's plain per-message dedupe. The value at a
-    // slot is overwritten by later occurrences so the LAST wins.
     let mut slot_by_key: HashMap<(String, Option<String>), usize> = HashMap::new();
-    // ccusage's fallback: a sidechain replay reuses one message id under a NEW
-    // requestId but the SAME timestamp, and that pair is also one duplicate
-    // even when the primary key above misses.
     let mut slot_by_id_ts: HashMap<(String, String), usize> = HashMap::new();
 
     for line in content.lines() {
@@ -342,19 +328,15 @@ fn parse_samples(content: &str) -> Vec<UsageSample> {
         if line.is_empty() {
             continue;
         }
-        // A malformed line is skipped, never an error for the whole file.
         let Ok(parsed) = serde_json::from_str::<Line>(line) else {
             continue;
         };
         let Some(message) = parsed.message else {
             continue;
         };
-        // Fully absent usage block => no sample (user/tool lines land here).
         let Some(usage) = message.usage else {
             continue;
         };
-        // A sample with usage but no usable timestamp is skipped. `jiff` both
-        // validates the value is a real instant and normalizes it to RFC3339.
         let Some(ts) = parsed
             .timestamp
             .and_then(|raw| raw.parse::<Timestamp>().ok())
@@ -364,8 +346,6 @@ fn parse_samples(content: &str) -> Vec<UsageSample> {
         };
 
         let sample = UsageSample {
-            // The message id doubles as the sample's cross-tick identity: the
-            // stamp of a streamed message can move between reads, the id cannot.
             id: message.id.clone(),
             ts: ts.clone(),
             model: message.model,
@@ -394,12 +374,9 @@ fn parse_samples(content: &str) -> Vec<UsageSample> {
                         idx
                     }
                 };
-                // Register the slot under both keys so a later line matching
-                // EITHER the requestId or the timestamp finds it.
                 slot_by_key.insert(primary, idx);
                 slot_by_id_ts.insert(fallback, idx);
             }
-            // No id to dedupe on: keep every such sample as its own reading.
             None => samples.push(sample),
         }
     }

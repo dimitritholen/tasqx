@@ -162,7 +162,6 @@ fn read_tail(r: &mut impl Read, keep: usize) -> String {
             Ok(0) | Err(_) => break,
             Ok(n) => {
                 buf.extend_from_slice(&chunk[..n]);
-                // Trim in batches so a chatty child costs amortised O(1).
                 if buf.len() > 2 * keep {
                     buf.drain(..buf.len() - keep);
                 }
@@ -202,9 +201,6 @@ pub fn run(cmd: &mut Command, stdin: &[u8], limits: &Limits) -> Result<Output, E
         })?;
     let started = Instant::now();
 
-    // Stdin on its own thread: a child that answers before reading all of it
-    // (or never reads it) must not deadlock us. A broken pipe is the child's
-    // business and shows up in its exit status or reply.
     let mut child_in = child.stdin.take().expect("stdin was piped");
     let input = stdin.to_vec();
     std::thread::spawn(move || {
@@ -218,7 +214,6 @@ pub fn run(cmd: &mut Command, stdin: &[u8], limits: &Limits) -> Result<Output, E
     let flag = Arc::clone(&overflow);
     std::thread::spawn(move || {
         let mut buf = Vec::new();
-        // One byte past the cap is enough to know it was crossed.
         let r = (&mut child_out).take(max as u64 + 1).read_to_end(&mut buf);
         if buf.len() > max {
             flag.store(true, Ordering::SeqCst);
@@ -273,7 +268,6 @@ pub fn run(cmd: &mut Command, stdin: &[u8], limits: &Limits) -> Result<Output, E
         }
         Ok(Ok(buf)) => buf,
         Ok(Err(source)) => return Err(ExecError::Wait { program, source }),
-        // Exited, but something it started still holds the pipe open.
         Err(_) => {
             return Err(ExecError::Wait {
                 program,

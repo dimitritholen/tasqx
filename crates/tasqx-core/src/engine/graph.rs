@@ -306,8 +306,6 @@ impl GraphFilters {
         {
             return false;
         }
-        // A node with no date at all — a project — is outside the window's
-        // subject rather than outside the window.
         if let Some(at) = n.modified.as_deref().and_then(parse_ts) {
             if self.after.is_some_and(|a| at < a) || self.before.is_some_and(|b| at > b) {
                 return false;
@@ -325,8 +323,6 @@ impl GraphFilters {
 }
 
 impl Engine {
-    // ---- node references -----------------------------------------------------
-
     /// Resolve one node reference against `conn`'s view of the store.
     ///
     /// Takes `&Connection` so a mutation can pass its IMMEDIATE transaction and
@@ -372,10 +368,6 @@ impl Engine {
             return self.resolve_node_of(conn, ty, rest, s);
         }
         if Uuid::parse_str(s).is_ok() {
-            // A bare uuid says nothing about which table it came from, so the
-            // store is asked. The order is NodeType::ALL's, and it is not a
-            // tie-break rule dressed up as a lookup: a v4/v7 collision across
-            // two of these tables is not a case anybody has to arbitrate.
             for ty in NodeType::ALL {
                 if node_exists(conn, ty, s)? {
                     return Ok((ty, s.to_string()));
@@ -412,9 +404,6 @@ impl Engine {
             )
         };
         match ty {
-            // `task:42` as well as `task:<uuid>`: the prefix says which kind of
-            // node, not which spelling, and refusing the short id here while
-            // accepting a bare `42` would be a distinction nobody can predict.
             NodeType::Task => match rest.parse::<i64>() {
                 Ok(n) => Ok((NodeType::Task, self.task_by_short_on(conn, n)?.id)),
                 Err(_) => {
@@ -422,10 +411,6 @@ impl Engine {
                     Ok((NodeType::Task, self.task_by_id_on(conn, rest)?.id))
                 }
             },
-            // A project is the one node with a human name of its own, and that
-            // name is what every task stores, so `project:work` has to work.
-            // The uuid is tried first: a project NAMED like a uuid would
-            // otherwise shadow the row with that id.
             NodeType::Project => {
                 if Uuid::parse_str(rest).is_ok() && node_exists(conn, ty, rest)? {
                     return Ok((ty, rest.to_string()));
@@ -448,8 +433,6 @@ impl Engine {
             }
         }
     }
-
-    // ---- link.add ------------------------------------------------------------
 
     /// `link.add` — record an explicit edge between two nodes (D160). Params:
     /// `from`, `to` (node references), `relation`, `metadata?`, `expected_rev?`.
@@ -483,9 +466,6 @@ impl Engine {
                 LINK_RELATIONS.join(", ")
             )));
         }
-        // The caller's own JSON, stored verbatim and never interpreted. A
-        // non-object is refused rather than wrapped: the column's type must not
-        // depend on who wrote the row.
         let metadata = match p.get("metadata") {
             None | Some(Value::Null) => None,
             Some(v) if v.is_object() => Some(v.clone()),
@@ -513,10 +493,6 @@ impl Engine {
             check_node_rev(&tx, &from, expected)?;
         }
 
-        // The existence check and the INSERT share the write lock, so a
-        // concurrent `link.add` of the same edge serializes against us and this
-        // can neither report `created: true` for a row somebody else wrote nor
-        // trip the UNIQUE constraint.
         let existing: Option<Value> = tx
             .query_row(
                 &format!(
@@ -543,15 +519,10 @@ impl Engine {
             "to": node_id(&to),
             "relation": relation,
             "metadata": metadata.unwrap_or(Value::Null),
-            // `created_at` and not `created`: this response already answers
-            // "did this call create it?" as a boolean, and one object cannot
-            // carry two keys of the same name meaning different things.
             "created_at": ts,
             "created": true,
         }))
     }
-
-    // ---- link.remove ---------------------------------------------------------
 
     /// `link.remove` — delete one link by its own id. Params: `id`.
     ///
@@ -601,8 +572,6 @@ impl Engine {
         Ok(json!({ "id": id, "removed": true }))
     }
 
-    // ---- link.list -----------------------------------------------------------
-
     /// `link.list` — the links a node carries, newest first. Params: `ref?`
     /// (a node reference), `relation?`, `limit?`, `offset?`.
     ///
@@ -635,15 +604,9 @@ impl Engine {
                 i64::MAX
             ))
         })?;
-        // Clamped rather than refused, exactly as `task.list` clamps its own
-        // page: an oversized `limit` is a caller asking for everything, and the
-        // useful answer to that is the biggest page this method will serve.
         let limit = opt_u64(p, "limit")?
             .unwrap_or(LINK_LIST_LIMIT)
             .min(LINK_LIST_MAX) as i64;
-        // Resolved against the live store, so `link.list {ref: 9999}` is a
-        // `not_found` rather than an empty page — D27's collapse, where a typo
-        // and a genuinely empty neighbourhood read identically.
         let node = match p.get("ref").filter(|v| !v.is_null()) {
             Some(r) => Some(self.parse_node_ref_on(&self.conn, r)?),
             None => None,
@@ -704,8 +667,6 @@ impl Engine {
             "links": links,
         }))
     }
-
-    // ---- graph.query ---------------------------------------------------------
 
     /// `graph.query` — one bounded, deterministically ordered projection of the
     /// knowledge graph around `root` (D160). Params: `root`, `depth?`,
@@ -773,9 +734,6 @@ impl Engine {
                 (&filters, include_inferred, max_nodes, max_edges),
             ));
         }
-        // Resolved last of the parameters, so a malformed `depth` is answered
-        // without a store read, and first of the work, so a missing root is
-        // `not_found` before anything is walked.
         if !has_root {
             return Err(ApiError::bad_request(format!(
                 "missing required field: root (or `select`, one of {})",
@@ -791,14 +749,10 @@ impl Engine {
             .ok_or_else(|| ApiError::internal(format!("{} resolved to no row", node_id(&root))))?;
         let mut seen: HashSet<Node> = HashSet::new();
         seen.insert(root.clone());
-        // Keyed by edge id so the same dependency, found once from each end,
-        // is one edge rather than two.
         let mut edges: HashMap<String, GraphEdge> = HashMap::new();
         let mut omitted_nodes = 0usize;
 
         for hop in 0..depth {
-            // Cloned rather than borrowed: the loop pushes the level it is
-            // discovering onto the same vector it is reading the frontier from.
             let frontier: Vec<GraphNode> =
                 kept.iter().filter(|n| n.depth == hop).cloned().collect();
             if frontier.is_empty() {
@@ -812,9 +766,6 @@ impl Engine {
                 .into_iter()
                 .filter(|n| seen.insert(n.clone()))
                 .collect();
-            // (type, id) here and (depth, type, id) overall: every node of this
-            // level shares one depth, so sorting the level is sorting the whole
-            // list, and the cap below can therefore be a prefix rule.
             fresh.sort();
             for node in self.load_graph_nodes(&fresh, hop + 1)? {
                 if !filters.keeps(&node) {
@@ -827,13 +778,6 @@ impl Engine {
             }
         }
 
-        // The last level is kept but its own hop never runs, so an edge
-        // between two of ITS members — both already in `seen` — was never
-        // crossed by the loop above: the walk's boundary is a node cut, not
-        // an edge cut, and a leaf that is not expanded still has edges to its
-        // siblings. One more pass over that level finds them; anything it
-        // would reach that is not already in `seen` is a new node the walk
-        // chose not to add, so it is discarded rather than counted.
         if depth > 0 {
             let last_level: Vec<GraphNode> =
                 kept.iter().filter(|n| n.depth == depth).cloned().collect();
@@ -1003,7 +947,6 @@ impl Engine {
             ("docs", NodeType::Memory),
             ("projects", NodeType::Project),
         ] {
-            // `table` is one of three literals chosen by this loop.
             let mut stmt = self.conn.prepare(&format!("SELECT id FROM {table}"))?;
             let ids = stmt.query_map([], |r| r.get::<_, String>(0))?;
             for id in ids {
@@ -1042,10 +985,6 @@ impl Engine {
         let mut found: Vec<Node> = Vec::new();
         let mut edges: Vec<GraphEdge> = Vec::new();
 
-        // `depends_on`, both ways. The edge always points from the dependent to
-        // the blocker, whichever end of it the frontier is standing on: an edge
-        // that flipped direction depending on where the walk started would make
-        // two projections of one store disagree about which task waits.
         if filters.allows("depends_on") && !tasks.is_empty() {
             for chunk in tasks.chunks(GRAPH_SQL_CHUNK) {
                 let ph = placeholders(chunk.len());
@@ -1074,9 +1013,6 @@ impl Engine {
             }
         }
 
-        // `has_annotation`, both ways: a task reaches its live notes, and a note
-        // reaches the task it is on. A tombstone (D113) is skipped — its body is
-        // gone, so the node would be a label nobody can read.
         if filters.allows("has_annotation") {
             for (ids, column) in [(&tasks, "task_id"), (&notes, "id")] {
                 for chunk in ids.chunks(GRAPH_SQL_CHUNK) {
@@ -1110,9 +1046,6 @@ impl Engine {
             self.expand_projects(frontier, &mut found, &mut edges)?;
         }
 
-        // Explicit links, in whichever direction they were written. Skipped
-        // entirely when `relation_types` names none of the five, so a caller
-        // asking only about dependencies does not pay for the links table.
         if LINK_RELATIONS.iter().any(|r| filters.allows(r)) {
             for ty in NodeType::ALL {
                 let ids = ids_of(ty);
@@ -1215,10 +1148,6 @@ impl Engine {
             found.push(to);
         }
 
-        // The other way: a project node reaches everything filed under it. This
-        // is the one expansion whose fan-out is a whole table, which is exactly
-        // why `max_nodes` is enforced as the frontier grows rather than at the
-        // end — the rows come back, but nothing past the cap is ever expanded.
         let mut owners: HashMap<String, String> = HashMap::new();
         for node in frontier.iter().filter(|n| n.node.0 == NodeType::Project) {
             owners.insert(node.label.clone(), node.node.1.clone());
@@ -1229,8 +1158,6 @@ impl Engine {
         let labels: Vec<String> = owners.keys().cloned().collect();
         for (table, ty) in [("tasks", NodeType::Task), ("docs", NodeType::Memory)] {
             for chunk in labels.chunks(GRAPH_SQL_CHUNK) {
-                // `table` is one of two literals chosen by this loop, never
-                // caller text; the project names are bound.
                 let mut stmt = self.conn.prepare(&format!(
                     "SELECT id, project FROM {table} WHERE project IN ({})",
                     placeholders(chunk.len())
@@ -1274,9 +1201,6 @@ impl Engine {
 
         let tasks = ids_of(NodeType::Task);
         for chunk in tasks.chunks(GRAPH_SQL_CHUNK) {
-            // `map_task_row` and not a column list of this method's own: it is
-            // what applies `effective_status`, so a task parked behind a future
-            // `wait` reads `backlog` here exactly as it does in `task.list`.
             let mut stmt = self.conn.prepare(&format!(
                 "SELECT {TASK_COLS} FROM tasks WHERE id IN ({})",
                 placeholders(chunk.len())
@@ -1308,9 +1232,6 @@ impl Engine {
                 });
             }
         }
-        // One statement for every task's tags, not one per task: the tags are
-        // read for the `tags` filter and again for `shared_tag`, and a per-node
-        // query here is what the scale test would catch.
         let mut tags: HashMap<String, Vec<String>> = HashMap::new();
         for chunk in tasks.chunks(GRAPH_SQL_CHUNK) {
             let mut stmt = self.conn.prepare(&format!(
@@ -1342,8 +1263,6 @@ impl Engine {
                     node: (NodeType::Memory, r.get(0)?),
                     depth,
                     label: r.get(1)?,
-                    // A document's summary is where it came from — the one line
-                    // that tells an imported ADR from a note somebody typed.
                     summary: r.get(2)?,
                     project: r.get(3)?,
                     status: None,
@@ -1374,9 +1293,6 @@ impl Engine {
                     summary: Some(owner.clone()),
                     project: None,
                     status: None,
-                    // Annotations carry no modified time, so `created` is the
-                    // only date a note has and the one the date window reads;
-                    // an edit does not move it.
                     modified: r.get(3)?,
                     short_id: None,
                     task: Some(owner),
@@ -1399,12 +1315,8 @@ impl Engine {
                     depth,
                     label: r.get(1)?,
                     summary: r.get(2)?,
-                    // Null, not its own name: `project` says what a node is
-                    // filed under, and a project is not filed under itself.
                     project: None,
                     status: None,
-                    // A project row carries no `modified` column at all, which
-                    // is why the date window cannot exclude one.
                     modified: None,
                     short_id: None,
                     task: None,
@@ -1434,8 +1346,6 @@ impl Engine {
         filters: &GraphFilters,
         seen: &HashSet<Node>,
     ) -> Result<(Vec<GraphNode>, Vec<GraphEdge>), ApiError> {
-        // A title of punctuation and nothing else has no searchable word, and
-        // `memory.search` would refuse it. Nothing is inferred instead.
         let words: Vec<&str> = root
             .label
             .split_whitespace()
@@ -1445,14 +1355,9 @@ impl Engine {
             return Ok((Vec::new(), Vec::new()));
         }
         let query = words.join(" ");
-        // The all-words search, without D193's any-word fallback: an edge
-        // here claims the title's words appear in that entry, and a hit that
-        // holds one word of a five-word title does not back that claim.
         let answer = self.memory_search_excluding(
             &json!({ "query": query, "limit": GRAPH_SEARCH_HITS }),
             None,
-            // Words alone (D196): an edge claims the entry holds them, which
-            // a hit found by meaning does not back.
             None,
         )?;
 
@@ -1472,9 +1377,6 @@ impl Engine {
                 _ => continue,
             };
             let node = (ty, id.to_string());
-            // Already in the projection: the structural walk got there first,
-            // and an edge to a node the graph already holds would say only that
-            // the title matches itself.
             if seen.contains(&node) || ranks.contains_key(&node) {
                 continue;
             }
@@ -1487,11 +1389,6 @@ impl Engine {
             .filter(|n| filters.keeps(n))
             .collect();
 
-        // A hit's `rank` is LOWER-is-better and its scale depends on the
-        // search (D154; the negated fused score since D196, over the words
-        // list alone here), so it is not a confidence. Normalised across the hits this
-        // call is emitting — best 1.0, worst 0.0 — which makes the number a
-        // ranking within one answer and says so in `source`.
         let scores: Vec<f64> = nodes
             .iter()
             .filter_map(|n| ranks.get(&n.node))
@@ -1682,8 +1579,6 @@ fn graph_answer(
     }
     let kept_ids: HashSet<String> = kept.iter().map(|n| node_id(&n.node)).collect();
 
-    // After the node cut, so a pair is only drawn between two tasks that
-    // are really in the answer.
     if include_inferred && filters.allows("shared_tag") {
         inferred.extend(graph_shared_tags(&kept));
     }
@@ -1879,8 +1774,6 @@ fn graph_shared_tags(kept: &[GraphNode]) -> Vec<GraphEdge> {
                 continue;
             }
             let union = a.tags.len() + b.tags.len() - shared.len();
-            // One direction per pair, lower id first, so the same two tasks are
-            // one edge however the walk reached them.
             let (from, to) = match a_id <= b_id {
                 true => (a_id, b_id),
                 false => (b_id, a_id),

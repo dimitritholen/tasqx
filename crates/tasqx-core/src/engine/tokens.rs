@@ -82,9 +82,6 @@ pub(super) fn record_token_usage(
     task_id: &str,
     usage: &NewTokenUsage,
 ) -> Result<Value, ApiError> {
-    // Every write door enforces the closed vocabularies (storage.rs schema
-    // comment); internal callers pass the `crate::tokens` constants, so this
-    // only fires on a genuinely out-of-vocabulary value.
     crate::tokens::require_source(&usage.source)?;
     crate::tokens::require_confidence(&usage.confidence)?;
     let id = crate::clock::uuid_v7().to_string();
@@ -334,10 +331,6 @@ pub(super) fn measurement_totals(measurements: &[Value]) -> crate::tokens::Token
 /// superseded — two self-reports, or a reopened task's HIGH located cycle
 /// beside a LOW discovery cycle, are separate spend and all count.
 pub(super) fn rollup_measurements(measurements: &[Value]) -> Vec<&Value> {
-    // D32: a variable key, not a literal `.get("confidence")` chain — the
-    // engine-wide lint bans the literal shape because it cannot tell "absent"
-    // from "wrong type"; see `report_summary`'s `str_field` for the same
-    // pattern over the same field.
     fn str_field<'a>(m: &'a Value, key: &str) -> Option<&'a str> {
         m.get(key).and_then(Value::as_str)
     }
@@ -385,8 +378,6 @@ pub(super) fn refuse_total_beside_split(
 }
 
 impl Engine {
-    // ---- token.add -----------------------------------------------------------
-
     /// Record one AI token measurement against a task.
     ///
     /// Deliberately does NOT bump the task's `rev` or `modified` — the
@@ -396,24 +387,12 @@ impl Engine {
     /// a rev bump from one of those would spuriously break a client's
     /// `expected_rev` on a task the client never touched.
     pub fn token_add(&self, p: &Value) -> Result<Value, ApiError> {
-        // D167: every missing required field in one refusal, `ref` first so
-        // the list reads in the order every other task verb names them. One
-        // per round trip taught a caller building the envelope by hand its
-        // four required fields in four failed calls.
         require_all(p, &["ref", "tool", "source", "confidence"])?;
         let _ = ref_param(p)?;
         let source = req_str(p, "source")?;
         require_source(&source)?;
         let confidence = req_str(p, "confidence")?;
         require_confidence(&confidence)?;
-        // #216 / D50: confidence describes verifiability, not preference — an
-        // unverified claim does not become more checkable by being preferred,
-        // and the trust hierarchy lives in `source`. The done-time self-report
-        // path (`task.done`) never exposes `confidence` at all and forces
-        // `medium` unconditionally; a self-report through this door must not
-        // reach a trust tier that path can never claim. `medium` and `low`
-        // stay open — a caller marking its own estimate as LESS trustworthy
-        // than the default is not the inversion this refuses.
         if source == SOURCE_SELF_REPORT && confidence == CONFIDENCE_HIGH {
             return Err(ApiError::bad_request(
                 "a self-report cannot claim confidence \"high\" — confidence describes \
@@ -422,11 +401,6 @@ impl Engine {
                     .to_string(),
             ));
         }
-        // #221: an optional caller-supplied idempotency key. Any MCP or HTTP
-        // timeout the client retries otherwise doubles the ticket's recorded
-        // cost, silently and with no way to remove either row — the
-        // self-report twin of the OTLP replay this same finding named on the
-        // telemetry side.
         let idempotency_key = opt_str_nonempty(p, "idempotency_key")?;
         let extra = idempotency_key.as_deref().map(idempotency_extra);
         let total_tokens = opt_token_count(p, "total_tokens")?;
@@ -455,12 +429,6 @@ impl Engine {
         let tx = self.begin_mutation()?;
         let task = self.resolve_ref_on(&tx, p)?;
 
-        // #221: a replay of the SAME idempotency key on the SAME task returns
-        // the measurement that key already banked, unchanged — ahead of the
-        // #208 check below, deliberately: the write this call would have made
-        // already happened, so nothing about the store's current state (an
-        // attribution that ran since, say) changes what a repeat of a past
-        // success should answer.
         if let Some(marker) = &usage.extra {
             if let Some(existing) = tx
                 .query_row(
@@ -477,19 +445,6 @@ impl Engine {
             }
         }
 
-        // #208 / D50, amended by D188: "one task never mixes channels" no
-        // longer means "never two rows" — it means every roll-up drops a
-        // self-report a HIGH row superseded (`rollup_measurements`). A HIGH existing
-        // measurement (a located or session-verified transcript, or OTLP) is
-        // never outranked by a self-report, so the self-report landing beside
-        // it cannot double the ledger and is allowed through, kept for audit.
-        // A non-HIGH existing measurement — a low-confidence discovery guess —
-        // is still refused: THAT one really would have nothing above it and
-        // would be silently doubled. Gated on `has_attributed_event` (not
-        // merely "does a non-self-report row exist"): an empty
-        // `tokens.attributed` marker — unknown client, or a window that
-        // turned out to hold nothing — records no row, so there is nothing
-        // for a self-report to conflict with.
         if usage.source == SOURCE_SELF_REPORT && has_attributed_event(&tx, &task.id)? {
             if let Some(existing) = tx
                 .query_row(
@@ -527,8 +482,6 @@ impl Engine {
         Ok(json!({ "short_id": task.short_id, "measurement": measurement }))
     }
 
-    // ---- token.remove (#210: the correction path token.add never had) --------
-
     /// Delete one measurement by id, echoing what is gone.
     ///
     /// The corrective half of `token.add`, absent until now: a self-report has
@@ -558,8 +511,6 @@ impl Engine {
         let tx = self.begin_mutation()?;
         let found: Option<(Value, String)> = tx
             .query_row(
-                // `task_id` leads, as in the snapshot query, so the column
-                // list can grow without moving it.
                 &format!("SELECT task_id, {TOKEN_COLS} FROM token_usage WHERE id = ?1"),
                 params![measurement_id],
                 |r| {
@@ -596,8 +547,6 @@ impl Engine {
         Ok(json!({ "short_id": short_id, "removed": measurement }))
     }
 
-    // ---- token.attribute (async attribution engine, #17) --------------------
-
     /// Idempotently record the tokens the async attribution engine reconstructed
     /// for one completed task, and mark the task attributed.
     ///
@@ -619,36 +568,14 @@ impl Engine {
     /// Returns `true` when this call performed the attribution, `false` when it
     /// was already attributed (the idempotent no-op path).
     pub fn token_attribute(&self, p: &Value) -> Result<bool, ApiError> {
-        // `ref` first, so an empty call is refused over the same field every
-        // other task verb names first.
         let _ = ref_param(p)?;
         let source = req_str(p, "source")?;
         require_source(&source)?;
         let confidence = req_str(p, "confidence")?;
         require_confidence(&confidence)?;
         let tool = req_str(p, "tool")?;
-        // #213: the model every sample this measurement consumed agreed on,
-        // when [`crate::attribution::attribute_one`] found one — the only
-        // field that can ever turn four counts into money, and previously
-        // discarded at this exact write site regardless of what the caller
-        // computed.
         let model = opt_str_nonempty(p, "model")?;
         let samples = opt_u64(p, "samples")?.unwrap_or(0);
-        // The identities of the samples this measurement consumed, when the
-        // parser had any (Claude Code message ids). Persisted in the marker
-        // payload so later ticks can refuse a consumed sample by id even after
-        // a streamed re-emission moves its re-parsed timestamp across a window
-        // edge (banked decisions are final; stamps are not).
-        //
-        // Read through the typed layer (D32), not `p.get(…).and_then(as_array)`.
-        // The raw accessor maps a present-but-wrong-typed value onto the same
-        // `None` as an absent one, so `sample_ids: "msg-1"` — or an array with a
-        // number in it, which the old `filter_map(as_str)` dropped silently —
-        // banked the measurement with no ids at all and answered ok. The whole
-        // point of persisting them is refusing a re-emitted sample later; ids
-        // that vanish on the way in take that refusal with them, and nothing
-        // downstream can tell the difference between "the parser had none" and
-        // "the caller sent them wrong".
         let sample_ids = opt_str_array(p, "sample_ids")?;
         if sample_ids.len() > MAX_SAMPLE_IDS {
             return Err(ApiError::bad_request(format!(
@@ -669,24 +596,10 @@ impl Engine {
         let tx = self.begin_mutation()?;
         let task = self.resolve_ref_on(&tx, p)?;
 
-        // Idempotency: a prior tick may already have attributed this task
-        // (catch-up scans re-see everything). Re-check inside the write lock so
-        // two racing daemons cannot both write a marker.
         if has_attributed_event(&tx, &task.id)? {
             return Ok(false);
         }
 
-        // TOCTOU guard for "one task never mixes channels" (D50), narrowed by
-        // D188: the pending set captured `self_reported` under an earlier
-        // lock, and the tick then parsed the transcript UNLOCKED — a
-        // self-report landing via `token.add` in that gap would otherwise be
-        // joined by a log-parse row for the identical spend. A HIGH-confidence
-        // measurement is exempt: it is a transcript located by, or verified
-        // against, this task's own call, so it supersedes the self-report
-        // rather than duplicating it, and every roll-up counts only the
-        // higher tier. Anything less than HIGH still suppresses the insert —
-        // the self-report stays authoritative, and the terminating marker is
-        // written either way: the task IS measured, by one of the two.
         let self_reported_meanwhile =
             source == SOURCE_LOG_PARSE && confidence != CONFIDENCE_HIGH && {
                 let n: i64 = tx.query_row(
@@ -698,8 +611,6 @@ impl Engine {
                 n > 0
             };
 
-        // A measurement row only when there is real spend to record; otherwise
-        // just the marker. Either way, exactly one event.
         let payload = if total > 0 && !self_reported_meanwhile {
             let usage = NewTokenUsage {
                 tool: tool.clone(),
@@ -727,9 +638,6 @@ impl Engine {
                 },
                 "measurement": measurement.get("id").cloned().unwrap_or(Value::Null),
             });
-            // Only when banking a measurement, and only when there are ids to
-            // record: an empty array would say "consumed nothing" as loudly as
-            // omission, and every payload byte lives in the event log forever.
             if !sample_ids.is_empty() {
                 payload["sample_ids"] = json!(sample_ids);
             }
@@ -742,8 +650,6 @@ impl Engine {
 
         Ok(true)
     }
-
-    // ---- otlp buffer (local OTLP receiver, #18) ------------------------------
 
     /// Buffer raw per-request OTLP samples received over the opt-in telemetry
     /// channel (#18). These are NOT attributed to any task yet — they are matched
@@ -765,24 +671,11 @@ impl Engine {
         let tx = self.begin_mutation()?;
         let mut inserted = 0usize;
         for s in samples {
-            // Client-supplied counts can exceed i64 in theory; clamp rather than
-            // fail the whole export on one absurd row (the export is best-effort).
             let clamp = |n: u64| i64::try_from(n).unwrap_or(i64::MAX);
             let input = clamp(s.sample.input_tokens);
             let output = clamp(s.sample.output_tokens);
             let cache_read = clamp(s.sample.cache_read_tokens);
             let cache_creation = clamp(s.sample.cache_creation_tokens);
-            // #221: the row's id is derived from the record's own natural
-            // identity (timestamp + session + tool + the four counts) rather
-            // than minted fresh, so a replayed export — which the module's
-            // own header notes is a KNOWN condition ("/v1/metrics answers 200
-            // so an exporter configured for both does not retry-storm") —
-            // computes the SAME id and `INSERT OR IGNORE` makes the replay
-            // free instead of a second row. Two samples that genuinely differ
-            // in even one count are different spends and get different ids;
-            // model is deliberately excluded from the key, matching the
-            // suggested natural key, since it never varies for one physical
-            // request the way a retried export's counts do not either.
             let natural_key = format!(
                 "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}",
                 s.session_id.as_deref().unwrap_or(""),
@@ -814,8 +707,6 @@ impl Engine {
             )?;
             inserted += rows;
         }
-        // Opportunistic retention prune, in the same transaction. An unresolvable
-        // cutoff (clock underflow) yields "" and deletes nothing — never a panic.
         let cutoff = crate::clock::now()
             .checked_sub(jiff::SignedDuration::from_secs(OTLP_RETENTION_SECS))
             .map(|t| t.to_string())
@@ -892,8 +783,6 @@ impl Engine {
             "last_seen": last_seen,
         }))
     }
-
-    // ---- tokens.recompute (D50 Decision 3: one-shot history repair) ----------
 
     /// Re-run log-parse attribution over the stored windows under the D50
     /// refusal rule, repairing history the pre-refusal ticks double-counted.
@@ -1003,25 +892,8 @@ impl Engine {
             }
         };
 
-        // ONE snapshot for the whole read phase (the `store_export` rule):
-        // every statement below — including the reads inside
-        // `WindowScan::build` and `consumed_sample_ids_by_task`, which run on
-        // this same connection — otherwise takes its own, and the apply phase
-        // deletes ALL of a task's log-parse rows, so a row committed between
-        // two reads could be deleted without ever having been scanned.
-        // DEFERRED, never IMMEDIATE: this is a read, and it must not hold the
-        // write lock for the length of a full transcript scan.
-        //
-        // The window this closes is the torn READ. A row that lands after
-        // `read_tx.commit()` and before this run's per-task write is still
-        // deleted unscanned — the price of per-task IMMEDIATE transactions,
-        // which rule out holding one snapshot across the writes. The daemon
-        // serializes its own attribution ticks against dispatched calls, so
-        // the residue is a direct-store writer racing a recompute on purpose.
         let read_tx = self.conn.unchecked_transaction()?;
 
-        // Every task's stored log-parse rows, oldest first per task — by `id`,
-        // the UUIDv7 that is creation order, never by the `created` text (D142).
         let mut stored: HashMap<String, Vec<StoredLogParse>> = HashMap::new();
         {
             let mut stmt = self.conn.prepare(&format!(
@@ -1037,15 +909,6 @@ impl Engine {
             }
         }
 
-        // The order live ticks banked these measurements in: the earliest
-        // marker that RECORDED A MEASUREMENT per task, so the claim rebuild
-        // replays history instead of inventing a new one. NOT the earliest
-        // marker of any kind — an empty (found=false) marker from before a
-        // reopen predates the bank without being one, and ordering on it
-        // would replay a reopened thief before the live owner. Tasks with
-        // only empty markers fall back to their earliest marker, then task
-        // id. Decided in Rust, not by a payload LIKE: a substring guard over
-        // JSON is unsound.
         let mut first_bank: HashMap<String, i64> = HashMap::new();
         let mut first_marker: HashMap<String, i64> = HashMap::new();
         {
@@ -1078,7 +941,6 @@ impl Engine {
                 task.clone(),
             )
         };
-        // Tasks that also self-reported: Decision 1's channel-conflict set.
         let self_reported: HashSet<String> = {
             let mut stmt = self
                 .conn
@@ -1093,28 +955,6 @@ impl Engine {
 
         let scan = WindowScan::build(self)?;
 
-        // D188 backfill (#817, widened #819): done tasks that hold NO
-        // measurement other than (at most) a self-report — `classify_task`'s
-        // `stored`-keyed loop below never sees these, since it only iterates
-        // tasks it has a LOG-PARSE row for. `locate_backfill` tries the one
-        // thing D50/D188 never got to for them: locating a transcript by the
-        // task's own start/done call. NOT scoped to `self_reported` — a
-        // task the daemon left stranded with nothing measured at all (a
-        // pre-D188 binary's terminal marker, or a tick that found no
-        // evidence) is exactly as much a `locate` candidate as one holding a
-        // self-report, and #817's original self-report scoping never
-        // actually needed the self-report itself, only "done". A task
-        // already carrying an OTLP measurement is EXCLUDED even though
-        // `stored` (log-parse only) never sees it either: `rollup_measurements`
-        // only ever supersedes a self-report, never an `otel` row, so
-        // appending a fresh log-parse HIGH row beside one would double the
-        // roll-up on every later read — forever, since `--apply` never
-        // deletes (#819 review, CodeRabbit finding on PR #152). Pre-filtered
-        // here to a task `locate_backfill` can actually act on — correlated
-        // at all, and a client mapping to the Claude Code parser — so an
-        // ordinary completion with no correlation info (a human's `tasqx
-        // done`, or a client this build has no parser for) never appears in
-        // the report as a permanently-unactionable `skipped` row.
         let has_other_measurement: HashSet<String> = {
             let mut stmt = self
                 .conn
@@ -1166,32 +1006,22 @@ impl Engine {
         }
 
         let banked = consumed_sample_ids_by_task(self)?;
-        // The rebuilt claim set starts from every task OUTSIDE the recompute
-        // scope (their banks are not re-derived here, so their claims stand);
-        // in-scope tasks re-earn theirs in bank order below.
         let mut claims: HashSet<String> = banked
             .iter()
             .filter(|(task_id, _)| !stored.contains_key(*task_id))
             .flat_map(|(_, ids)| ids.iter().cloned())
             .collect();
 
-        // The read phase is over; the per-task writes below open their own
-        // IMMEDIATE transactions on this connection, so the snapshot must be
-        // gone first (a commit of zero writes, i.e. a clean release).
         read_tx.commit()?;
 
         let mut report = Vec::new();
         let (mut total_before, mut total_after) = (0i64, 0i64);
         for task_id in &order {
-            // A scoped row without a task row is impossible (FK), but a
-            // migration must tolerate a strange store rather than die halfway.
             let Some(short_id) = short_ids.get(task_id).copied() else {
                 continue;
             };
 
             let Some(rows) = stored.get(task_id) else {
-                // D188 backfill (#817): no log-parse row at all — a `locate`
-                // candidate, handled entirely separately from `classify_task`.
                 match locate_backfill(&scan, task_id, &short_id.to_string(), &claims) {
                     Ok(rc) => {
                         let usage = NewTokenUsage {
@@ -1217,8 +1047,6 @@ impl Engine {
                             .saturating_add(usage.output_tokens)
                             .saturating_add(usage.cache_read_tokens)
                             .saturating_add(usage.cache_creation_tokens);
-                        // Re-earned ids contest every later task in this pass,
-                        // exactly like a `classify_task` recompute's.
                         claims.extend(rc.sample_ids.iter().cloned());
                         if !dry_run {
                             self.recompute_locate(task_id, &usage, rc.samples, &rc.sample_ids)?;
@@ -1246,10 +1074,6 @@ impl Engine {
 
             let c = classify_task(&scan, task_id, &claims, &banked, &self_reported, rows);
             let action = c.action.as_str();
-            // The ids this task holds onto contest every later task in this
-            // pass, exactly as its live-tick bank would have; WHICH ids those
-            // are is the classification's answer (re-earned sample ids, or the
-            // banked claims a conflict/downgrade keeps consumed).
             claims.extend(c.claim_ids);
             if !dry_run {
                 match c.action {
@@ -1529,27 +1353,6 @@ fn classify_task(
     let clamp = clamp_u64;
     let banked_ids = || banked.get(task_id).cloned().unwrap_or_default();
 
-    // D188 parity (#817, review finding): a HIGH row with NO explicit
-    // `transcript_path` can ONLY be a D188-located row — pre-D188, HIGH
-    // required an explicit path with a verified session, so a HIGH row
-    // without one has no other origin, self-reported task or not. Applies
-    // whether or not `self_reported` holds this task: the live daemon's own
-    // location path (`compute_attribution`'s `pa.self_reported` branch, and
-    // — going forward, as agents stop self-reporting at all — its plain
-    // no-self-report branch, both via `attribute_one`) writes exactly this
-    // shape, and `recompute_measurement` below has nothing to re-verify
-    // EITHER against (no explicit path to re-read), so the generic "missing
-    // evidence" fallback further down would otherwise strip every located
-    // measurement to `low` on the very first `--apply` — not only the
-    // narrower self-reported case this guard first shipped for.
-    // `token_attribute`'s `self_reported_meanwhile` guard and `token_add`'s
-    // self-report-after-attribution refusal exempt the self-reported half of
-    // this same shape on the live path (D188); this is its one-shot-repair
-    // counterpart, widened to the row's shape rather than the task's
-    // self-report status. A HIGH row that DOES carry an explicit path is a
-    // different, pre-existing case this guard leaves untouched — an explicit
-    // transcript that later vanished must still downgrade, exactly as it
-    // always has.
     if rows.iter().any(|row| row.confidence == CONFIDENCE_HIGH)
         && !scan.has_explicit_transcript_path(task_id)
     {
@@ -1564,11 +1367,6 @@ fn classify_task(
     }
 
     if self_reported.contains(task_id) {
-        // The rows move aside for the self-report, but the samples the bank
-        // CONSUMED stay consumed — the banked ids enter the in-pass claim set
-        // exactly like the downgrade arm's, so a later task cannot re-earn
-        // the same spend and reopen the double-count across channels.
-        // Conservative on purpose: cross-channel claims still contest.
         return Classified {
             action: RecomputeAction::ChannelConflict,
             claim_ids: banked_ids(),
@@ -1579,33 +1377,8 @@ fn classify_task(
         };
     }
 
-    // The sample ids this task's OWN markers banked (empty for a pre-upgrade
-    // bank): they scope the out-of-window contest check inside
-    // `recompute_measurement` to the task's actual evidence.
     let own_claims: HashSet<String> = banked_ids().into_iter().collect();
     if let Some(rc) = recompute_measurement(scan, task_id, claims, &own_claims).filter(|rc| {
-        // ONLY CONTEST REMOVES TOKENS (D50 Decision 3 as amended): with
-        // nothing contested, a re-read that no longer matches the banked
-        // evidence is drift — a moved stamp, a truncated file, a re-emission
-        // past the window edge — and falls through to the keep-and-downgrade
-        // arm below, exactly like an unreadable transcript. Matching is per
-        // stored row, so a reopen duplicate whose every row equals the full
-        // re-derived measurement still collapses, and the equal-totals
-        // sample-id backfill still rewrites.
-        //
-        // (#81) `rows.len() > 1` also always passes the filter: a second
-        // stored row can only exist because reopen + re-complete produced a
-        // second claim event for this SAME task, and `WindowScan` folds every
-        // cycle's `start`/`done` into one union window, so `rc` is already
-        // the correctly-deduped single measurement — each sample id counted
-        // once, however many times this task individually banked it. Per-row
-        // equality cannot express that (the union total generally differs
-        // from any one row, e.g. the first cycle's row holds only its own
-        // slice), so it would misfile the collapse as "drift" and downgrade
-        // instead of fixing it — leaving the double-bank exactly as filed.
-        // This is not a second CONTEST exception: no other task's claim is
-        // being overridden, only this task's own repeated claims are being
-        // folded into the one they always should have been.
         rc.contested > 0
             || rows.len() > 1
             || rows.iter().all(|row| {
@@ -1667,11 +1440,6 @@ fn classify_task(
         };
     }
 
-    // Missing/unreadable transcript (or no explicit one), or uncontested
-    // evidence drift: the banked counts cannot be honestly re-derived, so
-    // they are kept — and so are the task's banked claims, which is what
-    // keeps a dissolved source from silently releasing the samples it
-    // consumed.
     let action = if rows.iter().all(|row| row.confidence == CONFIDENCE_LOW) {
         RecomputeAction::Unchanged
     } else {

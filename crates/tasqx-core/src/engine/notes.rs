@@ -167,8 +167,6 @@ impl Engine {
              VALUES (?1, ?2, ?3, ?4, 'open', ?5, ?5, 0)",
             params![id, short_id, body, project, ts],
         )?;
-        // No body in the event: the log says a note was taken, not what it
-        // said, the way `memory.add`'s names a title and not a body.
         insert_event(
             &tx,
             Entity::Note,
@@ -217,9 +215,6 @@ impl Engine {
         if links {
             conds.push("(instr(body, 'http://') > 0 OR instr(body, 'https://') > 0)");
         }
-        // `instr`, not LIKE, so a `%` or `_` in the query is a character.
-        // shortcut: SQLite's lower() folds ASCII only, so a non-ASCII letter
-        // matches its own case alone; fold in Rust if anyone needs more.
         if let Some(q) = &query {
             conds.push("instr(lower(body), lower(:query)) > 0");
             named.push((":query", q));
@@ -238,7 +233,6 @@ impl Engine {
             named.as_slice(),
             |r| r.get(0),
         )?;
-        // `LIMIT -1` is SQLite's unlimited, `memory.list`'s same spelling.
         let limit_bound = limit_i64.unwrap_or(-1);
         let mut row_params = named.clone();
         row_params.push((":limit", &limit_bound));
@@ -304,8 +298,6 @@ impl Engine {
         if let Some(name) = &project {
             require_live_project(&tx, name)?;
         }
-        // Promotion is terminal (D241): a promoted note stays archived as the
-        // record of what it became, so it can never read open but promoted.
         if let (Some("open"), Some(target)) = (status.as_deref(), note["promoted_to"].as_str()) {
             return Err(ApiError::conflict(format!(
                 "note #{} was promoted to {target}: promotion is final and the note stays \
@@ -407,8 +399,6 @@ impl Engine {
                 let aid = crate::clock::uuid_v7().to_string();
                 write_note(&tx, &held, &aid, &body, &ts)?;
             }
-            // Who the task is, not `task.add`'s whole answer: `task.get`
-            // reads the rest.
             out["task"] = json!({
                 "id": task["id"],
                 "short_id": short,
@@ -416,7 +406,6 @@ impl Engine {
                 "status": task["status"],
                 "project": task["project"],
             });
-            // By uuid: a merge can renumber the task, never re-id it.
             format!("task:{}", task["id"].as_str().unwrap_or_default())
         } else {
             let doc_id = crate::clock::uuid_v7().to_string();
@@ -521,14 +510,10 @@ pub(super) fn import_notes(
     merge: bool,
     removals: &super::merge_removals::Ledger,
 ) -> Result<(i64, Vec<Value>), ApiError> {
-    // The whole-document questions first, as the task pass asks them: an id
-    // twice, one short id claimed by two notes, and the floor every minted
-    // number must clear so a renumber never lands on a later row's number.
     let mut ids: HashSet<String> = HashSet::new();
     let mut claims: HashMap<i64, String> = HashMap::new();
     let mut floor: Option<i64> = None;
     for nv in rows {
-        // Unreadable values are skipped here and refused by name below.
         let Ok(Some(id)) = opt_str(nv, "id") else {
             continue;
         };
@@ -584,10 +569,6 @@ pub(super) fn import_notes(
             ));
         }
         let promoted_to = opt_str_nonempty(nv, "promoted_to")?;
-        // The trust boundary: a promotion names its target by its canonical
-        // hyphenated lowercase uuid, the only spelling a read resolves, and a
-        // promoted note is never open (D241). A target this store lacks is
-        // legal; reads answer null for it.
         if let Some(target) = &promoted_to {
             let well_formed = target
                 .strip_prefix("task:")
@@ -637,11 +618,9 @@ pub(super) fn import_notes(
             .optional()?;
         let held_promoted = stored.as_ref().and_then(|(_, _, p)| p.clone());
         let adopts = held_promoted.is_none() && promoted_to.is_some();
-        // Every write below lands this pair, whichever path it takes.
         let (status, promoted_to) = settle_promotion(held_promoted, promoted_to, status);
         match stored {
             Some((held_rev, held_modified, _)) if merge => {
-                // The task rule (D185): the kept row's rev clears both sides'.
                 let merged_rev = held_rev.max(rev).saturating_add(1);
                 if parse_ts(&modified) > parse_ts(&held_modified) {
                     tx.execute(
@@ -700,8 +679,6 @@ pub(super) fn import_notes(
                         .is_some(),
                     None => true,
                 };
-                // The counter already sits above the whole payload, so a
-                // minted number cannot be one a later row still claims.
                 let number = match short_id.filter(|_| !held) {
                     Some(n) => n,
                     None => {
@@ -729,8 +706,6 @@ pub(super) fn import_notes(
                 )?;
             }
         }
-        // Bookkeeping, like a task's: `store.export` never carries an
-        // `import`. It names the row as written, not as the payload had it.
         insert_event(
             tx,
             Entity::Note,

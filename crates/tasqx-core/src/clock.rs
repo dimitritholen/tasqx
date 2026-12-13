@@ -56,7 +56,6 @@ use jiff::Timestamp;
 pub fn now() -> Timestamp {
     match pin_from_env() {
         Ok(Some(pin)) => pin,
-        // The one wall-clock read in the workspace.
         _ => Timestamp::now(),
     }
 }
@@ -95,13 +94,8 @@ pub fn uuid_v7() -> uuid::Uuid {
 /// so the counter is the whole order. The remaining bits stay random, as `uuid`
 /// fills them.
 fn v7_at(pin: Timestamp) -> uuid::Uuid {
-    // `Mutex<ContextV7>` is what `uuid`'s own `now_v7` uses behind
-    // `shared_context_v7`, which is `pub(crate)` there; this is the same shape,
-    // owned here. `ContextV7::new` is `const`, so the static needs no lazy.
     static PINNED: std::sync::Mutex<uuid::ContextV7> =
         std::sync::Mutex::new(uuid::ContextV7::new());
-    // Saturating rather than panicking: a pin before 1970 is nonsense, but
-    // minting an id is not where nonsense should abort a write.
     let seconds = u64::try_from(pin.as_second()).unwrap_or(0);
     let subsec_nanos = u32::try_from(pin.subsec_nanosecond()).unwrap_or(0);
     uuid::Uuid::new_v7(uuid::Timestamp::from_unix(&PINNED, seconds, subsec_nanos))

@@ -147,8 +147,6 @@ pub(super) const QUERY_STOPWORDS: [&str; 24] = [
 /// already reporting a failure.
 fn fts5_columns_for(scope: &str) -> &'static str {
     match scope {
-        // D135: `docs_fts.body` reads the derived `docs.search_body` through
-        // the `docs_search` view, but keeps the column name D41 published.
         "docs" => "title, body",
         "annotations" => "body",
         _ => "title, body (docs) or body (annotations)",
@@ -271,7 +269,6 @@ fn min_similarity(p: &Value) -> Result<Option<f64>, ApiError> {
     match p.get("min_similarity") {
         None | Some(Value::Null) => Ok(None),
         Some(v) => match v.as_f64() {
-            // `+ 0.0`: a floor of `-0.0` is zero, and echoes as `0.0`.
             Some(x) if (0.0..=1.0).contains(&x) => Ok(Some(x + 0.0)),
             _ => Err(ApiError::bad_request(format!(
                 "`min_similarity` must be a number from 0 to 1 (default \
@@ -376,8 +373,6 @@ fn fuse(lists: &[Ranked<'_>], via_of: &dyn Fn(&HitKey) -> Via) -> Vec<Fused> {
 fn include_unscoped_flag(p: &Value, has_project: bool) -> Result<bool, ApiError> {
     let flag = opt_bool(p, "include_unscoped")?.unwrap_or(false);
     if flag && !has_project {
-        // D33: a value that changes nothing is refused rather than
-        // accepted and ignored.
         return Err(ApiError::bad_request(
             "`include_unscoped` widens a `project` scope to documents that have no \
              project, so it needs a `project` to widen from",
@@ -400,9 +395,6 @@ struct SearchWindow<'a> {
 
 impl<'a> SearchWindow<'a> {
     fn parse(p: &Value, exclude_task: Option<&'a str>) -> Result<SearchWindow<'a>, ApiError> {
-        // Checked: a value above i64::MAX once wrapped negative, and SQLite
-        // reads a negative LIMIT as UNLIMITED — the exact opposite of the
-        // bound the caller asked for (review finding).
         let limit = opt_u64(p, "limit")?.unwrap_or(crate::engine::MEMORY_SEARCH_LIMIT);
         if i64::try_from(limit).is_err() {
             return Err(ApiError::bad_request(format!(
@@ -420,9 +412,6 @@ impl<'a> SearchWindow<'a> {
         }
         let source_prefix = opt_str_nonempty(p, "source_prefix")?;
         if source_prefix.is_some() {
-            // D240: an annotation has no stored source, so a prefix keeps
-            // docs alone — and beside `scope: annotations` it would keep
-            // nothing, a value the caller cannot mean (D33).
             if scope == "annotations" {
                 return Err(ApiError::bad_request(
                     "`source_prefix` matches a doc's stored source, which annotations do \
@@ -432,11 +421,6 @@ impl<'a> SearchWindow<'a> {
             scope = "docs".to_string();
         }
         let project = opt_str_nonempty(p, "project")?;
-        // D136: a document with no project is GLOBAL knowledge — `tasqx memory
-        // import docs/` sets no project on anything it imports, so a strict
-        // project scope hides every ADR a reader fed the store. Opt-in and
-        // additive, because D115's strict scope stays the right answer when a
-        // caller is asking about one project's own notes.
         let include_unscoped = include_unscoped_flag(p, project.is_some())?;
         Ok(SearchWindow {
             limit,
@@ -568,8 +552,6 @@ pub(crate) fn refuse_source_held_elsewhere(
     };
     let holder: Option<String> = conn
         .query_row(
-            // `source <> ''` restates the index's predicate so the planner
-            // can use it; the filter above already guarantees it holds.
             "SELECT id FROM docs WHERE source = ?1 AND source <> '' AND id <> ?2",
             params![source, id],
             |r| r.get(0),
@@ -721,11 +703,6 @@ struct Existing {
 /// leave the row saying it has no origin rather than keeping a path and an
 /// mtime from an import that happened on another machine a year ago.
 fn upsert_doc(tx: &Transaction, ts: &str, d: &DocWrite<'_>) -> Result<(), ApiError> {
-    // The CLI's own importer already cuts frontmatter before it ever reaches
-    // this call (#228.4's throwaway agent-memory metadata), so `search_body`
-    // equals `body` there; it only matters for a caller on the JSON API
-    // directly, which gets `memory.add`'s same index guarantee without `body`
-    // itself being touched.
     let search_body = crate::frontmatter::flatten(d.body).into_owned();
     tx.execute(
         "INSERT INTO docs \
@@ -860,8 +837,6 @@ struct OriginProbe {
 fn rekey_target(d: &OriginDoc) -> Option<String> {
     let src = d.source.as_deref().filter(|s| !s.is_empty())?;
     let file = std::path::Path::new(&d.origin_path);
-    // Opened, not just stat'ed: a matching mtime and size skip the read in
-    // `origin_changed`, so an unreadable file would otherwise be re-keyed.
     std::fs::File::open(file).ok()?;
     crate::memory_doc::git_toplevel(&std::fs::canonicalize(file).ok()?)?;
     let key = crate::memory_doc::import_source(file);
@@ -871,8 +846,6 @@ fn rekey_target(d: &OriginDoc) -> Option<String> {
 }
 
 impl Engine {
-    // ---- memory.add ----------------------------------------------------------
-
     /// `memory.add` — store one knowledge document. Params: `title`, `body`,
     /// optional `source`, optional `project` (#134), optional `standing`
     /// (#101). Returns its new id.
@@ -904,21 +877,11 @@ impl Engine {
         let search_body = crate::frontmatter::flatten(&body).into_owned();
         let source = opt_str(p, "source")?;
         let project = opt_str_nonempty(p, "project")?;
-        // #101/D156: a standing doc belongs in every session of its scope
-        // until it is retracted — a correction given once, not something a
-        // keyword search has to rediscover. Default false, so every existing
-        // caller keeps writing ordinary memory.
         let standing = opt_bool(p, "standing")?.unwrap_or(false);
 
         let id = crate::clock::uuid_v7().to_string();
         let ts = now();
-        // The cheap refusal first, so a doomed add pays for no embedding; the
-        // transaction checks it again under its lock.
         refuse_source_held_elsewhere(&self.conn, source.as_deref(), &id)?;
-        // D237: the new doc's vectors, embedded before the write lock is
-        // taken and stored with the doc, so the next add already compares
-        // against it; then the comparison of those chunks against what is
-        // stored.
         let vectors = super::vectors::doc_vectors(&title, &search_body);
         let (similar, skipped) = self.similar_docs(
             vectors.as_deref(),
@@ -942,19 +905,11 @@ impl Engine {
         }
         let mut out = json!({ "id": id, "title": title, "project": project, "standing": standing, "created": ts });
         if standing {
-            // The soft cap, counted inside the same transaction as the INSERT
-            // so the number cannot name a set the write is not part of.
-            // `project IS ?1` and not `=`: the unscoped scope is NULL, which
-            // `=` matches nothing at all — every global standing doc would
-            // count as the first one forever.
             let count: i64 = tx.query_row(
                 "SELECT COUNT(*) FROM docs WHERE standing = 1 AND project IS ?1",
                 params![project],
                 |r| r.get(0),
             )?;
-            // A hint, never a refusal: the engine cannot know which of the
-            // rulings is the redundant one, and the key is ABSENT rather than
-            // null under the cap, so a client tests presence and not value.
             if count > STANDING_SOFT_CAP as i64 {
                 out["hint"] = json!(format!(
                     "{count} standing docs for this scope, over the soft cap of \
@@ -972,8 +927,6 @@ impl Engine {
         Ok(out)
     }
 
-    // ---- memory.import -------------------------------------------------------
-
     /// Bulk-load docs in ONE transaction with replace-by-source semantics.
     ///
     /// This exists because the CLI's first import looped over files calling
@@ -990,19 +943,8 @@ impl Engine {
                 e.message
             ))
         })?;
-        // #657: one project for the whole batch. A directory import is one
-        // source of docs — asking a caller to repeat the same `project` on
-        // every entry would earn nothing `memory.add --project` does not
-        // already cover one doc at a time. Validated like every other
-        // project-taking write (D23): an unknown name is refused before
-        // anything is written, inside the same transaction the docs land in.
         let project = opt_str_nonempty(p, "project")?;
 
-        // D174: a source names one doc, so a batch naming it twice asks for
-        // two docs on one identity — it used to insert the first and replace
-        // it with the second, reporting two entries for one id. Refused whole,
-        // before the write lock is taken. A malformed `source` is left to the
-        // per-doc validation below, and so is `""`, which is no identity.
         let mut seen = HashSet::new();
         let mut twice: Vec<&str> = Vec::new();
         let sources = docs.iter().filter_map(|d| d.get("source")?.as_str());
@@ -1027,8 +969,6 @@ impl Engine {
         let mut out = Vec::new();
         let mut replaced = 0i64;
         let mut unchanged = 0i64;
-        // #972: each doc a replace overwrote, with the title it had — the
-        // count alone never said WHICH doc's text was just lost.
         let mut replaced_docs = Vec::new();
         for dv in docs {
             let dv = import_shape("", "doc", dv)?;
@@ -1048,23 +988,9 @@ impl Engine {
             let title = req_str(dv, "title")?;
             let body = req_str(dv, "body")?;
             let source = opt_str_nonempty(dv, "source")?;
-            // #788/D180: where the file was and what it looked like when it
-            // was read. Optional on every entry — the JSON API is reachable
-            // by a caller with no filesystem at all — and never identity:
-            // `source` is what a re-import keys on (D174), these three are
-            // only what a later freshness check (#789) compares against.
             let origin_path = opt_str_nonempty(dv, "origin_path")?;
             let origin_mtime = opt_i64(dv, "origin_mtime")?;
             let origin_size = opt_i64(dv, "origin_size")?;
-            // A doc whose `source` matches an existing row is a RE-IMPORT of
-            // the same logical document (a directory re-run after an edit),
-            // not a new one — so it UPDATES that row rather than deleting and
-            // re-minting (#178/#198). The DELETE-then-INSERT this replaces
-            // always struck a fresh UUIDv7, so `memory show <id>`, an
-            // annotation citing the doc, and MCP's `tasqx_get_memory` all
-            // 404'd the moment ANY re-run happened — announced nowhere, and
-            // at scale on a real store one source had been silently
-            // overwritten 34 times.
             let existing: Option<Existing> = match &source {
                 Some(src) => tx
                     .query_row(
@@ -1098,12 +1024,6 @@ impl Engine {
                     origin_path.as_deref(),
                 )?;
             }
-            // #86/D221: a re-import of the same title, body and scope is a
-            // true no-op — no rev, no `modified`, no event, not "replaced".
-            // A batch that names no `project` has no opinion on scope (the
-            // COALESCE in `upsert_doc`), so only a NAMED, different one is a
-            // change. Origin metadata is not content: a `touch` leaves the
-            // doc unchanged, and only the origin columns follow the file.
             if let Some(ex) = existing.as_ref().filter(|ex| {
                 ex.title == title
                     && ex.body == body
@@ -1141,10 +1061,6 @@ impl Engine {
                 }
                 None => (crate::clock::uuid_v7().to_string(), 0),
             };
-            // The upsert itself, its comment and its event live in
-            // `upsert_doc` — shared with `memory.refresh` (#789), which
-            // lands a re-read file through the same statement so the two
-            // doors cannot drift on what a replace keeps.
             upsert_doc(
                 &tx,
                 &ts,
@@ -1185,8 +1101,6 @@ impl Engine {
             "replaced_docs": replaced_docs,
         }))
     }
-
-    // ---- memory.refresh ------------------------------------------------------
 
     /// Has the file at `origin_path` changed since the doc was read off it?
     ///
@@ -1278,12 +1192,8 @@ impl Engine {
         let mut rekeyed = Vec::new();
         let mut rekey_blocked = Vec::new();
         for (d, probe) in docs.iter().zip(probes) {
-            // D257: a legacy bare source is re-keyed to what `import_source`
-            // gives the file now, content changed or not.
             let mut source = d.source.clone();
             let mut rekey_pending = false;
-            // Reported only once the file proves readable below: an unreadable
-            // one lands under `missing` and nothing is written.
             let mut rekey_note: Option<(bool, Value)> = None;
             if let Some(to) = probe.rekey {
                 let held: Option<String> = tx
@@ -1354,7 +1264,6 @@ impl Engine {
                                 title: &title,
                                 body: &body,
                                 source: source.as_deref(),
-                                // No opinion: the doc keeps the scope it has.
                                 project: None,
                                 origin_path: Some(&d.origin_path),
                                 origin_mtime: meta
@@ -1401,17 +1310,11 @@ impl Engine {
             Some(true) => {
                 let path = std::path::Path::new(&d.origin_path);
                 let (title, body) = crate::memory_doc::read_doc(path)?;
-                // Read AFTER the file, not before: the numbers have to
-                // describe the bytes just stored, or the next sweep
-                // compares a fresh doc against a stale stamp and
-                // refreshes it again forever.
                 Some(Some((title, body, std::fs::metadata(path).ok())))
             }
         };
         Ok(OriginProbe { rekey, file })
     }
-
-    // ---- memory.search -------------------------------------------------------
 
     /// `memory.search` — ranked retrieval over docs and annotations, by words
     /// and by meaning (D196). Params: `query`, `limit` (default 10), `scope`
@@ -1459,7 +1362,6 @@ impl Engine {
         }
         let floor = min_similarity(p)?;
         if floor.is_some() && mode == SearchMode::Lexical {
-            // D33: a value that changes nothing is refused, not ignored.
             return Err(ApiError::bad_request(
                 "`min_similarity` is the floor of the meaning side, which `mode: lexical` \
                  (and `raw`) does not run — use `mode: hybrid` or `semantic`, or drop it",
@@ -1486,8 +1388,6 @@ impl Engine {
                 exclude_task: None,
             },
         )?;
-        // D235: checked for the page alone, against one toplevel resolved
-        // once, and only when the caller named its working directory.
         if let (Some(root), Some(hits)) = (root, out["hits"].as_array_mut()) {
             let ids: Vec<&str> = hits
                 .iter()
@@ -1569,17 +1469,6 @@ impl Engine {
     fn search_fused(&self, p: &Value, f: &Fusion<'_>) -> Result<Value, ApiError> {
         let window = SearchWindow::parse(p, f.exclude_task)?;
 
-        // The meaning side runs only for a content word (an identifier is
-        // looked up by its characters), and — #838's vocabulary gate — only
-        // when the model knows at least half of the query's content words as
-        // whole tokens: text it spells out in pieces, or has no words for,
-        // embeds to a direction near everything, and its "matches" are noise
-        // above the floor. It counts as having run only when it compared
-        // something; `semantic_skipped` says why when it did not.
-        //
-        // Content words are the search's own ([`content_words`], three
-        // letters or more), and each is asked of the model on its own, so the
-        // counts always agree with whether meaning was worth running.
         let profile = f.meaning.map(|m| {
             let words: Vec<String> = content_words(m)
                 .filter(|(_, bare)| is_content(bare))
@@ -1619,11 +1508,7 @@ impl Engine {
             },
             _ => None,
         };
-        // Caps are the hybrid fusion's alone: every other search ranks every
-        // match, as D41 always has.
         let hybrid = f.any_word == AnyWord::Fused;
-        // D240: the docs the prefix admits, read with the lexical side's own
-        // compare, so the meaning side narrows before it ranks and counts.
         let doc_ids: Option<HashSet<String>> = match (&window.source_prefix, &query_vector) {
             (Some(prefix), Some(_)) => {
                 let mut stmt = self
@@ -1672,10 +1557,6 @@ impl Engine {
             Some(mode) => {
                 let query = req_str(p, "query")?;
                 let raw = matches!(mode, MatchMode::Raw);
-                // Hybrid asks for every CONTENT word (a hit is not partial
-                // for lacking a "the"), and runs the any-word list only when
-                // there are two of them to choose between. `mode: lexical`
-                // keeps the words as typed: D193 as it was.
                 let content: Vec<&str> = {
                     let mut seen = HashSet::new();
                     content_words(&query)
@@ -1720,10 +1601,6 @@ impl Engine {
             .flat_map(|l| l.keys.iter().chain(&l.rest))
             .collect();
         let sem_set: HashSet<&HitKey> = semantic.iter().flat_map(|s| &s.keys).collect();
-        // `total` counts what every word and meaning matched. An entry that
-        // holds only some of the words fills a page beyond them but is not
-        // counted — unless nothing else matched, when the any-word matches
-        // ARE the answer (D193's fallback).
         let counted: HashSet<&HitKey> = if all_set.is_empty() && sem_set.is_empty() {
             any_set.clone()
         } else {
@@ -1741,22 +1618,15 @@ impl Engine {
         if let Some(l) = &any_word {
             lists.push(Ranked {
                 keys: &l.keys,
-                // In D193's fallback the any-word list is the only one, and
-                // its weight moves nothing.
                 weight: WEIGHT_ANY_WORD,
             });
         }
         if let Some(s) = &semantic {
             lists.push(Ranked {
-                // The same constant depth as the all-words list: the fusion
-                // does bounded work, and `total` still counts every match.
                 keys: &s.keys[..s.keys.len().min(cap(ALL_WORDS_DEPTH).unwrap_or(usize::MAX))],
                 weight: WEIGHT_SEMANTIC,
             });
         }
-        // `via` is read from every match, not from the capped lists the
-        // fusion ranks: an entry past a cap that another side found is still
-        // `both`.
         let via_of = |k: &HitKey| {
             let lexical = all_set.contains(k) || any_set.contains(k);
             match (lexical, sem_set.contains(k)) {
@@ -1770,12 +1640,7 @@ impl Engine {
             .take(window.limit)
             .collect();
 
-        // Whole rows for the page alone, each snippet cut by the expression
-        // that found it: all the words when it holds them, any word when not.
         let partial = |k: &HitKey| !all_set.contains(k) && any_set.contains(k);
-        // One MATCH pass for every lexical row on the page: the any-word
-        // expression matches whatever the all-words one does, so it cuts a
-        // snippet for both kinds of hit.
         let lexical_ids: Vec<&HitKey> = page
             .iter()
             .map(|h| &h.key)
@@ -1815,8 +1680,6 @@ impl Engine {
                 Some(row) => Some(row),
                 None => self.semantic_only_row(&fused.key, semantic.as_ref())?,
             };
-            // An entry deleted between the list and the row has no row;
-            // this connection cannot race itself, but a row is not assumed.
             let Some(mut row) = row else { continue };
             let similarity = semantic
                 .as_ref()
@@ -1834,15 +1697,10 @@ impl Engine {
             row["partial"] = json!(is_partial);
             row["similarity"] = json!(similarity);
             row["score"] = json!(fused.score);
-            // D154's contract: a number, lower is better, not a threshold.
-            // Negated, so a client sorting ascending gets the result's order.
             row["rank"] = json!(-fused.score);
             hits.push(row);
         }
 
-        // D69: `matched` is the words expression that decided the words
-        // side — D193's OR when it stood in for the all-words search, as it
-        // always has; null when no words expression ran (`mode: semantic`).
         let any_word_ran = any_word.is_some();
         let matched = if fell_back {
             any_word.as_ref().map(|l| l.expr.clone())
@@ -1852,24 +1710,15 @@ impl Engine {
         Ok(json!({
             "count": hits.len(),
             "total": total,
-            // Whether a COUNTED match was left behind (#132): partial hits
-            // past `total` fill a page without making it longer.
             "has_more": counted_shown < total,
             "hits": hits,
             "matched": matched,
-            // The any-word expression, when it ran (#838).
             "matched_any": any_word.map(|l| l.expr),
-            // D193: no entry held every word, and the any-word list ran —
-            // a fact about the store, not about which hits the page holds.
             "relaxed": fell_back || (all_set.is_empty() && any_word_ran),
-            // D196: the meaning side's model and floor, or null when it did
-            // not run or compared nothing.
             "semantic": semantic.as_ref().map(|_| json!({
                 "model": crate::embed::MODEL_ID,
                 "min_similarity": f.floor,
             })),
-            // #838: why meaning did not run when it was asked for — null
-            // when it ran, and when it was not asked (`mode: lexical`).
             "semantic_skipped": semantic_skipped,
         }))
     }
@@ -1884,9 +1733,6 @@ impl Engine {
         ann_cols: &str,
         extra: (&str, &str),
     ) -> String {
-        // #134: a doc's own `project` column vs. its task's `project` for an
-        // annotation. `IS NULL`, not `IS NOT :project`: the widening admits
-        // documents belonging to NO project, never another project's.
         let (d_where, a_where) = match (&w.project, w.include_unscoped) {
             (None, _) => ("", ""),
             (Some(_), true) => (
@@ -1895,15 +1741,11 @@ impl Engine {
             ),
             (Some(_), false) => (" AND d.project = :project", " AND t.project = :project"),
         };
-        // The exclusion runs INSIDE the annotation arm, ahead of the page and
-        // the count both — never as a filter over a page already cut.
         let exclude = if w.exclude_task.is_some() {
             " AND a.task_id <> :exclude_task"
         } else {
             ""
         };
-        // D240: `substr`, not LIKE, so `%` and `_` are literal and the compare
-        // is case-sensitive; a NULL source compares NULL and never matches.
         let prefix = if w.source_prefix.is_some() {
             " AND substr(d.source, 1, length(:source_prefix)) = :source_prefix"
         } else {
@@ -1940,8 +1782,6 @@ impl Engine {
         if let Some(prefix) = &w.source_prefix {
             named.push((":source_prefix", prefix));
         }
-        // Bound only when the arm that reads it is part of the SQL: binding a
-        // name the statement does not have is its own error.
         if w.scope != "docs" {
             if let Some(ex) = &w.exclude_task {
                 named.push((":exclude_task", ex));
@@ -1959,11 +1799,6 @@ impl Engine {
         raw: bool,
         cap: Option<usize>,
     ) -> Result<LexicalList, ApiError> {
-        // `bm25()` is aliased `score`, not `rank`: `rank` is a live column on
-        // every FTS5 table and shadowing it inside a compound SELECT is asking
-        // for a quiet resolution surprise. Lower bm25 = better, so ORDER BY
-        // ASC, then `(kind, id)`: equal scores must not fall to rowid order,
-        // which an export and import renumbers (#838).
         let limit = cap.map_or(String::new(), |n| format!(" LIMIT {n}"));
         let sql = format!(
             "{} ORDER BY score, kind, id{limit}",
@@ -1984,15 +1819,9 @@ impl Engine {
         };
         let keys = match run(&sql) {
             Ok(keys) => keys,
-            // In raw mode the MATCH expression is caller input, so a query
-            // SQLite refuses is the caller's error — surfaced with SQLite's
-            // own message, never as ok-empty and never as `internal`. #228.5:
-            // a `col:query` typo names the columns this scope does have.
             Err(e) if raw => return Err(ApiError::bad_request(raw_fts5_error(&e, &w.scope))),
             Err(e) => return Err(e.into()),
         };
-        // A list that filled its cap may have more: the rest of the match
-        // set, read without bm25 or an ORDER BY.
         let rest: HashSet<HitKey> = if cap.is_some_and(|n| keys.len() == n) {
             let ranked: HashSet<&HitKey> = keys.iter().collect();
             run(&Self::lexical_sql(
@@ -2071,10 +1900,6 @@ impl Engine {
         let origin_mtime: Option<i64> = r.get(9)?;
         let origin_size: Option<i64> = r.get(10)?;
         let body: Option<String> = r.get(11)?;
-        // #790: a doc hit says whether the file it was imported from has
-        // moved on since — computed for the page alone, never a store-wide
-        // scan. `null` for an annotation (no such file) and for a doc
-        // `memory.add` wrote (no `origin_path` to compare).
         let stale = if kind == "doc" {
             origin_path.as_deref().and_then(|path| {
                 self.origin_changed(
@@ -2096,19 +1921,10 @@ impl Engine {
             "source": source,
             "snippet": r.get::<_, String>(4)?,
             "rank": r.get::<_, f64>(5)?,
-            // #101: a doc hit says whether it is standing; an annotation hit
-            // is `null`, because the flag is a property of a doc.
             "standing": r.get::<_, Option<i64>>(6)?.map(|n| n != 0),
-            // #657: which project this hit belongs to — `null` for global
-            // knowledge.
             "project": r.get::<_, Option<String>>(7)?,
             "stale": stale,
-            // D235: null here; `memory.search` fills a doc hit's when the
-            // caller names its `workdir`, for the page alone.
             "stale_refs": Value::Null,
-            // #807: a doc's `modified`, an annotation's `created`:
-            // annotations carry no modified time, so an edit does not move
-            // it (the rule graph.query uses). A date filter can place every hit.
             "modified": r.get::<_, String>(12)?,
         });
         Ok((HitKey::parse(&kind, id), row))
@@ -2149,8 +1965,6 @@ impl Engine {
         Ok(Some(row))
     }
 
-    // ---- memory.get ----------------------------------------------------------
-
     /// `memory.get` — read one knowledge document whole, by the `id`
     /// `memory.search` printed.
     ///
@@ -2179,8 +1993,6 @@ impl Engine {
     pub fn memory_get(&self, p: &Value) -> Result<Value, ApiError> {
         let id = req_str(p, "id")?;
         require_uuid_shape(&id)?;
-        // D235: a bad `workdir` is the request's fault, refused before the
-        // store is asked (bad_request before not_found).
         let root = refs_root(p)?;
         let found = self
             .conn
@@ -2199,12 +2011,7 @@ impl Engine {
                         "modified": r.get::<_, String>(5)?,
                         "project": r.get::<_, Option<String>>(6)?,
                         "_rev": r.get::<_, i64>(7)?,
-                        // #101: read as an integer, because SQLite has no
-                        // boolean type of its own.
                         "standing": r.get::<_, i64>(8)? != 0,
-                        // #788/D180: null on every doc nobody imported from a
-                        // file — stated, not omitted, so a client can tell
-                        // "no origin" from "this build does not know".
                         "origin_path": r.get::<_, Option<String>>(9)?,
                         "origin_mtime": r.get::<_, Option<i64>>(10)?,
                         "origin_size": r.get::<_, Option<i64>>(11)?,
@@ -2213,8 +2020,6 @@ impl Engine {
             )
             .optional()?;
         if let Some(mut doc) = found {
-            // D235: the cited code gone from the caller's checkout, checked
-            // only when the caller names it; null otherwise.
             doc["stale_refs"] = match root {
                 Some(root) => json!(
                     crate::memory_doc::verify_refs(
@@ -2229,8 +2034,6 @@ impl Engine {
             };
             return Ok(doc);
         }
-        // The id might be a real annotation, which `memory.search` returns
-        // alongside docs and which this method deliberately does not serve.
         let annotation_task: Option<i64> = self
             .conn
             .query_row(
@@ -2252,8 +2055,6 @@ impl Engine {
         })
     }
 
-    // ---- memory.remove -------------------------------------------------------
-
     /// `memory.remove` — delete one doc by `id`. An id that matches nothing is
     /// `not_found`, not a silent no-op: "I deleted it" and "there was nothing
     /// there" are different answers to the caller.
@@ -2261,11 +2062,6 @@ impl Engine {
         let id = req_str(p, "id")?;
         require_uuid_shape(&id)?;
         let tx = self.begin_mutation()?;
-        // D197: the event names the doc's `source` as well as its id, because
-        // two stores that each imported one file hold it under two ids (D183)
-        // and a merge carrying this removal finds the other copy by its
-        // source; `project` scopes the event in a filtered export, the way
-        // the doc itself was scoped (D171).
         let held: Option<(Option<String>, Option<String>)> = tx
             .query_row(
                 "SELECT source, project FROM docs WHERE id = ?1",
@@ -2291,8 +2087,6 @@ impl Engine {
         Ok(json!({ "id": id, "removed": true }))
     }
 
-    // ---- memory.list -----------------------------------------------------
-
     /// `memory.list` — browse memory docs without already knowing a literal
     /// word inside one (#133). Params: `limit`, `offset`, optional `project`
     /// (#134), optional `standing` (#101). Newest-modified-first by default —
@@ -2306,12 +2100,7 @@ impl Engine {
     /// query, this one requires none.
     pub fn memory_list(&self, p: &Value) -> Result<Value, ApiError> {
         let project = opt_str_nonempty(p, "project")?;
-        // #101/D156: omitted lists every doc, `true` only the standing ones,
-        // `false` only the rest — a filter, not a sort, so "what is standing
-        // here?" is one call whose answer does not depend on recency.
         let standing = opt_bool(p, "standing")?;
-        // D250: `include_unscoped` adds the no-project docs to one project's;
-        // `unscoped_only` lists only them. Omitted `project` stays whole-store.
         let unscoped_only = opt_bool(p, "unscoped_only")?.unwrap_or(false);
         if unscoped_only && project.is_some() {
             return Err(ApiError::bad_request(
@@ -2343,11 +2132,6 @@ impl Engine {
             None => None,
         };
 
-        // Two independent narrowings, so the clause is assembled from
-        // whichever were given rather than enumerated as four cases. The
-        // `standing` half is a literal and not a bound param: it is already a
-        // decided bool here, and binding it would put the flag in the param
-        // list of every statement, including the calls that name none.
         let mut conds: Vec<&str> = Vec::new();
         if project.is_some() {
             conds.push(if include_unscoped {
@@ -2368,25 +2152,6 @@ impl Engine {
             format!("WHERE {}", conds.join(" AND "))
         };
         let count_sql = format!("SELECT COUNT(*) FROM docs {where_clause}");
-        // Newest-modified first (D115 #133), `id DESC` as the tiebreak two
-        // docs written the same instant still need so they list in one
-        // deterministic order (UUIDv7 ids sort chronologically, so it is
-        // also a secondary recency signal, not an arbitrary one) — the same
-        // reasoning `task.list`'s `compare_by` always ends on a tiebreak.
-        // It settles tie order only: a doc updated between two OFFSET pages
-        // still moves across the boundary, as on any offset-paged list.
-        //
-        // The key is `modified` with its `Z` stripped, not the column itself
-        // (D144). `util::now` prints a variable-length fractional second —
-        // trailing zeros trimmed, absent at a whole second — and under
-        // BINARY collation `'Z'` sorts above `'.'` and every digit, so
-        // `...10Z` > `...10.9Z` and `...10.12Z` > `...10.123Z`: an older doc
-        // above a newer one. Without the terminator a trimmed decimal
-        // fraction compares correctly as a plain prefix string (`10` <
-        // `10.9`, `10.12` < `10.123`). `id` alone cannot replace it, unlike
-        // D142's annotations: `modified` moves on `memory.update` and on an
-        // import that replaces by source, and this list promises to show
-        // that.
         let row_sql = format!(
             "SELECT id, title, source, project, created, modified, rev, \
                     substr(body, 1, 160) AS preview, length(body) AS body_len, standing \
@@ -2404,12 +2169,6 @@ impl Engine {
             .query_row(&count_sql, named.as_slice(), |r| r.get(0))?;
 
         let mut row_params = named.clone();
-        // `LIMIT -1` is SQLite's own "unlimited" spelling, used because the
-        // param binder needs a concrete value: `limit` omitted must return
-        // everything from `offset` on, mirroring `task.list`'s `Option<u64>`
-        // without a limit clause at all — sending 0 or a negative literal
-        // instead would either answer nothing or (per `memory_search`'s own
-        // comment above) answer everything for the wrong reason.
         let limit_bound: i64 = limit_i64.unwrap_or(-1);
         row_params.push((":limit", &limit_bound));
         row_params.push((":offset", &offset_i64));
@@ -2428,9 +2187,6 @@ impl Engine {
                 "_rev": r.get::<_, i64>(6)?,
                 "body_preview": preview,
                 "body_truncated": body_len > 160,
-                // #101: every row says so, filtered or not — a browse page
-                // that carried the flag only when it was asked to filter on
-                // it could not show which of a mixed page is standing.
                 "standing": r.get::<_, i64>(9)? != 0,
             }))
         })?;
@@ -2452,8 +2208,6 @@ impl Engine {
             "docs": docs,
         }))
     }
-
-    // ---- session rulings (#96, D157) ----------------------------------------
 
     /// The docs an MCP session is handed at `initialize` (#96, D157): the
     /// inferred project, its standing docs plus the unscoped standing ones,
@@ -2489,19 +2243,10 @@ impl Engine {
         workdir: Option<&std::path::Path>,
         task: Option<&Value>,
     ) -> Result<(SessionRulings, Vec<Vec<String>>, usize), ApiError> {
-        // D235: the toplevel is resolved once; the project is read off it.
         let top = workdir.and_then(crate::memory_doc::RefRoot::at);
         let project = self.project_for(workdir, top.as_ref())?;
         let name = project.as_ref().map(|(n, _)| n.as_str());
 
-        // D235: a standing ruling citing code that is gone from the
-        // session's working tree says so; topical fill is not checked. A
-        // standing body is read whole only when there is a toplevel to
-        // check it against (a ref can sit anywhere in it; D156's soft cap
-        // keeps them few). PR #48 review: otherwise `substr(body, 1, 4096)`
-        // — the gist this feeds is the first paragraph, cut at 240 bytes,
-        // and 4 KB comfortably covers a frontmatter block ahead of it
-        // without loading a doc whole.
         type Row = (String, SessionDoc, Vec<String>);
         let docs =
             |sql: &str, check: bool, args: &[&dyn rusqlite::ToSql]| -> Result<Vec<Row>, ApiError> {
@@ -2537,8 +2282,6 @@ impl Engine {
         } else {
             "d.id, d.title, substr(d.body, 1, 4096)"
         };
-        // D144's newest-modified key. `project = NULL` matches nothing, so
-        // with no project inferred only the unscoped standing docs remain.
         let mut standing = docs(
             &format!(
                 "SELECT {cols} FROM docs d \
@@ -2563,7 +2306,6 @@ impl Engine {
                 &[&id],
             )?;
             standing.retain(|(id, ..)| !pins.iter().any(|(pin, ..)| pin == id));
-            // A stable sort, so D157's order stands among equally relevant docs.
             standing.sort_by_key(|(id, ..)| {
                 relevant.iter().position(|r| r == id).unwrap_or(usize::MAX)
             });
@@ -2571,17 +2313,9 @@ impl Engine {
             standing.splice(0..0, pins);
             task_id = Some(id);
         }
-        // D246: a doc the task pins is already listed above, so topical fill
-        // neither repeats it nor counts it as left out. `?2` NULL pins nothing.
         const UNPINNED: &str = "id NOT IN (SELECT to_id FROM links \
              WHERE from_type = 'task' AND from_id = ?2 AND to_type = 'memory' \
                AND relation = 'pins')";
-        // Never unscoped: `memory import` stores every ADR unscoped, so the
-        // newest unscoped docs are an arbitrary slice (D157).
-        // PR #48 review: `LIMIT 256` bounds what session start ever reads —
-        // 256 is well above the most entries a 3,072-byte section could ever
-        // render, since every rendered entry is at least 4 bytes ("\n- " plus
-        // a title).
         let (standing, stale): (Vec<SessionDoc>, Vec<Vec<String>>) =
             standing.into_iter().map(|(_, d, s)| (d, s)).unzip();
         let topical = docs(
@@ -2652,10 +2386,6 @@ impl Engine {
             .into_iter()
             .find(|n| names.contains(n))
             .map(|n| (n, "working directory"));
-        // PR #48 review: a default naming a project this same query just
-        // proved archived (or gone) must not be trusted any further than
-        // `from_dir` is — checked against the same non-archived `names` set
-        // rather than taking `default_project` at its word.
         let project = match from_dir {
             Some(p) => Some(p),
             None => self
@@ -2665,8 +2395,6 @@ impl Engine {
         };
         Ok(project)
     }
-
-    // ---- memory.update -----------------------------------------------------
 
     /// `memory.update` — replace a doc's `title`/`body` in place (#135).
     /// Params: `id`, optional `title`, optional `body`, optional `source`,
@@ -2689,21 +2417,10 @@ impl Engine {
         let id = req_str(p, "id")?;
         require_uuid_shape(&id)?;
         let title = opt_str_nonempty(p, "title")?;
-        // Task #12/D135: `body` is stored as given, same as `memory.add` —
-        // only `search_body` (below) is derived from it, so a doc corrected
-        // to open with a fresh frontmatter block gets the index kept in
-        // step without the stored body ever being rewritten.
         let body = opt_str_nonempty(p, "body")?;
         let source = opt_str(p, "source")?;
         let project = opt_str_nonempty(p, "project")?;
-        // D251: an explicit `project: null` clears the scope; omitted still means
-        // unchanged: task.modify's D18 convention (null clears, "" refused), an
-        // explicit exception to D32's null-is-absent default.
         let clear_project = p.get("project").is_some_and(Value::is_null);
-        // #101/D156: this is the retraction half of the flag — `standing:
-        // false` is how a ruling stops being re-read every session, and it is
-        // a change in its own right, so an update that names ONLY it is a
-        // complete request and not the "nothing to do" refusal below.
         let standing = opt_bool(p, "standing")?;
         if title.is_none()
             && body.is_none()
@@ -2748,9 +2465,6 @@ impl Engine {
             if exp != cur_rev {
                 return Err(ApiError::new(
                     crate::ErrorCode::Conflict,
-                    // CLI vocabulary here; the MCP transport rewrites this
-                    // clause to its own tool and parameter from `data` (#613,
-                    // `mcp::mcp_surface_message`), exactly as for `task.modify`.
                     format!(
                         "expected_rev {exp} but doc is at rev {cur_rev}: re-read it with \
                          `tasqx memory show {id} --json` and retry with --expected-rev {cur_rev}"
@@ -2760,8 +2474,6 @@ impl Engine {
             }
         }
 
-        // D249: warn only on the write that makes a standing title long, so a
-        // body-only edit of a legacy doc stays quiet.
         let title_warns = standing_title_made_long(
             &cur_title,
             title.as_deref(),
@@ -2778,8 +2490,6 @@ impl Engine {
         } else {
             project.clone().or(cur_project)
         };
-        // #101: unnamed leaves the flag exactly as it was — the same "absent
-        // is not `false`" the four fields above hold.
         let new_standing = standing.unwrap_or(cur_standing);
         let new_rev = cur_rev + 1;
         let ts = now();

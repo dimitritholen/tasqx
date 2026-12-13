@@ -591,8 +591,6 @@ impl Connector {
             path: s.path.clone(),
             out_dir: root.to_path_buf(),
         };
-        // Canonical, so neither `..` nor a symlink can walk out. A path that
-        // does not resolve is refused as outside rather than trusted.
         let real = std::fs::canonicalize(root.join(&s.path)).map_err(|_| outside())?;
         if !real.starts_with(root) {
             return Err(outside());
@@ -710,7 +708,6 @@ const SYNC_SECRET_PREFIX: &str = "TASQX_SYNC_";
 /// bundles and its own `TASQX_<NAME>_*` overrides. Windows compares variable
 /// names without case, so there the prefix is matched the same way.
 fn is_sync_secret_var(name: &std::ffi::OsStr) -> bool {
-    // By bytes, so a name that is not UTF-8 after the prefix is still caught.
     let Some(head) = name.as_encoded_bytes().get(..SYNC_SECRET_PREFIX.len()) else {
         return false;
     };

@@ -826,7 +826,6 @@ fn tool_specs() -> &'static [ToolSpec] {
 /// was being rebuilt, nineteen `json!` schemas and their strings, on every
 /// tools/call and tools/list, then linear-searched and dropped.
 static TOOL_SPECS: [ToolSpec; 43] = [
-    // ---- reads ----------------------------------------------------------
     ToolSpec {
         name: "tasqx_list_tasks",
         method: "task.list",
@@ -850,11 +849,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
                     "type": "string",
                     "description": "Who chooses: under @working, others' claims are hidden (D236)."
                 },
-                // No `enum` here: a key may carry a `-` prefix, which a
-                // plain enum of the bare names would forbid. The valid set
-                // is still stated once, rendered from SORT_KEYS, so an
-                // agent reads the same list the engine validates against
-                // instead of guessing and being refused.
                 "sort": {
                     "type": "array",
                     "items": { "type": "string" },
@@ -864,10 +858,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
                         SORT_KEYS.join(", ")
                     )
                 },
-                // `minimum: 0`, not 1: `opt_u64` accepts 0 and the engine's
-                // own refusal for a negative limit says "send 0 or more".
-                // A schema that contradicts the sentence the engine prints
-                // denies an agent a call that works.
                 "limit": {
                     "type": "integer",
                     "minimum": 0,
@@ -952,11 +942,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
             "required": ["ref"]
         })),
     },
-    // D136. Read-scoped like every other orientation tool, and deliberately
-    // NOT a flag on `tasqx_get_task`: the two answer different questions
-    // ("what is this task" vs "what do I need before starting it"), and a
-    // flag that swings one result between two shapes is a method with two
-    // shapes and one name.
     ToolSpec {
         name: "tasqx_brief_task",
         method: "task.brief",
@@ -1025,8 +1010,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
             "required": ["ref"]
         })),
     },
-    // D213. `tasqx next` over MCP, with the resume half folded in: the pick
-    // and "where was I" are one question asked at the start of a session.
     ToolSpec {
         name: "tasqx_next",
         method: "task.next",
@@ -1108,12 +1091,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
             }
         })),
     },
-    // Read-scoped on purpose (D137), for the reason `tasqx_search_memory`
-    // is: an agent with no write access should still be able to see its own
-    // record. A retrospective that can cite the project's rework rate is
-    // answering from evidence rather than from its memory of the session,
-    // which is the failure mode `docs/guides/self-improving-agent.md`
-    // already names.
     ToolSpec {
         name: "tasqx_outcomes",
         method: "report.outcomes",
@@ -1174,8 +1151,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
             }
         })),
     },
-    // Read, deliberately (D41): consulting knowledge mutates nothing, so a
-    // read-only agent gets it too.
     ToolSpec {
         name: "tasqx_search_memory",
         method: "memory.search",
@@ -1200,8 +1175,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
                     "type": "string",
                     "description": "Plain-text search words. Matched as quoted phrases, so hyphens and dots are safe."
                 },
-                // No `minimum` bound: `query` is required, so the one-key
-                // boundary probe in the minimum guard could never test it.
                 "limit": { "type": "integer", "description": "Max hits (0 or more); default 10. The response's `total`/`has_more` say what this left out." },
                 "scope": {
                     "type": "string",
@@ -1298,7 +1271,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
             }
         })),
     },
-    // ---- writes ---------------------------------------------------------
     ToolSpec {
         name: "tasqx_get_memory",
         method: "memory.get",
@@ -1350,12 +1322,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
                     "enum": enum_of(Priority::ALL.map(Priority::as_str)),
                     "description": "Priority: H (high), M (medium), or L (low)."
                 },
-                // Every date field names the SAME grammar, because they all
-                // run through `datetime::parse_when` (D33). Advertising
-                // RFC3339 alone was a schema narrower than the engine: an
-                // agent would never send `tomorrow`, which works. What the
-                // grammar cannot say is which field to reach for, so each
-                // one now leads with its own effect — see `when_schema`.
                 "due": when_schema(
                     "The deadline; drives urgency and anchors relative reminders, and \
                      never hides the task."
@@ -1453,10 +1419,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
             `tasqx_outcomes`); another holder's claim, unless `force_claim` (D236). \
             `view: \"card\"` leads with the task's box card (D153), for a person deciding on \
             it; a routine completion needs none (D164).",
-        // The token-count fields carry no `minimum`: the numeric-minimum
-        // drift guard cannot probe a bound on a tool with required args,
-        // so the floor lives in the engine (opt_u64 refuses negatives)
-        // and the description says "0 or more".
         schema: LazyLock::new(|| with_correlation(json!({
             "type": "object",
             "properties": {
@@ -1510,8 +1472,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
                     "description": "Past open dependencies (D150)."
                 },
                 "actor": { "type": "string" },
-                // D155's per-tool cap: these two are described in the tool's
-                // description and in the API page's fallback table.
                 "force_claim": { "type": "boolean" },
                 "view": {
                     "type": "string",
@@ -1536,10 +1496,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         idempotent: false,
         prep: Prep::NONE,
         present: Present::NONE,
-        // D114 narrows D67's UNEXPOSED_METHODS placement of task.cancel:
-        // task_modify status:cancelled already reached this, but its
-        // schema names no status enum, so the reachable path was
-        // reachable in principle and undiscoverable in practice.
         description: "Cancel a task: backlog, pending or active moves to cancelled. The \
             row is kept and stops counting in reports. Returns the tasks it newly \
             unblocked, as a completion does (D11). \
@@ -1594,10 +1550,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         idempotent: false,
         prep: Prep::NONE,
         present: Present::NONE,
-        // The inverse of the two closes an agent can reach: `task.done` has
-        // its own tool and cancellation goes through `task.modify
-        // status:cancelled` (§7). Both were reachable and neither could be
-        // taken back, which is the additive-only shape D67 removes.
         description: "Reopen a closed task: done or cancelled goes back to pending, and \
             its completion timestamp is cleared, so no week counts it as finished. A task \
             that is not closed is a conflict, not a no-op.",
@@ -1774,8 +1726,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
             "required": ["ref", "tags"]
         })),
     },
-    // D138. Write-scoped; `check_add` is append-only so it is not
-    // destructive, while `set` overwrites a state and `remove` drops a row.
     ToolSpec {
         name: "tasqx_add_check",
         method: "check.add",
@@ -1878,9 +1828,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
             "required": ["ref", "body"]
         })),
     },
-    // D167. `token.add` was on `UNEXPOSED_METHODS` because the completion
-    // carries the self-report; a count that arrives AFTER completion had
-    // no door an agent could reach.
     ToolSpec {
         name: "tasqx_add_tokens",
         method: "token.add",
@@ -1919,9 +1866,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         idempotent: true,
         prep: Prep::NONE,
         present: Present::NONE,
-        // D113. Stated for the same reason `tasqx_remove_memory`'s
-        // description states its own permanence: it is the one property of
-        // this tool a caller cannot learn by trying.
         description: "Permanently scrub one annotation's text, named by id, id prefix or position. Unlike every other \
             write here this is a HARD delete: the body is overwritten in the store and \
             the original `annotation.add` event's body is redacted in the same \
@@ -2114,13 +2058,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
         idempotent: true,
         prep: Prep::NONE,
         present: Present::NONE,
-        // The permanence is stated because it is the one property of this
-        // tool a caller cannot learn by trying: every other write reachable
-        // through this server is either revertible or restatable, so an
-        // agent handed a delete with nothing said reads it as reversible.
-        // D54's `undo` covers task edits and deliberately not memory docs —
-        // the event log records that a doc went and does not carry its body,
-        // so there is nothing to put back.
         description: "Remove one knowledge document from memory by id. Use it to retract \
             something that turned out wrong: a correction written as a second document \
             leaves both in the store, with search ranking them together. The removal is \
@@ -2138,7 +2075,6 @@ static TOOL_SPECS: [ToolSpec; 43] = [
             "required": ["id"]
         })),
     },
-    // ---- D241: quick-capture notes --------------------------------------
     ToolSpec {
         name: "tasqx_add_note",
         method: "note.add",
@@ -2480,10 +2416,6 @@ fn ruling_entry(d: &crate::engine::SessionDoc, refs: &[String], with_gist: bool)
         gist.truncate(cut);
         gist.push('…');
     }
-    // D235: cited code gone from this working tree is named, even on
-    // the title-only fallback, so a ruling about it is not followed blind.
-    // The title-only fallback counts them instead of naming them,
-    // so it stays a list of titles inside the budget.
     let stale = match (refs.len(), with_gist) {
         (0, _) => String::new(),
         (_, true) => format!(" [stale_refs: {}]", refs.join(", ")),
@@ -2516,10 +2448,7 @@ fn standing_header(r: &crate::engine::SessionRulings) -> String {
 /// bytes. It sits under its own heading so it never reads as a ruling (PR #48
 /// review), and a section where nothing fit gains nothing.
 fn push_topical(out: &mut String, r: &crate::engine::SessionRulings, limit: usize) {
-    // Topical docs exist only when a project was inferred.
     let name = r.project.as_ref().map_or("", |(n, _)| n.as_str());
-    // #686: when no standing header precedes it, this heading opens the
-    // section and carries the inference source the standing header would.
     let basis = match &r.project {
         Some((_, source)) if r.standing.is_empty() => format!("{source}; "),
         _ => String::new(),
@@ -2540,8 +2469,6 @@ fn push_topical(out: &mut String, r: &crate::engine::SessionRulings, limit: usiz
         } else {
             0
         };
-        // PR #48 review: the heading costs budget too, reserved before
-        // the first topical entry the same way the footer is reserved.
         let header_cost = if header_written {
             0
         } else {
@@ -2557,8 +2484,6 @@ fn push_topical(out: &mut String, r: &crate::engine::SessionRulings, limit: usiz
         out.push_str(&e);
         shown += 1;
     }
-    // The previous entry reserved this footer's room; only when not even
-    // the first topical entry fit can it overflow, and then it is left off.
     let f = footer(total - shown);
     if shown < total && out.len() + f.len() <= limit {
         out.push_str(&f);
@@ -2595,7 +2520,6 @@ pub fn handshake_instructions(
     let mut out = String::new();
     let (mut shown, mut gist, mut omitted) = (0, 0, 0);
     if !r.standing.is_empty() || !r.topical.is_empty() {
-        // The separator before `tail` is part of what the rulings must leave.
         let allowance = MCP_INSTRUCTIONS_CAP.saturating_sub(tail.len() + 2);
         let header = standing_header(&r);
         let titles: Vec<String> = r
@@ -2626,9 +2550,6 @@ pub fn handshake_instructions(
         };
         let room = allowance.saturating_sub(reserve);
         if reserve > 0 && header.len() + reserve > allowance {
-            // A project name so long that the header and the exact-name
-            // footer cannot share the allowance: a fixed notice that names
-            // no project replaces both, and every ruling counts as omitted.
             omitted = total;
             out = format!(
                 "{total} standing rulings do not fit this handshake. List them with \
@@ -2637,7 +2558,6 @@ pub fn handshake_instructions(
                  this project's rulings and the unscoped ones."
             );
         } else {
-            // Pass 1: titles in rank order; one too large is skipped, not a stop.
             let mut used = header.len();
             let mut picked = Vec::new();
             for (i, t) in titles.iter().enumerate() {
@@ -2648,7 +2568,6 @@ pub fn handshake_instructions(
             }
             omitted = total - picked.len();
             shown = picked.len();
-            // Pass 2: gists in rank order, stopping at the first that does not fit.
             let mut upgraded = vec![false; total];
             for &i in &picked {
                 let full = ruling_entry(&r.standing[i], &stale_refs[i], true);
@@ -2798,8 +2717,6 @@ impl<'e> McpServer<'e> {
         let has_id = msg.get("id").is_some();
         let method = msg.get("method").and_then(Value::as_str);
 
-        // A message with no `id` member is a notification: we act on it (or
-        // ignore it) and emit nothing, per JSON-RPC 2.0.
         if !has_id {
             return None;
         }
@@ -2821,25 +2738,14 @@ impl<'e> McpServer<'e> {
     }
 
     fn initialize_result(&self, params: &Value) -> Value {
-        // #12: remember who is talking. clientInfo arrives exactly once, here,
-        // and each MCP client spawns its own `tasqx mcp serve` process, so the
-        // field is per-session by construction. It is injected into
-        // task.start/task.done calls below, never persisted on its own —
-        // per-task attribution belongs in those events, not in memory.
         if let Some(info) = params.get("clientInfo") {
             *self.client_info.borrow_mut() = Some(info.clone());
         }
-        // Negotiate: if the client asked for a revision we speak, echo it back;
-        // otherwise report our own supported default (spec-compliant either way).
         let requested = params.get("protocolVersion").and_then(Value::as_str);
         let version = match requested {
             Some(v) if SUPPORTED_PROTOCOL_VERSIONS.contains(&v) => v,
             _ => PROTOCOL_VERSION,
         };
-        // D252: the standing rulings (D157) first and the whole string
-        // bounded; the freshness line (D180) and D141's scope-aware text
-        // follow. A packing failure falls back to D141's text alone: the
-        // handshake never fails on account of rulings.
         let refresh = self.memory_refresh_line();
         let instructions = handshake_instructions(
             self.engine,
@@ -2886,8 +2792,6 @@ impl<'e> McpServer<'e> {
             }
         };
         let refreshed = result["refreshed"].as_array().map_or(0, Vec::len);
-        // D255: a doc whose origin folder is absent here came from another
-        // machine (D201); only a file gone from a folder that exists counts.
         let missing = result["missing"].as_array().map_or(0, |docs| {
             docs.iter()
                 .filter(|d| {
@@ -2951,8 +2855,6 @@ impl<'e> McpServer<'e> {
             .collect();
         let standing_len: usize = standing.iter().map(String::len).sum();
         if out.len() + standing_len > STANDING_RULINGS_BUDGET {
-            // D246: the first rulings keep their gist while the budget lasts, the
-            // pinned ones whatever it costs; every other one is its title.
             let total = r.standing.len();
             let footer = |gists: usize| {
                 format!(
@@ -2967,7 +2869,6 @@ impl<'e> McpServer<'e> {
                 .zip(&stale_refs)
                 .map(|(d, refs)| entry(d, refs, false))
                 .collect();
-            // What is left for gists once every title and the longest footer fit.
             let mut room = STANDING_RULINGS_BUDGET.saturating_sub(
                 out.len() + titles.iter().map(String::len).sum::<usize>() + footer(total).len(),
             );
@@ -2987,9 +2888,6 @@ impl<'e> McpServer<'e> {
         }
         out.extend(standing);
         push_topical(&mut out, &r, STANDING_RULINGS_BUDGET);
-        // A topical-only section opens on the heading's own separator, which
-        // `initialize_result` already supplies; and a section where nothing
-        // fit is no section at all, so the instructions stay byte-identical.
         let out = out.trim_start_matches('\n');
         Ok((!out.is_empty()).then(|| out.to_string()))
     }
@@ -3009,8 +2907,6 @@ impl<'e> McpServer<'e> {
             None => return tool_error("not_found", format!("unknown tool: {name}")),
         };
 
-        // Scope fence: a write tool under a read-only scope is refused here,
-        // before the engine is ever touched (no mutation happens).
         if spec.write && !self.scope.allows_write() {
             return tool_error(
                 "bad_request",
@@ -3022,10 +2918,6 @@ impl<'e> McpServer<'e> {
             );
         }
 
-        // A refusal here is a refusal BEFORE dispatch: an argument this
-        // transport owns and cannot read is not a question the engine can be
-        // asked, and answering it anyway would mean running the call to hand
-        // back a response in a shape the caller did not ask for.
         let prepared = match self.prepare_args(spec, params) {
             Ok(prepared) => prepared,
             Err(refusal) => return refusal,
@@ -3045,23 +2937,12 @@ impl<'e> McpServer<'e> {
     /// argument whose VALUE this server cannot read, which the engine will
     /// never see because the key never reaches it.
     fn prepare_args(&self, spec: &ToolSpec, params: &Value) -> Result<PreparedCall, Value> {
-        // A JSON `null` is "no arguments", the same reading `check_params`
-        // gives a null `params`; substituting `{}` here is what lets the
-        // `task.list` defaults below apply to it. Left as `null`, the
-        // engine still answered (null is no params to it) but with the full
-        // row and no page, past every default this transport supplies.
         let mut args = params
             .get("arguments")
             .filter(|v| !v.is_null())
             .cloned()
             .unwrap_or_else(|| json!({}));
 
-        // Optimistic concurrency by default (DESIGN §7): for a modify the server
-        // reads `_rev` first and pins it as `expected_rev`, so a task a human
-        // edited in another shell yields a `conflict` instead of a silent
-        // last-writer-wins clobber. A caller that pins its own `expected_rev`
-        // (e.g. re-reading after a conflict) is respected as-is.
-        // D165: `annotation.update` guards on the same task `_rev`.
         if let Some(RevPin::Task) = spec.prep.pin_rev {
             if let Some(obj) = args.as_object_mut() {
                 if !obj.contains_key("expected_rev") {
@@ -3072,25 +2953,15 @@ impl<'e> McpServer<'e> {
             }
         }
 
-        // The same optimistic-concurrency default one entity over (#135):
-        // `memory.update` gets the identical treatment `task.modify` gets
-        // above, so `tasqx_update_memory`'s own description ("when omitted,
-        // this server reads the doc's current rev and pins it") is true
-        // rather than aspirational.
         if let Some(RevPin::Doc(read)) = spec.prep.pin_rev {
             if let Some(obj) = args.as_object_mut() {
                 if !obj.contains_key("expected_rev") {
-                    // D241: a note is read the same way, by its own method.
                     if let Some(rev) = self.current_memory_rev(read, obj.get("id")) {
                         obj.insert("expected_rev".to_string(), json!(rev));
                     }
                 }
             }
         }
-        // D241 addendum: this transport cuts note bodies, and a note has no
-        // undo, so a cut read written back would lose the tail for good. A
-        // body that is a strict prefix of the stored one is refused here;
-        // `note.update` itself stays unguarded for a deliberate shortening.
         if spec.prep.refuse_cut_body {
             if let Some(obj) = args.as_object() {
                 if let (Some(id), Some(body)) =
@@ -3114,35 +2985,6 @@ impl<'e> McpServer<'e> {
             }
         }
 
-        // The expected_rev pattern a third time, for the one field with no
-        // bound: a task's annotations are unbounded text, and the tasks worth
-        // reading are the ones that have the most of them, so `task.get`
-        // answered whole is how the richest history became the one this
-        // transport could not carry. The core keeps answering whole — clients
-        // have read it that way since v1 was frozen — and the page size is
-        // supplied HERE, where the payload limit actually lives. A caller that
-        // names its own page is paged exactly as it asked; what it does NOT
-        // get is a response outside the byte budget (D148), because a page is
-        // a request about rows and the budget is about bytes.
-        // The same pattern for the collection reader, and for the same
-        // reason one relation over: `task.list` had no default bound at all,
-        // and the escape hatch it did have truncated silently — `count` was
-        // the number of rows RETURNED, with no total and no offset anywhere in
-        // the answer. Since D110 the core itself clamps an explicit `limit` to
-        // `MAX_TASK_LIST_LIMIT` rather than answering whole when asked; the
-        // page for an OMITTED limit is still supplied HERE, where the payload
-        // limit lives, and `total` / `next_offset` make what was left out both
-        // visible and reachable.
-        //
-        // D152 narrows the ROW the same way and in the same place the page is
-        // narrowed, and for the same reason: measured over 36 hours of
-        // transcripts, `fields` was never passed, so every list call paid for
-        // 22 keys per row to read nine of them. An explicit `fields` of any
-        // kind is forwarded untouched — including `fields: []`, which the
-        // engine reads as no restriction at all (#76.1) and which is therefore
-        // how a caller asks this transport for the whole row. A JSON `null`
-        // counts as absent, the D32 reading this file already applies to
-        // `view` and `client`.
         let mut paged_list_by_us = false;
         let mut fields_defaulted_by_us = false;
         if let Some(ListPage::Tasks) = spec.prep.list_page {
@@ -3157,17 +2999,6 @@ impl<'e> McpServer<'e> {
                 }
             }
         }
-        // D154, the same two moves on the other browse tool. `memory.list`
-        // reads an omitted `limit` as "every doc from `offset` on", which is a
-        // page that grows with the store — 42.7 KB for 51 docs, measured — so
-        // the page is supplied HERE, where the payload limit lives, exactly as
-        // above. An explicit `limit` is forwarded untouched, `limit: 0`
-        // included: zero is a page of nothing a caller can mean on purpose,
-        // and the engine answers it with `total` intact. A JSON `null` counts
-        // as absent, the D32 reading this file already applies to `fields` and
-        // `view`. The ROW narrowing is not here but in `present`: `memory.list`
-        // has no `fields` param to express it as, so the transport does it to
-        // the answer instead.
         if let Some(ListPage::Docs) = spec.prep.list_page {
             if let Some(obj) = args.as_object_mut() {
                 if obj.get("limit").is_none_or(Value::is_null) {
@@ -3175,11 +3006,6 @@ impl<'e> McpServer<'e> {
                 }
             }
         }
-        // PINNED_ARGS, for every tool and before anything below fills one
-        // in: a pinned argument sent anyway is refused like any unknown key,
-        // not silently overwritten — an agent that asked for `high`, or for
-        // another tree, must learn it did not get it. The reason is the
-        // table's own.
         if let Some(obj) = args.as_object() {
             if let Some((_, key, why)) = PINNED_ARGS
                 .iter()
@@ -3191,23 +3017,13 @@ impl<'e> McpServer<'e> {
                 ));
             }
         }
-        // D235: `stale_refs` is checked in the session's checkout, the
-        // directory this server was launched in, never one a caller names.
         if spec.prep.session_workdir {
-            // A directory that is not UTF-8 cannot be named in JSON without
-            // loss; it sends none, and `stale_refs` stays null.
             let dir = self.workdir.as_deref().and_then(std::path::Path::to_str);
             if let (Some(obj), Some(dir)) = (args.as_object_mut(), dir) {
                 obj.insert("workdir".to_string(), json!(dir));
             }
         }
 
-        // Arguments this server READS AND DOES NOT FORWARD. The removal is
-        // driven by [`TRANSPORT_ONLY_ARGS`] rather than written out per key,
-        // so the table is load-bearing instead of a note beside the code: a
-        // listed argument is stripped whether or not anything below reads it,
-        // and `check_params` — which refuses any key the method does not
-        // accept — can never see one. Only the *meaning* is per-argument.
         let mut consumed: Map<String, Value> = Map::new();
         if let Some(obj) = args.as_object_mut() {
             for (_, arg, _) in TRANSPORT_ONLY_ARGS
@@ -3219,32 +3035,14 @@ impl<'e> McpServer<'e> {
                 }
             }
         }
-        // Default FALSE since D151: the reader of a tool result is the model,
-        // and the model reads the view. The second block is that same result
-        // restated — measured across 36 hours of transcripts, these two tools
-        // sent 150 KB of 373 KB and not one of the 42 calls passed the D72
-        // opt-out — so it is now what a script asks for, not what everyone
-        // pays for. The view-only answer goes through the budget like any
-        // other (see `fit_to_budget`).
         let include_json = consumed
             .get("include_json")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        // Default true, unlike the one above, and D151 does not touch it:
-        // `annotation.add` has echoed its body since before this argument
-        // existed (D72/D75) because that echo is the caller's only evidence
-        // the body was stored verbatim — it is not a restatement of something
-        // the response says elsewhere. `include_body: false` is the opt-out.
         let include_body = consumed
             .get("include_body")
             .and_then(Value::as_bool)
             .unwrap_or(true);
-        // D154's two, both false by default and both read the way
-        // `include_json` is: a non-boolean falls back to the default rather
-        // than being refused, because the default is the smaller answer and a
-        // caller who mistyped one of these asked for less, not for something
-        // else — unlike `view`, where a defaulted mistake spells a document as
-        // a table in front of a person.
         let include_rank = consumed
             .get("include_rank")
             .and_then(Value::as_bool)
@@ -3253,30 +3051,14 @@ impl<'e> McpServer<'e> {
             .get("include_preview")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        // D186: true unless the caller said otherwise, like `include_body`
-        // above and unlike the two D154 flags — the memory block is the
-        // reason this call is worth making twice as expensive, not an extra
-        // a caller has to ask for.
         let include_memory = consumed
             .get("include_memory")
             .and_then(Value::as_bool)
             .unwrap_or(true);
-        // D222: default true, for the same reason as `include_memory`.
         let include_retro = consumed
             .get("include_retro")
             .and_then(Value::as_bool)
             .unwrap_or(true);
-        // D146, and the one transport-only argument that is not a boolean.
-        //
-        // An unreadable value is REFUSED rather than defaulted, which is the
-        // opposite of what the two booleans above do with a non-boolean — and
-        // deliberately so: `include_json: "yes"` defaulted to the block the
-        // caller was already getting, while `view: "table"` defaulted would
-        // answer a request for a document with the view meant for a model, and
-        // the agent finds out when a person reads a reflowed table in a pull
-        // request. A JSON `null` counts as absent, the same D32 reading this
-        // file already applies to `client` and `actor`, so a client that
-        // serializes unset optionals as null keeps the default.
         let view = match consumed.get("view").filter(|v| !v.is_null()) {
             None => View::Markdown,
             Some(v) => match v.as_str() {
@@ -3297,8 +3079,6 @@ impl<'e> McpServer<'e> {
             },
         };
 
-        // D220: the brief's task half is `task.get`'s result and takes the
-        // same page, so the bisection over it has a ceiling to start from.
         if spec.prep.annotation_page {
             if let Some(obj) = args.as_object_mut() {
                 if !obj.contains_key("annotations_limit") {
@@ -3306,30 +3086,12 @@ impl<'e> McpServer<'e> {
                 }
             }
         }
-        // D148: the per-body cap, on both reads that carry annotation prose.
-        // Inserted here and not defaulted in the engine for D63's reason — the
-        // bound belongs to the transport that has a payload limit, and
-        // `tasqx api` and the CLI keep answering whole bodies.
-        //
-        // A JSON `null` counts as absent, the D32 reading this file already
-        // applies to `view` and `client`: a client that serializes unset
-        // optionals as null must get the default, not an uncapped answer.
-        // D241 addendum: the same cut on note bodies, smaller on the page.
         if let (Some(cap), Some(obj)) = (spec.prep.body_cap, args.as_object_mut()) {
             if obj.get("max_body_bytes").is_none_or(Value::is_null) {
                 obj.insert("max_body_bytes".to_string(), json!(cap));
             }
         }
 
-        // #12, the expected_rev pattern again: lifecycle calls are stamped
-        // with the tool captured at initialize, so the start/done events name
-        // who did the work even when the agent passes nothing. A caller that
-        // supplies its own `client` is respected as-is — but an explicit
-        // `client: null` counts as absent, matching the engine's D32 read
-        // (clients that serialize unset optionals as null must not lose
-        // attribution).
-        // D238: an add that names no status takes the session's
-        // `mcp.add_status`, and every add names the tool that proposed it.
         if spec.prep.add_status {
             if let Some(obj) = args.as_object_mut() {
                 if obj.get("status").is_none_or(Value::is_null) {
@@ -3339,10 +3101,6 @@ impl<'e> McpServer<'e> {
                 }
             }
         }
-        // D167: `tasqx_add_tokens` records what `tasqx_complete_task`'s
-        // self-report records and nothing an agent could raise; the pinned
-        // `source` and `confidence` were refused from the caller above.
-        // `tool` falls back to the handshake client, as on `task.done`.
         if spec.prep.pin_self_report {
             if let Some(obj) = args.as_object_mut() {
                 obj.insert(
@@ -3362,17 +3120,6 @@ impl<'e> McpServer<'e> {
                 }
             }
         }
-        // D140, the same pattern one field over: a caller that names its own
-        // `actor` is respected as-is (a fleet with stable agent ids has better
-        // names than a connection), and one that names none is stamped with
-        // this connection's. D236: the same key is a claim's holder — for the
-        // claim calls, for the reads that choose work, and for every call that
-        // stops or closes a task another holder may have claimed. A restarted
-        // server mints a new id, so its old claims are another holder's; an
-        // agent that may reconnect passes a stable `actor`, and `force_claim`
-        // is the way past a claim a dead connection left.
-        // Derived from the method table: every method that takes `actor`
-        // is stamped, so a method gaining one cannot be missed here.
         let takes_actor = crate::dispatch::PARAMS
             .iter()
             .any(|(m, keys, _)| *m == spec.method && keys.contains(&"actor"));
@@ -3425,50 +3172,16 @@ impl<'e> McpServer<'e> {
     fn present(&self, spec: &ToolSpec, prepared: &PreparedCall, outcome: DispatchOutcome) -> Value {
         match outcome {
             Ok(mut result) => {
-                // D154: the bm25 float, dropped from every hit unless the
-                // caller asked for it. FIRST, before anything below measures
-                // or renders: the brief hands its result to
-                // `fit_brief_to_budget`, so a strip that ran afterwards would
-                // leave the JSON block the caller paid for wider than the one
-                // this is supposed to send. The re-dispatched candidates that
-                // bisection measures need no strip of their own — they are
-                // rendered and never serialized, and `markdown` prints no
-                // `rank`.
-                //
-                // Keyed on the method, so the default of `false` for the
-                // sixteen tools that do not advertise the argument can never
-                // reach a result that has nothing to do with memory.
                 if let (false, Some(at)) = (prepared.include_rank, spec.present.strip_rank_at) {
                     if let Some(hits) = result.pointer_mut(at).and_then(Value::as_array_mut) {
                         for hit in hits {
                             if let Some(obj) = hit.as_object_mut() {
-                                // D196: `score` is the same number, negated.
                                 obj.remove("rank");
                                 obj.remove("score");
                             }
                         }
                     }
                 }
-                // D153: the closing card, drawn from the task as it is
-                // AFTER completion, so it carries the Delivered row and the
-                // check states. `task.done`'s frozen result has no task in it
-                // to render, so the task is read back here with the same
-                // annotation bounds the transport gives `task.get` — the card
-                // is the one `tasqx_get_task view: "card"` would draw. A
-                // failed re-read leaves the view empty, which
-                // `tool_ok_with_view` degrades to the plain JSON: presentation
-                // cannot make a completion that really happened look broken.
-                //
-                // No bisection: a card has no page to cut, its lines are fixed
-                // 72-column geometry and only its row COUNT (checks, blockers,
-                // dependents) can grow. So the budget is a single measure —
-                // card plus JSON — and a card that would breach it is replaced
-                // by a one-line notice naming the read that draws it. The JSON
-                // is what must arrive, and a block the caller asked for is
-                // never dropped silently (D72).
-                // D222: the retrospective, on every completion. A read-scope
-                // connection never gets here (the write gate above refuses the
-                // tool), so the block is write-scope only by construction.
                 if spec.present.retro && prepared.include_retro {
                     result["retro"] = json!(RETRO);
                 }
@@ -3493,10 +3206,6 @@ impl<'e> McpServer<'e> {
                     }
                     return tool_ok_with_view(card, &result);
                 }
-                // The one rendered surface. Keyed on the method rather than the
-                // tool name to match the `task.modify`/`task.start` checks
-                // above; exactly one tool maps to `task.get`, so this is the
-                // same set either way.
                 if let Some(Render::Brief) = spec.present.render {
                     let now = crate::clock::now();
                     let opts = crate::markdown::DetailOpts {
@@ -3504,11 +3213,6 @@ impl<'e> McpServer<'e> {
                         now,
                     };
                     let card_opts = self.card_opts(now);
-                    // Only the TASK half is a card. The tail — what each
-                    // prerequisite concluded, what this releases, what the
-                    // store remembers — is the markdown it always was, and is
-                    // appended OUTSIDE the fence, because a fence around prose
-                    // is a code block around sentences.
                     let render = |r: &Value| match prepared.view {
                         View::Markdown => crate::markdown::task_brief(r, &opts),
                         View::Card => {
@@ -3523,9 +3227,6 @@ impl<'e> McpServer<'e> {
                         prepared.include_json,
                     );
                 }
-                // D213: small by construction (one summary, at most five
-                // 200-character notes and the active tasks), so no budget
-                // bisection; the view leads and the JSON follows on request.
                 if let Some(Render::Next) = spec.present.render {
                     let opts = crate::markdown::DetailOpts {
                         time: self.time_format,
@@ -3539,31 +3240,16 @@ impl<'e> McpServer<'e> {
                     };
                 }
                 if let Some(Render::Detail) = spec.present.render {
-                    // Stamped HERE, never inside the renderer: that is what
-                    // keeps `task_detail` and `task_card` pure and their golden
-                    // tests stable.
                     let now = crate::clock::now();
                     let opts = crate::markdown::DetailOpts {
                         time: self.time_format,
                         now,
                     };
                     let card_opts = self.card_opts(now);
-                    // D146: one renderer chosen here, then handed to the budget
-                    // whole, so D66's three steps run over whichever view the
-                    // caller asked for instead of being written twice.
                     let render = |r: &Value| match prepared.view {
                         View::Markdown => crate::markdown::task_detail(r, &opts),
                         View::Card => fence(&crate::markdown::task_card(r, &card_opts)),
                     };
-                    // The view-only answer (D151's default) runs the SAME
-                    // budget, and this is where it used to return early
-                    // instead: unbounded but for D148's body cap, which as an
-                    // opt-in was survivable and as the default would hand a
-                    // client a twenty-annotation page of 16 KB bodies. What it
-                    // does not get is the omission notice — nothing the caller
-                    // asked for was dropped, and saying "both blocks together
-                    // exceeded this tool's response budget" over a 400-byte
-                    // answer is a false sentence AND a ~300-byte bill.
                     return self.fit_to_budget(
                         result,
                         &prepared.args,
@@ -3571,14 +3257,6 @@ impl<'e> McpServer<'e> {
                         prepared.include_json,
                     );
                 }
-                // The opt-out half of D72/D75's echo: the caller already holds
-                // every byte of `body` (it is right there in the request this
-                // is a response to), so a caller who says so gets a length
-                // rather than the bytes again. The frozen `annotation.add`
-                // result itself is untouched by this — `dispatch` still
-                // returns the full ANNOTATION shape D56 froze, and a caller of
-                // `tasqx api` always gets it whole; only this transport's OWN
-                // presentation of it is rewritten, on request.
                 if spec.present.body_opt_out && !prepared.include_body {
                     if let Some(body_len) = result["annotation"]["body"].as_str().map(str::len) {
                         if let Some(obj) = result["annotation"].as_object_mut() {
@@ -3587,12 +3265,6 @@ impl<'e> McpServer<'e> {
                         }
                     }
                 }
-                // The other half of D152's default row: a key the caller
-                // never named AND whose value is null says nothing, so it is
-                // dropped. Before the budget below, not after, so the fit
-                // counts the bytes actually sent. Rows under an explicit
-                // `fields` are byte-identical to `dispatch`'s own, nulls
-                // included — this transport narrows only what it widened.
                 if prepared.fields_defaulted_by_us {
                     if let Some(rows) = result.get_mut("tasks").and_then(Value::as_array_mut) {
                         for row in rows {
@@ -3602,18 +3274,6 @@ impl<'e> McpServer<'e> {
                         }
                     }
                 }
-                // D154's row narrowing, D152's one relation over and done
-                // HERE rather than in the arguments because `memory.list` has
-                // no projection param to ask with: the four kept keys are what
-                // a browse page is read for — which doc, what it is called,
-                // where it came from, how fresh it is — and the five dropped
-                // ones are `project`, `created`, `_rev` and the
-                // 160-character `body_preview`/`body_truncated` pair that made
-                // one call 42.7 KB. Unlike a default `task.list` row, a null
-                // is KEPT: these four are the row's identity, and a shape that
-                // changes with the data is one a caller has to probe. A doc is
-                // read whole with `tasqx_get_memory`, which is what the tool
-                // description says to do.
                 if spec.present.narrow_docs && !prepared.include_preview {
                     if let Some(rows) = result.get_mut("docs").and_then(Value::as_array_mut) {
                         for row in rows {
@@ -3625,17 +3285,6 @@ impl<'e> McpServer<'e> {
                         }
                     }
                 }
-                // D186: the tiny standing-rulings addendum, on the one page
-                // `tasqx_list_tasks` returns for picking work — the filter's
-                // own `@working` keyword, not a second argument, is what asks
-                // for it, so an agent gets it from the call `TRACK` already
-                // tells it to make. Scoped to the SESSION's own project
-                // (workdir or default, `session_rulings`'s own inference,
-                // D157) rather than the union of whatever projects the page
-                // happens to list — the same project `initialize`'s own
-                // rulings section already answers for. Before the budget
-                // below, like the two narrowings above, so an oversized page
-                // spends this addendum's bytes on the same bisection.
                 if spec.present.working_rulings
                     && prepared
                         .args
@@ -3643,8 +3292,6 @@ impl<'e> McpServer<'e> {
                         .and_then(Value::as_str)
                         .is_some_and(|f| f.contains("@working"))
                 {
-                    // D235: the project alone — no standing doc is read
-                    // or verified for a task list.
                     let project = self
                         .engine
                         .session_project(self.workdir.as_deref())
@@ -3659,34 +3306,17 @@ impl<'e> McpServer<'e> {
                 if prepared.paged_list_by_us {
                     return self.fit_list_to_budget(result, &prepared.args);
                 }
-                // D186: the same addendum on the task a caller just created,
-                // scoped to the project it actually landed in (`task.add`'s
-                // own `project` field, D21) rather than the session's —
-                // a task can be filed under a project the session is not in.
                 if spec.present.created_rulings {
                     let titles = self.rulings_titles(result["project"].as_str());
                     if !titles.is_empty() {
                         result["rulings"] = json!(titles);
                     }
                 }
-                // D186: `tasqx_start_timer` gains the same memory half
-                // `task.brief` computes, at a smaller page (D186's own
-                // `START_MEMORY_LIMIT`) — the call an agent that skips
-                // `task.brief` actually makes. A failed read-back (the ref
-                // could not be re-resolved, which `task.start` above already
-                // proved possible) is silently omitted rather than failing a
-                // completed start, the same degradation D153's card read
-                // uses.
                 if spec.present.start_memory && prepared.include_memory {
                     if let Ok(mut memory) = self
                         .engine
                         .task_start_memory(&prepared.args, Some(START_MEMORY_LIMIT))
                     {
-                        // D154's own rank strip, inline: `tasqx_start_timer`
-                        // advertises no `include_rank` of its own — a caller
-                        // wanting the bm25 float already has `task.brief` and
-                        // `tasqx_search_memory` for it — so there is no
-                        // opt-in to check and the float is dropped every time.
                         if let Some(hits) = memory.get_mut("hits").and_then(Value::as_array_mut) {
                             for hit in hits {
                                 if let Some(obj) = hit.as_object_mut() {
@@ -3785,11 +3415,6 @@ impl<'e> McpServer<'e> {
     ) -> Value {
         let json_len = |result: &Value| serde_json::to_string(result).map(|s| s.len()).unwrap_or(0);
 
-        // The finished text is what is measured and what is sent: the notice
-        // only exists when a JSON block the caller ASKED FOR was dropped (D72,
-        // D151). Measuring the bare view and appending the notice afterwards is
-        // how a view landing just under the limit once produced a response just
-        // over it — the payload bound defeated by the sentence explaining it.
         let finish = |view: &str| {
             if include_json {
                 view_only_text(view)
@@ -3804,24 +3429,10 @@ impl<'e> McpServer<'e> {
         if include_json && view.len() + json_len(&first) <= RESPONSE_BUDGET_BYTES {
             return tool_ok_with_view(view, &first);
         }
-        // Step 2: the same page, without the duplicate.
         if fits(&view) {
             return close(&view);
         }
 
-        // Step 3: the largest page that fits, found by BISECTION rather than by
-        // halving until something works. Halving lands on a power-of-two
-        // fraction of the starting page and stops there, which on the shape
-        // that provoked all this — a handful of very long bodies — overshoots
-        // by a factor of two: it would show two annotations where four fit.
-        // Same number of dispatches, an answer that is actually the largest.
-        //
-        // `hi` is the page this answer was produced at — the caller's explicit
-        // `annotations_limit` or the default inserted for them — because the
-        // search is for the largest page that fits AT OR BELOW what was asked
-        // for. A caller who named 0 asked for a task's fields without its
-        // history, and there is no page left to cut: whatever the view costs is
-        // the task itself, and step 2 has already answered it.
         let mut view = view;
         let mut lo = 1u64;
         let mut hi = args
@@ -3837,9 +3448,6 @@ impl<'e> McpServer<'e> {
             let mut retry = args.clone();
             match retry.as_object_mut() {
                 Some(obj) => obj.insert("annotations_limit".to_string(), json!(mid)),
-                // Unreachable for a real call — `args` is the tool's arguments
-                // object — and a fall-through beats a panic in a presentation
-                // path that must never make a working call look broken.
                 None => break,
             };
             let Ok(candidate) = dispatch(self.engine, "task.get", &retry) else {
@@ -3850,9 +3458,6 @@ impl<'e> McpServer<'e> {
                 best = Some(rendered);
                 lo = mid + 1;
             } else {
-                // `mid` is the floor and it still does not fit: one whole
-                // annotation is larger than the budget, and cutting into a body
-                // is the one thing this will not do.
                 if mid == 1 {
                     view = rendered;
                     break;
@@ -3904,9 +3509,6 @@ impl<'e> McpServer<'e> {
         include_json: bool,
     ) -> Value {
         let json_len = |result: &Value| serde_json::to_string(result).map(|s| s.len()).unwrap_or(0);
-        // [`McpServer::fit_to_budget`]'s trio, for its reasons: the notice is
-        // part of what is measured, and it exists only where a JSON block the
-        // caller asked for was dropped (D72, D151).
         let finish = |view: &str| {
             if include_json {
                 brief_view_only_text(view)
@@ -3919,8 +3521,6 @@ impl<'e> McpServer<'e> {
 
         let view = render(&first);
         if view.len() + json_len(&first) <= RESPONSE_BUDGET_BYTES {
-            // Fits whole: two blocks when asked for, the bare view otherwise —
-            // with no notice either way, since nothing was dropped.
             return if include_json {
                 tool_ok_with_view(view, &first)
             } else {
@@ -3931,10 +3531,6 @@ impl<'e> McpServer<'e> {
             return close(&view);
         }
 
-        // The largest value of `key` in `0..=hi` whose brief fits, or the
-        // rendered floor when none does. Bisection for `fit_to_budget`'s
-        // reason: a size per row extrapolated from a few is wrong exactly when
-        // bodies vary, and a measured yes/no per candidate never is.
         let largest_fitting =
             |base: &Value, key: &str, hi: u64| -> Result<String, Option<String>> {
                 let (mut lo, mut hi) = (0u64, hi);
@@ -3965,10 +3561,6 @@ impl<'e> McpServer<'e> {
         let mut base = args.clone();
         let named_own_limit = args.get("memory_limit").is_some_and(|v| !v.is_null());
         if !named_own_limit {
-            // The ceiling is the page this bisection is shrinking: the
-            // default, five since D154, because a caller who named one is not
-            // on this branch. Bisecting from ten would spend two dispatches
-            // measuring pages the engine was never asked for.
             match largest_fitting(&base, "memory_limit", crate::engine::BRIEF_MEMORY_LIMIT) {
                 Ok(best) => return close(&best),
                 Err(_) => {
@@ -3978,8 +3570,6 @@ impl<'e> McpServer<'e> {
                 }
             }
         }
-        // `prepare_args` always inserts a page, so the fallback is for a call
-        // that never went through it.
         let page = args
             .get("annotations_limit")
             .and_then(Value::as_u64)
@@ -4044,10 +3634,6 @@ impl<'e> McpServer<'e> {
             return tool_ok(&first);
         };
         let total = first.get("total").and_then(Value::as_u64).unwrap_or(0);
-        // Carried through unchanged (#233): it describes the STORE, not this
-        // page, so re-cutting the array never changes it — dropping it here
-        // would make the re-cut answer diverge from a real `limit: k` call,
-        // which is exactly what this function exists to not do.
         let store_empty = first.get("store_empty").cloned().unwrap_or(json!(false));
         let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0);
         let cut = |k: usize| -> Value {
@@ -4061,10 +3647,6 @@ impl<'e> McpServer<'e> {
             })
         };
 
-        // Bisection rather than halving, for the reason D66 records: halving
-        // lands on a power-of-two fraction of the page and stops there, which
-        // on a store of few-and-enormous rows returns a fraction of what fits.
-        // Each candidate here is a serialization, not a query.
         let (mut lo, mut hi) = (1usize, rows.len());
         let mut best: Option<Value> = None;
         while lo <= hi {
@@ -4351,9 +3933,6 @@ fn mcp_surface_message(message: String, data: Option<&Value>) -> String {
             out = out.replace(from, to);
         }
     }
-    // #613: a stale `expected_rev` names the CLI's re-read and flag in the
-    // core message. `data` carries the rev and the entity, so both clauses are
-    // rebuilt exactly and replaced with the tool and parameter MCP has.
     if let Some(cur) = data.and_then(|d| d.get("current")).and_then(Value::as_i64) {
         let re_read = match data.map(|d| (&d["task"]["short_id"], &d["id"])) {
             Some((Value::Number(sid), _)) => Some((

@@ -126,13 +126,6 @@ pub fn open(path: &str) -> Result<Connection, ApiError> {
 /// silently wrong query results, on a path whose entire job is to be harmless,
 /// is not a trade worth making.
 pub fn open_read_only(path: &str) -> Result<Connection, ApiError> {
-    // Spelled out rather than `OpenFlags::default() - CREATE` because the flag
-    // set is the whole security property of this function and subtraction from
-    // a default hides what is actually being passed. `NO_MUTEX` and `URI` match
-    // rusqlite's default so path handling is identical to [`open`]'s; `URI` is
-    // safe to keep because SQLite refuses a `mode=` query parameter that is
-    // LESS restrictive than the flags, so a crafted path cannot re-enable
-    // writing or creation through it.
     let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
         | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
         | rusqlite::OpenFlags::SQLITE_OPEN_URI;
@@ -151,7 +144,6 @@ pub fn open_in_memory() -> Result<Connection, ApiError> {
 }
 
 fn configure(conn: &Connection) -> Result<(), ApiError> {
-    // WAL: concurrent readers never block; writers serialized by SQLite.
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MS as u64))?;
@@ -174,7 +166,7 @@ fn reconcile_task_git_refs(conn: &Connection) -> Result<(), ApiError> {
         .and_then(|mut q| q.query_map([], |r| r.get(0))?.collect())
         .map_err(|e| ApiError::internal(format!("cannot inspect task_git_refs: {e}")))?;
     if have.is_empty() {
-        return Ok(()); // no such table yet
+        return Ok(());
     }
     let missing: Vec<&str> = TASK_GIT_REFS_COLUMNS
         .into_iter()
@@ -503,9 +495,6 @@ fn migrate(conn: &Connection) -> Result<(), ApiError> {
         "#,
     )?;
 
-    // `CREATE TABLE IF NOT EXISTS` above is a no-op on a store that predates a
-    // column, so additive columns need an explicit ALTER for existing files.
-    // Fresh stores get `remind` from the CREATE and skip this.
     add_column_if_missing(conn, "tasks", "remind", "TEXT")?;
     add_column_if_missing(conn, "tasks", "budget_tokens", "INTEGER")?;
     add_column_if_missing(conn, "tasks", "delivered_annotation_id", "TEXT")?;
@@ -518,9 +507,6 @@ fn migrate(conn: &Connection) -> Result<(), ApiError> {
     add_column_if_missing(conn, "tasks", "spawned_from", "TEXT")?;
     add_column_if_missing(conn, "tasks", "claimed_by", "TEXT")?;
     add_column_if_missing(conn, "tasks", "claim_expires", "TEXT")?;
-    // D236: a closed task holds no claim. One trigger rather than a clause
-    // on every write that can close a task (`done`, `cancel`, a `modify` to
-    // cancelled, an import, an undo), so none of them can forget it.
     conn.execute_batch(
         "CREATE TRIGGER IF NOT EXISTS tasks_claim_ends_on_close \
          AFTER UPDATE OF status ON tasks \
@@ -532,9 +518,6 @@ fn migrate(conn: &Connection) -> Result<(), ApiError> {
          BEGIN UPDATE tasks SET claimed_by = NULL, claim_expires = NULL WHERE id = NEW.id; END;",
     )?;
 
-    // Must follow the ALTER: on an upgraded store the column does not exist
-    // until the statement above runs. Partial, because the scheduler only ever
-    // asks for the (typically tiny) set of tasks that carry a reminder.
     conn.execute_batch(
         "CREATE INDEX IF NOT EXISTS idx_tasks_remind ON tasks(remind) \
          WHERE remind IS NOT NULL;",
@@ -544,13 +527,7 @@ fn migrate(conn: &Connection) -> Result<(), ApiError> {
     repair_stale_default_project(conn)?;
     migrate_memory(conn)?;
 
-    // D113: `annotation.remove` tombstones a row rather than deleting it — the
-    // removal event, the id and the timestamp stay, only `body` is overwritten.
-    // `NULL` means "never removed"; every reader that lists annotations filters
-    // on it. Additive column, same upgrade path as `remind` above.
     add_column_if_missing(conn, "annotations", "removed", "TEXT")?;
-    // D167: the unsplit count. 0 on every existing row, which is what those
-    // rows mean — each was reported split.
     add_column_if_missing(
         conn,
         "token_usage",
@@ -558,7 +535,6 @@ fn migrate(conn: &Connection) -> Result<(), ApiError> {
         "INTEGER NOT NULL DEFAULT 0",
     )?;
     normalize_stored_tags(conn)?;
-    // After the `removed` ALTER above: the annotation trigger reads it.
     migrate_vectors(conn)?;
     Ok(())
 }
@@ -669,9 +645,6 @@ fn migrate_vectors(conn: &Connection) -> Result<(), ApiError> {
             UPDATE memory_generation SET gen = gen + 1 WHERE id = 1;
         END;",
     )?;
-    // #838 review: the first cut of `memory_vectors_docs_au` did not fire on
-    // an id change, and `IF NOT EXISTS` keeps that one on a store it made.
-    // Replaced only when it is that old text, so an open rewrites no schema.
     let docs_au: Option<String> = tx
         .query_row(
             "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'memory_vectors_docs_au'",
@@ -690,23 +663,12 @@ fn migrate_vectors(conn: &Connection) -> Result<(), ApiError> {
         )?;
     }
     let now = crate::clock::now().as_second();
-    // Another model's row is never rewritten here: a `last_used` ahead of
-    // this clock may be the other process's correct clock against a wrong
-    // one here, and rewriting it would let the next open with a sane clock
-    // sweep a model still in use. Ahead of now counts as fresh — only a
-    // `last_used` older than the cutoff is stale (#838).
-    // An earlier build of #837 left this partial index and wrote vectors
-    // without recording their model. Its presence marks such a store: the
-    // one scan of `memory_vectors` records every model found there as used
-    // now, so the seven-day rule sweeps it later rather than never.
     let obsolete_index: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM sqlite_master \
          WHERE type = 'index' AND name = 'memory_vectors_foreign_model')",
         [],
         |r| r.get(0),
     )?;
-    // #838: a store from before `last_used_generation` gains it at the
-    // current generation, so the upgrade itself sweeps no model.
     let generation: i64 =
         tx.query_row("SELECT gen FROM memory_generation WHERE id = 1", [], |r| {
             r.get(0)
@@ -735,15 +697,6 @@ fn migrate_vectors(conn: &Connection) -> Result<(), ApiError> {
         )?;
         tx.execute_batch("DROP INDEX memory_vectors_foreign_model;")?;
     }
-    // The sweep reads the model table, a handful of rows, and touches
-    // `memory_vectors` only for a model that is actually stale: that table
-    // has no index on `model`, and this runs on every open.
-    //
-    // Stale needs BOTH clocks to agree (#838): the wall clock — last used a
-    // week ago, or impossibly more than a day from now — AND memory's own
-    // clock, a thousand changes since the model last searched. Either alone
-    // is wrong under a skewed clock: a host running ahead would sweep a model
-    // in daily use, one running behind would never sweep a retired one.
     let stale: Vec<String> = tx
         .prepare(
             "SELECT model FROM memory_vector_models WHERE model <> ?1 \
@@ -818,13 +771,6 @@ const SKEW_SECS: i64 = 24 * 3600;
 /// stale or, on first open under this code, entirely absent; see the
 /// backfill below.
 fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
-    // One transaction around gate + DDL + rebuild (review finding): the gate
-    // below is "annotations_fts exists", and the CREATE that makes it exist
-    // used to commit separately from the rebuild it vouches for — a crash (or
-    // disk-full) between the two left every pre-upgrade annotation silently
-    // unsearchable forever, because every later open saw the table and skipped
-    // the backfill. SQLite DDL is transactional, so rolling back the CREATEs
-    // makes the next open retry from scratch.
     let tx = conn.unchecked_transaction()?;
     let fts_existed: bool = tx
         .query_row(
@@ -834,15 +780,6 @@ fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
         )
         .map(|n| n > 0)?;
 
-    // #128: stemming, via SQLite FTS5's built-in porter tokenizer layered on
-    // the default unicode61 one, so "review"/"reviewing"/"reviewed" match
-    // each other without needing `raw:true`. A virtual table's module
-    // arguments (its `tokenize=` clause) cannot be ALTERed — the only route
-    // is dropping and recreating it, the same move
-    // `add_dependency_foreign_keys_if_missing` makes for a constraint SQLite
-    // has no ALTER for either. Checked against `sqlite_master.sql` rather
-    // than assumed, so a store already on porter (including every fresh one
-    // created by the CREATE below) is left alone.
     let docs_fts_sql: Option<String> = tx
         .query_row(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='docs_fts'",
@@ -860,12 +797,6 @@ fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
     let docs_needs_porter = docs_fts_sql
         .as_deref()
         .is_some_and(|sql| !sql.contains("porter"));
-    // D135: a store whose `docs_fts` still reads `docs` directly predates
-    // the derived-column fix — it must be recreated onto the `docs_search`
-    // view exactly as a tokenizer change forces a recreate, since a virtual
-    // table's `content=` is no more ALTERable than its `tokenize=`. Keyed on
-    // the content table, not a column name: the text column stays `body`
-    // either way, because raw `body:` filters are part of the API (D41).
     let docs_needs_search_view = docs_fts_sql
         .as_deref()
         .is_some_and(|sql| sql.contains("content='docs'"));
@@ -874,13 +805,6 @@ fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
         .as_deref()
         .is_some_and(|sql| !sql.contains("porter"));
     if docs_needs_recreate {
-        // The TABLE and its TRIGGERs both name the old column: `DROP TABLE`
-        // alone would leave `docs_fts_ai`/`ad`/`au` referencing a dropped
-        // table (the next write to `docs` would fail with "no such table:
-        // docs_fts"), and `CREATE TRIGGER IF NOT EXISTS` below would not
-        // replace a same-named trigger that already exists, old body and
-        // all — so the triggers must go too, unconditionally, not
-        // conditionally on porter alone as before D135.
         tx.execute_batch(
             "DROP TABLE docs_fts; \
              DROP TRIGGER IF EXISTS docs_fts_ai; \
@@ -892,16 +816,6 @@ fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
         tx.execute_batch("DROP TABLE annotations_fts;")?;
     }
 
-    // The `docs` TABLE first, alone — deliberately split from the
-    // `docs_fts`/trigger DDL below. `docs.search_body` must already hold
-    // correct values (the backfill just after this) before ANY trigger that
-    // reads `new.search_body`/`old.search_body` exists, or the very first
-    // write through such a trigger fires a 'delete' for a rowid the
-    // freshly-(re)created, still-empty `docs_fts` never held — confirmed as
-    // an FTS5 "database disk image is malformed" error, not a graceful
-    // no-op. Doing the column ALTERs and the backfill UPDATE here, before
-    // `docs_fts`/its triggers exist at all in this transaction, means that
-    // UPDATE fires no trigger and raises no such question.
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS docs (
             id       TEXT PRIMARY KEY,
@@ -913,44 +827,14 @@ fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
         );",
     )?;
 
-    // #134: optional project scoping, additive and nullable — a doc with no
-    // project stays global rather than being forced onto a default.
-    // #135: `rev` for `memory.update`'s optimistic-concurrency guard, the
-    // exact shape `task.modify`'s `expected_rev` already uses. Both are
-    // additive columns, so existing rows read back as unscoped/rev-0 rather
-    // than breaking.
     add_column_if_missing(&tx, "docs", "project", "TEXT")?;
     add_column_if_missing(&tx, "docs", "rev", "INTEGER NOT NULL DEFAULT 0")?;
-    // D135: `search_body` itself — additive, default `''`, same shape as
-    // `project`/`rev` above.
     add_column_if_missing(&tx, "docs", "search_body", "TEXT NOT NULL DEFAULT ''")?;
-    // #101/D156: `standing` — a doc that belongs in every session of its
-    // project (or of every project, when it has none) until it is retracted.
-    // Additive and defaulted to 0, like the three above, so every doc on a
-    // store written before this reads back as ordinary memory rather than
-    // being promoted by a migration nobody asked for.
     add_column_if_missing(&tx, "docs", "standing", "INTEGER NOT NULL DEFAULT 0")?;
-    // #788: where an imported doc came from and what that file looked like
-    // when it was read — the absolute path, its mtime in unix seconds and its
-    // size in bytes. Nullable with NO default, unlike the four above: "this
-    // doc has no origin file" is the truth for every doc `memory.add` ever
-    // wrote and for every row a store already holds, and the freshness check
-    // this feeds (#789) has to tell an unknown origin from a stale one. Only
-    // `memory.import` sets them; `source` remains the identity (D174, D180).
     add_column_if_missing(&tx, "docs", "origin_path", "TEXT")?;
     add_column_if_missing(&tx, "docs", "origin_mtime", "INTEGER")?;
     add_column_if_missing(&tx, "docs", "origin_size", "INTEGER")?;
 
-    // Any row still at that default needs backfilling: every row on a store
-    // that just got the column for the first time (the common case, once
-    // ever, per store), but ALSO a row written directly against `docs` by
-    // something that never set `search_body` at all — an old binary's own
-    // `INSERT`, run against a store a newer build had already upgraded —
-    // which is a real mixed-version case, not a hypothetical one, so this
-    // runs every open rather than gating on "did this open just add the
-    // column". Cheap on a healthy store: an equality filter over a column
-    // that is never legitimately `''` (a doc's `body` is never empty),
-    // costing a scan of `search_body` alone, not of every `body`.
     let candidates: Vec<(String, String)> = tx
         .prepare("SELECT id, body FROM docs WHERE search_body = ''")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -1026,17 +910,6 @@ fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
         tx.execute_batch("INSERT INTO annotations_fts(annotations_fts) VALUES('rebuild');")?;
     }
 
-    // D174: `source` is a doc's identity, held by at most one row. A store
-    // written before this may already have two on one source, so they are
-    // resolved first — once, gated on the index being absent — without
-    // deleting anything: the most recently modified row keeps the source and
-    // the older ones keep their title and body with the source cleared. An
-    // empty source is no identity, exactly like NULL: left out of both the
-    // resolution and the index, and left stored as it is (#81 owns that).
-    // `rtrim(modified, 'Z')` is `memory.list`'s own normalisation of a
-    // trimmed-fraction stamp (D142's trap), `id` the tie-break. The UPDATE
-    // runs after `docs_fts` and its triggers exist, so `docs_fts_au`
-    // re-indexes each touched row with the same text it already had.
     let has_source_index: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM sqlite_master \
          WHERE type = 'index' AND name = 'idx_docs_source')",
@@ -1096,8 +969,6 @@ fn add_dependency_foreign_keys_if_missing(conn: &Connection) -> Result<(), ApiEr
     if has_fk {
         return Ok(());
     }
-    // `foreign_keys` is a no-op inside a transaction, so it must toggle outside
-    // the batch below; the batch itself is atomic.
     conn.pragma_update(None, "foreign_keys", "OFF")?;
     let res = conn.execute_batch(
         r#"
@@ -1156,11 +1027,6 @@ pub fn alloc_short_id(tx: &Transaction) -> Result<i64, ApiError> {
         [],
         |r| r.get(0),
     )?;
-    // Checked, not `cur + 1`: an import can legally carry a short_id up to
-    // `i64::MAX - 1` (engine::store_import), which leaves the counter one mint
-    // from the end. Wrapping there would hand the *next* task `i64::MIN` and
-    // then re-mint every id from there — the D4 violation this counter exists
-    // to prevent — so exhaustion has to be an error, not a silent restart.
     let next = cur.checked_add(1).ok_or_else(|| {
         ApiError::conflict(format!(
             "the short_id space is exhausted at {cur}; export, then import into a fresh store"
@@ -1282,11 +1148,6 @@ pub fn insert_event(
 
 thread_local! {
     /// The envelope's `actor` (#638) for the call running on this thread.
-    // ponytail: a thread-local rather than an `actor` argument on every
-    // `insert_event` caller; it holds because a call dispatches on the thread
-    // that received it (stdio, and the daemon's per-connection reader under
-    // the engine lock). Thread it through `MutationContext` if a write ever
-    // moves to another thread.
     static ACTOR: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -1294,8 +1155,6 @@ thread_local! {
 /// (`None` is `user`), restoring the previous actor afterwards.
 pub fn as_actor<T>(actor: Option<String>, f: impl FnOnce() -> T) -> T {
     let prev = ACTOR.with_borrow_mut(|a| std::mem::replace(a, actor));
-    // Restored on unwind too: the daemon catches a panicking dispatch and
-    // keeps the thread.
     struct Restore(Option<String>);
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -1372,62 +1231,11 @@ pub fn event_id_floor(ts: Timestamp) -> String {
 pub fn map_task_row_at(row: &Row, now: Timestamp) -> rusqlite::Result<Task> {
     let status: String = row.get(3)?;
     let priority: Option<String> = row.get(4)?;
-    // Tolerant, and loud about it. Every *writer* now validates (`store.import`
-    // was the last hole), so an unrecognized status can only come from a store
-    // written before that — which is exactly the store this must not brick.
-    // Failing the read here made `list`, `show` AND `export` exit 1 on a store
-    // whose only fault was having hit the earlier bug, and `export` is the sole
-    // way to get the data back out, so the "safe" error was a one-way door.
-    //
-    // The two rejected alternatives, for the record. Repair-on-open (D23) works
-    // when the correct value is *knowable* — a `default_project` naming no live
-    // row can only be deleted — but nothing here knows whether `"Done"` meant
-    // `done`; guessing would overwrite the user's bytes with no undo. Silently
-    // coercing to `pending` is the original bug: open work invented from a row
-    // we could not read, `completed` still set, nothing saying so.
-    //
-    // So: `status` gets a placeholder purely so the row keeps moving through
-    // filters and sorts, and `status_raw` carries the fact. `Pending` is the
-    // placeholder because it is the one value that keeps the row inside the
-    // default `@working` view — an anomaly the user cannot see is the failure
-    // shape this project keeps repeating, so the row must land where they are
-    // already looking, wearing a label.
     let (status, status_raw) = match Status::parse(&status) {
         Some(s) => (s, None),
         None => (Status::Pending, Some(status)),
     };
 
-    // `backlog --> pending: wait/schedule reached` is applied here, on the way
-    // out of the store, and nowhere else. It is the one transition with no user
-    // action behind it — a clock trips it — so there is no verb to hang it on,
-    // and tasqx must work with no daemon running, which rules out a sweep being
-    // the only mechanism. Deriving it at load makes the release unconditional
-    // and instant: *every* task read in this codebase comes through here, so
-    // `task.list`, `task.get`, the filters, reports, export, the scheduler and
-    // the lifecycle guards all see one answer, and none of them can drift.
-    //
-    // The rejected alternative was writing the new status back during a read.
-    // That buys a `status` column that is always current, at the price of a read
-    // path that mutates: `list` would need a write transaction, would fail on a
-    // read-only store or a read-only filesystem, and would contend with any
-    // concurrent reader — a steep bill for a value we can recompute for free.
-    // It also has to happen on read *anyway* to be correct between writes.
-    //
-    // The cost, stated plainly: for a released task the stored `status` still
-    // reads `backlog` until some verb next writes the row. That column is
-    // therefore a cache, not the truth, for backlog rows specifically — the same
-    // bargain `urgency` already makes (persisted at write, recomputed on every
-    // read because its inputs move on their own). Only raw SQL that filters on
-    // the `status` text can be fooled by it, and all five such filters are immune
-    // by construction rather than by luck: `task.start`'s auto-stop sweep selects
-    // `active`, which this rule never produces, and the other four — the reminder
-    // rebuild, `compute_unblocked`, the remaining-blocker count, and the blocked
-    // predicate `unmet_blocker_source` that `is_blocked`, `unmet_blockers` and
-    // the snapshot loader's blocked set all read — take a WHOLE open or terminal
-    // set from `Status::sql_in_list`, and both sides of this edge are open while
-    // neither is terminal, so no set can hold one and not the other. The query
-    // that would break the bargain is a new one naming `backlog` or `pending`
-    // on its own.
     let scheduled: Option<String> = row.get(7)?;
     let wait: Option<String> = row.get(8)?;
     let status = effective_status(status, wait.as_deref(), scheduled.as_deref(), now);
@@ -1479,7 +1287,7 @@ pub fn already_reminded(conn: &Connection, task_id: &str, at: &str) -> Result<bo
     for r in rows {
         let Some(payload) = r? else { continue };
         let Ok(v) = serde_json::from_str::<serde_json::Value>(&payload) else {
-            continue; // a malformed payload must never wedge the check
+            continue;
         };
         if v.get("at").and_then(serde_json::Value::as_str) == Some(at) {
             return Ok(true);
@@ -1577,8 +1385,6 @@ fn normalize_stored_tags(conn: &Connection) -> Result<(), ApiError> {
     if stale_tags(conn)?.is_empty() {
         return Ok(());
     }
-    // IMMEDIATE, and the list re-read under the lock: a daemon and a one-shot
-    // opening the same old store at once must not both apply (and log) it.
     let tx = Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
     let stale = stale_tags(&tx)?;
     let mut changed: std::collections::BTreeMap<String, Vec<serde_json::Value>> =

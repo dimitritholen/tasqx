@@ -135,13 +135,11 @@ pub fn read_http_request<R: BufRead>(
 ) -> Result<HttpRequest, HttpError> {
     let mut header_bytes = 0usize;
 
-    // Request line: exactly three whitespace-separated tokens (METHOD TARGET VER).
     let mut request_line = String::new();
     read_line_capped(reader, &mut request_line, &mut header_bytes)?;
     let mut parts = request_line.split_whitespace();
     let method = parts.next().ok_or(HttpError::BadRequest)?.to_string();
     let path = parts.next().ok_or(HttpError::BadRequest)?.to_string();
-    // Require the HTTP-version token so a bare "POST" line is rejected as malformed.
     parts.next().ok_or(HttpError::BadRequest)?;
 
     let mut content_length: Option<usize> = None;
@@ -160,17 +158,13 @@ pub fn read_http_request<R: BufRead>(
                 let n: usize = value.parse().map_err(|_| HttpError::BadRequest)?;
                 content_length = Some(n);
             } else if name.eq_ignore_ascii_case("content-type") {
-                // Strip a `; charset=…`-style parameter and normalize case, so
-                // `application/x-protobuf; charset=utf-8` still matches.
                 let base = value.split(';').next().unwrap_or(value).trim();
                 content_type = Some(base.to_ascii_lowercase());
             }
             headers.push((name.to_string(), value.to_string()));
         }
-        // A header line with no colon is tolerated (skipped), not fatal.
     }
 
-    // Method last: a well-formed disallowed method is a clean 405, not a 400.
     if !allow.iter().any(|m| m.eq_ignore_ascii_case(&method)) {
         return Err(HttpError::MethodNotAllowed);
     }
@@ -186,8 +180,6 @@ pub fn read_http_request<R: BufRead>(
     let mut body = vec![0u8; len];
     reader
         .read_exact(&mut body)
-        // A client that declared more than it sent is a bad request, not an
-        // internal fault.
         .map_err(|_| HttpError::BadRequest)?;
 
     Ok(HttpRequest {

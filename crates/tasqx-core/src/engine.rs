@@ -132,22 +132,9 @@ pub const OUTCOME_METRICS: [&str; 9] = [
     "cost",
     "silent",
     "abandonment",
-    // D139. Its denominator is completions that HAD a budget, not every
-    // completion: a rate over all of them would shrink as unbudgeted work
-    // landed, which would read as improvement and be nothing of the kind.
     "overrun",
-    // D138. Its denominator is completions that HAD criteria, for the same
-    // reason `overrun`'s is completions that had a budget: a rate over every
-    // completion would shrink as uncriteriaed work landed.
     "unproven",
-    // D150. Completions that overrode open blockers with `force`. Its
-    // denominator IS completions, like `rework`'s and unlike the two above:
-    // every completion could have been a forced one, so there is no smaller
-    // population to measure it against.
     "forced",
-    // D227. Completions of a task nobody briefed and whose start carried no
-    // memory. Its denominator is completions, like `silent`'s: the read side
-    // is measured as the write side is.
     "unbriefed",
 ];
 
@@ -276,7 +263,6 @@ pub static TASK_FIELDS: LazyLock<Vec<String>> = LazyLock::new(|| {
         Timestamp::UNIX_EPOCH,
     ) {
         Value::Object(m) => m.keys().cloned().collect(),
-        // Unreachable: `task_to_json` builds an object literal.
         _ => Vec::new(),
     }
 });
@@ -452,8 +438,6 @@ impl Engine {
         })
     }
 
-    // ---- reference resolution ------------------------------------------------
-
     /// Resolve a `ref` param (short_id integer, or a string that is either a
     /// numeric short_id or a full UUID) to the loaded task.
     fn resolve_ref(&self, p: &Value) -> Result<Task, ApiError> {
@@ -475,7 +459,6 @@ impl Engine {
     }
 
     fn resolve_ref_value_on(&self, conn: &Connection, r: &Value) -> Result<Task, ApiError> {
-        // Numeric ref => short_id.
         if let Some(n) = r.as_i64() {
             return self.task_by_short_on(conn, n);
         }
@@ -523,8 +506,6 @@ impl Engine {
         })
     }
 
-    // ---- event.list ----------------------------------------------------------
-
     /// `event.list` — the audit log, newest first. Params: `limit` (default 50),
     /// at most one scope — either `ref` (one task) or `entity` (a whole
     /// [`Entity`] class) — and an optional `from` lower bound (D59).
@@ -541,11 +522,6 @@ impl Engine {
     /// argument for why the `ts` column cannot serve this and why the bound
     /// leans a second the over-inclusive way.
     pub fn event_list(&self, p: &Value) -> Result<Value, ApiError> {
-        // Checked, not `as i64`: a value above i64::MAX wrapped negative, and
-        // SQLite reads a negative LIMIT as UNLIMITED — the exact opposite of
-        // the bound the caller asked for, handed back at `ok: true`. Same
-        // wording as `memory.search` (engine/memory.rs), which already gated
-        // this; the two page-size parameters must not disagree.
         let limit = i64::try_from(opt_u64(p, "limit")?.unwrap_or(50)).map_err(|_| {
             ApiError::bad_request(format!(
                 "`limit` must be at most {}, or omitted for the default",
@@ -553,23 +529,9 @@ impl Engine {
             ))
         })?;
 
-        // Every bound value in one list, and every placeholder index derived
-        // from its position in that list.
-        //
-        // This replaces a hand-written `?1`/`?2` pair whose own comment said it
-        // was readable because there were exactly two arms. `from` combines
-        // independently with both scopes, so two arms became four, and a
-        // hand-indexed placeholder across four arms is how the scope filter ends
-        // up handed the limit and LIMIT handed an entity name — the failure
-        // `event_list_applies_the_limit_in_every_scoping_arm` already exists to
-        // catch once. Deriving the index removes the chance rather than testing
-        // for it.
         let mut preds: Vec<String> = Vec::new();
         let mut binds: Vec<SqlValue> = Vec::new();
 
-        // `order: "append"` (D256): the store's append order, `rowid`, which
-        // an imported or synced event cannot sort out of place the way it can
-        // the time-ordered id. `from` is an id range, so the two do not mix.
         let append = match opt_str(p, "order")?.as_deref() {
             None => false,
             Some("append") => true,
@@ -586,21 +548,11 @@ impl Engine {
             ));
         }
 
-        // Optional scoping: `ref` (a task) or `entity` (a type name).
         if let Some(r) = p.get("ref") {
             let task = self.resolve_ref_value(r)?;
             preds.push(format!("entity_id = ?{}", binds.len() + 1));
             binds.push(SqlValue::Text(task.id));
         } else if let Some(ent) = opt_str(p, "entity")? {
-            // `entity` is a CLOSED, compile-time vocabulary — the writers can
-            // only ever spell `Entity::ALL` — so a value outside it is a caller
-            // error, not a query that legitimately found nothing. Passed raw
-            // into `WHERE entity = ?1`, `entity: "tsak"` was `{count: 0}` at
-            // `ok: true`, and an empty audit log reads as an answer.
-            //
-            // `ref` above stays a lookup rather than a vocabulary check because
-            // a task id is an OPEN runtime set — and `resolve_ref_value` already
-            // returns `not_found` for one that names nothing.
             let ent = Entity::parse(&ent).ok_or_else(|| {
                 ApiError::bad_request(format!(
                     "unknown entity {ent:?} (expected one of: {})",
@@ -611,18 +563,7 @@ impl Engine {
             binds.push(SqlValue::Text(ent.as_str().to_string()));
         }
 
-        // `from`, filtered on the time-ordered `id` rather than on `ts` — see
-        // `storage::event_id_floor` for why the obvious column is the wrong one.
-        //
-        // Read as literally `opt_when(p, "from", ...)`: the D33 drift guard in
-        // `dispatch.rs` finds the keys an engine method reads by scanning this
-        // source for `(p,"` and `p.get("`, so spelling it any other way makes
-        // the key invisible to the guard and reddens it blaming PARAMS.
         if let Some(when) = opt_when(p, "from", crate::clock::now())? {
-            // `parse_when` returns the canonical RFC3339 form, so this cannot
-            // fail — but an `unwrap` here would turn a future grammar change
-            // into a panic in a read path, and the store is the wrong place to
-            // learn that.
             let ts = parse_ts(&when).ok_or_else(|| {
                 ApiError::bad_request(format!("`from` resolved to an unreadable instant {when:?}"))
             })?;
@@ -635,25 +576,8 @@ impl Engine {
         } else {
             format!("WHERE {}", preds.join(" AND "))
         };
-        // The limit is BOUND, not interpolated, and takes the index after every
-        // predicate's — the one placeholder whose position is not fixed.
         let limit_ph = format!("?{}", binds.len() + 1);
         binds.push(SqlValue::Integer(limit));
-        // `ORDER BY id DESC` is newest-first for every event this engine minted,
-        // because `id` is UUIDv7 and time-ordered. That is a fact about the
-        // WRITER, not a guarantee about the table: `store.import` replays an
-        // event under the id its document carried, so an imported row can sort
-        // anywhere at all, and one above `f` sorts above everything (D129, #422).
-        //
-        // Kept by id deliberately. This is a publishing surface — an audit trail
-        // read newest-first, which survives a foreign row landing out of place —
-        // and its `from` bound is an id RANGE, which D59 ruled after `ts` proved
-        // uncomparable in this store. Reordering here means replacing that bound
-        // too, and that is D59's ruling to reopen rather than this comment's.
-        // `event.revert` makes the opposite trade for the opposite reason: it
-        // MUTATES on the row it picks, so one wrong answer changes the store,
-        // and it orders by `rowid`, the store's own append order — see
-        // `engine/undo.rs`, whose header sets the two side by side.
         let order_by = if append { "rowid" } else { "id" };
         let sql = format!(
             "SELECT id, entity, entity_id, op, payload, ts, actor FROM events \
@@ -684,8 +608,6 @@ impl Engine {
         Ok(json!({ "count": out.len(), "events": out }))
     }
 
-    // ---- reminder.fire -------------------------------------------------------
-
     /// Record that a reminder ripened: append the `reminded` event for
     /// `(task, at)`, once (DESIGN.md §9).
     ///
@@ -711,18 +633,6 @@ impl Engine {
     pub fn reminder_fire(&self, p: &Value) -> Result<Value, ApiError> {
         let _ = ref_param(p)?;
         let at_raw = req_str(p, "at")?;
-        // Normalize before storing/comparing: the dedupe key is an exact string
-        // match, so `…T16:00:00+00:00` and `…T16:00:00Z` must not read as two
-        // different reminders.
-        // `at` is the ONE date input in the tool that deliberately does not take
-        // `datetime::parse_when`'s grammar (D33 unified every other one), so the
-        // message has to say WHY rather than imply a spelling mistake. `at` is
-        // not a moment the caller picks: `scheduler::fire` supplies the instant
-        // it already resolved, and `already_reminded` matches it as an exact
-        // string. A relative spelling would resolve to some other instant, write
-        // a `reminded` row that dedupes nothing, and leave the real reminder to
-        // fire again — a silent double-notify. Telling the user to "type
-        // RFC3339" invites exactly the retry that cannot work.
         let at = parse_ts(&at_raw)
             .ok_or_else(|| {
                 ApiError::bad_request(format!(
@@ -758,8 +668,6 @@ impl Engine {
 
         Ok(json!({ "fired": true, "short_id": task.short_id, "at": at }))
     }
-
-    // ---- core.capabilities ---------------------------------------------------
 
     /// Capabilities, including the current default project (gap fix A1) and
     /// the store this engine is answering from (D74).
@@ -811,8 +719,6 @@ impl Engine {
         Ok(n == 0)
     }
 }
-
-// ---- free helpers -----------------------------------------------------------
 
 fn ref_param(p: &Value) -> Result<&Value, ApiError> {
     p.get("ref")
@@ -1030,32 +936,15 @@ pub const IMPORT_TASK_KEYS: &[&str] = &[
     "completed",
     "_rev",
     "status_unrecognized",
-    // Absent on a legacy export and on any task that was never timed, so the
-    // import reads it as `Option` and an absent value PRESERVES the stored
-    // total rather than zeroing it (see the upsert's COALESCE).
     "tracked_seconds",
-    // D166: the net correction inside `tracked_seconds`. Absent on a legacy
-    // export and on any task never adjusted; absent preserves the stored net.
     "tracked_adjustment_seconds",
-    // D139's size gauge. Absent on a legacy export, which is NULL — no
-    // threshold, the same thing the store said before the column existed.
     "budget_tokens",
-    // Present only while a task is `active`. Both timing columns are read
-    // through the same gate as every other field: a payload that names one is
-    // held to it, and one that does not keeps what the store already has.
     "active_since",
-    // D138's acceptance criteria, carried whole like `annotations`.
     "checks",
-    // D165's pinned delivery note. Absent on a legacy export and on any task
-    // no completion pinned one on.
     "delivered_annotation_id",
-    // D170: the predecessor's uuid, present only on a recurrence spawn.
     "spawned_from",
-    // D236: a claim's holder and expiry, present only on a claimed task.
     "claimed_by",
     "claim_expires",
-    // D239: the branch, PR and merge commit, present only on a task that has
-    // any.
     "git_refs",
 ];
 
@@ -1085,19 +974,10 @@ pub const IMPORT_TOKEN_KEYS: &[&str] = &[
     "cache_creation_tokens",
     "confidence",
     "created",
-    // D167: absent in every export written before the unsplit kind existed,
-    // which imports as 0 — what those rows mean.
     "total_tokens",
 ];
 
 /// Every key an exported memory doc object can carry. D41, held to D34's gate.
-// #134/#135: `project` and `_rev` are additive (a pre-D134 export has
-// neither), so a legacy document still imports; both read through
-// `opt_str_nonempty`/`opt_i64` exactly as the rest of this list does.
-// #101: `standing` joins them on the same terms — absent in a legacy export,
-// which imports as an ordinary (non-standing) doc.
-// #788/D180: so do the three origin columns, so a backup restores a doc
-// knowing which file it came from.
 pub const IMPORT_DOC_KEYS: &[&str] = &[
     "id",
     "source",
@@ -1248,8 +1128,6 @@ fn import_keys(ctx: &str, label: &str, v: &Value, accepted: &[&str]) -> Result<(
     if unknown.is_empty() {
         return Ok(());
     }
-    // Naming the accepted set is the whole point: the caller mistyped a field,
-    // and the fix is one glance away only if the right names are in the error.
     Err(ApiError::bad_request(format!(
         "store.import: {ctx}unknown {label} field{} {} (accepted: {}) — check the spelling or \
          drop it; it was silently ignored before, so the import reported success and the value \
@@ -1280,10 +1158,6 @@ fn import_keys(ctx: &str, label: &str, v: &Value, accepted: &[&str]) -> Result<(
 /// short-circuits on it; `the_date_gate_leaves_an_export_import_round_trip_byte_identical`
 /// is what holds that true.
 fn opt_when(p: &Value, field: &str, now: Timestamp) -> Result<Option<String>, ApiError> {
-    // D35, and D13 on the engine surface: `due: ""` used to read as "no due date
-    // given", so a shell variable that expanded to nothing wrote null over a
-    // field it meant to set. `opt_str_nonempty` rather than letting
-    // `parse_when` say "empty date expression", so the message names the field.
     match opt_str_nonempty(p, field)? {
         Some(s) => Ok(Some(datetime::parse_when(&s, now)?)),
         None => Ok(None),
@@ -1318,10 +1192,6 @@ fn update_column(
     match val {
         Value::Null => tx.execute(&sql, params![Option::<String>::None, id])?,
         Value::String(s) => tx.execute(&sql, params![s, id])?,
-        // D139's `budget_tokens` is the first modifiable column that is not
-        // text. The arm is narrow on purpose — an integer, nothing else — so
-        // the refusal below still catches an object or array reaching a column
-        // update, which is what it was written for.
         Value::Number(n) if n.is_i64() => tx.execute(&sql, params![n.as_i64(), id])?,
         _ => return Err(ApiError::internal("non-scalar column update")),
     };
@@ -1380,8 +1250,6 @@ pub fn task_to_json(t: &Task, tags: &[String], now: Timestamp) -> Value {
             "created": t.created,
             "modified": t.modified,
             "completed": t.completed,
-            // D139: null when unset, which is a true answer rather than a
-            // silent zero — zero is a real budget somebody might set.
             "budget_tokens": t.budget_tokens,
             "_rev": t.rev,
         }),
@@ -1408,27 +1276,11 @@ fn list_row_json(
 ) -> Value {
     let mut v = task_to_json(t, tags, now);
     v["blocked"] = json!(blocked);
-    // D236: the live claim's holder and expiry, null when there is none —
-    // what a board or a list needs to say whose a task is, and until when,
-    // without a `task.get` per row.
     v["claimed_by"] = json!(claim.map(|(by, _)| by));
     v["claim_expires"] = json!(claim.map(|(_, until)| until));
-    // Emitted only when the caller projected it (D70). It is a name
-    // `TASK_FIELDS` publishes and `parse_fields` accepts, and it is absent from
-    // the default row on purpose: the edge list costs a statement and a
-    // per-row array that every unfiltered `tasqx list` would pay for, on a
-    // surface whose default response was already the largest thing this server
-    // sends. Conditional emission has precedent one function down in
-    // `status_unrecognized`.
     if let Some(d) = depends_on {
         v["depends_on"] = json!(d);
     }
-    // Same gate, same reason, for the roll-up #215 added: a task's own
-    // measurements are already read only when `parts.tokens` is set, and this
-    // is that read's one consumer besides `report.summary`. The value is the
-    // four-bucket object `engine::tokens::bucket_json` renders — never a
-    // blended total (D48) — so a caller sees exactly what a measurement row
-    // shows, summed.
     if let Some(tk) = tokens {
         v["tokens"] = tk.clone();
     }
@@ -1467,11 +1319,7 @@ struct SortKey {
 /// refusing is the only thing that turns a wrong answer into a fixable one.
 fn parse_sort(p: &Value) -> Result<Vec<SortKey>, ApiError> {
     let mut keys: Vec<SortKey> = Vec::new();
-    // D32: `sort: "urgency"` (a bare string, the obvious thing to type) used to
-    // vanish here, and the rows came back in an order nobody asked for.
     for s in opt_str_array(p, "sort")? {
-        // Strip the direction prefix BEFORE validating, or `-bogus` would
-        // slip past a check that only ever saw the raw token.
         let (key, desc) = match s.strip_prefix('-') {
             Some(rest) => (rest, true),
             None => (s.as_str(), false),
@@ -1488,7 +1336,6 @@ fn parse_sort(p: &Value) -> Result<Vec<SortKey>, ApiError> {
         });
     }
     if keys.is_empty() {
-        // The documented default, spelled from the same list it validates.
         keys.push(SortKey {
             key: SORT_KEYS[0].to_string(),
             desc: true,
@@ -1530,8 +1377,6 @@ pub(super) fn fields_want_tokens(fields: Option<&Vec<String>>) -> bool {
 }
 
 fn parse_fields(p: &Value) -> Result<Option<Vec<String>>, ApiError> {
-    // D32: the array-ness and the string-ness of every entry are the typed
-    // layer's job now; only the *name* check is specific to this param.
     if opt_array(p, "fields")?.is_none() {
         return Ok(None);
     }
@@ -1544,11 +1389,6 @@ fn parse_fields(p: &Value) -> Result<Option<Vec<String>>, ApiError> {
             )));
         }
     }
-    // #76.1: `fields: []` used to mean "restrict every row to the empty set",
-    // i.e. `{}` per row — the one reading nobody wants and the schema does not
-    // document. The schema's own words are "restrict to THESE fields"; naming
-    // none is naming no restriction, the same as omitting the param entirely,
-    // not a request for content-free rows.
     if keys.is_empty() {
         return Ok(None);
     }
@@ -1576,19 +1416,12 @@ fn compare_by(
         let ord = match k.key.as_str() {
             "urgency" => a.urgency.partial_cmp(&b.urgency).unwrap_or(Ordering::Equal),
             "short_id" => a.short_id.cmp(&b.short_id),
-            // #775: `None` last either way, so the rank is optional here (the
-            // old `priority_rank` gave `None` 3, which `-priority` put first).
             "priority" => opt_cmp_last(
                 a.priority.map(|p| priority_rank(Some(p))),
                 b.priority.map(|p| priority_rank(Some(p))),
                 k.desc,
             ),
             "due" => opt_cmp_last(a.due.as_deref(), b.due.as_deref(), k.desc),
-            // D144: `util::now` trims the fractional second at a whole
-            // second, so under BINARY/`str::cmp` 'Z' outranks every digit and
-            // '.' — `...10Z` would sort above `...10.9Z`. Strip the
-            // terminator before comparing, same normalisation `memory.list`
-            // applies via `rtrim(modified, 'Z')` (#87).
             "created" => a
                 .created
                 .trim_end_matches('Z')
@@ -1598,18 +1431,7 @@ fn compare_by(
                 .trim_end_matches('Z')
                 .cmp(b.modified.trim_end_matches('Z')),
             "title" => a.title.cmp(&b.title),
-            // #215: a total order for "most expensive first" over the
-            // saturating sum of a task's four measurement buckets. The sum
-            // itself is never reported (D48/D50) — only used to rank here.
             "tokens" => a_tokens.cmp(&b_tokens),
-            // #663/D173: duration order, not string order — see SORT_KEYS's
-            // doc for why `PT4H` must outrank `PT90M`. `k.desc` is threaded
-            // into the match arm itself (see `opt_cmp_last`) rather
-            // than left to the blanket reversal below, which is exactly what
-            // leaves it OUT of the value comparison: the two magnitudes stay
-            // direction-agnostic here and let that reversal flip them, while
-            // the "no value" placement is pre-negated so the SAME reversal
-            // cancels back out to "last" either way.
             "estimate" => opt_cmp_last(
                 a.estimate.as_deref().and_then(duration_secs),
                 b.estimate.as_deref().and_then(duration_secs),
@@ -1620,11 +1442,6 @@ fn compare_by(
                 Some(b.tracked_seconds).filter(|&s| s != 0),
                 k.desc,
             ),
-            // Unreachable via the API: `parse_sort` rejects anything not in
-            // SORT_KEYS. It stays as a total match rather than a panic because
-            // this is a read path, and a test drives every published key
-            // through here so a name added to the constant without an arm
-            // added here goes red instead of silently sorting by nothing.
             _ => Ordering::Equal,
         };
         let ord = if k.desc { ord.reverse() } else { ord };
@@ -1632,13 +1449,6 @@ fn compare_by(
             return ord;
         }
     }
-    // The final tiebreak, unconditional and never reversed by `desc` (D70).
-    // Every published sort key has ties — the live store holds six tasks at
-    // urgency 6.2 — and a tie broken by whatever order the rows arrived in is
-    // an order that can differ between two calls. That is invisible on one
-    // whole answer and corrupting the moment `offset` walks pages over it: a
-    // row shows up twice, or never, with nothing for the reader to notice.
-    // Same correction D63 made for the annotation window, one relation over.
     a.short_id.cmp(&b.short_id)
 }
 
@@ -1658,7 +1468,6 @@ fn compare_by(
 fn opt_cmp_last<T: Ord>(a: Option<T>, b: Option<T>, desc: bool) -> std::cmp::Ordering {
     match (&a, &b) {
         (Some(x), Some(y)) => x.cmp(y),
-        // The missing side sorts after; pre-flipped so compare_by's desc reversal restores it.
         _ => {
             let o = b.is_some().cmp(&a.is_some());
             if desc {

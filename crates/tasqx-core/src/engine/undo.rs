@@ -371,8 +371,6 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
 ];
 
 impl Engine {
-    // ---- event.revert --------------------------------------------------------
-
     /// `event.revert {ref?, expected_rev?}` — undo the newest event in the log.
     ///
     /// No `limit`, no `dry_run`: see this module's header for why "the newest
@@ -399,38 +397,7 @@ impl Engine {
                 "`expected_rev` names a task's rev, so it needs that task's `ref`",
             ));
         }
-        // Everything happens inside one IMMEDIATE transaction: the read of "the
-        // newest event" is the whole basis for the inverses being exact, so it
-        // has to be taken under the write lock. Reading it first and locking
-        // afterwards would let a racing writer append between the two, and undo
-        // would then reverse an operation that is no longer the last one.
         let tx = self.begin_mutation()?;
-        // Newest means appended last, which is `rowid` and nothing else (#422).
-        // The two columns that read like better keys both lose:
-        //
-        //  * `id` is what this used to order by, reasoning that the engine mints
-        //    UUIDv7 and UUIDv7 sorts by time. Both halves are true and the
-        //    conclusion is still false, because the engine is not the only
-        //    writer: `store.import` replays an event under the id its document
-        //    carried, verbatim, since a re-import of a shared history has to be
-        //    a no-op rather than a duplicate. One imported id above `f` — the
-        //    top digit a UUID prints — therefore outranks every write made
-        //    afterwards for the life of the store, not for a window.
-        //  * `ts` cannot order this table at all. It is TEXT with no COLLATE,
-        //    written by `Timestamp::to_string()`, and jiff prints a
-        //    variable-length fractional second that it omits when zero, so
-        //    SQLite answers `'…:10.5Z' >= '…:10Z'` with 0. D59 records that same
-        //    trap costing `event.list`'s `from` bound every fractional event in
-        //    its boundary second, and an index on `ts` would only have made the
-        //    wrong answer fast.
-        //
-        // `rowid` is SQLite's own record of the order the rows arrived. It is
-        // already what the daemon's watermark, the attribution cursor and the
-        // token window mean by "since", it cannot be written by a document, and
-        // it needs no migration to be right about a store that has been carrying
-        // a foreign id since before this was fixed. It is deliberately NOT the
-        // ordering `event.list` publishes, which is still by id — see the
-        // module header.
         let newest: Option<(String, String, String, Option<String>, String)> = tx
             .query_row(
                 "SELECT id, entity_id, op, payload, ts FROM events WHERE op NOT IN ('briefed', 'git.ref') \
@@ -454,10 +421,6 @@ impl Engine {
             ));
         };
 
-        // D215: completing a recurring task writes `done` and then the next
-        // instance's `add`, so the newest event is that `add`. When the event
-        // before it is the `done` of the task it was spawned from, the pair is
-        // one completion and undo takes it back as one.
         let mut spawn: Option<String> = None;
         if op == "add" {
             let spawned_from = payload
@@ -501,19 +464,11 @@ impl Engine {
             return Err(not_undoable(&op, &event_ts));
         }
 
-        // A payload that will not parse cannot be inverted from. `Value::Null`
-        // rather than an error here so the per-op arms below each say what they
-        // needed and did not find, naming the key — a bare "malformed payload"
-        // tells the operator nothing about which undo failed or why.
         let payload: Value = payload
             .as_deref()
             .and_then(|s| serde_json::from_str::<Value>(s).ok())
             .unwrap_or(Value::Null);
 
-        // Every op in the closed set is written against a task row (the
-        // constants above are checked against the real writers, entity included,
-        // by the guard in tests/engine.rs), so this resolve cannot be reached
-        // with a project or doc id.
         let task = self.task_by_id_on(&tx, &entity_id)?;
 
         let restored = match op.as_str() {
@@ -529,9 +484,6 @@ impl Engine {
             "annotation.move" => revert_annotation_move(&tx, &task, &payload)?,
             "adjust_tracked" => revert_adjust_tracked(&tx, &task, &payload)?,
             "accept" => revert_accept(&tx, &task)?,
-            // Unreachable while this match covers UNDOABLE_OPS, and an error
-            // rather than a fallthrough precisely so that if the two ever drift
-            // the store is left alone instead of being told the undo happened.
             other => {
                 return Err(ApiError::internal(format!(
                     "`{other}` is listed in UNDOABLE_OPS but has no inverse here — the list and \
@@ -539,20 +491,10 @@ impl Engine {
                 )))
             }
         };
-        // D236: a done, cancel or modify to cancelled cleared the task's claim
-        // (the close trigger) and recorded it; undoing it puts back a lease
-        // that is still live.
         if matches!(op.as_str(), "done" | "cancel" | "modify") {
             restore_claim(&tx, &task.id, &payload)?;
         }
 
-        // Rule 1, in one call: the compensating mutation APPENDS. The original
-        // event is untouched, so `tasqx history` reads "the tag came off, then
-        // that was undone" — which is what happened — and any consumer that
-        // already replicated the original row stays consistent with this one.
-        //
-        // `rev` moves with it because a client's `expected_rev` has to mean "the
-        // task really changed", and this changed it.
         let ts = now();
         tx.execute(
             "UPDATE tasks SET rev=?1, modified=?2 WHERE id=?3",
@@ -572,9 +514,6 @@ impl Engine {
         tx.commit()?;
 
         Ok(json!({
-            // Named, not "ok": the operator has to be able to see that undo hit
-            // the thing they meant. The title is here for the same reason — a
-            // short_id alone is not something anyone recognizes at a glance.
             "reverted": { "event": event_id, "op": op, "ts": event_ts },
             "short_id": task.short_id,
             "title": task.title,
@@ -596,10 +535,6 @@ fn not_undoable(op: &str, event_ts: &str) -> ApiError {
         .iter()
         .find(|(known, _)| *known == op)
         .map(|(_, why)| (*why).to_string())
-        // Reachable on a store written by a NEWER tasqx (D12: a newer export
-        // must stay readable), which can carry ops this build has never seen.
-        // Inventing an inverse for one of those is the corruption this whole
-        // closed set exists to prevent, so an unknown op refuses and says so.
         .unwrap_or_else(|| {
             format!(
                 "`{op}` is not an operation this build knows how to reverse at all — a store \
@@ -704,8 +639,6 @@ fn revert_stop(
 /// have started since, so a running task means the store was changed outside
 /// the log.
 fn require_no_other_active(tx: &Transaction, task: &Task) -> Result<(), ApiError> {
-    // D236 amends D6: single-active is per holder, so only another running
-    // clock of the SAME holder stands in the way.
     let owner = crate::engine::task::clock_owner(tx, &task.id)?;
     let mut stmt =
         tx.prepare("SELECT id, short_id FROM tasks WHERE status = 'active' AND id != ?1")?;
@@ -736,7 +669,6 @@ fn put_back_status(
     started: Option<&str>,
     elapsed: i64,
 ) -> Result<Value, ApiError> {
-    // D238: a declined or cancelled proposal goes back to triage.
     let from = Status::parse(from).filter(|s| s.is_open()).ok_or_else(|| {
         ApiError::conflict(format!(
             "this event names `{from}` as the status to go back to, which is not an open \
@@ -816,7 +748,6 @@ fn revert_done(
         .and_then(parse_ts)
         .map_or(0, |c| seconds_between(started, c));
 
-    // The spawned instance goes first so a refusal leaves everything alone.
     let removed = spawn.map(|id| remove_untouched_spawn(tx, id)).transpose()?;
     let mut restored = put_back_status(tx, task, from, started, elapsed)?;
 
@@ -914,8 +845,6 @@ fn revert_cancel(
         )
     })?;
     let started = payload["interval_started"].as_str();
-    // Events from before `interval` was recorded: the event's own instant, up
-    // to a second off (see `revert_stop`).
     let elapsed = payload["interval"]
         .as_str()
         .and_then(duration_secs)
@@ -991,8 +920,6 @@ fn revert_modify(tx: &Transaction, task: &Task, payload: &Value) -> Result<Value
             }
         };
     }
-    // Urgency reads priority, due and the creation instant; recompute it from
-    // the restored row rather than trusting the stored figure.
     let (priority, due, created): (Option<String>, Option<String>, String) = tx.query_row(
         "SELECT priority, due, created FROM tasks WHERE id = ?1",
         params![task.id],
@@ -1060,7 +987,6 @@ fn revert_tag_add(tx: &Transaction, task: &Task, payload: &Value) -> Result<Valu
 /// report a restoration that did not happen.
 fn revert_tag_remove(tx: &Transaction, task: &Task, payload: &Value) -> Result<Value, ApiError> {
     let tags = event_field(opt_str_array(payload, "tags"))?;
-    // An event written before D172 can name `Perf`; the task now carries `perf`.
     let tags = normalize_tags(tags)?;
     if tags.is_empty() {
         return Err(ApiError::conflict(
@@ -1119,9 +1045,6 @@ fn revert_dependency_remove(
         )
     })?;
 
-    // The FOREIGN KEY would refuse a missing blocker anyway, but as a bare
-    // constraint violation naming a column. Reading the row first means the
-    // refusal can say which task is gone and what that implies.
     let blocker: Option<i64> = tx
         .query_row(
             "SELECT short_id FROM tasks WHERE id = ?1",
@@ -1139,12 +1062,6 @@ fn revert_dependency_remove(
         ));
     };
 
-    // The same read `dependency.add` makes before the same INSERT, under the
-    // same held write lock: the edge task -> blocker closes a cycle exactly when
-    // the blocker already reaches the task. Skipping it on the strength of
-    // "nothing has happened since" would be trusting a premise the three
-    // siblings above each refuse to trust, on the one inverse where being wrong
-    // costs a graph no verb can repair.
     if reaches(tx, &dep_id, &task.id)? {
         return Err(ApiError::conflict(format!(
             "putting this edge back would make #{} and #{blocker_short} block each other: \
@@ -1338,10 +1255,6 @@ fn restore_claim(tx: &Transaction, task_id: &str, payload: &Value) -> Result<(),
             "UPDATE tasks SET claimed_by = ?1, claim_expires = ?2 WHERE id = ?3",
             params![by, until, task_id],
         )?;
-        // An event that writes the claim group, so a merge (D189) sees the
-        // restore as the claim's latest word rather than the close before it.
-        // Attributed to whoever undid it; the claim's own holder is in the
-        // payload.
         insert_event(
             tx,
             Entity::Task,

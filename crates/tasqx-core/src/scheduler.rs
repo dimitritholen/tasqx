@@ -100,12 +100,6 @@ impl ReminderScheduler {
     pub fn rebuild(engine: &Engine) -> Result<Self, ApiError> {
         let fired = reminded_keys(engine.conn())?;
         let conn = engine.conn();
-        // "Live task" here is exactly `is_open()` — the doc comment above states
-        // the rule as "skip done/cancelled", which is the same partition, so this
-        // shares the predicate rather than keeping a fourth hand-typed copy.
-        // Enum-derived, never caller text — see `Status::sql_in_list`.
-        // D238: a proposal is not reminded of; `can_be_overdue` is open minus
-        // triage, the same set every overdue count reads.
         let open = crate::types::Status::sql_in_list(crate::types::Status::can_be_overdue);
         let mut stmt = conn.prepare(&format!(
             "SELECT id, short_id, title, due, remind FROM tasks \
@@ -125,12 +119,11 @@ impl ReminderScheduler {
         let mut heap = BinaryHeap::new();
         for row in rows {
             let (task_id, short_id, title, due, spec) = row?;
-            // An unanchored or unparseable reminder is simply not scheduled.
             let Some(at) = remind::resolve(&spec, due.as_deref()) else {
                 continue;
             };
             if fired.contains(&(task_id.clone(), at.to_string())) {
-                continue; // already delivered — never fire twice (across restarts).
+                continue;
             }
             heap.push(Reverse(Pending {
                 task_id,
@@ -176,7 +169,7 @@ impl ReminderScheduler {
         let mut out = Vec::new();
         while let Some(Reverse(p)) = self.heap.peek() {
             if p.at > now {
-                break; // heap is ordered: nothing behind this is ripe either.
+                break;
             }
             let _ = p;
             let Reverse(p) = self.heap.pop().expect("peeked, so pop cannot fail");

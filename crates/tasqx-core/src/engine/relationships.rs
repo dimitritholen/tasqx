@@ -3,8 +3,6 @@
 use super::*;
 
 impl Engine {
-    // ---- tag.add -------------------------------------------------------------
-
     /// `tag.add` — attach one or more tags to a task. Params: `ref`, `tags` (a
     /// non-empty array). Returns the task's FULL tag set, re-read inside the
     /// transaction, so the caller never has to guess what a partially-duplicate
@@ -21,8 +19,6 @@ impl Engine {
         let ts = now();
         let tx = self.begin_mutation()?;
         let task = self.resolve_ref_on(&tx, p)?;
-        // D215: which of the requested tags this call really attached, so
-        // `undo` takes off those and not one the task already carried.
         let present = task_tags(&tx, &task.id)?;
         let added: Vec<&String> = tags.iter().filter(|t| !present.contains(t)).collect();
         for tag in &tags {
@@ -40,18 +36,11 @@ impl Engine {
             &json!({ "tags": tags, "added": added }),
         )?;
 
-        // Re-read the full tag set inside the transaction for the response.
-        // `task_tags` and not a second copy of its SELECT: this method and
-        // `tag_remove` both answer with "the task's tags afterwards", and two
-        // copies of one query is how the pair would come to disagree about
-        // ordering the day either is touched.
         let all = task_tags(&tx, &task.id)?;
         tx.commit()?;
 
         Ok(json!({ "short_id": task.short_id, "tags": all }))
     }
-
-    // ---- tag.remove ----------------------------------------------------------
 
     /// `tag.remove` — detach one or more tags from a task. Params: `ref`, `tags`
     /// (a non-empty array). Mirrors [`Engine::tag_add`]: same params, same
@@ -99,9 +88,6 @@ impl Engine {
         let tx = self.begin_mutation()?;
         let task = self.resolve_ref_on(&tx, p)?;
 
-        // Read the current set inside the IMMEDIATE tx — the write lock is held,
-        // so a concurrent `tag.add` serializes against us and this can neither
-        // refuse a tag that has just arrived nor delete one that has just gone.
         let before = task_tags(&tx, &task.id)?;
         let missing: Vec<String> = tags
             .iter()
@@ -153,15 +139,8 @@ impl Engine {
         let all = task_tags(&tx, &task.id)?;
         tx.commit()?;
 
-        // `removed` as well as `tags`: the remaining set alone cannot tell a
-        // caller which of its entries this call took away, and D39 asks that a
-        // computed fact be visible on a surface rather than inferred.
         Ok(json!({ "short_id": task.short_id, "tags": all, "removed": tags }))
     }
-
-    // ---- annotation.add ------------------------------------------------------
-
-    // ---- check.add / check.set / check.remove (D138) -------------------------
 
     /// `check.add` — append one acceptance criterion. Params: `ref`, `body`.
     ///
@@ -175,8 +154,6 @@ impl Engine {
         let ts = now();
         let tx = self.begin_mutation()?;
         let task = self.resolve_ref_on(&tx, p)?;
-        // Appended at the end, computed inside the write so two concurrent
-        // adds cannot land on one position.
         let position: i64 = tx.query_row(
             "SELECT COALESCE(MAX(position) + 1, 0) FROM checks WHERE task_id = ?1",
             params![task.id],
@@ -300,26 +277,11 @@ impl Engine {
         super::write_note(&tx, &task, &id, &body, &ts)?;
         tx.commit()?;
 
-        // The body comes BACK, and that is a ruling rather than an oversight
-        // (D72). It reads as drift beside `memory.add`, which takes a longer
-        // body and answers `{created, id, title}` — a field report measured
-        // 594-680 bytes for a ~350-byte annotation against 292 for a ~700-byte
-        // doc, and called the echo waste, which for the caller's own bytes it
-        // is. Two things outrank that. The tool promises the body is stored
-        // *verbatim*, newlines and markdown included, and the echo is the only
-        // evidence of it a caller ever gets; and the annotation object here is
-        // the same `ANNOTATION` shape `task.get` returns, frozen by D56, so
-        // dropping the field would be a removal from a v1 result — the one
-        // thing the freeze does not permit — while eliding it above some size
-        // would make a frozen field's value depend on its length, which is
-        // worse than the bytes.
         Ok(json!({
             "short_id": task.short_id,
             "annotation": { "id": id, "body": body, "created": ts },
         }))
     }
-
-    // ---- annotation.remove ----------------------------------------------------
 
     /// `annotation.remove` — tombstone one annotation by id (D113). Params:
     /// `ref`, `annotation_id`.
@@ -364,9 +326,6 @@ impl Engine {
             .optional()?;
 
         let Some(removed) = existing else {
-            // #624: a typo on a hard delete is worth a list of what IS there,
-            // live notes only (a scrubbed one has no text and nothing left to
-            // remove), newest first and capped, since a task can carry many.
             let mut stmt = tx.prepare(
                 "SELECT id, body FROM annotations WHERE task_id = ?1 AND removed IS NULL \
                  ORDER BY id DESC LIMIT 11",
@@ -426,8 +385,6 @@ impl Engine {
             "removed": { "id": annotation_id, "removed": ts },
         }))
     }
-
-    // ---- annotation.update ----------------------------------------------------
 
     /// `annotation.update` — correct one note's body in place (D165). Params:
     /// `ref`, `annotation_id`, `body`, `expected_rev?`.
@@ -518,8 +475,6 @@ impl Engine {
         }))
     }
 
-    // ---- annotation.move ------------------------------------------------------
-
     /// `annotation.move` — put one note on another task (D211). Params: `ref`
     /// (the task it is on now), `annotation_id`, `to` (the task it goes to).
     ///
@@ -602,8 +557,6 @@ impl Engine {
         }))
     }
 
-    // ---- dependency.add ------------------------------------------------------
-
     /// `dependency.add` — record that `ref` is blocked by `depends_on`. Both are
     /// refs (short_id or UUID). Self-dependency and any edge that would close a
     /// cycle are `conflict`.
@@ -626,22 +579,12 @@ impl Engine {
         }
 
         let ts = now();
-        // Cycle check runs inside the IMMEDIATE tx (write lock held) so the
-        // acyclicity read and the INSERT observe one consistent snapshot: a
-        // concurrent writer can't slip an edge in between the check and the
-        // insert. Adding task -> target cycles iff `target` already
-        // (transitively) depends on `task`.
         if reaches(&tx, &target.id, &task.id)? {
             return Err(ApiError::conflict(format!(
                 "dependency would create a cycle: #{} already depends on #{}",
                 target.short_id, task.short_id
             )));
         }
-        // Finding #9 (audit-2026-09): `dep` on an already-existing edge
-        // answered exactly the same line as `dep` on a new one, so a caller
-        // re-running the command after losing scrollback could not tell
-        // whether anything happened. `INSERT OR IGNORE`'s own row count is
-        // free evidence of which happened — no second query needed.
         let inserted = tx.execute(
             "INSERT OR IGNORE INTO dependencies (task_id, depends_on_id) VALUES (?1, ?2)",
             params![task.id, target.id],
@@ -657,11 +600,6 @@ impl Engine {
             "dependency.add",
             &json!({ "depends_on": target.id }),
         )?;
-        // Re-read the resulting state INSIDE the transaction (the `tag_add`
-        // rule): the helpers run on this same connection, so before the
-        // commit is what puts their statements in the transaction — after it,
-        // a writer landing in the gap makes the response describe a store
-        // this call did not produce.
         let depends_on = self.depends_on_short_ids(&task.id)?;
         let blocked = self.is_blocked(&task.id)?;
         tx.commit()?;
@@ -670,14 +608,9 @@ impl Engine {
             "short_id": task.short_id,
             "depends_on": depends_on,
             "blocked": blocked,
-            // Finding #9 (audit-2026-09): false on an edge that already
-            // existed, so the CLI can say "already depends on" instead of
-            // "now depends on" for a request that changed nothing.
             "inserted": inserted,
         }))
     }
-
-    // ---- dependency.remove ---------------------------------------------------
 
     /// `dependency.remove` — drop the `ref` → `depends_on` edge. Both refs must
     /// resolve; an edge that was not there is a no-op that bumps no `rev` and
@@ -713,8 +646,6 @@ impl Engine {
                 &json!({ "depends_on": target.id }),
             )?;
         }
-        // Inside the transaction, as in `dependency_add` — see the comment
-        // there.
         let depends_on = self.depends_on_short_ids(&task.id)?;
         let blocked = self.is_blocked(&task.id)?;
         tx.commit()?;
@@ -971,8 +902,6 @@ fn annotation_id_on(conn: &Connection, task: &Task, p: &Value) -> Result<String,
             task.short_id
         )));
     }
-    // Removed notes count too, so a prefix of a scrubbed note reaches the
-    // "already removed" answer instead of reading as a typo.
     let mut all = conn.prepare(
         "SELECT id FROM annotations WHERE task_id = ?1 AND substr(id, 1, ?2) = ?3 ORDER BY id",
     )?;

@@ -87,8 +87,6 @@ pub struct OsNotifier;
 #[cfg(feature = "notify-os")]
 impl Notifier for OsNotifier {
     fn notify(&self, n: &Notification) {
-        // The log line first, unconditionally: it is the verifiable surface and
-        // must not depend on the toast succeeding.
         n.write_log_line(&mut std::io::stderr().lock());
         let summary = format!("tasqx #{}", n.short_id);
         let body = if n.body.is_empty() {
@@ -96,8 +94,6 @@ impl Notifier for OsNotifier {
         } else {
             format!("{}\n{}", n.title, n.body)
         };
-        // `show()` can fail on a headless box, a dead session bus, or an
-        // unregistered AppUserModelID. All of those degrade to the logged line.
         if let Err(e) = notify_rust::Notification::new()
             .summary(&summary)
             .body(&body)
@@ -123,7 +119,7 @@ pub fn default_notifier(os_enabled: bool) -> Arc<dyn Notifier> {
     }
     #[cfg(not(feature = "notify-os"))]
     {
-        let _ = os_enabled; // inert without the feature; keeps one signature.
+        let _ = os_enabled;
     }
     Arc::new(LogNotifier)
 }

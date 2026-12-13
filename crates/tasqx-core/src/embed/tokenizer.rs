@@ -72,8 +72,6 @@ fn normalize_char(c: char, out: &mut String) {
     } else if let Ok(i) = tables::MAP.binary_search_by_key(&cp, |&(k, _)| k) {
         out.push_str(tables::MAP[i].1);
     } else if (0xAC00..=0xD7A3).contains(&cp) {
-        // A precomposed Hangul syllable: its canonical decomposition, by the
-        // Unicode formula the build script checked against every syllable.
         let s = cp - 0xAC00;
         let jamo = [0x1100 + s / 588, 0x1161 + (s % 588) / 28, 0x11A7 + s % 28];
         for (i, j) in jamo.into_iter().enumerate() {
@@ -138,7 +136,6 @@ pub(super) fn wordpiece(model: &Model, word: &str, buf: &mut String, out: &mut V
             if let Some(&id) = model.vocab.get(buf.as_str()) {
                 break Some(id);
             }
-            // Back off one character, not one byte.
             match word[start..end].char_indices().next_back() {
                 Some((0, _)) | None => break None,
                 Some((i, _)) => end = start + i,

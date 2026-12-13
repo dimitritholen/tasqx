@@ -299,7 +299,6 @@ fn span_ref(span: &str) -> Option<CodeRef> {
             (path, ok.then(|| rest.to_string()))
         }
         None => {
-            // Up to two trailing `:N` parts: a line, then a column.
             let mut path = span;
             for _ in 0..2 {
                 match path.rsplit_once(':') {
@@ -375,7 +374,6 @@ fn code_spans(line: &str) -> Vec<&str> {
 /// A fence opener or closer: the fence character and the run's length, when
 /// `line` starts (after indentation) with three or more backticks or tildes.
 fn fence(line: &str) -> Option<(char, usize)> {
-    // Four columns of indentation make an indented code line, not a fence.
     let indent: usize = line
         .chars()
         .take_while(|c| matches!(c, ' ' | '\t'))
@@ -387,7 +385,6 @@ fn fence(line: &str) -> Option<(char, usize)> {
     let t = line.trim_start();
     let c = t.chars().next().filter(|c| matches!(c, '`' | '~'))?;
     let n = t.chars().take_while(|x| *x == c).count();
-    // A backtick fence's info string holds no backtick: "```x```" is inline.
     let inline = c == '`' && t[n..].contains('`');
     (n >= 3 && !inline).then_some((c, n))
 }
@@ -414,14 +411,11 @@ pub fn extract_refs(source: Option<&str>, body: &str) -> DocRefs {
     };
     if let Some(src) = source {
         let src = src.split('#').next().unwrap_or(src);
-        // An empty repo segment is an absolute path, not a D203 key.
         if let Some((repo, rest)) = src.split_once('/') {
             let repo_ok = !repo.is_empty()
                 && repo
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
-            // Any D203 key names its repo and a file, extension or not
-            // (`tasqx/Dockerfile`): the key is a path by construction.
             if let (true, Some(path)) = (repo_ok, clean_path(rest)) {
                 out.repo = Some(repo.to_string());
                 let r = CodeRef {
@@ -483,7 +477,6 @@ pub struct RefRoot {
 impl RefRoot {
     /// The git toplevel at or above `workdir`, or `None` outside a work tree.
     pub fn at(workdir: &Path) -> Option<RefRoot> {
-        // `git_toplevel` takes a FILE and starts at its parent.
         let toplevel = git_toplevel(&workdir.join("_"))?;
         let mut names = Vec::new();
         for dir in [toplevel.clone(), repo_dir(&toplevel)] {
@@ -542,9 +535,6 @@ impl RefRoot {
 /// entry, with or without a leading or trailing `/` (`/target`, `target/`,
 /// `node_modules`). Comments, negations and anything with an inner `/` or a
 /// glob character are passed over.
-// ponytail: root .gitignore, plain names only. Nested .gitignore files,
-// globs and .git/info/exclude are not parsed; a ref into what they ignore
-// is still checked. Shell out to `git check-ignore` if that ever matters.
 fn ignored_top_level(gitignore: &str) -> Vec<String> {
     gitignore
         .lines()
@@ -632,9 +622,6 @@ pub fn verify_refs(
             break;
         }
         let first = r.path.split('/').next().unwrap_or_default();
-        // A source key with no known extension that is not there is no
-        // claim about a file (`hubq/ORC-01/intake`, a `memory add` key): no
-        // verdict. It still named the doc's repo above.
         let file_less_key = r.anchored && !has_code_ext(&r.path) && !top.join(&r.path).exists();
         if (!r.anchored && !top.join(first).exists())
             || file_less_key
@@ -647,8 +634,6 @@ pub fn verify_refs(
         if !file.exists() {
             missing_path.push(r.label());
         } else if let (Some(sym), Some(text)) = (&r.symbol, root.text(&file)) {
-            // Every segment must be there: a removed `Engine` is caught even
-            // while an unrelated `open` survives.
             if sym.split("::").any(|seg| !mentions(&text, seg)) {
                 missing_symbol.push(r.label());
             }

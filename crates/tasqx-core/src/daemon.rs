@@ -321,8 +321,6 @@ impl ConnectionIoState {
     }
 }
 
-// ---- name resolution --------------------------------------------------------
-
 /// On Windows, map an arbitrary `--socket` string onto a valid named-pipe name.
 /// A bare, already-safe name (e.g. the default `tasqx-default`) is used as-is,
 /// so the pipe is `\\.\pipe\tasqx-default`; a filesystem-looking path is
@@ -348,7 +346,6 @@ fn win_pipe_name(raw: &str) -> String {
     if base.len() > 80 {
         base.truncate(80);
     }
-    // FNV-1a over the full raw string for a stable, collision-resistant suffix.
     let mut h: u64 = 0xcbf29ce484222325;
     for b in raw.bytes() {
         h ^= b as u64;
@@ -368,16 +365,9 @@ fn win_pipe_name(raw: &str) -> String {
 /// without the user choosing anything unusual.
 #[cfg(unix)]
 fn check_unix_socket_path_length(socket: &str) -> io::Result<()> {
-    // `sockaddr_un.sun_path` is a fixed-size byte array whose length is a
-    // libc/platform detail (108 on Linux, 104 on the BSDs and macOS) — reading
-    // it off the real struct, as `interprocess` does internally, is what keeps
-    // this check honest on every OS in CI rather than hardcoding one number
-    // that is wrong on the others.
     let capacity = unsafe { std::mem::zeroed::<libc::sockaddr_un>() }
         .sun_path
         .len();
-    // The kernel counts the trailing NUL terminator as part of the path's
-    // storage, so the path's own byte length must leave room for it.
     let max_len = capacity - 1;
     let len = socket.len();
     if len > max_len {
@@ -457,8 +447,6 @@ fn cleanup(socket: &str) {
         let _ = socket;
     }
 }
-
-// ---- subscriber hub ---------------------------------------------------------
 
 /// One registered subscriber: its hub-assigned id, the sending half of its
 /// connection's writer channel, and how many broadcasts its full queue has
@@ -557,10 +545,6 @@ impl Hub {
                         );
                         sub.dropped = 0;
                     }
-                    // Still congested. Keep the debt (this line is lost too) and
-                    // do not attempt the event: the queue that just refused a
-                    // marker will refuse it as well, and clearing the counter
-                    // here would erase the loss at its largest.
                     Err(mpsc::TrySendError::Full(_)) => {
                         sub.dropped += 1;
                         return true;
@@ -571,9 +555,6 @@ impl Hub {
             match sub.tx.try_send(line.to_string()) {
                 Ok(()) => true,
                 Err(mpsc::TrySendError::Full(_)) => {
-                    // One line per congestion episode, not per lost event: the
-                    // operator needs to know a subscriber fell behind, and the
-                    // total arrives with the recovery line above.
                     if sub.dropped == 0 {
                         eprintln!(
                             "tasqx daemon: subscriber {} is not draining its queue (cap {OUT_QUEUE_CAP}); dropping events",
@@ -749,8 +730,6 @@ fn pump(sh: &Shared) -> Result<(), ApiError> {
     Ok(())
 }
 
-// ---- server -----------------------------------------------------------------
-
 /// Bind `socket` and serve until `shutdown` is set, delivering reminders through
 /// the always-safe [`LogNotifier`]. Consumes the [`Engine`]. Blocking; run it on
 /// its own thread.
@@ -832,31 +811,14 @@ pub fn serve_with_options(
         idle_timeout,
         retired_marker,
     } = options;
-    // Captured before the engine moves into `Shared`, for the retirement
-    // marker: the store path is a fact about this daemon, not about whichever
-    // client later reads the note.
     let store_path = engine.store_path();
     let listener = bind(socket)?;
-    // Non-blocking accept so the loop can observe `shutdown`; accepted streams
-    // stay blocking, which the thread-per-connection model wants.
     listener.set_nonblocking(ListenerNonblockingMode::Accept)?;
 
-    // The banner, HERE and not in the CLI, because the position is the
-    // property (#250): it prints only once the bind has succeeded, so a second
-    // daemon refused off a held address exits with the failure alone — the
-    // pre-fix CLI printed `listening on <addr>` before calling this function,
-    // and a process that never listened announced that it did, which cost the
-    // field test real time chasing a daemon death that had not happened. In a
-    // log or a service unit the listening line is the one an operator reads.
     eprintln!("tasqx daemon: listening on {socket} (Ctrl-C to stop)");
-    // D74: the store, beside the address — the one line of stderr that answers
-    // the question every wrong-store incident starts with, from the engine's
-    // own connection.
     if let Some(store) = &store_path {
         eprintln!("tasqx daemon: store {store}");
     }
-    // Announced only when armed, so the banner an operator who never
-    // configured it sees is byte-for-byte the one they saw before (D5).
     if let Some(idle) = idle_timeout {
         eprintln!(
             "tasqx daemon: will exit after {} minute(s) with no clients and no work \
@@ -882,7 +844,6 @@ pub fn serve_with_options(
     };
     let admission = Arc::new(Admission::new(MAX_CONCURRENT_CLIENTS));
 
-    // Background poller: surfaces external one-shot writes on the same DB.
     {
         let sh = shared.clone();
         let sd = shutdown.clone();
@@ -892,7 +853,6 @@ pub fn serve_with_options(
                     report_fatal(&sh, "event poller", &e);
                     return;
                 }
-                // Sleep in small steps so shutdown stays responsive.
                 for _ in 0..(POLL_MS / 50).max(1) {
                     if sd.load(Ordering::Relaxed) {
                         break;
@@ -903,39 +863,18 @@ pub fn serve_with_options(
         });
     }
 
-    // Reminder scheduler (§9): its own thread, so a slow notification transport
-    // can never stall the accept loop or a client's dispatch.
     {
         let sh = shared.clone();
         let sd = shutdown.clone();
         thread::spawn(move || reminder_loop(sh, notifier, sd));
     }
 
-    // Token attribution (#17): a third supervised thread, spawned only when the
-    // user opted in. It keeps its OWN event-rowid cursor — never `Shared.watermark`,
-    // which is the broadcast-dedupe cursor — and does all transcript parsing off
-    // the engine lock.
     if tokens_enabled {
         let sh = shared.clone();
         let sd = shutdown.clone();
         thread::spawn(move || attribution_loop(sh, sd));
     }
 
-    // Local OTLP/HTTP receiver (#18): a supervised thread on its own std
-    // TcpListener, spawned only when the user opted in via `[otlp] enabled`.
-    // Independent of `tokens_enabled` — it buffers telemetry regardless; the
-    // attribution thread (when on) then prefers that buffer over log-parsing. A
-    // bind failure inside the receiver is logged and non-fatal (it is auxiliary),
-    // so no `fatal` channel is wired to it.
-    //
-    // The receiver stamps `telemetry_seen` on every accepted peer, because that
-    // is the only trace an OTLP client leaves anywhere the accept loop can see:
-    // it holds no admission permit and no subscription. D5 reads that stamp. It
-    // must NOT read `otlp_port.is_some()` instead — that is a constant for the
-    // whole process, so `[otlp] enabled = true` would silently pin the daemon
-    // open forever while `tasqx daemon` printed a line promising it would leave.
-    // A setting accepted, echoed back by `config list`, and doing nothing is
-    // this project's most expensive recurring bug shape; it shipped here once.
     let telemetry_seen: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
     if let Some(port) = otlp_port {
         let engine = shared.engine.clone();
@@ -944,18 +883,10 @@ pub fn serve_with_options(
         thread::spawn(move || otlp::run_receiver(engine, port, sd, seen));
     }
 
-    // The server-level idle clock (D5). `None` means "not idle" — either
-    // something is going on, or the feature is off and the value is never read.
     let mut idle_since: Option<Instant> = None;
-    // Every admitted connection's thread, so shutdown can wait for their
-    // writers to drain (see [`drain_connections`]) instead of returning into a
-    // process exit that kills them mid-flush. Reaped as connections end, so a
-    // long-lived daemon holds handles for its live clients, not its history.
     let mut conns: Vec<thread::JoinHandle<()>> = Vec::new();
     let result = loop {
         reap_finished(&mut conns);
-        // #248: a congested subscriber's gap marker must not wait for the next
-        // mutation — this attempts delivery on every accept tick.
         shared.hub.flush_gaps();
         if shutdown.load(Ordering::Relaxed) {
             break Ok(());
@@ -966,10 +897,6 @@ pub fn serve_with_options(
                 failure.component, failure.message
             )));
         }
-        // D5's idle shutdown, asked once per accept attempt (~20 ms while idle).
-        // The whole decision is the two predicates below; this block only
-        // gathers what they judge, so "when does a daemon leave" is assertable
-        // without a socket, a clock or a real minute of waiting.
         let now = Instant::now();
         let busy = server_busy(
             admission.active(),
@@ -977,26 +904,12 @@ pub fn serve_with_options(
             reminder_due_within(
                 *lock_recover(&shared.next_reminder),
                 crate::clock::now(),
-                // The horizon is the configured timeout itself rather than a
-                // constant of its own: the question is "would leaving now
-                // strand work we would otherwise have been here for", and the
-                // window we would otherwise have been here for is exactly that.
                 idle_timeout.unwrap_or(Duration::ZERO),
             ),
-            // `idle_since` is the PREVIOUS iteration's value on purpose: the
-            // question is "has telemetry landed since this quiet stretch
-            // started", and the stretch that is running right now is the one
-            // recorded before `advance_idle_clock` gets to move it.
             telemetry_since_idle_began(*lock_recover(&telemetry_seen), idle_since),
         );
         idle_since = advance_idle_clock(idle_since, busy, now);
         if idle_shutdown_due(idle_timeout, idle_since, now) {
-            // Through the flag, not `process::exit`: a client that connected in
-            // the window between the zero-client reading above and this line
-            // must find the daemon already refusing, so its request comes back
-            // as `unavailable` ("not applied, retry") instead of committing
-            // into a daemon that is walking out. Same reason `writer_loop`
-            // drains rather than drops — see its doc comment.
             shutdown.store(true, Ordering::Relaxed);
             eprintln!(
                 "tasqx daemon: no clients and no work for {}s; shutting down \
@@ -1025,8 +938,6 @@ pub fn serve_with_options(
         }
     };
 
-    // An error return is also a shutdown signal for the supervised threads;
-    // otherwise the serve call would fail while its poller/scheduler leaked.
     shutdown.store(true, Ordering::Relaxed);
     drain_connections(conns);
     cleanup(socket);
@@ -1110,8 +1021,6 @@ fn record_idle_retirement(marker: &std::path::Path, socket: &str, store: Option<
         );
     }
 }
-
-// ---- idle shutdown (DESIGN.md §12-D5) ---------------------------------------
 
 /// Whether the daemon has anything to be here for right now.
 ///
@@ -1199,10 +1108,6 @@ fn reminder_due_within(
     };
     match jiff::SignedDuration::try_from(horizon) {
         Ok(horizon) => at.duration_since(now) <= horizon,
-        // A horizon too large for a `SignedDuration` (nothing a config file can
-        // express, since the setting is capped in minutes) resolves to "stay",
-        // because the failure direction that costs nothing is the one that
-        // keeps a running daemon running.
         Err(_) => true,
     }
 }
@@ -1240,8 +1145,6 @@ fn idle_shutdown_due(timeout: Option<Duration>, idle_since: Option<Instant>, now
     }
 }
 
-// ---- reminder scheduler (DESIGN.md §9) --------------------------------------
-
 /// The daemon's reminder thread: own the min-heap, the clock, and the notifier.
 ///
 /// Heap maintenance is **rebuild-on-change**, keyed off the same append-only
@@ -1260,7 +1163,6 @@ fn idle_shutdown_due(timeout: Option<Duration>, idle_since: Option<Instant>, now
 /// This is the one place a clock is read: [`ReminderScheduler::pop_ripe`] takes
 /// `now` as an argument, so the ripeness decision itself stays pure and testable.
 fn reminder_loop(sh: Shared, notifier: Arc<dyn Notifier>, shutdown: Arc<AtomicBool>) {
-    // -1 can't be a real rowid, so the first tick always rebuilds.
     let mut seen_rowid: i64 = -1;
     let mut sched = ReminderScheduler::new();
     let mut fire_errors = ErrorTransition::default();
@@ -1281,13 +1183,8 @@ fn reminder_loop(sh: Shared, notifier: Arc<dyn Notifier>, shutdown: Arc<AtomicBo
                 return;
             }
         }
-        // Republish what the heap is holding, for the idle-shutdown check (D5)
-        // in the accept loop. Written after the tick, so a reminder that just
-        // fired is already gone from it and cannot keep the daemon alive
-        // forever by looking permanently imminent.
         *lock_recover(&sh.next_reminder) = sched.peek_at();
 
-        // Sleep in small steps so shutdown stays responsive.
         for _ in 0..(REMINDER_TICK_MS / 50).max(1) {
             if shutdown.load(Ordering::Relaxed) {
                 break;
@@ -1380,7 +1277,6 @@ fn reminder_tick(
 ) -> Result<i64, ApiError> {
     let mut seen = seen_rowid;
 
-    // 1. Rebuild if the event log moved (start, or any task change).
     let cur = {
         let g = lock_recover(&sh.engine);
         max_event_rowid(&g)?
@@ -1394,14 +1290,8 @@ fn reminder_tick(
         seen = cur;
     }
 
-    // 2. Fire everything ripe. The engine lock is held only for the event
-    //    write and released before notifying — a D-Bus/WinRT call can block
-    //    for a long time and must never serialize other clients.
     let ripe = sched.pop_ripe(now);
     let mut fired_any = false;
-    // One pass over the ripe set is one tick for log-throttling purposes: a task
-    // that does not report a failure below has recovered, per task, without any
-    // other task's success speaking for it.
     fire_errors.begin_tick();
     for p in &ripe {
         let fired = {
@@ -1409,9 +1299,6 @@ fn reminder_tick(
             fire(&g, p)
         };
         match fired {
-            // Deduped (already reminded) => do NOT notify. Recovery needs no
-            // call: not reporting a failure for this task in this tick *is* the
-            // recovery signal, and it cannot speak for any other task.
             Ok(fired) => {
                 if fired {
                     fired_any = true;
@@ -1426,25 +1313,15 @@ fn reminder_tick(
                         p.short_id, e.message
                     ),
                 );
-                // `pop_ripe` already took this entry off the heap and the failed
-                // write left no event behind, so the watermark would otherwise
-                // still match and the next tick would skip the rebuild — dropping
-                // the reminder forever. Invalidate instead: the store is the
-                // source of truth and will re-schedule it (or filter it, if the
-                // write did land after all).
                 seen = -1;
             }
         }
     }
-    // Push the `reminded` rows to subscribers immediately rather than waiting
-    // for the poller — this is the headless verification surface (§9).
     if fired_any {
         pump(sh)?;
     }
     Ok(seen)
 }
-
-// ---- token attribution (DESIGN.md §10) ----
 
 /// How one attribution is recorded. Only ever [`attribution::attribute_one`] in
 /// production; the indirection mirrors [`FireFn`] so a test can inject a failing
@@ -1470,8 +1347,6 @@ type AttributeFn = dyn Fn(
 /// broadcast dedupe — following [`reminder_tick`]'s "only adopt a rowid you
 /// built from" invariant.
 fn attribution_loop(sh: Shared, shutdown: Arc<AtomicBool>) {
-    // -1 can't be a real rowid, so the first tick always rebuilds — this is the
-    // catch-up-on-start scan over the whole store (§10).
     let mut seen_rowid: i64 = -1;
     let mut errors = ErrorTransition::default();
 
@@ -1484,18 +1359,12 @@ fn attribution_loop(sh: Shared, shutdown: Arc<AtomicBool>) {
             &mut errors,
         ) {
             Ok(next) => seen_rowid = next,
-            // A tick returns Err ONLY for a genuinely fatal store fault (the
-            // event-rowid read, the pending query, or the pump). A missing or
-            // drifted transcript is transient and handled per-task inside the
-            // tick — it must NEVER reach report_fatal, or a routine
-            // rotated/renamed transcript would take the whole daemon down.
             Err(e) => {
                 report_fatal(&sh, "token attribution", &e);
                 return;
             }
         }
 
-        // Sleep in small steps so shutdown stays responsive.
         for _ in 0..(ATTRIBUTION_TICK_MS / 50).max(1) {
             if shutdown.load(Ordering::Relaxed) {
                 break;
@@ -1566,8 +1435,6 @@ fn attribution_tick(
         return Ok(seen_rowid);
     }
 
-    // Build the pending set under a SHORT lock, then release it: transcripts can
-    // be large and must never be parsed while holding the engine mutex.
     let pending = {
         let g = lock_recover(&sh.engine);
         attribution::pending_with_sessions(&g)?
@@ -1575,21 +1442,11 @@ fn attribution_tick(
 
     let mut wrote_any = false;
     let mut failed_any = false;
-    // #218: how many of this tick's writes carried real spend, their summed
-    // total, and whether any leaned on the lowest-trust confidence — the
-    // makings of the one-line summary `attribution_summary_line` renders
-    // below, so a first-run backlog is announced instead of banked in
-    // silence.
     let mut measured_count = 0usize;
     let mut measured_tokens: u64 = 0;
     let mut measured_low_confidence = false;
-    // One pass over the pending set is one tick for log-throttling purposes, the
-    // same contract [`reminder_tick`] uses: every message below embeds the task's
-    // short_id, so a throttle keyed on one global string would see two failing
-    // tasks alternate and count every line as a transition.
     errors.begin_tick();
     for (pa, neighbours, sessions) in &pending {
-        // Heavy transcript parse, OFF the lock.
         let result = match attribution::compute_attribution_sessions(pa, neighbours, sessions, now)
         {
             Ok(r) => r,
@@ -1605,16 +1462,11 @@ fn attribution_tick(
                 continue;
             }
         };
-        // Re-lock briefly to write via the idempotent method.
         let written = {
             let g = lock_recover(&sh.engine);
             attribute(&g, pa, &result)
         };
         match written {
-            // Recovery needs no call: not reporting a failure for this task in
-            // this tick *is* the recovery signal, and — unlike the old global
-            // `recovered()` — one task's success cannot re-arm another task's
-            // suppressed log line.
             Ok(did_write) => {
                 if did_write {
                     wrote_any = true;
@@ -1624,10 +1476,6 @@ fn attribution_tick(
                         if result.confidence == crate::tokens::CONFIDENCE_LOW {
                             measured_low_confidence = true;
                         }
-                        // D111: OTLP also held a non-empty result for this
-                        // window, but log-parse (the more complete source)
-                        // won — surface the disagreement rather than
-                        // discarding it silently.
                         if let Some(otel_total) = result.otel_disagreement {
                             eprintln!(
                                 "tasqx daemon: note: #{} log-parse ({} tokens) disagreed with \
@@ -1659,8 +1507,6 @@ fn attribution_tick(
         eprintln!("{line}");
     }
 
-    // Push `tokens.attributed` rows to subscribers immediately (the headless
-    // verification surface, mirroring the reminder path).
     if wrote_any {
         pump(sh)?;
     }
@@ -1698,20 +1544,8 @@ fn start_connection_watchdog(
                 shutdown_since = Some(now);
             }
             let idle = state.idle(now);
-            // Whether the *write* may be cut. Asked first because on this
-            // platform it also governs the read: see below.
             let may_cut_write =
                 send_cancel_due(shutdown_since, idle, state.write_timed_out(now), now);
-            // Cancelling the *read* is what unblocks the reader loop so the
-            // connection can wind down at all, and an aborted read destroys
-            // nothing: the request it was waiting for was never dispatched.
-            // Windows has no `SO_RCVTIMEO` equivalent for named pipes — the
-            // `set_recv_timeout` call in `handle_conn` is `#[cfg(unix)]` — so a
-            // blocked read here ends only when the peer does something (closing
-            // its end raises `ERROR_BROKEN_PIPE`) or when we cancel it. A client
-            // parked on a truncated frame does neither, which is why the
-            // dead-writer case has to be part of the condition on this side too
-            // and not merely in the reader's timeout arm.
             if recv_cancel_due(
                 recv_teardown_due(stopping, idle, state.write_failed()),
                 state.write_in_flight(),
@@ -1719,24 +1553,6 @@ fn start_connection_watchdog(
             ) {
                 cancel_io(recv_handle);
             }
-            // A write is the opposite. Cancelling it mid-flush throws away a
-            // response whose transaction already committed — the same
-            // lost-response bug the writer's old pre-write shutdown check had,
-            // reintroduced one layer down. Shutdown therefore only cancels
-            // writes after the drain grace, while an idle client or a stuck
-            // write is still cut immediately.
-            //
-            // This second call is now the only one that can end a write, which
-            // is what makes the sentence above true rather than merely
-            // intended: `recv_cancel_due` gates the read-cancel on the same
-            // answer, because both cancels land on the same handle.
-            //
-            // A *failed* write is deliberately absent from this condition.
-            // [`ConnectionIoState::write_failed`] is set only after
-            // [`ConnectionIoState::end_write`], so whenever it is true there is
-            // no in-flight write left on this handle for `CancelIoEx` to abort:
-            // adding it would buy nothing and would widen a predicate whose
-            // entire job is restraint about committed responses.
             if may_cut_write {
                 cancel_io(send_handle);
             }
@@ -1885,17 +1701,6 @@ fn writer_loop<W: Write>(send: &mut W, out_rx: &mpsc::Receiver<String>, state: &
 }
 
 fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
-    // The accept loop's listener is nonblocking, and BSD-derived kernels
-    // (macOS) hand every accepted socket the listener's O_NONBLOCK flag —
-    // Linux does not, and interprocess's `Accept` mode only ever sets the
-    // flag on accepted streams, never clears it. A stream left nonblocking
-    // turns both SO_* timeouts below into no-ops and the first reply larger
-    // than the socket buffer (8 KiB on macOS) into a mid-frame WouldBlock
-    // that kills the writer thread, leaving the client hanging on a truncated
-    // frame. Restore the blocking contract explicitly instead of assuming the
-    // platform did. (The dead writer no longer strands the *connection* until
-    // the idle deadline — `recv_teardown_due` below ends it at the next poll —
-    // but the truncated reply is still a reply the client never gets.)
     #[cfg(unix)]
     if stream.set_nonblocking(false).is_err()
         || stream
@@ -1909,17 +1714,8 @@ fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
     let io_state = Arc::new(ConnectionIoState::new());
     #[cfg(windows)]
     let watchdog = start_connection_watchdog(&recv, &send, &sh.shutdown, &io_state);
-    // Bounded queue: a subscriber that stops reading can't grow memory without
-    // bound (see OUT_QUEUE_CAP). Responses use the blocking `send` (only ever
-    // stalls this one connection); broadcasts use non-blocking `try_send`.
     let (out_tx, out_rx) = mpsc::sync_channel::<String>(OUT_QUEUE_CAP);
 
-    // Why the writer must not consult `sh.shutdown`, and why only one of its two
-    // exits is reported back through the connection's state: see [`writer_loop`].
-    // The spawn goes through `io_state` rather than a cloned local so the writer
-    // cannot end up reporting into a state nobody reads — see [`spawn_writer`].
-    //
-    // [`spawn_writer`]: ConnectionIoState::spawn_writer
     let writer = io_state.spawn_writer(send, out_rx);
 
     let mut sub_id: Option<u64> = None;
@@ -1929,43 +1725,26 @@ fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
     loop {
         line.clear();
         match read_frame_capped(&mut reader, &mut frame_bytes, &mut line, MAX_FRAME_BYTES) {
-            Ok(0) => break, // EOF: client closed.
+            Ok(0) => break,
             Ok(_) => {
                 io_state.record_activity();
                 let trimmed = line.trim();
                 if trimmed.is_empty() {
                     continue;
                 }
-                // Observe shutdown *before* dispatching, not only on a read
-                // timeout further down. Otherwise a request that arrived after
-                // Ctrl-C is still committed to SQLite while the daemon is
-                // winding down, and the client can no longer tell "applied" from
-                // "not applied". Refusing up front makes the answer true: this
-                // request did not run, retry against the next daemon.
                 if sh.shutdown.load(Ordering::Relaxed) {
                     let refusal = unavailable_envelope(
                         "daemon is shutting down; the request was not applied",
                     );
-                    // Queued, not written here: the writer owns the send half.
-                    // It drains what is already queued before exiting, so this
-                    // frame still reaches the socket. A send error only means
-                    // the client is already gone — we are closing regardless.
                     let _ = out_tx.send(format!("{refusal}\n"));
                     break;
                 }
-                // `subscribe` is a transport-level verb, not a core method: it
-                // registers this connection for pushes and acks.
                 if let Some(ack) = try_subscribe(trimmed, &sh, &out_tx, &mut sub_id) {
                     if out_tx.send(ack).is_err() {
                         break;
                     }
                     continue;
                 }
-                // `tokens.recompute` parses transcripts, which must never
-                // happen under the daemon's global engine lock (one hung
-                // `open()` would wedge every client) — refused HERE, before
-                // the lock is even taken, naming the in-process invocation
-                // (D50 Decision 3).
                 if let Some(refusal) = recompute_refusal_envelope(trimmed) {
                     let out = format!("{refusal}\n");
                     if out_tx.send(out).is_err() {
@@ -1973,11 +1752,6 @@ fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
                     }
                     continue;
                 }
-                // Lock ONLY around dispatch; never across the socket write. A
-                // panic inside dispatch is caught and turned into a per-client
-                // `internal` error — it must never take down the daemon (and the
-                // poison-recovering lock keeps a mid-panic guard drop from
-                // wedging every other client).
                 let resp = {
                     let g = lock_recover(&sh.engine);
                     match panic::catch_unwind(AssertUnwindSafe(|| handle_envelope(&g, trimmed))) {
@@ -1989,10 +1763,6 @@ fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
                 if out_tx.send(out).is_err() {
                     break;
                 }
-                // Low-latency push for a write we just committed. Every request
-                // pumps, reads included: the shared watermark makes a pump that
-                // finds no new rows a no-op, so a read classifier would only
-                // be a second verb table to keep in step with `dispatch::PARAMS`.
                 if let Err(e) = pump(&sh) {
                     report_fatal(&sh, "event pump", &e);
                     break;
@@ -2004,35 +1774,12 @@ fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
                     io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
                 ) =>
             {
-                // The one moment a reader parked in a read gets to look at
-                // anything — so it is where a dead writer has to be noticed.
-                // This arm is NOT Unix-only despite the recv timeout that names
-                // it being `#[cfg(unix)]`: on Windows the watchdog's
-                // `CancelIoEx` completes the pending read with
-                // `ERROR_OPERATION_ABORTED`, which Rust maps to `TimedOut`, so
-                // the cancel lands right here and this `break` is what actually
-                // ends the connection on that platform too. The `Ok(_)` arm
-                // above would notice the dead writer as well, when its
-                // `out_tx.send` hit the closed channel — but only if the client
-                // sends another request, and it is stuck on the frame the failed
-                // write truncated.
                 let stopping = sh.shutdown.load(Ordering::Relaxed);
                 if recv_teardown_due(
                     stopping,
                     io_state.idle(Instant::now()),
                     io_state.write_failed(),
                 ) {
-                    // A teardown that shutdown caused must not end in a bare
-                    // EOF. On Windows the watchdog's cancel can beat the
-                    // client's frame to this arm, so a request already on the
-                    // wire was never read — without a parting refusal the
-                    // client cannot tell "not applied, retry" from "applied
-                    // and the answer was lost", which is the distinction D5's
-                    // envelope exists to keep (the #58 flake, and 3 of #245's
-                    // 130 hand-driven rounds). Suppressed for subscribers:
-                    // `watch` already treats the close itself as the message
-                    // ("daemon closed the connection", exit 1), and a stray
-                    // refusal frame would reach its renderer instead.
                     if stopping && sub_id.is_none() {
                         let refusal = unavailable_envelope(
                             "daemon is shutting down; the request was not applied",
@@ -2049,7 +1796,7 @@ fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
     if let Some(id) = sub_id {
         sh.hub.unregister(id);
     }
-    drop(out_tx); // closes the channel → writer thread exits.
+    drop(out_tx);
     let _ = writer.join();
     io_state.done.store(true, Ordering::Release);
     #[cfg(windows)]
@@ -2220,8 +1967,6 @@ fn try_subscribe(
     m.insert("result".into(), json!({ "subscribed": true }));
     Some(format!("{}\n", Value::Object(m)))
 }
-
-// ---- client -----------------------------------------------------------------
 
 /// A connected client. Wraps the split stream so a single connection can both
 /// issue request/response calls and read unsolicited event pushes.

@@ -3,8 +3,6 @@
 use super::*;
 
 impl Engine {
-    // ---- report.summary ------------------------------------------------------
-
     /// `report.summary` — counts and totals per group. Params: `group_by` (one
     /// of [`SUMMARY_GROUP_BY`], default the first), `filter`, `metrics` (a
     /// subset of [`SUMMARY_METRICS`], default `count`), `all`.
@@ -16,10 +14,6 @@ impl Engine {
     /// rather than dropped: a table quietly missing a column still looks like a
     /// valid table.
     pub fn report_summary(&self, p: &Value) -> Result<Value, ApiError> {
-        // D35: `unwrap_or_else` fires only on a genuinely ABSENT value now, so
-        // `group_by: ""` reaches the vocabulary check below instead of silently
-        // becoming the default axis — the closed-set rule of D34, which
-        // `group_by: "bogus"` already got and `""` did not.
         let group_by = opt_str(p, "group_by")?.unwrap_or_else(|| SUMMARY_GROUP_BY[0].to_string());
         if !SUMMARY_GROUP_BY.contains(&group_by.as_str()) {
             return Err(ApiError::bad_request(format!(
@@ -27,42 +21,13 @@ impl Engine {
                 SUMMARY_GROUP_BY.join("|")
             )));
         }
-        // Validated against the same constant the MCP schema renders its `enum`
-        // from. It used to `filter_map` unknown names away and answer `ok`, so
-        // `metrics:["overdeu"]` produced a table with the column missing — the
-        // `fields` and sort-key drop again, on the surface that had already
-        // published its valid set and simply did not enforce it.
         let metrics = parse_metrics(p, &SUMMARY_METRICS, false)?;
 
-        // Kept as a string as well as a parsed filter: the result echoes it,
-        // because a report that names no scope is a total that can be read
-        // against the wrong period (D69). The filter DSL carries
-        // `completed.after:`/`completed.before:`, so "what did this week cost"
-        // is one call — and the answer used to come back with `generated` (the
-        // time of the call, easy to misread as the boundary) and nothing else.
         let filter_str = opt_str(p, "filter")?.unwrap_or_default();
-        // THE operation's clock: filter binding, every row's wait/schedule
-        // release, the overdue comparison and `generated` all resolve against
-        // this one instant — it used to be read three separate times here.
         let now_ts = crate::clock::now();
         let filter = Filter::parse(&filter_str, now_ts).map_err(ApiError::bad_request)?;
         validate_filter_projects(self.conn(), &filter)?;
 
-        // D97: `since`/`until` window WHEN THE SPEND HAPPENED — a task tracked
-        // time, or logged a token measurement — which is a different axis from
-        // `filter`'s `completed.after:`/`completed.before:` entirely. `filter`
-        // still decides which tasks the report is ABOUT; `since`/`until` bound
-        // which slice of each selected task's history counts toward
-        // `tracked_total` and the four token buckets.
-        //
-        // Audit #190/#224: the only date-scoped report was `completed.*`,
-        // which sums a task's WHOLE lifetime tracked/token totals onto
-        // whichever month it happened to close in — a task worked in July,
-        // closed in September, banked all of July's hours as September's, and
-        // a measurement written today attributed to a task closed weeks ago
-        // was invisible to "what did we spend this week". Both are the same
-        // mistake: attributing a rollup by an unrelated date field instead of
-        // by the instant the work or the measurement actually landed.
         let since = opt_when(p, "since", now_ts)?
             .map(|when| {
                 parse_ts(&when).ok_or_else(|| {
@@ -89,64 +54,29 @@ impl Engine {
             }
         }
         let windowed = since.is_some() || until.is_some();
-        // Reconstructed only when asked for: every other caller pays nothing
-        // for a query this report never makes. See `task_tracked_intervals`
-        // for why the event log, not `tasks.tracked_seconds`, is the source.
         let intervals = if windowed {
             self.task_tracked_intervals(now_ts)?
         } else {
             HashMap::new()
         };
 
-        // D24: a report is an *aggregation*, so abandoned work must not inflate
-        // any total. tasqx has no hard delete (DESIGN.md §7, "No hidden bulk
-        // delete") — cancelling is how you get rid of a task — so without this
-        // every throwaway task counted forever. `done` deliberately still
-        // counts: completed work is real work and carries nearly all the
-        // tracked time.
-        //
-        // Resolution order (D24): `all` wins; otherwise a caller who already
-        // named a status is taken literally, so `status:cancelled` returns
-        // cancelled tasks rather than a baffling empty table; otherwise the
-        // default applies. The rule lives here, in core, so the CLI, the HTML
-        // report and MCP agents all inherit one answer.
         let all = opt_bool(p, "all")?.unwrap_or(false);
         let apply_default = !all && !filter.constrains_status();
 
-        // Accumulator per group key (insertion via BTreeMap => sorted output).
         use std::collections::BTreeMap;
         struct Agg {
             count: i64,
             est_secs: i64,
             tracked_secs: i64,
             overdue: i64,
-            // The four token buckets stay separate all the way through (research
-            // rule #5: cache tokens cost a fraction, so a blended total would
-            // lie). Since D50 they stay separate past emit too: the blended
-            // `tokens_total` is no longer a metric at all.
             tokens_in: i64,
             tokens_out: i64,
             tokens_cache_read: i64,
             tokens_cache_creation: i64,
-            // D167: counts a reporter could not split, summed apart from the
-            // four and never folded into them.
             tokens_unsplit: i64,
-            // D50's trust hierarchy lives in `source`/`confidence` per
-            // measurement (#217). The four buckets above blend every
-            // measurement's counts together with no way back to which row
-            // contributed what, so the group's WORST confidence is tracked
-            // alongside them — the one fact a blended total must not drop.
             tokens_confidence: Option<String>,
         }
         let mut groups: BTreeMap<String, Agg> = BTreeMap::new();
-        // #234 item 12: D24 excludes cancelled tasks from the default report
-        // for the reason its own decision gives — counting abandoned work
-        // would inflate every total forever — but that ruling is about task
-        // COUNTS, not about spend already incurred, and the default view
-        // dropped a cancelled task's token measurements with nothing saying
-        // so. This does not change what the default totals ARE (that is a
-        // design question for whoever owns D24); it only stops the omission
-        // from being silent.
         let mut tokens_excluded_cancelled_tasks: i64 = 0;
 
         for snapshot in
@@ -171,19 +101,6 @@ impl Engine {
             if !filter.matches_with_claims(&ctx, &snapshot.claims()) {
                 continue;
             }
-            // D28: the group *key* is a read surface, so `group_key` goes through
-            // the one choke point (`Task::status_text`) that prefers the stored
-            // text over the in-memory placeholder. `t.status.as_str()` filed an
-            // unrecognized status under `pending` — the placeholder D24's scope
-            // check deliberately keeps counting, but which no surface may print
-            // as fact — while `task.list` and `store.export` named the same row
-            // `Done`. Only the label changes: `ctx.status` above still carries
-            // the placeholder, because that is what keeps the anomalous row
-            // inside the default `@working` view.
-            //
-            // Arbitrary text in this slot is already the norm — `project` feeds
-            // user input through it — and both renderers sanitise it (render.rs
-            // `san`, html.rs `esc`).
             let key = group_key(t, &group_by);
             let agg = groups.entry(key).or_insert(Agg {
                 count: 0,
@@ -198,48 +115,20 @@ impl Engine {
                 tokens_confidence: None,
             });
             agg.count += 1;
-            // Saturating: a single estimate is bounded by `duration_secs`, but a
-            // roll-up sums arbitrarily many rows. A clamped total is wrong-but-
-            // visible; a wrapped one is negative nonsense and a panic in debug.
             if let Some(e) = t.estimate.as_deref().and_then(duration_secs) {
                 agg.est_secs = agg.est_secs.saturating_add(e);
             }
-            // D97: with a window, `tracked_secs` is the sum of this task's
-            // interval OVERLAP with `[since, until)`, not its lifetime total —
-            // a task with no interval inside the window contributes 0 even
-            // though `t.tracked_seconds` is nonzero, which is the whole fix.
             let tracked_contribution = if windowed {
                 intervals
                     .get(&t.id)
                     .map(|ivs| windowed_overlap_secs(ivs, since, until))
                     .unwrap_or(0)
             } else {
-                // D166: the running interval counts here as it does on
-                // `task.get`, through the same sum.
                 t.tracked_at(now_ts)
             };
             agg.tracked_secs = agg.tracked_secs.saturating_add(tracked_contribution);
-            // A task carries many measurements (#11); its contribution to the
-            // group is the sum of the four buckets across them. Saturating for
-            // the same reason as the duration roll-ups above. Scope is already
-            // handled: this runs only for tasks that survived the D24 skip and
-            // the filter, so cancelled work stays out unless `all:true`.
-            //
-            // D188: a self-report superseded by a HIGH transcript or
-            // telemetry row must not also add its own count here, or the
-            // group would bill the identical spend twice.
             for m in tokens::rollup_measurements(&snapshot.tokens) {
-                // D97: windowed, a measurement counts only if IT was recorded
-                // inside `[since, until)` — `created` is the instant the spend
-                // was measured, independent of when its task completed (or
-                // whether it ever did).
                 if windowed {
-                    // A variable key, not a literal `.get("created")` chain:
-                    // `no_engine_param_is_read_with_a_raw_json_accessor`
-                    // (D32) bans that shape store-wide because it cannot tell
-                    // "absent" from "wrong type" — the same reason `bucket`
-                    // two lines below reads through a closure parameter
-                    // rather than four literal `.get("...")` calls.
                     let field = |key: &str| m.get(key).and_then(Value::as_str);
                     let created = field("created").and_then(parse_ts);
                     let in_window = match created {
@@ -268,17 +157,11 @@ impl Engine {
                     .map(str::to_string);
                 }
             }
-            // Shared with the filter DSL's `due.before:now` (#148) so this
-            // count and that query can no longer independently drift.
             if is_overdue(t.status.can_be_overdue(), t.due.as_deref(), now_ts) {
                 agg.overdue += 1;
             }
         }
 
-        // Confidence is metadata about the token figures specifically, so it
-        // travels with them: a caller who asked for none of the four buckets
-        // gets no confidence marker either, rather than a field describing a
-        // number this response never printed.
         let token_metric_requested = metrics.iter().any(|m| m.starts_with("tokens_"));
 
         let mut out = Vec::new();
@@ -322,11 +205,6 @@ impl Engine {
                     _ => {}
                 }
             }
-            // D50's trust hierarchy (#217): the group's worst confidence,
-            // carried past the sum that erases which measurement contributed
-            // what. `report.summary`'s clients (the terminal report, the HTML
-            // page, `--json dashboard`) render a token figure with no source
-            // marker at all today — this is the field that lets them stop.
             if token_metric_requested {
                 if let Some(c) = &agg.tokens_confidence {
                     obj.insert("tokens_confidence".into(), json!(c));
@@ -337,31 +215,15 @@ impl Engine {
 
         Ok(json!({
             "groups": out,
-            // The same instant everything above resolved against — not a
-            // fourth clock read (`util::now` is `Timestamp::now().to_string()`,
-            // so the wire format is unchanged).
             "generated": now_ts.to_string(),
             "filter": filter_str,
             "all": all,
-            // #234 item 12: how many cancelled tasks the D24 default just
-            // excluded that had non-zero token spend — always 0 under `all`
-            // or a filter that already names a status. Additive to the v1
-            // shape (see `tests/conformance.rs`'s `R_REPORT_SUMMARY`).
             "tokens_excluded_cancelled_tasks": tokens_excluded_cancelled_tasks,
-            // D97: echoed for the same reason `filter` is (D69) — a report
-            // whose `tracked_total`/token buckets are window-scoped must say
-            // so, rather than let the reader assume a lifetime total. `null`
-            // when omitted, exactly like an unset date field elsewhere.
             "since": since.map(|t| t.to_string()),
             "until": until.map(|t| t.to_string()),
-            // See `task_list`'s field of the same name: an empty `groups` on
-            // a genuinely empty store reads identically to one where the
-            // filter matched nothing, and only this tells them apart (#233).
             "store_empty": self.store_is_empty()?,
         }))
     }
-
-    // ---- report.outcomes -----------------------------------------------------
 
     /// `report.outcomes` — D137. What the work did, as opposed to what it cost.
     /// Params: `group_by` (one of [`SUMMARY_GROUP_BY`], default the first),
@@ -392,11 +254,6 @@ impl Engine {
                 SUMMARY_GROUP_BY.join("|")
             )));
         }
-        // Absent means ALL of them, which is where this differs from
-        // `report.summary`'s `count`-only default: the metrics are meant to be
-        // read together, and a rework rate with no cost beside it invites the
-        // wrong fix. An unknown name is refused rather than dropped, the
-        // `SUMMARY_METRICS` lesson applied before it can be relearned here.
         let metrics = parse_metrics(p, &OUTCOME_METRICS, true)?;
         let wants = |m: &str| metrics.iter().any(|x| x == m);
 
@@ -405,11 +262,6 @@ impl Engine {
         let filter = Filter::parse(&filter_str, now_ts).map_err(ApiError::bad_request)?;
         validate_filter_projects(self.conn(), &filter)?;
 
-        // D97's window vocabulary, not a second one — but over a different
-        // axis than `report.summary` uses it for. There it bounds WHEN SPEND
-        // HAPPENED inside a task's life; here it bounds WHEN THE TASK CLOSED,
-        // because every metric below is a property of a closing rather than of
-        // an interval.
         let since = opt_when(p, "since", now_ts)?
             .map(|when| {
                 parse_ts(&when).ok_or_else(|| {
@@ -439,9 +291,6 @@ impl Engine {
         let history = self.task_closing_history()?;
         let annotated = self.annotated_task_ids()?;
         let briefed = self.briefed_task_ids()?;
-        // Hoisted: one grouped read for the whole report, never one per task —
-        // the N+1 `SnapshotParts` exists to forbid, and this loop walks every
-        // task in the store.
         let open_checks = self.open_check_counts()?;
 
         struct Agg {
@@ -493,9 +342,6 @@ impl Engine {
         {
             let t = &snapshot.task;
             let Some(close) = history.get(&t.id) else {
-                // Never closed: open work is not an outcome yet. This is the
-                // one exclusion in the report and it is a definition, not a
-                // filter — `report.summary` is the read for work in flight.
                 continue;
             };
             if let Some(s) = since {
@@ -512,9 +358,6 @@ impl Engine {
             if !filter.matches_with_claims(&ctx, &snapshot.claims()) {
                 continue;
             }
-            // D28's choke point, for the same reason `report.summary` uses it:
-            // the group key is a read surface and may not print a placeholder
-            // as fact.
             let key = group_key(t, &group_by);
             let agg = groups.entry(key).or_insert(Agg {
                 completions: 0,
@@ -541,10 +384,6 @@ impl Engine {
             });
             agg.closed += 1;
             if !close.completed {
-                // Abandonment is work that was STARTED and then cancelled. A
-                // task cancelled without ever being started cost nothing and
-                // is not abandoned effort — it is a task that went away, which
-                // is what cancelling is for.
                 if close.ever_started {
                     agg.abandoned.push(t.short_id);
                     agg.abandoned_secs = agg.abandoned_secs.saturating_add(t.tracked_seconds);
@@ -552,17 +391,9 @@ impl Engine {
                 continue;
             }
             agg.completions += 1;
-            // Rework is a completion that came back. `reopen` carries `from`,
-            // so a reopen out of `cancelled` — resurrecting abandoned work —
-            // is not counted here: nothing was completed to come back.
             if close.reopened_from_done {
                 agg.rework.push(t.short_id);
             }
-            // D150: a completion that went ahead of its dependencies. Read off
-            // the completion event rather than off the dependency graph as it
-            // stands now — by the time anyone runs this report the blockers
-            // have usually closed, and the question is what was true when the
-            // task was completed.
             if close.forced {
                 agg.forced.push(t.short_id);
             }
@@ -572,20 +403,11 @@ impl Engine {
             if !briefed.contains(&t.id) {
                 agg.unbriefed.push(t.short_id);
             }
-            // Calibration needs both numbers to be a ratio at all; a
-            // completion missing either contributes to no `n`, which is why
-            // the metric reports its own rather than borrowing `completions`.
             if let Some(est) = t.estimate.as_deref().and_then(duration_secs) {
                 if est > 0 && t.tracked_seconds > 0 {
                     agg.ratios.push(t.tracked_seconds as f64 / est as f64);
                 }
             }
-            // D138: a completion carrying a criterion nobody marked. This is
-            // what gives the counted-not-blocked ruling its teeth — a
-            // maintainer sees the pattern here, rather than an agent hitting
-            // one refusal at a time.
-            // D205: proven means every check PASSED — a failed one is as
-            // unproven as an open one, and counted apart as `failed`.
             if let Some((total, open, failed)) = open_checks.get(&t.id).copied() {
                 if total > 0 {
                     agg.criteriaed += 1;
@@ -597,17 +419,8 @@ impl Engine {
                     }
                 }
             }
-            // D139: the overrun, and the first evidence this roadmap has had
-            // about task size. The gauge is recomputed from the same
-            // measurements the cost buckets below read, rather than from a
-            // stored verdict: `over` is derived on every read precisely so it
-            // cannot go stale against a budget somebody edited afterwards.
             if let Some(budget) = t.budget_tokens {
                 agg.budgeted += 1;
-                // D188: the same superseded-self-report filter `fresh_tokens`
-                // (`task.get`'s budget hint) applies, so a superseded
-                // self-report cannot add a second fresh count on top of the
-                // transcript that replaced it.
                 let fresh: i64 = tokens::rollup_measurements(&snapshot.tokens)
                     .into_iter()
                     .fold(0, |sum, m| {
@@ -632,10 +445,6 @@ impl Engine {
                     bucket("total_tokens"),
                 );
                 if i == 0 && o == 0 && cr == 0 && cc == 0 && t == 0 {
-                    // D65: `tool`/`model` are recorded without a count and
-                    // write no measurement — but a zero-count row reaching
-                    // here from anywhere else must not inflate `measured`
-                    // either, for the same reason: it is not an observation.
                     continue;
                 }
                 contributed = true;
@@ -644,10 +453,6 @@ impl Engine {
                 agg.tokens_cache_read = agg.tokens_cache_read.saturating_add(cr);
                 agg.tokens_cache_creation = agg.tokens_cache_creation.saturating_add(cc);
                 agg.tokens_unsplit = agg.tokens_unsplit.saturating_add(t);
-                // A closure parameter rather than a literal key, the shape
-                // `report_summary` uses two hundred lines up and for the same
-                // reason: D32's guard bans the literal chain store-wide because
-                // it cannot tell "absent" from "wrong type".
                 let str_field = |name: &str| m.get(name).and_then(Value::as_str);
                 if let Some(c) = str_field("confidence") {
                     agg.confidence = crate::tokens::worst_confidence(
@@ -679,9 +484,6 @@ impl Engine {
                     }),
                 );
             }
-            // Beside `rework` because the two are read together: work that
-            // came back and work that went ahead of what it depended on are
-            // the two ways a completion can turn out not to have been one.
             if wants("forced") {
                 agg.forced.sort_unstable();
                 obj.insert(
@@ -704,15 +506,6 @@ impl Engine {
                 );
             }
             if wants("cost") {
-                // The four keys `report.summary` already uses, not the
-                // `input_tokens` spelling `task.done` and `task.get` use for
-                // the same quantity. Both spellings exist in the store today,
-                // so the question is which neighbourhood `cost` belongs to,
-                // and it is this one: it is a report aggregate, it is read
-                // beside `report.summary`'s groups, and the shared render
-                // helpers (`tokens::BUCKETS`, `tokens::dominant_cell`) key off
-                // these names. A sibling method spelling the same sum
-                // differently is the drift D30 legislates against.
                 let mut cost = Map::new();
                 cost.insert("tokens_in".into(), json!(agg.tokens_in));
                 cost.insert("tokens_out".into(), json!(agg.tokens_out));
@@ -721,11 +514,8 @@ impl Engine {
                     "tokens_cache_creation".into(),
                     json!(agg.tokens_cache_creation),
                 );
-                // D167: the unsplit total beside the four, never inside them.
                 cost.insert("tokens_unsplit".into(), json!(agg.tokens_unsplit));
                 cost.insert("n".into(), json!(agg.measured));
-                // Absent rather than null when nothing was measured: a
-                // confidence grading describes figures, and there are none.
                 if let Some(c) = &agg.confidence {
                     cost.insert("confidence".into(), json!(c));
                 }
@@ -801,9 +591,6 @@ impl Engine {
             "group_by": group_by,
             "metrics": metrics,
             "generated": now_ts.to_string(),
-            // Echoed for D69's reason, the same one `report.summary` echoes
-            // them for: a rate read against the wrong scope or period is worse
-            // than no rate, because it is actionable and wrong.
             "filter": filter_str,
             "since": since.map(|t| t.to_string()),
             "until": until.map(|t| t.to_string()),
@@ -853,9 +640,6 @@ impl Engine {
                 entry.ever_started = true;
                 continue;
             }
-            // A row whose instant will not parse contributes no close rather
-            // than aborting the report — `task_tracked_intervals`' rule, for
-            // the same reason.
             let Some(at) = parse_ts(&ts) else { continue };
             let from = payload
                 .as_deref()
@@ -865,10 +649,6 @@ impl Engine {
                     entry.at = at;
                     entry.completed = true;
                     entry.closed = true;
-                    // D150, and assigned rather than or-ed: this describes the
-                    // completion now in scope, so a later ordinary `done`
-                    // clears an earlier override instead of carrying it
-                    // forever.
                     entry.forced = payload_bool(from.as_ref(), "forced");
                 }
                 "cancel" => {
@@ -877,11 +657,6 @@ impl Engine {
                     entry.closed = true;
                 }
                 "modify" => {
-                    // The pre-filter above only proves the word `status`
-                    // appears in the payload; this is where it has to actually
-                    // BE a cancellation. `task.modify` refuses every other
-                    // status target, but the payload is the caller's `set`
-                    // object and this reader may not assume that.
                     let cancelled = payload_str(from.as_ref(), "status") == Some("cancelled");
                     if cancelled {
                         entry.at = at;
@@ -890,9 +665,6 @@ impl Engine {
                     }
                 }
                 "reopen" => {
-                    // D137's rule: rework is a COMPLETION that came back.
-                    // `reopen` carries the status it reopened out of, so
-                    // resurrecting a cancelled task is visibly not that.
                     let was_done = payload_str(from.as_ref(), "from") == Some("done");
                     if was_done {
                         entry.reopened_from_done = true;
@@ -956,8 +728,6 @@ impl Engine {
 
     /// D227: the ids of tasks with a `briefed` event — a `task.brief`, or a
     /// start that returned memory. One grouped read, like `annotated_task_ids`.
-    // ponytail: any brief counts, before or after the close; compare against
-    // `TaskClose::at` if a post-hoc brief ever needs to be told apart.
     fn briefed_task_ids(&self) -> Result<HashSet<String>, ApiError> {
         let mut stmt = self.conn().prepare(
             "SELECT DISTINCT entity_id FROM events WHERE entity = 'task' AND op = 'briefed'",
@@ -1013,10 +783,6 @@ impl Engine {
         let mut out: HashMap<String, Vec<(Timestamp, Timestamp)>> = HashMap::new();
         for row in rows {
             let (task_id, op, ts) = row?;
-            // A row this reader cannot parse contributes no interval rather
-            // than aborting the whole report — the same "degrade, never
-            // panic" rule `parse_ts`'s callers already follow throughout this
-            // file.
             let Some(at) = parse_ts(&ts) else { continue };
             match op.as_str() {
                 "start" => {

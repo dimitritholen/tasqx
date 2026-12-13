@@ -67,34 +67,15 @@ pub fn parse_rule(input: &str) -> Result<Recur, ApiError> {
     };
 
     match tokens.as_slice() {
-        // `daily`/`weekly`/`monthly` — bare adjectival spellings of `every
-        // day`/`every week`/`every month`. Added because the MCP schema's own
-        // FIRST example was `"daily"`, which this parser refused: an agent
-        // reading its own tool description before writing a call burned one
-        // on the leading example, and the refusal named a different
-        // vocabulary (`"every N days|weeks|months"`) than the schema had just
-        // shown it, so the two had to be reconciled by hand. Every unit these
-        // resolve to was already representable (`EveryDays(1)` etc. — `every
-        // day` has worked since D2), so this is new INPUT the parser accepts,
-        // not new recurrence behaviour.
         ["daily"] => Ok(Recur::EveryDays(1)),
         ["weekly"] => Ok(Recur::EveryWeeks(1)),
         ["monthly"] => Ok(Recur::EveryMonths(1)),
-        // every N <unit>  /  every <unit>
         ["every", rest @ ..] => {
             let (n, unit) = match rest {
-                // A single token, which may be a glued short form like
-                // `every 3d` — that one is taken apart a few lines down.
                 [unit] => (1i64, *unit),
                 [n, unit] => (n.parse::<i64>().map_err(|_| err())?, *unit),
                 _ => return Err(err()),
             };
-            // `every 3d` glues the unit onto the count in a single token, and
-            // that token carries its **own** count — so resolve the glued form
-            // *before* the range check, and run one shared check afterwards.
-            // While the check sat above this point the glued branch skipped it
-            // entirely: `every 0d` stored a zero interval and `every 100000000d`
-            // stored a rule that panicked jiff at completion time (D17).
             let (n, build) = match every_unit(unit) {
                 Some(build) => (n, build),
                 None => {
@@ -106,7 +87,6 @@ pub fn parse_rule(input: &str) -> Result<Recur, ApiError> {
             check_interval(&rule)?;
             Ok(rule)
         }
-        // weekly on mon,wed,fri
         ["weekly", "on", days @ ..] => {
             let joined = days.join("");
             let mut wds = Vec::new();
@@ -124,7 +104,6 @@ pub fn parse_rule(input: &str) -> Result<Recur, ApiError> {
             wds.dedup();
             Ok(Recur::WeeklyOn(wds))
         }
-        // monthly on day D
         ["monthly", "on", "day", d] => {
             let d: i8 = d.parse().map_err(|_| err())?;
             if !(1..=31).contains(&d) {
@@ -132,7 +111,6 @@ pub fn parse_rule(input: &str) -> Result<Recur, ApiError> {
             }
             Ok(Recur::MonthlyOnDay(d))
         }
-        // monthly on the Nth weekday
         ["monthly", "on", "the", nth, wd] => {
             let n = parse_nth(nth).ok_or_else(err)?;
             let w = weekday(wd).ok_or_else(err)?;
@@ -168,8 +146,6 @@ fn check_interval(rule: &Recur) -> Result<(), ApiError> {
         Recur::EveryDays(n) => (*n, Span::new().try_days(*n)),
         Recur::EveryWeeks(n) => (*n, Span::new().try_weeks(*n)),
         Recur::EveryMonths(n) => (*n, Span::new().try_months(*n)),
-        // The calendar-search rules carry no free-form count; their own fields
-        // are already range-checked where they are parsed.
         _ => return Ok(()),
     };
     if n < 1 {
@@ -222,11 +198,9 @@ pub fn next_after(rule: &Recur, anchor: Timestamp, now: Timestamp) -> Result<Tim
     let time = z.time();
     let mut date = z.date();
 
-    // Advance at least once past the current anchor.
     date = advance_once(rule, date)?;
     let mut ts = to_ts(date, time)?;
 
-    // Collapse missed occurrences: skip any slot at or before `now`.
     let mut guard = 0;
     while ts <= now {
         date = advance_once(rule, date)?;
@@ -269,13 +243,10 @@ fn next_in_weekdays(date: Date, days: &[Weekday]) -> Date {
         let tgt = w.to_monday_one_offset() as i64;
         let mut delta = (tgt - cur).rem_euclid(7);
         if delta == 0 {
-            delta = 7; // strictly after
+            delta = 7;
         }
         best = best.min(delta);
     }
-    // `best` is 1..=7, so this could not panic — but the whole file sticks to
-    // the fallible `try_*` builders so that the panicking ones are simply not
-    // present to be copied onto a line where the count *is* user-supplied.
     Span::new()
         .try_days(best)
         .and_then(|s| date.checked_add(s))
@@ -308,15 +279,12 @@ fn clamp_day(date: Date, d: i8) -> Date {
 /// on the first iteration for them.
 fn next_month_nth_weekday(date: Date, n: i8, w: Weekday) -> Result<Date, jiff::Error> {
     let mut month = date.checked_add(Span::new().try_months(1)?)?;
-    // A 5th weekday recurs at least a few times a year, so a small bound covers
-    // every real case; the guard only prevents an unbounded loop on a surprise.
     for _ in 0..60 {
         if let Ok(d) = month.nth_weekday_of_month(n, w) {
             return Ok(d);
         }
         month = month.checked_add(Span::new().try_months(1)?)?;
     }
-    // Unreachable for valid n (checked at parse time); surface the real error.
     month.nth_weekday_of_month(n, w)
 }
 

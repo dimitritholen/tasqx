@@ -38,8 +38,6 @@ pub fn run(setup: &Setup) -> Result<(), String> {
         move |e| format!("{step}: {e}")
     }
 
-    // describe is well-formed (the runner checks keys and labels) and names
-    // every key the good values use.
     let d = c.describe().map_err(err("describe"))?;
     check(
         !d.version.trim().is_empty(),
@@ -52,7 +50,6 @@ pub fn run(setup: &Setup) -> Result<(), String> {
         )?;
     }
 
-    // configure refuses bad values in words, and accepts the good ones.
     check(
         !setup.bad.is_empty(),
         "setup: give at least one bad value set",
@@ -68,14 +65,12 @@ pub fn run(setup: &Setup) -> Result<(), String> {
         Configured::Rejected(e) => return Err(format!("configure refused the good values: {e}")),
     }
 
-    // An empty remote pulls nothing.
     let pulled = pull(&c, setup, "pull-empty")?;
     check(
         pulled.is_empty(),
         &format!("pull on an empty remote returned {pulled:?}"),
     )?;
 
-    // push(null) creates, and pull gives back the same bytes and version.
     let a: &[u8] = b"snapshot A\0\xff\xfe binary-safe";
     let va = pushed(
         push(&c, setup, "a", a, None)?,
@@ -83,7 +78,6 @@ pub fn run(setup: &Setup) -> Result<(), String> {
     )?;
     expect_remote(&c, setup, "pull-a", &va, a)?;
 
-    // push onto the current version succeeds with a new version.
     let b: &[u8] = b"snapshot B";
     let vb = pushed(
         push(&c, setup, "b", b, Some(&va))?,
@@ -92,7 +86,6 @@ pub fn run(setup: &Setup) -> Result<(), String> {
     check(vb != va, "two different snapshots got the same version")?;
     expect_remote(&c, setup, "pull-b", &vb, b)?;
 
-    // A stale expected version conflicts and changes nothing.
     let stale = push(&c, setup, "stale", b"snapshot stale", Some(&va))?;
     check(
         stale == PushOutcome::Conflict,
@@ -100,7 +93,6 @@ pub fn run(setup: &Setup) -> Result<(), String> {
     )?;
     expect_remote(&c, setup, "pull-after-stale", &vb, b)?;
 
-    // push(null) onto a non-empty remote conflicts and changes nothing.
     let null = push(&c, setup, "null", b"snapshot null", None)?;
     check(
         null == PushOutcome::Conflict,
@@ -108,8 +100,6 @@ pub fn run(setup: &Setup) -> Result<(), String> {
     )?;
     expect_remote(&c, setup, "pull-after-null", &vb, b)?;
 
-    // Two pushes racing from the same version: exactly one wins, and the
-    // remote holds the winner.
     let (d1, d2): (&[u8], &[u8]) = (b"racer one", b"racer two");
     let (r1, r2) = std::thread::scope(|s| {
         let one = s.spawn(|| push(&c, setup, "race-1", d1, Some(&vb)));

@@ -478,9 +478,6 @@ impl Filter {
             depth: 0,
         };
         let root = p.parse_or()?;
-        // `parse_or` stops at the first token it cannot continue on. Anything
-        // left is unbalanced — a stray `)` — and dropping it would silently
-        // evaluate a filter the user did not write.
         if let Some(t) = p.peek() {
             return Err(FilterError::Unexpected(t.to_string()));
         }
@@ -597,9 +594,6 @@ impl Filter {
             Pred::Project(v) | Pred::TagInclude(v) | Pred::TagExclude(v) => Some(v.as_str()),
             Pred::Status(s) => Some(s.as_str()),
             Pred::Priority(p) => Some(p.as_str()),
-            // Matched variant by variant with no wildcard: a predicate added
-            // tomorrow must be classified as carrying a value or not, rather
-            // than inheriting `None` and quietly dropping its own candidates.
             Pred::DueBefore(_)
             | Pred::DueAfter(_)
             | Pred::AnyStatus
@@ -616,8 +610,6 @@ impl Filter {
 fn constrains_status(e: &Node) -> bool {
     match e {
         Node::And(v) | Node::Or(v) => v.iter().any(constrains_status),
-        // `@working` counts: it expands to `status in {pending,active}`, so the
-        // caller has named a status set just as explicitly as `status:pending`.
         Node::Pred(Pred::AnyStatus | Pred::Status(_) | Pred::Working) => true,
         Node::Pred(_) | Node::Claimed => false,
     }
@@ -638,7 +630,6 @@ fn eval(e: &Node, ctx: &MatchCtx, claims: &ClaimCtx) -> bool {
         Node::And(v) => v.iter().all(|x| eval(x, ctx, claims)),
         Node::Or(v) => v.iter().any(|x| eval(x, ctx, claims)),
         Node::Pred(p) => eval_pred(p, ctx),
-        // A closed task holds no claim (D236), whatever a row says.
         Node::Claimed => claims.claimed_by.is_some() && !ctx.status.is_terminal(),
     }
 }
@@ -647,23 +638,15 @@ fn eval_pred(p: &Pred, ctx: &MatchCtx) -> bool {
     match p {
         Pred::Always | Pred::AnyStatus => true,
         Pred::Title(t) => ctx.title.to_lowercase().contains(t.as_str()),
-        // A plain enum comparison: an unreadable value never reaches here,
-        // because `predicate()` refused it at parse time.
         Pred::Status(s) => *s == ctx.status,
-        // No priority never satisfies a `priority:` bound, the same rule an
-        // undated task has for `due.before:`/`due.after:` — there is no value to
-        // compare, so it is not "H" and it is not "not H" either.
         Pred::Priority(p) => ctx.priority == Some(*p),
         Pred::Project(pr) => ctx.project == Some(pr.as_str()),
         Pred::TagInclude(t) => ctx.tags.iter().any(|x| x == t),
         Pred::TagExclude(t) => !ctx.tags.iter().any(|x| x == t),
         Pred::Working => matches!(ctx.status, Status::Pending | Status::Active) && !ctx.blocked,
-        // D238: a proposal waits in triage, never under @blocked.
         Pred::Blocked => ctx.blocked && ctx.status != Status::Triage,
         Pred::DueBefore(bound) => instant_cmp(ctx.due, *bound, true),
         Pred::DueAfter(bound) => instant_cmp(ctx.due, *bound, false),
-        // The same comparator on a different column — deliberately not a second
-        // one, so the two date fields cannot answer a boundary differently.
         Pred::CompletedBefore(bound) => instant_cmp(ctx.completed, *bound, true),
         Pred::CompletedAfter(bound) => instant_cmp(ctx.completed, *bound, false),
     }
@@ -709,7 +692,6 @@ pub fn quote(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
     for c in value.chars() {
-        // Only these two are special inside quotes, so only these two are escaped.
         if c == '"' || c == '\\' {
             out.push('\\');
         }
@@ -876,8 +858,6 @@ pub fn from_argv(args: &[String]) -> String {
     args.join(" ")
 }
 
-// ---- tokenizer --------------------------------------------------------------
-
 /// One token, plus whether any part of it arrived quoted.
 ///
 /// The flag is not decoration: a quoted token must never be read as the keyword
@@ -966,8 +946,6 @@ fn scan(input: &str, parens: Parens, context: &str) -> Result<Vec<Tok>, FilterEr
     };
     let mut toks = Vec::new();
     let mut cur = String::new();
-    // Tracked apart from `cur.is_empty()` so that `""` is an empty token — which
-    // `predicate` then rejects by name — rather than no token at all.
     let mut started = false;
     let mut quoted = false;
     let mut chars = input.chars();
@@ -1030,8 +1008,6 @@ fn scan(input: &str, parens: Parens, context: &str) -> Result<Vec<Tok>, FilterEr
     Ok(toks)
 }
 
-// ---- parser -----------------------------------------------------------------
-
 /// How many `(` groups may be open at once before the filter is refused.
 ///
 /// This is not a taste limit, it is the only thing standing between a filter
@@ -1092,7 +1068,7 @@ impl Parser {
     fn parse_or(&mut self) -> Result<Node, FilterError> {
         let mut parts = vec![self.parse_and()?];
         while self.is_kw("or") {
-            self.pos += 1; // consume 'or'
+            self.pos += 1;
             parts.push(self.parse_and()?);
         }
         if parts.len() == 1 {
@@ -1103,21 +1079,13 @@ impl Parser {
     }
 
     fn parse_and(&mut self) -> Result<Node, FilterError> {
-        // #229 item 12: `and` used to be a word this loop SKIPPED regardless
-        // of position — so `+pr and` (nothing after it), `and +pr` (nothing
-        // before it), and `+pr and or +review` (the `and`'s operand slot
-        // swallowed by the `or` right after it) all parsed as though `and`
-        // had never been typed, silently widening the result exactly the way
-        // a dangling `or` — already refused — would. `parse_and_operand`
-        // makes a missing operand on EITHER side of `and` the same
-        // `"expected a filter term"` a dangling `or` already produces.
         let mut parts = vec![self.parse_and_operand()?];
         loop {
             if self.peek().is_none() || self.is_sym(")") || self.is_kw("or") {
                 break;
             }
             if self.is_kw("and") {
-                self.pos += 1; // consume the explicit operator; an operand MUST follow
+                self.pos += 1;
             }
             parts.push(self.parse_and_operand()?);
         }
@@ -1143,26 +1111,18 @@ impl Parser {
 
     fn parse_term(&mut self) -> Result<Node, FilterError> {
         if self.is_sym("(") {
-            self.pos += 1; // consume '('
-                           // Checked before the increment, so `depth` is only ever raised on a
-                           // path that also lowers it again — the two halves cannot drift.
+            self.pos += 1;
             if self.depth == MAX_NESTING {
                 return Err(FilterError::TooDeep);
             }
             self.depth += 1;
             let inner = self.parse_or();
-            // Given back before the `?`, not after. An error unwinds this frame
-            // exactly as a success does, and a counter returned only on the
-            // happy path is one that silently drifts upward the moment anything
-            // above here recovers from a failed sub-parse.
             self.depth -= 1;
             let inner = inner?;
             if !self.is_sym(")") {
-                // Previously the missing `)` was skipped in silence, which let
-                // `(+api or +infra` parse as though the group were closed.
                 return Err(FilterError::UnclosedParen);
             }
-            self.pos += 1; // consume ')'
+            self.pos += 1;
             return Ok(inner);
         }
         let Tok { text, quoted } = &self.toks[self.pos];
@@ -1190,22 +1150,6 @@ fn predicate(tok: &str, now: Timestamp) -> Result<Pred, FilterError> {
         }
     }
     if let Some(rest) = tok.strip_prefix('-') {
-        // A tag name may not itself begin with `-`, so `--anything` is not an
-        // exclusion — it is a mistyped flag. This rule is load-bearing, not
-        // tidiness. It is what lets the CLI tell a filter token apart from a
-        // flag one token at a time (`cli/argv.rs` hides the single dash of
-        // `-tag` from clap and leaves every `--x` for clap to judge), and it is
-        // the only check at all on the API and MCP paths, where a filter string
-        // arrives with no clap in front of it. Parsed as an exclusion,
-        // `--jsn` meant "exclude the tag `-jsn`", excluded nothing, and
-        // returned EVERY task with exit 0 — a typo silently widening the result
-        // set, the exact failure this module refuses unknown tokens to prevent.
-        //
-        // The message says "flag", not "token", because that is what a user who
-        // hits this actually typed. Note it offers no quoted escape hatch: the
-        // tokenizer resolves quotes before this point, so `-"-x"` arrives here
-        // as `--x` and a tag whose name begins with `-` is genuinely not
-        // excludable. Claiming otherwise would be worse than saying nothing.
         if rest.starts_with('-') {
             return Err(FilterError::UnknownFlag(tok.to_string()));
         }
@@ -1213,58 +1157,21 @@ fn predicate(tok: &str, now: Timestamp) -> Result<Pred, FilterError> {
             return Ok(Pred::TagExclude(rest.to_lowercase()));
         }
     }
-    // `proj:` is the write side's alias for `project:` (`tasqx-cli`'s
-    // `sugar.rs`, and the manual documents it); the read side used to refuse
-    // it, which meant an alias learned from `add` or the manual hit a wall
-    // on every read verb sharing this one parser (#229 item 5).
     if let Some(v) = tok
         .strip_prefix("project:")
         .or_else(|| tok.strip_prefix("proj:"))
     {
-        // The empty value is refused, for the reason the `status:` arm below
-        // states and every other value prefix already obeys: `project:` names no
-        // project, and a token that names nothing is unknown rather than a
-        // constraint that matches nothing.
-        //
-        // It was the ONE prefix that accepted it, and the exception was silent
-        // in the way this codebase hunts: `tasqx list project:` printed
-        // "No tasks." at exit 0, `tasqx list +api project:` narrowed a real
-        // filter to nothing just as quietly, and `tasqx export project:` wrote a
-        // well-formed backup envelope containing none of the store's tasks — a
-        // backup that looks fine and holds nothing. Every sibling exits 2.
-        //
-        // Found because shell completion began offering `project:` as a stub the
-        // user goes on typing, which put the one silent token in the grammar a
-        // single keystroke away from Enter.
         if v.is_empty() {
-            // The token IS recognised — `project:` is one of `TOKEN_SHAPES` —
-            // so "unknown filter token" contradicts the message's own list.
-            // The fault is the missing value, and saying so is the only
-            // repair an agent can retry into something that actually parses.
             return Err(FilterError::EmptyProject);
         }
         return Ok(Pred::Project(v.to_string()));
     }
     if let Some(v) = tok.strip_prefix("status:") {
-        // Note this is reached only AFTER `status:blocked` was claimed above:
-        // `blocked` is a derived flag, not a member of the status set, so it
-        // must not be offered here as a status and must not be refused either.
-        //
-        // The empty value falls in here too and is refused with everything else.
-        // `status:` names no status, and the grammar already treats an empty
-        // value that way one predicate over: a bare `+` or `-` is an unknown
-        // token, not a tag that matches nothing.
         return Status::parse(v)
             .map(Pred::Status)
             .ok_or_else(|| FilterError::UnknownStatus(v.to_string()));
     }
     if let Some(v) = tok.strip_prefix("priority:") {
-        // Delegates to `Priority::parse` rather than restating its table, for
-        // the reason its own docs give: the write side (`task.add`, `!high`) and
-        // this predicate must accept exactly the same spellings, or a caller
-        // could set a priority through one door that the other cannot find.
-        // The empty value falls through to `None` and is refused with the rest,
-        // the same rule `status:` and `project:` already apply.
         return Priority::parse(v)
             .map(Pred::Priority)
             .ok_or_else(|| FilterError::UnknownPriority(v.to_string()));
@@ -1275,9 +1182,6 @@ fn predicate(tok: &str, now: Timestamp) -> Result<Pred, FilterError> {
     if let Some(v) = tok.strip_prefix("due.after:") {
         return Ok(Pred::DueAfter(bound(v, "due.after", now)?));
     }
-    // The completion pair, tested AFTER `due.` so neither prefix can shadow the
-    // other. Same `bound` parser, same D33 refusal on an unreadable value: this
-    // is the `due.` shape one field over, not a second date grammar.
     if let Some(v) = tok.strip_prefix("completed.before:") {
         return Ok(Pred::CompletedBefore(bound(v, "completed.before", now)?));
     }
@@ -1343,8 +1247,6 @@ fn bound(value: &str, prefix: &'static str, now: Timestamp) -> Result<Timestamp,
         prefix,
         message: e.message,
     })?;
-    // `parse_when` promises an RFC3339 `…Z` string, so this cannot fail;
-    // it is an `Option` only because `parse_ts` is total for untrusted input.
     parse_ts(&resolved).ok_or_else(|| FilterError::UnreadableInstant {
         prefix,
         value: value.to_string(),

@@ -5,8 +5,6 @@ use super::*;
 use crate::engine::CHECK_STATES;
 
 impl Engine {
-    // ---- store.export --------------------------------------------------------
-
     /// Export the tasks matching `filter` as `{tasks, dropped_dependencies}`.
     ///
     /// A filter selects a *subset*, but a dependency edge points outside the
@@ -18,24 +16,13 @@ impl Engine {
     /// `dropped_dependencies` is always present and is 0 for an unfiltered
     /// export, which stays a byte-identical round trip.
     pub fn store_export(&self, p: &Value) -> Result<Value, ApiError> {
-        // D201: the document to a file, for a store too big for the daemon's
-        // 1 MiB frame. The rest of the params are the inline export's.
         let out_path = opt_str(p, "out_path")?
             .map(|out| absolute_param("out_path", &out))
             .transpose()?;
-        // One instant for the whole export: the filter's relative dates, every
-        // row's wait/schedule release and every recomputed urgency agree about
-        // what time it is.
         let now_ts = crate::clock::now();
         let filter = Filter::parse(&opt_str(p, "filter")?.unwrap_or_default(), now_ts)
             .map_err(ApiError::bad_request)?;
         validate_filter_projects(self.conn(), &filter)?;
-        // D171: widen a scoped export back to docs/projects with no project at
-        // all. Refused, not silently ignored, on an UNFILTERED export — the
-        // same "a value that changes nothing is refused" rule `memory.search`
-        // already applies to its own `include_unscoped`: there is no scope
-        // there to widen FROM, the whole store comes back either way, and a
-        // caller who sent this believes a scope is being applied.
         let include_unscoped = opt_bool(p, "include_unscoped")?.unwrap_or(false);
         if include_unscoped && filter.is_unfiltered() {
             return Err(ApiError::bad_request(
@@ -44,41 +31,11 @@ impl Engine {
                  it needs a filter to widen from",
             ));
         }
-        // ONE snapshot for the whole document. This function issues
-        // SNAPSHOT_QUERY_COUNT statements (`load_task_snapshots`) plus three
-        // more — projects, docs and the default. The total is deliberately not
-        // spelled as a literal here: it read "eight" until the token side table
-        // became a sixth snapshot query, and a count that drifts silently in
-        // prose is the failure this comment exists to warn about.
-        // In WAL each statement otherwise takes
-        // its own snapshot — so a writer committing between two of them tears
-        // the export: tasks read before a `done`, its annotations read after.
-        // Every mutation in this engine keeps its state and its event row in one
-        // transaction; the read that produces the BACKUP had no such boundary at
-        // all, which is the one read where it matters most. DESIGN §2 makes racing
-        // one-shot processes a supported configuration ("two `tasqx add` racing
-        // from two shells are safe"), and a backup that mixes two points in time
-        // is precisely the thing a backup must not be.
-        //
-        // DEFERRED (`unchecked_transaction`'s default), never `begin_mutation`'s
-        // IMMEDIATE: the read snapshot pins at the first read and holds, without
-        // taking the write lock — §2's "concurrent readers never block" means a
-        // long export must not stall every writer for its duration.
-        //
-        // Bound to a NAME, not `_`: `let _ = ...` drops the guard on the spot
-        // and the whole thing silently becomes a no-op. Dropping it at the end
-        // rolls back, which is the correct no-op for a pure read.
-        //
-        // Held by the helpers too, without threading `&tx` through them: a
-        // `Transaction` borrows this very `Connection`, so every `self.conn`
-        // read below already runs inside it.
         let _snapshot = self.conn.unchecked_transaction()?;
         let mut snapshots =
             self.load_task_snapshots_for(super::task::SnapshotParts::EVERYTHING, now_ts)?;
         snapshots.sort_by_key(|snapshot| snapshot.task.short_id);
 
-        // Pass 1: which tasks survive the filter. Edges can only be resolved
-        // against the *whole* selected set, so nothing is emitted yet.
         let mut selected = Vec::new();
         for snapshot in snapshots {
             let ctx = MatchCtx::from(&snapshot);
@@ -92,11 +49,8 @@ impl Engine {
             .map(|snapshot| snapshot.task.id.as_str())
             .collect();
 
-        // Pass 2: emit, keeping only edges whose target is also being emitted.
         let mut dropped = 0i64;
         let mut out = Vec::with_capacity(selected.len());
-        // D239: conditional like `tokens` — absent on a task with no refs, so
-        // an older tasqx's closed key gate still reads every other task.
         let ids: Vec<&str> = selected.iter().map(|s| s.task.id.as_str()).collect();
         let mut git_refs = super::git::refs_for(&self.conn, &ids)?;
         for snapshot in &selected {
@@ -107,18 +61,6 @@ impl Engine {
             out.push(task);
         }
 
-        // D171 (finding #627): an export that narrows `tasks` used to still
-        // ship every memory doc, every project row and the whole event log —
-        // a leak when the file is shared, and a surprise on import elsewhere.
-        // `needed_projects` is the scope those three now share: `None` means
-        // "unfiltered, carry everything" (D12/D37's byte-identical round
-        // trip, which must not lose an archived project no task references),
-        // and `Some(set)` is the union of every `project:`/`proj:` value the
-        // filter itself named (so an explicitly named but currently empty
-        // project still comes back) and every project the SELECTED tasks
-        // actually reference (so a filter naming no project at all, `+bug`
-        // spanning two projects, still carries only what those tasks need —
-        // the same "only what it needs" rule the named case follows).
         let needed_projects: Option<HashSet<&str>> = if filter.is_unfiltered() {
             None
         } else {
@@ -133,7 +75,6 @@ impl Engine {
 
         let (docs, dropped_docs) = self.export_docs(needed_projects.as_ref(), include_unscoped)?;
         let doc_ids: HashSet<&str> = docs.iter().filter_map(|d| d["id"].as_str()).collect();
-        // D241: notes travel scoped exactly like docs.
         let (notes, dropped_notes) = super::notes::export_notes(&self.conn, &|project| {
             doc_in_scope(needed_projects.as_ref(), include_unscoped, project)
         })?;
@@ -141,20 +82,6 @@ impl Engine {
         let (projects, dropped_projects) = self.export_projects(needed_projects.as_ref())?;
         let project_ids: HashSet<&str> = projects.iter().filter_map(|p| p["id"].as_str()).collect();
 
-        // D181: the ids, per node kind, that this document actually carries —
-        // what BOTH ends of a link are checked against. An annotation is a node
-        // too (D160) and travels inside its task, so the ones this document
-        // carries are exactly the selected tasks'.
-        //
-        // Built on EVERY export, filtered or not (CodeRabbit on #117). On an
-        // unfiltered one the task, doc and project sets are every row in the
-        // store anyway, so the scope costs nothing there — but the annotations
-        // are only the LIVE ones, because `annotation.remove` tombstones the
-        // row (D113) and the export deliberately does not carry a tombstone.
-        // An unscoped export that waved every link through therefore shipped a
-        // link to a removed annotation, and the import refused that dangling
-        // end and rolled the whole restore back: a store could not back itself
-        // up at all once one annotation with a link to it had been removed.
         let mut carried: HashSet<(NodeType, &str)> = HashSet::new();
         carried.extend(present.iter().map(|id| (NodeType::Task, *id)));
         carried.extend(doc_ids.iter().map(|id| (NodeType::Memory, *id)));
@@ -170,12 +97,6 @@ impl Engine {
         }
         let (links, dropped_links) = self.export_links(&carried)?;
         let link_ids: HashSet<&str> = links.iter().filter_map(|l| l["id"].as_str()).collect();
-        // D197: the removal of a doc or a link that is gone from this store
-        // travels, so a merge elsewhere can apply it; D185 keeps the rows'
-        // tombstones out of the document, not the events that say they went.
-        // Scoped like the row was: a filtered export carries a doc's removal
-        // when the doc's project is in scope, and a link's when both its ends
-        // are nodes this document carries — the leak rule D171 and D181 set.
         let live = |sql: &str| -> Result<HashSet<String>, ApiError> {
             let mut stmt = self.conn.prepare(sql)?;
             let ids = stmt
@@ -224,10 +145,6 @@ impl Engine {
             &removal_travels,
         )?;
 
-        // #1116: a removed note's tombstone (D113) never travels — its body is
-        // already scrubbed and the `annotation.remove` event that says it went
-        // does — but a restore holding fewer annotation rows than the store
-        // it came from has to be able to say why, so they are counted.
         let removed_annotations = {
             let mut stmt = self
                 .conn
@@ -240,16 +157,6 @@ impl Engine {
             n
         };
 
-        // D171 review finding: `default_project` names the STORE's default
-        // regardless of `filter`, so a filtered export whose scope drops that
-        // very project (the default is B, `filter` is `project:A`) used to
-        // hand back a document naming a project its own `projects` section
-        // did not carry — exactly the shape `store.import` refuses ("names
-        // ..., which the payload's `projects` section does not define and
-        // the store does not have"), so the export could not round-trip into
-        // a fresh store at all. Named only when it is among the rows this
-        // document actually carries; `None` (unfiltered) always is, by the
-        // same live-project invariant `default_project()` itself keeps.
         let default_project = self.default_project()?;
         let default_project = match &needed_projects {
             None => default_project,
@@ -263,59 +170,21 @@ impl Engine {
         let document = json!({
             "tasks": out,
             "dropped_dependencies": dropped,
-            // D37/D171: every project row this document needs. Always ALL of
-            // them on an unfiltered export (`needed_projects: None`) — a
-            // filter selects TASKS, and on that path a project the selected
-            // tasks do not mention is not a dangling pointer. A filtered
-            // export narrows to `needed_projects` and reports the trim.
             "projects": projects,
             "dropped_projects": dropped_projects,
-            // D41/D171: memory docs, scoped the same way. An unscoped doc
-            // ships only with `include_unscoped` — the leak concern is that a
-            // filtered export should carry only what its tasks need, and a
-            // doc with no project is nobody's in particular.
             "docs": docs,
             "dropped_docs": dropped_docs,
-            // D241: quick-capture notes, scoped like docs.
             "notes": notes,
             "dropped_notes": dropped_notes,
-            // D160/D181: the graph's own edges. A backup used to restore with
-            // none of them, beside an event log describing every edge that was
-            // supposed to be there. Scoped on EVERY export — a link travels
-            // only when BOTH its ends are nodes this document carries, because
-            // an end it does not hold is the dangling pointer `store.import`
-            // refuses outright, and an unfiltered export carries no tombstoned
-            // annotation either.
             "links": links,
             "dropped_links": dropped_links,
-            // The audit trail for the tasks, docs and projects THIS document
-            // carries (#176, D171): a restored store used to answer `chart
-            // heatmap`/`chart throughput` with zero `done`s while `list
-            // status:done` still counted 81, because the document carried
-            // every task's CURRENT fields and none of the events that explain
-            // how they got there. Filtered to `present`/`doc_ids`/
-            // `project_ids` the same way `depends_on` is trimmed above — an
-            // excluded task, doc or project is excluded whole, and an `add`
-            // or `memory.add` event naming its title verbatim would leak it
-            // back into the document by the same side door `dropped_
-            // dependencies` was invented to close for edges.
             "events": events,
             "dropped_events": dropped_events,
-            // Store state, so the document carries it (D21: it lives in the
-            // store's `config` table, never in config.toml). `null` when there
-            // is none, or when a filtered export did not carry it (above).
             "default_project": default_project,
         });
         let Some(out) = out_path else {
             return Ok(document);
         };
-        // #1116/D207: what the document leaves out that no `dropped_*` key
-        // counts, in the answer and never in the document: `skipped_events`
-        // grows with every import and `removed_annotations` differs between
-        // two stores holding the same live rows, so either inside would break
-        // D12's identical round trip and keep two synced stores (D201) from
-        // ever looking converged. `skipped_events` is the bookkeeping
-        // `export_events` skipped: events + dropped_events + it = the log.
         let mut summary = write_export_file(&out, &document)?;
         summary["skipped_events"] = json!(skipped_events);
         summary["removed_annotations"] = json!(removed_annotations);
@@ -378,12 +247,6 @@ impl Engine {
         }
         if let Some(anns) = import_field("task", id, "annotations", opt_array(tv, "annotations"))? {
             for a in anns {
-                // `Value::get` answers None on a non-object, so every field
-                // fell back to its default: `annotations:[42]` MINTED a
-                // blank annotation with a fresh uuid, and `{"text":"hi"}`
-                // stored an empty body. Fabricating a row is worse than
-                // dropping one — the caller's note is gone and something
-                // stands in its place.
                 import_keys(
                     &format!("task {id}, "),
                     "annotations[]",
@@ -408,25 +271,12 @@ impl Engine {
                     id,
                     &aid,
                 )?;
-                // D185 (task #802): the task-level winner decides a note both
-                // stores hold, because an annotation has no stamp of its own.
-                // Keeping the stored row is the whole of it — the store won,
-                // so its body stands and nothing is written.
                 if merge && !take_payload && holder.is_some() {
                     continue;
                 }
                 if removed(merge_removals::annotation_key(&aid)) {
                     continue;
                 }
-                // ON CONFLICT DO UPDATE, never INSERT OR REPLACE: REPLACE
-                // deletes the old row WITHOUT firing the delete trigger
-                // (recursive_triggers is off), so a payload that rewrote an
-                // annotation's body left a dangling entry in annotations_fts
-                // — and once the freed rowid was reused, memory.search
-                // answered the OLD text with an UNRELATED annotation. The
-                // UPDATE path keeps the rowid and fires annotations_fts_au,
-                // which does the delete+insert pair the index needs (D41
-                // review finding).
                 tx.execute(
                     "INSERT INTO annotations (id, task_id, body, created) \
                      VALUES (?1,?2,?3,?4) \
@@ -510,9 +360,6 @@ impl Engine {
                 "checks[].evidence",
                 opt_str_nonempty(c, "evidence"),
             )?;
-            // Absent falls back to the array's own order, which is what an
-            // export emits anyway — a payload hand-written without positions
-            // still round-trips in the order it was written.
             let position = import_field("task", id, "checks[].position", opt_i64(c, "position"))?
                 .unwrap_or(n as i64);
             let created = import_field(
@@ -529,10 +376,6 @@ impl Engine {
                 opt_when(c, "modified", now_ts),
             )?
             .unwrap_or_else(|| created.clone());
-            // The same last-writer-wins the scalars follow, read off the row
-            // itself: a check this task already holds stands unless the
-            // payload's copy was written strictly later. A tie keeps the
-            // store's, which is what makes merging one document twice a no-op.
             let owner = child_owner(tx, "checks", "checks[].id", "check", id, &cid)?;
             if removed(merge_removals::check_key(&cid)) {
                 continue;
@@ -576,11 +419,6 @@ impl Engine {
         if !merge {
             tx.execute("DELETE FROM token_usage WHERE task_id = ?1", params![id])?;
         }
-        // Measurement ids this task's own payload has already carried (task
-        // #802). A merge skips an id the task already holds, and the skip
-        // cannot tell a re-import from a payload that lists one id TWICE —
-        // the store's row is there either way — so the payload's own repeats
-        // are counted here instead of read off the table.
         let mut seen: HashSet<String> = HashSet::new();
         if let Some(measurements) = import_field("task", id, "tokens", opt_array(tv, "tokens"))? {
             for m in measurements {
@@ -621,23 +459,6 @@ impl Engine {
                     opt_str_nonempty(m, "created"),
                 )?
                 .unwrap_or_else(now);
-                // Plain INSERT, unlike the annotations upsert above: this
-                // task's rows were just deleted, so a surviving row with
-                // the same id means the payload reuses one measurement id
-                // across tasks (or steals it from a task outside the
-                // payload). An upsert would silently move the row to the
-                // last claimant and the earlier task's spend would vanish
-                // — refuse and name the id instead. No FTS index hangs off
-                // token_usage, so the annotations' trigger reasoning does
-                // not apply here.
-                //
-                // D185: on a merge nothing was deleted, so a row this very
-                // task already holds under that id is the SAME measurement
-                // arriving a second time, not a stolen one — the idempotent
-                // answer is to leave it alone, ONCE. A second copy inside the
-                // same payload (task #802) is not a re-import: it is one
-                // measurement id standing for two rows of spend, and taking
-                // the first silently drops the second.
                 let repeat = !seen.insert(mid.clone());
                 let holder: Option<String> = tx
                     .query_row(
@@ -715,12 +536,7 @@ impl Engine {
                 "modified": r.get::<_, String>(5)?,
                 "project": r.get::<_, Option<String>>(6)?,
                 "_rev": r.get::<_, i64>(7)?,
-                // #101: the export is the backup (D12/D37), so a standing doc
-                // must come back standing — the flag travels with the row.
                 "standing": r.get::<_, i64>(8)? != 0,
-                // #788/D180: on the same terms — a restored store must know
-                // which file each doc came from, or the first freshness check
-                // after a restore would report every imported doc as unknown.
                 "origin_path": r.get::<_, Option<String>>(9)?,
                 "origin_mtime": r.get::<_, Option<i64>>(10)?,
                 "origin_size": r.get::<_, Option<i64>>(11)?,
@@ -869,23 +685,12 @@ impl Engine {
                 Some(Entity::Task) => present.contains(entity_id.as_str()),
                 Some(Entity::Doc) => doc_ids.contains(entity_id.as_str()) || removal(Entity::Doc),
                 Some(Entity::Project) => project_ids.contains(entity_id.as_str()),
-                // D241: a note's events go where the note goes, plus the
-                // removal of one gone from this store, as for a doc.
                 Some(Entity::Note) => {
                     note_ids.contains(entity_id.as_str()) || removal(Entity::Note)
                 }
-                // D181: the `links` table IS part of the archive now, so a link
-                // event is scoped to the link this document carries, exactly
-                // like the three kinds above. It used to travel whole, which on
-                // a filtered export left the log describing edges the document
-                // had no row for.
                 Some(Entity::Link) => {
                     link_ids.contains(entity_id.as_str()) || removal(Entity::Link)
                 }
-                // A future entity kind this build does not know: pass it
-                // through rather than silently dropping history it cannot
-                // scope — the same "refuse or widen, never guess" stance as
-                // `store.import`'s own unrecognized-top-level-key tolerance.
                 None => true,
             };
             if !keep {
@@ -973,12 +778,6 @@ impl Engine {
                 "id": t.id,
                 "short_id": t.short_id,
                 "title": t.title,
-                // Verbatim, not canonicalized: export is the escape hatch out of a
-                // store the reader could not fully understand, so it must hand back
-                // what is actually in the file. Re-importing it then fails naming
-                // this value (the import gate), which is what tells the user which
-                // line to edit — a rescue that quietly rewrote it would leave them
-                // with no evidence and a store that still disagrees with itself.
                 "status": t.status_text(),
                 "priority": t.priority.map(|x| x.as_str()),
                 "project": t.project,
@@ -989,12 +788,8 @@ impl Engine {
                 "estimate": t.estimate,
                 "recurrence": t.recurrence,
                 "remind": t.remind,
-                // D139: an export is self-contained (D12, D37), so the gauge
-                // travels with the task it belongs to.
                 "budget_tokens": t.budget_tokens,
                 "depends_on": kept,
-                // D138: an export is self-contained (D12, D37), so the criteria
-                // travel with the task like its annotations do.
                 "checks": snapshot.checks,
                 "annotations": snapshot.annotations,
                 "urgency": urgency::score_at(t.priority, t.due.as_deref(), &t.created, now_ts),
@@ -1003,66 +798,31 @@ impl Engine {
                 "completed": t.completed,
                 "_rev": t.rev,
         });
-        // Three OPTIONAL keys follow, all conditional for one reason:
-        // `IMPORT_TASK_KEYS` is a closed gate, so an always-present key would
-        // make every new export a `bad_request` in an older tasqx — and the D12
-        // byte-identical round trip holds only while the §3 shape of a task
-        // that carries none of this is exactly what it always was. Each is
-        // emitted only for the tasks the fact is actually true of, which is the
-        // same rule `status_unrecognized` follows below.
 
-        // D42: emitted only when non-zero. The stored form is emitted verbatim
-        // (an i64 of seconds, like the column), not the ISO spelling `task.get`
-        // publishes: this is the restore path, and it must not gain a way to
-        // fail parsing.
         if t.tracked_seconds != 0 {
             out["tracked_seconds"] = json!(t.tracked_seconds);
         }
-        // D166: the net of the `task.adjust_tracked` corrections inside
-        // `tracked_seconds`, on the same conditional rule — absent when none.
         if t.tracked_adjustment_seconds != 0 {
             out["tracked_adjustment_seconds"] = json!(t.tracked_adjustment_seconds);
         }
-        // D42: the open interval's anchor, present only while the task is
-        // `active`, and emitted for the same reason D12 exists: an export that
-        // drops it is not self-contained. The alternative — reconstructing an
-        // anchor at import from `created` — silently bills every second since
-        // the task was created to the next `stop`, which is the same class of
-        // fabricated total this key was added to prevent.
         if let Some(anchor) = &t.active_since {
             out["active_since"] = json!(anchor);
         }
-        // Absent, not `[]`, when a task has no measurements: an always-empty
-        // key on every task would change the §3 export shape for stores that
-        // never recorded a token.
         if !snapshot.tokens.is_empty() {
             out["tokens"] = json!(snapshot.tokens);
         }
-        // D165: the pinned delivery note, present only on a task a completion
-        // pinned one on — conditional for the closed-gate reason above.
         if let Some(pin) = &t.delivered_annotation_id {
             out["delivered_annotation_id"] = json!(pin);
         }
-        // D170: by uuid, like `depends_on` here — only on a recurrence spawn.
-        // Not trimmed to `present`: it is provenance, not an edge, and
-        // `task.get` reads a predecessor the store does not hold as null.
         if let Some(from) = &snapshot.spawned_from {
             out["spawned_from"] = json!(from);
         }
-        // D236: the claim as stored, expired or not — liveness is a read-time
-        // question the importing store answers against its own clock.
         if let Some((by, until)) = &snapshot.claim {
             out["claimed_by"] = json!(by);
             out["claim_expires"] = json!(until);
         }
-        // Last, and exactly once. It only ever ADDS `status_unrecognized`, so
-        // wrapping the literal or the finished object is the same document —
-        // wrapping last is the spelling that stays correct as conditional keys
-        // are added above it.
         flag_unrecognized_status(t, out)
     }
-
-    // ---- store.import --------------------------------------------------------
 
     /// `store.import` — load an export document. Params: `tasks` (required),
     /// `projects`, `default_project`, `docs`, `dry_run`.
@@ -1079,16 +839,10 @@ impl Engine {
     /// renumbering decision runs for real, against this store, inside the
     /// same `BEGIN IMMEDIATE`; only the very last step differs.
     pub fn store_import(&self, p: &Value) -> Result<Value, ApiError> {
-        // D201: the document from a file, for one too big for the daemon's
-        // 1 MiB frame. How it is applied still comes from the params alone.
         if let Some(path) = opt_str(p, "path")? {
             return self.store_import(&import_document_from(&path, p)?);
         }
         let dry_run = opt_bool(p, "dry_run")?.unwrap_or(false);
-        // D185: default false, so a restore keeps D138's wholesale replace.
-        // True turns a KNOWN task's child tables into unions and its scalars
-        // into D3's per-field last-writer-wins, which is what makes two live
-        // stores mergeable in either direction.
         let merge = opt_bool(p, "merge")?.unwrap_or(false);
         let tasks = req_array(p, "tasks").map_err(|e| {
             ApiError::bad_request(format!(
@@ -1097,17 +851,7 @@ impl Engine {
             ))
         })?;
 
-        // D37: the projects half of the document, optional so an export written
-        // by an older tasqx — which had no such section — still imports. Its
-        // PRESENCE is load-bearing, not just its contents: a payload that
-        // declares its projects is claiming to be self-contained, and is held to
-        // it below; one that does not is a legacy document whose projects can
-        // only be inferred from the tasks. `opt_array` distinguishes the two,
-        // which `unwrap_or_default` would have flattened.
         let declared = opt_array(p, "projects")?.cloned();
-        // Read before the transaction so a malformed default is refused without
-        // taking the write lock. Validated below either way — whether a document
-        // is coherent is a property of the document, not of where it lands.
         let want_default = opt_str_nonempty(p, "default_project")?;
 
         let mut st = ImportState {
@@ -1115,16 +859,11 @@ impl Engine {
             ..ImportState::default()
         };
         let tx = self.begin_mutation()?;
-        // #1116: what the log held before, so the rows this import writes
-        // about ITSELF can be told from the ones it carried in.
         let event_count = |tx: &rusqlite::Transaction| -> Result<i64, ApiError> {
             Ok(tx.query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))?)
         };
         let events_before = event_count(&tx)?;
 
-        // Pass 0: projects, before any task, so a task's `project` can be checked
-        // against the document's own records rather than against whatever the
-        // destination happened to already hold.
         st.import_projects(&tx, declared.as_deref())?;
         st.import_docs(&tx, p)?;
         st.import_notes(&tx, p)?;
@@ -1142,49 +881,13 @@ impl Engine {
             st.imported += 1;
         }
 
-        // Pass 2: wire the edges now that every task in the payload exists.
-        // A target may live in the payload *or* already in the store (importing
-        // one filtered slice on top of another is a normal workflow); anything
-        // else is a dangling pointer and the import fails naming it. Silently
-        // inserting it — the old behaviour — produced an edge no reader could
-        // see and no `undep` could remove, which detonated the moment the target
-        // finally arrived. Same transaction, so a reject writes nothing at all.
         st.wire_edges(&tx)?;
-        // Pass 2b, D181: the graph's edges, after every task, annotation, doc
-        // and project the document carries has been written — a link spans all
-        // four kinds, and there is no FOREIGN KEY to lean on, because the
-        // endpoint columns are polymorphic. Optional, so a document written
-        // before this section existed still imports with nothing to restore.
         let link_remap = st.import_links(&tx, p)?;
-        // Pass 2c, D181: the link events the events pass held back, now that
-        // `link_remap` knows which row each payload link landed on. Same
-        // `INSERT OR IGNORE` on the event's own id, and counted the same way —
-        // only the entity_id passes through the table.
         st.replay_link_events(&tx, &link_remap)?;
 
-        // Pass 3: the default, last, because it must be checked against the
-        // projects this very transaction wrote. D21's rule — nothing silently
-        // steals the default — applies here more than anywhere else: import is
-        // the only write that can carry SOMEONE ELSE'S default in its payload,
-        // and redirecting where a bare `add` lands is the invisible-write bug
-        // D21 exists to kill. So the document's default is honoured only by a
-        // store that has none; otherwise the standing one wins. It is validated
-        // either way, so the same document is not coherent in one store and
-        // incoherent in another.
         let default_project = import_default_project(&tx, want_default)?;
-        // D191: two stores that both completed one recurring occurrence each
-        // spawned its successor; fold every pair of copies into one.
         let deduplicated = recur_dedupe::fold_duplicate_occurrences(&tx, &st.payload_task_events)?;
-        // #1116: the import's own record of itself — an `import` per task and
-        // project, a `memory.add` per doc, whatever a fold logged — which
-        // `store.export` never carries, so a restore's log is the document's
-        // `events` plus exactly this many.
         let events_logged = event_count(&tx)? - events_before - st.events_imported;
-        // D184: the whole import above ran for real, inside this one
-        // transaction; `dry_run` only decides whether it is kept. A rollback
-        // undoes every row this call wrote AND every event it inserted, so
-        // nothing survives to be listed by `event.list` or seen by another
-        // connection.
         if dry_run {
             tx.rollback()?;
         } else {
@@ -1203,74 +906,21 @@ struct ImportState {
     merge: bool,
     imported: i64,
     projects_imported: i64,
-    // Names minted by inference rather than sent as records. A write the
-    // caller did not ask for must be visible, so these are reported.
     projects_created: Vec<String>,
-    // (task_id, its validated `depends_on` ids) — typed at collection time so
-    // pass 2 cannot inherit a silently-dropped edge from a wrong-typed value.
     edges: Vec<(String, Vec<String>)>,
-    // Task ids this payload has already written, so an id repeated in one
-    // document (#180) is refused rather than applied twice and counted
-    // twice.
     written: HashSet<String>,
-    // D177: every task whose number this store was already using, and the
-    // number it took instead. Always reported, empty when nothing moved.
     renumbered: Vec<Value>,
-    // D185: one entry per task this store ALREADY held when `merge` was
-    // asked for — `(id, took, rev_target, changed)`. `took` names which
-    // side's scalars stand, and the last two carry the deferred `rev`
-    // bump: the edges only land in pass 2, so a merge that added nothing
-    // but an edge cannot know it changed anything until after that pass.
-    // Always reported (as `{id, took}`), empty when `merge` is false or
-    // the document held nothing this store had seen — `renumbered`'s rule.
     merged: Vec<MergedTask>,
-    // D190: `{name, dropped}` per project this store already held whose
-    // own non-empty description the import kept — a project carries no
-    // `modified` stamp (unlike a task, D185), so there is no later-wins
-    // call to make and the destination's own text always wins over the
-    // payload's. Always present, empty when nothing was dropped.
     project_description_conflicts: Vec<Value>,
-    // D181: payload id -> the id that row actually landed under, per node
-    // kind, filled by the passes that write those rows and read by the
-    // links pass. It holds the kinds whose stored id CAN differ from the
-    // document's — a project, because `upsert_project` keys on NAME and
-    // keeps the destination's own row when it already knows that name, and
-    // a doc, which is where #782's source-merge will land one. A kind (or
-    // an id) the table does not name resolves as itself, which is what
-    // every task and annotation does: D177 moves a task's `short_id` and
-    // never its id.
     remap: HashMap<(NodeType, String), String>,
-    // D197: on a merge, every removal either log holds is applied where it
-    // is the latest word on its row. `gone` collects the doc and
-    // annotation nodes that removal took, so pass 2b drops a payload link
-    // to one instead of refusing it as a dangling end.
     gone: HashSet<(NodeType, String)>,
     docs_declared: bool,
     docs_imported: i64,
-    // D183: every doc that landed on a row this store already held under
-    // the same `source`. Always reported, empty when nothing merged — the
-    // rule `renumbered` and `projects_created` already follow, and for
-    // their reason: an id the import dropped is a write the caller did not
-    // ask for.
     docs_merged: Vec<Value>,
     notes_imported: i64,
     notes_renumbered: Vec<Value>,
     events_imported: i64,
-    // D181: the link events, held back until pass 2b below has written the
-    // links and knows which stored row each payload link landed on — an
-    // edge this store already holds under another id keeps ITS row, and an
-    // event filed under the payload's id would then name a link nobody
-    // here has. Staged rather than run after that pass outright, because a
-    // link's ends are the tasks, docs and projects this method has not
-    // written yet, so pass 2b cannot move up here. `(id, entity_id, op,
-    // payload, ts, actor)`, the row's own columns minus the entity.
     link_events: Vec<StagedEvent>,
-    // D189: the payload's own task events, per task, and the ids of those
-    // this store did not already hold — decided HERE, by the insert that
-    // adds them, because once the union has run the store's log can no
-    // longer tell its own history from what this document just brought.
-    // A merge compares the payload's log against the store's own, which is
-    // the store's log minus the second set.
     payload_task_events: HashMap<String, Vec<field_merge::LoggedEvent>>,
     fresh_events: HashSet<String>,
     links_imported: i64,
@@ -1285,11 +935,6 @@ impl ImportState {
         if let Some(rows) = declared {
             for pv in rows {
                 let pv = import_shape("", "project", pv)?;
-                // D36/D28: a LOOKUP-strength read, not `req_str`. A store written
-                // before D23 can hold a whitespace-named project, its export says
-                // so, and refusing the name here would make that document — the
-                // escape hatch out of exactly such a store — impossible to
-                // restore. `""` is still refused.
                 let name = req_str_lookup(pv, "name").map_err(|e| {
                     ApiError::bad_request(format!(
                         "{} — each imported project requires a string `name`",
@@ -1323,20 +968,12 @@ impl ImportState {
                     &created,
                     payload_id.as_deref(),
                 )?;
-                // D190: the destination's own description, not the payload's,
-                // stood — named here rather than left for the caller to notice
-                // only by diffing, the same reason `renumbered` and `merged`
-                // are always reported.
                 if let Some(dropped) = dropped_description {
                     self.project_description_conflicts.push(json!({
                         "name": name,
                         "dropped": dropped,
                     }));
                 }
-                // D181: the one remap entry that is routinely NOT the identity
-                // — a destination that already knows this name kept its own row
-                // and its own id, so a link naming the payload's project id has
-                // to follow the row here.
                 if let Some(payload_id) = payload_id {
                     self.remap
                         .insert((NodeType::Project, payload_id), row_id.clone());
@@ -1367,30 +1004,10 @@ impl ImportState {
             merge_removals::Ledger::default()
         };
 
-        // D41 memory docs: optional, so a pre-D41 document still imports.
-        // Upsert by id via ON CONFLICT DO UPDATE — the UPDATE path fires
-        // docs_fts_au, so the search index follows (the same trigger rule the
-        // annotation upsert below learned from the review).
-        // #179: PRESENCE, not just contents — a document that declares an
-        // empty `docs` array is a legitimate "no memory docs" answer, while
-        // one that omits the key entirely never claimed to be self-contained
-        // on this axis. `opt_array` (not `unwrap_or_default`) is what lets the
-        // two be told apart, the same distinction `declared` draws for
-        // `projects` above.
         let docs_param = opt_array(p, "docs")?.cloned();
         self.docs_declared = docs_param.is_some();
-        // #800(a): a payload `docs` array naming one non-empty source twice
-        // would insert the first entry and merge the second onto it (D183),
-        // so the document imports order-dependently and `docs_imported`
-        // counts both — the same fault `memory.import` already refuses for
-        // its own `docs` array, in the same words (D174). Checked over the
-        // whole array before any doc is written.
         if let Some(rows) = &docs_param {
             let mut seen = HashSet::new();
-            // #801(a): a second set of sources ALREADY reported, so a source
-            // repeated three or more times pushes onto `twice` once instead
-            // of `twice.contains()` scanning it on every further repeat —
-            // linear in the payload instead of quadratic in its duplicates.
             let mut reported = HashSet::new();
             let mut twice: Vec<&str> = Vec::new();
             let sources = rows.iter().filter_map(|d| d.get("source")?.as_str());
@@ -1411,12 +1028,6 @@ impl ImportState {
             for dv in &rows {
                 let dv = import_shape("", "doc", dv)?;
                 import_keys("", "doc", dv, IMPORT_DOC_KEYS)?;
-                // #801(b): whether the PAYLOAD named an id, kept apart from
-                // `did` (which always holds one, minted here when it did
-                // not) — a merge below reports `dropped_id` from this, not
-                // from `did`, so a doc without an id reports `null` rather
-                // than a mint that D184's rollback then discards, which is
-                // what let a dry run and the real run disagree.
                 let payload_id = opt_str_nonempty(dv, "id")?;
                 let did = payload_id
                     .clone()
@@ -1434,8 +1045,6 @@ impl ImportState {
                     ))
                 })?;
                 let source = opt_str_nonempty(dv, "source")?;
-                // #88: the task branch's date gate, so a foreign stamp lands in
-                // canonical form for D144's sort; RFC3339 short-circuits (D12).
                 let now_ts = crate::clock::now();
                 let created =
                     import_field("doc", &did, "created", opt_when(dv, "created", now_ts))?
@@ -1443,48 +1052,13 @@ impl ImportState {
                 let modified =
                     import_field("doc", &did, "modified", opt_when(dv, "modified", now_ts))?
                         .unwrap_or_else(now);
-                // #134/#135: additive, so a legacy export (or hand-written
-                // import) carrying neither key still imports — an unscoped
-                // doc at rev 0, exactly what a fresh `memory.add` would mint.
                 let project = opt_str_nonempty(dv, "project")?;
                 let rev = opt_i64(dv, "_rev")?.unwrap_or(0);
-                // #101: additive on the same terms — an export written before
-                // the flag existed carries no `standing` key, and its docs
-                // restore as ordinary memory rather than as standing orders
-                // nobody issued.
                 let standing = opt_bool(dv, "standing")?.unwrap_or(false);
-                // #788/D180: additive again — a legacy export carries no
-                // origin, and its docs restore with none rather than with one
-                // invented for them.
                 let origin_path = opt_str_nonempty(dv, "origin_path")?;
                 let origin_mtime = opt_i64(dv, "origin_mtime")?;
                 let origin_size = opt_i64(dv, "origin_size")?;
-                // D135: `search_body` is derived, never carried by the export
-                // itself (it is not part of the exported doc shape) — always
-                // recomputed here from the imported `body`, the same way
-                // `memory.add`/`memory.import` compute it at their own write
-                // doors, so a restored store's index matches its content.
                 let search_body = crate::frontmatter::flatten(&body).into_owned();
-                // D183, before the `_rev` guard and before D174's refusal,
-                // because neither one is about this case. Two machines that
-                // each ran `tasqx memory import docs/` hold one file under one
-                // `source` (D179) and two ids, because each store minted its
-                // own — and D174 already says the source IS the doc's
-                // identity, so the arriving row is that doc, not a second
-                // holder of its source. It merges onto the stored row the way
-                // D177's task takes a free number: the id this store addresses
-                // the doc by is kept, the payload's is dropped, and the remap
-                // carries every link and event that named it onto the survivor.
-                //
-                // The `_rev` guard cannot decide which copy is newer here: the
-                // two counters were minted independently, on two stores that
-                // never saw each other's writes, so a payload at `_rev` 99 says
-                // nothing about a stored row at 3. `modified` is the one field
-                // that means the same thing on both machines, so the later edit
-                // carries the text — and a tie keeps the store's copy, which is
-                // what makes importing the same document twice a no-op.
-                // D197: a doc whose removal is the latest word on it, in
-                // either log, is not written back.
                 if self.merge
                     && doc_removals
                         .removal(&merge_removals::doc_keys(&did, source.as_deref()))
@@ -1497,8 +1071,6 @@ impl ImportState {
                     match source.as_deref().filter(|s| !s.is_empty()) {
                         Some(s) => tx
                             .query_row(
-                                // `source <> ''` restates the D174 index's
-                                // predicate so the planner can use it.
                                 "SELECT id, modified, project FROM docs \
                                  WHERE source = ?1 AND source <> ''",
                                 params![s],
@@ -1510,16 +1082,9 @@ impl ImportState {
                 if let Some((kept_id, held_modified, held_project)) =
                     held.filter(|(id, _, _)| *id != did)
                 {
-                    // D257: a source is one file's identity only inside one
-                    // project. Pre-D203 keys were bare (`README.md`), so two
-                    // projects' files share one; folding them would overwrite
-                    // the stored body and project with the other file's.
                     if let (Some(a), Some(b)) = (&held_project, &project) {
                         if a != b {
                             let s = source.as_deref().unwrap_or_default();
-                            // D203 keys lead with the checkout directory, not
-                            // the project, so the remedy is the key the stored
-                            // doc's own file gets, when this machine has it.
                             let origin: Option<String> = tx
                                 .query_row(
                                     "SELECT origin_path FROM docs WHERE id = ?1",
@@ -1528,26 +1093,22 @@ impl ImportState {
                                 )
                                 .optional()?
                                 .flatten();
-                            let remedy = match origin
-                                .as_deref()
-                                .map(std::path::Path::new)
-                                // Outside a git work tree the key depends on
-                                // this process's cwd, as in `rekey_target`.
-                                .filter(|p| {
+                            let remedy =
+                                match origin.as_deref().map(std::path::Path::new).filter(|p| {
                                     std::fs::canonicalize(p).is_ok_and(|c| {
                                         crate::memory_doc::git_toplevel(&c).is_some()
                                     })
                                 }) {
-                                Some(p) => format!(
-                                    "`tasqx memory update {kept_id} --source {}`",
-                                    crate::memory_doc::import_source(p)
-                                ),
-                                None => format!(
-                                    "run `tasqx memory refresh` on the machine that holds \
+                                    Some(p) => format!(
+                                        "`tasqx memory update {kept_id} --source {}`",
+                                        crate::memory_doc::import_source(p)
+                                    ),
+                                    None => format!(
+                                        "run `tasqx memory refresh` on the machine that holds \
                                      the file (it re-keys it), or `tasqx memory update \
                                      {kept_id} --source <checkout dir>/{s}`"
-                                ),
-                            };
+                                    ),
+                                };
                             return Err(ApiError::conflict(format!(
                                 "store.import: source {s:?} is held by doc {kept_id} (project \
                                  {a}) and carried by doc {did} (project {b}) — two different \
@@ -1556,13 +1117,6 @@ impl ImportState {
                             )));
                         }
                     }
-                    // #800(b): the lookup above matched on `source`, not on
-                    // `did` — so `did` can itself already be a LIVE doc here,
-                    // under some other source, the destination's own second
-                    // identity for a different file. Merging it onto
-                    // `kept_id` would fold two files into one row and drop
-                    // whichever text lost the race, so this is refused
-                    // before anything moves.
                     let did_is_live: bool = tx
                         .query_row("SELECT 1 FROM docs WHERE id = ?1", params![did], |_| Ok(()))
                         .optional()?
@@ -1577,11 +1131,6 @@ impl ImportState {
                         )));
                     }
                     let took = if parse_ts(&modified) > parse_ts(&held_modified) {
-                        // D143's rule for a text-changing write: the KEPT row's
-                        // own counter, one past where it stands, never the
-                        // payload's. `origin_*` is left alone — D180 says it
-                        // describes one machine's read of one file, and this
-                        // row was read on the other machine.
                         tx.execute(
                             "UPDATE docs SET title = ?2, body = ?3, search_body = ?4, \
                              project = ?5, standing = ?6, modified = ?7, rev = rev + 1 \
@@ -1606,9 +1155,6 @@ impl ImportState {
                         "dropped_id": payload_id,
                         "took": took,
                     }));
-                    // D181's seam, used for the first time: the payload's id is
-                    // not a row here, so a link or an event naming it has to be
-                    // re-pointed at the doc that kept the source.
                     self.remap
                         .insert((NodeType::Memory, did.clone()), kept_id.clone());
                     insert_event(
@@ -1621,9 +1167,6 @@ impl ImportState {
                     self.docs_imported += 1;
                     continue;
                 }
-                // #84: the doc counterpart of the #177 guard above. An older
-                // payload would rewind the doc's body and rev, reopening D143's
-                // stale-`expected_rev` clobber; same or higher rev still passes (D12).
                 let stored: Option<(i64, String)> = tx
                     .query_row(
                         "SELECT rev, modified FROM docs WHERE id = ?1",
@@ -1632,11 +1175,6 @@ impl ImportState {
                     )
                     .optional()?;
                 if let Some((_, held_modified)) = stored.as_ref().filter(|_| self.merge) {
-                    // D243: on a merge the two `_rev`s were minted on stores
-                    // that never saw each other's writes, so neither the guard
-                    // nor the plain upsert below may decide; D183's rule does —
-                    // the later `modified` carries the text onto the row's own
-                    // counter (D143), and a tie or an older payload writes nothing.
                     if parse_ts(&modified) > parse_ts(held_modified) {
                         tx.execute(
                             "UPDATE docs SET title = ?2, body = ?3, search_body = ?4, \
@@ -1684,9 +1222,6 @@ impl ImportState {
                         ],
                     )?;
                 }
-                // D181: the identity today — the upsert keys on the doc's own
-                // id — and stated through the table anyway, so #782's
-                // source-merge has one place to say otherwise.
                 self.remap
                     .insert((NodeType::Memory, did.clone()), did.clone());
                 insert_event(
@@ -1703,9 +1238,6 @@ impl ImportState {
     }
 
     fn import_notes(&mut self, tx: &rusqlite::Transaction, p: &Value) -> Result<(), ApiError> {
-        // D241: notes, optional so a document written before them still
-        // imports. On a merge, a removal in either log that is the latest word
-        // on a note deletes it here and keeps it from being written back.
         let note_removals = if self.merge {
             let log = union_log(
                 Engine::stored_entity_events(tx, Entity::Note)?,
@@ -1725,15 +1257,6 @@ impl ImportState {
     }
 
     fn import_events(&mut self, tx: &rusqlite::Transaction, p: &Value) -> Result<(), ApiError> {
-        // #176: the event log half of a restore, optional so a document
-        // written before it existed still imports. Faithfully replays the
-        // ORIGINAL rows — their own id, op and timestamp — which is what lets
-        // a restored store answer `chart heatmap`/`chart throughput` the way
-        // the original did instead of starting its history from today.
-        // `INSERT OR IGNORE` keyed on the original `id`: re-importing a
-        // document already replayed here is a no-op, the same rule every
-        // other section in this method follows, and it is also what keeps
-        // two stores that both replay one shared history from duplicating it.
         if let Some(rows) = opt_array(p, "events")?.cloned() {
             for ev in &rows {
                 let ev = import_shape("", "event", ev)?;
@@ -1772,11 +1295,6 @@ impl ImportState {
                         .push((eid, entity_id, op, payload.to_string(), ts, actor));
                     continue;
                 }
-                // D183: a doc event naming an id this import merged away lands
-                // under the doc that kept the source, the way a link event
-                // passes through `link_remap` below. Nothing is staged for it:
-                // the docs pass runs ABOVE this one, so the table already knows
-                // where every doc in this document landed.
                 let entity_id = match entity {
                     Entity::Doc => self
                         .remap
@@ -1803,8 +1321,6 @@ impl ImportState {
                     if n > 0 {
                         self.fresh_events.insert(eid.clone());
                     }
-                    // D189: an `import` is bookkeeping `store.export` never
-                    // carries, so a merge reads neither side's.
                     if op == "import" {
                         continue;
                     }
@@ -1828,9 +1344,6 @@ impl ImportState {
         tv: &Value,
         declared: Option<&[Value]>,
     ) -> Result<(String, i64), ApiError> {
-        // Shape first, fields second: a non-object entry used to be
-        // diagnosed by `req_str` as "missing required field: id", sending
-        // the reader to hunt for a key in a value that cannot hold one.
         let tv = import_shape("", "task", tv)?;
         let id = req_str(tv, "id").map_err(|e| {
             ApiError::bad_request(format!(
@@ -1839,21 +1352,7 @@ impl ImportState {
             ))
         })?;
         let id = id.as_str();
-        // After `id`, so the error can name the task the caller must edit —
-        // one bad field in a thousand-line export is useless without it.
         import_keys(&format!("task {id}, "), "task", tv, IMPORT_TASK_KEYS)?;
-        // #180: a repeated primary `id` in one payload is the same fault
-        // the short_id check above refuses one field over — two entries
-        // claim to be the same task, and the upsert's `ON CONFLICT(id) DO
-        // UPDATE` would otherwise apply both and silently keep only the
-        // LAST, while `imported` still counted every entry it read rather
-        // than every row it actually wrote. Checked here, before any of
-        // this task's other fields are parsed, so a document with this
-        // fault is refused without the wasted work of validating an entry
-        // that could never be written anyway. `written` is a set, not a
-        // scan of `edges`, so a 10k-task import pays one hash insert per
-        // task rather than 10k² comparisons for a check that almost never
-        // fires.
         if !self.written.insert(id.to_string()) {
             return Err(ApiError::conflict(format!(
                 "store.import: task {id} appears more than once in this document's `tasks` \
@@ -1862,15 +1361,6 @@ impl ImportState {
             )));
         }
         let short_id = import_field("task", id, "short_id", req_i64(tv, "short_id"))?;
-        // D17's rule where the value ENTERS: `short_id` is untrusted i64 and
-        // the mint floor is `short_id + 1`, which panicked in debug and
-        // wrapped in release at `i64::MAX` — leaving a floor of `i64::MIN`, so
-        // the next `add` re-minted a live short_id and broke D4. The counter
-        // starts at 1 and only advances, so anything outside 1..i64::MAX is a
-        // value no minter could have produced. The floor itself is raised
-        // once, above the whole payload, before the loop (D177); this is the
-        // range check that makes that addition safe, kept HERE because only
-        // here can the error name the task the caller must edit.
         if short_id < 1 || short_id.checked_add(1).is_none() {
             return Err(ApiError::bad_request(format!(
                 "store.import: task {id} has short_id {short_id} — expected an integer \
@@ -1878,16 +1368,7 @@ impl ImportState {
                 i64::MAX - 1
             )));
         }
-        // D35 + D16: `task.add` refuses an empty title through `req_str`, so
-        // import does too. `title: ""` used to store a titleless task that
-        // `add` cannot create and every listing renders as a blank row.
         let title = import_field("task", id, "title", req_str(tv, "title"))?;
-        // Validated, not carried verbatim: an unrecognized status used to be
-        // written to the row as-is and then laundered back to `pending` by
-        // `map_task_row`, so a `done` task with a mis-cased status resurfaced
-        // as open work while still carrying `completed`. Reject like D12 does
-        // for a bad reference, and store the canonical spelling so the reader
-        // never has to guess.
         let raw_status = import_field("task", id, "status", opt_str_nonempty(tv, "status"))?
             .unwrap_or_else(|| "pending".to_string());
         let raw_status = raw_status.as_str();
@@ -1909,31 +1390,7 @@ impl ImportState {
             })?),
             None => None,
         };
-        // D35: D18's rule on the import path — `project: ""` used to become
-        // NULL, the ghost-bucket state D18 exists to prevent.
         let project = import_field("task", id, "project", opt_str_nonempty(tv, "project"))?;
-        // D37 / N3b: D23 closed this for `task.add` and `task.modify` — "an
-        // unknown --project exits 4 naming it, because a typo lost the task
-        // silently" — and left import open, so a payload could mint a task in
-        // a bucket no project surface has ever heard of. What "closed" means
-        // depends on what the document claimed:
-        //
-        //   * It declared its projects → it is authoritative, and naming a
-        //     project it did not define is an incoherent document. Refuse,
-        //     naming the task and the value, exactly as D23 does at the other
-        //     two doors. This is the only way a typo in a hand-edited export
-        //     is ever caught.
-        //   * It declared none (an older tasqx) → there is nothing to be
-        //     incoherent WITH, and refusing would make every legacy export
-        //     unrestorable. Infer the row instead, so the store still ends up
-        //     coherent — the name the import accepted is a name `add`
-        //     accepts — and report the mint, because a record the caller did
-        //     not send is not something to write silently.
-        //
-        // Existence only, never archived state: an export legitimately holds
-        // done work in a retired project (D22 puts a project out of rotation
-        // for NEW work), and refusing to restore history is not what that
-        // rule says.
         if let Some(name) = &project {
             let exists: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM projects WHERE name = ?1)",
@@ -1959,23 +1416,10 @@ impl ImportState {
                 self.projects_created.push(name.clone());
             }
         }
-        // The same gate the CLI, the JSON API and MCP pass, called on the
-        // import payload itself rather than restated here: these four fields
-        // used to be read raw into the INSERT, so `due whenever` entered a
-        // store no reader downstream can compare, sort or render. Prefixing
-        // the validator's own message is all the import layer adds — one
-        // failing task out of a thousand-line export is useless without its
-        // id and column.
         let now_ts = crate::clock::now();
         let due = import_field("task", id, "due", opt_when(tv, "due", now_ts))?;
         let scheduled = import_field("task", id, "scheduled", opt_when(tv, "scheduled", now_ts))?;
         let wait = import_field("task", id, "wait", opt_when(tv, "wait", now_ts))?;
-        // The EXTRACTION is wrapped as well as the parse. These three read
-        // their value outside `import_field`, so `estimate:""` was refused
-        // by a message that never said which of a thousand exported tasks
-        // held it, while `estimate:"3 fortnights"` — the same field, one
-        // error path over — named it. Both doors now go through the wrapper
-        // that exists for exactly this reason.
         let estimate = match import_field("task", id, "estimate", opt_str_nonempty(tv, "estimate"))?
         {
             Some(s) => Some(import_field(
@@ -1986,16 +1430,6 @@ impl ImportState {
             )?),
             None => None,
         };
-        // The last two fields D28 skipped, now through the SAME two parsers
-        // `task.add` and `task.modify` already call — parse-then-normalize,
-        // not a second spelling of the rule. Carried verbatim, these let a
-        // payload write `remind:"sometime"` that `add` rejects, and then
-        // re-export it to every downstream store (D16); unparseable, neither
-        // field ever schedules, so the user is simply never reminded and
-        // nothing says why. "Re-normalizing perturbs the round trip" was a
-        // code comment, never a decision: normalization runs the same
-        // functions that WROTE the stored form, so it is idempotent on
-        // anything an export produced (D12 stays byte-identical).
         let recurrence =
             match import_field("task", id, "recurrence", opt_str_nonempty(tv, "recurrence"))? {
                 Some(s) => Some(
@@ -2004,11 +1438,6 @@ impl ImportState {
                 ),
                 None => None,
             };
-        // `parse_remind` validates the SHAPE without collapsing it: an
-        // offset stays the symbolic `-1h` that re-anchors when `due` moves,
-        // and only the absolute branch resolves — exactly as on `add`.
-        // D139. Absent on a legacy export, which is NULL — no threshold,
-        // which is the same thing the store said before the column existed.
         let budget_tokens =
             match import_field("task", id, "budget_tokens", opt_i64(tv, "budget_tokens"))? {
                 Some(n) if n < 0 => {
@@ -2018,8 +1447,6 @@ impl ImportState {
                 }
                 other => other,
             };
-        // D165. Absent is NULL: no pin, and the card falls back to the
-        // newest note, exactly as on a task completed before the pin.
         let delivered_annotation_id = import_field(
             "task",
             id,
@@ -2032,7 +1459,6 @@ impl ImportState {
             "spawned_from",
             opt_str_nonempty(tv, "spawned_from"),
         )?;
-        // D236: a claim is a pair, so half of one is refused.
         let claimed_by =
             import_field("task", id, "claimed_by", opt_str_nonempty(tv, "claimed_by"))?;
         let claim_expires = import_field(
@@ -2054,23 +1480,12 @@ impl ImportState {
             ),
             None => None,
         };
-        // Through the SAME gate as due/scheduled/wait above, not a second
-        // spelling of it. B2 closed those four and left these three, so
-        // `"created":"not-a-date"` still imported with rc=0 and came back out
-        // of the next export verbatim — and `created` feeds `urgency::score`
-        // three lines down, so the garbage silently flattened the ranking
-        // every list is sorted by. The store writes all six as RFC3339, which
-        // `parse_when` short-circuits on, so D12's byte-identical round trip
-        // is untouched.
         let created = import_field("task", id, "created", opt_when(tv, "created", now_ts))?
             .unwrap_or_else(now);
         let modified = import_field("task", id, "modified", opt_when(tv, "modified", now_ts))?
             .unwrap_or_else(now);
         let completed = import_field("task", id, "completed", opt_when(tv, "completed", now_ts))?;
         let rev = import_field("task", id, "_rev", opt_i64(tv, "_rev"))?.unwrap_or(1);
-        // Stays `Option` all the way to the bind: absent is not zero. A
-        // negative total is refused rather than stored, because it would
-        // make `report.summary`'s `tracked_total` subtract time.
         let tracked_seconds = import_field(
             "task",
             id,
@@ -2082,15 +1497,12 @@ impl ImportState {
                 other => Ok(other),
             }),
         )?;
-        // D166: signed, since a correction goes either way.
         let tracked_adjustment_seconds = import_field(
             "task",
             id,
             "tracked_adjustment_seconds",
             opt_i64(tv, "tracked_adjustment_seconds"),
         )?;
-        // Through the same date gate as created/modified/completed, so a
-        // malformed anchor is named rather than stored.
         let active_since = import_field(
             "task",
             id,
@@ -2104,29 +1516,6 @@ impl ImportState {
             now_ts,
         );
 
-        // D4/D177: `short_id` is the handle the whole CLI addresses a task
-        // by, and the column is NOT NULL UNIQUE — so a payload carrying a
-        // number some OTHER task in this store already holds cannot be
-        // written under it. The upsert keys on `id`, which never noticed, and
-        // the raw UNIQUE violation came back through `From<rusqlite::Error>`
-        // as `internal` / exit 1: the code §4 reserves for "internal bug;
-        // safe to retry-report", with a message naming neither task. It was
-        // then a `conflict` whose only remedy was a store nobody had —
-        // merging two machines' stores, or restoring a filtered export on
-        // top of live work, is the normal case, not a user error.
-        //
-        // So the arriving task keeps its id and takes a fresh number
-        // instead, and the move is reported. Nothing keys on `short_id`:
-        // dependencies, annotations, checks, links and events all key on the
-        // id, so the only thing a move costs is what a human wrote down.
-        //
-        // A task this store ALREADY holds does not go through any of it: it
-        // keeps the number it is addressed by HERE, whatever the document
-        // says. That is the rule that makes importing one document twice a
-        // no-op rather than a walk up the counter, and it is why the stored
-        // number is read FIRST — with the row already present, the owner
-        // query below would only ever find the payload's number held by some
-        // third task, which is no collision at all.
         let stored_short_id: Option<i64> = tx
             .query_row(
                 "SELECT short_id FROM tasks WHERE id = ?1",
@@ -2136,9 +1525,6 @@ impl ImportState {
             .optional()?;
         let short_id = match stored_short_id {
             Some(stored) => stored,
-            // `.optional()`: no row is the normal case, and `query_row`
-            // would otherwise raise `QueryReturnedNoRows`. The id is new
-            // here, so any owner of the number is a DIFFERENT task.
             None => {
                 let owner: Option<String> = tx
                     .query_row(
@@ -2149,14 +1535,6 @@ impl ImportState {
                     .optional()?;
                 match owner {
                     None => short_id,
-                    // Whoever holds the number here — a task that was
-                    // already in this store, or one an earlier row of this
-                    // payload just wrote — the arriving task is new and the
-                    // number is taken, so it moves. The OTHER fault, a
-                    // document that hands one number to two tasks, was
-                    // settled over the whole payload before this loop
-                    // started (#796); by here there is nothing left to tell
-                    // apart.
                     Some(_) => {
                         let minted = alloc_short_id(tx)?;
                         self.renumbered.push(json!({
@@ -2170,27 +1548,6 @@ impl ImportState {
             }
         };
 
-        // #177: a task ALREADY in this store, at a HIGHER `_rev` than the
-        // payload's, means the payload is a stale copy of this very task —
-        // annotations, tags and dependency edges added since the export
-        // was taken are about to be replaced wholesale by the
-        // DELETE+reinsert every child table below uses, and the caller
-        // finds out only by noticing they are gone afterwards. `_rev` is
-        // exported on every task for exactly this comparison (D13's
-        // `expected_rev` guard already trusts it as one) and nothing here
-        // ever consulted it. Refused by name, the same shape the short_id
-        // collision just above already gets; a payload at or ahead of the
-        // stored rev still passes, which is what keeps re-importing a
-        // store's own export (D12's round trip) a no-op rather than a
-        // refusal.
-        //
-        // D185: `merge` skips it outright for this task, and `modified`
-        // decides instead. The two counters were minted independently, on
-        // stores that never saw each other's writes, so a payload at a
-        // lower `_rev` is not a stale copy of this task but a different
-        // count of a different history — D183's reasoning for a doc's
-        // `rev`, one table over — and nothing is discarded either way,
-        // because every child table below is a union on a merge.
         let stored: Option<(i64, String)> = tx
             .query_row(
                 "SELECT rev, modified FROM tasks WHERE id = ?1",
@@ -2199,12 +1556,6 @@ impl ImportState {
             )
             .optional()?;
         let merging = self.merge && stored.is_some();
-        // D185's task-level comparison: `modified` is the one stamp both
-        // machines mean the same thing by. A tie keeps the store's copy.
-        // D189 narrowed it to a fallback — the scalars follow each field
-        // group's own latest event below, and this decides only a group
-        // neither log touched, a copy with no log at all, and (D185) a
-        // note both stores hold under one id.
         let take_payload = match &stored {
             Some((_, held)) => parse_ts(&modified) > parse_ts(held),
             None => true,
@@ -2222,37 +1573,6 @@ impl ImportState {
             }
         }
 
-        // Upsert by id.
-        // Both timing columns are driven by the payload's STATUS, not
-        // written blindly:
-        //
-        // `active_since` — an open interval belongs to an `active` task and
-        // to no other. Importing a terminal status over a running task used
-        // to leave the live anchor in place (the SET list omitted the
-        // column), producing a `done` task with an open interval: a state no
-        // sequence of API calls can reach, that `task.reopen` does not
-        // clear, that `task.stop` refuses to touch, and that the active
-        // sweep never sees because it selects `WHERE status='active'`.
-        // COALESCE prefers the payload's anchor, falls back to the one
-        // already stored (so re-importing a store's own export while a timer
-        // runs is a no-op), and only then to now.
-        //
-        // `tracked_seconds` — COALESCE, never a plain bind: a legacy export
-        // has no such key, and reading absent as zero would wipe the live
-        // total on every merge-import.
-        //
-        // `tracked_adjustment_seconds` travels with the total it is part
-        // of: absent beside a present `tracked_seconds` means the payload's
-        // total carries no correction (0); absent beside an absent total
-        // keeps what the store holds, as the total itself does.
-        //
-        // D185: on a merge the row already exists and the scalars follow
-        // the later `modified`, so this statement runs only when the
-        // PAYLOAD is that side; when the store is, nothing here is
-        // touched at all and only the child unions below happen. The
-        // `rev` it writes is `max(stored, payload) + 1` — one past
-        // whichever counter was higher, so neither store's own
-        // `expected_rev` guard (D13) reads the merge as a rewind.
         let rev_target = match stored_rev.filter(|_| merging) {
             Some(held) => held.max(rev).saturating_add(1),
             None => rev,
@@ -2262,11 +1582,6 @@ impl ImportState {
         } else {
             0
         };
-        // D189: what the upsert below writes. Outside a merge, and for a
-        // task new to this store, that is the payload's row, as it always
-        // was. On a merge each field group is taken from the side whose
-        // latest event touched it, and the tracked pair is counted from
-        // the union of both logs plus the larger unexplained residual.
         let mut w = field_merge::Scalars(HashMap::from([
             ("title", json!(title)),
             ("status", json!(status)),
@@ -2302,11 +1617,6 @@ impl ImportState {
                 .get(id)
                 .map(Vec::as_slice)
                 .unwrap_or_default();
-            // Only two logs that both hold the task's `add` are its
-            // history. A legacy export, a hand-written document, or a
-            // store the task reached through one (whose log is a lone
-            // `import`) has nothing to read a field's last writer from,
-            // so D185's whole-row rule stands.
             let per_field = field_merge::both_hold_the_add(&store_events, payload_events);
             let fallback = if take_payload {
                 field_merge::Side::Payload
@@ -2347,9 +1657,6 @@ impl ImportState {
                 tracked_adjustment_seconds.unwrap_or(0),
             );
             let (tracked_to, adjustment_to) = if per_field {
-                // The timer each copy, and the merged row, keeps running:
-                // an interval nobody closed is not banked when it is
-                // that timer.
                 let running = |row: &field_merge::Scalars| {
                     (row.get("status") == "active")
                         .then(|| row.text("active_since"))
@@ -2368,8 +1675,6 @@ impl ImportState {
                     },
                 )
             } else if take_payload {
-                // The upsert's own COALESCE rule, spelled out so the
-                // report can say what moved.
                 (
                     tracked_seconds.unwrap_or(held.tracked),
                     tracked_adjustment_seconds.unwrap_or(if tracked_seconds.is_none() {
@@ -2382,9 +1687,6 @@ impl ImportState {
                 (held.tracked, held.adjustment)
             };
             if per_field {
-                // `modified` is merged too — the later of the two — so
-                // both directions leave the same stamp; a copy already
-                // holding it and every merged value writes nothing.
                 let later_stamp = parse_ts(&modified) > parse_ts(&held.modified);
                 write = chosen != held.scalars
                     || tracked_to != held.tracked
@@ -2403,8 +1705,6 @@ impl ImportState {
                     w_modified = held.modified;
                 }
             }
-            // Which copy supplied the fields that differed: both is
-            // `mixed`, and nothing differing names D185's side.
             let took = match (from_payload.is_empty(), from_store.is_empty()) {
                 (false, true) => "payload",
                 (true, false) => "store",
@@ -2471,9 +1771,6 @@ impl ImportState {
             )?;
         }
 
-        // D197: the child rows whose removal is the latest word on them
-        // in the union of both logs — the events pass above already wrote
-        // the payload's half into this store's.
         let removals = match merging {
             true => Some(merge_removals::task_ledger(&Engine::stored_task_events(
                 tx,
@@ -2488,8 +1785,6 @@ impl ImportState {
                 .is_some_and(|l| l.removal(&[key]).is_some())
         };
 
-        // Replace tags — or union them, on a merge: a tag set is D3's
-        // "already commutes" case, so both sides' labels stand.
         if !merging {
             tx.execute("DELETE FROM task_tags WHERE task_id = ?1", params![id])?;
         }
@@ -2509,12 +1804,6 @@ impl ImportState {
         let refs_updated = super::git::import_refs(tx, id, tv, merging, now_ts)?;
         Engine::import_token_measurements(tx, id, tv, merging)?;
 
-        // Edges are deferred to pass 2: a payload may list a target *after*
-        // its dependent, and the FOREIGN KEY would reject it here. A merge
-        // keeps the destination's own edges and lets the payload's join
-        // them, the way its tags do — pass 2's `INSERT OR IGNORE` already
-        // makes the union idempotent, and the cycle and self-dependency
-        // guards there run on the union rather than on the payload alone.
         if !merging {
             tx.execute("DELETE FROM dependencies WHERE task_id = ?1", params![id])?;
         }
@@ -2527,12 +1816,6 @@ impl ImportState {
             None => false,
         };
         if let Some((took, from_payload, from_store, tracked_delta)) = outcome {
-            // An upsert reports a row affected even when it rewrote the
-            // same bytes, so "did this merge add anything" is counted from
-            // the child rows themselves — plus the one change a count
-            // cannot see, a check both stores held taking the payload's
-            // state on its own `modified`. Pass 2 finishes the answer with
-            // the edges it inserts.
             let changed = write
                 || checks_updated
                 || refs_updated
@@ -2567,21 +1850,11 @@ impl ImportState {
                          payload nor in the store (export the dependency too, or drop the edge)"
                     )));
                 }
-                // Import is not a back door around the graph invariants that
-                // `dependency.add` enforces. Without these two guards a payload
-                // could mint a task blocked by itself, or a mutual cycle that
-                // silently empties the working set — states the API itself calls
-                // a conflict, and which re-export verbatim so the corruption
-                // outlives the store that created it. The FOREIGN KEY above
-                // constrains existence, not acyclicity.
                 if d == id {
                     return Err(ApiError::conflict(format!(
                         "store.import: task {id} depends on itself — a task cannot depend on itself"
                     )));
                 }
-                // Same DFS `dependency.add` uses, on the transaction's own
-                // write-locked snapshot: if the target already reaches the
-                // dependent, this edge closes a cycle.
                 if reaches(tx, d, id)? {
                     return Err(ApiError::conflict(format!(
                         "store.import: dependency would create a cycle: \
@@ -2592,9 +1865,6 @@ impl ImportState {
                     "INSERT OR IGNORE INTO dependencies (task_id, depends_on_id) VALUES (?1,?2)",
                     params![id, d],
                 )?;
-                // D185: an edge the destination did not have is the one change
-                // a merge can make after the task loop already asked itself
-                // whether anything changed.
                 if inserted > 0 {
                     if let Some(e) = self.merged.iter_mut().find(|m| &m.id == id) {
                         e.changed = true;
@@ -2602,12 +1872,6 @@ impl ImportState {
                 }
             }
         }
-        // D185: the deferred half of the `rev` bump. A merge that moved a
-        // scalar already wrote `max(stored, payload) + 1` in the upsert above;
-        // one that moved none did not write to `tasks` at all, so the counter
-        // moves here — and only when the union actually brought something in,
-        // which is what keeps merging one document twice a no-op rather than
-        // a walk up the counter.
         for m in &self.merged {
             if !m.written && m.changed {
                 tx.execute(
@@ -2624,22 +1888,8 @@ impl ImportState {
         tx: &rusqlite::Transaction,
         p: &Value,
     ) -> Result<HashMap<String, String>, ApiError> {
-        // D181: payload link id -> the stored row that edge actually landed on.
-        // Its own table rather than an entry in `remap`, because a link is not
-        // a [`NodeType`] — nothing links TO a link — and only the staged link
-        // events below read it.
         let mut link_remap: HashMap<String, String> = HashMap::new();
-        // Link ids this payload has already written, so an id repeated in one
-        // document (#180's rule for `tasks`, at this door too) is refused
-        // rather than applied twice by the upsert below — which keeps only the
-        // LAST while `links_imported` counts both. Only the PAYLOAD's own
-        // repeats: an id already in the STORE is a re-import, which the upsert
-        // answers as the no-op every other section here answers it as.
         let mut seen_links: HashSet<String> = HashSet::new();
-        // D197: the links whose removal is the latest word on them, over this
-        // store's link events and the payload's staged ones, their memory
-        // ends already on the rows the docs pass kept. The stored ones go
-        // first, so the twin lookup below never lands on a row about to go.
         let link_removals = if self.merge {
             let staged = self
                 .link_events
@@ -2667,18 +1917,12 @@ impl ImportState {
             merge_removals::Ledger::default()
         };
         if let Some(rows) = opt_array(p, "links")?.cloned() {
-            // #88's date gate for `created_at` below, on one instant for the
-            // whole pass, as the task and doc passes read theirs.
             let now_ts = crate::clock::now();
             for lv in &rows {
                 let lv = import_shape("", "link", lv)?;
                 import_keys("", "link", lv, IMPORT_LINK_KEYS)?;
                 let lid = opt_str_nonempty(lv, "id")?
                     .unwrap_or_else(|| crate::clock::uuid_v7().to_string());
-                // Checked before this link's other fields are parsed, the order
-                // the `tasks` pass checks its own duplicate in, and for its
-                // reason: a document with this fault can never be restored
-                // anywhere, so validating the rest of the entry is wasted work.
                 if !seen_links.insert(lid.clone()) {
                     return Err(ApiError::conflict(format!(
                         "store.import: link {lid} appears more than once in this document's \
@@ -2687,9 +1931,6 @@ impl ImportState {
                     )));
                 }
                 let (from_ref, to_ref) = (req_str(lv, "from")?, req_str(lv, "to")?);
-                // D197: an end a removal took on this merge — a doc, or an
-                // annotation now a tombstone — takes the link with it, as
-                // `memory.remove` cascades a doc's links.
                 if self.merge
                     && [&from_ref, &to_ref]
                         .iter()
@@ -2699,21 +1940,12 @@ impl ImportState {
                 }
                 let from = import_link_end(tx, &lid, "from", &from_ref, &self.remap)?;
                 let to = import_link_end(tx, &lid, "to", &to_ref, &self.remap)?;
-                // `link_add`'s invariant, restated here because import is not a
-                // back door around it: an edge from a node to itself carries no
-                // information and every traversal would have to special-case
-                // it. Checked on the RESOLVED ends, so a payload naming one
-                // node by two ids the remap folds together is caught too.
                 if from == to {
                     return Err(ApiError::bad_request(format!(
                         "store.import: link {lid}: a node cannot link to itself ({})",
                         node_id(&from)
                     )));
                 }
-                // The closed vocabulary `link.add` enforces, on the same terms
-                // every other import gate applies one (D16): carrying an
-                // unknown relation verbatim would let one bad payload
-                // re-export the corruption to every downstream store.
                 let relation = req_str(lv, "relation")?;
                 if !LINK_RELATIONS.contains(&relation.as_str()) {
                     return Err(ApiError::bad_request(format!(
@@ -2721,9 +1953,6 @@ impl ImportState {
                         LINK_RELATIONS.join(", ")
                     )));
                 }
-                // `link.add`'s rule, restated at this door and for its reason:
-                // the caller's own JSON, stored verbatim, and a non-object
-                // refused rather than wrapped.
                 let metadata = match lv.get("metadata") {
                     None | Some(Value::Null) => None,
                     Some(v) if v.is_object() => Some(v.to_string()),
@@ -2735,11 +1964,6 @@ impl ImportState {
                         )))
                     }
                 };
-                // The date gate every other imported stamp passes (#88): a
-                // `created_at` no reader can parse used to be written to the
-                // column verbatim, so `link.list` handed it straight back as
-                // garbage. `now()` only when the key is absent, which is what
-                // lets a hand-written link omit it.
                 let created = import_field(
                     "link",
                     &lid,
@@ -2760,13 +1984,6 @@ impl ImportState {
                     continue;
                 }
 
-                // The table's OTHER uniqueness — (from, to, relation) — which
-                // an `ON CONFLICT(id)` upsert cannot see: a payload stating an
-                // edge this store already holds under a different id is
-                // stating something already true, so the stored row stands and
-                // the import counts it rather than raising the raw constraint
-                // violation as `internal`. Idempotence for the same reason
-                // `link.add` answers `created: false` instead of erroring.
                 let twin: Option<String> = tx
                     .query_row(
                         "SELECT id FROM links WHERE from_type = ?1 AND from_id = ?2 \
@@ -2776,21 +1993,10 @@ impl ImportState {
                     )
                     .optional()?;
                 if let Some(other) = twin.filter(|other| *other != lid) {
-                    // The one link remap that is not the identity, and the
-                    // reason the table exists: the payload's link EVENTS name
-                    // the payload's id, and the row this import kept is the
-                    // store's. Filed under the payload's id they would describe
-                    // a link nobody here holds, so `event.list` on the kept row
-                    // answered nothing about what the import brought.
                     link_remap.insert(lid, other);
                     self.links_imported += 1;
                     continue;
                 }
-                // ON CONFLICT DO UPDATE, never INSERT OR REPLACE: the rule the
-                // annotations upsert above states in full. Nothing writes
-                // `created_by` here, so re-importing a row leaves whatever the
-                // store holds and a new one takes the column's `'user'`
-                // default — the value `link.add` is the only writer of.
                 tx.execute(
                     "INSERT INTO links \
                      (id, from_type, from_id, to_type, to_id, relation, metadata, created) \
@@ -2824,10 +2030,6 @@ impl ImportState {
     ) -> Result<(), ApiError> {
         for (eid, entity_id, op, payload, ts, actor) in std::mem::take(&mut self.link_events) {
             let entity_id = link_remap.get(&entity_id).unwrap_or(&entity_id);
-            // #800(c): `entity_id` above is the LINK's own remap; the event's
-            // `payload` names its ends as free-standing `from`/`to` strings
-            // that remap never touches. A doc end D183's merge folded away
-            // still spells the dropped id there unless it is rewritten too.
             let payload = remap_memory_ends(&payload, &self.remap);
             let n = tx.execute(
                 "INSERT OR IGNORE INTO events (id, entity, entity_id, op, payload, ts, actor) \
@@ -2854,17 +2056,6 @@ impl ImportState {
         dry_run: bool,
         deduplicated: Vec<Value>,
     ) -> Value {
-        // All ten always present: a machine consumer must be able to tell "no
-        // projects in the document" from "this build does not report them", the
-        // same reason `dropped_dependencies` and `default_cleared` are never
-        // omitted.
-        //
-        // `docs_declared` is #179: `docs_imported: 0` alone cannot tell "the
-        // document had an empty `docs` section" from "the document had none at
-        // all", and a human surface rendering "0" only in the first case made
-        // the two indistinguishable on the one command whose entire job is
-        // telling the caller what came back. This is the same PRESENCE-vs-
-        // absence distinction `declared` already draws for `projects` above.
         json!({
             "imported": self.imported,
             "projects_imported": self.projects_imported,
@@ -2873,30 +2064,13 @@ impl ImportState {
             "docs_declared": self.docs_declared,
             "events_imported": self.events_imported,
             "events_logged": events_logged,
-            // D181: how many of the document's links this store now holds —
-            // including one it already held under another id, which is the
-            // same edge stated twice, not a second one.
             "links_imported": self.links_imported,
             "default_project": default_project,
             "renumbered": self.renumbered,
-            // D190: every project this store already held that kept its own
-            // description over the payload's. Always present, empty when
-            // nothing was dropped — `renumbered`'s rule.
             "project_description_conflicts": self.project_description_conflicts,
-            // D183: every doc that merged onto a row this store already held
-            // under the same `source`, and which copy's text won.
             "docs_merged": self.docs_merged,
-            // D241: how many notes the document carried in.
             "notes_imported": self.notes_imported,
-            // D241: `{id, from, to}` per note whose short id another note here
-            // held — the D177 rule, under its own key so `renumbered` stays
-            // about tasks.
             "notes_renumbered": self.notes_renumbered,
-            // D185: every task this store already held that `merge` unioned
-            // rather than replaced. Always present, empty when `merge` was not
-            // asked for or the document carried nothing this store had seen.
-            // D189: which side each differing field came from, and how far
-            // the tracked total moved.
             "merged": self
                     .merged
                 .iter()
@@ -2908,42 +2082,16 @@ impl ImportState {
                     "tracked_delta_seconds": m.tracked_delta,
                 }))
                 .collect::<Vec<Value>>(),
-            // D184: always present, false on a real run — the same rule every
-            // other additive result field in this answer already follows.
             "dry_run": dry_run,
-            // D191: every recurrence occurrence folded into an older copy of
-            // itself. Always present, empty when nothing was folded.
             "deduplicated": deduplicated,
         })
     }
 }
 
 fn preflight_tasks(tx: &rusqlite::Transaction, tasks: &[Value]) -> Result<(), ApiError> {
-    // D177: the mint floor is raised above the WHOLE payload before a single
-    // task is written, because a renumbered task mints from the same counter
-    // and a number a LATER row in this document still claims would only move
-    // the collision one row down — and renumber a task that had no conflict
-    // at all. `bump_short_id_floor` never lowers the counter, so a payload
-    // below it changes nothing. A number outside the mintable range is
-    // skipped here and refused by name, with the task that carries it, in
-    // the loop below; `checked_add` for the reason `alloc_short_id` has one.
-    //
-    // #796: the same pass answers the other whole-document question, for
-    // the same reason it has to be asked before the first row lands. Two
-    // payload tasks claiming one number is an incoherent DOCUMENT, not a
-    // collision to renumber, and it is a property of the payload alone —
-    // deciding it inside the loop, from the ids already written, made the
-    // answer depend on the row order and on what the destination happened
-    // to hold: a new task carrying the number a KNOWN task was renumbered
-    // to here was refused as a same-payload duplicate one way round and
-    // renumbered the other, while two new tasks both claiming a number the
-    // destination holds were both quietly renumbered and accepted.
     let mut claims: HashMap<i64, String> = HashMap::new();
     let mut floor: Option<i64> = None;
     for tv in tasks {
-        // Unreadable values are skipped, not diagnosed: `import_shape` and
-        // the typed reads in the loop below refuse them by name, with the
-        // task that carries them.
         let Ok(Some(short_id)) = opt_i64(tv, "short_id") else {
             continue;
         };
@@ -2951,8 +2099,6 @@ fn preflight_tasks(tx: &rusqlite::Transaction, tasks: &[Value]) -> Result<(), Ap
         let Ok(Some(id)) = opt_str(tv, "id") else {
             continue;
         };
-        // Keyed on the id, so a payload that repeats one task verbatim is
-        // left to the `written` check below, which names that fault.
         let claimed = claims.entry(short_id).or_insert_with(|| id.clone());
         if *claimed != id {
             return Err(ApiError::conflict(format!(
@@ -2965,10 +2111,6 @@ fn preflight_tasks(tx: &rusqlite::Transaction, tasks: &[Value]) -> Result<(), Ap
     if let Some(above) = floor.and_then(|n| n.checked_add(1)) {
         bump_short_id_floor(tx, above)?;
     }
-    // #803: same pass, same reason — an annotation or check id claimed by
-    // a task other than its actual owner is a property of the payload
-    // against the store as it stood before this call, not something the
-    // write loop below should discover task by task.
     preflight_child_claims(tx, tasks, "annotations", "annotation")?;
     preflight_child_claims(tx, tasks, "checks", "check")?;
     Ok(())
@@ -2994,9 +2136,6 @@ fn import_default_project(
                      `projects` section does not define and the store does not have"
                 )))
             }
-            // D22: archived is out of rotation, so a default aimed at one is
-            // a state no live sequence of calls can reach and the D23
-            // open-time repair would undo on the next open anyway.
             Some(a) if a != 0 => {
                 return Err(ApiError::bad_request(format!(
                     "store.import: `default_project` names {name:?}, which is archived \
@@ -3277,9 +2416,6 @@ impl Engine {
                     |r| r.get(0),
                 )
                 .optional()?;
-            // A tombstone already here is scrubbed again all the same: the
-            // events pass may just have written an older copy's `add` or
-            // `update` carrying the text.
             if let Some(live) = live {
                 super::relationships::scrub_annotation(tx, note, ts)?;
                 changed |= live;

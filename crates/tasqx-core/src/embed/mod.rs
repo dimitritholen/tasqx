@@ -85,8 +85,6 @@ fn pool(model: &model::Model, ids: impl Iterator<Item = u32>) -> Option<[f32; DI
     if n == 0 {
         return None;
     }
-    // The mean, as model2vec takes it; the normalisation below would make
-    // a plain sum come out the same up to rounding.
     let n = n as f32;
     for a in &mut acc {
         *a /= n;
@@ -254,7 +252,6 @@ impl StoredVector {
         for (o, &b) in q.iter_mut().zip(&blob[..DIMS]) {
             *o = b as i8;
         }
-        // At most 256 * 127^2, far inside i32.
         let n: i32 = q.iter().map(|&x| i32::from(x) * i32::from(x)).sum();
         Some(StoredVector {
             q,
@@ -284,7 +281,6 @@ impl StoredVector {
 /// what it removes is display noise, and any last-digit difference a
 /// different CPU's float arithmetic could still introduce (D196).
 pub fn round_similarity(s: f32) -> f64 {
-    // `+ 0.0` turns a rounded `-0.0` into `0.0` and leaves everything else.
     (f64::from(s) * 1000.0).round() / 1000.0 + 0.0
 }
 

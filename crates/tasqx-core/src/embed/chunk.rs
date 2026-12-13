@@ -135,8 +135,6 @@ pub fn chunk_annotation(body: &str) -> Vec<String> {
     if unit_count(&text) > MAX_WORDS {
         let (pieces, headings) = sections(&text, "");
         if pieces.is_empty() {
-            // Headings and nothing under them, however many: what the note
-            // says, as below and as `chunk_doc` has it.
             return if headings.is_empty() {
                 Vec::new()
             } else {
@@ -157,8 +155,6 @@ pub fn chunk_annotation(body: &str) -> Vec<String> {
         }
     }
     if groups.is_empty() {
-        // Headings and nothing under them ("# Blocked on vendor") are still
-        // what the note says.
         return if headings.is_empty() {
             Vec::new()
         } else {
@@ -216,7 +212,6 @@ fn fence_open(line: &str) -> Option<(char, usize)> {
     let rest = &line[indent..];
     let c = rest.chars().next().filter(|&c| c == '`' || c == '~')?;
     let run = rest.len() - rest.trim_start_matches(c).len();
-    // A backtick fence's info string may not contain a backtick.
     if run < 3 || (c == '`' && rest[run..].contains('`')) {
         return None;
     }
@@ -244,7 +239,6 @@ fn heading(line: &str) -> Option<(usize, &str)> {
     if !(1..=6).contains(&level) || !(after.is_empty() || after.starts_with([' ', '\t'])) {
         return None;
     }
-    // An optional closing run of `#`s, when a space separates it.
     let mut text = after.trim();
     let bare = text.trim_end_matches('#');
     if bare.is_empty() || bare.ends_with([' ', '\t']) {
@@ -381,7 +375,6 @@ fn split_long(piece: Piece) -> Vec<Piece> {
         });
     };
     let mut cur: Vec<Sentence> = Vec::new();
-    // How many sentences in `cur` are new, not the carried-over overlap.
     let mut fresh = 0;
     for s in sentences(&piece.text) {
         let used: usize = cur.iter().map(|s| s.units).sum();

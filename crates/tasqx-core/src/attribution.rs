@@ -557,14 +557,9 @@ pub(crate) fn compute_attribution_sessions(
     let mut unscoped_otel: Vec<(Parser, AttributionResult)> = Vec::new();
     let mut unscoped_logs: Vec<(Parser, AttributionResult)> = Vec::new();
     for session in sessions {
-        // Gemini and Copilot discovery cannot narrow to a session: every
-        // session would read the same logs, so only the first one does. The
-        // later ones still read their own buffered telemetry.
         let parser = session.client.as_deref().and_then(parser_for);
         let unscoped = parser.filter(|p| !matches!(p, Parser::ClaudeCode | Parser::Codex));
         let read_before = unscoped.is_some_and(|p| unscoped_read.contains(&p));
-        // A neighbour naming this session's transcript by path alone reads
-        // the same samples (#4191).
         let mut foreign_windows = session.foreign_windows.clone();
         foreign_windows.extend(
             neighbours
@@ -586,7 +581,6 @@ pub(crate) fn compute_attribution_sessions(
         };
         let result = compute_one(&one, &[], false, now)?;
         match unscoped {
-            // Telemetry answers before discovery runs; only a log-parse result read the logs.
             Some(p) if result.source == SOURCE_LOG_PARSE => {
                 unscoped_read.push(p);
                 if result.found {
@@ -597,11 +591,6 @@ pub(crate) fn compute_attribution_sessions(
             _ => out = merge_results(out, result),
         }
     }
-    // #4191: an unscoped tool's logs hold every session's spend, its telemetry
-    // included, so they replace that tool's telemetry rather than add to it,
-    // but only when they hold at least as much: a discovery that missed a file
-    // (the cap, an unreadable one) must not lose the telemetry for good. The
-    // telemetry they replace is kept as the passed-over total (D111).
     for (p, logs) in unscoped_logs {
         let (held, rest) = unscoped_otel.into_iter().partition(|(q, _)| *q == p);
         unscoped_otel = rest;
@@ -692,26 +681,6 @@ fn compute_one(
 ) -> Result<AttributionResult, ApiError> {
     let tool = normalize_tool_name(&pa.client.clone().unwrap_or_default());
 
-    // A completion that already self-reported its spend (#13) is the
-    // authoritative measurement for this task — a `token_usage` row was written
-    // atomically with `task.done`. Reconstructing a second measurement (from the
-    // OTLP buffer or a transcript) for the same window would double-count the
-    // identical tokens in every roll-up. Terminate with a marker only, before the
-    // telemetry and log-parse paths below, so neither can re-measure it.
-    // D188 amends D50: without an explicit `transcript_path`, try to LOCATE the
-    // session file(s) that recorded THIS task's own start/done call before
-    // deciding a self-report is final. Only meaningful when there is no
-    // explicit path (that is already the strongest anchor) and only
-    // implemented for Claude Code today (`tokens::claude_code::{session_files,
-    // contains_task_call}`); every other parser gets an empty result here and
-    // falls back to today's rules untouched.
-    //
-    // Lazy (a closure, not a value computed up front): it walks the tool's
-    // real default roots, and every caller that never actually reaches a use
-    // of it — a self-reported task's early return below is the only OTHER one
-    // that would have needed it, and OTLP or an explicit path both settle the
-    // question first in every other branch — must not pay for, or risk, that
-    // walk at all.
     let locate_by_call = || -> Vec<PathBuf> {
         pa.transcript_path
             .as_deref()
@@ -734,11 +703,6 @@ fn compute_one(
 
     if pa.self_reported {
         let located_transcripts = locate_by_call();
-        // A self-report stays authoritative unless a transcript recording
-        // this task's OWN call was just located — D188 supersedes it only
-        // with that specific evidence, never with a window-overlap guess.
-        // OTLP and blind discovery are both guesses, so a self-reported task
-        // with no located transcript still terminates here exactly as before.
         if located_transcripts.is_empty() {
             return Ok(AttributionResult::empty(tool));
         }
@@ -784,18 +748,7 @@ fn compute_one(
         });
     }
 
-    // Buffered OTLP telemetry (#18) is per-request, timestamped, and needs no
-    // file I/O, so it is measured first. The D50 refusal applies here too:
-    // OTLP samples are keyed by session, so two tasks with overlapping windows
-    // over one session would double-count identically to the log-parse case.
-    // Contested telemetry banks for no one.
-    //
-    // D111: a non-empty OTLP result no longer returns immediately. It used to
-    // — "non-empty" was standing in for "complete", which it is not: a single
-    // stray buffered sample outranked a full transcript for the same window.
-    // The result is stashed instead, and log-parse below still runs; the two
-    // are reconciled once both are known (see the tail of this function).
-    let mut otel_result: Option<AttributionResult> = None; // taken (not cloned) below
+    let mut otel_result: Option<AttributionResult> = None;
     if !pa.otel_samples.is_empty() {
         let (totals, n, contested, sample_ids, model) = totals_in_window_refusing(
             &pa.otel_samples,
@@ -823,12 +776,6 @@ fn compute_one(
                 otel_disagreement: None,
             });
         } else if n == 0 && contested > 0 && !transcript_gave_up(now, &pa.window_end) {
-            // D50 symmetry: telemetry whose every in-window sample is claimed
-            // by another task's window is contested, banked for no one — and
-            // stays TRANSIENT on the shared give-up deadline, exactly like a
-            // contested transcript. Falling through here would reach the
-            // terminal empty paths and turn the contest into a permanent
-            // zero.
             return Err(ApiError::internal(format!(
                 "otlp usage in window is contested: session {}",
                 pa.session_id.as_deref().unwrap_or_default()
@@ -836,17 +783,6 @@ fn compute_one(
         }
     }
 
-    // No NAMED transcript to compare against: without an explicit
-    // `transcript_path`, log-parse falls back to `discover_samples`'s root
-    // scan, which the module documents as a heuristic, non-deterministic
-    // guess (`recompute_measurement`'s doc: "a root scan is not re-runnable
-    // deterministically"). D111's "log-parse is the more complete source"
-    // reasoning rests on comparing OTLP against a KNOWN, correlated
-    // transcript (#79/D50's precedent, and the ticket's own repro: "a
-    // complete transcript exists for the same window") — it does not extend
-    // to preferring an unscoped filesystem scan over a session-verified OTLP
-    // buffer. So a non-empty OTLP result still wins immediately, exactly as
-    // before D111, whenever there is no explicit path to compare it to.
     if pa
         .transcript_path
         .as_deref()
@@ -858,9 +794,6 @@ fn compute_one(
         }
     }
 
-    // No client, or a client tasqx has no parser for: log-parse cannot run at
-    // all, so OTLP — if it found anything — is the only source with data and
-    // still wins (D111 only changes the case where both sources have data).
     let Some(parser) = pa.client.as_deref().and_then(parser_for) else {
         return Ok(otel_result.unwrap_or_else(|| AttributionResult::empty(tool)));
     };
@@ -872,11 +805,6 @@ fn compute_one(
         Some(path) if !path.is_empty() => {
             let file = Path::new(path);
             if !file.exists() {
-                // A transcript that has not been flushed yet is transient, not
-                // "no data": retry on a later tick rather than writing a wrong
-                // zero-sample marker that would suppress the real numbers — but
-                // only until the completion is old enough that the file is
-                // never coming, then terminate so the task leaves the queue.
                 if transcript_gave_up(now, &pa.window_end) {
                     return Ok(otel_result.unwrap_or_else(|| AttributionResult::empty(tool)));
                 }
@@ -886,14 +814,6 @@ fn compute_one(
             }
             let samples = match parser.samples_from_file(file) {
                 Ok(samples) => samples,
-                // Present but unreadable — a directory at that path, a
-                // root-owned session file, a torn read of a file being written.
-                // A read that failed once may succeed on the next tick, so this
-                // is transient exactly like the absent case above and gets the
-                // SAME deadline: without it the read fails identically on every
-                // tick forever, and each failure makes `attribution_tick` return
-                // -1, rebuilding the whole pending set at the tick rate for the
-                // life of the daemon while the task never terminates.
                 Err(e) => {
                     if transcript_gave_up(now, &pa.window_end) {
                         return Ok(otel_result.unwrap_or_else(|| AttributionResult::empty(tool)));
@@ -901,9 +821,6 @@ fn compute_one(
                     return Err(e);
                 }
             };
-            // HIGH is earned only when the supplied session id is *verified*
-            // against this transcript, not merely present: a stale or wrong id
-            // must not masquerade as a high-trust correlation.
             let correlated = pa
                 .session_id
                 .as_deref()
@@ -911,12 +828,6 @@ fn compute_one(
                 .is_some_and(|sid| parser.session_matches(file, sid));
             (samples, true, correlated, pa.foreign_windows.clone())
         }
-        // No explicit path: a session located by its own start/done call
-        // (D188) is graded exactly like an explicit path whose session id
-        // verified — HIGH — and gets the same "not found yet"/"contested"
-        // retry as a named source, rather than discovery's one-shot terminal
-        // doctrine. Nothing was located: fall back to today's window-overlap
-        // discovery, which stays LOW.
         _ => {
             let located = locate_by_call();
             if located.is_empty() {
@@ -955,19 +866,6 @@ fn compute_one(
     );
     let found = totals.total() > 0;
 
-    // D50: the window held samples, but every one is also claimed by at least
-    // one other task's window — contested, banked for no one. Transient on the
-    // SAME give-up deadline as the empty-window case below: transcript
-    // timestamps are non-monotonic mid-write, so an uncontested line can still
-    // arrive, and a terminal marker would permanently suppress it. The distinct
-    // message keeps daemon stderr diagnosable ("contested" versus "no usage").
-    //
-    // Explicit-transcript path ONLY (`transcript_parsed`): discovery keeps its
-    // deliberate terminal-on-first-tick doctrine — an empty discovery result
-    // means "no candidate carried anything", and a contested one means the
-    // same spend is already spoken for; neither has a named file to wait on,
-    // so retrying for 24h would keep the task in the pending set for no gain.
-    // (Contested TELEMETRY stays transient via the OTLP arm above.)
     if transcript_parsed && n == 0 && contested > 0 && !transcript_gave_up(now, &pa.window_end) {
         return Err(ApiError::internal(format!(
             "usage in window is contested: {}",
@@ -975,20 +873,6 @@ fn compute_one(
         )));
     }
 
-    // #73: an EXPLICIT transcript that parsed but holds nothing in the window is
-    // "not yet", not "nothing". `tasqx done` runs inside the agent turn whose
-    // usage it wants to count, and that turn's usage line is not written until the
-    // turn ends — so for any task living entirely inside one turn, this is the
-    // normal state at the only moment we look, not an edge case. Storing `found:
-    // false` here made `has_attributed_event` terminal on a zero the real numbers
-    // could never replace; in the field two of five tasks were lost that way
-    // inside a single 500 ms tick.
-    //
-    // Same deadline as absent and unreadable, and for the same reason: a task
-    // that genuinely cost nothing must still leave the pending set, or every tick
-    // rebuilds it forever. Only the explicit-path branch qualifies —
-    // `transcript_parsed` is false for discovery, which has no named file to wait
-    // on and whose empty result means "no candidate carried anything".
     if transcript_parsed && !found && !transcript_gave_up(now, &pa.window_end) {
         return Err(ApiError::internal(format!(
             "no usage in window yet: {}",
@@ -1008,12 +892,6 @@ fn compute_one(
         otel_disagreement: None,
     };
 
-    // D111: log-parse is the more complete source (D50 precedent — see #79),
-    // so it wins whenever it found anything, even though OTLP also found
-    // something for this window. The OTLP total is not silently discarded:
-    // it rides along as `otel_disagreement` so the daemon can surface it.
-    // When log-parse found nothing — contested, empty, or gave up — OTLP is
-    // the only source left standing and still wins, exactly as before D111.
     match otel_result {
         Some(otel) if log_parse_result.found => Ok(AttributionResult {
             otel_disagreement: Some(otel.totals.total()),
@@ -1068,7 +946,6 @@ fn discover_samples(parser: Parser, sessions: &[&str], widen: bool) -> Vec<Usage
     let scoped = narrows && (parser == Parser::Codex || !widen || matched.iter().any(|&m| m));
     let mut out = Vec::new();
     for (file, matched) in files.iter().zip(matched) {
-        // Known-but-different session, or unreadable: skip it.
         if scoped && !matched {
             continue;
         }
@@ -1377,12 +1254,6 @@ pub(crate) fn consumed_sample_ids_by_task(
 fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, ApiError> {
     let conn = engine.conn();
 
-    // 1. The latest `tokens.attributed` rowid per task — the dedupe record
-    //    (reminded_keys precedent). Keyed by rowid, not mere presence, so a
-    //    marker written for an *earlier* completion does not suppress a later
-    //    one: a reopen + re-complete appends a fresh `done` past this marker and
-    //    must re-enter the queue (task_reopen leaves the old marker in place, as
-    //    the event log is append-only).
     let attributed: HashMap<String, i64> = {
         let mut stmt = conn.prepare(
             "SELECT entity_id, MAX(rowid) FROM events \
@@ -1397,13 +1268,6 @@ fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, Ap
         map
     };
 
-    // 1b. Tasks that already carry a stored self-report measurement. The
-    //     done-payload `tokens` key only covers a self-report made ON
-    //     `task.done`; a `token.add` with `source=self-report` after the
-    //     completion is the same claim through the other door, and log-parse
-    //     reconstructing a second measurement for it would double-count the
-    //     identical spend. One indexed query (idx_token_usage_task's table,
-    //     filtered on source) per pending build.
     let self_report_rows: HashSet<String> = {
         let mut stmt =
             conn.prepare("SELECT DISTINCT task_id FROM token_usage WHERE source = ?1")?;
@@ -1415,18 +1279,6 @@ fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, Ap
         set
     };
 
-    // 2. Latest `done` per task carrying correlation. Rowid order so a
-    //    reopened-then-redone task's most recent completion wins — and a `done`
-    //    is "not yet attributed" when no `tokens.attributed` marker exists
-    //    *after* it (rowid strictly greater), so tokens spent between a reopen
-    //    and the next completion are attributed rather than silently lost.
-    //    Already-attributed tasks are RETAINED (flagged, not skipped): they are
-    //    no longer pending, but their windows still contest samples on a shared
-    //    transcript or session (D50), so every pending entry needs them.
-    // 2a. D247: every `start` that carried a session id, per task in rowid
-    //     order, as `(rowid, client, session_id, started)` — what a `done`
-    //     without any correlation falls back to (`tasqx work` puts it on the
-    //     start only).
     type SessionStart = (i64, Option<String>, String, String);
     let mut session_starts: HashMap<String, Vec<SessionStart>> = HashMap::new();
     {
@@ -1495,10 +1347,6 @@ fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, Ap
             let mut client = field("client");
             let transcript_path = field("transcript_path");
             let session_id = field("session_id");
-            // "Carrying correlation" = at least one correlation key present. A
-            // human's `tasqx done 4` has none, so it falls back to the session
-            // ids on the task's starts since its previous `done` (D247), every
-            // work session's, and is attributed only when there are some.
             let mut fallback_sessions = Vec::new();
             let mut fallback_start = None;
             if client.is_none() && transcript_path.is_none() && session_id.is_none() {
@@ -1523,12 +1371,6 @@ fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, Ap
                     continue;
                 }
             }
-            // A self-report on `task.done` (#13) echoes its measurement into the
-            // done payload's `tokens` key. Its presence means the spend is already
-            // recorded, so this task must terminate with a marker only — never a
-            // second, double-counting measurement. A stored self-report row
-            // (`token.add` after the done) means exactly the same thing (D50:
-            // one task never mixes channels).
             let self_reported = v.get("tokens").is_some_and(|t| !t.is_null())
                 || self_report_rows.contains(&task_id);
             let completed = field("completed").unwrap_or(ts);
@@ -1553,16 +1395,6 @@ fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, Ap
         }
     }
 
-    // 3. Currently-ACTIVE tasks with no `done` event yet, but carrying
-    //    correlation on their current interval (#207). `start parent / start
-    //    child --keep / done child` is the ordinary shape of agent work on a
-    //    ticket with sub-tasks, and the parent's window has no end yet only
-    //    because it has not finished — that is precisely the condition D50's
-    //    contest rule exists for, not an escape from it. A task already
-    //    present above (an unattributed `done` from an earlier reopen cycle)
-    //    keeps that entry: layering an open window over a stale closed one is
-    //    an edge case wider than #207's repro, and the closed entry is at
-    //    least as safe a foreign window as none at all.
     {
         let mut stmt = conn.prepare("SELECT id FROM tasks WHERE status = 'active'")?;
         let active_ids: Vec<String> = stmt
@@ -1573,8 +1405,6 @@ fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, Ap
             if correlated.contains_key(&task_id) {
                 continue;
             }
-            // The current open interval's `start` event — the latest one, in
-            // case the task was stopped and restarted while pending earlier.
             let row = conn
                 .query_row(
                     "SELECT payload FROM events WHERE entity_id = ?1 AND op = 'start' \
@@ -1597,8 +1427,6 @@ fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, Ap
             let client = field("client");
             let transcript_path = field("transcript_path");
             let session_id = field("session_id");
-            // Same rule as a `done`: no correlation key, no entry — a plain
-            // `tasqx start` shares no sample source with anything.
             if client.is_none() && transcript_path.is_none() && session_id.is_none() {
                 continue;
             }
@@ -1655,9 +1483,6 @@ impl WindowScan {
     ) -> Result<Self, ApiError> {
         let conn = engine.conn();
 
-        // 2b. Canonicalize each DISTINCT transcript path string once (a stat per
-        //     path, memoized — never per pair), so `shares_sample_source` compares
-        //     file identity instead of spelling.
         {
             let mut canon_memo: HashMap<String, PathBuf> = HashMap::new();
             for info in correlated.values_mut() {
@@ -1670,9 +1495,6 @@ impl WindowScan {
             }
         }
 
-        // 3. Earliest `start` instant per correlated task (window start) — attributed
-        //    neighbours included, their windows are needed as foreign. First by rowid
-        //    wins, so a start/stop/start task uses the beginning of its first interval.
         let mut starts: HashMap<String, String> = HashMap::new();
         {
             let mut stmt = conn.prepare(
@@ -1708,7 +1530,6 @@ impl WindowScan {
             }
         }
 
-        // 4. short_id + created for the window-start fallback. One query, mapped.
         let mut meta: HashMap<String, (i64, String)> = HashMap::new();
         {
             let mut stmt = conn.prepare("SELECT id, short_id, created FROM tasks")?;
@@ -1727,8 +1548,6 @@ impl WindowScan {
             }
         }
 
-        // 5. Every correlated task's window, pending or not, sorted for stable
-        //    foreign_windows order: `(task_id, window_start, window_end)`.
         let mut windows: Vec<(String, String, String)> = correlated
             .keys()
             .filter_map(|task_id| {
@@ -1845,9 +1664,6 @@ impl WindowScan {
             .filter(|(other_id, os, oe)| {
                 other_id != task_id
                     && !shares_sample_source(info, &self.correlated[other_id])
-                    // D247: a fallback task's call in another agent's
-                    // transcript is a plain `tasqx done` run from there, not
-                    // evidence that it read that agent's samples.
                     && self.correlated[other_id].fallback_sessions.is_empty()
                     && parse_window(os, oe).is_some_and(|(os, oe)| os <= we && oe >= ws)
             })
@@ -1921,24 +1737,8 @@ pub(crate) fn recompute_measurement(
         .filter(|s| !s.is_empty())
         .is_some_and(|sid| parser.session_matches(file, sid));
     let foreign = scan.foreign_windows_for(task_id);
-    // The model agreement (#213) is not carried here: `tokens.recompute` only
-    // ever re-derives log-parse rows, whose write path
-    // (`Engine::recompute_replace`) predates this field and is out of this
-    // fix's scope — the live attribution path (`attribute_one`) is where the
-    // audited defect was observed.
     let (totals, counted, mut contested, sample_ids, _model) =
         totals_in_window_refusing(&samples, window_start, window_end, &foreign, claims);
-    // The other half of the contest count: a sample whose CURRENT stamp sits
-    // outside this task's window is invisible to the window sum above, but
-    // when that stamp lands inside another task's window — or its id is under
-    // another task's claim — the spend was TAKEN by that task, not lost to
-    // drift, and the caller must be allowed to remove it here (single-count).
-    // A stamp that drifted outside every window and every claim stays out of
-    // this count: that is evidence drift, which never deletes (D50 Decision 3
-    // as amended). When the task's own bank recorded which samples it
-    // consumed, only those samples can testify to a taking; a bank with no
-    // recorded identity (pre-upgrade marker) gets the broad reading — closing
-    // exactly the upgrade window the full replay exists for.
     if let Some((lo, hi)) = parse_window(window_start, window_end) {
         let foreign: Vec<(Timestamp, Timestamp)> = foreign
             .iter()
@@ -1949,11 +1749,11 @@ pub(crate) fn recompute_measurement(
                 continue;
             };
             if ts >= lo && ts <= hi {
-                continue; // already settled by the window sum above
+                continue;
             }
             if !own_claims.is_empty() && !s.id.as_deref().is_some_and(|id| own_claims.contains(id))
             {
-                continue; // provably never this task's evidence
+                continue;
             }
             let claimed_elsewhere = s.id.as_deref().is_some_and(|id| claims.contains(id));
             if claimed_elsewhere || foreign.iter().any(|&(flo, fhi)| ts >= flo && ts <= fhi) {
@@ -2021,11 +1821,6 @@ pub(crate) fn locate_backfill(
             samples.append(&mut s);
         }
     }
-    // The live tick's own located-neighbour contest (D188, #816 review): two
-    // tasks located to the SAME session file with overlapping windows share
-    // no `transcript_path`/`session_id` in their done payloads, so
-    // `foreign_windows_for` alone would let both bank the overlap. Reused
-    // exactly, not re-implemented — see `foreign_windows_with_located`'s doc.
     let located_neighbours = scan.located_neighbours_for(task_id);
     let foreign = foreign_windows_with_located(
         &scan.foreign_windows_for(task_id),
@@ -2090,30 +1885,18 @@ pub(crate) fn pending_with_sessions(engine: &Engine) -> Result<Vec<PendingWithSe
     if correlated.values().all(|info| info.attributed) {
         return Ok(Vec::new());
     }
-    // Feeds `consumed_sample_ids` below, so a sample banked on an earlier tick
-    // is refused by identity even after its re-parsed stamp moves out of the
-    // banked task's window.
     let consumed_by_task = consumed_sample_ids_by_task(engine)?;
     let scan = WindowScan::finish(engine, correlated)?;
 
     let mut out = Vec::new();
     for (task_id, info) in scan.correlated.iter() {
-        // An `open` entry (#207) exists only to make a still-active task's
-        // window visible to `foreign_windows_for`; it has no `done` to
-        // attribute and must never become a candidate itself.
         if info.attributed || info.open {
             continue;
         }
-        // A candidate with no task row is impossible (the done event references
-        // it), but tolerate it rather than panicking a background thread.
         let Some((short_id, created)) = scan.meta.get(task_id).cloned() else {
             continue;
         };
         let window_start = scan.starts.get(task_id).cloned().unwrap_or(created);
-        // Buffered OTLP telemetry (#18) for this session, read here under the
-        // short engine lock (a cheap indexed query — no file I/O) so the compute
-        // step can prefer it over log-parsing. An absent session id matches
-        // nothing, which is the common (log-parse-only) case.
         let (otel_samples, otel_tool) = match info.session_id.as_deref() {
             Some(sid) => engine.otlp_samples_for_session(sid)?,
             None => (Vec::new(), None),
@@ -2130,27 +1913,11 @@ pub(crate) fn pending_with_sessions(engine: &Engine) -> Result<Vec<PendingWithSe
             });
         }
         let foreign_windows = scan.foreign_windows_for(task_id);
-        // And the sample ids ALL other tasks already consumed: banked by
-        // identity, refused by identity — whatever the samples' re-parsed
-        // stamps say on this tick. Deliberately GLOBAL, with no
-        // `shares_sample_source` join (D50 Decision 2): source identity is
-        // re-derived from the live filesystem each build, so a claim joined
-        // through it dissolves when the banked spelling stops resolving (a
-        // dangling symlink, a deleted transcript) — and a message id is unique
-        // per API response, so a byte-copied transcript sharing ids SHOULD be
-        // refused as the same spend. Residual, accepted until slice 3: a
-        // marker banked before sample ids were persisted carries no claim, so
-        // a moved-stamp theft against a pre-upgrade bank is closed only by the
-        // full ordered recompute D50 Decision 3 mandates
-        // (DESIGN.md §12, D50).
         let consumed_sample_ids: HashSet<String> = consumed_by_task
             .iter()
             .filter(|(other_id, _)| *other_id != task_id)
             .flat_map(|(_, ids)| ids.iter().cloned())
             .collect();
-        // Only a task D188 location can reach, or a fallback task whose
-        // sessions a neighbour may name by path (#4191), needs its unsourced
-        // overlapping neighbours; everyone else skips the per-task window pass.
         let locatable = info.transcript_path.is_none()
             && info.client.as_deref().and_then(parser_for) == Some(Parser::ClaudeCode);
         let located_neighbours = if locatable || !sessions.is_empty() {
@@ -2177,7 +1944,6 @@ pub(crate) fn pending_with_sessions(engine: &Engine) -> Result<Vec<PendingWithSe
             sessions,
         ));
     }
-    // Deterministic order for tests and for stable log lines.
     out.sort_by_key(|(pa, _, _)| pa.short_id);
     Ok(out)
 }

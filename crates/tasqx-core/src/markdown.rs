@@ -89,7 +89,6 @@ pub fn task_detail(result: &Value, opts: &DetailOpts) -> String {
     }
     if let Some(r) = result.get("recurrence").and_then(Value::as_str) {
         if !r.is_empty() {
-            // D170: a spawn names the occurrence it came from.
             match result.get("spawned_from").and_then(Value::as_i64) {
                 Some(from) => row(&mut out, "recurrence", &format!("{r} from #{from}")),
                 None => row(&mut out, "recurrence", r),
@@ -99,13 +98,10 @@ pub fn task_detail(result: &Value, opts: &DetailOpts) -> String {
     for (key, label) in [("active_since", "active since"), ("completed", "completed")] {
         opt_instant(&mut out, result, key, label, opts);
     }
-    // D236: who holds the live claim, and until when. Both null otherwise.
     if let Some(by) = result.get("claimed_by").and_then(Value::as_str) {
         row(&mut out, "claimed by", by);
         opt_instant(&mut out, result, "claim_expires", "claim expires", opts);
     }
-    // Only when true: "not blocked" is the norm, and a `no` on every task is
-    // noise that pushes the rows a reader wants further down.
     if result.get("blocked").and_then(Value::as_bool) == Some(true) {
         row(&mut out, "blocked", "yes");
     }
@@ -119,9 +115,6 @@ pub fn task_detail(result: &Value, opts: &DetailOpts) -> String {
             row(&mut out, "depends on", &refs.join(", "));
         }
     }
-    // The reverse edge (tasqx audit #159): what THIS task blocks, mirroring
-    // `depends_on` above. Same "only when non-empty" rule — a leaf naming
-    // nothing here is the common case.
     if let Some(blocks) = result.get("blocks").and_then(Value::as_array) {
         let refs: Vec<String> = blocks
             .iter()
@@ -143,10 +136,6 @@ pub fn task_detail(result: &Value, opts: &DetailOpts) -> String {
         "modified",
         &fmt_instant(&str_of(result, "modified"), opts),
     );
-    // D139: the gauge, and only when a threshold was set. `fresh_tokens` on
-    // its own is a number with nothing to read it against, and the four
-    // buckets below already say what was spent — so an unbudgeted task gets no
-    // row rather than a row saying nothing.
     if let Some(budget) = result.get("budget_tokens").and_then(Value::as_i64) {
         let fresh = result
             .get("fresh_tokens")
@@ -245,8 +234,6 @@ fn tokens(out: &mut String, result: &Value) {
     if rows.is_empty() {
         return;
     }
-    // D167: the unsplit column only when some row carries one, so a task
-    // measured the ordinary way reads exactly as it did.
     let unsplit = |m: &Value| m.get("total_tokens").and_then(Value::as_i64).unwrap_or(0);
     let any_unsplit = rows.iter().any(|m| unsplit(m) != 0);
     out.push_str(&format!("\n### Tokens ({})\n\n", rows.len()));
@@ -296,20 +283,7 @@ fn annotations(out: &mut String, result: &Value, opts: &DetailOpts) {
     let rows = match result.get("annotations").and_then(Value::as_array) {
         Some(rows) if !rows.is_empty() => rows,
         _ => {
-            // The tombstones outlive the page they are missing from, so they
-            // are printed on THIS branch as well — a task whose only note was
-            // scrubbed has nothing else left to say it ever had one, and an
-            // early return is exactly where a second surface loses a field.
             let stones = tombstones(result, opts);
-            // `annotations_limit: 0` is the documented way to read a task's
-            // fields without its history, and the tool's own contract is that
-            // the response "always carries `annotations_total`" — but that
-            // promise lived only in the JSON block. A caller who also declined
-            // that block (`include_json: false`) got neither, on a task whose
-            // annotations are the whole reason to read it: silence read as
-            // "no history" rather than "history withheld". `total` is checked
-            // here rather than trusted from the caller's request, so a task
-            // that genuinely has none still renders nothing.
             if let Some(total) = total {
                 if total > 0 {
                     out.push_str(&format!(
@@ -323,18 +297,6 @@ fn annotations(out: &mut String, result: &Value, opts: &DetailOpts) {
             return;
         }
     };
-    // A page of a longer history says so here, in the block D49 puts FIRST,
-    // because that is the one a model reads. A notice carried only by the JSON
-    // behind it would be invisible to exactly the reader it protects: someone
-    // reading twenty annotations of two hundred with nothing to tell them the
-    // story continues.
-    //
-    // BOTH sides are counted, because a page has two of them. The first version
-    // assumed every page started at the newest annotation: it printed "newest
-    // first" and called everything missing "older", which on the second page of
-    // ten was false twice over — the page was not the newest, and four of the
-    // six it called older were newer than anything on it. `annotations_offset`
-    // is echoed by `task.get` so this can say where the page actually sits.
     let shown = rows.len();
     let total = total.unwrap_or(shown);
     let offset = result
@@ -351,10 +313,6 @@ fn annotations(out: &mut String, result: &Value, opts: &DetailOpts) {
         out.push_str(&format!("\n### Annotations ({shown})\n\n"));
     } else {
         out.push_str(&format!("\n### Annotations ({shown} of {total})\n\n"));
-        // "oldest first" is said out loud: the window is taken from the recent
-        // end and then reversed back into reading order, so a heading naming
-        // the recent end and a body running the other way is a contradiction a
-        // reader would otherwise have to resolve for themselves.
         let mut note = if newer == 0 {
             format!("_Showing the {shown} most recent, oldest first.")
         } else {
@@ -379,16 +337,6 @@ fn annotations(out: &mut String, result: &Value, opts: &DetailOpts) {
         if !body.ends_with('\n') {
             out.push('\n');
         }
-        // D148's marker, and the reason a cut body is acceptable at all: it
-        // names the original size and the EXACT call that returns every byte of
-        // it, so nothing was silently altered — what D63/D66 refused was an
-        // unmarked cut.
-        //
-        // The offset is the row's own distance from the newest annotation, not
-        // the page's: the page is taken from the recent end and then reversed
-        // into reading order, so the row at index `i` of `n` rows sits at
-        // `offset + (n - 1 - i)`. Handing back the page's offset would send the
-        // reader to whichever note happens to sit at the recent end of it.
         if a.get("body_truncated").and_then(Value::as_bool) == Some(true) {
             let full = a.get("body_bytes").and_then(Value::as_u64).unwrap_or(0);
             let here = offset + (shown - 1 - i);
@@ -532,8 +480,6 @@ pub fn task_next(result: &Value, opts: &DetailOpts) -> String {
 /// formats an instant or a duration, so the tail is the same bytes under every
 /// `TimeFormat`.
 fn brief_tail(out: &mut String, result: &Value) {
-    // D170: what the previous occurrence of a recurring task delivered. First,
-    // because it is the closest thing to this very work that was ever done.
     if let Some(last) = result.get("last_time").filter(|v| !v.is_null()) {
         let sid = last.get("short_id").and_then(Value::as_i64).unwrap_or(0);
         out.push_str(&format!(
@@ -563,10 +509,6 @@ fn brief_tail(out: &mut String, result: &Value) {
                 str_of(d, "title"),
                 str_of(d, "status")
             ));
-            // The prerequisite's own last word, indented under it. This is the
-            // field the section exists for: what the upstream task concluded
-            // is what a reader needs before starting, and it used to cost a
-            // second `task.get` that nobody made.
             if let Some(a) = d.get("annotation").filter(|a| !a.is_null()) {
                 for line in str_of(a, "body").lines() {
                     out.push_str(&format!("  > {line}\n"));
@@ -596,12 +538,6 @@ fn brief_tail(out: &mut String, result: &Value) {
         .unwrap_or(&[]);
     if !hits.is_empty() {
         out.push_str("\n### From memory\n\n");
-        // D147: the two kinds are told apart, and the docs are told first. The
-        // reservation is worth nothing to a reader who cannot see it happened —
-        // a ruling and a sibling's note are the same bullet otherwise — and the
-        // label carries how many of that kind were shown out of how many
-        // matched, so a page holding every ruling reads differently from one
-        // holding the first of forty.
         let total_of = |key: &str| {
             result
                 .get("memory")
@@ -615,10 +551,6 @@ fn brief_tail(out: &mut String, result: &Value) {
         };
         let docs = of_kind("doc");
         let annotations = of_kind("annotation");
-        // Anything that named neither kind. A response recorded before D147 —
-        // or any future kind — still prints, unlabelled and in its own order,
-        // because a renderer that silently drops a hit it does not recognise is
-        // the failure the labels exist to prevent.
         let rest: Vec<&Value> = hits
             .iter()
             .filter(|h| {
@@ -646,10 +578,6 @@ fn brief_tail(out: &mut String, result: &Value) {
                     Some(m) => {
                         out.push_str(&format!("**{label}** — {} of {m}\n\n", group.len()));
                     }
-                    // An older response carries no per-kind total. The count
-                    // shown is still true; the denominator is simply not known,
-                    // and inventing one from the page would be a number that
-                    // reads as a fact.
                     None => out.push_str(&format!("**{label}** — {}\n\n", group.len())),
                 }
             }
@@ -660,19 +588,12 @@ fn brief_tail(out: &mut String, result: &Value) {
                     .filter(|s| !s.is_empty())
                     .map(|s| format!(" · `{s}`"))
                     .unwrap_or_default();
-                // #657: which project this hit is scoped to — absent (an
-                // older recorded response) or global prints nothing, so this
-                // adds a bracket only where it says something a reader could
-                // not already tell from the section it is under.
                 let project = h
                     .get("project")
                     .and_then(Value::as_str)
                     .filter(|p| !p.is_empty())
                     .map(|p| format!(" [{p}]"))
                     .unwrap_or_default();
-                // D196 (#838): a hit found by meaning alone says so, with its
-                // similarity. The brief's words side is D136's derived OR,
-                // which never claims every word, so no hit here is partial.
                 let why = if h.get("via").and_then(Value::as_str) == Some("semantic") {
                     h.get("similarity")
                         .and_then(Value::as_f64)
@@ -685,8 +606,6 @@ fn brief_tail(out: &mut String, result: &Value) {
                     "- **{}**{source}{project}{why}\n",
                     str_of(h, "title")
                 ));
-                // The engine's snippet keeps the body's line breaks; one hit
-                // is one excerpt, so it reads on one line under its bullet.
                 let snippet = str_of(h, "snippet")
                     .split_whitespace()
                     .collect::<Vec<_>>()
@@ -697,10 +616,6 @@ fn brief_tail(out: &mut String, result: &Value) {
             }
             written = true;
         }
-        // Said in the view, not left to the JSON block a caller may have
-        // declined: a reader who cannot tell a bounded page from the whole
-        // answer will read the page as the whole answer (D70's rule, one
-        // surface over).
         let (count, total) = (
             hits.len() as i64,
             result
@@ -940,18 +855,6 @@ fn round_div(secs: i64, unit: i64) -> i64 {
     }
 }
 
-// ---- the box card (D146) ----------------------------------------------------
-//
-// The box card is a DOCUMENT BLOCK, and the CLI's rail card (D78) is a SCREEN.
-// That is the whole reason both exist. A screen is drawn to the terminal it
-// found: it knows the width, the theme and whether colour survives the pipe, so
-// it may reflow and it may paint. A document block is pasted into a chat reply,
-// a pull request or an issue, where none of those are knowable and the only
-// thing that holds a box together is that every line is the same number of
-// cells. So the geometry here is FIXED rather than fitted, and the renderer
-// stays as pure as the rest of this module: same task, same bytes, in every
-// caller's conversation.
-
 /// Which glyphs draw the card's box.
 ///
 /// [`Borders::Ascii`] is not a downgrade for old terminals — this output is
@@ -1157,9 +1060,6 @@ pub fn task_card(result: &Value, opts: &CardOpts) -> String {
     let mut out = String::new();
     out.push_str(&rule(&g, g.tl, g.tj, g.tr));
     write_row(&mut out, &g, &header);
-    // The middle rule separates the header from the body, so a card with no
-    // body rows gets none: two rules with nothing between them is a line that
-    // marks a boundary that is not there.
     if !rows.is_empty() {
         out.push_str(&rule(&g, g.ml, g.mj, g.mr));
     }
@@ -1234,7 +1134,6 @@ fn card_rows(task: &Value, neighbourhood: Option<&Value>, opts: &CardOpts) -> Ve
         .and_then(Value::as_str)
         .filter(|r| !r.is_empty())
     {
-        // D170: a spawn names the occurrence it came from.
         match task.get("spawned_from").and_then(Value::as_i64) {
             Some(from) => push_row(&mut rows, "Repeats", &format!("{r} from #{from}")),
             None => push_row(&mut rows, "Repeats", r),
@@ -1257,10 +1156,6 @@ fn card_rows(task: &Value, neighbourhood: Option<&Value>, opts: &CardOpts) -> Ve
         });
     }
     let depends_on = short_ids(task, "depends_on");
-    // Only when nothing in it is still open, because then the list is NEWS:
-    // every prerequisite is resolved and the reason the task was waiting is
-    // gone. With an unmet blocker above, repeating the same ids under a second
-    // label would say the opposite twice.
     if !depends_on.is_empty() && unmet.is_empty() {
         let refs: Vec<String> = depends_on.iter().map(|n| format!("#{n}")).collect();
         push_row(
@@ -1281,7 +1176,6 @@ fn card_rows(task: &Value, neighbourhood: Option<&Value>, opts: &CardOpts) -> Ve
             lines,
         });
     }
-    // D239: where the work went, one ref a line.
     let git = git_ref_lines(task);
     if !git.is_empty() {
         rows.push(Row {
@@ -1306,13 +1200,6 @@ fn card_rows(task: &Value, neighbourhood: Option<&Value>, opts: &CardOpts) -> Ve
         );
     }
 
-    // Only on a closed task, where "what came of it" is a question with an
-    // answer. On an open one the newest annotation is a progress note, and
-    // labelling it "Delivered" would report work that has not happened.
-    //
-    // D165: `task.get` names the delivery note itself, pinned at completion
-    // and read apart from the page; a result without the key (an older
-    // server) falls back to the newest note on the page.
     if matches!(str_of(task, "status").as_str(), "done" | "cancelled") {
         let delivered = match task.get("delivered_annotation") {
             Some(v) => v.as_object().map(|_| v),
@@ -1364,17 +1251,11 @@ fn status_line(task: &Value, opts: &DetailOpts) -> String {
     {
         parts.push(format!("est {}", card_duration(e, opts)));
     }
-    // `tracked` is ALWAYS present in a task object and reads `PT0S` on a task
-    // nobody has timed, so presence cannot be the test: a "tracked 0s" on every
-    // untimed task is the noise this row exists to avoid. An unparseable value
-    // is kept — that is a fault worth seeing, not a zero.
     if let Some(t) = task
         .get("tracked")
         .and_then(Value::as_str)
         .filter(|t| !t.is_empty() && crate::util::duration_secs(t) != Some(0))
     {
-        // D166: `tracked` includes the interval still running, and says so;
-        // a correction says how much of the total it is.
         let running = task
             .get("active_since")
             .and_then(Value::as_str)
@@ -1421,9 +1302,6 @@ fn annotation_page(task: &Value) -> &[Value] {
 /// end, so "annotations[0]" and "the first note" are the same object only at
 /// offset zero with nothing older elided.
 fn description(task: &Value, page: &[Value]) -> Option<Vec<String>> {
-    // D165: `task.get` carries the oldest note apart from the page, so the
-    // row no longer depends on which page was asked for. The page arithmetic
-    // below is for a result without the key (an older server).
     if let Some(first) = task.get("first_annotation") {
         return first
             .as_object()
@@ -1472,9 +1350,6 @@ fn notes_line(task: &Value, page: &[Value], opts: &DetailOpts) -> Option<String>
         .map(|t| t as usize)
         .unwrap_or(page.len());
     let removed = array_of(task, "annotations_removed").len();
-    // A task whose only note was scrubbed has a total of zero and a tombstone,
-    // and dropping the row there would be the silent removal again: the row
-    // says "0 annotations, 1 removed", which is what happened.
     if total == 0 && removed == 0 {
         return None;
     }
@@ -1511,8 +1386,6 @@ fn unblocks(task: &Value, neighbourhood: Option<&Value>) -> Option<Vec<String>> 
         .unwrap_or(&[]);
     let mut ids = short_ids(task, "blocks");
     if ids.is_empty() {
-        // A brief whose task half lost its `blocks` array still knows what it
-        // blocks: the neighbourhood is the same edge read the other way.
         ids = named
             .iter()
             .filter_map(|b| b.get("short_id").and_then(Value::as_i64))
@@ -1555,8 +1428,6 @@ fn check_lines(task: &Value) -> Option<Vec<String>> {
         .filter(|c| str_of(c, "state") == "passed")
         .count();
     let mut lines = Vec::new();
-    // Under three, the bar says less than the list under it: a two-cell block
-    // for "1/2" is a picture of a fraction the reader can already see.
     if rows.len() >= 3 {
         lines.push(progress_bar(passed, rows.len()));
     }
@@ -1567,8 +1438,6 @@ fn check_lines(task: &Value) -> Option<Vec<String>> {
             _ => " ",
         };
         let body = sanitize(&str_of(c, "body"));
-        // Four cells: exactly `[x] `, so a criterion that wraps reads as one
-        // item rather than as a new unmarked line.
         lines.extend(wrap_hanging(&format!("[{mark}] {body}"), 4));
     }
     Some(lines)
@@ -1723,13 +1592,6 @@ fn wrap_widths(s: &str, first: usize, rest: usize) -> Vec<String> {
             }
             if !cur.is_empty() {
                 let room = limit.saturating_sub(cur_w + sep);
-                // A word too wide for a line of its OWN is going to be broken
-                // wherever it lands, so it is broken here, filling the line it
-                // is already on. Flushing first would leave a hole — a URL
-                // after `See`, or a CJK criterion after its `[ ]` marker,
-                // pushed off a line that then holds three cells of text. Not
-                // when the hole is small: under four cells the fragment left
-                // behind is noise rather than a word.
                 if w > rest.max(1) && room >= 4 {
                     let (head, tail) = split_at_width(word, room);
                     if sep == 1 {
@@ -1744,9 +1606,6 @@ fn wrap_widths(s: &str, first: usize, rest: usize) -> Vec<String> {
                     }
                     continue;
                 }
-                // Otherwise try again on a line of its own: it may well fit
-                // there, and `rest` may differ from `first`, so the limit is
-                // re-read.
                 out.push(std::mem::take(&mut cur));
                 cur_w = 0;
                 continue;
@@ -1779,8 +1638,6 @@ fn split_at_width(s: &str, max: usize) -> (&str, &str) {
         let cw = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
         if cw > 0 && w + cw > max {
             if end == 0 {
-                // Wider than the whole line: take it anyway. `fit` below is the
-                // backstop, and the alternative is a loop that never advances.
                 end = i + c.len_utf8();
             }
             break;

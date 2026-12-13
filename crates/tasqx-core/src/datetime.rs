@@ -68,16 +68,10 @@ pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
         return Err(ApiError::bad_request("empty date expression"));
     }
 
-    // 1. A full RFC3339 with offset/Z: the instant is unambiguous — normalize.
     if let Ok(ts) = raw.parse::<Timestamp>() {
         return Ok(ts.to_string());
     }
 
-    // 2. A naive datetime (`2026-07-20T17:00[:SS]`, or with a space) — a
-    //    clock time with no offset of its own, which is a UTC clock (D132).
-    //    Gated on a literal `:` in `raw`: `jiff`'s `DateTime` parser also
-    //    accepts a bare date (defaulting the time to midnight), and a date is
-    //    branch 3's to answer.
     if raw.contains(':') {
         let norm = raw.replacen(' ', "T", 1);
         for cand in [norm.clone(), format!("{norm}:00")] {
@@ -86,16 +80,13 @@ pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
             }
         }
     }
-    // 3. A bare ISO date → that day at 00:00 UTC (D53).
     if let Ok(d) = raw.parse::<Date>() {
         return finish(DateTime::from_parts(d, midnight()), raw);
     }
 
-    // 4. Keyword / relative grammar. Work lowercased and tokenized.
     let lower = raw.to_ascii_lowercase();
     let mut tokens: Vec<&str> = lower.split_whitespace().collect();
 
-    // Peel off a trailing time token (`… 17:00`, `… 9am`).
     let mut time: Option<Time> = None;
     if let Some(last) = tokens.last() {
         if is_time_token(last) {
@@ -106,11 +97,6 @@ pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
         }
     }
 
-    // Peel leading filler words (`at 6pm`, `on friday`, `by monday 5pm`). These
-    // carry no meaning, so a grammar that is "forgiving by default" must not
-    // trip over them — but the forgiveness is LEADING-only and deliberately so:
-    // `at fridya` still has to fail rather than silently resolve to something
-    // the user never typed.
     while let Some(first) = tokens.first() {
         if FILLERS.contains(first) {
             tokens.remove(0);
@@ -119,22 +105,11 @@ pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
         }
     }
 
-    // `now` is the one keyword that answers with the exact instant rather than
-    // a calendar day, so it is handled before `today`/`resolve_date` ever
-    // reduce anything to a `Date` — there is no `Date` that would represent it
-    // (#144). No trailing time combines with it: `now 17:00` is not a spelling
-    // this grammar models, so it falls through to the ordinary keyword path
-    // below and is refused like any other unmodelled token.
     if tokens == ["now"] && time.is_none() {
         return Ok(now.to_string());
     }
 
-    // Every day and every clock here is UTC's (D53, D132), with or without a
-    // trailing time.
     let today = now.to_zoned(TimeZone::UTC).date();
-    // Empty tokens now has two causes: a clock was peeled (`6pm` — a real bare
-    // time), or the input was filler and nothing else (`at`). Only the first is
-    // a date; the second is a bad request, not "today at midnight".
     let bare_time = tokens.is_empty();
     if bare_time && time.is_none() {
         return Err(unparseable(raw));
@@ -146,12 +121,6 @@ pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
         resolve_date(&tokens, today).ok_or_else(|| unparseable(raw))?
     };
 
-    // Period-end keywords (`today`, `eod`, `eow`, `eom`, `eoy`) name a deadline
-    // that lasts the whole period, not the instant it starts: `due:today` typed
-    // at noon must not already be overdue. Absent an explicit trailing time,
-    // they resolve to the last second of the period rather than midnight; an
-    // absolute date (`2026-07-20`) or a relative day (`tomorrow`) still resolves
-    // to midnight, matching D53's "days are UTC days" grouping rule.
     let t = if !bare_time && time.is_none() && is_period_end(&tokens) {
         end_of_day()
     } else {
@@ -159,11 +128,8 @@ pub fn parse_when(input: &str, now: Timestamp) -> Result<String, ApiError> {
     };
     let out = finish(DateTime::from_parts(date, t), raw)?;
 
-    // A bare time already past today rolls forward to tomorrow.
     if bare_time {
         let dt = DateTime::from_parts(date, t);
-        // The same conversion `finish` makes, through the same helper, so the
-        // same failure cannot acquire a second wording here.
         let ts = to_instant(dt, raw)?;
         if ts <= now {
             let tomorrow = date.tomorrow().map_err(|_| out_of_range(raw))?;
@@ -206,10 +172,6 @@ fn unparseable(raw: &str) -> ApiError {
 /// spelling the user typed in, not the epoch seconds the library counts in.
 fn out_of_range(raw: &str) -> ApiError {
     let lo = Timestamp::MIN.to_zoned(TimeZone::UTC).datetime();
-    // Truncated to the second: `…T22:00:00.999999999` is noise in a hint, and
-    // dropping the fraction moves the stated ceiling DOWN, so everything the
-    // message says is storable really is. (The floor carries no fraction, and
-    // truncating it would move it the wrong way, so it is left alone.)
     let hi = to_the_second(Timestamp::MAX.to_zoned(TimeZone::UTC).datetime());
     ApiError::bad_request(format!(
         "date out of range: {raw:?} (tasqx stores instants from {lo} to {hi} UTC; \
@@ -310,12 +272,10 @@ fn resolve_date(tokens: &[&str], today: Date) -> Option<Date> {
         ["end", "of", "year"] => Some(today.last_of_year()),
         ["next", "week"] => Some(next_week_day(today, Weekday::Monday)),
         ["next", w] => weekday(w).map(|w| next_week_day(today, w)),
-        // `in N <unit>`
         ["in", n, unit] => {
             let n: i64 = n.parse().ok()?;
             add_units(today, n, unit)
         }
-        // A single token: a weekday, a short offset (`3d`), or an ISO date.
         [one] => {
             if let Some(w) = weekday(one) {
                 return Some(next_weekday(today, w));
@@ -420,17 +380,12 @@ pub(crate) fn duration_if_positive(input: &str) -> Result<Option<String>, ApiErr
             "could not parse duration: {raw:?} (try e.g. 4h, 90m, 1h30m, 2d, 1w, or ISO PT4H)"
         ))
     };
-    // A leading `-` is a range problem, not a spelling problem: the string
-    // parses fine, it is just outside the accepted range. Caught here, before
-    // the digit/unit scan, so `-1h` gets the range message instead of tripping
-    // the scanner's "no digit before a unit" branch.
     if let Some(rest) = raw.strip_prefix('-') {
         if rest.chars().next().is_some_and(|c| c.is_ascii_digit()) {
             return Ok(None);
         }
     }
 
-    // Already ISO-8601: validate via the same reader every consumer uses.
     if raw.starts_with('P') || raw.starts_with('p') {
         let up = raw.to_ascii_uppercase();
         return match crate::util::duration_secs(&up) {
@@ -439,25 +394,17 @@ pub(crate) fn duration_if_positive(input: &str) -> Result<Option<String>, ApiErr
         };
     }
 
-    // Human form: a run of `<count><unit>` pairs, e.g. `1h30m`.
     let lower = raw.to_ascii_lowercase().replace(' ', "");
     let (mut weeks, mut days, mut hours, mut mins, mut secs) = (0i64, 0i64, 0i64, 0i64, 0i64);
     let mut num = String::new();
     let mut unit = String::new();
     let mut saw = false;
 
-    // Flush one `<num><unit>` pair into its accumulator.
     let mut flush = |num: &mut String, unit: &mut String| -> Result<(), ApiError> {
         if num.is_empty() || unit.is_empty() {
             return Err(bad());
         }
         let n: i64 = num.parse().map_err(|_| bad())?;
-        // `checked_add`, not `+`: one pair's count always fits, because the
-        // parse above refuses anything wider than an `i64`, but enough repeated
-        // pairs (`…w…w…w…`) sum past it right here, before the fold below is
-        // reached. Note the suite's `1000000000000000000w1000000000000000000w`
-        // is NOT that case — it sums to 2e18, which fits — and is refused one
-        // step later by the `weeks * 7` fold instead.
         let acc = |slot: &mut i64| -> Result<(), ApiError> {
             *slot = slot.checked_add(n).ok_or_else(bad)?;
             Ok(())
@@ -483,7 +430,6 @@ pub(crate) fn duration_if_positive(input: &str) -> Result<Option<String>, ApiErr
 
     for c in lower.chars() {
         if c.is_ascii_digit() {
-            // A digit after a unit closes the previous pair (`1h30m`).
             if !unit.is_empty() {
                 flush(&mut num, &mut unit)?;
             }
@@ -507,7 +453,6 @@ pub(crate) fn duration_if_positive(input: &str) -> Result<Option<String>, ApiErr
         return Err(bad());
     }
 
-    // Weeks fold into days: `P1W` cannot legally carry other date parts.
     let days = weeks
         .checked_mul(7)
         .and_then(|w| w.checked_add(days))
@@ -528,15 +473,9 @@ pub(crate) fn duration_if_positive(input: &str) -> Result<Option<String>, ApiErr
             out.push_str(&format!("{secs}S"));
         }
     }
-    // Everything parsed but summed to nothing (`0h`): a zero estimate is not a
-    // typo worth guessing at, but it is not a duration either.
     if out == "P" {
         return Ok(None);
     }
-    // Read the result back through the reader every consumer (`report`, urgency)
-    // uses. The ISO branch above has always done this; the human branch never
-    // did, so a value that formatted fine could still overflow on every later
-    // read. One rule for both branches: what we store, `duration_secs` can read.
     if crate::util::duration_secs(&out).is_none() {
         return Err(bad());
     }
@@ -545,7 +484,6 @@ pub(crate) fn duration_if_positive(input: &str) -> Result<Option<String>, ApiErr
 
 /// The ISO end-of-week (Sunday) on or after `today`.
 fn end_of_week(today: Date) -> Date {
-    // Monday=1..Sunday=7; days to Sunday.
     let delta = 7 - today.weekday().to_monday_one_offset() as i64;
     today.checked_add(Span::new().days(delta)).unwrap_or(today)
 }

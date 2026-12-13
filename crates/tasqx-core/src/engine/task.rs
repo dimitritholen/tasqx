@@ -71,8 +71,6 @@ fn parse_lease(raw: &str) -> Result<i64, ApiError> {
     let Some(iso) = datetime::duration_if_positive(raw).map_err(|_| bad())? else {
         return Err(zero());
     };
-    // ISO's date part: `Y` and `M` before the `T` are calendar units with no
-    // fixed length; `D` and `W` are fixed (the human form never makes either).
     if iso
         .split('T')
         .next()
@@ -234,8 +232,6 @@ fn write_claim(
         )?;
     }
     let mut payload = json!({ "holder": holder, "expires": expires });
-    // One literal per op: the undo vocabulary guard (tests/engine.rs) reads
-    // each `insert_event` op as a string literal.
     crate::storage::as_actor(Some(holder.to_string()), || match op {
         ClaimOp::Claim => insert_event(tx, Entity::Task, &task.id, "claim", &payload),
         ClaimOp::Renew => insert_event(tx, Entity::Task, &task.id, "renew", &payload),
@@ -429,10 +425,6 @@ impl SnapshotParts {
     pub(super) const fn statement_count(self) -> usize {
         Self::BASE_STATEMENTS
             + self.depends_on as usize
-            // D138: the `annotations` gate opens TWO statements now — the notes
-            // and the checks — because both are the whole-relation reads only
-            // `store.export` wants, and splitting the gate would let a future
-            // caller ask for one and silently pay for the other.
             + (self.annotations as usize) * 2
             + self.tokens as usize
     }
@@ -598,8 +590,6 @@ fn with_title_warning(out: &mut Value, title: &str) {
     }
 }
 impl Engine {
-    // ---- task.add ------------------------------------------------------------
-
     /// `task.add` — create a task. Params: `title` (required), `project`,
     /// `priority`, `due`, `scheduled`, `wait`, `estimate`, `tags`, `recurrence`,
     /// `remind`, `checks` (acceptance criteria, D138) and `depends_on` (refs,
@@ -626,13 +616,6 @@ impl Engine {
         outer: Option<&Transaction>,
     ) -> Result<Value, ApiError> {
         let title = req_str(p, "title")?;
-        // Gap fix A1: with no explicit project, inherit the default set by
-        // `project.create` (init). An explicit project always wins.
-        // D23: the selected project is validated below, inside the transaction.
-        // This covers explicit input and the inherited default alike.
-        // D35: `project: ""` used to read as "no project given" and INHERIT the
-        // default — the caller who named a project got a different one. D18
-        // refused the same string on `task.modify`; `add` never did.
         let explicit_project = opt_str_nonempty(p, "project")?;
         let priority = match opt_str_nonempty(p, "priority")? {
             Some(s) => Some(Priority::parse(&s).ok_or_else(|| {
@@ -657,22 +640,14 @@ impl Engine {
             return Err(ApiError::bad_request("a check cannot be blank"));
         }
         let dep_refs = opt_array(p, "depends_on")?.map_or(&[][..], |v| v.as_slice());
-        // Recurrence rule (optional). Validate + normalize before storing so a
-        // bad rule fails the add cleanly and the stored form is canonical.
         let recurrence = match opt_str_nonempty(p, "recurrence")? {
             Some(s) => Some(recur::rule_to_string(&recur::parse_rule(&s)?)),
             None => None,
         };
-        // Reminder spec (§9). Validated + normalized here, exactly like
-        // recurrence, so a bad spec fails the add cleanly and the stored form is
-        // canonical. Accepts a `due`-anchored offset (`-1h`) or any NL date; the
-        // absolute branch resolves against this add's `now` (see `crate::remind`).
         let remind = match opt_str_nonempty(p, "remind")? {
             Some(s) => Some(remind::spec_to_string(&remind::parse_remind(&s, now_ts)?)),
             None => None,
         };
-        // D139: a size gauge over fresh tokens. Refused negative at the parse
-        // boundary (D45) rather than stored and puzzled over later.
         let budget_tokens = match opt_i64(p, "budget_tokens")? {
             Some(n) if n < 0 => {
                 return Err(ApiError::bad_request(
@@ -682,14 +657,8 @@ impl Engine {
             other => other,
         };
 
-        // #141/#142: validated together, once every date field has resolved,
-        // so the message can name the actual instants rather than the raw
-        // strings the caller typed.
         check_dates_not_inverted(due.as_deref(), scheduled.as_deref(), wait.as_deref())?;
         check_remind_has_anchor(remind.as_deref(), due.as_deref())?;
-        // D238: a proposal is filed in triage, out of `@working` until it is
-        // accepted. `pending` is the default and the only other value: the
-        // computed backlog below is a date's doing, not a caller's choice.
         let triage = match opt_str_nonempty(p, "status")?.as_deref() {
             None | Some("pending") => false,
             Some("triage") => true,
@@ -703,11 +672,6 @@ impl Engine {
         let discovered_from = p.get("discovered_from").filter(|v| !v.is_null());
         let client = opt_str_nonempty(p, "client")?;
 
-        // add -> pending, or backlog if wait/scheduled is in the future. Asking
-        // the shared rule what a *backlog* task would be right now answers both
-        // halves, and keeps this in step with the spawn path and every read.
-        // A proposal is not read against the clock (`effective_status` leaves
-        // `Triage` alone), so its dates decide nothing until it is accepted.
         let status = if triage {
             Status::Triage
         } else {
@@ -721,30 +685,19 @@ impl Engine {
         let status_text = status.as_str();
 
         let id = crate::clock::uuid_v7().to_string();
-        // The instant the dates above resolved against, as the stored string —
-        // `util::now` is `Timestamp::now().to_string()`, so this is the same
-        // bytes minus the second clock read the pair used to be.
         let ts = now_ts.to_string();
         let urg = urgency::score_at(priority, due.as_deref(), &ts, now_ts);
 
-        // D237: compared before the write lock is taken, in the project the
-        // transaction below resolves; a race between the two moves only the
-        // warning.
         let landing = match &explicit_project {
             Some(name) => Some(name.clone()),
             None => get_config(&self.conn, DEFAULT_PROJECT_KEY)?,
         };
-        // The cheap refusals first, so a doomed add pays for no comparison;
-        // the transaction checks both again under its lock.
         if let Some(name) = &landing {
             require_live_project(&self.conn, name)?;
         }
         for r in dep_refs {
             self.resolve_ref_value_on(&self.conn, r)?;
         }
-        // Inside a caller's transaction the write lock is already held, and
-        // the comparison would run under it; `note.promote` drops the warning
-        // from its answer anyway, so it is not computed there at all.
         let (similar, skipped) = match outer {
             Some(_) => (json!([]), false),
             None => self.similar_tasks(&title, landing.as_deref(), super::similar::TASK_THRESHOLD),
@@ -757,9 +710,6 @@ impl Engine {
         let tx: &Transaction = outer
             .or(own.as_deref())
             .expect("a write transaction: the caller's, or one opened here");
-        // Resolve both explicit and inherited routing inside the IMMEDIATE
-        // transaction. Otherwise an archive can clear/retire the default after
-        // this command reads it but before this write obtains its lock.
         let project = match &explicit_project {
             Some(name) => Some(name.clone()),
             None => get_config(tx, DEFAULT_PROJECT_KEY)?,
@@ -767,10 +717,6 @@ impl Engine {
         if let Some(name) = &project {
             require_live_project(tx, name)?;
         }
-        // D213: resolved before anything is written, so a missing prerequisite
-        // refuses the add without consuming a short_id. A new task has no
-        // dependents, so these edges cannot close a cycle; a repeated ref is
-        // one edge.
         let mut targets: Vec<Task> = Vec::new();
         for r in dep_refs {
             let t = self.resolve_ref_value_on(tx, r)?;
@@ -801,16 +747,16 @@ impl Engine {
                 estimate,
                 recurrence,
                 urg,
-                Option::<String>::None, // active_since
-                0i64,                   // tracked_seconds
-                1i64,                   // rev starts at 1 (this add is event #1)
+                Option::<String>::None,
+                0i64,
+                1i64,
                 ts,
                 ts,
-                Option::<String>::None, // completed
+                Option::<String>::None,
                 remind,
                 budget_tokens,
-                Option::<String>::None, // delivered_annotation_id
-                0i64,                   // tracked_adjustment_seconds
+                Option::<String>::None,
+                0i64,
             ],
         )?;
         for tag in &tags {
@@ -824,14 +770,10 @@ impl Engine {
             "tags": tags,
             "recurrence": recurrence.clone(),
         });
-        // D238: who proposed it, for `tasqx triage`; absent when nobody said.
         if let Some(c) = &client {
             add_payload["client"] = json!(c);
         }
         insert_event(tx, Entity::Task, &id, "add", &add_payload)?;
-        // D213: the same rows and events `check.add` and `dependency.add`
-        // write, so a store replays them identically; `rev` ends at one per
-        // event, as it does when the calls are made one by one.
         let mut added_checks = Vec::with_capacity(checks.len());
         for (position, body) in checks.iter().enumerate() {
             let cid = crate::clock::uuid_v7().to_string();
@@ -875,7 +817,6 @@ impl Engine {
         } else {
             self.is_blocked(&id)?
         };
-        // D238: the task this one was found while working on.
         if let Some(o) = &origin {
             super::graph::link_tasks(tx, &id, &o.id, "derived_from", &ts)?;
         }
@@ -887,30 +828,14 @@ impl Engine {
             "id": id,
             "short_id": short_id,
             "status": status_text,
-            // D21: the project this task actually landed in. When it was
-            // inherited from the default rather than named on the command, this
-            // is the ONLY place the caller learns where it went — "silently
-            // lands in prive.klussen" was this field not existing.
             "project": project,
             "urgency": urg,
             "recurrence": recurrence,
-            // #191: the CLI's inline sugar scanner can silently rewrite `title`
-            // (eating a `key:value`-shaped interior word) and fabricate `due`
-            // out of nothing the caller stated as a date — and `--json` echoed
-            // none of it, so the one caller most likely to hit this (an agent
-            // writing an English title) could not detect it. Additive per D56.
             "title": title,
             "due": due,
             "tags": tags,
-            // tasqx audit #174 (D69 gap): `status` alone tells a caller its
-            // task landed in `backlog`, not WHY — an ambiguous `scheduled`
-            // value like `in 3 days` is exactly the thing the caller cannot
-            // predict the parse of, and it is precisely what flips this bit.
-            // Additive per D56, the same move D85 already made for `due`.
             "scheduled": scheduled,
         });
-        // Additive per D56, and present only when asked for: the ids a caller
-        // needs for `check.set`, and the edges that now hold the task back.
         if !added_checks.is_empty() {
             out["checks"] = json!(added_checks);
         }
@@ -936,8 +861,6 @@ impl Engine {
             task.short_id
         ))
     }
-
-    // ---- backlog refusal hint -------------------------------------------------
 
     /// Names the field(s) still holding a future date on a `backlog` task,
     /// and the exact `--clear` command that releases it. Appended to
@@ -982,8 +905,6 @@ impl Engine {
         )
     }
 
-    // ---- task.start ----------------------------------------------------------
-
     /// `task.start` — open a time interval. Params: `ref`, `keep`.
     ///
     /// `pending -> active` only; any other status is `conflict`, except an
@@ -1005,9 +926,6 @@ impl Engine {
         let task = self.resolve_ref_value_on(&tx, &command.target)?;
         guard_rev(expected_rev, &task)?;
 
-        // D236: a live claim by another holder refuses the start — before the
-        // already-running answer too, so a claimed running task is not
-        // reported as started for somebody who does not hold it.
         let claim_now = crate::clock::now();
         let live_claim = live_claim_on(&tx, &task.id, claim_now)?;
         let starter = identity(command.holder.as_deref(), command.actor.as_deref());
@@ -1020,8 +938,6 @@ impl Engine {
 
         match task.status {
             Status::Active => {
-                // Idempotent: already running, and no write (D236: renewing a
-                // running task's lease is an explicit `task.claim`).
                 return Ok(commands::TaskStarted {
                     id: task.id,
                     interval_started: task.active_since,
@@ -1052,20 +968,10 @@ impl Engine {
         let now_ts = crate::clock::now();
         let ts = now_ts.to_string();
 
-        // D236: the holder's own start renews its lease, never shortening
-        // it. No rev of its own: the start's UPDATE below is this call's one
-        // bump.
         if let Some((by, until)) = &live_claim {
             renew_on_start(&tx, &task, by, *until, claim_now)?;
         }
 
-        // D6 with D140 and D236. A start without `keep` auto-stops the
-        // starter's own running clocks. A clock another identity owns is left
-        // running when it is under that identity's live claim (its work,
-        // allocated), and is otherwise D140's: a `conflict` when both the
-        // start and that clock name somebody (stopping it would leave that
-        // session's work untracked), the usual auto-stop when either is the
-        // anonymous shell — two unknowns are not evidence of two parties.
         let starter_named = command.holder.is_some() || command.actor.is_some();
         let mut auto_stopped: Vec<commands::AutoStopped> = Vec::new();
         if !command.keep {
@@ -1119,18 +1025,12 @@ impl Engine {
                     Entity::Task,
                     &aid,
                     "stop",
-                    // D189: the interval this closes, so a merge can place
-                    // the close after its start whatever the clocks said.
                     &json!({
                         "reason": "auto_stop",
                         "tracked": elapsed_iso,
                         "interval_started": active_since,
                     }),
                 )?;
-                // #75: report what the stop loop already knows instead of
-                // throwing it away — `task.start`'s own response used to say
-                // nothing about the timer it just closed on the caller's
-                // behalf.
                 auto_stopped.push(commands::AutoStopped {
                     id: aid,
                     short_id: a_short_id,
@@ -1143,24 +1043,11 @@ impl Engine {
             "UPDATE tasks SET status='active', active_since=?1, rev=?2, modified=?3 WHERE id=?4",
             params![ts, task.rev + 1, ts, task.id],
         )?;
-        // #12: the start event is the durable half of the correlation record —
-        // the attribution engine later pairs it with the done event to know
-        // which session/transcript covered this interval.
         let mut start_payload = json!({ "interval_started": ts });
         command.correlation.apply(&mut start_payload);
-        // D140: the durable half of the actor check. The next `task.start`
-        // compares against THIS, so the record has to outlive the call —
-        // `tasks` carries no column for it because a task holds a clock only
-        // while it is active, and the event log is already the per-occurrence
-        // record with its own timestamp (the same argument `Correlation` makes
-        // for living here).
         if let Some(actor) = &command.actor {
             start_payload["actor"] = json!(actor);
         }
-        // D236: whose clock this is for claim purposes — the resolved
-        // identity, so a CLI `start --holder X` clock is X's while `actor`
-        // above stays absent and D140's anonymous auto-stop is untouched.
-        // Absent is the shell's, so a plain shell start's event is unchanged.
         if starter != SHELL_HOLDER {
             start_payload["holder"] = json!(starter);
         }
@@ -1181,8 +1068,6 @@ impl Engine {
         .into())
     }
 
-    // ---- task.stop -----------------------------------------------------------
-
     /// `task.stop` — close the open interval and fold it into
     /// [`Task::tracked_seconds`]. Param: `ref`. `active -> pending` only;
     /// stopping anything else is `conflict` rather than a no-op, because there
@@ -1190,7 +1075,6 @@ impl Engine {
     pub fn task_stop(&self, p: &Value) -> Result<Value, ApiError> {
         let target = ref_param(p)?.clone();
         let expected_rev = opt_i64(p, "expected_rev")?;
-        // D236: stopping another holder's claimed task needs `force_claim`.
         let actor = opt_str_nonempty(p, "actor")?;
         let force_claim = opt_bool(p, "force_claim")?.unwrap_or(false);
         let tx = self.begin_mutation()?;
@@ -1203,7 +1087,6 @@ impl Engine {
                 task.status.as_str()
             )));
         }
-        // After the status check, so the first refusal names the real cause.
         let claim_forced = claim_close_guard(&tx, &task, actor.as_deref(), force_claim)?.forced;
 
         let now_ts = crate::clock::now();
@@ -1216,24 +1099,16 @@ impl Engine {
              tracked_seconds=?1, rev=?2, modified=?3 WHERE id=?4",
             params![total, task.rev + 1, ts, task.id],
         )?;
-        insert_event(
-            &tx,
-            Entity::Task,
-            &task.id,
-            "stop",
-            // D189: the interval this closes, so a merge can place the close
-            // after its start whatever the two machines' clocks said.
-            &{
-                let mut stop = json!({
-                    "tracked": iso_duration(elapsed),
-                    "interval_started": task.active_since,
-                });
-                if let Some(by) = &claim_forced {
-                    stop["claim_forced"] = json!(by);
-                }
-                stop
-            },
-        )?;
+        insert_event(&tx, Entity::Task, &task.id, "stop", &{
+            let mut stop = json!({
+                "tracked": iso_duration(elapsed),
+                "interval_started": task.active_since,
+            });
+            if let Some(by) = &claim_forced {
+                stop["claim_forced"] = json!(by);
+            }
+            stop
+        })?;
         tx.commit()?;
 
         Ok(commands::TaskStopped {
@@ -1244,8 +1119,6 @@ impl Engine {
         }
         .into())
     }
-
-    // ---- task.claim / task.release (D236) -------------------------------------
 
     /// `task.claim` — take, renew or take over a lease on a task (D236).
     /// Params: `ref`, `lease` (`estimate`'s duration grammar, default
@@ -1274,8 +1147,6 @@ impl Engine {
                 task.status.as_str()
             )));
         }
-        // D236 beside D140: a running task is its clock owner's work, claimed
-        // or not — the owner being the identity its start recorded.
         let now_ts = crate::clock::now();
         let held = Self::claim_on(&tx, &task.id)?;
         if task.status == Status::Active {
@@ -1333,8 +1204,6 @@ impl Engine {
                 task.short_id
             )));
         };
-        // An expired lease is anyone's to clear, no `force_claim` needed; a
-        // live one is the holder's, or `force_claim`'s.
         let live = lease_is_live(&until, crate::clock::now());
         if live && by != holder && !force_claim {
             return Err(ApiError::conflict(format!(
@@ -1392,8 +1261,6 @@ impl Engine {
         })
     }
 
-    // ---- task.adjust_tracked --------------------------------------------------
-
     /// `task.adjust_tracked` — correct a task's tracked total by a signed
     /// `delta` (`-2h25m`, `+30m`), with a required `reason` (D166).
     ///
@@ -1448,7 +1315,6 @@ impl Engine {
         )?;
         tx.commit()?;
 
-        // As `task.get` would answer it: the running interval included.
         let reported = task.tracked_at(now_ts).saturating_add(delta);
         Ok(json!({
             "short_id": task.short_id,
@@ -1459,8 +1325,6 @@ impl Engine {
             "_rev": task.rev + 1,
         }))
     }
-
-    // ---- task.done -----------------------------------------------------------
 
     /// `task.done` — complete a task. Param: `ref`. `pending|active -> done`;
     /// an active task's open interval is closed on the way, so finishing
@@ -1498,28 +1362,14 @@ impl Engine {
         p: &Value,
         merge: Option<Option<&str>>,
     ) -> Result<MergeDone, ApiError> {
-        // Pure params first (#12/#13): correlation metadata and any
-        // self-reported token usage are validated before the write lock,
-        // exactly like every other parse-then-lock mutation.
         let correlation = commands::parse_correlation(p)?;
         let report = commands::parse_self_report(p)?;
-        // D65: `tool` and `model` are facts about the completion, kept whether
-        // or not the caller could also count tokens. Read off the report before
-        // it is consumed, because `into_usage` folds them into a measurement
-        // that only exists when a count was given.
         let (named_tool, named_model) = (report.tool.clone(), report.model.clone());
         let usage = report.into_usage(&correlation)?;
-        // D138: which criteria this completion proved, and the one citation
-        // covering them. Parsed here with the rest, before the lock.
         let checks_passed = opt_str_array(p, "checks_passed")?;
         let evidence = opt_str_nonempty(p, "evidence")?;
-        // D150: the override for a task whose dependencies are still open.
-        // Absent is false, and false is the same thing as absent — there is no
-        // "force: false" that means anything different from not asking.
         let force = opt_bool(p, "force")?.unwrap_or(false);
         let expected_rev = opt_i64(p, "expected_rev")?;
-        // D236: `force` stays D150's (open dependencies); a claim is
-        // overridden by its own flag.
         let actor = opt_str_nonempty(p, "actor")?;
         let force_claim = opt_bool(p, "force_claim")?.unwrap_or(false);
         let tx = self.begin_mutation()?;
@@ -1533,41 +1383,9 @@ impl Engine {
         let pin = merge.flatten();
         Self::done_status_gate(&task, merge.is_some())?;
 
-        // D236, after the status check so the first refusal names the cause.
-        // One read: the check, and the claim the UPDATE below clears.
         let closed = claim_close_guard(&tx, &task, actor.as_deref(), force_claim)?;
         let (claim_forced, ended_claim) = (closed.forced, closed.stored);
 
-        // D150, finding #626. Completing a task whose dependencies are still
-        // open used to succeed in silence — on a store that KNEW, and had said
-        // so through `blocked: true` on the same task a moment earlier. The
-        // one moment the fact would have changed what the caller did next is
-        // the moment it went unsaid.
-        //
-        // Refused, and not answered with a warning field on a success: a
-        // warning on a success IS the silent shape #626 named. The caller that
-        // did not read `blocked` does not read `warning` either, the dependency
-        // graph is left saying something nobody acted on, and the store keeps
-        // no record that anything unusual happened. A refusal has to be
-        // answered — with `force`, which is then a fact on the completion event
-        // that `report.outcomes` counts under `forced`. That is D138's shape
-        // (count it, do not block it) applied one level up: the ACT is not
-        // blocked, only the silent version of it.
-        //
-        // Read inside the transaction, like `dependency.add`'s `is_blocked`:
-        // the check and the UPDATE it guards must see one serialized snapshot,
-        // or a blocker closing in the gap decides the refusal.
-        //
-        // AFTER the status match on purpose: a done/cancelled/backlog task is
-        // told the thing that actually stops it, rather than being sent to
-        // close a blocker that would not have helped.
-        //
-        // `task.cancel` and the `modify` path to cancellation stay open with
-        // no force at all. Cancelling blocked work is precisely what
-        // cancelling is for — the usual reason a task sits behind a blocker
-        // forever is that it should go away — and a cancel closes nothing that
-        // depended on the blocker: it releases dependents (D11) rather than
-        // claiming the work was carried out.
         let blockers = self.open_blockers(&task.id)?;
         if !blockers.is_empty() && !force {
             let named = blockers
@@ -1584,7 +1402,6 @@ impl Engine {
 
         let now_ts = crate::clock::now();
         let ts = now_ts.to_string();
-        // If it was active, close the open interval into tracked time.
         let elapsed = if task.status == Status::Active {
             seconds_between(task.active_since.as_deref(), now_ts)
         } else {
@@ -1592,12 +1409,7 @@ impl Engine {
         };
         let total = task.tracked_seconds + elapsed;
 
-        // A recurring template spawns its next instance on completion (D2).
-        // Tags belong to the same locked snapshot as the template row.
         let template_tags = task_tags(&tx, &task.id)?;
-        // D165: the newest live note at this instant is the delivery note,
-        // pinned so a note written after completion cannot displace it on the
-        // card. Ordered by id, the order `annotations_page` pages in.
         tx.execute(
             "UPDATE tasks SET status='done', completed=?1, active_since=NULL, \
              tracked_seconds=?2, rev=?3, modified=?4, delivered_annotation_id=COALESCE(?6, ( \
@@ -1606,58 +1418,27 @@ impl Engine {
              WHERE id=?5",
             params![ts, total, task.rev + 1, ts, task.id, pin],
         )?;
-        // #12: the done event carries the correlation record for this
-        // completion — see `commands::Correlation` for why it lives in the
-        // event payload rather than on the task row.
-        // D215: `from` is the status this completion left, so `undo` can put it
-        // back; with `interval_started` it also says how long the closed
-        // interval was (`completed` minus the start).
         let mut done_payload = json!({ "completed": ts, "from": task.status.as_str() });
-        // D236: the claim this completion ends, so `undo` can put it back.
         if let Some((by, until)) = &ended_claim {
             done_payload["claim"] = json!({ "holder": by, "expires": until });
         }
-        // D189: completing a running task closes its interval, and names it.
         if task.status == Status::Active {
             done_payload["interval_started"] = json!(task.active_since);
         }
         correlation.apply(&mut done_payload);
-        // D150: the durable half of the override. Reaching here with blockers
-        // in hand means `force` was passed, so this is the record of a
-        // completion that went ahead of its dependencies — with WHICH ones
-        // were open at that instant, which is the part nothing else can
-        // reconstruct once they close. Short_ids and not titles: the event is
-        // the fact, and a title is re-readable from the task.
-        //
-        // Written only when something was actually overridden. `force` on an
-        // unblocked task overrode nothing, so the payload stays exactly as it
-        // has always been — `report.outcomes` counts overrides, not callers
-        // who pass the flag by habit.
         if !blockers.is_empty() {
             done_payload["forced"] = json!(true);
             done_payload["blocked_by"] =
                 json!(blockers.iter().map(|b| b.short_id).collect::<Vec<_>>());
         }
-        // D236: whose live claim this completion went past.
         if let Some(by) = &claim_forced {
             done_payload["claim_forced"] = json!(by);
         }
-        // One rule, not two: what the caller named is on the event whether or
-        // not a measurement was written beside it. The measurement is the fact
-        // about spend; the event is the audit of the call. They can differ —
-        // the measurement's `tool` falls back to `client` and this does not —
-        // and that is not drift to reconcile: this key records what was said,
-        // the measurement records what was concluded.
         for (key, value) in [("tool", &named_tool), ("model", &named_model)] {
             if let Some(v) = value {
                 done_payload[key] = json!(v);
             }
         }
-        // #13: a self-report is one measurement row in the SAME transaction,
-        // echoed in this done event's payload — NOT a second `token.add`
-        // event, because one mutation writes exactly one event (the invariant
-        // tests/engine.rs pins), and the completion is the occurrence the
-        // measurement belongs to.
         if let Some(u) = &usage {
             done_payload["tokens"] = tokens::record_token_usage(&tx, &task.id, u)?;
         }
@@ -1668,11 +1449,8 @@ impl Engine {
         }
         insert_event(&tx, Entity::Task, &task.id, "done", &done_payload)?;
 
-        // Spawn the next recurring instance in the SAME transaction: if this
-        // fails, the whole completion rolls back — no orphan spawn, no event.
         let spawned = self.spawn_next(&tx, &task, &template_tags, &ts)?;
 
-        // Which dependents just became fully unblocked?
         let unblocked = Self::compute_unblocked(&tx, &task.id)?;
         tx.commit()?;
 
@@ -1680,22 +1458,11 @@ impl Engine {
             "status": "done",
             "completed": ts,
             "unblocked": unblocked,
-            // Finding #3 (audit-2026-09): `done` echoed no name of the task it
-            // acted on, and the tracked-vs-estimate comparison — the entire
-            // payoff of typing `est:2h` at capture time — was left for a
-            // separate `show`. Both are already in hand from the row read
-            // above, at no extra query.
             "short_id": task.short_id,
             "title": task.title,
             "tracked": iso_duration(total),
             "estimate": task.estimate,
         });
-        // D150: the response half, additive and present only on a completion
-        // that actually overrode something — the unblocked path answers byte
-        // for byte as it did before, which is what every existing client reads.
-        // `blocked_by` carries the `{short_id, title}` row `unmet_blockers`
-        // already uses on `task.get`, so a caller reads one vocabulary for
-        // blockers rather than two.
         if !blockers.is_empty() {
             out["forced"] = json!(true);
             out["blocked_by"] = json!(blockers
@@ -1767,12 +1534,6 @@ impl Engine {
         evidence: Option<&str>,
         ts: &str,
     ) -> Result<Vec<Value>, ApiError> {
-        // D138. Refused WHOLE rather than half-applied: a completion that
-        // marked what it could and reported an error about the rest would
-        // leave the caller unable to tell which happened, and this is inside
-        // the same transaction as the completion, so the refusal takes the
-        // completion with it.
-        // D215: what each proven criterion held before, for `undo`.
         let mut checks_before: Vec<Value> = Vec::new();
         for id in checks_passed {
             let prior: Option<(String, Option<String>)> = tx
@@ -1805,44 +1566,6 @@ impl Engine {
         named_tool: &Option<String>,
         named_model: &Option<String>,
     ) -> Result<(), ApiError> {
-        // D50: a completion with no self-report nudges the machine caller
-        // toward the primary channel. Response key only — built after the
-        // commit, so it can never leak into the done event — and it asserts
-        // nothing about ownership or spend: whether tokens were spent at all
-        // is exactly what nobody but the caller knows.
-        // D65: three states, and the response names which one it is. Saying
-        // only what is missing is what made the old refusal feel arbitrary —
-        // a caller who supplied everything it could observe was told, twice,
-        // about the one thing it could not.
-        //
-        // #211: the hint is a claim about the TASK's measurement state, not
-        // about whether THIS call carried params — `usage.is_none()` alone
-        // cannot tell "nobody has self-reported yet" from "a self-report
-        // already covers this task via an earlier `token.add`, and this
-        // particular completion just did not repeat it". The engine already
-        // knows the difference (`attribution::compute_attribution` reads the
-        // same `token_usage` rows to skip log-parse for exactly this task),
-        // so the hint reads it too rather than contradicting a fact the
-        // engine has in hand.
-        // D138: an unproven completion is COUNTED, not blocked. Refusing here
-        // breaks every caller that exists, makes `done` unreachable for
-        // criteria nobody can mechanically prove (which is most of them), and
-        // is authority a store called BETWEEN turns does not have — a refusal
-        // is something the caller routes around, not something that stops the
-        // work. D65 settled the shape: make the value change something rather
-        // than refuse it. What gives this teeth is `report.outcomes`' own
-        // `unproven` metric, where a maintainer sees the pattern instead of an
-        // agent hitting one wall at a time.
-        //
-        // Silent when every check passed, including when there are no criteria
-        // at all: a hint on the good path teaches the reader to stop reading
-        // hints, and every completion that exists today must keep answering
-        // exactly as it did.
-        //
-        // D205: a FAILED check is unproven too, and named apart from the open
-        // ones — "nobody looked" and "it was looked at and failed" are
-        // different news. The CLI prints the first clause, so both counts
-        // live there.
         let (failed, still_open): (i64, i64) = self.conn.query_row(
             "SELECT COALESCE(SUM(state = 'failed'), 0), COALESCE(SUM(state = 'open'), 0) \
              FROM checks WHERE task_id = ?1",
@@ -1862,11 +1585,6 @@ impl Engine {
                  or check.set them first."
             ));
         }
-        // D139: an overrun is named where the caller will see it, and named
-        // FIRST — it is the one thing on this response that might change what
-        // the reader does next. It stops nothing: the completion above already
-        // happened, and a store an agent calls between turns could not have
-        // stopped it anyway.
         if let Some(budget) = task.budget_tokens {
             let fresh = self.fresh_tokens(&task.id)?;
             if fresh > budget {
@@ -1981,11 +1699,6 @@ impl Engine {
         let now_ts =
             parse_ts(ts).ok_or_else(|| ApiError::internal("completion timestamp unparseable"))?;
 
-        // Anchor on the current due, else the scheduled, else midnight UTC of
-        // the completion day. NOT the raw `now_ts`: every other date this tool
-        // stores is a clean midnight or clock minute, and anchoring on the
-        // unrounded completion instant carried its nanoseconds into the spawned
-        // due forever, drifting a little further each cycle (audit #231.2).
         let anchor = template
             .due
             .as_deref()
@@ -1995,18 +1708,12 @@ impl Engine {
         let next = recur::next_after(&rule, anchor, now_ts)?;
         let delta = next.as_second() - anchor.as_second();
 
-        // Shift every present date field by the same delta so their relative
-        // offsets are preserved; the anchor field lands exactly on `next`.
         let mut new_due = shift_ts(template.due.as_deref(), delta);
         let new_scheduled = shift_ts(template.scheduled.as_deref(), delta);
         let new_wait = shift_ts(template.wait.as_deref(), delta);
         if new_due.is_none() && new_scheduled.is_none() {
             new_due = Some(next.to_string());
         }
-        // D191: `(spawned_from, due, scheduled)` is what one occurrence IS.
-        // A completion after a reopen lands on the slot the first completion
-        // already filled, and a second row there would be a duplicate the
-        // next import folds away; so the slot spawns once.
         let slot_taken: bool = tx.query_row(
             "SELECT EXISTS (SELECT 1 FROM tasks WHERE spawned_from = ?1 \
              AND due IS ?2 AND scheduled IS ?3)",
@@ -2017,8 +1724,6 @@ impl Engine {
             return Ok(None);
         }
 
-        // Same rule as `task_add`, on the shifted timestamps, against this
-        // completion's instant rather than a second reading of the clock.
         let status = effective_status(
             Status::Backlog,
             new_wait.as_deref(),
@@ -2027,11 +1732,6 @@ impl Engine {
         );
         let urg = urgency::score(template.priority, new_due.as_deref(), ts);
 
-        // Carry the reminder onto the new instance (§9). A `due`-anchored offset
-        // is symbolic, so it rides along unchanged and re-anchors on the new due
-        // for free. An *absolute* remind is a date field like scheduled/wait, so
-        // it shifts by the same delta — carrying it verbatim would hand the fresh
-        // instance an already-past instant that fires the moment it spawns.
         let new_remind = match template.remind.as_deref().and_then(remind::parse_spec) {
             Some(remind::Remind::At(_)) => shift_ts(template.remind.as_deref(), delta),
             _ => template.remind.clone(),
@@ -2055,34 +1755,24 @@ impl Engine {
                 new_scheduled,
                 new_wait,
                 template.estimate,
-                template.recurrence, // carry the rule forward
+                template.recurrence,
                 urg,
-                Option::<String>::None, // active_since
-                0i64,                   // tracked_seconds
-                1i64,                   // rev
+                Option::<String>::None,
+                0i64,
+                1i64,
                 ts,
                 ts,
-                Option::<String>::None, // completed
+                Option::<String>::None,
                 new_remind,
-                // A recurring template's budget carries to each occurrence, as
-                // `estimate` and `recurrence` do: the next instance is the same
-                // work again and is the same size.
                 template.budget_tokens,
-                Option::<String>::None, // delivered_annotation_id
-                0i64, // tracked_adjustment_seconds: the next occurrence has no time yet
-                template.id,            // D170: spawned_from
+                Option::<String>::None,
+                0i64,
+                template.id,
             ],
         )?;
         for tag in template_tags {
             ensure_tag_link(tx, &new_id, tag)?;
         }
-        // D170 (finding #628): the next occurrence is the same work again, so
-        // it carries what describes the work — the OLDEST live note, verbatim,
-        // as a new note of its own — and what would prove it done: every
-        // check, reset to open with no evidence. Later notes are the history
-        // of the occurrence that just closed and stay with it. No events of
-        // their own: the spawn's `add` is the one event this spawn writes, so
-        // `undo` (which refuses `add`) cannot peel the copies off it.
         tx.execute(
             "INSERT INTO annotations (id, task_id, body, created) \
              SELECT ?1, ?2, body, ?3 FROM annotations \
@@ -2139,10 +1829,7 @@ impl Engine {
     /// answer, not a degenerate one: this list is what the CLI prints as "now
     /// actionable" and what an agent reads to decide what to pick up next.
     fn compute_unblocked(tx: &rusqlite::Transaction, done_id: &str) -> Result<Vec<i64>, ApiError> {
-        // Only *open* dependents can "become actionable" — a dependent that is
-        // itself already done/cancelled must never be reported as unblocked.
         let dependents: Vec<String> = {
-            // Enum-derived, never caller text — see `Status::sql_in_list`.
             let open = Status::sql_in_list(Status::is_open);
             let mut stmt = tx.prepare(&format!(
                 "SELECT d.task_id FROM dependencies d \
@@ -2160,10 +1847,6 @@ impl Engine {
 
         let mut out = Vec::new();
         for dep_task in dependents {
-            // Count this dependent's still-unresolved blockers. A dependency is
-            // resolved when it is `done` OR `cancelled` (DESIGN §3, D11), so a
-            // cancelled blocker no longer keeps the dependent blocked.
-            // Enum-derived, never caller text — see `Status::sql_in_list`.
             let terminal = Status::sql_in_list(Status::is_terminal);
             let remaining: i64 = tx.query_row(
                 &format!(
@@ -2175,10 +1858,6 @@ impl Engine {
                 |r| r.get(0),
             )?;
             if remaining == 0 {
-                // `.optional()?`, not `.ok()`: the row provably exists (its id
-                // came from the JOIN above, in this same transaction), so the
-                // only thing a swallowed error could ever hide is a genuine
-                // storage fault — shipped as a wrong list at `ok: true`.
                 let sid = tx
                     .query_row(
                         "SELECT short_id FROM tasks WHERE id = ?1",
@@ -2194,8 +1873,6 @@ impl Engine {
         out.sort_unstable();
         Ok(out)
     }
-
-    // ---- task.modify ---------------------------------------------------------
 
     /// `task.modify`'s `set` map is a bare `object` in the MCP schema — the
     /// one place among the closed vocabularies D34 covers (`status:`, sort
@@ -2230,8 +1907,6 @@ impl Engine {
     /// runs after `BEGIN IMMEDIATE`, because the only authoritative row is the
     /// one inside the write lock.
     pub fn task_modify(&self, p: &Value) -> Result<Value, ApiError> {
-        // Preserve the public validation order without loading store state:
-        // callers have always seen a missing `ref` before errors in `set`.
         let _ = ref_param(p)?;
         let set = req_object(p, "set").map_err(|e| {
             ApiError::bad_request(format!("{} (modify requires a `set` object)", e.message))
@@ -2242,36 +1917,18 @@ impl Engine {
             ));
         }
         let expected_rev = opt_i64(p, "expected_rev")?;
-        // D236: who is modifying, and whether a cancel may go past a claim.
         let actor = opt_str_nonempty(p, "actor")?;
         let force_claim = opt_bool(p, "force_claim")?.unwrap_or(false);
 
-        // Store-dependent validation starts only after BEGIN IMMEDIATE. Another
-        // process may have changed the row after request parsing but before this
-        // lock; the transaction's row is the only authoritative one.
         let tx = self.begin_mutation()?;
         let task = self.resolve_ref_on(&tx, p)?;
 
-        // Optional optimistic concurrency.
-        // D32: read through the typed layer. As `.and_then(Value::as_i64)` this
-        // guard FAILED OPEN — `expected_rev: "1"` was indistinguishable from no
-        // guard at all, so the stale write landed and the caller was told `ok`.
         if let Some(exp) = expected_rev {
             if exp != task.rev {
-                // Finding #7 (audit-2026-09): every other refusal in this tool
-                // names the mechanism and the next step (`undo`'s conflict is
-                // four sentences of it); this one named two numbers. `data`
-                // carries the current row so a retry costs one round trip —
-                // `set` again with `expected_rev` bumped — not a `show` first.
                 return Err(stale_rev(exp, &task));
             }
         }
 
-        // ONE instant for the whole modify (as `task_add` does): every date
-        // field in `set` resolves `today`/`tomorrow` against the same clock —
-        // per-field reads could resolve `due:"today"` and `wait:"today"` in
-        // one call across midnight — and the stored `modified`/urgency pair
-        // below derives from it too.
         let now_ts = crate::clock::now();
 
         let ModifyPlan {
@@ -2286,15 +1943,9 @@ impl Engine {
             new_tracked_seconds,
         } = Self::plan_modify(set, &task, now_ts)?;
 
-        // #141/#142: the same cross-field checks `task_add` runs, over the
-        // EFFECTIVE post-merge values — so a modify is caught whichever side
-        // of either combination it moves: a `due` set past an untouched
-        // `wait`, a `wait` set past an untouched `due`, an offset `remind`
-        // added with no `due`, or `due` cleared out from under one.
         check_dates_not_inverted(due.as_deref(), scheduled.as_deref(), wait.as_deref())?;
         check_remind_has_anchor(remind_effective.as_deref(), due.as_deref())?;
 
-        // The operation instant, as the stored string — see `task_add`.
         let ts = now_ts.to_string();
         let new_urg = urgency::score_at(priority, due.as_deref(), &task.created, now_ts);
         let new_rev = task.rev + 1;
@@ -2302,12 +1953,6 @@ impl Engine {
         if let Some(name) = &project_target {
             require_live_project(&tx, name)?;
         }
-        // D215: what every column this call writes held before it, for `undo`.
-        // `tracked` and a cancellation of a running task write columns that
-        // are not in `assignments`, so they are named here too. First reading
-        // wins: the original value, whichever branch writes it first.
-        // D236: one read — the check, and the claim the cancellation's write
-        // clears, so `undo` can put it back.
         let (claim_forced, ended_claim) = if cancelling {
             let closed = claim_close_guard(&tx, &task, actor.as_deref(), force_claim)?;
             (closed.forced, closed.stored)
@@ -2330,34 +1975,18 @@ impl Engine {
         for (col, val) in &assignments {
             update_column(&tx, &task.id, col, val)?;
         }
-        // D98: an explicit correction, applied before the cancel branch below
-        // reads a base to add the closing interval onto — so `tracked` and
-        // `status:cancelled` in the same call compose (correct, then close)
-        // rather than one silently overwriting the other.
         if let Some(secs) = new_tracked_seconds {
             tx.execute(
-                // D166: an absolute total replaces whatever the corrections
-                // added up to, so there is no adjustment left to report.
                 "UPDATE tasks SET tracked_seconds=?1, tracked_adjustment_seconds=0 WHERE id=?2",
                 params![secs, task.id],
             )?;
         }
-        // tasqx audit #174 (D69 gap): `assignments` already holds the RESOLVED
-        // form of every field this call named — `due:"friday"` as its ISO
-        // instant, `estimate:"90m"` as `PT90M` — because that is what
-        // `update_column` just wrote. The caller sent ambiguous NL text and
-        // has had no way to learn what it parsed into short of a second
-        // `task.get` round trip. Echoing it back is additive to the frozen
-        // result (D56) and mirrors `task.add`'s D85 echo of the same class of
-        // caller-can't-predict-the-parse value.
         let resolved_set: Value = Value::Object(
             assignments
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.clone()))
                 .collect(),
         );
-        // Cancelling a running task closes its open interval into tracked time
-        // and clears active_since, exactly as task.stop/task.done would.
         if cancelling && task.status == Status::Active {
             let elapsed = seconds_between(task.active_since.as_deref(), now_ts);
             let base = new_tracked_seconds.unwrap_or(task.tracked_seconds);
@@ -2398,45 +2027,19 @@ impl Engine {
         task: &Task,
         now_ts: Timestamp,
     ) -> Result<ModifyPlan, ApiError> {
-        // Whitelist of modifiable columns; recompute urgency if inputs change.
         let mut priority = task.priority;
         let mut due = task.due.clone();
-        // #141/#142: the EFFECTIVE post-merge values, so the cross-field
-        // checks below see the same task `task_add` would have seen, whether
-        // this call named the field or is only affecting it by leaving it
-        // alone (a `due` change against an untouched `wait`, or vice versa).
         let mut scheduled = task.scheduled.clone();
         let mut wait = task.wait.clone();
         let mut remind_effective = task.remind.clone();
         let mut assignments: Vec<(&str, Value)> = Vec::new();
-        // Set when the only sanctioned lifecycle edit — cancellation — is requested.
         let mut cancelling = false;
-        // D23: the project this modify moves the task into, if any (None for an
-        // unchanged or cleared project). Validated inside the write tx below.
         let mut project_target: Option<String> = None;
-        // D98: a `tracked` correction, resolved to whole seconds. Kept apart
-        // from `assignments` because `tracked_seconds` is an INTEGER column —
-        // `update_column` below only knows TEXT and NULL, the shape every
-        // other whitelisted field stores its value as.
         let mut new_tracked_seconds: Option<i64> = None;
 
         for (k, v) in set {
             match k.as_str() {
                 "title" => {
-                    // D36: the SAME rule `task.add` and `store.import` apply.
-                    // This arm used to accept any string, so `set:{title:""}`
-                    // wrote a store that exported fine and then failed its own
-                    // import — D12's round trip breakable from the API.
-                    // D13: `title` is deliberately NOT clearable — "a task with
-                    // no title is not a task" — which the CLI enforces by
-                    // leaving `title` out of `CLEARABLE`, so `--clear title`
-                    // dies at parse time. `set:{title:null}` is this API's
-                    // spelling of that same request, and it used to fall
-                    // through to the generic wrong-type message ("send a string
-                    // or omit `title`"), which describes a type mistake rather
-                    // than the rule actually being enforced. A caller trying to
-                    // erase a title was told nothing about erasing being the
-                    // refused part. One request, one answer, on both surfaces.
                     if v.is_null() {
                         return Err(ApiError::bad_request(
                             "title cannot be cleared — a task with no title is not a task; send a new title, or cancel the task if it is not real work",
@@ -2464,20 +2067,11 @@ impl Engine {
                     }
                 }
                 "project" => {
-                    // `project` is the only nullable field with no parser in
-                    // front of it, so an empty string used to sail through and
-                    // become a nameless bucket distinct from NULL. Reject it at
-                    // the edge, exactly as due/scheduled/wait/estimate do, and
-                    // keep `--clear project` the one way to empty the field.
                     if v.as_str().is_some_and(|s| s.trim().is_empty()) {
                         return Err(ApiError::bad_request(
                             "project cannot be empty — use `--clear project` to remove it",
                         ));
                     }
-                    // D23: a move must land somewhere the project list shows,
-                    // exactly as an add must. Validated below inside the write
-                    // transaction, not here, so a racing `project.archive`
-                    // serializes against it (`null` clears and needs no check).
                     project_target = v.as_str().map(str::to_string);
                     assignments.push(("project", nullable_string(v, "project")?));
                 }
@@ -2498,18 +2092,6 @@ impl Engine {
                 }
                 "estimate" => assignments.push(("estimate", nullable_duration(v, "estimate")?)),
                 "tracked" => {
-                    // D98: the audit's "tracked time can never be corrected"
-                    // gap — a timer left running overnight banks hours onto a
-                    // task with no way back once anything else is logged
-                    // (`undo` reaches only the immediately preceding event).
-                    // Same duration grammar `estimate` takes, but resolved to
-                    // seconds rather than stored as the ISO string itself: the
-                    // column is `tracked_seconds`, read back as arithmetic
-                    // everywhere (`report.summary`'s `tracked_total`,
-                    // `task.stop`'s running total), not as text. `null`
-                    // clears it to zero — there is no "never tracked" state
-                    // distinct from `PT0S`, so a cleared task reads exactly
-                    // like one that was never timed.
                     new_tracked_seconds = Some(if v.is_null() {
                         0
                     } else {
@@ -2523,8 +2105,6 @@ impl Engine {
                     });
                 }
                 "recurrence" => {
-                    // Set a rule (validated + normalized) or clear it with null
-                    // — the sanctioned "stop recurring" path (DESIGN §10, D2).
                     if v.is_null() {
                         assignments.push(("recurrence", Value::Null));
                     } else {
@@ -2536,10 +2116,6 @@ impl Engine {
                     }
                 }
                 "remind" => {
-                    // Set a reminder (validated + normalized, same parser as
-                    // task.add) or clear it with null — the "stop reminding me"
-                    // path (§9). A relative offset re-anchors automatically when
-                    // `due` changes, so it is stored symbolically, not resolved.
                     if v.is_null() {
                         remind_effective = None;
                         assignments.push(("remind", Value::Null));
@@ -2553,11 +2129,6 @@ impl Engine {
                     }
                 }
                 "budget_tokens" => {
-                    // D139. Null clears it (D13's rule: `--clear` is the only
-                    // way to unset), and a negative one is refused where it is
-                    // parsed rather than stored and puzzled over later (D45) —
-                    // a negative threshold would make `over` true on a task
-                    // nobody has spent anything on.
                     if v.is_null() {
                         assignments.push(("budget_tokens", Value::Null));
                     } else {
@@ -2570,14 +2141,6 @@ impl Engine {
                     }
                 }
                 "status" => {
-                    // `status` in a modify is NOT a general lifecycle backdoor.
-                    // The only transition it may drive is cancellation (DESIGN
-                    // §7: "Cancellation goes through task.modify status:cancelled").
-                    // Every other target (active/done/pending/backlog) must go
-                    // through task.start/stop/done so their invariants
-                    // (single-active D6, completed timestamp, interval closing)
-                    // are enforced — otherwise this would produce
-                    // invariant-violating rows.
                     let s = v
                         .as_str()
                         .ok_or_else(|| ApiError::bad_request("status must be a string"))?;
@@ -2589,7 +2152,6 @@ impl Engine {
                              use task.start/stop/done for other transitions (got {s})"
                         )));
                     }
-                    // Cancel is only valid from a non-terminal state.
                     match task.status {
                         s if s.is_open() => {}
                         other => {
@@ -2624,8 +2186,6 @@ impl Engine {
         })
     }
 
-    // ---- task.list -----------------------------------------------------------
-
     /// Load the complete task relation in a fixed number of statements, reading
     /// every side table ([`SnapshotParts::EVERYTHING`]). Bulk readers need the
     /// same relationship data to evaluate filters; grouping it here prevents
@@ -2638,9 +2198,6 @@ impl Engine {
         now: Timestamp,
     ) -> Result<Vec<TaskSnapshot>, ApiError> {
         let (snapshots, statements) = self.load_task_snapshots_counted_for(parts, now)?;
-        // Per-variant, not the one global `SNAPSHOT_QUERY_COUNT`: a narrow
-        // load legitimately runs fewer statements, so keeping the old constant
-        // here would abort every debug-build `tasqx list` on this assert.
         debug_assert_eq!(statements, parts.statement_count());
         Ok(snapshots)
     }
@@ -2668,11 +2225,7 @@ impl Engine {
         let mut statements = 0usize;
 
         statements += 1;
-        // `spawned_from` (D170) rides on this statement rather than adding one:
-        // it is a column of the same row, read after `TASK_COLS` so every
-        // positional index `map_task_row_at` reads is untouched.
         let ncols = TASK_COLS.split(',').count();
-        // D236's claim pair rides on it the same way.
         type Row = (Task, Option<String>, Option<(String, String)>);
         let tasks: Vec<Row> = {
             let mut stmt = self.conn.prepare(&format!(
@@ -2709,14 +2262,6 @@ impl Engine {
         statements += 1;
         let mut blocked = HashSet::new();
         {
-            // The same predicate the per-task readers take — literally, from
-            // `unmet_blocker_source` (D145) — so a dependent already
-            // `done`/`cancelled` is never blocked here either, no matter what
-            // its blocker's status is. What differs is the SELECT: one
-            // statement classifying every task at once, because a query per
-            // row is the D70 cost this snapshot exists to avoid, which is why
-            // this reader appends its own `SELECT DISTINCT` rather than
-            // calling `unmet_blockers` per task.
             let mut stmt = self.conn.prepare(&format!(
                 "SELECT DISTINCT d.task_id {}",
                 Self::unmet_blocker_source()
@@ -2727,9 +2272,6 @@ impl Engine {
             }
         }
 
-        // The edge LIST is a different read from the blocked SET above: export
-        // needs every edge (to trim the ones leaving the exported set), while
-        // `task.list` only needs the yes/no. Gated separately for that reason.
         let mut dependencies: HashMap<String, Vec<String>> = HashMap::new();
         if parts.depends_on {
             statements += 1;
@@ -2746,18 +2288,9 @@ impl Engine {
             }
         }
 
-        // Only `store.export` emits annotations. Building a `serde_json` object
-        // per annotation for every task in the store — then dropping the lot
-        // before rendering — was the bulk of what a `tasqx list` spent its time
-        // on, and it grows with the log rather than with the requested page.
         let mut annotations: HashMap<String, Vec<Value>> = HashMap::new();
         if parts.annotations {
             statements += 1;
-            // Removed (D113) annotations are tombstones, not history a backup
-            // should carry forward — the same reason a filtered export trims
-            // dependency edges rather than exporting a dangling one.
-            // By `id`, not `created`: creation order, since UUIDv7 (D142, and
-            // the same reason `export_docs` orders that way).
             let mut stmt = self.conn.prepare(
                 "SELECT task_id, id, body, created FROM annotations WHERE removed IS NULL \
                  ORDER BY task_id, id",
@@ -2778,9 +2311,6 @@ impl Engine {
             }
         }
 
-        // D138, on the annotations gate and for the same reason: only
-        // `store.export` emits the whole relation, and a task's criteria are
-        // small but grow with the store rather than with the requested page.
         let mut checks: HashMap<String, Vec<Value>> = HashMap::new();
         if parts.annotations {
             statements += 1;
@@ -2808,17 +2338,10 @@ impl Engine {
             }
         }
 
-        // Same gate, same reason as annotations above: `token_usage` is written
-        // once per attributed turn and never pruned, so an ungated read here
-        // put the growth of the telemetry log on the critical path of every
-        // `tasqx list` — the exact cost this whole type exists to keep off it.
         let mut token_rows: HashMap<String, Vec<Value>> = HashMap::new();
         if parts.tokens {
             statements += 1;
             let mut stmt = self.conn.prepare(&format!(
-                // By `id` for the reason the annotations query above gives
-                // (D142): `token_usage.id` is UUIDv7 too, so it is creation
-                // order without the variable-length-fraction hazard.
                 "SELECT task_id, {} FROM token_usage ORDER BY task_id, id",
                 tokens::TOKEN_COLS
             ))?;
@@ -2863,46 +2386,16 @@ impl Engine {
     /// the due-proximity and age terms both move with the clock, so the
     /// persisted value is only as fresh as the last write.
     pub fn task_list(&self, p: &Value) -> Result<Value, ApiError> {
-        // D35's one recorded exception, and it is a decision, not an oversight:
-        // D27 ruled the empty filter matches everything — no filter means no
-        // filtering — so `""` here is a genuine empty value rather than an
-        // absent one. The CLI sends exactly this on every unfiltered read, so a
-        // blanket refusal would break the tool. Same at `report.*` and
-        // `store.export`, which is why all four spell it identically.
         let filter_str = opt_str(p, "filter")?.unwrap_or_default();
-        // THE operation's clock: the filter's relative dates, every row's
-        // wait/schedule release, and the recomputed urgencies below all
-        // resolve against this one instant.
         let now_ts = crate::clock::now();
         let filter = Filter::parse(&filter_str, now_ts).map_err(ApiError::bad_request)?;
         validate_filter_projects(self.conn(), &filter)?;
-        // D236: a list chooses work — and leaves out what someone ELSE holds
-        // a live claim on — only when it names its `actor` AND asks for
-        // `@working`. Every other list (`@claimed`, `status:active`, any
-        // filter without `@working`, any list with no actor) is a view.
         let caller = opt_str_nonempty(p, "actor")?;
         let choosing = filter.mentions_working();
 
-        // Fetch all rows, then evaluate the filter in Rust: the §12-D8 grammar
-        // (or/parens) and instant `due` comparison are evaluated on the loaded
-        // task + its tags + its blocked flag (see filter.rs).
-        // Filter inputs only: the projection below emits the task columns, its
-        // tags and `blocked`, and `TASK_FIELDS` has no key sourced from the
-        // dependency or annotation tables. Loading those here meant every
-        // `tasqx list` scanned both end to end and discarded the result.
-        // Read before the load: projecting `depends_on` (or `tokens`, #215)
-        // is the one thing that makes this reader need a side table, so the
-        // gate is decided here rather than by loading everything and hoping.
-        // `sort` is parsed up front for the same reason: `-tokens` needs the
-        // same side table as the `tokens` field, and the gate has to see both
-        // asks before the snapshot load, not just the one `fields` names.
         let fields = parse_fields(p)?;
         let sort_keys = parse_sort(p)?;
         let want_deps = crate::engine::fields_want_depends_on(fields.as_ref());
-        // Field projection AND sort both need the same measurements, but only
-        // the field projection means the row promises to CARRY them — sorting
-        // by spend is silent about the numbers themselves, same as sorting by
-        // `priority` never puts a priority rank in the row.
         let want_tokens_field = crate::engine::fields_want_tokens(fields.as_ref());
         let want_tokens = want_tokens_field || sort_keys.iter().any(|k| k.key == "tokens");
         let parts = match (want_deps, want_tokens) {
@@ -2913,11 +2406,6 @@ impl Engine {
         };
         let mut all = self.load_task_snapshots_for(parts, now_ts)?;
 
-        // `TaskSnapshot::depends_on` carries store ids; every surface an agent
-        // reads names dependencies by `short_id` (`task.get` does), so one map
-        // over the rows already in hand translates them. Built before the
-        // filter drains `all`, because an edge may point at a task the filter
-        // is about to drop and the reader still has to be able to name it.
         let short_ids: std::collections::HashMap<String, i64> = if want_deps {
             all.iter()
                 .map(|s| (s.task.id.clone(), s.task.short_id))
@@ -2926,25 +2414,8 @@ impl Engine {
             std::collections::HashMap::new()
         };
 
-        // Urgency has time-dependent terms (due proximity, age), so the value
-        // persisted at write time goes stale. Recompute it for the fetched page
-        // before sorting/rendering so "urgency-hot first" stays honest.
-        // Carry each surviving task's tags (already fetched for the filter) so
-        // the projection loop below reuses them instead of re-querying.
-        // `blocked` is carried alongside the tags for the same reason: it is
-        // already computed here for the filter, and throwing it away meant
-        // `@blocked` could FILTER on a fact that `fields:["blocked"]` could not
-        // RETURN. A caller wanting it per row had to issue one `task.get` each.
-        // Paired with each surviving snapshot: the saturating sum of its own
-        // measurements (#215), computed only when `want_tokens` gated the read
-        // above — otherwise the default zero totals, never read back as a
-        // number, only ever used to compare below and to render the `tokens`
-        // field when projected.
         type Claim = Option<(String, String)>;
         let mut tasks: Vec<(TaskSnapshot, crate::tokens::TokenTotals, Claim)> = Vec::new();
-        // D215: the working set is what to do next, and a shelved project is
-        // not. Its tasks stay in every other read; `@working` leaves them out
-        // unless the filter names the project.
         let shelved: Vec<String> = if filter.mentions_working() {
             let named = filter.project_names();
             let mut stmt = self
@@ -2972,13 +2443,10 @@ impl Engine {
                 continue;
             }
             let ctx = MatchCtx::from(&snapshot);
-            // D236: the live claim, decided once for this row.
             let claim = snapshot
                 .live_claim()
                 .zip(snapshot.live_claim_expires())
                 .map(|(by, until)| (by.to_string(), until.to_string()));
-            // A caller choosing work — an `actor` AND `@working` — never gets
-            // another holder's live claim. Every other list is a view.
             let others = |c: &str| claim.as_ref().is_some_and(|(by, _)| by != c);
             if choosing && caller.as_deref().is_some_and(others) {
                 continue;
@@ -2993,50 +2461,19 @@ impl Engine {
             }
         }
 
-        // Sort (default: hottest urgency first). Validated, so an unknown key
-        // fails here rather than quietly producing some other order.
         tasks
             .sort_by(|a, b| compare_by(&a.0.task, &b.0.task, a.1.total(), b.1.total(), &sort_keys));
 
-        // How many rows MATCHED, counted before the window is applied (D70).
-        // `count` has always been the number of rows returned, which is the
-        // same number under no limit and a different one under any limit — so
-        // a caller that did the right thing and bounded its request got a list
-        // that looked complete, could not tell how much had been dropped, and
-        // had no way to ask for the rest.
         let total = tasks.len();
 
-        // Window: offset first, then limit. Both are optional and the pair is
-        // meaningless without the stable tiebreak `compare_by` ends on — a
-        // page walked over an order that varies between calls shows a row
-        // twice or skips it, and nothing about the response would say so.
         let offset = opt_u64(p, "offset")?.unwrap_or(0) as usize;
         if offset > 0 {
             tasks.drain(..offset.min(tasks.len()));
         }
-        // D110: a caller naming no `limit` gets [`DEFAULT_TASK_LIST_LIMIT`],
-        // not the whole store — the same protection `mcp.rs`'s transport gave
-        // only its own callers, now uniform across the CLI, `tasqx api` and
-        // MCP (whose own default-insertion still runs first and so never
-        // observes this fallback, but shares the same number by construction).
-        // An explicit `limit` is clamped to [`MAX_TASK_LIST_LIMIT`] rather than
-        // honoured as named, so a caller cannot opt back into an unbounded
-        // response just by spelling a large number instead of omitting the
-        // field.
         let limit = opt_u64(p, "limit")?
             .unwrap_or(DEFAULT_TASK_LIST_LIMIT)
             .min(MAX_TASK_LIST_LIMIT);
         tasks.truncate(limit as usize);
-        // Nullable, never absent: a key that comes and goes makes every client
-        // branch on presence, and this one would flip on the last page of
-        // every walk (D63's rule for `annotations_next_offset`).
-        //
-        // `limit: 0` is the one width `offset + tasks.len()` cannot describe:
-        // it returns to the exact offset the caller just sent, so a pager
-        // walking `while next_offset != null: offset = next_offset` would spin
-        // forever with `total` still outstanding. Zero rows requested can
-        // never advance the walk, so it answers `null` — "nothing more will
-        // ever come from this call shape" — the same as reaching the end.
         let next_offset = if limit == 0 {
             Value::Null
         } else {
@@ -3046,9 +2483,6 @@ impl Engine {
             }
         };
 
-        // Field projection (whole row when `fields` absent). Validated above,
-        // so an unknown key fails before any of this rather than quietly
-        // yielding a narrower row.
         let mut out = Vec::with_capacity(tasks.len());
         for (snapshot, totals, claim) in &tasks {
             let deps: Option<Vec<i64>> = want_deps.then(|| {
@@ -3090,16 +2524,10 @@ impl Engine {
             "count": out.len(),
             "total": total,
             "next_offset": next_offset,
-            // Whether the STORE (not this filter) has ever held a task — the
-            // fact `list`/`next`/`agenda` need to tell "nothing yet" from
-            // "nothing matched" apart (#233), which an empty `tasks` array
-            // alone cannot say.
             "store_empty": self.store_is_empty()?,
             "tasks": out,
         }))
     }
-
-    // ---- blocked / dependency helpers ---------------------------------------
 
     /// The one place the "still blocked" rule is spelled (D145): the
     /// FROM/JOIN/WHERE that every blocked reader appends its own SELECT — and
@@ -3326,9 +2754,6 @@ impl Engine {
             |r| r.get(0),
         )?;
         let total = total.max(0) as u64;
-        // SQLite reads a negative LIMIT as "no limit", which is how "all of
-        // them" and "the newest N" stay one query rather than two that could
-        // disagree about the ordering.
         let sql_limit = match limit {
             Some(n) => i64::try_from(n).unwrap_or(i64::MAX),
             None => -1,
@@ -3399,8 +2824,6 @@ impl Engine {
         Ok(v)
     }
 
-    // ---- task.get ------------------------------------------------------------
-
     /// `task.get` — one task in full. Params: `ref` (short_id or UUID),
     /// `annotations_limit?`, `annotations_offset?`. Adds the five fields the row
     /// itself does not carry — `depends_on`, `blocks`, `annotations`, `tokens`,
@@ -3426,20 +2849,6 @@ impl Engine {
     /// one, and `null` once there is none — a next page that keeps being
     /// advertised at the end of the history is a loop, not a hint.
     pub fn task_get(&self, p: &Value) -> Result<Value, ApiError> {
-        // One point in time for the whole detail. This response is assembled
-        // from six separate reads — the task row, its tags, its dependencies,
-        // its annotations, the count of those annotations, and its
-        // measurements — and without a snapshot a write landing between any two
-        // of them ships an answer that never existed. The pagination made that
-        // visible rather than theoretical: `annotations_total` and the page
-        // itself are two statements, so a concurrent `annotation.add` produced a
-        // total the rows disagreed with and an `annotations_next_offset`
-        // computed from both.
-        //
-        // DEFERRED, exactly as `store_export` does it and for the same reason
-        // (§2: concurrent readers never block) — the snapshot pins at the first
-        // read and holds without taking the write lock. Bound to a NAME: `let _`
-        // drops the guard on the spot and turns the whole thing into a no-op.
         let _snapshot = self.conn.unchecked_transaction()?;
         self.task_detail_within_snapshot(p)
     }
@@ -3454,69 +2863,35 @@ impl Engine {
     fn task_detail_within_snapshot(&self, p: &Value) -> Result<Value, ApiError> {
         let task = self.resolve_ref(p)?;
         let tags = task_tags(&self.conn, &task.id)?;
-        // One instant for the whole detail: the live tracked total and the
-        // claim's liveness are decided against the same clock (D236).
         let now_ts = crate::clock::now();
         let mut obj = task_to_json(&task, &tags, now_ts);
-        // Recompute urgency for a live read (list does the same).
         obj["urgency"] = json!(urgency::score(
             task.priority,
             task.due.as_deref(),
             &task.created
         ));
         obj["depends_on"] = json!(self.depends_on_short_ids(&task.id)?);
-        // The reverse edge (D-159): additive per D56/D85, so a v1 client
-        // reading this shape unchanged never notices it arrived.
         obj["blocks"] = json!(self.blocks_short_ids(&task.id)?);
-        // D170: the predecessor a recurrence spawned this task from, by
-        // short_id like `depends_on`. Null on a task nothing spawned — and on a
-        // spawn whose predecessor is not in this store (a filtered import).
         let (spawned_from, claim) = self.spawn_and_claim(&task.id)?;
         obj["spawned_from"] = json!(spawned_from);
-        // D236: the live claim, null on none and on an expired one — liveness
-        // is decided here, on read, not by a sweep.
         let claim = claim.filter(|(_, until)| lease_is_live(until, now_ts));
         obj["claimed_by"] = json!(claim.as_ref().map(|(by, _)| by));
         obj["claim_expires"] = json!(claim.as_ref().map(|(_, until)| until));
 
         let limit = opt_u64(p, "annotations_limit")?;
         let offset = opt_u64(p, "annotations_offset")?.unwrap_or(0);
-        // D148. `None` is no cap: a caller that named none reads the bodies
-        // whole, the same way one that names no `annotations_limit` reads the
-        // whole history.
         let max_body = opt_u64(p, "max_body_bytes")?;
         let (annotations, total) = self.annotations_page(&task.id, limit, offset, max_body)?;
         let returned = annotations.len() as u64;
         obj["annotations"] = json!(annotations);
         obj["annotations_total"] = json!(total);
-        // Echoed, not merely accepted. A page carries no evidence of where it
-        // sits: the rendered view assumed every page started at the newest
-        // annotation, so on the second page of ten it announced "newest first"
-        // and called all six missing rows older, while four of them were newer
-        // than anything on the page. A reader — human or model — cannot
-        // reconstruct the offset from the rows, and neither could the renderer.
         obj["annotations_offset"] = json!(offset);
-        // An empty page never advertises a successor: past the end of the
-        // history `offset` would otherwise be handed straight back and the
-        // caller would page in place forever.
         obj["annotations_next_offset"] = if returned > 0 && offset + returned < total {
             json!(offset + returned)
         } else {
             Value::Null
         };
-        // D148/D113: what was removed, beside the page rather than in it. A
-        // scrubbed note leaves only a hole in the count otherwise, so a reader
-        // comparing two reads of the same task watches an annotation vanish
-        // with nothing saying it went on purpose. Always present, empty array
-        // included — the rule every other always-present key here follows.
         obj["annotations_removed"] = json!(self.removed_annotations(&task.id)?);
-        // D165: the two notes the card quotes, read apart from the page so a
-        // caller's `annotations_limit` cannot drop them. `first_annotation` is
-        // the oldest live note (the Description); `delivered_annotation` is
-        // what the completion pinned, or on a closed task with no pin (one
-        // completed before the pin existed, or cancelled) the newest live
-        // note. A pin whose note was since removed answers null: the delivery
-        // note was retracted, and promoting another note would misreport it.
         obj["delivered_annotation_id"] = json!(task.delivered_annotation_id);
         obj["first_annotation"] =
             json!(self.one_annotation(&task.id, None, "ORDER BY id ASC", max_body)?);
@@ -3527,45 +2902,19 @@ impl Engine {
             }
             (None, _) => Value::Null,
         };
-        // D138: the criteria, in the order they were written. Always present,
-        // empty array included — a caller that has to tell "no criteria" from
-        // "this shape does not carry them" cannot, and the difference matters
-        // to anything deciding whether a completion was proven.
         obj["checks"] = json!(self.checks_of(&task.id)?);
-        // D239: the branch, PR and merge commit `git.event` recorded. Always
-        // present, like `checks`.
         obj["git_refs"] = json!(super::git::refs_of(&self.conn, &task.id)?);
         obj["tokens"] = json!(self.tokens_of(&task.id)?);
-        // D139: the gauge, beside the four buckets rather than instead of
-        // them. `fresh_tokens` is always reported — it is a fact about the
-        // task whether or not anybody set a threshold to read it against —
-        // and `over` is null without one, because there is no verdict to give.
         let fresh = self.fresh_tokens(&task.id)?;
         obj["fresh_tokens"] = json!(fresh);
         obj["over"] = match task.budget_tokens {
             Some(budget) => json!(fresh > budget),
             None => Value::Null,
         };
-        // Finding #8 (audit-2026-09): `blocked` said THAT the task cannot be
-        // worked, never WHY — `why` computed the urgency arithmetic and never
-        // mentioned the one fact that decides whether the number is
-        // actionable. `depends_on` already carries every dependency; this
-        // narrows to the ones still open, with the title `why` needs to name.
-        //
-        // One query feeding both fields (D145): `blocked` is exactly "this
-        // list is non-empty", so asking a second time would be a second
-        // statement and a second chance for the two to answer differently.
         let unmet = self.unmet_blockers(&task.id)?;
         obj["blocked"] = json!(!unmet.is_empty());
         obj["unmet_blockers"] = json!(unmet);
 
-        // #150 / D1: `tasqx why` renders the urgency breakdown, but `--json`
-        // was a bare `task.get` result and `task.get` never carried the terms
-        // that sum to `urgency` — only the total. `explain` is additive and
-        // opt-in (D56: the key is absent unless asked for, so the default
-        // `task.get` shape every existing caller reads is unchanged) rather
-        // than a standing `task.why` method, since this IS `task.get` plus
-        // the D1 formula, not a second read path to the same row.
         if opt_bool(p, "explain")?.unwrap_or(false) {
             let parts = urgency::breakdown(task.priority, task.due.as_deref(), &task.created);
             let total: f64 = parts.iter().map(|(_, v)| v).sum();
@@ -3639,8 +2988,6 @@ impl Engine {
         Ok(sum)
     }
 
-    // ---- task.next -----------------------------------------------------------
-
     /// `task.next` — D213. `tasqx next` as a method: the single most urgent
     /// unblocked task, plus (`resume: true`) where work was left off.
     /// Params: `project?`, `filter?`, `resume?`.
@@ -3671,8 +3018,6 @@ impl Engine {
         };
         let listed = self.task_list(&json!({
             "filter": working, "sort": ["-urgency"], "limit": 1,
-            // D236: `next` chooses work for its caller, so another holder's
-            // claim is always left out; no actor is the shell, `user`.
             "actor": claim_holder(p)?,
         }))?;
         let task = listed["tasks"].get(0).cloned().unwrap_or(Value::Null);
@@ -3712,8 +3057,6 @@ impl Engine {
     /// `task.next`'s resume half: active tasks, then the open ones with the
     /// freshest newest note, both limited to the caller's scope.
     fn resume_rows(&self, scope: &str) -> Result<(Vec<Value>, Vec<Value>), ApiError> {
-        // ponytail: scope is resolved through task.list, so it sees at most
-        // MAX_TASK_LIST_LIMIT tasks; a SQL-side filter if a store outgrows it.
         let in_scope: Option<std::collections::HashSet<i64>> = if scope.is_empty() {
             None
         } else {
@@ -3779,8 +3122,6 @@ impl Engine {
         clock_owner(&self.conn, task_id)
     }
 
-    // ---- task.brief ----------------------------------------------------------
-
     /// `task.brief` — D136. Everything needed before starting one task, in one
     /// read. Params: `ref`, `memory_limit?` (default
     /// [`BRIEF_MEMORY_LIMIT`], five — not
@@ -3802,32 +3143,11 @@ impl Engine {
     /// silently when the guess is wrong: an empty result is byte-identical to
     /// a store that holds nothing.
     pub fn task_brief(&self, p: &Value) -> Result<Value, ApiError> {
-        // One snapshot over all three parts, for `task_get`'s own reason: this
-        // answer is assembled from more separate reads than that one, and a
-        // write landing between any two of them ships a brief that never
-        // existed. DEFERRED and bound to a name, exactly as there.
-        //
-        // D196 (#838): the vector index is brought up to date BEFORE the
-        // snapshot opens — inside it nothing could be stored, and the copy
-        // would be recomputed for every brief. The memory half then answers
-        // from the warm copy when its generation is the one the snapshot sees.
         self.reconcile_vectors();
         let snapshot = self.conn.unchecked_transaction()?;
         let task = self.resolve_ref(p)?;
         let tags = task_tags(&self.conn, &task.id)?;
 
-        // The task half is `task.get`'s own result, not a reshaping of it: a
-        // caller that can read one can read the other, and D49's renderer can
-        // be pointed straight at it. So it takes `task.get`'s page and body
-        // cap (D148, D220), each absent meaning what it means there — the
-        // whole history, every body whole. The page is what gives the
-        // transport's budget a lever on a long history; before it, the memory
-        // page was the only one and an oversized brief went out whole.
-        // Threaded by hand because this params object is built here rather
-        // than being the caller's — a brief's `ref` may be a UUID and is
-        // resolved to a short_id above.
-        // Spelled out per key rather than looped: D33's drift guard reads the
-        // literal `opt_u64(p, "...")` calls to know what this method accepts.
         let mut detail_params = json!({ "ref": task.short_id });
         if let Some(n) = opt_u64(p, "annotations_limit")? {
             detail_params["annotations_limit"] = json!(n);
@@ -3852,14 +3172,9 @@ impl Engine {
             "neighbourhood": neighbourhood,
             "memory": memory,
         });
-        // D170: on a recurrence spawn, what the previous occurrence delivered.
-        // Present only on a spawn, like `task.done`'s `spawned`.
         if let Some(last) = self.last_time(&task.id)? {
             out["last_time"] = last;
         }
-        // D248: the D246 rulings section for this task, on request; the
-        // project is read off `workdir`, the caller's directory, as the MCP
-        // handshake reads it off its own.
         if opt_bool(p, "rulings")? == Some(true) {
             let workdir = opt_str_nonempty(p, "workdir")?.map(std::path::PathBuf::from);
             out["rulings_section"] = json!(crate::mcp::McpServer::rulings_section(
@@ -3868,9 +3183,6 @@ impl Engine {
                 Some(&json!(task.short_id)),
             )?);
         }
-        // D227: the read is over, so the record is written outside the
-        // snapshot (a deferred read cannot upgrade without risking
-        // SQLITE_BUSY_SNAPSHOT).
         drop(snapshot);
         self.record_brief(&task.id);
         Ok(out)
@@ -3913,7 +3225,6 @@ impl Engine {
         let task = self.resolve_ref(p)?;
         let tags = task_tags(&self.conn, &task.id)?;
         let memory = self.derived_memory(&task, &tags, limit)?;
-        // D227: a start that returned memory counts as a brief.
         self.record_brief(&task.id);
         Ok(memory)
     }
@@ -3932,8 +3243,6 @@ impl Engine {
         let Some(expr) = derive_match_expr(&task.title, &tags, project) else {
             return Ok((task.id, Vec::new()));
         };
-        // shortcut: a standing doc ranked below 256 other docs counts as
-        // irrelevant; read the standing ids into the search if that bites.
         let mut p = json!({ "query": expr, "raw": true, "limit": 256, "scope": "docs" });
         if let Some(project) = project {
             p["project"] = json!(project);
@@ -4032,12 +3341,6 @@ impl Engine {
     /// (D142), so "newest" means one thing in the store.
     fn prerequisites_with_outcome(&self, task_id: &str) -> Result<Vec<Value>, ApiError> {
         let now = crate::clock::now();
-        // `TASK_COLS` and `map_task_row_at`, not a hand-picked `t.status`:
-        // status is a read surface and goes through the one derivation every
-        // other reader uses (D28, D29). Read raw, a task parked behind a future
-        // `wait` reports `pending` here while `list` and `show` call the same
-        // row `backlog`, and a row whose stored status is not one of the five
-        // prints the placeholder rather than its own text.
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {}, \
                     (SELECT a.body FROM annotations a WHERE a.task_id = t.id \
@@ -4061,9 +3364,6 @@ impl Engine {
                 "short_id": task.short_id,
                 "title": task.title,
                 "status": task.status_text(),
-                // Null rather than omitted: a prerequisite nobody wrote on is
-                // still a prerequisite, and a reader must be able to tell
-                // "nothing was written" from "this row is shaped differently".
                 "annotation": match (body, created) {
                     (Some(body), Some(created)) => json!({ "body": body, "created": created }),
                     _ => Value::Null,
@@ -4085,8 +3385,6 @@ impl Engine {
     /// reports the forward direction at the moment that direction matters.
     fn dependents_brief(&self, task_id: &str) -> Result<Vec<Value>, ApiError> {
         let now = crate::clock::now();
-        // Through the same derivation as the prerequisites above, and for the
-        // same reason (D28, D29): status is a read surface.
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {} FROM dependencies d JOIN tasks t ON t.id = d.task_id \
              WHERE d.depends_on_id = ?1 ORDER BY t.short_id",
@@ -4186,16 +3484,6 @@ impl Engine {
     ) -> Result<Value, ApiError> {
         let project = task.project.clone();
         let Some(expr) = derive_match_expr(&task.title, tags, project.as_deref()) else {
-            // Nothing searchable: a title of function words, no tags, no
-            // project. An empty MATCH expression is an FTS5 syntax error, so
-            // this is recognised here rather than reported as one — and
-            // `matched` is null, which says no expression ran. That is a
-            // different answer from "an expression ran and matched nothing",
-            // and the two must not print the same.
-            //
-            // The D147 counters are present and zero here, not omitted: a field
-            // that exists on one branch and not on another is a field every
-            // reader has to test for, on the branch reached least often.
             return Ok(json!({
                 "count": 0,
                 "total": 0,
@@ -4214,53 +3502,19 @@ impl Engine {
         let mut params = json!({ "query": expr.clone(), "raw": true, "limit": limit });
         if let Some(p) = &project {
             params["project"] = json!(p);
-            // A doc with no project is knowledge belonging to no ONE project —
-            // which is what `memory import` produces — so a brief that hid it
-            // would hide the ADRs its reader fed the store. This is not the
-            // fallback D136 refuses: that one is a second search whose
-            // existence depends on the first being empty and which the caller
-            // cannot see. This is ONE scope, applied always, meaning "this
-            // project's knowledge, and the knowledge belonging to no project".
             params["include_unscoped"] = json!(true);
         }
-        // Each kind asked for a WHOLE page of its own, so either can fill the
-        // other's unused slots without a second query to widen it.
-        //
-        // #607: the annotation arm additionally excludes THIS task's own
-        // notes — the card `task.get`'s own half already prints them in
-        // full, so a hit that is just that same note echoed back costs a
-        // slot a sibling's ruling could have used and adds nothing a reader
-        // has not already read. `memory_search_excluding` runs the exclusion
-        // INSIDE the query, ahead of `LIMIT` and the `COUNT(*)` both, rather
-        // than as a filter over the page this closure gets back — filtering
-        // the page afterward undercounted `total` and could hand back fewer
-        // than `limit` hits whenever the task's own notes were dense enough
-        // to fill the slots a sibling's ruling needed, exactly the D69
-        // problem D147 itself exists to prevent. It is a no-op for
-        // `scope: "docs"`, where no annotation arm runs at all.
-        //
-        // D196: beside the lexical expression, a meaning query from the same
-        // title, tags and project, through the engine's own path — the task's
-        // own notes are kept off the semantic list inside that same call, so
-        // both lists are cut and counted without them.
         let meaning = meaning_query(&task.title, tags, project.as_deref());
         let scoped = |scope: &str| -> Result<(Vec<Value>, i64, Value), ApiError> {
             let mut p = params.clone();
             p["scope"] = json!(scope);
             let out = self.memory_search_excluding(&p, Some(&task.id), Some(&meaning))?;
-            // Through util's typed layer, like every other JSON read in the
-            // engine: a raw accessor here would read a `hits` that came back
-            // the wrong shape as an empty page, which is the silent-drop this
-            // whole method is about.
             let hits = opt_array(&out, "hits")?.cloned().unwrap_or_default();
             let total = opt_i64(&out, "total")?.unwrap_or(0);
             Ok((hits, total, out["semantic"].clone()))
         };
         let (docs, docs_total, docs_semantic) = scoped("docs")?;
         let (annotations, annotations_total, annotations_semantic) = scoped("annotations")?;
-        // D196 (#838 review): what the meaning side ran, with what — or null
-        // when neither search compared anything. The query is the brief's own
-        // text, which no caller typed and so none could otherwise see.
         let semantic = match [docs_semantic, annotations_semantic]
             .into_iter()
             .find(Value::is_object)
@@ -4272,9 +3526,6 @@ impl Engine {
             None => Value::Null,
         };
 
-        // Saturating throughout: `limit` is caller input and may be zero or
-        // enormous, and a page that underflowed to `usize::MAX` would hand back
-        // the whole store.
         let reserved = limit.div_ceil(2);
         let docs_take = docs
             .len()
@@ -4293,9 +3544,6 @@ impl Engine {
             "has_more": (hits.len() as i64) < total,
             "hits": hits,
             "matched": expr,
-            // Additive to `memory.search`'s own shape: which project the hits
-            // were scoped to. The search echoes the expression it ran; the
-            // brief chose the scope as well, so it echoes that too.
             "project": project,
             "reserved_docs": reserved,
             "docs_total": docs_total,
@@ -4303,8 +3551,6 @@ impl Engine {
             "semantic": semantic,
         }))
     }
-
-    // ---- task.cancel ---------------------------------------------------------
 
     /// `task.cancel` — abandon a task. Param: `ref`. `backlog|pending|active ->
     /// cancelled`. The row is retained, not deleted, which is what keeps the
@@ -4328,13 +3574,11 @@ impl Engine {
                 )));
             }
         }
-        // D236, after the status check so the first refusal names the cause.
         let closed = claim_close_guard(&tx, &task, actor.as_deref(), force_claim)?;
         let claim_forced = closed.forced;
 
         let now_ts = crate::clock::now();
         let ts = now_ts.to_string();
-        // Closing an open interval into tracked time, exactly as stop/done do.
         let elapsed = if task.status == Status::Active {
             seconds_between(task.active_since.as_deref(), now_ts)
         } else {
@@ -4342,17 +3586,14 @@ impl Engine {
         };
         let total = task.tracked_seconds + elapsed;
         let mut cancel_payload = json!({ "from": task.status.as_str() });
-        // D236: the claim this cancellation ends, so `undo` can put it back.
         if let Some((by, until)) = &closed.stored {
             cancel_payload["claim"] = json!({ "holder": by, "expires": until });
         }
         if let Some(by) = &claim_forced {
             cancel_payload["claim_forced"] = json!(by);
         }
-        // D189: cancelling a running task closes its interval, and names it.
         if task.status == Status::Active {
             cancel_payload["interval_started"] = json!(task.active_since);
-            // D215: the seconds it folded in, exactly, for `undo`.
             cancel_payload["interval"] = json!(iso_duration(elapsed));
         }
 
@@ -4362,8 +3603,6 @@ impl Engine {
             params![total, task.rev + 1, ts, task.id],
         )?;
         insert_event(&tx, Entity::Task, &task.id, "cancel", &cancel_payload)?;
-        // Cancelling a blocker resolves it (D11), so dependents may become
-        // actionable — surface the same unblock cascade task.done reports.
         let unblocked = Self::compute_unblocked(&tx, &task.id)?;
         tx.commit()?;
 
@@ -4373,8 +3612,6 @@ impl Engine {
         }
         .into())
     }
-
-    // ---- task.triage ---------------------------------------------------------
 
     /// The three ways out of triage (D238), each one call.
     pub const TRIAGE_ACTIONS: [&'static str; 3] = ["accept", "decline", "duplicate"];
@@ -4421,8 +3658,6 @@ impl Engine {
             _ => {}
         }
         let expected_rev = opt_i64(p, "expected_rev")?;
-        // D236: decline and duplicate close the task, so a live claim guards
-        // them exactly as it guards `task.cancel`.
         let actor = opt_str_nonempty(p, "actor")?;
         let force_claim = opt_bool(p, "force_claim")?.unwrap_or(false);
 
@@ -4502,7 +3737,6 @@ impl Engine {
             if let Some(o) = &original {
                 payload["duplicate_of"] = json!(o.id);
             }
-            // D236: the claim this ends, so `undo` of a decline puts it back.
             if let Some(c) = &closed {
                 if let Some((by, until)) = &c.stored {
                     payload["claim"] = json!({ "holder": by, "expires": until });
@@ -4543,11 +3777,6 @@ impl Engine {
                 rev += moved as i64;
                 tx.execute("UPDATE tasks SET rev=?1 WHERE id=?2", params![rev, task.id])?;
             }
-            // The work that waited on the proposal now waits on the task it
-            // repeats: each `depends_on` edge is re-pointed at the original,
-            // as a `dependency.remove` and `dependency.add` on the dependent,
-            // unless the new edge would close a cycle (or point a task at
-            // itself), in which case the edge is only dropped.
             let dependents: Vec<(String, i64)> = {
                 let mut stmt = tx.prepare(
                     "SELECT t.id, t.rev FROM dependencies d JOIN tasks t ON t.id = d.task_id \
@@ -4590,9 +3819,6 @@ impl Engine {
                 )?;
             }
             super::graph::link_tasks(&tx, &task.id, &o.id, "duplicates", &ts)?;
-            // The newest event, always — even when the link was already there
-            // — so `undo` refuses the duplicate whole instead of taking back
-            // only its cancel.
             insert_event(
                 &tx,
                 Entity::Task,
@@ -4601,7 +3827,6 @@ impl Engine {
                 &json!({ "of": o.id, "moved": moved }),
             )?;
         }
-        // A proposal can block other work; closing it releases them (D11).
         let unblocked = if action == "accept" {
             Vec::new()
         } else {
@@ -4689,8 +3914,6 @@ impl Engine {
         }))
     }
 
-    // ---- task.reopen ---------------------------------------------------------
-
     /// `task.reopen` — bring a closed task back. Param: `ref`. `done|cancelled
     /// -> pending`, clearing [`Task::completed`] so the reopened task cannot
     /// still answer a `completed.after:` query about a week it is no longer
@@ -4712,8 +3935,6 @@ impl Engine {
             }
         }
 
-        // D238: a proposal that was declined, marked a duplicate or cancelled
-        // comes back as a proposal, not as accepted work.
         let to = if task.status == Status::Cancelled && cancelled_from_triage(&tx, &task.id)? {
             Status::Triage
         } else {
@@ -4721,8 +3942,6 @@ impl Engine {
         };
         let ts = now();
         tx.execute(
-            // D165: the pin goes with the completion it belonged to; the next
-            // `task.done` pins afresh.
             "UPDATE tasks SET status=?1, completed=NULL, delivered_annotation_id=NULL, \
              rev=?2, modified=?3 WHERE id=?4",
             params![to.as_str(), task.rev + 1, ts, task.id],
@@ -4734,9 +3953,6 @@ impl Engine {
             "reopen",
             &json!({ "from": task.status.as_str(), "to": to.as_str() }),
         )?;
-        // Read AFTER the UPDATE, so the reopened task is already back among
-        // its dependents' unresolved blockers and the count below is the one
-        // the store now holds.
         let blocked = Self::compute_reblocked(&tx, &task.id)?;
         tx.commit()?;
 
@@ -4766,7 +3982,6 @@ impl Engine {
         tx: &rusqlite::Transaction,
         reopened_id: &str,
     ) -> Result<Vec<i64>, ApiError> {
-        // Enum-derived, never caller text — see `Status::sql_in_list`.
         let open = Status::sql_in_list(Status::is_open);
         let terminal = Status::sql_in_list(Status::is_terminal);
         let mut stmt = tx.prepare(&format!(
@@ -4850,9 +4065,6 @@ pub(super) fn derive_match_expr(
     let mut terms: Vec<String> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut push = |word: &str| {
-        // `content_words` trims, lowercases and drops a stopword for the
-        // reason the list gives. One character is never a useful disjunct
-        // and is often punctuation that survived the trim.
         for (_, w) in super::memory::content_words(word) {
             if w.chars().count() >= 2 && seen.insert(w.clone()) {
                 terms.push(w);
@@ -4866,9 +4078,6 @@ pub(super) fn derive_match_expr(
         push(tag);
     }
     if let Some(p) = project {
-        // The leaf, not the whole dotted path: `work.tasqx` and `work.notes`
-        // share `work`, so the prefix is an organising word rather than a
-        // subject and matching on it would pull in every sibling.
         push(p.rsplit('.').next().unwrap_or(p));
     }
     if terms.is_empty() {

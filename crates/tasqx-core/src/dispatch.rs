@@ -58,14 +58,9 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
             "tags",
             "recurrence",
             "remind",
-            // D213: acceptance criteria and prerequisites created with the task.
             "checks",
             "depends_on",
-            // D139: a size gauge over fresh tokens, null for no threshold.
             "budget_tokens",
-            // D238: `pending` (the default) or `triage`; the task this one was
-            // found while working on (a `derived_from` link); and the tool that
-            // proposed it, kept on the `add` event.
             "status",
             "discovered_from",
             "client",
@@ -74,9 +69,6 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
     ),
     (
         "task.list",
-        // D236: `actor` is who is asking. With `@working` in the filter the
-        // list chooses for that caller and leaves out other holders' live
-        // claims; any other list is a view and shows them.
         &["filter", "sort", "limit", "offset", "fields", "actor"],
         false,
     ),
@@ -86,22 +78,11 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
             "ref",
             "annotations_limit",
             "annotations_offset",
-            // D148: a per-annotation body cap IN BYTES. `annotations_limit`
-            // bounds rows and cannot bound one row, so a single enormous note
-            // was past any byte budget at every page size the bisection could
-            // reach. Absent means no cap, exactly as absent `annotations_limit`
-            // means the whole history (D63): the bound belongs to the transport
-            // that has a payload limit.
             "max_body_bytes",
             "explain",
         ],
         false,
     ),
-    // D136. The task half is `task.get`'s own result, so it takes
-    // `task.get`'s page and body cap (D148, D220): without a page, a long
-    // history left the transport's budget no lever but the memory page, and
-    // an oversized brief went out whole. Absent, both mean what they mean on
-    // `task.get` — the whole history, every body whole.
     (
         "task.brief",
         &[
@@ -110,21 +91,16 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
             "annotations_limit",
             "annotations_offset",
             "max_body_bytes",
-            // D248: the D246 rulings section, and the directory it is for.
             "rulings",
             "workdir",
         ],
         false,
     ),
-    // D213. `resume` is the only part that reads beyond `task.list`.
     (
         "task.next",
         &["project", "filter", "resume", "actor"],
         false,
     ),
-    // task.start/task.done also take the #12 correlation params: they are
-    // stored in the start/done event payloads, the durable per-occurrence
-    // record the async token-attribution engine reads later.
     (
         "task.start",
         &[
@@ -133,41 +109,28 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
             "session_id",
             "transcript_path",
             "client",
-            // D140: who is asking for the clock. Distinct from `session_id`,
-            // which the attribution engine reads to match telemetry — this one
-            // is only ever compared with itself.
             "actor",
-            // D236: the claim holder, when it is not `actor` — the CLI's
-            // `--holder`, which leaves the clock's actor anonymous.
             "holder",
-            // #638: the lifecycle verbs take `task.modify`'s guard too.
             "expected_rev",
         ],
         false,
     ),
-    // D236: `actor` and `force_claim` stop a task under another holder's claim.
     (
         "task.stop",
         &["ref", "expected_rev", "actor", "force_claim"],
         false,
     ),
-    // D236: a lease on a task; the holder is D140's `actor`, `user` when absent.
     (
         "task.claim",
         &["ref", "lease", "actor", "expected_rev"],
         false,
     ),
-    // D236: `force_claim` releases a claim the caller does not hold.
     (
         "task.release",
         &["ref", "actor", "force_claim", "expected_rev"],
         false,
     ),
-    // D166: an auditable correction to tracked time, undoable by `undo`.
     ("task.adjust_tracked", &["ref", "delta", "reason"], false),
-    // task.done additionally takes the #13 self-report params: any present
-    // token count records one self-report measurement in the completing
-    // transaction, echoed in the done event payload.
     (
         "task.done",
         &[
@@ -177,29 +140,20 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
             "client",
             "tool",
             "model",
-            // D138: which criteria this completion proved, and the one citation
-            // covering them.
             "checks_passed",
             "evidence",
-            // D150: complete the task even though its dependencies are still
-            // open. Without it, a blocked completion is a `conflict`.
             "force",
             "input_tokens",
             "output_tokens",
             "cache_read_tokens",
             "cache_creation_tokens",
-            // D167: one unsplit count, for a harness that reports only that.
             "total_tokens",
             "expected_rev",
-            // D236: who is completing, against a live claim, and the flag
-            // that overrides another holder's (`force` stays D150's).
             "actor",
             "force_claim",
         ],
         false,
     ),
-    // D236: `actor` and `force_claim` close a task under another holder's
-    // claim.
     (
         "task.modify",
         &["ref", "set", "expected_rev", "actor", "force_claim"],
@@ -211,8 +165,6 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
         false,
     ),
     ("task.reopen", &["ref", "expected_rev"], false),
-    // D238: leave triage — accept, decline (with an optional `reason` note) or
-    // mark a duplicate `of` another task.
     (
         "task.triage",
         &[
@@ -226,17 +178,11 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
         ],
         false,
     ),
-    // D238: the inbox, in one read.
     ("task.triage_list", &["limit", "offset"], false),
     ("tag.add", &["ref", "tags"], false),
     ("tag.remove", &["ref", "tags"], false),
     ("annotation.add", &["ref", "body", "expected_rev"], false),
-    // D138: acceptance criteria. `ref` + a child id, the shape D113 settled
-    // for annotations and for the same reason — naming it `check_id` says
-    // which child row a `ref`-scoped call means.
     ("check.add", &["ref", "body"], false),
-    // #624: `position` (1-based, the order `task.get` lists them) is the
-    // alternative to `check_id`; exactly one of the two.
     (
         "check.set",
         &[
@@ -245,20 +191,13 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
             "position",
             "state",
             "evidence",
-            // #639: the card panel's writes take `task.modify`'s guard.
             "expected_rev",
         ],
         false,
     ),
     ("check.remove", &["ref", "check_id", "position"], false),
-    // D113: `id` alone would collide with every other method's `id`-shaped
-    // reads this table already has (`memory.get`, `memory.remove`) — naming it
-    // `annotation_id` says which child row a `ref`-scoped call means.
     ("annotation.remove", &["ref", "annotation_id"], false),
-    // D211: `to` is the task ref the note goes to; `ref` is the task it is on.
     ("annotation.move", &["ref", "annotation_id", "to"], false),
-    // D165: `expected_rev` is the TASK's rev — annotations carry none of
-    // their own, and every write to a note already bumps the task's.
     (
         "annotation.update",
         &["ref", "annotation_id", "body", "expected_rev"],
@@ -281,8 +220,6 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
         ],
         false,
     ),
-    // The corrective half of `token.add` (#210): a measurement is deleted by
-    // its own globally-unique id, so there is no `ref` to name.
     ("token.remove", &["measurement_id"], false),
     (
         "dependency.add",
@@ -294,23 +231,13 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
         &["ref", "depends_on", "expected_rev"],
         false,
     ),
-    // D160's explicit graph edges. `from`/`to` are NODE references, not task
-    // refs — a link spans tasks, memory docs, annotations and projects — which
-    // is why they are not spelled `ref`/`depends_on` like the pair above.
     (
         "link.add",
         &["from", "to", "relation", "metadata", "expected_rev"],
         false,
     ),
-    // By the link's own id, so there is no `ref` to name: the endpoints plus
-    // the relation would identify it too, and naming three things where one
-    // will do is three chances to name the wrong edge (`token.remove`'s shape).
     ("link.remove", &["id"], false),
     ("link.list", &["ref", "relation", "limit", "offset"], false),
-    // D160's projection over everything above. `root` is a node reference like
-    // a link's endpoints; the rest bound the walk (`depth`, `max_nodes`,
-    // `max_edges`), narrow it (`node_types`, `relation_types`, `project`,
-    // `status`, `tags`, the two dates) or widen it (`include_inferred`).
     (
         "graph.query",
         &[
@@ -332,8 +259,6 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
     ),
     (
         "memory.add",
-        // #101: `standing` marks a doc that belongs in every session of its
-        // scope until retracted, not one retrieval has to rediscover.
         &["title", "body", "source", "project", "standing"],
         false,
     ),
@@ -346,23 +271,16 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
             "raw",
             "project",
             "include_unscoped",
-            // D240: only docs whose stored source starts with this.
             "source_prefix",
-            // D196: words, meaning or both, and the meaning side's floor.
             "mode",
             "min_similarity",
-            // D235: the caller's checkout, which `stale_refs` is checked in.
             "workdir",
         ],
         false,
     ),
     ("memory.get", &["id", "workdir"], false),
     ("memory.remove", &["id"], false),
-    // #657: `project` scopes the whole batch, the same additive shape
-    // `memory.add`'s own `project` already has.
     ("memory.import", &["docs", "project"], false),
-    // #789: the sweep takes no scope and no path — it re-reads what the store
-    // already says it imported (D180). `dry_run` is the only knob.
     ("memory.refresh", &["dry_run"], false),
     (
         "memory.list",
@@ -389,7 +307,6 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
         ],
         false,
     ),
-    // D241: quick-capture notes, outside tasks and memory alike.
     ("note.add", &["body", "project"], false),
     (
         "note.list",
@@ -416,20 +333,12 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
         &["id", "to", "title", "expected_rev"],
         false,
     ),
-    // The D50 Decision 3 one-shot history repair. `dry_run` defaults to TRUE —
-    // report the per-task delta, write nothing — and must be explicitly false
-    // to apply; it is the one method in this table built to delete
-    // measurement rows.
     ("tokens.recompute", &["dry_run"], false),
     (
         "report.summary",
         &["group_by", "filter", "metrics", "all", "since", "until"],
         false,
     ),
-    // D137. No `all`: that param is `report.summary`'s D24 escape hatch for
-    // whether CANCELLED work counts, and here a cancellation is a measured
-    // outcome rather than noise to exclude — there is nothing for it to turn
-    // on. A caller who wants only completions says so in the `filter`.
     (
         "report.outcomes",
         &["group_by", "filter", "metrics", "since", "until"],
@@ -456,8 +365,6 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
         ],
         true,
     ),
-    // D239: a PR event reported by a caller; tasqx never asks GitHub. `task`
-    // overrides the task the branch's `task/<id>-<slug>` names.
     (
         "git.event",
         &["event", "branch", "pr", "sha", "task"],
@@ -468,18 +375,9 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
         &["limit", "ref", "entity", "from", "order"],
         false,
     ),
-    // `event.revert` takes NO params, and that is the decision rather than an
-    // omission: it undoes the newest event in the log and nothing else, because
-    // that is the only position from which the inverse is exact rather than
-    // plausible (see engine/undo.rs). A `ref` here would look like a courtesy
-    // and would silently reach past whatever happened elsewhere.
-    // #638: `ref` + `expected_rev` make undo conditional on nothing having
-    // happened since the caller's own write.
     ("event.revert", &["ref", "expected_rev"], false),
     ("reminder.fire", &["ref", "at"], false),
     ("core.capabilities", &[], false),
-    // #222: read-only visibility into the opt-in OTLP receiver's buffer — no
-    // params, like `event.revert` and `core.capabilities` above.
     ("otlp.status", &[], false),
 ];
 
@@ -489,13 +387,10 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
 /// handler — the D31 move: a contract kept by *remembering to check* becomes a
 /// contract a method cannot be reached without honouring.
 fn check_params(method: &str, params: &Value) -> Result<(), ApiError> {
-    // An unknown method is the match's error to raise, with its own wording.
     let Some((_, accepted, document)) = PARAMS.iter().find(|(m, _, _)| *m == method) else {
         return Ok(());
     };
     let obj = match params {
-        // `null` and an omitted `params` are both "no params" (handle_envelope
-        // already substitutes `{}` for the latter).
         Value::Null => return Ok(()),
         Value::Object(o) => o,
         other => {
@@ -515,8 +410,6 @@ fn check_params(method: &str, params: &Value) -> Result<(), ApiError> {
     if unknown.is_empty() {
         return Ok(());
     }
-    // Naming the accepted set is the whole point: the caller mistyped a name,
-    // so the fix is one glance away only if the right names are in the error.
     let accepted_list = if accepted.is_empty() {
         "no params".to_string()
     } else {
@@ -710,9 +603,6 @@ fn success_envelope(id: Value, result: Value) -> Value {
 /// the same "no correlation available" fact `handle_envelope` already
 /// answers for a malformed envelope.
 pub fn peek_envelope_id(input: &str) -> Value {
-    // Read `id` off the raw JSON, not through `ApiRequest`: an envelope that
-    // fails validation (no `method`) still carries the id a multiplexed caller
-    // needs to correlate its refusal.
     serde_json::from_str::<Value>(input)
         .ok()
         .and_then(|v| v.get("id").cloned())

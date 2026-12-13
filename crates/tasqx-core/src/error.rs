@@ -197,8 +197,6 @@ impl From<&ApiError> for ErrorBody {
     }
 }
 
-// Storage and (de)serialization failures collapse to `internal` / `bad_request`
-// so a handler can use `?` freely without hand-mapping every low-level error.
 impl From<rusqlite::Error> for ApiError {
     fn from(e: rusqlite::Error) -> Self {
         ApiError::internal(format!("storage error: {e}"))

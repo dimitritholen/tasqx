@@ -56,15 +56,6 @@
 //! additive — new match arms in [`dispatch()`] and new engine methods — with no
 //! change to the envelope.
 
-// tasqx-core is a library other code links: DESIGN.md's §"Native Rust" binding
-// hands out `use tasqx_core::{Engine, Command};` and accepts semver coupling to
-// this crate in exchange for skipping serialization. That makes every `pub`
-// item here somebody else's compile-time dependency, and
-// `types` below is literally the JSON wire contract. `missing_docs` is
-// allow-by-default and clippy never enables it, so until this line every field
-// name WAS its own documentation. `warn` and not `deny`: the CI test job runs
-// with `RUSTFLAGS: -D warnings`, which is what makes this fatal where it
-// matters, while a local `cargo check` mid-refactor still compiles.
 #![warn(missing_docs)]
 
 pub mod atomic_file;

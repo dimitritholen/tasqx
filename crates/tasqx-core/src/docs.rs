@@ -695,7 +695,6 @@ pub const R_TASK_BRIEF: &[FieldDoc] = &[
         "object",
         "Present only on a recurrence spawn: the previous occurrence and what it delivered (D170).",
     ),
-    // Absent unless asked for, and then null when there are no rulings and no notes.
     FieldDoc {
         null_ok: true,
         ..o(
@@ -2137,8 +2136,6 @@ pub fn result_shape(method: &str) -> &'static [(&'static str, &'static [FieldDoc
         ],
         "task.brief" => &[
             ("result", R_TASK_BRIEF),
-            // The task half is `task.get`'s result, less `urgency_breakdown`:
-            // the brief never forwards `explain`.
             ("result.task", TASK_CARD_NOTES),
             ("result.task", TASK_BUDGET_GAUGE),
             ("result.task", TASK_CHECKS),
