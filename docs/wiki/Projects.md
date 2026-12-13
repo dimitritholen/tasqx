@@ -64,9 +64,8 @@ Things to know before you archive:
   `@working` set — the dashboard's working list included — because those answer
   "what should I do now". Name the project and they come back:
   `tasqx next project:kitchen-remodel`. `list`, `report` and `agenda` still
-  show them. The rule applies to any filter that mentions `@working`, so
-  `@working or +x` also hides a pending `+x` task in an archived project; leave
-  `@working` out of the filter to see it.
+  show them. Only the `@working` part of a filter leaves them out, so
+  `@working or +x` still lists a pending `+x` task in an archived project.
 - `tasqx unarchive` is the way back. `tasqx undo` does not reverse an archive,
   because archiving the default project also cleared the default, which the
   log does not restore.

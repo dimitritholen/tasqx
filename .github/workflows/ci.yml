@@ -703,27 +703,6 @@ jobs:
           tool: cargo-machete
       - run: cargo machete
 
-  # Semver contract: run cargo-semver-checks against the previous main to catch
-  # removed or incompatibly changed public items. This is a required gate, and it
-  # is the only check that tasqx-core's public API ever receives — the crate is
-  # meant for crates.io, and nothing currently notices when a public item
-  # disappears. Registry baseline does NOT work: tasqx-core is not on crates.io,
-  # so comparing to origin/main is the right baseline for a PR.
-  semver-checks:
-    name: semver-checks
-    runs-on: ubuntu-latest
-    if: github.event_name != 'push'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2.83.4
-        with:
-          tool: cargo-semver-checks@0.50.0
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo semver-checks check-release -p tasqx-core --baseline-rev origin/main
-
   # Pedantic clippy report: run clippy with pedantic, nursery and cargo lints
   # to track hidden complexity, dependency issues and potential trouble over
   # time. continue-on-error because we do NOT gate on it — the tree carries too

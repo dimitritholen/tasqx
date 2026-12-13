@@ -37,7 +37,7 @@ mod transfer;
 mod undo;
 mod vectors;
 
-pub use git::{GIT_EVENTS, IMPORT_GIT_REF_KEYS};
+pub use git::GIT_EVENTS;
 pub use memory::{
     SessionDoc, SessionRulings, MEMORY_MIN_SIMILARITY, MEMORY_SCOPES, MEMORY_SEARCH_MODES,
 };

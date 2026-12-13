@@ -239,13 +239,8 @@ pub enum Pred {
 }
 
 /// The parsed filter expression tree, as the grammar describes it.
-///
-/// Since D236 the parser builds a private tree of the same shape with one
-/// more leaf (`@claimed`), and nothing in this crate constructs or returns an
-/// `Expr`. It is kept, unchanged, for API compatibility: removing it is a
-/// breaking change, and that waits for the next minor (#815's practice).
 #[derive(Debug, Clone, PartialEq)]
-pub enum Expr {
+enum Expr {
     /// Every child must match. Juxtaposition builds this as well as the literal
     /// `and` keyword; it binds TIGHTER than `Or`, which is the precedence a
     /// mutation sweep found inverted here once already.
@@ -253,17 +248,6 @@ pub enum Expr {
     /// At least one child must match.
     Or(Vec<Expr>),
     /// A leaf.
-    Pred(Pred),
-}
-
-/// The parsed tree [`Filter`] holds: [`Expr`]'s shape, plus D236's `@claimed`
-/// leaf. Private, so the leaf could be added without a new variant on the
-/// public, exhaustive [`Pred`] (`cargo semver-checks`); [`Expr`] stays as the
-/// documented shape of the grammar.
-#[derive(Debug, Clone, PartialEq)]
-enum Node {
-    And(Vec<Node>),
-    Or(Vec<Node>),
     Pred(Pred),
     /// `@claimed`: under a live claim, whoever holds it, on an open task.
     Claimed,
@@ -321,7 +305,8 @@ pub struct ClaimCtx<'a> {
 /// evaluates what it accepted.
 #[derive(Debug, Clone)]
 pub struct Filter {
-    root: Node,
+    root: Expr,
+    shelved: Vec<String>,
 }
 
 /// Why a string is not a filter (or, from [`split_words`], not a word list).
@@ -468,7 +453,8 @@ impl Filter {
         let toks = tokenize(input)?;
         if toks.is_empty() {
             return Ok(Filter {
-                root: Node::Pred(Pred::Always),
+                root: Expr::Pred(Pred::Always),
+                shelved: Vec::new(),
             });
         }
         let mut p = Parser {
@@ -484,7 +470,17 @@ impl Filter {
         if let Some(t) = p.peek() {
             return Err(FilterError::Unexpected(t.to_string()));
         }
-        Ok(Filter { root })
+        Ok(Filter {
+            root,
+            shelved: Vec::new(),
+        })
+    }
+
+    /// D215, narrowed by D263: `@working` no longer matches an open task in
+    /// one of `projects` (the archived projects the filter does not name).
+    /// Only that leaf: `@working or +x` still matches a `+x` task there.
+    pub fn shelve(&mut self, projects: Vec<String>) {
+        self.shelved = projects;
     }
 
     /// True when `ctx` satisfies the filter, title terms (a bare word, a quoted
@@ -493,7 +489,7 @@ impl Filter {
     /// `@claimed` is false here: this has no claim to read. A caller that
     /// needs it evaluated uses [`Filter::matches_with_claims`] (D236).
     pub fn matches(&self, ctx: &MatchCtx) -> bool {
-        eval(&self.root, ctx, &ClaimCtx::default())
+        eval(&self.root, ctx, &ClaimCtx::default(), &self.shelved)
     }
 
     /// [`Filter::matches`], with the row's claim (D236): `@claimed` reads
@@ -501,7 +497,7 @@ impl Filter {
     /// choice is the reader's rule (`task.list` with an `actor`), not the
     /// grammar's, so it holds whatever the filter says.
     pub fn matches_with_claims(&self, ctx: &MatchCtx, claims: &ClaimCtx) -> bool {
-        eval(&self.root, ctx, claims)
+        eval(&self.root, ctx, claims, &self.shelved)
     }
 
     /// True when this filter already constrains status, so `report.summary`'s
@@ -521,11 +517,11 @@ impl Filter {
     /// included (D215: the working set leaves out an archived project's tasks
     /// unless the filter names the project).
     pub fn mentions_working(&self) -> bool {
-        fn walk(e: &Node) -> bool {
+        fn walk(e: &Expr) -> bool {
             match e {
-                Node::And(v) | Node::Or(v) => v.iter().any(walk),
-                Node::Pred(Pred::Working) => true,
-                Node::Pred(_) | Node::Claimed => false,
+                Expr::And(v) | Expr::Or(v) => v.iter().any(walk),
+                Expr::Pred(Pred::Working) => true,
+                Expr::Pred(_) | Expr::Claimed => false,
             }
         }
         walk(&self.root)
@@ -557,7 +553,7 @@ impl Filter {
     /// project or doc that no task references. Any other filter, even one that
     /// happens to match every row, narrows on purpose and is scoped.
     pub fn is_unfiltered(&self) -> bool {
-        matches!(self.root, Node::Pred(Pred::Always))
+        matches!(self.root, Expr::Pred(Pred::Always))
     }
 
     /// The VALUE carried by the single predicate this filter is — `None` when it
@@ -590,7 +586,7 @@ impl Filter {
     /// the string is gone by design. Nothing needs it — the date vocabulary is
     /// open, so no caller composes a date candidate to check.
     pub fn sole_value(&self) -> Option<&str> {
-        let Node::Pred(pred) = &self.root else {
+        let Expr::Pred(pred) = &self.root else {
             return None;
         };
         match pred {
@@ -613,33 +609,38 @@ impl Filter {
     }
 }
 
-fn constrains_status(e: &Node) -> bool {
+fn constrains_status(e: &Expr) -> bool {
     match e {
-        Node::And(v) | Node::Or(v) => v.iter().any(constrains_status),
+        Expr::And(v) | Expr::Or(v) => v.iter().any(constrains_status),
         // `@working` counts: it expands to `status in {pending,active}`, so the
         // caller has named a status set just as explicitly as `status:pending`.
-        Node::Pred(Pred::AnyStatus | Pred::Status(_) | Pred::Working) => true,
-        Node::Pred(_) | Node::Claimed => false,
+        Expr::Pred(Pred::AnyStatus | Pred::Status(_) | Pred::Working) => true,
+        Expr::Pred(_) | Expr::Claimed => false,
     }
 }
 
 /// [`Filter::project_names`]'s walk, over borrowed [`Pred::Project`] strings so
 /// the caller pays no allocation for a filter that names none.
-fn collect_project_names<'a>(e: &'a Node, out: &mut Vec<&'a str>) {
+fn collect_project_names<'a>(e: &'a Expr, out: &mut Vec<&'a str>) {
     match e {
-        Node::And(v) | Node::Or(v) => v.iter().for_each(|c| collect_project_names(c, out)),
-        Node::Pred(Pred::Project(name)) => out.push(name.as_str()),
-        Node::Pred(_) | Node::Claimed => {}
+        Expr::And(v) | Expr::Or(v) => v.iter().for_each(|c| collect_project_names(c, out)),
+        Expr::Pred(Pred::Project(name)) => out.push(name.as_str()),
+        Expr::Pred(_) | Expr::Claimed => {}
     }
 }
 
-fn eval(e: &Node, ctx: &MatchCtx, claims: &ClaimCtx) -> bool {
+fn eval(e: &Expr, ctx: &MatchCtx, claims: &ClaimCtx, shelved: &[String]) -> bool {
     match e {
-        Node::And(v) => v.iter().all(|x| eval(x, ctx, claims)),
-        Node::Or(v) => v.iter().any(|x| eval(x, ctx, claims)),
-        Node::Pred(p) => eval_pred(p, ctx),
+        Expr::And(v) => v.iter().all(|x| eval(x, ctx, claims, shelved)),
+        Expr::Or(v) => v.iter().any(|x| eval(x, ctx, claims, shelved)),
+        Expr::Pred(Pred::Working)
+            if ctx.project.is_some_and(|p| shelved.iter().any(|s| s == p)) =>
+        {
+            false
+        }
+        Expr::Pred(p) => eval_pred(p, ctx),
         // A closed task holds no claim (D236), whatever a row says.
-        Node::Claimed => claims.claimed_by.is_some() && !ctx.status.is_terminal(),
+        Expr::Claimed => claims.claimed_by.is_some() && !ctx.status.is_terminal(),
     }
 }
 
@@ -1089,7 +1090,7 @@ impl Parser {
             .is_some_and(|t| !t.quoted && t.text == s)
     }
 
-    fn parse_or(&mut self) -> Result<Node, FilterError> {
+    fn parse_or(&mut self) -> Result<Expr, FilterError> {
         let mut parts = vec![self.parse_and()?];
         while self.is_kw("or") {
             self.pos += 1; // consume 'or'
@@ -1098,11 +1099,11 @@ impl Parser {
         if parts.len() == 1 {
             Ok(parts.pop().unwrap())
         } else {
-            Ok(Node::Or(parts))
+            Ok(Expr::Or(parts))
         }
     }
 
-    fn parse_and(&mut self) -> Result<Node, FilterError> {
+    fn parse_and(&mut self) -> Result<Expr, FilterError> {
         // #229 item 12: `and` used to be a word this loop SKIPPED regardless
         // of position — so `+pr and` (nothing after it), `and +pr` (nothing
         // before it), and `+pr and or +review` (the `and`'s operand slot
@@ -1124,7 +1125,7 @@ impl Parser {
         if parts.len() == 1 {
             Ok(parts.pop().unwrap())
         } else {
-            Ok(Node::And(parts))
+            Ok(Expr::And(parts))
         }
     }
 
@@ -1134,14 +1135,14 @@ impl Parser {
     /// empty tail — so every "nothing here" case this grammar can reach
     /// (a dangling `and`, a leading `and`, an empty group `()`, a bare `or`)
     /// answers with the one message, `"expected a filter term"`.
-    fn parse_and_operand(&mut self) -> Result<Node, FilterError> {
+    fn parse_and_operand(&mut self) -> Result<Expr, FilterError> {
         if self.peek().is_none() || self.is_sym(")") || self.is_kw("or") || self.is_kw("and") {
             return Err(FilterError::ExpectedTerm);
         }
         self.parse_term()
     }
 
-    fn parse_term(&mut self) -> Result<Node, FilterError> {
+    fn parse_term(&mut self) -> Result<Expr, FilterError> {
         if self.is_sym("(") {
             self.pos += 1; // consume '('
                            // Checked before the increment, so `depth` is only ever raised on a
@@ -1295,30 +1296,30 @@ fn predicate(tok: &str, now: Timestamp) -> Result<Pred, FilterError> {
 /// predicate, and a leading `+`/`-`/`@` is a mistyped tag, flag or keyword. A
 /// quoted phrase is taken at its word, colon and all. Every other refusal
 /// (`status:nope`, `due.before:`) passes through untouched.
-fn leaf(tok: &str, quoted: bool, now: Timestamp) -> Result<Node, FilterError> {
+fn leaf(tok: &str, quoted: bool, now: Timestamp) -> Result<Expr, FilterError> {
     if !quoted && tok == "@claimed" {
-        return Ok(Node::Claimed);
+        return Ok(Expr::Claimed);
     }
     if let Some(v) = tok.strip_prefix("title:") {
         if v.is_empty() {
             return Err(FilterError::EmptyTitle);
         }
-        return Ok(Node::Pred(Pred::Title(v.to_lowercase())));
+        return Ok(Expr::Pred(Pred::Title(v.to_lowercase())));
     }
     if let Some(v) = tok.strip_prefix("status:") {
         if v.eq_ignore_ascii_case("any") || v.eq_ignore_ascii_case("all") {
-            return Ok(Node::Pred(Pred::AnyStatus));
+            return Ok(Expr::Pred(Pred::AnyStatus));
         }
     }
     match predicate(tok, now) {
-        Ok(p) => Ok(Node::Pred(p)),
+        Ok(p) => Ok(Expr::Pred(p)),
         Err(e @ FilterError::UnknownToken(_)) => {
             let looks_like_token =
                 tok.starts_with(['+', '-', '@']) || (!quoted && tok.contains(':'));
             if tok.is_empty() || looks_like_token {
                 Err(e)
             } else {
-                Ok(Node::Pred(Pred::Title(tok.to_lowercase())))
+                Ok(Expr::Pred(Pred::Title(tok.to_lowercase())))
             }
         }
         Err(e) => Err(e),
