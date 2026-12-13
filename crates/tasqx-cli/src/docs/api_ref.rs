@@ -304,16 +304,16 @@ fn method_section(method: &str) -> String {
     )
 }
 
-/// The [`super::METHODS`] row for a method: `(params cell, returns cell)`.
+/// The [`super::METHODS`] row for a method: `(required params, returns cell)`.
 ///
 /// Panics for a method with no row, which cannot happen past
 /// `documented_methods_match_core_capabilities` — that guard holds the table
 /// equal to `core.capabilities`, so a miss here is that test being deleted.
-fn method_row(method: &str) -> (&'static str, &'static str) {
+fn method_row(method: &str) -> (&'static [&'static str], &'static str) {
     METHODS
         .iter()
         .find(|(m, _, _)| *m == method)
-        .map(|(_, params, returns)| (*params, *returns))
+        .map(|(_, required, returns)| (*required, *returns))
         .unwrap_or_else(|| panic!("no METHODS row for `{method}`"))
 }
 
@@ -346,15 +346,10 @@ fn accepted_params(method: &str) -> &'static [&'static str] {
         .unwrap_or_else(|| panic!("`{method}` is not in tasqx_core::PARAMS"))
 }
 
-/// The ones with no trailing `?` in [`super::METHODS`]' Params column — the
-/// spelling the engine's "missing required field" complaint is checked against.
-fn required_params(method: &str) -> Vec<&'static str> {
-    let (cell, _) = method_row(method);
-    cell.split("<code>")
-        .skip(1)
-        .filter_map(|chunk| chunk.split("</code>").next())
-        .filter(|name| !name.ends_with('?'))
-        .collect()
+/// The names [`super::METHODS`] lists as required — the spelling the engine's
+/// "missing required field" complaint is checked against.
+fn required_params(method: &str) -> &'static [&'static str] {
+    method_row(method).0
 }
 
 /// A parameter's type, default and description.

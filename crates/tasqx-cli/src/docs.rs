@@ -175,42 +175,40 @@ const VERBS: [(&str, &str, &str); 59] = [
     ("completions", "—", "— (no store)"),
 ];
 
-/// The method table the JSON API page renders: `(method, params, returns)`.
-/// Single source, same reason as [`VERBS`].
-const METHODS: [(&str, &str, &str); 63] = [
+/// The method table the JSON API page renders: `(method, required params,
+/// returns)`. Single source, same reason as [`VERBS`]. Only the REQUIRED names
+/// live here; the page lists every accepted name from `tasqx_core::PARAMS`. A
+/// "one of" pair (`check_id` or `position`) lists both.
+const METHODS: [(&str, &[&str], &str); 63] = [
     (
         "project.create",
-        "<code>name</code>, <code>description?</code>",
+        &["name"],
         "The project, plus <code>default</code> (did it claim the default?) and \
          <code>current_default</code>.",
     ),
     (
         "project.list",
-        "<code>include_archived?</code>",
+        &[],
         "<code>{projects}</code>; each row carries <code>default</code>.",
     ),
     (
         "project.use",
-        "<code>name</code>",
+        &["name"],
         "<code>{name, default, previous}</code>. Sets the default project.",
     ),
     (
         "project.archive",
-        "<code>name</code>",
+        &["name"],
         "The archived project, plus <code>default_cleared</code>.",
     ),
     (
         "project.unarchive",
-        "<code>name</code>",
+        &["name"],
         "<code>{name, archived, open_tasks}</code>. Puts an archived project back into rotation.",
     ),
     (
         "task.add",
-        "<code>title</code>, <code>project?</code>, <code>priority?</code>, <code>due?</code>, \
-         <code>scheduled?</code>, <code>wait?</code>, <code>recurrence?</code>, \
-         <code>remind?</code>, <code>estimate?</code>, <code>tags?</code>, \
-         <code>budget_tokens?</code>, <code>checks?</code>, <code>depends_on?</code>, \
-         <code>status?</code>, <code>discovered_from?</code>, <code>client?</code>",
+        &["title"],
         "The new task, incl. the <code>project</code> it landed in (the default, if none given). \
          <code>checks</code> (strings) and <code>depends_on</code> (refs) are created in the same \
          transaction as the task (D213): an unknown prerequisite or a blank check refuses the \
@@ -228,7 +226,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "task.next",
-        "<code>project?</code>, <code>filter?</code>, <code>resume?</code>, <code>actor?</code>",
+        &[],
         "<code>{task, summary, store_empty, total}</code> (D213). <code>task</code> is the row \
          <code>tasqx next</code> picks — <code>@working</code>, your scope ANDed on, highest \
          urgency first — or null; <code>summary</code> is the first paragraph of its oldest \
@@ -241,8 +239,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "task.list",
-        "<code>filter?</code>, <code>sort?</code>, <code>limit?</code>, <code>offset?</code>, \
-         <code>fields?</code>, <code>actor?</code>",
+        &[],
         "<code>{count, total, next_offset, tasks}</code>. An omitted <code>filter</code> matches \
          everything; <code>count</code> is how many rows came back and <code>total</code> how many \
          matched, so a windowed list is never mistaken for a complete one. \
@@ -256,8 +253,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "task.get",
-        "<code>ref</code>, <code>annotations_limit?</code>, <code>annotations_offset?</code>, \
-         <code>max_body_bytes?</code>, <code>explain?</code>",
+        &["ref"],
         "Full detail incl. annotations, deps, <code>blocked</code>. A limit takes the newest \
          annotations; <code>annotations_total</code> and <code>annotations_next_offset</code> \
          say what was left out. <code>max_body_bytes</code> caps each annotation body IN THE \
@@ -275,9 +271,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "task.start",
-        "<code>ref</code>, <code>keep?</code>, <code>session_id?</code>, \
-         <code>transcript_path?</code>, <code>client?</code>, <code>actor?</code>, \
-         <code>holder?</code>, <code>expected_rev?</code>",
+        &["ref"],
         "The task, timer running. Correlation params land in the start event. \
          <code>auto_stopped</code> lists whichever other task D6's single-active \
          rule just stopped to make room for this one — empty unless <code>keep</code> \
@@ -289,29 +283,27 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "task.claim",
-        "<code>ref</code>, <code>lease?</code>, <code>actor?</code>, <code>expected_rev?</code>",
+        &["ref"],
         "<code>{short_id, title, op, claimed_by, claim_expires, _rev}</code> (D236). \
          <code>op</code> is <code>claim</code>, <code>renew</code> or <code>takeover</code>. \
          Another holder's live lease is a <code>conflict</code> naming the holder and the expiry.",
     ),
     (
         "task.release",
-        "<code>ref</code>, <code>actor?</code>, <code>force_claim?</code>, \
-         <code>expected_rev?</code>",
+        &["ref"],
         "<code>{short_id, title, released_by, forced, _rev}</code> (D236). Only the holder \
          releases, unless <code>force_claim</code> takes a claim another holder left behind.",
     ),
     (
         "task.stop",
-        "<code>ref</code>, <code>expected_rev?</code>, <code>actor?</code>, \
-         <code>force_claim?</code>",
+        &["ref"],
         "<code>{status, interval, tracked}</code>. <code>interval</code> is the duration just \
          closed; <code>tracked</code> is the running total, the same word <code>task.get</code> \
          uses for it.",
     ),
     (
         "task.adjust_tracked",
-        "<code>ref</code>, <code>delta</code>, <code>reason</code>",
+        &["ref", "delta", "reason"],
         "<code>{short_id, title, delta, tracked, tracked_adjustment, _rev}</code>. A signed \
          correction (<code>-2h25m</code>, <code>+30m</code>) to tracked time, in any status; \
          a total below zero or an empty reason is <code>bad_request</code>. Recorded as its \
@@ -319,12 +311,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "task.done",
-        "<code>ref</code>, <code>force?</code>, <code>session_id?</code>, \
-         <code>transcript_path?</code>, <code>client?</code>, <code>tool?</code>, \
-         <code>model?</code>, <code>input_tokens?</code>, <code>output_tokens?</code>, \
-         <code>cache_read_tokens?</code>, <code>cache_creation_tokens?</code>, \
-         <code>total_tokens?</code>, <code>checks_passed?</code>, <code>evidence?</code>, \
-         <code>expected_rev?</code>, <code>actor?</code>, <code>force_claim?</code>",
+        &["ref"],
         "The task; plus the spawned next instance if recurring. Correlation params \
          land in the done event, and so do <code>tool</code> and <code>model</code> on \
          their own (D65) — a caller that cannot count its tokens still records who did \
@@ -339,8 +326,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "task.modify",
-        "<code>ref</code>, <code>set</code>, <code>expected_rev?</code>, <code>actor?</code>, \
-         <code>force_claim?</code>",
+        &["ref", "set"],
         "<code>{short_id, _rev, set}</code>; <code>set</code> echoes the RESOLVED value \
          actually stored for each field this call named (e.g. <code>due:\"friday\"</code> \
          comes back as its ISO instant). <code>null</code> in the request's own \
@@ -350,8 +336,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "task.cancel",
-        "<code>ref</code>, <code>expected_rev?</code>, <code>actor?</code>, \
-         <code>force_claim?</code>",
+        &["ref"],
         "<code>{short_id, status}</code>. Like <code>task.start</code>, <code>stop</code>, \
          <code>done</code> and <code>reopen</code>, it takes <code>task.modify</code>'s \
          <code>expected_rev</code>: a stale one is a <code>conflict</code> carrying the \
@@ -359,14 +344,13 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "task.reopen",
-        "<code>ref</code>, <code>expected_rev?</code>",
+        &["ref"],
         "<code>{short_id, status, blocked}</code>. <code>blocked</code> names the open dependents \
          this reopen put back — the mirror of <code>unblocked</code> on <code>task.done</code>.",
     ),
     (
         "task.triage",
-        "<code>ref</code>, <code>action</code>, <code>reason?</code>, <code>of?</code>, \
-         <code>expected_rev?</code>, <code>actor?</code>, <code>force_claim?</code>",
+        &["ref", "action"],
         "<code>{short_id, title, action, status, _rev, unblocked}</code> (D238). Settles a \
          task in triage: <code>accept</code> makes it pending (or backlog, while a future date \
          holds it); <code>decline</code> cancels it, keeping <code>reason</code> as a note; \
@@ -380,31 +364,31 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "task.triage_list",
-        "<code>limit?</code>, <code>offset?</code>",
+        &[],
         "<code>{tasks, total, next_offset}</code> (D238). The triage inbox in one read, oldest \
          first: each proposal with the <code>client</code> its add named and the task it was \
          <code>discovered_from</code>. <code>next_offset</code> is null on the last page.",
     ),
     (
         "tag.add",
-        "<code>ref</code>, <code>tags</code>",
+        &["ref", "tags"],
         "The task's tags.",
     ),
     (
         "tag.remove",
-        "<code>ref</code>, <code>tags</code>",
+        &["ref", "tags"],
         "The task's remaining tags, plus <code>removed</code>. A tag the task \
          does not have is <code>not_found</code> and removes <em>nothing</em> — \
          all or nothing, so a typo can never answer ok.",
     ),
     (
         "annotation.add",
-        "<code>ref</code>, <code>body</code>, <code>expected_rev?</code>",
+        &["ref", "body"],
         "The annotation. Takes <code>task.modify</code>'s <code>expected_rev</code>: a stale one is a <code>conflict</code> and nothing is written.",
     ),
     (
         "check.add",
-        "<code>ref</code>, <code>body</code>",
+        &["ref", "body"],
         "<code>{short_id, check{id, body, state, evidence, position, created, modified}}</code>. \
          One acceptance criterion (D138), appended at the end and starting <code>open</code>. \
          tasqx NEVER RUNS a check: the body is a claim and <code>evidence</code> is a citation, \
@@ -413,8 +397,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "check.set",
-        "<code>ref</code>, <code>check_id</code> or <code>position</code>, <code>state</code>, \
-         <code>evidence?</code>, <code>expected_rev?</code>",
+        &["ref", "check_id", "position", "state"],
         "<code>{short_id, check_id, state}</code>. <code>state</code> is \
          <code>open|passed|failed</code>; <code>failed</code> is a normal outcome, not an error. \
          <code>evidence</code> is optional — some criteria are met by something nobody can \
@@ -425,14 +408,14 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "check.remove",
-        "<code>ref</code>, <code>check_id</code> or <code>position</code>",
+        &["ref", "check_id", "position"],
         "<code>{short_id, check_id, removed}</code>. For a criterion that was the wrong thing to \
          ask; use <code>check.set failed</code> when the criterion was right and the work did \
          not meet it. The check is named as on <code>check.set</code>.",
     ),
     (
         "annotation.remove",
-        "<code>ref</code>, <code>annotation_id</code>",
+        &["ref", "annotation_id"],
         "<code>{short_id, removed}</code>. <code>annotation_id</code> is the full id, a unique \
          prefix of 8+ characters (ambiguous is <code>conflict</code>, listing the candidates) \
          or the note's 1-based position on the task, as <code>tasqx show</code> numbers it \
@@ -443,7 +426,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "annotation.move",
-        "<code>ref</code>, <code>annotation_id</code>, <code>to</code>",
+        &["ref", "annotation_id", "to"],
         "<code>{short_id, annotation, to}</code>. Puts one note on another task (D211): its id, \
          body and <code>created</code> are kept, only the task changes, and search follows. \
          <code>to</code> is the destination task ref; moving to the task the note is already \
@@ -452,8 +435,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "annotation.update",
-        "<code>ref</code>, <code>annotation_id</code>, <code>body</code>, \
-         <code>expected_rev?</code>",
+        &["ref", "annotation_id", "body"],
         "<code>{short_id, annotation, _rev}</code>. Replaces one note's body IN PLACE (D165): \
          its id, <code>created</code> and position are kept, so a corrected first note stays \
          the card's Description, and search re-indexes the new text. \
@@ -463,10 +445,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "token.add",
-        "<code>ref</code>, <code>tool</code>, <code>source</code>, <code>confidence</code>, \
-         <code>model?</code>, <code>input_tokens?</code>, <code>output_tokens?</code>, \
-         <code>cache_read_tokens?</code>, <code>cache_creation_tokens?</code>, \
-         <code>total_tokens?</code>, <code>idempotency_key?</code>",
+        &["ref", "tool", "source", "confidence"],
         "<code>{short_id, measurement}</code>. Records AI token spend; never bumps \
          <code>_rev</code>. <code>total_tokens</code> is one unsplit count, refused beside \
          the split four (D167); a missing required field is refused together with every \
@@ -475,25 +454,24 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "token.remove",
-        "<code>measurement_id</code>",
+        &["measurement_id"],
         "<code>{short_id, removed}</code>. Deletes one measurement by id — the correction path \
          a wrong self-report otherwise has none of (D50, D67; #210). <code>removed</code> is \
          the measurement object that is now gone.",
     ),
     (
         "dependency.add",
-        "<code>ref</code>, <code>depends_on</code>, <code>expected_rev?</code>",
+        &["ref", "depends_on"],
         "Dep state + <code>blocked</code>. Takes <code>task.modify</code>'s <code>expected_rev</code>: a stale one is a <code>conflict</code> and nothing is written.",
     ),
     (
         "dependency.remove",
-        "<code>ref</code>, <code>depends_on</code>, <code>expected_rev?</code>",
+        &["ref", "depends_on"],
         "Dep state + <code>blocked</code>. Takes <code>task.modify</code>'s <code>expected_rev</code>: a stale one is a <code>conflict</code> and nothing is written.",
     ),
     (
         "link.add",
-        "<code>from</code>, <code>to</code>, <code>relation</code>, <code>metadata?</code>, \
-         <code>expected_rev?</code>",
+        &["from", "to", "relation"],
         "<code>{id, from, to, relation, metadata, created_at, created}</code> — one explicit edge \
          of the knowledge graph (D160). <code>from</code> and <code>to</code> are NODE references: \
          a task short id or uuid, a bare uuid, or <code>task:</code>/<code>memory:</code>/\
@@ -510,13 +488,13 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "link.remove",
-        "<code>id</code>",
+        &["id"],
         "<code>{id, removed}</code>. By the link's own id — removing one that is not there is \
          <code>not_found</code>, not a no-op.",
     ),
     (
         "link.list",
-        "<code>ref?</code>, <code>relation?</code>, <code>limit?</code>, <code>offset?</code>",
+        &[],
         "<code>{count, total, next_offset, links}</code> — the same paging shape as \
          <code>task.list</code> (D70), newest first. <code>ref</code> is a node reference and \
          matches EITHER endpoint, so a node's whole neighbourhood is one call; omit it to list \
@@ -525,10 +503,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "graph.query",
-        "<code>root</code>, <code>select?</code>, <code>depth?</code>, <code>node_types?</code>, \
-         <code>relation_types?</code>, <code>project?</code>, <code>status?</code>, \
-         <code>tags?</code>, <code>modified_after?</code>, <code>modified_before?</code>, \
-         <code>include_inferred?</code>, <code>max_nodes?</code>, <code>max_edges?</code>",
+        &["root"],
         "<code>{root, depth, select, nodes, edges, node_count, edge_count, truncated, \
          omitted_nodes, omitted_edges, include_inferred}</code> — one bounded projection of the \
          knowledge graph around <code>root</code> (D160), which is a node reference in \
@@ -546,8 +521,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "memory.add",
-        "<code>title</code>, <code>body</code>, <code>source?</code>, <code>project?</code>, \
-         <code>standing?</code>",
+        &["title", "body"],
         "<code>{id, title, project, standing, created}</code>. Body stored verbatim (D41). \
          <code>project</code> is optional free-standing scoping (#134); an unset doc stays \
          global rather than defaulting onto whatever project is current. \
@@ -557,16 +531,14 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "memory.get",
-        "<code>id</code>, <code>workdir?</code>",
+        &["id"],
         "<code>{id, title, body, source, project, rev, created, modified}</code> — one doc \
          whole, by the id a search hit carries. An annotation id is refused, naming the task to \
          read it from.",
     ),
     (
         "memory.search",
-        "<code>query</code>, <code>limit?</code>, <code>scope?</code>, <code>raw?</code>, \
-         <code>project?</code>, <code>include_unscoped?</code>, <code>source_prefix?</code>, \
-         <code>mode?</code>, <code>min_similarity?</code>, <code>workdir?</code>",
+        &["query"],
         "<code>{count, total, has_more, hits, matched, matched_any, relaxed, semantic}</code> — docs + \
          annotations ranked by meaning and by words (D196): an embedding model built into the \
          binary lists entries whose best passage is at least <code>min_similarity</code> (0 to \
@@ -594,12 +566,12 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "memory.remove",
-        "<code>id</code>",
+        &["id"],
         "<code>{id, removed}</code>.",
     ),
     (
         "memory.import",
-        "<code>docs</code>, <code>project?</code>",
+        &["docs"],
         "<code>{imported, replaced, docs}</code>, each doc \
          <code>{id, title, source, project, replaced, _rev}</code>. One transaction; same \
          <code>source</code> replaces IN PLACE (id and creation date kept), bumps that doc's \
@@ -611,7 +583,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "memory.refresh",
-        "<code>dry_run?</code>",
+        &[],
         "<code>{checked, refreshed, missing, unchanged, rekeyed, rekey_blocked}</code> — re-reads every doc that \
          recorded an origin file (D180) whose file has changed since, through the same upsert a \
          re-import uses: id and creation date kept, <code>rev</code> bumped (D143), \
@@ -623,7 +595,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "memory.list",
-        "<code>limit?</code>, <code>offset?</code>, <code>project?</code>, <code>standing?</code>, <code>include_unscoped?</code>, <code>unscoped_only?</code>",
+        &[],
         "<code>{count, total, next_offset, docs}</code> — the same paging shape as \
          <code>task.list</code> (#133). Browses docs newest-modified first, without a query; \
          each row carries a <code>body_preview</code>, not the full body, and a \
@@ -635,8 +607,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "memory.update",
-        "<code>id</code>, <code>title?</code>, <code>body?</code>, <code>source?</code>, \
-         <code>project?</code>, <code>standing?</code>, <code>expected_rev?</code>",
+        &["id"],
         "<code>{id, title, source, project, standing, rev, modified}</code> — replaces a doc's \
          fields IN PLACE (#135), the correction path <code>memory.remove</code>'s permanence has \
          none of. <code>standing</code> sets or clears the flag and bumps <code>rev</code> like \
@@ -646,7 +617,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "note.add",
-        "<code>body</code>, <code>project?</code>",
+        &["body"],
         "The note: <code>{id, short_id, body, project, status, promoted_to, created, modified, \
          _rev, has_links, promoted_task_short_id}</code> (D241). A quick-capture note is neither a task nor a memory \
          doc: it scores no urgency, stays out of <code>@working</code> and reports, and \
@@ -655,8 +626,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "note.list",
-        "<code>status?</code>, <code>links?</code>, <code>query?</code>, <code>project?</code>, \
-         <code>limit?</code>, <code>offset?</code>, <code>max_body_bytes?</code>",
+        &[],
         "<code>{count, total, next_offset, notes}</code> — the D70 page, newest first, bodies \
          whole unless <code>max_body_bytes</code> cuts one (D148's <code>body_truncated</code> \
          and <code>body_bytes</code>). <code>status</code> is <code>open</code> (default), <code>archived</code> or \
@@ -666,27 +636,26 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "note.get",
-        "<code>id</code>, <code>max_body_bytes?</code>",
+        &["id"],
         "One note, by uuid or short id, cut like <code>note.list</code>'s rows when \
          <code>max_body_bytes</code> is given (D241).",
     ),
     (
         "note.update",
-        "<code>id</code>, <code>body?</code>, <code>project?</code>, <code>status?</code>, \
-         <code>expected_rev?</code>",
+        &["id"],
         "The note after the change. <code>status: archived</code> archives it and \
          <code>open</code> brings it back; <code>expected_rev</code> mismatched is a \
          <code>conflict</code> naming both revs (D241).",
     ),
     (
         "note.remove",
-        "<code>id</code>",
+        &["id"],
         "<code>{id, short_id, removed}</code> — deletes the note for good; \
          <code>event.revert</code> refuses it (D241).",
     ),
     (
         "note.promote",
-        "<code>id</code>, <code>to</code>, <code>title?</code>, <code>expected_rev?</code>",
+        &["id", "to"],
         "<code>{note, task|doc}</code> — in one transaction, <code>to: task</code> files a \
          task through <code>task.add</code>'s own write (the note's project, else the \
          default), with the full body as its first annotation when the title does not say all \
@@ -697,7 +666,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "tokens.recompute",
-        "<code>dry_run?</code>",
+        &[],
         "<code>{dry_run, tasks, totals}</code>. Re-runs log-parse attribution over stored \
          windows under the refusal rule (D50). <code>dry_run</code> defaults to \
          <em>true</em> — report the per-task delta, write nothing; send \
@@ -706,8 +675,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "report.summary",
-        "<code>group_by?</code>, <code>filter?</code>, <code>metrics?</code>, <code>all?</code>, \
-         <code>since?</code>, <code>until?</code>",
+        &[],
         "<code>{groups, generated, filter, all, since, until}</code>. <code>group_by</code> \
          defaults to <code>project</code>; the result echoes the scope it applied, so a total \
          cannot be read against the wrong period. <code>since</code>/<code>until</code> \
@@ -718,9 +686,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "task.brief",
-        "<code>ref</code>, <code>memory_limit?</code>, <code>annotations_limit?</code>, \
-         <code>annotations_offset?</code>, <code>max_body_bytes?</code>, <code>rulings?</code>, \
-         <code>workdir?</code>",
+        &["ref"],
         "<code>{task, neighbourhood, memory}</code>. Everything needed before starting one task \
          (D136): <code>task</code> is <code>task.get</code>'s own result verbatim; \
          <code>neighbourhood.depends_on</code> names each prerequisite with its NEWEST \
@@ -752,8 +718,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "report.outcomes",
-        "<code>group_by?</code>, <code>filter?</code>, <code>metrics?</code>, \
-         <code>since?</code>, <code>until?</code>",
+        &[],
         "<code>{groups, group_by, metrics, generated, filter, since, until, store_empty}</code>. \
          What the work DID, as against what it cost (D137): <code>rework</code> (completions that \
          were reopened), <code>calibration</code> (median tracked-over-estimate), \
@@ -770,7 +735,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "store.export",
-        "<code>filter?</code>, <code>include_unscoped?</code>, <code>out_path?</code>",
+        &[],
         "<code>{tasks, projects, dropped_projects, docs, dropped_docs, notes, dropped_notes, \
          links, dropped_links, events, dropped_events, default_project, \
          dropped_dependencies}</code>. Notes are scoped like docs (D241). \
@@ -790,9 +755,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "store.import",
-        "<code>tasks</code>, <code>projects?</code>, <code>default_project?</code>, \
-         <code>docs?</code>, <code>events?</code>, <code>links?</code>, <code>notes?</code>, \
-         <code>dry_run?</code>, <code>merge?</code>, <code>path?</code>",
+        &["tasks"],
         "<code>{imported, projects_imported, projects_created, docs_imported, docs_declared, \
          events_imported, events_logged, links_imported, default_project, renumbered, \
          docs_merged, notes_imported, notes_renumbered, dry_run, merged, project_description_conflicts, \
@@ -834,7 +797,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "event.list",
-        "<code>limit?</code>, <code>ref?</code>, <code>entity?</code>, <code>from?</code>, <code>order?</code>",
+        &[],
         "<code>{count, events}</code> — the append-only log, newest first. <code>from</code> takes \
          the usual date grammar and is a lower bound, not an exact filter: it \
          promises no events older than roughly that instant. <code>order: \"append\"</code> \
@@ -844,7 +807,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "event.revert",
-        "<code>ref?</code>, <code>expected_rev?</code>",
+        &[],
         "<code>{reverted, short_id, title, restored}</code> — <code>reverted</code> carries \
          the event id, its op and its timestamp. Undoes the <em>newest</em> event by \
          APPENDING a compensating one, so the reversed event stays in the log. Seven ops are \
@@ -859,8 +822,7 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "git.event",
-        "<code>event</code>, <code>branch</code>, <code>pr?</code>, <code>sha?</code>, \
-         <code>task?</code>",
+        &["event", "branch"],
         "<code>{changed, event, short_id, title, status, transition, note, reason}</code>. Records the \
          branch, PR and merge commit on the task the branch <code>task/&lt;id&gt;-&lt;slug&gt;</code> \
          (or <code>task</code>) names, and moves it: <code>opened</code> starts a pending task, \
@@ -872,17 +834,17 @@ const METHODS: [(&str, &str, &str); 63] = [
     ),
     (
         "reminder.fire",
-        "<code>ref</code>, <code>at</code>",
+        &["ref", "at"],
         "<code>{fired, short_id, at}</code>. Idempotent.",
     ),
     (
         "core.capabilities",
-        "—",
+        &[],
         "<code>{api, methods, params, features, default_project, store}</code>.",
     ),
     (
         "otlp.status",
-        "—",
+        &[],
         "<code>{received, attributed, orphaned, last_seen}</code>. Read-only visibility into the \
          opt-in local OTLP receiver's buffer (#18): <code>received</code> is every sample still \
          inside the 30-day retention window, <code>attributed</code> how many turned into a \
@@ -2504,10 +2466,9 @@ mod tests {
         }
     }
 
-    /// Strip a `params`/`returns` cell down to the bare identifiers it names, so
-    /// a test can compare the documented parameter names against the engine.
-    /// `<code>x</code>, <code>y?</code>` → `["x", "y?"]`; the em-dash "no
-    /// params" marker yields an empty list.
+    /// Strip a `returns` brace list down to the bare identifiers it names, so a
+    /// test can compare the documented keys against the real response.
+    /// `<code>x</code>, <code>y</code>` → `["x", "y"]`.
     #[cfg(test)]
     fn param_names(cell: &str) -> Vec<String> {
         cell.replace("<code>", "")
@@ -2518,8 +2479,8 @@ mod tests {
             .collect()
     }
 
-    /// The `params` column claims which arguments each JSON API method takes and
-    /// which of them are mandatory (no trailing `?`). Nothing checked either.
+    /// The `required` column claims which arguments each JSON API method
+    /// demands.
     ///
     /// Two real failures this guards, both silent today:
     ///
@@ -2532,13 +2493,9 @@ mod tests {
     ///    it wanted, so calling each method with `{}` and matching that message
     ///    against the documented name pins the spelling, not just the count.
     ///
-    /// What this does NOT cover, stated plainly: the *optional* parameters
-    /// (`project?`, `sort?`, `expected_rev?`, …) are unguarded. The engine reads
-    /// them with `opt_str`-style lookups that succeed by ignoring anything they
-    /// do not recognise, so a renamed optional param produces no error to
-    /// observe — proving those names would mean a real call per parameter with a
-    /// value round-tripped back out, which is an integration suite, not a
-    /// doc-drift guard.
+    /// The optional parameters need no row here: the page lists every name
+    /// straight from `tasqx_core::PARAMS`, which the core holds equal to the
+    /// keys its handlers read.
     /// An in-memory store whose newest event is undoable.
     ///
     /// The two guards below probe every method with `{}` and read the answer as
@@ -2567,9 +2524,7 @@ mod tests {
     fn documented_required_params_match_what_the_engine_demands() {
         let e = probe_engine();
 
-        for (method, params, _returns) in METHODS {
-            let names = param_names(params);
-            let required: Vec<&String> = names.iter().filter(|p| !p.ends_with('?')).collect();
+        for (method, required, _returns) in METHODS {
             let outcome = tasqx_core::dispatch(&e, method, &serde_json::json!({}));
 
             match required.first() {
@@ -2587,7 +2542,7 @@ mod tests {
                         panic!("`{method}` documents required param `{first}`, but an empty call succeeded")
                     });
                     assert!(
-                        err.message.contains(first.as_str()),
+                        err.message.contains(first),
                         "`{method}` documents required param `{first}`, but the engine's \
                          complaint names something else: {}",
                         err.message
@@ -2618,9 +2573,9 @@ mod tests {
         let e = probe_engine();
         let mut checked = 0;
 
-        for (method, params, returns) in METHODS {
+        for (method, required, returns) in METHODS {
             // Only the no-required-params methods are callable here.
-            if param_names(params).iter().any(|p| !p.ends_with('?')) {
+            if !required.is_empty() {
                 continue;
             }
             // Only the rows that enumerate a shape, e.g. "<code>{count, tasks}</code>".
@@ -2788,31 +2743,22 @@ mod tests {
         );
     }
 
-    /// The API page's Params column against the set the core now ENFORCES
-    /// (D33). Both directions bite, and neither is cosmetic: a param the guide
-    /// names and the gate refuses sends a reader to a `bad_request` for doing
-    /// what they were told, and a param the gate accepts and the guide omits is
-    /// a capability nobody can find — the invisible-field failure, on the one
-    /// surface whose whole job is to be the published answer.
+    /// A required name is one the core accepts: the page renders `PARAMS` and
+    /// badges the names listed here, so a name absent from `PARAMS` would be a
+    /// badge on nothing.
     #[test]
-    fn documented_params_match_the_accepted_set() {
-        for (method, params, _) in METHODS {
-            let mut documented: Vec<&str> = Vec::new();
-            for chunk in params.split("<code>").skip(1) {
-                let name = chunk.split("</code>").next().unwrap_or_default();
-                documented.push(name.trim_end_matches('?'));
-            }
-            documented.sort_unstable();
+    fn required_params_are_accepted_params() {
+        for (method, required, _) in METHODS {
             let (_, accepted, _) = tasqx_core::PARAMS
                 .iter()
                 .find(|(m, _, _)| *m == method)
                 .unwrap_or_else(|| panic!("the guide documents `{method}`, which the core lacks"));
-            let mut expected: Vec<&str> = accepted.to_vec();
-            expected.sort_unstable();
-            assert_eq!(
-                documented, expected,
-                "`{method}`: the guide's Params column has drifted from the accepted key set"
-            );
+            for name in required {
+                assert!(
+                    accepted.contains(name),
+                    "`{method}` lists `{name}` as required, but the core does not accept it"
+                );
+            }
         }
     }
 
