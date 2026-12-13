@@ -138,6 +138,20 @@ struct ClosedClaim {
     stored: Option<(String, String)>,
 }
 
+/// What a `task.modify` `set` object asks for, validated against the task
+/// it modifies.
+struct ModifyPlan {
+    priority: Option<Priority>,
+    due: Option<String>,
+    scheduled: Option<String>,
+    wait: Option<String>,
+    remind_effective: Option<String>,
+    assignments: Vec<(&'static str, Value)>,
+    cancelling: bool,
+    project_target: Option<String>,
+    new_tracked_seconds: Option<i64>,
+}
+
 /// D236: stopping or closing (stop, done, cancel, a modify to cancelled) a
 /// task under another holder's live claim is `conflict` unless
 /// `force_claim`. One read of the claim serves the check and the event.
@@ -2258,6 +2272,130 @@ impl Engine {
         // below derives from it too.
         let now_ts = crate::clock::now();
 
+        let ModifyPlan {
+            priority,
+            due,
+            scheduled,
+            wait,
+            remind_effective,
+            assignments,
+            cancelling,
+            project_target,
+            new_tracked_seconds,
+        } = Self::plan_modify(set, &task, now_ts)?;
+
+        // #141/#142: the same cross-field checks `task_add` runs, over the
+        // EFFECTIVE post-merge values — so a modify is caught whichever side
+        // of either combination it moves: a `due` set past an untouched
+        // `wait`, a `wait` set past an untouched `due`, an offset `remind`
+        // added with no `due`, or `due` cleared out from under one.
+        check_dates_not_inverted(due.as_deref(), scheduled.as_deref(), wait.as_deref())?;
+        check_remind_has_anchor(remind_effective.as_deref(), due.as_deref())?;
+
+        // The operation instant, as the stored string — see `task_add`.
+        let ts = now_ts.to_string();
+        let new_urg = urgency::score_at(priority, due.as_deref(), &task.created, now_ts);
+        let new_rev = task.rev + 1;
+
+        if let Some(name) = &project_target {
+            require_live_project(&tx, name)?;
+        }
+        // D215: what every column this call writes held before it, for `undo`.
+        // `tracked` and a cancellation of a running task write columns that
+        // are not in `assignments`, so they are named here too. First reading
+        // wins: the original value, whichever branch writes it first.
+        // D236: one read — the check, and the claim the cancellation's write
+        // clears, so `undo` can put it back.
+        let (claim_forced, ended_claim) = if cancelling {
+            let closed = claim_close_guard(&tx, &task, actor.as_deref(), force_claim)?;
+            (closed.forced, closed.stored)
+        } else {
+            (None, None)
+        };
+        let mut before = serde_json::Map::new();
+        let mut wrote: Vec<&str> = assignments.iter().map(|(c, _)| *c).collect();
+        if new_tracked_seconds.is_some() {
+            wrote.extend(["tracked_seconds", "tracked_adjustment_seconds"]);
+        }
+        if cancelling && task.status == Status::Active {
+            wrote.extend(["active_since", "tracked_seconds"]);
+        }
+        for col in wrote {
+            if !before.contains_key(col) {
+                before.insert(col.to_string(), column_json(&tx, &task.id, col)?);
+            }
+        }
+        for (col, val) in &assignments {
+            update_column(&tx, &task.id, col, val)?;
+        }
+        // D98: an explicit correction, applied before the cancel branch below
+        // reads a base to add the closing interval onto — so `tracked` and
+        // `status:cancelled` in the same call compose (correct, then close)
+        // rather than one silently overwriting the other.
+        if let Some(secs) = new_tracked_seconds {
+            tx.execute(
+                // D166: an absolute total replaces whatever the corrections
+                // added up to, so there is no adjustment left to report.
+                "UPDATE tasks SET tracked_seconds=?1, tracked_adjustment_seconds=0 WHERE id=?2",
+                params![secs, task.id],
+            )?;
+        }
+        // tasqx audit #174 (D69 gap): `assignments` already holds the RESOLVED
+        // form of every field this call named — `due:"friday"` as its ISO
+        // instant, `estimate:"90m"` as `PT90M` — because that is what
+        // `update_column` just wrote. The caller sent ambiguous NL text and
+        // has had no way to learn what it parsed into short of a second
+        // `task.get` round trip. Echoing it back is additive to the frozen
+        // result (D56) and mirrors `task.add`'s D85 echo of the same class of
+        // caller-can't-predict-the-parse value.
+        let resolved_set: Value = Value::Object(
+            assignments
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.clone()))
+                .collect(),
+        );
+        // Cancelling a running task closes its open interval into tracked time
+        // and clears active_since, exactly as task.stop/task.done would.
+        if cancelling && task.status == Status::Active {
+            let elapsed = seconds_between(&task.active_since, &ts);
+            let base = new_tracked_seconds.unwrap_or(task.tracked_seconds);
+            tx.execute(
+                "UPDATE tasks SET active_since=NULL, tracked_seconds=?1 WHERE id=?2",
+                params![base + elapsed, task.id],
+            )?;
+        }
+        tx.execute(
+            "UPDATE tasks SET urgency=?1, rev=?2, modified=?3 WHERE id=?4",
+            params![new_urg, new_rev, ts, task.id],
+        )?;
+        insert_event(&tx, Entity::Task, &task.id, "modify", &{
+            let mut payload = set.clone();
+            payload.insert("before".to_string(), Value::Object(before));
+            if let Some(by) = &claim_forced {
+                payload.insert("claim_forced".to_string(), json!(by));
+            }
+            if let Some((by, until)) = &ended_claim {
+                payload.insert(
+                    "claim".to_string(),
+                    json!({ "holder": by, "expires": until }),
+                );
+            }
+            Value::Object(payload)
+        })?;
+        tx.commit()?;
+
+        let mut out = json!({ "short_id": task.short_id, "_rev": new_rev, "set": resolved_set });
+        if let Some(title) = out["set"]["title"].as_str().map(str::to_string) {
+            with_title_warning(&mut out, &title);
+        }
+        Ok(out)
+    }
+
+    fn plan_modify(
+        set: &serde_json::Map<String, Value>,
+        task: &Task,
+        now_ts: Timestamp,
+    ) -> Result<ModifyPlan, ApiError> {
         // Whitelist of modifiable columns; recompute urgency if inputs change.
         let mut priority = task.priority;
         let mut due = task.due.clone();
@@ -2471,112 +2609,17 @@ impl Engine {
                 }
             }
         }
-
-        // #141/#142: the same cross-field checks `task_add` runs, over the
-        // EFFECTIVE post-merge values — so a modify is caught whichever side
-        // of either combination it moves: a `due` set past an untouched
-        // `wait`, a `wait` set past an untouched `due`, an offset `remind`
-        // added with no `due`, or `due` cleared out from under one.
-        check_dates_not_inverted(due.as_deref(), scheduled.as_deref(), wait.as_deref())?;
-        check_remind_has_anchor(remind_effective.as_deref(), due.as_deref())?;
-
-        // The operation instant, as the stored string — see `task_add`.
-        let ts = now_ts.to_string();
-        let new_urg = urgency::score_at(priority, due.as_deref(), &task.created, now_ts);
-        let new_rev = task.rev + 1;
-
-        if let Some(name) = &project_target {
-            require_live_project(&tx, name)?;
-        }
-        // D215: what every column this call writes held before it, for `undo`.
-        // `tracked` and a cancellation of a running task write columns that
-        // are not in `assignments`, so they are named here too. First reading
-        // wins: the original value, whichever branch writes it first.
-        // D236: one read — the check, and the claim the cancellation's write
-        // clears, so `undo` can put it back.
-        let (claim_forced, ended_claim) = if cancelling {
-            let closed = claim_close_guard(&tx, &task, actor.as_deref(), force_claim)?;
-            (closed.forced, closed.stored)
-        } else {
-            (None, None)
-        };
-        let mut before = serde_json::Map::new();
-        let mut wrote: Vec<&str> = assignments.iter().map(|(c, _)| *c).collect();
-        if new_tracked_seconds.is_some() {
-            wrote.extend(["tracked_seconds", "tracked_adjustment_seconds"]);
-        }
-        if cancelling && task.status == Status::Active {
-            wrote.extend(["active_since", "tracked_seconds"]);
-        }
-        for col in wrote {
-            if !before.contains_key(col) {
-                before.insert(col.to_string(), column_json(&tx, &task.id, col)?);
-            }
-        }
-        for (col, val) in &assignments {
-            update_column(&tx, &task.id, col, val)?;
-        }
-        // D98: an explicit correction, applied before the cancel branch below
-        // reads a base to add the closing interval onto — so `tracked` and
-        // `status:cancelled` in the same call compose (correct, then close)
-        // rather than one silently overwriting the other.
-        if let Some(secs) = new_tracked_seconds {
-            tx.execute(
-                // D166: an absolute total replaces whatever the corrections
-                // added up to, so there is no adjustment left to report.
-                "UPDATE tasks SET tracked_seconds=?1, tracked_adjustment_seconds=0 WHERE id=?2",
-                params![secs, task.id],
-            )?;
-        }
-        // tasqx audit #174 (D69 gap): `assignments` already holds the RESOLVED
-        // form of every field this call named — `due:"friday"` as its ISO
-        // instant, `estimate:"90m"` as `PT90M` — because that is what
-        // `update_column` just wrote. The caller sent ambiguous NL text and
-        // has had no way to learn what it parsed into short of a second
-        // `task.get` round trip. Echoing it back is additive to the frozen
-        // result (D56) and mirrors `task.add`'s D85 echo of the same class of
-        // caller-can't-predict-the-parse value.
-        let resolved_set: Value = Value::Object(
-            assignments
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.clone()))
-                .collect(),
-        );
-        // Cancelling a running task closes its open interval into tracked time
-        // and clears active_since, exactly as task.stop/task.done would.
-        if cancelling && task.status == Status::Active {
-            let elapsed = seconds_between(&task.active_since, &ts);
-            let base = new_tracked_seconds.unwrap_or(task.tracked_seconds);
-            tx.execute(
-                "UPDATE tasks SET active_since=NULL, tracked_seconds=?1 WHERE id=?2",
-                params![base + elapsed, task.id],
-            )?;
-        }
-        tx.execute(
-            "UPDATE tasks SET urgency=?1, rev=?2, modified=?3 WHERE id=?4",
-            params![new_urg, new_rev, ts, task.id],
-        )?;
-        insert_event(&tx, Entity::Task, &task.id, "modify", &{
-            let mut payload = set.clone();
-            payload.insert("before".to_string(), Value::Object(before));
-            if let Some(by) = &claim_forced {
-                payload.insert("claim_forced".to_string(), json!(by));
-            }
-            if let Some((by, until)) = &ended_claim {
-                payload.insert(
-                    "claim".to_string(),
-                    json!({ "holder": by, "expires": until }),
-                );
-            }
-            Value::Object(payload)
-        })?;
-        tx.commit()?;
-
-        let mut out = json!({ "short_id": task.short_id, "_rev": new_rev, "set": resolved_set });
-        if let Some(title) = out["set"]["title"].as_str().map(str::to_string) {
-            with_title_warning(&mut out, &title);
-        }
-        Ok(out)
+        Ok(ModifyPlan {
+            priority,
+            due,
+            scheduled,
+            wait,
+            remind_effective,
+            assignments,
+            cancelling,
+            project_target,
+            new_tracked_seconds,
+        })
     }
 
     // ---- task.list -----------------------------------------------------------
