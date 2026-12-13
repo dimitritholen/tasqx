@@ -1595,7 +1595,7 @@ fn attribution_does_not_run_when_the_opt_in_is_off() {
 ///
 /// Two things make this deterministic:
 ///
-/// 1. **Column-level damage.** `pending_attributions` prepares
+/// 1. **Column-level damage.** `pending_attributions_located` prepares
 ///    `SELECT entity_id, payload, ts, rowid FROM events`; the poller's `pump`
 ///    selects `rowid, entity, entity_id, op` and the reminder tick reads
 ///    `entity_id, payload` (`reminded_keys`) plus the `tasks` columns. So `ts`
