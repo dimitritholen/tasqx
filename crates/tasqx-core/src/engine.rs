@@ -978,15 +978,24 @@ fn write_note(
     )
 }
 
-/// Attach the offending task and column to a validator's own error.
+/// Attach the offending record (`kind` is `task`, `project`, `doc` or `link`,
+/// `id` the identifier a human recognises for it) and column to a validator's
+/// own error.
 ///
 /// `store.import` is the one caller that processes many tasks per request, so
 /// `could not parse date: "whenever"` alone does not say which of them to edit.
 /// This adds only that context — the rule itself stays in the validator, since a
 /// second copy of the grammar here is exactly how import drifted out of step in
 /// the first place.
-fn import_field<T>(id: &str, field: &str, r: Result<T, ApiError>) -> Result<T, ApiError> {
-    r.map_err(|e| ApiError::bad_request(format!("store.import: task {id}, {field}: {}", e.message)))
+fn import_field<T>(
+    kind: &str,
+    id: &str,
+    field: &str,
+    r: Result<T, ApiError>,
+) -> Result<T, ApiError> {
+    r.map_err(|e| {
+        ApiError::bad_request(format!("store.import: {kind} {id}, {field}: {}", e.message))
+    })
 }
 
 /// Every key a `store.export` task object can carry. D34.
@@ -1123,27 +1132,6 @@ pub const IMPORT_EVENT_KEYS: &[&str] =
 /// but the document states its default once, at the top level, where a second
 /// spelling cannot disagree with the first.
 pub const IMPORT_PROJECT_KEYS: &[&str] = &["id", "name", "description", "archived", "created"];
-
-/// [`import_field`] for a project: the same "name the record to edit" context,
-/// keyed by the one identifier a project row has that a human recognises.
-fn import_project_field<T>(name: &str, field: &str, r: Result<T, ApiError>) -> Result<T, ApiError> {
-    r.map_err(|e| {
-        ApiError::bad_request(format!(
-            "store.import: project {name}, {field}: {}",
-            e.message
-        ))
-    })
-}
-
-/// [`import_field`] for a doc: same context, keyed by the doc's id.
-fn import_doc_field<T>(id: &str, field: &str, r: Result<T, ApiError>) -> Result<T, ApiError> {
-    r.map_err(|e| ApiError::bad_request(format!("store.import: doc {id}, {field}: {}", e.message)))
-}
-
-/// [`import_field`] for a link: same context, keyed by the link's id (D181).
-fn import_link_field<T>(id: &str, field: &str, r: Result<T, ApiError>) -> Result<T, ApiError> {
-    r.map_err(|e| ApiError::bad_request(format!("store.import: link {id}, {field}: {}", e.message)))
-}
 
 /// Write a project row, keyed by NAME, and answer the row's id and, on a
 /// dropped description, the text that lost. D37, D190.

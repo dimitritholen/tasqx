@@ -218,7 +218,7 @@ pub(super) fn import_refs(
     if !merge {
         tx.execute("DELETE FROM task_git_refs WHERE task_id = ?1", params![id])?;
     }
-    let Some(rows) = import_field(id, "git_refs", opt_array(tv, "git_refs"))? else {
+    let Some(rows) = import_field("task", id, "git_refs", opt_array(tv, "git_refs"))? else {
         return Ok(false);
     };
     let mut changed = false;
@@ -229,8 +229,8 @@ pub(super) fn import_refs(
             g,
             IMPORT_GIT_REF_KEYS,
         )?;
-        let kind = import_field(id, "git_refs[].kind", req_str(g, "kind"))?;
-        let state = import_field(id, "git_refs[].state", req_str(g, "state"))?;
+        let kind = import_field("task", id, "git_refs[].kind", req_str(g, "kind"))?;
+        let state = import_field("task", id, "git_refs[].state", req_str(g, "state"))?;
         if !KINDS.contains(&kind.as_str()) || !STATES.contains(&state.as_str()) {
             return Err(ApiError::bad_request(format!(
                 "task {id}, git_refs[]: kind must be {} and state {} (got {kind:?}, {state:?})",
@@ -238,13 +238,23 @@ pub(super) fn import_refs(
                 STATES.join("|")
             )));
         }
-        let r = import_field(id, "git_refs[].ref", req_str(g, "ref"))?;
-        let created = import_field(id, "git_refs[].created", opt_when(g, "created", now_ts))?
-            .unwrap_or_else(now);
-        let modified = import_field(id, "git_refs[].modified", opt_when(g, "modified", now_ts))?
-            .unwrap_or_else(|| created.clone());
-        let noted = import_field(id, "git_refs[].noted", opt_str_nonempty(g, "noted"))?;
-        let rid = import_field(id, "git_refs[].id", opt_str_nonempty(g, "id"))?;
+        let r = import_field("task", id, "git_refs[].ref", req_str(g, "ref"))?;
+        let created = import_field(
+            "task",
+            id,
+            "git_refs[].created",
+            opt_when(g, "created", now_ts),
+        )?
+        .unwrap_or_else(now);
+        let modified = import_field(
+            "task",
+            id,
+            "git_refs[].modified",
+            opt_when(g, "modified", now_ts),
+        )?
+        .unwrap_or_else(|| created.clone());
+        let noted = import_field("task", id, "git_refs[].noted", opt_str_nonempty(g, "noted"))?;
+        let rid = import_field("task", id, "git_refs[].id", opt_str_nonempty(g, "id"))?;
         let wrote = upsert_ref(
             tx,
             id,
