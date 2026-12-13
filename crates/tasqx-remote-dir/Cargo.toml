@@ -27,7 +27,7 @@ serde_json = { workspace = true }
 # sha1_smol (via uuid's v5), but a shared folder is written by other machines
 # and other people's sync clients, and SHA-1 collisions are practical to
 # produce; the version a push compares against must not be forgeable.
-sha2 = "0.10.9"
+sha2 = "0.11"
 
 [dev-dependencies]
 # The version is required, not decoration: deny.toml refuses a wildcard, and a
