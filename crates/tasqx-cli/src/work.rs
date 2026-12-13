@@ -584,16 +584,38 @@ fn record_session(be: &mut Backend, params: &Value, id: &str) -> Option<String> 
     }
 }
 
+/// The `TASQX_WORK_*` variables `launch` hands the agent it starts, read once
+/// by whichever entry point runs inside that agent's session.
+struct WorkEnv {
+    task: bool,
+    task_uuid: Option<String>,
+    session: Option<String>,
+    sessions: Option<std::ffi::OsString>,
+    cwd: Option<std::ffi::OsString>,
+    since: Option<String>,
+}
+
+impl WorkEnv {
+    fn from_env() -> Self {
+        WorkEnv {
+            task: std::env::var_os("TASQX_WORK_TASK").is_some(),
+            task_uuid: std::env::var("TASQX_WORK_TASK_UUID").ok(),
+            session: std::env::var("TASQX_WORK_SESSION").ok(),
+            sessions: std::env::var_os("TASQX_WORK_SESSIONS"),
+            cwd: std::env::var_os("TASQX_WORK_CWD"),
+            since: std::env::var("TASQX_WORK_SINCE").ok(),
+        }
+    }
+}
+
 /// D256: a `tasqx done` of the very task a codex work session is on, run
 /// inside it (the agent's shell), names codex, and codex's own id when the
 /// trusted hook wrote one. The post-exit record cannot reach a task already
 /// done, and the launcher id on its start matches no rollout. Correlation the
 /// caller passed is left as it is.
 pub(crate) fn codex_done_correlation(be: &mut Backend, params: &mut Value) {
-    let (Ok(task), Some(file)) = (
-        std::env::var("TASQX_WORK_TASK_UUID"),
-        std::env::var_os("TASQX_WORK_SESSIONS"),
-    ) else {
+    let env = WorkEnv::from_env();
+    let (Some(task), Some(file)) = (env.task_uuid.clone(), env.sessions.as_deref()) else {
         return;
     };
     if ["client", "session_id", "transcript_path"]
@@ -613,7 +635,7 @@ pub(crate) fn codex_done_correlation(be: &mut Backend, params: &mut Value) {
     // Correlation turns off D247's measure of every session the task's
     // starts named since its previous done: add it only when this launch's
     // own is the only one, so an earlier session is never the one lost.
-    let own = std::env::var("TASQX_WORK_SESSION").ok();
+    let own = env.session.as_deref();
     // In append order, as attribution walks done cycles: a done synced in
     // from a machine whose clock runs ahead sorts out of place by id.
     let Ok(log) = be.call(
@@ -630,7 +652,7 @@ pub(crate) fn codex_done_correlation(be: &mut Backend, params: &mut Value) {
         .iter()
         .take_while(|e| e["op"] != "done")
         .filter_map(|e| e["payload"]["session_id"].as_str())
-        .any(|sid| Some(sid) != own.as_deref());
+        .any(|sid| Some(sid) != own);
     if earlier {
         return;
     }
@@ -644,7 +666,7 @@ pub(crate) fn codex_done_correlation(be: &mut Backend, params: &mut Value) {
             .iter()
             .any(|e| e["op"] == "done" && e["payload"]["session_id"] == id)
     };
-    if let Some(id) = launch_session(&file).filter(|id| !named(id)) {
+    if let Some(id) = launch_session(&env, file).filter(|id| !named(id)) {
         params["client"] = json!("codex");
         params["session_id"] = json!(id);
     }
@@ -654,7 +676,7 @@ pub(crate) fn codex_done_correlation(be: &mut Backend, params: &mut Value) {
 /// wrote, else the one rollout codex started in the launch directory since
 /// the launch (`TASQX_WORK_CWD`, `TASQX_WORK_SINCE`; the agent may have
 /// changed directory). Several hooked ids (a `/new`) or matches: `None`.
-fn launch_session(file: &std::ffi::OsStr) -> Option<String> {
+fn launch_session(env: &WorkEnv, file: &std::ffi::OsStr) -> Option<String> {
     let hooked = std::fs::read_to_string(file).unwrap_or_default();
     let mut ids: Vec<&str> = hooked.lines().collect();
     ids.sort_unstable();
@@ -663,8 +685,8 @@ fn launch_session(file: &std::ffi::OsStr) -> Option<String> {
         [id] => return Some(id.to_string()),
         [] => tasqx_core::tokens::codex::sessions_started(
             &tasqx_core::tokens::codex::default_roots(),
-            std::path::Path::new(&std::env::var_os("TASQX_WORK_CWD")?),
-            std::env::var("TASQX_WORK_SINCE").ok()?.parse().ok()?,
+            std::path::Path::new(env.cwd.as_deref()?),
+            env.since.as_deref()?.parse().ok()?,
         ),
         _ => return None,
     };
@@ -732,9 +754,8 @@ pub(crate) fn run_hook(agent: &str) {
     // Outside a work session (a hook copied into someone's own settings),
     // the input is not even read. A codex session is one that named a file
     // for codex's id.
-    if std::env::var_os("TASQX_WORK_TASK").is_none()
-        || (agent == "codex" && std::env::var_os("TASQX_WORK_SESSIONS").is_none())
-    {
+    let env = WorkEnv::from_env();
+    if !env.task || (agent == "codex" && env.sessions.is_none()) {
         return;
     }
     let command = format!("tasqx hook {agent}");
@@ -750,21 +771,25 @@ pub(crate) fn run_hook(agent: &str) {
     };
     // Claude runs under the id `work` chose, so another id is another
     // session's hook, a nested `claude` say. Codex picks its own id.
-    let session = std::env::var("TASQX_WORK_SESSION").ok();
-    if agent == "claude" && (session.is_none() || hook["session_id"].as_str() != session.as_deref())
-    {
+    let session = env.session.as_deref();
+    if agent == "claude" && (session.is_none() || hook["session_id"].as_str() != session) {
         return;
     }
-    if let Err(e) = on_event(agent, hook["hook_event_name"].as_str().unwrap_or(""), &hook) {
+    if let Err(e) = on_event(
+        &env,
+        agent,
+        hook["hook_event_name"].as_str().unwrap_or(""),
+        &hook,
+    ) {
         eprintln!("{command}: {e}");
     }
 }
 
 /// One arm per hook event `work` registers; adding an event is an arm here
 /// and a key in [`claude_settings`] or [`codex_hooks`].
-fn on_event(agent: &str, event: &str, hook: &Value) -> Result<(), String> {
+fn on_event(env: &WorkEnv, agent: &str, event: &str, hook: &Value) -> Result<(), String> {
     match event {
-        "SessionStart" if agent == "codex" => append_session(hook),
+        "SessionStart" if agent == "codex" => append_session(env, hook),
         // Entry points: the handoff (#4177) and the per-turn push (#4185)
         // hang off these. Tokens are measured when the task completes.
         "SessionStart" | "SessionEnd" => Ok(()),
@@ -775,13 +800,13 @@ fn on_event(agent: &str, event: &str, hook: &Value) -> Result<(), String> {
 /// Codex's SessionStart: its own session id, appended to the file `work`
 /// created for it, which `launch` records on the task after codex exits
 /// (D256). Never creates the file: it is `work`'s, made owner-only.
-fn append_session(hook: &Value) -> Result<(), String> {
+fn append_session(env: &WorkEnv, hook: &Value) -> Result<(), String> {
     use std::io::Write;
     let id = hook["session_id"]
         .as_str()
         .filter(|s| !s.is_empty())
         .ok_or("SessionStart without a session_id")?;
-    let file = std::env::var_os("TASQX_WORK_SESSIONS").unwrap_or_default();
+    let file = env.sessions.clone().unwrap_or_default();
     std::fs::OpenOptions::new()
         .append(true)
         .open(&file)

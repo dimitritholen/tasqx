@@ -211,15 +211,8 @@ impl Caps {
     /// and `tasqx export > slice.json` — D126's own example, a redirected
     /// stdout beside a console stderr — is exactly where the two disagree.
     fn detect_for(stream_is_terminal: bool, handle: u32) -> Caps {
-        // Honor the de-facto CLICOLOR_FORCE (and a tasqx-specific alias) so color
-        // can be forced through a pipe — standard for tools that feed `less -R`
-        // or CI logs. NO_COLOR still wins (checked in `detect_from`).
-        let force = std::env::var_os("TASQX_FORCE_COLOR").is_some()
-            || std::env::var("CLICOLOR_FORCE")
-                .map(|v| v != "0")
-                .unwrap_or(false);
-        let is_tty = stream_is_terminal || force;
         let env = EnvCaps::from_env();
+        let is_tty = stream_is_terminal || env.force;
         detect_from(
             &env,
             is_tty,
@@ -275,11 +268,21 @@ pub struct EnvCaps {
     pub no_color: bool,
     pub term: String,
     pub colorterm: String,
+    /// `TASQX_FORCE_COLOR`, or a `CLICOLOR_FORCE` other than `0`: treat the
+    /// stream as a terminal even when it is a pipe.
+    pub force: bool,
 }
 
 impl EnvCaps {
     fn from_env() -> Self {
         EnvCaps {
+            // Honor the de-facto CLICOLOR_FORCE (and a tasqx-specific alias) so color
+            // can be forced through a pipe — standard for tools that feed `less -R`
+            // or CI logs. NO_COLOR still wins (checked in `detect_from`).
+            force: std::env::var_os("TASQX_FORCE_COLOR").is_some()
+                || std::env::var("CLICOLOR_FORCE")
+                    .map(|v| v != "0")
+                    .unwrap_or(false),
             no_color: std::env::var_os("NO_COLOR").is_some(),
             term: std::env::var("TERM").unwrap_or_default(),
             colorterm: std::env::var("COLORTERM").unwrap_or_default(),
@@ -1292,6 +1295,7 @@ mod tests {
             no_color,
             term: term.into(),
             colorterm: colorterm.into(),
+            force: false,
         }
     }
 
