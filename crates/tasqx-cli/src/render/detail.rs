@@ -442,15 +442,15 @@ pub(crate) fn instant_value(ctx: &Ctx, v: &str, now: Timestamp) -> String {
 }
 
 /// A duration as a detail view spells it (D122): `PT3H41M` under `iso`,
-/// `3h41` otherwise, through [`tasqx_core::markdown::dur_compact`]. `both`
-/// used to print `PT5H (5h)`, the same duration twice. Unparseable input is
-/// shown as stored.
-pub(crate) fn duration_value(ctx: &Ctx, v: &str) -> String {
-    if ctx.time_format == tasqx_core::markdown::TimeFormat::Iso {
-        return v.to_string();
-    }
-    tasqx_core::util::duration_secs(v)
-        .map_or_else(|| v.to_string(), tasqx_core::markdown::dur_compact)
+/// `3h41` otherwise. `both` used to print `PT5H (5h)`, the same duration twice.
+pub(crate) fn duration_value(ctx: &Ctx, v: &str, now: Timestamp) -> String {
+    use tasqx_core::markdown::{fmt_duration, DetailOpts, TimeFormat};
+    let time = if ctx.time_format == TimeFormat::Iso {
+        TimeFormat::Iso
+    } else {
+        TimeFormat::Relative
+    };
+    fmt_duration(v, &DetailOpts { time, now })
 }
 
 /// Which fact a detail row names, so each layout can map the same row set to
@@ -527,7 +527,7 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
         marked.set(true);
         format!("{day} UTC{rest}")
     };
-    let fmt_d = |v: &str| duration_value(ctx, v);
+    let fmt_d = |v: &str| duration_value(ctx, v, now);
 
     let mut rows = Vec::new();
     let mut row = |label: &'static str, field: DetailField, value: String| {

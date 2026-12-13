@@ -834,7 +834,7 @@ pub fn fmt_duration(iso: &str, opts: &DetailOpts) -> String {
     let Some(secs) = crate::util::duration_secs(iso) else {
         return iso.to_string();
     };
-    let human = humanize_secs(secs);
+    let human = dur_compact(secs);
     match opts.time {
         TimeFormat::Iso => iso.to_string(),
         TimeFormat::Relative => human,
@@ -857,55 +857,38 @@ fn humanize_ago(then: Timestamp, now: Timestamp) -> String {
     }
 }
 
-/// The four buckets `humanize_secs` and `humanize_span` both walked as their
-/// own four-arm `match`: `(threshold, compact unit, prose word, divisor)`,
+/// The four buckets `humanize_span` walks: `(threshold, prose word, divisor)`,
 /// ascending. The first row whose threshold `secs` is strictly under decides
 /// the bucket; the last row is the catch-all (its threshold is `i64::MAX`, so
 /// a `secs` of exactly `i64::MAX` falls through to [`time_bucket`]'s fallback
 /// rather than being compared against it — see there).
-const TIME_UNITS: [(i64, &str, &str, i64); 4] = [
-    (60, "s", "second", 1),
-    (3_600, "m", "minute", 60),
-    (86_400, "h", "hour", 3_600),
-    (i64::MAX, "d", "day", 86_400),
+const TIME_UNITS: [(i64, &str, i64); 4] = [
+    (60, "second", 1),
+    (3_600, "minute", 60),
+    (86_400, "hour", 3_600),
+    (i64::MAX, "day", 86_400),
 ];
 
-/// The bucket `secs` falls into: `(compact unit, prose word, divisor)`. Falls
+/// The bucket `secs` falls into: `(prose word, divisor)`. Falls
 /// back to the last row rather than comparing `secs < i64::MAX` (which is
 /// false for `secs == i64::MAX` itself) — the fallback IS the last row's own
 /// payload, so every input still lands in the days bucket the original
 /// catch-all arm covered.
-fn time_bucket(secs: i64) -> (&'static str, &'static str, i64) {
-    let &(_, unit, word, divisor) = TIME_UNITS
+fn time_bucket(secs: i64) -> (&'static str, i64) {
+    let &(_, word, divisor) = TIME_UNITS
         .iter()
         .find(|(threshold, ..)| secs < *threshold)
         .unwrap_or_else(|| TIME_UNITS.last().expect("TIME_UNITS is non-empty"));
-    (unit, word, divisor)
-}
-
-/// A duration as one compact unit: `45s`, `12m`, `2h`, `3d`.
-///
-/// Compact because durations are what a reader compares at a glance — an
-/// estimate against a tracked time, one task against the next — and prose
-/// makes that scan slower, not clearer. Elapsed time gets [`humanize_span`]
-/// instead, which reads as a sentence because that is how it is read.
-///
-/// The unit count is ROUNDED, not truncated. Truncation reads as a lie at the
-/// top of a bucket — an hour and fifty-nine minutes is "2 hours" to anyone
-/// glancing at it, and calling it "1 hour" makes the view look stale rather
-/// than coarse.
-fn humanize_secs(secs: i64) -> String {
-    let (unit, _, divisor) = time_bucket(secs);
-    format!("{}{unit}", round_div(secs, divisor))
+    (word, divisor)
 }
 
 /// `4h`, `6h12`, `45m`, `30s` — a tracked time or an estimate, exact to the
 /// minute. The one spelling the card, `show`, the write echo, the dashboard
 /// and the HTML report give these durations.
 ///
-/// Deliberately not `humanize_secs`: that one rounds (`90m` reads as `2h`),
-/// and 3h41 beside `est 4h` read as `tracked 4h of 4h`, the estimate
-/// apparently used up.
+/// Exact, never rounded: a rounded unit turned 3h41 beside `est 4h` into
+/// `tracked 4h of 4h`, the estimate apparently used up. No day unit: an
+/// estimate of two weeks reads `336h`.
 #[must_use]
 pub fn dur_compact(secs: i64) -> String {
     let s = secs.max(0);
@@ -926,7 +909,7 @@ pub fn dur_compact(secs: i64) -> String {
 /// The same span written as prose: `45 seconds`, `1 hour`, `3 days`. Feeds the
 /// `… ago` / `in …` sentence, where `3d ago` would read as a typo.
 fn humanize_span(secs: i64) -> String {
-    let (_, word, divisor) = time_bucket(secs);
+    let (word, divisor) = time_bucket(secs);
     plural(round_div(secs, divisor), word)
 }
 
@@ -1907,31 +1890,27 @@ fn short_ids(v: &Value, key: &str) -> Vec<i64> {
 mod tests {
     use super::*;
 
-    /// Every bucket boundary and rounding half-point `humanize_secs` (compact)
-    /// and `humanize_span` (prose) walk, watched to pass against the original
-    /// four-arm `match` in each before they collapsed onto one `(threshold,
-    /// unit, word, divisor)` table (#736 part B) — proof the table reproduces
-    /// the same output byte for byte, not just the same shape. `90`/`3599`/
-    /// `86399`/`129600` are the rounding-half and independent-bucket-overflow
-    /// cases (`3599s` rounds to `60m`, never crossing into the hour bucket).
+    /// Every bucket boundary and rounding half-point `humanize_span` walks.
+    /// `90`/`3599`/`86399`/`129600` are the rounding-half and
+    /// independent-bucket-overflow cases (`3599s` rounds to `60 minutes`,
+    /// never crossing into the hour bucket).
     #[test]
-    fn humanize_secs_and_span_agree_at_every_bucket_boundary_and_rounding_half_point() {
-        const CASES: &[(i64, &str, &str)] = &[
-            (0, "0s", "0 seconds"),
-            (1, "1s", "1 second"),
-            (59, "59s", "59 seconds"),
-            (60, "1m", "1 minute"),
-            (89, "1m", "1 minute"),
-            (90, "2m", "2 minutes"),
-            (3599, "60m", "60 minutes"),
-            (3600, "1h", "1 hour"),
-            (86399, "24h", "24 hours"),
-            (86400, "1d", "1 day"),
-            (129600, "2d", "2 days"),
-            (i64::MAX, "106751991167301d", "106751991167301 days"),
+    fn humanize_span_at_every_bucket_boundary_and_rounding_half_point() {
+        const CASES: &[(i64, &str)] = &[
+            (0, "0 seconds"),
+            (1, "1 second"),
+            (59, "59 seconds"),
+            (60, "1 minute"),
+            (89, "1 minute"),
+            (90, "2 minutes"),
+            (3599, "60 minutes"),
+            (3600, "1 hour"),
+            (86399, "24 hours"),
+            (86400, "1 day"),
+            (129600, "2 days"),
+            (i64::MAX, "106751991167301 days"),
         ];
-        for &(secs, compact, prose) in CASES {
-            assert_eq!(humanize_secs(secs), compact, "humanize_secs({secs})");
+        for &(secs, prose) in CASES {
             assert_eq!(humanize_span(secs), prose, "humanize_span({secs})");
         }
     }

@@ -346,10 +346,10 @@ fn with_estimate(estimate: &str) -> Value {
 #[test]
 fn a_calendar_unit_estimate_humanizes_instead_of_leaking_its_iso_string() {
     for (estimate, human) in [
-        ("P2W", "14d"),
-        ("P1Y", "365d"),
-        ("P1M", "30d"),
-        ("P1WT12H", "8d"),
+        ("P2W", "336h"),
+        ("P1Y", "8760h"),
+        ("P1M", "720h"),
+        ("P1WT12H", "180h"),
     ] {
         let out = task_detail(&with_estimate(estimate), &opts(TimeFormat::Relative));
         assert!(
