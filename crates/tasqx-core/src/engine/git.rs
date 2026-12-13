@@ -324,7 +324,7 @@ impl Engine {
             .unwrap_or(branch)
             .to_string();
         if branch.is_empty() {
-            return Err(crate::util::empty_string("branch"));
+            return Err(crate::params::empty_string("branch"));
         }
         let pr = opt_str_nonempty(p, "pr")?
             .map(|u| u.trim().trim_end_matches('/').to_string())
