@@ -5136,4 +5136,68 @@ mod tests {
              {WHEN_GRAMMAR}"
         );
     }
+
+    /// The rev pin is the one `Prep` rewrite with no observable effect outside
+    /// a race, so it is pinned here on `prepare_args` itself.
+    #[test]
+    fn the_rev_pinning_tools_pin_an_omitted_expected_rev_and_keep_a_named_one() {
+        let e = engine();
+        dispatch(&e, "task.add", &json!({ "title": "t" })).expect("seed a task");
+        dispatch(
+            &e,
+            "task.modify",
+            &json!({ "ref": 1, "set": { "priority": "H" } }),
+        )
+        .expect("bump the task rev");
+        let doc = dispatch(&e, "memory.add", &json!({ "title": "t", "body": "b" }))
+            .expect("seed a doc")["id"]
+            .clone();
+        dispatch(&e, "note.add", &json!({ "body": "n" })).expect("seed a note");
+        let server = McpServer::new(&e, Scope::Write);
+        let rev_of =
+            |method: &str, args: Value| dispatch(&e, method, &args).unwrap()["_rev"].clone();
+        let cases = [
+            (
+                "tasqx_modify_task",
+                json!({ "ref": 1 }),
+                rev_of("task.get", json!({ "ref": 1 })),
+            ),
+            (
+                "tasqx_update_annotation",
+                json!({ "ref": 1 }),
+                rev_of("task.get", json!({ "ref": 1 })),
+            ),
+            (
+                "tasqx_update_memory",
+                json!({ "id": doc }),
+                rev_of("memory.get", json!({ "id": doc })),
+            ),
+            (
+                "tasqx_update_note",
+                json!({ "id": 1 }),
+                rev_of("note.get", json!({ "id": 1 })),
+            ),
+        ];
+        for (tool, args, rev) in cases {
+            assert!(rev.is_i64(), "{tool}: the seeded entity has a rev");
+            let spec = tool_specs().iter().find(|s| s.name == tool).expect("tool");
+            let pinned = server
+                .prepare_args(spec, &json!({ "arguments": args.clone() }))
+                .unwrap_or_else(|_| panic!("{tool} prepares"));
+            assert_eq!(
+                pinned.args["expected_rev"], rev,
+                "{tool} pins the current rev"
+            );
+            let mut named = args;
+            named["expected_rev"] = json!(99);
+            let kept = server
+                .prepare_args(spec, &json!({ "arguments": named }))
+                .unwrap_or_else(|_| panic!("{tool} prepares"));
+            assert_eq!(
+                kept.args["expected_rev"],
+                json!(99),
+                "{tool} keeps a named rev"
+            );
+        }
+    }
 }
