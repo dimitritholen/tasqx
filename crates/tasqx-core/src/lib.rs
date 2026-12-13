@@ -40,6 +40,7 @@
 //!  * [`params`]    — the typed JSON param readers (D32).
 //!  * [`exec`]      — run a child: JSON in, JSON out, a kill deadline, capped stdout.
 //!  * [`remote`]    — the storage-connector protocol and its runner (D198).
+//!  * [`atomic_file`] — replace a file whole: temp file, fsync, rename.
 //!
 //! The full §4 method catalogue is implemented (task add/list/get/start/stop/
 //! done/modify/cancel/reopen, project create/list/archive/use, tag add/remove,
@@ -66,6 +67,7 @@
 // matters, while a local `cargo check` mid-refactor still compiles.
 #![warn(missing_docs)]
 
+pub mod atomic_file;
 pub mod attribution;
 pub mod board;
 pub mod clock;
