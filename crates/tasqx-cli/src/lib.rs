@@ -994,7 +994,7 @@ fn execute(cli: Cli) -> Exit {
     }
 
     Exit::Out(match cli.command {
-        None => run_list(&mut backend, &ctx, &[], &[], None, None, &[], None),
+        None => run_list(&mut backend, &ctx, ListArgs::default()),
         // Only the `--json` spelling reaches here: the screen leaves as
         // `SelfFramed` above, for the same D57-hint reason the bare invocation
         // does.
@@ -1059,24 +1059,27 @@ fn execute(cli: Cli) -> Exit {
         }) => run_modify(
             &mut backend,
             &ctx,
-            r#ref,
-            rest,
-            sugar::AddFlags {
-                project,
-                priority,
-                tags,
-                due,
-                scheduled,
-                wait,
-                repeat,
-                remind,
-                estimate,
-                tracked,
-                budget_tokens,
+            ModifyArgs {
+                r#ref,
+                rest,
+                flags: sugar::AddFlags {
+                    project,
+                    priority,
+                    tags,
+                    due,
+                    scheduled,
+                    wait,
+                    repeat,
+                    remind,
+                    estimate,
+                    tracked,
+                    budget_tokens,
+                },
+                clear,
+                expected_rev,
+                holder,
+                force_claim,
             },
-            &clear,
-            expected_rev,
-            (holder, force_claim),
         ),
         Some(Command::List {
             filter,
@@ -1088,12 +1091,14 @@ fn execute(cli: Cli) -> Exit {
         }) => run_list(
             &mut backend,
             &ctx,
-            &filter,
-            &sort,
-            limit,
-            offset,
-            &fields,
-            holder,
+            ListArgs {
+                filter: &filter,
+                sort: &sort,
+                limit,
+                offset,
+                fields: &fields,
+                holder,
+            },
         ),
         Some(Command::Agenda { filter, days }) => run_agenda(&mut backend, &ctx, &filter, days),
         Some(Command::Start {
@@ -1223,12 +1228,14 @@ fn execute(cli: Cli) -> Exit {
         }) => run_report(
             &mut backend,
             &ctx,
-            args,
-            all,
-            since,
-            until,
-            metrics,
-            outcomes,
+            ReportArgs {
+                args,
+                all,
+                since,
+                until,
+                metrics,
+                outcomes,
+            },
         ),
         Some(Command::Config { action }) => {
             run_config(&mut backend, &ctx, &action, theme_flag.as_deref())
@@ -3341,8 +3348,15 @@ mod tests {
             }
             e.task_cancel(&json!({ "ref": "2" })).unwrap();
             let mut be = Backend::Local(e);
-            let (result, _) = run_report(&mut be, &ctx, vec![], all, None, None, None, false)
-                .expect("report ran");
+            let (result, _) = run_report(
+                &mut be,
+                &ctx,
+                ReportArgs {
+                    all,
+                    ..ReportArgs::default()
+                },
+            )
+            .expect("report ran");
             result["groups"]
                 .as_array()
                 .unwrap()
