@@ -278,7 +278,7 @@ fn briefing_twice_records_one_event_and_undo_steps_over_it() {
     assert_eq!(briefed, 1, "a second brief appends nothing");
 
     let undone = e
-        .event_revert()
+        .event_revert_with(&json!({}))
         .expect("undo reaches the modify, not the brief");
     assert_eq!(undone["reverted"]["op"], "modify");
 }

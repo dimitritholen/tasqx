@@ -1986,7 +1986,7 @@ fn undo_puts_a_removed_tag_back_and_says_what_it_undid() {
     let rev_before = e.task_get(&by_ref).unwrap()["_rev"].as_i64().unwrap();
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
-    let out = e.event_revert().expect("undo");
+    let out = e.event_revert_with(&json!({})).expect("undo");
 
     assert_eq!(
         e.task_get(&by_ref).unwrap()["tags"],
@@ -2060,7 +2060,7 @@ fn undo_reopens_the_interval_a_stop_closed() {
         "precondition: the stop tracked time"
     );
 
-    let out = e.event_revert().expect("undo the stop");
+    let out = e.event_revert_with(&json!({})).expect("undo the stop");
     assert_eq!(out["reverted"]["op"], "stop");
     assert_eq!(out["restored"]["tracked"], stopped["tracked"]);
     // The interval was backdated to this instant, so event_ts - tracked must land
@@ -2099,7 +2099,7 @@ fn undo_of_a_stop_refuses_when_the_task_is_no_longer_pending() {
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
     let err = e
-        .event_revert()
+        .event_revert_with(&json!({}))
         .expect_err("undo must refuse a non-pending task");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     assert!(
@@ -2124,7 +2124,7 @@ fn undo_of_a_stop_refuses_when_it_would_leave_a_negative_total() {
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
     let err = e
-        .event_revert()
+        .event_revert_with(&json!({}))
         .expect_err("undo must refuse a negative total");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     assert!(
@@ -2149,7 +2149,9 @@ fn undo_puts_a_removed_dependency_edge_back() {
     e.dependency_remove(&edge).expect("dependency.remove");
     assert_eq!(e.task_get(&by_ref).unwrap()["depends_on"], json!([]));
 
-    let out = e.event_revert().expect("undo the dependency removal");
+    let out = e
+        .event_revert_with(&json!({}))
+        .expect("undo the dependency removal");
     assert_eq!(out["reverted"]["op"], "dependency.remove");
     assert_eq!(out["restored"]["depends_on"], blocker["short_id"]);
     let got = e.task_get(&by_ref).unwrap();
@@ -2179,7 +2181,7 @@ fn undo_of_a_dependency_removal_refuses_when_the_edge_is_back_already() {
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
     let err = e
-        .event_revert()
+        .event_revert_with(&json!({}))
         .expect_err("undo must refuse an edge already present");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     assert!(
@@ -2199,7 +2201,7 @@ fn undo_removes_an_added_annotation_and_shows_its_text() {
     e.annotation_add(&json!({ "ref": task["short_id"].clone(), "body": "wrong task" }))
         .expect("annotation.add");
 
-    let out = e.event_revert().expect("undo the note");
+    let out = e.event_revert_with(&json!({})).expect("undo the note");
     assert_eq!(out["reverted"]["op"], "annotation.add");
     assert_eq!(
         out["restored"]["annotation"], "wrong task",
@@ -2231,7 +2233,7 @@ fn undo_of_an_annotation_add_refuses_when_the_note_is_already_gone() {
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
     let err = e
-        .event_revert()
+        .event_revert_with(&json!({}))
         .expect_err("undo must refuse a missing note");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     assert!(
@@ -2260,7 +2262,7 @@ fn undo_refuses_an_op_this_build_has_never_heard_of() {
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
     let err = e
-        .event_revert()
+        .event_revert_with(&json!({}))
         .expect_err("an unknown op must refuse, not guess an inverse");
 
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
@@ -2322,7 +2324,7 @@ fn undo_reverses_the_last_write_not_an_imported_event_whose_id_sorts_above_it() 
         .expect("annotation.add");
 
     let out = e
-        .event_revert()
+        .event_revert_with(&json!({}))
         .expect("undo must reach the write made last, not a row imported before it");
     assert_eq!(
         out["reverted"]["op"], "annotation.add",
@@ -2522,7 +2524,7 @@ fn undo_still_restores_a_live_annotation_unaffected_by_the_remove_redaction() {
     let id = added["annotation"]["id"].as_str().unwrap().to_string();
 
     let out = e
-        .event_revert()
+        .event_revert_with(&json!({}))
         .expect("a live annotation.add must still be undoable");
     assert_eq!(out["reverted"]["op"], "annotation.add");
     assert_eq!(out["restored"]["annotation"], "typed this by mistake");
@@ -2584,7 +2586,7 @@ fn undo_never_reaches_a_redacted_add_event_through_the_now_newer_remove_event() 
     assert_eq!(newest_op, "annotation.remove");
 
     let err = e
-        .event_revert()
+        .event_revert_with(&json!({}))
         .expect_err("must refuse, not attempt a corrupted restore");
     assert!(
         err.message.contains("annotation.remove"),
@@ -2625,7 +2627,7 @@ fn undo_refuses_annotation_remove_because_the_body_is_already_gone() {
         .expect("annotation.remove");
 
     let err = e
-        .event_revert()
+        .event_revert_with(&json!({}))
         .expect_err("annotation.remove must not be undoable");
     assert_eq!(err.code, ErrorCode::Conflict);
     assert!(
@@ -2744,7 +2746,7 @@ fn undo_refuses_an_operation_outside_the_closed_set_and_names_the_way_back() {
         let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
         let err = e
-            .event_revert()
+            .event_revert_with(&json!({}))
             .expect_err("an op outside the closed set must refuse, not guess an inverse");
 
         assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
@@ -2781,9 +2783,11 @@ fn undoing_an_undo_refuses_rather_than_toggling_forever() {
     let (task, _) = undo_fixture(&e);
     e.tag_remove(&json!({ "ref": task["short_id"].clone(), "tags": ["api"] }))
         .expect("tag.remove");
-    e.event_revert().expect("the first undo");
+    e.event_revert_with(&json!({})).expect("the first undo");
 
-    let err = e.event_revert().expect_err("undo of an undo must refuse");
+    let err = e
+        .event_revert_with(&json!({}))
+        .expect_err("undo of an undo must refuse");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     assert!(
         err.message.contains("`undo`") && err.message.contains("no redo"),
@@ -2805,7 +2809,7 @@ fn undoing_an_undo_refuses_rather_than_toggling_forever() {
 fn undo_on_an_empty_log_is_not_found() {
     let e = engine();
     let err = e
-        .event_revert()
+        .event_revert_with(&json!({}))
         .expect_err("an empty log has nothing to undo");
     assert_eq!(err.code, ErrorCode::NotFound, "{}", err.message);
     assert!(err.message.contains("nothing to undo"), "{}", err.message);
@@ -2838,7 +2842,7 @@ fn undo_refuses_when_the_effect_it_would_reverse_is_already_gone() {
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
     let err = e
-        .event_revert()
+        .event_revert_with(&json!({}))
         .expect_err("undo must not report restoring a tag that is already attached");
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
     assert!(
@@ -2897,7 +2901,7 @@ fn undo_refuses_to_restore_a_dependency_edge_that_would_close_a_cycle() {
     let events_before = count(&e, "SELECT COUNT(*) FROM events");
 
     let err = e
-        .event_revert()
+        .event_revert_with(&json!({}))
         .expect_err("undo must not insert an edge the API refuses as a cycle");
 
     assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
@@ -2955,7 +2959,7 @@ fn undo_reaches_past_a_command_that_answered_ok_without_recording_anything() {
         "precondition: the no-op recorded nothing — without that there is no cost to pin"
     );
 
-    let out = e.event_revert().expect("undo");
+    let out = e.event_revert_with(&json!({})).expect("undo");
 
     assert_eq!(
         out["reverted"]["op"], "annotation.add",

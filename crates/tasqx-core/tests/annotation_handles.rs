@@ -178,7 +178,9 @@ fn undo_moves_the_note_back() {
         "annotation.move",
         json!({ "ref": 1, "annotation_id": &id, "to": 2 }),
     );
-    let undone = e.event_revert().expect("undo covers annotation.move");
+    let undone = e
+        .event_revert_with(&json!({}))
+        .expect("undo covers annotation.move");
     assert_eq!(undone["reverted"]["op"], "annotation.move");
     assert_eq!(bodies(&e, 1), ["wandering"]);
     assert!(bodies(&e, 2).is_empty());

@@ -181,7 +181,9 @@ fn adjust_on_a_done_task_moves_calibration_and_undo_takes_it_back() {
         "calibration reads the adjusted total"
     );
 
-    let undone = e.event_revert().expect("undo the adjustment");
+    let undone = e
+        .event_revert_with(&json!({}))
+        .expect("undo the adjustment");
     assert_eq!(undone["reverted"]["op"], "adjust_tracked");
     let got = call(&e, "task.get", json!({ "ref": sid })).unwrap();
     assert_eq!(got["tracked"], "PT4H");

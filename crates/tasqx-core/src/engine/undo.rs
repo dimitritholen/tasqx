@@ -373,11 +373,11 @@ pub const NOT_UNDOABLE: &[(&str, &str)] = &[
 impl Engine {
     // ---- event.revert --------------------------------------------------------
 
-    /// `event.revert` — undo the newest event in the log. Takes no params.
+    /// `event.revert {ref?, expected_rev?}` — undo the newest event in the log.
     ///
-    /// No `ref`, no `limit`, no `dry_run`: see this module's header for why "the
-    /// newest event, or nothing" is the only position from which the inverses
-    /// are exact rather than plausible — and, in the same place, why the newest
+    /// No `limit`, no `dry_run`: see this module's header for why "the newest
+    /// event, or nothing" is the only position from which the inverses are
+    /// exact rather than plausible — and, in the same place, why the newest
     /// EVENT can be older than the last command the user typed.
     ///
     /// Answers with what it undid — the operation, the task's short_id and
@@ -385,12 +385,8 @@ impl Engine {
     /// answer a user cannot check. Refuses with `conflict` when the newest event
     /// is outside [`UNDOABLE_OPS`], and with `not_found` when there is no event
     /// at all.
-    pub fn event_revert(&self) -> Result<Value, ApiError> {
-        self.event_revert_with(&json!({}))
-    }
-
-    /// `event.revert {ref?, expected_rev?}` — [`Engine::event_revert`], made
-    /// conditional (#638). With `ref`, the newest event must be that task's;
+    ///
+    /// Conditional (#638): with `ref`, the newest event must be that task's;
     /// with `expected_rev` too, the task must still be at that rev. Either
     /// miss is a `conflict` and nothing is undone, so a client undoing its own
     /// last write (the board's toast) can never take back a write somebody
