@@ -197,10 +197,12 @@ pub(crate) fn run_work(
     let decided = decide(
         be,
         r,
-        flag.as_deref(),
-        remembered.as_deref(),
-        &installed(),
-        tui::is_interactive(&ctx.caps),
+        AgentQuestion {
+            flag: flag.as_deref(),
+            remembered: remembered.as_deref(),
+            installed: &installed(),
+            interactive: tui::is_interactive(&ctx.caps),
+        },
         |be| choose_task(be, ctx),
         ask_agent,
     )?;
@@ -215,18 +217,23 @@ pub(crate) fn run_work(
     launch(be, ctx, &task_ref, agent)
 }
 
+/// What settles the agent [`decide`] launches: the `--agent` flag, the
+/// remembered choice, the agents on PATH, and whether the reader can be asked.
+pub(crate) struct AgentQuestion<'a> {
+    pub(crate) flag: Option<&'a str>,
+    pub(crate) remembered: Option<&'a str>,
+    pub(crate) installed: &'a [&'static str],
+    pub(crate) interactive: bool,
+}
+
 /// Every question `work` asks, before anything is written: the task (the
 /// browser, when no ref was given) and the agent. `None` when the reader
 /// left one; otherwise the ref, the agent, and whether the agent was the
 /// answer to the question (and so is to be remembered).
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn decide(
     be: &mut Backend,
     r: Option<String>,
-    flag: Option<&str>,
-    remembered: Option<&str>,
-    installed: &[&'static str],
-    interactive: bool,
+    agent: AgentQuestion<'_>,
     pick: impl FnOnce(&mut Backend) -> Result<Option<i64>, ApiError>,
     ask: impl FnOnce(&[&'static str]) -> Option<&'static str>,
 ) -> Result<Option<(String, &'static str, bool)>, ApiError> {
@@ -237,11 +244,13 @@ pub(crate) fn decide(
             None => return Ok(None),
         },
     };
-    Ok(match choose_agent(flag, remembered, installed)? {
-        Choice::Use(a) => Some((task_ref, a, false)),
-        Choice::Ask(options) if !interactive => return Err(ask_refusal(&options)),
-        Choice::Ask(options) => ask(&options).map(|a| (task_ref, a, true)),
-    })
+    Ok(
+        match choose_agent(agent.flag, agent.remembered, agent.installed)? {
+            Choice::Use(a) => Some((task_ref, a, false)),
+            Choice::Ask(options) if !agent.interactive => return Err(ask_refusal(&options)),
+            Choice::Ask(options) => ask(&options).map(|a| (task_ref, a, true)),
+        },
+    )
 }
 
 /// The start context: who launched the agent and on what, the task's brief
@@ -911,10 +920,12 @@ mod tests {
         let left = decide(
             &mut be,
             None,
-            None,
-            None,
-            both,
-            true,
+            AgentQuestion {
+                flag: None,
+                remembered: None,
+                installed: both,
+                interactive: true,
+            },
             |_| Ok(None),
             |_| panic!("asked about the agent after the browser was left"),
         );
@@ -923,10 +934,12 @@ mod tests {
         let left = decide(
             &mut be,
             Some("1".into()),
-            None,
-            None,
-            both,
-            true,
+            AgentQuestion {
+                flag: None,
+                remembered: None,
+                installed: both,
+                interactive: true,
+            },
             |_| unreachable!(),
             |_| None,
         );
@@ -935,10 +948,12 @@ mod tests {
         let answered = decide(
             &mut be,
             None,
-            None,
-            None,
-            both,
-            true,
+            AgentQuestion {
+                flag: None,
+                remembered: None,
+                installed: both,
+                interactive: true,
+            },
             |_| Ok(Some(1)),
             |o| Some(o[1]),
         );
@@ -946,10 +961,12 @@ mod tests {
         let flagged = decide(
             &mut be,
             Some("1".into()),
-            Some("claude"),
-            None,
-            both,
-            true,
+            AgentQuestion {
+                flag: Some("claude"),
+                remembered: None,
+                installed: both,
+                interactive: true,
+            },
             |_| unreachable!(),
             |_| unreachable!(),
         );
@@ -958,10 +975,12 @@ mod tests {
         let refused = decide(
             &mut be,
             Some("1".into()),
-            None,
-            None,
-            both,
-            false,
+            AgentQuestion {
+                flag: None,
+                remembered: None,
+                installed: both,
+                interactive: false,
+            },
             |_| unreachable!(),
             |_| unreachable!(),
         );
