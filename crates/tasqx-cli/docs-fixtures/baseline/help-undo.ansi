@@ -35,4 +35,4 @@ NOTE  It takes no ref, and that is the design: only the NEWEST event can be reve
       It reverses the newest RECORDED event, which is not always the last command you typed. A command that changed nothing records nothing — `tasqx undep 1 2` where no such edge exists, or `tasqx start` on a task already running — so `undo` reaches past it to the previous change. That is why the answer names what it undid: read it before assuming it hit what you were aiming at.
       A single event outside the undoable twelve permanently blocks undo for everything BEFORE it, not just for itself: the newest event on an active store is often `add` or `start`, and once one of those lands, an annotation from ten seconds earlier can never be reached (#228.2). This is a same-breath affordance — undo the thing you just did — not an undo stack.
 
-See also: untag · undep · reopen · chart        Full manual: tasqx manual
+See also: untag · undep · reopen · chart · history        Full manual: tasqx manual

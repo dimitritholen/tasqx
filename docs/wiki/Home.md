@@ -58,6 +58,7 @@ task, and where to find help.
 | `triage` / `accept` / `decline` / `duplicate` | Review proposed tasks before they join the backlog | [Working on Tasks](Working-on-Tasks.md#tasqx-triage) |
 | `pick` | Browse tasks on a full screen, read one, and start it | [Working on Tasks](Working-on-Tasks.md#tasqx-pick) |
 | `undo` | Take back the last change | [Working on Tasks](Working-on-Tasks.md#tasqx-undo) |
+| `history` | See what happened to a task | [Working on Tasks](Working-on-Tasks.md#tasqx-history) |
 | `git` | Let a pull request start or complete its task | [Working on Tasks](Working-on-Tasks.md#tasqx-git) |
 | `dep` / `undep` | Say "this waits on that" | [Dependencies](Dependencies.md) |
 

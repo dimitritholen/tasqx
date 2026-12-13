@@ -83,6 +83,7 @@ help-accept	pipe	100	-	accept --help	-	-
 help-decline	pipe	100	-	decline --help	-	-
 help-duplicate	pipe	100	-	duplicate --help	-	-
 help-undo	pipe	100	-	undo --help	-	-
+help-history	pipe	100	-	history --help	-	-
 help-annotate	pipe	100	-	annotate --help	-	-
 help-unannotate	pipe	100	-	unannotate --help	-	-
 help-tag	pipe	100	-	tag --help	-	-
@@ -184,6 +185,7 @@ list-plain	pipe-plain	100	-	list	-	-
 agenda-plain	pipe-plain	100	-	agenda	-	-
 next-plain	pipe-plain	100	-	next	-	-
 why-plain	pipe-plain	100	-	why 51	-	-
+history-plain	pipe-plain	100	-	history 17	-	-
 show-plain	pipe-plain	100	-	show 51	-	-
 brief-plain	pipe-plain-mut	100	-	brief 51	-	-
 projects-plain	pipe-plain	100	-	projects	-	-

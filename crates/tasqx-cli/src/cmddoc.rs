@@ -659,7 +659,24 @@ pub const COMMAND_REF: &[CmdDoc] = &[
             "It reverses the newest RECORDED event, which is not always the last command you typed. A command that changed nothing records nothing — `tasqx undep 1 2` where no such edge exists, or `tasqx start` on a task already running — so `undo` reaches past it to the previous change. That is why the answer names what it undid: read it before assuming it hit what you were aiming at.",
             "A single event outside the undoable twelve permanently blocks undo for everything BEFORE it, not just for itself: the newest event on an active store is often `add` or `start`, and once one of those lands, an annotation from ten seconds earlier can never be reached (#228.2). This is a same-breath affordance — undo the thing you just did — not an undo stack.",
         ],
-        see_also: &["untag", "undep", "reopen", "chart"],
+        see_also: &["untag", "undep", "reopen", "chart", "history"],
+        topic: Topic::Capturing,
+    },
+    CmdDoc {
+        verb: "history",
+        aliases: &[],
+        method: "event.list",
+        summary: "Show what happened to one task, newest first.",
+        usage: "tasqx history <ref> [--limit N]",
+        examples: &[
+            ex("tasqx history 1"),
+            ex_norun("tasqx history 1 --limit 200", "further back than the newest 50"),
+        ],
+        notes: &[
+            "One row per recorded event: when (UTC), the operation, what it changed, and who did it when the caller said. Nothing is ever removed from the log, so an undone change reads as the change and then the `undo` that took it back, and `adjust --reason` and `reopen` show here too.",
+            "It shows the newest 50 events unless `--limit` says otherwise; a full page ends with a line saying so. `--json` prints the `event.list` result as it came.",
+        ],
+        see_also: &["undo", "show", "adjust"],
         topic: Topic::Capturing,
     },
     CmdDoc {

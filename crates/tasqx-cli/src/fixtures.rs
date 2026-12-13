@@ -64,6 +64,7 @@ screens![
     "show",
     "brief",
     "why",
+    "history",
     "projects",
     "report",
     "report-outcomes",
