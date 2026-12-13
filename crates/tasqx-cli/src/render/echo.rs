@@ -38,10 +38,10 @@ use super::{
 };
 use crate::columns::{self, Column};
 use crate::theme::{Ctx, Style};
-use crate::tui::dashboard::panels::dur_compact;
 use jiff::Timestamp;
 use serde_json::Value;
 use tasqx_core::filter::overdue_at;
+use tasqx_core::markdown::dur_compact;
 
 /// Titles of the other tasks a write moved, read back by the verb, keyed by
 /// short id. A missing entry prints the id alone.
@@ -135,10 +135,9 @@ fn dash(unicode: bool) -> &'static str {
     }
 }
 
-/// A duration a reader compares against an estimate: `3h41`, `52m`, `4h`.
-/// `dur_compact`, the dashboard's spelling, rather than `duration_value`,
-/// which rounds to one unit and turned 3h41 against a 4h estimate into
-/// `tracked 4h of 4h`. `detail.time_format = iso` still prints the ISO text.
+/// A duration a reader compares against an estimate: `3h41`, `52m`, `4h`,
+/// by `dur_compact`, the spelling every human surface gives a tracked time or
+/// an estimate. `detail.time_format = iso` still prints the ISO text.
 fn exact_duration(ctx: &Ctx, iso: &str) -> String {
     if ctx.time_format == tasqx_core::markdown::TimeFormat::Iso {
         return iso.to_string();

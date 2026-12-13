@@ -59,10 +59,9 @@ fn minimal() -> Value {
 ///
 /// `estimate` and `tracked` are chosen so the card's Status line proves both
 /// that durations are compact under EVERY `TimeFormat` (D146: `card_duration`
-/// ignores `opts.time`) and that `humanize_secs` rounds: `PT1H30M` is 5400
-/// seconds, which is exactly the halfway point between 1h and 2h, and
-/// `round_div`'s "round half up" reads `tracked 2h`, not `1h30m` — there is no
-/// such spelling — and not `1h`.
+/// ignores `opts.time`) and that they are exact: `PT1H30M` is the halfway
+/// point between 1h and 2h, and reads `tracked 1h30`, neither rounded up nor
+/// down.
 fn full() -> Value {
     json!({
         "short_id": 69,
@@ -288,7 +287,7 @@ fn a_full_task_draws_every_row_it_has_content_for() {
 │ Task #69    │ unmet_blockers ignored the dependent's own status, so  │
 │             │ a done task answered blocked:false                     │
 ├─────────────┼────────────────────────────────────────────────────────┤
-│ Status      │ active · H · est 45m · tracked 2h · project tasqx      │
+│ Status      │ active · H · est 45m · tracked 1h30 · project tasqx    │
 │ Tags        │ render, markdown                                       │
 │ Due         │ 2026-09-20T17:00:00Z                                   │
 │ Description │ Derive blocked from unmet_blockers so the two cannot   │
@@ -640,6 +639,7 @@ fn card_durations_are_always_compact_and_card_instants_follow_time_format() {
         "priority": "H",
         "project": "demo",
         "estimate": "PT4H",
+        "tracked": "PT3H41M",
         "due": "2026-09-18T00:00:00Z",
         "annotations": [{ "created": "2026-09-15T23:59:30Z", "body": "note" }],
         "annotations_total": 1,
@@ -664,13 +664,13 @@ fn card_durations_are_always_compact_and_card_instants_follow_time_format() {
             .to_string()
     };
 
-    // The Status row's `est 4h`: unchanged across all three, because a
-    // duration a reader compares at a glance is one compact unit whatever the
-    // task's own `TimeFormat` is.
+    // The Status row's `est 4h · tracked 3h41`: unchanged across all three,
+    // and exact to the minute, because 3h41 rounded to `4h` beside `est 4h`
+    // reads as the estimate used up.
     for time in [TimeFormat::Iso, TimeFormat::Relative, TimeFormat::Both] {
         assert_eq!(
             value_of(time, "Status"),
-            "pending · H · est 4h · project demo",
+            "pending · H · est 4h · tracked 3h41 · project demo",
             "{time:?}: card_duration must not vary with TimeFormat"
         );
     }
@@ -809,7 +809,8 @@ fn the_status_row_marks_a_running_total_and_a_corrected_one() {
 +-------------+--------------------------------------------------------+
 | Task #76    | Three field-test papercuts                             |
 +-------------+--------------------------------------------------------+
-| Status      | done · L · tracked 3h (adjusted -2h) · project tasqx   |
+| Status      | done · L · tracked 2h30 (adjusted -2h25) · project     |
+|             | tasqx                                                  |
 +-------------+--------------------------------------------------------+
 "
     );

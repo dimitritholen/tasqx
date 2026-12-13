@@ -2243,8 +2243,8 @@ fn a_project_name_is_measured_against_its_summary_in_cells_not_bytes() {
     let tail = format!(
         "{} open · {}/{}",
         a.dash().projects.rows[0].open,
-        panels::dur_compact(a.dash().projects.rows[0].tracked_secs),
-        panels::dur_compact(a.dash().projects.rows[0].est_secs)
+        tasqx_core::markdown::dur_compact(a.dash().projects.rows[0].tracked_secs),
+        tasqx_core::markdown::dur_compact(a.dash().projects.rows[0].est_secs)
     );
     assert!(
         panel.contains(&tail),

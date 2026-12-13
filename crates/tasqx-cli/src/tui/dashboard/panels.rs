@@ -22,6 +22,7 @@ use crate::tui::{first_visible, rt_style};
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
+use tasqx_core::markdown::dur_compact;
 
 use super::model::{Dashboard, Detail, PanelId, Prio, Sort, StatusBar, Task, TaskGroup};
 
@@ -58,27 +59,6 @@ fn cursor_cell(at: bool, s: &Styles, unicode: bool) -> Span<'static> {
         "> "
     };
     Span::styled(glyph, if at { s.accent } else { s.muted })
-}
-
-/// `4h`, `6h12`, `45m`, `30s` — a duration at a glance.
-///
-/// Deliberately not `humanize_secs` from core's markdown module: that one
-/// rounds (`90m` reads as `2h`), which is right for prose and wrong for a
-/// column where `6h12` beside `est 4h` is the whole point.
-pub fn dur_compact(secs: i64) -> String {
-    let s = secs.max(0);
-    if s >= 3600 {
-        let (h, m) = (s / 3600, (s % 3600) / 60);
-        if m == 0 {
-            format!("{h}h")
-        } else {
-            format!("{h}h{m:02}")
-        }
-    } else if s >= 60 {
-        format!("{}m", s / 60)
-    } else {
-        format!("{s}s")
-    }
 }
 
 /// Right-align `right` against `left` inside `cells`, cutting `left` if needed.
