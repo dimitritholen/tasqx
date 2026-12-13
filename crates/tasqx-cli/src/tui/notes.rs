@@ -25,7 +25,7 @@ use crate::columns::{self, Column};
 use crate::render;
 use crate::theme::{Caps, Theme};
 use crate::tui::list::{ListState, Mode};
-use crate::tui::{self, first_visible, rt_style, Hint, Key};
+use crate::tui::{self, first_visible, line_at, rt_style, Hint, Key};
 
 /// Which notes the list holds, as `--archived` and `--all` ask.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -731,19 +731,6 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         app.unicode,
     );
     frame.render_widget(Paragraph::new(Line::from(spans)), foot);
-}
-
-fn line_at(frame: &mut Frame, area: Rect, y: u16, x: u16, spans: Vec<Span<'static>>) {
-    if y >= area.bottom() || x >= area.right() {
-        return;
-    }
-    let rect = Rect {
-        x,
-        y,
-        width: area.right() - x,
-        height: 1,
-    };
-    frame.render_widget(Paragraph::new(Line::from(spans)), rect);
 }
 
 /// What the list holds, in words: the question asked (rule 8), and only the

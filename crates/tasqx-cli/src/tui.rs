@@ -327,6 +327,30 @@ pub fn first_visible(cursor: usize, len: usize, height: usize) -> usize {
         .min(cursor.saturating_sub(height / 2))
 }
 
+/// Draw `spans` as one row of `area` at (`x`, `y`), clipped to the area's
+/// right edge; a position outside the area draws nothing.
+pub(crate) fn line_at(
+    frame: &mut ratatui::Frame,
+    area: ratatui::layout::Rect,
+    y: u16,
+    x: u16,
+    spans: Vec<ratatui::text::Span<'static>>,
+) {
+    if y >= area.bottom() || x >= area.right() {
+        return;
+    }
+    let rect = ratatui::layout::Rect {
+        x,
+        y,
+        width: area.right() - x,
+        height: 1,
+    };
+    frame.render_widget(
+        ratatui::widgets::Paragraph::new(ratatui::text::Line::from(spans)),
+        rect,
+    );
+}
+
 pub fn rt_style(s: crate::theme::Style, caps: &Caps) -> ratatui::style::Style {
     let mut out = ratatui::style::Style::default();
     if !caps.ansi {
