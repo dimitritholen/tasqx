@@ -20,13 +20,7 @@ impl Engine {
         // `group_by: ""` reaches the vocabulary check below instead of silently
         // becoming the default axis — the closed-set rule of D34, which
         // `group_by: "bogus"` already got and `""` did not.
-        let group_by = opt_str(p, "group_by")?.unwrap_or_else(|| SUMMARY_GROUP_BY[0].to_string());
-        if !SUMMARY_GROUP_BY.contains(&group_by.as_str()) {
-            return Err(ApiError::bad_request(format!(
-                "group_by must be {} (got {group_by:?})",
-                SUMMARY_GROUP_BY.join("|")
-            )));
-        }
+        let group_by = report_group_by(p)?;
         // Validated against the same constant the MCP schema renders its `enum`
         // from. It used to `filter_map` unknown names away and answer `ok`, so
         // `metrics:["overdeu"]` produced a table with the column missing — the
@@ -63,31 +57,7 @@ impl Engine {
         // was invisible to "what did we spend this week". Both are the same
         // mistake: attributing a rollup by an unrelated date field instead of
         // by the instant the work or the measurement actually landed.
-        let since = opt_when(p, "since", now_ts)?
-            .map(|when| {
-                parse_ts(&when).ok_or_else(|| {
-                    ApiError::bad_request(format!(
-                        "`since` resolved to an unreadable instant {when:?}"
-                    ))
-                })
-            })
-            .transpose()?;
-        let until = opt_when(p, "until", now_ts)?
-            .map(|when| {
-                parse_ts(&when).ok_or_else(|| {
-                    ApiError::bad_request(format!(
-                        "`until` resolved to an unreadable instant {when:?}"
-                    ))
-                })
-            })
-            .transpose()?;
-        if let (Some(s), Some(u)) = (since, until) {
-            if u <= s {
-                return Err(ApiError::bad_request(format!(
-                    "`until` ({u}) must be after `since` ({s})"
-                )));
-            }
-        }
+        let (since, until) = report_window(p, now_ts)?;
         let windowed = since.is_some() || until.is_some();
         // Reconstructed only when asked for: every other caller pays nothing
         // for a query this report never makes. See `task_tracked_intervals`
@@ -115,30 +85,7 @@ impl Engine {
 
         // Accumulator per group key (insertion via BTreeMap => sorted output).
         use std::collections::BTreeMap;
-        struct Agg {
-            count: i64,
-            est_secs: i64,
-            tracked_secs: i64,
-            overdue: i64,
-            // The four token buckets stay separate all the way through (research
-            // rule #5: cache tokens cost a fraction, so a blended total would
-            // lie). Since D50 they stay separate past emit too: the blended
-            // `tokens_total` is no longer a metric at all.
-            tokens_in: i64,
-            tokens_out: i64,
-            tokens_cache_read: i64,
-            tokens_cache_creation: i64,
-            // D167: counts a reporter could not split, summed apart from the
-            // four and never folded into them.
-            tokens_unsplit: i64,
-            // D50's trust hierarchy lives in `source`/`confidence` per
-            // measurement (#217). The four buckets above blend every
-            // measurement's counts together with no way back to which row
-            // contributed what, so the group's WORST confidence is tracked
-            // alongside them — the one fact a blended total must not drop.
-            tokens_confidence: Option<String>,
-        }
-        let mut groups: BTreeMap<String, Agg> = BTreeMap::new();
+        let mut groups: BTreeMap<String, SummaryAgg> = BTreeMap::new();
         // #234 item 12: D24 excludes cancelled tasks from the default report
         // for the reason its own decision gives — counting abandoned work
         // would inflate every total forever — but that ruling is about task
@@ -185,18 +132,7 @@ impl Engine {
             // user input through it — and both renderers sanitise it (render.rs
             // `san`, html.rs `esc`).
             let key = group_key(t, &group_by);
-            let agg = groups.entry(key).or_insert(Agg {
-                count: 0,
-                est_secs: 0,
-                tracked_secs: 0,
-                overdue: 0,
-                tokens_in: 0,
-                tokens_out: 0,
-                tokens_cache_read: 0,
-                tokens_cache_creation: 0,
-                tokens_unsplit: 0,
-                tokens_confidence: None,
-            });
+            let agg = groups.entry(key).or_default();
             agg.count += 1;
             // Saturating: a single estimate is bounded by `duration_secs`, but a
             // roll-up sums arbitrarily many rows. A clamped total is wrong-but-
@@ -228,46 +164,7 @@ impl Engine {
             // D188: a self-report superseded by a HIGH transcript or
             // telemetry row must not also add its own count here, or the
             // group would bill the identical spend twice.
-            for m in tokens::rollup_measurements(&snapshot.tokens) {
-                // D97: windowed, a measurement counts only if IT was recorded
-                // inside `[since, until)` — `created` is the instant the spend
-                // was measured, independent of when its task completed (or
-                // whether it ever did).
-                if windowed {
-                    // A variable key, not a literal `.get("created")` chain:
-                    // `no_engine_param_is_read_with_a_raw_json_accessor`
-                    // (D32) bans that shape store-wide because it cannot tell
-                    // "absent" from "wrong type" — the same reason `bucket`
-                    // two lines below reads through a closure parameter
-                    // rather than four literal `.get("...")` calls.
-                    let field = |key: &str| m.get(key).and_then(Value::as_str);
-                    let created = field("created").and_then(parse_ts);
-                    let in_window = match created {
-                        Some(c) => since.is_none_or(|s| c >= s) && until.is_none_or(|u| c < u),
-                        None => false,
-                    };
-                    if !in_window {
-                        continue;
-                    }
-                }
-                let bucket = |name: &str| m.get(name).and_then(Value::as_i64).unwrap_or(0);
-                agg.tokens_in = agg.tokens_in.saturating_add(bucket("input_tokens"));
-                agg.tokens_out = agg.tokens_out.saturating_add(bucket("output_tokens"));
-                agg.tokens_cache_read = agg
-                    .tokens_cache_read
-                    .saturating_add(bucket("cache_read_tokens"));
-                agg.tokens_cache_creation = agg
-                    .tokens_cache_creation
-                    .saturating_add(bucket("cache_creation_tokens"));
-                agg.tokens_unsplit = agg.tokens_unsplit.saturating_add(bucket("total_tokens"));
-                let str_field = |name: &str| m.get(name).and_then(Value::as_str);
-                if let Some(c) = str_field("confidence") {
-                    agg.tokens_confidence = crate::tokens::worst_confidence(
-                        agg.tokens_confidence.as_deref().into_iter().chain([c]),
-                    )
-                    .map(str::to_string);
-                }
-            }
+            agg.add_tokens(&snapshot.tokens, windowed, since, until);
             // Shared with the filter DSL's `due.before:now` (#148) so this
             // count and that query can no longer independently drift.
             if is_overdue(t.status.can_be_overdue(), t.due.as_deref(), now_ts) {
@@ -283,56 +180,7 @@ impl Engine {
 
         let mut out = Vec::new();
         for (key, agg) in groups {
-            let mut obj = Map::new();
-            obj.insert(group_by.clone(), Value::String(key));
-            obj.insert("count".into(), json!(agg.count));
-            for m in &metrics {
-                match m.as_str() {
-                    "count" => {}
-                    "est_total" => {
-                        obj.insert("est_total".into(), json!(iso_duration(agg.est_secs)));
-                    }
-                    "tracked_total" => {
-                        obj.insert(
-                            "tracked_total".into(),
-                            json!(iso_duration(agg.tracked_secs)),
-                        );
-                    }
-                    "overdue" => {
-                        obj.insert("overdue".into(), json!(agg.overdue));
-                    }
-                    "tokens_in" => {
-                        obj.insert("tokens_in".into(), json!(agg.tokens_in));
-                    }
-                    "tokens_out" => {
-                        obj.insert("tokens_out".into(), json!(agg.tokens_out));
-                    }
-                    "tokens_cache_read" => {
-                        obj.insert("tokens_cache_read".into(), json!(agg.tokens_cache_read));
-                    }
-                    "tokens_cache_creation" => {
-                        obj.insert(
-                            "tokens_cache_creation".into(),
-                            json!(agg.tokens_cache_creation),
-                        );
-                    }
-                    "tokens_unsplit" => {
-                        obj.insert("tokens_unsplit".into(), json!(agg.tokens_unsplit));
-                    }
-                    _ => {}
-                }
-            }
-            // D50's trust hierarchy (#217): the group's worst confidence,
-            // carried past the sum that erases which measurement contributed
-            // what. `report.summary`'s clients (the terminal report, the HTML
-            // page, `--json dashboard`) render a token figure with no source
-            // marker at all today — this is the field that lets them stop.
-            if token_metric_requested {
-                if let Some(c) = &agg.tokens_confidence {
-                    obj.insert("tokens_confidence".into(), json!(c));
-                }
-            }
-            out.push(Value::Object(obj));
+            out.push(agg.row(&group_by, key, &metrics, token_metric_requested));
         }
 
         Ok(json!({
@@ -1033,6 +881,185 @@ impl Engine {
             out.entry(task_id).or_default().push((started, now_ts));
         }
         Ok(out)
+    }
+}
+
+fn report_group_by(p: &Value) -> Result<String, ApiError> {
+    let group_by = opt_str(p, "group_by")?.unwrap_or_else(|| SUMMARY_GROUP_BY[0].to_string());
+    if !SUMMARY_GROUP_BY.contains(&group_by.as_str()) {
+        return Err(ApiError::bad_request(format!(
+            "group_by must be {} (got {group_by:?})",
+            SUMMARY_GROUP_BY.join("|")
+        )));
+    }
+    Ok(group_by)
+}
+
+fn report_window(
+    p: &Value,
+    now_ts: Timestamp,
+) -> Result<(Option<Timestamp>, Option<Timestamp>), ApiError> {
+    let since = opt_when(p, "since", now_ts)?
+        .map(|when| {
+            parse_ts(&when).ok_or_else(|| {
+                ApiError::bad_request(format!(
+                    "`since` resolved to an unreadable instant {when:?}"
+                ))
+            })
+        })
+        .transpose()?;
+    let until = opt_when(p, "until", now_ts)?
+        .map(|when| {
+            parse_ts(&when).ok_or_else(|| {
+                ApiError::bad_request(format!(
+                    "`until` resolved to an unreadable instant {when:?}"
+                ))
+            })
+        })
+        .transpose()?;
+    if let (Some(s), Some(u)) = (since, until) {
+        if u <= s {
+            return Err(ApiError::bad_request(format!(
+                "`until` ({u}) must be after `since` ({s})"
+            )));
+        }
+    }
+    Ok((since, until))
+}
+
+/// `report.summary`'s accumulator for one group.
+#[derive(Default)]
+struct SummaryAgg {
+    count: i64,
+    est_secs: i64,
+    tracked_secs: i64,
+    overdue: i64,
+    // The four token buckets stay separate all the way through (research
+    // rule #5: cache tokens cost a fraction, so a blended total would
+    // lie). Since D50 they stay separate past emit too: the blended
+    // `tokens_total` is no longer a metric at all.
+    tokens_in: i64,
+    tokens_out: i64,
+    tokens_cache_read: i64,
+    tokens_cache_creation: i64,
+    // D167: counts a reporter could not split, summed apart from the
+    // four and never folded into them.
+    tokens_unsplit: i64,
+    // D50's trust hierarchy lives in `source`/`confidence` per
+    // measurement (#217). The four buckets above blend every
+    // measurement's counts together with no way back to which row
+    // contributed what, so the group's WORST confidence is tracked
+    // alongside them — the one fact a blended total must not drop.
+    tokens_confidence: Option<String>,
+}
+
+impl SummaryAgg {
+    fn add_tokens(
+        &mut self,
+        tokens: &[Value],
+        windowed: bool,
+        since: Option<Timestamp>,
+        until: Option<Timestamp>,
+    ) {
+        for m in tokens::rollup_measurements(tokens) {
+            // D97: windowed, a measurement counts only if IT was recorded
+            // inside `[since, until)` — `created` is the instant the spend
+            // was measured, independent of when its task completed (or
+            // whether it ever did).
+            if windowed {
+                // A variable key, not a literal `.get("created")` chain:
+                // `no_engine_param_is_read_with_a_raw_json_accessor`
+                // (D32) bans that shape store-wide because it cannot tell
+                // "absent" from "wrong type" — the same reason `bucket`
+                // two lines below reads through a closure parameter
+                // rather than four literal `.get("...")` calls.
+                let field = |key: &str| m.get(key).and_then(Value::as_str);
+                let created = field("created").and_then(parse_ts);
+                let in_window = match created {
+                    Some(c) => since.is_none_or(|s| c >= s) && until.is_none_or(|u| c < u),
+                    None => false,
+                };
+                if !in_window {
+                    continue;
+                }
+            }
+            let bucket = |name: &str| m.get(name).and_then(Value::as_i64).unwrap_or(0);
+            self.tokens_in = self.tokens_in.saturating_add(bucket("input_tokens"));
+            self.tokens_out = self.tokens_out.saturating_add(bucket("output_tokens"));
+            self.tokens_cache_read = self
+                .tokens_cache_read
+                .saturating_add(bucket("cache_read_tokens"));
+            self.tokens_cache_creation = self
+                .tokens_cache_creation
+                .saturating_add(bucket("cache_creation_tokens"));
+            self.tokens_unsplit = self.tokens_unsplit.saturating_add(bucket("total_tokens"));
+            let str_field = |name: &str| m.get(name).and_then(Value::as_str);
+            if let Some(c) = str_field("confidence") {
+                self.tokens_confidence = crate::tokens::worst_confidence(
+                    self.tokens_confidence.as_deref().into_iter().chain([c]),
+                )
+                .map(str::to_string);
+            }
+        }
+    }
+
+    fn row(
+        self,
+        group_by: &str,
+        key: String,
+        metrics: &[String],
+        token_metric_requested: bool,
+    ) -> Value {
+        let mut obj = Map::new();
+        obj.insert(group_by.to_string(), Value::String(key));
+        obj.insert("count".into(), json!(self.count));
+        for m in metrics {
+            match m.as_str() {
+                "count" => {}
+                "est_total" => {
+                    obj.insert("est_total".into(), json!(iso_duration(self.est_secs)));
+                }
+                "tracked_total" => {
+                    obj.insert(
+                        "tracked_total".into(),
+                        json!(iso_duration(self.tracked_secs)),
+                    );
+                }
+                "overdue" => {
+                    obj.insert("overdue".into(), json!(self.overdue));
+                }
+                "tokens_in" => {
+                    obj.insert("tokens_in".into(), json!(self.tokens_in));
+                }
+                "tokens_out" => {
+                    obj.insert("tokens_out".into(), json!(self.tokens_out));
+                }
+                "tokens_cache_read" => {
+                    obj.insert("tokens_cache_read".into(), json!(self.tokens_cache_read));
+                }
+                "tokens_cache_creation" => {
+                    obj.insert(
+                        "tokens_cache_creation".into(),
+                        json!(self.tokens_cache_creation),
+                    );
+                }
+                "tokens_unsplit" => {
+                    obj.insert("tokens_unsplit".into(), json!(self.tokens_unsplit));
+                }
+                _ => {}
+            }
+        }
+        // D50's trust hierarchy (#217): the group's worst confidence,
+        // carried past the sum that erases which measurement contributed
+        // what. `report.summary`'s clients (the terminal report, the HTML
+        // page, `--json dashboard`) render a token figure with no source
+        // marker at all today — this is the field that lets them stop.
+        if token_metric_requested {
+            if let Some(c) = &self.tokens_confidence {
+                obj.insert("tokens_confidence".into(), json!(c));
+            }
+        }
+        Value::Object(obj)
     }
 }
 
