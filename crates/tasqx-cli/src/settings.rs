@@ -1183,14 +1183,15 @@ pub(crate) fn settings_loop(
 /// (`<store>.sync.json`, `<store>.sync.key`), through the same helpers.
 ///
 /// `store_path` fails for a store the daemon cannot name a file for (an
-/// in-memory store, or a pre-D74 daemon) — the Sync section reads as "not set
-/// up" there rather than surfacing that as an error the user did not ask for;
-/// `c`/`s`/`d` will report it properly the moment they are pressed.
+/// in-memory store, or a pre-D74 daemon), and either file can be unreadable
+/// or corrupt — the Sync section reads as "not set up" there rather than
+/// surfacing that as an error the user did not ask for; `c`/`s`/`d` will
+/// report it properly the moment they are pressed.
 pub(crate) fn sync_info(be: &mut Backend) -> tui::settings::SyncInfo {
     let Ok(store) = sync::store_path(be) else {
         return tui::settings::SyncInfo::default();
     };
-    let Some(state) = sync::read_state(&sync::state_path(&store)) else {
+    let Ok(Some(state)) = sync::read_state(&sync::state_path(&store)) else {
         return tui::settings::SyncInfo::default();
     };
     let now = crate::clock::now();
@@ -1203,7 +1204,7 @@ pub(crate) fn sync_info(be: &mut Backend) -> tui::settings::SyncInfo {
         connector: Some(state.connector),
         version: state.version.as_deref().map(sync::short_version),
         synced_relative,
-        encrypted: sync::read_key(&sync::key_path(&store)).is_some(),
+        encrypted: matches!(sync::read_key(&sync::key_path(&store)), Ok(Some(_))),
     }
 }
 

@@ -355,27 +355,49 @@ pub(crate) struct State {
     pub(crate) synced_at: Option<String>,
 }
 
-pub(crate) fn read_state(path: &Path) -> Option<State> {
-    let v: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+/// The state, or `None` when there is no state file. A file that cannot be
+/// read, or does not hold a valid state, is an error naming it: reading it as
+/// "not set up" would send the user to set up again.
+pub(crate) fn read_state(path: &Path) -> Result<Option<State>, ApiError> {
+    let Some(bytes) = read_if_present(path)? else {
+        return Ok(None);
+    };
+    let corrupt = |why: &str| {
+        ApiError::internal(format!(
+            "sync: {} is not a valid sync state ({why}); fix or remove it",
+            path.display()
+        ))
+    };
+    let v: Value = serde_json::from_slice(&bytes).map_err(|e| corrupt(&e.to_string()))?;
     let field = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
-    Some(State {
-        connector: field("connector").filter(|c| remote::is_valid_name(c))?,
+    Ok(Some(State {
+        connector: field("connector")
+            .filter(|c| remote::is_valid_name(c))
+            .ok_or_else(|| corrupt("no valid `connector`"))?,
         version: field("version"),
         synced_at: field("synced_at"),
-    })
+    }))
 }
 
-/// Write the state whole or not at all: a temp file beside it, renamed over.
+/// The file's bytes, `None` when it does not exist, and any other failure an
+/// error naming the file.
+fn read_if_present(path: &Path) -> Result<Option<Vec<u8>>, ApiError> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(io_error(format!("cannot read {}", path.display()))(e)),
+    }
+}
+
+/// Write the state whole or not at all.
 fn write_state(path: &Path, state: &State) -> Result<(), ApiError> {
     let body = json!({
         "connector": state.connector,
         "version": state.version,
         "synced_at": state.synced_at,
     });
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, format!("{body:#}\n"))
-        .map_err(io_error(format!("cannot write {}", tmp.display())))?;
-    std::fs::rename(&tmp, path).map_err(io_error(format!("cannot write {}", path.display())))
+    tasqx_core::atomic_file::write_atomic(path, format!("{body:#}\n").as_bytes(), None)
+        .map_err(io_error(format!("cannot write {}", path.display())))
 }
 
 /// Where this store's sync passphrase lives: beside the store and its
@@ -387,36 +409,23 @@ pub(crate) fn key_path(store: &Path) -> PathBuf {
     store.with_file_name(name)
 }
 
-/// The passphrase, or `None` when there is no key file or it is empty.
-pub(crate) fn read_key(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    (!text.is_empty()).then_some(text)
+/// The passphrase, or `None` when there is no key file or it is empty. A key
+/// file that cannot be read is an error naming it, never "no key": that answer
+/// sends the user to set up again, which mints a key the other machines refuse.
+pub(crate) fn read_key(path: &Path) -> Result<Option<String>, ApiError> {
+    let Some(bytes) = read_if_present(path)? else {
+        return Ok(None);
+    };
+    let text = String::from_utf8(bytes)
+        .map_err(|_| ApiError::internal(format!("sync: {} is not valid UTF-8", path.display())))?;
+    Ok((!text.is_empty()).then_some(text))
 }
 
-/// Write the passphrase whole, readable by this user alone. On Unix the file
-/// is CREATED 0600 — a fresh temp file made with that mode and renamed over —
-/// so there is no moment at which it exists with a wider one.
+/// Write the passphrase whole, readable by this user alone: on Unix the file
+/// is created 0600, so it never exists with a wider mode.
 fn write_key(path: &Path, passphrase: &str) -> Result<(), ApiError> {
-    use std::io::Write;
-    let tmp = path.with_extension("key.tmp");
-    let _ = std::fs::remove_file(&tmp);
-    let written = (|| {
-        let mut open = std::fs::OpenOptions::new();
-        open.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            open.mode(0o600);
-        }
-        let mut f = open.open(&tmp)?;
-        f.write_all(passphrase.as_bytes())?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)
-    })();
-    written.map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        ApiError::internal(format!("sync: cannot write {}: {e}", path.display()))
-    })
+    tasqx_core::atomic_file::write_atomic(path, passphrase.as_bytes(), Some(0o600))
+        .map_err(io_error(format!("cannot write {}", path.display())))
 }
 
 /// The store the backend writes to. Through a daemon that is the daemon's
@@ -452,10 +461,10 @@ pub(crate) fn short_version(v: &str) -> String {
 /// `tasqx sync`.
 pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
     let store = store_path(be)?;
-    let Some(name) = read_state(&state_path(&store)).map(|s| s.connector) else {
+    let Some(name) = read_state(&state_path(&store))?.map(|s| s.connector) else {
         return Err(not_set_up());
     };
-    let Some(passphrase) = read_key(&key_path(&store)) else {
+    let Some(passphrase) = read_key(&key_path(&store))? else {
         return Err(ApiError::bad_request(format!(
             "sync: this store has no sync passphrase, so its snapshots cannot be encrypted \
              (it was set up before sync encrypted them): run `tasqx sync setup {name}` again \
@@ -498,10 +507,11 @@ pub(crate) fn not_set_up() -> ApiError {
 /// `tasqx sync --status`.
 pub(crate) fn status(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
     let store = store_path(be)?;
-    let state = read_state(&state_path(&store));
+    let state = read_state(&state_path(&store))?;
+    let encrypted = state.is_some() && read_key(&key_path(&store))?.is_some();
     let result = json!({
         "set_up": state.is_some(),
-        "encrypted": state.is_some() && read_key(&key_path(&store)).is_some(),
+        "encrypted": encrypted,
         "connector": state.as_ref().map(|s| s.connector.clone()),
         "version": state.as_ref().and_then(|s| s.version.clone()),
         "synced_at": state.as_ref().and_then(|s| s.synced_at.clone()),
@@ -581,12 +591,12 @@ pub(crate) fn apply_setup(
         remote::Configured::Ok => {
             // The same connector set up again keeps its last sync; another one
             // starts with none, since that version names a different remote.
-            write_key(&key_path(store), &passphrase)?;
             let path = state_path(store);
-            let (version, synced_at) = match read_state(&path) {
+            let (version, synced_at) = match read_state(&path)? {
                 Some(old) if old.connector == name => (old.version, old.synced_at),
                 _ => (None, None),
             };
+            write_key(&key_path(store), &passphrase)?;
             write_state(
                 &path,
                 &State {
@@ -1239,10 +1249,10 @@ mod tests {
         let dir = scratch("key");
         let path = key_path(&dir.join("tasks.db"));
         assert_eq!(path, dir.join("tasks.db.sync.key"));
-        assert_eq!(read_key(&path), None);
+        assert_eq!(read_key(&path).unwrap(), None);
         write_key(&path, "first").unwrap();
         write_key(&path, "second").unwrap();
-        assert_eq!(read_key(&path).as_deref(), Some("second"));
+        assert_eq!(read_key(&path).unwrap().as_deref(), Some("second"));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -1250,7 +1260,11 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600, "{mode:o}");
         }
         std::fs::write(&path, "").unwrap();
-        assert_eq!(read_key(&path), None, "an empty key file is no key");
+        assert_eq!(
+            read_key(&path).unwrap(),
+            None,
+            "an empty key file is no key"
+        );
     }
 
     #[test]
@@ -1296,14 +1310,14 @@ mod tests {
             synced_at: Some("2026-09-27T10:00:00Z".into()),
         };
         write_state(&path, &s).unwrap();
-        assert_eq!(read_state(&path), Some(s));
+        assert_eq!(read_state(&path).unwrap(), Some(s));
         let set_up_only = State {
             connector: "r2".into(),
             version: None,
             synced_at: None,
         };
         write_state(&path, &set_up_only).unwrap();
-        assert_eq!(read_state(&path), Some(set_up_only));
+        assert_eq!(read_state(&path).unwrap(), Some(set_up_only));
     }
 
     #[test]

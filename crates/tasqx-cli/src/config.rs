@@ -761,63 +761,16 @@ fn read_document(path: &std::path::Path) -> Result<toml_edit::DocumentMut, ApiEr
     Ok(parse_config(path, " and was left untouched")?.unwrap_or_default())
 }
 
-/// A scratch path in the target's own directory, private to this writer.
-///
-/// The first version was `path.with_extension("toml.tmp")` — ONE fixed name for
-/// every writer on the machine. Two `tasqx config set` processes racing (a
-/// script, a shell and an editor, two terminals) would write the same file
-/// interleaved and each then rename it over `config.toml`, so one could publish
-/// the other's half-written document as the user's config. The rename stays the
-/// atomic publish step; the pid and counter only make the SOURCE of that rename
-/// nobody else's business.
-///
-/// Same directory as the target on purpose: a rename is only atomic within one
-/// filesystem, and `$TMPDIR` is routinely on another volume.
-fn scratch_path(path: &std::path::Path) -> PathBuf {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    // The pid separates processes; the counter separates writes within one
-    // process, which matters for the test suite's parallel threads.
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-    let n = SEQ.fetch_add(1, Ordering::Relaxed);
-    let stem = path
-        .file_name()
-        .map(|f| f.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let dir = path.parent().map(PathBuf::from).unwrap_or_default();
-    dir.join(format!(".{stem}.{}.{n}.tmp", std::process::id()))
-}
-
-/// Write the document back atomically: a temp file in the same directory, then
-/// a rename. A crash mid-write would otherwise leave no config at all — and the
-/// reader degrades silently, so the user would get no error, just their theme
-/// quietly reverting.
+/// Write the document back through [`tasqx_core::atomic_file::write_atomic`].
+/// A crash mid-write would otherwise leave no config at all, and the reader
+/// degrades silently, so the user would get no error, just their theme quietly
+/// reverting.
 fn write_document(
     path: &std::path::Path,
     doc: &toml_edit::DocumentMut,
 ) -> Result<PathBuf, ApiError> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| ApiError::internal(format!("cannot create {}: {e}", parent.display())))?;
-    }
-    let tmp = scratch_path(path);
-    // Both failure paths remove the scratch file before returning: it is an
-    // implementation detail of a write that did not happen, and leaving it
-    // beside config.toml means every failed `config set` adds one more file the
-    // user has to recognise as debris and delete by hand.
-    if let Err(e) = std::fs::write(&tmp, doc.to_string()) {
-        let _ = std::fs::remove_file(&tmp); // A partial write still leaves a file.
-        return Err(ApiError::internal(format!(
-            "cannot write {}: {e}",
-            tmp.display()
-        )));
-    }
-    if let Err(e) = std::fs::rename(&tmp, path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(ApiError::internal(format!(
-            "cannot replace {}: {e}",
-            path.display()
-        )));
-    }
+    tasqx_core::atomic_file::write_atomic(path, doc.to_string().as_bytes(), None)
+        .map_err(|e| ApiError::internal(format!("cannot write {}: {e}", path.display())))?;
     Ok(path.to_path_buf())
 }
 
@@ -1472,10 +1425,7 @@ name = \"gruvbox\"  # inline note
     /// assertions below, because a writer that never makes a scratch file never
     /// leaves one behind either; the atomicity of the publish needs a crash or a
     /// second writer to observe, and neither is something this test can stage.
-    /// What keeps the shape honest instead is `scratch_path` turning into dead
-    /// code the moment `write_document` stops calling it — fatal under CI's
-    /// `-D warnings` — plus the litter-and-privacy half in
-    /// `the_scratch_file_is_private_and_never_litters`.
+    /// That shape is `tasqx_core::atomic_file::write_atomic`'s, tested there.
     #[test]
     fn writing_leaves_no_temp_file_behind_and_replaces_atomically() {
         let dir = temp_dir("atomic");
@@ -1645,37 +1595,13 @@ name = \"nord\"
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Two `config set` processes shared ONE scratch filename
-    /// (`config.toml.tmp`), so the loser's rename could publish the winner's
-    /// half-written document as the user's config — and a failed rename left
-    /// that scratch file sitting beside `config.toml` forever.
-    ///
-    /// Both halves are guarded here: the name must be private to the writer,
-    /// and a failure must leave the directory exactly as it found it.
+    /// A failed write must leave the directory exactly as it found it, and its
+    /// error must name the file.
     #[test]
-    fn the_scratch_file_is_private_and_never_litters() {
+    fn a_failed_write_names_the_file_and_never_litters() {
         let dir = temp_dir("tmp-private");
         std::fs::create_dir_all(&dir).unwrap();
         let target = dir.join("config.toml");
-
-        // Private: no two scratch paths collide, and the name carries the pid
-        // so a CONCURRENT process cannot pick the same one either.
-        let a = scratch_path(&target);
-        let b = scratch_path(&target);
-        assert_ne!(a, b, "two writers must not share one scratch file: {a:?}");
-        let pid = std::process::id().to_string();
-        for p in [&a, &b] {
-            let name = p.file_name().unwrap().to_string_lossy().to_string();
-            assert!(
-                name.contains(&pid),
-                "scratch name must carry the pid: {name}"
-            );
-            assert_eq!(
-                p.parent(),
-                target.parent(),
-                "scratch must share the target's directory"
-            );
-        }
 
         // No litter: a rename that cannot succeed must clean up after itself.
         // A directory standing where config.toml goes makes the rename fail on

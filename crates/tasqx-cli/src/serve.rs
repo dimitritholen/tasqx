@@ -743,7 +743,7 @@ fn board_token_in(fixed_port: bool, dir: Option<&std::path::Path>) -> Result<Str
     }
     let token = random_hex(32)?;
     if let Some(p) = &path {
-        write_private(p, &token)
+        tasqx_core::atomic_file::write_atomic(p, token.as_bytes(), Some(0o600))
             .map_err(|e| format!("cannot keep the token in {}: {e}", p.display()))?;
     }
     Ok(token)
@@ -753,29 +753,6 @@ fn random_hex(bytes: usize) -> Result<String, String> {
     let mut buf = vec![0u8; bytes];
     getrandom::fill(&mut buf).map_err(|e| format!("no randomness from the OS: {e}"))?;
     Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-/// Write `text` to `path`, readable by its owner alone from the first byte.
-fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        opts.mode(0o600);
-        let mut f = opts.open(path)?;
-        // An older file keeps the mode it was created with.
-        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        f.write_all(text.as_bytes())
-    }
-    #[cfg(not(unix))]
-    {
-        opts.open(path)?.write_all(text.as_bytes())
-    }
 }
 
 /// `tasqx board`: bind 127.0.0.1, print the URL, open the browser, and serve
