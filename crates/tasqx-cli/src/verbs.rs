@@ -200,6 +200,19 @@ pub(crate) fn ids_in(result: &Value, key: &str, inner: Option<&str>) -> Vec<i64>
         .unwrap_or_default()
 }
 
+/// What `tasqx modify` was given: the task, its words and flags, the fields
+/// to clear, and the D236 write guards (`--expected-rev`, `--holder`,
+/// `--force-claim`).
+pub(crate) struct ModifyArgs {
+    pub(crate) r#ref: String,
+    pub(crate) rest: Vec<String>,
+    pub(crate) flags: sugar::AddFlags,
+    pub(crate) clear: Vec<String>,
+    pub(crate) expected_rev: Option<i64>,
+    pub(crate) holder: Option<String>,
+    pub(crate) force_claim: bool,
+}
+
 /// `tasqx modify <ref> [words / sugar] [--flags] [--clear FIELD]…`
 ///
 /// Builds ONE `set` map and issues ONE `task.modify` — every field goes through
@@ -210,18 +223,18 @@ pub(crate) fn ids_in(result: &Value, key: &str, inner: Option<&str>) -> Vec<i64>
 /// tasks row and `task.modify` has no `tags` field, so tags are applied with a
 /// follow-up `tag.add`. Dropping them silently to preserve the purity of the
 /// mapping would be the worse trade — the user typed `+tag` and meant it.
-// The D236 pair (`--holder`, `--force-claim`) is the eighth argument; a
-// struct for one call site would be the abstraction with one user.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn run_modify(
     be: &mut Backend,
     ctx: &Ctx,
-    r#ref: String,
-    rest: Vec<String>,
-    flags: sugar::AddFlags,
-    clear: &[String],
-    expected_rev: Option<i64>,
-    (holder, force_claim): (Option<String>, bool),
+    ModifyArgs {
+        r#ref,
+        rest,
+        flags,
+        clear,
+        expected_rev,
+        holder,
+        force_claim,
+    }: ModifyArgs,
 ) -> CmdOutcome {
     let parsed = sugar::parse_add(&rest, flags, sugar::ParseContext::Modify)?;
     // Taken before the fields are moved into `set`; see `name_the_cut`.
@@ -233,7 +246,7 @@ pub(crate) fn run_modify(
     // Clearing first, so a field named in BOTH is caught rather than resolved by
     // map-insertion order — "set it and clear it" is a mistake, not a precedence
     // question, and guessing an answer would be the un-forgiving kind of clever.
-    for field in clear {
+    for field in &clear {
         set.insert(field.clone(), Value::Null);
     }
 
@@ -352,22 +365,34 @@ pub(crate) fn guard_set_and_clear(
     Ok(())
 }
 
+/// What `tasqx list` was given; the default is a bare `tasqx list`.
+#[derive(Default)]
+pub(crate) struct ListArgs<'a> {
+    pub(crate) filter: &'a [String],
+    pub(crate) sort: &'a [String],
+    pub(crate) limit: Option<u64>,
+    pub(crate) offset: Option<u64>,
+    pub(crate) fields: &'a [String],
+    pub(crate) holder: Option<String>,
+}
+
 /// `sort`/`limit`/`offset`/`fields` map straight onto `task.list`'s own
 /// params (`core.capabilities` has always listed all five; only the CLI
 /// lacked a door to four of them). Absent (`sort` empty, `limit`/`offset`
 /// `None`, `fields` empty) means exactly what it always meant, byte-for-byte
 /// — a bare `tasqx list` still sends `{"sort":["-urgency"]}` and nothing
 /// else, so this is additive rather than a reshaping of the old request.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn run_list(
     be: &mut Backend,
     ctx: &Ctx,
-    filter: &[String],
-    sort: &[String],
-    limit: Option<u64>,
-    offset: Option<u64>,
-    fields: &[String],
-    holder: Option<String>,
+    ListArgs {
+        filter,
+        sort,
+        limit,
+        offset,
+        fields,
+        holder,
+    }: ListArgs,
 ) -> CmdOutcome {
     // Bare `tasqx` (and `tasqx list` with no filter) => the working set.
     // Otherwise `from_argv`, never `join(" ")`: the shell's argument boundaries
@@ -1447,16 +1472,28 @@ pub(crate) fn report_params(
     Ok(params)
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What `tasqx report` was given, for the terminal report.
+#[derive(Default)]
+pub(crate) struct ReportArgs {
+    pub(crate) args: Vec<String>,
+    pub(crate) all: bool,
+    pub(crate) since: Option<String>,
+    pub(crate) until: Option<String>,
+    pub(crate) metrics: Option<Vec<String>>,
+    pub(crate) outcomes: bool,
+}
+
 pub(crate) fn run_report(
     be: &mut Backend,
     ctx: &Ctx,
-    args: Vec<String>,
-    all: bool,
-    since: Option<String>,
-    until: Option<String>,
-    metrics: Option<Vec<String>>,
-    outcomes: bool,
+    ReportArgs {
+        args,
+        all,
+        since,
+        until,
+        metrics,
+        outcomes,
+    }: ReportArgs,
 ) -> CmdOutcome {
     let mut params = report_params(&args, all, since, until, now_ts())?;
     let group_by = params["group_by"]
