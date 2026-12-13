@@ -2821,7 +2821,7 @@ fn cases() -> Vec<Case> {
             "note.list",
             "every status, searched and filtered to links",
             |e| {
-                e.note_add(&json!({ "body": "see https://example.com" }))
+                dispatch(e, "note.add", &json!({ "body": "see https://example.com" }))
                     .expect("note");
                 // A cap shorter than the body, so D148's pair is observed.
                 json!({ "status": "all", "links": true, "query": "example", "limit": 10, "offset": 0, "max_body_bytes": 3 })
@@ -2832,7 +2832,7 @@ fn cases() -> Vec<Case> {
             "note.get",
             "one note by short id",
             |e| {
-                e.note_add(&json!({ "body": "find me" })).expect("note");
+                dispatch(e, "note.add", &json!({ "body": "find me" })).expect("note");
                 json!({ "id": 1, "max_body_bytes": 3 })
             },
             R_NOTE_READ,
@@ -2841,7 +2841,7 @@ fn cases() -> Vec<Case> {
             "note.update",
             "a note archived and corrected at its rev",
             |e| {
-                e.note_add(&json!({ "body": "draft" })).expect("note");
+                dispatch(e, "note.add", &json!({ "body": "draft" })).expect("note");
                 json!({ "id": 1, "body": "better", "status": "archived", "expected_rev": 0 })
             },
             R_NOTE,
@@ -2850,7 +2850,7 @@ fn cases() -> Vec<Case> {
             "note.remove",
             "a note, by short id",
             |e| {
-                e.note_add(&json!({ "body": "gone soon" })).expect("note");
+                dispatch(e, "note.add", &json!({ "body": "gone soon" })).expect("note");
                 json!({ "id": 1 })
             },
             R_NOTE_REMOVE,
@@ -2859,8 +2859,7 @@ fn cases() -> Vec<Case> {
             "note.promote",
             "a note filed as a task",
             |e| {
-                e.note_add(&json!({ "body": "ship it\nwith detail" }))
-                    .expect("note");
+                dispatch(e, "note.add", &json!({ "body": "ship it\nwith detail" })).expect("note");
                 json!({ "id": 1, "to": "task", "expected_rev": 0 })
             },
             R_NOTE_PROMOTE,
@@ -2869,7 +2868,7 @@ fn cases() -> Vec<Case> {
             "note.promote",
             "a note filed as a memory doc under a given title",
             |e| {
-                e.note_add(&json!({ "body": "a lesson" })).expect("note");
+                dispatch(e, "note.add", &json!({ "body": "a lesson" })).expect("note");
                 json!({ "id": 1, "to": "memory", "title": "Lesson" })
             },
             R_NOTE_PROMOTE,
@@ -3143,7 +3142,7 @@ fn cases() -> Vec<Case> {
                 // whose anonymous clock #1 runs on.
                 e.task_claim(&json!({ "ref": 1 })).expect("claim");
                 // D241: a note, so the `notes` row shape is checked.
-                e.note_add(&json!({ "body": "an idea" })).expect("note");
+                dispatch(e, "note.add", &json!({ "body": "an idea" })).expect("note");
                 json!({})
             },
             R_STORE_EXPORT,

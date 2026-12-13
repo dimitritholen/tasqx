@@ -5500,8 +5500,7 @@ fn add_task_refuses_a_blank_check() {
 fn list_notes_is_paged_by_default() {
     let engine = engine();
     for i in 0..25 {
-        engine
-            .note_add(&json!({ "body": format!("note {i}") }))
+        tasqx_core::dispatch(&engine, "note.add", &json!({ "body": format!("note {i}") }))
             .expect("seed a note");
     }
     let server = McpServer::new(&engine, Scope::Write);

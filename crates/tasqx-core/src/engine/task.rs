@@ -570,22 +570,31 @@ pub(super) struct OpenBlocker {
 /// cannot recover from what arrived, and the renderer needs it to name the
 /// exact call that reads the note whole.
 pub(super) fn put_body(row: &mut Map<String, Value>, body: String, cap: Option<u64>) {
+    let (body, cut_from) = cut_body(body, cap);
+    row.insert("body".to_string(), json!(body));
+    if let Some(original) = cut_from {
+        row.insert("body_bytes".to_string(), json!(original));
+        row.insert("body_truncated".to_string(), json!(true));
+    }
+}
+
+/// D148's cut: `body` whole and `None` when it fits `cap`, else its longest
+/// char-boundary prefix within `cap` bytes and the whole body's length.
+pub(super) fn cut_body(mut body: String, cap: Option<u64>) -> (String, Option<usize>) {
     let original = body.len();
     let cap = match cap {
         Some(c) => usize::try_from(c).unwrap_or(usize::MAX),
         None => usize::MAX,
     };
     if original <= cap {
-        row.insert("body".to_string(), json!(body));
-        return;
+        return (body, None);
     }
     let mut end = cap;
     while end > 0 && !body.is_char_boundary(end) {
         end -= 1;
     }
-    row.insert("body".to_string(), json!(&body[..end]));
-    row.insert("body_bytes".to_string(), json!(original));
-    row.insert("body_truncated".to_string(), json!(true));
+    body.truncate(end);
+    (body, Some(original))
 }
 
 /// #621 (D169): this door stores a title verbatim and parses none of the CLI's

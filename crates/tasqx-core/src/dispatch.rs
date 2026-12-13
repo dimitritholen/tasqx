@@ -7,7 +7,10 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::engine::Engine;
+use crate::engine::{
+    note_add_params, note_get_params, note_list_params, note_promote_params, note_remove_params,
+    note_update_params, Engine,
+};
 use crate::error::{ApiError, ErrorBody};
 use crate::types::ApiRequest;
 
@@ -592,12 +595,12 @@ pub fn dispatch(engine: &Engine, method: &str, params: &Value) -> Result<Value, 
         "memory.refresh" => engine.memory_refresh(params),
         "memory.list" => engine.memory_list(params),
         "memory.update" => engine.memory_update(params),
-        "note.add" => engine.note_add(params),
-        "note.list" => engine.note_list(params),
-        "note.get" => engine.note_get(params),
-        "note.update" => engine.note_update(params),
-        "note.remove" => engine.note_remove(params),
-        "note.promote" => engine.note_promote(params),
+        "note.add" => reply(engine.note_add(note_add_params(params)?)),
+        "note.list" => reply(engine.note_list(note_list_params(params)?)),
+        "note.get" => reply(engine.note_get(note_get_params(params)?)),
+        "note.update" => reply(engine.note_update(note_update_params(params)?)),
+        "note.remove" => reply(engine.note_remove(note_remove_params(params)?)),
+        "note.promote" => reply(engine.note_promote(note_promote_params(params)?)),
         "report.summary" => engine.report_summary(params),
         "report.outcomes" => engine.report_outcomes(params),
         "store.export" => engine.store_export(params),
@@ -612,6 +615,11 @@ pub fn dispatch(engine: &Engine, method: &str, params: &Value) -> Result<Value, 
             "unknown method: {other} — call core.capabilities for the method list"
         ))),
     }
+}
+
+/// A typed handler's answer as the JSON the wire carries.
+fn reply<T: serde::Serialize>(result: Result<T, ApiError>) -> Result<Value, ApiError> {
+    Ok(serde_json::to_value(result?)?)
 }
 
 /// The MVP method surface, for `core.capabilities` feature-detection.
@@ -853,7 +861,9 @@ mod tests {
     }
 
     /// The method → handler-fn map, read off the `dispatch` match itself so no
-    /// step of this guard is hand-written.
+    /// step of this guard is hand-written. The fn is the one handed `params`:
+    /// a typed method's `*_params` decoder (D266), or the handler itself while
+    /// it still takes `&Value`; `engine.X()` with no params names `X`.
     fn method_to_handler() -> BTreeMap<String, String> {
         let mut out = BTreeMap::new();
         for line in include_str!("dispatch.rs").lines() {
@@ -868,13 +878,21 @@ mod tests {
             else {
                 continue;
             };
-            let Some(i) = rhs.find("engine.") else {
+            let name: String = if let Some(i) = rhs.find("(params)") {
+                let before: String = rhs[..i]
+                    .chars()
+                    .rev()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                before.chars().rev().collect()
+            } else if let Some(i) = rhs.find("engine.") {
+                rhs[i + "engine.".len()..]
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect()
+            } else {
                 continue;
             };
-            let name: String = rhs[i + "engine.".len()..]
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '_')
-                .collect();
             out.insert(method.to_string(), name);
         }
         out

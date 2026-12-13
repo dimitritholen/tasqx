@@ -6,6 +6,8 @@
 //! memory doc, so `memory.search` never hands an agent a throwaway line as
 //! knowledge. `note.promote` is the one door from here into either of those.
 
+use serde::Serialize;
+
 use super::memory::{insert_new_doc, NewDoc};
 use super::*;
 use crate::storage::alloc_note_short_id;
@@ -36,50 +38,350 @@ fn note_has_links(body: &str) -> bool {
     body.contains("http://") || body.contains("https://")
 }
 
-/// One note row as every method answers it.
-fn note_row(r: &rusqlite::Row) -> rusqlite::Result<Value> {
-    let body: String = r.get(2)?;
-    Ok(json!({
-        "id": r.get::<_, String>(0)?,
-        "short_id": r.get::<_, i64>(1)?,
-        "has_links": note_has_links(&body),
-        "body": body,
-        "project": r.get::<_, Option<String>>(3)?,
-        "status": r.get::<_, String>(4)?,
-        "promoted_to": r.get::<_, Option<String>>(5)?,
-        "created": r.get::<_, String>(6)?,
-        "modified": r.get::<_, String>(7)?,
-        "_rev": r.get::<_, i64>(8)?,
-        "promoted_task_short_id": r.get::<_, Option<i64>>(9)?,
-    }))
+/// One note as every `note.*` method answers it.
+#[derive(Debug, Serialize)]
+pub struct Note {
+    /// The note's uuid.
+    pub id: String,
+    /// The note's own short id, counted apart from tasks.
+    pub short_id: i64,
+    /// Whether the whole body holds an `http://` or `https://` link.
+    pub has_links: bool,
+    /// The body, or its first `max_body_bytes` when cut (D148).
+    pub body: String,
+    /// The whole body's length in bytes; present only when `body` was cut.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body_bytes: Option<usize>,
+    /// `true`, present only when `body` was cut.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub body_truncated: bool,
+    /// The project the note is filed under, if any.
+    pub project: Option<String>,
+    /// `open` or `archived`.
+    pub status: String,
+    /// `task:<uuid>` or `memory:<uuid>` once promoted.
+    pub promoted_to: Option<String>,
+    /// When the note was taken.
+    pub created: String,
+    /// When the note last changed.
+    pub modified: String,
+    /// The note's revision, for `expected_rev`.
+    #[serde(rename = "_rev")]
+    pub rev: i64,
+    /// The short id of the task `promoted_to` names, read in this store.
+    pub promoted_task_short_id: Option<i64>,
 }
 
-/// D148's cut on a read's body (D241 addendum): a prefix marked with
-/// `body_truncated` and the real `body_bytes`, or the body whole on `None`.
-fn capped(mut note: Value, cap: Option<u64>) -> Value {
-    if let Some(obj) = note.as_object_mut() {
-        if let Some(Value::String(body)) = obj.remove("body") {
-            super::task::put_body(obj, body, cap);
-        }
+impl Note {
+    /// One `SELECT {NOTE_COLS}` row.
+    fn from_row(r: &rusqlite::Row) -> rusqlite::Result<Note> {
+        let body: String = r.get(2)?;
+        Ok(Note {
+            id: r.get(0)?,
+            short_id: r.get(1)?,
+            has_links: note_has_links(&body),
+            body,
+            body_bytes: None,
+            body_truncated: false,
+            project: r.get(3)?,
+            status: r.get(4)?,
+            promoted_to: r.get(5)?,
+            created: r.get(6)?,
+            modified: r.get(7)?,
+            rev: r.get(8)?,
+            promoted_task_short_id: r.get(9)?,
+        })
     }
-    note
+
+    /// D148's cut on a read's body (D241 addendum), or the note whole on `None`.
+    fn capped(mut self, cap: Option<u64>) -> Note {
+        let (body, cut_from) = super::task::cut_body(self.body, cap);
+        self.body = body;
+        self.body_bytes = cut_from;
+        self.body_truncated = cut_from.is_some();
+        self
+    }
+}
+
+/// `note.list`'s answer: a D70 page.
+#[derive(Debug, Serialize)]
+pub struct NotePage {
+    /// How many notes this page holds.
+    pub count: usize,
+    /// How many notes match, across every page.
+    pub total: i64,
+    /// The `offset` of the next page; `null` on the last.
+    pub next_offset: Option<i64>,
+    /// The page, newest first.
+    pub notes: Vec<Note>,
+}
+
+/// `note.remove`'s answer.
+#[derive(Debug, Serialize)]
+pub struct NoteRemoved {
+    /// The removed note's uuid.
+    pub id: String,
+    /// The short id it held.
+    pub short_id: i64,
+    /// Always `true`.
+    pub removed: bool,
+}
+
+/// `note.promote`'s answer: the archived note, and the task or the doc it
+/// became.
+#[derive(Debug, Serialize)]
+pub struct NotePromoted {
+    /// The task, when promoted `to: task`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<PromotedTask>,
+    /// The memory doc, when promoted `to: memory`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doc: Option<PromotedDoc>,
+    /// The note, now archived and naming where it went.
+    pub note: Note,
+}
+
+/// Who the promoted task is; `task.get` reads the rest.
+#[derive(Debug, Serialize)]
+pub struct PromotedTask {
+    /// The task's uuid.
+    pub id: String,
+    /// The task's short id.
+    pub short_id: i64,
+    /// The task's title.
+    pub title: String,
+    /// The task's status.
+    pub status: String,
+    /// The task's project, if any.
+    pub project: Option<String>,
+}
+
+/// The memory doc a note was promoted to.
+#[derive(Debug, Serialize)]
+pub struct PromotedDoc {
+    /// The doc's uuid.
+    pub id: String,
+    /// The doc's title.
+    pub title: String,
+    /// The doc's project, if any.
+    pub project: Option<String>,
+    /// Always `false`: a promoted note is not a standing doc.
+    pub standing: bool,
+    /// When the doc was written.
+    pub created: String,
+}
+
+/// `note.add`'s params.
+#[derive(Debug)]
+pub struct NoteAdd {
+    /// The note's text.
+    pub body: String,
+    /// A live project to file it under.
+    pub project: Option<String>,
+}
+
+/// `note.list`'s params, validated.
+#[derive(Debug)]
+pub struct NoteList {
+    /// D148's per-body cut in bytes; `None` is whole.
+    pub max_body_bytes: Option<u64>,
+    /// One of [`NOTE_LIST_STATUSES`].
+    pub status: String,
+    /// Only bodies holding a web link.
+    pub links: bool,
+    /// A case-insensitive substring of the body.
+    pub query: Option<String>,
+    /// Only notes filed under this project.
+    pub project: Option<String>,
+    /// Rows to skip.
+    pub offset: i64,
+    /// Rows to return; `None` is every row.
+    pub limit: Option<i64>,
+}
+
+/// `note.get`'s params.
+#[derive(Debug)]
+pub struct NoteGet {
+    /// D148's per-body cut in bytes; `None` is whole.
+    pub max_body_bytes: Option<u64>,
+    /// The note's uuid or short id, as the caller sent it: a lookup error
+    /// quotes it back verbatim.
+    pub id: Value,
+}
+
+/// `note.update`'s params, validated: at least one of the three is set.
+#[derive(Debug)]
+pub struct NoteUpdate {
+    /// The note's uuid or short id, as sent.
+    pub id: Value,
+    /// A new, non-blank body.
+    pub body: Option<String>,
+    /// A live project to move it to.
+    pub project: Option<String>,
+    /// One of [`NOTE_STATUSES`].
+    pub status: Option<String>,
+    /// The rev the caller last read.
+    pub expected_rev: Option<i64>,
+}
+
+/// `note.remove`'s params.
+#[derive(Debug)]
+pub struct NoteRemove {
+    /// The note's uuid or short id, as sent.
+    pub id: Value,
+}
+
+/// What `note.promote` turns a note into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromoteTo {
+    /// A task, through `task.add`'s write.
+    Task,
+    /// A memory doc, through `memory.add`'s write.
+    Memory,
+}
+
+/// `note.promote`'s params.
+#[derive(Debug)]
+pub struct NotePromote {
+    /// The note's uuid or short id, as sent.
+    pub id: Value,
+    /// A task or a memory doc.
+    pub to: PromoteTo,
+    /// The title to give it; derived from the body when `None`.
+    pub title: Option<String>,
+    /// The rev the caller last read.
+    pub expected_rev: Option<i64>,
 }
 
 /// The `id` param: a note's uuid or its short id, as a number or a string.
-fn note_ref(p: &Value) -> Result<&Value, ApiError> {
+fn note_ref(p: &Value) -> Result<Value, ApiError> {
     p.get("id")
         .filter(|v| !v.is_null())
+        .cloned()
         .ok_or_else(|| ApiError::bad_request("missing required field: id"))
+}
+
+/// Decode `note.add`'s params.
+pub(crate) fn note_add_params(p: &Value) -> Result<NoteAdd, ApiError> {
+    Ok(NoteAdd {
+        body: req_str(p, "body")?,
+        project: opt_str_nonempty(p, "project")?,
+    })
+}
+
+/// Decode `note.list`'s params.
+pub(crate) fn note_list_params(p: &Value) -> Result<NoteList, ApiError> {
+    let max_body_bytes = opt_u64(p, "max_body_bytes")?;
+    let status = opt_str(p, "status")?.unwrap_or_else(|| NOTE_LIST_STATUSES[0].to_string());
+    if !NOTE_LIST_STATUSES.contains(&status.as_str()) {
+        return Err(ApiError::bad_request(format!(
+            "unknown note status `{status}` — accepted: {}",
+            NOTE_LIST_STATUSES.join(", ")
+        )));
+    }
+    let links = opt_bool(p, "links")?.unwrap_or(false);
+    let query = opt_str_nonempty(p, "query")?;
+    let project = opt_str_nonempty(p, "project")?;
+    let offset = i64::try_from(opt_u64(p, "offset")?.unwrap_or(0))
+        .map_err(|_| ApiError::bad_request(format!("`offset` must be at most {}", i64::MAX)))?;
+    let limit = opt_u64(p, "limit")?
+        .map(i64::try_from)
+        .transpose()
+        .map_err(|_| ApiError::bad_request(format!("`limit` must be at most {}", i64::MAX)))?;
+    Ok(NoteList {
+        max_body_bytes,
+        status,
+        links,
+        query,
+        project,
+        offset,
+        limit,
+    })
+}
+
+/// Decode `note.get`'s params.
+pub(crate) fn note_get_params(p: &Value) -> Result<NoteGet, ApiError> {
+    let max_body_bytes = opt_u64(p, "max_body_bytes")?;
+    Ok(NoteGet {
+        max_body_bytes,
+        id: note_ref(p)?,
+    })
+}
+
+/// Decode `note.update`'s params.
+pub(crate) fn note_update_params(p: &Value) -> Result<NoteUpdate, ApiError> {
+    let id = note_ref(p)?;
+    let body = opt_str_nonempty(p, "body")?;
+    if body.as_deref().is_some_and(|b| b.trim().is_empty()) {
+        return Err(ApiError::bad_request("a note's `body` cannot be blank"));
+    }
+    let project = opt_str_nonempty(p, "project")?;
+    let status = opt_str_nonempty(p, "status")?;
+    if let Some(s) = &status {
+        if !NOTE_STATUSES.contains(&s.as_str()) {
+            return Err(ApiError::bad_request(format!(
+                "unknown note status `{s}` — accepted: {}",
+                NOTE_STATUSES.join(", ")
+            )));
+        }
+    }
+    if body.is_none() && project.is_none() && status.is_none() {
+        return Err(ApiError::bad_request(
+            "note.update requires at least one of `body`, `project`, `status`",
+        ));
+    }
+    Ok(NoteUpdate {
+        id,
+        body,
+        project,
+        status,
+        expected_rev: opt_i64(p, "expected_rev")?,
+    })
+}
+
+/// Decode `note.remove`'s params.
+pub(crate) fn note_remove_params(p: &Value) -> Result<NoteRemove, ApiError> {
+    Ok(NoteRemove { id: note_ref(p)? })
+}
+
+/// Decode `note.promote`'s params.
+pub(crate) fn note_promote_params(p: &Value) -> Result<NotePromote, ApiError> {
+    let id = note_ref(p)?;
+    let to = match req_str(p, "to")?.as_str() {
+        "task" => PromoteTo::Task,
+        "memory" => PromoteTo::Memory,
+        other => {
+            return Err(ApiError::bad_request(format!(
+                "note.promote cannot make a `{other}` — accepted: {}",
+                NOTE_PROMOTE_TARGETS.join(", ")
+            )))
+        }
+    };
+    Ok(NotePromote {
+        id,
+        to,
+        title: opt_str_nonempty(p, "title")?,
+        expected_rev: opt_i64(p, "expected_rev")?,
+    })
+}
+
+/// The note whose uuid is `id`, read through `conn`.
+fn note_by_id(conn: &Connection, id: &str) -> Result<Note, ApiError> {
+    Ok(conn.query_row(
+        &format!("SELECT {NOTE_COLS} FROM notes WHERE id = ?1"),
+        params![id],
+        Note::from_row,
+    )?)
 }
 
 /// The note `r` names, read through `conn` — a mutation passes its own
 /// transaction, so the check and the write see one snapshot.
-fn note_lookup(conn: &Connection, r: &Value) -> Result<Value, ApiError> {
+fn note_lookup(conn: &Connection, r: &Value) -> Result<Note, ApiError> {
     let by_short = |n: i64| {
         conn.query_row(
             &format!("SELECT {NOTE_COLS} FROM notes WHERE short_id = ?1"),
             params![n],
-            note_row,
+            Note::from_row,
         )
         .optional()
     };
@@ -94,7 +396,7 @@ fn note_lookup(conn: &Connection, r: &Value) -> Result<Value, ApiError> {
                 .query_row(
                     &format!("SELECT {NOTE_COLS} FROM notes WHERE id = ?1"),
                     params![s],
-                    note_row,
+                    Note::from_row,
                 )
                 .optional()?,
             Err(_) => {
@@ -133,30 +435,29 @@ fn note_title(body: &str) -> String {
 }
 
 /// A `conflict` when `expected_rev` names a revision the note is not at.
-fn note_rev_guard(note: &Value, expected: Option<i64>) -> Result<(), ApiError> {
-    let current = note["_rev"].as_i64().unwrap_or_default();
+fn note_rev_guard(note: &Note, expected: Option<i64>) -> Result<(), ApiError> {
+    let current = note.rev;
     match expected {
         Some(exp) if exp != current => Err(ApiError::new(
             crate::ErrorCode::Conflict,
             format!(
                 "expected_rev {exp} but note #{} is at rev {current}: re-read it and retry \
                  with expected_rev {current}",
-                note["short_id"]
+                note.short_id
             ),
-            Some(json!({ "expected": exp, "current": current, "id": note["id"] })),
+            Some(json!({ "expected": exp, "current": current, "id": note.id })),
         )),
         _ => Ok(()),
     }
 }
 
 impl Engine {
-    /// `note.add` — capture one note. Params: `body` (required), `project`
-    /// (optional; a live project, checked like `task.add`'s).
-    pub fn note_add(&self, p: &Value) -> Result<Value, ApiError> {
-        let body = req_str(p, "body")?;
-        let project = opt_str_nonempty(p, "project")?;
+    /// `note.add` — capture one note, filed under a live project when one is
+    /// named (checked like `task.add`'s). The event names the note, never
+    /// its body, the way `memory.add`'s names a title.
+    pub fn note_add(&self, req: NoteAdd) -> Result<Note, ApiError> {
         let tx = self.begin_mutation()?;
-        if let Some(name) = &project {
+        if let Some(name) = &req.project {
             require_live_project(&tx, name)?;
         }
         let id = crate::clock::uuid_v7().to_string();
@@ -165,66 +466,39 @@ impl Engine {
         tx.execute(
             "INSERT INTO notes (id, short_id, body, project, status, created, modified, rev) \
              VALUES (?1, ?2, ?3, ?4, 'open', ?5, ?5, 0)",
-            params![id, short_id, body, project, ts],
+            params![id, short_id, req.body, req.project, ts],
         )?;
-        // No body in the event: the log says a note was taken, not what it
-        // said, the way `memory.add`'s names a title and not a body.
         insert_event(
             &tx,
             Entity::Note,
             &id,
             "note.add",
-            &json!({ "short_id": short_id, "project": project }),
+            &json!({ "short_id": short_id, "project": req.project }),
         )?;
-        let note = note_lookup(&tx, &json!(id))?;
+        let note = note_by_id(&tx, &id)?;
         tx.commit()?;
         Ok(note)
     }
 
-    /// `note.list` — a D70 page of notes, newest first. Params: `status`
-    /// (`open` default, `archived`, `all`), `links` (only bodies holding an
-    /// `http://` or `https://` link), `query` (a case-insensitive substring
-    /// of the body, never a ranked search), `project`, `limit`, `offset`,
-    /// `max_body_bytes` (D148's per-body cut; absent means whole).
-    pub fn note_list(&self, p: &Value) -> Result<Value, ApiError> {
-        let max_body = opt_u64(p, "max_body_bytes")?;
-        let status = opt_str(p, "status")?.unwrap_or_else(|| NOTE_LIST_STATUSES[0].to_string());
-        if !NOTE_LIST_STATUSES.contains(&status.as_str()) {
-            return Err(ApiError::bad_request(format!(
-                "unknown note status `{status}` — accepted: {}",
-                NOTE_LIST_STATUSES.join(", ")
-            )));
-        }
-        let links = opt_bool(p, "links")?.unwrap_or(false);
-        let query = opt_str_nonempty(p, "query")?;
-        let project = opt_str_nonempty(p, "project")?;
-        let offset = opt_u64(p, "offset")?.unwrap_or(0);
-        let offset_i64 = i64::try_from(offset)
-            .map_err(|_| ApiError::bad_request(format!("`offset` must be at most {}", i64::MAX)))?;
-        let limit_i64 = match opt_u64(p, "limit")? {
-            Some(n) => Some(i64::try_from(n).map_err(|_| {
-                ApiError::bad_request(format!("`limit` must be at most {}", i64::MAX))
-            })?),
-            None => None,
-        };
-
+    /// `note.list` — a D70 page of notes, newest first: by `status`, only
+    /// bodies with a link, a case-insensitive substring of the body (matched
+    /// with `instr`, so `%` and `_` are characters, and SQLite's `lower()`
+    /// folds ASCII only), a project, and D148's per-body cut.
+    pub fn note_list(&self, req: NoteList) -> Result<NotePage, ApiError> {
         let mut conds: Vec<&str> = Vec::new();
         let mut named: Vec<(&str, &dyn rusqlite::ToSql)> = Vec::new();
-        if status != "all" {
+        if req.status != "all" {
             conds.push("status = :status");
-            named.push((":status", &status));
+            named.push((":status", &req.status));
         }
-        if links {
+        if req.links {
             conds.push("(instr(body, 'http://') > 0 OR instr(body, 'https://') > 0)");
         }
-        // `instr`, not LIKE, so a `%` or `_` in the query is a character.
-        // shortcut: SQLite's lower() folds ASCII only, so a non-ASCII letter
-        // matches its own case alone; fold in Rust if anyone needs more.
-        if let Some(q) = &query {
+        if let Some(q) = &req.query {
             conds.push("instr(lower(body), lower(:query)) > 0");
             named.push((":query", q));
         }
-        if let Some(proj) = &project {
+        if let Some(proj) = &req.project {
             conds.push("project = :project");
             named.push((":project", proj));
         }
@@ -238,125 +512,97 @@ impl Engine {
             named.as_slice(),
             |r| r.get(0),
         )?;
-        // `LIMIT -1` is SQLite's unlimited, `memory.list`'s same spelling.
-        let limit_bound = limit_i64.unwrap_or(-1);
+        let limit_bound = req.limit.unwrap_or(-1);
         let mut row_params = named.clone();
         row_params.push((":limit", &limit_bound));
-        row_params.push((":offset", &offset_i64));
+        row_params.push((":offset", &req.offset));
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {NOTE_COLS} FROM notes {where_clause} \
              ORDER BY short_id DESC LIMIT :limit OFFSET :offset"
         ))?;
-        let notes: Vec<Value> = stmt
+        let notes: Vec<Note> = stmt
             .query_map(row_params.as_slice(), |r| {
-                note_row(r).map(|n| capped(n, max_body))
+                Note::from_row(r).map(|n| n.capped(req.max_body_bytes))
             })?
             .collect::<Result<_, _>>()?;
-        let reached = offset + notes.len() as u64;
-        let next_offset = if limit_i64 == Some(0) || (reached as i64) >= total {
-            Value::Null
-        } else {
-            json!(reached)
-        };
-        Ok(json!({
-            "count": notes.len(),
-            "total": total,
-            "next_offset": next_offset,
-            "notes": notes,
-        }))
+        let reached = req.offset + notes.len() as i64;
+        let next_offset = (req.limit != Some(0) && reached < total).then_some(reached);
+        Ok(NotePage {
+            count: notes.len(),
+            total,
+            next_offset,
+            notes,
+        })
     }
 
-    /// `note.get` — one note, by uuid or short id; `max_body_bytes` as on
-    /// `note.list`.
-    pub fn note_get(&self, p: &Value) -> Result<Value, ApiError> {
-        let max_body = opt_u64(p, "max_body_bytes")?;
-        Ok(capped(note_lookup(&self.conn, note_ref(p)?)?, max_body))
+    /// `note.get` — one note, by uuid or short id, cut as on `note.list`.
+    pub fn note_get(&self, req: NoteGet) -> Result<Note, ApiError> {
+        Ok(note_lookup(&self.conn, &req.id)?.capped(req.max_body_bytes))
     }
 
     /// `note.update` — change a note's `body`, `project` or `status`
     /// (`archived` archives, `open` brings it back), guarded by
-    /// `expected_rev` when given.
-    pub fn note_update(&self, p: &Value) -> Result<Value, ApiError> {
-        let r = note_ref(p)?;
-        let body = opt_str_nonempty(p, "body")?;
-        if body.as_deref().is_some_and(|b| b.trim().is_empty()) {
-            return Err(ApiError::bad_request("a note's `body` cannot be blank"));
-        }
-        let project = opt_str_nonempty(p, "project")?;
-        let status = opt_str_nonempty(p, "status")?;
-        if let Some(s) = &status {
-            if !NOTE_STATUSES.contains(&s.as_str()) {
-                return Err(ApiError::bad_request(format!(
-                    "unknown note status `{s}` — accepted: {}",
-                    NOTE_STATUSES.join(", ")
-                )));
-            }
-        }
-        if body.is_none() && project.is_none() && status.is_none() {
-            return Err(ApiError::bad_request(
-                "note.update requires at least one of `body`, `project`, `status`",
-            ));
-        }
-        let expected_rev = opt_i64(p, "expected_rev")?;
+    /// `expected_rev` when given. Promotion is terminal (D241): a promoted
+    /// note stays archived as the record of what it became.
+    pub fn note_update(&self, req: NoteUpdate) -> Result<Note, ApiError> {
         let tx = self.begin_mutation()?;
-        let note = note_lookup(&tx, r)?;
-        note_rev_guard(&note, expected_rev)?;
-        if let Some(name) = &project {
+        let note = note_lookup(&tx, &req.id)?;
+        note_rev_guard(&note, req.expected_rev)?;
+        if let Some(name) = &req.project {
             require_live_project(&tx, name)?;
         }
-        // Promotion is terminal (D241): a promoted note stays archived as the
-        // record of what it became, so it can never read open but promoted.
-        if let (Some("open"), Some(target)) = (status.as_deref(), note["promoted_to"].as_str()) {
+        if let (Some("open"), Some(target)) = (req.status.as_deref(), &note.promoted_to) {
             return Err(ApiError::conflict(format!(
                 "note #{} was promoted to {target}: promotion is final and the note stays \
                  archived as its record. If that task or doc is unwanted, cancel or remove it, \
                  and add a new note to capture the idea again",
-                note["short_id"]
+                note.short_id
             )));
         }
-        let id = note["id"].as_str().unwrap_or_default().to_string();
-        let rev = note["_rev"].as_i64().unwrap_or_default() + 1;
-        let new_project = project.or_else(|| note["project"].as_str().map(str::to_string));
-        let new_status = status.unwrap_or_else(|| note["status"].as_str().unwrap_or("open").into());
+        let rev = note.rev + 1;
+        let new_project = req.project.or(note.project);
+        let new_status = req.status.unwrap_or(note.status);
         tx.execute(
             "UPDATE notes SET body = COALESCE(?1, body), project = ?2, status = ?3, rev = ?4, \
              modified = ?5 WHERE id = ?6",
-            params![body, new_project, new_status, rev, now(), id],
+            params![req.body, new_project, new_status, rev, now(), note.id],
         )?;
         insert_event(
             &tx,
             Entity::Note,
-            &id,
+            &note.id,
             "note.update",
             &json!({
-                "short_id": note["short_id"],
+                "short_id": note.short_id,
                 "project": new_project,
                 "status": new_status,
                 "rev": rev,
             }),
         )?;
-        let out = note_lookup(&tx, &json!(id))?;
+        let out = note_by_id(&tx, &note.id)?;
         tx.commit()?;
         Ok(out)
     }
 
     /// `note.remove` — delete a note for good. Outside `undo`: the event
     /// records that it went, not what it said.
-    pub fn note_remove(&self, p: &Value) -> Result<Value, ApiError> {
-        let r = note_ref(p)?;
+    pub fn note_remove(&self, req: NoteRemove) -> Result<NoteRemoved, ApiError> {
         let tx = self.begin_mutation()?;
-        let note = note_lookup(&tx, r)?;
-        let id = note["id"].as_str().unwrap_or_default().to_string();
-        tx.execute("DELETE FROM notes WHERE id = ?1", params![id])?;
+        let note = note_lookup(&tx, &req.id)?;
+        tx.execute("DELETE FROM notes WHERE id = ?1", params![note.id])?;
         insert_event(
             &tx,
             Entity::Note,
-            &id,
+            &note.id,
             "note.remove",
-            &json!({ "id": id, "short_id": note["short_id"], "project": note["project"] }),
+            &json!({ "id": note.id, "short_id": note.short_id, "project": note.project }),
         )?;
         tx.commit()?;
-        Ok(json!({ "id": id, "short_id": note["short_id"], "removed": true }))
+        Ok(NoteRemoved {
+            id: note.id,
+            short_id: note.short_id,
+            removed: true,
+        })
     }
 
     /// `note.promote` — file a note as a task or a memory doc, and archive it
@@ -364,104 +610,93 @@ impl Engine {
     /// `task.add`'s own write, so its refusals are the same) or the doc
     /// (through `memory.add`'s), the full body as the task's first
     /// annotation when the title does not already say all of it, and the
-    /// note's `promoted_to`. A refusal anywhere leaves all three untouched.
-    pub fn note_promote(&self, p: &Value) -> Result<Value, ApiError> {
-        let r = note_ref(p)?;
-        let to = req_str(p, "to")?;
-        if !NOTE_PROMOTE_TARGETS.contains(&to.as_str()) {
-            return Err(ApiError::bad_request(format!(
-                "note.promote cannot make a `{to}` — accepted: {}",
-                NOTE_PROMOTE_TARGETS.join(", ")
-            )));
-        }
-        let title = opt_str_nonempty(p, "title")?;
-        let expected_rev = opt_i64(p, "expected_rev")?;
+    /// note's `promoted_to`, which names the task by uuid because a merge can
+    /// renumber it but never re-id it. A refusal anywhere leaves all three
+    /// untouched.
+    pub fn note_promote(&self, req: NotePromote) -> Result<NotePromoted, ApiError> {
         let tx = self.begin_mutation()?;
-        let note = note_lookup(&tx, r)?;
-        note_rev_guard(&note, expected_rev)?;
-        if let Some(already) = note["promoted_to"].as_str() {
+        let note = note_lookup(&tx, &req.id)?;
+        note_rev_guard(&note, req.expected_rev)?;
+        if let Some(already) = &note.promoted_to {
             return Err(ApiError::new(
                 crate::ErrorCode::Conflict,
-                format!(
-                    "note #{} was already promoted to {already}",
-                    note["short_id"]
-                ),
-                Some(json!({ "id": note["id"], "promoted_to": already })),
+                format!("note #{} was already promoted to {already}", note.short_id),
+                Some(json!({ "id": note.id, "promoted_to": already })),
             ));
         }
-        let id = note["id"].as_str().unwrap_or_default().to_string();
-        let body = note["body"].as_str().unwrap_or_default().to_string();
-        let project = note["project"].as_str().map(str::to_string);
-        let title = title.unwrap_or_else(|| note_title(&body));
+        let title = req.title.unwrap_or_else(|| note_title(&note.body));
         let ts = now();
-        let mut out = json!({});
-        let promoted_to = if to == "task" {
-            let mut add = json!({ "title": title });
-            if let Some(proj) = &project {
-                add["project"] = json!(proj);
+        let (mut task, mut doc) = (None, None);
+        let promoted_to = match req.to {
+            PromoteTo::Task => {
+                let mut add = json!({ "title": title });
+                if let Some(proj) = &note.project {
+                    add["project"] = json!(proj);
+                }
+                let added = self.task_add_within(&add, Some(&tx))?;
+                let short = added["short_id"].as_i64().unwrap_or_default();
+                if note.body.trim() != title {
+                    let held = self.task_by_short_on(&tx, short)?;
+                    let aid = crate::clock::uuid_v7().to_string();
+                    write_note(&tx, &held, &aid, &note.body, &ts)?;
+                }
+                let made = PromotedTask {
+                    id: added["id"].as_str().unwrap_or_default().to_string(),
+                    short_id: short,
+                    title: added["title"].as_str().unwrap_or_default().to_string(),
+                    status: added["status"].as_str().unwrap_or_default().to_string(),
+                    project: added["project"].as_str().map(str::to_string),
+                };
+                let target = format!("task:{}", made.id);
+                task = Some(made);
+                target
             }
-            let task = self.task_add_within(&add, Some(&tx))?;
-            let short = task["short_id"].as_i64().unwrap_or_default();
-            if body.trim() != title {
-                let held = self.task_by_short_on(&tx, short)?;
-                let aid = crate::clock::uuid_v7().to_string();
-                write_note(&tx, &held, &aid, &body, &ts)?;
-            }
-            // Who the task is, not `task.add`'s whole answer: `task.get`
-            // reads the rest.
-            out["task"] = json!({
-                "id": task["id"],
-                "short_id": short,
-                "title": task["title"],
-                "status": task["status"],
-                "project": task["project"],
-            });
-            // By uuid: a merge can renumber the task, never re-id it.
-            format!("task:{}", task["id"].as_str().unwrap_or_default())
-        } else {
-            let doc_id = crate::clock::uuid_v7().to_string();
-            insert_new_doc(
-                &tx,
-                &NewDoc {
-                    id: &doc_id,
-                    title: &title,
-                    body: &body,
-                    source: None,
-                    project: project.as_deref(),
+            PromoteTo::Memory => {
+                let doc_id = crate::clock::uuid_v7().to_string();
+                insert_new_doc(
+                    &tx,
+                    &NewDoc {
+                        id: &doc_id,
+                        title: &title,
+                        body: &note.body,
+                        source: None,
+                        project: note.project.as_deref(),
+                        standing: false,
+                        ts: &ts,
+                    },
+                )?;
+                let target = format!("memory:{doc_id}");
+                doc = Some(PromotedDoc {
+                    id: doc_id,
+                    title,
+                    project: note.project.clone(),
                     standing: false,
-                    ts: &ts,
-                },
-            )?;
-            out["doc"] = json!({
-                "id": doc_id,
-                "title": title,
-                "project": project,
-                "standing": false,
-                "created": ts,
-            });
-            format!("memory:{doc_id}")
+                    created: ts.clone(),
+                });
+                target
+            }
         };
-        let rev = note["_rev"].as_i64().unwrap_or_default() + 1;
+        let rev = note.rev + 1;
         tx.execute(
             "UPDATE notes SET status = 'archived', promoted_to = ?1, rev = ?2, modified = ?3 \
              WHERE id = ?4",
-            params![promoted_to, rev, ts, id],
+            params![promoted_to, rev, ts, note.id],
         )?;
         insert_event(
             &tx,
             Entity::Note,
-            &id,
+            &note.id,
             "note.promote",
             &json!({
-                "short_id": note["short_id"],
-                "project": project,
+                "short_id": note.short_id,
+                "project": note.project,
                 "promoted_to": promoted_to,
                 "rev": rev,
             }),
         )?;
-        out["note"] = note_lookup(&tx, &json!(id))?;
+        let note = note_by_id(&tx, &note.id)?;
         tx.commit()?;
-        Ok(out)
+        Ok(NotePromoted { task, doc, note })
     }
 }
 
@@ -487,11 +722,12 @@ pub(super) fn export_notes(
     in_scope: &dyn Fn(Option<&str>) -> bool,
 ) -> Result<(Vec<Value>, i64), ApiError> {
     let mut stmt = conn.prepare(&format!("SELECT {NOTE_COLS} FROM notes ORDER BY short_id"))?;
-    let rows = stmt.query_map([], note_row)?;
+    let rows = stmt.query_map([], Note::from_row)?;
     let (mut out, mut dropped) = (Vec::new(), 0i64);
     for r in rows {
-        let mut v = r?;
-        if in_scope(v["project"].as_str()) {
+        let note = r?;
+        if in_scope(note.project.as_deref()) {
+            let mut v = serde_json::to_value(note)?;
             if let Some(o) = v.as_object_mut() {
                 o.remove("has_links");
                 o.remove("promoted_task_short_id");

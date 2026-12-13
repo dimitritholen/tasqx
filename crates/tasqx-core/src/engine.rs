@@ -41,7 +41,15 @@ pub use git::{GIT_EVENTS, IMPORT_GIT_REF_KEYS};
 pub use memory::{
     SessionDoc, SessionRulings, MEMORY_MIN_SIMILARITY, MEMORY_SCOPES, MEMORY_SEARCH_MODES,
 };
-pub use notes::{NOTE_LIST_STATUSES, NOTE_PROMOTE_TARGETS, NOTE_STATUSES};
+pub(crate) use notes::{
+    note_add_params, note_get_params, note_list_params, note_promote_params, note_remove_params,
+    note_update_params,
+};
+pub use notes::{
+    Note, NoteAdd, NoteGet, NoteList, NotePage, NotePromote, NotePromoted, NoteRemove, NoteRemoved,
+    NoteUpdate, PromoteTo, PromotedDoc, PromotedTask, NOTE_LIST_STATUSES, NOTE_PROMOTE_TARGETS,
+    NOTE_STATUSES,
+};
 pub use undo::{NOT_UNDOABLE, UNDOABLE_OPS};
 
 use std::collections::{HashMap, HashSet};
