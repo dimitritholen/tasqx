@@ -1025,6 +1025,37 @@ pub(crate) fn run_undo(be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     Ok((result, text))
 }
 
+/// `tasqx history <ref>` (D262): `event.list` scoped to the task, which
+/// `--json` prints as it came. The task is read first for the header, and so
+/// the ref resolves once; each task a dependency event names is read for its
+/// short id.
+pub(crate) fn run_history(
+    be: &mut Backend,
+    ctx: &Ctx,
+    r#ref: String,
+    limit: Option<u64>,
+) -> CmdOutcome {
+    let task = be.call("task.get", &json!({ "ref": r#ref }))?;
+    let limit = limit.unwrap_or(50);
+    let result = be.call("event.list", &json!({ "ref": task["id"], "limit": limit }))?;
+    let mut ids = render::ShortIds::new();
+    for e in result["events"].as_array().into_iter().flatten() {
+        if let Some(u) = e["payload"]["depends_on"].as_str() {
+            if !ids.contains_key(u) {
+                if let Some(n) = be
+                    .call("task.get", &json!({ "ref": u }))
+                    .ok()
+                    .and_then(|t| t["short_id"].as_i64())
+                {
+                    ids.insert(u.to_string(), n);
+                }
+            }
+        }
+    }
+    let text = render::history(ctx, &task, &result, &ids, limit, crate::clock::now());
+    Ok((result, text))
+}
+
 /// All of stdin, verbatim (as `import -` reads it); empty or blank is refused
 /// so a closed pipe never stores a blank note.
 fn stdin_body() -> Result<String, tasqx_core::ApiError> {

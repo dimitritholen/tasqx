@@ -74,7 +74,7 @@ mod obj_ref;
 /// which is unassertable prose-equivalence. So the column is gone and the page
 /// renders [`crate::cmddoc`]'s summary instead. One string per verb, used by
 /// both surfaces, with no second copy left to drift.
-const VERBS: [(&str, &str, &str); 59] = [
+const VERBS: [(&str, &str, &str); 60] = [
     ("init", "—", "project.create"),
     ("use", "—", "project.use"),
     ("archive", "—", "project.archive"),
@@ -127,6 +127,7 @@ const VERBS: [(&str, &str, &str); 59] = [
     ("decline", "—", "task.triage"),
     ("duplicate", "—", "task.triage"),
     ("undo", "<code>u</code>", "event.revert"),
+    ("history", "—", "event.list"),
     (
         "annotate",
         "—",
