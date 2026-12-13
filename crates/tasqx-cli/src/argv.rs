@@ -563,7 +563,9 @@ fn canonical_name(cmd: &clap::Command, tok: &OsString) -> Option<String> {
 pub fn filter_flag_error(offender: &str) -> Option<String> {
     // The instant is irrelevant here — this parses a rejected FLAG to borrow
     // the grammar's own wording for it, and a flag never reaches a date bound.
-    tasqx_core::filter::Filter::parse(offender, crate::clock::now()).err()
+    tasqx_core::filter::Filter::parse(offender, crate::clock::now())
+        .err()
+        .map(String::from)
 }
 
 #[cfg(test)]

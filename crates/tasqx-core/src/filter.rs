@@ -324,6 +324,133 @@ pub struct Filter {
     root: Node,
 }
 
+/// Why a string is not a filter (or, from [`split_words`], not a word list).
+///
+/// `Display` is the message a caller shows; `From<FilterError> for String`
+/// lets `.map_err(ApiError::bad_request)` take it as it took the plain text.
+#[derive(Debug)]
+pub enum FilterError {
+    /// A token left over once the expression ended, such as a stray `)`.
+    Unexpected(String),
+    /// A `"` with no closing `"`; `context` names the surface refusing it.
+    UnterminatedQuote {
+        /// The surface the input arrived on: `filter`, `task text`, `title`.
+        context: String,
+    },
+    /// A `\` inside quotes followed by anything but `"` or `\`.
+    UnknownEscape {
+        /// The surface the input arrived on.
+        context: String,
+        /// The character after the backslash.
+        escaped: char,
+    },
+    /// Nothing where an operand must be: a dangling `and`/`or`, or `()`.
+    ExpectedTerm,
+    /// More `(` groups open at once than the parser allows.
+    TooDeep,
+    /// A `(` that is never closed.
+    UnclosedParen,
+    /// A `--x` token: a mistyped flag, not a tag exclusion.
+    UnknownFlag(String),
+    /// `project:` with no value.
+    EmptyProject,
+    /// `title:` with no value.
+    EmptyTitle,
+    /// `status:` with a value outside the status set.
+    UnknownStatus(String),
+    /// `priority:` with a value no priority spelling matches.
+    UnknownPriority(String),
+    /// A date bound the date grammar cannot read.
+    BadDate {
+        /// The predicate, such as `due.before`.
+        prefix: &'static str,
+        /// The date grammar's own refusal.
+        message: String,
+    },
+    /// A date bound that resolved to a string the instant parser rejects.
+    UnreadableInstant {
+        /// The predicate, such as `due.before`.
+        prefix: &'static str,
+        /// The bound as typed.
+        value: String,
+        /// What it resolved to.
+        resolved: String,
+    },
+    /// A token that is no predicate this grammar knows.
+    UnknownToken(String),
+}
+
+impl std::fmt::Display for FilterError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FilterError::Unexpected(t) => write!(f, "unexpected {t:?} in filter"),
+            FilterError::UnterminatedQuote { context } => write!(
+                f,
+                "unterminated '\"' in {context} (a quoted value must be closed; \
+                 write \\\" for a literal quote)"
+            ),
+            FilterError::UnknownEscape { context, escaped } => write!(
+                f,
+                "unknown escape \"\\{escaped}\" in {context} (inside quotes only \
+                 \\\" and \\\\ are escapes)"
+            ),
+            FilterError::ExpectedTerm => f.write_str("expected a filter term"),
+            FilterError::TooDeep => {
+                write!(f, "filter nests more than {MAX_NESTING} '(' groups deep")
+            }
+            FilterError::UnclosedParen => f.write_str("unclosed '(' in filter"),
+            FilterError::UnknownFlag(tok) => write!(
+                f,
+                "unknown flag {tok:?} (a tag exclusion takes one dash, as -tag; \
+                 filter tokens are {TOKEN_SHAPES})"
+            ),
+            FilterError::EmptyProject => f.write_str(
+                "`project:` needs a value — e.g. project:finly-next, or \
+                 project:\"tasqx review 2026-09\" when it contains a space",
+            ),
+            FilterError::EmptyTitle => f.write_str(
+                "`title:` needs a value — e.g. title:review, or \
+                 title:\"weekly planning\" when it contains a space",
+            ),
+            FilterError::UnknownStatus(v) => write!(
+                f,
+                "unknown status {v:?} (expected one of: {} — or `status:blocked` \
+                 for the derived blocked flag)",
+                Status::accepted()
+            ),
+            FilterError::UnknownPriority(v) => write!(
+                f,
+                "unknown priority {v:?} (expected one of: {})",
+                Priority::SPELLINGS
+                    .iter()
+                    .map(|(s, _)| *s)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            FilterError::BadDate { prefix, message } => {
+                write!(f, "`{prefix}:` needs a date — {message}")
+            }
+            FilterError::UnreadableInstant {
+                prefix,
+                value,
+                resolved,
+            } => write!(
+                f,
+                "`{prefix}:{value}` resolved to an unreadable instant {resolved:?}"
+            ),
+            FilterError::UnknownToken(tok) => {
+                write!(f, "unknown filter token {tok:?} (expected {TOKEN_SHAPES})")
+            }
+        }
+    }
+}
+
+impl From<FilterError> for String {
+    fn from(e: FilterError) -> String {
+        e.to_string()
+    }
+}
+
 impl Filter {
     /// Parse a filter string, or say why it is not a filter.
     ///
@@ -337,7 +464,7 @@ impl Filter {
     /// It is a parameter for the two reasons the module comment gives: the
     /// bound must resolve once per query rather than once per row, and this
     /// codebase keeps no hidden clock in logic that has to be testable.
-    pub fn parse(input: &str, now: Timestamp) -> Result<Filter, String> {
+    pub fn parse(input: &str, now: Timestamp) -> Result<Filter, FilterError> {
         let toks = tokenize(input)?;
         if toks.is_empty() {
             return Ok(Filter {
@@ -355,7 +482,7 @@ impl Filter {
         // left is unbalanced — a stray `)` — and dropping it would silently
         // evaluate a filter the user did not write.
         if let Some(t) = p.peek() {
-            return Err(format!("unexpected {t:?} in filter"));
+            return Err(FilterError::Unexpected(t.to_string()));
         }
         Ok(Filter { root })
     }
@@ -773,7 +900,7 @@ struct Tok {
 /// Fallible now: an unterminated quote is refused rather than closed at end of
 /// input, for the same reason an unclosed `(` is — silently guessing evaluates
 /// a filter the user did not write.
-fn tokenize(input: &str) -> Result<Vec<Tok>, String> {
+fn tokenize(input: &str) -> Result<Vec<Tok>, FilterError> {
     scan(input, Parens::Break, "filter")
 }
 
@@ -822,7 +949,7 @@ pub struct Word {
 ///
 /// `context` names the surface in the error text, because "unterminated quote in
 /// filter" is a lie when the line being refused was a `tasqx add`.
-pub fn split_words(input: &str, context: &str) -> Result<Vec<Word>, String> {
+pub fn split_words(input: &str, context: &str) -> Result<Vec<Word>, FilterError> {
     scan(input, Parens::Ordinary, context).map(|ts| {
         ts.into_iter()
             .map(|t| Word {
@@ -833,12 +960,9 @@ pub fn split_words(input: &str, context: &str) -> Result<Vec<Word>, String> {
     })
 }
 
-fn scan(input: &str, parens: Parens, context: &str) -> Result<Vec<Tok>, String> {
-    let unterminated = || {
-        format!(
-            "unterminated '\"' in {context} (a quoted value must be closed; \
-             write \\\" for a literal quote)"
-        )
+fn scan(input: &str, parens: Parens, context: &str) -> Result<Vec<Tok>, FilterError> {
+    let unterminated = || FilterError::UnterminatedQuote {
+        context: context.to_string(),
     };
     let mut toks = Vec::new();
     let mut cur = String::new();
@@ -860,10 +984,10 @@ fn scan(input: &str, parens: Parens, context: &str) -> Result<Vec<Tok>, String> 
                             Some(e @ ('"' | '\\')) => cur.push(e),
                             None => return Err(unterminated()),
                             Some(other) => {
-                                return Err(format!(
-                                    "unknown escape \"\\{other}\" in {context} (inside quotes only \
-                                     \\\" and \\\\ are escapes)"
-                                ));
+                                return Err(FilterError::UnknownEscape {
+                                    context: context.to_string(),
+                                    escaped: other,
+                                });
                             }
                         },
                         Some(x) => cur.push(x),
@@ -965,7 +1089,7 @@ impl Parser {
             .is_some_and(|t| !t.quoted && t.text == s)
     }
 
-    fn parse_or(&mut self) -> Result<Node, String> {
+    fn parse_or(&mut self) -> Result<Node, FilterError> {
         let mut parts = vec![self.parse_and()?];
         while self.is_kw("or") {
             self.pos += 1; // consume 'or'
@@ -978,7 +1102,7 @@ impl Parser {
         }
     }
 
-    fn parse_and(&mut self) -> Result<Node, String> {
+    fn parse_and(&mut self) -> Result<Node, FilterError> {
         // #229 item 12: `and` used to be a word this loop SKIPPED regardless
         // of position — so `+pr and` (nothing after it), `and +pr` (nothing
         // before it), and `+pr and or +review` (the `and`'s operand slot
@@ -1010,22 +1134,20 @@ impl Parser {
     /// empty tail — so every "nothing here" case this grammar can reach
     /// (a dangling `and`, a leading `and`, an empty group `()`, a bare `or`)
     /// answers with the one message, `"expected a filter term"`.
-    fn parse_and_operand(&mut self) -> Result<Node, String> {
+    fn parse_and_operand(&mut self) -> Result<Node, FilterError> {
         if self.peek().is_none() || self.is_sym(")") || self.is_kw("or") || self.is_kw("and") {
-            return Err("expected a filter term".to_string());
+            return Err(FilterError::ExpectedTerm);
         }
         self.parse_term()
     }
 
-    fn parse_term(&mut self) -> Result<Node, String> {
+    fn parse_term(&mut self) -> Result<Node, FilterError> {
         if self.is_sym("(") {
             self.pos += 1; // consume '('
                            // Checked before the increment, so `depth` is only ever raised on a
                            // path that also lowers it again — the two halves cannot drift.
             if self.depth == MAX_NESTING {
-                return Err(format!(
-                    "filter nests more than {MAX_NESTING} '(' groups deep"
-                ));
+                return Err(FilterError::TooDeep);
             }
             self.depth += 1;
             let inner = self.parse_or();
@@ -1038,7 +1160,7 @@ impl Parser {
             if !self.is_sym(")") {
                 // Previously the missing `)` was skipped in silence, which let
                 // `(+api or +infra` parse as though the group were closed.
-                return Err("unclosed '(' in filter".to_string());
+                return Err(FilterError::UnclosedParen);
             }
             self.pos += 1; // consume ')'
             return Ok(inner);
@@ -1055,7 +1177,7 @@ impl Parser {
 /// The error names the token and the shapes that would have worked. A filter
 /// is typed by hand far more often than it is generated, so the message is the
 /// whole user experience of a typo.
-fn predicate(tok: &str, now: Timestamp) -> Result<Pred, String> {
+fn predicate(tok: &str, now: Timestamp) -> Result<Pred, FilterError> {
     if tok == "@working" {
         return Ok(Pred::Working);
     }
@@ -1085,10 +1207,7 @@ fn predicate(tok: &str, now: Timestamp) -> Result<Pred, String> {
         // as `--x` and a tag whose name begins with `-` is genuinely not
         // excludable. Claiming otherwise would be worse than saying nothing.
         if rest.starts_with('-') {
-            return Err(format!(
-                "unknown flag {tok:?} (a tag exclusion takes one dash, as -tag; \
-                 filter tokens are {TOKEN_SHAPES})"
-            ));
+            return Err(FilterError::UnknownFlag(tok.to_string()));
         }
         if !rest.is_empty() {
             return Ok(Pred::TagExclude(rest.to_lowercase()));
@@ -1122,9 +1241,7 @@ fn predicate(tok: &str, now: Timestamp) -> Result<Pred, String> {
             // so "unknown filter token" contradicts the message's own list.
             // The fault is the missing value, and saying so is the only
             // repair an agent can retry into something that actually parses.
-            return Err("`project:` needs a value — e.g. project:finly-next, or \
-                 project:\"tasqx review 2026-09\" when it contains a space"
-                .to_string());
+            return Err(FilterError::EmptyProject);
         }
         return Ok(Pred::Project(v.to_string()));
     }
@@ -1137,13 +1254,9 @@ fn predicate(tok: &str, now: Timestamp) -> Result<Pred, String> {
         // `status:` names no status, and the grammar already treats an empty
         // value that way one predicate over: a bare `+` or `-` is an unknown
         // token, not a tag that matches nothing.
-        return Status::parse(v).map(Pred::Status).ok_or_else(|| {
-            format!(
-                "unknown status {v:?} (expected one of: {} — or `status:blocked` \
-                 for the derived blocked flag)",
-                Status::accepted()
-            )
-        });
+        return Status::parse(v)
+            .map(Pred::Status)
+            .ok_or_else(|| FilterError::UnknownStatus(v.to_string()));
     }
     if let Some(v) = tok.strip_prefix("priority:") {
         // Delegates to `Priority::parse` rather than restating its table, for
@@ -1152,16 +1265,9 @@ fn predicate(tok: &str, now: Timestamp) -> Result<Pred, String> {
         // could set a priority through one door that the other cannot find.
         // The empty value falls through to `None` and is refused with the rest,
         // the same rule `status:` and `project:` already apply.
-        return Priority::parse(v).map(Pred::Priority).ok_or_else(|| {
-            format!(
-                "unknown priority {v:?} (expected one of: {})",
-                Priority::SPELLINGS
-                    .iter()
-                    .map(|(s, _)| *s)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        });
+        return Priority::parse(v)
+            .map(Pred::Priority)
+            .ok_or_else(|| FilterError::UnknownPriority(v.to_string()));
     }
     if let Some(v) = tok.strip_prefix("due.before:") {
         return Ok(Pred::DueBefore(bound(v, "due.before", now)?));
@@ -1178,12 +1284,8 @@ fn predicate(tok: &str, now: Timestamp) -> Result<Pred, String> {
     if let Some(v) = tok.strip_prefix("completed.after:") {
         return Ok(Pred::CompletedAfter(bound(v, "completed.after", now)?));
     }
-    Err(format!("{UNKNOWN_TOKEN} {tok:?} (expected {TOKEN_SHAPES})"))
+    Err(FilterError::UnknownToken(tok.to_string()))
 }
-
-/// The start of [`predicate`]'s refusal of a token it does not know, which
-/// [`leaf`] reads to tell "not a filter token" from "a malformed one".
-const UNKNOWN_TOKEN: &str = "unknown filter token";
 
 /// Map one token to a tree leaf: the D210 terms first, then [`predicate`].
 ///
@@ -1193,15 +1295,13 @@ const UNKNOWN_TOKEN: &str = "unknown filter token";
 /// predicate, and a leading `+`/`-`/`@` is a mistyped tag, flag or keyword. A
 /// quoted phrase is taken at its word, colon and all. Every other refusal
 /// (`status:nope`, `due.before:`) passes through untouched.
-fn leaf(tok: &str, quoted: bool, now: Timestamp) -> Result<Node, String> {
+fn leaf(tok: &str, quoted: bool, now: Timestamp) -> Result<Node, FilterError> {
     if !quoted && tok == "@claimed" {
         return Ok(Node::Claimed);
     }
     if let Some(v) = tok.strip_prefix("title:") {
         if v.is_empty() {
-            return Err("`title:` needs a value — e.g. title:review, or \
-                 title:\"weekly planning\" when it contains a space"
-                .to_string());
+            return Err(FilterError::EmptyTitle);
         }
         return Ok(Node::Pred(Pred::Title(v.to_lowercase())));
     }
@@ -1212,7 +1312,7 @@ fn leaf(tok: &str, quoted: bool, now: Timestamp) -> Result<Node, String> {
     }
     match predicate(tok, now) {
         Ok(p) => Ok(Node::Pred(p)),
-        Err(e) if e.starts_with(UNKNOWN_TOKEN) => {
+        Err(e @ FilterError::UnknownToken(_)) => {
             let looks_like_token =
                 tok.starts_with(['+', '-', '@']) || (!quoted && tok.contains(':'));
             if tok.is_empty() || looks_like_token {
@@ -1238,13 +1338,18 @@ fn leaf(tok: &str, quoted: bool, now: Timestamp) -> Result<Node, String> {
 /// retypes. Matching nothing instead is a wrong answer shaped exactly like a
 /// right one. `parse_when`'s message already names the offending value and
 /// lists the accepted forms, so it is passed through rather than reworded.
-fn bound(value: &str, prefix: &str, now: Timestamp) -> Result<Timestamp, String> {
-    let resolved = datetime::parse_when(value, now)
-        .map_err(|e| format!("`{prefix}:` needs a date — {}", e.message))?;
+fn bound(value: &str, prefix: &'static str, now: Timestamp) -> Result<Timestamp, FilterError> {
+    let resolved = datetime::parse_when(value, now).map_err(|e| FilterError::BadDate {
+        prefix,
+        message: e.message,
+    })?;
     // `parse_when` promises an RFC3339 `…Z` string, so this cannot fail;
     // it is an `Option` only because `parse_ts` is total for untrusted input.
-    parse_ts(&resolved)
-        .ok_or_else(|| format!("`{prefix}:{value}` resolved to an unreadable instant {resolved:?}"))
+    parse_ts(&resolved).ok_or_else(|| FilterError::UnreadableInstant {
+        prefix,
+        value: value.to_string(),
+        resolved: resolved.clone(),
+    })
 }
 
 /// Whether a deadline at `due` has been missed at `now` — the ONE definition of
@@ -1312,7 +1417,7 @@ mod tests {
     /// so by name instead of quietly asserting nothing.
     fn refused(s: &str) -> String {
         match Filter::parse(s, anchor()) {
-            Err(e) => e,
+            Err(e) => e.to_string(),
             Ok(_) => panic!("test filter {s:?} must be refused, but it parsed"),
         }
     }
@@ -1683,7 +1788,8 @@ mod tests {
             ("+api and due.before:fridya", "fridya"),
         ] {
             let err = Filter::parse(input, anchor)
-                .expect_err("an unreadable date bound must be refused, not matched against");
+                .expect_err("an unreadable date bound must be refused, not matched against")
+                .to_string();
             assert!(
                 err.contains(offender),
                 "the error must name {offender:?}: {err}"
@@ -1800,9 +1906,11 @@ mod tests {
         // tokenizer long before status parsing sees it, so those inputs would
         // exercise the tokenizer rather than this rule.
         for bogus in ["bogus", "canceled", "PENDING", "Done", "pending2", ""] {
-            let err = Filter::parse(&format!("status:{bogus}"), anchor()).expect_err(&format!(
-                "status:{bogus:?} must be refused, not silently match nothing"
-            ));
+            let err = Filter::parse(&format!("status:{bogus}"), anchor())
+                .expect_err(&format!(
+                    "status:{bogus:?} must be refused, not silently match nothing"
+                ))
+                .to_string();
             assert!(
                 err.contains(&format!("{bogus:?}")),
                 "the refusal must name the offending value; got {err:?}"
@@ -2342,7 +2450,7 @@ mod tests {
     #[test]
     fn an_unterminated_quote_is_refused() {
         for bad in ["project:\"Home", "project:\"", "+\"a b", "project:\"a\\"] {
-            let err = Filter::parse(bad, anchor()).unwrap_err();
+            let err = Filter::parse(bad, anchor()).unwrap_err().to_string();
             assert!(
                 err.contains("unterminated"),
                 "{bad:?} must be refused as unterminated, got {err:?}"
@@ -2417,7 +2525,7 @@ mod tests {
     /// must say that instead.
     #[test]
     fn bare_project_colon_names_the_missing_value_not_an_unknown_token() {
-        let err = Filter::parse("project:", anchor()).unwrap_err();
+        let err = Filter::parse("project:", anchor()).unwrap_err().to_string();
         assert!(
             !err.contains("unknown filter token"),
             "the token is recognised (it's `project:`); the value is missing: {err:?}"
@@ -2501,9 +2609,13 @@ mod tests {
         // success type purely to serve a test.
         let e = split_words("+say\"hi", "task text")
             .err()
-            .expect("must be refused");
+            .expect("must be refused")
+            .to_string();
         assert!(e.contains("unterminated") && e.contains("task text"), "{e}");
-        let e = tokenize("+say\"hi").err().expect("must be refused");
+        let e = tokenize("+say\"hi")
+            .err()
+            .expect("must be refused")
+            .to_string();
         assert!(e.contains("unterminated") && e.contains("filter"), "{e}");
     }
 
@@ -2517,8 +2629,9 @@ mod tests {
     /// single-dash form must keep working exactly as before.
     #[test]
     fn a_doubled_dash_is_rejected_rather_than_matching_everything() {
-        let err =
-            Filter::parse("--json", anchor()).expect_err("`--json` is a flag, not a tag exclusion");
+        let err = Filter::parse("--json", anchor())
+            .expect_err("`--json` is a flag, not a tag exclusion")
+            .to_string();
         assert!(
             err.contains("--json"),
             "the error must name what was typed: {err}"
@@ -2668,7 +2781,8 @@ mod tests {
     #[test]
     fn deep_nesting_is_refused_rather_than_overflowing_the_stack() {
         let err = Filter::parse(&"(".repeat(100_000), anchor())
-            .expect_err("100k nested groups must be refused, not parsed");
+            .expect_err("100k nested groups must be refused, not parsed")
+            .to_string();
         assert!(
             err.contains("nest") && err.contains(&MAX_NESTING.to_string()),
             "the refusal must name nesting and the cap, got {err:?}"
@@ -2678,7 +2792,8 @@ mod tests {
         // rather than the balance check that happens to sit on the same path.
         let closed = format!("{}@working{}", "(".repeat(100_000), ")".repeat(100_000));
         let err = Filter::parse(&closed, anchor())
-            .expect_err("a balanced 100k-deep nest is still too deep");
+            .expect_err("a balanced 100k-deep nest is still too deep")
+            .to_string();
         assert!(
             err.contains("nest"),
             "a balanced deep nest must be refused for nesting, not for balance, got {err:?}"
@@ -2787,6 +2902,73 @@ mod tests {
         assert!(
             !is_overdue(false, Some("2026-07-18T00:00:00Z"), noon),
             "a closed task is never overdue"
+        );
+    }
+
+    /// Every refusal's exact text, one input per kind: the messages are built in
+    /// one `Display` impl, away from the sites that raise them.
+    #[test]
+    fn every_refusal_keeps_its_exact_message() {
+        let deep = format!("{}+a{}", "(".repeat(65), ")".repeat(65));
+        let date = datetime::parse_when("garbage", anchor())
+            .expect_err("garbage is no date")
+            .message;
+        let cases = [
+            ("+a )", r#"unexpected ")" in filter"#.to_string()),
+            (
+                r#""abc"#,
+                r#"unterminated '"' in filter (a quoted value must be closed; write \" for a literal quote)"#
+                    .to_string(),
+            ),
+            (
+                r#""a\x""#,
+                r#"unknown escape "\x" in filter (inside quotes only \" and \\ are escapes)"#.to_string(),
+            ),
+            ("+a and", "expected a filter term".to_string()),
+            (deep.as_str(), "filter nests more than 64 '(' groups deep".to_string()),
+            ("(+a", "unclosed '(' in filter".to_string()),
+            (
+                "--json",
+                format!(
+                    r#"unknown flag "--json" (a tag exclusion takes one dash, as -tag; filter tokens are {TOKEN_SHAPES})"#
+                ),
+            ),
+            (
+                "project:",
+                r#"`project:` needs a value — e.g. project:finly-next, or project:"tasqx review 2026-09" when it contains a space"#
+                    .to_string(),
+            ),
+            (
+                "title:",
+                r#"`title:` needs a value — e.g. title:review, or title:"weekly planning" when it contains a space"#
+                    .to_string(),
+            ),
+            (
+                "status:nope",
+                format!(
+                    r#"unknown status "nope" (expected one of: {} — or `status:blocked` for the derived blocked flag)"#,
+                    Status::accepted()
+                ),
+            ),
+            (
+                "priority:X",
+                r#"unknown priority "X" (expected one of: H, high, M, medium, med, L, low)"#.to_string(),
+            ),
+            ("due.before:garbage", format!("`due.before:` needs a date — {date}")),
+            (
+                "foo:bar",
+                format!(r#"unknown filter token "foo:bar" (expected {TOKEN_SHAPES})"#),
+            ),
+        ];
+        for (input, want) in cases {
+            assert_eq!(refused(input), want, "{input:?}");
+        }
+        assert_eq!(
+            split_words(r#""a"#, "task text").err().map(|e| e.to_string()),
+            Some(
+                r#"unterminated '"' in task text (a quoted value must be closed; write \" for a literal quote)"#
+                    .to_string()
+            )
         );
     }
 }
