@@ -19,6 +19,7 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 use serde_json::{json, Value};
+use tasqx_core::markdown::dur_compact;
 use tasqx_core::{dispatch, ApiError, Engine};
 
 use crate::chart::{self, Lifecycle, Member};
@@ -904,11 +905,11 @@ impl<'a> Page<'a> {
             let time = match (x.tracked > 0, x.est) {
                 (true, Some(e)) => format!(
                     "{} tracked of {} est.",
-                    minutes(Some(x.tracked)),
-                    minutes(Some(e))
+                    dur_compact(x.tracked),
+                    dur_compact(e)
                 ),
-                (true, None) => format!("{} tracked, no estimate", minutes(Some(x.tracked))),
-                (false, Some(e)) => format!("no time tracked, {} est.", minutes(Some(e))),
+                (true, None) => format!("{} tracked, no estimate", dur_compact(x.tracked)),
+                (false, Some(e)) => format!("no time tracked, {} est.", dur_compact(e)),
                 (false, None) => "no time tracked, no estimate".to_string(),
             };
             format!(
@@ -1308,7 +1309,8 @@ impl<'a> Page<'a> {
     /// The compact index the search and the overlay read: one array per task,
     /// as text inside a hidden element (the guard's one-script rule, and no
     /// title is ever parsed as markup or code). Days count from the store's
-    /// start and durations are minutes; `-1` is "none" for both.
+    /// start, `-1` being "none", and durations come spelled by `dur_compact`,
+    /// `—` being "none".
     fn index(&self) -> String {
         let m = self.m;
         let projects: Vec<&str> = m.projects.iter().map(|(p, _)| *p).collect();
@@ -1354,8 +1356,12 @@ impl<'a> Page<'a> {
                 day(Some(t.created)),
                 day(t.completed),
                 day(t.due),
-                t.est.map_or(-1, |e| e / 60),
-                if t.tracked > 0 { t.tracked / 60 } else { -1 },
+                t.est.map_or_else(|| "—".to_string(), dur_compact),
+                if t.tracked > 0 {
+                    dur_compact(t.tracked)
+                } else {
+                    "—".to_string()
+                },
                 day(t.started),
                 day(t.reopened),
                 deps,
@@ -1759,23 +1765,6 @@ fn age_text(s: i64) -> String {
     }
 }
 
-/// `45m`, `1h`, `1.5h`, or `—`.
-fn minutes(s: Option<i64>) -> String {
-    match s {
-        None => "—".to_string(),
-        Some(s) if s < 3600 => format!("{}m", (s + 30) / 60),
-        Some(s) if s % 3600 == 0 => format!("{}h", s / 3600),
-        Some(s) => {
-            let tenths = (s * 10 + 1800) / 3600;
-            if tenths % 10 == 0 {
-                format!("{}h", tenths / 10)
-            } else {
-                format!("{}.{}h", tenths / 10, tenths % 10)
-            }
-        }
-    }
-}
-
 /// `n task` / `n tasks`.
 fn count(n: usize, noun: &str) -> String {
     if n == 1 {
@@ -2063,7 +2052,6 @@ var MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","De
 var scope = "*", notes = false, cur = 0;
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
 function day(n) { if (n < 0) return "—"; var d = new Date(D0 + n * 864e5); return d.getUTCDate() + " " + MON[d.getUTCMonth()] + " " + d.getUTCFullYear(); }
-function mins(m) { return m < 0 ? "—" : m < 60 ? m + "m" : +(m / 60).toFixed(1) + "h"; }
 /* Scope: every block is rendered per project already; this only picks one. */
 function setScope(s) {
   scope = s;
@@ -2099,7 +2087,7 @@ function render(id) {
   var t = BY[id], ns = N[id] || [];
   cur = id;
   var rows = [["Project", esc(P[t[2]])], ["Priority", t[4] || "none"], ["Created", day(t[5])], ["Started", day(t[10])], ["Closed", day(t[6])],
-    ["Due", day(t[7]) + (t[18] ? ' · <b class="od">overdue</b>' : "")], ["Estimate / tracked", mins(t[8]) + " / " + mins(t[9])],
+    ["Due", day(t[7]) + (t[18] ? ' · <b class="od">overdue</b>' : "")], ["Estimate / tracked", t[8] + " / " + t[9]],
     ["Checks", t[15] ? t[16] + " of " + t[15] + " passed" : "none"], ["Reopened", t[11] < 0 ? "no" : day(t[11])]];
   var out = t[13] ? '<li><span class="t redact">a task outside this report</span></li>' : "";
   var s = '<div class="dhead"><h2 id="dd-title"><span class="mono dz">#' + id + "</span> " + esc(t[1]) + '</h2><span class="st ' + t[3] + '">' + t[3] +
@@ -2250,7 +2238,7 @@ fn adjusted_for_contrast(c: Rgb, bg: Rgb, min_contrast: f64) -> Rgb {
     mix(hi)
 }
 
-/// ISO-8601 duration → `19h 30m` (or `—` for zero).
+/// ISO-8601 duration → `19h30` by `dur_compact` (or `—` for zero).
 ///
 /// `pub(crate)` so `render::report` (#234 item 11) can print the same human
 /// duration the HTML report and the dashboard already use, instead of the
@@ -2262,13 +2250,7 @@ pub(crate) fn humanize_iso(iso: &str) -> String {
     if secs <= 0 {
         return "—".to_string();
     }
-    let h = secs / 3600;
-    let m = (secs % 3600) / 60;
-    match (h, m) {
-        (0, m) => format!("{m}m"),
-        (h, 0) => format!("{h}h"),
-        (h, m) => format!("{h}h {m}m"),
-    }
+    dur_compact(secs)
 }
 
 /// The ONE duration reader — `tasqx_core::util::duration_secs`, the same one

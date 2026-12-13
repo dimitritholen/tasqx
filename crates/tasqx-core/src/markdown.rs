@@ -74,7 +74,7 @@ pub fn task_detail(result: &Value, opts: &DetailOpts) -> String {
         .filter(|v| !v.is_empty())
     {
         let mut cell = fmt_duration(v, opts);
-        if let Some(adj) = adjustment(result, opts) {
+        if let Some(adj) = adjustment(result, |v| fmt_duration(v, opts)) {
             cell.push_str(&format!(" (adjusted {adj})"));
         }
         row(&mut out, "tracked", &cell);
@@ -740,16 +740,16 @@ fn opt_duration(out: &mut String, result: &Value, key: &str, label: &str, opts: 
     }
 }
 
-/// The net `task.adjust_tracked` correction, signed and formatted (`-2h`,
-/// `+PT30M`), or `None` when the task carries none (D166).
-fn adjustment(result: &Value, opts: &DetailOpts) -> Option<String> {
+/// The net `task.adjust_tracked` correction, signed and spelled by `fmt`
+/// (`-2h`, `+PT30M`), or `None` when the task carries none (D166).
+fn adjustment(result: &Value, fmt: impl Fn(&str) -> String) -> Option<String> {
     let raw = result
         .get("tracked_adjustment")
         .and_then(Value::as_str)
         .filter(|a| !a.is_empty() && crate::util::duration_secs(a) != Some(0))?;
     Some(match raw.strip_prefix('-') {
-        Some(magnitude) => format!("-{}", fmt_duration(magnitude, opts)),
-        None => format!("+{}", fmt_duration(raw, opts)),
+        Some(magnitude) => format!("-{}", fmt(magnitude)),
+        None => format!("+{}", fmt(raw)),
     })
 }
 
@@ -899,6 +899,30 @@ fn humanize_secs(secs: i64) -> String {
     format!("{}{unit}", round_div(secs, divisor))
 }
 
+/// `4h`, `6h12`, `45m`, `30s` — a tracked time or an estimate, exact to the
+/// minute. The one spelling the card, `show`, the write echo, the dashboard
+/// and the HTML report give these durations.
+///
+/// Deliberately not `humanize_secs`: that one rounds (`90m` reads as `2h`),
+/// and 3h41 beside `est 4h` read as `tracked 4h of 4h`, the estimate
+/// apparently used up.
+#[must_use]
+pub fn dur_compact(secs: i64) -> String {
+    let s = secs.max(0);
+    if s >= 3600 {
+        let (h, m) = (s / 3600, (s % 3600) / 60);
+        if m == 0 {
+            format!("{h}h")
+        } else {
+            format!("{h}h{m:02}")
+        }
+    } else if s >= 60 {
+        format!("{}m", s / 60)
+    } else {
+        format!("{s}s")
+    }
+}
+
 /// The same span written as prose: `45 seconds`, `1 hour`, `3 days`. Feeds the
 /// `… ago` / `in …` sentence, where `3d ago` would read as a typo.
 fn humanize_span(secs: i64) -> String {
@@ -1018,26 +1042,18 @@ impl Borders {
     }
 }
 
-/// A duration on the card, ALWAYS the compact single-unit form — `4h`, never
-/// `PT4H (4h)` — whatever `opts.time` says.
+/// A duration on the card, ALWAYS [`dur_compact`] — `3h41`, never
+/// `PT3H41M (4h)` — whatever `opts.time` says.
 ///
 /// D146: the table above is read by a model and the card is read by a PERSON,
 /// in a document. `fmt_duration`'s `TimeFormat` exists for the table's reader,
 /// who wants the machine spelling beside the human one; the card's reader
 /// wants a duration they can compare at a glance — an estimate against a
-/// tracked time, one task against the next — and `PT4H (4h)` says the same
-/// thing twice to buy that reader nothing. So the card fixes the format to
-/// the one `fmt_duration` already gives under [`TimeFormat::Relative`], rather
-/// than growing a third vocabulary. Unparseable input falls back to the raw
+/// tracked time, one task against the next — so the card spells it the way
+/// every other human surface does. Unparseable input falls back to the raw
 /// string, as [`fmt_duration`] does.
-fn card_duration(iso: &str, opts: &DetailOpts) -> String {
-    fmt_duration(
-        iso,
-        &DetailOpts {
-            time: TimeFormat::Relative,
-            now: opts.now,
-        },
-    )
+fn card_duration(iso: &str) -> String {
+    crate::util::duration_secs(iso).map_or_else(|| iso.to_string(), dur_compact)
 }
 
 /// An instant on the card, in the form its `opts.time` calls for — but never
@@ -1209,7 +1225,7 @@ fn card_rows(task: &Value, neighbourhood: Option<&Value>, opts: &CardOpts) -> Ve
     let mut rows: Vec<Row> = Vec::new();
     let o = &opts.detail;
 
-    let status = status_line(task, o);
+    let status = status_line(task);
     if !status.is_empty() {
         push_row(&mut rows, "Status", &status);
     }
@@ -1339,7 +1355,7 @@ fn card_rows(task: &Value, neighbourhood: Option<&Value>, opts: &CardOpts) -> Ve
 /// accepted set. That table has a column to grow into; this has 54 cells, and
 /// the fact worth carrying is that this build does not know the word — the set
 /// it does know is one detail view away.
-fn status_line(task: &Value, opts: &DetailOpts) -> String {
+fn status_line(task: &Value) -> String {
     let mut parts: Vec<String> = Vec::new();
     let status = str_of(task, "status");
     if !status.is_empty() {
@@ -1362,7 +1378,7 @@ fn status_line(task: &Value, opts: &DetailOpts) -> String {
         .and_then(Value::as_str)
         .filter(|e| !e.is_empty())
     {
-        parts.push(format!("est {}", card_duration(e, opts)));
+        parts.push(format!("est {}", card_duration(e)));
     }
     // `tracked` is ALWAYS present in a task object and reads `PT0S` on a task
     // nobody has timed, so presence cannot be the test: a "tracked 0s" on every
@@ -1379,16 +1395,12 @@ fn status_line(task: &Value, opts: &DetailOpts) -> String {
             .get("active_since")
             .and_then(Value::as_str)
             .is_some_and(|a| !a.is_empty());
-        let card_opts = DetailOpts {
-            time: TimeFormat::Relative,
-            now: opts.now,
-        };
         let notes: Vec<String> = running
             .then(|| "running".to_string())
             .into_iter()
-            .chain(adjustment(task, &card_opts).map(|a| format!("adjusted {a}")))
+            .chain(adjustment(task, card_duration).map(|a| format!("adjusted {a}")))
             .collect();
-        let mut cell = format!("tracked {}", card_duration(t, opts));
+        let mut cell = format!("tracked {}", card_duration(t));
         if !notes.is_empty() {
             cell.push_str(&format!(" ({})", notes.join(", ")));
         }

@@ -70,7 +70,7 @@ fn task_detail_honours_configured_time_format() {
     let t = json!({
         "short_id": 2, "title": "timed task", "status": "pending",
         "urgency": 11.5, "project": "apollo",
-        "due": "2026-09-10T00:00:00Z", "estimate": "PT4H"
+        "due": "2026-09-10T00:00:00Z", "estimate": "PT4H", "tracked": "PT3H41M"
     });
 
     let iso_ctx = Ctx::new(theme::default_theme(), Caps::PLAIN).with_time_format(TimeFormat::Iso);
@@ -94,6 +94,10 @@ fn task_detail_honours_configured_time_format() {
     assert!(
         out_rel.contains("4h"),
         "estimate must read as a humanized duration, not PT4H: {out_rel:?}"
+    );
+    assert!(
+        out_rel.contains("3h41"),
+        "tracked is exact to the minute, not rounded to 4h: {out_rel:?}"
     );
     // D122: in the terminal, the relative forms are calendar days, rule 3
     // of docs/maintainers/terminal-style.md, not elapsed prose.

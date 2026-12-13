@@ -355,7 +355,7 @@ fn standup_answers_done_yesterday_in_progress_blocked_and_next() {
     };
     let done = part("Done yesterday");
     assert!(done.contains("Ship the alpha export"), "{done}");
-    assert!(done.contains("1.5h tracked of 1h"), "{done}");
+    assert!(done.contains("1h30 tracked of 1h"), "{done}");
     assert!(done.contains("unproven"), "{done}");
     let wip = part("In progress");
     assert!(

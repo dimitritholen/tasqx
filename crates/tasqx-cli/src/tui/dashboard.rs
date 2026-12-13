@@ -1223,12 +1223,12 @@ fn draw_detail(
     )));
     let est = card
         .estimate_secs
-        .map(panels::dur_compact)
+        .map(tasqx_core::markdown::dur_compact)
         .unwrap_or_else(|| dash.to_string());
     lines.push(Line::from(Span::styled(
         format!(
             "  est {est}   tracked {}",
-            panels::dur_compact(card.tracked_secs)
+            tasqx_core::markdown::dur_compact(card.tracked_secs)
         ),
         muted,
     )));

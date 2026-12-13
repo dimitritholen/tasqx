@@ -689,7 +689,7 @@ fn report_prints_human_durations_not_iso8601() {
         !out.contains("PT1H30M") && !out.contains("PT5H53S"),
         "raw ISO leaked: {out:?}"
     );
-    assert!(out.contains("1h 30m"), "expected a human duration: {out:?}");
+    assert!(out.contains("1h30"), "expected a human duration: {out:?}");
     assert!(
         out.contains("5h 53s") || out.contains("5h"),
         "expected a human duration for 5h53s: {out:?}"
