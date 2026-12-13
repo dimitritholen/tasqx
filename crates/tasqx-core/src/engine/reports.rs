@@ -233,13 +233,7 @@ impl Engine {
     /// claims that print identically, so no rate here is reachable without its
     /// denominator.
     pub fn report_outcomes(&self, p: &Value) -> Result<Value, ApiError> {
-        let group_by = opt_str(p, "group_by")?.unwrap_or_else(|| SUMMARY_GROUP_BY[0].to_string());
-        if !SUMMARY_GROUP_BY.contains(&group_by.as_str()) {
-            return Err(ApiError::bad_request(format!(
-                "group_by must be {} (got {group_by:?})",
-                SUMMARY_GROUP_BY.join("|")
-            )));
-        }
+        let group_by = report_group_by(p)?;
         // Absent means ALL of them, which is where this differs from
         // `report.summary`'s `count`-only default: the metrics are meant to be
         // read together, and a rework rate with no cost beside it invites the
@@ -258,31 +252,7 @@ impl Engine {
         // HAPPENED inside a task's life; here it bounds WHEN THE TASK CLOSED,
         // because every metric below is a property of a closing rather than of
         // an interval.
-        let since = opt_when(p, "since", now_ts)?
-            .map(|when| {
-                parse_ts(&when).ok_or_else(|| {
-                    ApiError::bad_request(format!(
-                        "`since` resolved to an unreadable instant {when:?}"
-                    ))
-                })
-            })
-            .transpose()?;
-        let until = opt_when(p, "until", now_ts)?
-            .map(|when| {
-                parse_ts(&when).ok_or_else(|| {
-                    ApiError::bad_request(format!(
-                        "`until` resolved to an unreadable instant {when:?}"
-                    ))
-                })
-            })
-            .transpose()?;
-        if let (Some(s), Some(u)) = (since, until) {
-            if u <= s {
-                return Err(ApiError::bad_request(format!(
-                    "`until` ({u}) must be after `since` ({s})"
-                )));
-            }
-        }
+        let (since, until) = report_window(p, now_ts)?;
 
         let history = self.task_closing_history()?;
         let annotated = self.annotated_task_ids()?;
@@ -292,49 +262,8 @@ impl Engine {
         // task in the store.
         let open_checks = self.open_check_counts()?;
 
-        struct Agg {
-            /// Tasks in scope whose most recent close was a completion.
-            completions: i64,
-            /// Tasks in scope, closed either way — abandonment's denominator.
-            closed: i64,
-            rework: Vec<i64>,
-            /// D150: completions that overrode still-open blockers. Read
-            /// against `completions`, like `rework` — see `OUTCOME_METRICS`.
-            forced: Vec<i64>,
-            silent: Vec<i64>,
-            /// D227: completions of a task no brief or memory-carrying start
-            /// ever read for. Read against `completions`, like `silent`.
-            unbriefed: Vec<i64>,
-            abandoned: Vec<i64>,
-            abandoned_secs: i64,
-            ratios: Vec<f64>,
-            /// Completions that carried a budget — `overrun`'s denominator.
-            budgeted: i64,
-            overrun: Vec<i64>,
-            /// Completions that carried acceptance criteria — `unproven`'s
-            /// denominator.
-            criteriaed: i64,
-            unproven: Vec<i64>,
-            /// D205: how many of `unproven` had a check marked failed.
-            unproven_failed: i64,
-            tokens_in: i64,
-            tokens_out: i64,
-            tokens_cache_read: i64,
-            tokens_cache_creation: i64,
-            /// D167: unsplit counts, apart from the four.
-            tokens_unsplit: i64,
-            /// Completions that contributed at least one measurement — the
-            /// denominator `cost` is read against, which is NOT `completions`:
-            /// a report whose cost covers three of twelve completions must not
-            /// look like one that covers all twelve.
-            measured: i64,
-            /// D50's trust hierarchy survives the sum, exactly as it does in
-            /// `report.summary`: the group's WORST grading, carried beside a
-            /// total that has erased which measurement contributed what.
-            confidence: Option<String>,
-        }
         use std::collections::BTreeMap;
-        let mut groups: BTreeMap<String, Agg> = BTreeMap::new();
+        let mut groups: BTreeMap<String, OutcomeAgg> = BTreeMap::new();
 
         for snapshot in
             self.load_task_snapshots_for(super::task::SnapshotParts::REPORT_SUMMARY, now_ts)?
@@ -364,284 +293,20 @@ impl Engine {
             // the group key is a read surface and may not print a placeholder
             // as fact.
             let key = group_key(t, &group_by);
-            let agg = groups.entry(key).or_insert(Agg {
-                completions: 0,
-                closed: 0,
-                rework: Vec::new(),
-                forced: Vec::new(),
-                silent: Vec::new(),
-                unbriefed: Vec::new(),
-                abandoned: Vec::new(),
-                abandoned_secs: 0,
-                ratios: Vec::new(),
-                budgeted: 0,
-                overrun: Vec::new(),
-                criteriaed: 0,
-                unproven: Vec::new(),
-                unproven_failed: 0,
-                tokens_in: 0,
-                tokens_out: 0,
-                tokens_cache_read: 0,
-                tokens_cache_creation: 0,
-                tokens_unsplit: 0,
-                measured: 0,
-                confidence: None,
-            });
-            agg.closed += 1;
-            if !close.completed {
-                // Abandonment is work that was STARTED and then cancelled. A
-                // task cancelled without ever being started cost nothing and
-                // is not abandoned effort — it is a task that went away, which
-                // is what cancelling is for.
-                if close.ever_started {
-                    agg.abandoned.push(t.short_id);
-                    agg.abandoned_secs = agg.abandoned_secs.saturating_add(t.tracked_seconds);
-                }
-                continue;
-            }
-            agg.completions += 1;
-            // Rework is a completion that came back. `reopen` carries `from`,
-            // so a reopen out of `cancelled` — resurrecting abandoned work —
-            // is not counted here: nothing was completed to come back.
-            if close.reopened_from_done {
-                agg.rework.push(t.short_id);
-            }
-            // D150: a completion that went ahead of its dependencies. Read off
-            // the completion event rather than off the dependency graph as it
-            // stands now — by the time anyone runs this report the blockers
-            // have usually closed, and the question is what was true when the
-            // task was completed.
-            if close.forced {
-                agg.forced.push(t.short_id);
-            }
-            if !annotated.contains(&t.id) {
-                agg.silent.push(t.short_id);
-            }
-            if !briefed.contains(&t.id) {
-                agg.unbriefed.push(t.short_id);
-            }
-            // Calibration needs both numbers to be a ratio at all; a
-            // completion missing either contributes to no `n`, which is why
-            // the metric reports its own rather than borrowing `completions`.
-            if let Some(est) = t.estimate.as_deref().and_then(duration_secs) {
-                if est > 0 && t.tracked_seconds > 0 {
-                    agg.ratios.push(t.tracked_seconds as f64 / est as f64);
-                }
-            }
-            // D138: a completion carrying a criterion nobody marked. This is
-            // what gives the counted-not-blocked ruling its teeth — a
-            // maintainer sees the pattern here, rather than an agent hitting
-            // one refusal at a time.
-            // D205: proven means every check PASSED — a failed one is as
-            // unproven as an open one, and counted apart as `failed`.
-            if let Some((total, open, failed)) = open_checks.get(&t.id).copied() {
-                if total > 0 {
-                    agg.criteriaed += 1;
-                    if open + failed > 0 {
-                        agg.unproven.push(t.short_id);
-                    }
-                    if failed > 0 {
-                        agg.unproven_failed += 1;
-                    }
-                }
-            }
-            // D139: the overrun, and the first evidence this roadmap has had
-            // about task size. The gauge is recomputed from the same
-            // measurements the cost buckets below read, rather than from a
-            // stored verdict: `over` is derived on every read precisely so it
-            // cannot go stale against a budget somebody edited afterwards.
-            if let Some(budget) = t.budget_tokens {
-                agg.budgeted += 1;
-                // D188: the same superseded-self-report filter `fresh_tokens`
-                // (`task.get`'s budget hint) applies, so a superseded
-                // self-report cannot add a second fresh count on top of the
-                // transcript that replaced it.
-                let fresh: i64 = tokens::rollup_measurements(&snapshot.tokens)
-                    .into_iter()
-                    .fold(0, |sum, m| {
-                        let bucket = |name: &str| m.get(name).and_then(Value::as_i64).unwrap_or(0);
-                        sum.saturating_add(bucket("input_tokens"))
-                            .saturating_add(bucket("output_tokens"))
-                            .saturating_add(bucket("cache_creation_tokens"))
-                            .saturating_add(bucket("total_tokens"))
-                    });
-                if fresh > budget {
-                    agg.overrun.push(t.short_id);
-                }
-            }
-            let mut contributed = false;
-            for m in tokens::rollup_measurements(&snapshot.tokens) {
-                let bucket = |name: &str| m.get(name).and_then(Value::as_i64).unwrap_or(0);
-                let (i, o, cr, cc, t) = (
-                    bucket("input_tokens"),
-                    bucket("output_tokens"),
-                    bucket("cache_read_tokens"),
-                    bucket("cache_creation_tokens"),
-                    bucket("total_tokens"),
-                );
-                if i == 0 && o == 0 && cr == 0 && cc == 0 && t == 0 {
-                    // D65: `tool`/`model` are recorded without a count and
-                    // write no measurement — but a zero-count row reaching
-                    // here from anywhere else must not inflate `measured`
-                    // either, for the same reason: it is not an observation.
-                    continue;
-                }
-                contributed = true;
-                agg.tokens_in = agg.tokens_in.saturating_add(i);
-                agg.tokens_out = agg.tokens_out.saturating_add(o);
-                agg.tokens_cache_read = agg.tokens_cache_read.saturating_add(cr);
-                agg.tokens_cache_creation = agg.tokens_cache_creation.saturating_add(cc);
-                agg.tokens_unsplit = agg.tokens_unsplit.saturating_add(t);
-                // A closure parameter rather than a literal key, the shape
-                // `report_summary` uses two hundred lines up and for the same
-                // reason: D32's guard bans the literal chain store-wide because
-                // it cannot tell "absent" from "wrong type".
-                let str_field = |name: &str| m.get(name).and_then(Value::as_str);
-                if let Some(c) = str_field("confidence") {
-                    agg.confidence = crate::tokens::worst_confidence(
-                        agg.confidence.as_deref().into_iter().chain([c]),
-                    )
-                    .map(str::to_string);
-                }
-            }
-            if contributed {
-                agg.measured += 1;
-            }
+            let agg = groups.entry(key).or_default();
+            agg.add_close(
+                t,
+                close,
+                &snapshot.tokens,
+                &annotated,
+                &briefed,
+                &open_checks,
+            );
         }
 
         let mut out = Vec::new();
-        for (key, mut agg) in groups {
-            let mut obj = Map::new();
-            obj.insert(group_by.clone(), Value::String(key));
-            obj.insert("completions".into(), json!(agg.completions));
-            obj.insert("closed".into(), json!(agg.closed));
-            if wants("rework") {
-                agg.rework.sort_unstable();
-                obj.insert(
-                    "rework".into(),
-                    json!({
-                        "count": agg.rework.len(),
-                        "n": agg.completions,
-                        "rate": rate(agg.rework.len() as i64, agg.completions),
-                        "refs": agg.rework,
-                    }),
-                );
-            }
-            // Beside `rework` because the two are read together: work that
-            // came back and work that went ahead of what it depended on are
-            // the two ways a completion can turn out not to have been one.
-            if wants("forced") {
-                agg.forced.sort_unstable();
-                obj.insert(
-                    "forced".into(),
-                    json!({
-                        "count": agg.forced.len(),
-                        "n": agg.completions,
-                        "rate": rate(agg.forced.len() as i64, agg.completions),
-                        "refs": agg.forced,
-                    }),
-                );
-            }
-            if wants("calibration") {
-                obj.insert(
-                    "calibration".into(),
-                    json!({
-                        "median_ratio": median(&mut agg.ratios),
-                        "n": agg.ratios.len(),
-                    }),
-                );
-            }
-            if wants("cost") {
-                // The four keys `report.summary` already uses, not the
-                // `input_tokens` spelling `task.done` and `task.get` use for
-                // the same quantity. Both spellings exist in the store today,
-                // so the question is which neighbourhood `cost` belongs to,
-                // and it is this one: it is a report aggregate, it is read
-                // beside `report.summary`'s groups, and the shared render
-                // helpers (`tokens::BUCKETS`, `tokens::dominant_cell`) key off
-                // these names. A sibling method spelling the same sum
-                // differently is the drift D30 legislates against.
-                let mut cost = Map::new();
-                cost.insert("tokens_in".into(), json!(agg.tokens_in));
-                cost.insert("tokens_out".into(), json!(agg.tokens_out));
-                cost.insert("tokens_cache_read".into(), json!(agg.tokens_cache_read));
-                cost.insert(
-                    "tokens_cache_creation".into(),
-                    json!(agg.tokens_cache_creation),
-                );
-                // D167: the unsplit total beside the four, never inside them.
-                cost.insert("tokens_unsplit".into(), json!(agg.tokens_unsplit));
-                cost.insert("n".into(), json!(agg.measured));
-                // Absent rather than null when nothing was measured: a
-                // confidence grading describes figures, and there are none.
-                if let Some(c) = &agg.confidence {
-                    cost.insert("confidence".into(), json!(c));
-                }
-                obj.insert("cost".into(), Value::Object(cost));
-            }
-            if wants("silent") {
-                agg.silent.sort_unstable();
-                obj.insert(
-                    "silent".into(),
-                    json!({
-                        "count": agg.silent.len(),
-                        "n": agg.completions,
-                        "rate": rate(agg.silent.len() as i64, agg.completions),
-                        "refs": agg.silent,
-                    }),
-                );
-            }
-            if wants("unbriefed") {
-                agg.unbriefed.sort_unstable();
-                obj.insert(
-                    "unbriefed".into(),
-                    json!({
-                        "count": agg.unbriefed.len(),
-                        "n": agg.completions,
-                        "rate": rate(agg.unbriefed.len() as i64, agg.completions),
-                        "refs": agg.unbriefed,
-                    }),
-                );
-            }
-            if wants("unproven") {
-                agg.unproven.sort_unstable();
-                obj.insert(
-                    "unproven".into(),
-                    json!({
-                        "count": agg.unproven.len(),
-                        "n": agg.criteriaed,
-                        "rate": rate(agg.unproven.len() as i64, agg.criteriaed),
-                        "refs": agg.unproven,
-                        "failed": agg.unproven_failed,
-                    }),
-                );
-            }
-            if wants("overrun") {
-                agg.overrun.sort_unstable();
-                obj.insert(
-                    "overrun".into(),
-                    json!({
-                        "count": agg.overrun.len(),
-                        "n": agg.budgeted,
-                        "rate": rate(agg.overrun.len() as i64, agg.budgeted),
-                        "refs": agg.overrun,
-                    }),
-                );
-            }
-            if wants("abandonment") {
-                agg.abandoned.sort_unstable();
-                obj.insert(
-                    "abandonment".into(),
-                    json!({
-                        "count": agg.abandoned.len(),
-                        "n": agg.closed,
-                        "rate": rate(agg.abandoned.len() as i64, agg.closed),
-                        "tracked_total": iso_duration(agg.abandoned_secs),
-                        "refs": agg.abandoned,
-                    }),
-                );
-            }
-            out.push(Value::Object(obj));
+        for (key, agg) in groups {
+            out.push(agg.row(&group_by, key, wants));
         }
 
         Ok(json!({
@@ -881,6 +546,317 @@ impl Engine {
             out.entry(task_id).or_default().push((started, now_ts));
         }
         Ok(out)
+    }
+}
+
+/// `report.outcomes`' accumulator for one group.
+#[derive(Default)]
+struct OutcomeAgg {
+    /// Tasks in scope whose most recent close was a completion.
+    completions: i64,
+    /// Tasks in scope, closed either way — abandonment's denominator.
+    closed: i64,
+    rework: Vec<i64>,
+    /// D150: completions that overrode still-open blockers. Read
+    /// against `completions`, like `rework` — see `OUTCOME_METRICS`.
+    forced: Vec<i64>,
+    silent: Vec<i64>,
+    /// D227: completions of a task no brief or memory-carrying start
+    /// ever read for. Read against `completions`, like `silent`.
+    unbriefed: Vec<i64>,
+    abandoned: Vec<i64>,
+    abandoned_secs: i64,
+    ratios: Vec<f64>,
+    /// Completions that carried a budget — `overrun`'s denominator.
+    budgeted: i64,
+    overrun: Vec<i64>,
+    /// Completions that carried acceptance criteria — `unproven`'s
+    /// denominator.
+    criteriaed: i64,
+    unproven: Vec<i64>,
+    /// D205: how many of `unproven` had a check marked failed.
+    unproven_failed: i64,
+    tokens_in: i64,
+    tokens_out: i64,
+    tokens_cache_read: i64,
+    tokens_cache_creation: i64,
+    /// D167: unsplit counts, apart from the four.
+    tokens_unsplit: i64,
+    /// Completions that contributed at least one measurement — the
+    /// denominator `cost` is read against, which is NOT `completions`:
+    /// a report whose cost covers three of twelve completions must not
+    /// look like one that covers all twelve.
+    measured: i64,
+    /// D50's trust hierarchy survives the sum, exactly as it does in
+    /// `report.summary`: the group's WORST grading, carried beside a
+    /// total that has erased which measurement contributed what.
+    confidence: Option<String>,
+}
+
+impl OutcomeAgg {
+    fn add_close(
+        &mut self,
+        t: &Task,
+        close: &TaskClose,
+        tokens: &[Value],
+        annotated: &HashSet<String>,
+        briefed: &HashSet<String>,
+        open_checks: &HashMap<String, (i64, i64, i64)>,
+    ) {
+        self.closed += 1;
+        if !close.completed {
+            // Abandonment is work that was STARTED and then cancelled. A
+            // task cancelled without ever being started cost nothing and
+            // is not abandoned effort — it is a task that went away, which
+            // is what cancelling is for.
+            if close.ever_started {
+                self.abandoned.push(t.short_id);
+                self.abandoned_secs = self.abandoned_secs.saturating_add(t.tracked_seconds);
+            }
+            return;
+        }
+        self.completions += 1;
+        // Rework is a completion that came back. `reopen` carries `from`,
+        // so a reopen out of `cancelled` — resurrecting abandoned work —
+        // is not counted here: nothing was completed to come back.
+        if close.reopened_from_done {
+            self.rework.push(t.short_id);
+        }
+        // D150: a completion that went ahead of its dependencies. Read off
+        // the completion event rather than off the dependency graph as it
+        // stands now — by the time anyone runs this report the blockers
+        // have usually closed, and the question is what was true when the
+        // task was completed.
+        if close.forced {
+            self.forced.push(t.short_id);
+        }
+        if !annotated.contains(&t.id) {
+            self.silent.push(t.short_id);
+        }
+        if !briefed.contains(&t.id) {
+            self.unbriefed.push(t.short_id);
+        }
+        // Calibration needs both numbers to be a ratio at all; a
+        // completion missing either contributes to no `n`, which is why
+        // the metric reports its own rather than borrowing `completions`.
+        if let Some(est) = t.estimate.as_deref().and_then(duration_secs) {
+            if est > 0 && t.tracked_seconds > 0 {
+                self.ratios.push(t.tracked_seconds as f64 / est as f64);
+            }
+        }
+        // D138: a completion carrying a criterion nobody marked. This is
+        // what gives the counted-not-blocked ruling its teeth — a
+        // maintainer sees the pattern here, rather than an agent hitting
+        // one refusal at a time.
+        // D205: proven means every check PASSED — a failed one is as
+        // unproven as an open one, and counted apart as `failed`.
+        if let Some((total, open, failed)) = open_checks.get(&t.id).copied() {
+            if total > 0 {
+                self.criteriaed += 1;
+                if open + failed > 0 {
+                    self.unproven.push(t.short_id);
+                }
+                if failed > 0 {
+                    self.unproven_failed += 1;
+                }
+            }
+        }
+        // D139: the overrun, and the first evidence this roadmap has had
+        // about task size. The gauge is recomputed from the same
+        // measurements the cost buckets below read, rather than from a
+        // stored verdict: `over` is derived on every read precisely so it
+        // cannot go stale against a budget somebody edited afterwards.
+        if let Some(budget) = t.budget_tokens {
+            self.budgeted += 1;
+            // D188: the same superseded-self-report filter `fresh_tokens`
+            // (`task.get`'s budget hint) applies, so a superseded
+            // self-report cannot add a second fresh count on top of the
+            // transcript that replaced it.
+            let fresh: i64 = tokens::rollup_measurements(tokens)
+                .into_iter()
+                .fold(0, |sum, m| {
+                    let bucket = |name: &str| m.get(name).and_then(Value::as_i64).unwrap_or(0);
+                    sum.saturating_add(bucket("input_tokens"))
+                        .saturating_add(bucket("output_tokens"))
+                        .saturating_add(bucket("cache_creation_tokens"))
+                        .saturating_add(bucket("total_tokens"))
+                });
+            if fresh > budget {
+                self.overrun.push(t.short_id);
+            }
+        }
+        let mut contributed = false;
+        for m in tokens::rollup_measurements(tokens) {
+            let bucket = |name: &str| m.get(name).and_then(Value::as_i64).unwrap_or(0);
+            let (i, o, cr, cc, t) = (
+                bucket("input_tokens"),
+                bucket("output_tokens"),
+                bucket("cache_read_tokens"),
+                bucket("cache_creation_tokens"),
+                bucket("total_tokens"),
+            );
+            if i == 0 && o == 0 && cr == 0 && cc == 0 && t == 0 {
+                // D65: `tool`/`model` are recorded without a count and
+                // write no measurement — but a zero-count row reaching
+                // here from anywhere else must not inflate `measured`
+                // either, for the same reason: it is not an observation.
+                continue;
+            }
+            contributed = true;
+            self.tokens_in = self.tokens_in.saturating_add(i);
+            self.tokens_out = self.tokens_out.saturating_add(o);
+            self.tokens_cache_read = self.tokens_cache_read.saturating_add(cr);
+            self.tokens_cache_creation = self.tokens_cache_creation.saturating_add(cc);
+            self.tokens_unsplit = self.tokens_unsplit.saturating_add(t);
+            // A closure parameter rather than a literal key, the shape
+            // `report_summary` uses two hundred lines up and for the same
+            // reason: D32's guard bans the literal chain store-wide because
+            // it cannot tell "absent" from "wrong type".
+            let str_field = |name: &str| m.get(name).and_then(Value::as_str);
+            if let Some(c) = str_field("confidence") {
+                self.confidence = crate::tokens::worst_confidence(
+                    self.confidence.as_deref().into_iter().chain([c]),
+                )
+                .map(str::to_string);
+            }
+        }
+        if contributed {
+            self.measured += 1;
+        }
+    }
+
+    fn row(mut self, group_by: &str, key: String, wants: impl Fn(&str) -> bool) -> Value {
+        let mut obj = Map::new();
+        obj.insert(group_by.to_string(), Value::String(key));
+        obj.insert("completions".into(), json!(self.completions));
+        obj.insert("closed".into(), json!(self.closed));
+        if wants("rework") {
+            self.rework.sort_unstable();
+            obj.insert(
+                "rework".into(),
+                json!({
+                    "count": self.rework.len(),
+                    "n": self.completions,
+                    "rate": rate(self.rework.len() as i64, self.completions),
+                    "refs": self.rework,
+                }),
+            );
+        }
+        // Beside `rework` because the two are read together: work that
+        // came back and work that went ahead of what it depended on are
+        // the two ways a completion can turn out not to have been one.
+        if wants("forced") {
+            self.forced.sort_unstable();
+            obj.insert(
+                "forced".into(),
+                json!({
+                    "count": self.forced.len(),
+                    "n": self.completions,
+                    "rate": rate(self.forced.len() as i64, self.completions),
+                    "refs": self.forced,
+                }),
+            );
+        }
+        if wants("calibration") {
+            obj.insert(
+                "calibration".into(),
+                json!({
+                    "median_ratio": median(&mut self.ratios),
+                    "n": self.ratios.len(),
+                }),
+            );
+        }
+        if wants("cost") {
+            // The four keys `report.summary` already uses, not the
+            // `input_tokens` spelling `task.done` and `task.get` use for
+            // the same quantity. Both spellings exist in the store today,
+            // so the question is which neighbourhood `cost` belongs to,
+            // and it is this one: it is a report aggregate, it is read
+            // beside `report.summary`'s groups, and the shared render
+            // helpers (`tokens::BUCKETS`, `tokens::dominant_cell`) key off
+            // these names. A sibling method spelling the same sum
+            // differently is the drift D30 legislates against.
+            let mut cost = Map::new();
+            cost.insert("tokens_in".into(), json!(self.tokens_in));
+            cost.insert("tokens_out".into(), json!(self.tokens_out));
+            cost.insert("tokens_cache_read".into(), json!(self.tokens_cache_read));
+            cost.insert(
+                "tokens_cache_creation".into(),
+                json!(self.tokens_cache_creation),
+            );
+            // D167: the unsplit total beside the four, never inside them.
+            cost.insert("tokens_unsplit".into(), json!(self.tokens_unsplit));
+            cost.insert("n".into(), json!(self.measured));
+            // Absent rather than null when nothing was measured: a
+            // confidence grading describes figures, and there are none.
+            if let Some(c) = &self.confidence {
+                cost.insert("confidence".into(), json!(c));
+            }
+            obj.insert("cost".into(), Value::Object(cost));
+        }
+        if wants("silent") {
+            self.silent.sort_unstable();
+            obj.insert(
+                "silent".into(),
+                json!({
+                    "count": self.silent.len(),
+                    "n": self.completions,
+                    "rate": rate(self.silent.len() as i64, self.completions),
+                    "refs": self.silent,
+                }),
+            );
+        }
+        if wants("unbriefed") {
+            self.unbriefed.sort_unstable();
+            obj.insert(
+                "unbriefed".into(),
+                json!({
+                    "count": self.unbriefed.len(),
+                    "n": self.completions,
+                    "rate": rate(self.unbriefed.len() as i64, self.completions),
+                    "refs": self.unbriefed,
+                }),
+            );
+        }
+        if wants("unproven") {
+            self.unproven.sort_unstable();
+            obj.insert(
+                "unproven".into(),
+                json!({
+                    "count": self.unproven.len(),
+                    "n": self.criteriaed,
+                    "rate": rate(self.unproven.len() as i64, self.criteriaed),
+                    "refs": self.unproven,
+                    "failed": self.unproven_failed,
+                }),
+            );
+        }
+        if wants("overrun") {
+            self.overrun.sort_unstable();
+            obj.insert(
+                "overrun".into(),
+                json!({
+                    "count": self.overrun.len(),
+                    "n": self.budgeted,
+                    "rate": rate(self.overrun.len() as i64, self.budgeted),
+                    "refs": self.overrun,
+                }),
+            );
+        }
+        if wants("abandonment") {
+            self.abandoned.sort_unstable();
+            obj.insert(
+                "abandonment".into(),
+                json!({
+                    "count": self.abandoned.len(),
+                    "n": self.closed,
+                    "rate": rate(self.abandoned.len() as i64, self.closed),
+                    "tracked_total": iso_duration(self.abandoned_secs),
+                    "refs": self.abandoned,
+                }),
+            );
+        }
+        Value::Object(obj)
     }
 }
 
