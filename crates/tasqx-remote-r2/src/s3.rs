@@ -142,8 +142,6 @@ pub struct Upload {
 impl Client {
     pub fn new(endpoint: Endpoint, access_key_id: &str, secret: &str) -> Self {
         let tls = TlsConfig::builder()
-            // rustls over ring, so no system OpenSSL is linked; roots from
-            // the OS trust store, not the bundled webpki-roots (D199).
             .provider(TlsProvider::Rustls)
             .root_certs(RootCerts::PlatformVerifier)
             .build();
@@ -151,7 +149,6 @@ impl Client {
             .http_status_as_error(false)
             .timeout_connect(Some(CONNECT_TIMEOUT))
             .timeout_global(Some(CALL_TIMEOUT))
-            // A signed request is for one host; never replay it at another.
             .max_redirects(0)
             .tls_config(tls)
             .build()
@@ -194,7 +191,6 @@ impl Client {
             .to_string();
         let uri = sigv4::uri_encode_path(path);
         let mut signed: Vec<(&str, &str)> = vec![
-            // Set by hand, so what is signed is exactly what is sent.
             ("host", &self.endpoint.host),
             ("x-amz-date", &amz_date),
             ("x-amz-content-sha256", &payload),

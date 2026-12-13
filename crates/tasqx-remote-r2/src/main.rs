@@ -349,7 +349,6 @@ fn check_values(
 fn probe(client: &Client, config: &Config) -> Result<(), String> {
     let resp = client.send("GET", &config.path(), &[("range", "bytes=0-0")], None)?;
     match resp.status().as_u16() {
-        // 416: an object with no bytes to range over.
         200 | 206 | 416 => Ok(()),
         _ => {
             let failure = Failure::read(resp);
@@ -411,7 +410,6 @@ fn pull(store: &dyn Store, out_dir: &Path) -> Result<Value, Stop> {
         .ok_or_else(|| "pull failed: R2 sent the object without an ETag".to_string())?;
     let out = out_dir.join("snapshot");
     let mut body = resp.into_body().into_reader();
-    // Streamed to disk, never held whole in memory.
     write_atomic_from(&out, &mut body, false)?;
     Ok(json!({ "snapshots": [{ "version": version, "path": out }] }))
 }

@@ -29,7 +29,6 @@ pub fn authorization(
     let signed: Vec<&str> = sorted.iter().map(|(k, _)| *k).collect();
     let signed = signed.join(";");
     let canonical_headers: String = sorted.iter().map(|(k, v)| format!("{k}:{v}\n")).collect();
-    // The query string is always empty here: every request names one object.
     let canonical_request =
         format!("{method}\n{canonical_uri}\n\n{canonical_headers}\n{signed}\n{payload_hash}");
 
@@ -82,7 +81,6 @@ pub fn hex_sha256(bytes: &[u8]) -> String {
 /// `YYYYMMDDTHHMMSSZ` for a Unix time in seconds.
 pub fn amz_date(unix: u64) -> String {
     let (days, secs) = (unix / 86_400, unix % 86_400);
-    // Howard Hinnant's civil_from_days, for days since 1970-01-01.
     let z = days as i64 + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
