@@ -1049,7 +1049,8 @@ impl Engine {
             }
         }
 
-        let ts = now();
+        let now_ts = crate::clock::now();
+        let ts = now_ts.to_string();
 
         // D236: the holder's own start renews its lease, never shortening
         // it. No rev of its own: the start's UPDATE below is this call's one
@@ -1106,7 +1107,7 @@ impl Engine {
                         )));
                     }
                 }
-                let elapsed = seconds_between(&active_since, &ts);
+                let elapsed = seconds_between(active_since.as_deref(), now_ts);
                 let elapsed_iso = iso_duration(elapsed);
                 tx.execute(
                     "UPDATE tasks SET status='pending', active_since=NULL, \
@@ -1205,8 +1206,9 @@ impl Engine {
         // After the status check, so the first refusal names the real cause.
         let claim_forced = claim_close_guard(&tx, &task, actor.as_deref(), force_claim)?.forced;
 
-        let ts = now();
-        let elapsed = seconds_between(&task.active_since, &ts);
+        let now_ts = crate::clock::now();
+        let ts = now_ts.to_string();
+        let elapsed = seconds_between(task.active_since.as_deref(), now_ts);
         let total = task.tracked_seconds + elapsed;
 
         tx.execute(
@@ -1430,7 +1432,8 @@ impl Engine {
             )));
         }
         let adjustment = task.tracked_adjustment_seconds.saturating_add(delta);
-        let ts = now();
+        let now_ts = crate::clock::now();
+        let ts = now_ts.to_string();
         tx.execute(
             "UPDATE tasks SET tracked_seconds=?1, tracked_adjustment_seconds=?2, \
              rev=?3, modified=?4 WHERE id=?5",
@@ -1446,9 +1449,7 @@ impl Engine {
         tx.commit()?;
 
         // As `task.get` would answer it: the running interval included.
-        let reported = task
-            .tracked_at(parse_ts(&ts).unwrap_or_else(crate::clock::now))
-            .saturating_add(delta);
+        let reported = task.tracked_at(now_ts).saturating_add(delta);
         Ok(json!({
             "short_id": task.short_id,
             "title": task.title,
@@ -1581,10 +1582,11 @@ impl Engine {
             )));
         }
 
-        let ts = now();
+        let now_ts = crate::clock::now();
+        let ts = now_ts.to_string();
         // If it was active, close the open interval into tracked time.
         let elapsed = if task.status == Status::Active {
-            seconds_between(&task.active_since, &ts)
+            seconds_between(task.active_since.as_deref(), now_ts)
         } else {
             0
         };
@@ -1995,9 +1997,9 @@ impl Engine {
 
         // Shift every present date field by the same delta so their relative
         // offsets are preserved; the anchor field lands exactly on `next`.
-        let mut new_due = shift_ts(&template.due, delta);
-        let new_scheduled = shift_ts(&template.scheduled, delta);
-        let new_wait = shift_ts(&template.wait, delta);
+        let mut new_due = shift_ts(template.due.as_deref(), delta);
+        let new_scheduled = shift_ts(template.scheduled.as_deref(), delta);
+        let new_wait = shift_ts(template.wait.as_deref(), delta);
         if new_due.is_none() && new_scheduled.is_none() {
             new_due = Some(next.to_string());
         }
@@ -2031,7 +2033,7 @@ impl Engine {
         // it shifts by the same delta — carrying it verbatim would hand the fresh
         // instance an already-past instant that fires the moment it spawns.
         let new_remind = match template.remind.as_deref().and_then(remind::parse_spec) {
-            Some(remind::Remind::At(_)) => shift_ts(&template.remind, delta),
+            Some(remind::Remind::At(_)) => shift_ts(template.remind.as_deref(), delta),
             _ => template.remind.clone(),
         };
 
@@ -2357,7 +2359,7 @@ impl Engine {
         // Cancelling a running task closes its open interval into tracked time
         // and clears active_since, exactly as task.stop/task.done would.
         if cancelling && task.status == Status::Active {
-            let elapsed = seconds_between(&task.active_since, &ts);
+            let elapsed = seconds_between(task.active_since.as_deref(), now_ts);
             let base = new_tracked_seconds.unwrap_or(task.tracked_seconds);
             tx.execute(
                 "UPDATE tasks SET active_since=NULL, tracked_seconds=?1 WHERE id=?2",
@@ -4330,10 +4332,11 @@ impl Engine {
         let closed = claim_close_guard(&tx, &task, actor.as_deref(), force_claim)?;
         let claim_forced = closed.forced;
 
-        let ts = now();
+        let now_ts = crate::clock::now();
+        let ts = now_ts.to_string();
         // Closing an open interval into tracked time, exactly as stop/done do.
         let elapsed = if task.status == Status::Active {
-            seconds_between(&task.active_since, &ts)
+            seconds_between(task.active_since.as_deref(), now_ts)
         } else {
             0
         };

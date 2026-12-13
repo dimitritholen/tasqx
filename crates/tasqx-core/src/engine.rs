@@ -932,9 +932,8 @@ fn reaches(conn: &Connection, from: &str, goal: &str) -> Result<bool, ApiError> 
 /// Shift an optional RFC3339 instant by `delta` whole seconds, preserving
 /// `None`. Used to advance a recurring instance's secondary date fields
 /// (scheduled/wait) by the same amount the anchor moved.
-fn shift_ts(opt: &Option<String>, delta: i64) -> Option<String> {
-    opt.as_deref()
-        .and_then(parse_ts)
+fn shift_ts(opt: Option<&str>, delta: i64) -> Option<String> {
+    opt.and_then(parse_ts)
         .and_then(|t| jiff::Timestamp::from_second(t.as_second() + delta).ok())
         .map(|t| t.to_string())
 }
