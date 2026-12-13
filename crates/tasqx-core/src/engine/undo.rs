@@ -816,7 +816,9 @@ fn revert_done(
         "pending"
     });
     let completed = payload["completed"].as_str();
-    let elapsed = seconds_between(&started.map(str::to_string), completed.unwrap_or(""));
+    let elapsed = completed
+        .and_then(parse_ts)
+        .map_or(0, |c| seconds_between(started, c));
 
     // The spawned instance goes first so a refusal leaves everything alone.
     let removed = spawn.map(|id| remove_untouched_spawn(tx, id)).transpose()?;
@@ -921,7 +923,7 @@ fn revert_cancel(
     let elapsed = payload["interval"]
         .as_str()
         .and_then(duration_secs)
-        .unwrap_or_else(|| seconds_between(&started.map(str::to_string), event_ts));
+        .unwrap_or_else(|| parse_ts(event_ts).map_or(0, |t| seconds_between(started, t)));
     put_back_status(tx, task, from, started, elapsed)
 }
 

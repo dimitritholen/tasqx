@@ -96,13 +96,13 @@ pub fn is_future_at(s: Option<&str>, now: Timestamp) -> bool {
     }
 }
 
-/// Seconds elapsed between two RFC3339 instants (`later - earlier`), clamped at
-/// zero. Returns 0 if either side is missing or unparseable.
-pub fn seconds_between(earlier: &Option<String>, later: &str) -> i64 {
-    let (Some(a), Some(b)) = (earlier.as_deref().and_then(parse_ts), parse_ts(later)) else {
+/// Seconds elapsed from an RFC3339 instant to `later` (`later - earlier`),
+/// clamped at zero. Returns 0 if `earlier` is missing or unparseable.
+pub fn seconds_between(earlier: Option<&str>, later: Timestamp) -> i64 {
+    let Some(a) = earlier.and_then(parse_ts) else {
         return 0;
     };
-    let secs = b.as_second() - a.as_second();
+    let secs = later.as_second() - a.as_second();
     secs.max(0)
 }
 

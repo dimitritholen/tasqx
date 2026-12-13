@@ -600,8 +600,8 @@ fn build(
         .iter()
         .filter_map(|(k, v)| Rgb::parse_hex(v).map(|c| (k.to_string(), c)))
         .collect();
-    let resolve = |fg: &Option<String>| -> Option<Rgb> {
-        let s = fg.as_ref()?;
+    let resolve = |fg: Option<&str>| -> Option<Rgb> {
+        let s = fg?;
         if let Some(c) = Rgb::parse_hex(s) {
             Some(c)
         } else {
@@ -614,7 +614,7 @@ fn build(
             (
                 k.to_string(),
                 Style {
-                    fg: resolve(&spec.fg),
+                    fg: resolve(spec.fg.as_deref()),
                     bold: spec.bold.unwrap_or(false),
                     dim: spec.dim.unwrap_or(false),
                     underline: spec.underline.unwrap_or(false),
@@ -973,8 +973,8 @@ pub fn merge(base: &Theme, user: &UserTheme) -> Theme {
     }
 
     // Resolve an overlay role spec against the *merged* palette.
-    let resolve = |fg: &Option<String>| -> Option<Rgb> {
-        let s = fg.as_ref()?;
+    let resolve = |fg: Option<&str>| -> Option<Rgb> {
+        let s = fg?;
         if let Some(c) = Rgb::parse_hex(s) {
             Some(c)
         } else {
@@ -990,7 +990,7 @@ pub fn merge(base: &Theme, user: &UserTheme) -> Theme {
     for (k, spec) in &user.roles {
         let mut style = roles.get(k).copied().unwrap_or_default();
         if spec.fg.is_some() {
-            style.fg = resolve(&spec.fg);
+            style.fg = resolve(spec.fg.as_deref());
         }
         if let Some(b) = spec.bold {
             style.bold = b;
