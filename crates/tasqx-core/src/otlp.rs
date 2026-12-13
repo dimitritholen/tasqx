@@ -73,6 +73,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use crate::daemon::Admission;
 use crate::engine::Engine;
 use crate::http::{
     prepare_stream, read_http_request, write_response, DeadlineReader, HttpError, HttpRequest,
@@ -88,6 +89,10 @@ const MAX_BODY_BYTES: usize = 1 << 20;
 /// Nonblocking-accept step, matching the attribution/reminder loops' 50 ms
 /// shutdown-responsiveness discipline.
 const ACCEPT_STEP: Duration = Duration::from_millis(50);
+
+/// Connections served at once, each on its own thread. Past this a new peer
+/// gets a 503, so a flood of connections cannot exhaust threads.
+const MAX_CONNECTIONS: usize = 16;
 
 /// The OTLP/HTTP success body when nothing was dropped. An empty
 /// `partialSuccess` means "accepted, nothing rejected" — the response every
@@ -161,13 +166,17 @@ pub fn run_receiver(
 
 /// The nonblocking accept loop, split from [`run_receiver`] so a test can drive
 /// it against an ephemeral, already-bound listener. `listener` must already be
-/// set nonblocking. Returns when `shutdown` is set.
+/// set nonblocking. Returns when `shutdown` is set. Each accepted peer is
+/// served on its own thread under a `daemon::Admission` permit, so a slow
+/// exporter holds only its own connection; past [`MAX_CONNECTIONS`] a peer
+/// gets a 503.
 fn accept_loop(
     listener: &TcpListener,
     engine: &Arc<Mutex<Engine>>,
     shutdown: &Arc<AtomicBool>,
     activity: &Mutex<Option<Instant>>,
 ) {
+    let admission = Arc::new(Admission::new(MAX_CONNECTIONS));
     while !shutdown.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((stream, _addr)) => {
@@ -179,7 +188,17 @@ fn accept_loop(
                 // failure direction — call a malformed request "activity" —
                 // is the one that keeps a running daemon running.
                 *activity.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
-                handle_connection(stream, engine);
+                if let Some(permit) = admission.try_acquire() {
+                    let engine = engine.clone();
+                    thread::spawn(move || {
+                        handle_connection(stream, &engine);
+                        drop(permit);
+                    });
+                } else {
+                    admission.note_rejection("OTLP receiver");
+                    prepare_stream(&stream);
+                    write_response(&stream, 503, &[], b"too many connections");
+                }
             }
             // No pending connection: sleep one step and re-check shutdown.
             Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(ACCEPT_STEP),
@@ -823,6 +842,50 @@ mod tests {
     }
 
     // ---- end-to-end over a real socket ----
+
+    #[test]
+    fn a_slow_connection_does_not_delay_another() {
+        use std::io::Read;
+        use std::net::TcpStream;
+
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind ephemeral");
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let engine = Arc::new(Mutex::new(Engine::open_in_memory().unwrap()));
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let activity: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
+        let handle = {
+            let engine = engine.clone();
+            let shutdown = shutdown.clone();
+            let activity = activity.clone();
+            thread::spawn(move || accept_loop(&listener, &engine, &shutdown, &activity))
+        };
+
+        let mut slow = TcpStream::connect(addr).expect("connect slow peer");
+        slow.write_all(b"POST /v1/logs HTTP/1.1\r\n").unwrap();
+        thread::sleep(ACCEPT_STEP * 3);
+
+        let started = Instant::now();
+        let mut fast = TcpStream::connect(addr).expect("connect fast peer");
+        fast.write_all(
+            b"POST /v1/logs HTTP/1.1\r\nContent-Type: application/json\r\n\
+              Content-Length: 2\r\nConnection: close\r\n\r\n{}",
+        )
+        .unwrap();
+        let mut response = String::new();
+        fast.read_to_string(&mut response).unwrap();
+        let waited = started.elapsed();
+
+        shutdown.store(true, Ordering::Relaxed);
+        drop(slow);
+        handle.join().unwrap();
+
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        assert!(
+            waited < Duration::from_secs(2),
+            "the fast peer waited {waited:?} behind the slow one"
+        );
+    }
 
     #[test]
     fn a_posted_export_is_parsed_and_buffered_then_answered_200() {

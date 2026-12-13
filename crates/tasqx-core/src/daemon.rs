@@ -159,14 +159,14 @@ fn lock_recover<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-struct Admission {
+pub(crate) struct Admission {
     active: AtomicUsize,
     limit: usize,
     rejected: AtomicU64,
 }
 
 impl Admission {
-    fn new(limit: usize) -> Self {
+    pub(crate) fn new(limit: usize) -> Self {
         Self {
             active: AtomicUsize::new(0),
             limit,
@@ -174,7 +174,7 @@ impl Admission {
         }
     }
 
-    fn try_acquire(self: &Arc<Self>) -> Option<ClientPermit> {
+    pub(crate) fn try_acquire(self: &Arc<Self>) -> Option<ClientPermit> {
         self.active
             .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
                 (active < self.limit).then_some(active + 1)
@@ -185,11 +185,12 @@ impl Admission {
             })
     }
 
-    fn note_rejection(&self) {
+    /// Log a refused connection, throttled; `what` names the listener's limit.
+    pub(crate) fn note_rejection(&self, what: &str) {
         let count = self.rejected.fetch_add(1, Ordering::Relaxed) + 1;
         if count == 1 || count.is_power_of_two() {
             eprintln!(
-                "tasqx daemon: refused {count} connection(s): client limit {} reached",
+                "tasqx daemon: refused {count} connection(s): {what} limit {} reached",
                 self.limit
             );
         }
@@ -208,7 +209,7 @@ impl Admission {
     }
 }
 
-struct ClientPermit {
+pub(crate) struct ClientPermit {
     admission: Arc<Admission>,
 }
 
@@ -1013,7 +1014,7 @@ pub fn serve_with_options(
                     let sh = shared.clone();
                     conns.push(thread::spawn(move || handle_conn(stream, sh, permit)));
                 } else {
-                    admission.note_rejection();
+                    admission.note_rejection("client");
                     reject_overloaded(stream);
                 }
             }
