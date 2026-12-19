@@ -7,6 +7,8 @@
 //! under test is the same code on every platform.
 #![cfg(unix)]
 
+mod common;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -21,27 +23,20 @@ struct Store {
 
 impl Store {
     fn new(tag: &str) -> Store {
-        let dir = std::env::temp_dir().join(format!("tasqx-work-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let (dir, db) = common::scratch_store(&format!("work-{tag}"));
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).expect("create fake PATH dir");
-        let db = dir.join("tasks.db");
         Store { dir, db, bin }
     }
 
     /// The binary on this store, `--no-daemon`, with only the fake agents and
     /// the system's `sh` tools on `PATH`.
     fn tasqx(&self) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-        c.env("TASQX_CONFIG_DIR", &self.dir)
-            .env("TASQX_DB", &self.db)
-            .env("TASQX_SOCK", self.dir.join("no-daemon.sock"))
-            .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
+        let mut c = common::bin(&self.dir, &self.db);
+        c.env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
             .env("HOME", dir_home(&self.dir))
             .env_remove("TASQX_NOW")
-            // Codex discovery prefers it over the fake HOME's `.codex`.
-            .env_remove("CODEX_HOME")
-            .arg("--no-daemon");
+            .env_remove("CODEX_HOME");
         c
     }
 
@@ -94,7 +89,7 @@ impl Store {
     fn fake_agent_then(&self, name: &str, code: i32, then: &str) {
         let rec = self.dir.join(name);
         let rec = rec.display();
-        let tasqx = env!("CARGO_BIN_EXE_tasqx");
+        let tasqx = common::tasqx_exe();
         let script = format!(
             "#!/bin/sh\n\
              for a in \"$@\"; do printf '%s\\n' \"$a\"; done > {rec}.argv\n\
@@ -396,9 +391,7 @@ struct Daemon(std::process::Child);
 
 impl Daemon {
     fn start(s: &Store, sock: &str) -> Daemon {
-        let child = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-            .env("TASQX_CONFIG_DIR", &s.dir)
-            .env("TASQX_DB", &s.db)
+        let child = common::raw_bin(&s.dir, &s.db)
             .env_remove("TASQX_NOW")
             .args(["--socket", sock, "daemon"])
             .stdout(std::process::Stdio::null())
@@ -439,7 +432,7 @@ fn work_through_a_lost_daemon(tag: &str, restart: bool) -> (Store, Output, Strin
     );
     let first = Daemon::start(&s, &sock);
     // No TASQX_DB here: the store is the daemon's, and only it can say which.
-    let work = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    let work = Command::new(common::tasqx_exe())
         .env("TASQX_CONFIG_DIR", &s.dir)
         .env_remove("TASQX_DB")
         .env_remove("TASQX_SOCK")
@@ -498,7 +491,7 @@ fn a_cleanup_that_cannot_reach_the_store_names_stop_and_release() {
 fn an_agent_that_finishes_the_task_itself_leaves_cleanup_silent() {
     let s = Store::new("selfdone");
     s.seed();
-    let tasqx = env!("CARGO_BIN_EXE_tasqx");
+    let tasqx = common::tasqx_exe();
     s.fake_agent_then(
         "claude",
         0,
@@ -758,7 +751,7 @@ const CODEX_ID: &str = "01a17f55-9a67-7162-b594-48bd262d962b";
 fn a_trusted_codex_hook_records_codexs_own_session_id() {
     let s = Store::new("codex-trusted");
     s.seed();
-    let tasqx = env!("CARGO_BIN_EXE_tasqx");
+    let tasqx = common::tasqx_exe();
     let json = format!(
         r#"{{"session_id":"{CODEX_ID}","hook_event_name":"SessionStart","cwd":"/x","transcript_path":null}}"#
     );
@@ -806,7 +799,7 @@ fn an_untrusted_codex_hook_falls_back_to_the_rollout_and_hints_once() {
     // A clock the user started in their shell meanwhile keeps running: the
     // record after exit stops no other clock.
     s.ok(&["add", "Something else"]);
-    let tasqx = env!("CARGO_BIN_EXE_tasqx");
+    let tasqx = common::tasqx_exe();
     let then = format!(
         "{tasqx} --no-daemon start 2 >/dev/null; {}",
         rollout_sh(CODEX_ID)
@@ -950,7 +943,7 @@ fn done_payload(s: &Store, r: &str) -> Value {
 fn a_done_inside_a_codex_session_carries_codex_and_its_hooked_id() {
     let s = Store::new("codex-done");
     s.seed();
-    let tasqx = env!("CARGO_BIN_EXE_tasqx");
+    let tasqx = common::tasqx_exe();
     let json = format!(r#"{{"session_id":"{CODEX_ID}","hook_event_name":"SessionStart"}}"#);
     let then = format!("printf '%s' '{json}' | {tasqx} hook codex; {}", done_sh(&s));
     s.fake_agent_then("codex", 0, &then);
@@ -1041,7 +1034,7 @@ fn a_done_inside_a_codex_session_keeps_explicit_correlation_and_other_tasks_alon
 /// A shell line that completes the work task as the agent would, as the
 /// claim's holder, output into `<dir>/done.out`.
 fn done_sh(s: &Store) -> String {
-    let tasqx = env!("CARGO_BIN_EXE_tasqx");
+    let tasqx = common::tasqx_exe();
     format!(
         "actor=$({tasqx} --no-daemon --json show 1 | sed -n 's/.*\"claimed_by\": *\"\\([^\"]*\\)\".*/\\1/p'); \
          {tasqx} --no-daemon done \"$TASQX_WORK_TASK\" --holder \"$actor\" > {}/done.out 2>&1",
@@ -1059,7 +1052,7 @@ fn a_done_inside_codex_adds_nothing_when_an_earlier_session_worked_the_task() {
     s.seed();
     s.ok(&["start", "1", "--client", "claude", "--session-id", "c1"]);
     s.ok(&["stop", "1"]);
-    let tasqx = env!("CARGO_BIN_EXE_tasqx");
+    let tasqx = common::tasqx_exe();
     let json = format!(r#"{{"session_id":"{CODEX_ID}","hook_event_name":"SessionStart"}}"#);
     let then = format!("printf '%s' '{json}' | {tasqx} hook codex; {}", done_sh(&s));
     s.fake_agent_then("codex", 0, &then);

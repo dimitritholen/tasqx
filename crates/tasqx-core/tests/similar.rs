@@ -2,18 +2,17 @@
 //! look like what was just written, in `similar`, and the write succeeds
 //! whatever they find.
 
-use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine};
+mod common;
 
-fn engine() -> Engine {
-    let e = Engine::open_in_memory().expect("open in-memory store");
+use common::ok;
+use serde_json::{json, Value};
+use tasqx_core::Engine;
+
+fn seeded() -> Engine {
+    let e = common::engine();
     ok(&e, "project.create", json!({ "name": "tasqx" }));
     ok(&e, "project.create", json!({ "name": "other" }));
     e
-}
-
-fn ok(e: &Engine, method: &str, params: Value) -> Value {
-    dispatch(e, method, &params).unwrap_or_else(|err| panic!("{method} {params}: {err:?}"))
 }
 
 /// Have the D196 index store a vector for every doc, as any search does:
@@ -40,7 +39,7 @@ const AGAIN: &str = "Flaky test: watch reconnect panics after the daemon dies";
 
 #[test]
 fn task_add_names_an_open_near_duplicate_in_the_same_project() {
-    let e = engine();
+    let e = seeded();
     let first = add_task(&e, TITLE, "tasqx");
     let unrelated = add_task(&e, "Release 0.14.0 with a changelog section", "tasqx");
     assert_eq!(similar_ids(&first, "short_id"), Vec::<Value>::new());
@@ -68,7 +67,7 @@ fn task_add_names_an_open_near_duplicate_in_the_same_project() {
 
 #[test]
 fn done_and_cancelled_tasks_are_never_offered() {
-    let e = engine();
+    let e = seeded();
     let done = add_task(&e, TITLE, "tasqx");
     ok(&e, "task.done", json!({ "ref": done["short_id"] }));
     let cancelled = add_task(&e, TITLE, "tasqx");
@@ -79,7 +78,7 @@ fn done_and_cancelled_tasks_are_never_offered() {
 
 #[test]
 fn at_most_three_tasks_are_offered_best_first() {
-    let e = engine();
+    let e = seeded();
     for _ in 0..5 {
         add_task(&e, TITLE, "tasqx");
     }
@@ -103,7 +102,7 @@ const RULING_AGAIN_BODY: &str = "When landing a task branch, run gh pr merge --r
 
 #[test]
 fn memory_add_names_a_live_near_duplicate_doc() {
-    let e = engine();
+    let e = seeded();
     let first = ok(
         &e,
         "memory.add",
@@ -141,7 +140,7 @@ fn memory_add_names_a_live_near_duplicate_doc() {
 
 #[test]
 fn memory_add_compares_its_own_project_and_unscoped_docs_only() {
-    let e = engine();
+    let e = seeded();
     let unscoped = ok(
         &e,
         "memory.add",

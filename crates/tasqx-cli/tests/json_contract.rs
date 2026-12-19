@@ -18,30 +18,9 @@
 //! one of these commands built a correct value internally and then printed the
 //! wrong shape of it.
 
-use std::path::PathBuf;
-use std::process::Command;
+mod common;
 
-/// A fresh, isolated config dir + store for one test.
-fn scratch(tag: &str) -> (PathBuf, PathBuf) {
-    let mut cfg = std::env::temp_dir();
-    cfg.push(format!("tasqx-json-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&cfg);
-    std::fs::create_dir_all(&cfg).expect("create config dir");
-    let mut db = std::env::temp_dir();
-    db.push(format!("tasqx-json-{tag}-{}.db", std::process::id()));
-    let _ = std::fs::remove_file(&db);
-    (cfg, db)
-}
-
-fn bin(cfg: &std::path::Path, db: &std::path::Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-    // `--no-daemon` keeps every case one-shot and in-process: a developer with a
-    // daemon running on the default socket must not change what this guard sees.
-    c.env("TASQX_CONFIG_DIR", cfg)
-        .env("TASQX_DB", db)
-        .arg("--no-daemon");
-    c
-}
+use common::{bin, scratch_store as scratch};
 
 /// One command invocation the guard drives, with the args that make it succeed.
 ///

@@ -4,31 +4,28 @@
 //! "missing body", so a long markdown note had no way in but one quoted
 //! argument.
 
+mod common;
+
 use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 struct Store {
     dir: PathBuf,
+    db: PathBuf,
 }
 
 impl Store {
     fn new(tag: &str) -> Store {
-        let dir = std::env::temp_dir().join(format!("tasqx-annstdin-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create config dir");
-        let st = Store { dir };
+        let (dir, db) = common::scratch_store(&format!("annstdin-{tag}"));
+        let st = Store { dir, db };
         st.run(&["add", "Write the report"], "");
         st
     }
 
     /// The binary on a scratch store, `--no-daemon`, with `stdin` piped in.
     fn run(&self, args: &[&str], stdin: &str) -> Output {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-            .env("TASQX_CONFIG_DIR", &self.dir)
-            .env("TASQX_DB", self.dir.join("tasks.db"))
-            .env("TASQX_SOCK", self.dir.join("no-daemon.sock"))
-            .arg("--no-daemon")
+        let mut c = common::bin(&self.dir, &self.db)
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

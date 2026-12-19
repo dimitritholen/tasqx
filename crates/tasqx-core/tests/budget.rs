@@ -9,28 +9,11 @@
 //! dominated by cache reads measures how often the agent re-read its own
 //! context rather than how much work the task was.
 
+mod common;
+
+use common::{add_with as add, call, engine};
 use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine, ErrorCode};
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Result<Value, tasqx_core::ApiError> {
-    dispatch(e, method, &params)
-}
-
-fn add(e: &Engine, title: &str, extra: Value) -> i64 {
-    let mut params = json!({ "title": title });
-    if let Some(obj) = extra.as_object() {
-        for (k, v) in obj {
-            params[k] = v.clone();
-        }
-    }
-    call(e, "task.add", params).expect("task.add")["short_id"]
-        .as_i64()
-        .expect("short_id")
-}
+use tasqx_core::{Engine, ErrorCode};
 
 fn get(e: &Engine, r: i64) -> Value {
     call(e, "task.get", json!({ "ref": r })).expect("task.get")

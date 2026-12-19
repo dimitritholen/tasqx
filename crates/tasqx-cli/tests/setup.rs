@@ -5,6 +5,9 @@
 //! at a directory holding at most fake CLIs, and `TASQX_DB` at a path that must
 //! still not exist afterwards: setup is gated ahead of the store open.
 
+mod common;
+
+use common::scratch;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -12,26 +15,12 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// A fresh scratch dir of this test's own, named per tag and per process.
-fn scratch(tag: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!("tasqx-setup-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&p);
-    std::fs::create_dir_all(&p).expect("create scratch dir");
-    p
-}
-
 /// The binary with `--home <dir>/home`, its store and config inside `dir`.
 fn bin(dir: &Path) -> Command {
-    // A PATH holding only a no-op `claude`: which of the tools the developer
-    // has installed must not change what a case sees. Cases that want other
-    // CLIs, or none, replace it.
     std::fs::create_dir_all(dir.join("nopath")).unwrap();
     stub_claude(&dir.join("nopath"));
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
+    let mut c = common::bin(&dir.join("cfg"), &dir.join("tasks.db"));
     c.env("PATH", dir.join("nopath"))
-        .env("TASQX_CONFIG_DIR", dir.join("cfg"))
-        .env("TASQX_DB", dir.join("tasks.db"))
-        .arg("--no-daemon")
         .args(["setup", "--home"])
         .arg(dir.join("home"));
     c

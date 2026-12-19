@@ -2,12 +2,11 @@
 //! `memory.remove` over FTS5, driven through `dispatch` so the D33 params gate
 //! is exercised along with the engine.
 
-use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine, ErrorCode};
+mod common;
 
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
+use common::{call, engine};
+use serde_json::{json, Value};
+use tasqx_core::{Engine, ErrorCode};
 
 /// D235: a doc hit and `memory.get` carry `stale_refs`, the cited paths and
 /// symbols gone from the caller's `workdir` checkout — an array on a doc,
@@ -99,10 +98,6 @@ fn search_hits_and_get_carry_stale_refs_for_cited_code_that_is_gone() {
     .unwrap_err();
     assert_eq!(err.code, ErrorCode::BadRequest);
     let _ = std::fs::remove_dir_all(&base);
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Result<Value, tasqx_core::ApiError> {
-    dispatch(e, method, &params)
 }
 
 /// Rows the FTS index itself holds for `term` — read directly, not through

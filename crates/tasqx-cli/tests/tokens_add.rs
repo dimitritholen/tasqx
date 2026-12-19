@@ -1,30 +1,16 @@
 //! `tasqx tokens add` end to end (D167): a count that arrives after the task
 //! was completed no longer needs a hand-built `tasqx api` envelope.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+mod common;
 
-/// A fresh, isolated scratch dir (config + store) for one test.
-fn scratch(tag: &str) -> PathBuf {
-    let mut p = std::env::temp_dir();
-    p.push(format!("tasqx-tokadd-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&p);
-    std::fs::create_dir_all(&p).expect("create scratch dir");
-    p
-}
-
-/// `--no-daemon` and `TASQX_DB` are both load-bearing: without them the write
-/// under test would land in the developer's real store.
-fn bin(dir: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-    c.env("TASQX_CONFIG_DIR", dir)
-        .env("TASQX_DB", dir.join("store.db"))
-        .arg("--no-daemon");
-    c
-}
+use common::scratch;
+use std::path::Path;
 
 fn run(dir: &Path, args: &[&str]) -> std::process::Output {
-    let out = bin(dir).args(args).output().expect("run tasqx");
+    let out = common::bin(dir, &dir.join("store.db"))
+        .args(args)
+        .output()
+        .expect("run tasqx");
     assert!(
         out.status.success(),
         "{args:?} failed: {}",
@@ -86,7 +72,10 @@ fn tokens_add_split_counts_and_refuses_neither() {
     assert_eq!(m["model"], "gpt");
 
     // Neither a total nor a split is a usage error, not a zero measurement.
-    let bad = bin(&dir).args(["tokens", "add", "1"]).output().unwrap();
+    let bad = common::bin(&dir, &dir.join("store.db"))
+        .args(["tokens", "add", "1"])
+        .output()
+        .unwrap();
     assert!(!bad.status.success());
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -14,102 +14,27 @@
 //! hand-built `Vec` of arguments in a unit test would encode the very splitting
 //! the test exists to check.
 
+mod common;
+
+#[cfg(unix)]
+use common::StubDaemon;
 use std::path::PathBuf;
 use std::process::Command;
 
-/// A fresh, isolated config directory AND a fresh store. Named per test so
-/// cargo's parallel threads cannot share one `config.toml` and race on its
-/// contents.
-///
-/// The store is removed here too, and that is not tidiness. Both names carry
-/// the pid, and nothing ever deleted the `.db`: a run that leaves
-/// `tasqx-reg-work-<pid>.db` behind poisons the next run that happens to draw
-/// the same pid, where `init work` answers `conflict: project already exists`
-/// and the test fails on its fixture rather than on its subject. Observed once
-/// on this branch, across four tests at once, and not reproducible on the next
-/// three runs — which is the whole problem with it.
 fn fresh_config_dir(tag: &str) -> PathBuf {
-    let mut p = std::env::temp_dir();
-    p.push(format!("tasqx-reg-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&p);
-    std::fs::create_dir_all(&p).expect("create config dir");
+    let p = common::scratch(&format!("reg-{tag}"));
     let _ = std::fs::remove_file(db_path(tag));
-    // Same tag, same pid, same formula as `db_path` — which is why that is a
-    // function and not a formula repeated here.
     p
 }
 
-/// The binary, pointed at this test's own config dir and a scratch store.
-///
-/// `TASQX_DB` matters as much as the config dir: `config get`/`set`/`list` open
-/// a backend, so without it these tests would read — and create — the
-/// developer's real task store, and `config list` would report whatever
-/// `default_project` happens to be set there. Both are passed per process
-/// rather than through `std::env::set_var`, which is process-global and racy
-/// under cargo's parallel threads.
-///
-/// `--no-daemon` is what makes those two env vars mean anything: `open_backend`
-/// prefers a reachable daemon and the remote path never reads `TASQX_DB`, so on
-/// a machine running `tasqx daemon` these tests drove the developer's real store
-/// — writing to it — while asserting against a scratch file nothing had touched.
-/// It rides on the fixture rather than on the call sites so a new test cannot
-/// forget it; clap declares the flag non-repeatable, so a call site that passes
-/// it too is a hard `cannot be used multiple times` error rather than a silent
-/// duplicate.
 fn bin(tag: &str, dir: &std::path::Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-    c.env("TASQX_CONFIG_DIR", dir)
-        .env("TASQX_DB", db_path(tag))
-        .arg("--no-daemon");
-    c
+    common::bin(dir, &db_path(tag))
 }
 
-/// The store `bin` hands the process for one tag. Named so a test can assert
-/// against the same file the binary was pointed at, rather than re-deriving the
-/// path formula and drifting from it.
 fn db_path(tag: &str) -> PathBuf {
     let mut db = std::env::temp_dir();
     db.push(format!("tasqx-reg-{tag}-{}.db", std::process::id()));
     db
-}
-
-/// Something listening on a socket address, which is the ENTIRE test
-/// `open_backend` applies before it routes a one-shot command over the wire
-/// (DESIGN.md §2): `try_connect` connects and returns a `Conn`, with no
-/// handshake and no probe of what is on the other end.
-///
-/// It accepts and hangs up immediately, so a command that routes here dies on
-/// `UnexpectedEof` instead of blocking a test run forever. That failure is the
-/// point: a fixture that reaches this stub at all is a fixture that would reach
-/// the developer's real daemon, and `TASQX_DB` is a local-only concept the
-/// remote path never sees.
-#[cfg(unix)]
-struct StubDaemon {
-    addr: PathBuf,
-}
-
-#[cfg(unix)]
-impl StubDaemon {
-    fn start(tag: &str) -> Self {
-        let mut addr = std::env::temp_dir();
-        addr.push(format!("tasqx-reg-{tag}-{}.sock", std::process::id()));
-        // A leftover file from a killed run makes `bind` fail with EADDRINUSE
-        // even though nobody is listening.
-        let _ = std::fs::remove_file(&addr);
-        let listener =
-            std::os::unix::net::UnixListener::bind(&addr).expect("bind the stub daemon socket");
-        std::thread::spawn(move || while listener.accept().is_ok() {});
-        Self { addr }
-    }
-}
-
-#[cfg(unix)]
-impl Drop for StubDaemon {
-    /// The socket is a real file; leaving it behind would poison the next run's
-    /// `bind` on the same per-process path.
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.addr);
-    }
 }
 
 /// `bin()` must be daemon-proof, or most of this file is a lottery.
@@ -654,7 +579,7 @@ fn the_pointer_stays_out_of_json_output() {
 /// commit id cannot, and it is the half that answers the staleness question.
 #[test]
 fn version_names_the_commit_it_was_built_from() {
-    let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    let out = common::bin_isolated()
         .arg("--version")
         .output()
         .expect("run --version");
@@ -5997,10 +5922,8 @@ fn a_store_that_cannot_be_opened_is_reported_with_a_bracketed_code() {
     // fine there and the test never exercised the failure it names. Pointing
     // `TASQX_DB` at a real directory fails identically on both: neither POSIX
     // nor Win32 will open a directory as a regular file.
-    let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_CONFIG_DIR", &dir)
-        .env("TASQX_DB", &dir)
-        .args(["--no-daemon", "list"])
+    let out = common::bin(&dir, &dir)
+        .arg("list")
         .output()
         .expect("run tasqx");
     assert!(!out.status.success(), "an unopenable store must not exit 0");
@@ -6033,9 +5956,7 @@ fn a_store_that_cannot_be_opened_is_reported_with_a_bracketed_code() {
 fn about_names_the_store_without_creating_it() {
     let dir = fresh_config_dir("about-creates-nothing");
     let db = dir.join("never-run").join("tasks.db");
-    let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_CONFIG_DIR", &dir)
-        .env("TASQX_DB", &db)
+    let out = common::raw_bin(&dir, &db)
         .env("HOME", &dir)
         .arg("about")
         .output()
@@ -6063,9 +5984,7 @@ fn about_names_the_store_without_creating_it() {
 #[test]
 fn about_notices_prints_the_compiled_in_notice() {
     let dir = fresh_config_dir("about-notices");
-    let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_CONFIG_DIR", &dir)
-        .env("TASQX_DB", dir.join("tasks.db"))
+    let out = common::raw_bin(&dir, &dir.join("tasks.db"))
         .env("HOME", &dir)
         .args(["about", "--notices"])
         .output()
@@ -6611,10 +6530,8 @@ fn a_pinned_command_runs_in_process_and_a_pinned_daemon_refuses_to_start() {
     // `UnexpectedEof`. Success here IS the proof that the pin kept the command
     // in-process — the fixture's own `--no-daemon` cannot be what did it,
     // because `--socket` is refused alongside it.
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tasqx"));
+    let mut cmd = common::raw_bin(&dir, &db_path("pin-no-daemon"));
     let pinned = cmd
-        .env("TASQX_CONFIG_DIR", &dir)
-        .env("TASQX_DB", db_path("pin-no-daemon"))
         .env("TASQX_NOW", "2026-09-16T09:00:00Z")
         .args(["--socket", &socket, "add", "In process, not over the wire"])
         .output()

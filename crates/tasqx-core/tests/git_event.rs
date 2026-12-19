@@ -6,24 +6,13 @@
 //! moves its status the way the event means — never past a check that did not
 //! pass, and never twice for the same event.
 
+mod common;
+
+use common::{add, call, engine};
 use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine, ErrorCode};
+use tasqx_core::{Engine, ErrorCode};
 
 const PR: &str = "https://github.com/o/r/pull/7";
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Result<Value, tasqx_core::ApiError> {
-    dispatch(e, method, &params)
-}
-
-fn add(e: &Engine, title: &str) -> i64 {
-    call(e, "task.add", json!({ "title": title })).expect("task.add")["short_id"]
-        .as_i64()
-        .expect("short_id")
-}
 
 fn get(e: &Engine, r: i64) -> Value {
     call(e, "task.get", json!({ "ref": r })).expect("task.get")

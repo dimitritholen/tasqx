@@ -16,6 +16,9 @@
 //! conflict and mid-push-failure paths need a remote that misbehaves on cue;
 //! those are unit tests over a fake remote in `src/sync.rs`.
 
+mod common;
+
+use common::scratch;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -27,17 +30,9 @@ const CONNECTOR: &str = "tasqx-remote-dir";
 /// one another (D202).
 const PASSPHRASE: &str = "correct horse battery staple";
 
-/// A fresh scratch dir of this test's own, named per tag and per process.
-fn scratch(tag: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!("tasqx-sync-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&p);
-    std::fs::create_dir_all(&p).expect("create scratch dir");
-    p
-}
-
 /// The connector binary cargo built beside `tasqx`.
 fn connector_binary() -> PathBuf {
-    let tasqx = Path::new(env!("CARGO_BIN_EXE_tasqx"));
+    let tasqx = Path::new(common::tasqx_exe());
     let name = format!("{CONNECTOR}{}", std::env::consts::EXE_SUFFIX);
     // An integration test's CARGO_BIN_EXE_* points into target/<profile>/.
     let found = tasqx.with_file_name(&name);
@@ -86,7 +81,7 @@ impl World {
     /// Another workspace connector binary, installed under its own name.
     fn install_binary(&self, crate_name: &str) {
         let exe = format!("{crate_name}{}", std::env::consts::EXE_SUFFIX);
-        let built = Path::new(env!("CARGO_BIN_EXE_tasqx")).with_file_name(&exe);
+        let built = Path::new(common::tasqx_exe()).with_file_name(&exe);
         assert!(
             built.is_file(),
             "{} is missing: build the workspace",
@@ -127,15 +122,12 @@ struct Machine<'w> {
 
 impl Machine<'_> {
     fn cmd(&self, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-        c.env("TASQX_DB", self.dir.join("tasks.db"))
-            .env("TASQX_CONFIG_DIR", &self.config_dir)
-            .env("PATH", &self.world.path_var)
+        let mut c = common::bin(&self.config_dir, &self.dir.join("tasks.db"));
+        c.env("PATH", &self.world.path_var)
             .env_remove("TASQX_SOCK")
             .env_remove("TASQX_NOW")
             .env("TASQX_SYNC_PASSPHRASE", self.passphrase)
             .env("NO_COLOR", "1")
-            .arg("--no-daemon")
             .args(args);
         c
     }
@@ -674,10 +666,8 @@ impl<'w> Daemon<'w> {
     }
 
     fn ok(&self, args: &[&str]) -> String {
-        let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-            .env("TASQX_DB", self.dir.join("tasks.db"))
+        let out = common::raw_bin(&self.dir.join("cfg"), &self.dir.join("tasks.db"))
             .env("TASQX_SOCK", &self.sock)
-            .env("TASQX_CONFIG_DIR", self.dir.join("cfg"))
             .env("PATH", &self.world.path_var)
             .env_remove("TASQX_NOW")
             .env("TASQX_SYNC_PASSPHRASE", PASSPHRASE)

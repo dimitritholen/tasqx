@@ -4,20 +4,11 @@
 //! subprocess (`tasqx-cli/tests/export_document.rs`); the CLI file keeps what is
 //! the CLI's — that the `import` verb forwards the whole document.
 
-use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine, ErrorCode};
+mod common;
 
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Result<Value, tasqx_core::ApiError> {
-    dispatch(e, method, &params)
-}
-
-fn ok(e: &Engine, method: &str, params: Value) -> Value {
-    call(e, method, params).unwrap_or_else(|err| panic!("{method}: {err:?}"))
-}
+use common::{call, engine, ok};
+use serde_json::json;
+use tasqx_core::ErrorCode;
 
 /// N3b: a payload that DEFINES its projects and then names one it did not define
 /// is an incoherent document; minting the task anyway rebuilds the ghost bucket

@@ -5,22 +5,11 @@
 //! to move, so the expiry and race checks run the real binary under
 //! `TASQX_NOW` in `tasqx-cli/tests/claims.rs`; these run in process.
 
+mod common;
+
+use common::{add, call, engine};
 use serde_json::{json, Value};
-use tasqx_core::{dispatch, ApiError, Engine, ErrorCode};
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Result<Value, ApiError> {
-    dispatch(e, method, &params)
-}
-
-fn add(e: &Engine, title: &str) -> i64 {
-    call(e, "task.add", json!({ "title": title })).expect("task.add")["short_id"]
-        .as_i64()
-        .expect("short_id")
-}
+use tasqx_core::{ApiError, Engine, ErrorCode};
 
 fn claim(e: &Engine, r: i64, actor: &str) -> Result<Value, ApiError> {
     call(e, "task.claim", json!({ "ref": r, "actor": actor }))

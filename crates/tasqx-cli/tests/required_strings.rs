@@ -7,29 +7,14 @@
 //! same shape: one spelling covered, its sibling not. So every door is asserted
 //! against every blank spelling, and the argv path is exercised as argv.
 
+mod common;
+
+use common::scratch;
 use std::io::Write;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-/// A scratch store of this test's own. Named per tag so cargo's parallel
-/// threads cannot share one file, and per-process so a stale run cannot leak in.
-fn scratch(tag: &str) -> PathBuf {
-    let mut p = std::env::temp_dir();
-    p.push(format!("tasqx-reqstr-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&p);
-    std::fs::create_dir_all(&p).expect("create scratch dir");
-    p
-}
-
-/// The binary pointed at one named store inside a scratch dir. `--no-daemon`
-/// keeps every call in-process: a developer with a daemon running would
-/// otherwise have these tests talk to their real store.
 fn bin(dir: &std::path::Path, db: &str) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-    c.env("TASQX_CONFIG_DIR", dir)
-        .env("TASQX_DB", dir.join(db))
-        .arg("--no-daemon");
-    c
+    common::bin(dir, &dir.join(db))
 }
 
 /// One `tasqx api` round trip: the request envelope on stdin, the response text

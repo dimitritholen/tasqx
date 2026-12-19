@@ -9,10 +9,12 @@
 //! streaming events once the second daemon answers.
 #![cfg(unix)]
 
+mod common;
+
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::path::Path;
+use std::process::{Child, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -30,8 +32,8 @@ fn wait_for_socket(path: &str, deadline: Instant) -> bool {
     false
 }
 
-fn spawn_daemon(sock: &str, db: &PathBuf) -> Child {
-    let child = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+fn spawn_daemon(dir: &Path, sock: &str, db: &Path) -> Child {
+    let child = common::raw_bin(dir, db)
         .arg("daemon")
         .arg("--socket")
         .arg(sock)
@@ -50,21 +52,15 @@ fn spawn_daemon(sock: &str, db: &PathBuf) -> Child {
 
 #[test]
 fn watch_reconnects_after_its_daemon_dies_instead_of_exiting() {
-    let stem = format!("tasqx-watchrc-{}", std::process::id());
-    let db = std::env::temp_dir().join(format!("{stem}.db"));
-    let sock = std::env::temp_dir()
-        .join(format!("{stem}.sock"))
-        .to_string_lossy()
-        .into_owned();
-    let _ = std::fs::remove_file(&db);
-    let _ = std::fs::remove_file(&sock);
+    let dir = common::scratch("watchrc");
+    let db = dir.join("tasks.db");
+    let sock = dir.join("d.sock").to_string_lossy().into_owned();
 
-    let mut daemon1 = spawn_daemon(&sock, &db);
+    let mut daemon1 = spawn_daemon(&dir, &sock, &db);
 
-    let mut watch = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    let mut watch = common::raw_bin(&dir, &db)
         .args(["watch", "@working"])
         .env("TASQX_SOCK", &sock)
-        .env("TASQX_DB", &db)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -133,14 +129,10 @@ fn watch_reconnects_after_its_daemon_dies_instead_of_exiting() {
 
     // Bring a second daemon up on the exact same socket path and prove watch
     // resumes: adding a task must produce a fresh event/repaint on stdout.
-    let mut daemon2 = spawn_daemon(&sock, &db);
+    let mut daemon2 = spawn_daemon(&dir, &sock, &db);
     {
-        let adder = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+        let adder = common::raw_bin(&dir, &db)
             .env("TASQX_SOCK", &sock)
-            // The in-process fallback when the connect fails is silent, so
-            // TASQX_DB is the belt to TASQX_SOCK's braces: even on fallback
-            // this must open the test's own temp db, never the real store.
-            .env("TASQX_DB", &db)
             .args(["add", "reconnect proof"])
             .output()
             .expect("add through the reconnected daemon");

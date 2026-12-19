@@ -21,8 +21,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+mod common;
+
+use common::{engine, ok};
 use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine};
 
 const FIXTURE: &str = include_str!("fixtures/multilingual-eval.json");
 
@@ -33,14 +35,10 @@ const FLOORS: &[(&str, f64)] = &[
     ("nl->en", 0.05),
 ];
 
-fn ok(e: &Engine, method: &str, params: Value) -> Value {
-    dispatch(e, method, &params).unwrap_or_else(|err| panic!("{method} {params}: {err:?}"))
-}
-
 #[test]
 fn hybrid_recall_at_5_does_not_fall_in_english_or_dutch() {
     let fx: Value = serde_json::from_str(FIXTURE).unwrap();
-    let e = Engine::open_in_memory().unwrap();
+    let e = engine();
     let docs = fx["docs"].as_array().unwrap();
     let lang: HashMap<&str, &str> = docs
         .iter()
