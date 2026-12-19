@@ -145,8 +145,15 @@ pub(crate) fn effective_setting(
 /// value of the wrong TYPE, so a key nothing declares is simply never looked
 /// up, and even `config list` (which reads strictly) had nothing to say about
 /// it.
+#[cfg(test)]
 pub(crate) fn config_file_warnings_in(dir: &std::path::Path) -> Vec<String> {
-    match config::read_table_strict(dir) {
+    config_file_warnings(&config::ConfigFile::at(dir))
+}
+
+/// [`config_file_warnings_in`] over a file already in hand, so `build_ctx`
+/// reads it once for the warnings and the settings alike (D274).
+pub(crate) fn config_file_warnings(file: &config::ConfigFile) -> Vec<String> {
+    match file.document() {
         Err(e) => vec![e.message],
         Ok(None) => Vec::new(),
         Ok(Some(doc)) => {
@@ -177,11 +184,8 @@ pub(crate) fn config_file_warnings_in(dir: &std::path::Path) -> Vec<String> {
 /// unclosed `[theme` was reported nowhere but `config get`/`config list`, so
 /// `list`, `next` and `add` exited 0 with the config quietly reverted to every
 /// default and nothing on stderr to say so.
-pub(crate) fn warn_about_config_file() {
-    let Some(dir) = config::config_dir() else {
-        return;
-    };
-    for msg in config_file_warnings_in(&dir) {
+pub(crate) fn warn_about_config_file(file: &config::ConfigFile) {
+    for msg in config_file_warnings(file) {
         eprintln!("warning: {msg}");
     }
 }
@@ -247,8 +251,13 @@ pub(crate) fn config_is_enabled(key: &str) -> bool {
 /// modes. A hand-edited `config.toml` is the one path that reaches the writer's
 /// validation, so this side must not trust what it reads.
 pub(crate) fn config_detail_time_format() -> TimeFormat {
+    config_detail_time_format_in(&config::ConfigFile::user())
+}
+
+/// [`config_detail_time_format`] out of a file already in hand.
+pub(crate) fn config_detail_time_format_in(file: &config::ConfigFile) -> TimeFormat {
     let s = config::find("detail.time_format").expect("detail.time_format is a registered setting");
-    let (v, _) = config::resolve(s, None, config::toml_value(None, s).as_deref());
+    let (v, _) = config::resolve(s, None, file.value(s).as_deref());
     match v.as_str() {
         "iso" => TimeFormat::Iso,
         "relative" => TimeFormat::Relative,

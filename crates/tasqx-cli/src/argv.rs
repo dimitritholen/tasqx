@@ -71,30 +71,50 @@ pub struct Prepass {
 
 /// Hide the leading dash of filter tokens so clap keeps judging real flags.
 pub fn prepass<I: IntoIterator<Item = OsString>>(raw: I) -> Prepass {
-    let mut argv: Vec<OsString> = raw.into_iter().collect();
-    let mut cmd = Cli::command();
+    prepass_with(Cli::command(), raw)
+}
+
+/// [`prepass`] over a copy of the command tree the caller is about to parse
+/// with, so `run` constructs the tree once and clones it rather than building
+/// it twice (D274).
+///
+/// The copy must be unbuilt: this function builds it, and clap's full build
+/// is not the one parsing does (it expands `help` into a copy of every
+/// subcommand), so a built tree is never handed back to the parser.
+///
+/// The copy is built without the root's `help` subcommand. Building it is
+/// most of what `build` costs, because clap copies every subcommand under it,
+/// and this pass treats `tasqx help …` the same whether `help` resolves or
+/// not: it is neither a filter command nor `check` or `note`, so the argv
+/// comes back untouched either way.
+pub fn prepass_with<I: IntoIterator<Item = OsString>>(cmd: clap::Command, raw: I) -> Prepass {
     // Globals are attached to subcommands during build; without this the
     // root-flag lookup below would miss `--theme`'s value and mistake it for
     // the subcommand.
+    let mut cmd = cmd.disable_help_subcommand(true);
     cmd.build();
+    prepass_built(&cmd, raw.into_iter().collect())
+}
 
-    let Some(i) = subcommand_index(&cmd, &argv) else {
+/// [`prepass`] over a tree already built.
+fn prepass_built(cmd: &clap::Command, mut argv: Vec<OsString>) -> Prepass {
+    let Some(i) = subcommand_index(cmd, &argv) else {
         return Prepass {
             argv,
             filter_command: false,
         };
     };
-    let Some(name) = canonical_name(&cmd, &argv[i]) else {
+    let Some(name) = canonical_name(cmd, &argv[i]) else {
         return Prepass {
             argv,
             filter_command: false,
         };
     };
     if name == "check" {
-        escape_check_body(&cmd, &mut argv, i);
+        escape_check_body(cmd, &mut argv, i);
     }
     if name == "note" {
-        reorder_note(&cmd, &mut argv, i);
+        reorder_note(cmd, &mut argv, i);
     }
     if !FILTER_COMMANDS.contains(&name.as_str()) {
         return Prepass {
@@ -638,6 +658,52 @@ mod tests {
             ["tasqx", "add", "x", "--remind", "-1h"]
         );
         assert_eq!(go(&["tasqx", "import", "-"]), ["tasqx", "import", "-"]);
+    }
+
+    /// D274: `run` hands the pre-pass a clone of the flattened tree it parses
+    /// with, rather than letting it construct `Cli::command()` again, and the
+    /// pass builds that clone without the root's `help` subcommand. The
+    /// rewrite must be the same as it was, over every shape the pre-pass
+    /// treats specially: filter tails, global flag values, declared shorts,
+    /// `check add` bodies, `note` reordering and `help` itself.
+    #[test]
+    fn the_prepass_rewrites_alike_over_the_tree_run_parses_with() {
+        let corpus: &[&[&str]] = &[
+            &["tasqx"],
+            &["tasqx", "list", "-needs", "--json"],
+            &["tasqx", "ls", "-needs", "-h"],
+            &["tasqx", "--theme", "-nord", "list", "-a"],
+            &["tasqx", "list", "--theme", "-nord", "-x", "-V"],
+            &["tasqx", "export", "-h"],
+            &["tasqx", "next", "-hotfix", "--holder", "-me"],
+            &["tasqx", "add", "x", "--remind", "-1h"],
+            &["tasqx", "check", "add", "1", "--since", "-x", "--json"],
+            &["tasqx", "note", "-draft", "text"],
+            &["tasqx", "note", "3", "edit", "-more"],
+            &["tasqx", "import", "-"],
+            &["tasqx", "list", "--", "-raw"],
+            &["tasqx", "help", "list", "-x"],
+            &["tasqx", "help", "-x"],
+            &["tasqx", "note", "help", "-x"],
+            &["tasqx", "check", "help"],
+            &["tasqx", "list", "help", "-x"],
+        ];
+        let show = |p: Prepass| -> (Vec<String>, bool) {
+            let argv = p.argv.iter().map(|s| s.to_string_lossy().into_owned());
+            (argv.collect(), p.filter_command)
+        };
+        // The reference is the pass as it was: a fresh tree, fully built,
+        // `help` and all.
+        let mut full = Cli::command();
+        full.build();
+        for args in corpus {
+            let raw = || args.iter().map(OsString::from);
+            assert_eq!(
+                show(prepass_with(crate::command::cli_command(), raw())),
+                show(prepass_built(&full, raw().collect())),
+                "{args:?}"
+            );
+        }
     }
 
     /// N1b: the pre-pass escaped EVERY single-dash token, clap's own help flag

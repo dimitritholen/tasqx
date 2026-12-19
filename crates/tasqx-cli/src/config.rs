@@ -9,6 +9,8 @@
 //! table row, not four edits in three files.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use tasqx_core::ApiError;
 
@@ -500,8 +502,8 @@ fn parse_config(
 /// is the exact confusion that sends someone looking at the wrong thing.
 pub fn read_table_strict(
     dir: &std::path::Path,
-) -> Result<Option<toml_edit::DocumentMut>, ApiError> {
-    parse_config(&dir.join("config.toml"), "")
+) -> Result<Option<Arc<toml_edit::DocumentMut>>, ApiError> {
+    ConfigFile::at(dir).document()
 }
 
 /// The directory a read or write works under: the one named, or the user's
@@ -680,53 +682,6 @@ pub struct FileValue {
     pub mismatch: Option<Mismatch>,
 }
 
-/// One setting's value, reading the file strictly. Used by `tasqx config`.
-///
-/// Reports a wrong type rather than swallowing it. The silent counterpart
-/// [`toml_value`] must keep swallowing it: it is on the path of every
-/// command, and nothing about a bad config line may stand between a user and a
-/// captured task.
-pub fn toml_value_strict(
-    dir: Option<&std::path::Path>,
-    s: &Setting,
-) -> Result<FileValue, ApiError> {
-    let Some(dir) = dir_or_default(dir) else {
-        return Ok(FileValue::default());
-    };
-    let Some(doc) = read_table_strict(&dir)? else {
-        return Ok(FileValue::default());
-    };
-    let Some(v) = lookup(&doc, s) else {
-        return Ok(FileValue::default());
-    };
-    // A vocabulary refusal knows more than "wrong type" — carry its own words.
-    let reason = match (v.as_str(), s.choices) {
-        (Some(x), Choices::OneOf(allowed)) if !allowed.contains(&x) => {
-            Some(format!("{x:?} is not one of {}", allowed.join(", ")))
-        }
-        (Some(x), Choices::ManyOf(allowed)) => {
-            parse_many(allowed, x).err().map(|e| e.reason(allowed))
-        }
-        _ => None,
-    };
-    match coerce(s, v) {
-        Some(value) => Ok(FileValue {
-            value: Some(value),
-            mismatch: None,
-        }),
-        None => Ok(FileValue {
-            value: None,
-            mismatch: Some(Mismatch {
-                key: s.key,
-                declared: s.kind.type_str(),
-                found: type_str(v),
-                path: dir.join("config.toml"),
-                reason,
-            }),
-        }),
-    }
-}
-
 /// One setting's raw value from `config.toml`, or `None` if the file, the key
 /// or a value of the declared `Kind` is missing.
 ///
@@ -739,8 +694,159 @@ pub fn toml_value_strict(
 /// the one code path whose doc comment promises every failure mode lands on
 /// "don't notify".
 pub fn toml_value(dir: Option<&std::path::Path>, s: &Setting) -> Option<String> {
-    let doc = read_table_strict(&dir_or_default(dir)?).ok()??;
-    coerce(s, lookup(&doc, s)?)
+    match dir {
+        Some(dir) => ConfigFile::at(dir).value(s),
+        None => ConfigFile::user().value(s),
+    }
+}
+
+/// One setting's value, reading the file strictly. Used by `tasqx config`.
+///
+/// Reports a wrong type rather than swallowing it. The silent counterpart
+/// [`toml_value`] must keep swallowing it: it is on the path of every
+/// command, and nothing about a bad config line may stand between a user and a
+/// captured task.
+pub fn toml_value_strict(
+    dir: Option<&std::path::Path>,
+    s: &Setting,
+) -> Result<FileValue, ApiError> {
+    match dir {
+        Some(dir) => ConfigFile::at(dir).value_strict(s),
+        None => ConfigFile::user().value_strict(s),
+    }
+}
+
+/// Bumped by every write through [`write_document`]; a [`ConfigFile`] whose
+/// parse predates the current count reads the file again.
+static WRITES: AtomicU64 = AtomicU64::new(0);
+
+/// What one read of `config.toml` produced: the document, `None` for no file,
+/// or the message of the `bad_request` [`parse_config`] refused it with.
+type Parsed = Result<Option<Arc<toml_edit::DocumentMut>>, String>;
+
+/// One `config.toml`, read and parsed at most once until this process writes
+/// it again (D274).
+///
+/// Every reader on a command's path goes through one of these: the file
+/// warnings, the theme name and the detail time format in `build_ctx`, and
+/// every `toml_value(None, ..)`. Each of them used to read and parse the file
+/// itself, three times before the first line of output on every command.
+/// A write through [`write_value`] or [`clear_value`] is seen by the next read
+/// in the same process, which is what the settings screen relies on.
+/// An edit made by another process after the first read is not; nothing that
+/// reads config after start-up depends on one.
+pub struct ConfigFile {
+    dir: Option<PathBuf>,
+    parsed: Mutex<Option<(u64, Parsed)>>,
+    reads: AtomicUsize,
+}
+
+impl ConfigFile {
+    /// The `config.toml` under `dir`, not yet read.
+    pub fn at(dir: impl Into<PathBuf>) -> ConfigFile {
+        ConfigFile::new(Some(dir.into()))
+    }
+
+    fn new(dir: Option<PathBuf>) -> ConfigFile {
+        ConfigFile {
+            dir,
+            parsed: Mutex::new(None),
+            reads: AtomicUsize::new(0),
+        }
+    }
+
+    /// The user's own `config.toml`, under [`config_dir`], shared by the whole
+    /// process.
+    ///
+    /// Resolved on every call and replaced when `$TASQX_CONFIG_DIR` names
+    /// another directory than the cached file's, so a test that points the
+    /// variable elsewhere never reads a file it did not name.
+    pub fn user() -> Arc<ConfigFile> {
+        static USER: Mutex<Option<Arc<ConfigFile>>> = Mutex::new(None);
+        let dir = config_dir();
+        let mut user = USER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match &*user {
+            Some(file) if file.dir == dir => Arc::clone(file),
+            _ => Arc::clone(user.insert(Arc::new(ConfigFile::new(dir)))),
+        }
+    }
+
+    /// The parsed document; `Ok(None)` for no config directory or no file.
+    pub fn document(&self) -> Result<Option<Arc<toml_edit::DocumentMut>>, ApiError> {
+        let Some(dir) = &self.dir else {
+            return Ok(None);
+        };
+        let mut parsed = self
+            .parsed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let writes = WRITES.load(Ordering::SeqCst);
+        if let Some((at, doc)) = &*parsed {
+            if *at == writes {
+                return doc.clone().map_err(ApiError::bad_request);
+            }
+        }
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        let fresh = parse_config(&dir.join("config.toml"), "")
+            .map(|doc| doc.map(Arc::new))
+            .map_err(|e| e.message);
+        let (_, doc) = parsed.insert((writes, fresh));
+        doc.clone().map_err(ApiError::bad_request)
+    }
+
+    /// How many times this file has been read from disk.
+    #[cfg(test)]
+    pub(crate) fn reads(&self) -> usize {
+        self.reads.load(Ordering::SeqCst)
+    }
+
+    /// One setting's raw value, or `None` if the file, the key or a value of
+    /// the declared `Kind` is missing. See [`toml_value`].
+    pub fn value(&self, s: &Setting) -> Option<String> {
+        let doc = self.document().ok()??;
+        coerce(s, lookup(&doc, s)?)
+    }
+
+    /// One setting's value, read strictly. See [`toml_value_strict`].
+    pub fn value_strict(&self, s: &Setting) -> Result<FileValue, ApiError> {
+        let Some(dir) = &self.dir else {
+            return Ok(FileValue::default());
+        };
+        let Some(doc) = self.document()? else {
+            return Ok(FileValue::default());
+        };
+        let Some(v) = lookup(&doc, s) else {
+            return Ok(FileValue::default());
+        };
+        // A vocabulary refusal knows more than "wrong type" — carry its own words.
+        let reason = match (v.as_str(), s.choices) {
+            (Some(x), Choices::OneOf(allowed)) if !allowed.contains(&x) => {
+                Some(format!("{x:?} is not one of {}", allowed.join(", ")))
+            }
+            (Some(x), Choices::ManyOf(allowed)) => {
+                parse_many(allowed, x).err().map(|e| e.reason(allowed))
+            }
+            _ => None,
+        };
+        match coerce(s, v) {
+            Some(value) => Ok(FileValue {
+                value: Some(value),
+                mismatch: None,
+            }),
+            None => Ok(FileValue {
+                value: None,
+                mismatch: Some(Mismatch {
+                    key: s.key,
+                    declared: s.kind.type_str(),
+                    found: type_str(v),
+                    path: dir.join("config.toml"),
+                    reason,
+                }),
+            }),
+        }
+    }
 }
 
 /// Load a `config.toml` as an editable document, preserving comments and
@@ -759,8 +865,12 @@ fn write_document(
     path: &std::path::Path,
     doc: &toml_edit::DocumentMut,
 ) -> Result<PathBuf, ApiError> {
-    tasqx_core::atomic_file::write_atomic(path, doc.to_string().as_bytes(), None)
-        .map_err(|e| ApiError::internal(format!("cannot write {}: {e}", path.display())))?;
+    let written = tasqx_core::atomic_file::write_atomic(path, doc.to_string().as_bytes(), None)
+        .map_err(|e| ApiError::internal(format!("cannot write {}: {e}", path.display())));
+    // Counted whatever the outcome: a failed write may still have replaced
+    // the file, and a needless re-read costs one parse.
+    WRITES.fetch_add(1, Ordering::SeqCst);
+    written?;
     Ok(path.to_path_buf())
 }
 

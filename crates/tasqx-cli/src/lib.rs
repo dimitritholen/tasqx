@@ -60,7 +60,7 @@ use tasqx_core::ApiError;
 use backend::{open_backend, open_engine};
 use command::{cli_command, Cli, Command, McpAction, MemoryAction, SyncAction};
 use config_cmd::{
-    config_detail_time_format, effective_setting, run_config, run_theme, themes_dir,
+    config_detail_time_format_in, effective_setting, run_config, run_theme, themes_dir,
     warn_about_config_file,
 };
 use docs::open::{run_docs, run_manual};
@@ -316,8 +316,9 @@ pub fn memory_subcommand_names() -> Vec<String> {
 /// caller judges one error type.
 pub fn parse_argv(argv: &[String]) -> Result<(), clap::Error> {
     use clap::FromArgMatches;
-    let pre = argv::prepass(argv.iter().map(std::ffi::OsString::from));
-    let cli = match cli_command()
+    let command = cli_command();
+    let pre = argv::prepass_with(command.clone(), argv.iter().map(std::ffi::OsString::from));
+    let cli = match command
         .try_get_matches_from(pre.argv)
         .and_then(|m| Cli::from_arg_matches(&m))
     {
@@ -505,12 +506,14 @@ pub fn run() {
     // Not `Cli::parse()`: filter tokens like `-needs` must reach the grammar,
     // and the only way to keep that from disarming clap's flag handling is to
     // hide the dash before clap looks. See `argv`.
-    let pre = argv::prepass(std::env::args_os());
     // Not `Cli::try_parse_from`: that builds straight off `Cli::command()`,
     // whose subcommands still carry clap's hyphen-joined `-V` display names
     // (#228.7). `cli_command()` is the same command tree with those flattened
-    // to `tasqx` first.
-    let mut cli = match cli_command().try_get_matches_from(pre.argv).and_then(|m| {
+    // to `tasqx` first. The pre-pass reads a clone of it: constructing the
+    // tree is the dearer half of clap's start-up, and cloning it is not (D274).
+    let command = cli_command();
+    let pre = argv::prepass_with(command.clone(), std::env::args_os());
+    let mut cli = match command.try_get_matches_from(pre.argv).and_then(|m| {
         use clap::FromArgMatches;
         Cli::from_arg_matches(&m)
     }) {
@@ -1356,14 +1359,20 @@ fn execute(cli: Cli) -> Exit {
 }
 
 fn build_ctx(flag: Option<&str>) -> Ctx {
+    build_ctx_in(&config::ConfigFile::user(), flag)
+}
+
+/// [`build_ctx`] over one `config.toml`, which it reads once for the file
+/// warnings, the theme name and the time format together (D274).
+fn build_ctx_in(file: &config::ConfigFile, flag: Option<&str>) -> Ctx {
     // Loud about the FILE ITSELF (#192) before anything reads a setting out of
     // it — a parse error or an unknown key means every value below is either
     // the default or a stale idea of what the file said.
-    warn_about_config_file();
+    warn_about_config_file(file);
     // One chain for every setting (config::resolve), rather than a per-setting
     // fold. The env layer is read inside the resolver so a caller cannot forget it.
     let s = config::find("theme.name").expect("theme.name is a registered setting");
-    let (name, _, warning) = effective_setting(s, flag, config::toml_value(None, s).as_deref());
+    let (name, _, warning) = effective_setting(s, flag, file.value(s).as_deref());
     // Every layer, not just the ones typed for THIS run. The older rule warned
     // for `--theme`/`$TASQX_THEME` only and left a hand-edited `config.toml` to
     // `tasqx config` — but `config` was reporting the file's value as though it
@@ -1389,7 +1398,7 @@ fn build_ctx(flag: Option<&str>) -> Ctx {
     }
     Ctx::new(loaded.theme, Caps::detect())
         .with_cols(theme::detect_cols())
-        .with_time_format(config_detail_time_format())
+        .with_time_format(config_detail_time_format_in(file))
 }
 
 /// Result of a rendered command: the raw API result (for `--json`) plus the
@@ -2687,6 +2696,42 @@ mod tests {
             msg.contains("gruvbx") && msg.contains("using the default"),
             "{msg}"
         );
+    }
+
+    /// D274: `build_ctx` reads `config.toml` once, for the file warnings, the
+    /// theme name and the time format together, and still honours what it read.
+    /// It read and parsed the file three times before every command.
+    #[test]
+    fn build_ctx_reads_config_toml_once() {
+        let dir = std::env::temp_dir().join(format!("tasqx-cfgonce-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("config.toml"),
+            "[theme]\nname = \"gruvbox\"\n[detail]\ntime_format = \"iso\"\n",
+        )
+        .unwrap();
+
+        let file = config::ConfigFile::at(&dir);
+        let ctx = build_ctx_in(&file, None);
+        assert_eq!(
+            file.reads(),
+            1,
+            "config.toml must be read once per build_ctx"
+        );
+        assert_eq!(ctx.time_format, tasqx_core::markdown::TimeFormat::Iso);
+        if std::env::var_os("TASQX_THEME").is_none() {
+            assert_eq!(ctx.theme.name, "gruvbox");
+        }
+
+        // A write through the config writer is seen by the next read, and only
+        // that read goes back to the disk.
+        let tf = config::find("detail.time_format").unwrap();
+        config::write_value(Some(&dir), tf, "relative").unwrap();
+        assert_eq!(file.value(tf).as_deref(), Some("relative"));
+        assert_eq!(file.value(tf).as_deref(), Some("relative"));
+        assert_eq!(file.reads(), 2, "one write costs one re-read");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// #192 — a broken or misspelled `config.toml` must earn a warning
