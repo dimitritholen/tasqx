@@ -384,6 +384,9 @@ pub(super) fn refuse_total_beside_split(
     Ok(())
 }
 
+/// A task id mapped to one `events` rowid.
+type RowidByTask = HashMap<String, i64>;
+
 impl Engine {
     // ---- token.add -----------------------------------------------------------
 
@@ -1022,20 +1025,7 @@ impl Engine {
 
         // Every task's stored log-parse rows, oldest first per task — by `id`,
         // the UUIDv7 that is creation order, never by the `created` text (D142).
-        let mut stored: HashMap<String, Vec<StoredLogParse>> = HashMap::new();
-        {
-            let mut stmt = self.conn.prepare(&format!(
-                "SELECT task_id, {TOKEN_COLS} FROM token_usage \
-                     WHERE source = ?1 ORDER BY id"
-            ))?;
-            let rows = stmt.query_map(params![SOURCE_LOG_PARSE], |r| {
-                Ok((r.get::<_, String>(0)?, StoredLogParse::from_row(r, 1)?))
-            })?;
-            for r in rows {
-                let (task_id, row) = r?;
-                stored.entry(task_id).or_default().push(row);
-            }
-        }
+        let stored = self.stored_log_parse_rows()?;
 
         // The order live ticks banked these measurements in: the earliest
         // marker that RECORDED A MEASUREMENT per task, so the claim rebuild
@@ -1046,28 +1036,7 @@ impl Engine {
         // only empty markers fall back to their earliest marker, then task
         // id. Decided in Rust, not by a payload LIKE: a substring guard over
         // JSON is unsound.
-        let mut first_bank: HashMap<String, i64> = HashMap::new();
-        let mut first_marker: HashMap<String, i64> = HashMap::new();
-        {
-            let mut stmt = self.conn.prepare(
-                "SELECT entity_id, rowid, payload FROM events \
-                 WHERE op = 'tokens.attributed' ORDER BY rowid",
-            )?;
-            let rows = stmt.query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, Option<String>>(2)?,
-                ))
-            })?;
-            for r in rows {
-                let (task_id, rowid, payload) = r?;
-                first_marker.entry(task_id.clone()).or_insert(rowid);
-                if payload.as_deref().is_some_and(marker_banked_measurement) {
-                    first_bank.entry(task_id).or_insert(rowid);
-                }
-            }
-        }
+        let (first_bank, first_marker) = self.first_marker_rowids()?;
         let bank_order = |task: &String| {
             (
                 first_bank
@@ -1079,17 +1048,8 @@ impl Engine {
             )
         };
         // Tasks that also self-reported: Decision 1's channel-conflict set.
-        let self_reported: HashSet<String> = {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT DISTINCT task_id FROM token_usage WHERE source = ?1")?;
-            let rows = stmt.query_map(params![SOURCE_SELF_REPORT], |r| r.get::<_, String>(0))?;
-            let mut set = HashSet::new();
-            for r in rows {
-                set.insert(r?);
-            }
-            set
-        };
+        let self_reported =
+            self.task_ids_by_source("SELECT DISTINCT task_id FROM token_usage WHERE source = ?1")?;
 
         let scan = WindowScan::build(self)?;
 
@@ -1115,17 +1075,8 @@ impl Engine {
         // ordinary completion with no correlation info (a human's `tasqx
         // done`, or a client this build has no parser for) never appears in
         // the report as a permanently-unactionable `skipped` row.
-        let has_other_measurement: HashSet<String> = {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT DISTINCT task_id FROM token_usage WHERE source != ?1")?;
-            let rows = stmt.query_map(params![SOURCE_SELF_REPORT], |r| r.get::<_, String>(0))?;
-            let mut ids = HashSet::new();
-            for r in rows {
-                ids.insert(r?);
-            }
-            ids
-        };
+        let has_other_measurement =
+            self.task_ids_by_source("SELECT DISTINCT task_id FROM token_usage WHERE source != ?1")?;
         let locate_candidates: HashSet<String> = {
             let mut stmt = self
                 .conn
@@ -1192,55 +1143,10 @@ impl Engine {
             let Some(rows) = stored.get(task_id) else {
                 // D188 backfill (#817): no log-parse row at all — a `locate`
                 // candidate, handled entirely separately from `classify_task`.
-                match locate_backfill(&scan, task_id, &short_id.to_string(), &claims) {
-                    Ok(rc) => {
-                        let usage = NewTokenUsage {
-                            tool: rc.tool.clone().unwrap_or_default(),
-                            source: SOURCE_LOG_PARSE.to_string(),
-                            model: None,
-                            input_tokens: clamp_u64(rc.totals.input),
-                            output_tokens: clamp_u64(rc.totals.output),
-                            cache_read_tokens: clamp_u64(rc.totals.cache_read),
-                            cache_creation_tokens: clamp_u64(rc.totals.cache_creation),
-                            total_tokens: 0,
-                            confidence: CONFIDENCE_HIGH.to_string(),
-                            extra: None,
-                        };
-                        let after = buckets(
-                            usage.input_tokens,
-                            usage.output_tokens,
-                            usage.cache_read_tokens,
-                            usage.cache_creation_tokens,
-                        );
-                        let after_total = usage
-                            .input_tokens
-                            .saturating_add(usage.output_tokens)
-                            .saturating_add(usage.cache_read_tokens)
-                            .saturating_add(usage.cache_creation_tokens);
-                        // Re-earned ids contest every later task in this pass,
-                        // exactly like a `classify_task` recompute's.
-                        claims.extend(rc.sample_ids.iter().cloned());
-                        if !dry_run {
-                            self.recompute_locate(task_id, &usage, rc.samples, &rc.sample_ids)?;
-                        }
-                        total_after = total_after.saturating_add(after_total);
-                        report.push(json!({
-                            "task": short_id,
-                            "action": "locate",
-                            "before": buckets(0, 0, 0, 0),
-                            "after": after,
-                        }));
-                    }
-                    Err(reason) => {
-                        report.push(json!({
-                            "task": short_id,
-                            "action": "skipped",
-                            "before": buckets(0, 0, 0, 0),
-                            "after": Value::Null,
-                            "reason": reason,
-                        }));
-                    }
-                }
+                let (entry, after_total) =
+                    self.recompute_locate_one(&scan, task_id, short_id, &mut claims, dry_run)?;
+                total_after = total_after.saturating_add(after_total);
+                report.push(entry);
                 continue;
             };
 
@@ -1252,36 +1158,7 @@ impl Engine {
             // banked claims a conflict/downgrade keeps consumed).
             claims.extend(c.claim_ids);
             if !dry_run {
-                match c.action {
-                    RecomputeAction::ChannelConflict => {
-                        self.recompute_replace(
-                            task_id,
-                            "channel_conflict",
-                            None,
-                            0,
-                            &[],
-                            &removed_measurements(rows),
-                        )?;
-                    }
-                    RecomputeAction::Recomputed {
-                        usage,
-                        samples,
-                        sample_ids,
-                    } => {
-                        self.recompute_replace(
-                            task_id,
-                            "recomputed",
-                            usage,
-                            samples,
-                            &sample_ids,
-                            &[],
-                        )?;
-                    }
-                    RecomputeAction::Unchanged => {}
-                    RecomputeAction::Downgraded => {
-                        self.recompute_downgrade(task_id, &removed_measurements(rows))?;
-                    }
-                }
+                self.apply_recompute(task_id, c.action, rows)?;
             }
 
             total_before = total_before.saturating_add(c.before_total);
@@ -1299,6 +1176,158 @@ impl Engine {
             "tasks": report,
             "totals": { "before": total_before, "after": total_after },
         }))
+    }
+
+    /// Every task's stored log-parse rows, oldest first per task — by `id`,
+    /// the UUIDv7 that is creation order, never by the `created` text (D142).
+    fn stored_log_parse_rows(&self) -> Result<HashMap<String, Vec<StoredLogParse>>, ApiError> {
+        let mut stored: HashMap<String, Vec<StoredLogParse>> = HashMap::new();
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT task_id, {TOKEN_COLS} FROM token_usage \
+                 WHERE source = ?1 ORDER BY id"
+        ))?;
+        let rows = stmt.query_map(params![SOURCE_LOG_PARSE], |r| {
+            Ok((r.get::<_, String>(0)?, StoredLogParse::from_row(r, 1)?))
+        })?;
+        for r in rows {
+            let (task_id, row) = r?;
+            stored.entry(task_id).or_default().push(row);
+        }
+        Ok(stored)
+    }
+
+    /// Per task, the rowid of the earliest `tokens.attributed` marker that
+    /// banked a measurement, and of the earliest marker of any kind.
+    fn first_marker_rowids(&self) -> Result<(RowidByTask, RowidByTask), ApiError> {
+        let mut first_bank: HashMap<String, i64> = HashMap::new();
+        let mut first_marker: HashMap<String, i64> = HashMap::new();
+        let mut stmt = self.conn.prepare(
+            "SELECT entity_id, rowid, payload FROM events \
+             WHERE op = 'tokens.attributed' ORDER BY rowid",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })?;
+        for r in rows {
+            let (task_id, rowid, payload) = r?;
+            first_marker.entry(task_id.clone()).or_insert(rowid);
+            if payload.as_deref().is_some_and(marker_banked_measurement) {
+                first_bank.entry(task_id).or_insert(rowid);
+            }
+        }
+        Ok((first_bank, first_marker))
+    }
+
+    /// The distinct `task_id`s `sql` selects with the self-report source as
+    /// its `?1`.
+    fn task_ids_by_source(&self, sql: &str) -> Result<HashSet<String>, ApiError> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params![SOURCE_SELF_REPORT], |r| r.get::<_, String>(0))?;
+        let mut ids = HashSet::new();
+        for r in rows {
+            ids.insert(r?);
+        }
+        Ok(ids)
+    }
+
+    /// One D188 `locate` candidate of [`Self::token_recompute`]: its report
+    /// entry and the spend it adds to the `after` total. A located window's
+    /// sample ids join `claims`, and are written unless `dry_run`.
+    fn recompute_locate_one(
+        &self,
+        scan: &WindowScan,
+        task_id: &str,
+        short_id: i64,
+        claims: &mut HashSet<String>,
+        dry_run: bool,
+    ) -> Result<(Value, i64), ApiError> {
+        match locate_backfill(scan, task_id, &short_id.to_string(), claims) {
+            Ok(rc) => {
+                let usage = NewTokenUsage {
+                    tool: rc.tool.clone().unwrap_or_default(),
+                    source: SOURCE_LOG_PARSE.to_string(),
+                    model: None,
+                    input_tokens: clamp_u64(rc.totals.input),
+                    output_tokens: clamp_u64(rc.totals.output),
+                    cache_read_tokens: clamp_u64(rc.totals.cache_read),
+                    cache_creation_tokens: clamp_u64(rc.totals.cache_creation),
+                    total_tokens: 0,
+                    confidence: CONFIDENCE_HIGH.to_string(),
+                    extra: None,
+                };
+                let after = buckets(
+                    usage.input_tokens,
+                    usage.output_tokens,
+                    usage.cache_read_tokens,
+                    usage.cache_creation_tokens,
+                );
+                let after_total = usage
+                    .input_tokens
+                    .saturating_add(usage.output_tokens)
+                    .saturating_add(usage.cache_read_tokens)
+                    .saturating_add(usage.cache_creation_tokens);
+                // Re-earned ids contest every later task in this pass,
+                // exactly like a `classify_task` recompute's.
+                claims.extend(rc.sample_ids.iter().cloned());
+                if !dry_run {
+                    self.recompute_locate(task_id, &usage, rc.samples, &rc.sample_ids)?;
+                }
+                let entry = json!({
+                    "task": short_id,
+                    "action": "locate",
+                    "before": buckets(0, 0, 0, 0),
+                    "after": after,
+                });
+                Ok((entry, after_total))
+            }
+            Err(reason) => {
+                let entry = json!({
+                    "task": short_id,
+                    "action": "skipped",
+                    "before": buckets(0, 0, 0, 0),
+                    "after": Value::Null,
+                    "reason": reason,
+                });
+                Ok((entry, 0))
+            }
+        }
+    }
+
+    /// Write one classified task's recompute through this module's own doors.
+    fn apply_recompute(
+        &self,
+        task_id: &str,
+        action: RecomputeAction,
+        rows: &[StoredLogParse],
+    ) -> Result<(), ApiError> {
+        match action {
+            RecomputeAction::ChannelConflict => {
+                self.recompute_replace(
+                    task_id,
+                    "channel_conflict",
+                    None,
+                    0,
+                    &[],
+                    &removed_measurements(rows),
+                )?;
+            }
+            RecomputeAction::Recomputed {
+                usage,
+                samples,
+                sample_ids,
+            } => {
+                self.recompute_replace(task_id, "recomputed", usage, samples, &sample_ids, &[])?;
+            }
+            RecomputeAction::Unchanged => {}
+            RecomputeAction::Downgraded => {
+                self.recompute_downgrade(task_id, &removed_measurements(rows))?;
+            }
+        }
+        Ok(())
     }
 
     /// The recompute's row-replacing write door: inside ONE IMMEDIATE
