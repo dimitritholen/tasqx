@@ -778,10 +778,12 @@ fn concurrent_opens_of_one_store_all_succeed() {
         let e = Engine::open(&s.db()).unwrap();
         if round > 0 {
             // A store that predates the index, upgraded by every opener.
+            // Such a store also predates the schema stamp, so it reads 0
+            // (#12); a stamped one would skip the migration under test.
             e.conn
                 .execute_batch(
                     "DROP TRIGGER memory_vectors_docs_au; DROP TABLE memory_vectors; \
-                     DROP TABLE memory_vector_models;",
+                     DROP TABLE memory_vector_models; PRAGMA user_version = 0;",
                 )
                 .unwrap();
         }

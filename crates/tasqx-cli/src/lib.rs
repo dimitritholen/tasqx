@@ -829,9 +829,9 @@ fn execute(cli: Cli) -> Exit {
     ) {
         let engine = match open_engine() {
             Ok(e) => e,
-            Err(msg) => {
-                eprintln!("error: {msg}");
-                exit(1);
+            Err(e) => {
+                eprintln!("error: {}", e.message);
+                exit(e.exit_code());
             }
         };
         return Exit::Out(match cli.command {

@@ -38,13 +38,63 @@ pub(crate) const TASK_COLS: &str = "id, short_id, title, status, priority, proje
     rev, created, modified, completed, remind, budget_tokens, delivered_annotation_id, \
     tracked_adjustment_seconds";
 
-/// Open (creating if needed) the store at `path`, apply pragmas + migration.
+/// Open (creating if needed) the store at `path`, apply pragmas, and migrate
+/// it only when its `PRAGMA user_version` is below `SCHEMA_VERSION` (#12).
 pub fn open(path: &str) -> Result<Connection, ApiError> {
     let conn = Connection::open(path)
         .map_err(|e| ApiError::internal(format!("cannot open store {path}: {e}")))?;
-    configure(&conn)?;
-    migrate(&conn)?;
+    prepare(&conn)?;
     Ok(conn)
+}
+
+/// The schema generation `migrate` brings a store to, stamped into
+/// `PRAGMA user_version` once it has (#12).
+///
+/// A store at this version or above skips `migrate` on open: the DDL batch,
+/// the column probes and the index checks all ran when it was stamped, and
+/// running them again took the write lock, so every read waited out any
+/// writer's transaction and then failed. Bump it with ANY change to what
+/// `migrate` does, a data-only step included; the schema-fingerprint test
+/// catches the schema changes that forget to.
+///
+/// Every file written before the stamp existed reads 0.
+const SCHEMA_VERSION: i64 = 1;
+
+/// Pragmas, then the schema: in full below [`SCHEMA_VERSION`], otherwise
+/// only the drift repairs, each of which reads before it writes.
+fn prepare(conn: &Connection) -> Result<(), ApiError> {
+    configure(conn)?;
+    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version >= SCHEMA_VERSION {
+        return repair_drift(conn);
+    }
+    migrate(conn)?;
+    conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    Ok(())
+}
+
+/// The repairs a stamped store can still need, because a binary from before
+/// the stamp keeps writing to it without knowing the rules newer code
+/// enforces: a doc inserted with no `search_body`, a tag in its old spelling,
+/// a default naming an archived project. The stale-model sweep is here
+/// because it depends on the clock and the memory generation, not the
+/// schema. Each one reads first and takes the write lock only when it has
+/// something to change, so a healthy store opens without writing (#12).
+fn repair_drift(conn: &Connection) -> Result<(), ApiError> {
+    repair_stale_default_project(conn)?;
+    if docs_needing_search_body(conn)? {
+        let tx = Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+        backfill_search_body(&tx)?;
+        tx.commit()?;
+    }
+    normalize_stored_tags(conn)?;
+    let now = crate::clock::now().as_second();
+    if !stale_models(conn, now)?.is_empty() {
+        let tx = Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+        sweep_stale_models(&tx, now)?;
+        tx.commit()?;
+    }
+    Ok(())
 }
 
 /// Open an EXISTING store at `path` for reading only: no create, no migration,
@@ -145,14 +195,18 @@ pub fn open_read_only(path: &str) -> Result<Connection, ApiError> {
 /// Open an in-memory store (used by tests).
 pub fn open_in_memory() -> Result<Connection, ApiError> {
     let conn = Connection::open_in_memory()?;
-    configure(&conn)?;
-    migrate(&conn)?;
+    prepare(&conn)?;
     Ok(conn)
 }
 
 fn configure(conn: &Connection) -> Result<(), ApiError> {
     // WAL: concurrent readers never block; writers serialized by SQLite.
-    conn.pragma_update(None, "journal_mode", "WAL")?;
+    // Read first: the mode persists in the file, and setting it again is a
+    // statement that writes (#12).
+    let mode: String = conn.pragma_query_value(None, "journal_mode", |r| r.get(0))?;
+    if !mode.eq_ignore_ascii_case("wal") {
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+    }
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MS as u64))?;
     Ok(())
@@ -736,16 +790,27 @@ fn migrate_vectors(conn: &Connection) -> Result<(), ApiError> {
         )?;
         tx.execute_batch("DROP INDEX memory_vectors_foreign_model;")?;
     }
-    // The sweep reads the model table, a handful of rows, and touches
-    // `memory_vectors` only for a model that is actually stale: that table
-    // has no index on `model`, and this runs on every open.
-    //
-    // Stale needs BOTH clocks to agree (#838): the wall clock — last used a
-    // week ago, or impossibly more than a day from now — AND memory's own
-    // clock, a thousand changes since the model last searched. Either alone
-    // is wrong under a skewed clock: a host running ahead would sweep a model
-    // in daily use, one running behind would never sweep a retired one.
-    let stale: Vec<String> = tx
+    sweep_stale_models(&tx, now)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Every model other than this build's that both clocks call stale (#838).
+///
+/// Stale needs BOTH clocks to agree: the wall clock — last used a week ago,
+/// or impossibly more than a day from now — AND memory's own clock, a
+/// thousand changes since the model last searched. Either alone is wrong
+/// under a skewed clock: a host running ahead would sweep a model in daily
+/// use, one running behind would never sweep a retired one.
+///
+/// It reads the model table, a handful of rows: `memory_vectors` has no index
+/// on `model`, and this runs on every open.
+fn stale_models(conn: &Connection, now: i64) -> Result<Vec<String>, ApiError> {
+    let generation: i64 =
+        conn.query_row("SELECT gen FROM memory_generation WHERE id = 1", [], |r| {
+            r.get(0)
+        })?;
+    Ok(conn
         .prepare(
             "SELECT model FROM memory_vector_models WHERE model <> ?1 \
              AND ?2 - last_used_generation >= ?3 \
@@ -761,7 +826,14 @@ fn migrate_vectors(conn: &Connection) -> Result<(), ApiError> {
             ],
             |r| r.get(0),
         )?
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<_, _>>()?)
+}
+
+/// Delete every [`stale_models`] model's vectors and record, bumping the
+/// generation when it deleted any. Re-reads the list itself, so a caller
+/// that checked before taking the lock acts on what holds under it.
+fn sweep_stale_models(tx: &Transaction, now: i64) -> Result<(), ApiError> {
+    let stale = stale_models(tx, now)?;
     for model in &stale {
         tx.execute(
             "DELETE FROM memory_vectors WHERE model = ?1",
@@ -778,7 +850,6 @@ fn migrate_vectors(conn: &Connection) -> Result<(), ApiError> {
             [],
         )?;
     }
-    tx.commit()?;
     Ok(())
 }
 
@@ -942,27 +1013,7 @@ fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
     add_column_if_missing(&tx, "docs", "origin_mtime", "INTEGER")?;
     add_column_if_missing(&tx, "docs", "origin_size", "INTEGER")?;
 
-    // Any row still at that default needs backfilling: every row on a store
-    // that just got the column for the first time (the common case, once
-    // ever, per store), but ALSO a row written directly against `docs` by
-    // something that never set `search_body` at all — an old binary's own
-    // `INSERT`, run against a store a newer build had already upgraded —
-    // which is a real mixed-version case, not a hypothetical one, so this
-    // runs every open rather than gating on "did this open just add the
-    // column". Cheap on a healthy store: an equality filter over a column
-    // that is never legitimately `''` (a doc's `body` is never empty),
-    // costing a scan of `search_body` alone, not of every `body`.
-    let candidates: Vec<(String, String)> = tx
-        .prepare("SELECT id, body FROM docs WHERE search_body = ''")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?;
-    for (id, body) in candidates {
-        let search_body = crate::frontmatter::flatten(&body).into_owned();
-        tx.execute(
-            "UPDATE docs SET search_body = ?1 WHERE id = ?2",
-            params![search_body, id],
-        )?;
-    }
+    backfill_search_body(&tx)?;
 
     tx.execute_batch(
         r#"
@@ -1058,6 +1109,42 @@ fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Whether any doc still has `search_body` at its `''` default, which
+/// [`backfill_search_body`] fills.
+fn docs_needing_search_body(conn: &Connection) -> Result<bool, ApiError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM docs WHERE search_body = '')",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
+/// D135: fill `docs.search_body` for every row still at its `''` default.
+///
+/// That is every row on a store that just got the column (once ever, per
+/// store), but ALSO a row written directly against `docs` by something that
+/// never set `search_body` at all — an old binary's own `INSERT`, run against
+/// a store a newer build had already upgraded — which is a real
+/// mixed-version case, not a hypothetical one. So it is not gated on "did
+/// this open just add the column": `migrate` runs it, and so does every open
+/// of a stamped store that finds such a row (#12). Cheap on a healthy store:
+/// an equality filter over a column that is never legitimately `''` (a doc's
+/// `body` is never empty).
+fn backfill_search_body(conn: &Connection) -> Result<(), ApiError> {
+    let candidates: Vec<(String, String)> = conn
+        .prepare("SELECT id, body FROM docs WHERE search_body = ''")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (id, body) in candidates {
+        let search_body = crate::frontmatter::flatten(&body).into_owned();
+        conn.execute(
+            "UPDATE docs SET search_body = ?1 WHERE id = ?2",
+            params![search_body, id],
+        )?;
+    }
+    Ok(())
+}
+
 /// D23: drop a `default_project` key that names a project the store cannot show
 /// — one that is archived or gone entirely.
 ///
@@ -1072,8 +1159,18 @@ fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
 ///
 /// Deliberately silent (no event row): this is a schema/consistency migration
 /// like the `remind` ALTER beside it, not a user mutation. It runs on every
-/// open and is a no-op on a healthy store.
+/// open, and on a healthy store it only reads: a `DELETE` that matches no row
+/// still takes the write lock (#12).
 fn repair_stale_default_project(conn: &Connection) -> Result<(), ApiError> {
+    let stale: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM config WHERE key = 'default_project' \
+         AND value NOT IN (SELECT name FROM projects WHERE archived = 0))",
+        [],
+        |r| r.get(0),
+    )?;
+    if !stale {
+        return Ok(());
+    }
     conn.execute(
         "DELETE FROM config WHERE key = 'default_project' \
          AND value NOT IN (SELECT name FROM projects WHERE archived = 0)",
@@ -3352,5 +3449,336 @@ mod tests {
         conn.execute("DELETE FROM annotations WHERE id = 'a2'", [])
             .unwrap();
         assert_eq!(vector_rows(&conn, "a2"), 0, "a delete drops all");
+    }
+
+    // ---- task #12: an up-to-date store opens without writing --------------
+
+    fn scratch_path(tag: &str) -> String {
+        std::env::temp_dir()
+            .join(format!(
+                "tasqx-open-{tag}-{}-{}.db",
+                std::process::id(),
+                crate::clock::uuid_v7()
+            ))
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    fn user_version(conn: &Connection) -> i64 {
+        conn.pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap()
+    }
+
+    /// Every statement `prepare` runs on `path`, as SQLite's trace hook saw it.
+    fn traced_prepare(path: &str) -> (Vec<String>, u64) {
+        use std::sync::{Arc, Mutex};
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&seen);
+        let mut conn = Connection::open(path).unwrap();
+        conn.trace_v2(
+            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(move |e: rusqlite::trace::TraceEvent<'_>| {
+                if let rusqlite::trace::TraceEvent::Stmt(_, sql) = e {
+                    sink.lock().unwrap().push(sql.to_string());
+                }
+            }),
+        )
+        .unwrap();
+        prepare(&conn).unwrap();
+        let changes = conn.total_changes();
+        let seen = seen.lock().unwrap().clone();
+        (seen, changes)
+    }
+
+    /// #12: opening a store already at [`SCHEMA_VERSION`] runs no statement
+    /// that writes. Each traced statement is re-prepared on a second
+    /// connection and asked `sqlite3_stmt_readonly`, which is true only for a
+    /// statement that cannot change the database file. `BEGIN` reads as
+    /// read-only there, so an IMMEDIATE or EXCLUSIVE one is refused by name:
+    /// it takes the write lock without writing anything.
+    #[test]
+    fn opening_an_up_to_date_store_runs_no_write_statement() {
+        let path = scratch_path("trace");
+        drop(open(&path).unwrap());
+
+        let (statements, changes) = traced_prepare(&path);
+
+        assert!(!statements.is_empty(), "the trace hook saw nothing");
+        let probe = Connection::open(&path).unwrap();
+        let writes: Vec<&String> = statements
+            .iter()
+            .filter(|sql| {
+                let upper = sql.trim_start().to_ascii_uppercase();
+                // A per-connection setting, not a change to the file; and
+                // the journal-mode GETTER, which `sqlite3_stmt_readonly`
+                // calls a write only because the same pragma has a setter.
+                // The lock test below is what proves neither needs the
+                // write lock.
+                if upper.starts_with("PRAGMA FOREIGN_KEYS") || upper == "PRAGMA JOURNAL_MODE" {
+                    return false;
+                }
+                upper.starts_with("BEGIN IMMEDIATE")
+                    || upper.starts_with("BEGIN EXCLUSIVE")
+                    || !probe.prepare(sql).map(|s| s.readonly()).unwrap_or(false)
+            })
+            .collect();
+        assert!(writes.is_empty(), "open wrote: {writes:#?}");
+        assert_eq!(changes, 0, "open changed rows");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// #12: the property the trace stands for. While another connection
+    /// holds the write lock, opening an up-to-date store neither waits out
+    /// the busy timeout nor fails: under WAL a reader never needs that lock.
+    #[test]
+    fn opening_an_up_to_date_store_does_not_wait_for_a_writer() {
+        let path = scratch_path("locked");
+        drop(open(&path).unwrap());
+        let writer = Connection::open(&path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+        let started = std::time::Instant::now();
+        let reader = open(&path);
+        let waited = started.elapsed();
+
+        assert!(reader.is_ok(), "{:?}", reader.err());
+        assert!(
+            waited < std::time::Duration::from_millis(BUSY_TIMEOUT_MS as u64 / 3),
+            "open waited {waited:?} on the writer"
+        );
+        let n: i64 = reader
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
+        writer.execute_batch("ROLLBACK").unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// The pre-D12 file the oldest migration test starts from: the tables a
+    /// first release wrote, with none of the later columns, tables or
+    /// triggers.
+    const OLDEST_SHAPE: &str = "CREATE TABLE tasks (id TEXT PRIMARY KEY, \
+        short_id INTEGER NOT NULL UNIQUE, title TEXT NOT NULL, status TEXT NOT NULL, \
+        priority TEXT, project TEXT, due TEXT, scheduled TEXT, wait TEXT, estimate TEXT, \
+        recurrence TEXT, urgency REAL NOT NULL DEFAULT 0, active_since TEXT, \
+        tracked_seconds INTEGER NOT NULL DEFAULT 0, rev INTEGER NOT NULL DEFAULT 0, \
+        created TEXT NOT NULL, modified TEXT NOT NULL, completed TEXT); \
+        CREATE TABLE dependencies (task_id TEXT NOT NULL, depends_on_id TEXT NOT NULL, \
+        PRIMARY KEY (task_id, depends_on_id)); \
+        INSERT INTO tasks (id, short_id, title, status, created, modified) \
+        VALUES ('a', 1, 'kept', 'pending', 't', 't');";
+
+    /// `(type, name)` of every schema object a store holds, sorted.
+    fn schema_objects(conn: &Connection) -> Vec<(String, String)> {
+        conn.prepare("SELECT type, name FROM sqlite_master ORDER BY type, name")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    /// #12: a store stamped with any version below [`SCHEMA_VERSION`] —
+    /// every file written before the stamp existed reads 0 — is migrated
+    /// in full on open and stamped current, ending with exactly the schema
+    /// objects a fresh store has and its rows intact.
+    #[test]
+    fn a_store_at_every_older_schema_version_is_migrated_and_stamped() {
+        let fresh = open_in_memory().unwrap();
+        let want = schema_objects(&fresh);
+        for version in 0..SCHEMA_VERSION {
+            let path = scratch_path(&format!("v{version}"));
+            {
+                let conn = Connection::open(&path).unwrap();
+                conn.execute_batch(OLDEST_SHAPE).unwrap();
+                conn.pragma_update(None, "user_version", version).unwrap();
+            }
+
+            let conn = open(&path).unwrap();
+
+            assert_eq!(user_version(&conn), SCHEMA_VERSION, "from v{version}");
+            assert_eq!(schema_objects(&conn), want, "from v{version}");
+            assert_eq!(fk_count(&conn), 2, "from v{version}");
+            let title: String = conn
+                .query_row("SELECT title FROM tasks WHERE short_id = 1", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(title, "kept", "from v{version}");
+            drop(conn);
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+
+    /// #12: a store stamped by a NEWER build is not migrated backwards and
+    /// keeps its stamp: this build's `migrate` knows less than the file.
+    #[test]
+    fn a_store_stamped_by_a_newer_build_keeps_its_stamp() {
+        let path = scratch_path("newer");
+        drop(open(&path).unwrap());
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+                .unwrap();
+        }
+
+        let (statements, changes) = traced_prepare(&path);
+
+        assert_eq!(changes, 0);
+        assert!(
+            !statements.iter().any(|s| s.contains("CREATE TABLE")),
+            "{statements:#?}"
+        );
+        let conn = Connection::open(&path).unwrap();
+        assert_eq!(user_version(&conn), SCHEMA_VERSION + 1);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// FNV-1a over every schema object a fresh store holds, FTS5's own
+    /// shadow tables left out (SQLite writes their SQL, quoted, and a
+    /// libsqlite3-sys bump may reword it).
+    fn schema_fingerprint(conn: &Connection) -> u64 {
+        let rows: Vec<(String, String, Option<String>)> = conn
+            .prepare(
+                "SELECT type, name, sql FROM sqlite_master \
+                 WHERE sql IS NULL OR sql NOT LIKE 'CREATE TABLE ''%' \
+                 ORDER BY type, name",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for (kind, name, sql) in rows {
+            let line = format!("{kind}\0{name}\0{}\n", sql.unwrap_or_default());
+            for b in line.bytes() {
+                hash ^= u64::from(b);
+                hash = hash.wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        hash
+    }
+
+    /// The fresh schema's fingerprint at each [`SCHEMA_VERSION`], oldest
+    /// first. Append, never edit: see the test below.
+    const SCHEMA_FINGERPRINTS: &[u64] = &[0x0a8d_76bf_1f86_d62b];
+
+    /// #12: a stamped store skips `migrate`, so a schema change that does not
+    /// bump [`SCHEMA_VERSION`] would never reach an existing store. A change
+    /// to the fresh schema changes its fingerprint; the fix is to bump
+    /// `SCHEMA_VERSION` and APPEND the new fingerprint, which the length
+    /// check makes the only way to pass.
+    #[test]
+    fn a_schema_change_bumps_the_schema_version() {
+        let actual = schema_fingerprint(&open_in_memory().unwrap());
+        assert_eq!(
+            SCHEMA_FINGERPRINTS.len() as i64,
+            SCHEMA_VERSION,
+            "one fingerprint per schema version"
+        );
+        assert_eq!(
+            SCHEMA_FINGERPRINTS.last().copied(),
+            Some(actual),
+            "the fresh schema changed: bump SCHEMA_VERSION in storage.rs and append \
+             {actual:#x} to SCHEMA_FINGERPRINTS, so every stamped store runs migrate again"
+        );
+    }
+
+    /// An up-to-date store, then the drift an older binary that never
+    /// heard of the stamp can still write into it.
+    fn stamped_store_with(tag: &str, drift: &str) -> String {
+        let path = scratch_path(tag);
+        drop(open(&path).unwrap());
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(drift).unwrap();
+        assert_eq!(user_version(&conn), SCHEMA_VERSION);
+        path
+    }
+
+    /// #12: an older binary's `INSERT` into `docs` leaves `search_body` at
+    /// its default; the next open still backfills it, stamp or no stamp.
+    #[test]
+    fn an_up_to_date_open_still_backfills_a_doc_an_older_binary_wrote() {
+        let path = stamped_store_with(
+            "backfill",
+            "INSERT INTO docs (id, title, body, created, modified) \
+             VALUES ('d', 't', 'the cache ruling', 't', 't');",
+        );
+
+        let conn = open(&path).unwrap();
+
+        let search_body: String = conn
+            .query_row("SELECT search_body FROM docs WHERE id = 'd'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(search_body, "the cache ruling");
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// #12: D23's repair still runs on a stamped store.
+    #[test]
+    fn an_up_to_date_open_still_drops_a_default_project_that_is_archived() {
+        let path = stamped_store_with(
+            "default",
+            "INSERT INTO projects (id, name, archived, created) VALUES ('p', 'old', 1, 't'); \
+             INSERT OR REPLACE INTO config (key, value) VALUES ('default_project', 'old');",
+        );
+
+        let conn = open(&path).unwrap();
+
+        assert_eq!(get_config(&conn, "default_project").unwrap(), None);
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// #12: D172's tag fold still runs on a stamped store.
+    #[test]
+    fn an_up_to_date_open_still_folds_a_tag_an_older_binary_wrote() {
+        let path = stamped_store_with(
+            "tags",
+            "INSERT INTO tags (id, name) VALUES ('g', 'Has Space');",
+        );
+
+        let conn = open(&path).unwrap();
+
+        let name: String = conn
+            .query_row("SELECT name FROM tags WHERE id = 'g'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(name, "has-space");
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// #12: the stale-model sweep still runs on a stamped store.
+    #[test]
+    fn an_up_to_date_open_still_sweeps_a_stale_model() {
+        let path = stamped_store_with(
+            "sweep",
+            &format!(
+                "UPDATE memory_generation SET gen = {gen} WHERE id = 1; \
+                 INSERT INTO memory_vector_models (model, last_used, last_used_generation) \
+                 VALUES ('retired', 0, 0); \
+                 INSERT INTO memory_vectors (kind, owner_id, model, chunk, vec) \
+                 VALUES ('doc', 'd', 'retired', -1, NULL);",
+                gen = STALE_MODEL_GENERATIONS
+            ),
+        );
+
+        let conn = open(&path).unwrap();
+
+        let left: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM memory_vectors WHERE model = 'retired'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
     }
 }

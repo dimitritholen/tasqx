@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tasqx_core::{daemon, handle_envelope, ApiError, McpServer, Scope};
+use tasqx_core::{daemon, handle_envelope, McpServer, Scope};
 
 use crate::backend::{
     ambient_socket_note, api_error_from_env, daemon_retired_marker, db_path_read_only, open_engine,
@@ -35,8 +35,8 @@ pub(crate) fn run_daemon(socket_flag: Option<&str>, db: Option<&str>) {
     let socket = resolve_socket(socket_flag);
     let engine = match open_engine_at(db) {
         Ok(e) => e,
-        Err(msg) => {
-            eprintln!("tasqx daemon: {msg}");
+        Err(e) => {
+            eprintln!("tasqx daemon: {}", e.message);
             exit(1);
         }
     };
@@ -532,14 +532,11 @@ pub(crate) fn run_api() {
 
     let engine = match open_engine() {
         Ok(e) => e,
-        Err(msg) => {
+        Err(e) => {
             let id = tasqx_core::dispatch::peek_envelope_id(&input);
-            let env = tasqx_core::dispatch::error_envelope(
-                id,
-                &tasqx_core::error::ApiError::internal(msg),
-            );
+            let env = tasqx_core::dispatch::error_envelope(id, &e);
             emit(&format!("{env}\n"));
-            exit(1);
+            exit(e.exit_code());
         }
     };
 
@@ -588,7 +585,7 @@ fn scope_of(s: &str) -> Scope {
 /// before that refresh.
 pub(crate) fn mcp_instructions(scope: &str) -> CmdOutcome {
     let scope = scope_of(scope);
-    let engine = open_engine().map_err(ApiError::internal)?;
+    let engine = open_engine()?;
     let workdir = std::env::current_dir().ok();
     let refresh = McpServer::new(&engine, scope).memory_refresh_line_dry(true);
     let project = engine.session_rulings(workdir.as_deref())?.project;
@@ -637,8 +634,8 @@ pub(crate) fn run_mcp_serve(scope: Scope) {
     }
     let engine = match open_engine() {
         Ok(e) => e,
-        Err(msg) => {
-            eprintln!("tasqx mcp: {msg}");
+        Err(e) => {
+            eprintln!("tasqx mcp: {}", e.message);
             exit(1);
         }
     };
