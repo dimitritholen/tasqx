@@ -1628,142 +1628,10 @@ impl<'e> McpServer<'e> {
             .filter(|v| !v.is_null())
             .cloned()
             .unwrap_or_else(|| json!({}));
-
-        // Optimistic concurrency by default (DESIGN §7): for a modify the server
-        // reads `_rev` first and pins it as `expected_rev`, so a task a human
-        // edited in another shell yields a `conflict` instead of a silent
-        // last-writer-wins clobber. A caller that pins its own `expected_rev`
-        // (e.g. re-reading after a conflict) is respected as-is.
-        // D165: `annotation.update` guards on the same task `_rev`.
-        if let Some(RevPin::Task) = spec.prep.pin_rev {
-            if let Some(obj) = args.as_object_mut() {
-                if !obj.contains_key("expected_rev") {
-                    if let Some(rev) = self.current_rev(obj.get("ref")) {
-                        obj.insert("expected_rev".to_string(), json!(rev));
-                    }
-                }
-            }
-        }
-
-        // The same optimistic-concurrency default one entity over (#135):
-        // `memory.update` gets the identical treatment `task.modify` gets
-        // above, so `tasqx_update_memory`'s own description ("when omitted,
-        // this server reads the doc's current rev and pins it") is true
-        // rather than aspirational.
-        if let Some(RevPin::Doc(read)) = spec.prep.pin_rev {
-            if let Some(obj) = args.as_object_mut() {
-                if !obj.contains_key("expected_rev") {
-                    // D241: a note is read the same way, by its own method.
-                    if let Some(rev) = self.current_memory_rev(read, obj.get("id")) {
-                        obj.insert("expected_rev".to_string(), json!(rev));
-                    }
-                }
-            }
-        }
-        // D241 addendum: this transport cuts note bodies, and a note has no
-        // undo, so a cut read written back would lose the tail for good. A
-        // body that is a strict prefix of the stored one is refused here;
-        // `note.update` itself stays unguarded for a deliberate shortening.
-        if spec.prep.refuse_cut_body {
-            if let Some(obj) = args.as_object() {
-                if let (Some(id), Some(body)) =
-                    (obj.get("id"), obj.get("body").and_then(Value::as_str))
-                {
-                    let held = dispatch(self.engine, "note.get", &json!({ "id": id })).ok();
-                    if let Some(stored) = held.as_ref().and_then(|n| n["body"].as_str()) {
-                        if stored.len() > body.len() && stored.starts_with(body) {
-                            return Err(tool_error(
-                                "conflict",
-                                format!(
-                                    "this body is a prefix of the stored note — probably a cut \
-                                     read; read it whole with tasqx_get_note (max_body_bytes = \
-                                     {}) and resend",
-                                    stored.len()
-                                ),
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-
-        // The expected_rev pattern a third time, for the one field with no
-        // bound: a task's annotations are unbounded text, and the tasks worth
-        // reading are the ones that have the most of them, so `task.get`
-        // answered whole is how the richest history became the one this
-        // transport could not carry. The core keeps answering whole — clients
-        // have read it that way since v1 was frozen — and the page size is
-        // supplied HERE, where the payload limit actually lives. A caller that
-        // names its own page is paged exactly as it asked; what it does NOT
-        // get is a response outside the byte budget (D148), because a page is
-        // a request about rows and the budget is about bytes.
-        // The same pattern for the collection reader, and for the same
-        // reason one relation over: `task.list` had no default bound at all,
-        // and the escape hatch it did have truncated silently — `count` was
-        // the number of rows RETURNED, with no total and no offset anywhere in
-        // the answer. Since D110 the core itself clamps an explicit `limit` to
-        // `MAX_TASK_LIST_LIMIT` rather than answering whole when asked; the
-        // page for an OMITTED limit is still supplied HERE, where the payload
-        // limit lives, and `total` / `next_offset` make what was left out both
-        // visible and reachable.
-        //
-        // D152 narrows the ROW the same way and in the same place the page is
-        // narrowed, and for the same reason: measured over 36 hours of
-        // transcripts, `fields` was never passed, so every list call paid for
-        // 22 keys per row to read nine of them. An explicit `fields` of any
-        // kind is forwarded untouched — including `fields: []`, which the
-        // engine reads as no restriction at all (#76.1) and which is therefore
-        // how a caller asks this transport for the whole row. A JSON `null`
-        // counts as absent, the D32 reading this file already applies to
-        // `view` and `client`.
-        let mut paged_list_by_us = false;
-        let mut fields_defaulted_by_us = false;
-        if let Some(ListPage::Tasks) = spec.prep.list_page {
-            if let Some(obj) = args.as_object_mut() {
-                if !obj.contains_key("limit") {
-                    obj.insert("limit".to_string(), json!(LIST_PAGE));
-                    paged_list_by_us = true;
-                }
-                if obj.get("fields").is_none_or(Value::is_null) {
-                    obj.insert("fields".to_string(), json!(LIST_DEFAULT_FIELDS));
-                    fields_defaulted_by_us = true;
-                }
-            }
-        }
-        // D154, the same two moves on the other browse tool. `memory.list`
-        // reads an omitted `limit` as "every doc from `offset` on", which is a
-        // page that grows with the store — 42.7 KB for 51 docs, measured — so
-        // the page is supplied HERE, where the payload limit lives, exactly as
-        // above. An explicit `limit` is forwarded untouched, `limit: 0`
-        // included: zero is a page of nothing a caller can mean on purpose,
-        // and the engine answers it with `total` intact. A JSON `null` counts
-        // as absent, the D32 reading this file already applies to `fields` and
-        // `view`. The ROW narrowing is not here but in `present`: `memory.list`
-        // has no `fields` param to express it as, so the transport does it to
-        // the answer instead.
-        if let Some(ListPage::Docs) = spec.prep.list_page {
-            if let Some(obj) = args.as_object_mut() {
-                if obj.get("limit").is_none_or(Value::is_null) {
-                    obj.insert("limit".to_string(), json!(MEMORY_LIST_PAGE));
-                }
-            }
-        }
-        // PINNED_ARGS, for every tool and before anything below fills one
-        // in: a pinned argument sent anyway is refused like any unknown key,
-        // not silently overwritten — an agent that asked for `high`, or for
-        // another tree, must learn it did not get it. The reason is the
-        // table's own.
-        if let Some(obj) = args.as_object() {
-            if let Some((_, key, why)) = PINNED_ARGS
-                .iter()
-                .find(|(tool, arg, _)| *tool == spec.name && obj.contains_key(*arg))
-            {
-                return Err(tool_error(
-                    "bad_request",
-                    format!("unknown argument `{key}` for {}: {why}", spec.name),
-                ));
-            }
-        }
+        self.pin_expected_rev(spec, &mut args);
+        self.refuse_cut_note_body(spec, &args)?;
+        let (paged_list_by_us, fields_defaulted_by_us) = Self::default_list_page(spec, &mut args);
+        Self::refuse_pinned_args(spec, &args)?;
         // D235: `stale_refs` is checked in the session's checkout, the
         // directory this server was launched in, never one a caller names.
         if spec.prep.session_workdir {
@@ -1839,6 +1707,181 @@ impl<'e> McpServer<'e> {
             .get("include_retro")
             .and_then(Value::as_bool)
             .unwrap_or(true);
+        let view = Self::parse_view(&consumed)?;
+        self.fill_identity_and_caps(spec, &mut args);
+
+        Ok(PreparedCall {
+            args,
+            include_json,
+            view,
+            include_body,
+            include_rank,
+            include_preview,
+            paged_list_by_us,
+            fields_defaulted_by_us,
+            include_memory,
+            include_retro,
+        })
+    }
+
+    /// Optimistic concurrency by default: pin an omitted `expected_rev` to the
+    /// entity's current rev (`prepare_args`' first rewrite).
+    fn pin_expected_rev(&self, spec: &ToolSpec, args: &mut Value) {
+        // Optimistic concurrency by default (DESIGN §7): for a modify the server
+        // reads `_rev` first and pins it as `expected_rev`, so a task a human
+        // edited in another shell yields a `conflict` instead of a silent
+        // last-writer-wins clobber. A caller that pins its own `expected_rev`
+        // (e.g. re-reading after a conflict) is respected as-is.
+        // D165: `annotation.update` guards on the same task `_rev`.
+        if let Some(RevPin::Task) = spec.prep.pin_rev {
+            if let Some(obj) = args.as_object_mut() {
+                if !obj.contains_key("expected_rev") {
+                    if let Some(rev) = self.current_rev(obj.get("ref")) {
+                        obj.insert("expected_rev".to_string(), json!(rev));
+                    }
+                }
+            }
+        }
+
+        // The same optimistic-concurrency default one entity over (#135):
+        // `memory.update` gets the identical treatment `task.modify` gets
+        // above, so `tasqx_update_memory`'s own description ("when omitted,
+        // this server reads the doc's current rev and pins it") is true
+        // rather than aspirational.
+        if let Some(RevPin::Doc(read)) = spec.prep.pin_rev {
+            if let Some(obj) = args.as_object_mut() {
+                if !obj.contains_key("expected_rev") {
+                    // D241: a note is read the same way, by its own method.
+                    if let Some(rev) = self.current_memory_rev(read, obj.get("id")) {
+                        obj.insert("expected_rev".to_string(), json!(rev));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Refuse a note `body` that is a strict prefix of the stored one: a cut
+    /// read written back (D241 addendum).
+    fn refuse_cut_note_body(&self, spec: &ToolSpec, args: &Value) -> Result<(), Value> {
+        // D241 addendum: this transport cuts note bodies, and a note has no
+        // undo, so a cut read written back would lose the tail for good. A
+        // body that is a strict prefix of the stored one is refused here;
+        // `note.update` itself stays unguarded for a deliberate shortening.
+        if spec.prep.refuse_cut_body {
+            if let Some(obj) = args.as_object() {
+                if let (Some(id), Some(body)) =
+                    (obj.get("id"), obj.get("body").and_then(Value::as_str))
+                {
+                    let held = dispatch(self.engine, "note.get", &json!({ "id": id })).ok();
+                    if let Some(stored) = held.as_ref().and_then(|n| n["body"].as_str()) {
+                        if stored.len() > body.len() && stored.starts_with(body) {
+                            return Err(tool_error(
+                                "conflict",
+                                format!(
+                                    "this body is a prefix of the stored note — probably a cut \
+                                     read; read it whole with tasqx_get_note (max_body_bytes = \
+                                     {}) and resend",
+                                    stored.len()
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Supply the transport's page (and, for tasks, the default row) to a
+    /// browse tool that named none. Answers whether each was supplied here.
+    fn default_list_page(spec: &ToolSpec, args: &mut Value) -> (bool, bool) {
+        // The expected_rev pattern a third time, for the one field with no
+        // bound: a task's annotations are unbounded text, and the tasks worth
+        // reading are the ones that have the most of them, so `task.get`
+        // answered whole is how the richest history became the one this
+        // transport could not carry. The core keeps answering whole — clients
+        // have read it that way since v1 was frozen — and the page size is
+        // supplied HERE, where the payload limit actually lives. A caller that
+        // names its own page is paged exactly as it asked; what it does NOT
+        // get is a response outside the byte budget (D148), because a page is
+        // a request about rows and the budget is about bytes.
+        // The same pattern for the collection reader, and for the same
+        // reason one relation over: `task.list` had no default bound at all,
+        // and the escape hatch it did have truncated silently — `count` was
+        // the number of rows RETURNED, with no total and no offset anywhere in
+        // the answer. Since D110 the core itself clamps an explicit `limit` to
+        // `MAX_TASK_LIST_LIMIT` rather than answering whole when asked; the
+        // page for an OMITTED limit is still supplied HERE, where the payload
+        // limit lives, and `total` / `next_offset` make what was left out both
+        // visible and reachable.
+        //
+        // D152 narrows the ROW the same way and in the same place the page is
+        // narrowed, and for the same reason: measured over 36 hours of
+        // transcripts, `fields` was never passed, so every list call paid for
+        // 22 keys per row to read nine of them. An explicit `fields` of any
+        // kind is forwarded untouched — including `fields: []`, which the
+        // engine reads as no restriction at all (#76.1) and which is therefore
+        // how a caller asks this transport for the whole row. A JSON `null`
+        // counts as absent, the D32 reading this file already applies to
+        // `view` and `client`.
+        let mut paged_list_by_us = false;
+        let mut fields_defaulted_by_us = false;
+        if let Some(ListPage::Tasks) = spec.prep.list_page {
+            if let Some(obj) = args.as_object_mut() {
+                if !obj.contains_key("limit") {
+                    obj.insert("limit".to_string(), json!(LIST_PAGE));
+                    paged_list_by_us = true;
+                }
+                if obj.get("fields").is_none_or(Value::is_null) {
+                    obj.insert("fields".to_string(), json!(LIST_DEFAULT_FIELDS));
+                    fields_defaulted_by_us = true;
+                }
+            }
+        }
+        // D154, the same two moves on the other browse tool. `memory.list`
+        // reads an omitted `limit` as "every doc from `offset` on", which is a
+        // page that grows with the store — 42.7 KB for 51 docs, measured — so
+        // the page is supplied HERE, where the payload limit lives, exactly as
+        // above. An explicit `limit` is forwarded untouched, `limit: 0`
+        // included: zero is a page of nothing a caller can mean on purpose,
+        // and the engine answers it with `total` intact. A JSON `null` counts
+        // as absent, the D32 reading this file already applies to `fields` and
+        // `view`. The ROW narrowing is not here but in `present`: `memory.list`
+        // has no `fields` param to express it as, so the transport does it to
+        // the answer instead.
+        if let Some(ListPage::Docs) = spec.prep.list_page {
+            if let Some(obj) = args.as_object_mut() {
+                if obj.get("limit").is_none_or(Value::is_null) {
+                    obj.insert("limit".to_string(), json!(MEMORY_LIST_PAGE));
+                }
+            }
+        }
+        (paged_list_by_us, fields_defaulted_by_us)
+    }
+
+    /// Refuse an argument [`PINNED_ARGS`] pins for this tool.
+    fn refuse_pinned_args(spec: &ToolSpec, args: &Value) -> Result<(), Value> {
+        // PINNED_ARGS, for every tool and before anything below fills one
+        // in: a pinned argument sent anyway is refused like any unknown key,
+        // not silently overwritten — an agent that asked for `high`, or for
+        // another tree, must learn it did not get it. The reason is the
+        // table's own.
+        if let Some(obj) = args.as_object() {
+            if let Some((_, key, why)) = PINNED_ARGS
+                .iter()
+                .find(|(tool, arg, _)| *tool == spec.name && obj.contains_key(*arg))
+            {
+                return Err(tool_error(
+                    "bad_request",
+                    format!("unknown argument `{key}` for {}: {why}", spec.name),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Read the consumed `view` argument (D146), refusing one it cannot read.
+    fn parse_view(consumed: &Map<String, Value>) -> Result<View, Value> {
         // D146, and the one transport-only argument that is not a boolean.
         //
         // An unreadable value is REFUSED rather than defaulted, which is the
@@ -1869,7 +1912,13 @@ impl<'e> McpServer<'e> {
                 }
             },
         };
+        Ok(view)
+    }
 
+    /// The defaults filled in after the transport-only arguments are taken:
+    /// the annotation page, the body cap, the add status, the self-report
+    /// pins, the client stamp and the actor.
+    fn fill_identity_and_caps(&self, spec: &ToolSpec, args: &mut Value) {
         // D220: the brief's task half is `task.get`'s result and takes the
         // same page, so the bisection over it has a ceiling to start from.
         if spec.prep.annotation_page {
@@ -1959,19 +2008,6 @@ impl<'e> McpServer<'e> {
                 }
             }
         }
-
-        Ok(PreparedCall {
-            args,
-            include_json,
-            view,
-            include_body,
-            include_rank,
-            include_preview,
-            paged_list_by_us,
-            fields_defaulted_by_us,
-            include_memory,
-            include_retro,
-        })
     }
 
     /// The card options every card this transport draws is drawn with (D146).
@@ -1997,282 +2033,7 @@ impl<'e> McpServer<'e> {
     /// of the seam `prepare_args` is the pre-dispatch half of.
     fn present(&self, spec: &ToolSpec, prepared: &PreparedCall, outcome: DispatchOutcome) -> Value {
         match outcome {
-            Ok(mut result) => {
-                // D154: the bm25 float, dropped from every hit unless the
-                // caller asked for it. FIRST, before anything below measures
-                // or renders: the brief hands its result to
-                // `fit_brief_to_budget`, so a strip that ran afterwards would
-                // leave the JSON block the caller paid for wider than the one
-                // this is supposed to send. The re-dispatched candidates that
-                // bisection measures need no strip of their own — they are
-                // rendered and never serialized, and `markdown` prints no
-                // `rank`.
-                //
-                // Keyed on the method, so the default of `false` for the
-                // sixteen tools that do not advertise the argument can never
-                // reach a result that has nothing to do with memory.
-                if let (false, Some(at)) = (prepared.include_rank, spec.present.strip_rank_at) {
-                    if let Some(hits) = result.pointer_mut(at).and_then(Value::as_array_mut) {
-                        for hit in hits {
-                            if let Some(obj) = hit.as_object_mut() {
-                                // D196: `score` is the same number, negated.
-                                obj.remove("rank");
-                                obj.remove("score");
-                            }
-                        }
-                    }
-                }
-                // D153: the closing card, drawn from the task as it is
-                // AFTER completion, so it carries the Delivered row and the
-                // check states. `task.done`'s frozen result has no task in it
-                // to render, so the task is read back here with the same
-                // annotation bounds the transport gives `task.get` — the card
-                // is the one `tasqx_get_task view: "card"` would draw. A
-                // failed re-read leaves the view empty, which
-                // `tool_ok_with_view` degrades to the plain JSON: presentation
-                // cannot make a completion that really happened look broken.
-                //
-                // No bisection: a card has no page to cut, its lines are fixed
-                // 72-column geometry and only its row COUNT (checks, blockers,
-                // dependents) can grow. So the budget is a single measure —
-                // card plus JSON — and a card that would breach it is replaced
-                // by a one-line notice naming the read that draws it. The JSON
-                // is what must arrive, and a block the caller asked for is
-                // never dropped silently (D72).
-                // D222: the retrospective, on every completion. A read-scope
-                // connection never gets here (the write gate above refuses the
-                // tool), so the block is write-scope only by construction.
-                if spec.present.retro && prepared.include_retro {
-                    result["retro"] = json!(RETRO);
-                }
-                if spec.present.closing_card && prepared.view == View::Card {
-                    let card_opts = self.card_opts(crate::clock::now());
-                    let read = json!({
-                        "ref": result["short_id"],
-                        "annotations_limit": ANNOTATION_PAGE,
-                        "max_body_bytes": ANNOTATION_BODY_CAP,
-                    });
-                    let mut card = dispatch(self.engine, "task.get", &read)
-                        .map(|task| fence(&crate::markdown::task_card(&task, &card_opts)))
-                        .unwrap_or_default();
-                    let json_len = serde_json::to_string(&result).map(|s| s.len()).unwrap_or(0);
-                    if card.len() + json_len > RESPONSE_BUDGET_BYTES {
-                        card = format!(
-                            "Closing card omitted: with the completion result it would exceed \
-                             this tool's response budget. `tasqx_get_task` with `ref: {}` and \
-                             `view: \"card\"` draws it.\n",
-                            result["short_id"]
-                        );
-                    }
-                    return tool_ok_with_view(card, &result);
-                }
-                // The one rendered surface. Keyed on the method rather than the
-                // tool name to match the `task.modify`/`task.start` checks
-                // above; exactly one tool maps to `task.get`, so this is the
-                // same set either way.
-                if let Some(Render::Brief) = spec.present.render {
-                    let now = crate::clock::now();
-                    let opts = crate::markdown::DetailOpts {
-                        time: self.time_format,
-                        now,
-                    };
-                    let card_opts = self.card_opts(now);
-                    // Only the TASK half is a card. The tail — what each
-                    // prerequisite concluded, what this releases, what the
-                    // store remembers — is the markdown it always was, and is
-                    // appended OUTSIDE the fence, because a fence around prose
-                    // is a code block around sentences.
-                    let render = |r: &Value| match prepared.view {
-                        View::Markdown => crate::markdown::task_brief(r, &opts),
-                        View::Card => {
-                            let card = fence(&crate::markdown::task_card(r, &card_opts));
-                            card + &crate::markdown::brief_tail_text(r)
-                        }
-                    };
-                    return self.fit_brief_to_budget(
-                        result,
-                        &prepared.args,
-                        &render,
-                        prepared.include_json,
-                    );
-                }
-                // D213: small by construction (one summary, at most five
-                // 200-character notes and the active tasks), so no budget
-                // bisection; the view leads and the JSON follows on request.
-                if let Some(Render::Next) = spec.present.render {
-                    let opts = crate::markdown::DetailOpts {
-                        time: self.time_format,
-                        now: crate::clock::now(),
-                    };
-                    let view = crate::markdown::task_next(&result, &opts);
-                    return if prepared.include_json {
-                        tool_ok_with_view(view, &result)
-                    } else {
-                        tool_ok_text(&view)
-                    };
-                }
-                if let Some(Render::Detail) = spec.present.render {
-                    // Stamped HERE, never inside the renderer: that is what
-                    // keeps `task_detail` and `task_card` pure and their golden
-                    // tests stable.
-                    let now = crate::clock::now();
-                    let opts = crate::markdown::DetailOpts {
-                        time: self.time_format,
-                        now,
-                    };
-                    let card_opts = self.card_opts(now);
-                    // D146: one renderer chosen here, then handed to the budget
-                    // whole, so D66's three steps run over whichever view the
-                    // caller asked for instead of being written twice.
-                    let render = |r: &Value| match prepared.view {
-                        View::Markdown => crate::markdown::task_detail(r, &opts),
-                        View::Card => fence(&crate::markdown::task_card(r, &card_opts)),
-                    };
-                    // The view-only answer (D151's default) runs the SAME
-                    // budget, and this is where it used to return early
-                    // instead: unbounded but for D148's body cap, which as an
-                    // opt-in was survivable and as the default would hand a
-                    // client a twenty-annotation page of 16 KB bodies. What it
-                    // does not get is the omission notice — nothing the caller
-                    // asked for was dropped, and saying "both blocks together
-                    // exceeded this tool's response budget" over a 400-byte
-                    // answer is a false sentence AND a ~300-byte bill.
-                    return self.fit_to_budget(
-                        result,
-                        &prepared.args,
-                        &render,
-                        prepared.include_json,
-                    );
-                }
-                // The opt-out half of D72/D75's echo: the caller already holds
-                // every byte of `body` (it is right there in the request this
-                // is a response to), so a caller who says so gets a length
-                // rather than the bytes again. The frozen `annotation.add`
-                // result itself is untouched by this — `dispatch` still
-                // returns the full ANNOTATION shape D56 froze, and a caller of
-                // `tasqx api` always gets it whole; only this transport's OWN
-                // presentation of it is rewritten, on request.
-                if spec.present.body_opt_out && !prepared.include_body {
-                    if let Some(body_len) = result["annotation"]["body"].as_str().map(str::len) {
-                        if let Some(obj) = result["annotation"].as_object_mut() {
-                            obj.remove("body");
-                            obj.insert("body_bytes".to_string(), json!(body_len));
-                        }
-                    }
-                }
-                // The other half of D152's default row: a key the caller
-                // never named AND whose value is null says nothing, so it is
-                // dropped. Before the budget below, not after, so the fit
-                // counts the bytes actually sent. Rows under an explicit
-                // `fields` are byte-identical to `dispatch`'s own, nulls
-                // included — this transport narrows only what it widened.
-                if prepared.fields_defaulted_by_us {
-                    if let Some(rows) = result.get_mut("tasks").and_then(Value::as_array_mut) {
-                        for row in rows {
-                            if let Some(obj) = row.as_object_mut() {
-                                obj.retain(|_, v| !v.is_null());
-                            }
-                        }
-                    }
-                }
-                // D154's row narrowing, D152's one relation over and done
-                // HERE rather than in the arguments because `memory.list` has
-                // no projection param to ask with: the four kept keys are what
-                // a browse page is read for — which doc, what it is called,
-                // where it came from, how fresh it is — and the five dropped
-                // ones are `project`, `created`, `_rev` and the
-                // 160-character `body_preview`/`body_truncated` pair that made
-                // one call 42.7 KB. Unlike a default `task.list` row, a null
-                // is KEPT: these four are the row's identity, and a shape that
-                // changes with the data is one a caller has to probe. A doc is
-                // read whole with `tasqx_get_memory`, which is what the tool
-                // description says to do.
-                if spec.present.narrow_docs && !prepared.include_preview {
-                    if let Some(rows) = result.get_mut("docs").and_then(Value::as_array_mut) {
-                        for row in rows {
-                            if let Some(obj) = row.as_object_mut() {
-                                obj.retain(|k, _| {
-                                    matches!(k.as_str(), "id" | "title" | "source" | "modified")
-                                });
-                            }
-                        }
-                    }
-                }
-                // D186: the tiny standing-rulings addendum, on the one page
-                // `tasqx_list_tasks` returns for picking work — the filter's
-                // own `@working` keyword, not a second argument, is what asks
-                // for it, so an agent gets it from the call `TRACK` already
-                // tells it to make. Scoped to the SESSION's own project
-                // (workdir or default, `session_rulings`'s own inference,
-                // D157) rather than the union of whatever projects the page
-                // happens to list — the same project `initialize`'s own
-                // rulings section already answers for. Before the budget
-                // below, like the two narrowings above, so an oversized page
-                // spends this addendum's bytes on the same bisection.
-                if spec.present.working_rulings
-                    && prepared
-                        .args
-                        .get("filter")
-                        .and_then(Value::as_str)
-                        .is_some_and(|f| f.contains("@working"))
-                {
-                    // D235: the project alone — no standing doc is read
-                    // or verified for a task list.
-                    let project = self
-                        .engine
-                        .session_project(self.workdir.as_deref())
-                        .ok()
-                        .flatten()
-                        .map(|(name, _)| name);
-                    let titles = self.rulings_titles(project.as_deref());
-                    if !titles.is_empty() {
-                        result["rulings"] = json!(titles);
-                    }
-                }
-                if prepared.paged_list_by_us {
-                    return self.fit_list_to_budget(result, &prepared.args);
-                }
-                // D186: the same addendum on the task a caller just created,
-                // scoped to the project it actually landed in (`task.add`'s
-                // own `project` field, D21) rather than the session's —
-                // a task can be filed under a project the session is not in.
-                if spec.present.created_rulings {
-                    let titles = self.rulings_titles(result["project"].as_str());
-                    if !titles.is_empty() {
-                        result["rulings"] = json!(titles);
-                    }
-                }
-                // D186: `tasqx_start_timer` gains the same memory half
-                // `task.brief` computes, at a smaller page (D186's own
-                // `START_MEMORY_LIMIT`) — the call an agent that skips
-                // `task.brief` actually makes. A failed read-back (the ref
-                // could not be re-resolved, which `task.start` above already
-                // proved possible) is silently omitted rather than failing a
-                // completed start, the same degradation D153's card read
-                // uses.
-                if spec.present.start_memory && prepared.include_memory {
-                    if let Ok(mut memory) = self
-                        .engine
-                        .task_start_memory(&prepared.args, Some(START_MEMORY_LIMIT))
-                    {
-                        // D154's own rank strip, inline: `tasqx_start_timer`
-                        // advertises no `include_rank` of its own — a caller
-                        // wanting the bm25 float already has `task.brief` and
-                        // `tasqx_search_memory` for it — so there is no
-                        // opt-in to check and the float is dropped every time.
-                        if let Some(hits) = memory.get_mut("hits").and_then(Value::as_array_mut) {
-                            for hit in hits {
-                                if let Some(obj) = hit.as_object_mut() {
-                                    obj.remove("rank");
-                                    obj.remove("score");
-                                }
-                            }
-                        }
-                        result["memory"] = memory;
-                    }
-                }
-                tool_ok(&result)
-            }
+            Ok(result) => self.present_ok(spec, prepared, result),
             Err(e) => {
                 let code = serde_json::to_value(e.code)
                     .ok()
@@ -2280,6 +2041,285 @@ impl<'e> McpServer<'e> {
                     .unwrap_or_else(|| "internal".to_string());
                 let message = mcp_surface_message(e.message, e.data.as_ref());
                 tool_error_with_data(&code, message, e.data)
+            }
+        }
+    }
+
+    /// [`Self::present`] for a call the engine answered.
+    fn present_ok(&self, spec: &ToolSpec, prepared: &PreparedCall, mut result: Value) -> Value {
+        // D154: the bm25 float, dropped from every hit unless the
+        // caller asked for it. FIRST, before anything below measures
+        // or renders: the brief hands its result to
+        // `fit_brief_to_budget`, so a strip that ran afterwards would
+        // leave the JSON block the caller paid for wider than the one
+        // this is supposed to send. The re-dispatched candidates that
+        // bisection measures need no strip of their own — they are
+        // rendered and never serialized, and `markdown` prints no
+        // `rank`.
+        //
+        // Keyed on the method, so the default of `false` for the
+        // sixteen tools that do not advertise the argument can never
+        // reach a result that has nothing to do with memory.
+        if let (false, Some(at)) = (prepared.include_rank, spec.present.strip_rank_at) {
+            strip_rank(result.pointer_mut(at));
+        }
+        // D222: the retrospective, on every completion. A read-scope
+        // connection never gets here (the write gate above refuses the
+        // tool), so the block is write-scope only by construction.
+        if spec.present.retro && prepared.include_retro {
+            result["retro"] = json!(RETRO);
+        }
+        if spec.present.closing_card && prepared.view == View::Card {
+            return self.closing_card(result);
+        }
+        if let Some(render) = &spec.present.render {
+            return self.rendered(render, prepared, result);
+        }
+        Self::narrow_rows(spec, prepared, &mut result);
+        self.add_working_rulings(spec, prepared, &mut result);
+        if prepared.paged_list_by_us {
+            return self.fit_list_to_budget(result, &prepared.args);
+        }
+        // D186: the same addendum on the task a caller just created,
+        // scoped to the project it actually landed in (`task.add`'s
+        // own `project` field, D21) rather than the session's —
+        // a task can be filed under a project the session is not in.
+        if spec.present.created_rulings {
+            let titles = self.rulings_titles(result["project"].as_str());
+            if !titles.is_empty() {
+                result["rulings"] = json!(titles);
+            }
+        }
+        // D186: `tasqx_start_timer` gains the same memory half
+        // `task.brief` computes, at a smaller page (D186's own
+        // `START_MEMORY_LIMIT`) — the call an agent that skips
+        // `task.brief` actually makes. A failed read-back (the ref
+        // could not be re-resolved, which `task.start` above already
+        // proved possible) is silently omitted rather than failing a
+        // completed start, the same degradation D153's card read
+        // uses.
+        if spec.present.start_memory && prepared.include_memory {
+            if let Ok(mut memory) = self
+                .engine
+                .task_start_memory(&prepared.args, Some(START_MEMORY_LIMIT))
+            {
+                // D154's own rank strip, inline: `tasqx_start_timer`
+                // advertises no `include_rank` of its own — a caller
+                // wanting the bm25 float already has `task.brief` and
+                // `tasqx_search_memory` for it — so there is no
+                // opt-in to check and the float is dropped every time.
+                strip_rank(memory.get_mut("hits"));
+                result["memory"] = memory;
+            }
+        }
+        tool_ok(&result)
+    }
+
+    // D153: the closing card, drawn from the task as it is
+    // AFTER completion, so it carries the Delivered row and the
+    // check states. `task.done`'s frozen result has no task in it
+    // to render, so the task is read back here with the same
+    // annotation bounds the transport gives `task.get` — the card
+    // is the one `tasqx_get_task view: "card"` would draw. A
+    // failed re-read leaves the view empty, which
+    // `tool_ok_with_view` degrades to the plain JSON: presentation
+    // cannot make a completion that really happened look broken.
+    //
+    // No bisection: a card has no page to cut, its lines are fixed
+    // 72-column geometry and only its row COUNT (checks, blockers,
+    // dependents) can grow. So the budget is a single measure —
+    // card plus JSON — and a card that would breach it is replaced
+    // by a one-line notice naming the read that draws it. The JSON
+    // is what must arrive, and a block the caller asked for is
+    // never dropped silently (D72).
+    fn closing_card(&self, result: Value) -> Value {
+        let card_opts = self.card_opts(crate::clock::now());
+        let read = json!({
+            "ref": result["short_id"],
+            "annotations_limit": ANNOTATION_PAGE,
+            "max_body_bytes": ANNOTATION_BODY_CAP,
+        });
+        let mut card = dispatch(self.engine, "task.get", &read)
+            .map(|task| fence(&crate::markdown::task_card(&task, &card_opts)))
+            .unwrap_or_default();
+        let json_len = serde_json::to_string(&result).map(|s| s.len()).unwrap_or(0);
+        if card.len() + json_len > RESPONSE_BUDGET_BYTES {
+            card = format!(
+                "Closing card omitted: with the completion result it would exceed \
+                     this tool's response budget. `tasqx_get_task` with `ref: {}` and \
+                     `view: \"card\"` draws it.\n",
+                result["short_id"]
+            );
+        }
+        tool_ok_with_view(card, &result)
+    }
+
+    /// The three rendered surfaces: the brief, the pick and the task detail,
+    /// each spelled as the caller asked and fitted to the budget.
+    fn rendered(&self, render: &Render, prepared: &PreparedCall, result: Value) -> Value {
+        match render {
+            // The one rendered surface. Keyed on the method rather than the
+            // tool name to match the `task.modify`/`task.start` checks
+            // above; exactly one tool maps to `task.get`, so this is the
+            // same set either way.
+            Render::Brief => {
+                let now = crate::clock::now();
+                let opts = crate::markdown::DetailOpts {
+                    time: self.time_format,
+                    now,
+                };
+                let card_opts = self.card_opts(now);
+                // Only the TASK half is a card. The tail — what each
+                // prerequisite concluded, what this releases, what the
+                // store remembers — is the markdown it always was, and is
+                // appended OUTSIDE the fence, because a fence around prose
+                // is a code block around sentences.
+                let render = |r: &Value| match prepared.view {
+                    View::Markdown => crate::markdown::task_brief(r, &opts),
+                    View::Card => {
+                        let card = fence(&crate::markdown::task_card(r, &card_opts));
+                        card + &crate::markdown::brief_tail_text(r)
+                    }
+                };
+                self.fit_brief_to_budget(result, &prepared.args, &render, prepared.include_json)
+            }
+            // D213: small by construction (one summary, at most five
+            // 200-character notes and the active tasks), so no budget
+            // bisection; the view leads and the JSON follows on request.
+            Render::Next => {
+                let opts = crate::markdown::DetailOpts {
+                    time: self.time_format,
+                    now: crate::clock::now(),
+                };
+                let view = crate::markdown::task_next(&result, &opts);
+                if prepared.include_json {
+                    tool_ok_with_view(view, &result)
+                } else {
+                    tool_ok_text(&view)
+                }
+            }
+            Render::Detail => {
+                // Stamped HERE, never inside the renderer: that is what
+                // keeps `task_detail` and `task_card` pure and their golden
+                // tests stable.
+                let now = crate::clock::now();
+                let opts = crate::markdown::DetailOpts {
+                    time: self.time_format,
+                    now,
+                };
+                let card_opts = self.card_opts(now);
+                // D146: one renderer chosen here, then handed to the budget
+                // whole, so D66's three steps run over whichever view the
+                // caller asked for instead of being written twice.
+                let render = |r: &Value| match prepared.view {
+                    View::Markdown => crate::markdown::task_detail(r, &opts),
+                    View::Card => fence(&crate::markdown::task_card(r, &card_opts)),
+                };
+                // The view-only answer (D151's default) runs the SAME
+                // budget, and this is where it used to return early
+                // instead: unbounded but for D148's body cap, which as an
+                // opt-in was survivable and as the default would hand a
+                // client a twenty-annotation page of 16 KB bodies. What it
+                // does not get is the omission notice — nothing the caller
+                // asked for was dropped, and saying "both blocks together
+                // exceeded this tool's response budget" over a 400-byte
+                // answer is a false sentence AND a ~300-byte bill.
+                self.fit_to_budget(result, &prepared.args, &render, prepared.include_json)
+            }
+        }
+    }
+
+    /// The row narrowings this transport applies to an answer it widened or
+    /// that the caller opted out of: the annotation body echo, the default
+    /// task row's nulls and the browse page's doc rows.
+    fn narrow_rows(spec: &ToolSpec, prepared: &PreparedCall, result: &mut Value) {
+        // The opt-out half of D72/D75's echo: the caller already holds
+        // every byte of `body` (it is right there in the request this
+        // is a response to), so a caller who says so gets a length
+        // rather than the bytes again. The frozen `annotation.add`
+        // result itself is untouched by this — `dispatch` still
+        // returns the full ANNOTATION shape D56 froze, and a caller of
+        // `tasqx api` always gets it whole; only this transport's OWN
+        // presentation of it is rewritten, on request.
+        if spec.present.body_opt_out && !prepared.include_body {
+            if let Some(body_len) = result["annotation"]["body"].as_str().map(str::len) {
+                if let Some(obj) = result["annotation"].as_object_mut() {
+                    obj.remove("body");
+                    obj.insert("body_bytes".to_string(), json!(body_len));
+                }
+            }
+        }
+        // The other half of D152's default row: a key the caller
+        // never named AND whose value is null says nothing, so it is
+        // dropped. Before the budget below, not after, so the fit
+        // counts the bytes actually sent. Rows under an explicit
+        // `fields` are byte-identical to `dispatch`'s own, nulls
+        // included — this transport narrows only what it widened.
+        if prepared.fields_defaulted_by_us {
+            if let Some(rows) = result.get_mut("tasks").and_then(Value::as_array_mut) {
+                for row in rows {
+                    if let Some(obj) = row.as_object_mut() {
+                        obj.retain(|_, v| !v.is_null());
+                    }
+                }
+            }
+        }
+        // D154's row narrowing, D152's one relation over and done
+        // HERE rather than in the arguments because `memory.list` has
+        // no projection param to ask with: the four kept keys are what
+        // a browse page is read for — which doc, what it is called,
+        // where it came from, how fresh it is — and the five dropped
+        // ones are `project`, `created`, `_rev` and the
+        // 160-character `body_preview`/`body_truncated` pair that made
+        // one call 42.7 KB. Unlike a default `task.list` row, a null
+        // is KEPT: these four are the row's identity, and a shape that
+        // changes with the data is one a caller has to probe. A doc is
+        // read whole with `tasqx_get_memory`, which is what the tool
+        // description says to do.
+        if spec.present.narrow_docs && !prepared.include_preview {
+            if let Some(rows) = result.get_mut("docs").and_then(Value::as_array_mut) {
+                for row in rows {
+                    if let Some(obj) = row.as_object_mut() {
+                        obj.retain(|k, _| {
+                            matches!(k.as_str(), "id" | "title" | "source" | "modified")
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    /// D186: the standing-rulings addendum on an `@working` task page.
+    fn add_working_rulings(&self, spec: &ToolSpec, prepared: &PreparedCall, result: &mut Value) {
+        // D186: the tiny standing-rulings addendum, on the one page
+        // `tasqx_list_tasks` returns for picking work — the filter's
+        // own `@working` keyword, not a second argument, is what asks
+        // for it, so an agent gets it from the call `TRACK` already
+        // tells it to make. Scoped to the SESSION's own project
+        // (workdir or default, `session_rulings`'s own inference,
+        // D157) rather than the union of whatever projects the page
+        // happens to list — the same project `initialize`'s own
+        // rulings section already answers for. Before the budget
+        // below, like the two narrowings above, so an oversized page
+        // spends this addendum's bytes on the same bisection.
+        if spec.present.working_rulings
+            && prepared
+                .args
+                .get("filter")
+                .and_then(Value::as_str)
+                .is_some_and(|f| f.contains("@working"))
+        {
+            // D235: the project alone — no standing doc is read
+            // or verified for a task list.
+            let project = self
+                .engine
+                .session_project(self.workdir.as_deref())
+                .ok()
+                .flatten()
+                .map(|(name, _)| name);
+            let titles = self.rulings_titles(project.as_deref());
+            if !titles.is_empty() {
+                result["rulings"] = json!(titles);
             }
         }
     }
@@ -2747,6 +2787,17 @@ fn tools_list(scope: Scope) -> Vec<Value> {
             })
         })
         .collect()
+}
+
+/// Drop the fused `rank` and `score` from every hit in `hits` (D154, D196:
+/// `score` is the same number, negated). Anything but an array is left alone.
+fn strip_rank(hits: Option<&mut Value>) {
+    for hit in hits.and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(obj) = hit.as_object_mut() {
+            obj.remove("rank");
+            obj.remove("score");
+        }
+    }
 }
 
 /// A successful `tools/call` result: the core method's JSON result carried as
