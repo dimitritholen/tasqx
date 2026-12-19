@@ -16364,3 +16364,16 @@ Task #19's annotations hold the measured split.
 `crates/tasqx-cli/src/config_cmd.rs` (`config_file_warnings`, `warn_about_config_file`,
 `config_detail_time_format_in`), `crates/tasqx-cli/src/lib.rs` (`run`, `parse_argv`,
 `build_ctx_in`), `crates/tasqx-cli/src/argv.rs` (`prepass_with`, `prepass_built`).
+
+### D278 — Give the selected task the full width of the queue
+
+**Decision.** The [approved TUI design](docs/maintainers/terminal-style.md#approved-tui-design)
+extends D117 for interactive screens. Let the selected title wrap, open detail
+on the same row and show one set of keys for the focused mode. Move dashboard
+analytics below the queue or into a separate view when space is tight.
+This is design direction. The default theme, printed tables and D260's
+deferred dashboard actions stay unchanged.
+
+**Why.** A wider dashboard can leave less room for the task when it adds a
+second column. Showing fewer neighbours during detail is worth keeping the
+title, deadline and next action together.
