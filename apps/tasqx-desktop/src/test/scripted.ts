@@ -1,5 +1,4 @@
 import type { ErrorCode } from '../api/envelope';
-import { FakeTransport } from '../api/fakeTransport';
 import type { Capabilities } from '../api/envelope';
 import type {
   GraphEdgeRow,
@@ -16,6 +15,7 @@ import type {
   TaskListResult,
   TaskRow,
 } from '../api/types';
+import { FakeTransport } from './fakeTransport';
 
 /**
  * A daemon that answers by method from a script and remembers the order it was

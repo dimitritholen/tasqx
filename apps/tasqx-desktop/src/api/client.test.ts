@@ -1,6 +1,6 @@
+import { FakeTransport } from '../test/fakeTransport';
 import { ApiClient } from './client';
 import { ApiError, parseFrame, type Capabilities, type EventFrame } from './envelope';
-import { FakeTransport } from './fakeTransport';
 
 const CAPS: Capabilities = {
   api: '1',

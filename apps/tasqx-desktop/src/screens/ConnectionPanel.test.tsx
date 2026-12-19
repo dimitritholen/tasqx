@@ -1,8 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import { ConnectionContext, ConnectionController, FakeTransport } from '../api';
+import { ConnectionContext, ConnectionController } from '../api';
 import type { ApiErrorBody } from '../api';
+import { FakeTransport } from '../test/fakeTransport';
 import { ConnectionPanel } from './ConnectionPanel';
 
 const CAPABILITIES = {
