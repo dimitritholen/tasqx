@@ -16318,3 +16318,49 @@ Those pages belong to the file and can be dropped by the OS; the process's priva
 To re-measure, copy a store with stored vectors, run `memory search --mode semantic` and `add` with a release build against the copy (`TASQX_DB=<copy> --no-daemon`), and alternate binaries built with and without the two pragmas.
 **Where:** `crates/tasqx-core/src/storage.rs` (`configure`, `PAGE_CACHE_KIB`, `MMAP_BYTES`); test
 `open_sets_the_page_cache_and_the_memory_map`.
+
+### D274 — A command reads `config.toml` once, and clap's command tree is constructed once (task #19)
+
+**Decision.**
+`config::ConfigFile` is one `config.toml`, read and parsed at most once.
+The user's own file is one shared value per process, `ConfigFile::user()`.
+`build_ctx` takes it and reads the file warnings, the theme name and the detail time format out of
+the one parse, and every `toml_value(None, ..)` and `toml_value_strict(None, ..)` reads the same
+parse.
+A write through `write_value` or `clear_value` bumps a process-wide counter, and a parse older than
+the counter is read again, so the settings screen sees what it just wrote.
+An edit another process makes after the first read is not seen; nothing reads config after start-up
+and expects one.
+A call naming its own directory, `toml_value(Some(dir), ..)`, reads that file fresh each time, as
+before.
+`run` constructs the flattened command tree once and hands the argv pre-pass a clone, where the
+pre-pass used to construct its own.
+The pre-pass builds that clone without the root `help` subcommand.
+Building `help` copies every subcommand under it, and the pre-pass leaves `tasqx help …` untouched
+whether `help` resolves or not.
+The tree the parser gets is never built beforehand.
+Clap's full build is not the one parsing does, and a tree built before parsing would expand `help`
+differently and fix the usage name before `argv[0]` names the binary.
+**Why:** each command read and parsed `config.toml` three times before its first line of output, and
+constructed clap's whole tree twice.
+Both costs are small next to the process floor, a fraction of a millisecond per command together,
+and below the noise of a whole-process timing on Windows.
+They show only in-process, timed from `run` entry to the end of `build_ctx` over interleaved runs.
+To re-derive, put an `Instant` at the top of `run` and print it after `build_ctx`, in this build and
+the one before it.
+`build_ctx_reads_config_toml_once` counts reads through `ConfigFile::reads`: three before this
+entry, one after, and one more after a write.
+`the_prepass_rewrites_alike_over_the_tree_run_parses_with` compares the pre-pass over `run`'s tree
+with the pass as it was, a fresh and fully built `Cli::command()`, over filter tails, global flag
+values, declared shorts, `check add`, `note` and `help`.
+The rest of a `tasqx --no-daemon list` stays where it was.
+Opening the store is mostly SQLite reading the schema on the first statement and setting up the WAL
+index.
+Closing it is the last connection's WAL checkpoint and the deletion of `-wal` and `-shm`.
+Keeping those files between processes would save part of both ends, but it changes what a CLI run
+leaves on disk, which tests pin, so it is not done here.
+Task #19's annotations hold the measured split.
+**Where:** `crates/tasqx-cli/src/config.rs` (`ConfigFile`, `WRITES`, `write_document`),
+`crates/tasqx-cli/src/config_cmd.rs` (`config_file_warnings`, `warn_about_config_file`,
+`config_detail_time_format_in`), `crates/tasqx-cli/src/lib.rs` (`run`, `parse_argv`,
+`build_ctx_in`), `crates/tasqx-cli/src/argv.rs` (`prepass_with`, `prepass_built`).
