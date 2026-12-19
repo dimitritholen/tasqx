@@ -1,5 +1,6 @@
 use super::*;
 use crate::render::test_support::*;
+use crate::render::{added, agenda_text, next_task, project_table, report, summary_line, width};
 use crate::theme::{self, Caps, Ctx};
 use serde_json::json;
 use tasqx_core::markdown::TimeFormat;

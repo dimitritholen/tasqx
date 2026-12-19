@@ -720,7 +720,7 @@ fn budget() -> std::time::Duration {
 /// from, and it is not hypothetical: `try_connect` returning `Some` proves a
 /// listener exists, not that it is healthy.
 pub(crate) fn lookup<T>(
-    f: impl FnOnce(&mut crate::Backend) -> Option<T> + Send + 'static,
+    f: impl FnOnce(&mut crate::backend::Backend) -> Option<T> + Send + 'static,
 ) -> Option<T>
 where
     T: Send + 'static,
@@ -760,31 +760,31 @@ where
 /// daemon and returns `None` immediately on a missing or stale socket, which is
 /// exactly the behaviour a keystroke needs.
 ///
-/// The fallback is [`crate::db_path_read_only`] plus
+/// The fallback is [`crate::backend::db_path_read_only`] plus
 /// [`tasqx_core::Engine::open_read_only`], and both halves matter: the path
 /// resolution must not create the data directory and the open must not create
 /// the database. An absent store is an `Err` here, becomes `None`, and becomes
 /// zero candidates — the correct answer to "what ids exist?" on a machine with
 /// no store.
-fn read_only_backend() -> Option<crate::Backend> {
-    let socket = crate::resolve_socket(None);
-    if let Some(mut conn) = crate::daemon::try_connect(&socket) {
+fn read_only_backend() -> Option<crate::backend::Backend> {
+    let socket = crate::backend::resolve_socket(None);
+    if let Some(mut conn) = tasqx_core::daemon::try_connect(&socket) {
         // D204: a daemon on another store than `$TASQX_DB` is not the store
         // a command would write to; complete from the file instead.
         if crate::backend::tasqx_db_elsewhere(&mut conn).is_none() {
-            return Some(crate::Backend::Remote { conn, socket });
+            return Some(crate::backend::Backend::Remote { conn, socket });
         }
     }
-    local_backend_at(&crate::db_path_read_only().ok()?)
+    local_backend_at(&crate::backend::db_path_read_only().ok()?)
 }
 
 /// The file half of [`read_only_backend`], split out so the never-create
 /// property is testable without mutating `$TASQX_DB` — which is process-global
 /// state that the rest of this test binary's threads are reading concurrently.
-fn local_backend_at(path: &std::path::Path) -> Option<crate::Backend> {
-    crate::Engine::open_read_only(&path.to_string_lossy())
+fn local_backend_at(path: &std::path::Path) -> Option<crate::backend::Backend> {
+    tasqx_core::Engine::open_read_only(&path.to_string_lossy())
         .ok()
-        .map(crate::Backend::Local)
+        .map(crate::backend::Backend::Local)
 }
 
 /// Run `work` under the two guarantees the callback path cannot do without: it

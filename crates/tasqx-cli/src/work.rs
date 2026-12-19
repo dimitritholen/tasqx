@@ -6,7 +6,17 @@
 //! question comes first and writes nothing; the claim and the timer are taken
 //! right before the spawn and given back after it, whatever the child did.
 
-use super::*;
+use std::io::Write;
+use std::path::PathBuf;
+
+use serde_json::{json, Value};
+use tasqx_core::markdown::DetailOpts;
+use tasqx_core::{ApiError, ErrorCode};
+
+use crate::backend::{db_path, Backend};
+use crate::theme::Ctx;
+use crate::tui::pick_screen::{no_candidates, pick_candidates, pick_loop, pick_rows};
+use crate::{config, exit_after_output, note_after_output, tui, verbs, CmdOutcome};
 
 /// The agent CLIs `tasqx work` can launch, in the order a prompt offers them;
 /// the first one found on PATH is the default under Enter.
@@ -825,7 +835,12 @@ fn append_session(env: &WorkEnv, hook: &Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+    use tasqx_core::markdown::{DetailOpts, TimeFormat};
+    use tasqx_core::Engine;
+
     use super::*;
+    use crate::backend::Backend;
 
     #[test]
     fn the_agent_comes_from_the_flag_then_memory_then_path_then_one_question() {

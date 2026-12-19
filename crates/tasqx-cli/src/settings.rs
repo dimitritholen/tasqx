@@ -4,10 +4,17 @@
 //! registry) — this module is the CLI's client of them, split out of lib.rs
 //! along the seam the registry-bypass fixes had just cleaned.
 
-use super::*;
+use std::path::PathBuf;
+use std::time::Duration;
 
-use crate::sync;
-use tasqx_core::remote;
+use serde_json::{json, Value};
+use tasqx_core::markdown::TimeFormat;
+use tasqx_core::{remote, ApiError};
+
+use crate::backend::{db_path, store_location, Backend, BYPASSED};
+use crate::command::{ConfigAction, ThemeAction};
+use crate::theme::{Caps, Ctx};
+use crate::{columns, config, render, sync, theme, tui, CmdOutcome, StoreLookup};
 
 /// Resolve the active theme (flag > $TASQX_THEME > config > default) and detect
 /// terminal capability, producing the render context every command shares.

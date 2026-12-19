@@ -1,8 +1,9 @@
 //! The `task.list` table: rows, columns and the DUE/URG cells shared with
 //! the agenda (task #727 split of `render.rs`).
 
-use super::*;
-
+use crate::render::{
+    pad, prose, rpad, s, san, status_is_open, status_is_unrecognized, summary_line, width,
+};
 use jiff::civil::{Date, Weekday};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Unit};

@@ -4,7 +4,12 @@
 //! itself lives in `tui::pick`; the structural TTY gate stays in `execute`,
 //! above the store-open, where its ordering is the property.
 
-use super::*;
+use serde_json::{json, Value};
+use tasqx_core::ApiError;
+
+use crate::backend::Backend;
+use crate::theme::Ctx;
+use crate::{render, tui, verbs, CmdOutcome};
 
 /// The refusal a non-interactive `tasqx pick` gives.
 ///
@@ -336,6 +341,7 @@ pub(crate) fn pick_result(short_id: i64, title: &str, mut answer: Value) -> Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{json, Value};
 
     /// #1124: the one pager hands each page the base params plus its own
     /// `offset`, follows `next_offset` to the end, and stops on a page that

@@ -24,7 +24,7 @@
 //! silently fall behind the CLI, because the CLI's own table is the assertion.
 //!
 //! Beyond the *names*, the guards now reach some of the descriptive columns too:
-//! each verb's one-line description is rendered from [`crate::cmddoc`] rather
+//! each verb's one-line description is rendered from [`crate::docs::cmddoc`] rather
 //! than restated here (so `-h` and this guide cannot disagree), and every
 //! method's documented **required** parameters are checked against the engine's
 //! own "missing required field" complaint. Two honest gaps remain, both named at
@@ -48,12 +48,17 @@ use std::sync::LazyLock;
 
 use crate::html::esc;
 
+pub mod ansi_html;
 mod api_ref;
 mod cli_ref;
+pub mod cmddoc;
+pub mod fixtures;
+pub(crate) mod manual;
 mod markdown;
 pub(crate) use markdown::wiki_source;
 mod mcp_ref;
 mod obj_ref;
+pub(crate) mod open;
 
 /// The verb table the Commands page renders: `(verb, aliases, method)`.
 ///
@@ -63,7 +68,7 @@ mod obj_ref;
 ///
 /// **There is deliberately no "what it does" column.** There used to be, and it
 /// was a second hand-written prose description of every verb sitting next to
-/// [`crate::cmddoc::CmdDoc::summary`] — the one `tasqx <verb> -h` prints — with
+/// [`crate::docs::cmddoc::CmdDoc::summary`] — the one `tasqx <verb> -h` prints — with
 /// nothing comparing them. They had already diverged in wording on most rows
 /// (`init` read "Create a project." here and "Create a project — just a name, no
 /// folder." under `-h`), and nothing could ever have caught a divergence in
@@ -72,7 +77,7 @@ mod obj_ref;
 ///
 /// A guard comparing the two would have had to accept "merely consistent",
 /// which is unassertable prose-equivalence. So the column is gone and the page
-/// renders [`crate::cmddoc`]'s summary instead. One string per verb, used by
+/// renders [`crate::docs::cmddoc`]'s summary instead. One string per verb, used by
 /// both surfaces, with no second copy left to drift.
 const VERBS: [(&str, &str, &str); 60] = [
     ("init", "—", "project.create"),
@@ -877,7 +882,9 @@ fn documented_methods() -> Vec<&'static str> {
 /// already a hard test failure in `html_verbs_agree_with_cmddoc`, and the
 /// generator has no business aborting `tasqx docs` over a documentation gap.
 fn verb_summary(verb: &str) -> &'static str {
-    crate::cmddoc::find(verb).map(|d| d.summary).unwrap_or("")
+    crate::docs::cmddoc::find(verb)
+        .map(|d| d.summary)
+        .unwrap_or("")
 }
 
 /// The fields `modify --clear` accepts. Asserted equal to `crate::CLEARABLE`.
@@ -1305,7 +1312,7 @@ const ARCH_SVG: &str = r##"<figure class="arch"><figcaption class="scrollhint">S
 /// The Commands page: the CLI reference, one section per verb.
 ///
 /// The body lives in [`cli_ref`], which derives every section from
-/// [`crate::cmddoc::COMMAND_REF`] and clap rather than spelling verbs out here.
+/// [`crate::docs::cmddoc::COMMAND_REF`] and clap rather than spelling verbs out here.
 /// What was in this function was a hand-picked dozen verbs with hand-typed
 /// output beside them, which is two drift surfaces at once: a verb could be
 /// missing and a block could describe a screen this build no longer prints.
@@ -1738,7 +1745,7 @@ fn term_block(html_inner: &str) -> String {
 
 /// A captured screen, placed: the command that produced it, then the real
 /// output — a fixture from `crates/tasqx-cli/docs-fixtures` rendered by
-/// [`crate::ansi_html::render`], which is text and not a picture (D149).
+/// [`crate::docs::ansi_html::render`], which is text and not a picture (D149).
 ///
 /// ONE call, because #646 and #647 place one of these per verb and per method
 /// and the wrapper is not decoration. `pre.term` sets a colour and a padding
@@ -1752,7 +1759,7 @@ fn term_block(html_inner: &str) -> String {
 ///
 /// Panics when `name` is not a captured screen, which is a build-time mistake:
 /// the manifest, the directory and the embedded list are already held equal by
-/// a test in [`crate::fixtures`], so a name that misses is a typo here.
+/// a test in [`crate::docs::fixtures`], so a name that misses is a typo here.
 fn term_screen(cmd: &str, name: &str) -> String {
     format!(
         "<div class=\"snip\"><div class=\"snip-h\"><span class=\"dollar\">$</span></div>\
@@ -1769,14 +1776,14 @@ fn term_screen_bare(name: &str) -> String {
 }
 
 fn captured(name: &str) -> String {
-    let screen = crate::fixtures::screen(name).unwrap_or_else(|| {
+    let screen = crate::docs::fixtures::screen(name).unwrap_or_else(|| {
         panic!(
             "no captured screen named {name:?}; add a row to \
              crates/tasqx-cli/docs-fixtures/manifest.tsv and re-run \
              scripts/docs-capture.sh"
         )
     });
-    crate::ansi_html::render(screen)
+    crate::docs::ansi_html::render(screen)
 }
 
 // ============================================================================
@@ -2142,9 +2149,9 @@ fn css() -> String {
 /// scroll — a scroll container in a screenshot is a cropped screen.
 ///
 /// `None` when nothing was captured under `name`; the caller lists
-/// [`crate::fixtures::names`] and exits 2.
+/// [`crate::docs::fixtures::names`] and exits 2.
 pub(crate) fn screen_page(name: &str) -> Option<String> {
-    let screen = crate::fixtures::screen(name)?;
+    let screen = crate::docs::fixtures::screen(name)?;
     Some(format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <title>tasqx — {}</title>\n<style>\n:root {{\n{DARK_VARS}}}\n{RULES}\n\
@@ -2154,7 +2161,7 @@ pub(crate) fn screen_page(name: &str) -> Option<String> {
          pre.term {{ width: max-content; overflow: visible; padding: 0.9rem 1.1rem; }}\n\
          </style>\n</head>\n<body>\n{}\n</body>\n</html>\n",
         esc(name),
-        crate::ansi_html::render(screen),
+        crate::docs::ansi_html::render(screen),
     ))
 }
 
@@ -2394,7 +2401,7 @@ mod tests {
     /// renders `cmddoc`'s summary directly (see [`VERBS`]).
     #[test]
     fn html_verbs_agree_with_cmddoc() {
-        use crate::cmddoc::COMMAND_REF;
+        use crate::docs::cmddoc::COMMAND_REF;
         for (verb, aliases_html, method) in VERBS {
             let d = COMMAND_REF
                 .iter()
@@ -4019,7 +4026,7 @@ mod tests {
 
         // The verb's own note in `cmddoc` names the refusal, so a reader of
         // `--help` learns it without running the command twice.
-        let note = crate::cmddoc::after_help("archive");
+        let note = crate::docs::cmddoc::after_help("archive");
         assert!(
             note.contains("already archived"),
             "`tasqx archive --help` does not mention the refusal: {note}"

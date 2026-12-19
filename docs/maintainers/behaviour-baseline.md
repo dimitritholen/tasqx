@@ -51,7 +51,7 @@ TASQX=target/debug/tasqx scripts/docs-capture.sh \
 ```
 
 It is a second directory rather than more rows in the site's own manifest on
-purpose: `crates/tasqx-cli/src/fixtures.rs` `include_str!`s every name the site
+purpose: `crates/tasqx-cli/src/docs/fixtures.rs` `include_str!`s every name the site
 manifest lists, so a row added there ships inside `tasqx docs` whether or not
 it belongs on a page a reader browses. The `--dir` flag exists so this corpus
 can share the capture script without ever reaching the guide.

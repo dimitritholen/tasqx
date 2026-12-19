@@ -1,7 +1,8 @@
 //! `tasqx history <ref>` (D262): one task's events, newest first.
 
-use super::*;
-
+use crate::render::{
+    calendar_date, day_ago, due_cell, note_first_line, row_cells, s, san, width, MIN_TITLE_CELLS,
+};
 use std::collections::HashMap;
 
 use jiff::tz::TimeZone;

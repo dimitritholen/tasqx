@@ -3,7 +3,7 @@
 //! Everything a section states about a verb comes from one of two places that
 //! already exist and are already guarded:
 //!
-//! - [`crate::cmddoc::COMMAND_REF`] — the summary `tasqx <verb> -h` prints, the
+//! - [`crate::docs::cmddoc::COMMAND_REF`] — the summary `tasqx <verb> -h` prints, the
 //!   usage line, the topic it is filed under, its examples, its notes and its
 //!   see-also list. One string per verb, used by the terminal and by this page.
 //! - clap, through [`crate::command::cli_command`] — the aliases, and every
@@ -19,7 +19,7 @@
 //!
 //! **Output is never typed.** An example's output is a captured screen — a
 //! fixture from `crates/tasqx-cli/docs-fixtures`, rendered as text by
-//! [`crate::ansi_html`] (D149) — and the command shown above it is read out of
+//! [`crate::docs::ansi_html`] (D149) — and the command shown above it is read out of
 //! the capture manifest, so the command on the page is by construction the
 //! command that produced the bytes under it. [`EXAMPLE_SCREENS`] is the one
 //! hand-written table, and it is three columns of names that a guard below
@@ -34,7 +34,7 @@ use std::sync::LazyLock;
 
 use clap::{Arg, ArgAction, Command as ClapCommand};
 
-use crate::cmddoc::{CmdDoc, Example, Topic, COMMAND_REF};
+use crate::docs::cmddoc::{CmdDoc, Example, Topic, COMMAND_REF};
 use crate::html::esc;
 
 use super::{
@@ -425,7 +425,7 @@ fn verb_section(d: &CmdDoc, sub: &ClapCommand) -> String {
             .map(|t| {
                 // `see_also` may name an alias; the anchor is the verb it
                 // resolves to, and the spelling stays the one the author wrote.
-                let verb = crate::cmddoc::find(t).map(|x| x.verb).unwrap_or(t);
+                let verb = crate::docs::cmddoc::find(t).map(|x| x.verb).unwrap_or(t);
                 format!(
                     "<a href=\"#{}\"><code>{}</code></a>",
                     section_id(&[verb]),
@@ -911,11 +911,12 @@ mod tests {
     fn example_screens_name_real_fixtures_and_real_examples() {
         for (verb, cmd, fixture) in EXAMPLE_SCREENS {
             assert!(
-                crate::fixtures::names().contains(fixture),
+                crate::docs::fixtures::names().contains(fixture),
                 "EXAMPLE_SCREENS names `{fixture}`, which no row of \
                  docs-fixtures/manifest.tsv captures"
             );
-            let d = crate::cmddoc::find(verb).unwrap_or_else(|| panic!("no such verb: {verb}"));
+            let d =
+                crate::docs::cmddoc::find(verb).unwrap_or_else(|| panic!("no such verb: {verb}"));
             assert!(
                 d.examples.iter().any(|e| e.cmd == *cmd),
                 "`{verb}` has no example {cmd:?} — the screen would illustrate nothing"

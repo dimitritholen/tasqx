@@ -3,7 +3,15 @@
 //! themed manual page. The guide's content and drift guards live in `docs`
 //! and `manual`; this is the opening-things half.
 
-use super::*;
+use std::path::PathBuf;
+use std::process::exit;
+
+use serde_json::{json, Value};
+use tasqx_core::{ApiError, ErrorCode};
+
+use crate::docs::manual;
+use crate::theme::Ctx;
+use crate::{docs, emit, CmdOutcome};
 
 /// `tasqx docs`: generate the self-contained guide, then (usually) open it.
 ///
@@ -100,7 +108,7 @@ fn run_docs_screen(name: &str, out: Option<&str>) -> CmdOutcome {
     let page = docs::screen_page(name).ok_or_else(|| {
         ApiError::bad_request(format!(
             "no captured screen named `{name}` — the captured screens are: {}",
-            crate::fixtures::names().join(", ")
+            crate::docs::fixtures::names().join(", ")
         ))
     })?;
 
@@ -254,6 +262,7 @@ pub(crate) fn run_manual(ctx: &Ctx, topic: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::docs;
 
     /// The page `scripts/snap.sh` rasterises has to be a *screenshot* of a
     /// terminal, not a page with a screen on it: a header, a scrollbar or a
@@ -307,7 +316,7 @@ mod tests {
     /// any of them and a name that panicked would do so inside a shell script.
     #[test]
     fn every_captured_screen_has_a_page_and_nothing_else_does() {
-        for name in crate::fixtures::names() {
+        for name in crate::docs::fixtures::names() {
             let page = docs::screen_page(name).unwrap_or_else(|| panic!("no page for {name}"));
             assert!(page.ends_with("</html>\n"), "{name} is a truncated page");
         }

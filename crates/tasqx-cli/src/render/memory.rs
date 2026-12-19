@@ -1,7 +1,6 @@
 //! `tasqx memory list`/`memory search` (task #727 split of `render.rs`).
 
-use super::*;
-
+use crate::render::{day_ago, field_ts, prose, row_cells, s, san, summary_line, truncate, width};
 use jiff::Timestamp;
 use serde_json::Value;
 

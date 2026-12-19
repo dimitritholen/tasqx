@@ -3,9 +3,13 @@
 //! the notes, runs the alt-screen loop and makes the writes the screen asks
 //! for, through the same `note.*` calls `tasqx note` makes.
 
-use super::*;
+use serde_json::json;
+use tasqx_core::ApiError;
 
-use tui::notes::{Filter, Note, Op, Outcome};
+use crate::backend::Backend;
+use crate::theme::Ctx;
+use crate::tui::notes::{Filter, Note, Op, Outcome};
+use crate::{render, tui};
 
 /// Every note of the project the screen was opened on (or of the store),
 /// open and archived alike: the screen filters by status itself, so `a`

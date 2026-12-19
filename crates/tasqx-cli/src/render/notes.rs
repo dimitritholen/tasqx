@@ -1,7 +1,9 @@
 //! `tasqx notes` and `tasqx note <ID>` (D241).
 
-use super::*;
-
+use crate::render::{
+    day_ago, field_ts, lead_floor, row_cells, s, san, san_multiline, summary_line, width,
+    MIN_TITLE_CELLS,
+};
 use jiff::Timestamp;
 use serde_json::Value;
 

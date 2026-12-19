@@ -3,19 +3,29 @@
 //!
 //! Everything in this module is deliberately small and boring, because the one
 //! thing an interactive layer must never do is hand back a broken terminal. The
-//! screens themselves ([`settings`] and [`pick`]) hold no terminal
-//! state at all: they are pure state machines that take a key and return an
-//! intent, and a `render` function that draws into a ratatui `Frame`. That split
-//! is what makes a TUI testable in a repo that fails the build on a warning —
-//! the untestable surface here is the handful of lines that actually put a real
-//! console into raw mode.
+//! screens themselves ([`dashboard`], [`memory`], [`notes`], [`pick`],
+//! [`settings`] and [`setup`]) hold no terminal state at all: they are pure
+//! state machines that take a key and return an intent, and a `render` function
+//! that draws into a ratatui `Frame`. That split is what makes a TUI testable in
+//! a repo that fails the build on a warning — the untestable surface here is the
+//! handful of lines that actually put a real console into raw mode.
+//!
+//! Each screen's driver — the data fetch and the alt-screen loop around it —
+//! sits beside its widget: [`dashboard_screen`], [`memory_screen`],
+//! [`notes_screen`] and [`pick_screen`]. The settings and setup screens are
+//! driven from [`crate::settings`] and [`crate::setup`], next to the verbs that
+//! open them. [`fuzzy`] and [`list`] are the parts the screens share.
 
 pub mod dashboard;
+pub(crate) mod dashboard_screen;
 pub(crate) mod fuzzy;
 pub(crate) mod list;
 pub mod memory;
+pub(crate) mod memory_screen;
 pub mod notes;
+pub(crate) mod notes_screen;
 pub mod pick;
+pub(crate) mod pick_screen;
 pub mod settings;
 pub mod setup;
 

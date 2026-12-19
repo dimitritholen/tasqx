@@ -679,7 +679,7 @@ pub(super) fn response_json(ex: &Example) -> Value {
     } else if ex.fixture.is_empty() {
         ex.response.to_string()
     } else {
-        crate::fixtures::screen(ex.fixture)
+        crate::docs::fixtures::screen(ex.fixture)
             .unwrap_or_else(|| {
                 panic!(
                     "`{}` names fixture `{}`, which is not captured; add a row to \

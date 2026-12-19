@@ -450,7 +450,7 @@ fn the_shell_stripped_spelling_writes_but_does_not_read() {
 /// sentence without restoring the old behaviour.
 #[test]
 fn no_reading_surface_claims_write_read_symmetry() {
-    let manual = std::fs::read_to_string("src/manual.rs").expect("read manual.rs");
+    let manual = std::fs::read_to_string("src/docs/manual.rs").expect("read manual.rs");
     let docs = std::fs::read_to_string("src/docs.rs").expect("read docs.rs");
     for (name, src) in [("manual.rs", &manual), ("docs.rs", &docs)] {
         assert!(

@@ -1,5 +1,6 @@
 use super::*;
 use crate::render::test_support::*;
+use crate::render::{done, project_archived, tokens_note, width, Titles};
 use crate::theme::{self, Caps, Ctx};
 use serde_json::json;
 
