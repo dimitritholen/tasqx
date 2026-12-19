@@ -4090,25 +4090,51 @@ impl Engine {
     }
 
     /// D227: note that `task_id` was read for, once. Best-effort: a brief is a
-    /// read and must answer even when the store is busy or read-only, so a
-    /// failed write is dropped and the task simply counts as unbriefed. The
-    /// event changes no task row (no `rev` bump), so it is allowed on the MCP
-    /// read scope; undo steps over it.
+    /// read and must answer even when the store is busy or read-only, so the
+    /// write never waits for the lock (task #18). A record it could not write
+    /// is kept in `unrecorded_briefs` and written by the next one that gets
+    /// through; until then the task counts as unbriefed. The event changes no
+    /// task row (no `rev` bump), so it is allowed on the MCP read scope; undo
+    /// steps over it.
     fn record_brief(&self, task_id: &str) {
-        let _ = (|| -> Result<(), ApiError> {
-            let tx = self.begin_mutation()?;
-            let seen: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM events \
-                 WHERE entity = 'task' AND entity_id = ?1 AND op = 'briefed')",
-                params![task_id],
-                |r| r.get(0),
-            )?;
-            if !seen {
-                insert_event(&tx, Entity::Task, task_id, "briefed", &json!({}))?;
+        let mut queued = self.unrecorded_briefs.borrow_mut();
+        queued.insert(task_id.to_string());
+        let written = self.write_without_waiting(|conn| -> Result<(), ApiError> {
+            let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+            for id in queued.iter() {
+                // A queued task may have been purged since; it gets no event.
+                let due: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM tasks WHERE id = ?1) \
+                     AND NOT EXISTS(SELECT 1 FROM events \
+                     WHERE entity = 'task' AND entity_id = ?1 AND op = 'briefed')",
+                    params![id],
+                    |r| r.get(0),
+                )?;
+                if due {
+                    insert_event(&tx, Entity::Task, id, "briefed", &json!({}))?;
+                }
             }
-            tx.commit()?;
-            Ok(())
-        })();
+            Ok(tx.commit()?)
+        });
+        match written {
+            Ok(Some(())) => queued.clear(),
+            Ok(None) => {}
+            // D269 maps a held lock to a retryable conflict: the case the
+            // queue is for. Anything else stays queued too, but fails this
+            // crate's tests, so a broken statement cannot hide behind
+            // best-effort.
+            Err(e) => {
+                if cfg!(test) && !e.is_retryable() {
+                    panic!("recording a brief hit an unexpected error: {e}");
+                }
+            }
+        }
+    }
+
+    /// How many brief records are waiting for a write lock (task #18).
+    #[cfg(test)]
+    fn unrecorded_briefs(&self) -> usize {
+        self.unrecorded_briefs.borrow().len()
     }
 
     /// The same memory half [`Self::task_brief`] computes, for a caller that
@@ -6567,5 +6593,144 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A store file in its own temp directory, removed on drop: the brief
+    /// tests that need a second connection holding the write lock.
+    struct BusyStore(std::path::PathBuf);
+
+    impl BusyStore {
+        fn new(tag: &str) -> BusyStore {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            static N: AtomicUsize = AtomicUsize::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "tasqx-brief-{tag}-{}-{}",
+                std::process::id(),
+                N.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            BusyStore(dir)
+        }
+
+        fn db(&self) -> String {
+            self.0.join("tasks.db").to_string_lossy().into_owned()
+        }
+    }
+
+    impl Drop for BusyStore {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn briefed_events(conn: &Connection, task_id: &str) -> i64 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM events \
+             WHERE entity = 'task' AND entity_id = ?1 AND op = 'briefed'",
+            params![task_id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    /// Task #18: another connection holds the write lock. The brief is a
+    /// read, so it answers at once and intact rather than waiting out the
+    /// busy timeout for D227's record; the record it could not write is
+    /// counted, and the connection's busy timeout is left as it was.
+    #[test]
+    fn a_held_write_lock_neither_stalls_nor_breaks_a_brief() {
+        let s = BusyStore::new("held");
+        let e = Engine::open(&s.db()).unwrap();
+        e.task_add(&json!({ "title": "warm the engine" })).unwrap();
+        e.task_add(&json!({ "title": "briefed under the lock" }))
+            .unwrap();
+        e.task_brief(&json!({ "ref": 1 })).unwrap();
+        let id = e.resolve_ref_value(&json!(2)).unwrap().id;
+
+        let holder = Connection::open(s.db()).unwrap();
+        holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let started = std::time::Instant::now();
+        let out = e
+            .task_brief(&json!({ "ref": 2 }))
+            .expect("the brief answers");
+        let took = started.elapsed();
+        assert!(
+            took < std::time::Duration::from_millis(50),
+            "the brief waited on the lock: {took:?}"
+        );
+        assert_eq!(out["task"], e.task_get(&json!({ "ref": 2 })).unwrap());
+        assert_eq!(e.unrecorded_briefs(), 1, "the skipped record is counted");
+        let timeout: i64 = e
+            .conn
+            .pragma_query_value(None, "busy_timeout", |r| r.get(0))
+            .unwrap();
+        assert_eq!(timeout, 3000, "the busy timeout is put back");
+        holder.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(briefed_events(&e.conn, &id), 0, "nothing written under it");
+    }
+
+    /// The record a held lock skipped is written by the next one that gets
+    /// through, so a long-lived engine (the daemon, an MCP server) still
+    /// counts the task as briefed.
+    #[test]
+    fn a_skipped_brief_record_is_written_by_the_next_one_that_gets_through() {
+        let s = BusyStore::new("retry");
+        let e = Engine::open(&s.db()).unwrap();
+        e.task_add(&json!({ "title": "briefed under the lock" }))
+            .unwrap();
+        e.task_add(&json!({ "title": "briefed after it" })).unwrap();
+        let first = e.resolve_ref_value(&json!(1)).unwrap().id;
+        let second = e.resolve_ref_value(&json!(2)).unwrap().id;
+
+        let holder = Connection::open(s.db()).unwrap();
+        holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+        e.task_brief(&json!({ "ref": 1 })).unwrap();
+        holder.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(e.unrecorded_briefs(), 1);
+
+        e.task_brief(&json!({ "ref": 2 })).unwrap();
+        assert_eq!(e.unrecorded_briefs(), 0);
+        assert_eq!(briefed_events(&e.conn, &first), 1);
+        assert_eq!(briefed_events(&e.conn, &second), 1);
+    }
+
+    /// A queued record whose task is gone by the time a lock comes free (an
+    /// undone add deletes the row) is dropped, not written as an orphan.
+    #[test]
+    fn a_queued_brief_record_for_a_task_since_deleted_writes_nothing() {
+        let s = BusyStore::new("gone");
+        let e = Engine::open(&s.db()).unwrap();
+        e.task_add(&json!({ "title": "deleted after its brief" }))
+            .unwrap();
+        e.task_add(&json!({ "title": "briefed after it" })).unwrap();
+        let gone = e.resolve_ref_value(&json!(1)).unwrap().id;
+
+        let holder = Connection::open(s.db()).unwrap();
+        holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+        e.task_brief(&json!({ "ref": 1 })).unwrap();
+        holder
+            .execute("DELETE FROM tasks WHERE id = ?1", params![gone])
+            .unwrap();
+        holder.execute_batch("COMMIT").unwrap();
+
+        e.task_brief(&json!({ "ref": 2 })).unwrap();
+        assert_eq!(e.unrecorded_briefs(), 0);
+        assert_eq!(briefed_events(&e.conn, &gone), 0);
+    }
+
+    /// A read-only store refuses the record outright; the brief answers and
+    /// the record is counted rather than dropped.
+    #[test]
+    fn a_read_only_store_counts_the_brief_it_could_not_record() {
+        let s = BusyStore::new("ro");
+        Engine::open(&s.db())
+            .unwrap()
+            .task_add(&json!({ "title": "a task" }))
+            .unwrap();
+        let r = Engine::open_read_only(&s.db()).unwrap();
+        r.task_brief(&json!({ "ref": 1 }))
+            .expect("the brief answers");
+        assert_eq!(r.unrecorded_briefs(), 1);
     }
 }

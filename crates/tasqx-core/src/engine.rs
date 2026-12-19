@@ -44,7 +44,8 @@ pub use memory::{
 pub use notes::{NOTE_LIST_STATUSES, NOTE_PROMOTE_TARGETS, NOTE_STATUSES};
 pub use undo::{NOT_UNDOABLE, UNDOABLE_OPS};
 
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use jiff::Timestamp;
@@ -288,6 +289,10 @@ pub struct Engine {
     vectors: vectors::VectorCell,
     /// D237: the open tasks embedded so far, so an add embeds only what changed.
     similar: similar::SimilarCell,
+    /// D227, task #18: tasks briefed whose `briefed` record a held write lock
+    /// or a read-only store refused, written by the next record that gets
+    /// through.
+    unrecorded_briefs: RefCell<BTreeSet<String>>,
 }
 
 /// Owns one serialized mutation from `BEGIN IMMEDIATE` through commit. The
@@ -398,6 +403,7 @@ impl Engine {
             conn: storage::open(path)?,
             vectors: Default::default(),
             similar: Default::default(),
+            unrecorded_briefs: Default::default(),
         })
     }
 
@@ -415,6 +421,7 @@ impl Engine {
             conn: storage::open_read_only(path)?,
             vectors: Default::default(),
             similar: Default::default(),
+            unrecorded_briefs: Default::default(),
         })
     }
 
@@ -424,6 +431,7 @@ impl Engine {
             conn: storage::open_in_memory()?,
             vectors: Default::default(),
             similar: Default::default(),
+            unrecorded_briefs: Default::default(),
         })
     }
 
