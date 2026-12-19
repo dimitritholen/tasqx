@@ -210,7 +210,9 @@ fn value(v: &Value, now: Option<Timestamp>) -> Option<String> {
         Value::String(t) if is_uuid(t) => None,
         Value::String(t) => match t.parse::<Timestamp>() {
             Ok(at) => now.map(|now| due_cell(at, now)),
-            Err(_) => Some(tasqx_core::util::duration_secs(t).map_or_else(|| san(t), dur_compact)),
+            Err(_) => {
+                Some(tasqx_core::datetime::duration_secs(t).map_or_else(|| san(t), dur_compact))
+            }
         },
         _ => None,
     }
@@ -229,5 +231,5 @@ fn is_uuid(t: &str) -> bool {
 }
 
 fn iso_secs(iso: &str) -> i64 {
-    tasqx_core::util::duration_secs(iso).unwrap_or(0)
+    tasqx_core::datetime::duration_secs(iso).unwrap_or(0)
 }

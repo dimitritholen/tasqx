@@ -411,7 +411,7 @@ fn a_duration_at_the_integer_ceiling_neither_panics_nor_wraps() {
     // accepted today, and `store.import` reaches the same value through
     // `tracked_seconds`, which no user ever types.
     assert_eq!(
-        tasqx_core::util::duration_secs("PT9223372036854775807S"),
+        tasqx_core::datetime::duration_secs("PT9223372036854775807S"),
         Some(i64::MAX),
         "this test is only meaningful while the shared reader ACCEPTS this input"
     );

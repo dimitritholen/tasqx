@@ -250,7 +250,7 @@ fn sid(v: &Value) -> i64 {
 }
 
 fn secs(iso: &str) -> i64 {
-    tasqx_core::util::duration_secs(iso).unwrap_or(0).max(0)
+    tasqx_core::datetime::duration_secs(iso).unwrap_or(0).max(0)
 }
 
 fn tag_list(v: &Value, key: &str) -> Vec<String> {

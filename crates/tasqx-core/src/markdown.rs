@@ -746,7 +746,7 @@ fn adjustment(result: &Value, fmt: impl Fn(&str) -> String) -> Option<String> {
     let raw = result
         .get("tracked_adjustment")
         .and_then(Value::as_str)
-        .filter(|a| !a.is_empty() && crate::util::duration_secs(a) != Some(0))?;
+        .filter(|a| !a.is_empty() && crate::datetime::duration_secs(a) != Some(0))?;
     Some(match raw.strip_prefix('-') {
         Some(magnitude) => format!("-{}", fmt(magnitude)),
         None => format!("+{}", fmt(raw)),
@@ -818,7 +818,7 @@ pub fn fmt_instant(iso: &str, opts: &DetailOpts) -> String {
 /// Format one ISO-8601 duration per `opts.time`. Anything the shared reader
 /// cannot read falls back to the raw string.
 ///
-/// The reader is [`crate::util::duration_secs`] — the same one `parse_duration`
+/// The reader is [`crate::datetime::duration_secs`] — the same one `parse_duration`
 /// validates against and `report` sums with — and NOT a local one. A private
 /// copy here recognised only D/H/M/S, so `estimate:P2W` (which the store's
 /// validator accepts verbatim) rendered as the literal `P2W` under
@@ -831,7 +831,7 @@ pub fn fmt_duration(iso: &str, opts: &DetailOpts) -> String {
     if iso.is_empty() {
         return String::new();
     }
-    let Some(secs) = crate::util::duration_secs(iso) else {
+    let Some(secs) = crate::datetime::duration_secs(iso) else {
         return iso.to_string();
     };
     let human = dur_compact(secs);
@@ -1036,7 +1036,7 @@ impl Borders {
 /// every other human surface does. Unparseable input falls back to the raw
 /// string, as [`fmt_duration`] does.
 fn card_duration(iso: &str) -> String {
-    crate::util::duration_secs(iso).map_or_else(|| iso.to_string(), dur_compact)
+    crate::datetime::duration_secs(iso).map_or_else(|| iso.to_string(), dur_compact)
 }
 
 /// An instant on the card, in the form its `opts.time` calls for — but never
@@ -1370,7 +1370,7 @@ fn status_line(task: &Value) -> String {
     if let Some(t) = task
         .get("tracked")
         .and_then(Value::as_str)
-        .filter(|t| !t.is_empty() && crate::util::duration_secs(t) != Some(0))
+        .filter(|t| !t.is_empty() && crate::datetime::duration_secs(t) != Some(0))
     {
         // D166: `tracked` includes the interval still running, and says so;
         // a correction says how much of the total it is.

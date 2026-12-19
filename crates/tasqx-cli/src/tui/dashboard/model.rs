@@ -239,11 +239,11 @@ impl Task {
             estimate_secs: v
                 .get("estimate")
                 .and_then(Value::as_str)
-                .and_then(tasqx_core::util::duration_secs),
+                .and_then(tasqx_core::datetime::duration_secs),
             tracked_secs: v
                 .get("tracked")
                 .and_then(Value::as_str)
-                .and_then(tasqx_core::util::duration_secs)
+                .and_then(tasqx_core::datetime::duration_secs)
                 .unwrap_or(0),
         })
     }
@@ -844,12 +844,12 @@ fn build_projects_and_tokens(
                 est: g
                     .get("est_total")
                     .and_then(Value::as_str)
-                    .and_then(tasqx_core::util::duration_secs)
+                    .and_then(tasqx_core::datetime::duration_secs)
                     .unwrap_or(0),
                 tracked: g
                     .get("tracked_total")
                     .and_then(Value::as_str)
-                    .and_then(tasqx_core::util::duration_secs)
+                    .and_then(tasqx_core::datetime::duration_secs)
                     .unwrap_or(0),
                 buckets,
                 confidence: g
@@ -1673,11 +1673,11 @@ impl TaskDetail {
             estimate_secs: v
                 .get("estimate")
                 .and_then(Value::as_str)
-                .and_then(tasqx_core::util::duration_secs),
+                .and_then(tasqx_core::datetime::duration_secs),
             tracked_secs: v
                 .get("tracked")
                 .and_then(Value::as_str)
-                .and_then(tasqx_core::util::duration_secs)
+                .and_then(tasqx_core::datetime::duration_secs)
                 .unwrap_or(0),
             recurrence: v.get("recurrence").and_then(Value::as_str).map(render::san),
             depends_on: v

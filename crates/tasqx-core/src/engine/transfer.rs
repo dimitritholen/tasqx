@@ -6346,7 +6346,7 @@ mod tests {
     }
 
     fn datetime_secs(iso: &str) -> i64 {
-        crate::util::duration_secs(iso).expect("an ISO duration")
+        crate::datetime::duration_secs(iso).expect("an ISO duration")
     }
 
     /// A stop stamped before the start it closes (a slow clock) still closes

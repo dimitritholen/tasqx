@@ -3,13 +3,13 @@
 //! These are the serde structs that *are* the contract: the same types flow
 //! over stdio one-shot and (later) the daemon socket. Timestamps are kept as
 //! RFC3339 strings — the simplest representation that is correct and preserves
-//! whatever offset a client sends (see `crate::util::now` for generation).
+//! whatever offset a client sends (see `crate::datetime::now` for generation).
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::util::is_future_at;
+use crate::datetime::is_future_at;
 
 /// The kinds of thing the event log records against (`events.entity`).
 ///
@@ -513,7 +513,7 @@ impl Task {
         let running = self
             .active_since
             .as_deref()
-            .and_then(crate::util::parse_ts)
+            .and_then(crate::datetime::parse_ts)
             .map_or(0, |since| (now.as_second() - since.as_second()).max(0));
         self.tracked_seconds.saturating_add(running)
     }

@@ -23,7 +23,7 @@
 //!  * [`docs`]      — one line of English per response key, beside the freeze.
 //!  * [`filter`]    — the filter DSL subset used by `task.list`.
 //!  * [`urgency`]   — the fixed urgency formula.
-//!  * [`datetime`]  — the natural-language date grammar, `now` always injected.
+//!  * [`datetime`]  — the natural-language date grammar (`now` always injected) and shared time/duration helpers (D17).
 //!  * [`recur`]     — the v1 recurrence subset (D2) and the next-occurrence rule.
 //!  * [`remind`]    — reminder specs: `due`-anchored offsets + absolute instants.
 //!  * [`scheduler`] — the daemon's reminder min-heap (§9), ripeness by injected now.
@@ -37,7 +37,6 @@
 //!  * [`http`]      — the HTTP/1.1 reader and writer the OTLP receiver and the board share.
 //!  * [`board`]     — the read-only browser kanban behind `tasqx board`: loopback, token, Origin, SSE.
 //!  * [`attribution`] — a task's window turned into a measured token spend (#17).
-//!  * [`util`]      — the shared time and duration helpers (D17).
 //!  * [`params`]    — the typed JSON param readers (D32).
 //!  * [`exec`]      — run a child: JSON in, JSON out, a kill deadline, capped stdout.
 //!  * [`remote`]    — the storage-connector protocol and its runner (D198).
@@ -101,7 +100,6 @@ pub mod sugar;
 pub mod tokens;
 pub mod types;
 pub mod urgency;
-pub mod util;
 
 pub use dispatch::{capabilities, dispatch, handle_envelope, API_VERSION, PARAMS};
 pub use engine::Engine;

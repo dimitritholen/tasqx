@@ -576,7 +576,7 @@ fn record_session(be: &mut Backend, params: &Value, id: &str) -> Option<String> 
             // The two calls read separate clocks and a stop may be delayed,
             // so the interval is taken back: the net is exactly zero.
             let secs = cleanup(be, "task.stop", params, &fix)
-                .and_then(|v| tasqx_core::util::duration_secs(v["interval"].as_str()?))
+                .and_then(|v| tasqx_core::datetime::duration_secs(v["interval"].as_str()?))
                 .unwrap_or(0);
             if secs > 0 {
                 let adj = json!({
