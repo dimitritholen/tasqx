@@ -3009,12 +3009,7 @@ impl Engine {
         // `priority` never puts a priority rank in the row.
         let want_tokens_field = crate::engine::fields_want_tokens(fields.as_ref());
         let want_tokens = want_tokens_field || sort_keys.iter().any(|k| k.key == "tokens");
-        let parts = match (want_deps, want_tokens) {
-            (false, false) => SnapshotParts::FILTERS_ONLY,
-            (true, false) => SnapshotParts::FILTERS_AND_DEPENDENCIES,
-            (false, true) => SnapshotParts::FILTERS_AND_TOKENS,
-            (true, true) => SnapshotParts::FILTERS_DEPENDENCIES_AND_TOKENS,
-        };
+        let parts = SnapshotParts::for_list(want_deps, want_tokens);
         let mut all = self.load_task_snapshots_for(parts, now_ts)?;
 
         // `TaskSnapshot::depends_on` carries store ids; every surface an agent
@@ -3046,24 +3041,7 @@ impl Engine {
         // field when projected.
         type Claim = Option<(String, String)>;
         let mut tasks: Vec<(TaskSnapshot, crate::tokens::TokenTotals, Claim)> = Vec::new();
-        // D215: the working set is what to do next, and a shelved project is
-        // not. Its tasks stay in every other read; `@working` leaves them out
-        // unless the filter names the project.
-        if filter.mentions_working() {
-            let named = filter.project_names();
-            let mut stmt = self
-                .conn
-                .prepare("SELECT name FROM projects WHERE archived = 1")?;
-            let names = stmt.query_map([], |r| r.get::<_, String>(0))?;
-            let mut v = Vec::new();
-            for n in names {
-                let n = n?;
-                if !named.contains(&n.as_str()) {
-                    v.push(n);
-                }
-            }
-            filter.shelve(v);
-        }
+        self.shelve_archived(&mut filter)?;
         for mut snapshot in all.drain(..) {
             let t = &mut snapshot.task;
             t.urgency = urgency::score_at(t.priority, t.due.as_deref(), &t.created, now_ts);
@@ -3131,14 +3109,7 @@ impl Engine {
         // forever with `total` still outstanding. Zero rows requested can
         // never advance the walk, so it answers `null` — "nothing more will
         // ever come from this call shape" — the same as reaching the end.
-        let next_offset = if limit == 0 {
-            Value::Null
-        } else {
-            match offset + tasks.len() {
-                reached if reached < total => json!(reached),
-                _ => Value::Null,
-            }
-        };
+        let next_offset = list_next_offset(limit, offset, tasks.len(), total);
 
         // Field projection (whole row when `fields` absent). Validated above,
         // so an unknown key fails before any of this rather than quietly
@@ -3166,18 +3137,7 @@ impl Engine {
                 token_field.as_ref(),
                 now_ts,
             );
-            match &fields {
-                Some(keys) => {
-                    let mut obj = Map::new();
-                    for k in keys {
-                        if let Some(v) = full.get(k) {
-                            obj.insert(k.clone(), v.clone());
-                        }
-                    }
-                    out.push(Value::Object(obj));
-                }
-                None => out.push(full),
-            }
+            out.push(project_row(full, fields.as_ref()));
         }
 
         Ok(json!({
@@ -3191,6 +3151,28 @@ impl Engine {
             "store_empty": self.store_is_empty()?,
             "tasks": out,
         }))
+    }
+
+    /// D215: the working set is what to do next, and a shelved project is
+    /// not. Its tasks stay in every other read; `@working` leaves them out
+    /// unless the filter names the project.
+    fn shelve_archived(&self, filter: &mut Filter) -> Result<(), ApiError> {
+        if filter.mentions_working() {
+            let named = filter.project_names();
+            let mut stmt = self
+                .conn
+                .prepare("SELECT name FROM projects WHERE archived = 1")?;
+            let names = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            let mut v = Vec::new();
+            for n in names {
+                let n = n?;
+                if !named.contains(&n.as_str()) {
+                    v.push(n);
+                }
+            }
+            filter.shelve(v);
+        }
+        Ok(())
     }
 
     // ---- blocked / dependency helpers ---------------------------------------
@@ -5001,6 +4983,47 @@ fn annotation_row(r: &rusqlite::Row, max_body: Option<u64>) -> rusqlite::Result<
     put_body(&mut row, r.get::<_, String>(1)?, max_body);
     row.insert("created".to_string(), json!(r.get::<_, String>(2)?));
     Ok(Value::Object(row))
+}
+
+/// `task.list`'s `next_offset`: where the next page starts, or null when
+/// nothing is left or `limit: 0` could never advance the walk.
+fn list_next_offset(limit: u64, offset: usize, shown: usize, total: usize) -> Value {
+    if limit == 0 {
+        Value::Null
+    } else {
+        match offset + shown {
+            reached if reached < total => json!(reached),
+            _ => Value::Null,
+        }
+    }
+}
+
+/// One listed row, narrowed to `fields` when the caller named them.
+fn project_row(full: Value, fields: Option<&Vec<String>>) -> Value {
+    match fields {
+        Some(keys) => {
+            let mut obj = Map::new();
+            for k in keys {
+                if let Some(v) = full.get(k) {
+                    obj.insert(k.clone(), v.clone());
+                }
+            }
+            Value::Object(obj)
+        }
+        None => full,
+    }
+}
+
+impl SnapshotParts {
+    /// The side tables `task.list` loads beside the filter inputs.
+    fn for_list(want_deps: bool, want_tokens: bool) -> Self {
+        match (want_deps, want_tokens) {
+            (false, false) => SnapshotParts::FILTERS_ONLY,
+            (true, false) => SnapshotParts::FILTERS_AND_DEPENDENCIES,
+            (false, true) => SnapshotParts::FILTERS_AND_TOKENS,
+            (true, true) => SnapshotParts::FILTERS_DEPENDENCIES_AND_TOKENS,
+        }
+    }
 }
 
 #[cfg(test)]
