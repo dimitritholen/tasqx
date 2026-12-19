@@ -30,8 +30,8 @@ fn done_payload(completed: &str, transcript_path: &str) -> String {
     .to_string()
 }
 
-fn pending_entries(e: &Engine) -> Vec<tasqx_core::attribution::PendingAttribution> {
-    tasqx_core::attribution::pending_with_sessions(e)
+fn pending_entries(e: &Engine) -> Vec<tasqx_core::test_support::PendingAttribution> {
+    tasqx_core::test_support::pending_with_sessions(e)
         .unwrap()
         .into_iter()
         .filter(|(_, _, sessions)| sessions.is_empty())
@@ -40,10 +40,10 @@ fn pending_entries(e: &Engine) -> Vec<tasqx_core::attribution::PendingAttributio
 }
 
 fn compute_attribution(
-    pa: &tasqx_core::attribution::PendingAttribution,
+    pa: &tasqx_core::test_support::PendingAttribution,
     now: jiff::Timestamp,
-) -> Result<tasqx_core::attribution::AttributionResult, tasqx_core::ApiError> {
-    tasqx_core::attribution::compute_attribution_sessions(pa, &[], &[], now)
+) -> Result<tasqx_core::test_support::AttributionResult, tasqx_core::ApiError> {
+    tasqx_core::test_support::compute_attribution_sessions(pa, &[], &[], now)
 }
 // ---- token.add ----------------------------------------------------------------
 
@@ -895,7 +895,7 @@ fn tokens_hint_reflects_a_self_report_already_on_the_task() {
 /// are unresolved: the store must never end with the same spend on two tasks.
 #[test]
 fn one_spend_is_never_billed_to_two_tasks() {
-    use tasqx_core::attribution::attribute_one;
+    use tasqx_core::test_support::attribute_one;
 
     let dir = std::env::temp_dir().join(format!(
         "tasqx-attack3-{}-{}",
@@ -1025,7 +1025,7 @@ fn one_spend_is_never_billed_to_two_tasks() {
 /// cannot contest.
 #[test]
 fn a_still_active_neighbour_contests_a_shared_session_window() {
-    use tasqx_core::otlp::OtlpSample;
+    use tasqx_core::test_support::OtlpSample;
     use tasqx_core::tokens::UsageSample;
 
     // Session-keyed with no `transcript_path`: should the OTLP sample ever
@@ -1217,7 +1217,7 @@ fn token_attribute_refuses_an_oversized_sample_ids_array() {
 /// they must write NO task event and NO measurement row, only `otlp_samples`.
 #[test]
 fn otlp_ingest_buffers_samples_without_task_events_or_measurements() {
-    use tasqx_core::otlp::OtlpSample;
+    use tasqx_core::test_support::OtlpSample;
     use tasqx_core::tokens::UsageSample;
 
     let e = engine();
@@ -1281,7 +1281,7 @@ fn otlp_ingest_buffers_samples_without_task_events_or_measurements() {
 /// dropped when a fresh sample arrives, so the buffer cannot grow unbounded.
 #[test]
 fn otlp_ingest_prunes_samples_past_the_retention_window() {
-    use tasqx_core::otlp::OtlpSample;
+    use tasqx_core::test_support::OtlpSample;
     use tasqx_core::tokens::UsageSample;
 
     let e = engine();
@@ -1350,7 +1350,7 @@ fn otlp_ingest_prunes_samples_past_the_retention_window() {
 /// leave exactly one row.
 #[test]
 fn a_replayed_otlp_export_does_not_duplicate_the_sample() {
-    use tasqx_core::otlp::OtlpSample;
+    use tasqx_core::test_support::OtlpSample;
     use tasqx_core::tokens::UsageSample;
 
     let e = engine();
@@ -1388,7 +1388,7 @@ fn a_replayed_otlp_export_does_not_duplicate_the_sample() {
 /// proof.
 #[test]
 fn otlp_samples_that_differ_in_any_one_count_or_key_field_are_distinct_rows() {
-    use tasqx_core::otlp::OtlpSample;
+    use tasqx_core::test_support::OtlpSample;
     use tasqx_core::tokens::UsageSample;
 
     fn base() -> OtlpSample {
@@ -1578,7 +1578,7 @@ fn stored_buckets(e: &Engine, where_sql: &str, params: impl rusqlite::Params) ->
 /// counts into money, thrown away at the moment it was available.
 #[test]
 fn a_log_parse_measurement_that_agrees_on_a_model_records_it() {
-    use tasqx_core::attribution::attribute_one;
+    use tasqx_core::test_support::attribute_one;
 
     let dir = scratch_dir("model-log-parse");
     let transcript = dir.join("sess-model.jsonl");
@@ -1635,8 +1635,8 @@ fn a_log_parse_measurement_that_agrees_on_a_model_records_it() {
 /// dropped it exactly the same way.
 #[test]
 fn an_otel_measurement_that_agrees_on_a_model_records_it() {
-    use tasqx_core::attribution::attribute_one;
-    use tasqx_core::otlp::OtlpSample;
+    use tasqx_core::test_support::attribute_one;
+    use tasqx_core::test_support::OtlpSample;
     use tasqx_core::tokens::UsageSample;
 
     // Session-keyed with no `transcript_path`: a sample outside the window
@@ -1718,8 +1718,8 @@ fn an_otel_measurement_that_agrees_on_a_model_records_it() {
 /// that gap.
 #[test]
 fn an_otel_measurement_keeps_cache_read_and_cache_creation_in_their_own_columns() {
-    use tasqx_core::attribution::attribute_one;
-    use tasqx_core::otlp::OtlpSample;
+    use tasqx_core::test_support::attribute_one;
+    use tasqx_core::test_support::OtlpSample;
     use tasqx_core::tokens::UsageSample;
 
     // Session-keyed with no `transcript_path`, like its sibling above.
@@ -2870,7 +2870,7 @@ fn recompute_refuses_a_non_boolean_dry_run() {
 /// including `sample_ids`. The window is pinned to [10:00, 10:30] on
 /// 2026-07-25 and the tick runs at 10:35.
 fn bank_live(e: &Engine, sid: &serde_json::Value, transcript: &std::path::Path) {
-    use tasqx_core::attribution::attribute_one;
+    use tasqx_core::test_support::attribute_one;
 
     e.task_start(&json!({ "ref": sid })).unwrap();
     let path = transcript.to_string_lossy().into_owned();
@@ -3741,7 +3741,7 @@ fn locate_refuses_a_sample_already_consumed_by_another_task() {
 /// asserts `tokens.recompute --apply` leaves the HIGH row exactly alone.
 #[test]
 fn locate_via_the_live_attribution_tick_survives_recompute_apply_with_no_self_report() {
-    use tasqx_core::attribution::attribute_one;
+    use tasqx_core::test_support::attribute_one;
 
     let dir = scratch_dir("locate-live-tick");
     let _guard = LOCATE_ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -3957,7 +3957,7 @@ fn locate_backfill_refuses_an_overlap_two_tasks_share_via_one_located_file() {
 /// append the HIGH row.
 #[test]
 fn locate_reaches_a_done_task_with_no_self_report_and_an_empty_terminal_marker() {
-    use tasqx_core::attribution::attribute_one;
+    use tasqx_core::test_support::attribute_one;
 
     let dir = scratch_dir("locate-no-self-report-terminal");
     std::fs::create_dir_all(&dir).unwrap(); // isolated root, deliberately empty at first

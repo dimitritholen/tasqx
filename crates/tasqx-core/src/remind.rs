@@ -59,7 +59,7 @@ pub fn parse_remind(input: &str, now: Timestamp) -> Result<Remind, ApiError> {
 /// reference instant. The scheduler runs this on every rebuild, so it must stay
 /// clock-free: a canonical offset carries its sign and a canonical absolute is a
 /// full RFC3339 instant — neither needs a "now" to be understood.
-pub fn parse_spec(stored: &str) -> Option<Remind> {
+pub(crate) fn parse_spec(stored: &str) -> Option<Remind> {
     let s = stored.trim();
     if s.starts_with('-') || s.starts_with('+') {
         return parse_offset(s).map(Remind::Offset);
@@ -72,7 +72,7 @@ pub fn parse_spec(stored: &str) -> Option<Remind> {
 /// The canonical string form (what actually lands in the `remind` column).
 /// Offsets normalize to the largest unit that divides exactly, so `-60m` and
 /// `-1h` converge on one representation — mirroring `recur::rule_to_string`.
-pub fn spec_to_string(r: &Remind) -> String {
+pub(crate) fn spec_to_string(r: &Remind) -> String {
     match r {
         Remind::At(ts) => ts.clone(),
         Remind::Offset(secs) => {

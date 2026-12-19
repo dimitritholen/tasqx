@@ -67,7 +67,7 @@ impl Ledger {
 
     /// The `ts` of the removal that stands for the row known by `keys`: the
     /// latest removal of any of them, when no write to any of them is later.
-    pub fn removal(&self, keys: &[String]) -> Option<&str> {
+    pub(super) fn removal(&self, keys: &[String]) -> Option<&str> {
         let (at, ts) = keys
             .iter()
             .filter_map(|k| self.removed.get(k))
@@ -81,7 +81,7 @@ impl Ledger {
 
     /// What follows `prefix` in every key some removal names: where a store
     /// looks for the rows a merge may have to delete.
-    pub fn removed_under<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = &'a str> {
+    pub(super) fn removed_under<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = &'a str> {
         self.removed
             .keys()
             .filter_map(move |k| k.strip_prefix(prefix))

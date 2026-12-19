@@ -177,7 +177,7 @@ impl ReminderScheduler {
 ///
 /// Thin wrapper over the `reminder.fire` API method, so the daemon path and any
 /// future one-shot path go through the identical seam.
-pub fn fire_one(engine: &Engine, p: &Pending) -> Result<bool, ApiError> {
+pub(crate) fn fire_one(engine: &Engine, p: &Pending) -> Result<bool, ApiError> {
     let res = engine.reminder_fire(&json!({ "ref": p.short_id, "at": p.at.to_string() }))?;
     Ok(res
         .get("fired")
@@ -186,7 +186,7 @@ pub fn fire_one(engine: &Engine, p: &Pending) -> Result<bool, ApiError> {
 }
 
 /// Build the user-facing notification for a ripe reminder.
-pub fn notification_for(p: &Pending) -> Notification {
+pub(crate) fn notification_for(p: &Pending) -> Notification {
     Notification {
         short_id: p.short_id,
         title: p.title.clone(),

@@ -144,7 +144,7 @@ pub struct OtlpSample {
 /// connection and no subscription — and the only thing D5 could then ask is
 /// whether the port is *configured*, which is true forever and pins the daemon
 /// open for good. See `daemon::telemetry_since_idle_began`.
-pub fn run_receiver(
+pub(crate) fn run_receiver(
     engine: Arc<Mutex<Engine>>,
     port: u16,
     shutdown: Arc<AtomicBool>,
@@ -374,7 +374,7 @@ fn tool_of(event: &str) -> Option<&'static str> {
 /// be turned into a sample (#222) — the count `dispatch` reports back to the
 /// exporter as `rejectedLogRecords`.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct LogsOutcome {
+pub(crate) struct LogsOutcome {
     /// Every record turned into a bufferable [`OtlpSample`].
     pub samples: Vec<OtlpSample>,
     /// Records recognized as coming from a known tool but dropped anyway —
@@ -388,7 +388,7 @@ pub struct LogsOutcome {
 /// (module docs) and never counts as rejected; a record from a KNOWN tool with
 /// no usable timestamp or no token counts at all is a real, reportable drop.
 /// Nothing here can panic on hostile input.
-pub fn samples_from_otlp_logs(root: &Value) -> LogsOutcome {
+pub(crate) fn samples_from_otlp_logs(root: &Value) -> LogsOutcome {
     let mut out = LogsOutcome::default();
     let resource_logs = root.get("resourceLogs").and_then(Value::as_array);
     for rl in resource_logs.into_iter().flatten() {

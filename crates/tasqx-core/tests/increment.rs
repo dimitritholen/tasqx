@@ -1164,7 +1164,8 @@ fn an_imported_relative_remind_still_re_anchors_when_due_moves() {
         "stored symbolically, not collapsed to an instant"
     );
     assert_eq!(
-        tasqx_core::remind::resolve("-1h", Some("2099-01-01T12:00:00Z")).map(|t| t.to_string()),
+        tasqx_core::test_support::resolve("-1h", Some("2099-01-01T12:00:00Z"))
+            .map(|t| t.to_string()),
         Some("2099-01-01T11:00:00Z".to_string()),
     );
 
@@ -1178,7 +1179,7 @@ fn an_imported_relative_remind_still_re_anchors_when_due_moves() {
         "the offset survives a due move verbatim"
     );
     assert_eq!(
-        tasqx_core::remind::resolve(moved["remind"].as_str().unwrap(), moved["due"].as_str(),)
+        tasqx_core::test_support::resolve(moved["remind"].as_str().unwrap(), moved["due"].as_str(),)
             .map(|t| t.to_string()),
         Some("2099-01-02T11:00:00Z".to_string()),
         "the reminder re-anchored on the new due",

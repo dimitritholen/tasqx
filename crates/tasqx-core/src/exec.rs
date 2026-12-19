@@ -22,11 +22,11 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 /// How much stderr is held in memory: its last this-many bytes.
-pub const STDERR_KEPT: usize = 64 * 1024;
+pub(crate) const STDERR_KEPT: usize = 64 * 1024;
 
 /// How much of stderr an error message quotes: its END, where the reason
 /// usually is.
-pub const STDERR_QUOTED: usize = 1024;
+pub(crate) const STDERR_QUOTED: usize = 1024;
 
 /// The bounds a child runs under.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,7 +50,7 @@ impl Default for Limits {
 
 /// What a child that exited on its own produced.
 #[derive(Debug)]
-pub struct Output {
+pub(crate) struct Output {
     /// How it exited.
     pub status: ExitStatus,
     /// Everything it wrote to stdout (at most [`Limits::max_stdout`] bytes).
@@ -140,7 +140,7 @@ pub(crate) fn write_stderr(f: &mut std::fmt::Formatter<'_>, stderr: &str) -> std
 
 /// The end of `stderr`, trimmed, at most [`STDERR_QUOTED`] bytes, cut on a
 /// character boundary and led by `…` when something was cut.
-pub fn stderr_excerpt(stderr: &str) -> String {
+pub(crate) fn stderr_excerpt(stderr: &str) -> String {
     let s = stderr.trim();
     if s.len() <= STDERR_QUOTED {
         return s.to_string();
@@ -189,7 +189,7 @@ const DRAIN_GRACE: Duration = Duration::from_secs(2);
 /// `cmd` (arguments, environment, working directory) is the caller's. The exit
 /// status is returned, not judged: what a non-zero code means is the caller's
 /// protocol.
-pub fn run(cmd: &mut Command, stdin: &[u8], limits: &Limits) -> Result<Output, ExecError> {
+pub(crate) fn run(cmd: &mut Command, stdin: &[u8], limits: &Limits) -> Result<Output, ExecError> {
     let program = PathBuf::from(cmd.get_program());
     let mut child = cmd
         .stdin(Stdio::piped())

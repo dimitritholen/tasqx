@@ -17,7 +17,6 @@ use serde_json::{json, Value};
 
 use tasqx_core::board::{Board, BoardOptions, READ_METHODS, SET_FIELDS, WRITE_METHODS};
 use tasqx_core::daemon;
-use tasqx_core::notify::LogNotifier;
 use tasqx_core::{Engine, PARAMS};
 
 const TOKEN: &str = "t0ken-0123456789abcdef";
@@ -43,10 +42,7 @@ fn unique_socket() -> (String, String) {
 fn start_daemon(db: &str, sock: &str) {
     let (db, sk) = (db.to_string(), sock.to_string());
     thread::spawn(move || {
-        let options = daemon::DaemonOptions {
-            notifier: Arc::new(LogNotifier),
-            ..Default::default()
-        };
+        let options = daemon::DaemonOptions::default();
         let engine = Engine::open(&db).expect("open engine");
         daemon::serve_with_options(engine, &sk, Arc::new(AtomicBool::new(false)), options)
             .expect("serve");

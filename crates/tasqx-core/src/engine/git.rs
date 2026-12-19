@@ -20,7 +20,7 @@ use super::*;
 pub const GIT_EVENTS: [&str; 3] = ["opened", "merged", "closed"];
 
 /// Every key an exported git ref object can carry. D34, like the check list.
-pub const IMPORT_GIT_REF_KEYS: &[&str] =
+pub(super) const IMPORT_GIT_REF_KEYS: &[&str] =
     &["id", "kind", "ref", "state", "created", "modified", "noted"];
 
 const KINDS: [&str; 3] = ["branch", "pr", "commit"];

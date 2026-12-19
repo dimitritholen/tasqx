@@ -16,8 +16,8 @@ use serde_json::{json, Value};
 
 use tasqx_core::daemon::{self, Frame};
 use tasqx_core::log::{format_line, Logger};
-use tasqx_core::notify::{LogNotifier, Notification, Notifier};
 use tasqx_core::{dispatch, Engine};
+use tasqx_core::{Notification, Notifier};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -93,7 +93,7 @@ impl Collecting {
 /// Start a daemon in a background thread; returns the shutdown flag once the
 /// socket is connectable (bounded wait).
 fn start_daemon(db: &str, sock: &str) -> Arc<AtomicBool> {
-    start_daemon_with_notifier(db, sock, Arc::new(LogNotifier))
+    start_daemon_with_notifier(db, sock, daemon::DaemonOptions::default().notifier)
 }
 
 /// [`start_daemon`], with the reminder notifier injected.
@@ -196,7 +196,6 @@ fn start_daemon_observing_failure(
         db,
         sock,
         daemon::DaemonOptions {
-            notifier: Arc::new(LogNotifier),
             tokens_enabled,
             ..Default::default()
         },
@@ -1361,7 +1360,8 @@ fn a_correlated_completion_yields_a_stored_measurement_and_a_push() {
     // for the completion's session id makes this a *verified* correlation => HIGH.
     let path = dir.join("sess-1.jsonl");
 
-    let shutdown = start_daemon_with_options(&db, &sock, Arc::new(LogNotifier), true);
+    let shutdown =
+        start_daemon_with_options(&db, &sock, daemon::DaemonOptions::default().notifier, true);
     let rx = subscribe_events(&sock);
     let mut c = daemon::try_connect(&sock).expect("connect");
 
@@ -1552,7 +1552,12 @@ fn attribution_does_not_run_when_the_opt_in_is_off() {
 
     // The same completion, the same store, the opt-in ON.
     let (_, on_sock) = unique_target();
-    let on_shutdown = start_daemon_with_options(&db, &on_sock, Arc::new(LogNotifier), true);
+    let on_shutdown = start_daemon_with_options(
+        &db,
+        &on_sock,
+        daemon::DaemonOptions::default().notifier,
+        true,
+    );
     let mut on_c = daemon::try_connect(&on_sock).expect("connect the opted-in daemon");
     // Polled, not waited on: the completion was already in the store when this
     // daemon opened it, so its catch-up pass can finish before any subscription

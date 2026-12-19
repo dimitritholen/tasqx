@@ -52,7 +52,7 @@ use crate::tokens::{env_path, home_dir, UsageSample};
 
 /// Session-level context from the first `session_meta` line. `id` is the field
 /// that earns its keep: it is the only anchor tying a rollout file to a tasqx
-/// completion, so [`crate::attribution`] uses it both to confirm an explicitly
+/// completion, so `attribution` uses it both to confirm an explicitly
 /// supplied transcript and to pick the right file out of a discovery scan.
 /// Every field is optional because old CLI builds omit some of them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

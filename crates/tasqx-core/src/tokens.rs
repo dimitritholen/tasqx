@@ -30,12 +30,12 @@ use std::path::PathBuf;
 use crate::error::ApiError;
 
 /// Read out of the tool's own on-disk transcript by the daemon's asynchronous
-/// attribution, after the task was completed ([`crate::attribution`]). Nobody
+/// attribution, after the task was completed (`attribution`). Nobody
 /// had to be trusted for the numbers, but they reached this task by falling
 /// inside its time window, so the edges are only as sharp as that window.
 pub const SOURCE_LOG_PARSE: &str = "log-parse";
 
-/// Arrived over the opt-in local OTLP receiver ([`crate::otlp`], `[otlp]
+/// Arrived over the opt-in local OTLP receiver (`otlp`, `[otlp]
 /// enabled`, off by default) and was matched to the task by session id.
 /// Outranks [`SOURCE_LOG_PARSE`] when telemetry for the task's session is
 /// buffered: the same per-request numbers, with no transcript-file hunting in

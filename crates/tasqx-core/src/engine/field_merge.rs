@@ -71,15 +71,15 @@ pub(super) enum Side {
 pub(super) struct Scalars(pub HashMap<&'static str, Value>);
 
 impl Scalars {
-    pub fn get(&self, field: &str) -> &Value {
+    pub(super) fn get(&self, field: &str) -> &Value {
         self.0.get(field).unwrap_or(&Value::Null)
     }
 
-    pub fn text(&self, field: &str) -> Option<String> {
+    pub(super) fn text(&self, field: &str) -> Option<String> {
         self.get(field).as_str().map(str::to_string)
     }
 
-    pub fn int(&self, field: &str) -> Option<i64> {
+    pub(super) fn int(&self, field: &str) -> Option<i64> {
         self.get(field).as_i64()
     }
 }
