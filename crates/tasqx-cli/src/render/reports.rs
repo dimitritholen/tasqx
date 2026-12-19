@@ -472,10 +472,10 @@ pub fn report(
 
         total_count += count;
         total_overdue += overdue;
-        if let Some(s) = tasqx_core::util::duration_secs(est_iso) {
+        if let Some(s) = tasqx_core::datetime::duration_secs(est_iso) {
             total_est_secs = total_est_secs.saturating_add(s);
         }
-        if let Some(s) = tasqx_core::util::duration_secs(tracked_iso) {
+        if let Some(s) = tasqx_core::datetime::duration_secs(tracked_iso) {
             total_tracked_secs = total_tracked_secs.saturating_add(s);
         }
         for (bkey, _, _) in crate::tokens::BUCKETS
@@ -518,9 +518,9 @@ pub fn report(
     });
     let mut total_cells = vec![
         total_count.to_string(),
-        human_or_dash(&tasqx_core::util::iso_duration(total_est_secs)),
+        human_or_dash(&tasqx_core::datetime::iso_duration(total_est_secs)),
         total_overdue.to_string(),
-        human_or_dash(&tasqx_core::util::iso_duration(total_tracked_secs)),
+        human_or_dash(&tasqx_core::datetime::iso_duration(total_tracked_secs)),
     ];
     total_cells.extend(token_cells(&total_row, total_confidence));
 

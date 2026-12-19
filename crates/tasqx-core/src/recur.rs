@@ -29,7 +29,7 @@ use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp};
 
-use crate::datetime::weekday;
+use crate::datetime::{weekday, weekday_abbr, weekday_name};
 use crate::error::ApiError;
 
 /// A parsed recurrence rule (the D2 subset).
@@ -326,30 +326,6 @@ fn to_ts(date: Date, time: Time) -> Result<Timestamp, ApiError> {
         .to_zoned(TimeZone::UTC)
         .map_err(|e| ApiError::internal(format!("recurrence datetime: {e}")))?
         .timestamp())
-}
-
-fn weekday_name(w: Weekday) -> &'static str {
-    match w {
-        Weekday::Monday => "monday",
-        Weekday::Tuesday => "tuesday",
-        Weekday::Wednesday => "wednesday",
-        Weekday::Thursday => "thursday",
-        Weekday::Friday => "friday",
-        Weekday::Saturday => "saturday",
-        Weekday::Sunday => "sunday",
-    }
-}
-
-fn weekday_abbr(w: Weekday) -> &'static str {
-    match w {
-        Weekday::Monday => "mon",
-        Weekday::Tuesday => "tue",
-        Weekday::Wednesday => "wed",
-        Weekday::Thursday => "thu",
-        Weekday::Friday => "fri",
-        Weekday::Saturday => "sat",
-        Weekday::Sunday => "sun",
-    }
 }
 
 /// Parse an ordinal: `1st`/`first`..`5th`/`fifth`, or `last`.

@@ -13,7 +13,7 @@ mod common;
 use common::{add_with as add, call, engine};
 use rusqlite::params;
 use serde_json::{json, Value};
-use tasqx_core::util::duration_secs;
+use tasqx_core::datetime::duration_secs;
 use tasqx_core::{Engine, ErrorCode};
 
 /// Start `sid` and move its open interval `secs` into the past — the row's

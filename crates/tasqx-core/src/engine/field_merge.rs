@@ -15,8 +15,7 @@ use std::collections::{HashMap, HashSet};
 use jiff::Timestamp;
 use serde_json::Value;
 
-use crate::datetime;
-use crate::util::{duration_secs, parse_ts};
+use crate::datetime::{self, duration_secs, parse_ts};
 
 /// The scalar columns a merge decides, in groups that move as one unit.
 ///

@@ -53,7 +53,10 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
-use crate::datetime;
+use crate::datetime::{
+    self, duration_secs, is_future_at, iso_duration, now, parse_ts, seconds_between,
+    signed_iso_duration,
+};
 use crate::error::ApiError;
 use crate::filter::{is_overdue, ClaimCtx, Filter, MatchCtx};
 use crate::params::{
@@ -68,9 +71,6 @@ use crate::storage::{
 };
 use crate::types::{effective_status, Entity, Priority, Status, Task};
 use crate::urgency;
-use crate::util::{
-    duration_secs, is_future_at, iso_duration, now, parse_ts, seconds_between, signed_iso_duration,
-};
 
 /// The config key holding the default project name (inherited by `task.add`).
 pub const DEFAULT_PROJECT_KEY: &str = "default_project";

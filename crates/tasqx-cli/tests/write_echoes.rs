@@ -674,7 +674,7 @@ fn a_closed_interval_is_spelled_stopped_after_everywhere() {
 /// The total a task's `show --json` holds, in seconds.
 fn tracked_secs(st: &Store, r: &str) -> i64 {
     let t = st.json(&["show", r]);
-    tasqx_core::util::duration_secs(t["tracked"].as_str().expect("tracked"))
+    tasqx_core::datetime::duration_secs(t["tracked"].as_str().expect("tracked"))
         .expect("tracked parses")
 }
 

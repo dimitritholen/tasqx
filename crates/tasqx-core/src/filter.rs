@@ -102,9 +102,8 @@
 
 use jiff::Timestamp;
 
-use crate::datetime;
+use crate::datetime::{self, parse_ts};
 use crate::types::{Priority, Status};
-use crate::util::parse_ts;
 
 /// The filter grammar, in one place, rendered verbatim by `tasqx docs`.
 ///

@@ -15,8 +15,8 @@
 
 use jiff::Timestamp;
 
+use crate::datetime::parse_ts;
 use crate::types::Priority;
-use crate::util::parse_ts;
 
 /// What the due term contributes once the deadline has passed, and the most it
 /// ever contributes.
