@@ -557,8 +557,8 @@ Closing help must consume the key, even if it is also a command.
           This cannot be undone.
   ```
 
-  Replace the strip with `y remove permanently   n keep`. Only plain `y`
-  confirms. On `n` or Esc show `Kept note #6.` in place and restore the keys.
+  Replace the strip with `y remove permanently   n keep`. Only plain lowercase
+  `y` confirms. On `Y`, `n` or Esc show `Kept note #6.` in place and restore the keys.
 - **Memory.** Preview only the focused document. In the reader preserve
   headings and ordered steps. Put source and ID after the text.
 - **Settings.** Separate key, value and source even for a long panel list.
@@ -567,7 +567,10 @@ Closing help must consume the key, even if it is also a command.
 - **Sync.** Replace setting help with the connector's purpose, then the
   required fields and focused field's help. Mask secrets. Explain before
   disconnecting that local sync state and any saved passphrase are cleared
-  and remote data stays untouched. Show `y disconnect   Any other key cancels`.
+  and remote data stays untouched. Show `y/Y disconnect   Esc cancel`.
+  The current prompt says `y disconnect   any other key cancels`, but both
+  lowercase `y` and uppercase `Y` confirm. Ctrl+C quits settings. All other
+  keys cancel the disconnect and return to browsing.
 - **Setup.** Keep the cursor separate from the checkboxes. Show the target,
   installation status, checked count and access granted, including MCP
   write access when applicable. Space toggles. Enter installs the selection.

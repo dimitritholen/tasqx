@@ -5434,6 +5434,11 @@ analytics below the queue or into a separate view when space is tight.
 This is design direction. The default theme, printed tables and D260's
 deferred dashboard actions stay unchanged.
 
+Keep the existing confirmation keys. For sync disconnect (D233), both
+lowercase `y` and uppercase `Y` confirm. Show both because the current
+prompt wrongly implies that `Y` cancels. Esc cancels and Ctrl+C quits
+settings. For note removal (D241), only plain lowercase `y` confirms.
+
 **Why.** A wider dashboard can leave less room for the task when it adds a
 second column. Showing fewer neighbours during detail is worth keeping the
 title, deadline and next action together.
