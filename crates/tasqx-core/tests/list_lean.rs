@@ -9,9 +9,12 @@
 
 mod common;
 
-use common::{add_with, call, engine, ok};
+use common::{add_with, call, engine, ok, pin_clock};
 use serde_json::{json, Value};
 use tasqx_core::Engine;
+
+/// The instant every test in this binary runs at (`TASQX_NOW`).
+const PINNED_NOW: &str = "2026-12-19T12:00:00Z";
 
 fn sql(e: &Engine, statement: &str) {
     e.conn().execute_batch(statement).expect(statement);
@@ -21,6 +24,10 @@ fn sql(e: &Engine, statement: &str) {
 /// the window is a small part of the matches, and with ties on urgency so the
 /// `short_id` tiebreak decides places.
 fn fixture() -> Engine {
+    // Both reads of a comparison see one instant, so nothing computed from
+    // the clock (an active task's `tracked`, urgency's age term) can differ
+    // between them. Every test here starts with this fixture.
+    pin_clock(PINNED_NOW);
     let e = engine();
     for name in ["alpha", "beta", "old"] {
         ok(&e, "project.create", json!({ "name": name }));
