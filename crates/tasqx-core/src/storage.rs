@@ -3611,6 +3611,92 @@ mod tests {
         }
     }
 
+    /// The task columns the desktop release smoke test strips to fake a
+    /// store from an older tasqx (`release.test.tsx`, `LATER_TASK_COLUMNS`).
+    const LATER_TASK_COLUMNS: &[&str] = &[
+        "remind",
+        "budget_tokens",
+        "delivered_annotation_id",
+        "tracked_adjustment_seconds",
+        "spawned_from",
+        "claimed_by",
+        "claim_expires",
+    ];
+
+    /// #12: the older store the desktop release smoke test builds: a fresh
+    /// store with tasks in it, the later task columns dropped with the
+    /// indexes and claim triggers that name them, and the stamp a file
+    /// from before it carries, 0. Open adds the columns back, stamps it,
+    /// and the task SELECT every read path runs works again. Left at this
+    /// build's stamp instead, the same file skips `migrate` and that
+    /// SELECT fails on `remind`: a fake older store has to reset
+    /// `user_version` as well as the columns.
+    #[test]
+    fn a_store_from_before_the_later_task_columns_is_migrated() {
+        let fresh = open_in_memory().unwrap();
+        let want = schema_objects(&fresh);
+        let path = scratch_path("older-columns");
+        {
+            let conn = open(&path).unwrap();
+            conn.execute_batch(
+                "INSERT INTO tasks (id, short_id, title, status, created, modified) \
+                 VALUES ('a', 1, 'Alpha', 'pending', 't', 't'), \
+                        ('b', 2, 'Beta', 'pending', 't', 't');",
+            )
+            .unwrap();
+            let indexes: Vec<String> = conn
+                .prepare(
+                    "SELECT name FROM sqlite_master WHERE type = 'index' \
+                     AND tbl_name = 'tasks' AND sql IS NOT NULL",
+                )
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            for index in indexes {
+                let named: Vec<String> = conn
+                    .prepare(&format!("PRAGMA index_info({index})"))
+                    .unwrap()
+                    .query_map([], |r| r.get(2))
+                    .unwrap()
+                    .collect::<Result<_, _>>()
+                    .unwrap();
+                if named
+                    .iter()
+                    .any(|c| LATER_TASK_COLUMNS.contains(&c.as_str()))
+                {
+                    conn.execute_batch(&format!("DROP INDEX {index}")).unwrap();
+                }
+            }
+            conn.execute_batch(
+                "DROP TRIGGER IF EXISTS tasks_claim_ends_on_close; \
+                 DROP TRIGGER IF EXISTS tasks_claim_ends_on_closed_insert;",
+            )
+            .unwrap();
+            for column in LATER_TASK_COLUMNS {
+                conn.execute_batch(&format!("ALTER TABLE tasks DROP COLUMN {column}"))
+                    .unwrap();
+            }
+            conn.pragma_update(None, "user_version", 0).unwrap();
+        }
+
+        let conn = open(&path).unwrap();
+
+        assert_eq!(user_version(&conn), SCHEMA_VERSION);
+        assert_eq!(schema_objects(&conn), want);
+        let titles: Vec<String> = conn
+            .prepare(&format!("SELECT {TASK_COLS} FROM tasks ORDER BY short_id"))
+            .unwrap()
+            .query_map([], |r| r.get(2))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(titles, ["Alpha", "Beta"]);
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
     /// #12: a store stamped by a NEWER build is not migrated backwards and
     /// keeps its stamp: this build's `migrate` knows less than the file.
     #[test]
