@@ -16,9 +16,7 @@ pub(crate) fn run_init(
     if let Some(d) = desc {
         params["description"] = Value::String(d);
     }
-    let result = be.call("project.create", &params)?;
-    let text = render::project_created(ctx, &result);
-    Ok((result, text))
+    run_call(be, ctx, "project.create", &params, render::project_created)
 }
 
 /// Say that the project name may have been CUT, when it may have been.
@@ -170,6 +168,34 @@ pub(crate) fn read_back(be: &mut Backend, result: &Value) -> Option<Value> {
         .get("short_id")
         .and_then(Value::as_i64)
         .and_then(|sid| be.call("task.get", &json!({ "ref": sid })).ok())
+}
+
+fn read_back_or_self(be: &mut Backend, result: &Value) -> Value {
+    read_back(be, result).unwrap_or_else(|| result.clone())
+}
+
+pub(crate) fn echo_write(
+    be: &mut Backend,
+    method: &str,
+    params: &Value,
+    render: impl FnOnce(&mut Backend, &Value, &Value, jiff::Timestamp) -> String,
+) -> CmdOutcome {
+    let result = be.call(method, params)?;
+    let task = read_back_or_self(be, &result);
+    let text = render(be, &result, &task, crate::clock::now());
+    Ok((result, text))
+}
+
+pub(crate) fn run_call(
+    be: &mut Backend,
+    ctx: &Ctx,
+    method: &str,
+    params: &Value,
+    render: fn(&Ctx, &Value) -> String,
+) -> CmdOutcome {
+    let result = be.call(method, params)?;
+    let text = render(ctx, &result);
+    Ok((result, text))
 }
 
 /// The titles of the other tasks a write moved (auto-stopped, released,
@@ -345,7 +371,7 @@ pub(crate) fn run_modify(
         }
     }
 
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
+    let task = read_back_or_self(be, &result);
     let text = render::modified(ctx, &task, &set, &parsed.tags, crate::clock::now());
     Ok((result, text))
 }
@@ -620,11 +646,10 @@ pub(crate) fn run_start(
         params["holder"] = json!(h);
     }
     apply_correlation(&mut params, correlation);
-    let result = be.call("task.start", &params)?;
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    let titles = titles_of(be, &ids_in(&result, "auto_stopped", Some("short_id")));
-    let text = render::started(ctx, &result, &task, &titles, crate::clock::now());
-    Ok((result, text))
+    echo_write(be, "task.start", &params, |be, result, task, now| {
+        let titles = titles_of(be, &ids_in(result, "auto_stopped", Some("short_id")));
+        render::started(ctx, result, task, &titles, now)
+    })
 }
 
 /// D236: `--holder` as the call's `actor` and `--force-claim` as
@@ -638,19 +663,18 @@ pub(crate) fn claim_params(params: &mut Value, holder: Option<String>, force_cla
     }
 }
 
-pub(crate) fn run_stop(
+pub(crate) fn run_claimed_ref(
     be: &mut Backend,
     ctx: &Ctx,
+    method: &str,
     r#ref: String,
     holder: Option<String>,
     force_claim: bool,
+    render: fn(&Ctx, &Value, &Value, jiff::Timestamp) -> String,
 ) -> CmdOutcome {
     let mut params = json!({ "ref": r#ref });
     claim_params(&mut params, holder, force_claim);
-    let result = be.call("task.stop", &params)?;
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    let text = render::stopped(ctx, &result, &task, crate::clock::now());
-    Ok((result, text))
+    echo_write(be, method, &params, |_, r, t, now| render(ctx, r, t, now))
 }
 
 /// D236: take, renew or take over a lease. With no `--holder` the core holds
@@ -664,26 +688,9 @@ pub(crate) fn run_claim(
 ) -> CmdOutcome {
     let mut params = json!({ "ref": r#ref, "lease": lease });
     claim_params(&mut params, holder, false);
-    let result = be.call("task.claim", &params)?;
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    let text = render::claimed(ctx, &result, &task, crate::clock::now());
-    Ok((result, text))
-}
-
-/// D236: give a claim up; only its holder can.
-pub(crate) fn run_release(
-    be: &mut Backend,
-    ctx: &Ctx,
-    r#ref: String,
-    holder: Option<String>,
-    force_claim: bool,
-) -> CmdOutcome {
-    let mut params = json!({ "ref": r#ref });
-    claim_params(&mut params, holder, force_claim);
-    let result = be.call("task.release", &params)?;
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    let text = render::claim_released(ctx, &result, &task, crate::clock::now());
-    Ok((result, text))
+    echo_write(be, "task.claim", &params, |_, r, t, now| {
+        render::claimed(ctx, r, t, now)
+    })
 }
 
 pub(crate) fn run_adjust(
@@ -694,10 +701,9 @@ pub(crate) fn run_adjust(
     reason: String,
 ) -> CmdOutcome {
     let params = json!({ "ref": r#ref, "delta": delta, "reason": reason });
-    let result = be.call("task.adjust_tracked", &params)?;
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    let text = render::adjusted(ctx, &result, &task, crate::clock::now());
-    Ok((result, text))
+    echo_write(be, "task.adjust_tracked", &params, |_, r, t, now| {
+        render::adjusted(ctx, r, t, now)
+    })
 }
 
 /// Widen a `task.done` params object with whichever self-report facts were
@@ -743,10 +749,10 @@ pub(crate) fn run_done(
     apply_correlation(&mut params, correlation);
     crate::work::codex_done_correlation(be, &mut params);
     apply_self_report(&mut params, self_report);
-    let result = be.call("task.done", &params)?;
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    let titles = titles_of(be, &ids_in(&result, "unblocked", None));
-    let text = render::done(ctx, &result, &task, &titles, crate::clock::now());
+    let (result, text) = echo_write(be, "task.done", &params, |be, result, task, now| {
+        let titles = titles_of(be, &ids_in(result, "unblocked", None));
+        render::done(ctx, result, task, &titles, now)
+    })?;
     // The hint about the write goes to stderr, after the card (D126): the
     // card is the first thing under the prompt, and core's paragraph was 190
     // cells of stdout under every completion. `--json` keeps it whole.
@@ -885,17 +891,14 @@ pub(crate) fn run_check(be: &mut Backend, ctx: &Ctx, action: &CheckAction) -> Cm
             "check removed",
         ),
     };
-    let result = be.call(method, &params)?;
-    // The echo is the card (D126) of the one criterion touched and the tally
-    // (#1124); `show` has the whole list.
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    let id = result
-        .pointer("/check/id")
-        .or_else(|| result.get("check_id"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let text = render::check_changed(ctx, word, &task, id, crate::clock::now());
-    Ok((result, text))
+    echo_write(be, method, &params, |_, result, task, now| {
+        let id = result
+            .pointer("/check/id")
+            .or_else(|| result.get("check_id"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        render::check_changed(ctx, word, task, id, now)
+    })
 }
 
 /// `tasqx git event` (D239) — a PR event, reported by whatever watched it.
@@ -913,10 +916,9 @@ pub(crate) fn run_git(be: &mut Backend, ctx: &Ctx, action: &GitAction) -> CmdOut
             params[key] = json!(v);
         }
     }
-    let result = be.call("git.event", &params)?;
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    let text = render::git_event(ctx, &result, &task, crate::clock::now());
-    Ok((result, text))
+    echo_write(be, "git.event", &params, |_, r, t, now| {
+        render::git_event(ctx, r, t, now)
+    })
 }
 
 /// `tasqx brief <ref>` (D136) — the task, what its prerequisites concluded,
@@ -950,18 +952,17 @@ pub(crate) fn run_simple_ref(
     method: &str,
     params: Value,
 ) -> CmdOutcome {
-    let result = be.call(method, &params)?;
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    let mut moved = ids_in(&result, "unblocked", None);
-    moved.extend(ids_in(&result, "blocked", None));
-    let titles = titles_of(be, &moved);
-    let verb = match method {
-        "task.cancel" => "cancelled",
-        "task.reopen" => "reopened",
-        other => other,
-    };
-    let text = render::status_changed(ctx, verb, &result, &task, &titles, crate::clock::now());
-    Ok((result, text))
+    echo_write(be, method, &params, |be, result, task, now| {
+        let mut moved = ids_in(result, "unblocked", None);
+        moved.extend(ids_in(result, "blocked", None));
+        let titles = titles_of(be, &moved);
+        let verb = match method {
+            "task.cancel" => "cancelled",
+            "task.reopen" => "reopened",
+            other => other,
+        };
+        render::status_changed(ctx, verb, result, task, &titles, now)
+    })
 }
 
 /// `tasqx accept|decline|duplicate` (D238): one `task.triage` call, echoed as
@@ -973,20 +974,19 @@ pub(crate) fn run_triage(
     mut params: Value,
 ) -> CmdOutcome {
     params["ref"] = json!(r#ref);
-    let result = be.call("task.triage", &params)?;
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    let moved = ids_in(&result, "unblocked", None);
-    let titles = titles_of(be, &moved);
-    let verb = match result["action"].as_str() {
-        Some("accept") => "accepted".to_string(),
-        Some("decline") => "declined".to_string(),
-        _ => format!(
-            "duplicate of #{}",
-            result["of"]["short_id"].as_i64().unwrap_or(0)
-        ),
-    };
-    let text = render::status_changed(ctx, &verb, &result, &task, &titles, crate::clock::now());
-    Ok((result, text))
+    echo_write(be, "task.triage", &params, |be, result, task, now| {
+        let moved = ids_in(result, "unblocked", None);
+        let titles = titles_of(be, &moved);
+        let verb = match result["action"].as_str() {
+            Some("accept") => "accepted".to_string(),
+            Some("decline") => "declined".to_string(),
+            _ => format!(
+                "duplicate of #{}",
+                result["of"]["short_id"].as_i64().unwrap_or(0)
+            ),
+        };
+        render::status_changed(ctx, &verb, result, task, &titles, now)
+    })
 }
 
 /// `tasqx triage` (D238): the proposals still in triage, oldest first, each
@@ -1010,19 +1010,16 @@ const TRIAGE_PAGE: u64 = 50;
 /// "undone" with nothing after it is exactly the answer a user cannot check
 /// against what they actually did.
 pub(crate) fn run_undo(be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
-    let result = be.call("event.revert", &json!({}))?;
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    // An undone `undep` puts a blocker back; the echo names it, so its title
-    // is read here the way every other verb reads the tasks it moved.
-    let blocker: Vec<i64> = result
-        .get("restored")
-        .and_then(|r| r.get("depends_on"))
-        .and_then(Value::as_i64)
-        .into_iter()
-        .collect();
-    let titles = titles_of(be, &blocker);
-    let text = render::undone(ctx, &result, &task, &titles, crate::clock::now());
-    Ok((result, text))
+    echo_write(be, "event.revert", &json!({}), |be, result, task, now| {
+        let blocker: Vec<i64> = result
+            .get("restored")
+            .and_then(|r| r.get("depends_on"))
+            .and_then(Value::as_i64)
+            .into_iter()
+            .collect();
+        let titles = titles_of(be, &blocker);
+        render::undone(ctx, result, task, &titles, now)
+    })
 }
 
 /// `tasqx history <ref>` (D262): `event.list` scoped to the task, which
@@ -1294,30 +1291,25 @@ pub(crate) fn run_annotate(
         }
         _ => text.join(" "),
     };
-    let (result, word) = match (edit, move_to) {
-        (_, Some((id, to))) => {
-            let result = be.call(
-                "annotation.move",
-                &json!({ "ref": r#ref, "annotation_id": id, "to": to }),
-            )?;
-            let word = format!("note moved to #{}", result["to"]["short_id"]);
-            (result, word)
-        }
+    let (method, params) = match (edit, move_to) {
+        (_, Some((id, to))) => (
+            "annotation.move",
+            json!({ "ref": r#ref, "annotation_id": id, "to": to }),
+        ),
         (Some(id), None) => (
-            be.call(
-                "annotation.update",
-                &json!({ "ref": r#ref, "annotation_id": id, "body": body }),
-            )?,
-            "note edited".to_string(),
+            "annotation.update",
+            json!({ "ref": r#ref, "annotation_id": id, "body": body }),
         ),
-        (None, None) => (
-            be.call("annotation.add", &json!({ "ref": r#ref, "body": body }))?,
-            "annotated".to_string(),
-        ),
+        (None, None) => ("annotation.add", json!({ "ref": r#ref, "body": body })),
     };
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    let out = render::annotated(ctx, &result, &task, crate::clock::now(), &word);
-    Ok((result, out))
+    echo_write(be, method, &params, |_, result, task, now| {
+        let word = match method {
+            "annotation.move" => format!("note moved to #{}", result["to"]["short_id"]),
+            "annotation.update" => "note edited".to_string(),
+            _ => "annotated".to_string(),
+        };
+        render::annotated(ctx, result, task, now, &word)
+    })
 }
 
 /// `tasqx unannotate` — scrub one annotation's text by id (D113).
@@ -1332,13 +1324,12 @@ pub(crate) fn run_unannotate(
     r#ref: String,
     annotation_id: String,
 ) -> CmdOutcome {
-    let result = be.call(
+    echo_write(
+        be,
         "annotation.remove",
         &json!({ "ref": r#ref, "annotation_id": annotation_id }),
-    )?;
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
-    let out = render::annotation_removed(ctx, &task, crate::clock::now());
-    Ok((result, out))
+        |_, _, task, now| render::annotation_removed(ctx, task, now),
+    )
 }
 
 /// `tasqx tag` / `tasqx untag`, the two spellings of one params shape.
@@ -1360,15 +1351,16 @@ pub(crate) fn run_tag(
     tags: &[String],
 ) -> CmdOutcome {
     let names = sugar::tag_arguments(tags)?;
-    let result = be.call(method, &json!({ "ref": r#ref, "tags": names }))?;
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
     let change = match method {
         "tag.add" => render::Change::Added,
         _ => render::Change::Removed,
     };
-    let now = crate::clock::now();
-    let text = render::tag_changed(ctx, &result, &task, change, &names, now);
-    Ok((result, text))
+    echo_write(
+        be,
+        method,
+        &json!({ "ref": r#ref, "tags": names }),
+        |_, r, t, now| render::tag_changed(ctx, r, t, change, &names, now),
+    )
 }
 
 pub(crate) fn run_dep(
@@ -1378,61 +1370,16 @@ pub(crate) fn run_dep(
     r#ref: String,
     depends_on: String,
 ) -> CmdOutcome {
-    let result = be.call(method, &json!({ "ref": r#ref, "depends_on": depends_on }))?;
-    let task = read_back(be, &result).unwrap_or_else(|| result.clone());
     let change = match method {
         "dependency.add" => render::Change::Added,
         _ => render::Change::Removed,
     };
-    let text = render::dep_changed(
-        ctx,
-        &result,
-        &task,
-        change,
-        &depends_on,
-        crate::clock::now(),
-    );
-    Ok((result, text))
-}
-
-/// D21: the one explicit way to move the default project. Validation (exists,
-/// not archived) lives in the core, not here — the CLI is one of three callers
-/// of `project.use` and the rule has to hold for all of them.
-pub(crate) fn run_use(be: &mut Backend, ctx: &Ctx, name: String) -> CmdOutcome {
-    let result = be.call("project.use", &json!({ "name": name }))?;
-    let text = render::default_switched(ctx, &result);
-    Ok((result, text))
-}
-
-/// D22: take a project out of rotation. Same shape as [`run_use`] — the name is
-/// a lookup the core resolves, so an unknown one is `not_found` (exit 4) from
-/// the engine and not from a second copy of the rule here.
-///
-/// The interesting half is the response, not the request: `project.archive`
-/// clears the default project when it archives the one the `default_project`
-/// key names, and `default_cleared` is how it says so. Dropping that field on
-/// the floor here would make the CLI the surface on which "where does a bare
-/// `tasqx add` land" changed with nobody told — the invisible-state failure D21
-/// and D22 exist to close, arriving through the one verb that was never wired
-/// to a terminal.
-pub(crate) fn run_archive(be: &mut Backend, ctx: &Ctx, name: String) -> CmdOutcome {
-    let result = be.call("project.archive", &json!({ "name": name }))?;
-    let text = render::project_archived(ctx, &result);
-    Ok((result, text))
-}
-
-/// D215: put an archived project back into rotation. The mirror of
-/// [`run_archive`]; the core decides unknown (exit 4) and not-archived (exit 5).
-pub(crate) fn run_unarchive(be: &mut Backend, ctx: &Ctx, name: String) -> CmdOutcome {
-    let result = be.call("project.unarchive", &json!({ "name": name }))?;
-    let text = render::project_unarchived(ctx, &result);
-    Ok((result, text))
-}
-
-pub(crate) fn run_projects(be: &mut Backend, ctx: &Ctx, all: bool) -> CmdOutcome {
-    let result = be.call("project.list", &json!({ "include_archived": all }))?;
-    let text = render::project_table(ctx, &result);
-    Ok((result, text))
+    echo_write(
+        be,
+        method,
+        &json!({ "ref": r#ref, "depends_on": depends_on }),
+        |_, r, t, now| render::dep_changed(ctx, r, t, change, &depends_on, now),
+    )
 }
 
 /// Build the `report.summary` params from the CLI's positional args plus the
@@ -1863,7 +1810,7 @@ pub(crate) fn run_note(
             }
             let result = be.call("note.promote", &params)?;
             let mut text = if let Some(task) = result.get("task") {
-                let card = read_back(be, task).unwrap_or_else(|| task.clone());
+                let card = read_back_or_self(be, task);
                 render::added(ctx, &card, crate::clock::now())
             } else {
                 format!(
