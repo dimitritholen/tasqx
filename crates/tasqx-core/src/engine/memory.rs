@@ -467,9 +467,22 @@ struct LexicalList {
     /// The first entries by bm25, to the list's cap: what takes part in
     /// the fusion.
     keys: Vec<HitKey>,
-    /// Every other entry the expression matched, past the cap: with `keys`,
-    /// what `total`, `via` and `partial` read. Empty when nothing was cut.
-    rest: HashSet<HitKey>,
+    /// The full-text rowid of each of `keys`, in the same order.
+    key_rowids: Vec<i64>,
+    /// Every other entry the expression matched, past the cap, with its
+    /// full-text rowid: with `keys`, what `total`, `via` and `partial` read.
+    /// Empty when nothing was cut.
+    rest: HashMap<HitKey, i64>,
+}
+
+impl LexicalList {
+    /// The full-text rowid `k` matched at, when this list holds it.
+    fn rowid(&self, k: &HitKey) -> Option<i64> {
+        self.rest.get(k).copied().or_else(|| {
+            let i = self.keys.iter().position(|x| x == k)?;
+            self.key_rowids.get(i).copied()
+        })
+    }
 }
 
 /// The semantic side of one search, when it compared anything.
@@ -1637,11 +1650,11 @@ impl Engine {
 
         let all_set: HashSet<&HitKey> = all_words
             .iter()
-            .flat_map(|l| l.keys.iter().chain(&l.rest))
+            .flat_map(|l| l.keys.iter().chain(l.rest.keys()))
             .collect();
         let any_set: HashSet<&HitKey> = any_word
             .iter()
-            .flat_map(|l| l.keys.iter().chain(&l.rest))
+            .flat_map(|l| l.keys.iter().chain(l.rest.keys()))
             .collect();
         let sem_set: HashSet<&HitKey> = semantic.iter().flat_map(|s| &s.keys).collect();
         // `total` counts what every word and meaning matched. An entry that
@@ -1682,17 +1695,25 @@ impl Engine {
         let partial = |k: &HitKey| !all_set.contains(k) && any_set.contains(k);
         // One MATCH pass for every lexical row on the page: the any-word
         // expression matches whatever the all-words one does, so it cuts a
-        // snippet for both kinds of hit.
-        let lexical_ids: Vec<&HitKey> = page
+        // snippet for both kinds of hit. It reads each lexical hit at its
+        // full-text rowid, from whichever list matched it: both expressions
+        // match the same table, so a row has one.
+        let lexical_rowids: Vec<i64> = page
             .iter()
             .map(|h| &h.key)
             .filter(|k| all_set.contains(k) || any_set.contains(k))
+            .filter_map(|k| {
+                [&all_words, &any_word]
+                    .into_iter()
+                    .flatten()
+                    .find_map(|l| l.rowid(k))
+            })
             .collect();
         let mut rows: HashMap<HitKey, Value> = match (&any_word, &all_words) {
-            (Some(l), _) => self.lexical_rows(&window, &l.expr, false, &lexical_ids)?,
+            (Some(l), _) => self.lexical_rows(&window, &l.expr, false, &lexical_rowids)?,
             (None, Some(l)) => {
                 let raw = matches!(f.lexical, Some(MatchMode::Raw));
-                self.lexical_rows(&window, &l.expr, raw, &lexical_ids)?
+                self.lexical_rows(&window, &l.expr, raw, &lexical_rowids)?
             }
             (None, None) => HashMap::new(),
         };
@@ -2047,29 +2068,35 @@ impl Engine {
     ) -> Result<LexicalList, ApiError> {
         // `bm25()` is aliased `score`, not `rank`: `rank` is a live column on
         // every FTS5 table and shadowing it inside a compound SELECT is asking
-        // for a quiet resolution surprise. Lower bm25 = better, so ORDER BY
-        // ASC, then `(kind, id)`: equal scores must not fall to rowid order,
+        // for a quiet resolution surprise. Lower bm25 = better, so ascending,
+        // then `(kind, id)`: equal scores must not fall to rowid order,
         // which an export and import renumbers (#838).
-        let limit = cap.map_or(String::new(), |n| format!(" LIMIT {n}"));
-        let sql = format!(
-            "{} ORDER BY score, kind, id{limit}",
-            Self::lexical_sql(
-                w,
-                "d.id AS id, 'doc' AS kind, bm25(docs_fts) AS score",
-                "a.id AS id, 'annotation' AS kind, bm25(annotations_fts) AS score",
-                ("", ""),
-            )
+        //
+        // Every match is read once, with its score, and ordered here: the
+        // first `cap` are the ranked list and the rest is everything after.
+        // An `ORDER BY ... LIMIT` and a second read for the rest joined
+        // every match twice (task #14).
+        let sql = Self::lexical_sql(
+            w,
+            "d.id AS id, 'doc' AS kind, bm25(docs_fts) AS score, docs_fts.rowid AS fts_rowid",
+            "a.id AS id, 'annotation' AS kind, bm25(annotations_fts) AS score, \
+             annotations_fts.rowid AS fts_rowid",
+            ("", ""),
         );
         let named = Self::lexical_params(w, &expr);
-        let run = |sql: &str| -> rusqlite::Result<Vec<HitKey>> {
-            let mut stmt = self.conn.prepare(sql)?;
+        let run = || -> rusqlite::Result<Vec<(f64, HitKey, i64)>> {
+            let mut stmt = self.conn.prepare(&sql)?;
             let rows = stmt.query_map(named.as_slice(), |r| {
-                Ok(HitKey::parse(&r.get::<_, String>(1)?, r.get(0)?))
+                Ok((
+                    r.get(2)?,
+                    HitKey::parse(&r.get::<_, String>(1)?, r.get(0)?),
+                    r.get(3)?,
+                ))
             })?;
             rows.collect()
         };
-        let keys = match run(&sql) {
-            Ok(keys) => keys,
+        let mut scored = match run() {
+            Ok(scored) => scored,
             // In raw mode the MATCH expression is caller input, so a query
             // SQLite refuses is the caller's error — surfaced with SQLite's
             // own message, never as ok-empty and never as `internal`. #228.5:
@@ -2077,39 +2104,43 @@ impl Engine {
             Err(e) if raw => return Err(ApiError::bad_request(raw_fts5_error(&e, &w.scope))),
             Err(e) => return Err(e.into()),
         };
-        // A list that filled its cap may have more: the rest of the match
-        // set, read without bm25 or an ORDER BY.
-        let rest: HashSet<HitKey> = if cap.is_some_and(|n| keys.len() == n) {
-            let ranked: HashSet<&HitKey> = keys.iter().collect();
-            run(&Self::lexical_sql(
-                w,
-                "d.id AS id, 'doc' AS kind",
-                "a.id AS id, 'annotation' AS kind",
-                ("", ""),
-            ))?
+        // SQLite's order for a REAL then two BINARY texts: `HitKey` orders
+        // `(kind, id)` as the words and their bytes sort.
+        scored.sort_by(|a, b| {
+            a.0.partial_cmp(&b.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.1.cmp(&b.1))
+        });
+        let rest: HashMap<HitKey, i64> = scored
+            .split_off(cap.unwrap_or(usize::MAX).min(scored.len()))
             .into_iter()
-            .filter(|k| !ranked.contains(k))
-            .collect()
-        } else {
-            HashSet::new()
-        };
+            .map(|(_, k, rowid)| (k, rowid))
+            .collect();
+        let (keys, key_rowids): (Vec<HitKey>, Vec<i64>) =
+            scored.into_iter().map(|(_, k, rowid)| (k, rowid)).unzip();
         drop(named);
-        Ok(LexicalList { expr, keys, rest })
+        Ok(LexicalList {
+            expr,
+            keys,
+            key_rowids,
+            rest,
+        })
     }
 
-    /// The whole rows of `keys`, as `expr` matches them: the snippet cut
+    /// The whole rows at `rowids`, the full-text rowids the lists read the
+    /// page's lexical hits at, as `expr` matches them: the snippet cut
     /// around what matched, `stale` read off the doc's origin (#790).
     fn lexical_rows(
         &self,
         w: &SearchWindow,
         expr: &str,
         raw: bool,
-        keys: &[&HitKey],
+        rowids: &[i64],
     ) -> Result<HashMap<HitKey, Value>, ApiError> {
-        if keys.is_empty() {
+        if rowids.is_empty() {
             return Ok(HashMap::new());
         }
-        let ids = json!(keys.iter().map(|k| k.id.as_str()).collect::<Vec<_>>()).to_string();
+        let rowids = json!(rowids).to_string();
         let sql = Self::lexical_sql(
             w,
             &format!(
@@ -2126,14 +2157,20 @@ impl Engine {
                  0.0 AS score, NULL AS standing, t.project AS project, \
                  NULL AS origin_path, NULL AS origin_mtime, NULL AS origin_size, NULL AS body, a.created AS modified"
             ),
+            // The page is cut from the match set by the rowids the lists
+            // read, before the joins: by `id`, every match was joined first
+            // (task #14). The `+` keeps the rowids out of the full-text
+            // index's own plan. A doc and a note may share a rowid; the row
+            // that was not asked for matches the expression too, and the page
+            // takes only its own keys.
             (
-                " AND d.id IN (SELECT value FROM json_each(:ids))",
-                " AND a.id IN (SELECT value FROM json_each(:ids))",
+                " AND +docs_fts.rowid IN (SELECT value FROM json_each(:rowids))",
+                " AND +annotations_fts.rowid IN (SELECT value FROM json_each(:rowids))",
             ),
         );
         let expr = expr.to_string();
         let mut named = Self::lexical_params(w, &expr);
-        named.push((":ids", &ids));
+        named.push((":rowids", &rowids));
         let run = || -> rusqlite::Result<HashMap<HitKey, Value>> {
             let mut stmt = self.conn.prepare(&sql)?;
             let rows = stmt.query_map(named.as_slice(), |r| self.hit_row(r))?;
