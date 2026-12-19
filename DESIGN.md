@@ -5416,3 +5416,16 @@ Rulings: `task.brief` takes optional `rulings: true` and `workdir`, and then ans
 **Why.** tasqx-core is not on crates.io, and its only consumer is `tasqx-cli` in the same workspace, which every change already compiles and tests. A semver gate with no published baseline protected no one, and it cost real code: a dead public enum mirrored by a private one, a superseded function kept for its tests, two re-export blocks, and a documented `@working` bug left unfixed because the fix needed a field. The other D236-era shapes that worked around it (`ClaimCtx` beside `MatchCtx`, `@claimed` outside `Pred`, `compute_attribution` beside `compute_attribution_located`) stay as they are; they are working code, not shims, and folding them is its own change.
 
 **Where:** `.github/workflows/ci.yml` (the `semver-checks` job), `crates/tasqx-core/src/filter.rs` (`Expr`, `Filter::shelve`, `eval`), `engine/task.rs` (`task_list`), `attribution.rs`, `engine.rs`, `util.rs`, `tests/tokens.rs`, `tests/undo_lifecycle.rs`, `docs/wiki/Projects.md`. The branch protection on `main` lists required checks by name; `semver-checks` was removed from it with this change.
+
+### D264 — Give the selected task the full width of the queue
+
+**Decision.** The [approved TUI design](docs/maintainers/terminal-style.md#approved-tui-design)
+extends D117 for interactive screens. Let the selected title wrap, open detail
+on the same row and show one set of keys for the focused mode. Move dashboard
+analytics below the queue or into a separate view when space is tight.
+This is design direction. The default theme, printed tables and D260's
+deferred dashboard actions stay unchanged.
+
+**Why.** A wider dashboard can leave less room for the task when it adds a
+second column. Showing fewer neighbours during detail is worth keeping the
+title, deadline and next action together.

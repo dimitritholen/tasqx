@@ -2,9 +2,10 @@
 
 How a tasqx screen is laid out, and why. `DESIGN.md` §12 **D117** is the ruling
 that settled these; this file is the working reference you read before touching
-a screen, so the next one does not re-invent a look.
+a screen, so the next one does not re-invent a look. For interactive screens
+also read the [approved TUI design](#approved-tui-design) (D264).
 
-Every rule below came out of judging a rendered screen as an *image* at 80, 100
+The original rules came out of judging a rendered screen as an *image* at 80, 100
 and 140 columns. None of them were visible to a fully green test suite, and two
 of them — the gauge's resolution and its inverted ranking — could not have been
 found any other way. §14 is the loop that makes that cheap.
@@ -438,6 +439,172 @@ over the same searches are fine: they print snippets, not the number. The
 manifest's header lists every exclusion with its reason.
 
 ---
+
+## Approved TUI design
+
+Which task am I on? What matters about it? What will the next key do?
+Give the selected item the space to answer. Keep its neighbours short enough
+to scan.
+
+**Current behavior at `ba23fbba`.** The dashboard can split the terminal between
+tasks and analytics. Enter opens an overlay there and a separate card in
+`pick`. In a render of 14 fictional tasks, resizing the dashboard from
+80×24 to 120×36 shortened the selected title from
+`Keep the last ferry time…` to `Keep the …` and cut `today 17:00` to `today 17`.
+The split left room for both tags but hid what had to be ready by five.
+
+**Target.** Give the queue the full width and put analytics below it. The
+examples below show the approved redesign. The [Contract](#contract) still
+describes the existing renderer. Printed tables keep their gauge and rail,
+and `nord` remains the default theme.
+
+### Reserve space for the selected task
+
+At 80×24, these are rows 3–9 of the dashboard. The blank line above them
+separates the quiet project and count line from the queue.
+
+```text
+  1  TASKS                                  by urgency    ·    auto-refresh on
+    #38   Correct Sunday departures at East Pier                     ! overdue
+    #51   Recheck transfer times at North Quay
+  > #42   Keep the last ferry timetable available offline when     today 17:00
+          the harbor connection drops
+          H  ·  13.5  ·  2h estimate  ·  +mobile +offline
+    #37   Add a route key to the pocket map
+```
+
+- Measure terminal cells. Leave two cells at each edge. Reserve two more
+  for the `>` marker and a space. Size the ID column to the widest visible
+  ID. With two-digit IDs, titles start in column 11. Align continuations.
+  Keep wide glyphs and combining sequences intact when fitting text.
+- Reserve the right edge for a whole deadline, timer or state. Ellipsize
+  other titles to one line. Wrap the selection and put its priority, urgency
+  figure, estimate and tags on one quieter line underneath. Drop optional
+  fields as units before cutting into the deadline. Skip the repeated gauges.
+- Use a blank line between groups. Reserve the last row for keys and the
+  row above for a range, result or error. Avoid panel borders.
+
+| Terminal | Ferry title | Dashboard below the queue |
+|---|---|---|
+| 56×16 | Three lines, then compact context with `2h` | Show `1–8 of 14` and panel keys. Open Projects or metrics in the same space. |
+| 80×24 | Two lines, then context with `2h estimate` | Keep one project summary and a hint for panels 3–6. |
+| 120×36 | One line, then context | Show Projects, then Burndown, Pulse, Effort and Tokens side by side below it. |
+
+Use these sizes for review. Keep the existing minimums and panel numbers.
+The narrow view costs a panel switch. In Projects, show open and late
+counts, estimate and the project's highest-urgency tasks. On a named
+project, `p` opens the scoped picker and Enter exits to print its tasks.
+
+### Keep the task in sight
+
+Follow the task ID through sorting, refresh, filtering and the round trip
+from dashboard to `pick`. Keep it selected while it remains in scope. If it
+disappears, make the new selection or empty state visible before accepting
+an action. Never apply a pending action to the new occupant of a row.
+
+In `pick`, type `/ferry`, then Enter to keep the matches. Enter again to
+read. At 80×24 the filtered task stays on row 5 while its annotation opens
+underneath it.
+
+```text
+  / ferry    ·    filter applied
+    #53   Check ferry fares against the ticket office
+  > #42   Keep the last ferry timetable available offline when     today 17:00
+          the harbor connection drops
+          H  ·  13.5  ·  2h estimate  ·  +mobile +offline
+
+          Pending  /  harbor  /  due 17:00 UTC
+          Latest annotation    10:00 UTC
+          Test in airplane mode after the 16:40 sailing. Keep the last update
+          time visible.
+```
+
+Trade a few visible neighbours for detail. Keep the title in place and
+scroll the body. Near the bottom move only enough to show the detail.
+Esc restores the previous viewport, filter and row. Never draw the same
+task a second time behind a card.
+
+### Let the focused mode own the keys
+
+Show one short strip of available actions, with emphasis on the keys.
+Leave three spaces between hints, as in `j/k move   Enter read   p pick   ? keys`.
+Replace it when focus changes. Drop whole hints as space tightens and
+keep the way back. Dashboard `?` takes the whole screen for help.
+Closing help must consume the key, even if it is also a command.
+
+- **Search.** In `/ ferry▏`, typing edits the query. The highlighted row
+  is the candidate. Enter or Esc keeps the filter and removes the caret.
+  Esc in the list clears it. For zero matches keep the query visible,
+  offer Backspace to edit and Ctrl+U to clear while typing, and hide start.
+- **Read or launch.** Dashboard `s` sorts. In `pick`, Enter reads and `s`
+  starts from either list or detail. In the `work` chooser say
+  `CHOOSE A TASK TO LAUNCH` and `Enter launch` before the keystroke.
+- **Time.** Keep `* 12m` with the running task as `>` moves. Use elapsed
+  time for this run, separate from accumulated time. When the running task
+  is selected, move its deadline below the title, as in
+  `Running 12m  ·  due 17:00  ·  2h`.
+- **Watch.** Show a read-only queue with deadlines and a visible range
+  when rows fall below the fold. Omit the cursor and editing commands.
+
+### Show the consequence beside the choice
+
+- **Notes.** Preview just the selected note. Preserve wording, spaces and
+  line breaks in the reader. Keep archive and promotion distinct from
+  removal. After `x`, leave the note visible above the question.
+
+  ```text
+          Remove note #6 for good?
+          This cannot be undone.
+  ```
+
+  Replace the strip with `y remove permanently   n keep`. Only plain `y`
+  confirms. On `n` or Esc show `Kept note #6.` in place and restore the keys.
+- **Memory.** Preview only the focused document. In the reader preserve
+  headings and ordered steps. Put source and ID after the text.
+- **Settings.** Separate key, value and source even for a long panel list.
+  Mark the saved theme with `current` and give only the preview candidate
+  the cursor. Enter saves and Esc cancels.
+- **Sync.** Replace setting help with the connector's purpose, then the
+  required fields and focused field's help. Mask secrets. Explain before
+  disconnecting that local sync state and any saved passphrase are cleared
+  and remote data stays untouched. Show `y disconnect   Any other key cancels`.
+- **Setup.** Keep the cursor separate from the checkboxes. Show the target,
+  installation status, checked count and access granted, including MCP
+  write access when applicable. Space toggles. Enter installs the selection.
+
+### Dark slate and mint
+
+Use these truecolor pairs by role. Keep the selected title and all its
+continuations on one mint band. Use the same dark foreground for state
+words on that band. Reserve warning colors for individual signals elsewhere.
+
+| Role | Foreground | Background |
+|---|---|---|
+| Titles and body | `#ebeff0` | `#101b22` |
+| Context, unselected IDs, range | `#a7bac5` | `#101b22` |
+| Section labels, active query, running time, help keys | `#80e3ce` | `#101b22` |
+| Overdue, warnings and irreversible questions | `#ffb49a` | `#101b22` |
+| Blocked | `#f4cf82` | `#101b22` |
+| Selected title, ID and marker, bold | `#0c2424` | `#9ce7d4` |
+| Selected task context | `#c1e8e3` | `#1a353d` |
+| Key strip descriptions | `#d8e2e7` | `#1d2c37` |
+| Key strip keys, bold | `#80e3ce` | `#1d2c37` |
+
+At 256 or 16 colors, map through the terminal's color depth and check
+each pair together. If the two colors collapse, use the terminal defaults
+with emphasis. In monochrome keep `>`, `* 12m`, `! overdue`, `blocked` and
+`[x]`. Under `NO_COLOR` drop color and dimming. Bold or underline can help
+where supported. With ASCII alone, use simple separators and a visible
+text cursor. The layout must still work without styling.
+
+### Review a change
+
+- Render the same long task at all three sizes. Can you read the deadline
+  and the full selected title? Check the last column and bottom row.
+- Open and close detail after filtering and near the bottom. Check the ID,
+  row and filter, then move away from a running task in monochrome.
+- Try a failed search and cancel a removal. Can you recover with the keys
+  shown? Is there a single key strip and at most one selection marker?
 
 ## Contract
 
