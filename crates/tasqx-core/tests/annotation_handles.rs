@@ -4,16 +4,11 @@
 //! id; they now also take a unique prefix of at least eight characters or the
 //! note's 1-based position on the task, and a note can change task.
 
+mod common;
+
+use common::{engine, ok as call};
 use serde_json::{json, Value};
 use tasqx_core::{dispatch, Engine};
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Value {
-    dispatch(e, method, &params).unwrap_or_else(|err| panic!("{method}: {err:?}"))
-}
 
 fn note(e: &Engine, r: i64, body: &str) -> String {
     call(e, "annotation.add", json!({ "ref": r, "body": body }))["annotation"]["id"]

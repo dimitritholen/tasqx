@@ -2181,58 +2181,6 @@ mod tests {
         assert_eq!(statement_count(32), empty);
     }
 
-    /// Manual fixture, deliberately ignored in CI: it gives maintainers a
-    /// repeatable before/after measurement without turning noisy wall-clock
-    /// timing into a correctness gate.
-    #[test]
-    #[ignore = "manual 1k/10k task snapshot benchmark"]
-    fn benchmark_task_snapshot_bulk_readers() {
-        use std::time::Instant;
-
-        for task_count in [1_000usize, 10_000] {
-            let e = Engine::open_in_memory().unwrap();
-            let ids: Vec<String> = (1..=task_count)
-                .map(|n| format!("019f7eb6-0000-7000-8000-{n:012x}"))
-                .collect();
-            let tasks: Vec<Value> = ids
-                .iter()
-                .enumerate()
-                .map(|(index, id)| {
-                    let depends_on = if index > 0 && index % 2 == 1 {
-                        vec![ids[index - 1].clone()]
-                    } else {
-                        Vec::new()
-                    };
-                    json!({
-                        "id": id,
-                        "short_id": index + 1,
-                        "title": format!("benchmark task {index}"),
-                        "tags": ["shared", format!("bucket-{}", index % 10)],
-                        "depends_on": depends_on,
-                    })
-                })
-                .collect();
-            e.store_import(&json!({ "tasks": tasks })).unwrap();
-
-            let started = Instant::now();
-            let listed = e.task_list(&json!({})).unwrap();
-            let list_elapsed = started.elapsed();
-            let started = Instant::now();
-            let report = e.report_summary(&json!({})).unwrap();
-            let report_elapsed = started.elapsed();
-            let started = Instant::now();
-            let exported = e.store_export(&json!({})).unwrap();
-            let export_elapsed = started.elapsed();
-
-            assert_eq!(listed["count"], task_count);
-            assert_eq!(report["groups"][0]["count"], task_count);
-            assert_eq!(exported["tasks"].as_array().unwrap().len(), task_count);
-            eprintln!(
-                "{task_count} tasks: list={list_elapsed:?}, report={report_elapsed:?}, export={export_elapsed:?}"
-            );
-        }
-    }
-
     /// `depends_on_ids` (the export reader) must agree with `is_blocked` /
     /// `depends_on_short_ids` (the display readers, which INNER JOIN `tasks`).
     /// A dangling edge contributes zero rows there, so it was invisible to the

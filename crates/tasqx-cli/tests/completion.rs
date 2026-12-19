@@ -29,6 +29,9 @@
 //! because on this feature a guard nobody has seen redden has twice turned out
 //! to be guarding nothing.
 
+mod common;
+
+use common::bin_isolated as bin;
 use std::process::Command;
 
 /// The variable that activates the callback path.
@@ -68,21 +71,6 @@ const BUDGET: &str = "TASQX_COMPLETE_BUDGET_MS";
 /// Long enough that a cold open on a loaded runner cannot lose the race.
 const GENEROUS: &str = "10000";
 
-/// The binary, one-shot and in-process.
-///
-/// `--no-daemon` for the same reason `tests/help.rs` gives: `open_backend`
-/// prefers a reachable daemon and the remote path never reads `TASQX_DB`, so on
-/// a developer machine running `tasqx daemon` an unguarded fixture would talk to
-/// the real store. It is not needed on the `$TASQX_COMPLETE` path — that path
-/// never reaches `open_backend` at all — but the no-`$TASQX_COMPLETE` tests
-/// here run real
-/// commands, and one helper for both keeps the difference from mattering.
-fn bin() -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-    c.arg("--no-daemon");
-    c
-}
-
 /// Every shell `clap_complete` 4.6.7 has a built-in `EnvCompleter` for
 /// (`env/mod.rs`: `Shells::builtins()`), spelled the way it spells them.
 ///
@@ -100,7 +88,7 @@ const SHELLS: [&str; 5] = ["bash", "elvish", "fish", "powershell", "zsh"];
 #[test]
 fn every_supported_shell_emits_a_registration_naming_the_binary() {
     for shell in SHELLS {
-        let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+        let out = Command::new(common::tasqx_exe())
             .env(VAR, shell)
             .env(BUDGET, GENEROUS)
             .output()
@@ -140,15 +128,13 @@ fn every_supported_shell_emits_a_registration_naming_the_binary() {
 }
 
 /// A temp store path unique to this process and call site.
+fn bin_on(db: &std::path::Path) -> Command {
+    common::bin(db.parent().expect("fixture dir"), db)
+}
+
 fn temp_db(label: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "tasqx-completion-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("create the fixture dir");
-    dir.join("tasks.db")
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    common::scratch(&format!("completion-{label}-{n}")).join("tasks.db")
 }
 
 static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -175,11 +161,10 @@ static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0)
 fn an_unrecognised_shell_name_lets_the_command_run() {
     let db = temp_db("unrecognised");
 
-    let added = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    let added = bin_on(&db)
         .env(VAR, "nushell")
         .env(BUDGET, GENEROUS)
-        .env("TASQX_DB", &db)
-        .args(["--no-daemon", "add", "--", "a real task"])
+        .args(["add", "--", "a real task"])
         .output()
         .expect("run add with an unsupported TASQX_COMPLETE");
 
@@ -190,9 +175,8 @@ fn an_unrecognised_shell_name_lets_the_command_run() {
         String::from_utf8_lossy(&added.stderr)
     );
 
-    let listed = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_DB", &db)
-        .args(["--no-daemon", "list"])
+    let listed = bin_on(&db)
+        .arg("list")
         .output()
         .expect("list the store back");
     let text = String::from_utf8_lossy(&listed.stdout);
@@ -214,21 +198,16 @@ fn an_unrecognised_shell_name_lets_the_command_run() {
 #[test]
 fn an_unrecognised_shell_name_does_not_suppress_a_read_either() {
     let db = temp_db("unrecognised-read");
-    let seed = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_DB", &db)
-        .args(["--no-daemon", "add", "seeded task"])
+    let seed = bin_on(&db)
+        .args(["add", "seeded task"])
         .output()
         .expect("seed the store");
     assert!(seed.status.success());
 
-    for args in [
-        &["--no-daemon", "list"][..],
-        &["--no-daemon", "list", "--", "@working"][..],
-    ] {
-        let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    for args in [&["list"][..], &["list", "--", "@working"][..]] {
+        let out = bin_on(&db)
             .env(VAR, "nushell")
             .env(BUDGET, GENEROUS)
-            .env("TASQX_DB", &db)
             .args(args)
             .output()
             .expect("run a read with an unsupported TASQX_COMPLETE");
@@ -254,7 +233,7 @@ fn an_unrecognised_shell_name_does_not_suppress_a_read_either() {
 #[test]
 fn every_recognised_shell_is_still_served_as_a_callback() {
     for shell in SHELLS {
-        let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+        let out = Command::new(common::tasqx_exe())
             .env(VAR, shell)
             .env(BUDGET, GENEROUS)
             .env("_CLAP_COMPLETE_INDEX", "1")
@@ -301,10 +280,9 @@ fn every_recognised_shell_is_still_served_as_a_callback() {
 fn the_generic_variable_is_not_ours() {
     let db = temp_db("generic-var");
 
-    let added = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    let added = bin_on(&db)
         .env("COMPLETE", "bash")
-        .env("TASQX_DB", &db)
-        .args(["--no-daemon", "add", "--", "a real task"])
+        .args(["add", "--", "a real task"])
         .output()
         .expect("run add with clap's default COMPLETE set");
     assert!(
@@ -314,9 +292,8 @@ fn the_generic_variable_is_not_ours() {
         String::from_utf8_lossy(&added.stderr)
     );
 
-    let listed = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_DB", &db)
-        .args(["--no-daemon", "list"])
+    let listed = bin_on(&db)
+        .arg("list")
         .output()
         .expect("list the store back");
     let text = String::from_utf8_lossy(&listed.stdout);
@@ -350,11 +327,10 @@ fn the_generic_variable_is_not_ours() {
 fn a_recognised_shell_name_with_a_separator_still_drops_the_command() {
     let db = temp_db("residual-hazard");
 
-    let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    let out = bin_on(&db)
         .env(VAR, "bash")
         .env(BUDGET, GENEROUS)
-        .env("TASQX_DB", &db)
-        .args(["--no-daemon", "add", "--", "a real task"])
+        .args(["add", "--", "a real task"])
         .output()
         .expect("run add with a recognised shell in the completion variable");
 
@@ -367,9 +343,8 @@ fn a_recognised_shell_name_with_a_separator_still_drops_the_command() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    let listed = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_DB", &db)
-        .args(["--no-daemon", "list"])
+    let listed = bin_on(&db)
+        .arg("list")
         .output()
         .expect("list the store back");
     assert!(
@@ -387,7 +362,7 @@ fn a_recognised_shell_name_with_a_separator_still_drops_the_command() {
 /// arm and exit 0 on a real command, which is the fixed bug one layer down.
 #[test]
 fn a_shell_path_is_recognised_the_way_clap_recognises_it() {
-    let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    let out = Command::new(common::tasqx_exe())
         .env(VAR, "/usr/bin/bash")
         .env(BUDGET, GENEROUS)
         .env("_CLAP_COMPLETE_INDEX", "1")
@@ -412,7 +387,7 @@ fn a_shell_path_is_recognised_the_way_clap_recognises_it() {
 /// 0, clap completes the PROGRAM NAME and every candidate assertion below would
 /// pass or fail for the wrong reason.
 fn complete_bash(cursor: usize, words: &[&str]) -> std::process::Output {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
+    let mut c = Command::new(common::tasqx_exe());
     c.env(VAR, "bash")
         .env(BUDGET, GENEROUS)
         .env("_CLAP_COMPLETE_INDEX", cursor.to_string())
@@ -642,7 +617,7 @@ fn a_path_arg_completes_real_filenames() {
     std::fs::create_dir_all(&dir).expect("create the fixture dir");
     std::fs::write(dir.join("report-target.html"), b"").expect("write a file to find");
 
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
+    let mut c = Command::new(common::tasqx_exe());
     let out = c
         .env(VAR, "bash")
         .env(BUDGET, GENEROUS)
@@ -677,9 +652,8 @@ fn a_path_arg_completes_real_filenames() {
 fn seeded(label: &str) -> (std::path::PathBuf, String) {
     let db = temp_db(label);
     for title in [SEEDED_TITLE, "a second seeded task"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-            .env("TASQX_DB", &db)
-            .args(["--no-daemon", "add", title])
+        let out = bin_on(&db)
+            .args(["add", title])
             .output()
             .expect("seed the store");
         assert!(out.status.success(), "seeding {title:?} failed");
@@ -714,7 +688,7 @@ const SEEDED_TITLE: &str = "seeded task with a findable title";
 fn a_seeded_store_completes_its_task_ids_with_their_titles() {
     let (db, socket) = seeded("task-ids");
 
-    let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    let out = Command::new(common::tasqx_exe())
         .env(VAR, "zsh")
         .env(BUDGET, GENEROUS)
         .env("TASQX_DB", &db)
@@ -770,9 +744,7 @@ fn a_seeded_store_completes_its_task_ids_with_their_titles() {
 fn seeded_values(label: &str) -> (std::path::PathBuf, String) {
     let db = temp_db(label);
     let run = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-            .env("TASQX_DB", &db)
-            .arg("--no-daemon")
+        let out = bin_on(&db)
             .args(args)
             .output()
             .unwrap_or_else(|e| panic!("seed with {args:?}: {e}"));
@@ -825,7 +797,7 @@ fn complete_bash_in(
     cursor: usize,
     words: &[&str],
 ) -> Vec<String> {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
+    let mut c = Command::new(common::tasqx_exe());
     let out = c
         .env(VAR, "bash")
         .env(BUDGET, GENEROUS)
@@ -875,7 +847,7 @@ fn a_tag_past_the_candidate_cap_is_still_offered_for_its_own_prefix() {
     // One task carrying a vocabulary larger than the cap. The filler sorts
     // first, so anything that caps before filtering loses both probes.
     let filler: Vec<String> = (0..250).map(|i| format!("a{i:03}")).collect();
-    let mut args: Vec<&str> = vec!["--no-daemon", "add", "a task with many tags"];
+    let mut args: Vec<&str> = vec!["add", "a task with many tags"];
     for tag in &filler {
         args.push("--tag");
         args.push(tag);
@@ -884,8 +856,7 @@ fn a_tag_past_the_candidate_cap_is_still_offered_for_its_own_prefix() {
         args.push("--tag");
         args.push(probe);
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_DB", &db)
+    let out = bin_on(&db)
         .args(&args)
         .output()
         .expect("seed a task with more tags than the cap");
@@ -1052,9 +1023,8 @@ fn the_capture_sugar_dispatcher_answers_by_prefix() {
 fn a_project_name_a_shell_would_split_is_never_offered() {
     let (db, socket) = seeded_values("unquotable");
 
-    let listed = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_DB", &db)
-        .args(["--no-daemon", "projects"])
+    let listed = bin_on(&db)
+        .arg("projects")
         .output()
         .expect("list the projects back");
     assert!(
@@ -1102,9 +1072,8 @@ fn every_offered_candidate_produces_the_command_it_promises() {
     let (db, socket) = seeded_values("round-trip");
 
     let add = |sugar: &str| -> serde_json::Value {
-        let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-            .env("TASQX_DB", &db)
-            .args(["--no-daemon", "--json", "add", "a round trip"])
+        let out = bin_on(&db)
+            .args(["--json", "add", "a round trip"])
             // SPLIT, deliberately, and this is the whole fidelity of the test.
             // A shell inserts a candidate verbatim and then word-splits the line,
             // so an unquoted candidate reaches argv as one element per run of
@@ -1123,9 +1092,8 @@ fn every_offered_candidate_produces_the_command_it_promises() {
         let added: serde_json::Value =
             serde_json::from_slice(&out.stdout).expect("add prints one JSON object");
         let id = added["short_id"].to_string();
-        let shown = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-            .env("TASQX_DB", &db)
-            .args(["--no-daemon", "--json", "show", &id])
+        let shown = bin_on(&db)
+            .args(["--json", "show", &id])
             .output()
             .expect("read the task back");
         serde_json::from_slice(&shown.stdout).expect("show prints one JSON object")
@@ -1166,9 +1134,8 @@ fn every_offered_candidate_produces_the_command_it_promises() {
 
     // And the flag surface, where the candidate is the whole value.
     for candidate in complete_bash_in(&db, &socket, 4, &["tasqx", "add", "x", "--project", ""]) {
-        let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-            .env("TASQX_DB", &db)
-            .args(["--no-daemon", "--json", "add", "flagged", "--project"])
+        let out = bin_on(&db)
+            .args(["--json", "add", "flagged", "--project"])
             // Split for the same reason as above: this is what the shell hands
             // clap when the candidate is inserted unquoted.
             .args(candidate.split_whitespace())
@@ -1198,7 +1165,7 @@ fn every_offered_candidate_produces_the_command_it_promises() {
 fn the_escape_hatch_turns_off_values_and_leaves_the_structure() {
     let (db, socket) = seeded("no-lookup");
 
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
+    let mut c = Command::new(common::tasqx_exe());
     let out = c
         .env(VAR, "bash")
         .env(BUDGET, GENEROUS)
@@ -1217,7 +1184,7 @@ fn the_escape_hatch_turns_off_values_and_leaves_the_structure() {
         candidates(&out)
     );
 
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
+    let mut c = Command::new(common::tasqx_exe());
     let structural = c
         .env(VAR, "bash")
         .env(BUDGET, GENEROUS)
@@ -1273,7 +1240,7 @@ fn the_lookup_budget_is_honoured_and_its_absence_is_what_prints_nothing() {
     let (db, socket) = seeded_values("budget");
     let words = ["tasqx", "add", "x", "--project", ""];
 
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
+    let mut c = Command::new(common::tasqx_exe());
     let starved = c
         .env(VAR, "bash")
         .env(BUDGET, "0")
@@ -1373,7 +1340,7 @@ fn a_callback_against_an_absent_store_creates_nothing() {
         }
         let socket = format!("tasqx-completion-absent-{}", std::process::id());
 
-        let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
+        let mut c = Command::new(common::tasqx_exe());
         let out = c
             .env(VAR, "bash")
             .env(BUDGET, GENEROUS)
@@ -1544,7 +1511,7 @@ fn a_callback_against_a_live_store_leaves_it_byte_identical_and_unmigrated() {
     );
     let _ = std::fs::remove_dir_all(&pristine_dir);
 
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
+    let mut c = Command::new(common::tasqx_exe());
     let out = c
         .env(VAR, "bash")
         .env(BUDGET, GENEROUS)
@@ -1636,9 +1603,7 @@ fn a_callback_against_a_live_store_leaves_it_byte_identical_and_unmigrated() {
 fn seeded_filter(label: &str) -> (std::path::PathBuf, String) {
     let db = temp_db(label);
     let run = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-            .env("TASQX_DB", &db)
-            .arg("--no-daemon")
+        let out = bin_on(&db)
             .args(args)
             .output()
             .unwrap_or_else(|e| panic!("seed with {args:?}: {e}"));
@@ -1735,7 +1700,7 @@ fn the_at_shapes_are_quoted_for_the_one_shell_that_eats_them() {
     // unequal to everything and would have made this test unwritable rather than
     // wrong — but only after looking like a quoting failure.
     let complete_in = |shell: &str, words: &[&str], cursor: usize| -> Vec<String> {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tasqx"));
+        let mut cmd = Command::new(common::tasqx_exe());
         cmd.env(VAR, shell)
             .env(BUDGET, GENEROUS)
             .env("TASQX_DB", &db)
@@ -1856,9 +1821,8 @@ fn a_tag_exclusion_clap_would_read_as_a_flag_is_never_offered() {
 
     // What the withheld candidate would have done, stated as a measurement
     // rather than as a claim in a comment.
-    let ran = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_DB", &db)
-        .args(["--no-daemon", "list", SHORT_FLAG_TAG_EXCLUSION])
+    let ran = bin_on(&db)
+        .args(["list", SHORT_FLAG_TAG_EXCLUSION])
         .output()
         .expect("run the candidate that must not be offered");
     let stdout = String::from_utf8_lossy(&ran.stdout);
@@ -2003,9 +1967,8 @@ fn a_filter_candidate_the_parser_reads_differently_is_never_offered() {
 
     // Precondition: the traps really are in the store, so an empty menu cannot
     // masquerade as the withholding under test.
-    let listed = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_DB", &db)
-        .args(["--no-daemon", "--json", "list"])
+    let listed = bin_on(&db)
+        .args(["--json", "list"])
         .output()
         .expect("list the store back");
     let text = String::from_utf8_lossy(&listed.stdout);
@@ -2066,9 +2029,8 @@ fn every_offered_filter_candidate_parses_as_a_filter() {
     let (db, socket) = seeded_filter("filter-parses");
 
     let listed = |filter: &str| -> std::process::Output {
-        Command::new(env!("CARGO_BIN_EXE_tasqx"))
-            .env("TASQX_DB", &db)
-            .args(["--no-daemon", "--json", "list"])
+        bin_on(&db)
+            .args(["--json", "list"])
             // SPLIT, deliberately: this is what a shell hands clap when the
             // candidate is inserted unquoted, and passing it whole would repair
             // the very failure `deliverable_as_one_word` exists to prevent.
@@ -2186,9 +2148,8 @@ fn an_archived_project_is_offered_to_a_filter_and_withheld_from_a_write() {
          above is true of an empty menu. got {got:?}"
     );
 
-    let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_DB", &db)
-        .args(["--no-daemon", "list", "project:oldstuff"])
+    let out = bin_on(&db)
+        .args(["list", "project:oldstuff"])
         .output()
         .expect("filter on the archived project");
     assert!(out.status.success(), "the filter must be accepted");
@@ -2261,9 +2222,8 @@ fn a_report_group_by_is_offered_where_it_is_legal() {
          `candidates::report_words` documents that it does not, and that \
          paragraph is now wrong. got {second:?}"
     );
-    let refused = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_DB", &db)
-        .args(["--no-daemon", "report", "project", "priority"])
+    let refused = bin_on(&db)
+        .args(["report", "project", "priority"])
         .output()
         .expect("run report with an axis in the filter tail");
     assert!(

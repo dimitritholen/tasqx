@@ -6,7 +6,11 @@
 //!    whole-surface floor for every handler that opens a mutation
 //!  * an end-to-end envelope integration test
 
+mod common;
+
 use std::collections::BTreeSet;
+
+use common::{count, engine};
 
 use rusqlite::params;
 use serde_json::{json, Value};
@@ -105,14 +109,6 @@ fn every_engine_file_on_disk_is_in_sources() {
              built on that list silently stops covering it"
         );
     }
-}
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn count(engine: &Engine, sql: &str) -> i64 {
-    engine.conn().query_row(sql, [], |r| r.get(0)).unwrap()
 }
 
 // ---- storage round-trip -----------------------------------------------------

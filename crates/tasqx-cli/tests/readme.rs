@@ -16,6 +16,8 @@
 //! `Dashboard-and-Live-View.md`. The exit-code and retired-panel guards had a
 //! wiki twin already, and that twin now scans the README too (`wiki.rs`).
 
+mod common;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -337,10 +339,7 @@ fn the_agents_page_mcp_tool_roster_matches_the_server() {
 /// `completions` dispatch before the store opens, so the path is never created;
 /// it is set so that a verb that does open one can never reach the real store.
 fn isolated_tasqx() -> std::process::Command {
-    let db = std::env::temp_dir().join(format!("tasqx-readme-{}.db", std::process::id()));
-    let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_tasqx"));
-    c.env("TASQX_DB", db).arg("--no-daemon");
-    c
+    common::bin_isolated()
 }
 
 /// The wiki's Shell Completion page prints an activation line per shell, by

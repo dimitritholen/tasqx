@@ -14,10 +14,16 @@ is a bug worth reporting.
 |---|---|
 | `crates/tasqx-core` | The engine: storage, the JSON API (`dispatch::PARAMS` is the method table), the daemon and the MCP server. |
 | `crates/tasqx-cli` | The `tasqx` binary: argument parsing, rendering, the TUI screens and the in-binary docs. |
+| `crates/tasqx-remote-dir` | Remote connector binary that keeps store snapshots in a local or synced folder (network share, Dropbox, Syncthing). |
+| `crates/tasqx-remote-r2` | Remote connector binary that keeps store snapshots in a Cloudflare R2 bucket. |
+| `apps/tasqx-desktop` | The Tauri + React desktop app: its own npm project and separate Cargo workspace (`src-tauri/`), built by `.github/workflows/desktop.yml`. |
 | `docs/wiki`, `docs/guides` | User documentation. Drift guards in `crates/tasqx-cli/tests/` check both. |
 | `docs/site` | The `tasqx docs` site's own pages (overview, install, filters, …), rendered with the wiki and the guides. |
 | `docs/maintainers` | How the project itself is run: terminal house style, mutation testing, dependency policy, the Homebrew tap, building and signing the desktop app. |
+| `docs/brand` | Brand marks and wordmarks (SVG and PNG sources). |
+| `docs/img` | Screenshots and terminal recordings embedded in `README.md`. |
 | `scripts/` | Release helpers, installer smoke tests and screen-capture tools. |
+| `.claude/` | Claude Code hooks (`gate.sh`, `guard.sh`), settings and repo-local skills. |
 
 There is one JSON API, and every surface — the CLI, the MCP server, the HTML
 report — is a client of the same dispatch. If a change needs a second path to the
@@ -81,6 +87,20 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
   only signal was a `function is never used` warning.
 - **`--no-fail-fast` is mandatory.** Without it, cargo stops after the first
   failing test binary, so one break hides every other failure.
+
+The root Cargo workspace does not include `apps/tasqx-desktop` (its `src-tauri/`
+is its own workspace). When you touch the desktop app, run the checks
+`.github/workflows/desktop.yml` runs — building `tasqx-cli` first because the
+desktop integration test spawns the real daemon against a scratch store:
+
+```console
+cargo build -p tasqx-cli
+(cd apps/tasqx-desktop && npm run typecheck && npm run lint && npm test -- --run && npm run build)
+(cd apps/tasqx-desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings)
+```
+
+(`npm test` runs Vitest in watch mode by default; `-- --run` runs the suite once
+as CI does.)
 
 These checks are advisory, not blocking:
 

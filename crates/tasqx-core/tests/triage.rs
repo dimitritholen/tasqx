@@ -2,27 +2,14 @@
 //! {status: "triage"}`, kept out of `@working`, `next` and the urgency
 //! ranking, and left by one call, `task.triage {action: accept|decline|duplicate}`.
 
+mod common;
+
+use common::{add_with, call, engine, ok};
 use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine, ErrorCode, McpServer, Scope};
+use tasqx_core::{Engine, ErrorCode, McpServer, Scope};
 
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Result<Value, tasqx_core::ApiError> {
-    dispatch(e, method, &params)
-}
-
-fn ok(e: &Engine, method: &str, params: Value) -> Value {
-    call(e, method, params).unwrap_or_else(|err| panic!("{method}: {}", err.message))
-}
-
-fn add(e: &Engine, extra: Value) -> i64 {
-    let mut p = json!({ "title": "a proposal" });
-    p.as_object_mut()
-        .unwrap()
-        .extend(extra.as_object().unwrap().clone());
-    ok(e, "task.add", p)["short_id"].as_i64().unwrap()
+fn propose(e: &Engine, extra: Value) -> i64 {
+    add_with(e, "a proposal", extra)
 }
 
 fn status(e: &Engine, id: i64) -> Value {
@@ -41,9 +28,9 @@ fn listed(e: &Engine, filter: &str) -> Vec<i64> {
 #[test]
 fn a_triage_task_is_out_of_working_next_and_backlog_and_answers_status_triage() {
     let e = engine();
-    let planned = add(&e, json!({ "priority": "L" }));
-    let proposed = add(&e, json!({ "status": "triage", "priority": "H" }));
-    let parked = add(&e, json!({ "wait": "2999-01-01T00:00:00Z" }));
+    let planned = propose(&e, json!({ "priority": "L" }));
+    let proposed = propose(&e, json!({ "status": "triage", "priority": "H" }));
+    let parked = propose(&e, json!({ "wait": "2999-01-01T00:00:00Z" }));
 
     let got = ok(&e, "task.get", json!({ "ref": proposed }));
     assert_eq!(got["status"], "triage");
@@ -69,7 +56,7 @@ fn a_triage_task_is_out_of_working_next_and_backlog_and_answers_status_triage() 
     );
 
     // A future date does not move a proposal: triage is not read against the clock.
-    let dated = add(
+    let dated = propose(
         &e,
         json!({ "status": "triage", "wait": "2999-01-01T00:00:00Z" }),
     );
@@ -83,7 +70,7 @@ fn a_triage_task_is_out_of_working_next_and_backlog_and_answers_status_triage() 
 #[test]
 fn a_proposal_cannot_be_started_or_completed_until_accepted() {
     let e = engine();
-    let t = add(&e, json!({ "status": "triage" }));
+    let t = propose(&e, json!({ "status": "triage" }));
     for m in ["task.start", "task.done"] {
         let err = call(&e, m, json!({ "ref": t })).unwrap_err();
         assert_eq!(err.code, ErrorCode::Conflict, "{m}");
@@ -94,7 +81,7 @@ fn a_proposal_cannot_be_started_or_completed_until_accepted() {
 #[test]
 fn accept_moves_a_proposal_to_pending_and_undo_takes_it_back() {
     let e = engine();
-    let t = add(&e, json!({ "status": "triage" }));
+    let t = propose(&e, json!({ "status": "triage" }));
     let out = ok(&e, "task.triage", json!({ "ref": t, "action": "accept" }));
     assert_eq!(out["status"], "pending");
     assert_eq!(status(&e, t), "pending");
@@ -110,7 +97,7 @@ fn accept_moves_a_proposal_to_pending_and_undo_takes_it_back() {
     assert_eq!(err.code, ErrorCode::Conflict);
 
     // Accept honours a future date: the computed backlog still applies.
-    let later = add(
+    let later = propose(
         &e,
         json!({ "status": "triage", "wait": "2999-01-01T00:00:00Z" }),
     );
@@ -125,7 +112,7 @@ fn accept_moves_a_proposal_to_pending_and_undo_takes_it_back() {
 #[test]
 fn decline_cancels_with_the_reason_as_a_note_and_undo_restores_triage() {
     let e = engine();
-    let t = add(&e, json!({ "status": "triage" }));
+    let t = propose(&e, json!({ "status": "triage" }));
     ok(
         &e,
         "task.triage",
@@ -153,8 +140,8 @@ fn decline_cancels_with_the_reason_as_a_note_and_undo_restores_triage() {
 #[test]
 fn duplicate_cancels_links_the_original_and_moves_the_notes() {
     let e = engine();
-    let original = add(&e, json!({}));
-    let dup = add(&e, json!({ "status": "triage" }));
+    let original = propose(&e, json!({}));
+    let dup = propose(&e, json!({ "status": "triage" }));
     ok(
         &e,
         "annotation.add",
@@ -205,8 +192,8 @@ fn duplicate_cancels_links_the_original_and_moves_the_notes() {
 #[test]
 fn discovered_from_writes_a_derived_from_link() {
     let e = engine();
-    let parent = add(&e, json!({}));
-    let found = add(&e, json!({ "status": "triage", "discovered_from": parent }));
+    let parent = propose(&e, json!({}));
+    let found = propose(&e, json!({ "status": "triage", "discovered_from": parent }));
     let links = ok(
         &e,
         "link.list",
@@ -226,15 +213,15 @@ fn discovered_from_writes_a_derived_from_link() {
 #[test]
 fn a_proposal_is_still_an_open_blocker() {
     let e = engine();
-    let blocker = add(&e, json!({ "status": "triage" }));
-    let dependent = add(&e, json!({ "depends_on": [blocker] }));
+    let blocker = propose(&e, json!({ "status": "triage" }));
+    let dependent = propose(&e, json!({ "depends_on": [blocker] }));
     assert_eq!(listed(&e, "@blocked"), vec![dependent]);
 }
 
 #[test]
 fn export_and_import_round_trip_the_triage_status() {
     let a = engine();
-    let t = add(&a, json!({ "status": "triage" }));
+    let t = propose(&a, json!({ "status": "triage" }));
     let doc = ok(&a, "store.export", json!({}));
     assert_eq!(doc["tasks"][0]["status"], "triage");
     let b = engine();
@@ -289,11 +276,11 @@ fn the_mcp_server_files_its_adds_into_triage_when_configured() {
 #[test]
 fn reopening_a_declined_or_duplicate_proposal_puts_it_back_in_triage() {
     let e = engine();
-    let original = add(&e, json!({}));
-    let declined = add(&e, json!({ "status": "triage" }));
-    let dup = add(&e, json!({ "status": "triage" }));
-    let cancelled = add(&e, json!({ "status": "triage" }));
-    let modified = add(&e, json!({ "status": "triage" }));
+    let original = propose(&e, json!({}));
+    let declined = propose(&e, json!({ "status": "triage" }));
+    let dup = propose(&e, json!({ "status": "triage" }));
+    let cancelled = propose(&e, json!({ "status": "triage" }));
+    let modified = propose(&e, json!({ "status": "triage" }));
     ok(
         &e,
         "task.triage",
@@ -330,7 +317,7 @@ fn reopening_a_declined_or_duplicate_proposal_puts_it_back_in_triage() {
 #[test]
 fn refusals_name_the_triage_status() {
     let e = engine();
-    let t = add(&e, json!({ "status": "triage" }));
+    let t = propose(&e, json!({ "status": "triage" }));
     let err = call(&e, "task.stop", json!({ "ref": t })).unwrap_err();
     assert!(err.message.contains("triage"), "{}", err.message);
     let err = call(&e, "task.reopen", json!({ "ref": t })).unwrap_err();
@@ -340,7 +327,7 @@ fn refusals_name_the_triage_status() {
 #[test]
 fn a_proposal_is_never_overdue_nor_in_next_resume() {
     let e = engine();
-    let t = add(
+    let t = propose(
         &e,
         json!({ "status": "triage", "due": "2000-01-01T00:00:00Z" }),
     );
@@ -365,8 +352,8 @@ fn a_proposal_is_never_overdue_nor_in_next_resume() {
 #[test]
 fn graph_query_filters_on_triage() {
     let e = engine();
-    let parent = add(&e, json!({}));
-    add(&e, json!({ "status": "triage", "discovered_from": parent }));
+    let parent = propose(&e, json!({}));
+    propose(&e, json!({ "status": "triage", "discovered_from": parent }));
     let g = ok(
         &e,
         "graph.query",
@@ -385,13 +372,13 @@ fn graph_query_filters_on_triage() {
 #[test]
 fn the_inbox_is_one_read_oldest_first_with_client_origin_and_a_page() {
     let e = engine();
-    let parent = add(&e, json!({}));
-    let first = add(
+    let parent = propose(&e, json!({}));
+    let first = propose(
         &e,
         json!({ "status": "triage", "discovered_from": parent, "client": "agent 1" }),
     );
-    let second = add(&e, json!({ "status": "triage" }));
-    add(&e, json!({}));
+    let second = propose(&e, json!({ "status": "triage" }));
+    propose(&e, json!({}));
     let inbox = ok(&e, "task.triage_list", json!({ "limit": 1 }));
     assert_eq!(inbox["total"], 2, "{inbox}");
     assert_eq!(inbox["next_offset"], 1, "{inbox}");
@@ -409,8 +396,8 @@ fn the_inbox_is_one_read_oldest_first_with_client_origin_and_a_page() {
 #[test]
 fn decline_and_duplicate_respect_a_claim_and_undo_restores_it() {
     let e = engine();
-    let original = add(&e, json!({}));
-    let t = add(&e, json!({ "status": "triage" }));
+    let original = propose(&e, json!({}));
+    let t = propose(&e, json!({ "status": "triage" }));
     ok(
         &e,
         "task.claim",
@@ -447,8 +434,8 @@ fn decline_and_duplicate_respect_a_claim_and_undo_restores_it() {
 #[test]
 fn a_repeated_duplicate_is_refused_by_undo_whole() {
     let e = engine();
-    let original = add(&e, json!({}));
-    let t = add(&e, json!({ "status": "triage" }));
+    let original = propose(&e, json!({}));
+    let t = propose(&e, json!({ "status": "triage" }));
     ok(
         &e,
         "task.triage",
@@ -470,11 +457,11 @@ fn a_repeated_duplicate_is_refused_by_undo_whole() {
 #[test]
 fn duplicate_moves_the_proposals_dependents_onto_the_original() {
     let e = engine();
-    let original = add(&e, json!({}));
-    let dup = add(&e, json!({ "status": "triage" }));
-    let waiting = add(&e, json!({ "depends_on": [dup] }));
+    let original = propose(&e, json!({}));
+    let dup = propose(&e, json!({ "status": "triage" }));
+    let waiting = propose(&e, json!({ "depends_on": [dup] }));
     // `original` waits on `waiting`: re-pointing `cyclic` would close a cycle.
-    let cyclic = add(&e, json!({ "depends_on": [dup] }));
+    let cyclic = propose(&e, json!({ "depends_on": [dup] }));
     ok(
         &e,
         "dependency.add",
@@ -498,8 +485,8 @@ fn duplicate_moves_the_proposals_dependents_onto_the_original() {
 fn a_blocked_proposal_is_not_at_blocked_and_not_overdue_on_its_project() {
     let e = engine();
     ok(&e, "project.create", json!({ "name": "p" }));
-    let blocker = add(&e, json!({ "project": "p" }));
-    add(
+    let blocker = propose(&e, json!({ "project": "p" }));
+    propose(
         &e,
         json!({ "status": "triage", "depends_on": [blocker], "project": "p",
                    "due": "2000-01-01T00:00:00Z" }),
@@ -512,10 +499,10 @@ fn a_blocked_proposal_is_not_at_blocked_and_not_overdue_on_its_project() {
 #[test]
 fn a_proposal_with_a_reminder_is_not_scheduled() {
     let e = engine();
-    add(
+    propose(
         &e,
         json!({ "status": "triage", "remind": "2999-01-01T00:00:00Z" }),
     );
     let heap = tasqx_core::scheduler::ReminderScheduler::rebuild(&e).expect("rebuild");
-    assert_eq!(heap.len(), 0);
+    assert_eq!(heap.peek_at(), None);
 }

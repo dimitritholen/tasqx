@@ -1,5 +1,5 @@
-import { ApiError } from './envelope';
-import type { Transport } from './transport';
+import { ApiError } from '../api/envelope';
+import type { Transport } from '../api/transport';
 
 /**
  * A Transport driven by the test (or by a UI harness): it records what was

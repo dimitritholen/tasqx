@@ -2,6 +2,8 @@
 //! clock with no daemon running (`TASQX_NOW` moves the clock per process), and
 //! two processes claiming one task at the same moment.
 
+mod common;
+
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -14,22 +16,14 @@ struct Store {
 
 impl Store {
     fn new(tag: &str) -> Store {
-        let mut dir = std::env::temp_dir();
-        dir.push(format!("tasqx-claims-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create config dir");
-        let db = dir.join("tasks.db");
+        let (dir, db) = common::scratch_store(&format!("claims-{tag}"));
         Store { dir, db }
     }
 
     /// The binary on this store, `--no-daemon`, the clock pinned at `now`.
     fn bin(&self, now: &str) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-        c.env("TASQX_CONFIG_DIR", &self.dir)
-            .env("TASQX_DB", &self.db)
-            .env("TASQX_SOCK", self.dir.join("no-daemon.sock"))
-            .env("TASQX_NOW", now)
-            .arg("--no-daemon");
+        let mut c = common::bin(&self.dir, &self.db);
+        c.env("TASQX_NOW", now);
         c
     }
 

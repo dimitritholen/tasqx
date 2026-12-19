@@ -8,30 +8,13 @@
 //! the binary. The bounds below are therefore "at least the backdated span,
 //! and not a minute more", which no real run can straddle.
 
+mod common;
+
+use common::{add_with as add, call, engine};
 use rusqlite::params;
 use serde_json::{json, Value};
 use tasqx_core::util::duration_secs;
-use tasqx_core::{dispatch, Engine, ErrorCode};
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Result<Value, tasqx_core::ApiError> {
-    dispatch(e, method, &params)
-}
-
-fn add(e: &Engine, title: &str, extra: Value) -> i64 {
-    let mut params = json!({ "title": title });
-    if let Some(obj) = extra.as_object() {
-        for (k, v) in obj {
-            params[k] = v.clone();
-        }
-    }
-    call(e, "task.add", params).expect("task.add")["short_id"]
-        .as_i64()
-        .expect("add returns short_id")
-}
+use tasqx_core::{Engine, ErrorCode};
 
 /// Start `sid` and move its open interval `secs` into the past — the row's
 /// anchor and the `start` event's stamp together, so the column and the log

@@ -1,29 +1,26 @@
 //! `tasqx memory list --include-unscoped / --unscoped-only` (D250) through the
 //! real binary, on a scratch store with `--no-daemon`.
 
+mod common;
+
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::Value;
 
 struct Store {
     dir: PathBuf,
+    db: PathBuf,
 }
 
 impl Store {
     fn new(tag: &str) -> Store {
-        let dir = std::env::temp_dir().join(format!("tasqx-memlist-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create scratch dir");
-        Store { dir }
+        let (dir, db) = common::scratch_store(&format!("memlist-{tag}"));
+        Store { dir, db }
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_tasqx"))
-            .env("TASQX_CONFIG_DIR", &self.dir)
-            .env("TASQX_DB", self.dir.join("tasks.db"))
-            .env("TASQX_SOCK", self.dir.join("no-daemon.sock"))
-            .arg("--no-daemon")
+        common::bin(&self.dir, &self.db)
             .args(args)
             .output()
             .expect("run tasqx")

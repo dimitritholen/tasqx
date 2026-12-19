@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 readme.workspace = true
 description = "A tasqx remote connector that keeps snapshots in a Cloudflare R2 bucket."
 keywords = ["tasqx", "sync", "task-manager", "cloudflare", "r2"]

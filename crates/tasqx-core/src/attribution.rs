@@ -271,7 +271,7 @@ pub fn confidence_for(transcript_path_parsed: bool, session_correlated: bool) ->
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingAttribution {
     /// The task's store id (`tasks.id` / `events.entity_id`), the key every query
-    /// in [`pending_attributions_located`] joins on and the id the `tokens.attributed`
+    /// in [`pending_with_sessions`] joins on and the id the `tokens.attributed`
     /// marker is written against. Nothing downstream of the build reads it — the
     /// write addresses the task by [`short_id`](Self::short_id) — so it is
     /// effectively the entry's identity for tests and debugging.
@@ -294,9 +294,7 @@ pub struct PendingAttribution {
     /// why this doubles as the `tool` label stored on the measurement. `None`
     /// means the completion carried one of the *other* correlation keys but no
     /// tool label. A `done` with none of the three takes the latest `client`
-    /// of the starts whose session ids it fell back to (D247), and enters only
-    /// the daemon's crate-private `pending_with_sessions` queue, never this
-    /// public one.
+    /// of the starts whose session ids it fell back to (D247).
     pub client: Option<String>,
     /// Absolute path to the tool's session transcript, as supplied on `task.done`.
     /// Its presence picks the whole strategy: an explicit path is parsed directly
@@ -361,8 +359,8 @@ pub struct PendingAttribution {
 }
 
 /// One candidate located neighbour for a task, carried alongside its
-/// [`PendingAttribution`] by [`pending_attributions_located`] and
-/// [`compute_attribution_located`] rather than as a field on it (#815: an
+/// [`PendingAttribution`] by [`pending_with_sessions`] and
+/// [`compute_attribution_sessions`] rather than as a field on it (#815: an
 /// additive field would have been a `tasqx-core` API break outside a minor
 /// bump). Every OTHER correlated task whose window overlaps this one but
 /// which shares no known source with it (so it is not in
@@ -493,8 +491,20 @@ impl AttributionResult {
     }
 }
 
-/// Compute the attribution for one pending task. Does file I/O and MUST run with
-/// no engine lock held.
+/// One session a `done` without correlation fell back to (D247), with what
+/// measuring it alone needs: its own client, the windows of the tasks that
+/// share THIS session, and its buffered telemetry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FallbackSession {
+    pub(crate) session_id: String,
+    pub(crate) client: Option<String>,
+    pub(crate) foreign_windows: Vec<(String, String)>,
+    pub(crate) otel_samples: Vec<UsageSample>,
+    pub(crate) otel_tool: Option<String>,
+}
+
+/// Compute the attribution for one pending task from [`pending_with_sessions`].
+/// Does file I/O and MUST run with no engine lock held.
 ///
 /// Returns `Err` only for a *transient* condition — an explicit `transcript_path`
 /// that is not present yet (transcripts are written asynchronously and lag the
@@ -509,37 +519,14 @@ impl AttributionResult {
 /// file) repeats forever just as reliably as an absent one. A `window_end`
 /// that does not parse gives up at once, see `transcript_gave_up`.
 ///
-/// `neighbours` is `pa`'s [`LocatedNeighbour`] set, from
-/// [`pending_attributions_located`] — kept out of [`PendingAttribution`]
-/// itself so the struct stays additive (#815).
-pub fn compute_attribution_located(
-    pa: &PendingAttribution,
-    neighbours: &[LocatedNeighbour],
-    now: Timestamp,
-) -> Result<AttributionResult, ApiError> {
-    compute_one(pa, neighbours, true, now)
-}
-
-/// One session a `done` without correlation fell back to (D247), with what
-/// measuring it alone needs: its own client, the windows of the tasks that
-/// share THIS session, and its buffered telemetry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct FallbackSession {
-    pub(crate) session_id: String,
-    pub(crate) client: Option<String>,
-    pub(crate) foreign_windows: Vec<(String, String)>,
-    pub(crate) otel_samples: Vec<UsageSample>,
-    pub(crate) otel_tool: Option<String>,
-}
-
-/// [`compute_attribution_located`] for an entry from
-/// [`pending_with_sessions`]: `sessions` is non-empty only for a `done` that
-/// carried no correlation and fell back to the sessions on the task's starts
-/// (D247). Each session is measured on its own, with its own client's parser
-/// and contested only by the tasks sharing it, and the results are summed. A
-/// session is never located by call: a plain `tasqx done` run from some other
-/// agent's shell would locate that agent's transcript instead.
-pub(crate) fn compute_attribution_sessions(
+/// `neighbours` is `pa`'s [`LocatedNeighbour`] set from [`pending_with_sessions`].
+/// `sessions` is non-empty only for a `done` that carried no correlation and
+/// fell back to the sessions on the task's starts (D247). Each session is
+/// measured on its own, with its own client's parser and contested only by the
+/// tasks sharing it, and the results are summed. A session is never located by
+/// call: a plain `tasqx done` run from some other agent's shell would locate
+/// that agent's transcript instead.
+pub fn compute_attribution_sessions(
     pa: &PendingAttribution,
     neighbours: &[LocatedNeighbour],
     sessions: &[FallbackSession],
@@ -1052,17 +1039,6 @@ fn compute_one(
     }
 }
 
-/// Superseded by [`compute_attribution_located`]; remove at the next
-/// tasqx-core minor bump (see #815). Equivalent to calling it with no
-/// located neighbours, which is exactly what a task D188 location cannot
-/// reach gets anyway.
-pub fn compute_attribution(
-    pa: &PendingAttribution,
-    now: Timestamp,
-) -> Result<AttributionResult, ApiError> {
-    compute_attribution_located(pa, &[], now)
-}
-
 /// Whether an unusable explicit transcript — absent, or present but unreadable —
 /// has been retried long enough to give up: true once `now` is more than
 /// [`TRANSCRIPT_GIVE_UP_SECS`] past the completion instant. A `window_end` that
@@ -1300,7 +1276,7 @@ struct DoneInfo {
     /// completion — [`completed`](Self::completed) holds the scan's own `now`,
     /// standing in for "not over yet" — and exists *only* to make the task's
     /// still-running window visible to [`WindowScan::foreign_windows_for`].
-    /// [`pending_attributions_located`] skips these: there is no `done` to attribute,
+    /// [`pending_with_sessions`] skips these: there is no `done` to attribute,
     /// and a window with no known end is exactly the case D50's contest rule
     /// must see, not one it can resolve.
     open: bool,
@@ -1358,7 +1334,7 @@ fn lexical_normalize(p: &Path) -> PathBuf {
 /// The sample ids each task's attribution(s) consumed, read from every
 /// `tokens.attributed` payload (all markers, not just the latest: a reopen +
 /// re-complete can bank twice, and each banked id stays consumed forever).
-/// Shared by the live pending build ([`pending_attributions_located`], where it feeds
+/// Shared by the live pending build ([`pending_with_sessions`], where it feeds
 /// `consumed_sample_ids`) and the D50 Decision 3 recompute
 /// (`Engine::token_recompute`, which rebuilds these claims in marker order) —
 /// both must read the same record or the migration and the live tick disagree
@@ -1398,7 +1374,7 @@ pub(crate) fn consumed_sample_ids_by_task(
 
 /// Every task with a correlated `done` event, keyed by task id — the first
 /// half of the window scan, cheap enough to run per tick so
-/// [`pending_attributions_located`] can return early on an all-attributed store
+/// [`pending_with_sessions`] can return early on an all-attributed store
 /// before any path canonicalization or window assembly happens.
 fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, ApiError> {
     let conn = engine.conn();
@@ -1651,7 +1627,7 @@ fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, Ap
 /// The correlated-window map: every task with a correlated `done` event, its
 /// `[window_start, window_end]`, and which OTHER tasks share its sample
 /// source. ONE builder, shared by the live pending build
-/// ([`pending_attributions_located`]) and the D50 Decision 3 recompute
+/// ([`pending_with_sessions`]) and the D50 Decision 3 recompute
 /// (`Engine::token_recompute`), so the migration can never disagree with the
 /// live tick about what a window is or who contests it.
 pub(crate) struct WindowScan {
@@ -1666,7 +1642,7 @@ pub(crate) struct WindowScan {
 }
 
 impl WindowScan {
-    /// The full scan. [`pending_attributions_located`] runs the two halves itself so
+    /// The full scan. [`pending_with_sessions`] runs the two halves itself so
     /// it can return early on an all-attributed store; everyone else takes
     /// this one door.
     pub(crate) fn build(engine: &Engine) -> Result<Self, ApiError> {
@@ -1850,7 +1826,7 @@ impl WindowScan {
 }
 
 impl WindowScan {
-    /// The [`LocatedNeighbour`] set [`pending_attributions_located`] carries
+    /// The [`LocatedNeighbour`] set [`pending_with_sessions`] carries
     /// alongside `task_id`'s [`PendingAttribution`]: every other correlated
     /// task whose window overlaps its own and that
     /// [`foreign_windows_for`](Self::foreign_windows_for) did not already
@@ -1917,7 +1893,7 @@ pub(crate) struct RecomputedMeasurement {
 }
 
 /// Re-evaluate one banked task against its transcript as it reads today.
-/// Mirrors [`compute_attribution`]'s explicit-path branch — same parser
+/// Mirrors [`compute_attribution_sessions`]'s explicit-path branch — same parser
 /// selection, same session verification, same refusal via
 /// [`totals_in_window_refusing`] — minus the transient retry machinery: the
 /// recompute is a one-shot pass over history, so `None` (no correlated
@@ -2005,7 +1981,7 @@ pub(crate) fn recompute_measurement(
 /// (`totals_in_window_refusing`) against the SAME running claim set the rest
 /// of the recompute pass builds — except there is no explicit
 /// `transcript_path` to re-read: the only evidence is the task's own
-/// start/done call, located exactly as [`compute_attribution`]'s
+/// start/done call, located exactly as [`compute_attribution_sessions`]'s
 /// self-reported branch locates it (`locate_transcripts_by_task_call`).
 /// `Engine::token_recompute` calls this only for a task with no log-parse row
 /// of its own; a task that already has one goes through [`classify_task`]
@@ -2077,41 +2053,25 @@ pub(crate) fn locate_backfill(
     })
 }
 
-/// The durable pending queue (store-as-queue, reminder precedent): every task
-/// with a `done` event carrying correlation but no `tokens.attributed` event
-/// yet. Reads the store; call it under a short engine lock and drop the lock
-/// before parsing any transcript.
-///
-/// Catch-up after daemon downtime is free: because the queue is derived from the
-/// store on every call, a task completed by a one-shot CLI while no daemon ran is
-/// picked up on the next tick exactly like a reminder missed while down.
-///
-/// Each entry's [`LocatedNeighbour`] set rides alongside its
-/// [`PendingAttribution`] rather than as a field on it, so the struct stays
-/// additive (#815) — pass it to [`compute_attribution_located`].
-pub fn pending_attributions_located(
-    engine: &Engine,
-) -> Result<Vec<(PendingAttribution, Vec<LocatedNeighbour>)>, ApiError> {
-    Ok(pending_with_sessions(engine)?
-        .into_iter()
-        .filter(|(_, _, sessions)| sessions.is_empty())
-        .map(|(pa, neighbours, _)| (pa, neighbours))
-        .collect())
-}
-
 /// One [`pending_with_sessions`] entry: the pending task, its located
 /// neighbours, and its D247 fallback session ids.
-pub(crate) type PendingWithSessions = (
+pub type PendingWithSessions = (
     PendingAttribution,
     Vec<LocatedNeighbour>,
     Vec<FallbackSession>,
 );
 
-/// [`pending_attributions_located`] plus each entry's D247 fallback session
-/// ids, the set [`compute_attribution_sessions`] takes. The public builders
-/// leave those entries out, so a caller of them sees exactly the queue it saw
-/// before D247 and can never measure one without its sessions.
-pub(crate) fn pending_with_sessions(engine: &Engine) -> Result<Vec<PendingWithSessions>, ApiError> {
+/// The durable pending queue (store-as-queue, reminder precedent): every task
+/// with a `done` event carrying correlation (or D247 fallback session ids) and
+/// no `tokens.attributed` event yet. Reads the store; call it under a short
+/// engine lock and drop the lock before parsing any transcript.
+///
+/// Catch-up after daemon downtime is free: because the queue is derived from the
+/// store on every call, a task completed by a one-shot CLI while no daemon ran is
+/// picked up on the next tick exactly like a reminder missed while down.
+///
+/// Pass each entry to [`compute_attribution_sessions`].
+pub fn pending_with_sessions(engine: &Engine) -> Result<Vec<PendingWithSessions>, ApiError> {
     let correlated = correlated_done_scan(engine)?;
     if correlated.values().all(|info| info.attributed) {
         return Ok(Vec::new());
@@ -2212,12 +2172,19 @@ pub(crate) fn pending_with_sessions(engine: &Engine) -> Result<Vec<PendingWithSe
 pub(crate) mod tests {
     use super::*;
 
-    /// The pending queue without its located neighbours.
     fn pending_entries(engine: &Engine) -> Result<Vec<PendingAttribution>, ApiError> {
-        Ok(pending_attributions_located(engine)?
+        Ok(pending_with_sessions(engine)?
             .into_iter()
-            .map(|(pa, _)| pa)
+            .filter(|(_, _, sessions)| sessions.is_empty())
+            .map(|(pa, _, _)| pa)
             .collect())
+    }
+
+    fn compute_attribution(
+        pa: &PendingAttribution,
+        now: Timestamp,
+    ) -> Result<AttributionResult, ApiError> {
+        compute_attribution_sessions(pa, &[], &[], now)
     }
 
     /// Parse an RFC3339 instant for the `now` argument of `compute_attribution`.
@@ -4374,14 +4341,19 @@ pub(crate) mod tests {
         )
         .unwrap();
 
-        let pending = pending_attributions_located(&engine).unwrap();
+        let pending = pending_with_sessions(&engine).unwrap();
         assert_eq!(pending.len(), 2);
         let _guard = DISCOVERY_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let results: Vec<_> = with_isolated_roots(&dir, || {
             pending
                 .iter()
-                .map(|(pa, neighbours)| {
-                    compute_attribution_located(pa, neighbours, ts("2026-07-24T11:30:00Z"))
+                .map(|(pa, neighbours, sessions)| {
+                    compute_attribution_sessions(
+                        pa,
+                        neighbours,
+                        sessions,
+                        ts("2026-07-24T11:30:00Z"),
+                    )
                 })
                 .collect()
         });
@@ -4977,10 +4949,6 @@ pub(crate) mod tests {
         assert_eq!(sessions, ["s1"]);
         assert_eq!(pa.client.as_deref(), Some("claude"));
         assert_eq!(pa.session_id, None);
-        assert!(
-            pending_entries(&engine).unwrap().is_empty(),
-            "the public builders keep their pre-D247 queue"
-        );
 
         engine.task_reopen(&json!({ "ref": work })).unwrap();
         start(work, Some("s2"), "codex");

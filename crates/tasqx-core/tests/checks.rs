@@ -12,22 +12,11 @@
 //! store called between turns does not have. D65 settled the shape: the answer
 //! to "this changes nothing" is to make it change something, not to refuse it.
 
+mod common;
+
+use common::{add, call, engine};
 use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine, ErrorCode};
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Result<Value, tasqx_core::ApiError> {
-    dispatch(e, method, &params)
-}
-
-fn add(e: &Engine, title: &str) -> i64 {
-    call(e, "task.add", json!({ "title": title })).expect("task.add")["short_id"]
-        .as_i64()
-        .expect("short_id")
-}
+use tasqx_core::{Engine, ErrorCode};
 
 /// Add a check and return its id.
 fn check(e: &Engine, r: i64, body: &str) -> String {

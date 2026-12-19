@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 readme.workspace = true
 description = "The engine behind tasqx, the organiser for your AI: SQLite storage, domain model, and the stable JSON API dispatch layer."
 # Per-crate rather than inherited: these describe the CRATE, and the two members

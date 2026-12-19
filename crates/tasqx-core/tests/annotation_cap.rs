@@ -10,12 +10,10 @@
 //! Absent the parameter nothing is cut and no key is added, which is D63's rule
 //! one field over: `tasqx api` and the CLI keep reading the frozen v1 answer.
 
-use serde_json::{json, Value};
-use tasqx_core::Engine;
+mod common;
 
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("in-memory store")
-}
+use common::engine;
+use serde_json::{json, Value};
 
 /// The page `task.get` answered, as rows.
 fn rows(result: &Value) -> &Vec<Value> {

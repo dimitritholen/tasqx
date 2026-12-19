@@ -5417,7 +5417,15 @@ Rulings: `task.brief` takes optional `rulings: true` and `workdir`, and then ans
 
 **Where:** `.github/workflows/ci.yml` (the `semver-checks` job), `crates/tasqx-core/src/filter.rs` (`Expr`, `Filter::shelve`, `eval`), `engine/task.rs` (`task_list`), `attribution.rs`, `engine.rs`, `util.rs`, `tests/tokens.rs`, `tests/undo_lifecycle.rs`, `docs/wiki/Projects.md`. The branch protection on `main` lists required checks by name; `semver-checks` was removed from it with this change.
 
-### D264 — Give the selected task the full width of the queue
+### D264 — Integration tests share helpers through `tests/common/mod.rs` and stay separate binaries rather than merging into `tests/it/main.rs` (task #48; extends D242)
+
+**Decision.** Both `tasqx-core` and `tasqx-cli` keep one integration-test binary per `tests/<name>.rs` file and share their harness helpers through `crates/tasqx-core/tests/common/mod.rs` (`engine`, `call`, `ok`, `add`, `add_with`, `count`, `mcp_call`, `is_error`) and `crates/tasqx-cli/tests/common/mod.rs` (`bin`, `raw_bin`, `bin_isolated`, `scratch`, `scratch_store`, `tasqx_exe`, `StubDaemon`, `strip_sgr`). The integration-test binaries are not merged into a single `tests/it/main.rs` per crate.
+
+**Why.** Three reasons. (1) **Process-level isolation is load-bearing for core tests:** `remote_runner.rs` uses `harness = false` and re-executes itself as a fake connector binary; `utc_clock.rs` mutates process-wide `TZ`; and `tokens.rs` mutates process-wide `HOME`, `USERPROFILE` and `CLAUDE_CONFIG_DIR` under a file-local mutex — none of the three can safely share a process with other suites. (2) **Target stability:** `DESIGN.md` and source docs invoke individual targets by name (such as `cargo test --release -p tasqx-core --test similar -- --ignored --nocapture`), and `include_str!` paths in `engine.rs`, `conformance.rs`, `memory_eval.rs`, `multilingual_eval.rs`, `similar.rs` and `regressions.rs` resolve relative to `tests/`. (3) **Measured build trade-off:** Cargo compiles and links the separate targets in parallel, so merging into one binary per crate shaves only a small margin off a full rebuild while making single-file incremental edits multiple times slower because one large test crate must relink on every edit. To re-derive the comparison, time `cargo test -p <crate> --test '*' --no-run` after touching all `tests/*.rs` versus touching one file, and compare against a temporary `tests/bench_it/main.rs` including the mergeable modules.
+
+**Where:** `crates/tasqx-core/tests/common/mod.rs`, `crates/tasqx-cli/tests/common/mod.rs`, and the integration tests under `crates/tasqx-core/tests/` and `crates/tasqx-cli/tests/`.
+
+### D265 — Give the selected task the full width of the queue
 
 **Decision.** The [approved TUI design](docs/maintainers/terminal-style.md#approved-tui-design)
 extends D117 for interactive screens. Let the selected title wrap, open detail

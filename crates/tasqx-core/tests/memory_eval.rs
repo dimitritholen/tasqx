@@ -39,11 +39,14 @@
 //! lists after a deliberate change to lexical search, run this test with
 //! `TASQX_EVAL_BLESS=1` and review the diff of the fixture.
 
+mod common;
+
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 
+use common::{engine, ok};
 use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine};
+use tasqx_core::Engine;
 
 const CORPUS: &str = include_str!("fixtures/memory-eval.json");
 const LEXICAL: &str = include_str!("fixtures/memory-eval-lexical.json");
@@ -67,10 +70,6 @@ const FLOORS: &[(&str, f64)] = &[
 /// Meaning-side hits hybrid returned on the `unrelated` and `oov` queries that
 /// have nothing relevant, when the guard was written. More is a regression.
 const NEGATIVE_MEANING_HITS_CAP: usize = 16;
-
-fn ok(e: &Engine, method: &str, params: Value) -> Value {
-    dispatch(e, method, &params).unwrap_or_else(|err| panic!("{method} {params}: {err:?}"))
-}
 
 /// Loads the corpus; returns tasqx id -> corpus key.
 fn load(e: &Engine, corpus: &Value) -> HashMap<String, String> {
@@ -280,7 +279,7 @@ fn render(label: &str, rows: &[Row]) -> String {
 #[test]
 fn memory_search_quality_holds_on_the_labelled_corpus() {
     let corpus: Value = serde_json::from_str(CORPUS).expect("corpus parses");
-    let e = Engine::open_in_memory().expect("open in-memory store");
+    let e = engine();
     let id2key = load(&e, &corpus);
 
     let hybrid = run(&e, &corpus, &id2key, Value::Null);

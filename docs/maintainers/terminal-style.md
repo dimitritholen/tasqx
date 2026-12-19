@@ -3,7 +3,7 @@
 How a tasqx screen is laid out, and why. `DESIGN.md` §12 **D117** is the ruling
 that settled these; this file is the working reference you read before touching
 a screen, so the next one does not re-invent a look. For interactive screens
-also read the [approved TUI design](#approved-tui-design) (D264).
+also read the [approved TUI design](#approved-tui-design) (D265).
 
 The original rules came out of judging a rendered screen as an *image* at 80, 100
 and 140 columns. None of them were visible to a fully green test suite, and two

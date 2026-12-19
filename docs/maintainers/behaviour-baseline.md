@@ -4,9 +4,12 @@ A green test suite proves the tests ran, not that they watch the behaviour a
 de-bloat change touches. `scripts/docs-capture.sh` already renders the
 documentation site's screens from the real binary against a pinned demo store
 and fails on any byte difference (D149). `crates/tasqx-cli/docs-fixtures/baseline/`
-is the same mechanism pointed at the whole user-visible surface instead of the
-66 screens the guide shows, so that after a refactor the answer to "did
-anything change" is a diff, not an opinion (D187).
+is the same mechanism pointed at the whole user-visible surface instead of
+only the screens the guide shows (count rows in
+`crates/tasqx-cli/docs-fixtures/manifest.tsv` with
+`grep -cvE '^[[:space:]]*(#|$)' crates/tasqx-cli/docs-fixtures/manifest.tsv`),
+so that after a refactor the answer to "did anything change" is a diff, not an
+opinion (D187).
 
 CI checks it on every push: the `docs-fixtures` job ("captured screens still
 match the binary") runs this corpus's `--check` right after the site's own, in

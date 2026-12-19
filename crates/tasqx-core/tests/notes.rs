@@ -1,16 +1,11 @@
 //! D241: quick-capture notes — a top-level entity beside tasks and memory
 //! docs, driven through `dispatch` so the D33 params gate runs too.
 
+mod common;
+
+use common::{call, engine};
 use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine, ErrorCode};
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Result<Value, tasqx_core::ApiError> {
-    dispatch(e, method, &params)
-}
+use tasqx_core::{Engine, ErrorCode};
 
 fn add(e: &Engine, body: &str) -> Value {
     call(e, "note.add", json!({ "body": body })).expect("note.add")

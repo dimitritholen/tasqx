@@ -9,6 +9,8 @@
 //! a unique per-test socket, so a developer's real daemon on the default
 //! address is never touched.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,21 +30,15 @@ struct World {
 }
 
 fn world(tag: &str) -> World {
-    let stem = format!("tasqx-dvis-{tag}-{}", std::process::id());
-    let daemon_db = std::env::temp_dir().join(format!("{stem}-daemon.db"));
-    let env_db = std::env::temp_dir().join(format!("{stem}-env.db"));
-    let _ = std::fs::remove_file(&daemon_db);
-    let _ = std::fs::remove_file(&env_db);
+    let dir = common::scratch(&format!("dvis-{tag}"));
+    let daemon_db = dir.join("daemon.db");
+    let env_db = dir.join("env.db");
     let sock = if cfg!(windows) {
-        stem.clone()
+        format!("tasqx-dvis-{tag}-{}", std::process::id())
     } else {
-        std::env::temp_dir()
-            .join(format!("{stem}.sock"))
-            .to_string_lossy()
-            .into_owned()
+        dir.join("d.sock").to_string_lossy().into_owned()
     };
-    let config_dir = std::env::temp_dir().join(format!("{stem}-config"));
-    let _ = std::fs::remove_dir_all(&config_dir);
+    let config_dir = dir.join("config");
     std::fs::create_dir_all(&config_dir).expect("create config dir");
     World {
         daemon_db,
@@ -78,10 +74,8 @@ fn start_daemon(w: &World) -> Arc<AtomicBool> {
 /// The binary, in this world: `$TASQX_DB` names the env db (NOT the daemon's),
 /// `$TASQX_SOCK` names the world's socket, and the config dir is scratch.
 fn bin(w: &World) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-    c.env("TASQX_CONFIG_DIR", &w.config_dir)
-        .env("TASQX_DB", &w.env_db)
-        .env("TASQX_SOCK", &w.sock);
+    let mut c = common::raw_bin(&w.config_dir, &w.env_db);
+    c.env("TASQX_SOCK", &w.sock);
     c
 }
 
@@ -281,10 +275,7 @@ fn the_daemon_names_its_store_on_startup() {
 /// this test owns and deletes, never a real developer's data dir.
 #[cfg(unix)]
 fn scratch_home(tag: &str) -> PathBuf {
-    let home = std::env::temp_dir().join(format!("tasqx-dvis-{tag}-home-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&home);
-    std::fs::create_dir_all(&home).expect("create scratch HOME");
-    home
+    common::scratch(&format!("dvis-{tag}-home"))
 }
 
 /// #184: `api` never routes through a daemon (D73 keeps it an in-process
@@ -304,7 +295,7 @@ fn api_notes_a_live_daemon_it_never_routed_through() {
     let shutdown = start_daemon(&w);
     let home = scratch_home("apinote");
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    let mut child = Command::new(common::tasqx_exe())
         .env("TASQX_CONFIG_DIR", &w.config_dir)
         .env("TASQX_SOCK", &w.sock)
         .env("HOME", &home)
@@ -357,7 +348,7 @@ fn mcp_serve_notes_a_live_daemon_it_never_routed_through() {
     let shutdown = start_daemon(&w);
     let home = scratch_home("mcpnote");
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    let mut child = Command::new(common::tasqx_exe())
         .env("TASQX_CONFIG_DIR", &w.config_dir)
         .env("TASQX_SOCK", &w.sock)
         .env("HOME", &home)
@@ -414,7 +405,7 @@ fn api_says_nothing_when_the_daemons_store_is_the_local_default() {
     // scratch $HOME, rather than re-deriving `directories::ProjectDirs`'s
     // algorithm here — the two must never drift apart for this test to mean
     // anything.
-    let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    let out = Command::new(common::tasqx_exe())
         .env("TASQX_CONFIG_DIR", &config_dir)
         .env("HOME", &home)
         .env_remove("XDG_DATA_HOME")
@@ -454,7 +445,7 @@ fn api_says_nothing_when_the_daemons_store_is_the_local_default() {
     };
     let shutdown = start_daemon(&w);
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    let mut child = Command::new(common::tasqx_exe())
         .env("TASQX_CONFIG_DIR", &w.config_dir)
         .env("TASQX_SOCK", &w.sock)
         .env("HOME", &home)
@@ -608,7 +599,7 @@ fn lists(mut c: Command, title: &str) -> bool {
 
 /// The daemon's own store, read through it with no `$TASQX_DB` in the way.
 fn via_daemon(w: &World) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
+    let mut c = Command::new(common::tasqx_exe());
     c.env("TASQX_CONFIG_DIR", &w.config_dir)
         .env("TASQX_SOCK", &w.sock)
         .env_remove("TASQX_DB");
@@ -718,7 +709,7 @@ fn a_default_socket_daemon_on_another_store_is_bypassed_for_tasqx_db() {
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).expect("create scratch HOME");
     let at_home = || {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
+        let mut c = Command::new(common::tasqx_exe());
         c.env("TASQX_CONFIG_DIR", &w.config_dir)
             .env("HOME", &home)
             .env_remove("XDG_RUNTIME_DIR")
@@ -790,11 +781,9 @@ fn a_default_socket_daemon_on_another_store_is_bypassed_for_tasqx_db() {
 fn mcp_serve_says_an_ambient_socket_is_ignored() {
     use std::io::Write;
     let w = world("mcpsock");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_CONFIG_DIR", &w.config_dir)
+    let mut child = common::bin(&w.config_dir, &w.env_db)
         .env("TASQX_SOCK", &w.sock)
-        .env("TASQX_DB", &w.env_db)
-        .args(["--no-daemon", "mcp", "serve"])
+        .args(["mcp", "serve"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

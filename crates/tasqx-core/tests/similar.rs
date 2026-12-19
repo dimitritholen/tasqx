@@ -2,18 +2,17 @@
 //! look like what was just written, in `similar`, and the write succeeds
 //! whatever they find.
 
-use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine};
+mod common;
 
-fn engine() -> Engine {
-    let e = Engine::open_in_memory().expect("open in-memory store");
+use common::ok;
+use serde_json::{json, Value};
+use tasqx_core::Engine;
+
+fn seeded() -> Engine {
+    let e = common::engine();
     ok(&e, "project.create", json!({ "name": "tasqx" }));
     ok(&e, "project.create", json!({ "name": "other" }));
     e
-}
-
-fn ok(e: &Engine, method: &str, params: Value) -> Value {
-    dispatch(e, method, &params).unwrap_or_else(|err| panic!("{method} {params}: {err:?}"))
 }
 
 /// Have the D196 index store a vector for every doc, as any search does:
@@ -40,7 +39,7 @@ const AGAIN: &str = "Flaky test: watch reconnect panics after the daemon dies";
 
 #[test]
 fn task_add_names_an_open_near_duplicate_in_the_same_project() {
-    let e = engine();
+    let e = seeded();
     let first = add_task(&e, TITLE, "tasqx");
     let unrelated = add_task(&e, "Release 0.14.0 with a changelog section", "tasqx");
     assert_eq!(similar_ids(&first, "short_id"), Vec::<Value>::new());
@@ -68,7 +67,7 @@ fn task_add_names_an_open_near_duplicate_in_the_same_project() {
 
 #[test]
 fn done_and_cancelled_tasks_are_never_offered() {
-    let e = engine();
+    let e = seeded();
     let done = add_task(&e, TITLE, "tasqx");
     ok(&e, "task.done", json!({ "ref": done["short_id"] }));
     let cancelled = add_task(&e, TITLE, "tasqx");
@@ -79,7 +78,7 @@ fn done_and_cancelled_tasks_are_never_offered() {
 
 #[test]
 fn at_most_three_tasks_are_offered_best_first() {
-    let e = engine();
+    let e = seeded();
     for _ in 0..5 {
         add_task(&e, TITLE, "tasqx");
     }
@@ -103,7 +102,7 @@ const RULING_AGAIN_BODY: &str = "When landing a task branch, run gh pr merge --r
 
 #[test]
 fn memory_add_names_a_live_near_duplicate_doc() {
-    let e = engine();
+    let e = seeded();
     let first = ok(
         &e,
         "memory.add",
@@ -141,7 +140,7 @@ fn memory_add_names_a_live_near_duplicate_doc() {
 
 #[test]
 fn memory_add_compares_its_own_project_and_unscoped_docs_only() {
-    let e = engine();
+    let e = seeded();
     let unscoped = ok(
         &e,
         "memory.add",
@@ -159,103 +158,4 @@ fn memory_add_compares_its_own_project_and_unscoped_docs_only() {
         json!({ "title": RULING_AGAIN, "body": RULING_AGAIN_BODY, "project": "tasqx" }),
     );
     assert_eq!(similar_ids(&again, "id"), vec![unscoped["id"].clone()]);
-}
-
-/// D237's latency budget: `task.add`'s p95 on a store holding 5,000 open
-/// tasks in the project, each with a description of the length this
-/// project's own tasks have (the labelled pairs' descriptions, reused), stays
-/// under 50 ms. A measurement, so it is ignored by default and meant for an
-/// optimised build:
-///
-/// `cargo test --release -p tasqx-core --test similar -- --ignored --nocapture`
-#[test]
-#[ignore = "a timing; run in release, see the doc comment"]
-fn task_add_on_five_thousand_open_tasks_stays_within_its_budget() {
-    let pairs: Value =
-        serde_json::from_str(include_str!("../src/engine/similar/pairs.json")).unwrap();
-    let texts: Vec<(String, String)> = pairs["pairs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|p| p["kind"] == "task")
-        .map(|p| {
-            let old = &p["existing"];
-            (
-                old["title"].as_str().unwrap().to_string(),
-                old["description"].as_str().unwrap_or_default().to_string(),
-            )
-        })
-        .collect();
-    let dir = std::env::temp_dir().join(format!("tasqx-similar-bench-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let e = Engine::open(&dir.join("tasks.db").to_string_lossy()).unwrap();
-    ok(&e, "project.create", json!({ "name": "tasqx" }));
-    // Parked as done while the store fills, so the fill itself compares
-    // nothing, then all reopened at once.
-    let park = |id: &Value| {
-        e.conn()
-            .execute(
-                "UPDATE tasks SET status = 'done' WHERE id = ?1",
-                [id.as_str().unwrap()],
-            )
-            .unwrap();
-    };
-    for i in 0..5_000 {
-        let (title, description) = &texts[i % texts.len()];
-        let t = add_task(&e, &format!("{title} ({i})"), "tasqx");
-        if !description.is_empty() {
-            ok(
-                &e,
-                "annotation.add",
-                json!({ "ref": t["short_id"], "body": description }),
-            );
-        }
-        park(&t["id"]);
-    }
-    e.conn()
-        .execute("UPDATE tasks SET status = 'pending'", [])
-        .unwrap();
-    let db = dir.join("tasks.db").to_string_lossy().into_owned();
-    let time_add = |e: &Engine, i: usize| {
-        let t0 = std::time::Instant::now();
-        let out = add_task(e, &format!("{AGAIN} {i}"), "tasqx");
-        let d = t0.elapsed();
-        assert!(out["similar"].is_array());
-        e.conn()
-            .execute(
-                "UPDATE tasks SET status = 'done' WHERE id = ?1",
-                [out["id"].as_str().unwrap()],
-            )
-            .unwrap();
-        d
-    };
-    // Cold: a fresh engine per add, as a one-shot `tasqx add` runs.
-    let cold: Vec<std::time::Duration> = (0..20)
-        .map(|i| time_add(&Engine::open(&db).unwrap(), i))
-        .collect();
-    // Warm: one engine, as the daemon and `mcp serve` run, after its first add.
-    time_add(&e, 100);
-    let warm: Vec<std::time::Duration> = (0..40).map(|i| time_add(&e, 200 + i)).collect();
-    let p95s: Vec<std::time::Duration> = [("cold", cold), ("warm", warm)]
-        .into_iter()
-        .map(|(kind, mut took)| {
-            took.sort();
-            let p50 = took[took.len() / 2];
-            let p95 = took[took.len() * 95 / 100];
-            println!(
-                "task.add on 5,000 open tasks, {kind}: p50 {p50:?}, p95 {p95:?}, max {:?}",
-                took[took.len() - 1]
-            );
-            p95
-        })
-        .collect();
-    drop(e);
-    let _ = std::fs::remove_dir_all(&dir);
-    if !cfg!(debug_assertions) {
-        assert!(
-            p95s.iter()
-                .all(|p| *p < std::time::Duration::from_millis(50)),
-            "p95 {p95s:?}"
-        );
-    }
 }

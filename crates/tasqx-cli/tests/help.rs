@@ -1,30 +1,10 @@
-use std::process::Command;
+mod common;
+
+use common::bin_isolated as bin;
+#[cfg(unix)]
+use common::StubDaemon;
 
 use tasqx_cli::cmddoc::{RunKind, COMMAND_REF};
-
-/// The binary, kept one-shot and in-process.
-///
-/// `--no-daemon` is not optional here: `open_backend` prefers a reachable
-/// daemon, and the remote path never reads `TASQX_DB`, so on a machine running
-/// `tasqx daemon` — the recommended mode — `safe_examples_all_exit_zero` would
-/// file its `init`/`add` examples into the developer's real store and then
-/// judge that store instead of the scratch one it set up. Global flag, so it
-/// rides in front of every subcommand these tests reach.
-///
-/// `TASQX_DB` and `TASQX_CONFIG_DIR` are set too (D242): a test that reaches
-/// the store without naming one (`config edit`, `--help`) would otherwise open
-/// and migrate the developer's real platform store. A test that needs a
-/// particular path overrides both with a later `.env`.
-fn bin() -> Command {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let db = std::env::temp_dir().join(format!("tasqx-help-bin-{}-{n}", std::process::id()));
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-    c.arg("--no-daemon")
-        .env("TASQX_DB", db.join("tasks.db"))
-        .env("TASQX_CONFIG_DIR", "");
-    c
-}
 
 fn help_of(verb: &str) -> String {
     let out = bin().args([verb, "--help"]).output().expect("run --help");
@@ -94,49 +74,7 @@ fn socket_and_theme_caveats_are_documented_on_the_verbs_that_refuse_or_ignore_th
 
 /// A fresh, isolated store path (file need not pre-exist; the engine creates it).
 fn fresh_db(tag: &str) -> std::path::PathBuf {
-    let mut p = std::env::temp_dir();
-    p.push(format!("tasqx-help-{tag}-{}.db", std::process::id()));
-    let _ = std::fs::remove_file(&p);
-    p
-}
-
-/// Something listening on a socket address, which is the ENTIRE test
-/// `open_backend` applies before it routes a one-shot command over the wire
-/// (DESIGN.md §2): `try_connect` connects and returns a `Conn`, with no
-/// handshake and no probe of what is on the other end.
-///
-/// It accepts and hangs up immediately, so a command that routes here dies on
-/// `UnexpectedEof` instead of blocking a test run forever. That failure is the
-/// point: a fixture that reaches this stub at all is a fixture that would reach
-/// the developer's real daemon, and `TASQX_DB` is a local-only concept the
-/// remote path never sees.
-#[cfg(unix)]
-struct StubDaemon {
-    addr: std::path::PathBuf,
-}
-
-#[cfg(unix)]
-impl StubDaemon {
-    fn start(tag: &str) -> Self {
-        let mut addr = std::env::temp_dir();
-        addr.push(format!("tasqx-help-{tag}-{}.sock", std::process::id()));
-        // A leftover file from a killed run makes `bind` fail with EADDRINUSE
-        // even though nobody is listening.
-        let _ = std::fs::remove_file(&addr);
-        let listener =
-            std::os::unix::net::UnixListener::bind(&addr).expect("bind the stub daemon socket");
-        std::thread::spawn(move || while listener.accept().is_ok() {});
-        Self { addr }
-    }
-}
-
-#[cfg(unix)]
-impl Drop for StubDaemon {
-    /// The socket is a real file; leaving it behind would poison the next run's
-    /// `bind` on the same per-process path.
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.addr);
-    }
+    common::scratch(&format!("help-{tag}")).join("tasks.db")
 }
 
 /// `bin()` must be daemon-proof, or every test in this file is a lottery.

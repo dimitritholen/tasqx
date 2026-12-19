@@ -17,34 +17,11 @@
 //! attribution engine actually reads, and a renderer that dropped a key would
 //! otherwise be indistinguishable from a CLI that never sent it.
 
+mod common;
+
+use common::{bin, scratch_store as scratch};
 use std::io::Write;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
-
-/// A fresh, isolated config dir + store for one test. Per-tag so cargo's
-/// parallel threads cannot share a store and see each other's events.
-fn scratch(tag: &str) -> (PathBuf, PathBuf) {
-    let mut cfg = std::env::temp_dir();
-    cfg.push(format!("tasqx-corr-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&cfg);
-    std::fs::create_dir_all(&cfg).expect("create config dir");
-    let mut db = std::env::temp_dir();
-    db.push(format!("tasqx-corr-{tag}-{}.db", std::process::id()));
-    let _ = std::fs::remove_file(&db);
-    (cfg, db)
-}
-
-/// The binary, pointed at this test's own store. `--no-daemon` is not optional:
-/// `open_backend` prefers a reachable daemon and the remote path ignores
-/// `TASQX_DB`, so on a developer machine running `tasqx daemon` these tests
-/// would drive the real store while asserting against an untouched scratch file.
-fn bin(cfg: &std::path::Path, db: &std::path::Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-    c.env("TASQX_CONFIG_DIR", cfg)
-        .env("TASQX_DB", db)
-        .arg("--no-daemon");
-    c
-}
+use std::process::Stdio;
 
 /// Run one JSON envelope through `tasqx api` and return the parsed response.
 fn api(cfg: &std::path::Path, db: &std::path::Path, envelope: &str) -> serde_json::Value {

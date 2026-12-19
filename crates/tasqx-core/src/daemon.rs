@@ -1529,7 +1529,7 @@ fn attribution_loop(sh: Shared, shutdown: Arc<AtomicBool>) {
 /// feeds.
 ///
 /// This makes a large batch OBSERVABLE; it deliberately does not change
-/// WHICH completions are eligible to attribute. `pending_attributions_located`'s own
+/// WHICH completions are eligible to attribute. `pending_with_sessions`'s own
 /// header states that catch-up after daemon downtime is unbounded by design
 /// ("a task completed by a one-shot CLI while no daemon ran is picked up on
 /// the next tick exactly like a reminder missed while down") — bounding

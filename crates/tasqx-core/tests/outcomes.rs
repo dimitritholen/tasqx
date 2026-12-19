@@ -6,29 +6,11 @@
 //! the store already held before D137, which is the ruling's own claim: no
 //! metric below is allowed to need a write that did not already exist.
 
+mod common;
+
+use common::{add_with as add, call, engine};
 use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine, ErrorCode};
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Result<Value, tasqx_core::ApiError> {
-    dispatch(e, method, &params)
-}
-
-/// Add a task and return its `short_id`.
-fn add(e: &Engine, title: &str, extra: Value) -> i64 {
-    let mut params = json!({ "title": title });
-    if let Some(obj) = extra.as_object() {
-        for (k, v) in obj {
-            params[k] = v.clone();
-        }
-    }
-    call(e, "task.add", params).expect("task.add")["short_id"]
-        .as_i64()
-        .expect("add returns short_id")
-}
+use tasqx_core::{Engine, ErrorCode};
 
 /// The one group of an ungrouped-by-project report, for a store whose tasks
 /// all sit in one project.
