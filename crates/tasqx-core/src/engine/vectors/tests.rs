@@ -1161,7 +1161,7 @@ fn store_import_leaves_the_index_right_in_both_modes() {
         export["merge"] = json!(merge);
         let held = into.task_get(&json!({ "ref": task })).unwrap()["modified"]
             .as_str()
-            .and_then(crate::util::parse_ts)
+            .and_then(crate::datetime::parse_ts)
             .expect("the stored task's modified");
         let later = held + jiff::SignedDuration::from_secs(1);
         export["tasks"]

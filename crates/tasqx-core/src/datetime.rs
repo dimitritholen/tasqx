@@ -1,9 +1,10 @@
-//! Natural-language date parsing (DESIGN.md §5: "forgiving by default",
-//! `jiff`-parsed dates). One pure function turns a human date expression plus an
-//! explicit reference instant into an RFC3339 timestamp, or a `bad_request`.
+//! Natural-language date parsing and shared time/duration helpers (DESIGN.md §5:
+//! "forgiving by default", `jiff`-parsed dates). One pure function turns a human
+//! date expression plus an explicit reference instant into an RFC3339 timestamp,
+//! or a `bad_request`.
 //!
 //! Determinism is a hard requirement: [`parse_when`] never reads the wall clock
-//! — the caller passes `now` (the CLI passes the real `util::now`, tests pass a
+//! — the caller passes `now` (the CLI passes the real [`now`], tests pass a
 //! fixed anchor) — and it reads **no zone** either. Everything is UTC (D132): a
 //! DATE with no time is midnight UTC (D53's "days are UTC days"), and a CLOCK
 //! TIME with no offset of its own is that clock in UTC — `due:17:00` is
@@ -385,7 +386,7 @@ pub fn parse_signed_duration(input: &str) -> Result<i64, ApiError> {
         ))
     };
     let iso = parse_duration(rest).map_err(|_| bad())?;
-    match crate::util::duration_secs(&iso) {
+    match duration_secs(&iso) {
         Some(n) if n > 0 => Ok(sign * n),
         _ => Err(bad()),
     }
@@ -433,7 +434,7 @@ pub(crate) fn duration_if_positive(input: &str) -> Result<Option<String>, ApiErr
     // Already ISO-8601: validate via the same reader every consumer uses.
     if raw.starts_with('P') || raw.starts_with('p') {
         let up = raw.to_ascii_uppercase();
-        return match crate::util::duration_secs(&up) {
+        return match duration_secs(&up) {
             Some(_) => Ok(Some(up)),
             None => Err(bad()),
         };
@@ -537,7 +538,7 @@ pub(crate) fn duration_if_positive(input: &str) -> Result<Option<String>, ApiErr
     // uses. The ISO branch above has always done this; the human branch never
     // did, so a value that formatted fine could still overflow on every later
     // read. One rule for both branches: what we store, `duration_secs` can read.
-    if crate::util::duration_secs(&out).is_none() {
+    if duration_secs(&out).is_none() {
         return Err(bad());
     }
     Ok(Some(out))
@@ -571,6 +572,16 @@ fn next_week_day(today: Date, target: Weekday) -> Date {
         .unwrap_or(today)
 }
 
+const WEEKDAY_NAMES: [&str; 7] = [
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+];
+
 /// Map a weekday name (full or 3-letter) to a `Weekday`. The one spelling
 /// table for `due:` and `every`, so the two cannot accept different words.
 pub(crate) fn weekday(s: &str) -> Option<Weekday> {
@@ -584,6 +595,153 @@ pub(crate) fn weekday(s: &str) -> Option<Weekday> {
         "sunday" | "sun" => Weekday::Sunday,
         _ => return None,
     })
+}
+
+pub(crate) fn weekday_name(w: Weekday) -> &'static str {
+    WEEKDAY_NAMES[w.to_monday_zero_offset() as usize]
+}
+
+pub(crate) fn weekday_abbr(w: Weekday) -> &'static str {
+    &weekday_name(w)[..3]
+}
+
+/// Current instant as an RFC3339 (UTC) string, e.g. `2026-07-15T11:06:10Z`.
+pub fn now() -> String {
+    crate::clock::now().to_string()
+}
+
+/// Parse an RFC3339 timestamp; returns None on anything jiff can't read.
+pub fn parse_ts(s: &str) -> Option<Timestamp> {
+    s.parse::<Timestamp>().ok()
+}
+
+/// Parse an ISO-8601 duration (`PT4H`, `P1DT2H30M`, `PT90M`) into whole
+/// seconds. Calendar units use fixed conventions (day=86400s, week=604800s,
+/// month≈30d, year≈365d) — good enough for estimate roll-ups.
+///
+/// Returns None on anything that is not a `P`-prefixed run of digit-runs, each
+/// closed by a unit letter (`Y M W D` before a `T`, `H M S` after one) — which
+/// is what rejects `1H`, `P`, `PT`, `PT1H30` and `PT1X`. Component ORDER and
+/// REPETITION are deliberately not checked: this loop only accumulates, and a
+/// `T` may appear anywhere, flipping which meaning `M` carries. So `PT1H1H`
+/// sums to 7200 rather than being refused, and `PT1M1H` reads as 3660.
+///
+/// That leniency does not stay inside this function. [`parse_duration`]
+/// uses `duration_secs` as the validator for a client-supplied ISO string and
+/// then stores that string verbatim, so a `Some` here is proof the value is
+/// READABLE by every consumer that reads it back — not proof that what landed
+/// in the column is canonical ISO-8601.
+pub fn duration_secs(iso: &str) -> Option<i64> {
+    let s = iso.trim();
+    let mut chars = s.chars();
+    if chars.next() != Some('P') {
+        return None;
+    }
+    let mut secs: i64 = 0;
+    let mut num = String::new();
+    let mut in_time = false;
+    let mut saw_any = false;
+    for c in chars {
+        match c {
+            'T' => in_time = true,
+            '0'..='9' => num.push(c),
+            _ => {
+                let n: i64 = num.parse().ok()?;
+                num.clear();
+                saw_any = true;
+                let part = match c {
+                    'Y' => n.checked_mul(365 * 86_400)?,
+                    'W' => n.checked_mul(604_800)?,
+                    'D' => n.checked_mul(86_400)?,
+                    'H' if in_time => n.checked_mul(3_600)?,
+                    'M' if in_time => n.checked_mul(60)?,
+                    'M' => n.checked_mul(30 * 86_400)?,
+                    'S' if in_time => n,
+                    _ => return None,
+                };
+                secs = secs.checked_add(part)?;
+            }
+        }
+    }
+    if !num.is_empty() || !saw_any {
+        return None;
+    }
+    Some(secs)
+}
+
+/// True when `s` parses to a timestamp strictly after `now`.
+///
+/// `now` is a parameter, not `Timestamp::now()`, because its first reader —
+/// [`crate::types::effective_status`] — is a time-driven state transition and
+/// has to be testable on both sides of its boundary without sleeping. A
+/// second reader, `Engine::backlog_escape_hint`, asks the same question for a
+/// diagnostic rather than a transition and does not need that rigor, but
+/// takes `now` as a parameter anyway rather than retyping the check against a
+/// fresh clock read.
+pub fn is_future_at(s: Option<&str>, now: Timestamp) -> bool {
+    match s.and_then(parse_ts) {
+        Some(t) => t > now,
+        None => false,
+    }
+}
+
+/// Seconds elapsed from an RFC3339 instant to `later` (`later - earlier`),
+/// clamped at zero. Returns 0 if `earlier` is missing or unparseable.
+pub fn seconds_between(earlier: Option<&str>, later: Timestamp) -> i64 {
+    let Some(a) = earlier.and_then(parse_ts) else {
+        return 0;
+    };
+    let secs = later.as_second() - a.as_second();
+    secs.max(0)
+}
+
+/// Format a whole number of seconds as an ISO-8601 duration (`PT1H52M`, `PT0S`).
+pub fn iso_duration(seconds: i64) -> String {
+    if seconds <= 0 {
+        return "PT0S".to_string();
+    }
+    let h = seconds / 3600;
+    let m = (seconds % 3600) / 60;
+    let s = seconds % 60;
+    let mut out = String::from("PT");
+    if h > 0 {
+        out.push_str(&format!("{h}H"));
+    }
+    if m > 0 {
+        out.push_str(&format!("{m}M"));
+    }
+    if s > 0 || (h == 0 && m == 0) {
+        out.push_str(&format!("{s}S"));
+    }
+    out
+}
+
+/// A whole number of seconds as a person says it: `10m 29s`, `1h 52m`, `2h`,
+/// `0s`. For a duration inside a message a human reads; stored values and the
+/// JSON API keep [`iso_duration`] (#1124).
+pub(crate) fn human_duration(seconds: i64) -> String {
+    let s = seconds.max(0);
+    let parts: Vec<String> = [(s / 3600, "h"), (s % 3600 / 60, "m"), (s % 60, "s")]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, u)| format!("{n}{u}"))
+        .collect();
+    if parts.is_empty() {
+        "0s".to_string()
+    } else {
+        parts.join(" ")
+    }
+}
+
+/// [`iso_duration`] with a sign: `-PT2H25M` below zero, the unsigned
+/// spelling otherwise. For a correction (`tracked_adjustment`, D166), which
+/// can go either way; a total is never negative and keeps [`iso_duration`].
+pub fn signed_iso_duration(seconds: i64) -> String {
+    if seconds < 0 {
+        format!("-{}", iso_duration(seconds.saturating_neg()))
+    } else {
+        iso_duration(seconds)
+    }
 }
 
 /// `Sep`, `Jan` — the month as a `DUE` cell or a chart axis abbreviates it.
@@ -775,7 +933,7 @@ mod tests {
         ] {
             let iso = parse_duration(input).unwrap();
             assert_eq!(
-                crate::util::duration_secs(&iso),
+                duration_secs(&iso),
                 Some(want),
                 "{input} → {iso} must read back"
             );
@@ -1062,7 +1220,7 @@ mod tests {
         for ok in ["4h", "90m", "1h30m", "2d", "1w", "PT4H", "P1DT2H30M", "52w"] {
             let iso = parse_duration(ok).expect("{ok:?} must parse");
             assert!(
-                crate::util::duration_secs(&iso).is_some(),
+                duration_secs(&iso).is_some(),
                 "{ok:?} -> {iso:?} must read back"
             );
         }
@@ -1125,5 +1283,67 @@ mod tests {
         assert_eq!(p("tues"), "2026-07-21T00:00:00Z");
         assert_eq!(p("thur"), "2026-07-16T00:00:00Z");
         assert_eq!(p("thurs"), "2026-07-16T00:00:00Z");
+    }
+
+    #[test]
+    fn weekday_name_and_abbr_cover_all_seven_days() {
+        for (wd, full, short) in [
+            (Weekday::Monday, "monday", "mon"),
+            (Weekday::Tuesday, "tuesday", "tue"),
+            (Weekday::Wednesday, "wednesday", "wed"),
+            (Weekday::Thursday, "thursday", "thu"),
+            (Weekday::Friday, "friday", "fri"),
+            (Weekday::Saturday, "saturday", "sat"),
+            (Weekday::Sunday, "sunday", "sun"),
+        ] {
+            assert_eq!(weekday_name(wd), full);
+            assert_eq!(weekday_abbr(wd), short);
+            assert_eq!(weekday(full), Some(wd));
+            assert_eq!(weekday(short), Some(wd));
+        }
+    }
+
+    #[test]
+    fn human_duration_drops_empty_units() {
+        for (secs, want) in [
+            (0, "0s"),
+            (-5, "0s"),
+            (629, "10m 29s"),
+            (6720, "1h 52m"),
+            (7200, "2h"),
+            (3601, "1h 1s"),
+        ] {
+            assert_eq!(human_duration(secs), want);
+        }
+    }
+
+    /// `duration_secs` promises `Option` — it must USE it on overflow rather
+    /// than aborting the process. A value this large is reachable: it is what
+    /// `parse_duration` used to emit for `1000000000000000000w`, and `report`
+    /// read it back on every roll-up, panicking in debug and silently wrapping
+    /// to garbage in release. The contract is total: no input aborts.
+    #[test]
+    fn an_overflowing_duration_returns_none_rather_than_panicking() {
+        for bad in [
+            "P7000000000000000000D",
+            "PT999999999999999999H",
+            "P9223372036854775807Y",
+            "P9223372036854775807W",
+            "P4000000000000000000DT9223372036854775807S",
+        ] {
+            assert_eq!(
+                duration_secs(bad),
+                None,
+                "{bad:?} must be None, not a panic"
+            );
+        }
+    }
+
+    /// The guard must not narrow the range of durations that legitimately work.
+    #[test]
+    fn ordinary_durations_still_read_back() {
+        assert_eq!(duration_secs("PT4H"), Some(14_400));
+        assert_eq!(duration_secs("P1DT2H30M"), Some(95_400));
+        assert_eq!(duration_secs("P1W"), Some(604_800));
     }
 }

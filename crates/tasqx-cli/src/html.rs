@@ -2253,13 +2253,13 @@ pub(crate) fn humanize_iso(iso: &str) -> String {
     dur_compact(secs)
 }
 
-/// The ONE duration reader — `tasqx_core::util::duration_secs`, the same one
+/// The ONE duration reader — `tasqx_core::datetime::duration_secs`, the same one
 /// `report` and urgency roll-ups use. This file used to carry its own copy,
 /// which drifted (it silently ignored years/months) and did unchecked i64
 /// multiplies, so `report --html` over a store holding a huge estimate exited
 /// 101 while the core reader was being hardened separately. One reader, one
 /// overflow rule, no second copy to forget.
-use tasqx_core::util::duration_secs;
+use tasqx_core::datetime::duration_secs;
 
 #[cfg(test)]
 pub(crate) mod guard {

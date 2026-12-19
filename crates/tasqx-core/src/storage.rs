@@ -15,9 +15,9 @@ use std::collections::HashSet;
 use jiff::Timestamp;
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 
+use crate::datetime::now;
 use crate::error::ApiError;
 use crate::types::{effective_status, Entity, Priority, Status, Task};
-use crate::util::now;
 
 /// Busy timeout for contended one-shot writers (DESIGN.md §2: ~3s).
 const BUSY_TIMEOUT_MS: u32 = 3000;
@@ -1312,7 +1312,7 @@ pub fn as_actor<T>(actor: Option<String>, f: impl FnOnce() -> T) -> T {
 /// after `ts` — the bound `event.list {from}` filters on (D59).
 ///
 /// **The `ts` column cannot do this job, and that is why this exists.** `ts` is
-/// `TEXT` with no `COLLATE`, written by [`crate::util::now`] as
+/// `TEXT` with no `COLLATE`, written by [`crate::datetime::now`] as
 /// `Timestamp::to_string()`, and jiff prints a *variable-length* fractional
 /// second — omitted entirely when it is zero. Under SQLite's BINARY collation
 /// `'.'` (0x2E) sorts below `'Z'` (0x5A), so:

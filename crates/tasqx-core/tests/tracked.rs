@@ -10,7 +10,7 @@
 
 use rusqlite::params;
 use serde_json::{json, Value};
-use tasqx_core::util::duration_secs;
+use tasqx_core::datetime::duration_secs;
 use tasqx_core::{dispatch, Engine, ErrorCode};
 
 fn engine() -> Engine {

@@ -1,7 +1,7 @@
 //! The engine's one wall-clock read, and the pin that makes a run repeatable.
 //!
 //! Every "what time is it" in `tasqx-core` comes through [`now`] — the stamps
-//! `util::now` writes, the instant urgency is scored at, the reference a
+//! `datetime::now` writes, the instant urgency is scored at, the reference a
 //! relative filter resolves against, the daemon's event and reminder clocks —
 //! and every time-ordered id through [`uuid_v7`], because a UUIDv7 is a clock
 //! read wearing an id's clothes. A guard test at the bottom of this file reads
@@ -22,7 +22,7 @@
 //!
 //! **The pin reaches the store, on purpose.** A capture that writes — `add`,
 //! `start`, `done`, `annotate`, all of which the manifest captures — stamps
-//! `created`, `completed` and `active_since` through `util::now`. Left on the
+//! `created`, `completed` and `active_since` through `datetime::now`. Left on the
 //! wall clock while the render stands on a pinned day in the past, a task added
 //! during capture is spelled "created in 15 days" and its `tracked` interval
 //! runs backwards. Half a pin is not a pin.

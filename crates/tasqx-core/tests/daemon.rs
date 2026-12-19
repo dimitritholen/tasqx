@@ -1375,7 +1375,7 @@ fn a_correlated_completion_yields_a_stored_measurement_and_a_push() {
 
     // An instant captured after creation and before completion is provably
     // inside the task's [created, completed] window.
-    let in_window = tasqx_core::util::now();
+    let in_window = tasqx_core::datetime::now();
     std::fs::write(&path, transcript(&in_window)).unwrap();
 
     let done = c

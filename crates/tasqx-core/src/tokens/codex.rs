@@ -188,7 +188,7 @@ pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
                 let Some(ts) = value
                     .get("timestamp")
                     .and_then(Value::as_str)
-                    .and_then(crate::util::parse_ts)
+                    .and_then(crate::datetime::parse_ts)
                 else {
                     // Do not advance `prev_total`: a dropped event must not make
                     // the next real one look unchanged. Its tokens instead fold
@@ -515,7 +515,7 @@ mod tests {
         let samples = samples_from_file(&path).expect("parse");
         // Canonical form trims the trailing fractional zero.
         assert_eq!(samples[0].ts, "2026-03-10T10:47:41.05Z");
-        assert!(crate::util::parse_ts(&samples[0].ts).is_some());
+        assert!(crate::datetime::parse_ts(&samples[0].ts).is_some());
     }
 
     #[test]

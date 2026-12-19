@@ -80,14 +80,14 @@ fn parse_lease(raw: &str) -> Result<i64, ApiError> {
     {
         return Err(ApiError::bad_request("a lease must be a fixed duration"));
     }
-    let secs = crate::util::duration_secs(&iso).ok_or_else(bad)?;
+    let secs = crate::datetime::duration_secs(&iso).ok_or_else(bad)?;
     if secs <= 0 {
         return Err(zero());
     }
     if secs > MAX_LEASE_SECS {
         return Err(ApiError::bad_request(format!(
             "a lease is at most {}, got {raw}: renew it instead of asking for longer",
-            crate::util::human_duration(MAX_LEASE_SECS)
+            crate::datetime::human_duration(MAX_LEASE_SECS)
         )));
     }
     Ok(secs)
@@ -1428,7 +1428,7 @@ impl Engine {
             return Err(ApiError::bad_request(format!(
                 "#{} has {} of tracked time banked, so {raw} would take it below zero",
                 task.short_id,
-                crate::util::human_duration(task.tracked_seconds)
+                crate::datetime::human_duration(task.tracked_seconds)
             )));
         }
         let adjustment = task.tracked_adjustment_seconds.saturating_add(delta);
@@ -3292,7 +3292,7 @@ impl Engine {
     /// the interesting end of a long one is the near end.
     ///
     /// **The ordering is `id` and only `id` (D142).** `created` is TEXT written
-    /// by [`crate::util::now`], whose fractional second is variable-length, and
+    /// by [`crate::datetime::now`], whose fractional second is variable-length, and
     /// under BINARY collation an older stamp can sort above a newer one — the
     /// defect [`crate::storage::event_id_floor`] documents at length for
     /// `events.ts`. Sorting on it paged a newer annotation out and an older one
@@ -5082,7 +5082,7 @@ mod tests {
     /// Stamp each `note {i}` with a hand-picked `created`, so a test can put
     /// the store in the state a fast machine reaches by itself.
     ///
-    /// `crate::util::now` prints a jiff `Timestamp`, whose fractional second is
+    /// `crate::datetime::now` prints a jiff `Timestamp`, whose fractional second is
     /// VARIABLE-LENGTH — trailing zeros trimmed, the fraction gone entirely at
     /// a whole second. The stamps below are what ten annotations a few hundred
     /// microseconds apart genuinely look like; writing them directly is the

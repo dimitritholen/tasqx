@@ -4813,7 +4813,7 @@ fn stop_reports_the_same_tracked_total_show_does() {
     let shown: serde_json::Value =
         serde_json::from_str(&ok(&["--json", "show", "1"])).expect("show --json");
     let total = shown["tracked"].as_str().expect("show must carry tracked");
-    let total_secs = tasqx_core::util::duration_secs(total).expect("show's tracked must parse");
+    let total_secs = tasqx_core::datetime::duration_secs(total).expect("show's tracked must parse");
     let exact = format!("{}h{:02}", total_secs / 3600, (total_secs % 3600) / 60);
 
     assert!(
