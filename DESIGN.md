@@ -16161,6 +16161,14 @@ A data-only step in `migrate` changes no fingerprint, so it has to bump the vers
 trace test `opening_an_up_to_date_store_runs_no_write_statement`), `crates/tasqx-core/src/error.rs`,
 `crates/tasqx-cli/src/backend.rs` (`open_engine`).
 The before-and-after timings are in task #12's annotations.
+**Amendment (task #12, the desktop release smoke test).**
+A test that fakes a store from an older tasqx resets `PRAGMA user_version` to 0 along with dropping
+the later columns, because that is what such a file carries.
+Dropping the columns from a stamped store builds a file no older tasqx could have written: open
+trusts the stamp, skips `migrate`, and every task read fails on the missing column.
+`release.test.tsx` did exactly that and failed on all three desktop jobs; the ruling stands and the
+fixture now resets the stamp and asserts the daemon restamped it.
+`a_store_from_before_the_later_task_columns_is_migrated` builds the same store in core.
 
 ### D270 — A brief records `briefed` without waiting for the write lock, and a record it could not write is kept and written by the next one that gets through (task #18; amends D227)
 

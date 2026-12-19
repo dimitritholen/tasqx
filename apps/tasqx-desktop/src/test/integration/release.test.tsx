@@ -55,6 +55,8 @@ let store: DashboardStore | null = null;
 let startupFailure = '';
 /** The task columns of the scratch store as the older tasqx left it. */
 let downgradedColumns: string[] = [];
+/** Its `PRAGMA user_version` as the older tasqx left it. */
+let downgradedVersion = -1;
 /**
  * Mounted once for the whole walk, outside Testing Library's render: its
  * automatic cleanup would unmount the app after the first test.
@@ -88,7 +90,18 @@ function downgrade(db: string): void {
   sql.exec('DROP TRIGGER IF EXISTS tasks_claim_ends_on_close');
   sql.exec('DROP TRIGGER IF EXISTS tasks_claim_ends_on_closed_insert');
   for (const column of LATER_TASK_COLUMNS) sql.exec(`ALTER TABLE tasks DROP COLUMN ${column}`);
+  // And the stamp: every store written before D269 reads 0. Left at this
+  // build's stamp, open trusts it, skips the migration and the daemon fails on
+  // the missing columns.
+  sql.exec('PRAGMA user_version = 0');
   sql.close();
+}
+
+function userVersion(db: string): number {
+  const sql = new DatabaseSync(db, { readOnly: true });
+  const row = sql.prepare('PRAGMA user_version').get() as { user_version: number };
+  sql.close();
+  return row.user_version;
 }
 
 function taskColumns(db: string): string[] {
@@ -139,6 +152,7 @@ describe('release smoke: the app against a real daemon on a disposable store', {
       daemon.cli(['memory', 'add', 'Release notes', 'What shipped.']);
       downgrade(daemon.db);
       downgradedColumns = taskColumns(daemon.db);
+      downgradedVersion = userVersion(daemon.db);
       await daemon.start();
 
       reset('#/dashboard');
@@ -169,7 +183,9 @@ describe('release smoke: the app against a real daemon on a disposable store', {
   it('opens a store written by an older tasqx: the daemon migrates it and the dashboard reads it', async () => {
     const { daemon } = ready();
     expect(downgradedColumns.filter((column) => LATER_TASK_COLUMNS.includes(column))).toEqual([]);
+    expect(downgradedVersion).toBe(0);
     expect(taskColumns(daemon.db)).toEqual(expect.arrayContaining(LATER_TASK_COLUMNS));
+    expect(userVersion(daemon.db)).toBeGreaterThan(0);
     await waitFor(() => expect(screen.getByRole('button', { name: /Open$/ })).toHaveTextContent('2'));
     expect(screen.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
   });
