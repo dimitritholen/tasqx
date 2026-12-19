@@ -13688,6 +13688,8 @@ the write is allowed there on purpose: it appends one event, touches no task row
 argument that lets `memory.search` write derived vectors under read scope.
 The write is best-effort, in its own transaction after the brief's read snapshot closes: a busy or
 read-only store drops it, the brief still answers, and the task counts as unbriefed.
+D270 amends the mechanism: the write never waits for the lock, and a refused record is kept and
+written by the next one that gets through.
 A metric that errs toward "unbriefed" is the safe direction; a brief that fails because it could not
 log itself is not.
 
@@ -16159,3 +16161,34 @@ A data-only step in `migrate` changes no fingerprint, so it has to bump the vers
 trace test `opening_an_up_to_date_store_runs_no_write_statement`), `crates/tasqx-core/src/error.rs`,
 `crates/tasqx-cli/src/backend.rs` (`open_engine`).
 The before-and-after timings are in task #12's annotations.
+
+### D270 — A brief records `briefed` without waiting for the write lock, and a record it could not write is kept and written by the next one that gets through (task #18; amends D227)
+
+**Decision.**
+`record_brief` writes D227's `briefed` event through the zero-wait guard the vector index already
+uses (`NoWait` in `engine/vectors.rs`, reached through `Engine::write_without_waiting`): the
+connection's busy timeout is zero for that one transaction and put back afterwards.
+A held write lock, a read-only store or a caller's open transaction refuses the record at once, and
+the brief answers unchanged.
+A refused record is no longer dropped with `let _ =`: the task id joins the engine's
+`unrecorded_briefs` set, and the next record that gets a lock writes every queued id whose task
+still exists and has no `briefed` event, in one transaction.
+A held lock reaches it as D269's retryable conflict; any other failure is kept queued as well, but
+fails this crate's tests, as the vector index's `absorb` does.
+D227's ruling stands: the record is best-effort, and until it lands the task counts as unbriefed.
+**Why:** the record took `BEGIN IMMEDIATE` under the normal 3 s busy timeout, so a read-scope agent
+calling `tasqx_brief_task` while another process wrote waited out the full timeout for a write
+nobody had asked for, and then lost it silently.
+The queue makes the miss recoverable in a long-lived engine (the daemon, an MCP server); a one-shot
+CLI process that exits with a record still queued loses it, which is D227's accepted outcome.
+The set is keyed by task id, so it is bounded by the store's tasks however often a read-only store
+refuses.
+To re-measure, hold `BEGIN IMMEDIATE` on a scratch store from a second connection and time
+`tasqx_brief_task` over `tasqx --no-daemon mcp serve`.
+**Where:** `crates/tasqx-core/src/engine/task.rs` (`record_brief`),
+`crates/tasqx-core/src/engine/vectors.rs` (`without_waiting`, `Engine::write_without_waiting`),
+`crates/tasqx-core/src/engine.rs` (`Engine::unrecorded_briefs`); tests
+`a_held_write_lock_neither_stalls_nor_breaks_a_brief`,
+`a_skipped_brief_record_is_written_by_the_next_one_that_gets_through`,
+`a_queued_brief_record_for_a_task_since_deleted_writes_nothing` and
+`a_read_only_store_counts_the_brief_it_could_not_record`.
