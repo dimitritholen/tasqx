@@ -217,6 +217,10 @@ fn embed_throughput() {
     eprintln!("parse {parse:?}; 1000 chunks of ~50 words in {took:?}");
 }
 
+fn cosine_quantized(query: &[f32; DIMS], stored: &[u8; BLOB_LEN]) -> f32 {
+    StoredVector::from_blob(stored).map_or(0.0, |s| s.similarity(&QueryVector::new(query)))
+}
+
 /// The f32 formula `cosine_quantized` used before the integer kernel: the
 /// dot product with the int8 values over their norm, summed in index order.
 fn cosine_quantized_f32(query: &[f32; DIMS], stored: &[u8; BLOB_LEN]) -> f32 {

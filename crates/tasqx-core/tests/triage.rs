@@ -517,5 +517,5 @@ fn a_proposal_with_a_reminder_is_not_scheduled() {
         json!({ "status": "triage", "remind": "2999-01-01T00:00:00Z" }),
     );
     let heap = tasqx_core::scheduler::ReminderScheduler::rebuild(&e).expect("rebuild");
-    assert_eq!(heap.len(), 0);
+    assert_eq!(heap.peek_at(), None);
 }
