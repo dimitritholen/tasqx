@@ -728,6 +728,8 @@ fn row(out: &mut String, label: &str, value: &str) {
     out.push_str(&format!("| {label} | {value} |\n"));
 }
 
+/// A row formatted by `fmt`, emitted only when the field holds a non-empty
+/// string. A JSON `null` and an absent key are the same thing to a reader.
 fn opt_row(
     out: &mut String,
     result: &Value,
