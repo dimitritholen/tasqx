@@ -609,6 +609,177 @@ fn with_title_warning(out: &mut Value, title: &str) {
         out["warnings"] = json!([w]);
     }
 }
+/// `task.add`'s params, each parsed and normalized before anything is
+/// written, so a bad spec fails the add cleanly (see [`Engine::task_add`]).
+struct AddParams<'p> {
+    title: String,
+    explicit_project: Option<String>,
+    priority: Option<Priority>,
+    due: Option<String>,
+    scheduled: Option<String>,
+    wait: Option<String>,
+    estimate: Option<String>,
+    tags: Vec<String>,
+    checks: Vec<String>,
+    dep_refs: &'p [Value],
+    recurrence: Option<String>,
+    remind: Option<String>,
+    budget_tokens: Option<i64>,
+    triage: bool,
+    discovered_from: Option<&'p Value>,
+    client: Option<String>,
+}
+
+/// Parse `task.add`'s params into [`AddParams`].
+fn parse_add_params(p: &Value, now_ts: jiff::Timestamp) -> Result<AddParams<'_>, ApiError> {
+    let title = req_str(p, "title")?;
+    // Gap fix A1: with no explicit project, inherit the default set by
+    // `project.create` (init). An explicit project always wins.
+    // D23: the selected project is validated below, inside the transaction.
+    // This covers explicit input and the inherited default alike.
+    // D35: `project: ""` used to read as "no project given" and INHERIT the
+    // default — the caller who named a project got a different one. D18
+    // refused the same string on `task.modify`; `add` never did.
+    let explicit_project = opt_str_nonempty(p, "project")?;
+    let priority = match opt_str_nonempty(p, "priority")? {
+        Some(s) => Some(Priority::parse(&s).ok_or_else(|| {
+            ApiError::bad_request(format!(
+                "invalid priority: {s} (expected one of: {})",
+                Priority::accepted()
+            ))
+        })?),
+        None => None,
+    };
+    let due = opt_when(p, "due", now_ts)?;
+    let scheduled = opt_when(p, "scheduled", now_ts)?;
+    let wait = opt_when(p, "wait", now_ts)?;
+    let estimate = match opt_str_nonempty(p, "estimate")? {
+        Some(s) => Some(datetime::parse_duration(&s)?),
+        None => None,
+    };
+    let tags = normalize_tags(opt_str_array(p, "tags")?)?;
+    let checks = opt_str_array(p, "checks")?;
+    if checks.iter().any(|c| c.trim().is_empty()) {
+        return Err(ApiError::bad_request("a check cannot be blank"));
+    }
+    let dep_refs = opt_array(p, "depends_on")?.map_or(&[][..], |v| v.as_slice());
+    // Recurrence rule (optional). Validate + normalize before storing so a
+    // bad rule fails the add cleanly and the stored form is canonical.
+    let recurrence = match opt_str_nonempty(p, "recurrence")? {
+        Some(s) => Some(recur::rule_to_string(&recur::parse_rule(&s)?)),
+        None => None,
+    };
+    // Reminder spec (§9). Validated + normalized here, exactly like
+    // recurrence, so a bad spec fails the add cleanly and the stored form is
+    // canonical. Accepts a `due`-anchored offset (`-1h`) or any NL date; the
+    // absolute branch resolves against this add's `now` (see `crate::remind`).
+    let remind = match opt_str_nonempty(p, "remind")? {
+        Some(s) => Some(remind::spec_to_string(&remind::parse_remind(&s, now_ts)?)),
+        None => None,
+    };
+    // D139: a size gauge over fresh tokens. Refused negative at the parse
+    // boundary (D45) rather than stored and puzzled over later.
+    let budget_tokens = match opt_i64(p, "budget_tokens")? {
+        Some(n) if n < 0 => {
+            return Err(ApiError::bad_request(
+                "budget_tokens must be a non-negative integer",
+            ))
+        }
+        other => other,
+    };
+
+    // #141/#142: validated together, once every date field has resolved,
+    // so the message can name the actual instants rather than the raw
+    // strings the caller typed.
+    check_dates_not_inverted(due.as_deref(), scheduled.as_deref(), wait.as_deref())?;
+    check_remind_has_anchor(remind.as_deref(), due.as_deref())?;
+    // D238: a proposal is filed in triage, out of `@working` until it is
+    // accepted. `pending` is the default and the only other value: the
+    // computed backlog below is a date's doing, not a caller's choice.
+    let triage = match opt_str_nonempty(p, "status")?.as_deref() {
+        None | Some("pending") => false,
+        Some("triage") => true,
+        Some(other) => {
+            return Err(ApiError::bad_request(format!(
+                "task.add takes status `pending` or `triage` (got {other:?}); a date holds \
+             a task in backlog, and the other statuses are reached by their verbs"
+            )))
+        }
+    };
+    let discovered_from = p.get("discovered_from").filter(|v| !v.is_null());
+    let client = opt_str_nonempty(p, "client")?;
+    Ok(AddParams {
+        title,
+        explicit_project,
+        priority,
+        due,
+        scheduled,
+        wait,
+        estimate,
+        tags,
+        checks,
+        dep_refs,
+        recurrence,
+        remind,
+        budget_tokens,
+        triage,
+        discovered_from,
+        client,
+    })
+}
+
+/// The checks and dependency edges a new task is added with (D213): the
+/// same rows and events `check.add` and `dependency.add` write, so a store
+/// replays them identically, and `rev` ends at one per event. Answers the
+/// added checks as `task.add` reports them.
+fn add_children(
+    tx: &Transaction,
+    id: &str,
+    ts: &str,
+    checks: &[String],
+    targets: &[Task],
+) -> Result<Vec<Value>, ApiError> {
+    let mut added_checks = Vec::with_capacity(checks.len());
+    for (position, body) in checks.iter().enumerate() {
+        let cid = crate::clock::uuid_v7().to_string();
+        tx.execute(
+            "INSERT INTO checks (id, task_id, body, state, evidence, position, created, modified) \
+             VALUES (?1, ?2, ?3, 'open', NULL, ?4, ?5, ?5)",
+            params![cid, id, body, position as i64, ts],
+        )?;
+        insert_event(
+            tx,
+            Entity::Task,
+            id,
+            "check.add",
+            &json!({ "id": cid, "body": body }),
+        )?;
+        added_checks
+            .push(json!({ "id": cid, "body": body, "state": "open", "position": position }));
+    }
+    for target in targets {
+        tx.execute(
+            "INSERT INTO dependencies (task_id, depends_on_id) VALUES (?1, ?2)",
+            params![id, target.id],
+        )?;
+        insert_event(
+            tx,
+            Entity::Task,
+            id,
+            "dependency.add",
+            &json!({ "depends_on": target.id }),
+        )?;
+    }
+    let extra = (added_checks.len() + targets.len()) as i64;
+    if extra > 0 {
+        tx.execute(
+            "UPDATE tasks SET rev = rev + ?1 WHERE id = ?2",
+            params![extra, id],
+        )?;
+    }
+    Ok(added_checks)
+}
+
 impl Engine {
     // ---- task.add ------------------------------------------------------------
 
@@ -637,83 +808,25 @@ impl Engine {
         p: &Value,
         outer: Option<&Transaction>,
     ) -> Result<Value, ApiError> {
-        let title = req_str(p, "title")?;
-        // Gap fix A1: with no explicit project, inherit the default set by
-        // `project.create` (init). An explicit project always wins.
-        // D23: the selected project is validated below, inside the transaction.
-        // This covers explicit input and the inherited default alike.
-        // D35: `project: ""` used to read as "no project given" and INHERIT the
-        // default — the caller who named a project got a different one. D18
-        // refused the same string on `task.modify`; `add` never did.
-        let explicit_project = opt_str_nonempty(p, "project")?;
-        let priority = match opt_str_nonempty(p, "priority")? {
-            Some(s) => Some(Priority::parse(&s).ok_or_else(|| {
-                ApiError::bad_request(format!(
-                    "invalid priority: {s} (expected one of: {})",
-                    Priority::accepted()
-                ))
-            })?),
-            None => None,
-        };
         let now_ts = crate::clock::now();
-        let due = opt_when(p, "due", now_ts)?;
-        let scheduled = opt_when(p, "scheduled", now_ts)?;
-        let wait = opt_when(p, "wait", now_ts)?;
-        let estimate = match opt_str_nonempty(p, "estimate")? {
-            Some(s) => Some(datetime::parse_duration(&s)?),
-            None => None,
-        };
-        let tags = normalize_tags(opt_str_array(p, "tags")?)?;
-        let checks = opt_str_array(p, "checks")?;
-        if checks.iter().any(|c| c.trim().is_empty()) {
-            return Err(ApiError::bad_request("a check cannot be blank"));
-        }
-        let dep_refs = opt_array(p, "depends_on")?.map_or(&[][..], |v| v.as_slice());
-        // Recurrence rule (optional). Validate + normalize before storing so a
-        // bad rule fails the add cleanly and the stored form is canonical.
-        let recurrence = match opt_str_nonempty(p, "recurrence")? {
-            Some(s) => Some(recur::rule_to_string(&recur::parse_rule(&s)?)),
-            None => None,
-        };
-        // Reminder spec (§9). Validated + normalized here, exactly like
-        // recurrence, so a bad spec fails the add cleanly and the stored form is
-        // canonical. Accepts a `due`-anchored offset (`-1h`) or any NL date; the
-        // absolute branch resolves against this add's `now` (see `crate::remind`).
-        let remind = match opt_str_nonempty(p, "remind")? {
-            Some(s) => Some(remind::spec_to_string(&remind::parse_remind(&s, now_ts)?)),
-            None => None,
-        };
-        // D139: a size gauge over fresh tokens. Refused negative at the parse
-        // boundary (D45) rather than stored and puzzled over later.
-        let budget_tokens = match opt_i64(p, "budget_tokens")? {
-            Some(n) if n < 0 => {
-                return Err(ApiError::bad_request(
-                    "budget_tokens must be a non-negative integer",
-                ))
-            }
-            other => other,
-        };
-
-        // #141/#142: validated together, once every date field has resolved,
-        // so the message can name the actual instants rather than the raw
-        // strings the caller typed.
-        check_dates_not_inverted(due.as_deref(), scheduled.as_deref(), wait.as_deref())?;
-        check_remind_has_anchor(remind.as_deref(), due.as_deref())?;
-        // D238: a proposal is filed in triage, out of `@working` until it is
-        // accepted. `pending` is the default and the only other value: the
-        // computed backlog below is a date's doing, not a caller's choice.
-        let triage = match opt_str_nonempty(p, "status")?.as_deref() {
-            None | Some("pending") => false,
-            Some("triage") => true,
-            Some(other) => {
-                return Err(ApiError::bad_request(format!(
-                    "task.add takes status `pending` or `triage` (got {other:?}); a date holds \
-                     a task in backlog, and the other statuses are reached by their verbs"
-                )))
-            }
-        };
-        let discovered_from = p.get("discovered_from").filter(|v| !v.is_null());
-        let client = opt_str_nonempty(p, "client")?;
+        let AddParams {
+            title,
+            explicit_project,
+            priority,
+            due,
+            scheduled,
+            wait,
+            estimate,
+            tags,
+            checks,
+            dep_refs,
+            recurrence,
+            remind,
+            budget_tokens,
+            triage,
+            discovered_from,
+            client,
+        } = parse_add_params(p, now_ts)?;
 
         // add -> pending, or backlog if wait/scheduled is in the future. Asking
         // the shared rule what a *backlog* task would be right now answers both
@@ -739,28 +852,12 @@ impl Engine {
         let ts = now_ts.to_string();
         let urg = urgency::score_at(priority, due.as_deref(), &ts, now_ts);
 
-        // D237: compared before the write lock is taken, in the project the
-        // transaction below resolves; a race between the two moves only the
-        // warning.
-        let landing = match &explicit_project {
-            Some(name) => Some(name.clone()),
-            None => get_config(&self.conn, DEFAULT_PROJECT_KEY)?,
-        };
-        // The cheap refusals first, so a doomed add pays for no comparison;
-        // the transaction checks both again under its lock.
-        if let Some(name) = &landing {
-            require_live_project(&self.conn, name)?;
-        }
-        for r in dep_refs {
-            self.resolve_ref_value_on(&self.conn, r)?;
-        }
-        // Inside a caller's transaction the write lock is already held, and
-        // the comparison would run under it; `note.promote` drops the warning
-        // from its answer anyway, so it is not computed there at all.
-        let (similar, skipped) = match outer {
-            Some(_) => (json!([]), false),
-            None => self.similar_tasks(&title, landing.as_deref(), super::similar::TASK_THRESHOLD),
-        };
+        let (similar, skipped) = self.add_precheck(
+            explicit_project.as_deref(),
+            dep_refs,
+            &title,
+            outer.is_some(),
+        )?;
 
         let own = match outer {
             Some(_) => None,
@@ -841,47 +938,7 @@ impl Engine {
             add_payload["client"] = json!(c);
         }
         insert_event(tx, Entity::Task, &id, "add", &add_payload)?;
-        // D213: the same rows and events `check.add` and `dependency.add`
-        // write, so a store replays them identically; `rev` ends at one per
-        // event, as it does when the calls are made one by one.
-        let mut added_checks = Vec::with_capacity(checks.len());
-        for (position, body) in checks.iter().enumerate() {
-            let cid = crate::clock::uuid_v7().to_string();
-            tx.execute(
-                "INSERT INTO checks (id, task_id, body, state, evidence, position, created, modified) \
-                 VALUES (?1, ?2, ?3, 'open', NULL, ?4, ?5, ?5)",
-                params![cid, id, body, position as i64, ts],
-            )?;
-            insert_event(
-                tx,
-                Entity::Task,
-                &id,
-                "check.add",
-                &json!({ "id": cid, "body": body }),
-            )?;
-            added_checks
-                .push(json!({ "id": cid, "body": body, "state": "open", "position": position }));
-        }
-        for target in &targets {
-            tx.execute(
-                "INSERT INTO dependencies (task_id, depends_on_id) VALUES (?1, ?2)",
-                params![id, target.id],
-            )?;
-            insert_event(
-                tx,
-                Entity::Task,
-                &id,
-                "dependency.add",
-                &json!({ "depends_on": target.id }),
-            )?;
-        }
-        let extra = (added_checks.len() + targets.len()) as i64;
-        if extra > 0 {
-            tx.execute(
-                "UPDATE tasks SET rev = rev + ?1 WHERE id = ?2",
-                params![extra, id],
-            )?;
-        }
+        let added_checks = add_children(tx, &id, &ts, &checks, &targets)?;
         let blocked = if targets.is_empty() {
             false
         } else {
@@ -937,6 +994,41 @@ impl Engine {
         out["similar"] = similar;
         out["similar_skipped"] = json!(skipped);
         Ok(out)
+    }
+
+    /// `task.add`'s refusals and similar-task warning before the write lock:
+    /// the landing project and every prerequisite must resolve, and the
+    /// comparison (D237) is skipped inside a caller's transaction.
+    fn add_precheck(
+        &self,
+        explicit_project: Option<&str>,
+        dep_refs: &[Value],
+        title: &str,
+        in_outer: bool,
+    ) -> Result<(Value, bool), ApiError> {
+        // D237: compared before the write lock is taken, in the project the
+        // transaction below resolves; a race between the two moves only the
+        // warning.
+        let landing = match explicit_project {
+            Some(name) => Some(name.to_string()),
+            None => get_config(&self.conn, DEFAULT_PROJECT_KEY)?,
+        };
+        // The cheap refusals first, so a doomed add pays for no comparison;
+        // the transaction checks both again under its lock.
+        if let Some(name) = &landing {
+            require_live_project(&self.conn, name)?;
+        }
+        for r in dep_refs {
+            self.resolve_ref_value_on(&self.conn, r)?;
+        }
+        // Inside a caller's transaction the write lock is already held, and
+        // the comparison would run under it; `note.promote` drops the warning
+        // from its answer anyway, so it is not computed there at all.
+        Ok(if in_outer {
+            (json!([]), false)
+        } else {
+            self.similar_tasks(title, landing.as_deref(), super::similar::TASK_THRESHOLD)
+        })
     }
 
     /// D238: a proposal is not work yet — `start` and `done` name the verb
