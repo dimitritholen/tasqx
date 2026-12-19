@@ -21,6 +21,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
@@ -110,13 +111,18 @@ pub(super) enum Reconciled {
     Failed,
 }
 
+/// A project name or a task id, shared by every entry that carries it: a
+/// task's notes all hold the same two, and a copy each was an allocation
+/// per vector on every load (task #14).
+type Shared = Arc<str>;
+
 /// An entry and every chunk vector it has, with what the filter needs.
 pub(super) struct Entry {
     kind: Kind,
     owner_id: String,
-    project: Option<String>,
+    project: Option<Shared>,
     /// An annotation's task; `None` for a doc.
-    task_id: Option<String>,
+    task_id: Option<Shared>,
     chunks: Vec<(i64, StoredVector)>,
 }
 
@@ -165,8 +171,8 @@ pub(super) type VectorCell = RefCell<VectorCache>;
 pub(super) struct Pending {
     kind: Kind,
     owner_id: String,
-    project: Option<String>,
-    task_id: Option<String>,
+    project: Option<Shared>,
+    task_id: Option<Shared>,
     /// A doc's `title`, or an annotation's `body`.
     text_a: String,
     /// A doc's `search_body`; unused for an annotation.
@@ -239,44 +245,215 @@ fn read_key(conn: &Connection, indexed: bool) -> rusqlite::Result<Key> {
     }
 }
 
+/// An entry that could hold vectors, as [`Owners::read`] scans it.
+struct Owner {
+    /// Its place in the scan, so what is missing is embedded in the order
+    /// the table reads.
+    seq: usize,
+    /// Its row in its table, where a missing entry's text is read.
+    rowid: i64,
+    /// An annotation's task, as an index into [`Owners::tasks`].
+    task: Option<usize>,
+    /// Docs always; a note only when its body is not empty.
+    embeddable: bool,
+    /// Whether the current model has a row for it, a sentinel included.
+    stored: bool,
+}
+
+/// Every doc, every live note whose task exists, and those tasks, each read
+/// by one plain scan and joined here. A join in SQL reads a row of the
+/// joined table at random per vector, which on a store larger than the page
+/// cache costs ten times the scans (task #14).
+struct Owners {
+    /// `(id, project)` of every task.
+    tasks: Vec<(Shared, Option<Shared>)>,
+    /// id → `(project, owner)`.
+    docs: HashMap<String, (Option<Shared>, Owner)>,
+    notes: HashMap<String, Owner>,
+}
+
+impl Owners {
+    fn read(conn: &Connection) -> rusqlite::Result<Owners> {
+        let mut docs = HashMap::new();
+        let mut stmt = conn.prepare("SELECT id, project, rowid FROM docs")?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let owner = Owner {
+                seq: docs.len(),
+                rowid: r.get(2)?,
+                task: None,
+                embeddable: true,
+                stored: false,
+            };
+            let project: Option<String> = r.get(1)?;
+            docs.insert(r.get(0)?, (project.map(Shared::from), owner));
+        }
+        let mut tasks = Vec::new();
+        let mut task_ix: HashMap<Shared, usize> = HashMap::new();
+        let mut stmt = conn.prepare("SELECT id, project FROM tasks")?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let id = Shared::from(r.get_ref(0)?.as_str()?);
+            let project: Option<String> = r.get(1)?;
+            task_ix.insert(Arc::clone(&id), tasks.len());
+            tasks.push((id, project.map(Shared::from)));
+        }
+        let mut notes = HashMap::new();
+        let mut stmt = conn.prepare(
+            "SELECT id, task_id, body <> '', rowid FROM annotations WHERE removed IS NULL",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            // A note whose task row is gone is no entry: nothing joins it.
+            let Some(&task) = task_ix.get(r.get_ref(1)?.as_str()?) else {
+                continue;
+            };
+            let owner = Owner {
+                seq: notes.len(),
+                rowid: r.get(3)?,
+                task: Some(task),
+                embeddable: r.get(2)?,
+                stored: false,
+            };
+            notes.insert(r.get(0)?, owner);
+        }
+        Ok(Owners { tasks, docs, notes })
+    }
+
+    /// The entries with no row under the current model, docs first, each
+    /// kind in scan order.
+    fn missing(&self) -> Vec<Missing> {
+        let mut docs: Vec<(&String, &Option<Shared>, &Owner)> = self
+            .docs
+            .iter()
+            .filter(|(_, (_, o))| !o.stored)
+            .map(|(id, (p, o))| (id, p, o))
+            .collect();
+        docs.sort_by_key(|(_, _, o)| o.seq);
+        let mut notes: Vec<(&String, &Owner)> = self
+            .notes
+            .iter()
+            .filter(|(_, o)| !o.stored && o.embeddable)
+            .collect();
+        notes.sort_by_key(|(_, o)| o.seq);
+        let docs = docs.into_iter().map(|(id, p, o)| {
+            let (project, task_id) = scope(&self.tasks, o, p.as_ref());
+            Missing {
+                kind: Kind::Doc,
+                owner_id: id.clone(),
+                rowid: o.rowid,
+                project,
+                task_id,
+            }
+        });
+        let notes = notes.into_iter().map(|(id, o)| {
+            let (project, task_id) = scope(&self.tasks, o, None);
+            Missing {
+                kind: Kind::Annotation,
+                owner_id: id.clone(),
+                rowid: o.rowid,
+                project,
+                task_id,
+            }
+        });
+        docs.chain(notes).collect()
+    }
+}
+
+/// An entry's project and, for an annotation, its task: a doc's own
+/// project, or the project of the note's task.
+fn scope(
+    tasks: &[(Shared, Option<Shared>)],
+    owner: &Owner,
+    doc_project: Option<&Shared>,
+) -> (Option<Shared>, Option<Shared>) {
+    match owner.task {
+        Some(t) => {
+            let (id, project) = &tasks[t];
+            (project.clone(), Some(Arc::clone(id)))
+        }
+        None => (doc_project.cloned(), None),
+    }
+}
+
+/// An entry with no row under the current model, before its text is read.
+struct Missing {
+    kind: Kind,
+    owner_id: String,
+    rowid: i64,
+    project: Option<Shared>,
+    task_id: Option<Shared>,
+}
+
+/// What the store holds for the current model, read in one pass: every
+/// vector whose owner still exists, grouped by owner, and every entry that
+/// has no row at all. Without the index's tables, every entry is missing.
+struct Stored {
+    entries: Vec<Entry>,
+    missing: Vec<Missing>,
+}
+
+fn read_stored(conn: &Connection, indexed: bool) -> rusqlite::Result<Stored> {
+    let mut owners = Owners::read(conn)?;
+    let mut entries: Vec<Entry> = Vec::with_capacity(owners.docs.len() + owners.notes.len());
+    if indexed {
+        // The primary key's order, so an owner's rows are adjacent without a
+        // sort; adding `chunk` sorted every blob, and [`best`] does not read
+        // the order of an entry's chunks.
+        let mut stmt = conn.prepare(
+            "SELECT kind, owner_id, chunk, vec FROM memory_vectors WHERE model = ?1 \
+             ORDER BY kind, owner_id",
+        )?;
+        let mut rows = stmt.query(params![MODEL_ID])?;
+        while let Some(r) = rows.next()? {
+            let kind = match r.get_ref(0)?.as_str()? {
+                "doc" => Kind::Doc,
+                _ => Kind::Annotation,
+            };
+            let id = r.get_ref(1)?.as_str()?;
+            let (owner, doc_project) = match kind {
+                Kind::Doc => match owners.docs.get_mut(id) {
+                    Some((p, o)) => (o, p.as_ref()),
+                    None => continue,
+                },
+                Kind::Annotation => match owners.notes.get_mut(id) {
+                    Some(o) => (o, None),
+                    None => continue,
+                },
+            };
+            owner.stored = true;
+            let Some(blob) = r.get_ref(3)?.as_blob_or_null()? else {
+                continue;
+            };
+            let Some(stored) = StoredVector::from_blob(blob) else {
+                continue;
+            };
+            let chunk: i64 = r.get(2)?;
+            match entries.last_mut() {
+                Some(e) if e.kind == kind && e.owner_id == id => e.chunks.push((chunk, stored)),
+                _ => {
+                    let (project, task_id) = scope(&owners.tasks, owner, doc_project);
+                    entries.push(Entry {
+                        kind,
+                        owner_id: id.to_string(),
+                        project,
+                        task_id,
+                        chunks: vec![(chunk, stored)],
+                    });
+                }
+            }
+        }
+    }
+    let missing = owners.missing();
+    Ok(Stored { entries, missing })
+}
+
 /// Every current-model vector whose owner still exists, grouped by owner.
 fn load(conn: &Connection, indexed: bool) -> rusqlite::Result<Vec<Entry>> {
     if !indexed {
         return Ok(Vec::new());
     }
-    const DOCS: &str = "SELECT v.owner_id, v.chunk, v.vec, d.project, NULL \
-         FROM memory_vectors v JOIN docs d ON d.id = v.owner_id \
-         WHERE v.kind = 'doc' AND v.model = ?1 AND v.vec IS NOT NULL \
-         ORDER BY v.owner_id, v.chunk";
-    const ANNOTATIONS: &str = "SELECT v.owner_id, v.chunk, v.vec, t.project, a.task_id \
-         FROM memory_vectors v JOIN annotations a ON a.id = v.owner_id \
-         JOIN tasks t ON t.id = a.task_id \
-         WHERE v.kind = 'annotation' AND v.model = ?1 AND v.vec IS NOT NULL \
-         AND a.removed IS NULL \
-         ORDER BY v.owner_id, v.chunk";
-    let mut out: Vec<Entry> = Vec::new();
-    for (kind, sql) in [(Kind::Doc, DOCS), (Kind::Annotation, ANNOTATIONS)] {
-        let mut stmt = conn.prepare(sql)?;
-        let mut rows = stmt.query(params![MODEL_ID])?;
-        while let Some(r) = rows.next()? {
-            let owner: String = r.get(0)?;
-            let chunk: i64 = r.get(1)?;
-            let Some(stored) = StoredVector::from_blob(r.get_ref(2)?.as_blob()?) else {
-                continue;
-            };
-            match out.last_mut() {
-                Some(e) if e.kind == kind && e.owner_id == owner => e.chunks.push((chunk, stored)),
-                _ => out.push(Entry {
-                    kind,
-                    owner_id: owner,
-                    project: r.get(3)?,
-                    task_id: r.get(4)?,
-                    chunks: vec![(chunk, stored)],
-                }),
-            }
-        }
-    }
-    Ok(out)
+    read_stored(conn, indexed).map(|s| s.entries)
 }
 
 /// Embed each chunk; a chunk with no known token has no vector.
@@ -291,97 +468,93 @@ fn embed_chunks(chunks: &[String]) -> Vec<(i64, [u8; BLOB_LEN])> {
 /// Every entry that has no row under the current model, read and embedded.
 /// Docs: all of them. Annotations: live and non-empty. Without the index's
 /// tables, every entry.
+#[cfg(test)]
 pub(super) fn scan_missing(
     conn: &Connection,
     indexed: bool,
     reuse: &mut HashMap<(Kind, String), Pending>,
 ) -> rusqlite::Result<(Vec<Pending>, usize)> {
-    let mut embedded = 0;
-    // An entry embedded earlier and not yet stored is taken as it is while
-    // its text is unchanged (#838): a writer holding the lock across a
-    // moving generation costs the changed entries alone.
-    let mut take = |kind: Kind, id: &str, a: &str, b: &str| {
-        reuse
-            .remove(&(kind, id.to_string()))
-            .filter(|p| p.text_a == a && p.text_b == b)
-    };
-    let missing = |kind: &str, alias: &str| {
-        if indexed {
-            format!(
-                "AND NOT EXISTS (SELECT 1 FROM memory_vectors v WHERE v.kind = '{kind}' \
-                 AND v.owner_id = {alias}.id AND v.model = ?1)"
-            )
-        } else {
-            // `?1` still needs a home.
-            "AND ?1 IS NOT NULL".to_string()
-        }
-    };
-    let mut out = Vec::new();
-    let docs = format!(
-        "SELECT d.id, d.title, d.search_body, d.project FROM docs d WHERE 1 {}",
-        missing("doc", "d")
-    );
-    let mut stmt = conn.prepare(&docs)?;
-    let rows = stmt.query_map(params![MODEL_ID], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
-            r.get::<_, Option<String>>(3)?,
-        ))
-    })?;
-    for row in rows {
-        let (id, title, search_body, project) = row?;
-        if let Some(mut p) = take(Kind::Doc, &id, &title, &search_body) {
-            p.project = project;
-            out.push(p);
-            continue;
-        }
-        embedded += 1;
-        let vectors = embed_chunks(&embed::chunk::chunk_doc(&title, &search_body));
-        out.push(Pending {
-            kind: Kind::Doc,
-            owner_id: id,
-            project,
-            task_id: None,
-            text_a: title,
-            text_b: search_body,
-            vectors,
-        });
+    embed_missing(conn, read_stored(conn, indexed)?.missing, reuse)
+}
+
+/// The texts at `rowids` from `sql`, which selects `rowid` and two text
+/// columns (the second `''` for a note) for the rowids in the JSON array
+/// `?1`. By rowid, because the scan already read it: by `id`, a first search
+/// that embeds every entry looked each one up in the id index at random.
+fn texts(
+    conn: &Connection,
+    sql: &str,
+    rowids: &[i64],
+) -> rusqlite::Result<HashMap<i64, (String, String)>> {
+    if rowids.is_empty() {
+        return Ok(HashMap::new());
     }
-    let annotations = format!(
-        "SELECT a.id, a.body, a.task_id, t.project FROM annotations a \
-         JOIN tasks t ON t.id = a.task_id \
-         WHERE a.removed IS NULL AND a.body <> '' {}",
-        missing("annotation", "a")
-    );
-    let mut stmt = conn.prepare(&annotations)?;
-    let rows = stmt.query_map(params![MODEL_ID], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
-            r.get::<_, Option<String>>(3)?,
-        ))
-    })?;
-    for row in rows {
-        let (id, body, task_id, project) = row?;
-        if let Some(mut p) = take(Kind::Annotation, &id, &body, "") {
-            p.project = project;
-            p.task_id = Some(task_id);
+    let rowids = serde_json::to_string(rowids).unwrap_or_default();
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(params![rowids], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
+    rows.collect()
+}
+
+/// `missing`'s texts, each embedded — or taken from `reuse`.
+fn embed_missing(
+    conn: &Connection,
+    missing: Vec<Missing>,
+    reuse: &mut HashMap<(Kind, String), Pending>,
+) -> rusqlite::Result<(Vec<Pending>, usize)> {
+    let rowids = |kind: Kind| -> Vec<i64> {
+        missing
+            .iter()
+            .filter(|m| m.kind == kind)
+            .map(|m| m.rowid)
+            .collect()
+    };
+    let mut docs = texts(
+        conn,
+        "SELECT rowid, title, search_body FROM docs \
+         WHERE rowid IN (SELECT value FROM json_each(?1))",
+        &rowids(Kind::Doc),
+    )?;
+    let mut notes = texts(
+        conn,
+        "SELECT rowid, body, '' FROM annotations WHERE rowid IN (SELECT value FROM json_each(?1))",
+        &rowids(Kind::Annotation),
+    )?;
+    let mut embedded = 0;
+    let mut out = Vec::with_capacity(missing.len());
+    for m in missing {
+        let text = match m.kind {
+            Kind::Doc => docs.remove(&m.rowid),
+            Kind::Annotation => notes.remove(&m.rowid),
+        };
+        // Read in the same snapshot as the scan, so always there.
+        let Some((text_a, text_b)) = text else {
+            continue;
+        };
+        // An entry embedded earlier and not yet stored is taken as it is
+        // while its text is unchanged (#838): a writer holding the lock
+        // across a moving generation costs the changed entries alone.
+        let reused = reuse
+            .remove(&(m.kind, m.owner_id.clone()))
+            .filter(|p| p.text_a == text_a && p.text_b == text_b);
+        if let Some(mut p) = reused {
+            p.project = m.project;
+            p.task_id = m.task_id;
             out.push(p);
             continue;
         }
         embedded += 1;
-        let vectors = embed_chunks(&embed::chunk::chunk_annotation(&body));
+        let chunks = match m.kind {
+            Kind::Doc => embed::chunk::chunk_doc(&text_a, &text_b),
+            Kind::Annotation => embed::chunk::chunk_annotation(&text_a),
+        };
         out.push(Pending {
-            kind: Kind::Annotation,
-            owner_id: id,
-            project,
-            task_id: Some(task_id),
-            text_a: body,
-            text_b: String::new(),
-            vectors,
+            kind: m.kind,
+            owner_id: m.owner_id,
+            project: m.project,
+            task_id: m.task_id,
+            vectors: embed_chunks(&chunks),
+            text_a,
+            text_b,
         });
     }
     Ok((out, embedded))
@@ -779,13 +952,16 @@ impl Engine {
             if cache.key == Some(key) && cache.complete {
                 return Ok(Reconciled::Copy);
             }
-            let mut entries = load(conn, indexed)?;
+            let Stored {
+                mut entries,
+                missing,
+            } = read_stored(conn, indexed)?;
             let mut reuse: HashMap<(Kind, String), Pending> = cache
                 .unpersisted
                 .iter()
                 .map(|p| ((p.kind, p.owner_id.clone()), p.clone()))
                 .collect();
-            let (pending, _embedded) = scan_missing(conn, indexed, &mut reuse)?;
+            let (pending, _embedded) = embed_missing(conn, missing, &mut reuse)?;
             #[cfg(test)]
             {
                 cache.embedded += _embedded;
@@ -808,11 +984,15 @@ impl Engine {
                 rusqlite::TransactionBehavior::Deferred,
             )?;
             let key = read_key(&snapshot, indexed)?;
+            // What the reload found missing, which the scan below embeds.
+            let mut missing = None;
             if cache.key != Some(key) {
                 // What was embedded and not yet stored is kept: the scan
                 // below reuses each one whose text is unchanged.
                 cache.reset_copy();
-                cache.entries = load(&snapshot, indexed)?;
+                let stored = read_stored(&snapshot, indexed)?;
+                cache.entries = stored.entries;
+                missing = Some(stored.missing);
                 #[cfg(test)]
                 {
                     cache.loads += 1;
@@ -825,7 +1005,11 @@ impl Engine {
                         .into_iter()
                         .map(|p| ((p.kind, p.owner_id.clone()), p))
                         .collect();
-                let (pending, _embedded) = scan_missing(&snapshot, indexed, &mut reuse)?;
+                let missing = match missing {
+                    Some(m) => m,
+                    None => read_stored(&snapshot, indexed)?.missing,
+                };
+                let (pending, _embedded) = embed_missing(&snapshot, missing, &mut reuse)?;
                 #[cfg(test)]
                 {
                     cache.embedded += _embedded;
