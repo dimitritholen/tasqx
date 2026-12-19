@@ -1373,18 +1373,31 @@ fn q_is_called_what_it_does_from_either_door() {
 
 // ---- found by review round 2 ------------------------------------------------
 
-/// The §8 sample in DESIGN.md says it was captured from the binary; its key
+/// The §5 sample in DESIGN.md says it was captured from the binary; its key
 /// bar must be the one the screen draws from its own table in that state (a
 /// search kept, 88 columns), or the doc is describing a screen that is gone.
+///
+/// It reads §5 and stops at the next `## ` heading, rather than compiling the
+/// whole spec into the test binary (task #62).
 #[test]
 fn the_design_sample_shows_the_bar_the_screen_draws() {
-    const DESIGN: &str = include_str!("../../../../../DESIGN.md");
-    let sample = DESIGN
+    use std::io::BufRead;
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../DESIGN.md");
+    let file = std::fs::File::open(path).expect("DESIGN.md at the workspace root");
+    let section: String = std::io::BufReader::new(file)
+        .lines()
+        .map(|l| l.expect("DESIGN.md is UTF-8"))
+        .skip_while(|l| !l.starts_with("## 5. "))
+        .enumerate()
+        .take_while(|(i, l)| *i == 0 || !l.starts_with("## "))
+        .map(|(_, l)| l + "\n")
+        .collect();
+    let sample = section
         .split("**10 — Task browser")
         .nth(1)
         .and_then(|s| s.split("```console").nth(1))
         .and_then(|s| s.split("```").next())
-        .expect("DESIGN.md §8 has the task browser sample");
+        .expect("DESIGN.md §5 has the task browser sample");
     let bar = sample
         .lines()
         .rev()

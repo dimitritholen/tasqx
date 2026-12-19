@@ -125,13 +125,15 @@ These checks are advisory, not blocking:
   goes red.
 - **Some tests `include_str!` files outside `src/`.** These are `ci.yml`,
   `docs/maintainers/mutation-testing.md`, `.cargo/mutants.toml`,
-  `docs/maintainers/terminal-style.md`, `DESIGN.md`, `NOTICE` (compiled into the
+  `docs/maintainers/terminal-style.md`, `NOTICE` (compiled into the
   binary for `tasqx about --notices`), `scripts/embedding-model.py` (whose
   pinned revision a test checks against the model id) and the memory-search
   eval corpora in `crates/tasqx-core/tests/fixtures/` (`memory-eval.json`, its
   recorded lexical rankings `memory-eval-lexical.json`, and the English and
   Dutch `multilingual-eval.json`). Editing them can
-  redden a test, and moving one is a compile error on purpose.
+  redden a test, and moving one is a compile error on purpose. `DESIGN.md` is
+  read at run time instead, one section at a time: the task browser test reads
+  §5's sample, so moving or renaming that section fails the test, not the build.
 - **The README, wiki and guides are guarded.** Tests check relative links, the
   MCP tool roster, exit codes and command samples against the binary.
 - **The conformance suite freezes the JSON API's shape**
