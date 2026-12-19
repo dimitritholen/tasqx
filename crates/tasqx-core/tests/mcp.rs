@@ -6102,3 +6102,53 @@ fn eleven_realistic_rulings_all_appear_in_write_scope() {
     );
     assert_eq!((got.shown, got.omitted), (11, 0), "{}", got.text);
 }
+
+// ---- tools/list snapshot -------------------------------------------------------
+
+/// The whole advertised tool surface, both scopes, as the bytes `tools/list`
+/// answers: every name, description, input schema and annotation, in order.
+///
+/// It pins what a client reads, so a refactor of how the specs are built
+/// (#43 split one 1,490-line table into a fn per tool) cannot move a byte of
+/// it unseen. A deliberate surface change re-blesses it: run this test with
+/// `TASQX_MCP_BLESS=1`, then review the fixture's diff as the change it is.
+const TOOLS_LIST_SNAPSHOT: &str = include_str!("fixtures/mcp-tools-list.json");
+
+#[test]
+fn tools_list_matches_its_snapshot_byte_for_byte() {
+    let engine = engine();
+    let mut scopes = serde_json::Map::new();
+    for (name, scope) in [("read", Scope::Read), ("write", Scope::Write)] {
+        let listed = McpServer::new(&engine, scope)
+            .handle_message(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
+            .expect("tools/list is a request");
+        scopes.insert(name.to_string(), listed["result"].clone());
+    }
+    let mut got = serde_json::to_string_pretty(&Value::Object(scopes)).unwrap();
+    got.push('\n');
+    if std::env::var_os("TASQX_MCP_BLESS").is_some() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/mcp-tools-list.json"
+        );
+        std::fs::write(path, &got).expect("write the tools/list snapshot");
+        return;
+    }
+    // A CRLF checkout changes only line ends: JSON escapes every `\r` inside a
+    // string, so stripping the raw ones compares the same document.
+    let want = TOOLS_LIST_SNAPSHOT.replace("\r\n", "\n");
+    if want != got {
+        let at = want
+            .lines()
+            .zip(got.lines())
+            .position(|(w, g)| w != g)
+            .unwrap_or_else(|| want.lines().count().min(got.lines().count()));
+        panic!(
+            "tools/list moved from its snapshot at line {}:\n  want: {}\n  got:  {}\n\
+             Re-bless with TASQX_MCP_BLESS=1 only if the change is meant.",
+            at + 1,
+            want.lines().nth(at).unwrap_or("<end>"),
+            got.lines().nth(at).unwrap_or("<end>"),
+        );
+    }
+}
