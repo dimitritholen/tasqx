@@ -138,6 +138,12 @@ These checks are advisory, not blocking:
   (`crates/tasqx-core/tests/conformance.rs`). New methods and new fields are
   fine; renaming or removing a response field is not. MCP tool names,
   descriptions and input schemas may change; MCP tool *results* may not.
+- **An internal item written `pub` is a warning, so a CI failure.** tasqx-core
+  sets `#![warn(unreachable_pub)]`: an item no other crate calls is
+  `pub(crate)`, which is what lets the dead-code lint see it (D265). When one
+  of core's own integration tests needs an internal item, re-export it from
+  `test_support` (behind the `test-support` feature) rather than widening its
+  module.
 - **The MSRV is measured, not declared.** The floor in `Cargo.toml` was found by
   compiling on real toolchains. Re-measure it after any lockfile bump rather than
   reasoning about the number.

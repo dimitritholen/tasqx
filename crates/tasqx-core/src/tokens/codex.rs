@@ -118,7 +118,7 @@ fn map_fields(u: CodexUsage) -> (u64, u64, u64) {
 /// malformed lines, events without a usable timestamp, and events with no
 /// changed total are all skipped, and a file with nothing usable returns
 /// `Ok(vec![])`.
-pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
+pub(crate) fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
     // Read bytes and decode lossily: only *opening* the file is a hard error, so
     // a stray non-UTF8 byte must not sink an otherwise-parseable file. The bad
     // byte becomes U+FFFD, that one line fails to parse as JSON, and every other

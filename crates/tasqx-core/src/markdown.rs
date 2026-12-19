@@ -459,7 +459,7 @@ pub fn task_brief(result: &Value, opts: &DetailOpts) -> String {
 /// summary, then — when the call asked to resume — what is active and what
 /// was annotated last. A section with nothing in it is omitted, like the
 /// brief's, except the pick itself: "nothing to do" is the answer there.
-pub fn task_next(result: &Value, opts: &DetailOpts) -> String {
+pub(crate) fn task_next(result: &Value, opts: &DetailOpts) -> String {
     let mut out = String::new();
     match result.get("task").filter(|t| !t.is_null()) {
         Some(t) => {

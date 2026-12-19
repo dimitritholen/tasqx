@@ -77,7 +77,7 @@ pub fn unix_seconds(meta: &std::fs::Metadata) -> Option<i64> {
 /// Moved out of `tasqx-cli`'s `import_source` with [`repo_dir`] (#972) so the
 /// key the CLI computes and the engine's replace guard agree on which
 /// repository a file belongs to.
-pub fn git_toplevel(file: &Path) -> Option<std::path::PathBuf> {
+pub(crate) fn git_toplevel(file: &Path) -> Option<std::path::PathBuf> {
     let mut dir = file.parent()?;
     loop {
         if dir.join(".git").exists() {
@@ -92,7 +92,7 @@ pub fn git_toplevel(file: &Path) -> Option<std::path::PathBuf> {
 /// gitdir whose `commondir` leads back to the main `.git` — and `toplevel`
 /// itself otherwise, including whenever that chain cannot be read (a
 /// submodule, a bare common dir, a main checkout that moved).
-pub fn repo_dir(toplevel: &Path) -> std::path::PathBuf {
+pub(crate) fn repo_dir(toplevel: &Path) -> std::path::PathBuf {
     let main = || -> Option<std::path::PathBuf> {
         let link = std::fs::read_to_string(toplevel.join(".git")).ok()?;
         let gitdir = toplevel.join(link.trim().strip_prefix("gitdir:")?.trim());
@@ -200,7 +200,7 @@ fn frontmatter_title(fm: &str) -> Option<String> {
 
 /// One file or symbol a memory doc cites (D235).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CodeRef {
+pub(crate) struct CodeRef {
     /// Relative to the git toplevel, `/`-joined.
     pub path: String,
     /// The `path::symbol` part, when the doc named one.
@@ -215,7 +215,7 @@ pub struct CodeRef {
 
 impl CodeRef {
     /// How the ref is named in `stale_refs`: `path` or `path::symbol`.
-    pub fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         match &self.symbol {
             Some(s) => format!("{}::{s}", self.path),
             None => self.path.clone(),
@@ -226,7 +226,7 @@ impl CodeRef {
 /// What a doc cites: the repo its `source` names (D203's `<repo>/<path>`),
 /// if any, and its refs in citation order, deduplicated.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct DocRefs {
+pub(crate) struct DocRefs {
     /// The `<repo>` segment of a D203 source, when the source is a file key.
     pub repo: Option<String>,
     /// The refs, in the order they were cited.
@@ -236,11 +236,11 @@ pub struct DocRefs {
 /// The most refs one doc is checked for (D235): a stat per ref per hit. A
 /// ref [`verify_refs`] skips does not count against it, so junk spans cannot
 /// crowd out the real ones.
-pub const MAX_REFS: usize = 20;
+pub(crate) const MAX_REFS: usize = 20;
 
 /// The bytes of a file a symbol is looked for in (D235). A larger file is
 /// not read, and its symbol counts as present: unverified, never missing.
-pub const SYMBOL_SCAN_CAP: u64 = 4 * 1024 * 1024;
+pub(crate) const SYMBOL_SCAN_CAP: u64 = 4 * 1024 * 1024;
 
 /// The extensions that make a span read as a file name.
 const CODE_EXTENSIONS: &[&str] = &[
@@ -401,7 +401,7 @@ fn fence(line: &str) -> Option<(char, usize)> {
 ///
 /// A fence closes, as CommonMark has it, only on a line of the opening
 /// character at least as long as the opener and carrying nothing else.
-pub fn extract_refs(source: Option<&str>, body: &str) -> DocRefs {
+pub(crate) fn extract_refs(source: Option<&str>, body: &str) -> DocRefs {
     let mut out = DocRefs::default();
     let push = |r: CodeRef, out: &mut DocRefs| {
         if !out
@@ -461,7 +461,7 @@ pub fn extract_refs(source: Option<&str>, body: &str) -> DocRefs {
 
 /// The working tree cited code is checked against (D235): a git toplevel and
 /// the names a doc's repo may go by there — the toplevel's own and its main
-/// checkout's ([`repo_dir`]). Resolved once per request, not per doc.
+/// checkout's (`repo_dir`). Resolved once per request, not per doc.
 #[derive(Debug, Clone)]
 pub struct RefRoot {
     toplevel: std::path::PathBuf,
@@ -526,7 +526,7 @@ impl RefRoot {
     }
 
     /// The names a doc's repo may go by here: the toplevel's own, then its
-    /// main checkout's ([`repo_dir`]) when that differs.
+    /// main checkout's (`repo_dir`) when that differs.
     pub fn names(&self) -> &[String] {
         &self.names
     }
@@ -586,7 +586,7 @@ impl RefStatus {
 pub struct RefCheck {
     /// The verdict.
     pub status: RefStatus,
-    /// The failing refs, missing paths first, each as [`CodeRef::label`].
+    /// The failing refs, missing paths first, each as `CodeRef::label`.
     pub stale_refs: Vec<String>,
 }
 
@@ -603,9 +603,9 @@ pub struct RefCheck {
 /// `unverifiable`, never checked against whichever repo the reader is in,
 /// and so is one naming another repo than `root`'s, or with nothing left to
 /// check. Never a bare `ok`. A body ref whose first segment is absent at the
-/// toplevel is skipped without a verdict or a count ([`CodeRef::anchored`]):
+/// toplevel is skipped without a verdict or a count (`CodeRef::anchored`):
 /// a crate-relative citation cannot be told from one about another tree, so
-/// a file renamed under such a citation goes unflagged. At most [`MAX_REFS`]
+/// a file renamed under such a citation goes unflagged. At most `MAX_REFS`
 /// refs are checked.
 pub fn verify_refs(
     source: Option<&str>,

@@ -33,11 +33,11 @@ use crate::error::ApiError;
 /// attribution, after the task was completed (`attribution`). Nobody
 /// had to be trusted for the numbers, but they reached this task by falling
 /// inside its time window, so the edges are only as sharp as that window.
-pub const SOURCE_LOG_PARSE: &str = "log-parse";
+pub(crate) const SOURCE_LOG_PARSE: &str = "log-parse";
 
 /// Arrived over the opt-in local OTLP receiver (`otlp`, `[otlp]
 /// enabled`, off by default) and was matched to the task by session id.
-/// Outranks [`SOURCE_LOG_PARSE`] when telemetry for the task's session is
+/// Outranks `SOURCE_LOG_PARSE` when telemetry for the task's session is
 /// buffered: the same per-request numbers, with no transcript-file hunting in
 /// between.
 pub const SOURCE_OTEL: &str = "otel";
@@ -49,7 +49,7 @@ pub const SOURCE_OTEL: &str = "otel";
 /// `engine::commands`.
 ///
 /// That pairing is a convention, not an invariant: `token.add` is a public
-/// method, and [`require_source`] and [`require_confidence`] gate the two
+/// method, and `require_source` and `require_confidence` gate the two
 /// vocabularies independently with neither looking at the other, so a caller
 /// may store `self-report` at `high` and the row will be accepted. Do not read
 /// a confidence back out of a source, or a source out of a confidence.
@@ -59,7 +59,7 @@ pub const SOURCE_SELF_REPORT: &str = "self-report";
 /// implies a different trust story, and reporting needs to tell them apart
 /// forever. `tool` stays free-form on purpose — new coding agents appear faster
 /// than tasqx releases — but a *source* is a tasqx mechanism, and there are
-/// exactly as many as tasqx implements. [`require_source`] gates every write
+/// exactly as many as tasqx implements. `require_source` gates every write
 /// door against this array.
 pub const TOKEN_SOURCES: [&str; 3] = [SOURCE_LOG_PARSE, SOURCE_OTEL, SOURCE_SELF_REPORT];
 
@@ -78,7 +78,7 @@ pub const CONFIDENCE_MEDIUM: &str = "medium";
 /// No anchor at all: no `transcript_path` was supplied, so the transcript was
 /// *discovered* by scanning the tool's default roots and the tokens reached
 /// this task on time-window overlap alone.
-pub const CONFIDENCE_LOW: &str = "low";
+pub(crate) const CONFIDENCE_LOW: &str = "low";
 
 /// How much to trust a measurement. Closed vocabulary (D34), same reasoning as
 /// [`TOKEN_SOURCES`]. What is being graded is the *correlation* — how firmly
@@ -88,7 +88,7 @@ pub const TOKEN_CONFIDENCE: [&str; 3] = [CONFIDENCE_HIGH, CONFIDENCE_MEDIUM, CON
 
 /// Refuse a `source` outside [`TOKEN_SOURCES`], naming the value and the
 /// accepted set (the house rule for every closed-vocabulary refusal).
-pub fn require_source(value: &str) -> Result<(), ApiError> {
+pub(crate) fn require_source(value: &str) -> Result<(), ApiError> {
     if TOKEN_SOURCES.contains(&value) {
         return Ok(());
     }
@@ -106,7 +106,7 @@ pub fn require_source(value: &str) -> Result<(), ApiError> {
 /// An unrecognized value ranks alongside [`CONFIDENCE_LOW`] rather than
 /// panicking or defaulting high: a confidence this module cannot name must
 /// never be silently treated as trustworthy.
-pub fn confidence_rank(confidence: &str) -> u8 {
+pub(crate) fn confidence_rank(confidence: &str) -> u8 {
     match confidence {
         CONFIDENCE_HIGH => 2,
         CONFIDENCE_MEDIUM => 1,
@@ -114,16 +114,16 @@ pub fn confidence_rank(confidence: &str) -> u8 {
     }
 }
 
-/// The WORST of a set of confidence grades by [`confidence_rank`], or `None`
+/// The WORST of a set of confidence grades by `confidence_rank`, or `None`
 /// for an empty set. Of equal ranks the first seen wins, so a grade this module
-/// cannot name (ranked with [`CONFIDENCE_LOW`]) is kept as written.
+/// cannot name (ranked with `CONFIDENCE_LOW`) is kept as written.
 pub fn worst_confidence<'a>(grades: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
     grades.into_iter().min_by_key(|c| confidence_rank(c))
 }
 
 /// Refuse a `confidence` outside [`TOKEN_CONFIDENCE`], same contract as
 /// [`require_source`].
-pub fn require_confidence(value: &str) -> Result<(), ApiError> {
+pub(crate) fn require_confidence(value: &str) -> Result<(), ApiError> {
     if TOKEN_CONFIDENCE.contains(&value) {
         return Ok(());
     }
@@ -207,7 +207,7 @@ pub struct TokenTotals {
 
 impl TokenTotals {
     /// Fold one sample's counts in.
-    pub fn add_sample(&mut self, s: &UsageSample) {
+    pub(crate) fn add_sample(&mut self, s: &UsageSample) {
         self.input = self.input.saturating_add(s.input_tokens);
         self.output = self.output.saturating_add(s.output_tokens);
         self.cache_read = self.cache_read.saturating_add(s.cache_read_tokens);

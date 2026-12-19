@@ -19,15 +19,15 @@
 //! - A fenced code block (three or more backticks or tildes) is one block
 //!   and is never split, however long; a `#` line inside it is code, not a
 //!   heading. A fence left open runs to the end of the text.
-//! - A block over [`MAX_WORDS`] is cut at sentence ends (`.`, `!`, `?`, `…`
+//! - A block over `MAX_WORDS` is cut at sentence ends (`.`, `!`, `?`, `…`
 //!   followed by whitespace or the end, and `。`, `！`, `？` anywhere) into
 //!   pieces that fit. Each piece after the first starts with the sentence
-//!   that ended the one before, always: a piece may exceed [`MAX_WORDS`] by
-//!   that one sentence. A single sentence over [`MAX_WORDS`] (a pasted log,
+//!   that ended the one before, always: a piece may exceed `MAX_WORDS` by
+//!   that one sentence. A single sentence over `MAX_WORDS` (a pasted log,
 //!   text without punctuation) is cut into the fewest near-equal parts that
 //!   fit, which carry no overlap.
 //! - Neighbouring blocks under the same heading path merge while either is
-//!   under [`MIN_WORDS`] and the two together are at most [`MAX_WORDS`].
+//!   under `MIN_WORDS` and the two together are at most `MAX_WORDS`.
 //! - Every chunk of a doc starts with the doc's title and its heading path,
 //!   one per line, then a blank line, then its text. Text that is nothing
 //!   but headings is one chunk: the title, then every heading, one per line.
@@ -41,7 +41,7 @@
 //! the tokenizer reads as many words is never one giant chunk: a unit is a
 //! run of characters between whitespace, except that a CJK ideograph is a
 //! unit of its own (the tokenizer reads each as a word) and a run longer
-//! than [`MAX_UNIT_CHARS`] counts once per [`MAX_UNIT_CHARS`] characters (a
+//! than `MAX_UNIT_CHARS` counts once per `MAX_UNIT_CHARS` characters (a
 //! URL, a hash, base64). English text has as many units as words. The
 //! prefix is not counted.
 
@@ -49,18 +49,18 @@ use super::tables;
 use super::tokenizer::in_class;
 
 /// Bump when any text would be cut differently; it is part of
-/// [`super::MODEL_ID`].
+/// `super::MODEL_ID`.
 pub const VERSION: u32 = 4;
 
 /// A block this short merges with its neighbour when the two fit.
-pub const MIN_WORDS: usize = 40;
+pub(crate) const MIN_WORDS: usize = 40;
 
 /// No chunk is longer than this, except a fenced code block and a piece
 /// carrying its overlap sentence.
-pub const MAX_WORDS: usize = 150;
+pub(crate) const MAX_WORDS: usize = 150;
 
 /// Characters in one unit of an unbroken run.
-pub const MAX_UNIT_CHARS: usize = 25;
+pub(crate) const MAX_UNIT_CHARS: usize = 25;
 
 #[derive(Debug)]
 struct Piece {
@@ -105,7 +105,7 @@ fn unit_count(s: &str) -> usize {
 /// The chunks of a doc titled `title` whose text is `text` (its
 /// `search_body`). A doc with no text but its title and headings is one
 /// chunk of those; a doc with neither title nor text has none.
-pub fn chunk_doc(title: &str, text: &str) -> Vec<String> {
+pub(crate) fn chunk_doc(title: &str, text: &str) -> Vec<String> {
     let title = title.trim();
     let (pieces, headings) = sections(text, title);
     if pieces.is_empty() {
@@ -130,7 +130,7 @@ pub fn chunk_doc(title: &str, text: &str) -> Vec<String> {
 /// `\r\n` and headings are handled the same way at any length; but up to
 /// [`MAX_WORDS`] it is one chunk, its sections joined in order, and only a
 /// longer one is cut. Empty or whitespace-only text has none.
-pub fn chunk_annotation(body: &str) -> Vec<String> {
+pub(crate) fn chunk_annotation(body: &str) -> Vec<String> {
     let text = body.replace("\r\n", "\n");
     if unit_count(&text) > MAX_WORDS {
         let (pieces, headings) = sections(&text, "");

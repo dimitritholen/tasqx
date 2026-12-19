@@ -2468,7 +2468,7 @@ impl Engine {
     /// (D218, #810): `/home/runner/work/<repo>` must not be claimed by a
     /// project called `home` or `work`.
     /// Not a dispatched method: its one reader is the MCP handshake. The
-    /// project alone is [`Engine::session_project`].
+    /// project alone is `Engine::session_project`.
     pub fn session_rulings(
         &self,
         workdir: Option<&std::path::Path>,
@@ -2619,7 +2619,7 @@ impl Engine {
     /// The session's project and how it was inferred (D157, D218), with no
     /// doc read: the cheap half of [`Engine::session_rulings`], for a reader
     /// that needs only the name.
-    pub fn session_project(
+    pub(crate) fn session_project(
         &self,
         workdir: Option<&std::path::Path>,
     ) -> Result<Option<(String, &'static str)>, ApiError> {

@@ -256,7 +256,7 @@ fn midnight() -> Time {
 /// truncated unreadably in the DUE column, drifting a little further each
 /// cycle). Anchoring such a spawn on this function's return value instead
 /// gives it the same clean boundary as every other date.
-pub fn day_start_utc(ts: Timestamp) -> Timestamp {
+pub(crate) fn day_start_utc(ts: Timestamp) -> Timestamp {
     ts.to_zoned(TimeZone::UTC)
         .date()
         .to_zoned(TimeZone::UTC)
@@ -374,7 +374,7 @@ fn short_offset(tok: &str, today: Date) -> Option<Date> {
 /// optional `+` or `-` (`-2h25m`, `+30m`, `90m`, `-PT1H`). For a correction
 /// (`task.adjust_tracked`, D166), which goes either way; zero is refused,
 /// since a correction of nothing records an event that changed nothing.
-pub fn parse_signed_duration(input: &str) -> Result<i64, ApiError> {
+pub(crate) fn parse_signed_duration(input: &str) -> Result<i64, ApiError> {
     let raw = input.trim();
     let (sign, rest) = match raw.strip_prefix('-') {
         Some(r) => (-1, r),
@@ -678,7 +678,7 @@ pub fn duration_secs(iso: &str) -> Option<i64> {
 /// diagnostic rather than a transition and does not need that rigor, but
 /// takes `now` as a parameter anyway rather than retyping the check against a
 /// fresh clock read.
-pub fn is_future_at(s: Option<&str>, now: Timestamp) -> bool {
+pub(crate) fn is_future_at(s: Option<&str>, now: Timestamp) -> bool {
     match s.and_then(parse_ts) {
         Some(t) => t > now,
         None => false,
@@ -687,7 +687,7 @@ pub fn is_future_at(s: Option<&str>, now: Timestamp) -> bool {
 
 /// Seconds elapsed from an RFC3339 instant to `later` (`later - earlier`),
 /// clamped at zero. Returns 0 if `earlier` is missing or unparseable.
-pub fn seconds_between(earlier: Option<&str>, later: Timestamp) -> i64 {
+pub(crate) fn seconds_between(earlier: Option<&str>, later: Timestamp) -> i64 {
     let Some(a) = earlier.and_then(parse_ts) else {
         return 0;
     };
@@ -736,7 +736,7 @@ pub(crate) fn human_duration(seconds: i64) -> String {
 /// [`iso_duration`] with a sign: `-PT2H25M` below zero, the unsigned
 /// spelling otherwise. For a correction (`tracked_adjustment`, D166), which
 /// can go either way; a total is never negative and keeps [`iso_duration`].
-pub fn signed_iso_duration(seconds: i64) -> String {
+pub(crate) fn signed_iso_duration(seconds: i64) -> String {
     if seconds < 0 {
         format!("-{}", iso_duration(seconds.saturating_neg()))
     } else {

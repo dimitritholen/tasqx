@@ -39,7 +39,7 @@ use crate::storage::reminded_keys;
 
 /// One scheduled reminder: the task it belongs to plus the instant it ripens.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pending {
+pub(crate) struct Pending {
     /// The task's UUID. Half of the `(task, instant)` dedupe key that makes a
     /// reminder fire exactly once across restarts.
     pub task_id: String,
@@ -157,7 +157,7 @@ impl ReminderScheduler {
 
     /// Pop every reminder ripe at `now` (fire instant at or before `now`), in
     /// chronological order. `now` is explicit — this function never reads a clock.
-    pub fn pop_ripe(&mut self, now: Timestamp) -> Vec<Pending> {
+    pub(crate) fn pop_ripe(&mut self, now: Timestamp) -> Vec<Pending> {
         let mut out = Vec::new();
         while let Some(Reverse(p)) = self.heap.peek() {
             if p.at > now {

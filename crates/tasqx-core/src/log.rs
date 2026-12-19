@@ -29,7 +29,7 @@ pub fn format_line(component: &str, message: &str) -> String {
 }
 
 /// Write one formatted log line and a trailing newline to `out`.
-pub fn write_line(out: &mut impl Write, component: &str, message: &str) {
+pub(crate) fn write_line(out: &mut impl Write, component: &str, message: &str) {
     let _ = writeln!(out, "{}", format_line(component, message));
 }
 

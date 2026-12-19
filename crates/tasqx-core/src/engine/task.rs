@@ -37,9 +37,9 @@ const RESUME_NOTE_CHARS: usize = 200;
 const RESUME_RECENT: usize = 5;
 /// D236: a claim's lease when the caller names none — long enough for one
 /// unit of agent work, short enough that a crashed holder frees it soon.
-pub const DEFAULT_LEASE_SECS: i64 = 30 * 60;
+pub(crate) const DEFAULT_LEASE_SECS: i64 = 30 * 60;
 /// D236: the longest lease one call may ask for. A longer job renews.
-pub const MAX_LEASE_SECS: i64 = 24 * 60 * 60;
+pub(crate) const MAX_LEASE_SECS: i64 = 24 * 60 * 60;
 
 /// D236: the claim holder a call naming no `actor` is — the shell. One
 /// spelling for every comparison and every surface that names it.
@@ -1261,7 +1261,7 @@ impl Engine {
 
     /// `task.claim` — take, renew or take over a lease on a task (D236).
     /// Params: `ref`, `lease` (`estimate`'s duration grammar, default
-    /// [`DEFAULT_LEASE_SECS`], at most [`MAX_LEASE_SECS`]), `actor`.
+    /// `DEFAULT_LEASE_SECS`, at most `MAX_LEASE_SECS`), `actor`.
     ///
     /// The holder is D140's actor key; a call naming none holds as `user`.
     /// A live lease held by someone else is `conflict`, naming the holder and
@@ -3774,7 +3774,7 @@ impl Engine {
 
     /// `task.brief` — D136. Everything needed before starting one task, in one
     /// read. Params: `ref`, `memory_limit?` (default
-    /// [`BRIEF_MEMORY_LIMIT`], five — not
+    /// `BRIEF_MEMORY_LIMIT`, five — not
     /// `memory.search`'s ten, because this query is derived rather than asked
     /// (D154); an explicit value of any size is honoured), and
     /// `annotations_limit?`, `annotations_offset?`, `max_body_bytes?`, which
@@ -4300,7 +4300,7 @@ impl Engine {
     /// `task.cancel` — abandon a task. Param: `ref`. `backlog|pending|active ->
     /// cancelled`. The row is retained, not deleted, which is what keeps the
     /// event log and the short_id sequence honest; it simply stops counting in
-    /// reports ([`Status::counts_in_reports`]).
+    /// reports (`Status::counts_in_reports`).
     pub fn task_cancel(&self, p: &Value) -> Result<Value, ApiError> {
         let target = ref_param(p)?.clone();
         let expected_rev = opt_i64(p, "expected_rev")?;
@@ -4368,7 +4368,7 @@ impl Engine {
     // ---- task.triage ---------------------------------------------------------
 
     /// The three ways out of triage (D238), each one call.
-    pub const TRIAGE_ACTIONS: [&'static str; 3] = ["accept", "decline", "duplicate"];
+    pub(crate) const TRIAGE_ACTIONS: [&'static str; 3] = ["accept", "decline", "duplicate"];
 
     /// `task.triage` — settle a proposal (D238). Params: `ref`, `action`
     /// (`accept`, `decline` or `duplicate`), `reason` (decline only: kept as a

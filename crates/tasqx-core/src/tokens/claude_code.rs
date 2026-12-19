@@ -23,7 +23,7 @@
 //!
 //! A session also spans more than one file: a subagent's own turns land in
 //! `<session>/subagents/*.jsonl` beside the main `<session>.jsonl`
-//! ([`session_files`]), and [`contains_task_call`] is how a session file is
+//! (`session_files`), and `contains_task_call` is how a session file is
 //! matched to the task whose start or done call it recorded (D188).
 
 use std::collections::{HashMap, HashSet};
@@ -39,7 +39,7 @@ use crate::tokens::{env_path, home_dir, UsageSample};
 /// Read and parse one transcript file. An io error opening the file is a hard
 /// error (it names the path); every per-line problem is skipped, so a file with
 /// no usable samples returns `Ok(vec![])`.
-pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
+pub(crate) fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
     // Read bytes and decode lossily: only *opening* the file is a hard error, so
     // a stray non-UTF8 byte must not sink an otherwise-parseable file. The bad
     // byte becomes U+FFFD and only that line fails to parse; the rest survive.
@@ -60,7 +60,7 @@ pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
 /// completion belongs to this file. An empty id never matches; a supplied id
 /// that matches neither is a mismatch (stale/wrong hook argument) and must not
 /// be trusted as correlated.
-pub fn session_matches(path: &Path, session_id: &str) -> bool {
+pub(crate) fn session_matches(path: &Path, session_id: &str) -> bool {
     if session_id.is_empty() {
         return false;
     }
@@ -95,7 +95,7 @@ pub fn default_roots() -> Vec<PathBuf> {
 /// `<dir>/<session-id>/subagents/*.jsonl`, sorted for determinism. Each is
 /// counted once — the caller must not also add these files as separate
 /// top-level candidates from a directory walk (D188).
-pub fn session_files(main: &Path) -> Vec<PathBuf> {
+pub(crate) fn session_files(main: &Path) -> Vec<PathBuf> {
     let mut files = vec![main.to_path_buf()];
     if let (Some(dir), Some(stem)) = (main.parent(), main.file_stem().and_then(|s| s.to_str())) {
         let subagents_dir = dir.join(stem).join("subagents");
@@ -139,7 +139,7 @@ const LOCATE_SLACK_SECS: i64 = 10 * 60;
 /// never be mistaken for the real daemon completing this task. Best-effort
 /// like every other read here: an unreadable file, or a window bound that
 /// does not parse, answers `false`, never an error.
-pub fn contains_task_call(
+pub(crate) fn contains_task_call(
     path: &Path,
     short_id: &str,
     uuid: &str,

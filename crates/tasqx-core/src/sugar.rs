@@ -133,7 +133,7 @@ pub fn is_sugar_token(t: &str) -> bool {
 /// uses, so `due:"in 3 days"` is one word; a title that scanner refuses (an
 /// unterminated quote) falls back to whitespace, since this only names words
 /// and never rejects a title the JSON door accepts.
-pub fn inline_sugar_tokens(title: &str) -> Vec<String> {
+pub(crate) fn inline_sugar_tokens(title: &str) -> Vec<String> {
     let words: Vec<String> = match crate::filter::split_words(title, "title") {
         Ok(words) => words.into_iter().map(|w| w.text).collect(),
         Err(_) => title.split_whitespace().map(str::to_string).collect(),
@@ -142,7 +142,7 @@ pub fn inline_sugar_tokens(title: &str) -> Vec<String> {
 }
 
 /// The additive `warnings` entry for a title carrying sugar, or `None`.
-pub fn title_sugar_warning(title: &str) -> Option<String> {
+pub(crate) fn title_sugar_warning(title: &str) -> Option<String> {
     let found = inline_sugar_tokens(title);
     (!found.is_empty()).then(|| {
         format!(

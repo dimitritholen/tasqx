@@ -372,7 +372,7 @@ pub struct PendingAttribution {
 /// this task's transcript is located, a neighbour whose own call is recorded
 /// in the same file — or whose explicit path IS that file — shares it, and
 /// its window contests exactly like a D50 foreign window. Enough to ask
-/// [`tokens::claude_code::contains_task_call`] whether its own call sits in a
+/// `tokens::claude_code::contains_task_call` whether its own call sits in a
 /// located file, and its window to contest with if so.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocatedNeighbour {
@@ -443,7 +443,7 @@ pub struct AttributionResult {
     /// [`confidence`](Self::confidence), which are closed vocabularies.
     pub tool: String,
     /// Where these tokens came from: [`SOURCE_OTEL`] when buffered telemetry won,
-    /// [`SOURCE_LOG_PARSE`] otherwise. Stored on the measurement so a report can
+    /// `SOURCE_LOG_PARSE` otherwise. Stored on the measurement so a report can
     /// tell the two trust stories apart forever.
     pub source: &'static str,
     /// How much to trust these numbers, one of [`crate::tokens::TOKEN_CONFIDENCE`]

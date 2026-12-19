@@ -177,7 +177,7 @@ pub const R_TASK_ADD: &[FieldDoc] = &[
 ];
 
 /// One near-duplicate in `task.add`'s `similar` (D237).
-pub const TASK_ADD_SIMILAR: &[FieldDoc] = &[
+pub(crate) const TASK_ADD_SIMILAR: &[FieldDoc] = &[
     f("id", "string", "The open task's uuid."),
     f("short_id", "integer", "The open task's short id."),
     f("title", "string", "The open task's title."),
@@ -185,14 +185,14 @@ pub const TASK_ADD_SIMILAR: &[FieldDoc] = &[
 ];
 
 /// One near-duplicate in `memory.add`'s `similar` (D237).
-pub const MEMORY_ADD_SIMILAR: &[FieldDoc] = &[
+pub(crate) const MEMORY_ADD_SIMILAR: &[FieldDoc] = &[
     f("id", "string", "The existing doc's uuid — what `memory.get` takes."),
     f("title", "string", "The existing doc's title."),
     f("similarity", "number", "How alike the two read: the new doc's embedding against the existing doc's closest chunk, rounded to three decimals; at or above the threshold D237 tuned."),
 ];
 
 /// One created criterion in `task.add`'s `checks`.
-pub const TASK_ADD_CHECK: &[FieldDoc] = &[
+pub(crate) const TASK_ADD_CHECK: &[FieldDoc] = &[
     f(
         "id",
         "string",
@@ -224,7 +224,7 @@ pub const NEXT_ROW: &[FieldDoc] = &[
 ];
 
 /// What `task.next` adds to an `active[]` row.
-pub const NEXT_ACTIVE_ROW: &[FieldDoc] = &[
+pub(crate) const NEXT_ACTIVE_ROW: &[FieldDoc] = &[
     n("active_since", "string", "When the running interval began."),
     n(
         "held_by",
@@ -234,7 +234,7 @@ pub const NEXT_ACTIVE_ROW: &[FieldDoc] = &[
 ];
 
 /// A `task.next` row's `note`.
-pub const NEXT_NOTE: &[FieldDoc] = &[
+pub(crate) const NEXT_NOTE: &[FieldDoc] = &[
     f(
         "body",
         "string",
@@ -541,7 +541,7 @@ pub const BRIEF_LAST_TIME: &[FieldDoc] = &[
 
 /// What `task.get` says about the history it did NOT return — paging, not a
 /// property of the task or of any note.
-pub const ANNOTATION_PAGING: &[FieldDoc] = &[
+pub(crate) const ANNOTATION_PAGING: &[FieldDoc] = &[
     f(
         "annotations_total",
         "integer",
@@ -762,7 +762,7 @@ pub const BRIEF_MEMORY: &[FieldDoc] = &[
 ];
 
 /// The brief's `memory.semantic` object.
-pub const BRIEF_MEMORY_SEMANTIC: &[FieldDoc] = &[
+pub(crate) const BRIEF_MEMORY_SEMANTIC: &[FieldDoc] = &[
     f("model", "string", "The embedding model's id."),
     f(
         "min_similarity",
@@ -788,7 +788,7 @@ pub const R_TASK_START: &[FieldDoc] = &[
 ];
 
 /// One task D6's single-active rule stopped to make room.
-pub const AUTO_STOPPED_ROW: &[FieldDoc] = &[
+pub(crate) const AUTO_STOPPED_ROW: &[FieldDoc] = &[
     f("id", "string", "The stopped task's uuid."),
     f("short_id", "integer", "The stopped task's short id."),
     f(
@@ -943,7 +943,7 @@ pub const R_TASK_TRIAGE_LIST: &[FieldDoc] = &[
 ];
 
 /// One proposal in `task.triage_list` (D238).
-pub const TRIAGE_ROW: &[FieldDoc] = &[
+pub(crate) const TRIAGE_ROW: &[FieldDoc] = &[
     f("short_id", "integer", "The proposal's short id."),
     f("title", "string", "Its title."),
     f("created", "string", "When it was filed."),
@@ -1035,7 +1035,7 @@ pub const R_ANNOTATION_UPDATE: &[FieldDoc] = &[
 ];
 
 /// The task a moved note landed on.
-pub const MOVED_TO_ROW: &[FieldDoc] = &[
+pub(crate) const MOVED_TO_ROW: &[FieldDoc] = &[
     f("short_id", "integer", "The destination task's short id."),
     f("title", "string", "The destination task's title."),
 ];
@@ -1163,7 +1163,7 @@ pub const TOKEN_BUCKETS_ROW: &[FieldDoc] = &[
 ];
 
 /// The whole-store token total, before and after the pass.
-pub const RECOMPUTE_TOTALS: &[FieldDoc] = &[
+pub(crate) const RECOMPUTE_TOTALS: &[FieldDoc] = &[
     f(
         "before",
         "integer",
@@ -1197,7 +1197,7 @@ pub const R_DEPENDENCY_ADD: &[FieldDoc] = &[
 ];
 
 /// `dependency.remove`'s result.
-pub const R_DEPENDENCY_REMOVE: &[FieldDoc] = &[
+pub(crate) const R_DEPENDENCY_REMOVE: &[FieldDoc] = &[
     f(
         "short_id",
         "integer",
@@ -1357,7 +1357,7 @@ pub const R_MEMORY_SEARCH: &[FieldDoc] = &[
 ];
 
 /// `memory.search`'s `semantic_skipped` object.
-pub const R_MEMORY_SEARCH_SEMANTIC_SKIPPED: &[FieldDoc] = &[
+pub(crate) const R_MEMORY_SEARCH_SEMANTIC_SKIPPED: &[FieldDoc] = &[
     f("code", "string", "Why, as a stable code to branch on: `no_content_word` (no word of three letters or more — an id such as `D41`), `unknown_words` (fewer than half the content words are one whole vocabulary token, or none is known), `no_vectors` (nothing indexed in scope to compare against), `unavailable` (the meaning index could not be read this time; try again)."),
     f("reason", "string", "The same, in words for a person; its text may change."),
     f("content_words", "integer", "The query's content words: whitespace-separated words, trimmed of punctuation, with three letters or more and not a stopword — an identifier such as `D41` is not one."),
@@ -1365,7 +1365,7 @@ pub const R_MEMORY_SEARCH_SEMANTIC_SKIPPED: &[FieldDoc] = &[
 ];
 
 /// `memory.search`'s `semantic` object.
-pub const R_MEMORY_SEARCH_SEMANTIC: &[FieldDoc] = &[
+pub(crate) const R_MEMORY_SEARCH_SEMANTIC: &[FieldDoc] = &[
     f("model", "string", "The embedding model's id: the table, its revision, the quantisation, and the tokenizer and chunker versions."),
     f("min_similarity", "number", "The floor a semantic hit's best chunk reached, rounded to three decimals (default 0.30)."),
 ];
@@ -1626,7 +1626,7 @@ pub const R_NOTE_PROMOTE: &[FieldDoc] = &[
 ];
 
 /// The task `note.promote` made.
-pub const NOTE_PROMOTED_TASK: &[FieldDoc] = &[
+pub(crate) const NOTE_PROMOTED_TASK: &[FieldDoc] = &[
     f("id", "string", "The task's uuid."),
     f(
         "short_id",
@@ -1647,7 +1647,7 @@ pub const NOTE_PROMOTED_TASK: &[FieldDoc] = &[
 ];
 
 /// The memory doc `note.promote` made.
-pub const NOTE_PROMOTED_DOC: &[FieldDoc] = &[
+pub(crate) const NOTE_PROMOTED_DOC: &[FieldDoc] = &[
     f("id", "string", "The doc's uuid — what `memory.get` takes."),
     f(
         "title",
@@ -2013,7 +2013,7 @@ pub const R_EVENT_REVERT: &[FieldDoc] = &[
 ];
 
 /// The event an undo reversed.
-pub const REVERTED_EVENT: &[FieldDoc] = &[
+pub(crate) const REVERTED_EVENT: &[FieldDoc] = &[
     f("event", "string", "The undone event's id."),
     f(
         "op",

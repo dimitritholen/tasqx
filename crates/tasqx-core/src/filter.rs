@@ -478,7 +478,7 @@ impl Filter {
     /// D215, narrowed by D263: `@working` no longer matches an open task in
     /// one of `projects` (the archived projects the filter does not name).
     /// Only that leaf: `@working or +x` still matches a `+x` task there.
-    pub fn shelve(&mut self, projects: Vec<String>) {
+    pub(crate) fn shelve(&mut self, projects: Vec<String>) {
         self.shelved = projects;
     }
 
@@ -486,7 +486,7 @@ impl Filter {
     /// phrase, `title:`; D210) included: they match against [`MatchCtx::title`].
     ///
     /// `@claimed` is false here: this has no claim to read. A caller that
-    /// needs it evaluated uses [`Filter::matches_with_claims`] (D236).
+    /// needs it evaluated uses `Filter::matches_with_claims` (D236).
     pub fn matches(&self, ctx: &MatchCtx) -> bool {
         eval(&self.root, ctx, &ClaimCtx::default(), &self.shelved)
     }
@@ -495,7 +495,7 @@ impl Filter {
     /// `claims.claimed_by`. Leaving other holders' claims out of a caller's
     /// choice is the reader's rule (`task.list` with an `actor`), not the
     /// grammar's, so it holds whatever the filter says.
-    pub fn matches_with_claims(&self, ctx: &MatchCtx, claims: &ClaimCtx) -> bool {
+    pub(crate) fn matches_with_claims(&self, ctx: &MatchCtx, claims: &ClaimCtx) -> bool {
         eval(&self.root, ctx, claims, &self.shelved)
     }
 
@@ -515,7 +515,7 @@ impl Filter {
     /// Whether `@working` appears anywhere in this filter, `Or` branches
     /// included (D215: the working set leaves out an archived project's tasks
     /// unless the filter names the project).
-    pub fn mentions_working(&self) -> bool {
+    pub(crate) fn mentions_working(&self) -> bool {
         fn walk(e: &Expr) -> bool {
             match e {
                 Expr::And(v) | Expr::Or(v) => v.iter().any(walk),
@@ -551,7 +551,7 @@ impl Filter {
     /// nothing-trimmed round trip for an unfiltered export — including a
     /// project or doc that no task references. Any other filter, even one that
     /// happens to match every row, narrows on purpose and is scoped.
-    pub fn is_unfiltered(&self) -> bool {
+    pub(crate) fn is_unfiltered(&self) -> bool {
         matches!(self.root, Expr::Pred(Pred::Always))
     }
 
