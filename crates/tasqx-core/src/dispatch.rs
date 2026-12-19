@@ -747,11 +747,6 @@ mod tests {
     /// whole (`resolve_ref(p)`, `resolve_ref_on(&tx, p)`, `parse_sort(p)`,
     /// `parse_fields(p)`).
     ///
-    /// "The engine" is `engine.rs` AND its `engine/*` submodules, all of them
-    /// `include_str!`ed below: since the split, most of the handlers this guard
-    /// checks do not live in `engine.rs` at all (`store_import` is in
-    /// `engine/transfer.rs`).
-    ///
     /// Transitively and not one level, because the read is routinely two hops
     /// down: a handler calls `resolve_ref(p)`, which calls
     /// `resolve_ref_on(&self.conn, p)`, which is where `ref` is finally read.
@@ -759,14 +754,11 @@ mod tests {
     /// declare, and the assertion below spells out the cost of missing one —
     /// the engine reads it and the gate silently REFUSES it.
     ///
-    /// A new `engine/*.rs` has to join that list, or every handler in it drops
-    /// out of this guard without a word.
-    ///
     /// Reading the source is the point (D30: derive it, don't keep a list in
     /// sync). The import loop is invisible to this on purpose — it reads its
     /// keys off `tv`, the task document, not off `p`.
     fn keys_read_per_fn() -> BTreeMap<String, BTreeSet<String>> {
-        let src = crate::engine::engine_sources!()
+        let src = crate::engine_sources::read()
             .into_iter()
             .map(|(_, text)| text)
             .collect::<Vec<_>>()
@@ -900,11 +892,7 @@ mod tests {
                 .get(*method)
                 .unwrap_or_else(|| panic!("`{method}` is in PARAMS but not in the dispatch match"));
             let read = per_fn.get(handler).unwrap_or_else(|| {
-                panic!(
-                    "dispatch names `engine.{handler}`, which no scanned engine module \
-                     defines — either the method is gone, or it lives in an `engine/*.rs` \
-                     that is missing from the source list this scan reads"
-                )
+                panic!("dispatch names `engine.{handler}`, which no scanned engine module defines")
             });
             let declared: BTreeSet<String> = accepted.iter().map(|s| s.to_string()).collect();
             assert_eq!(

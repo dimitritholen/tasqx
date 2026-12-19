@@ -78,6 +78,8 @@ pub mod dispatch;
 pub mod docs;
 pub mod embed;
 pub mod engine;
+#[cfg(test)]
+mod engine_sources;
 pub mod error;
 pub mod exec;
 pub mod filter;

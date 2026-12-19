@@ -7,6 +7,8 @@
 //!  * an end-to-end envelope integration test
 
 mod common;
+#[path = "../src/engine_sources.rs"]
+mod engine_sources;
 
 use std::collections::BTreeSet;
 
@@ -17,98 +19,15 @@ use serde_json::{json, Value};
 use tasqx_core::engine::{NOT_UNDOABLE, UNDOABLE_OPS};
 use tasqx_core::{dispatch, handle_envelope, storage, Engine, ErrorCode};
 
-/// Every file carrying `impl Engine` methods. `include_str!` makes each one a
-/// rebuild dependency, so no scan below can read a stale copy.
-///
-/// Module-level rather than inside the one test that used to own it, because
-/// two guards now read it — the mutation/event coupling scan and the undo
-/// vocabulary scan — and two copies of "which files hold the engine" is exactly
-/// the drift that once left `engine/tokens.rs` and `engine/reports.rs` unscanned
-/// for as long as they had existed.
-const SOURCES: [(&str, &str); 18] = [
-    ("engine.rs", include_str!("../src/engine.rs")),
-    (
-        "engine/commands.rs",
-        include_str!("../src/engine/commands.rs"),
-    ),
-    (
-        "engine/field_merge.rs",
-        include_str!("../src/engine/field_merge.rs"),
-    ),
-    ("engine/git.rs", include_str!("../src/engine/git.rs")),
-    ("engine/graph.rs", include_str!("../src/engine/graph.rs")),
-    ("engine/memory.rs", include_str!("../src/engine/memory.rs")),
-    (
-        "engine/merge_removals.rs",
-        include_str!("../src/engine/merge_removals.rs"),
-    ),
-    ("engine/notes.rs", include_str!("../src/engine/notes.rs")),
-    (
-        "engine/projects.rs",
-        include_str!("../src/engine/projects.rs"),
-    ),
-    (
-        "engine/relationships.rs",
-        include_str!("../src/engine/relationships.rs"),
-    ),
-    (
-        "engine/recur_dedupe.rs",
-        include_str!("../src/engine/recur_dedupe.rs"),
-    ),
-    (
-        "engine/reports.rs",
-        include_str!("../src/engine/reports.rs"),
-    ),
-    (
-        "engine/similar.rs",
-        include_str!("../src/engine/similar.rs"),
-    ),
-    ("engine/task.rs", include_str!("../src/engine/task.rs")),
-    ("engine/tokens.rs", include_str!("../src/engine/tokens.rs")),
-    (
-        "engine/transfer.rs",
-        include_str!("../src/engine/transfer.rs"),
-    ),
-    ("engine/undo.rs", include_str!("../src/engine/undo.rs")),
-    (
-        "engine/vectors.rs",
-        include_str!("../src/engine/vectors.rs"),
-    ),
-];
-
-/// `SOURCES` is hand-typed (`include_str!` needs a literal path), so nothing
-/// stops a new `engine/*.rs` from landing on disk without joining it — which is
-/// exactly the drift the doc comment above already names once (`engine/tokens.rs`
-/// and `engine/reports.rs`) and which left `engine/commands.rs` missing here
-/// until this test started failing on it (#736 part A). Read the directory and
-/// diff it against `SOURCES`'s own names so a fifth `engine/*.rs` fails the
-/// build here instead of going unscanned silently.
 #[test]
-fn every_engine_file_on_disk_is_in_sources() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/engine");
-    let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
-        .unwrap_or_else(|e| panic!("reading {}: {e}", dir.display()))
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".rs"))
-        .collect();
-    on_disk.sort();
-    assert!(
-        on_disk.len() > 3,
-        "only {} files found under {} — the read is broken, not the crate",
-        on_disk.len(),
-        dir.display()
-    );
-
-    let rostered: std::collections::HashSet<&str> = SOURCES.iter().map(|(name, _)| *name).collect();
-    for name in &on_disk {
-        let path = format!("engine/{name}");
-        assert!(
-            rostered.contains(path.as_str()),
-            "{path} is on disk but missing from SOURCES — add it or every scan \
-             built on that list silently stops covering it"
-        );
-    }
+fn engine_sources_cover_root_and_nested_modules() {
+    let sources = engine_sources::read();
+    let names: Vec<_> = sources.iter().map(|(name, _)| name.as_str()).collect();
+    assert!(names.contains(&"engine.rs"));
+    assert!(names
+        .iter()
+        .any(|name| name.starts_with("engine/") && name.matches('/').count() > 1));
+    assert!(names.is_sorted());
 }
 
 // ---- storage round-trip -----------------------------------------------------
@@ -1781,14 +1700,15 @@ fn every_handler_that_opens_a_mutation_also_appends_an_event() {
         "insert_link(",
         "insert_new_doc(",
     ];
+    let sources = engine_sources::read();
     for helper in EVENT_VIA_HELPER {
         // `fn NAME(` at any visibility: `insert_link` is `pub(super)` (D238).
         let decl = format!("fn {}(", helper.trim_end_matches('('));
-        let body = SOURCES
+        let body = sources
             .iter()
             .find_map(|(_, source)| {
                 let start = source.find(&decl)?;
-                source[start..].split("\n}").next().map(str::to_string)
+                source[start..].split("\n}").next()
             })
             .unwrap_or_else(|| {
                 panic!(
@@ -1803,7 +1723,7 @@ fn every_handler_that_opens_a_mutation_also_appends_an_event() {
     }
 
     let mut mutating = 0;
-    for (file, source) in SOURCES {
+    for (file, source) in &sources {
         // engine.rs's own unit tests run a sibling scan and mention
         // `begin_mutation` inside a string literal; cut there so this scan sees
         // production code only.
@@ -1830,19 +1750,6 @@ fn every_handler_that_opens_a_mutation_also_appends_an_event() {
         }
     }
 
-    // A source-scanning guard's real failure mode is matching nothing at all
-    // (a renamed helper, a re-indented impl). Twenty-four handlers mutate at
-    // the time of writing; the floor keeps a refactor that hides them from
-    // being silently "all clear", while still letting the set grow.
-    //
-    // This number is also what catches a file dropping out of SOURCES, and that
-    // is not hypothetical: engine/tokens.rs and engine/reports.rs were both
-    // absent for as long as they have existed, above a comment claiming the
-    // list held every file with `impl Engine` methods. Four mutating handlers
-    // went unscanned the whole time, and the floor of 19 sat comfortably below
-    // the 19 the remaining six files happened to yield. Raise it whenever the
-    // real count moves — a floor that drifts below the truth is a guard that
-    // has stopped guarding while still reporting green.
     assert!(
         mutating >= 26,
         "the scan found only {mutating} mutating handlers — it has stopped matching"
@@ -1865,7 +1772,11 @@ fn event_ops_the_engine_writes() -> BTreeSet<String> {
     // It also holds `insert_event`'s own definition, skipped below.
     let storage = ("storage.rs", include_str!("../src/storage.rs"));
     let mut ops = BTreeSet::new();
-    for (file, source) in SOURCES.into_iter().chain([storage]) {
+    let sources = engine_sources::read();
+    let engine = sources
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()));
+    for (file, source) in engine.chain([storage]) {
         // The engine's own `#[cfg(test)]` modules are not writers, and the prose
         // above a call site quotes the helper's name constantly.
         let production = source.split("\n#[cfg(test)]").next().unwrap_or(source);
