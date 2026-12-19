@@ -1,3 +1,4 @@
+import { FakeTransport } from '../test/fakeTransport';
 import type { ApiClient } from './client';
 import {
   ConnectionController,
@@ -6,7 +7,6 @@ import {
   type ConnectionStatus,
 } from './connection';
 import type { EventFrame, TaskChangedEvent } from './envelope';
-import { FakeTransport } from './fakeTransport';
 
 /** Let every pending microtask and every due timer run. */
 async function flush(): Promise<void> {
