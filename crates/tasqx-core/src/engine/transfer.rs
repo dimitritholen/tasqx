@@ -1920,13 +1920,7 @@ impl ImportState {
         // count of a different history — D183's reasoning for a doc's
         // `rev`, one table over — and nothing is discarded either way,
         // because every child table below is a union on a merge.
-        let stored: Option<(i64, String)> = tx
-            .query_row(
-                "SELECT rev, modified FROM tasks WHERE id = ?1",
-                params![id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
+        let stored = stored_rev_and_modified(tx, id)?;
         let merging = self.merge && stored.is_some();
         // D185's task-level comparison: `modified` is the one stamp both
         // machines mean the same thing by. A tie keeps the store's copy.
@@ -1940,15 +1934,7 @@ impl ImportState {
         };
         let stored_rev = stored.as_ref().map(|(r, _)| *r);
         if let Some(stored) = stored_rev.filter(|_| !merging) {
-            if stored > rev {
-                return Err(ApiError::conflict(format!(
-                    "store.import: task {id} carries _rev {rev}, but the store already holds \
-                     it at _rev {stored} — this payload is older than what is already here, \
-                     and importing it would discard every annotation, tag and dependency \
-                     edge added since (run `tasqx export` first for a merge target, or drop \
-                     this task from the payload)"
-                )));
-            }
+            refuse_older_payload(id, rev, stored)?;
         }
 
         // Upsert by id.
@@ -3607,6 +3593,35 @@ fn end_is_gone(
     };
     let id = remap.get(&(ty, id.clone())).cloned().unwrap_or(id);
     gone.contains(&(ty, id))
+}
+
+/// The `_rev` and `modified` of the task row already stored under `id`.
+fn stored_rev_and_modified(
+    tx: &rusqlite::Transaction,
+    id: &str,
+) -> Result<Option<(i64, String)>, ApiError> {
+    Ok(tx
+        .query_row(
+            "SELECT rev, modified FROM tasks WHERE id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
+/// Refuse a replacing import of a task whose payload `_rev` is older than
+/// the stored one: it would discard every child row added since.
+fn refuse_older_payload(id: &str, rev: i64, stored: i64) -> Result<(), ApiError> {
+    if stored > rev {
+        return Err(ApiError::conflict(format!(
+            "store.import: task {id} carries _rev {rev}, but the store already holds \
+             it at _rev {stored} — this payload is older than what is already here, \
+             and importing it would discard every annotation, tag and dependency \
+             edge added since (run `tasqx export` first for a merge target, or drop \
+             this task from the payload)"
+        )));
+    }
+    Ok(())
 }
 
 /// `include_unscoped` (D171), refused on an unfiltered export, where there is
