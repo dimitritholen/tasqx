@@ -1,9 +1,10 @@
 //! How a command reaches a store: the daemon-or-local `Backend`, the socket
 //! and store-path resolution behind it, and the direct `Engine` openers the
-//! local branch and the pure-read verbs share. Split out of lib.rs (which had
-//! grown to ~6,000 lines) along the seam its own section comments drew; the
-//! observable behavior — routing, D74's $TASQX_DB note, the retirement
-//! marker dance — is pinned by the daemon integration suites.
+//! local branch and the pure-read verbs share. Split out of `lib.rs` (measure
+//! its current size with `wc -l crates/tasqx-cli/src/lib.rs`) along the seam
+//! its own section comments drew; the observable behavior — routing, D74's
+//! `$TASQX_DB` note, the retirement marker dance — is pinned by the daemon
+//! integration suites.
 
 use super::*;
 

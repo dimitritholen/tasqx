@@ -36,7 +36,7 @@ scope, the timeouts, and `cap_lints`. Useful variations:
 
 ```sh
 cargo mutants --list                       # what would be tested, without testing it
-cargo mutants --jobs 6                     # parallelise (24-core dev box: ~5 min)
+cargo mutants --jobs 6                     # parallelise (time on your own box)
 cargo mutants --file crates/tasqx-core/src/filter.rs   # one file while iterating
 cargo mutants --in-place                   # skip the tree copy; faster, dirties the tree
 ```
@@ -49,13 +49,14 @@ CI job (below) is not a gate.
 
 ### Scope, and why it is narrow
 
-cargo-mutants rebuilds and reruns the suite **once per mutant**. The full
-workspace is ~16.5k lines; the scoped set is four files, a few minutes of wall
-clock on a 24-core machine at `--jobs 6` and just under an hour on a
-GitHub-hosted CI runner at `--jobs 2`. How many mutants that is today is in
-[the sweep below](#known-surviving-mutants) — stated once, in the one place
-that is dated, because the copy of the figure that used to sit here outlived
-the sweep it came from.
+cargo-mutants rebuilds and reruns the suite **once per mutant**. Measure the
+full workspace's source size with
+`git ls-files 'crates/*/src/*.rs' | xargs wc -l`; running across all of it is
+not affordable as a routine check. The scoped set is four files — preview its
+mutants with `cargo mutants --list`, and check
+[the sweep below](#known-surviving-mutants) for the last dated count and CI
+wall clock at `--jobs 2`, stated once in the one place that is dated, because
+the copy of the figure that used to sit here outlived the sweep it came from.
 
 The four files — `types.rs`, `filter.rs`, `remind.rs`, `urgency.rs` — were
 chosen because they are small, pure, heavily depended on, and they fail quietly.

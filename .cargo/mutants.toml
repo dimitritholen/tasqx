@@ -19,7 +19,8 @@
 # SCOPE — the deliberate part.
 #
 # cargo-mutants rebuilds and reruns the suite once per mutant, so the whole
-# workspace (~16.5k lines) is not affordable as a routine check. These four
+# workspace (measure with `git ls-files 'crates/*/src/*.rs' | xargs wc -l`) is
+# not affordable as a routine check. These four
 # files are the highest-value surface in the repo: they are small, pure,
 # heavily depended upon, and they fail *quietly* — a wrong answer here is a
 # plausible-looking list, not a crash.
@@ -33,11 +34,14 @@
 #   urgency.rs  the scoring formula behind the default ordering of `tasqx list`.
 #               It had zero direct tests when this config was written.
 #
-# Deliberately NOT here: engine.rs (2k lines, mostly SQL plumbing already
-# covered by integration tests), the CLI render/docs/theme modules (large, and
-# their drift guards are a better fit), and daemon.rs (its mutants are mostly
-# I/O paths that a mutation run cannot meaningfully exercise). Widening this
-# list is a real cost — measure the wall clock before you do it.
+# Deliberately NOT here: engine.rs and its submodules (measure with
+# `wc -l crates/tasqx-core/src/engine.rs` and
+# `git ls-files 'crates/tasqx-core/src/engine/*.rs' | xargs wc -l`; mostly
+# SQL plumbing already covered by integration tests), the CLI
+# render/docs/theme modules (large, and their drift guards are a better fit),
+# and daemon.rs (its mutants are mostly I/O paths that a mutation run cannot
+# meaningfully exercise). Widening this list is a real cost — measure the wall
+# clock before you do it.
 examine_globs = [
     "crates/tasqx-core/src/types.rs",
     "crates/tasqx-core/src/filter.rs",
@@ -52,7 +56,7 @@ examine_globs = [
 # time out; that is the signal, not a flake. But the timeout has to be well
 # clear of an honest slow run, or a cold cache on a loaded CI runner starts
 # reporting healthy mutants as timeouts and the whole report becomes noise.
-# The baseline suite finishes in ~3s, so 120s is ~40x headroom.
+# Compare 120s against a local `cargo test --workspace` run to check headroom.
 minimum_test_timeout = 120
 timeout_multiplier = 8.0
 
