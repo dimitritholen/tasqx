@@ -23,12 +23,16 @@ on:
     tags: ['v*']
     paths:
       - 'apps/tasqx-desktop/**'
+      - 'crates/tasqx-core/**'
+      - 'crates/tasqx-cli/**'
       - 'scripts/desktop-bundle.sh'
       - 'scripts/desktop-release-check.sh'
       - '.github/workflows/desktop.yml'
   pull_request:
     paths:
       - 'apps/tasqx-desktop/**'
+      - 'crates/tasqx-core/**'
+      - 'crates/tasqx-cli/**'
       - 'scripts/desktop-bundle.sh'
       - 'scripts/desktop-release-check.sh'
       - '.github/workflows/desktop.yml'
