@@ -922,10 +922,7 @@ fn draw_detail(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme;
-    use ratatui::backend::TestBackend;
     use ratatui::buffer::Buffer;
-    use ratatui::Terminal;
     use serde_json::json;
 
     fn note(short: i64, body: &str, status: &str, promoted: Option<&str>) -> Note {
@@ -982,15 +979,7 @@ mod tests {
     }
 
     fn draw(a: &App, w: u16, h: u16) -> Buffer {
-        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
-        let th = theme::load("nord", None);
-        let caps = Caps {
-            depth: theme::ColorDepth::Truecolor,
-            ansi: true,
-            unicode: true,
-        };
-        term.draw(|f| render(a, &th, &caps, f)).unwrap();
-        term.backend().buffer().clone()
+        crate::tui::list::draw(w, h, |th, caps, f| render(a, th, caps, f))
     }
 
     fn row(buf: &Buffer, y: u16) -> String {

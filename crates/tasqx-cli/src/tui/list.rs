@@ -174,3 +174,20 @@ impl ListState {
         false
     }
 }
+
+#[cfg(test)]
+pub(crate) fn draw(
+    w: u16,
+    h: u16,
+    render: impl FnOnce(&crate::theme::Theme, &crate::theme::Caps, &mut ratatui::Frame),
+) -> ratatui::buffer::Buffer {
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+    let th = crate::theme::load("nord", None);
+    let caps = crate::theme::Caps {
+        depth: crate::theme::ColorDepth::Truecolor,
+        ansi: true,
+        unicode: true,
+    };
+    term.draw(|f| render(&th, &caps, f)).unwrap();
+    term.backend().buffer().clone()
+}

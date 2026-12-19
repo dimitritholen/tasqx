@@ -142,6 +142,20 @@ pub fn req_str_lookup(p: &Value, key: &str) -> Result<String, ApiError> {
     }
 }
 
+fn opt_as<'a, T>(
+    p: &'a Value,
+    key: &str,
+    expected: &str,
+    extract: impl FnOnce(&'a Value) -> Option<T>,
+) -> Result<Option<T>, ApiError> {
+    match present(p, key) {
+        None => Ok(None),
+        Some(v) => extract(v)
+            .map(Some)
+            .ok_or_else(|| wrong_type(key, expected, v)),
+    }
+}
+
 /// Extract an optional string field. A non-string is refused; an empty string
 /// is handed back as the **present** value it is.
 ///
@@ -152,13 +166,7 @@ pub fn req_str_lookup(p: &Value, key: &str) -> Result<String, ApiError> {
 /// "`--due \"\"` is a bad date"), and the one param for which empty is a real
 /// value — `filter`, where D27 ruled no filter means no filtering — keeps it.
 pub fn opt_str(p: &Value, key: &str) -> Result<Option<String>, ApiError> {
-    match present(p, key) {
-        None => Ok(None),
-        Some(v) => match v.as_str() {
-            Some(s) => Ok(Some(s.to_string())),
-            None => Err(wrong_type(key, "a string", v)),
-        },
-    }
+    opt_as(p, key, "a string", |v| v.as_str().map(str::to_string))
 }
 
 /// The refusal every caller that has no meaning for an empty string raises:
@@ -180,13 +188,7 @@ pub fn opt_str_nonempty(p: &Value, key: &str) -> Result<Option<String>, ApiError
 
 /// Extract an optional integer field.
 pub fn opt_i64(p: &Value, key: &str) -> Result<Option<i64>, ApiError> {
-    match present(p, key) {
-        None => Ok(None),
-        Some(v) => v
-            .as_i64()
-            .map(Some)
-            .ok_or_else(|| wrong_type(key, "an integer", v)),
-    }
+    opt_as(p, key, "an integer", Value::as_i64)
 }
 
 /// Extract a required integer field.
@@ -213,24 +215,12 @@ pub fn opt_u64(p: &Value, key: &str) -> Result<Option<u64>, ApiError> {
 
 /// Extract an optional boolean field. `"true"` is a string, not a truth.
 pub fn opt_bool(p: &Value, key: &str) -> Result<Option<bool>, ApiError> {
-    match present(p, key) {
-        None => Ok(None),
-        Some(v) => v
-            .as_bool()
-            .map(Some)
-            .ok_or_else(|| wrong_type(key, "a boolean", v)),
-    }
+    opt_as(p, key, "a boolean", Value::as_bool)
 }
 
 /// Extract an optional array field, borrowed so the caller can inspect entries.
 pub fn opt_array<'a>(p: &'a Value, key: &str) -> Result<Option<&'a Vec<Value>>, ApiError> {
-    match present(p, key) {
-        None => Ok(None),
-        Some(v) => v
-            .as_array()
-            .map(Some)
-            .ok_or_else(|| wrong_type(key, "an array", v)),
-    }
+    opt_as(p, key, "an array", Value::as_array)
 }
 
 /// Extract a required array field.

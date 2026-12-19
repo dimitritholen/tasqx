@@ -547,6 +547,12 @@ pub(super) struct OpenBlocker {
     status: String,
 }
 
+#[derive(Clone, Copy)]
+enum DepDirection {
+    DependsOn,
+    Blocks,
+}
+
 /// D148: write one annotation row's `body`, cut to `cap` BYTES and marked when
 /// it did not fit. `None` is no cap.
 ///
@@ -3222,19 +3228,28 @@ impl Engine {
         Ok(out)
     }
 
+    fn dep_column<T: rusqlite::types::FromSql>(
+        &self,
+        task_id: &str,
+        dir: DepDirection,
+        col: &str,
+    ) -> Result<Vec<T>, ApiError> {
+        let (join_col, where_col) = match dir {
+            DepDirection::DependsOn => ("depends_on_id", "task_id"),
+            DepDirection::Blocks => ("task_id", "depends_on_id"),
+        };
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT t.{col} FROM dependencies d \
+             JOIN tasks t ON t.id = d.{join_col} \
+             WHERE d.{where_col} = ?1 ORDER BY t.{col}"
+        ))?;
+        let rows = stmt.query_map(params![task_id], |r| r.get::<_, T>(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     /// short_ids of a task's dependencies, sorted (for get/dependency output).
     pub(super) fn depends_on_short_ids(&self, task_id: &str) -> Result<Vec<i64>, ApiError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT t.short_id FROM dependencies d \
-             JOIN tasks t ON t.id = d.depends_on_id \
-             WHERE d.task_id = ?1 ORDER BY t.short_id",
-        )?;
-        let rows = stmt.query_map(params![task_id], |r| r.get::<_, i64>(0))?;
-        let mut v = Vec::new();
-        for r in rows {
-            v.push(r?);
-        }
-        Ok(v)
+        self.dep_column(task_id, DepDirection::DependsOn, "short_id")
     }
 
     /// short_ids of the tasks THIS task blocks — the reverse of
@@ -3249,17 +3264,7 @@ impl Engine {
     /// place the fact appeared was `task.done`'s `unblocked`, after the fact
     /// (tasqx audit #159).
     pub(super) fn blocks_short_ids(&self, task_id: &str) -> Result<Vec<i64>, ApiError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT t.short_id FROM dependencies d \
-             JOIN tasks t ON t.id = d.task_id \
-             WHERE d.depends_on_id = ?1 ORDER BY t.short_id",
-        )?;
-        let rows = stmt.query_map(params![task_id], |r| r.get::<_, i64>(0))?;
-        let mut v = Vec::new();
-        for r in rows {
-            v.push(r?);
-        }
-        Ok(v)
+        self.dep_column(task_id, DepDirection::Blocks, "short_id")
     }
 
     /// UUIDs of a task's dependencies, sorted (for the canonical export shape).
@@ -3272,17 +3277,7 @@ impl Engine {
     /// now; the join keeps the two readers honest regardless.
     #[cfg(test)]
     pub(super) fn depends_on_ids(&self, task_id: &str) -> Result<Vec<String>, ApiError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT t.id FROM dependencies d \
-             JOIN tasks t ON t.id = d.depends_on_id \
-             WHERE d.task_id = ?1 ORDER BY t.id",
-        )?;
-        let rows = stmt.query_map(params![task_id], |r| r.get::<_, String>(0))?;
-        let mut v = Vec::new();
-        for r in rows {
-            v.push(r?);
-        }
-        Ok(v)
+        self.dep_column(task_id, DepDirection::DependsOn, "id")
     }
 
     /// Annotations of a task as `[{id, body, created}]`, oldest first.
