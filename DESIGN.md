@@ -16076,3 +16076,44 @@ area it would scatter one table the conformance suite checks key for key.
 `crates/tasqx-core/tests/mcp.rs` (`tools_list_matches_its_snapshot_byte_for_byte`), and the
 splits across `crates/tasqx-core/src/` named in task #43's annotations.
 To list the fns still on the exception list, read `EXCEPTIONS` in `fn_length.rs`.
+
+### D268 — `task.list` reads only the rows its filter can return: a status pre-filter on the SQL read, tags for the page only, and a partial sort for the window (task #13; extends D8, D70)
+
+**Decision.**
+The filter is still parsed and evaluated in Rust (D8); what moves is which rows are read.
+`Filter::can_match_status` walks the parsed tree and says whether a row with a given status can
+match:
+`status:` names one, `@working` names `pending` and `active`, `@blocked` an open task that is not a
+proposal (D145, D238), `@claimed` an open task (D236).
+`and` intersects, `or` unites, and every other leaf allows any status.
+`task.list` leaves unread every task whose stored status no matching row can carry, with
+`status NOT IN (...)` on the tasks read, the tag join and the blocked set.
+`backlog` and `pending` are kept or dropped together, because the clock moves a row between them in
+both directions on the way out of the store (D29).
+The clause is `NOT IN`, never `IN`, because a stored status no variant spells is read as `pending`.
+A filter that names no tag leaves the tag join out of the bulk read, and `task.list` reads the tags
+of the page it returns in one statement afterwards.
+The window `offset..offset + limit` is selected before it is sorted, which gives the same rows as a
+full sort because `compare_by` is a total order.
+Projecting `depends_on` reads every status, because an edge may name a task the filter drops and the
+row still names it by `short_id`.
+`task.next` is `task.list` with one row, so it inherits all three.
+**Why:** on a 5k-task store, `next` read and scored every task, done and cancelled included, joined
+every tag, and sorted every match to return one row.
+The answer is unchanged: `crates/tasqx-core/tests/list_prefilter.rs` checks each filter in the
+grammar, under several sorts, windows, projections and actors, byte for byte against the same filter
+widened with `or (status:any and <a title and a tag no row has>)`.
+That wider filter matches the same rows but can rule out no status and names a tag, so it takes the
+old read.
+Two more tests there make the closed (or open) rows unreadable and check that a filter that cannot
+return them still answers.
+Pushing the whole filter into SQL stays rejected: D8's instant comparison of `due` and the
+clock-derived status are why evaluation is in Rust, and a pre-filter that may only ever leave out
+rows keeps that.
+To re-measure, build a release binary, import a generated store into a scratch `TASQX_DB`, and time
+`tasqx --no-daemon next` and a warm MCP `tasqx_next` before and after; task #13's annotations name
+the store shape and the numbers.
+**Where:** `crates/tasqx-core/src/filter.rs` (`can_match_status`, `mentions_tags`),
+`crates/tasqx-core/src/engine/task.rs` (`unmatchable_stored_statuses`, `list_candidates`,
+`load_snapshot_base`, `tags_of`, `sort_window`, `SnapshotParts::without_tags`),
+`crates/tasqx-core/tests/list_prefilter.rs`.

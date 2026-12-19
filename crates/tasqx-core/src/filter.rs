@@ -38,7 +38,9 @@
 //! Evaluation is done in Rust against each candidate row (not compiled to SQL)
 //! so that: (a) `due.before/after` compare as **instants** — RFC3339 strings are
 //! parsed to timestamps and compared, never lexicographically (offsets differ);
-//! and (b) the boolean/grouping tree is trivial to evaluate.
+//! and (b) the boolean/grouping tree is trivial to evaluate. Which rows are
+//! candidates is narrowed before that, from the tree: `task.list` leaves
+//! unread the statuses `Filter::can_match_status` rules out (D268).
 //!
 //! **An unrecognised token is an error, not an always-true term.** It used to
 //! be the latter, "to keep the surface forgiving" — but a filter's whole job is
@@ -524,6 +526,43 @@ impl Filter {
             }
         }
         walk(&self.root)
+    }
+
+    /// Whether a `+tag` or `-tag` appears anywhere in this filter, `Or`
+    /// branches included: the only leaves that read [`MatchCtx::tags`], so a
+    /// filter without one is answered the same with the tags unread (#13).
+    pub(crate) fn mentions_tags(&self) -> bool {
+        fn walk(e: &Expr) -> bool {
+            match e {
+                Expr::And(v) | Expr::Or(v) => v.iter().any(walk),
+                Expr::Pred(Pred::TagInclude(_) | Pred::TagExclude(_)) => true,
+                Expr::Pred(_) | Expr::Claimed => false,
+            }
+        }
+        walk(&self.root)
+    }
+
+    /// Whether a row with status `s` can match this filter, from the tree alone
+    /// (#13). A `false` is a proof the row cannot match whatever its other
+    /// fields say, so a reader may leave every such row unread. A `true` only
+    /// means it might.
+    ///
+    /// Leaves narrow it: `status:`, `@working`, `@blocked` (an open task that is
+    /// not a proposal, D145 and D238) and `@claimed` (an open task, D236).
+    /// `and` intersects, `or` unites, and every other leaf allows any status.
+    pub(crate) fn can_match_status(&self, s: Status) -> bool {
+        fn walk(e: &Expr, s: Status) -> bool {
+            match e {
+                Expr::And(v) => v.iter().all(|c| walk(c, s)),
+                Expr::Or(v) => v.iter().any(|c| walk(c, s)),
+                Expr::Pred(Pred::Status(want)) => *want == s,
+                Expr::Pred(Pred::Working) => matches!(s, Status::Pending | Status::Active),
+                Expr::Pred(Pred::Blocked) => s.is_open() && s != Status::Triage,
+                Expr::Claimed => s.is_open(),
+                Expr::Pred(_) => true,
+            }
+        }
+        walk(&self.root, s)
     }
 
     /// Every `project:`/`proj:` value this filter names, duplicates included,

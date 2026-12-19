@@ -340,11 +340,14 @@ pub(super) fn opening_summary(body: &str) -> String {
 /// `serde_json` object per annotation row. That cost scales with a
 /// monotonically growing log, not with the page the caller asked for.
 ///
-/// `tasks`, `tags` and the `blocked` set are NOT gateable: all three bulk
-/// readers build a [`MatchCtx`] from them to evaluate the filter, so a variant
-/// without them cannot answer the question it was asked. `blocked` and the
-/// edge list are separate gates on purpose — they are separate statements, and
-/// `task.list` needs only the yes/no.
+/// `tasks` and the `blocked` set are NOT gateable: all three bulk readers
+/// build a [`MatchCtx`] from them to evaluate the filter, so a variant without
+/// them cannot answer the question it was asked. `tags` is, for one reader:
+/// `task.list` drops it when its filter names no tag and reads the tags of the
+/// page it returns instead (#13), because the tag join over every candidate
+/// was the largest single cost of a `next`. `blocked` and the edge list are
+/// separate gates on purpose — they are separate statements, and `task.list`
+/// needs only the yes/no.
 ///
 /// CAVEAT a follow-up should close: a gated-away part arrives as an EMPTY
 /// collection, indistinguishable from a task that genuinely has none. Making
@@ -353,6 +356,9 @@ pub(super) fn opening_summary(body: &str) -> String {
 /// narrow variant from a reader that never touches the gated fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SnapshotParts {
+    /// Each task's tags. Every constant below reads them; only
+    /// [`SnapshotParts::without_tags`] turns them off (#13).
+    tags: bool,
     /// Each task's full dependency edge list (`store.export` trims edges
     /// leaving the exported set, so the yes/no `blocked` flag is not enough).
     depends_on: bool,
@@ -370,11 +376,12 @@ pub(super) struct SnapshotParts {
 }
 
 impl SnapshotParts {
-    /// Statements run regardless of the gates: tasks, tags, blocked.
-    const BASE_STATEMENTS: usize = 3;
+    /// Statements run regardless of the gates: tasks, blocked.
+    const BASE_STATEMENTS: usize = 2;
 
     /// Everything a filter needs and nothing else — `task.list`.
     pub(super) const FILTERS_ONLY: Self = Self {
+        tags: true,
         depends_on: false,
         annotations: false,
         tokens: false,
@@ -384,6 +391,7 @@ impl SnapshotParts {
     /// plus the edge list, and nothing else. One statement more than
     /// [`Self::FILTERS_ONLY`], paid only by the call that asked for it.
     pub(super) const FILTERS_AND_DEPENDENCIES: Self = Self {
+        tags: true,
         depends_on: true,
         annotations: false,
         tokens: false,
@@ -395,6 +403,7 @@ impl SnapshotParts {
     /// the two readers ask for it for different reasons and each constant
     /// here documents its own call site.
     pub(super) const FILTERS_AND_TOKENS: Self = Self {
+        tags: true,
         depends_on: false,
         annotations: false,
         tokens: true,
@@ -404,6 +413,7 @@ impl SnapshotParts {
     /// projected (or `-tokens` sort together with a `depends_on` projection)
     /// — the edge list and the measurements, still no annotations.
     pub(super) const FILTERS_DEPENDENCIES_AND_TOKENS: Self = Self {
+        tags: true,
         depends_on: true,
         annotations: false,
         tokens: true,
@@ -412,6 +422,7 @@ impl SnapshotParts {
     /// The whole task relation — `store.export`, the one reader that emits
     /// every gated part.
     pub(super) const EVERYTHING: Self = Self {
+        tags: true,
         depends_on: true,
         annotations: true,
         tokens: true,
@@ -424,6 +435,7 @@ impl SnapshotParts {
     /// exactly the log-shaped cost this struct was built to keep off
     /// `task.list`, paid by the other reader that also never asked for it.
     pub(super) const REPORT_SUMMARY: Self = Self {
+        tags: true,
         depends_on: false,
         annotations: false,
         tokens: true,
@@ -434,6 +446,7 @@ impl SnapshotParts {
     /// statement contract unpinned.
     pub(super) const fn statement_count(self) -> usize {
         Self::BASE_STATEMENTS
+            + self.tags as usize
             + self.depends_on as usize
             // D138: the `annotations` gate opens TWO statements now — the notes
             // and the checks — because both are the whole-relation reads only
@@ -442,6 +455,70 @@ impl SnapshotParts {
             + (self.annotations as usize) * 2
             + self.tokens as usize
     }
+}
+
+/// A task row as the snapshot loader reads it: the task, its `spawned_from`
+/// (D170) and its claim pair (D236), all from one statement.
+type SnapshotRow = (Task, Option<String>, Option<(String, String)>);
+
+/// What [`Engine::load_snapshot_base`] reads: the rows, each task's tags, and
+/// the ids of the blocked tasks.
+type SnapshotBase = (
+    Vec<SnapshotRow>,
+    HashMap<String, Vec<String>>,
+    HashSet<String>,
+);
+
+/// The stored statuses `filter` proves no row can match (#13), which
+/// `task.list` leaves unread. The filter speaks about the EFFECTIVE status, so
+/// `backlog` and `pending` stand or fall together: the clock moves a row
+/// between them in both directions on the way out of the store (D29,
+/// `effective_status`), and every other status is read as stored.
+fn unmatchable_stored_statuses(filter: &Filter) -> Vec<Status> {
+    Status::ALL
+        .into_iter()
+        .filter(|&stored| {
+            let reads_as: &[Status] = match stored {
+                Status::Backlog | Status::Pending => &[Status::Backlog, Status::Pending],
+                other => &[other],
+            };
+            !reads_as.iter().any(|&s| filter.can_match_status(s))
+        })
+        .collect()
+}
+
+/// Sort `rows` by `cmp` and keep the window `offset..offset + limit` (#13).
+///
+/// Only the rows that can land in the window are sorted: `next` asks for one
+/// row of thousands. `cmp` must be a total order (`compare_by` ends on a
+/// tiebreak that never calls two tasks equal), so selecting the first
+/// `offset + limit` and sorting those is the same window a full sort gives.
+fn sort_window<T>(
+    rows: &mut Vec<T>,
+    offset: usize,
+    limit: usize,
+    mut cmp: impl FnMut(&T, &T) -> std::cmp::Ordering,
+) {
+    let end = offset.saturating_add(limit);
+    if end < rows.len() {
+        rows.select_nth_unstable_by(end, &mut cmp);
+        rows.truncate(end);
+    }
+    rows.sort_by(&mut cmp);
+    rows.drain(..offset.min(rows.len()));
+    rows.truncate(limit);
+}
+
+/// `(task_id, tag)` rows, already in `task_id, name` order, grouped per task.
+fn group_tags(
+    rows: impl Iterator<Item = rusqlite::Result<(String, String)>>,
+) -> Result<HashMap<String, Vec<String>>, ApiError> {
+    let mut tags: HashMap<String, Vec<String>> = HashMap::new();
+    for row in rows {
+        let (task_id, tag) = row?;
+        tags.entry(task_id).or_default().push(tag);
+    }
+    Ok(tags)
 }
 
 /// The pre-existing whole-relation count stays the authority for the widest
@@ -2718,7 +2795,20 @@ impl Engine {
         parts: SnapshotParts,
         now: Timestamp,
     ) -> Result<Vec<TaskSnapshot>, ApiError> {
-        let (snapshots, statements) = self.load_task_snapshots_counted_for(parts, now)?;
+        self.load_task_snapshots_skipping(parts, now, &[])
+    }
+
+    /// [`Engine::load_task_snapshots_for`], leaving unread every task whose
+    /// STORED status is in `skip` (#13), and its tags and blocked flag with it.
+    /// `task.list` passes the statuses its filter proves cannot match
+    /// ([`unmatchable_stored_statuses`]); every other reader passes none.
+    pub(super) fn load_task_snapshots_skipping(
+        &self,
+        parts: SnapshotParts,
+        now: Timestamp,
+        skip: &[Status],
+    ) -> Result<Vec<TaskSnapshot>, ApiError> {
+        let (snapshots, statements) = self.load_task_snapshots_counted_for(parts, now, skip)?;
         // Per-variant, not the one global `SNAPSHOT_QUERY_COUNT`: a narrow
         // load legitimately runs fewer statements, so keeping the old constant
         // here would abort every debug-build `tasqx list` on this assert.
@@ -2734,30 +2824,37 @@ impl Engine {
     pub(super) fn load_task_snapshots_counted(
         &self,
     ) -> Result<(Vec<TaskSnapshot>, usize), ApiError> {
-        self.load_task_snapshots_counted_for(SnapshotParts::EVERYTHING, crate::clock::now())
+        self.load_task_snapshots_counted_for(SnapshotParts::EVERYTHING, crate::clock::now(), &[])
     }
 
-    /// Counting variant of [`Engine::load_task_snapshots_for`].
-    /// `now` is one instant for the WHOLE load: every row's wait/schedule
-    /// release is classified against the same clock, so two rows straddling a
-    /// boundary within one list cannot disagree about what time it is.
-    pub(super) fn load_task_snapshots_counted_for(
+    /// The task rows and the blocked set, which every snapshot load reads
+    /// ([`SnapshotParts::BASE_STATEMENTS`]), and the tags when `with_tags`,
+    /// each leaving out the tasks whose stored status is in `skip`. Counts
+    /// each statement it runs into `statements`.
+    fn load_snapshot_base(
         &self,
-        parts: SnapshotParts,
         now: Timestamp,
-    ) -> Result<(Vec<TaskSnapshot>, usize), ApiError> {
-        let mut statements = 0usize;
-
-        statements += 1;
+        skip: &[Status],
+        with_tags: bool,
+        statements: &mut usize,
+    ) -> Result<SnapshotBase, ApiError> {
+        // `NOT IN`, never `IN`: a stored status no variant spells is read as
+        // `pending` (storage.rs), so only a named status may be left out.
+        let skipped = Status::sql_in_list(|s| skip.contains(&s));
+        let not_skipped = |kw: &str, col: &str| match skip {
+            [] => String::new(),
+            _ => format!(" {kw} {col} NOT IN ({skipped})"),
+        };
         // `spawned_from` (D170) rides on this statement rather than adding one:
         // it is a column of the same row, read after `TASK_COLS` so every
         // positional index `map_task_row_at` reads is untouched.
         let ncols = TASK_COLS.split(',').count();
         // D236's claim pair rides on it the same way.
-        type Row = (Task, Option<String>, Option<(String, String)>);
-        let tasks: Vec<Row> = {
+        *statements += 1;
+        let tasks: Vec<SnapshotRow> = {
             let mut stmt = self.conn.prepare(&format!(
-                "SELECT {TASK_COLS}, spawned_from, claimed_by, claim_expires FROM tasks"
+                "SELECT {TASK_COLS}, spawned_from, claimed_by, claim_expires FROM tasks{}",
+                not_skipped("WHERE", "status")
             ))?;
             let rows = stmt.query_map([], |r| {
                 let by: Option<String> = r.get(ncols + 1)?;
@@ -2771,23 +2868,26 @@ impl Engine {
             out
         };
 
-        statements += 1;
-        let mut tags: HashMap<String, Vec<String>> = HashMap::new();
-        {
-            let mut stmt = self.conn.prepare(
+        let tags = if with_tags {
+            *statements += 1;
+            let mut stmt = self.conn.prepare(&format!(
                 "SELECT tt.task_id, t.name FROM task_tags tt \
-                 JOIN tags t ON t.id = tt.tag_id ORDER BY tt.task_id, t.name",
-            )?;
-            let rows = stmt.query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?;
-            for row in rows {
-                let (task_id, tag) = row?;
-                tags.entry(task_id).or_default().push(tag);
-            }
-        }
+                 JOIN tags t ON t.id = tt.tag_id{} ORDER BY tt.task_id, t.name",
+                match skip {
+                    [] => String::new(),
+                    _ => format!(
+                        " WHERE tt.task_id IN (SELECT id FROM tasks{})",
+                        not_skipped("WHERE", "status")
+                    ),
+                },
+            ))?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            group_tags(rows)?
+        } else {
+            HashMap::new()
+        };
 
-        statements += 1;
+        *statements += 1;
         let mut blocked = HashSet::new();
         {
             // The same predicate the per-task readers take — literally, from
@@ -2799,14 +2899,50 @@ impl Engine {
             // this reader appends its own `SELECT DISTINCT` rather than
             // calling `unmet_blockers` per task.
             let mut stmt = self.conn.prepare(&format!(
-                "SELECT DISTINCT d.task_id {}",
-                Self::unmet_blocker_source()
+                "SELECT DISTINCT d.task_id {}{}",
+                Self::unmet_blocker_source(),
+                not_skipped("AND", "self.status")
             ))?;
             let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
             for row in rows {
                 blocked.insert(row?);
             }
         }
+        Ok((tasks, tags, blocked))
+    }
+
+    /// The tags of the tasks `ids` names, per task id and in name order: the
+    /// same rows the snapshot load's tag join gives those tasks, in one
+    /// statement (#13).
+    fn tags_of<'a>(
+        &self,
+        ids: impl Iterator<Item = &'a str>,
+    ) -> Result<HashMap<String, Vec<String>>, ApiError> {
+        let ids = serde_json::to_string(&ids.collect::<Vec<_>>())
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let mut stmt = self.conn.prepare(
+            "SELECT tt.task_id, t.name FROM task_tags tt \
+             JOIN tags t ON t.id = tt.tag_id \
+             WHERE tt.task_id IN (SELECT value FROM json_each(?1)) \
+             ORDER BY tt.task_id, t.name",
+        )?;
+        let rows = stmt.query_map([ids], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        group_tags(rows)
+    }
+
+    /// Counting variant of [`Engine::load_task_snapshots_for`].
+    /// `now` is one instant for the WHOLE load: every row's wait/schedule
+    /// release is classified against the same clock, so two rows straddling a
+    /// boundary within one list cannot disagree about what time it is.
+    pub(super) fn load_task_snapshots_counted_for(
+        &self,
+        parts: SnapshotParts,
+        now: Timestamp,
+        skip: &[Status],
+    ) -> Result<(Vec<TaskSnapshot>, usize), ApiError> {
+        let mut statements = 0usize;
+        let (tasks, mut tags, blocked) =
+            self.load_snapshot_base(now, skip, parts.tags, &mut statements)?;
 
         // The edge LIST is a different read from the blocked SET above: export
         // needs every edge (to trim the ones leaving the exported set), while
@@ -2936,6 +3072,37 @@ impl Engine {
         Ok((snapshots, statements))
     }
 
+    /// The snapshots `task.list` evaluates its filter on (#13), and whether
+    /// the tags were left for the page (`true`: the filter names no tag).
+    fn list_candidates(
+        &self,
+        filter: &Filter,
+        want_deps: bool,
+        want_tokens: bool,
+        now: Timestamp,
+    ) -> Result<(Vec<TaskSnapshot>, bool), ApiError> {
+        // A filter naming no tag never reads one, so the tag join runs over
+        // the returned page instead of over every candidate.
+        let tags_later = !filter.mentions_tags();
+        let parts = SnapshotParts::for_list(want_deps, want_tokens);
+        let parts = if tags_later {
+            parts.without_tags()
+        } else {
+            parts
+        };
+        // The rows the filter cannot match stay unread; the filter still
+        // decides every row that is read. Projecting `depends_on` reads them
+        // all, because an edge may name a task the filter drops and the reader
+        // still has to be able to name it (`short_ids` in `task_list`).
+        let skip = if want_deps {
+            Vec::new()
+        } else {
+            unmatchable_stored_statuses(filter)
+        };
+        let all = self.load_task_snapshots_skipping(parts, now, &skip)?;
+        Ok((all, tags_later))
+    }
+
     /// `task.list` — the main read. Params: `filter` (the [`crate::filter`]
     /// grammar), `sort` (a key from [`SORT_KEYS`], `-` for descending, default
     /// `-urgency`), `limit`, `fields` (a subset of [`TASK_FIELDS`]).
@@ -2964,9 +3131,11 @@ impl Engine {
         let caller = opt_str_nonempty(p, "actor")?;
         let choosing = filter.mentions_working();
 
-        // Fetch all rows, then evaluate the filter in Rust: the §12-D8 grammar
-        // (or/parens) and instant `due` comparison are evaluated on the loaded
-        // task + its tags + its blocked flag (see filter.rs).
+        // Fetch the rows the filter can match (#13: a status pre-filter on the
+        // read, from `Filter::can_match_status`), then evaluate the filter in
+        // Rust: the §12-D8 grammar (or/parens) and instant `due` comparison
+        // are evaluated on the loaded task + its tags + its blocked flag (see
+        // filter.rs).
         // Filter inputs only: the projection below emits the task columns, its
         // tags and `blocked`, and `TASK_FIELDS` has no key sourced from the
         // dependency or annotation tables. Loading those here meant every
@@ -2986,8 +3155,8 @@ impl Engine {
         // `priority` never puts a priority rank in the row.
         let want_tokens_field = crate::engine::fields_want_tokens(fields.as_ref());
         let want_tokens = want_tokens_field || sort_keys.iter().any(|k| k.key == "tokens");
-        let parts = SnapshotParts::for_list(want_deps, want_tokens);
-        let mut all = self.load_task_snapshots_for(parts, now_ts)?;
+        let (mut all, tags_later) =
+            self.list_candidates(&filter, want_deps, want_tokens, now_ts)?;
 
         // `TaskSnapshot::depends_on` carries store ids; every surface an agent
         // reads names dependencies by `short_id` (`task.get` does), so one map
@@ -3044,11 +3213,6 @@ impl Engine {
             }
         }
 
-        // Sort (default: hottest urgency first). Validated, so an unknown key
-        // fails here rather than quietly producing some other order.
-        tasks
-            .sort_by(|a, b| compare_by(&a.0.task, &b.0.task, a.1.total(), b.1.total(), &sort_keys));
-
         // How many rows MATCHED, counted before the window is applied (D70).
         // `count` has always been the number of rows returned, which is the
         // same number under no limit and a different one under any limit — so
@@ -3062,9 +3226,6 @@ impl Engine {
         // page walked over an order that varies between calls shows a row
         // twice or skips it, and nothing about the response would say so.
         let offset = opt_u64(p, "offset")?.unwrap_or(0) as usize;
-        if offset > 0 {
-            tasks.drain(..offset.min(tasks.len()));
-        }
         // D110: a caller naming no `limit` gets [`DEFAULT_TASK_LIST_LIMIT`],
         // not the whole store — the same protection `mcp.rs`'s transport gave
         // only its own callers, now uniform across the CLI, `tasqx api` and
@@ -3075,7 +3236,17 @@ impl Engine {
         // response just by spelling a large number instead of omitting the
         // field.
         let limit = resolve_task_list_limit(p)?;
-        tasks.truncate(limit as usize);
+        // Sort (default: hottest urgency first). Validated, so an unknown key
+        // fails here rather than quietly producing some other order.
+        sort_window(&mut tasks, offset, limit as usize, |a, b| {
+            compare_by(&a.0.task, &b.0.task, a.1.total(), b.1.total(), &sort_keys)
+        });
+        if tags_later {
+            let mut page_tags = self.tags_of(tasks.iter().map(|t| t.0.task.id.as_str()))?;
+            for (snapshot, _, _) in &mut tasks {
+                snapshot.tags = page_tags.remove(&snapshot.task.id).unwrap_or_default();
+            }
+        }
         // Nullable, never absent: a key that comes and goes makes every client
         // branch on presence, and this one would flip on the last page of
         // every walk (D63's rule for `annotations_next_offset`).
@@ -5038,6 +5209,15 @@ fn project_row(full: Value, fields: Option<&Vec<String>>) -> Value {
 }
 
 impl SnapshotParts {
+    /// These parts without the tag join: for a `task.list` whose filter names
+    /// no tag, which reads the tags of its page afterwards instead (#13).
+    const fn without_tags(self) -> Self {
+        Self {
+            tags: false,
+            ..self
+        }
+    }
+
     /// The side tables `task.list` loads beside the filter inputs.
     fn for_list(want_deps: bool, want_tokens: bool) -> Self {
         match (want_deps, want_tokens) {
@@ -6079,6 +6259,28 @@ mod tests {
         );
     }
 
+    /// #13: the partial sort keeps exactly the window a full sort, then the
+    /// offset and the limit, kept — at every width, including the edges.
+    #[test]
+    fn sort_window_keeps_the_window_a_full_sort_keeps() {
+        for len in 0..12u64 {
+            // A fixed shuffle with repeated primary keys, so the tiebreak
+            // decides some places, as `compare_by`'s `short_id` does.
+            let rows: Vec<(u64, u64)> = (0..len).map(|i| ((i * 7) % 5, (i * 11) % len)).collect();
+            for offset in 0..14 {
+                for limit in 0..14 {
+                    let mut full = rows.clone();
+                    full.sort();
+                    full.drain(..offset.min(full.len()));
+                    full.truncate(limit);
+                    let mut window = rows.clone();
+                    sort_window(&mut window, offset, limit, Ord::cmp);
+                    assert_eq!(window, full, "len {len}, offset {offset}, limit {limit}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn snapshot_parts_gate_the_optional_side_tables() {
         let e = seeded();
@@ -6088,10 +6290,20 @@ mod tests {
         // exist (`depends_on`, `annotations`, `tokens`); the two seeded here
         // are the two asserted below.
         let (narrow, statements) = e
-            .load_task_snapshots_counted_for(SnapshotParts::FILTERS_ONLY, crate::clock::now())
+            .load_task_snapshots_counted_for(SnapshotParts::FILTERS_ONLY, crate::clock::now(), &[])
             .unwrap();
         assert_eq!(statements, SnapshotParts::FILTERS_ONLY.statement_count());
         assert_eq!(statements, 3);
+
+        // #13: without the tag join, one statement fewer and no tags.
+        let tagless = SnapshotParts::FILTERS_ONLY.without_tags();
+        let (bare, statements) = e
+            .load_task_snapshots_counted_for(tagless, crate::clock::now(), &[])
+            .unwrap();
+        assert_eq!(statements, tagless.statement_count());
+        assert_eq!(statements, 2);
+        assert!(bare.iter().all(|s| s.tags.is_empty()));
+        assert_eq!(bare.iter().filter(|s| s.blocked).count(), 1);
         assert_eq!(narrow.len(), 2);
         assert!(narrow.iter().all(|s| s.depends_on.is_empty()));
         assert!(narrow.iter().all(|s| s.annotations.is_empty()));
