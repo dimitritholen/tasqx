@@ -1,8 +1,10 @@
 //! Full task detail (`task.get`), `brief`'s prerequisite summaries and the
 //! interactive `show` card (task #727 split of `render.rs`).
 
-use super::*;
-
+use crate::render::{
+    day_ago, due_cell, field_ts, s, san, san_multiline, status_is_open, token_figures,
+    urgency_meter, urgency_scale, width,
+};
 use jiff::tz::TimeZone;
 use jiff::Timestamp;
 use serde_json::Value;

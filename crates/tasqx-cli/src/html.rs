@@ -25,6 +25,8 @@ use tasqx_core::{dispatch, ApiError, Engine};
 use crate::chart::{self, Lifecycle, Member};
 use crate::theme::{Rgb, Theme};
 
+pub(crate) mod board;
+
 /// Newest annotations embedded per task under `--with-notes`, and the
 /// characters kept of each.
 const ANNOTATIONS_PER_TASK: usize = 3;

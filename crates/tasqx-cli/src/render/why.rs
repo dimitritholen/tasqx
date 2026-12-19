@@ -1,8 +1,10 @@
 //! `tasqx next` and `tasqx why`: the urgency breakdown (task #727 split of
 //! `render.rs`).
 
-use super::*;
-
+use crate::render::{
+    day_ago, due_cell, field_ts, keep_ranked, onboarding_hint, pad, s, san, store_is_empty,
+    truncate, urgency_meter, urgency_scale, width,
+};
 use jiff::Timestamp;
 use serde_json::Value;
 use tasqx_core::filter::overdue_at;

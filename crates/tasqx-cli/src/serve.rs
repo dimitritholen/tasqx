@@ -4,7 +4,26 @@
 //! never returns; the emit seam it writes through stays in lib.rs, where the
 //! Exit terminal lives.
 
-use super::*;
+use std::io::{BufRead, IsTerminal, Read, Write};
+use std::process::exit;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tasqx_core::{daemon, handle_envelope, ApiError, McpServer, Scope};
+
+use crate::backend::{
+    ambient_socket_note, api_error_from_env, daemon_retired_marker, db_path_read_only, open_engine,
+    open_engine_at, resolve_socket,
+};
+use crate::command::McpAction;
+use crate::settings::{
+    config_board_port, config_daemon_idle_timeout, config_detail_time_format, config_is_enabled,
+    config_mcp_add_status, config_otlp_port,
+};
+use crate::theme::Ctx;
+use crate::{clock, config, emit, emit_open, render, tui, CmdOutcome};
 
 /// `tasqx daemon`: open one Engine and serve the local socket until Ctrl-C.
 /// Diagnostics go to stderr; the socket carries the newline-delimited JSON API.
@@ -778,7 +797,8 @@ pub(crate) fn run_board(
             exit(1);
         }
     };
-    let page = board_page::page(&ctx.theme, writes).replace(board_page::NONCE_SLOT, &nonce);
+    let page = crate::html::board::page(&ctx.theme, writes)
+        .replace(crate::html::board::NONCE_SLOT, &nonce);
     let shutdown = Arc::new(AtomicBool::new(false));
     let board = match tasqx_core::board::Board::bind(
         std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
@@ -811,7 +831,7 @@ pub(crate) fn run_board(
     );
     println!("{url}");
     if !no_open {
-        if let Err(e) = docs_open::open_in_browser(std::path::Path::new(&url)) {
+        if let Err(e) = crate::docs::open::open_in_browser(std::path::Path::new(&url)) {
             eprintln!("tasqx board: could not open a browser ({e}); open the URL above");
         }
     }
@@ -821,6 +841,8 @@ pub(crate) fn run_board(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{json, Value};
+
     #[test]
     fn a_fixed_port_keeps_its_token_private_and_a_free_port_writes_none() {
         let dir = std::env::temp_dir().join(format!("tasqx-pr637-token-{}", std::process::id()));
@@ -856,7 +878,9 @@ mod tests {
     }
 
     use super::*;
+    use crate::render;
     use crate::theme;
+    use crate::theme::{Caps, Ctx};
 
     /// A `-urgency`-sorted working set of `n` tasks, exactly the shape
     /// `watch_render`'s `task.list` call gets back: `short_id` 1 is the

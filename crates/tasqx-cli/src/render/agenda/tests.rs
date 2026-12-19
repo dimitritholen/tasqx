@@ -1,5 +1,6 @@
 use super::*;
 use crate::render::test_support::*;
+use crate::render::{due_cell, task_table};
 use crate::theme::{self, Caps, Ctx};
 use crate::AGENDA_DEFAULT_DAYS;
 use serde_json::json;

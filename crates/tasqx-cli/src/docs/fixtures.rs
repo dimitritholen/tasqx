@@ -2,7 +2,7 @@
 //!
 //! `docs-fixtures/<name>.ansi` is real output from a real run, captured by
 //! `scripts/docs-capture.sh` against the demo store on one pinned day
-//! (DESIGN.md D149(c)); [`crate::ansi_html::render`] turns one into the HTML
+//! (DESIGN.md D149(c)); [`crate::docs::ansi_html::render`] turns one into the HTML
 //! `tasqx docs` serves. They are `include_str!`ed rather than read at run time
 //! for the reason every other embedded asset here is: `tasqx docs` writes a
 //! self-contained page from a single binary, with no data directory to install,
@@ -24,7 +24,7 @@ macro_rules! screens {
         /// under that name. The names are the manifest's first column.
         pub fn screen(name: &str) -> Option<&'static str> {
             match name {
-                $($name => Some(include_str!(concat!("../docs-fixtures/", $name, ".ansi"))),)*
+                $($name => Some(include_str!(concat!("../../docs-fixtures/", $name, ".ansi"))),)*
                 _ => None,
             }
         }

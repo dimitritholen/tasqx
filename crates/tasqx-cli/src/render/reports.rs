@@ -1,8 +1,10 @@
 //! `tasqx report`, `projects` and the `tokens` verbs (task #727 split of
 //! `render.rs`).
 
-use super::*;
-
+use crate::render::{
+    cell, num_line, num_widths, onboarding_hint, pad, prose, row_cells, s, san, store_is_empty,
+    width,
+};
 use serde_json::{json, Value};
 
 use crate::columns::{self, Column};

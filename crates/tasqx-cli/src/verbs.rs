@@ -4,7 +4,18 @@
 //! here instead of in core is a second dispatch path, which is the wrong
 //! turn CLAUDE.md warns about.
 
-use super::*;
+use std::io::{IsTerminal, Read};
+use std::path::PathBuf;
+
+use serde_json::{json, Value};
+use tasqx_core::markdown::{Borders, CardOpts, DetailOpts};
+use tasqx_core::{datetime, ApiError, Engine, ErrorCode};
+
+use crate::backend::Backend;
+use crate::command::{ChartKind, CheckAction, GitAction, MemoryAction, NoteAction, TokensAction};
+use crate::theme::Ctx;
+use crate::tui::dashboard_screen::{burndown_members, events_since};
+use crate::{chart, command, html, now_ts, render, sugar, CmdOutcome, AGENDA_DEFAULT_DAYS};
 
 pub(crate) fn run_init(
     be: &mut Backend,
@@ -601,7 +612,7 @@ pub(crate) fn run_agenda(
     // Every page, not task.list's default 100 (D110): an agenda has no
     // --limit/--offset to reach the rest with, and a horizon that silently
     // stopped at the hundredth task would be the lie #1126 is about.
-    let result = crate::pick_screen::candidates_in_pages(be, &filter_str, 10_000, None)?;
+    let result = crate::tui::pick_screen::candidates_in_pages(be, &filter_str, 10_000, None)?;
 
     let a = render::agenda_select(&result, days.unwrap_or(AGENDA_DEFAULT_DAYS), now);
     let text = render::agenda_text(ctx, &a);

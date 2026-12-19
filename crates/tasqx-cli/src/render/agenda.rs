@@ -1,8 +1,11 @@
 //! `task.list` re-ordered by time instead of urgency: the `Agenda` model and
 //! its day-grouped table/JSON renderers (task #727 split of `render.rs`).
 
-use super::*;
-
+use crate::render::{
+    calendar_date, due_cell, field_ts, header_line, onboarding_hint, plural_tasks, prose, row_line,
+    s, status_is_open, store_health_notes, store_is_empty, table_summary, task_row, truncate,
+    weekday_abbrev, Summary, TaskCols, TaskRow,
+};
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan, Unit};

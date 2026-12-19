@@ -16,7 +16,7 @@ every verb that changes something, D126) carry the style. `config list` and `tok
 do not yet.
 The manual, the one screen that is mostly prose, adds conventions of its own
 (a prose measure, two heading levels, copied code never split); they are
-written down in `crates/tasqx-cli/src/manual.rs`'s module doc, and named by
+written down in `crates/tasqx-cli/src/docs/manual.rs`'s module doc, and named by
 `DESIGN.md` §12 **D123**, which is the ruling that carried the style to it.
 
 ---
@@ -254,7 +254,7 @@ flowchart LR
    `scripts/docs-capture.sh` renders every row of
    `crates/tasqx-cli/docs-fixtures/manifest.tsv` under a pinned clock against
    the demo store and writes `<name>.ansi` beside the manifest (§15).
-2. **Render it.** `crate::ansi_html` turns one fixture into a
+2. **Render it.** `crate::docs::ansi_html` turns one fixture into a
    `<pre class="term">`: that is what `tasqx docs` serves, as text rather than
    as a picture (D149(b)), and `tasqx docs --screen <name>` writes the same
    block as a standalone page — the site's terminal styling, a dark background,
@@ -426,7 +426,7 @@ Two consequences for anyone changing a screen:
   one, generate the guide (`tasqx docs --out site.html`) and open it.
 
 Adding a screen: append a row, run the script, commit the `.ansi` with it, and
-add the name to `screens![]` in `crates/tasqx-cli/src/fixtures.rs` — a test fails
+add the name to `screens![]` in `crates/tasqx-cli/src/docs/fixtures.rs` — a test fails
 until the manifest, the directory and that list agree.
 
 Some output cannot be a fixture, and the script refuses it rather than letting

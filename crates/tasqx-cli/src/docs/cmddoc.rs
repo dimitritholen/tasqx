@@ -1579,7 +1579,7 @@ mod tests {
     /// keeps passing while re-adding the false claim does not.
     #[test]
     fn the_agenda_counting_promise_names_only_reasons_the_footer_counts() {
-        let clap_about = include_str!("command.rs");
+        let clap_about = include_str!("../command.rs");
         let agenda_about = clap_about
             .split("What is coming up, when (maps to task.list)")
             .nth(1)

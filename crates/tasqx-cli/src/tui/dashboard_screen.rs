@@ -4,7 +4,15 @@
 //! `tui::dashboard`; the bare-invocation decision stays in `execute`, where
 //! it must order against the store-open.
 
-use super::*;
+use serde_json::{json, Value};
+use tasqx_core::{dispatch, ApiError, Engine};
+
+use crate::backend::Backend;
+use crate::theme::{Caps, Ctx};
+use crate::tui::notes_screen::run_notes_screen;
+use crate::tui::pick_screen::run_pick;
+use crate::verbs::run_list;
+use crate::{chart, config, tui, CmdOutcome};
 
 pub(crate) const DASHBOARD_NEEDS_A_TERMINAL: &str =
     "`tasqx dashboard` needs an interactive terminal on stdin and stdout \
@@ -207,7 +215,7 @@ pub(crate) fn dashboard_data(
     // `task.list` answers one page (100 rows) when no `limit` is named, and the
     // header counts and every panel are drawn from these rows, so walk the
     // pages: a store past one page opened on "5 open · 0 active" (#1112).
-    let tasks = crate::pick_screen::candidates_in_pages(
+    let tasks = crate::tui::pick_screen::candidates_in_pages(
         be,
         "",
         tasqx_core::engine::task::MAX_TASK_LIST_LIMIT,
@@ -623,14 +631,21 @@ pub(crate) fn burndown_members(
     if let Some(f) = filter {
         params["filter"] = Value::String(f);
     }
-    let pages = crate::pick_screen::task_list_pages(|p| dispatch(engine, "task.list", p), params)?;
+    let pages =
+        crate::tui::pick_screen::task_list_pages(|p| dispatch(engine, "task.list", p), params)?;
     let members = pages.iter().flat_map(chart::members_of).collect();
     Ok((members, label))
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+    use tasqx_core::ApiError;
+
     use super::*;
+    use crate::backend::Backend;
+    use crate::tui::pick_screen::{no_candidates, nothing_picked};
+    use crate::{chart, render, CmdOutcome};
 
     /// #1112: the header counted the first page of `task.list {}` (the engine
     /// answers 100 rows when no `limit` is named), so a store past one page

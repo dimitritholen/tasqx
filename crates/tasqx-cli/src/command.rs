@@ -296,7 +296,7 @@ fn flatten_display_names(cmd: &mut clap::Command, name: &str) {
 #[derive(Subcommand)]
 pub(super) enum Command {
     /// Create a project (maps to project.create).
-    #[command(after_help = crate::cmddoc::after_help("init"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("init"))]
     Init {
         /// Project name, e.g. work.tasqx
         name: String,
@@ -305,7 +305,7 @@ pub(super) enum Command {
         desc: Option<String>,
     },
     /// Add a task (maps to task.add). Supports inline +tag / project: / !prio sugar.
-    #[command(alias = "a", alias = "new", after_help = crate::cmddoc::after_help("add"))]
+    #[command(alias = "a", alias = "new", after_help = crate::docs::cmddoc::after_help("add"))]
     Add {
         /// The task title (may carry inline sugar).
         // The sugar prefix dispatcher: `+`, `project:`, `!` and the value keys.
@@ -384,7 +384,7 @@ pub(super) enum Command {
     /// `--clear due`. There is no magic empty value — `--due ""` is a bad date,
     /// not an erasure, so a shell that expands a variable to nothing can never
     /// silently wipe a field it meant to set.
-    #[command(alias = "mod", alias = "m", alias = "edit", after_help = crate::cmddoc::after_help("modify"))]
+    #[command(alias = "mod", alias = "m", alias = "edit", after_help = crate::docs::cmddoc::after_help("modify"))]
     Modify {
         /// short_id or UUID.
         // Every positional in this tree that takes a task reference carries
@@ -473,7 +473,7 @@ pub(super) enum Command {
         force_claim: bool,
     },
     /// List tasks (maps to task.list). Bare `tasqx` shows the working set.
-    #[command(alias = "ls", alias = "l", after_help = crate::cmddoc::after_help("list"))]
+    #[command(alias = "ls", alias = "l", after_help = crate::docs::cmddoc::after_help("list"))]
     List {
         /// Filter DSL, e.g. "project:work status:pending +api".
         // Deliberately NOT `allow_hyphen_values`, unlike `--due`/`--remind`.
@@ -540,7 +540,7 @@ pub(super) enum Command {
     /// Overdue rows are always shown, whatever `--days` says. A horizon is a
     /// question about the future, and an agenda that hid what you are already
     /// late on would be answering a different one.
-    #[command(alias = "ag", alias = "cal", after_help = crate::cmddoc::after_help("agenda"))]
+    #[command(alias = "ag", alias = "cal", after_help = crate::docs::cmddoc::after_help("agenda"))]
     Agenda {
         /// Filter DSL, e.g. "project:work +api" (default: the working set).
         // Hyphen-tolerant via the `argv` pre-pass so `-tag` is typable; see
@@ -564,7 +564,7 @@ pub(super) enum Command {
         days: Option<usize>,
     },
     /// Start a task timer (maps to task.start).
-    #[command(alias = "s", after_help = crate::cmddoc::after_help("start"))]
+    #[command(alias = "s", after_help = crate::docs::cmddoc::after_help("start"))]
     Start {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -580,7 +580,7 @@ pub(super) enum Command {
         correlation: CorrelationArgs,
     },
     /// Stop the task timer (maps to task.stop).
-    #[command(alias = "st", after_help = crate::cmddoc::after_help("stop"))]
+    #[command(alias = "st", after_help = crate::docs::cmddoc::after_help("stop"))]
     Stop {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -597,7 +597,7 @@ pub(super) enum Command {
     /// D236: a lease, default 30m and at most 24h. Claiming again renews it;
     /// an expired lease is anyone's. While it is live, another holder's
     /// `start` is refused and the task leaves their `next` and `@working`.
-    #[command(after_help = crate::cmddoc::after_help("claim"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("claim"))]
     Claim {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -612,7 +612,7 @@ pub(super) enum Command {
     /// Give a claim up (maps to task.release).
     ///
     /// D236: only the holder releases. `done` and `cancel` release it too.
-    #[command(after_help = crate::cmddoc::after_help("release"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("release"))]
     Release {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -625,7 +625,7 @@ pub(super) enum Command {
         force_claim: bool,
     },
     /// Correct a task's tracked time by a signed duration (maps to task.adjust_tracked).
-    #[command(after_help = crate::cmddoc::after_help("adjust"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("adjust"))]
     Adjust {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -638,7 +638,7 @@ pub(super) enum Command {
         reason: String,
     },
     /// Complete a task (maps to task.done).
-    #[command(alias = "d", alias = "x", alias = "complete", after_help = crate::cmddoc::after_help("done"))]
+    #[command(alias = "d", alias = "x", alias = "complete", after_help = crate::docs::cmddoc::after_help("done"))]
     Done {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -659,7 +659,7 @@ pub(super) enum Command {
         self_report: SelfReportArgs,
     },
     /// Show a task's full detail incl. tags/annotations/deps (maps to task.get).
-    #[command(alias = "get", after_help = crate::cmddoc::after_help("show"))]
+    #[command(alias = "get", after_help = crate::docs::cmddoc::after_help("show"))]
     Show {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -672,7 +672,7 @@ pub(super) enum Command {
         ascii: bool,
     },
     /// Everything needed before starting a task, in one read (maps to task.brief).
-    #[command(after_help = crate::cmddoc::after_help("brief"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("brief"))]
     Brief {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -688,13 +688,13 @@ pub(super) enum Command {
         ascii: bool,
     },
     /// Acceptance criteria on a task (maps to check.add/set/remove).
-    #[command(after_help = crate::cmddoc::after_help("check"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("check"))]
     Check {
         #[command(subcommand)]
         action: CheckAction,
     },
     /// Record a PR event on the task its branch names (maps to git.event).
-    #[command(after_help = crate::cmddoc::after_help("git"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("git"))]
     Git {
         #[command(subcommand)]
         action: GitAction,
@@ -704,7 +704,7 @@ pub(super) enum Command {
         alias = "delete",
         alias = "del",
         alias = "rm",
-        after_help = crate::cmddoc::after_help("cancel")
+        after_help = crate::docs::cmddoc::after_help("cancel")
     )]
     Cancel {
         /// short_id or UUID.
@@ -720,10 +720,10 @@ pub(super) enum Command {
     /// The triage inbox, oldest first: proposals waiting to be accepted,
     /// declined or marked a duplicate, with the tool that filed each and the
     /// task it was found on (D238).
-    #[command(after_help = crate::cmddoc::after_help("triage"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("triage"))]
     Triage,
     /// Accept a task in triage: it becomes pending (maps to task.triage).
-    #[command(after_help = crate::cmddoc::after_help("accept"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("accept"))]
     Accept {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -731,7 +731,7 @@ pub(super) enum Command {
     },
     /// Decline a task in triage: it is cancelled, the reason kept as a note
     /// (maps to task.triage).
-    #[command(after_help = crate::cmddoc::after_help("decline"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("decline"))]
     Decline {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -748,7 +748,7 @@ pub(super) enum Command {
     },
     /// Mark a task in triage a duplicate of another: it is cancelled, its
     /// notes move to the original and the two are linked (maps to task.triage).
-    #[command(after_help = crate::cmddoc::after_help("duplicate"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("duplicate"))]
     Duplicate {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -764,7 +764,7 @@ pub(super) enum Command {
         force_claim: bool,
     },
     /// Reopen a done/cancelled task (maps to task.reopen).
-    #[command(after_help = crate::cmddoc::after_help("reopen"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("reopen"))]
     Reopen {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -778,10 +778,10 @@ pub(super) enum Command {
     /// like a courtesy and would silently reach past whatever happened
     /// elsewhere. Twelve operations are undoable and every other one refuses by
     /// name, saying what does take it back.
-    #[command(alias = "u", after_help = crate::cmddoc::after_help("undo"))]
+    #[command(alias = "u", after_help = crate::docs::cmddoc::after_help("undo"))]
     Undo,
     /// Show one task's recorded events, newest first (maps to event.list).
-    #[command(after_help = crate::cmddoc::after_help("history"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("history"))]
     History {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -796,7 +796,7 @@ pub(super) enum Command {
     /// to another task with `--move <annotation> --to <task>` (maps to
     /// annotation.move, D211). A note is named by its full id, a unique prefix
     /// of 8+ characters, or the `[n]` position `tasqx show` prints.
-    #[command(after_help = crate::cmddoc::after_help("annotate"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("annotate"))]
     Annotate {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -828,7 +828,7 @@ pub(super) enum Command {
     /// A hard delete (D113): the body is overwritten in the store, not merely
     /// hidden, so a secret pasted into a note is actually gone. `tasqx undo`
     /// does not cover this — there is nothing left to restore.
-    #[command(after_help = crate::cmddoc::after_help("unannotate"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("unannotate"))]
     Unannotate {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -842,7 +842,7 @@ pub(super) enum Command {
     /// The same operation `tasqx modify <ref> +tag` performs, spelled as its own
     /// verb so the sugar is not the only way in — and so `untag` has a sibling
     /// with the same argument shape.
-    #[command(after_help = crate::cmddoc::after_help("tag"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("tag"))]
     Tag {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -864,7 +864,7 @@ pub(super) enum Command {
     ///
     /// A tag the task does not carry is exit 4, not a quiet success — see the
     /// `tag.remove` docs in the engine for why this differs from `undep`.
-    #[command(after_help = crate::cmddoc::after_help("untag"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("untag"))]
     Untag {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -881,7 +881,7 @@ pub(super) enum Command {
         tags: Vec<String>,
     },
     /// Add a dependency: <ref> depends on <depends_on> (maps to dependency.add).
-    #[command(after_help = crate::cmddoc::after_help("dep"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("dep"))]
     Dep {
         /// The dependent task (short_id or UUID).
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -891,7 +891,7 @@ pub(super) enum Command {
         depends_on: String,
     },
     /// Remove a dependency (maps to dependency.remove).
-    #[command(after_help = crate::cmddoc::after_help("undep"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("undep"))]
     Undep {
         /// The dependent task (short_id or UUID).
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -905,7 +905,7 @@ pub(super) enum Command {
     ///
     /// The project must already exist (`tasqx init <name>`) and must not be
     /// archived. `tasqx projects` marks the current default with `*`.
-    #[command(after_help = crate::cmddoc::after_help("use"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("use"))]
     Use {
         /// An existing, non-archived project name.
         //
@@ -933,7 +933,7 @@ pub(super) enum Command {
     /// the project that IS the default clears the default in the same
     /// transaction, and the printed line says so — where a bare `tasqx add`
     /// lands is the fact this verb is most able to change silently.
-    #[command(after_help = crate::cmddoc::after_help("archive"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("archive"))]
     Archive {
         /// An existing project name.
         //
@@ -954,7 +954,7 @@ pub(super) enum Command {
     /// the project back among the ones `use`, `add` and `next` take. A project
     /// that is not archived is a `conflict` (exit 5). It does not re-point the
     /// default project an archive may have cleared; `tasqx use` does.
-    #[command(after_help = crate::cmddoc::after_help("unarchive"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("unarchive"))]
     Unarchive {
         /// An archived project name.
         //
@@ -963,7 +963,7 @@ pub(super) enum Command {
         name: String,
     },
     /// List projects (maps to project.list).
-    #[command(after_help = crate::cmddoc::after_help("projects"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("projects"))]
     Projects {
         /// Include archived projects.
         #[arg(long)]
@@ -971,7 +971,7 @@ pub(super) enum Command {
     },
     /// Grouped summary report (maps to report.summary), or a self-contained
     /// HTML review with `--html` (DESIGN.md §8).
-    #[command(after_help = crate::cmddoc::after_help("report"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("report"))]
     Report {
         /// Optional group_by (project|status|priority) then optional filter DSL.
         // Hyphen-tolerant because the tail is filter DSL and `-tag` is part of
@@ -1072,20 +1072,20 @@ pub(super) enum Command {
         with_notes: bool,
     },
     /// Native terminal charts from the event log (DESIGN.md §8).
-    #[command(after_help = crate::cmddoc::after_help("chart"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("chart"))]
     Chart {
         /// Which chart; bare `chart` draws `throughput`.
         #[command(subcommand)]
         kind: Option<ChartKind>,
     },
     /// Theme tools: list built-ins or preview a theme's roles (DESIGN.md §8).
-    #[command(after_help = crate::cmddoc::after_help("theme"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("theme"))]
     Theme {
         #[command(subcommand)]
         action: ThemeAction,
     },
     /// Read and change tasqx settings (DESIGN.md §12-D25).
-    #[command(after_help = crate::cmddoc::after_help("config"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("config"))]
     Config {
         #[command(subcommand)]
         action: ConfigAction,
@@ -1100,7 +1100,7 @@ pub(super) enum Command {
         override_usage = "tasqx note <TEXT>... [--project <PROJECT>]\n       tasqx note <ID> [edit <TEXT>... | archive | unarchive | rm | promote <task|memory>]",
         args_conflicts_with_subcommands = true,
         subcommand_negates_reqs = true,
-        after_help = crate::cmddoc::after_help("note")
+        after_help = crate::docs::cmddoc::after_help("note")
     )]
     Note {
         #[command(subcommand)]
@@ -1113,7 +1113,7 @@ pub(super) enum Command {
         project: Option<String>,
     },
     /// List notes, newest first (maps to note.list, D241).
-    #[command(after_help = crate::cmddoc::after_help("notes"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("notes"))]
     Notes {
         /// Only notes holding an http:// or https:// link.
         #[arg(long)]
@@ -1132,19 +1132,19 @@ pub(super) enum Command {
         project: Option<String>,
     },
     /// Memory: store and search knowledge docs + annotations (DESIGN.md §12-D41).
-    #[command(after_help = crate::cmddoc::after_help("memory"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("memory"))]
     Memory {
         #[command(subcommand)]
         action: MemoryAction,
     },
     /// Token accounting maintenance (DESIGN.md §12-D50).
-    #[command(after_help = crate::cmddoc::after_help("tokens"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("tokens"))]
     Tokens {
         #[command(subcommand)]
         action: TokensAction,
     },
     /// Export tasks as canonical JSON (maps to store.export).
-    #[command(after_help = crate::cmddoc::after_help("export"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("export"))]
     Export {
         /// Optional filter DSL.
         // Hyphen-tolerant via the `argv` pre-pass so `-tag` is typable; see
@@ -1163,7 +1163,7 @@ pub(super) enum Command {
         out: Option<String>,
     },
     /// Import tasks from a file, or `-` for stdin (maps to store.import).
-    #[command(after_help = crate::cmddoc::after_help("import"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("import"))]
     Import {
         /// Path to a canonical JSON document (`{tasks, projects,
         /// default_project, docs}`, as `tasqx export` writes) or a bare array
@@ -1193,7 +1193,7 @@ pub(super) enum Command {
     /// the pull when another machine pushed in between. The remote is a
     /// connector, `tasqx-remote-<name>` on PATH, chosen by `sync setup`.
     #[command(
-        after_help = crate::cmddoc::after_help("sync"),
+        after_help = crate::docs::cmddoc::after_help("sync"),
         args_conflicts_with_subcommands = true
     )]
     Sync {
@@ -1204,7 +1204,7 @@ pub(super) enum Command {
         status: bool,
     },
     /// Print the single highest-urgency unblocked task (the "what now" button).
-    #[command(after_help = crate::cmddoc::after_help("next"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("next"))]
     Next {
         /// Filter DSL, ANDed with `@working` (default: `@working` alone).
         ///
@@ -1235,7 +1235,7 @@ pub(super) enum Command {
     ///
     /// Needs a terminal of at least 56x14, and says so rather than drawing a
     /// half screen. `--json` needs neither: it opens nothing.
-    #[command(alias = "dash", after_help = crate::cmddoc::after_help("dashboard"))]
+    #[command(alias = "dash", after_help = crate::docs::cmddoc::after_help("dashboard"))]
     Dashboard {
         /// Which panels `--json` answers with, comma-separated
         /// (now,next,due,blocked,recent,projects,burndown,tokens). Narrows
@@ -1265,7 +1265,7 @@ pub(super) enum Command {
     ///
     /// It needs a real terminal on BOTH stdin and stdout, so it refuses in a
     /// pipe rather than writing escape codes into it (exit 2, D26).
-    #[command(alias = "p", alias = "fzf", after_help = crate::cmddoc::after_help("pick"))]
+    #[command(alias = "p", alias = "fzf", after_help = crate::docs::cmddoc::after_help("pick"))]
     Pick {
         /// Filter DSL, e.g. "project:work +api" (default: the working set).
         ///
@@ -1307,7 +1307,7 @@ pub(super) enum Command {
     /// PATH, else one question among them whose answer is remembered. Off a
     /// terminal nothing is asked: a missing ref or agent is refused with exit
     /// 2, naming what to pass. Leaving a question writes nothing.
-    #[command(after_help = crate::cmddoc::after_help("work"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("work"))]
     Work {
         /// short_id or UUID. Omitted, choose one in the `pick` browser.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -1324,14 +1324,14 @@ pub(super) enum Command {
     /// codex, TASQX_WORK_SESSIONS), and never breaks the agent: anything it
     /// cannot do is a line on stderr, and it exits 0. You do not run it
     /// yourself.
-    #[command(after_help = crate::cmddoc::after_help("hook"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("hook"))]
     Hook {
         /// The agent whose hook this is.
         #[arg(value_parser = PossibleValuesParser::new(crate::work::AGENTS))]
         agent: String,
     },
     /// Explain a task's urgency breakdown (maps to task.get + the D1 formula).
-    #[command(after_help = crate::cmddoc::after_help("why"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("why"))]
     Why {
         /// short_id or UUID.
         #[arg(add = crate::complete::candidates::task_ids())]
@@ -1344,12 +1344,12 @@ pub(super) enum Command {
         ascii: bool,
     },
     /// stdio one-shot: read ONE JSON request envelope on stdin, write ONE response.
-    #[command(after_help = crate::cmddoc::after_help("api"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("api"))]
     Api,
     /// Run the long-lived daemon: bind a local socket / named pipe and serve the
     /// JSON API to many concurrent clients, pushing live change notifications
     /// (DESIGN.md §2). Ctrl-C stops it cleanly.
-    #[command(after_help = crate::cmddoc::after_help("daemon"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("daemon"))]
     Daemon {
         /// Store path for the daemon's single Engine (default: $TASQX_DB or the
         /// platform data dir). The socket address comes from the global
@@ -1359,7 +1359,7 @@ pub(super) enum Command {
     },
     /// Live view: connect to a daemon, subscribe, and re-render the working set
     /// on every `task.changed` push (DESIGN.md §6a). Needs a running daemon.
-    #[command(after_help = crate::cmddoc::after_help("watch"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("watch"))]
     Watch {
         /// Filter DSL (default: the working set).
         // Hyphen-tolerant via the `argv` pre-pass so `-tag` is typable; see
@@ -1373,7 +1373,7 @@ pub(super) enum Command {
     /// updates it from the daemon's pushes. Needs a running daemon. A drag
     /// starts, stops, completes, reopens or cancels a task, or sets its
     /// priority; `--scope read` serves the same board with every write refused.
-    #[command(after_help = crate::cmddoc::after_help("board"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("board"))]
     Board {
         /// Port to bind on 127.0.0.1 (default: `board.port`, else a free one).
         #[arg(long, value_name = "PORT", value_parser = clap::value_parser!(u16).range(1..))]
@@ -1387,7 +1387,7 @@ pub(super) enum Command {
         scope: String,
     },
     /// Bundled MCP server (DESIGN.md §7, §12-D7).
-    #[command(after_help = crate::cmddoc::after_help("mcp"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("mcp"))]
     Mcp {
         #[command(subcommand)]
         action: McpAction,
@@ -1399,7 +1399,7 @@ pub(super) enum Command {
     /// is a courtesy, so a missing browser is never an error — the launch is
     /// attempted, a failure is reported on stderr with the path, and the command
     /// exits 0. That keeps `docs` headless/CI-safe by default rather than by flag.
-    #[command(after_help = crate::cmddoc::after_help("docs"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("docs"))]
     Docs {
         /// Write the guide to this path instead of a temp file. Implies --no-open:
         /// naming an output file is asking for the file, not for a browser.
@@ -1433,7 +1433,7 @@ pub(super) enum Command {
     /// Who made tasqx, where to find it, and what build this is.
     /// Prints the author, two links, this build's version and commit, and the
     /// store it would open. Needs no store and no network.
-    #[command(after_help = crate::cmddoc::after_help("about"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("about"))]
     About {
         /// Print the third-party notices instead: the attribution and licence
         /// texts of the embedding model compiled into this binary (D196).
@@ -1445,7 +1445,7 @@ pub(super) enum Command {
     /// `tasqx manual` prints the table of contents; `tasqx manual <command|topic>`
     /// opens that page, or both where a name is a command and a topic
     /// (`projects`, `daemon`). Needs no store and no network.
-    #[command(alias = "man", after_help = crate::cmddoc::after_help("manual"))]
+    #[command(alias = "man", after_help = crate::docs::cmddoc::after_help("manual"))]
     Manual {
         /// A command (e.g. `init`), an alias, or a topic slug (e.g. `filters`).
         topic: Option<String>,
@@ -1454,7 +1454,7 @@ pub(super) enum Command {
     ///
     /// It writes one line to stdout, so `tasqx completions bash >> ~/.bashrc`
     /// works.
-    #[command(after_help = crate::cmddoc::after_help("completions"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("completions"))]
     Completions {
         /// Which shell (bash, elvish, fish, powershell, zsh). Detected from
         /// $SHELL when omitted; on Windows nothing sets $SHELL, so name it.
@@ -1470,7 +1470,7 @@ pub(super) enum Command {
     /// want and press enter. Piped, or with `--list`, it prints that list. The
     /// skills are compiled into this binary, and the MCP server is registered
     /// through each tool's own `mcp add`. Needs no store.
-    #[command(after_help = crate::cmddoc::after_help("setup"))]
+    #[command(after_help = crate::docs::cmddoc::after_help("setup"))]
     Setup {
         /// Print each item and its status, then exit.
         #[arg(long)]

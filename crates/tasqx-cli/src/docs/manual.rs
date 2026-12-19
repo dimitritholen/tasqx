@@ -1,6 +1,6 @@
 //! `tasqx manual` — the complete guide, in the terminal, themed and navigable.
 //!
-//! Renders from [`crate::cmddoc::COMMAND_REF`] (per-command reference) plus
+//! Renders from [`crate::docs::cmddoc::COMMAND_REF`] (per-command reference) plus
 //! twelve concept topics, each read out of the `docs/wiki` pages the HTML
 //! guide renders too ([`topic_source`]). Navigation is the table of contents plus
 //! `tasqx manual <name>`; there is no pager (kept dependency-free and portable).
@@ -22,8 +22,8 @@
 //! - A name that is a topic and a command opens both pages, set apart by two
 //!   blank lines.
 
-use crate::cmddoc::{self, CmdDoc, Topic};
 use crate::columns::{self, Column, GAP};
+use crate::docs::cmddoc::{self, CmdDoc, Topic};
 use crate::render::{pad, truncate, width, wrap_hanging, wrap_pieces};
 use crate::theme::Ctx;
 

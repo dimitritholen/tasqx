@@ -3,7 +3,12 @@
 //! widget lives in `tui::memory`; whether the screen opens at all is decided
 //! in `execute`, next to the dashboard's own decision.
 
-use super::*;
+use serde_json::{json, Value};
+use tasqx_core::ApiError;
+
+use crate::backend::Backend;
+use crate::theme::{Caps, Ctx};
+use crate::{render, tui};
 
 /// Browse memory on a full screen until the reader leaves.
 ///
@@ -104,6 +109,8 @@ pub(crate) fn memory_screen_active(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme;
+    use crate::theme::Caps;
 
     fn caps() -> Caps {
         Caps {

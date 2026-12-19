@@ -13,26 +13,16 @@
 //! `tasqx` as both organization and application).
 
 mod about;
-pub mod ansi_html;
 mod argv;
 mod backend;
-mod board_page;
 mod chart;
 mod clock;
-pub mod cmddoc;
 mod columns;
 mod command;
 mod complete;
 pub mod config;
-mod dashboard_screen;
 mod docs;
-mod docs_open;
-pub mod fixtures;
 mod html;
-mod manual;
-mod memory_screen;
-mod notes_screen;
-mod pick_screen;
 mod render;
 mod serve;
 mod settings;
@@ -47,43 +37,49 @@ mod tokens;
 mod tui;
 mod verbs;
 mod work;
-use backend::*;
-use dashboard_screen::*;
-use docs_open::*;
-use memory_screen::*;
-use notes_screen::*;
-use pick_screen::*;
-use serve::*;
-use settings::*;
-use verbs::*;
 
 /// The built-in theme names, re-exported for the README drift guard
 /// (`tests/readme.rs`): the README claims a built-in theme count, and a count
 /// nothing binds is the "Twenty-six verbs" bug waiting to happen again.
 pub use theme::BUILTINS as THEME_BUILTINS;
 
-use std::io::{BufRead, IsTerminal, Read, Write};
-use std::path::PathBuf;
+/// The docs tooling's public modules, kept at the crate root where the
+/// integration tests (`tests/help.rs`) reach them.
+pub use docs::{ansi_html, cmddoc, fixtures};
+
+use std::io::Write;
 use std::process::exit;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
 
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 #[cfg(test)]
 use clap::Parser;
 use serde_json::{json, Value};
 
-use tasqx_core::markdown::{Borders, CardOpts, DetailOpts, TimeFormat};
-use tasqx_core::{
-    daemon, datetime, dispatch, handle_envelope, ApiError, Engine, ErrorCode, McpServer, Scope,
-};
+use tasqx_core::ApiError;
 
-use command::{
-    cli_command, ChartKind, CheckAction, Cli, Command, ConfigAction, GitAction, McpAction,
-    MemoryAction, NoteAction, SyncAction, ThemeAction, TokensAction,
+use backend::{open_backend, open_engine};
+use command::{cli_command, Cli, Command, McpAction, MemoryAction, SyncAction};
+use docs::open::{run_docs, run_manual};
+use serve::{mcp_instructions, run_api, run_board, run_daemon, run_mcp, run_watch};
+use settings::{
+    config_detail_time_format, effective_setting, run_config, run_theme, themes_dir,
+    warn_about_config_file,
 };
 use theme::{Caps, Ctx};
+use tui::dashboard_screen::{
+    dashboard_active, dashboard_enabled, dashboard_refusal, run_dashboard, run_dashboard_json,
+    terminal_size,
+};
+use tui::memory_screen::{memory_screen_active, run_memory_screen};
+use tui::notes_screen::run_notes_screen;
+use tui::pick_screen::{run_pick, PICK_NEEDS_A_TERMINAL};
+use verbs::{
+    run_add, run_adjust, run_agenda, run_annotate, run_brief, run_call, run_chart, run_check,
+    run_claim, run_claimed_ref, run_dep, run_done, run_export, run_git, run_history,
+    run_html_report, run_import, run_init, run_list, run_memory, run_modify, run_next, run_note,
+    run_notes, run_report, run_show, run_simple_ref, run_start, run_tag, run_tokens,
+    run_unannotate, run_undo, run_why, ListArgs, ModifyArgs, ReportArgs,
+};
 
 /// The reference instant handed to the natural-language date parser — the
 /// clock as [`clock::now`] answers it, so `$TASQX_NOW` pins `due:tomorrow` the
@@ -1417,7 +1413,31 @@ fn code_str(e: &tasqx_core::ApiError) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    use tasqx_core::{dispatch, Engine, ErrorCode};
+
     use super::*;
+    use crate::backend::{ambient_socket_note, store_location, Backend, Bypassed};
+    use crate::command::{ChartKind, ConfigAction};
+    use crate::docs::open::{browser_candidates, docs_default_path, spawn_first};
+    use crate::serve::{mcp_stdio_loop, watch_stream_line};
+    use crate::settings::{
+        apply_save, build_row, config_file_warnings_in, describe_connector, disconnect_sync,
+        effective_setting, frame_theme_name, idle_timeout_from_minutes, run_config, saved_summary,
+        setting_value, settings_rows, submit_sync_setup, sync_now_line, theme_pointer,
+        unknown_theme_warning, validate_setting,
+    };
+    use crate::tui::dashboard_screen::{
+        burndown_members, dashboard_active, dashboard_enabled_in, dashboard_enabled_with,
+        dashboard_refusal, events_since, parse_panel_list, DASHBOARD_NEEDS_A_TERMINAL,
+    };
+    use crate::tui::pick_screen::{
+        candidates_in_pages, merge_pages, no_candidates, nothing_picked, pick_candidates,
+        pick_result, pick_rows, picked_summary, PICK_NEEDS_A_TERMINAL,
+    };
+    use crate::verbs::{memory_docs_from_path, report_params, run_chart, run_report, ReportArgs};
 
     /// A writer whose reader has gone away: every byte is refused `BrokenPipe`.
     struct ClosedPipe;
