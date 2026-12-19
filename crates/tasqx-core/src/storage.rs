@@ -1149,6 +1149,12 @@ fn add_column_if_missing(
     Ok(())
 }
 
+/// Hand out `meta.<key>`'s current value and advance it by one. Checked, not
+/// `cur + 1`: an import can legally carry a short_id up to `i64::MAX - 1`
+/// (engine::store_import), which leaves the counter one mint from the end.
+/// Wrapping there would hand the *next* row `i64::MIN` and then re-mint every
+/// id from there — the D4 violation this counter exists to prevent — so
+/// exhaustion has to be an error, not a silent restart.
 fn alloc_counter(
     tx: &Transaction,
     key: &str,
