@@ -113,7 +113,7 @@ Same command surface either way.
   contention.
   Opening a store already at the current schema version writes nothing and takes no write lock, so
   a read never waits on a writer; a write still locked out when the timeout runs out is a
-  retryable `conflict` (§12-D268).
+  retryable `conflict` (§12-D269).
 - The daemon is the *only socket-served writer* when running, but in-process writers — one-shot
   commands, and `mcp serve` beside it (§12-D73) — stay safe because SQLite's file locking is
   authoritative across processes — no custom lockfile.
@@ -299,7 +299,7 @@ It is JSON-RPC-shaped but deliberately minimal.
 |---|---|
 | `bad_request` | Malformed params / failed validation (`data` lists field errors); also permission denial (`data.reason="permission_denied"`). |
 | `not_found` | Referenced entity doesn't exist. |
-| `conflict` | Optimistic-concurrency / dependency-cycle / duplicate; also a store another writer held locked past the busy timeout (`data.retryable=true`, D268). |
+| `conflict` | Optimistic-concurrency / dependency-cycle / duplicate; also a store another writer held locked past the busy timeout (`data.retryable=true`, D269). |
 | `unsupported_version` | Client major version not served. |
 | `internal` | Bug; safe to retry-report. |
 
@@ -16080,7 +16080,7 @@ area it would scatter one table the conformance suite checks key for key.
 splits across `crates/tasqx-core/src/` named in task #43's annotations.
 To list the fns still on the exception list, read `EXCEPTIONS` in `fn_length.rs`.
 
-### D268 — Opening a store at the current schema version runs no write: `migrate` is gated on `PRAGMA user_version`, the drift repairs read before they write, and a lock timeout is a retryable `conflict` (task #12)
+### D269 — Opening a store at the current schema version runs no write: `migrate` is gated on `PRAGMA user_version`, the drift repairs read before they write, and a lock timeout is a retryable `conflict` (task #12)
 
 **Decision.**
 `storage::open` reads `PRAGMA user_version`.
