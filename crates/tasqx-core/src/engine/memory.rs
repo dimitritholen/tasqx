@@ -1580,62 +1580,14 @@ impl Engine {
         // Content words are the search's own ([`content_words`], three
         // letters or more), and each is asked of the model on its own, so the
         // counts always agree with whether meaning was worth running.
-        let profile = f.meaning.map(|m| {
-            let words: Vec<String> = content_words(m)
-                .filter(|(_, bare)| is_content(bare))
-                .map(|(_, bare)| bare)
-                .collect();
-            let known = words
-                .iter()
-                .filter(|w| crate::embed::is_known_word(w))
-                .count();
-            (words.len(), known)
-        });
-        let skipped = |code: &str, reason: &str| {
-            let (content, known) = profile.unwrap_or((0, 0));
-            json!({
-                "code": code,
-                "reason": reason,
-                "content_words": content,
-                "known_words": known,
-            })
-        };
-        let mut semantic_skipped = Value::Null;
-        let query_vector = match (f.meaning, profile) {
-            (Some(_), Some((0, _))) => {
-                semantic_skipped = skipped("no_content_word", "no word of three letters or more");
-                None
-            }
-            (Some(_), Some((content, known))) if known * 2 < content => {
-                semantic_skipped = skipped("unknown_words", "not enough words the model knows");
-                None
-            }
-            (Some(m), Some(_)) => match crate::embed::embed_query(m) {
-                Some(v) => Some(crate::embed::QueryVector::new(&v)),
-                None => {
-                    semantic_skipped = skipped("unknown_words", "no word the model knows");
-                    None
-                }
-            },
-            _ => None,
-        };
+        let profile = Self::meaning_profile(f.meaning);
+        let (query_vector, mut semantic_skipped) = Self::query_vector(f.meaning, profile);
         // Caps are the hybrid fusion's alone: every other search ranks every
         // match, as D41 always has.
         let hybrid = f.any_word == AnyWord::Fused;
         // D240: the docs the prefix admits, read with the lexical side's own
         // compare, so the meaning side narrows before it ranks and counts.
-        let doc_ids: Option<HashSet<String>> = match (&window.source_prefix, &query_vector) {
-            (Some(prefix), Some(_)) => {
-                let mut stmt = self
-                    .conn
-                    .prepare("SELECT id FROM docs WHERE substr(source, 1, length(?1)) = ?1")?;
-                let ids = stmt
-                    .query_map(params![prefix], |r| r.get(0))?
-                    .collect::<Result<_, _>>()?;
-                Some(ids)
-            }
-            _ => None,
-        };
+        let doc_ids = self.prefix_doc_ids(&window, query_vector.is_some())?;
         let mut semantic_pass = query_vector.as_ref().map(|q| {
             self.semantic_pass(
                 q,
@@ -1656,60 +1608,18 @@ impl Engine {
             .map(|pass| SemanticSide::new(std::mem::take(&mut pass.hits)));
         if let (Some(pass), None) = (&semantic_pass, &semantic) {
             semantic_skipped = if pass.failed {
-                skipped(
+                Self::skipped(
+                    profile,
                     "unavailable",
                     "the meaning index could not be read this time",
                 )
             } else {
-                skipped("no_vectors", "nothing indexed to compare against")
+                Self::skipped(profile, "no_vectors", "nothing indexed to compare against")
             };
         }
         let cap = |n: usize| hybrid.then_some(n);
 
-        let mut fell_back = false;
-        let (all_words, any_word) = match &f.lexical {
-            None => (None, None),
-            Some(mode) => {
-                let query = req_str(p, "query")?;
-                let raw = matches!(mode, MatchMode::Raw);
-                // Hybrid asks for every CONTENT word (a hit is not partial
-                // for lacking a "the"), and runs the any-word list only when
-                // there are two of them to choose between. `mode: lexical`
-                // keeps the words as typed: D193 as it was.
-                let content: Vec<&str> = {
-                    let mut seen = HashSet::new();
-                    content_words(&query)
-                        .filter(|(_, bare)| seen.insert(bare.clone()))
-                        .map(|(word, _)| word)
-                        .collect()
-                };
-                let expr = if raw {
-                    query.clone()
-                } else if f.any_word == AnyWord::Fused && !content.is_empty() {
-                    content
-                        .iter()
-                        .map(|w| phrase(w))
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                } else {
-                    phrase_escape(&query)
-                };
-                let all = self.lexical_list(&window, expr, raw, cap(ALL_WORDS_DEPTH))?;
-                let any = match f.any_word {
-                    AnyWord::Never => None,
-                    AnyWord::Fallback if !all.keys.is_empty() => None,
-                    AnyWord::Fallback => any_word_expr(&query)
-                        .map(|e| self.lexical_list(&window, e, false, None))
-                        .transpose()?,
-                    AnyWord::Fused if content.len() < 2 => None,
-                    AnyWord::Fused => any_word_expr(&query)
-                        .map(|e| self.lexical_list(&window, e, false, cap(ANY_WORD_DEPTH)))
-                        .transpose()?,
-                };
-                fell_back = f.any_word == AnyWord::Fallback && any.is_some();
-                (Some(all), any)
-            }
-        };
+        let (all_words, any_word, fell_back) = self.lexical_lists(p, f, &window, hybrid)?;
 
         let all_set: HashSet<&HitKey> = all_words
             .iter()
@@ -1731,29 +1641,12 @@ impl Engine {
         };
         let total = counted.len();
 
-        let mut lists = Vec::new();
-        if let Some(l) = &all_words {
-            lists.push(Ranked {
-                keys: &l.keys,
-                weight: WEIGHT_ALL_WORDS,
-            });
-        }
-        if let Some(l) = &any_word {
-            lists.push(Ranked {
-                keys: &l.keys,
-                // In D193's fallback the any-word list is the only one, and
-                // its weight moves nothing.
-                weight: WEIGHT_ANY_WORD,
-            });
-        }
-        if let Some(s) = &semantic {
-            lists.push(Ranked {
-                // The same constant depth as the all-words list: the fusion
-                // does bounded work, and `total` still counts every match.
-                keys: &s.keys[..s.keys.len().min(cap(ALL_WORDS_DEPTH).unwrap_or(usize::MAX))],
-                weight: WEIGHT_SEMANTIC,
-            });
-        }
+        let lists = Self::ranked_lists(
+            all_words.as_ref(),
+            any_word.as_ref(),
+            semantic.as_ref(),
+            cap,
+        );
         // `via` is read from every match, not from the capped lists the
         // fusion ranks: an entry past a cap that another side found is still
         // `both`.
@@ -1789,21 +1682,9 @@ impl Engine {
             }
             (None, None) => HashMap::new(),
         };
-        let below_floor: HashMap<(vectors::Kind, &str), f64> = match &query_vector {
-            Some(q) if semantic.is_some() => {
-                let keys: HashSet<(vectors::Kind, &str)> = page
-                    .iter()
-                    .filter(|h| !sem_set.contains(&h.key))
-                    .map(|h| (h.key.kind, h.key.id.as_str()))
-                    .collect();
-                if keys.is_empty() {
-                    HashMap::new()
-                } else {
-                    match &semantic_pass {
-                        Some(pass) => self.semantic_similarities(q, &keys, pass),
-                        None => HashMap::new(),
-                    }
-                }
+        let below_floor = match (&query_vector, &semantic_pass) {
+            (Some(q), Some(pass)) if semantic.is_some() => {
+                self.below_floor_similarities(q, pass, &page, &sem_set)
             }
             _ => HashMap::new(),
         };
@@ -1872,6 +1753,197 @@ impl Engine {
             // when it ran, and when it was not asked (`mode: lexical`).
             "semantic_skipped": semantic_skipped,
         }))
+    }
+
+    /// The meaning query's content words and how many of them the model
+    /// knows as whole tokens (#838's vocabulary gate), or `None` when no
+    /// meaning was asked for.
+    fn meaning_profile(meaning: Option<&str>) -> Option<(usize, usize)> {
+        meaning.map(|m| {
+            let words: Vec<String> = content_words(m)
+                .filter(|(_, bare)| is_content(bare))
+                .map(|(_, bare)| bare)
+                .collect();
+            let known = words
+                .iter()
+                .filter(|w| crate::embed::is_known_word(w))
+                .count();
+            (words.len(), known)
+        })
+    }
+
+    /// A `semantic_skipped` value: why meaning did not run, with the counts.
+    fn skipped(profile: Option<(usize, usize)>, code: &str, reason: &str) -> Value {
+        let (content, known) = profile.unwrap_or((0, 0));
+        json!({
+            "code": code,
+            "reason": reason,
+            "content_words": content,
+            "known_words": known,
+        })
+    }
+
+    /// The embedded meaning query, or `None` with the `semantic_skipped`
+    /// reason when the vocabulary gate refuses it or nothing embeds.
+    fn query_vector(
+        meaning: Option<&str>,
+        profile: Option<(usize, usize)>,
+    ) -> (Option<crate::embed::QueryVector>, Value) {
+        let mut semantic_skipped = Value::Null;
+        let query_vector = match (meaning, profile) {
+            (Some(_), Some((0, _))) => {
+                semantic_skipped = Self::skipped(
+                    profile,
+                    "no_content_word",
+                    "no word of three letters or more",
+                );
+                None
+            }
+            (Some(_), Some((content, known))) if known * 2 < content => {
+                semantic_skipped =
+                    Self::skipped(profile, "unknown_words", "not enough words the model knows");
+                None
+            }
+            (Some(m), Some(_)) => match crate::embed::embed_query(m) {
+                Some(v) => Some(crate::embed::QueryVector::new(&v)),
+                None => {
+                    semantic_skipped =
+                        Self::skipped(profile, "unknown_words", "no word the model knows");
+                    None
+                }
+            },
+            _ => None,
+        };
+        (query_vector, semantic_skipped)
+    }
+
+    /// D240: the docs a source prefix admits, read only when the meaning
+    /// side will run and has to narrow before it ranks.
+    fn prefix_doc_ids(
+        &self,
+        window: &SearchWindow,
+        meaning_runs: bool,
+    ) -> Result<Option<HashSet<String>>, ApiError> {
+        Ok(match (&window.source_prefix, meaning_runs) {
+            (Some(prefix), true) => {
+                let mut stmt = self
+                    .conn
+                    .prepare("SELECT id FROM docs WHERE substr(source, 1, length(?1)) = ?1")?;
+                let ids = stmt
+                    .query_map(params![prefix], |r| r.get(0))?
+                    .collect::<Result<_, _>>()?;
+                Some(ids)
+            }
+            _ => None,
+        })
+    }
+
+    /// The words side: the all-words list and the any-word list as `f` asks
+    /// for them, and whether the any-word list stood in for an empty
+    /// all-words one (D193's fallback).
+    fn lexical_lists(
+        &self,
+        p: &Value,
+        f: &Fusion<'_>,
+        window: &SearchWindow,
+        hybrid: bool,
+    ) -> Result<(Option<LexicalList>, Option<LexicalList>, bool), ApiError> {
+        let cap = |n: usize| hybrid.then_some(n);
+        let Some(mode) = &f.lexical else {
+            return Ok((None, None, false));
+        };
+        let query = req_str(p, "query")?;
+        let raw = matches!(mode, MatchMode::Raw);
+        // Hybrid asks for every CONTENT word (a hit is not partial
+        // for lacking a "the"), and runs the any-word list only when
+        // there are two of them to choose between. `mode: lexical`
+        // keeps the words as typed: D193 as it was.
+        let content: Vec<&str> = {
+            let mut seen = HashSet::new();
+            content_words(&query)
+                .filter(|(_, bare)| seen.insert(bare.clone()))
+                .map(|(word, _)| word)
+                .collect()
+        };
+        let expr = if raw {
+            query.clone()
+        } else if f.any_word == AnyWord::Fused && !content.is_empty() {
+            content
+                .iter()
+                .map(|w| phrase(w))
+                .collect::<Vec<_>>()
+                .join(" ")
+        } else {
+            phrase_escape(&query)
+        };
+        let all = self.lexical_list(window, expr, raw, cap(ALL_WORDS_DEPTH))?;
+        let any = match f.any_word {
+            AnyWord::Never => None,
+            AnyWord::Fallback if !all.keys.is_empty() => None,
+            AnyWord::Fallback => any_word_expr(&query)
+                .map(|e| self.lexical_list(window, e, false, None))
+                .transpose()?,
+            AnyWord::Fused if content.len() < 2 => None,
+            AnyWord::Fused => any_word_expr(&query)
+                .map(|e| self.lexical_list(window, e, false, cap(ANY_WORD_DEPTH)))
+                .transpose()?,
+        };
+        let fell_back = f.any_word == AnyWord::Fallback && any.is_some();
+        Ok((Some(all), any, fell_back))
+    }
+
+    /// The ranked lists the fusion reads, each at its weight and cap.
+    fn ranked_lists<'a>(
+        all_words: Option<&'a LexicalList>,
+        any_word: Option<&'a LexicalList>,
+        semantic: Option<&'a SemanticSide>,
+        cap: impl Fn(usize) -> Option<usize>,
+    ) -> Vec<Ranked<'a>> {
+        let mut lists = Vec::new();
+        if let Some(l) = all_words {
+            lists.push(Ranked {
+                keys: &l.keys,
+                weight: WEIGHT_ALL_WORDS,
+            });
+        }
+        if let Some(l) = any_word {
+            lists.push(Ranked {
+                keys: &l.keys,
+                // In D193's fallback the any-word list is the only one, and
+                // its weight moves nothing.
+                weight: WEIGHT_ANY_WORD,
+            });
+        }
+        if let Some(s) = semantic {
+            lists.push(Ranked {
+                // The same constant depth as the all-words list: the fusion
+                // does bounded work, and `total` still counts every match.
+                keys: &s.keys[..s.keys.len().min(cap(ALL_WORDS_DEPTH).unwrap_or(usize::MAX))],
+                weight: WEIGHT_SEMANTIC,
+            });
+        }
+        lists
+    }
+
+    /// The similarity of each page entry the meaning side did not match,
+    /// read below the floor so the row can still say how close it was.
+    fn below_floor_similarities<'k>(
+        &self,
+        q: &crate::embed::QueryVector,
+        pass: &vectors::SemanticPass,
+        page: &'k [Fused],
+        sem_set: &HashSet<&HitKey>,
+    ) -> HashMap<(vectors::Kind, &'k str), f64> {
+        let keys: HashSet<(vectors::Kind, &str)> = page
+            .iter()
+            .filter(|h| !sem_set.contains(&h.key))
+            .map(|h| (h.key.kind, h.key.id.as_str()))
+            .collect();
+        if keys.is_empty() {
+            HashMap::new()
+        } else {
+            self.semantic_similarities(q, &keys, pass)
+        }
     }
 
     /// The FTS5 arms of a lexical query over `w`, joined for its scope, with
