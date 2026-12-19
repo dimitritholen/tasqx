@@ -1149,47 +1149,38 @@ fn add_column_if_missing(
     Ok(())
 }
 
+fn alloc_counter(
+    tx: &Transaction,
+    key: &str,
+    exhausted: impl FnOnce(i64) -> String,
+) -> Result<i64, ApiError> {
+    let cur: i64 = tx.query_row("SELECT value FROM meta WHERE key = ?1", params![key], |r| {
+        r.get(0)
+    })?;
+    let next = cur
+        .checked_add(1)
+        .ok_or_else(|| ApiError::conflict(exhausted(cur)))?;
+    tx.execute(
+        "UPDATE meta SET value = ?1 WHERE key = ?2",
+        params![next, key],
+    )?;
+    Ok(cur)
+}
+
 /// Allocate the next monotonic `short_id` inside `tx`. Never recycles: the
 /// counter only advances, even if a task is later removed (§12-D4).
 pub fn alloc_short_id(tx: &Transaction) -> Result<i64, ApiError> {
-    let cur: i64 = tx.query_row(
-        "SELECT value FROM meta WHERE key = 'next_short_id'",
-        [],
-        |r| r.get(0),
-    )?;
-    // Checked, not `cur + 1`: an import can legally carry a short_id up to
-    // `i64::MAX - 1` (engine::store_import), which leaves the counter one mint
-    // from the end. Wrapping there would hand the *next* task `i64::MIN` and
-    // then re-mint every id from there — the D4 violation this counter exists
-    // to prevent — so exhaustion has to be an error, not a silent restart.
-    let next = cur.checked_add(1).ok_or_else(|| {
-        ApiError::conflict(format!(
-            "the short_id space is exhausted at {cur}; export, then import into a fresh store"
-        ))
-    })?;
-    tx.execute(
-        "UPDATE meta SET value = ?1 WHERE key = 'next_short_id'",
-        params![next],
-    )?;
-    Ok(cur)
+    alloc_counter(tx, "next_short_id", |cur| {
+        format!("the short_id space is exhausted at {cur}; export, then import into a fresh store")
+    })
 }
 
 /// D241: allocate the next note `short_id` from its own counter, never the
 /// tasks' — the same never-recycle rule as [`alloc_short_id`].
 pub fn alloc_note_short_id(tx: &Transaction) -> Result<i64, ApiError> {
-    let cur: i64 = tx.query_row(
-        "SELECT value FROM meta WHERE key = 'next_note_short_id'",
-        [],
-        |r| r.get(0),
-    )?;
-    let next = cur.checked_add(1).ok_or_else(|| {
-        ApiError::conflict(format!("the note short_id space is exhausted at {cur}"))
-    })?;
-    tx.execute(
-        "UPDATE meta SET value = ?1 WHERE key = 'next_note_short_id'",
-        params![next],
-    )?;
-    Ok(cur)
+    alloc_counter(tx, "next_note_short_id", |cur| {
+        format!("the note short_id space is exhausted at {cur}")
+    })
 }
 
 /// D241: raise the note counter to at least `n`, as `store.import` brings

@@ -67,7 +67,7 @@ pub fn task_detail(result: &Value, opts: &DetailOpts) -> String {
             row(&mut out, "tags", &names.join(", "));
         }
     }
-    opt_duration(&mut out, result, "estimate", "estimate", opts);
+    opt_row(&mut out, result, "estimate", "estimate", opts, fmt_duration);
     if let Some(v) = result
         .get("tracked")
         .and_then(Value::as_str)
@@ -85,7 +85,7 @@ pub fn task_detail(result: &Value, opts: &DetailOpts) -> String {
         ("wait", "wait"),
         ("remind", "remind"),
     ] {
-        opt_instant(&mut out, result, key, label, opts);
+        opt_row(&mut out, result, key, label, opts, fmt_instant);
     }
     if let Some(r) = result.get("recurrence").and_then(Value::as_str) {
         if !r.is_empty() {
@@ -97,12 +97,19 @@ pub fn task_detail(result: &Value, opts: &DetailOpts) -> String {
         }
     }
     for (key, label) in [("active_since", "active since"), ("completed", "completed")] {
-        opt_instant(&mut out, result, key, label, opts);
+        opt_row(&mut out, result, key, label, opts, fmt_instant);
     }
     // D236: who holds the live claim, and until when. Both null otherwise.
     if let Some(by) = result.get("claimed_by").and_then(Value::as_str) {
         row(&mut out, "claimed by", by);
-        opt_instant(&mut out, result, "claim_expires", "claim expires", opts);
+        opt_row(
+            &mut out,
+            result,
+            "claim_expires",
+            "claim expires",
+            opts,
+            fmt_instant,
+        );
     }
     // Only when true: "not blocked" is the norm, and a `no` on every task is
     // noise that pushes the rows a reader wants further down.
@@ -721,21 +728,17 @@ fn row(out: &mut String, label: &str, value: &str) {
     out.push_str(&format!("| {label} | {value} |\n"));
 }
 
-/// An instant row, emitted only when the field holds a non-empty string. A
-/// JSON `null` and an absent key are the same thing to a reader.
-fn opt_instant(out: &mut String, result: &Value, key: &str, label: &str, opts: &DetailOpts) {
+fn opt_row(
+    out: &mut String,
+    result: &Value,
+    key: &str,
+    label: &str,
+    opts: &DetailOpts,
+    fmt: fn(&str, &DetailOpts) -> String,
+) {
     if let Some(v) = result.get(key).and_then(Value::as_str) {
         if !v.is_empty() {
-            row(out, label, &fmt_instant(v, opts));
-        }
-    }
-}
-
-/// As `opt_instant`, for ISO-8601 durations (`PT3H`).
-fn opt_duration(out: &mut String, result: &Value, key: &str, label: &str, opts: &DetailOpts) {
-    if let Some(v) = result.get(key).and_then(Value::as_str) {
-        if !v.is_empty() {
-            row(out, label, &fmt_duration(v, opts));
+            row(out, label, &fmt(v, opts));
         }
     }
 }
