@@ -164,6 +164,10 @@ fn describe() -> Value {
     })
 }
 
+/// Read `$TASQX_REMOTE_STATE_DIR`. Deliberately duplicated across the
+/// reference connectors so each stays a standalone example with no runtime
+/// dependency on `tasqx-core`; extract a shared crate only if a third
+/// connector is added.
 fn state_dir() -> Result<PathBuf, String> {
     match std::env::var_os(STATE_DIR_ENV) {
         Some(d) if !d.is_empty() => Ok(PathBuf::from(d)),
@@ -195,6 +199,10 @@ fn configure(values: &BTreeMap<String, String>) -> Result<Value, Stop> {
 /// tighten one that is open to group or world. tasqx's runner does the same
 /// before it runs us; doing it here too keeps the promise when we are run by
 /// anything else. Other connectors keep credentials in theirs.
+///
+/// Deliberately duplicated across the reference connectors so each stays a
+/// standalone example with no runtime dependency on `tasqx-core`; extract a
+/// shared crate only if a third connector is added.
 fn private_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
@@ -260,6 +268,9 @@ fn load_root() -> Result<PathBuf, String> {
         .ok_or_else(|| format!("{} names no path", file.display()))
 }
 
+/// Lowercase hex SHA-256 of `bytes`. Deliberately local to this connector so
+/// it stays a standalone example with no runtime dependency on `tasqx-core`;
+/// extract a shared crate only if a third connector is added.
 fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -541,6 +552,11 @@ fn prune(root: &Path, head: &str) -> Result<(), String> {
 /// Write `bytes` to `path` so a reader sees the old file or the whole new one.
 /// `private` makes it readable by its owner alone (0600 on Unix) from the
 /// moment it exists, not after a chmod that leaves a window.
+///
+/// Deliberately duplicated beside `tasqx-core`'s atomic writer and
+/// `tasqx-remote-r2` so each connector stays a standalone example with no
+/// runtime dependency on `tasqx-core`; extract a shared crate only if a third
+/// connector is added.
 fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> Result<(), String> {
     static N: AtomicUsize = AtomicUsize::new(0);
     let dir = path.parent().unwrap_or(Path::new("."));

@@ -176,3 +176,11 @@ shape: a hand-rolled SigV4 signer over a cloud object store, a secret kept in
 the OS keyring instead of the state directory, and conditional PUT for
 compare-and-swap. Between the two they cover every decision this page
 describes in working code.
+
+Both connectors are deliberately standalone: they depend on `tasqx-core`
+only as a dev-dependency (for the conformance suite) and each carries its
+own copies of the small helpers (`state_dir`, `private_dir`, `write_atomic`
+/ `write_atomic_from`, and SHA-256 hashing) rather than pulling `tasqx-core`
+in at runtime. Keeping those copies leaves each crate a self-contained
+example you can read or copy from top to bottom; a shared connector helper
+crate is only warranted if a third connector is added.

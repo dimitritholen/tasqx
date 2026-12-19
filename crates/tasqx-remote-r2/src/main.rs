@@ -226,6 +226,10 @@ fn describe() -> Value {
     })
 }
 
+/// Read `$TASQX_REMOTE_STATE_DIR`. Deliberately duplicated across the
+/// reference connectors so each stays a standalone example with no runtime
+/// dependency on `tasqx-core`; extract a shared crate only if a third
+/// connector is added.
 fn state_dir() -> Result<PathBuf, String> {
     match std::env::var_os(STATE_DIR_ENV) {
         Some(d) if !d.is_empty() => Ok(PathBuf::from(d)),
@@ -502,6 +506,11 @@ fn after_lost_put(
 }
 
 /// The SHA-256 of the file's bytes, read in chunks; leaves it rewound.
+///
+/// Deliberately local to this connector rather than shared through
+/// `tasqx-core`, so each connector stays a standalone example with no runtime
+/// dependency on `tasqx-core`; extract a shared crate only if a third
+/// connector is added.
 fn sha256_file(file: &mut File) -> std::io::Result<String> {
     let mut hasher = Sha256::new();
     let mut buf = vec![0; 64 * 1024];
@@ -518,6 +527,10 @@ fn sha256_file(file: &mut File) -> std::io::Result<String> {
 
 /// Create the state dir readable by its owner alone (0700 on Unix), and
 /// tighten one that is open to group or world, as `tasqx-remote-dir` does.
+///
+/// Deliberately duplicated across the reference connectors so each stays a
+/// standalone example with no runtime dependency on `tasqx-core`; extract a
+/// shared crate only if a third connector is added.
 fn private_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
@@ -537,6 +550,10 @@ fn private_dir(dir: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Atomically write `bytes` to `path` via `write_atomic_from`. Deliberately
+/// duplicated beside `tasqx-core`'s atomic writer and `tasqx-remote-dir` so
+/// each connector stays a standalone example with no runtime dependency on
+/// `tasqx-core`; extract a shared crate only if a third connector is added.
 fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> Result<(), String> {
     write_atomic_from(path, &mut &bytes[..], private)
 }
@@ -544,6 +561,11 @@ fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> Result<(), String> 
 /// Write what `source` yields to `path` so a reader sees the old file or the
 /// whole new one. `private` makes it readable by its owner alone (0600 on
 /// Unix) from the moment it exists.
+///
+/// Deliberately duplicated beside `tasqx-core`'s atomic writer and
+/// `tasqx-remote-dir` so each connector stays a standalone example with no
+/// runtime dependency on `tasqx-core`; extract a shared crate only if a third
+/// connector is added.
 fn write_atomic_from(path: &Path, source: &mut dyn Read, private: bool) -> Result<(), String> {
     static N: AtomicUsize = AtomicUsize::new(0);
     let dir = path.parent().unwrap_or(Path::new("."));
