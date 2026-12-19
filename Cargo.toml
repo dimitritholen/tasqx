@@ -45,17 +45,13 @@ edition = "2021"
 # so before this change cargo applied NO floor to tasqx-core or tasqx-cli at all
 # — the number here was documentation pretending to be a gate.
 rust-version = "1.95"
+# `license` deliberately stays an SPDX EXPRESSION rather than becoming
+# `license-file = "LICENSE.md"`: FSL-1.1-MIT is a real SPDX identifier
+# (verified against the same `spdx` crate cargo-deny uses), and switching to a
+# license file would drop both workspace crates out of cargo-deny's license
+# matching and make the documented allow-entry in deny.toml dead.
 license = "FSL-1.1-MIT"
-# `cargo package` warns "manifest has no documentation, homepage or repository"
-# without these, and D10 (Distribution) commits to a crates.io listing, which
-# renders from exactly these fields. `license` deliberately stays an SPDX
-# EXPRESSION rather than becoming `license-file = "LICENSE.md"`: FSL-1.1-MIT is
-# a real SPDX identifier (verified against the same `spdx` crate cargo-deny
-# uses), and switching to a license file would drop both workspace crates out of
-# cargo-deny's license matching and make the documented allow-entry in
-# deny.toml dead.
 repository = "https://github.com/dimitritholen/tasqx"
-homepage = "https://github.com/dimitritholen/tasqx"
 # Inherited `readme` paths resolve against the WORKSPACE root, not the crate
 # dir, so one entry covers both members and the file that ships in the .crate is
 # the same README the GitHub page shows.
