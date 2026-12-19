@@ -173,7 +173,7 @@ fn undo_store(tag: &str, op: &str, title: &str) -> Store {
         "project": "work", "tags": ["docs"], "tracked_seconds": 13260,
     });
     if op == "stop" {
-        let since = jiff::Timestamp::now() - jiff::SignedDuration::from_secs(7200);
+        let since = tasqx_core::clock::now() - jiff::SignedDuration::from_secs(7200);
         first["status"] = serde_json::json!("active");
         first["active_since"] = serde_json::json!(since.to_string());
     }
@@ -598,7 +598,8 @@ fn a_closed_interval_is_spelled_stopped_after_everywhere() {
     // What the lines must say is derived from the totals the binary itself
     // stored (`show --json`), never from this test's clock, which the
     // binary's may differ from (WSL2 was seen to step 2.4 s).
-    let two_hours_ago = (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(2)).to_string();
+    let two_hours_ago =
+        (tasqx_core::clock::now() - jiff::SignedDuration::from_hours(2)).to_string();
     let seed = |st: &Store| {
         let fixture = st.path().join("seed.json");
         std::fs::write(

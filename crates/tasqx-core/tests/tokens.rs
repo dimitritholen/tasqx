@@ -2431,12 +2431,12 @@ fn seed_self_report_row(e: &Engine, task_id: &str, tool: &str, input: i64, outpu
              output_tokens, cache_read_tokens, cache_creation_tokens, confidence, created) \
              VALUES (?1, ?2, ?3, 'self-report', NULL, ?4, ?5, 0, 0, 'medium', ?6)",
             rusqlite::params![
-                uuid::Uuid::now_v7().to_string(),
+                tasqx_core::clock::uuid_v7().to_string(),
                 task_id,
                 tool,
                 input,
                 output,
-                jiff::Timestamp::now().to_string(),
+                tasqx_core::clock::now().to_string(),
             ],
         )
         .unwrap();

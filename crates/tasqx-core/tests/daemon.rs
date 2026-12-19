@@ -1063,12 +1063,12 @@ fn observe_a_reminder_holding_the_daemon() -> Result<(), (f64, f64)> {
 
     // Observation only (#398): the stretch the judged window below cannot see,
     // opened here so it covers `at` itself.
-    let (setup_mono, setup_wall) = (std::time::Instant::now(), jiff::Timestamp::now());
+    let (setup_mono, setup_wall) = (std::time::Instant::now(), tasqx_core::clock::now());
     let mut worst_setup: f64 = 0.0;
 
     {
         let mut writer = daemon::try_connect(&sock).expect("connect writer");
-        let at = jiff::Timestamp::now() + jiff::SignedDuration::from_millis(3000);
+        let at = tasqx_core::clock::now() + jiff::SignedDuration::from_millis(3000);
         let added = writer
             .request(
                 "task.add",
@@ -1099,7 +1099,7 @@ fn observe_a_reminder_holding_the_daemon() -> Result<(), (f64, f64)> {
                 "the scheduler never delivered an already-due reminder within 30s"
             );
             let mono = setup_mono.elapsed().as_secs_f64();
-            let wall = jiff::Timestamp::now()
+            let wall = tasqx_core::clock::now()
                 .duration_since(setup_wall)
                 .as_secs_f64();
             worst_setup = worst_setup.min(wall - mono);
@@ -1113,7 +1113,7 @@ fn observe_a_reminder_holding_the_daemon() -> Result<(), (f64, f64)> {
     // its body never ran.
     {
         let mono = setup_mono.elapsed().as_secs_f64();
-        let wall = jiff::Timestamp::now()
+        let wall = tasqx_core::clock::now()
             .duration_since(setup_wall)
             .as_secs_f64();
         worst_setup = worst_setup.min(wall - mono);
@@ -1124,12 +1124,12 @@ fn observe_a_reminder_holding_the_daemon() -> Result<(), (f64, f64)> {
     // deadline a second before the reminder was due and delivers nothing ever.
     // Both clocks are sampled across the window, because on this machine a
     // backward wall-clock step is its own explanation for an early return.
-    let (mono_start, wall_start) = (std::time::Instant::now(), jiff::Timestamp::now());
+    let (mono_start, wall_start) = (std::time::Instant::now(), tasqx_core::clock::now());
     let mut worst_skew: f64 = 0.0;
     let deadline = mono_start + Duration::from_secs(30);
     let left_early = loop {
         let mono = mono_start.elapsed().as_secs_f64();
-        let wall = jiff::Timestamp::now()
+        let wall = tasqx_core::clock::now()
             .duration_since(wall_start)
             .as_secs_f64();
         worst_skew = worst_skew.min(wall - mono);
@@ -1520,7 +1520,7 @@ fn attribution_does_not_run_when_the_opt_in_is_off() {
 
     // The barrier comes last, so the second of background loops it bounds is a
     // second in which everything an attribution pass needs is already in place.
-    let at = jiff::Timestamp::now() + jiff::SignedDuration::from_millis(1000);
+    let at = tasqx_core::clock::now() + jiff::SignedDuration::from_millis(1000);
     let barrier = c
         .request(
             "task.add",

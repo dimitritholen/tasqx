@@ -39,7 +39,7 @@ fn a_claim_names_its_holder_and_a_default_thirty_minute_lease() {
     assert_eq!(out["claimed_by"], "agent-1", "{out}");
     assert_eq!(out["op"], "claim", "{out}");
     let expires: jiff::Timestamp = out["claim_expires"].as_str().unwrap().parse().unwrap();
-    let left = expires.duration_since(jiff::Timestamp::now()).as_secs();
+    let left = expires.duration_since(tasqx_core::clock::now()).as_secs();
     assert!((29 * 60..=30 * 60).contains(&left), "{left}s left");
 
     let got = call(&e, "task.get", json!({ "ref": t })).unwrap();
@@ -78,7 +78,7 @@ fn the_holder_renews_and_releases_and_nobody_else_can_release() {
     .expect("renew");
     assert_eq!(renewed["op"], "renew");
     let expires: jiff::Timestamp = renewed["claim_expires"].as_str().unwrap().parse().unwrap();
-    assert!(expires.duration_since(jiff::Timestamp::now()).as_secs() > 60 * 60);
+    assert!(expires.duration_since(tasqx_core::clock::now()).as_secs() > 60 * 60);
 
     let err = call(&e, "task.release", json!({ "ref": t, "actor": "agent-2" }))
         .expect_err("not the holder");
@@ -132,7 +132,7 @@ fn starting_under_another_holders_lease_is_refused_and_the_holders_start_renews(
     let got = call(&e, "task.get", json!({ "ref": t })).unwrap();
     let expires: jiff::Timestamp = got["claim_expires"].as_str().unwrap().parse().unwrap();
     assert!(
-        expires.duration_since(jiff::Timestamp::now()).as_secs() > 25 * 60,
+        expires.duration_since(tasqx_core::clock::now()).as_secs() > 25 * 60,
         "the start renewed the one-minute lease: {got}"
     );
     let ops: Vec<String> = events(&e, t)
