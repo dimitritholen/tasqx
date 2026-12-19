@@ -30,20 +30,7 @@ impl Engine {
         let filter = Filter::parse(&opt_str(p, "filter")?.unwrap_or_default(), now_ts)
             .map_err(ApiError::bad_request)?;
         validate_filter_projects(self.conn(), &filter)?;
-        // D171: widen a scoped export back to docs/projects with no project at
-        // all. Refused, not silently ignored, on an UNFILTERED export — the
-        // same "a value that changes nothing is refused" rule `memory.search`
-        // already applies to its own `include_unscoped`: there is no scope
-        // there to widen FROM, the whole store comes back either way, and a
-        // caller who sent this believes a scope is being applied.
-        let include_unscoped = opt_bool(p, "include_unscoped")?.unwrap_or(false);
-        if include_unscoped && filter.is_unfiltered() {
-            return Err(ApiError::bad_request(
-                "`include_unscoped` widens a filtered export's docs/projects to ones that \
-                 carry no project — an unfiltered export already carries all of them, so \
-                 it needs a filter to widen from",
-            ));
-        }
+        let include_unscoped = include_unscoped_param(p, &filter)?;
         // ONE snapshot for the whole document. This function issues
         // SNAPSHOT_QUERY_COUNT statements (`load_task_snapshots`) plus three
         // more — projects, docs and the default. The total is deliberately not
@@ -76,36 +63,11 @@ impl Engine {
         let mut snapshots =
             self.load_task_snapshots_for(super::task::SnapshotParts::EVERYTHING, now_ts)?;
         snapshots.sort_by_key(|snapshot| snapshot.task.short_id);
-
-        // Pass 1: which tasks survive the filter. Edges can only be resolved
-        // against the *whole* selected set, so nothing is emitted yet.
-        let mut selected = Vec::new();
-        for snapshot in snapshots {
-            let ctx = MatchCtx::from(&snapshot);
-            if !filter.matches_with_claims(&ctx, &snapshot.claims()) {
-                continue;
-            }
-            selected.push(snapshot);
-        }
+        let (selected, out, dropped) = self.select_and_emit(snapshots, &filter, now_ts)?;
         let present: HashSet<&str> = selected
             .iter()
             .map(|snapshot| snapshot.task.id.as_str())
             .collect();
-
-        // Pass 2: emit, keeping only edges whose target is also being emitted.
-        let mut dropped = 0i64;
-        let mut out = Vec::with_capacity(selected.len());
-        // D239: conditional like `tokens` — absent on a task with no refs, so
-        // an older tasqx's closed key gate still reads every other task.
-        let ids: Vec<&str> = selected.iter().map(|s| s.task.id.as_str()).collect();
-        let mut git_refs = super::git::refs_for(&self.conn, &ids)?;
-        for snapshot in &selected {
-            let mut task = Self::export_task(snapshot, &present, &mut dropped, now_ts);
-            if let Some(refs) = git_refs.remove(&snapshot.task.id) {
-                task["git_refs"] = json!(refs);
-            }
-            out.push(task);
-        }
 
         // D171 (finding #627): an export that narrows `tasks` used to still
         // ship every memory doc, every project row and the whole event log —
@@ -119,17 +81,7 @@ impl Engine {
         // actually reference (so a filter naming no project at all, `+bug`
         // spanning two projects, still carries only what those tasks need —
         // the same "only what it needs" rule the named case follows).
-        let needed_projects: Option<HashSet<&str>> = if filter.is_unfiltered() {
-            None
-        } else {
-            let mut set: HashSet<&str> = filter.project_names().into_iter().collect();
-            for snapshot in &selected {
-                if let Some(name) = snapshot.task.project.as_deref() {
-                    set.insert(name);
-                }
-            }
-            Some(set)
-        };
+        let needed_projects = needed_projects(&filter, &selected);
 
         let (docs, dropped_docs) = self.export_docs(needed_projects.as_ref(), include_unscoped)?;
         let doc_ids: HashSet<&str> = docs.iter().filter_map(|d| d["id"].as_str()).collect();
@@ -155,19 +107,7 @@ impl Engine {
         // link to a removed annotation, and the import refused that dangling
         // end and rolled the whole restore back: a store could not back itself
         // up at all once one annotation with a link to it had been removed.
-        let mut carried: HashSet<(NodeType, &str)> = HashSet::new();
-        carried.extend(present.iter().map(|id| (NodeType::Task, *id)));
-        carried.extend(doc_ids.iter().map(|id| (NodeType::Memory, *id)));
-        carried.extend(project_ids.iter().map(|id| (NodeType::Project, *id)));
-        for snapshot in &selected {
-            carried.extend(
-                snapshot
-                    .annotations
-                    .iter()
-                    .filter_map(|a| a["id"].as_str())
-                    .map(|id| (NodeType::Annotation, id)),
-            );
-        }
+        let carried = carried_nodes(&present, &doc_ids, &project_ids, &selected);
         let (links, dropped_links) = self.export_links(&carried)?;
         let link_ids: HashSet<&str> = links.iter().filter_map(|l| l["id"].as_str()).collect();
         // D197: the removal of a doc or a link that is gone from this store
@@ -176,44 +116,16 @@ impl Engine {
         // Scoped like the row was: a filtered export carries a doc's removal
         // when the doc's project is in scope, and a link's when both its ends
         // are nodes this document carries — the leak rule D171 and D181 set.
-        let live = |sql: &str| -> Result<HashSet<String>, ApiError> {
-            let mut stmt = self.conn.prepare(sql)?;
-            let ids = stmt
-                .query_map([], |r| r.get::<_, String>(0))?
-                .collect::<Result<_, _>>()?;
-            Ok(ids)
+        let scope = RemovalScope {
+            live_docs: self.live_ids("SELECT id FROM docs")?,
+            live_links: self.live_ids("SELECT id FROM links")?,
+            live_notes: self.live_ids("SELECT id FROM notes")?,
+            needed_projects: needed_projects.as_ref(),
+            include_unscoped,
+            carried: &carried,
         };
-        let (live_docs, live_links) = (live("SELECT id FROM docs")?, live("SELECT id FROM links")?);
-        let live_notes = live("SELECT id FROM notes")?;
-        let removal_travels = |entity: Entity, entity_id: &str, payload: &Value| match entity {
-            Entity::Doc => {
-                !live_docs.contains(entity_id)
-                    && doc_in_scope(
-                        needed_projects.as_ref(),
-                        include_unscoped,
-                        payload["project"].as_str(),
-                    )
-            }
-            Entity::Link => {
-                let carries = |end: &Value| {
-                    end.as_str()
-                        .and_then(|e| e.split_once(':'))
-                        .and_then(|(ty, id)| Some((NodeType::parse(ty)?, id)))
-                        .is_some_and(|node| carried.contains(&node))
-                };
-                !live_links.contains(entity_id)
-                    && (needed_projects.is_none()
-                        || (carries(&payload["from"]) && carries(&payload["to"])))
-            }
-            Entity::Note => {
-                !live_notes.contains(entity_id)
-                    && doc_in_scope(
-                        needed_projects.as_ref(),
-                        include_unscoped,
-                        payload["project"].as_str(),
-                    )
-            }
-            _ => false,
+        let removal_travels = |entity: Entity, entity_id: &str, payload: &Value| {
+            scope.travels(entity, entity_id, payload)
         };
         let (events, dropped_events, skipped_events) = self.export_events(
             &present,
@@ -228,17 +140,7 @@ impl Engine {
         // already scrubbed and the `annotation.remove` event that says it went
         // does — but a restore holding fewer annotation rows than the store
         // it came from has to be able to say why, so they are counted.
-        let removed_annotations = {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT task_id FROM annotations WHERE removed IS NOT NULL")?;
-            let owners = stmt.query_map([], |r| r.get::<_, String>(0))?;
-            let mut n = 0i64;
-            for owner in owners {
-                n += i64::from(present.contains(owner?.as_str()));
-            }
-            n
-        };
+        let removed_annotations = self.count_removed_annotations(&present)?;
 
         // D171 review finding: `default_project` names the STORE's default
         // regardless of `filter`, so a filtered export whose scope drops that
@@ -250,15 +152,7 @@ impl Engine {
         // a fresh store at all. Named only when it is among the rows this
         // document actually carries; `None` (unfiltered) always is, by the
         // same live-project invariant `default_project()` itself keeps.
-        let default_project = self.default_project()?;
-        let default_project = match &needed_projects {
-            None => default_project,
-            Some(_) => {
-                let project_names: HashSet<&str> =
-                    projects.iter().filter_map(|p| p["name"].as_str()).collect();
-                default_project.filter(|name| project_names.contains(name.as_str()))
-            }
-        };
+        let default_project = self.export_default_project(needed_projects.as_ref(), &projects)?;
 
         let document = json!({
             "tasks": out,
@@ -320,6 +214,87 @@ impl Engine {
         summary["skipped_events"] = json!(skipped_events);
         summary["removed_annotations"] = json!(removed_annotations);
         Ok(summary)
+    }
+
+    /// `store_export`'s two passes over its sorted `snapshots`: which survive `filter`,
+    /// then each one emitted with its edges trimmed to that set. Answers the
+    /// selected snapshots, the emitted tasks and the count of trimmed edges.
+    fn select_and_emit(
+        &self,
+        snapshots: Vec<TaskSnapshot>,
+        filter: &Filter,
+        now_ts: jiff::Timestamp,
+    ) -> Result<(Vec<TaskSnapshot>, Vec<Value>, i64), ApiError> {
+        // Pass 1: which tasks survive the filter. Edges can only be resolved
+        // against the *whole* selected set, so nothing is emitted yet.
+        let mut selected = Vec::new();
+        for snapshot in snapshots {
+            let ctx = MatchCtx::from(&snapshot);
+            if !filter.matches_with_claims(&ctx, &snapshot.claims()) {
+                continue;
+            }
+            selected.push(snapshot);
+        }
+        let present: HashSet<&str> = selected
+            .iter()
+            .map(|snapshot| snapshot.task.id.as_str())
+            .collect();
+
+        // Pass 2: emit, keeping only edges whose target is also being emitted.
+        let mut dropped = 0i64;
+        let mut out = Vec::with_capacity(selected.len());
+        // D239: conditional like `tokens` — absent on a task with no refs, so
+        // an older tasqx's closed key gate still reads every other task.
+        let ids: Vec<&str> = selected.iter().map(|s| s.task.id.as_str()).collect();
+        let mut git_refs = super::git::refs_for(&self.conn, &ids)?;
+        for snapshot in &selected {
+            let mut task = Self::export_task(snapshot, &present, &mut dropped, now_ts);
+            if let Some(refs) = git_refs.remove(&snapshot.task.id) {
+                task["git_refs"] = json!(refs);
+            }
+            out.push(task);
+        }
+        Ok((selected, out, dropped))
+    }
+
+    /// Every id `sql` selects, as a set.
+    fn live_ids(&self, sql: &str) -> Result<HashSet<String>, ApiError> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let ids = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(ids)
+    }
+
+    /// How many removed annotations (D113 tombstones) the tasks in `present`
+    /// hold: the rows a restore is missing, counted so it can say why (#1116).
+    fn count_removed_annotations(&self, present: &HashSet<&str>) -> Result<i64, ApiError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT task_id FROM annotations WHERE removed IS NOT NULL")?;
+        let owners = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut n = 0i64;
+        for owner in owners {
+            n += i64::from(present.contains(owner?.as_str()));
+        }
+        Ok(n)
+    }
+
+    /// The store's default project, named only when the export carries it.
+    fn export_default_project(
+        &self,
+        needed_projects: Option<&HashSet<&str>>,
+        projects: &[Value],
+    ) -> Result<Option<String>, ApiError> {
+        let default_project = self.default_project()?;
+        Ok(match needed_projects {
+            None => default_project,
+            Some(_) => {
+                let project_names: HashSet<&str> =
+                    projects.iter().filter_map(|p| p["name"].as_str()).collect();
+                default_project.filter(|name| project_names.contains(name.as_str()))
+            }
+        })
     }
 
     /// How many child rows one task holds across the four tables `merge`
@@ -3632,6 +3607,117 @@ fn end_is_gone(
     };
     let id = remap.get(&(ty, id.clone())).cloned().unwrap_or(id);
     gone.contains(&(ty, id))
+}
+
+/// `include_unscoped` (D171), refused on an unfiltered export, where there is
+/// no scope for it to widen from.
+fn include_unscoped_param(p: &Value, filter: &Filter) -> Result<bool, ApiError> {
+    // D171: widen a scoped export back to docs/projects with no project at
+    // all. Refused, not silently ignored, on an UNFILTERED export — the
+    // same "a value that changes nothing is refused" rule `memory.search`
+    // already applies to its own `include_unscoped`: there is no scope
+    // there to widen FROM, the whole store comes back either way, and a
+    // caller who sent this believes a scope is being applied.
+    let include_unscoped = opt_bool(p, "include_unscoped")?.unwrap_or(false);
+    if include_unscoped && filter.is_unfiltered() {
+        return Err(ApiError::bad_request(
+            "`include_unscoped` widens a filtered export's docs/projects to ones that \
+             carry no project — an unfiltered export already carries all of them, so \
+             it needs a filter to widen from",
+        ));
+    }
+    Ok(include_unscoped)
+}
+
+/// The projects a filtered export needs (D171): every project its filter
+/// names and every project a selected task references. `None` on an
+/// unfiltered export, which carries every project.
+fn needed_projects<'a>(
+    filter: &'a Filter,
+    selected: &'a [TaskSnapshot],
+) -> Option<HashSet<&'a str>> {
+    if filter.is_unfiltered() {
+        None
+    } else {
+        let mut set: HashSet<&str> = filter.project_names().into_iter().collect();
+        for snapshot in selected {
+            if let Some(name) = snapshot.task.project.as_deref() {
+                set.insert(name);
+            }
+        }
+        Some(set)
+    }
+}
+
+/// The ids, per node kind, that an export carries (D181): what both ends of
+/// a link are checked against. A selected task's live annotations count.
+fn carried_nodes<'a>(
+    present: &HashSet<&'a str>,
+    doc_ids: &HashSet<&'a str>,
+    project_ids: &HashSet<&'a str>,
+    selected: &'a [TaskSnapshot],
+) -> HashSet<(NodeType, &'a str)> {
+    let mut carried: HashSet<(NodeType, &str)> = HashSet::new();
+    carried.extend(present.iter().map(|id| (NodeType::Task, *id)));
+    carried.extend(doc_ids.iter().map(|id| (NodeType::Memory, *id)));
+    carried.extend(project_ids.iter().map(|id| (NodeType::Project, *id)));
+    for snapshot in selected {
+        carried.extend(
+            snapshot
+                .annotations
+                .iter()
+                .filter_map(|a| a["id"].as_str())
+                .map(|id| (NodeType::Annotation, id)),
+        );
+    }
+    carried
+}
+
+/// What decides whether a doc's, link's or note's removal travels in a
+/// (possibly filtered) export (D197): the row is gone from this store, and it
+/// was in the export's scope — the leak rule D171 and D181 set.
+struct RemovalScope<'a> {
+    live_docs: HashSet<String>,
+    live_links: HashSet<String>,
+    live_notes: HashSet<String>,
+    needed_projects: Option<&'a HashSet<&'a str>>,
+    include_unscoped: bool,
+    carried: &'a HashSet<(NodeType, &'a str)>,
+}
+
+impl RemovalScope<'_> {
+    fn travels(&self, entity: Entity, entity_id: &str, payload: &Value) -> bool {
+        match entity {
+            Entity::Doc => {
+                !self.live_docs.contains(entity_id)
+                    && doc_in_scope(
+                        self.needed_projects,
+                        self.include_unscoped,
+                        payload["project"].as_str(),
+                    )
+            }
+            Entity::Link => {
+                let carries = |end: &Value| {
+                    end.as_str()
+                        .and_then(|e| e.split_once(':'))
+                        .and_then(|(ty, id)| Some((NodeType::parse(ty)?, id)))
+                        .is_some_and(|node| self.carried.contains(&node))
+                };
+                !self.live_links.contains(entity_id)
+                    && (self.needed_projects.is_none()
+                        || (carries(&payload["from"]) && carries(&payload["to"])))
+            }
+            Entity::Note => {
+                !self.live_notes.contains(entity_id)
+                    && doc_in_scope(
+                        self.needed_projects,
+                        self.include_unscoped,
+                        payload["project"].as_str(),
+                    )
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Whether a doc in `project` belongs in an export scoped to `needed`
