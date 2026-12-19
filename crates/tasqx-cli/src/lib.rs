@@ -1110,7 +1110,15 @@ fn execute(cli: Cli) -> Exit {
             r#ref,
             holder,
             force_claim,
-        }) => run_stop(&mut backend, &ctx, r#ref, holder, force_claim),
+        }) => run_claimed_ref(
+            &mut backend,
+            &ctx,
+            "task.stop",
+            r#ref,
+            holder,
+            force_claim,
+            render::stopped,
+        ),
         Some(Command::Claim {
             r#ref,
             lease,
@@ -1120,7 +1128,15 @@ fn execute(cli: Cli) -> Exit {
             r#ref,
             holder,
             force_claim,
-        }) => run_release(&mut backend, &ctx, r#ref, holder, force_claim),
+        }) => run_claimed_ref(
+            &mut backend,
+            &ctx,
+            "task.release",
+            r#ref,
+            holder,
+            force_claim,
+            render::claim_released,
+        ),
         Some(Command::Adjust {
             r#ref,
             delta,
@@ -1213,10 +1229,34 @@ fn execute(cli: Cli) -> Exit {
         Some(Command::Undep { r#ref, depends_on }) => {
             run_dep(&mut backend, &ctx, "dependency.remove", r#ref, depends_on)
         }
-        Some(Command::Use { name }) => run_use(&mut backend, &ctx, name),
-        Some(Command::Archive { name }) => run_archive(&mut backend, &ctx, name),
-        Some(Command::Unarchive { name }) => run_unarchive(&mut backend, &ctx, name),
-        Some(Command::Projects { all }) => run_projects(&mut backend, &ctx, all),
+        Some(Command::Use { name }) => run_call(
+            &mut backend,
+            &ctx,
+            "project.use",
+            &json!({ "name": name }),
+            render::default_switched,
+        ),
+        Some(Command::Archive { name }) => run_call(
+            &mut backend,
+            &ctx,
+            "project.archive",
+            &json!({ "name": name }),
+            render::project_archived,
+        ),
+        Some(Command::Unarchive { name }) => run_call(
+            &mut backend,
+            &ctx,
+            "project.unarchive",
+            &json!({ "name": name }),
+            render::project_unarchived,
+        ),
+        Some(Command::Projects { all }) => run_call(
+            &mut backend,
+            &ctx,
+            "project.list",
+            &json!({ "include_archived": all }),
+            render::project_table,
+        ),
         Some(Command::Report {
             args,
             all,

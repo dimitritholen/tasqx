@@ -72,15 +72,10 @@ pub(crate) fn run_pick(
     if let Some(h) = &holder {
         start["holder"] = json!(h);
     }
-    let result = be.call("task.start", &start)?;
-    // The same read-back and the same displaced-task titles `tasqx start`
-    // gathers (D124: the summary IS `start`'s echo, not a second rendering).
-    let task = verbs::read_back(be, &result).unwrap_or_else(|| result.clone());
-    let titles = verbs::titles_of(
-        be,
-        &verbs::ids_in(&result, "auto_stopped", Some("short_id")),
-    );
-    let text = picked_summary(ctx, &result, &task, &titles);
+    let (result, text) = verbs::echo_write(be, "task.start", &start, |be, result, task, _| {
+        let titles = verbs::titles_of(be, &verbs::ids_in(result, "auto_stopped", Some("short_id")));
+        picked_summary(ctx, result, task, &titles)
+    })?;
     // The title out of the snapshot the screen was built from, for the
     // `--json` body's identity fields (below).
     let title = app
