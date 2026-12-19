@@ -195,14 +195,6 @@ fn blob_scale(blob: &[u8; BLOB_LEN]) -> f32 {
     f32::from_le_bytes([blob[DIMS], blob[DIMS + 1], blob[DIMS + 2], blob[DIMS + 3]])
 }
 
-/// Cosine similarity of a query from [`embed`] and a stored vector from
-/// [`quantize`], without dequantising it. 0 for a stored vector that is all
-/// zeros. [`QueryVector`] and [`StoredVector`] are the same computation with
-/// each side prepared once, which is how search scores many vectors.
-pub fn cosine_quantized(query: &[f32; DIMS], stored: &[u8; BLOB_LEN]) -> f32 {
-    StoredVector::from_blob(stored).map_or(0.0, |s| s.similarity(&QueryVector::new(query)))
-}
-
 /// Largest magnitude a query component takes in fixed point.
 const QUERY_STEPS: f32 = 32767.0;
 

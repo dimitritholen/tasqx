@@ -143,21 +143,6 @@ impl ReminderScheduler {
         Ok(ReminderScheduler { heap })
     }
 
-    /// How many reminders are scheduled.
-    pub fn len(&self) -> usize {
-        self.heap.len()
-    }
-
-    /// Whether nothing is scheduled. Present because clippy requires it
-    /// alongside [`ReminderScheduler::len`]; only the tests below read it
-    /// today. The daemon never asks: `reminder_loop` ticks on a fixed
-    /// `daemon::REMINDER_TICK_MS` rather than sleeping to a deadline, so an
-    /// empty heap costs exactly the same tick as a full one and there is no
-    /// "may I block indefinitely?" decision to answer.
-    pub fn is_empty(&self) -> bool {
-        self.heap.is_empty()
-    }
-
     /// The soonest scheduled instant, if any.
     ///
     /// Not a deadline the loop sleeps to: the daemon ticks on a fixed
@@ -216,6 +201,16 @@ pub fn notification_for(p: &Pending) -> Notification {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    impl ReminderScheduler {
+        fn len(&self) -> usize {
+            self.heap.len()
+        }
+
+        fn is_empty(&self) -> bool {
+            self.heap.is_empty()
+        }
+    }
 
     fn ts(s: &str) -> Timestamp {
         s.parse().unwrap()
