@@ -130,7 +130,8 @@ These checks are advisory, not blocking:
   pinned revision a test checks against the model id) and the memory-search
   eval corpora in `crates/tasqx-core/tests/fixtures/` (`memory-eval.json`, its
   recorded lexical rankings `memory-eval-lexical.json`, and the English and
-  Dutch `multilingual-eval.json`). Editing them can
+  Dutch `multilingual-eval.json`) and the `tools/list` snapshot
+  `mcp-tools-list.json`. Editing them can
   redden a test, and moving one is a compile error on purpose. `DESIGN.md` is
   read at run time instead, one section at a time: the task browser test reads
   §5's sample, so moving or renaming that section fails the test, not the build.
@@ -146,6 +147,15 @@ These checks are advisory, not blocking:
   of core's own integration tests needs an internal item, re-export it from
   `test_support` (behind the `test-support` feature) rather than widening its
   module.
+- **A production fn in tasqx-core over 200 lines is a test failure.**
+  `crates/tasqx-core/tests/fn_length.rs` counts from the `fn` line to the
+  closing brace, test code excluded. Split the fn into named steps; its
+  `EXCEPTIONS` table takes a new entry only with a reason (D267).
+- **The MCP `tools/list` output is snapshotted.** A change to any tool's
+  name, description, schema or annotations reddens
+  `tools_list_matches_its_snapshot_byte_for_byte`; when the change is meant,
+  re-bless with `TASQX_MCP_BLESS=1 cargo test -p tasqx-core --test mcp
+  tools_list` and commit the fixture diff with it.
 - **The MSRV is measured, not declared.** The floor in `Cargo.toml` was found by
   compiling on real toolchains. Re-measure it after any lockfile bump rather than
   reasoning about the number.
