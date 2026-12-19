@@ -73,6 +73,7 @@ use crate::attribution;
 use crate::dispatch::handle_envelope;
 use crate::engine::Engine;
 use crate::error::ApiError;
+use crate::log::{Logger, StderrLogger};
 use crate::notify::{LogNotifier, Notifier};
 use crate::otlp;
 use crate::scheduler::{self, ReminderScheduler};
@@ -192,12 +193,15 @@ impl Admission {
     }
 
     /// Log a refused connection, throttled; `what` names the listener's limit.
-    pub(crate) fn note_rejection(&self, what: &str) {
+    pub(crate) fn note_rejection(&self, what: &str, logger: &dyn Logger) {
         let count = self.rejected.fetch_add(1, Ordering::Relaxed) + 1;
         if count == 1 || count.is_power_of_two() {
-            eprintln!(
-                "tasqx daemon: refused {count} connection(s): {what} limit {} reached",
-                self.limit
+            logger.log(
+                "daemon",
+                &format!(
+                    "refused {count} connection(s): {what} limit {} reached",
+                    self.limit
+                ),
             );
         }
     }
@@ -508,13 +512,15 @@ fn gap_notification(dropped: u64) -> String {
 struct Hub {
     subs: Arc<Mutex<Vec<Subscriber>>>,
     next: Arc<AtomicU64>,
+    logger: Arc<dyn Logger>,
 }
 
 impl Hub {
-    fn new() -> Self {
+    fn new(logger: Arc<dyn Logger>) -> Self {
         Hub {
             subs: Arc::new(Mutex::new(Vec::new())),
             next: Arc::new(AtomicU64::new(1)),
+            logger,
         }
     }
     fn register(&self, tx: mpsc::SyncSender<String>) -> u64 {
@@ -557,9 +563,12 @@ impl Hub {
             if sub.dropped > 0 {
                 match sub.tx.try_send(gap_notification(sub.dropped)) {
                     Ok(()) => {
-                        eprintln!(
-                            "tasqx daemon: subscriber {} resumed after dropping {} event(s)",
-                            sub.id, sub.dropped
+                        self.logger.log(
+                            "daemon",
+                            &format!(
+                                "subscriber {} resumed after dropping {} event(s)",
+                                sub.id, sub.dropped
+                            ),
                         );
                         sub.dropped = 0;
                     }
@@ -581,9 +590,12 @@ impl Hub {
                     // operator needs to know a subscriber fell behind, and the
                     // total arrives with the recovery line above.
                     if sub.dropped == 0 {
-                        eprintln!(
-                            "tasqx daemon: subscriber {} is not draining its queue (cap {OUT_QUEUE_CAP}); dropping events",
-                            sub.id
+                        self.logger.log(
+                            "daemon",
+                            &format!(
+                                "subscriber {} is not draining its queue (cap {OUT_QUEUE_CAP}); dropping events",
+                                sub.id
+                            ),
                         );
                     }
                     sub.dropped += 1;
@@ -619,9 +631,12 @@ impl Hub {
             }
             match sub.tx.try_send(gap_notification(sub.dropped)) {
                 Ok(()) => {
-                    eprintln!(
-                        "tasqx daemon: subscriber {} resumed after dropping {} event(s)",
-                        sub.id, sub.dropped
+                    self.logger.log(
+                        "daemon",
+                        &format!(
+                            "subscriber {} resumed after dropping {} event(s)",
+                            sub.id, sub.dropped
+                        ),
                     );
                     sub.dropped = 0;
                     true
@@ -638,6 +653,7 @@ impl Hub {
 struct Shared {
     engine: Arc<Mutex<Engine>>,
     hub: Hub,
+    logger: Arc<dyn Logger>,
     shutdown: Arc<AtomicBool>,
     /// Highest `events.rowid` already broadcast. Guards against double-sends
     /// when the immediate (post-commit) and poll paths race.
@@ -776,6 +792,9 @@ pub struct DaemonOptions {
     /// Reminder notification transport (§9). Defaults to the always-safe log
     /// backend so tests and CI never grow an OS-notification dependency.
     pub notifier: Arc<dyn Notifier>,
+    /// Diagnostic log sink for the daemon and its OTLP receiver. Defaults to
+    /// [`StderrLogger`].
+    pub logger: Arc<dyn Logger>,
     /// Spawn the async token-attribution thread (#17). Off by default
     /// (DESIGN §10): the daemon parses AI tool transcripts only when the user
     /// opts in via `[tokens] enabled`.
@@ -814,6 +833,7 @@ impl Default for DaemonOptions {
     fn default() -> Self {
         DaemonOptions {
             notifier: Arc::new(LogNotifier),
+            logger: Arc::new(StderrLogger),
             tokens_enabled: false,
             otlp_port: None,
             idle_timeout: None,
@@ -833,6 +853,7 @@ pub fn serve_with_options(
 ) -> io::Result<()> {
     let DaemonOptions {
         notifier,
+        logger,
         tokens_enabled,
         otlp_port,
         idle_timeout,
@@ -854,20 +875,23 @@ pub fn serve_with_options(
     // and a process that never listened announced that it did, which cost the
     // field test real time chasing a daemon death that had not happened. In a
     // log or a service unit the listening line is the one an operator reads.
-    eprintln!("tasqx daemon: listening on {socket} (Ctrl-C to stop)");
+    logger.log("daemon", &format!("listening on {socket} (Ctrl-C to stop)"));
     // D74: the store, beside the address — the one line of stderr that answers
     // the question every wrong-store incident starts with, from the engine's
     // own connection.
     if let Some(store) = &store_path {
-        eprintln!("tasqx daemon: store {store}");
+        logger.log("daemon", &format!("store {store}"));
     }
     // Announced only when armed, so the banner an operator who never
     // configured it sees is byte-for-byte the one they saw before (D5).
     if let Some(idle) = idle_timeout {
-        eprintln!(
-            "tasqx daemon: will exit after {} minute(s) with no clients and no work \
-             (`[daemon] idle_timeout`)",
-            idle.as_secs() / 60
+        logger.log(
+            "daemon",
+            &format!(
+                "will exit after {} minute(s) with no clients and no work \
+                 (`[daemon] idle_timeout`)",
+                idle.as_secs() / 60
+            ),
         );
     }
 
@@ -880,7 +904,8 @@ pub fn serve_with_options(
     let (fatal_tx, fatal_rx) = mpsc::channel();
     let shared = Shared {
         engine: Arc::new(Mutex::new(engine)),
-        hub: Hub::new(),
+        hub: Hub::new(logger.clone()),
+        logger,
         shutdown: shutdown.clone(),
         watermark: Arc::new(Mutex::new(start)),
         next_reminder: Arc::new(Mutex::new(None)),
@@ -947,7 +972,8 @@ pub fn serve_with_options(
         let engine = shared.engine.clone();
         let sd = shutdown.clone();
         let seen = telemetry_seen.clone();
-        thread::spawn(move || otlp::run_receiver(engine, port, sd, seen));
+        let logger = shared.logger.clone();
+        thread::spawn(move || otlp::run_receiver(engine, port, sd, seen, logger));
     }
 
     // The server-level idle clock (D5). `None` means "not idle" — either
@@ -1004,13 +1030,16 @@ pub fn serve_with_options(
             // into a daemon that is walking out. Same reason `writer_loop`
             // drains rather than drops — see its doc comment.
             shutdown.store(true, Ordering::Relaxed);
-            eprintln!(
-                "tasqx daemon: no clients and no work for {}s; shutting down \
-                 (`[daemon] idle_timeout`)",
-                idle_timeout.unwrap_or_default().as_secs()
+            shared.logger.log(
+                "daemon",
+                &format!(
+                    "no clients and no work for {}s; shutting down \
+                     (`[daemon] idle_timeout`)",
+                    idle_timeout.unwrap_or_default().as_secs()
+                ),
             );
             if let Some(marker) = &retired_marker {
-                record_idle_retirement(marker, socket, store_path.as_deref());
+                record_idle_retirement(marker, socket, store_path.as_deref(), &*shared.logger);
             }
             break Ok(());
         }
@@ -1020,7 +1049,7 @@ pub fn serve_with_options(
                     let sh = shared.clone();
                     conns.push(thread::spawn(move || handle_conn(stream, sh, permit)));
                 } else {
-                    admission.note_rejection("client");
+                    admission.note_rejection("client", &*shared.logger);
                     reject_overloaded(stream);
                 }
             }
@@ -1034,7 +1063,7 @@ pub fn serve_with_options(
     // An error return is also a shutdown signal for the supervised threads;
     // otherwise the serve call would fail while its poller/scheduler leaked.
     shutdown.store(true, Ordering::Relaxed);
-    drain_connections(conns);
+    drain_connections(conns, &*shared.logger);
     cleanup(socket);
     result
 }
@@ -1067,7 +1096,7 @@ fn reap_finished(conns: &mut Vec<thread::JoinHandle<()>>) {
 /// a connection that outlives the deadline is a reader parked on an empty queue
 /// (see [`SHUTDOWN_DRAIN_DEADLINE`]), and abandoning it is announced rather
 /// than silent because "nothing was lost" is an inference, not an observation.
-fn drain_connections(mut conns: Vec<thread::JoinHandle<()>>) {
+fn drain_connections(mut conns: Vec<thread::JoinHandle<()>>, logger: &dyn Logger) {
     let deadline = Instant::now() + SHUTDOWN_DRAIN_DEADLINE;
     loop {
         reap_finished(&mut conns);
@@ -1079,11 +1108,14 @@ fn drain_connections(mut conns: Vec<thread::JoinHandle<()>>) {
         }
         thread::sleep(Duration::from_millis(10));
     }
-    eprintln!(
-        "tasqx daemon: exiting with {} client connection(s) still open after {:?}; \
-         a response may not have reached its client",
-        conns.len(),
-        SHUTDOWN_DRAIN_DEADLINE
+    logger.log(
+        "daemon",
+        &format!(
+            "exiting with {} client connection(s) still open after {:?}; \
+             a response may not have reached its client",
+            conns.len(),
+            SHUTDOWN_DRAIN_DEADLINE
+        ),
     );
 }
 
@@ -1096,7 +1128,12 @@ fn drain_connections(mut conns: Vec<thread::JoinHandle<()>>) {
 /// open it. A failed write is reported on stderr rather than swallowed: the
 /// marker exists so a silent transition gets a voice, and losing it silently
 /// would be the same defect one layer down.
-fn record_idle_retirement(marker: &std::path::Path, socket: &str, store: Option<&str>) {
+fn record_idle_retirement(
+    marker: &std::path::Path,
+    socket: &str,
+    store: Option<&str>,
+    logger: &dyn Logger,
+) {
     let body = format!(
         "# tasqx wrote this when the daemon below left on its idle timeout (DESIGN.md D74).\n\
          # The next command that fails to reach it reports the retirement and deletes this file.\n\
@@ -1110,9 +1147,12 @@ fn record_idle_retirement(marker: &std::path::Path, socket: &str, store: Option<
         let _ = std::fs::create_dir_all(parent);
     }
     if let Err(e) = std::fs::write(marker, body) {
-        eprintln!(
-            "tasqx daemon: could not record the idle retirement at {}: {e}",
-            marker.display()
+        logger.log(
+            "daemon",
+            &format!(
+                "could not record the idle retirement at {}: {e}",
+                marker.display()
+            ),
         );
     }
 }
@@ -1355,9 +1395,9 @@ impl ErrorTransition {
         !repeat
     }
 
-    fn report(&mut self, subject: i64, message: String) {
+    fn report(&mut self, subject: i64, message: String, logger: &dyn Logger) {
         if self.enter(subject, &message) {
-            eprintln!("tasqx daemon: {message}");
+            logger.log("daemon", &message);
         }
     }
 
@@ -1439,6 +1479,7 @@ fn reminder_tick(
                         "could not record reminder for #{}: {}",
                         p.short_id, e.message
                     ),
+                    &*sh.logger,
                 );
                 // `pop_ripe` already took this entry off the heap and the failed
                 // write left no event behind, so the watermark would otherwise
@@ -1521,22 +1562,9 @@ fn attribution_loop(sh: Shared, shutdown: Arc<AtomicBool>) {
     }
 }
 
-/// The stderr line for one tick's batch of newly-banked measurements (#218),
+/// The log message for one tick's batch of newly-banked measurements (#218),
 /// or `None` when the tick measured nothing (an all-attributed store, or a
-/// tick that only wrote empty terminating markers). Pure — a tick's worth of
-/// arithmetic and a format string — so the wording is unit-testable without
-/// capturing a real process's stderr, unlike the `eprintln!` call site it
-/// feeds.
-///
-/// This makes a large batch OBSERVABLE; it deliberately does not change
-/// WHICH completions are eligible to attribute. `pending_with_sessions`'s own
-/// header states that catch-up after daemon downtime is unbounded by design
-/// ("a task completed by a one-shot CLI while no daemon ran is picked up on
-/// the next tick exactly like a reminder missed while down") — bounding
-/// eligibility by age to quiet the first-run backlog would silently drop
-/// that same catch-up for a store that was down longer than the bound, which
-/// trades one silent behaviour for another. Visibility is the fix that costs
-/// nothing else.
+/// tick that only wrote empty terminating markers).
 fn attribution_summary_line(count: usize, tokens: u64, any_low_confidence: bool) -> Option<String> {
     if count == 0 {
         return None;
@@ -1548,7 +1576,7 @@ fn attribution_summary_line(count: usize, tokens: u64, any_low_confidence: bool)
         ""
     };
     Some(format!(
-        "tasqx daemon: attributed {count} completion{plural} ({tokens} tokens{confidence_note})"
+        "attributed {count} completion{plural} ({tokens} tokens{confidence_note})"
     ))
 }
 
@@ -1630,6 +1658,7 @@ fn attribution_tick(
                         "could not read transcript for #{}: {}",
                         pa.short_id, e.message
                     ),
+                    &*sh.logger,
                 );
                 back_off(retries, pa, now);
                 continue;
@@ -1659,12 +1688,15 @@ fn attribution_tick(
                         // won — surface the disagreement rather than
                         // discarding it silently.
                         if let Some(otel_total) = result.otel_disagreement {
-                            eprintln!(
-                                "tasqx daemon: note: #{} log-parse ({} tokens) disagreed with \
-                                 buffered OTLP ({} tokens) for the same window; log-parse won",
-                                pa.short_id,
-                                result.totals.total(),
-                                otel_total
+                            sh.logger.log(
+                                "daemon",
+                                &format!(
+                                    "note: #{} log-parse ({} tokens) disagreed with \
+                                     buffered OTLP ({} tokens) for the same window; log-parse won",
+                                    pa.short_id,
+                                    result.totals.total(),
+                                    otel_total
+                                ),
                             );
                         }
                     }
@@ -1677,6 +1709,7 @@ fn attribution_tick(
                         "could not record token attribution for #{}: {}",
                         pa.short_id, e.message
                     ),
+                    &*sh.logger,
                 );
                 back_off(retries, pa, now);
             }
@@ -1686,7 +1719,7 @@ fn attribution_tick(
     if let Some(line) =
         attribution_summary_line(measured_count, measured_tokens, measured_low_confidence)
     {
-        eprintln!("{line}");
+        sh.logger.log("daemon", &line);
     }
 
     // Push `tokens.attributed` rows to subscribers immediately (the headless
@@ -2615,7 +2648,7 @@ mod tests {
     /// tends to be the last one for a while.
     #[test]
     fn a_gap_marker_reaches_a_drained_subscriber_without_a_further_event() {
-        let hub = Hub::new();
+        let hub = Hub::new(Arc::new(StderrLogger));
         // A deliberately tiny queue: the mechanism is capacity-relative, and
         // OUT_QUEUE_CAP frames of flood would test patience, not delivery.
         let (tx, rx) = mpsc::sync_channel::<String>(2);
@@ -3363,7 +3396,7 @@ mod tests {
     /// a dropped row is a permanently missing record in a stream scripts tally.
     #[test]
     fn a_subscriber_that_missed_events_is_told_how_many_before_the_next_one() {
-        let hub = Hub::new();
+        let hub = Hub::new(Arc::new(StderrLogger));
         let (tx, rx) = mpsc::sync_channel::<String>(2);
         hub.register(tx);
 
@@ -3405,7 +3438,7 @@ mod tests {
     /// again at exactly the moment it is largest.
     #[test]
     fn a_gap_marker_that_cannot_be_queued_keeps_the_debt() {
-        let hub = Hub::new();
+        let hub = Hub::new(Arc::new(StderrLogger));
         let (tx, rx) = mpsc::sync_channel::<String>(1);
         hub.register(tx);
 
@@ -3425,9 +3458,11 @@ mod tests {
     }
 
     fn shared(engine: Engine) -> Shared {
+        let logger: Arc<dyn Logger> = Arc::new(StderrLogger);
         Shared {
             engine: Arc::new(Mutex::new(engine)),
-            hub: Hub::new(),
+            hub: Hub::new(logger.clone()),
+            logger,
             shutdown: Arc::new(AtomicBool::new(false)),
             watermark: Arc::new(Mutex::new(0)),
             next_reminder: Arc::new(Mutex::new(None)),
@@ -4052,14 +4087,11 @@ mod tests {
         );
         assert_eq!(
             attribution_summary_line(17, 430_169_017, true),
-            Some(
-                "tasqx daemon: attributed 17 completions (430169017 tokens, confidence low)"
-                    .to_string()
-            )
+            Some("attributed 17 completions (430169017 tokens, confidence low)".to_string())
         );
         assert_eq!(
             attribution_summary_line(1, 500, false),
-            Some("tasqx daemon: attributed 1 completion (500 tokens)".to_string()),
+            Some("attributed 1 completion (500 tokens)".to_string()),
             "singular count, and no confidence note when nothing was low"
         );
     }

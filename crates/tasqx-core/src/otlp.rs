@@ -79,6 +79,7 @@ use crate::http::{
     prepare_stream, read_http_request, write_response, DeadlineReader, HttpError, HttpRequest,
     REQUEST_DEADLINE,
 };
+use crate::log::Logger;
 use crate::tokens::UsageSample;
 
 /// Hard cap on an OTLP request body, mirroring `daemon::MAX_FRAME_BYTES`: a
@@ -148,20 +149,27 @@ pub fn run_receiver(
     port: u16,
     shutdown: Arc<AtomicBool>,
     activity: Arc<Mutex<Option<Instant>>>,
+    logger: Arc<dyn Logger>,
 ) {
     let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("tasqx daemon: OTLP receiver disabled — cannot bind 127.0.0.1:{port}: {e}");
+            logger.log(
+                "daemon",
+                &format!("OTLP receiver disabled — cannot bind 127.0.0.1:{port}: {e}"),
+            );
             return;
         }
     };
     if let Err(e) = listener.set_nonblocking(true) {
-        eprintln!("tasqx daemon: OTLP receiver disabled — {e}");
+        logger.log("daemon", &format!("OTLP receiver disabled — {e}"));
         return;
     }
-    eprintln!("tasqx daemon: OTLP receiver on http://127.0.0.1:{port}/v1/logs");
-    accept_loop(&listener, &engine, &shutdown, &activity);
+    logger.log(
+        "daemon",
+        &format!("OTLP receiver on http://127.0.0.1:{port}/v1/logs"),
+    );
+    accept_loop(&listener, &engine, &shutdown, &activity, &logger);
 }
 
 /// The nonblocking accept loop, split from [`run_receiver`] so a test can drive
@@ -175,6 +183,7 @@ fn accept_loop(
     engine: &Arc<Mutex<Engine>>,
     shutdown: &Arc<AtomicBool>,
     activity: &Mutex<Option<Instant>>,
+    logger: &Arc<dyn Logger>,
 ) {
     let admission = Arc::new(Admission::new(MAX_CONNECTIONS));
     while !shutdown.load(Ordering::Relaxed) {
@@ -190,12 +199,13 @@ fn accept_loop(
                 *activity.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
                 if let Some(permit) = admission.try_acquire() {
                     let engine = engine.clone();
+                    let logger = logger.clone();
                     thread::spawn(move || {
-                        handle_connection(stream, &engine);
+                        handle_connection(stream, &engine, &*logger);
                         drop(permit);
                     });
                 } else {
-                    admission.note_rejection("OTLP receiver");
+                    admission.note_rejection("OTLP receiver", &**logger);
                     prepare_stream(&stream);
                     write_response(&stream, 503, &[], b"too many connections");
                 }
@@ -210,7 +220,7 @@ fn accept_loop(
 
 /// Handle one connection: read the request, ingest any samples, write the
 /// response. Blocking with a deadline; any transport error just drops the peer.
-fn handle_connection(stream: TcpStream, engine: &Arc<Mutex<Engine>>) {
+fn handle_connection(stream: TcpStream, engine: &Arc<Mutex<Engine>>, logger: &dyn Logger) {
     prepare_stream(&stream);
 
     // `&TcpStream` implements both Read and Write, so the reader borrows the
@@ -221,7 +231,7 @@ fn handle_connection(stream: TcpStream, engine: &Arc<Mutex<Engine>>) {
     let (status, body) = {
         let mut reader = io::BufReader::new(DeadlineReader::new(&stream, REQUEST_DEADLINE));
         match read_http_request(&mut reader, MAX_BODY_BYTES, &["POST"]) {
-            Ok(req) => dispatch(&req, engine),
+            Ok(req) => dispatch(&req, engine, logger),
             Err(HttpError::MethodNotAllowed) => (405, "method not allowed".to_string()),
             Err(HttpError::PayloadTooLarge) => (413, "payload too large".to_string()),
             Err(HttpError::BadRequest) => (400, "bad request".to_string()),
@@ -240,7 +250,7 @@ fn handle_connection(stream: TcpStream, engine: &Arc<Mutex<Engine>>) {
 /// Route one parsed request. Only POST reaches here (non-POST is rejected in
 /// [`read_http_request`]). `/v1/logs` and `/v1/metrics` are accepted; only logs
 /// are parsed (see module docs). Any other path is `404`.
-fn dispatch(req: &HttpRequest, engine: &Arc<Mutex<Engine>>) -> (u16, String) {
+fn dispatch(req: &HttpRequest, engine: &Arc<Mutex<Engine>>, logger: &dyn Logger) -> (u16, String) {
     // Strip a query string; OTLP exporters do not use one, but be lenient.
     let path = req.path.split(['?', '#']).next().unwrap_or(&req.path);
     if path != "/v1/logs" && path != "/v1/metrics" {
@@ -255,7 +265,7 @@ fn dispatch(req: &HttpRequest, engine: &Arc<Mutex<Engine>>) -> (u16, String) {
     // OTHER declared content type (including none) is unchanged: version
     // tolerance for the JSON shape itself is still the prime directive.
     if req.content_type.as_deref() == Some("application/x-protobuf") {
-        log_rejected_content_type_once("application/x-protobuf");
+        log_rejected_content_type_once("application/x-protobuf", logger);
         return (
             415,
             "this receiver accepts OTLP/HTTP+JSON; set \
@@ -275,7 +285,7 @@ fn dispatch(req: &HttpRequest, engine: &Arc<Mutex<Engine>>) -> (u16, String) {
         if let Err(e) = guard.otlp_ingest(&outcome.samples) {
             // A store fault here must not fail the export (the exporter would
             // retry the same batch forever); log and still answer 200.
-            eprintln!("tasqx daemon: OTLP ingest failed: {}", e.message);
+            logger.log("daemon", &format!("OTLP ingest failed: {}", e.message));
         }
     }
     // #222: a record recognized as coming from a known tool but missing a
@@ -318,15 +328,18 @@ static REJECTED_CONTENT_TYPES_LOGGED: LazyLock<Mutex<HashSet<String>>> =
 /// process sees `content_type`, and stay quiet on every repeat — an exporter
 /// that got a 415 typically retries the identical request, and the point is
 /// for an operator's daemon log to show ONE actionable line, not a flood.
-fn log_rejected_content_type_once(content_type: &str) {
+fn log_rejected_content_type_once(content_type: &str, logger: &dyn Logger) {
     let mut seen = REJECTED_CONTENT_TYPES_LOGGED
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     if seen.insert(content_type.to_string()) {
-        eprintln!(
-            "tasqx daemon: OTLP receiver rejected a {content_type} export — \
-             this receiver accepts OTLP/HTTP+JSON only \
-             (set OTEL_EXPORTER_OTLP_PROTOCOL=http/json)"
+        logger.log(
+            "daemon",
+            &format!(
+                "OTLP receiver rejected a {content_type} export — \
+                 this receiver accepts OTLP/HTTP+JSON only \
+                 (set OTEL_EXPORTER_OTLP_PROTOCOL=http/json)"
+            ),
         );
     }
 }
@@ -764,7 +777,7 @@ mod tests {
             content_type: None,
             headers: Vec::new(),
         };
-        let (status, body) = dispatch(&req, &engine);
+        let (status, body) = dispatch(&req, &engine, &crate::log::StderrLogger);
         assert_eq!(status, 200, "a dropped record is still a 200, per OTLP");
         let parsed: Value = serde_json::from_str(&body).expect("valid JSON response");
         parsed["partialSuccess"]["rejectedLogRecords"]
@@ -815,7 +828,7 @@ mod tests {
             body: b"{}".to_vec(),
             headers: Vec::new(),
         };
-        let (status, body) = dispatch(&req, &engine);
+        let (status, body) = dispatch(&req, &engine, &crate::log::StderrLogger);
         assert_eq!(status, 415, "a declared protobuf body must be refused");
         assert!(
             body.contains("OTLP/HTTP+JSON"),
@@ -837,7 +850,7 @@ mod tests {
             body: b"{}".to_vec(),
             headers: Vec::new(),
         };
-        let (status, _) = dispatch(&req, &engine);
+        let (status, _) = dispatch(&req, &engine, &crate::log::StderrLogger);
         assert_eq!(status, 200, "a JSON declaration must parse as always");
     }
 
@@ -858,7 +871,8 @@ mod tests {
             let engine = engine.clone();
             let shutdown = shutdown.clone();
             let activity = activity.clone();
-            thread::spawn(move || accept_loop(&listener, &engine, &shutdown, &activity))
+            let logger: Arc<dyn Logger> = Arc::new(crate::log::StderrLogger);
+            thread::spawn(move || accept_loop(&listener, &engine, &shutdown, &activity, &logger))
         };
 
         let mut slow = TcpStream::connect(addr).expect("connect slow peer");
@@ -905,7 +919,8 @@ mod tests {
             let engine = engine.clone();
             let shutdown = shutdown.clone();
             let activity = activity.clone();
-            thread::spawn(move || accept_loop(&listener, &engine, &shutdown, &activity))
+            let logger: Arc<dyn Logger> = Arc::new(crate::log::StderrLogger);
+            thread::spawn(move || accept_loop(&listener, &engine, &shutdown, &activity, &logger))
         };
 
         let body = serde_json::to_string(&logs_doc(

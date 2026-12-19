@@ -15,6 +15,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use tasqx_core::daemon::{self, Frame};
+use tasqx_core::log::{format_line, Logger};
 use tasqx_core::notify::{LogNotifier, Notification, Notifier};
 use tasqx_core::{dispatch, Engine};
 
@@ -122,9 +123,7 @@ fn start_daemon_with_options(
         let options = daemon::DaemonOptions {
             notifier,
             tokens_enabled,
-            otlp_port: None,
-            idle_timeout: None,
-            retired_marker: None,
+            ..Default::default()
         };
         daemon::serve_with_options(engine, &sk, sd, options).expect("serve");
     });
@@ -199,9 +198,7 @@ fn start_daemon_observing_failure(
         daemon::DaemonOptions {
             notifier: Arc::new(LogNotifier),
             tokens_enabled,
-            otlp_port: None,
-            idle_timeout: None,
-            retired_marker: None,
+            ..Default::default()
         },
     )
 }
@@ -1863,6 +1860,66 @@ fn a_ctrl_c_stop_leaves_no_retirement_marker() {
     assert!(
         !marker.exists(),
         "a deliberate stop must not be recorded as a retirement"
+    );
+    let _ = std::fs::remove_file(&db);
+}
+
+#[derive(Default)]
+struct CollectingLogger {
+    entries: Mutex<Vec<(String, String)>>,
+}
+
+impl CollectingLogger {
+    fn entries(&self) -> Vec<(String, String)> {
+        self.entries.lock().unwrap().clone()
+    }
+}
+
+impl Logger for CollectingLogger {
+    fn log(&self, component: &str, message: &str) {
+        self.entries
+            .lock()
+            .unwrap()
+            .push((component.to_string(), message.to_string()));
+    }
+}
+
+#[test]
+fn a_daemon_writes_its_log_lines_through_the_configured_logger() {
+    let (db, sock) = unique_target();
+    let logger = Arc::new(CollectingLogger::default());
+    let (shutdown, result_rx, server) = start_daemon_observing_result(
+        &db,
+        &sock,
+        daemon::DaemonOptions {
+            logger: logger.clone(),
+            ..Default::default()
+        },
+    );
+
+    shutdown.store(true, Ordering::Relaxed);
+    serve_result(&result_rx, Duration::from_secs(20))
+        .expect("a flagged daemon must return from serve")
+        .expect("a clean stop");
+    server.join().expect("server thread");
+
+    let entries = logger.entries();
+    let want_msg = format!("listening on {sock} (Ctrl-C to stop)");
+    assert!(
+        entries
+            .iter()
+            .any(|(component, msg)| component == "daemon" && msg == &want_msg),
+        "expected daemon listening log entry, got: {entries:?}"
+    );
+    let formatted: Vec<String> = entries
+        .iter()
+        .map(|(component, msg)| format_line(component, msg))
+        .collect();
+    assert!(
+        formatted
+            .iter()
+            .any(|line| line == &format!("tasqx daemon: {want_msg}")),
+        "expected formatted prefix line, got: {formatted:?}"
     );
     let _ = std::fs::remove_file(&db);
 }
