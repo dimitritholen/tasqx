@@ -18,7 +18,7 @@ use crate::backend::{
     open_engine_at, resolve_socket,
 };
 use crate::command::McpAction;
-use crate::settings::{
+use crate::config_cmd::{
     config_board_port, config_daemon_idle_timeout, config_detail_time_format, config_is_enabled,
     config_mcp_add_status, config_otlp_port,
 };

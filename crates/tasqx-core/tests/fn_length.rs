@@ -26,7 +26,7 @@ const MAX_FN_LINES: usize = 200;
 /// it; "not done yet" with no task is not a reason.
 const EXCEPTIONS: &[(&str, &str, &str)] = &[
     (
-        "docs.rs",
+        "response_docs.rs",
         "result_shape",
         "a static method -> result-shape lookup, one arm per JSON API method; split \
          by area it would scatter one table the conformance suite checks key for key",

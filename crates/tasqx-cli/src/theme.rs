@@ -1041,7 +1041,7 @@ pub enum FileOutcome {
     Rejected(String),
 }
 
-// Both readers now live in `settings.rs`/`lib.rs` (#193, completing D46): the
+// Both readers now live in `config_cmd.rs`/`lib.rs` (#193, completing D46): the
 // render path (`build_ctx`) warns and continues, `theme show` refuses a
 // rejection the way it already refuses an unknown *name*, and `theme list`
 // marks a file it could not load rather than offering it plain.
@@ -1218,7 +1218,7 @@ pub struct Ctx {
     pub cols: usize,
     /// How the task-detail view writes timestamps and durations
     /// (`detail.time_format`, resolved once per process the same way the MCP
-    /// server already does — see `settings::config_detail_time_format`).
+    /// server already does — see `config_cmd::config_detail_time_format`).
     /// Defaults to [`TimeFormat::Both`], `detail.time_format`'s own default, so
     /// a `Ctx` built by a test or another render path that never calls
     /// [`Ctx::with_time_format`] renders exactly as before this field existed.

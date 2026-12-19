@@ -21,11 +21,11 @@ mod columns;
 mod command;
 mod complete;
 pub mod config;
+mod config_cmd;
 mod docs;
 mod html;
 mod render;
 mod serve;
-mod settings;
 mod setup;
 mod sugar;
 mod sync;
@@ -59,12 +59,12 @@ use tasqx_core::ApiError;
 
 use backend::{open_backend, open_engine};
 use command::{cli_command, Cli, Command, McpAction, MemoryAction, SyncAction};
-use docs::open::{run_docs, run_manual};
-use serve::{mcp_instructions, run_api, run_board, run_daemon, run_mcp, run_watch};
-use settings::{
+use config_cmd::{
     config_detail_time_format, effective_setting, run_config, run_theme, themes_dir,
     warn_about_config_file,
 };
+use docs::open::{run_docs, run_manual};
+use serve::{mcp_instructions, run_api, run_board, run_daemon, run_mcp, run_watch};
 use theme::{Caps, Ctx};
 use tui::dashboard_screen::{
     dashboard_active, dashboard_enabled, dashboard_refusal, run_dashboard, run_dashboard_json,
@@ -1421,14 +1421,14 @@ mod tests {
     use super::*;
     use crate::backend::{ambient_socket_note, store_location, Backend, Bypassed};
     use crate::command::{ChartKind, ConfigAction};
-    use crate::docs::open::{browser_candidates, docs_default_path, spawn_first};
-    use crate::serve::{mcp_stdio_loop, watch_stream_line};
-    use crate::settings::{
+    use crate::config_cmd::{
         apply_save, build_row, config_file_warnings_in, describe_connector, disconnect_sync,
         effective_setting, frame_theme_name, idle_timeout_from_minutes, run_config, saved_summary,
         setting_value, settings_rows, submit_sync_setup, sync_now_line, theme_pointer,
         unknown_theme_warning, validate_setting,
     };
+    use crate::docs::open::{browser_candidates, docs_default_path, spawn_first};
+    use crate::serve::{mcp_stdio_loop, watch_stream_line};
     use crate::tui::dashboard_screen::{
         burndown_members, dashboard_active, dashboard_enabled_in, dashboard_enabled_with,
         dashboard_refusal, events_since, parse_panel_list, DASHBOARD_NEEDS_A_TERMINAL,

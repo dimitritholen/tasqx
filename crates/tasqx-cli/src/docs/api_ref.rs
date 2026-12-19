@@ -11,7 +11,7 @@
 //! | each method's parameter NAMES | `tasqx_core::PARAMS` |
 //! | which of them are required | [`super::METHODS`], itself bound to the engine's own "missing required field" complaint |
 //! | each parameter's description and type | the MCP tool's `inputSchema`, when a tool maps to the method; [`PARAM_DOCS`] for the methods that have none |
-//! | the response shape | `tasqx_core::docs::result_shape`, held equal to the conformance freeze |
+//! | the response shape | `tasqx_core::response_docs::result_shape`, held equal to the conformance freeze |
 //! | the CLI verb that reaches it | [`super::VERBS`] + `cmddoc`'s own summary |
 //! | the MCP tool that reaches it, or why none does | `tasqx_core::mcp::tool_docs` / `unexposed_methods` |
 //!
@@ -450,10 +450,10 @@ static TOOLS: std::sync::LazyLock<Vec<tasqx_core::mcp::ToolDoc>> =
 /// One table per object the response carries — `result`, then each nested row
 /// shape under the path that reaches it.
 fn response_tables(method: &str) -> String {
-    let shape = tasqx_core::docs::result_shape(method);
+    let shape = tasqx_core::response_docs::result_shape(method);
     assert!(
         !shape.is_empty(),
-        "`{method}` has no documented response shape; add it to tasqx_core::docs::result_shape"
+        "`{method}` has no documented response shape; add it to tasqx_core::response_docs::result_shape"
     );
     let mut out = String::new();
     let mut path = "";
@@ -752,7 +752,7 @@ pub(super) fn json_html(v: &Value, depth: usize) -> String {
 /// sentence written for another reader, carrying identifiers in backticks.
 ///
 /// The descriptions this page renders are written for two other readers — an
-/// agent (the MCP schemas) and a Rust reader (`tasqx_core::docs`) — and both
+/// agent (the MCP schemas) and a Rust reader (`tasqx_core::response_docs`) — and both
 /// spell an identifier in backticks. Turning them into `<code>` here is the one
 /// piece of markup this page adds to a runtime string, and it runs AFTER
 /// escaping, so nothing a description carries can become a tag.
@@ -2173,14 +2173,14 @@ mod tests {
                 "`{}`'s example result is not an object",
                 e.method
             );
-            let shape = tasqx_core::docs::result_shape(e.method);
+            let shape = tasqx_core::response_docs::result_shape(e.method);
             let mut found = Vec::new();
             objects("result".to_string(), &value["result"], &mut found);
             for (path, obj) in found {
                 if obj.contains_key("…") {
                     continue;
                 }
-                let fields: Vec<&tasqx_core::docs::FieldDoc> = shape
+                let fields: Vec<&tasqx_core::response_docs::FieldDoc> = shape
                     .iter()
                     .filter(|(p, _)| *p == path)
                     .flat_map(|(_, group)| group.iter())

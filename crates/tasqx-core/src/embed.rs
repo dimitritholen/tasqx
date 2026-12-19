@@ -290,7 +290,7 @@ pub(crate) fn round_similarity(s: f32) -> f64 {
 /// The attribution and licence texts of the model and vocabulary compiled
 /// into this crate: the repository's `NOTICE`, carried in the binary so a
 /// build installed without its archive still has it (`tasqx about --notices`).
-pub const NOTICE: &str = include_str!("../../../../NOTICE");
+pub const NOTICE: &str = include_str!("../../../NOTICE");
 
 #[cfg(test)]
 mod tests;

@@ -32,7 +32,7 @@ model.bin, little-endian throughout:
 
 Nothing here is needed to build tasqx; it is how the committed assets were
 made, and how to remake them for a new revision. Changing REVISION changes the
-model id in crates/tasqx-core/src/embed/mod.rs too, which makes every stored
+model id in crates/tasqx-core/src/embed.rs too, which makes every stored
 vector stale (D196).
 
 Why the character classes are measured instead of taken from a Unicode

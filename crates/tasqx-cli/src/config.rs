@@ -1716,9 +1716,9 @@ x = 1
             assert_eq!(strict.value.as_deref(), Some(value), "{key}");
             assert_eq!(strict.mismatch, None, "{key}");
         }
-        let unknown = |k: &str| crate::settings::unknown_key(k).message;
+        let unknown = |k: &str| crate::config_cmd::unknown_key(k).message;
         assert_eq!(
-            crate::settings::config_file_warnings_in(&dir),
+            crate::config_cmd::config_file_warnings_in(&dir),
             vec![
                 unknown("extra.thing"),
                 unknown("notify.enabled"),
