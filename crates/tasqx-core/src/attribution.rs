@@ -1388,19 +1388,7 @@ fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, Ap
     //    one: a reopen + re-complete appends a fresh `done` past this marker and
     //    must re-enter the queue (task_reopen leaves the old marker in place, as
     //    the event log is append-only).
-    let attributed: HashMap<String, i64> = {
-        let mut stmt = conn.prepare(
-            "SELECT entity_id, MAX(rowid) FROM events \
-             WHERE op = 'tokens.attributed' GROUP BY entity_id",
-        )?;
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
-        let mut map = HashMap::new();
-        for r in rows {
-            let (id, rowid) = r?;
-            map.insert(id, rowid);
-        }
-        map
-    };
+    let attributed = latest_attributed_rowids(conn)?;
 
     // 1b. Tasks that already carry a stored self-report measurement. The
     //     done-payload `tokens` key only covers a self-report made ON
@@ -1409,16 +1397,7 @@ fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, Ap
     //     reconstructing a second measurement for it would double-count the
     //     identical spend. One indexed query (idx_token_usage_task's table,
     //     filtered on source) per pending build.
-    let self_report_rows: HashSet<String> = {
-        let mut stmt =
-            conn.prepare("SELECT DISTINCT task_id FROM token_usage WHERE source = ?1")?;
-        let rows = stmt.query_map([SOURCE_SELF_REPORT], |r| r.get::<_, String>(0))?;
-        let mut set = HashSet::new();
-        for r in rows {
-            set.insert(r?);
-        }
-        set
-    };
+    let self_report_rows = self_reported_task_ids(conn)?;
 
     // 2. Latest `done` per task carrying correlation. Rowid order so a
     //    reopened-then-redone task's most recent completion wins — and a `done`
@@ -1432,43 +1411,7 @@ fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, Ap
     //     order, as `(rowid, client, session_id, started)` — what a `done`
     //     without any correlation falls back to (`tasqx work` puts it on the
     //     start only).
-    type SessionStart = (i64, Option<String>, String, String);
-    let mut session_starts: HashMap<String, Vec<SessionStart>> = HashMap::new();
-    {
-        let mut stmt = conn.prepare(
-            "SELECT entity_id, payload, rowid, ts FROM events \
-             WHERE op = 'start' AND payload LIKE '%session_id%' ORDER BY rowid",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, Option<String>>(1)?,
-                r.get::<_, i64>(2)?,
-                r.get::<_, String>(3)?,
-            ))
-        })?;
-        for r in rows {
-            let (task_id, payload, rowid, ts) = r?;
-            let v = payload
-                .as_deref()
-                .and_then(|p| serde_json::from_str::<Value>(p).ok())
-                .unwrap_or(Value::Null);
-            let field = |k: &str| {
-                v.get(k)
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string)
-            };
-            if let Some(sid) = field("session_id") {
-                session_starts.entry(task_id).or_default().push((
-                    rowid,
-                    field("client"),
-                    sid,
-                    field("interval_started").unwrap_or(ts),
-                ));
-            }
-        }
-    }
+    let session_starts = session_starts_by_task(conn)?;
 
     let mut correlated: HashMap<String, DoneInfo> = HashMap::new();
     let mut last_done: HashMap<String, i64> = HashMap::new();
@@ -1568,63 +1511,141 @@ fn correlated_done_scan(engine: &Engine) -> Result<HashMap<String, DoneInfo>, Ap
     //    keeps that entry: layering an open window over a stale closed one is
     //    an edge case wider than #207's repro, and the closed entry is at
     //    least as safe a foreign window as none at all.
-    {
-        let mut stmt = conn.prepare("SELECT id FROM tasks WHERE status = 'active'")?;
-        let active_ids: Vec<String> = stmt
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        let now = crate::clock::now().to_string();
-        for task_id in active_ids {
-            if correlated.contains_key(&task_id) {
-                continue;
-            }
-            // The current open interval's `start` event — the latest one, in
-            // case the task was stopped and restarted while pending earlier.
-            let row = conn
-                .query_row(
-                    "SELECT payload FROM events WHERE entity_id = ?1 AND op = 'start' \
-                     ORDER BY rowid DESC LIMIT 1",
-                    params![task_id],
-                    |r| r.get::<_, Option<String>>(0),
-                )
-                .optional()?;
-            let Some(payload) = row else { continue };
-            let v = payload
-                .as_deref()
-                .and_then(|p| serde_json::from_str::<Value>(p).ok())
-                .unwrap_or(Value::Null);
-            let field = |k: &str| {
-                v.get(k)
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string)
-            };
-            let client = field("client");
-            let transcript_path = field("transcript_path");
-            let session_id = field("session_id");
-            // Same rule as a `done`: no correlation key, no entry — a plain
-            // `tasqx start` shares no sample source with anything.
-            if client.is_none() && transcript_path.is_none() && session_id.is_none() {
-                continue;
-            }
-            correlated.insert(
-                task_id,
-                DoneInfo {
-                    completed: now.clone(),
-                    client,
-                    transcript_path,
-                    session_id,
-                    fallback_sessions: Vec::new(),
-                    fallback_start: None,
-                    self_reported: false,
-                    attributed: false,
-                    canon_path: None,
-                    open: true,
-                },
-            );
+    add_open_windows(conn, &mut correlated)?;
+    Ok(correlated)
+}
+
+/// The latest `tokens.attributed` rowid per task.
+fn latest_attributed_rowids(conn: &rusqlite::Connection) -> Result<HashMap<String, i64>, ApiError> {
+    let mut stmt = conn.prepare(
+        "SELECT entity_id, MAX(rowid) FROM events \
+         WHERE op = 'tokens.attributed' GROUP BY entity_id",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+    let mut map = HashMap::new();
+    for r in rows {
+        let (id, rowid) = r?;
+        map.insert(id, rowid);
+    }
+    Ok(map)
+}
+
+/// The tasks that carry a stored self-report measurement.
+fn self_reported_task_ids(conn: &rusqlite::Connection) -> Result<HashSet<String>, ApiError> {
+    let mut stmt = conn.prepare("SELECT DISTINCT task_id FROM token_usage WHERE source = ?1")?;
+    let rows = stmt.query_map([SOURCE_SELF_REPORT], |r| r.get::<_, String>(0))?;
+    let mut set = HashSet::new();
+    for r in rows {
+        set.insert(r?);
+    }
+    Ok(set)
+}
+
+/// A `start` that carried a session id: `(rowid, client, session_id, started)`.
+type SessionStart = (i64, Option<String>, String, String);
+
+/// D247: every `start` that carried a session id, per task in rowid order.
+fn session_starts_by_task(
+    conn: &rusqlite::Connection,
+) -> Result<HashMap<String, Vec<SessionStart>>, ApiError> {
+    let mut session_starts: HashMap<String, Vec<SessionStart>> = HashMap::new();
+    let mut stmt = conn.prepare(
+        "SELECT entity_id, payload, rowid, ts FROM events \
+         WHERE op = 'start' AND payload LIKE '%session_id%' ORDER BY rowid",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, Option<String>>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, String>(3)?,
+        ))
+    })?;
+    for r in rows {
+        let (task_id, payload, rowid, ts) = r?;
+        let v = payload
+            .as_deref()
+            .and_then(|p| serde_json::from_str::<Value>(p).ok())
+            .unwrap_or(Value::Null);
+        let field = |k: &str| {
+            v.get(k)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+        if let Some(sid) = field("session_id") {
+            session_starts.entry(task_id).or_default().push((
+                rowid,
+                field("client"),
+                sid,
+                field("interval_started").unwrap_or(ts),
+            ));
         }
     }
-    Ok(correlated)
+    Ok(session_starts)
+}
+
+/// Step 3 of [`correlated_done_scan`]: an open window for each active task
+/// with no entry yet whose current interval carries correlation (#207).
+fn add_open_windows(
+    conn: &rusqlite::Connection,
+    correlated: &mut HashMap<String, DoneInfo>,
+) -> Result<(), ApiError> {
+    let mut stmt = conn.prepare("SELECT id FROM tasks WHERE status = 'active'")?;
+    let active_ids: Vec<String> = stmt
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let now = crate::clock::now().to_string();
+    for task_id in active_ids {
+        if correlated.contains_key(&task_id) {
+            continue;
+        }
+        // The current open interval's `start` event — the latest one, in
+        // case the task was stopped and restarted while pending earlier.
+        let row = conn
+            .query_row(
+                "SELECT payload FROM events WHERE entity_id = ?1 AND op = 'start' \
+                 ORDER BY rowid DESC LIMIT 1",
+                params![task_id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()?;
+        let Some(payload) = row else { continue };
+        let v = payload
+            .as_deref()
+            .and_then(|p| serde_json::from_str::<Value>(p).ok())
+            .unwrap_or(Value::Null);
+        let field = |k: &str| {
+            v.get(k)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+        let client = field("client");
+        let transcript_path = field("transcript_path");
+        let session_id = field("session_id");
+        // Same rule as a `done`: no correlation key, no entry — a plain
+        // `tasqx start` shares no sample source with anything.
+        if client.is_none() && transcript_path.is_none() && session_id.is_none() {
+            continue;
+        }
+        correlated.insert(
+            task_id,
+            DoneInfo {
+                completed: now.clone(),
+                client,
+                transcript_path,
+                session_id,
+                fallback_sessions: Vec::new(),
+                fallback_start: None,
+                self_reported: false,
+                attributed: false,
+                canon_path: None,
+                open: true,
+            },
+        );
+    }
+    Ok(())
 }
 
 /// The correlated-window map: every task with a correlated `done` event, its
