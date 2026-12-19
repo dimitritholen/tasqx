@@ -467,7 +467,7 @@ impl Engine {
 
 /// Every key an exported note carries (D241): the stored row. `has_links`
 /// is derived on read and never travels.
-pub const IMPORT_NOTE_KEYS: &[&str] = &[
+pub(super) const IMPORT_NOTE_KEYS: &[&str] = &[
     "id",
     "short_id",
     "body",

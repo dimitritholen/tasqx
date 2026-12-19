@@ -433,11 +433,11 @@ pub struct Task {
     /// `datetime::parse_duration`, so the friendly `4h` a user types is never
     /// what lands here — one stored spelling, one reader.
     pub estimate: Option<String>,
-    /// The recurrence rule in [`crate::recur`]'s canonical spelling, normalized
+    /// The recurrence rule in `recur`'s canonical spelling, normalized
     /// on write for the same reason `estimate` is. `None` on a one-off task.
     pub recurrence: Option<String>,
     /// Reminder spec (§9), canonical form: a signed offset anchored to `due`
-    /// (`-1h`) or an absolute RFC3339 instant. See [`crate::remind`].
+    /// (`-1h`) or an absolute RFC3339 instant. See `remind`.
     pub remind: Option<String>,
     /// A size gauge over fresh tokens (D139), or `None` for no threshold.
     ///

@@ -1,7 +1,7 @@
 //! The `tasqx board` listener (#637, #638): a live kanban served over loopback
 //! HTTP to a browser, which moves a task by sending the API's own verbs.
 //!
-//! A separate module beside [`crate::otlp`], on the same [`crate::http`] reader,
+//! A separate module beside `otlp`, on the same `http` reader,
 //! because the threat models differ. The OTLP receiver is unauthenticated
 //! telemetry ingress and off by default; the board authenticates, holds
 //! server-sent-event connections open, and writes. No web

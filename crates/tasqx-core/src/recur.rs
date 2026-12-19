@@ -34,7 +34,7 @@ use crate::error::ApiError;
 
 /// A parsed recurrence rule (the D2 subset).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Recur {
+pub(crate) enum Recur {
     /// `every N days` (N ≥ 1).
     EveryDays(i64),
     /// `every N weeks`.
@@ -51,7 +51,7 @@ pub enum Recur {
 
 /// Parse a rule string. Case-insensitive; extra whitespace tolerated. Returns a
 /// `bad_request` with a helpful message on anything outside the D2 subset.
-pub fn parse_rule(input: &str) -> Result<Recur, ApiError> {
+pub(crate) fn parse_rule(input: &str) -> Result<Recur, ApiError> {
     let s = input.trim().to_ascii_lowercase();
     if s.is_empty() {
         return Err(ApiError::bad_request("empty recurrence rule"));
@@ -190,7 +190,7 @@ fn split_glued(tok: &str) -> Option<(i64, &str)> {
 }
 
 /// Canonical, normalized string form (what gets stored & displayed).
-pub fn rule_to_string(r: &Recur) -> String {
+pub(crate) fn rule_to_string(r: &Recur) -> String {
     match r {
         Recur::EveryDays(1) => "every day".to_string(),
         Recur::EveryWeeks(1) => "every week".to_string(),
@@ -217,7 +217,11 @@ pub fn rule_to_string(r: &Recur) -> String {
 /// The next occurrence strictly after the current anchor, collapsing any missed
 /// slots at or before `now` (D2). `anchor` is the current instance's date; `now`
 /// is the reference instant. Time-of-day of the anchor is preserved.
-pub fn next_after(rule: &Recur, anchor: Timestamp, now: Timestamp) -> Result<Timestamp, ApiError> {
+pub(crate) fn next_after(
+    rule: &Recur,
+    anchor: Timestamp,
+    now: Timestamp,
+) -> Result<Timestamp, ApiError> {
     let z = anchor.to_zoned(TimeZone::UTC);
     let time = z.time();
     let mut date = z.date();

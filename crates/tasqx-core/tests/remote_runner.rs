@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use tasqx_core::exec::Limits;
+use tasqx_core::remote::Limits;
 use tasqx_core::remote::{Configured, Connector, Error};
 
 const FAKE: &str = "TASQX_FAKE_CONNECTOR";

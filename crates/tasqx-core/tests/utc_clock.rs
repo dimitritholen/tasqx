@@ -11,7 +11,7 @@
 use jiff::Timestamp;
 use serde_json::json;
 use tasqx_core::datetime::parse_when;
-use tasqx_core::remind::{parse_remind, Remind};
+use tasqx_core::test_support::{parse_remind, Remind};
 use tasqx_core::Engine;
 
 fn in_tokyo() {

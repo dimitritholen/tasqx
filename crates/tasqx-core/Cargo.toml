@@ -20,6 +20,11 @@ categories = ["database", "data-structures"]
 # gets the same checks `tasqx-remote-dir` does without the library shipping
 # assertion code to every client that links it.
 conformance = []
+# Re-exports, under `test_support`, the few engine internals that core's own
+# integration tests drive directly (`attribution`, `otlp`, `remind`,
+# `scheduler`). Those modules are `pub(crate)`; the self dev-dependency below
+# turns this on for `cargo test` only, so no client build exports them.
+test-support = []
 
 [dependencies]
 interprocess = "2.2"
@@ -35,6 +40,9 @@ serde_json = { workspace = true }
 # for the same reason — so the lockfile gains nothing by naming it here too.
 unicode-width = "0.2.2"
 uuid = { version = "1.23.5", features = ["v7", "v5"] }
+
+[dev-dependencies]
+tasqx-core = { path = ".", features = ["test-support"] }
 
 # `harness = false`: the runner's tests need fake connectors that are real
 # executables on all three OSes, so the test binary re-executes itself as one —

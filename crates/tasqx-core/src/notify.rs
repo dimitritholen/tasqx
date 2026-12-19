@@ -55,7 +55,7 @@ pub trait Notifier: Send + Sync {
 
 /// The shipped backend: one stderr line, no dependencies, no failure mode. The
 /// default `DaemonOptions::notifier`.
-pub struct LogNotifier;
+pub(crate) struct LogNotifier;
 
 impl Notifier for LogNotifier {
     fn notify(&self, n: &Notification) {

@@ -12,9 +12,9 @@
 //! rustdoc renders as plain text. The module map's first entry was silently
 //! unlinked for exactly that reason.
 //!
-//! Module map — every `pub mod`, because a partial map is worse than none: a
+//! Module map — every module, because a partial map is worse than none: a
 //! reader who found ten of fifteen listed had no way to tell the five absent
-//! ones from five that do not exist.
+//! ones from five that do not exist. The public modules first:
 //!  * [`types`]     — domain types + the request envelope (the serde contract).
 //!  * [`error`]     — the five stable API error codes.
 //!  * [`storage`]   — SQLite setup (WAL, busy_timeout), schema, row primitives.
@@ -24,23 +24,34 @@
 //!  * [`filter`]    — the filter DSL subset used by `task.list`.
 //!  * [`urgency`]   — the fixed urgency formula.
 //!  * [`datetime`]  — the natural-language date grammar (`now` always injected) and shared time/duration helpers (D17).
-//!  * [`recur`]     — the v1 recurrence subset (D2) and the next-occurrence rule.
-//!  * [`remind`]    — reminder specs: `due`-anchored offsets + absolute instants.
-//!  * [`scheduler`] — the daemon's reminder min-heap (§9), ripeness by injected now.
-//!  * [`notify`]    — the `Notifier` trait and its stderr log backend.
+//!  * [`clock`]     — the engine's one wall-clock read and the `TASQX_NOW` pin (D149).
 //!  * [`log`]       — the `Logger` trait and default stderr sink for core diagnostics.
 //!  * [`daemon`]    — the long-lived socket transport over that same table.
 //!  * [`mcp`]       — the bundled stdio MCP server (§7), a thin dispatch client.
 //!  * [`markdown`]  — the one task-detail rendering: pure, caller-independent.
 //!  * [`tokens`]    — the token vocabulary + the per-tool transcript parsers.
-//!  * [`otlp`]      — the opt-in local OTLP receiver that buffers live samples.
-//!  * [`http`]      — the HTTP/1.1 reader and writer the OTLP receiver and the board share.
 //!  * [`board`]     — the read-only browser kanban behind `tasqx board`: loopback, token, Origin, SSE.
-//!  * [`attribution`] — a task's window turned into a measured token spend (#17).
-//!  * [`params`]    — the typed JSON param readers (D32).
-//!  * [`exec`]      — run a child: JSON in, JSON out, a kill deadline, capped stdout.
+//!  * [`embed`]     — the static text-embedding model behind memory search (D196).
+//!  * [`frontmatter`] — the minimal YAML-frontmatter reader for memory docs.
+//!  * [`memory_doc`] — one markdown file read into a memory doc's title and body.
+//!  * [`sugar`]     — the recogniser for the CLI's inline capture sugar (D169).
 //!  * [`remote`]    — the storage-connector protocol and its runner (D198).
 //!  * [`atomic_file`] — replace a file whole: temp file, fsync, rename.
+//!
+//! Then the crate-internal ones, `pub(crate)` because no other crate calls
+//! into them (#47). Core's own integration tests reach the few items they
+//! drive through `test_support`, behind the `test-support` feature.
+//!  * `recur`       — the v1 recurrence subset (D2) and the next-occurrence rule.
+//!  * `remind`      — reminder specs: `due`-anchored offsets + absolute instants.
+//!  * `scheduler`   — the daemon's reminder min-heap (§9), ripeness by injected now.
+//!  * `notify`      — the [`Notifier`] trait and its stderr log backend; the trait
+//!    and [`Notification`] are re-exported here, as [`daemon::DaemonOptions`] names them.
+//!  * `otlp`        — the opt-in local OTLP receiver that buffers live samples.
+//!  * `http`        — the HTTP/1.1 reader and writer the OTLP receiver and the board share.
+//!  * `attribution` — a task's window turned into a measured token spend (#17).
+//!  * `params`      — the typed JSON param readers (D32).
+//!  * `exec`        — run a child: JSON in, JSON out, a kill deadline, capped
+//!    stdout; its `Limits` is re-exported as [`remote::Limits`].
 //!
 //! The full §4 method catalogue is implemented (task add/list/get/start/stop/
 //! done/modify/cancel/reopen, project create/list/archive/use, tag add/remove,
@@ -66,9 +77,20 @@
 // with `RUSTFLAGS: -D warnings`, which is what makes this fatal where it
 // matters, while a local `cargo check` mid-refactor still compiles.
 #![warn(missing_docs)]
+// The reverse guard (#47): a `pub` item no other crate can reach is flagged, so
+// an internal helper is written `pub(crate)` and rustc's dead-code lint can see
+// whether anything calls it. A `pub` item is always "used", and with every
+// module exported the engine had hidden dead functions behind that. `warn` for
+// the same reason as above: CI's `-D warnings` makes it fatal.
+#![warn(unreachable_pub)]
 
 pub mod atomic_file;
-pub mod attribution;
+// These three hold items `test_support` re-exports, which are `pub` so that
+// re-export compiles and so unreachable when the feature is off. The gates
+// build with the feature on (the self dev-dependency), so the guard still
+// bites here in CI; only a plain client build lets these modules be.
+#[cfg_attr(not(feature = "test-support"), allow(unreachable_pub))]
+pub(crate) mod attribution;
 pub mod board;
 pub mod clock;
 pub mod daemon;
@@ -80,21 +102,23 @@ pub mod engine;
 #[cfg(test)]
 mod engine_sources;
 pub mod error;
-pub mod exec;
+pub(crate) mod exec;
 pub mod filter;
 pub mod frontmatter;
-pub mod http;
+pub(crate) mod http;
 pub mod log;
 pub mod markdown;
 pub mod mcp;
 pub mod memory_doc;
-pub mod notify;
-pub mod otlp;
-pub mod params;
-pub mod recur;
-pub mod remind;
+pub(crate) mod notify;
+pub(crate) mod otlp;
+pub(crate) mod params;
+pub(crate) mod recur;
+#[cfg_attr(not(feature = "test-support"), allow(unreachable_pub))]
+pub(crate) mod remind;
 pub mod remote;
-pub mod scheduler;
+#[cfg_attr(not(feature = "test-support"), allow(unreachable_pub))]
+pub(crate) mod scheduler;
 pub mod storage;
 pub mod sugar;
 pub mod tokens;
@@ -107,7 +131,23 @@ pub use error::{ApiError, ErrorCode};
 pub use log::{Logger, StderrLogger};
 pub use mcp::{McpServer, Scope};
 pub use notify::{Notification, Notifier};
-pub use scheduler::ReminderScheduler;
+
+/// Engine internals that only tasqx-core's own integration tests reach, behind
+/// the `test-support` feature: the modules they live in are `pub(crate)`, so a
+/// default build exports none of them. Each test binary that needs one is its
+/// own process for a reason (`tokens.rs` sets `HOME`, `utc_clock.rs` sets
+/// `TZ`), which is why these tests cannot move in-module.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub mod test_support {
+    pub use crate::attribution::{
+        attribute_one, compute_attribution_sessions, pending_with_sessions, AttributionResult,
+        LocatedNeighbour, PendingAttribution,
+    };
+    pub use crate::otlp::OtlpSample;
+    pub use crate::remind::{parse_remind, resolve, Remind};
+    pub use crate::scheduler::ReminderScheduler;
+}
 pub use types::{Entity, Priority, Status, Task};
 
 #[cfg(test)]

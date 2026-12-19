@@ -72,7 +72,7 @@ const TRANSCRIPT_GIVE_UP_SECS: i64 = 24 * 60 * 60;
 /// `crate::tokens::<tool>` module exposes, so the attribution engine has one
 /// uniform seam instead of a `match` at every call site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Parser {
+pub(crate) enum Parser {
     /// Claude Code's `~/.claude/projects/<munged-cwd>/<session-id>.jsonl`
     /// transcripts. The file is *named* for the session, so a supplied session id
     /// can be proven against it — one of the only two variants that can reach
@@ -113,7 +113,7 @@ fn normalize_tool_name(client: &str) -> String {
 /// `"claude-code"`, `"Claude Code"` and `"claude"` all resolve. Returns `None`
 /// for a tool tasqx has no parser for (e.g. Cursor), which the caller turns into
 /// a terminating zero-sample marker rather than an error.
-pub fn parser_for(client: &str) -> Option<Parser> {
+pub(crate) fn parser_for(client: &str) -> Option<Parser> {
     let c = client.to_lowercase();
     if c.contains("claude") {
         Some(Parser::ClaudeCode)
@@ -256,7 +256,10 @@ fn totals_in_window_refusing(
 /// `session_correlated` means a supplied session id was *verified* against the
 /// parsed transcript (not merely that some id was present); HIGH is earned only
 /// when the explicit path was parsed AND that correlation actually held.
-pub fn confidence_for(transcript_path_parsed: bool, session_correlated: bool) -> &'static str {
+pub(crate) fn confidence_for(
+    transcript_path_parsed: bool,
+    session_correlated: bool,
+) -> &'static str {
     match (transcript_path_parsed, session_correlated) {
         (true, true) => CONFIDENCE_HIGH,
         (true, false) => CONFIDENCE_MEDIUM,
@@ -290,7 +293,7 @@ pub struct PendingAttribution {
     /// The completing tool as `"<name> <version>"`, either passed on `task.done`
     /// or filled in from the MCP `clientInfo` handshake (#12). Free-form by
     /// design — new coding agents ship faster than tasqx releases — which is why
-    /// [`parser_for`] matches a lowercased substring instead of a fixed set, and
+    /// `parser_for` matches a lowercased substring instead of a fixed set, and
     /// why this doubles as the `tool` label stored on the measurement. `None`
     /// means the completion carried one of the *other* correlation keys but no
     /// tool label. A `done` with none of the three takes the latest `client`
@@ -2055,7 +2058,7 @@ pub(crate) fn locate_backfill(
 
 /// One [`pending_with_sessions`] entry: the pending task, its located
 /// neighbours, and its D247 fallback session ids.
-pub type PendingWithSessions = (
+pub(crate) type PendingWithSessions = (
     PendingAttribution,
     Vec<LocatedNeighbour>,
     Vec<FallbackSession>,

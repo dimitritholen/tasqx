@@ -14,19 +14,19 @@ use std::time::{Duration, Instant};
 
 /// Cap on the header block (request line + headers). Well past any real client,
 /// small enough that a peer dribbling headers cannot grow memory unbounded.
-pub const MAX_HEADER_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_HEADER_BYTES: usize = 64 * 1024;
 
 /// Per-read/write socket timeout. This is a PER-READ timeout — it resets on
 /// every byte received — so on its own it only catches a *fully* idle peer, not
 /// a slow-drip one; [`REQUEST_DEADLINE`] bounds the latter.
-pub const IO_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const IO_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Whole-request deadline from the moment a connection is accepted. Unlike
 /// [`IO_TIMEOUT`] (which resets on every byte and so is defeated by a peer
 /// dribbling one byte just inside the timeout — a slowloris), this is a hard
 /// ceiling on the total time one peer may spend sending a request, regardless
 /// of how it paces its bytes.
-pub const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
+pub(crate) const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
 
 /// Make an accepted socket blocking, with read and write timeouts.
 ///
@@ -44,7 +44,7 @@ pub const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
 /// blocking contract explicitly instead of assuming the platform did.
 /// (`daemon::handle_conn` carries the same workaround, see "BSD-derived
 /// kernels" there.)
-pub fn prepare_stream(stream: &TcpStream) {
+pub(crate) fn prepare_stream(stream: &TcpStream) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
@@ -54,14 +54,14 @@ pub fn prepare_stream(stream: &TcpStream) {
 /// fixed deadline on each read turns a steady drip into a bounded one: the next
 /// read after the deadline returns `TimedOut`, which the parser treats as a
 /// dropped connection.
-pub struct DeadlineReader<R> {
+pub(crate) struct DeadlineReader<R> {
     inner: R,
     deadline: Instant,
 }
 
 impl<R> DeadlineReader<R> {
     /// Wrap `inner`; reads fail once `budget` has elapsed from now.
-    pub fn new(inner: R, budget: Duration) -> Self {
+    pub(crate) fn new(inner: R, budget: Duration) -> Self {
         DeadlineReader {
             inner,
             deadline: Instant::now() + budget,
@@ -83,7 +83,7 @@ impl<R: Read> Read for DeadlineReader<R> {
 
 /// A parsed HTTP request.
 #[derive(Debug, PartialEq, Eq)]
-pub struct HttpRequest {
+pub(crate) struct HttpRequest {
     /// The method as sent (`GET`, `POST`, …).
     pub method: String,
     /// The request-target, query string included.
@@ -99,7 +99,7 @@ pub struct HttpRequest {
 
 impl HttpRequest {
     /// The first header called `name`, matched case-insensitively.
-    pub fn header(&self, name: &str) -> Option<&str> {
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(n, _)| n.eq_ignore_ascii_case(name))
@@ -110,7 +110,7 @@ impl HttpRequest {
 /// Why a request could not be turned into an [`HttpRequest`]. Each maps to a
 /// status code; `Io` means the transport failed and there is nothing to answer.
 #[derive(Debug)]
-pub enum HttpError {
+pub(crate) enum HttpError {
     /// 400 — unparseable request line/headers, or a short body.
     BadRequest,
     /// 405 — parsed, but the method is not one the caller allows.
@@ -128,7 +128,7 @@ pub enum HttpError {
 /// headers are read, before any body. A `GET` or `HEAD` may omit
 /// `Content-Length` (an empty body); every other method must declare one.
 /// Reader-based so a test drives it with an in-memory buffer.
-pub fn read_http_request<R: BufRead>(
+pub(crate) fn read_http_request<R: BufRead>(
     reader: &mut R,
     max_body: usize,
     allow: &[&str],
@@ -251,7 +251,7 @@ fn reason(status: u16) -> &'static str {
 /// blank line. `Connection: close` keeps the hand-rolled reader single-shot per
 /// socket. A caller streaming a body (server-sent events) writes this and then
 /// the stream itself; [`write_response`] adds a `Content-Length` and a body.
-pub fn response_head(status: u16, headers: &[(&str, &str)]) -> String {
+pub(crate) fn response_head(status: u16, headers: &[(&str, &str)]) -> String {
     let mut head = format!("HTTP/1.1 {status} {}\r\n", reason(status));
     for (name, value) in headers {
         head.push_str(&format!("{name}: {value}\r\n"));
@@ -262,7 +262,12 @@ pub fn response_head(status: u16, headers: &[(&str, &str)]) -> String {
 
 /// Write a complete HTTP/1.1 response and flush. Best-effort: a write error
 /// means the peer already left.
-pub fn write_response(mut out: impl Write, status: u16, headers: &[(&str, &str)], body: &[u8]) {
+pub(crate) fn write_response(
+    mut out: impl Write,
+    status: u16,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) {
     let length = body.len().to_string();
     let mut all: Vec<(&str, &str)> = headers.to_vec();
     all.push(("Content-Length", &length));

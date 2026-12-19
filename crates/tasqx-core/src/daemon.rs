@@ -774,7 +774,7 @@ fn pump(sh: &Shared) -> Result<(), ApiError> {
 // ---- server -----------------------------------------------------------------
 
 /// Bind `socket` and serve until `shutdown` is set, delivering reminders through
-/// the always-safe [`LogNotifier`]. Consumes the [`Engine`]. Blocking; run it on
+/// the always-safe log backend (`notify::LogNotifier`). Consumes the [`Engine`]. Blocking; run it on
 /// its own thread.
 ///
 /// The log backend is the default on purpose: `serve` is what tests and CI call,
