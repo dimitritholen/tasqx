@@ -6802,3 +6802,72 @@ fn agenda_leaves_proposals_out_unless_asked() {
     let asked = String::from_utf8_lossy(&run(&["agenda", "status:triage"]).stdout).to_string();
     assert!(asked.contains("Late proposal"), "{asked}");
 }
+
+/// #12: while another connection holds the store's write lock, the one-shot
+/// reads answer at once instead of failing with `database is locked` after
+/// the three-second busy timeout, and a write that genuinely times out says
+/// `conflict` (exit 5) with a remedy rather than `internal`.
+#[test]
+fn reads_answer_while_a_writer_holds_the_lock_and_a_timed_out_write_says_retry() {
+    let (cfg, db) = common::scratch_store("reg-writer-lock");
+    let run = |args: &[&str]| {
+        common::bin(&cfg, &db)
+            .args(args)
+            .output()
+            .expect("spawn tasqx")
+    };
+    assert!(run(&["init", "perf"]).status.success());
+    assert!(run(&["add", "the cache ruling"]).status.success());
+    assert!(run(&["memory", "add", "cache", "the cache ruling"])
+        .status
+        .success());
+
+    let writer = tasqx_core::Engine::open(&db.to_string_lossy()).expect("open the store");
+    writer
+        .conn()
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("hold the write lock");
+
+    for args in [
+        &["list"][..],
+        &["next"],
+        &["show", "1"],
+        &["memory", "search", "--mode", "lexical", "cache"],
+    ] {
+        let started = std::time::Instant::now();
+        let out = run(args);
+        let took = started.elapsed();
+        assert!(
+            out.status.success(),
+            "{args:?} failed under a held write lock: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            took < std::time::Duration::from_millis(1500),
+            "{args:?} waited {took:?} on the writer"
+        );
+    }
+
+    let out = run(&["add", "blocked"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(5), "{stderr}");
+    assert!(stderr.contains("error [conflict]"), "{stderr}");
+    assert!(stderr.contains("retry"), "no remedy: {stderr}");
+    writer.conn().execute_batch("ROLLBACK").expect("release");
+
+    // A store written before the schema stamp must migrate on its first
+    // open, which does need the lock: timing out there is the same
+    // retryable conflict, not an `internal` open failure.
+    writer
+        .conn()
+        .execute_batch("PRAGMA user_version = 0; BEGIN IMMEDIATE")
+        .expect("unstamp and hold the write lock");
+    let out = run(&["list"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(5), "{stderr}");
+    assert!(
+        stderr.contains("conflict") && stderr.contains("retry"),
+        "{stderr}"
+    );
+    writer.conn().execute_batch("ROLLBACK").expect("release");
+}

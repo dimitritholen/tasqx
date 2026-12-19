@@ -598,7 +598,7 @@ fn record_session(be: &mut Backend, params: &Value, id: &str) -> Option<String> 
             }
             None
         }
-        Err(e) if e.code == ErrorCode::Internal => Some(e.message),
+        Err(e) if not_done(&e) => Some(e.message),
         Err(_) => None,
     }
 }
@@ -747,11 +747,18 @@ fn reconnect(be: &mut Backend) -> bool {
     }
 }
 
+/// Whether a failed call says nothing about the task — the connection or
+/// the store failed, or the store stayed busy past its timeout (#12) —
+/// rather than refusing because of what the task is.
+fn not_done(e: &ApiError) -> bool {
+    e.code == ErrorCode::Internal || e.is_retryable()
+}
+
 /// One after-session call. A refusal means the agent already stopped or
 /// closed the task, and is fine. A call that fails on the connection is
 /// retried once on a fresh one; a failure after that is said, naming `fix`.
 fn cleanup(be: &mut Backend, method: &str, params: &Value, fix: &str) -> Option<Value> {
-    let lost = |r: &Result<Value, ApiError>| matches!(r, Err(e) if e.code == ErrorCode::Internal);
+    let lost = |r: &Result<Value, ApiError>| matches!(r, Err(e) if not_done(e));
     let mut result = be.call(method, params);
     if lost(&result) && reconnect(be) {
         result = be.call(method, params);
@@ -841,6 +848,20 @@ mod tests {
 
     use super::*;
     use crate::backend::Backend;
+
+    /// #12: a store busy past its timeout is `conflict` now, not `internal`,
+    /// and still a call that did not happen rather than a refusal.
+    #[test]
+    fn a_busy_store_is_a_call_that_did_not_happen_not_a_refusal() {
+        let busy = ApiError::new(
+            ErrorCode::Conflict,
+            "the store is busy",
+            Some(json!({ "retryable": true })),
+        );
+        assert!(not_done(&busy));
+        assert!(not_done(&ApiError::internal("connection lost")));
+        assert!(!not_done(&ApiError::conflict("task is closed")));
+    }
 
     #[test]
     fn the_agent_comes_from_the_flag_then_memory_then_path_then_one_question() {

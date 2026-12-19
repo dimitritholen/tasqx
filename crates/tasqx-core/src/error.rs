@@ -16,7 +16,8 @@ pub enum ErrorCode {
     BadRequest,
     /// Referenced entity does not exist.
     NotFound,
-    /// Optimistic-concurrency / dependency-cycle / duplicate.
+    /// Optimistic-concurrency / dependency-cycle / duplicate, or a store
+    /// another writer held locked past the busy timeout (retryable, #12).
     Conflict,
     /// Client major version not served.
     UnsupportedVersion,
@@ -143,6 +144,17 @@ impl ApiError {
         ApiError::new(ErrorCode::Internal, message, None)
     }
 
+    /// Whether the same call can succeed unchanged once the store frees up:
+    /// `data.retryable` is `true`. Set today only on a store another writer
+    /// held locked past the busy timeout (#12).
+    pub fn is_retryable(&self) -> bool {
+        self.data
+            .as_ref()
+            .and_then(|d| d.get("retryable"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
+
     /// This error's CLI exit code — [`ErrorCode::exit_code`] on `self.code`,
     /// so the process status and the JSON `code` can never disagree.
     pub fn exit_code(&self) -> i32 {
@@ -199,8 +211,24 @@ impl From<&ApiError> for ErrorBody {
 
 // Storage and (de)serialization failures collapse to `internal` / `bad_request`
 // so a handler can use `?` freely without hand-mapping every low-level error.
+//
+// One storage failure is not a bug (#12): another connection held the write
+// lock past the busy timeout. Nothing is wrong with the request or the store,
+// and the same call succeeds once that writer commits, so it is a retryable
+// `conflict` that says so, with `data.retryable` for a caller that branches
+// on structure rather than prose.
 impl From<rusqlite::Error> for ApiError {
     fn from(e: rusqlite::Error) -> Self {
+        if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) {
+            return ApiError::new(
+                ErrorCode::Conflict,
+                format!(
+                    "the store is busy: another connection held its write lock past the \
+                     busy timeout ({e}); retry once that writer finishes"
+                ),
+                Some(serde_json::json!({ "retryable": true })),
+            );
+        }
         ApiError::internal(format!("storage error: {e}"))
     }
 }
@@ -331,5 +359,34 @@ mod tests {
             format!("{e:?}").contains("ApiError"),
             "Debug must stay structural"
         );
+    }
+
+    /// #12: a store still locked by another writer when the busy timeout
+    /// runs out is a retryable `conflict` naming its remedy, never
+    /// `internal`. Extended codes count too: `SQLITE_BUSY_SNAPSHOT` is the
+    /// same wait lost a different way.
+    #[test]
+    fn a_busy_store_is_a_retryable_conflict_naming_the_remedy() {
+        for code in [
+            rusqlite::ffi::SQLITE_BUSY,
+            rusqlite::ffi::SQLITE_BUSY_SNAPSHOT,
+        ] {
+            let e: ApiError = rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(code),
+                Some("database is locked".into()),
+            )
+            .into();
+            assert_eq!(e.code, ErrorCode::Conflict, "{e}");
+            assert_eq!(e.data, Some(serde_json::json!({ "retryable": true })));
+            assert!(e.message.contains("retry"), "{e}");
+            assert!(e.is_retryable());
+        }
+        let other: ApiError = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT),
+            None,
+        )
+        .into();
+        assert_eq!(other.code, ErrorCode::Internal, "{other}");
+        assert!(!other.is_retryable());
     }
 }

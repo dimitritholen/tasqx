@@ -179,7 +179,7 @@ pub(crate) fn open_backend(
                 socket: target,
                 store: daemon_store,
             });
-            return Ok(Backend::Local(open_engine().map_err(ApiError::internal)?));
+            return Ok(Backend::Local(open_engine()?));
         }
         // Finding #14 (audit-2026-09): an explicitly named `--socket` that
         // turns out unreachable used to fall back to in-process silently, exit
@@ -209,7 +209,7 @@ pub(crate) fn open_backend(
             eprintln!("tasqx: note: no daemon at {target}; running in-process against $TASQX_DB");
         }
     }
-    Ok(Backend::Local(open_engine().map_err(ApiError::internal)?))
+    Ok(Backend::Local(open_engine()?))
 }
 
 /// A daemon on the default socket this process did not route through, because
@@ -308,15 +308,17 @@ pub(crate) fn report_daemon_retirement(target: &str) -> bool {
     true
 }
 
-/// Resolve the store path and open the engine.
-pub(crate) fn open_engine() -> Result<Engine, String> {
-    let path = db_path()?;
-    Engine::open(&path.to_string_lossy()).map_err(|e| e.message)
+/// Resolve the store path and open the engine. The open's own error keeps
+/// its code: a store busy past the timeout is a retryable `conflict`, not
+/// `internal` (#12).
+pub(crate) fn open_engine() -> Result<Engine, ApiError> {
+    let path = db_path().map_err(ApiError::internal)?;
+    Engine::open(&path.to_string_lossy())
 }
 
 /// Open an Engine at an explicit `--db` path (the daemon), else the default
 /// store. Creates parent directories so a fresh `--db path/to/tasks.db` works.
-pub(crate) fn open_engine_at(db: Option<&str>) -> Result<Engine, String> {
+pub(crate) fn open_engine_at(db: Option<&str>) -> Result<Engine, ApiError> {
     match db {
         Some(p) => {
             if let Some(parent) = PathBuf::from(p).parent() {
@@ -324,7 +326,7 @@ pub(crate) fn open_engine_at(db: Option<&str>) -> Result<Engine, String> {
                     let _ = std::fs::create_dir_all(parent);
                 }
             }
-            Engine::open(p).map_err(|e| e.message)
+            Engine::open(p)
         }
         None => open_engine(),
     }
