@@ -16046,3 +16046,33 @@ To re-derive the file's size, run `wc -c -l DESIGN.md`.
 **Where:** `DESIGN.md`; `crates/tasqx-cli/src/tui/pick/tests.rs`
 (`the_design_sample_shows_the_bar_the_screen_draws` reads §5 at run time instead of
 `include_str!`ing the file).
+
+### D267 — No production fn in tasqx-core runs past 200 lines outside a reasoned exception list, and the MCP tool table is one `const fn` per tool (task #43)
+
+**Decision.**
+`crates/tasqx-core/tests/fn_length.rs` measures every production fn in tasqx-core from its `fn`
+line to its closing brace and fails the build on one over 200 lines that its `EXCEPTIONS` table
+does not list.
+Test code is not measured: a `tests.rs` file, and an item under `#[cfg(test)]` or
+`#[cfg(feature = "test-support")]`.
+An entry names its file, its fn and a reason: why splitting would make the code worse, or the open
+task that splits it.
+A listed fn back under the cap also fails the build, so the list only shrinks.
+The MCP tool table is split the same way: each `ToolSpec` is a `const fn` in `src/mcp/tools.rs`,
+and `TOOL_SPECS` lists the calls in `tools/list` order, still a compile-time `static` whose schemas
+render lazily.
+A snapshot of `tools/list` under both scopes (`tests/fixtures/mcp-tools-list.json`) pins its bytes;
+`TASQX_MCP_BLESS=1` re-blesses a deliberate change, which then shows as a fixture diff.
+**Why:** #43's audit found `tool_specs` at about 1,490 lines and eight more fns over 200 by reading
+the code, and the first run of the gate found eleven the audit had missed.
+Without a check, a split fn grows back one inline block at a time, which is how these got there.
+The scan is a plain Rust test reading the source, so CI needs no extra tool; it blanks comments and
+literals first, so a brace or `fn` inside one cannot move a count.
+The line is counted from the signature, not the doc comment, so a long rationale above a fn is
+never a reason to cut it.
+A table-shaped fn such as `docs::result_shape`, one arm per JSON API method, stays whole: split by
+area it would scatter one table the conformance suite checks key for key.
+**Where:** `crates/tasqx-core/tests/fn_length.rs`, `crates/tasqx-core/src/mcp/tools.rs`,
+`crates/tasqx-core/tests/mcp.rs` (`tools_list_matches_its_snapshot_byte_for_byte`), and the
+splits across `crates/tasqx-core/src/` named in task #43's annotations.
+To list the fns still on the exception list, read `EXCEPTIONS` in `fn_length.rs`.
