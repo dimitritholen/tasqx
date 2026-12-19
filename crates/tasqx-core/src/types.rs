@@ -143,7 +143,7 @@ pub enum Status {
 /// typed twice, one edit away from disagreeing — and the reverse edge was
 /// implemented nowhere at all, which is what made a task parked behind a future
 /// `wait` invisible forever: pushing the wait into the past did not release it,
-/// and no verb could set a status. Adding [`crate::storage::map_task_row`] as
+/// and no verb could set a status. Adding `crate::storage::map_task_row` as
 /// the third caller is what closes that, because it is the choke point every
 /// read of a task goes through.
 ///
@@ -209,14 +209,14 @@ impl Status {
     /// True when a task in this status can be overdue (D131): open and not a
     /// proposal — nobody has agreed to a triage task's date yet (D238). The
     /// one answer every overdue count, and the reminder schedule, ask.
-    pub fn can_be_overdue(self) -> bool {
+    pub(crate) fn can_be_overdue(self) -> bool {
         self.is_open() && self != Status::Triage
     }
 
     /// True when this status counts toward report aggregations (DESIGN §12-D24):
     /// everything except `cancelled`. Abandoned work is not work; completed work
     /// is, which is why this is not the same question as [`Status::is_open`].
-    pub fn counts_in_reports(self) -> bool {
+    pub(crate) fn counts_in_reports(self) -> bool {
         match self {
             Status::Cancelled => false,
             Status::Triage | Status::Backlog | Status::Pending | Status::Active | Status::Done => {
@@ -226,7 +226,7 @@ impl Status {
     }
 
     /// The wire spelling stored in `tasks.status` and emitted by every read
-    /// surface. A bare lowercase ASCII word by contract — [`Status::sql_in_list`]
+    /// surface. A bare lowercase ASCII word by contract — `Status::sql_in_list`
     /// interpolates these straight into SQL and asserts that shape.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -254,7 +254,7 @@ impl Status {
     /// It exists because the status sets were previously typed by hand into four
     /// separate `IN`/`NOT IN` clauses, so a new variant meant remembering all
     /// four — and forgetting one does not error, it just quietly drops rows.
-    pub fn sql_in_list(pred: fn(Status) -> bool) -> String {
+    pub(crate) fn sql_in_list(pred: fn(Status) -> bool) -> String {
         Status::ALL
             .into_iter()
             .filter(|s| pred(*s))
@@ -467,7 +467,7 @@ pub struct Task {
     pub active_since: Option<String>,
     /// Accumulated tracked time across closed intervals, in seconds, with
     /// every `task.adjust_tracked` delta already folded in (D166). A running
-    /// interval is never in it; [`Task::tracked_at`] adds that on read.
+    /// interval is never in it; `Task::tracked_at` adds that on read.
     pub tracked_seconds: i64,
     /// The net of every `task.adjust_tracked` delta, in seconds — already
     /// part of `tracked_seconds`, kept beside it so a read can say how much of
@@ -509,7 +509,7 @@ impl Task {
     /// plus the interval still running, if one is. The stored column keeps
     /// only closed intervals; this is the one place the open one is added, so
     /// `task.get`, `task.list`, `report.summary` and every card agree.
-    pub fn tracked_at(&self, now: Timestamp) -> i64 {
+    pub(crate) fn tracked_at(&self, now: Timestamp) -> i64 {
         let running = self
             .active_since
             .as_deref()
@@ -521,7 +521,7 @@ impl Task {
 
 /// Request envelope (DESIGN.md §4). `params` and `id` are optional on stdio.
 #[derive(Debug, Deserialize)]
-pub struct ApiRequest {
+pub(crate) struct ApiRequest {
     /// The client's API version string. Checked against [`crate::API_VERSION`];
     /// a major it does not serve is refused with `unsupported_version` rather
     /// than answered on a best guess.

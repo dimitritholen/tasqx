@@ -33,7 +33,7 @@ const READ_ONLY_BUSY_TIMEOUT_MS: u64 = 30;
 /// New columns are **appended**, never inserted: the order here is the positional
 /// contract `map_task_row` reads by index, so appending leaves every existing
 /// index untouched.
-pub const TASK_COLS: &str = "id, short_id, title, status, priority, project, due, \
+pub(crate) const TASK_COLS: &str = "id, short_id, title, status, priority, project, due, \
     scheduled, wait, estimate, recurrence, urgency, active_since, tracked_seconds, \
     rev, created, modified, completed, remind, budget_tokens, delivered_annotation_id, \
     tracked_adjustment_seconds";
@@ -1183,7 +1183,7 @@ pub fn alloc_short_id(tx: &Transaction) -> Result<i64, ApiError> {
 
 /// D241: allocate the next note `short_id` from its own counter, never the
 /// tasks' — the same never-recycle rule as [`alloc_short_id`].
-pub fn alloc_note_short_id(tx: &Transaction) -> Result<i64, ApiError> {
+pub(crate) fn alloc_note_short_id(tx: &Transaction) -> Result<i64, ApiError> {
     alloc_counter(tx, "next_note_short_id", |cur| {
         format!("the note short_id space is exhausted at {cur}")
     })
@@ -1191,7 +1191,7 @@ pub fn alloc_note_short_id(tx: &Transaction) -> Result<i64, ApiError> {
 
 /// D241: raise the note counter to at least `n`, as `store.import` brings
 /// notes in with their own numbers. Never lowers it.
-pub fn bump_note_short_id_floor(tx: &Transaction, n: i64) -> Result<(), ApiError> {
+pub(crate) fn bump_note_short_id_floor(tx: &Transaction, n: i64) -> Result<(), ApiError> {
     tx.execute(
         "UPDATE meta SET value = ?1 WHERE key = 'next_note_short_id' AND value < ?1",
         params![n],
@@ -1202,7 +1202,7 @@ pub fn bump_note_short_id_floor(tx: &Transaction, n: i64) -> Result<(), ApiError
 /// Ensure the monotonic `short_id` counter is at least `n` (used by
 /// `store.import`, which carries its own short_ids in and must never later
 /// re-mint one). Never lowers the counter.
-pub fn bump_short_id_floor(tx: &Transaction, n: i64) -> Result<(), ApiError> {
+pub(crate) fn bump_short_id_floor(tx: &Transaction, n: i64) -> Result<(), ApiError> {
     tx.execute(
         "UPDATE meta SET value = ?1 WHERE key = 'next_short_id' AND value < ?1",
         params![n],
@@ -1215,7 +1215,7 @@ pub fn bump_short_id_floor(tx: &Transaction, n: i64) -> Result<(), ApiError> {
 /// Only an absent row is absence. A damaged schema, I/O failure, or unexpected
 /// value is a store error and must stop the caller rather than silently steering
 /// a write as though the setting had never existed.
-pub fn get_config(conn: &Connection, key: &str) -> Result<Option<String>, ApiError> {
+pub(crate) fn get_config(conn: &Connection, key: &str) -> Result<Option<String>, ApiError> {
     Ok(conn
         .query_row(
             "SELECT value FROM config WHERE key = ?1",
@@ -1226,7 +1226,7 @@ pub fn get_config(conn: &Connection, key: &str) -> Result<Option<String>, ApiErr
 }
 
 /// Upsert a string setting inside `tx`.
-pub fn set_config(tx: &Transaction, key: &str, value: &str) -> Result<(), ApiError> {
+pub(crate) fn set_config(tx: &Transaction, key: &str, value: &str) -> Result<(), ApiError> {
     tx.execute(
         "INSERT INTO config (key, value) VALUES (?1, ?2) \
          ON CONFLICT(key) DO UPDATE SET value = ?2",
@@ -1290,7 +1290,7 @@ thread_local! {
 
 /// Run `f` with every event it writes on this thread attributed to `actor`
 /// (`None` is `user`), restoring the previous actor afterwards.
-pub fn as_actor<T>(actor: Option<String>, f: impl FnOnce() -> T) -> T {
+pub(crate) fn as_actor<T>(actor: Option<String>, f: impl FnOnce() -> T) -> T {
     let prev = ACTOR.with_borrow_mut(|a| std::mem::replace(a, actor));
     // Restored on unwind too: the daemon catches a panicking dispatch and
     // keeps the thread.
@@ -1362,7 +1362,7 @@ pub fn event_id_floor(ts: Timestamp) -> String {
 
 /// Map a `SELECT {TASK_COLS}` row into a `Task`, at the caller's clock.
 ///
-/// A SINGLE-row read may use the [`map_task_row`] wrapper; a bulk reader must
+/// A SINGLE-row read may use the `map_task_row` wrapper; a bulk reader must
 /// pass one `now` for the whole statement, or two rows straddling a
 /// wait/schedule boundary within one `task.list` are classified against
 /// different clocks — the exact skew filter.rs forbids for `tomorrow`
@@ -1459,7 +1459,7 @@ pub fn map_task_row_at(row: &Row, now: Timestamp) -> rusqlite::Result<Task> {
 
 /// [`map_task_row_at`] at the current clock — for SINGLE-row reads only,
 /// where "one now per statement" is one call by construction.
-pub fn map_task_row(row: &Row) -> rusqlite::Result<Task> {
+pub(crate) fn map_task_row(row: &Row) -> rusqlite::Result<Task> {
     map_task_row_at(row, crate::clock::now())
 }
 
@@ -1509,7 +1509,7 @@ pub fn reminded_keys(conn: &Connection) -> Result<HashSet<(String, String)>, Api
 }
 
 /// Load all tag names attached to a task, sorted for stable output.
-pub fn task_tags(conn: &Connection, task_id: &str) -> Result<Vec<String>, ApiError> {
+pub(crate) fn task_tags(conn: &Connection, task_id: &str) -> Result<Vec<String>, ApiError> {
     let mut stmt = conn.prepare(
         "SELECT t.name FROM tags t \
          JOIN task_tags tt ON tt.tag_id = t.id \
@@ -1527,7 +1527,7 @@ pub fn task_tags(conn: &Connection, task_id: &str) -> Result<Vec<String>, ApiErr
 /// `Perf` and `perf` are one tag. Whitespace is refused rather than rewritten:
 /// a tag is one word on the command line and in the filter DSL, and guessing
 /// between `has-space` and `has_space` for the caller would be a silent rename.
-pub fn normalize_tag(name: &str) -> Result<String, ApiError> {
+pub(crate) fn normalize_tag(name: &str) -> Result<String, ApiError> {
     if name.chars().any(char::is_whitespace) {
         return Err(ApiError::bad_request(format!(
             "tag {name:?} contains whitespace — a tag is one word; write it as {:?}",
@@ -1537,7 +1537,7 @@ pub fn normalize_tag(name: &str) -> Result<String, ApiError> {
     Ok(name.to_lowercase())
 }
 
-/// [`normalize_tag`] over a list, duplicates collapsed in the order given, so
+/// `normalize_tag` over a list, duplicates collapsed in the order given, so
 /// `["Perf", "perf"]` is one tag in the stored set and in the event payload.
 pub fn normalize_tags(names: Vec<String>) -> Result<Vec<String>, ApiError> {
     let mut out: Vec<String> = Vec::with_capacity(names.len());
@@ -1666,7 +1666,11 @@ fn stale_tags(conn: &Connection) -> Result<Vec<(String, String, String)>, ApiErr
 ///
 /// The name is run through [`normalize_tag`] first (D172), so every door that
 /// attaches a tag stores the same spelling whether or not it normalised first.
-pub fn ensure_tag_link(tx: &Transaction, task_id: &str, tag_name: &str) -> Result<(), ApiError> {
+pub(crate) fn ensure_tag_link(
+    tx: &Transaction,
+    task_id: &str,
+    tag_name: &str,
+) -> Result<(), ApiError> {
     let tag_name = &normalize_tag(tag_name)?;
     let existing: Option<String> = tx
         .query_row(

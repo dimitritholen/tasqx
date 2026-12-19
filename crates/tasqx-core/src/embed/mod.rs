@@ -21,11 +21,11 @@
 //! Every sum here — the rows into a mean, a norm, a dot product — runs as
 //! plain f32 additions in index order, with no parallel or SIMD reduction to
 //! regroup them, so a text embeds to the same bits and two vectors score the
-//! same similarity on every run of the same build. [`round_similarity`] does
+//! same similarity on every run of the same build. `round_similarity` does
 //! not provide that and is not needed for it; it only keeps the noise of the
 //! last digits out of what a caller compares and shows.
 //!
-//! [`MODEL_ID`] names everything a stored vector depends on: the table, its
+//! `MODEL_ID` names everything a stored vector depends on: the table, its
 //! revision, the quantisation, and the tokenizer's and chunker's versions.
 //! Change any of them and the id changes with it, so no vector made the old
 //! way is compared with one made the new way.
@@ -36,25 +36,32 @@ mod tables;
 mod tokenizer;
 
 /// Dimensions of every vector.
-pub const DIMS: usize = 256;
+pub(crate) const DIMS: usize = 256;
 
 /// Bytes in a stored vector: [`DIMS`] int8 values, then their f32 scale,
 /// little-endian.
-pub const BLOB_LEN: usize = DIMS + 4;
+pub(crate) const BLOB_LEN: usize = DIMS + 4;
 
+/// The three parts [`MODEL_ID`] is spelled from. Only the test that pins
+/// `MODEL_ID` to them reads them (#47), hence `cfg(test)`: bump one here and
+/// that test fails until `MODEL_ID` follows.
+///
 /// The upstream revision the committed table was built from. It must match
 /// `REVISION` in `scripts/embedding-model.py`, which a test checks.
-pub const REVISION: &str = "bf8b056651a2c21b8d2565580b8569da283cab23";
+#[cfg(test)]
+const REVISION: &str = "bf8b056651a2c21b8d2565580b8569da283cab23";
 
 /// Bump when the tokenizer (`tokenizer.rs`) would give any text different ids.
-pub const TOKENIZER_VERSION: u32 = 2;
+#[cfg(test)]
+const TOKENIZER_VERSION: u32 = 2;
 
 /// Bump when [`chunk`] would cut any text differently.
-pub const CHUNKER_VERSION: u32 = chunk::VERSION;
+#[cfg(test)]
+const CHUNKER_VERSION: u32 = chunk::VERSION;
 
 /// What every stored vector records as its model. Two vectors are
 /// comparable only when their ids are equal.
-pub const MODEL_ID: &str =
+pub(crate) const MODEL_ID: &str =
     "potion-base-8M@bf8b056651a2c21b8d2565580b8569da283cab23/int8/tok2/chunk4";
 
 /// The unit vector of `text`: the mean of its tokens' rows, L2-normalised.
@@ -106,7 +113,7 @@ fn pool(model: &model::Model, ids: impl Iterator<Item = u32>) -> Option<[f32; DI
 /// tokens, a short query's can be half of them, and a mean led by `.` and
 /// `,` is a direction every note shares (#838). `None` when nothing but
 /// punctuation, or nothing the model knows, is left.
-pub fn embed_query(text: &str) -> Option<[f32; DIMS]> {
+pub(crate) fn embed_query(text: &str) -> Option<[f32; DIMS]> {
     let model = model::model();
     let normal = tokenizer::normalize(text);
     let mut ids = Vec::new();
@@ -125,7 +132,7 @@ pub fn embed_query(text: &str) -> Option<[f32; DIMS]> {
 /// `limiting` — is one vocabulary token, not `##` pieces and not `[UNK]`
 /// (#838). A word the model only spells out in pieces, or does not have,
 /// embeds to a direction that says little.
-pub fn is_known_word(word: &str) -> bool {
+pub(crate) fn is_known_word(word: &str) -> bool {
     let model = model::model();
     let normal = tokenizer::normalize(word);
     let mut ids = Vec::new();
@@ -166,7 +173,7 @@ pub fn cosine(a: &[f32; DIMS], b: &[f32; DIMS]) -> f32 {
 /// A unit vector as it is stored: each value rounded to an int8 step of
 /// `max(abs(v)) / 127`, then that scale as f32. [`dequantize`] reverses it
 /// to within half a step per dimension.
-pub fn quantize(v: &[f32; DIMS]) -> [u8; BLOB_LEN] {
+pub(crate) fn quantize(v: &[f32; DIMS]) -> [u8; BLOB_LEN] {
     let max = v.iter().fold(0.0f32, |m, x| m.max(x.abs()));
     let scale = max / 127.0;
     let mut out = [0u8; BLOB_LEN];
@@ -182,7 +189,7 @@ pub fn quantize(v: &[f32; DIMS]) -> [u8; BLOB_LEN] {
 
 /// A stored vector back as f32. Not renormalised: the values are what the
 /// int8 steps say.
-pub fn dequantize(blob: &[u8; BLOB_LEN]) -> [f32; DIMS] {
+pub(crate) fn dequantize(blob: &[u8; BLOB_LEN]) -> [f32; DIMS] {
     let scale = blob_scale(blob);
     let mut out = [0.0f32; DIMS];
     for (o, &q) in out.iter_mut().zip(&blob[..DIMS]) {
@@ -204,7 +211,7 @@ const QUERY_STEPS: f32 = 32767.0;
 /// vector's int8 values is integer arithmetic, so it is exact: the sum has
 /// one value whatever order it is taken in, the compiler may vectorise it,
 /// and every CPU gives the same bits.
-pub struct QueryVector {
+pub(crate) struct QueryVector {
     q: [i16; DIMS],
     scale: f64,
 }
@@ -212,7 +219,7 @@ pub struct QueryVector {
 impl QueryVector {
     /// `v` in fixed point. An all-zero vector gives a query every stored
     /// vector scores 0 against.
-    pub fn new(v: &[f32; DIMS]) -> QueryVector {
+    pub(crate) fn new(v: &[f32; DIMS]) -> QueryVector {
         let max = v.iter().fold(0.0f32, |m, x| m.max(x.abs()));
         let mut q = [0i16; DIMS];
         if max == 0.0 || !max.is_finite() {
@@ -231,14 +238,14 @@ impl QueryVector {
 
 /// A stored vector's int8 values and their norm, read once from its blob.
 /// The blob's own scale cancels out of a cosine and is not needed.
-pub struct StoredVector {
+pub(crate) struct StoredVector {
     q: [i8; DIMS],
     norm: f64,
 }
 
 impl StoredVector {
     /// `None` unless `blob` is exactly [`BLOB_LEN`] bytes.
-    pub fn from_blob(blob: &[u8]) -> Option<StoredVector> {
+    pub(crate) fn from_blob(blob: &[u8]) -> Option<StoredVector> {
         if blob.len() != BLOB_LEN {
             return None;
         }
@@ -257,7 +264,7 @@ impl StoredVector {
     /// The cosine of this vector and `query`. The dot product is exact in
     /// i32 (at most 256 * 32767 * 127, under 2^31); the one division is in
     /// f64 and correctly rounded, so the result is the same on every CPU.
-    pub fn similarity(&self, query: &QueryVector) -> f32 {
+    pub(crate) fn similarity(&self, query: &QueryVector) -> f32 {
         if self.norm == 0.0 || query.scale == 0.0 {
             return 0.0;
         }
@@ -275,7 +282,7 @@ impl StoredVector {
 /// never `-0.0`. Determinism does not rest on this (see the module docs);
 /// what it removes is display noise, and any last-digit difference a
 /// different CPU's float arithmetic could still introduce (D196).
-pub fn round_similarity(s: f32) -> f64 {
+pub(crate) fn round_similarity(s: f32) -> f64 {
     // `+ 0.0` turns a rounded `-0.0` into `0.0` and leaves everything else.
     (f64::from(s) * 1000.0).round() / 1000.0 + 0.0
 }

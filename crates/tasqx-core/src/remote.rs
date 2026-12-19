@@ -70,7 +70,7 @@ pub const TRANSFER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 pub const STATE_DIR_ENV: &str = "TASQX_REMOTE_STATE_DIR";
 
 /// The prefix of every connector executable's file name.
-pub const BINARY_PREFIX: &str = "tasqx-remote-";
+pub(crate) const BINARY_PREFIX: &str = "tasqx-remote-";
 
 /// Configuration values, by field key.
 pub type Values = BTreeMap<String, String>;
@@ -153,7 +153,7 @@ pub struct Description {
 
 /// The reply to `configure`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConfigureReply {
+pub(crate) struct ConfigureReply {
     /// Always [`PROTOCOL`].
     pub protocol: u32,
     /// Whether the values were accepted and saved.
@@ -174,7 +174,7 @@ pub struct Snapshot {
 
 /// The reply to `pull`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PullReply {
+pub(crate) struct PullReply {
     /// Always [`PROTOCOL`].
     pub protocol: u32,
     /// None when the remote is empty.
@@ -183,7 +183,7 @@ pub struct PullReply {
 
 /// The reply to `push`: exactly one of the two fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PushReply {
+pub(crate) struct PushReply {
     /// Always [`PROTOCOL`].
     pub protocol: u32,
     /// The remote's new version, on success.

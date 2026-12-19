@@ -38,7 +38,7 @@ pub const PROTOCOL_VERSION: &str = "2025-06-18";
 const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// Server identity reported in `initialize` → `serverInfo.name`.
-pub const SERVER_NAME: &str = "tasqx";
+pub(crate) const SERVER_NAME: &str = "tasqx";
 
 /// The capability scope an operator selects for one local stdio server process.
 /// This is process configuration, not authentication: `Read` rejects write

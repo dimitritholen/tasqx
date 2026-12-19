@@ -77,7 +77,7 @@ fn roots_from(home: Option<&Path>, exporter_path: Option<&str>) -> Vec<PathBuf> 
 /// (internal, naming the path), but every *line-level* problem — malformed
 /// JSON, no `attributes`, no usage, no timestamp — skips just that line. A file
 /// with nothing usable returns `Ok(vec![])`.
-pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
+pub(crate) fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
     let content = otel::read_lossy(path, "Copilot otel")?;
 
     // Copilot re-emits one model response under several record shapes (a chat

@@ -9,7 +9,7 @@ impl Engine {
     /// of [`SUMMARY_GROUP_BY`], default the first), `filter`, `metrics` (a
     /// subset of [`SUMMARY_METRICS`], default `count`), `all`.
     ///
-    /// Cancelled tasks are excluded — D24's [`Status::counts_in_reports`]
+    /// Cancelled tasks are excluded — D24's `Status::counts_in_reports`
     /// partition, which is why `done` still counts and `cancelled` does not —
     /// unless `all` is set OR the `filter` names a status itself, in which case
     /// the caller's explicit ask wins over the default. An unknown metric is refused
@@ -213,7 +213,7 @@ impl Engine {
 
     /// `report.outcomes` — D137. What the work did, as opposed to what it cost.
     /// Params: `group_by` (one of [`SUMMARY_GROUP_BY`], default the first),
-    /// `filter`, `metrics` (a subset of [`OUTCOME_METRICS`], default all of
+    /// `filter`, `metrics` (a subset of `OUTCOME_METRICS`, default all of
     /// them), `since`/`until`.
     ///
     /// Writes nothing and adds no table: every figure is derived from rows the

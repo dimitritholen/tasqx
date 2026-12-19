@@ -21,7 +21,7 @@ mod similar;
 
 /// D138's check-state vocabulary, re-exported beside the other closed
 /// vocabularies this module publishes ([`SUMMARY_GROUP_BY`],
-/// [`OUTCOME_METRICS`], [`MEMORY_SCOPES`]) so the MCP schema renders its `enum`
+/// `OUTCOME_METRICS`, [`MEMORY_SCOPES`]) so the MCP schema renders its `enum`
 /// from the list the engine validates against.
 pub use relationships::CHECK_STATES;
 
@@ -73,7 +73,7 @@ use crate::types::{effective_status, Entity, Priority, Status, Task};
 use crate::urgency;
 
 /// The config key holding the default project name (inherited by `task.add`).
-pub const DEFAULT_PROJECT_KEY: &str = "default_project";
+pub(crate) const DEFAULT_PROJECT_KEY: &str = "default_project";
 
 /// The axes `report.summary` can group by. **First entry is the default** when
 /// the caller omits `group_by`.
@@ -126,7 +126,7 @@ pub const SUMMARY_METRICS: [&str; 9] = [
 /// completions carrying no annotation, not "bad completions". D137 refuses a
 /// composite score for the same reason these stay five names — the blend
 /// destroys the split that makes a figure actionable.
-pub const OUTCOME_METRICS: [&str; 9] = [
+pub(crate) const OUTCOME_METRICS: [&str; 9] = [
     "rework",
     "calibration",
     "cost",
@@ -158,7 +158,7 @@ pub const OUTCOME_METRICS: [&str; 9] = [
 /// transport's D136 brief-fitting uses it as the ceiling it bisects down from.
 /// A transport bisecting from a hardcoded 10 while the engine served 20 would
 /// silently cap every brief at half the hits.
-pub const MEMORY_SEARCH_LIMIT: u64 = 10;
+pub(crate) const MEMORY_SEARCH_LIMIT: u64 = 10;
 
 /// How many #101 standing docs one scope holds before `memory.add` says so.
 ///
@@ -190,7 +190,7 @@ pub const STANDING_TITLE_MAX: usize = 120;
 /// of them. Five keeps D147's reservation intact — `ceil(5 / 2)` is three doc
 /// slots, so a ruling still cannot be buried under a sibling task's notes — and
 /// an explicit `memory_limit` is answered exactly as asked, at any size.
-pub const BRIEF_MEMORY_LIMIT: u64 = 5;
+pub(crate) const BRIEF_MEMORY_LIMIT: u64 = 5;
 
 /// The keys `task.list` can sort by. A `-` prefix on any of them sorts
 /// descending; the default when `sort` is omitted is `-urgency`.
@@ -1064,7 +1064,7 @@ pub const IMPORT_ANNOTATION_KEYS: &[&str] = &["id", "body", "created"];
 
 /// Every key an exported check object can carry (D138). D34, like the
 /// annotation list above.
-pub const IMPORT_CHECK_KEYS: &[&str] = &[
+pub(crate) const IMPORT_CHECK_KEYS: &[&str] = &[
     "id", "body", "state", "evidence", "position", "created", "modified",
 ];
 
@@ -1098,7 +1098,7 @@ pub const IMPORT_TOKEN_KEYS: &[&str] = &[
 // which imports as an ordinary (non-standing) doc.
 // #788/D180: so do the three origin columns, so a backup restores a doc
 // knowing which file it came from.
-pub const IMPORT_DOC_KEYS: &[&str] = &[
+pub(crate) const IMPORT_DOC_KEYS: &[&str] = &[
     "id",
     "source",
     "title",
@@ -1118,12 +1118,13 @@ pub const IMPORT_DOC_KEYS: &[&str] = &[
 /// already does; `created_by` is absent from both for the reason `LINK_COLS`
 /// names. `id` and `created_at` are optional so a hand-written link still
 /// imports — the two ends and the relation are the edge's identity.
-pub const IMPORT_LINK_KEYS: &[&str] = &["id", "from", "to", "relation", "metadata", "created_at"];
+pub(crate) const IMPORT_LINK_KEYS: &[&str] =
+    &["id", "from", "to", "relation", "metadata", "created_at"];
 
 /// Every key an exported event object can carry (#176). `id`, `payload`,
 /// `ts` and `actor` are optional so a hand-written or trimmed event still
 /// imports — only `entity`, `entity_id` and `op` are the row's identity.
-pub const IMPORT_EVENT_KEYS: &[&str] =
+pub(crate) const IMPORT_EVENT_KEYS: &[&str] =
     &["id", "entity", "entity_id", "op", "payload", "ts", "actor"];
 
 /// Every key an exported project object can carry. D34's gate, D37's record.
@@ -1131,7 +1132,8 @@ pub const IMPORT_EVENT_KEYS: &[&str] =
 /// Deliberately NOT `default`: `project.list` marks the default row with one,
 /// but the document states its default once, at the top level, where a second
 /// spelling cannot disagree with the first.
-pub const IMPORT_PROJECT_KEYS: &[&str] = &["id", "name", "description", "archived", "created"];
+pub(crate) const IMPORT_PROJECT_KEYS: &[&str] =
+    &["id", "name", "description", "archived", "created"];
 
 /// Write a project row, keyed by NAME, and answer the row's id and, on a
 /// dropped description, the text that lost. D37, D190.
@@ -1350,7 +1352,7 @@ fn column_json(tx: &rusqlite::Transaction, id: &str, col: &str) -> Result<Value,
 /// added here for a reader's benefit cannot disturb the D12 round trip.
 ///
 /// `tracked` includes the interval still running, up to `now` (D166) — read
-/// through [`Task::tracked_at`], the one place that sum is made, which
+/// through `Task::tracked_at`, the one place that sum is made, which
 /// `report.summary`'s `tracked_total` reads too, so the two cannot disagree
 /// about the same task. It used to be the stored total alone, and every
 /// surface printed `PT0S` for as long as a clock ran. `active_since` still

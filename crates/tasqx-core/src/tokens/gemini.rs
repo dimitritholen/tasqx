@@ -74,7 +74,7 @@ fn roots_from(data_dir: Option<&Path>, home: Option<&Path>) -> Vec<PathBuf> {
 /// outfile. Opening the file is the only hard error (it names the path);
 /// unparseable documents and records without a usable timestamp are skipped so
 /// one corrupt record never sinks the whole file.
-pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
+pub(crate) fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
     let content = otel::read_lossy(path, "Gemini telemetry")?;
 
     let mut samples = Vec::new();

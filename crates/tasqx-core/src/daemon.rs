@@ -2414,7 +2414,7 @@ impl Conn {
 
     /// [`Conn::request`] with the envelope's `actor` set, so the events the
     /// call writes name who made it (#638: the board sends `board`).
-    pub fn request_as(
+    pub(crate) fn request_as(
         &mut self,
         actor: Option<&str>,
         method: &str,

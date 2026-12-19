@@ -24,7 +24,7 @@ use crate::error::ApiError;
 // "no value", and treating it as a mistake would refuse requests that work today.
 
 /// Human name for the JSON type of `v`, for use in an error message.
-pub fn type_of(v: &Value) -> &'static str {
+pub(crate) fn type_of(v: &Value) -> &'static str {
     match v {
         Value::Null => "null",
         Value::Bool(_) => "a boolean",
@@ -53,7 +53,7 @@ fn present<'a>(p: &'a Value, key: &str) -> Option<&'a Value> {
 /// Refuse a params object missing any of `keys` — absent, null or `""` —
 /// naming EVERY missing one in a single error rather than the first (D167).
 /// Presence only: each field's own reader still checks its type and value.
-pub fn require_all(p: &Value, keys: &[&str]) -> Result<(), ApiError> {
+pub(crate) fn require_all(p: &Value, keys: &[&str]) -> Result<(), ApiError> {
     let missing: Vec<&str> = keys
         .iter()
         .copied()
@@ -72,7 +72,7 @@ pub fn require_all(p: &Value, keys: &[&str]) -> Result<(), ApiError> {
 }
 
 /// Extract a required string field from a params object.
-pub fn req_str(p: &Value, key: &str) -> Result<String, ApiError> {
+pub(crate) fn req_str(p: &Value, key: &str) -> Result<String, ApiError> {
     req_str_value(key, present(p, key))
 }
 
@@ -93,7 +93,7 @@ pub fn req_str(p: &Value, key: &str) -> Result<String, ApiError> {
 /// rows — and then D12's byte-identical round trip fails on exactly the legacy
 /// data D28 promises will survive. Strictness is for values arriving; bytes
 /// already on disk are read back as they are.
-pub fn req_str_value(key: &str, v: Option<&Value>) -> Result<String, ApiError> {
+pub(crate) fn req_str_value(key: &str, v: Option<&Value>) -> Result<String, ApiError> {
     // An empty string is "missing" rather than a type error: it is the shape
     // `use "$UNSET"` produces, and D23 already fixed that wording in place.
     // Stated HERE rather than inherited from `opt_str`, which since D35 hands
@@ -133,7 +133,7 @@ pub fn req_str_value(key: &str, v: Option<&Value>) -> Result<String, ApiError> {
 /// archive — the one-way door D21 and D23 both exist to remove, rebuilt by the
 /// very check meant to prevent it. Deliberately a separate function so the
 /// exception is named and reasoned rather than an argument someone flips.
-pub fn req_str_lookup(p: &Value, key: &str) -> Result<String, ApiError> {
+pub(crate) fn req_str_lookup(p: &Value, key: &str) -> Result<String, ApiError> {
     match opt_str(p, key)? {
         Some(s) if !s.is_empty() => Ok(s),
         _ => Err(ApiError::bad_request(format!(
@@ -165,13 +165,13 @@ fn opt_as<'a, T>(
 /// decides: a closed vocabulary refuses it (D34), a parser refuses it (D13's
 /// "`--due \"\"` is a bad date"), and the one param for which empty is a real
 /// value — `filter`, where D27 ruled no filter means no filtering — keeps it.
-pub fn opt_str(p: &Value, key: &str) -> Result<Option<String>, ApiError> {
+pub(crate) fn opt_str(p: &Value, key: &str) -> Result<Option<String>, ApiError> {
     opt_as(p, key, "a string", |v| v.as_str().map(str::to_string))
 }
 
 /// The refusal every caller that has no meaning for an empty string raises:
 /// names the param and the way out, and never pretends the value was absent.
-pub fn empty_string(key: &str) -> ApiError {
+pub(crate) fn empty_string(key: &str) -> ApiError {
     ApiError::bad_request(format!(
         "`{key}` was given as an empty string — send a value or omit `{key}`"
     ))
@@ -179,7 +179,7 @@ pub fn empty_string(key: &str) -> ApiError {
 
 /// [`opt_str`] for a param whose empty spelling means nothing: `""` is refused
 /// rather than silently reinterpreted as absent (D35).
-pub fn opt_str_nonempty(p: &Value, key: &str) -> Result<Option<String>, ApiError> {
+pub(crate) fn opt_str_nonempty(p: &Value, key: &str) -> Result<Option<String>, ApiError> {
     match opt_str(p, key)? {
         Some(s) if s.is_empty() => Err(empty_string(key)),
         other => Ok(other),
@@ -187,19 +187,19 @@ pub fn opt_str_nonempty(p: &Value, key: &str) -> Result<Option<String>, ApiError
 }
 
 /// Extract an optional integer field.
-pub fn opt_i64(p: &Value, key: &str) -> Result<Option<i64>, ApiError> {
+pub(crate) fn opt_i64(p: &Value, key: &str) -> Result<Option<i64>, ApiError> {
     opt_as(p, key, "an integer", Value::as_i64)
 }
 
 /// Extract a required integer field.
-pub fn req_i64(p: &Value, key: &str) -> Result<i64, ApiError> {
+pub(crate) fn req_i64(p: &Value, key: &str) -> Result<i64, ApiError> {
     opt_i64(p, key)?.ok_or_else(|| ApiError::bad_request(format!("missing required field: {key}")))
 }
 
 /// Extract an optional non-negative integer field. A negative or fractional
 /// number is refused here rather than dropped: `limit: -1` used to mean "no
 /// limit", i.e. the opposite of what it says.
-pub fn opt_u64(p: &Value, key: &str) -> Result<Option<u64>, ApiError> {
+pub(crate) fn opt_u64(p: &Value, key: &str) -> Result<Option<u64>, ApiError> {
     match present(p, key) {
         None => Ok(None),
         Some(v) => v.as_u64().map(Some).ok_or_else(|| match v.as_i64() {
@@ -214,23 +214,23 @@ pub fn opt_u64(p: &Value, key: &str) -> Result<Option<u64>, ApiError> {
 }
 
 /// Extract an optional boolean field. `"true"` is a string, not a truth.
-pub fn opt_bool(p: &Value, key: &str) -> Result<Option<bool>, ApiError> {
+pub(crate) fn opt_bool(p: &Value, key: &str) -> Result<Option<bool>, ApiError> {
     opt_as(p, key, "a boolean", Value::as_bool)
 }
 
 /// Extract an optional array field, borrowed so the caller can inspect entries.
-pub fn opt_array<'a>(p: &'a Value, key: &str) -> Result<Option<&'a Vec<Value>>, ApiError> {
+pub(crate) fn opt_array<'a>(p: &'a Value, key: &str) -> Result<Option<&'a Vec<Value>>, ApiError> {
     opt_as(p, key, "an array", Value::as_array)
 }
 
 /// Extract a required array field.
-pub fn req_array<'a>(p: &'a Value, key: &str) -> Result<&'a Vec<Value>, ApiError> {
+pub(crate) fn req_array<'a>(p: &'a Value, key: &str) -> Result<&'a Vec<Value>, ApiError> {
     opt_array(p, key)?
         .ok_or_else(|| ApiError::bad_request(format!("missing required field: {key} (an array)")))
 }
 
 /// Extract a required object field.
-pub fn req_object<'a>(
+pub(crate) fn req_object<'a>(
     p: &'a Value,
     key: &str,
 ) -> Result<&'a serde_json::Map<String, Value>, ApiError> {
@@ -247,7 +247,7 @@ pub fn req_object<'a>(
 /// All three of its old silent drops are now refusals, and both callers get the
 /// same strictness: `tag.add` used to reject a non-array while `task.add` took
 /// one and stored no tags at all, so the same mistake had two answers.
-pub fn opt_str_array(p: &Value, key: &str) -> Result<Vec<String>, ApiError> {
+pub(crate) fn opt_str_array(p: &Value, key: &str) -> Result<Vec<String>, ApiError> {
     let Some(arr) = opt_array(p, key)? else {
         return Ok(Vec::new());
     };
