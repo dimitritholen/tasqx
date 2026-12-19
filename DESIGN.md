@@ -16192,3 +16192,45 @@ To re-measure, hold `BEGIN IMMEDIATE` on a scratch store from a second connectio
 `a_skipped_brief_record_is_written_by_the_next_one_that_gets_through`,
 `a_queued_brief_record_for_a_task_since_deleted_writes_nothing` and
 `a_read_only_store_counts_the_brief_it_could_not_record`.
+
+### D272 — `task.list` orders its candidates from a lean scan and reads only the returned rows whole (task #13; extends D268)
+
+**Decision.**
+When every sort key is `urgency`, `short_id`, `priority` or `due`, and the call neither projects
+`depends_on` nor projects or sorts by `tokens`, `task.list` reads its window in two passes.
+The scan reads, in place, only the columns the filter, D236's choosing rule and urgency need.
+Per row it decides the status, urgency, the live claim and the filter by the same functions the full
+read uses: `effective_status`, `score_at`, `lease_is_live`, `matches_with_claims`.
+A matching row leaves a sort skeleton: a `Task` holding only those four keys and the `short_id`
+tiebreak, so `compare_by` itself orders the candidates and `sort_window` keeps the window.
+The second pass reads the window's rows whole by `short_id`, with their tags, and they are returned
+exactly as the full read returns them.
+Every other call takes the full read, unchanged from D268.
+Both passes, and `store_empty`, run under one savepoint, so the second pass sees the store the first
+one ranked.
+A savepoint nests inside a caller's transaction and starts a deferred one otherwise.
+One behaviour moves, and only on a damaged store: a value of the wrong type in a column the scan
+does not read now fails the call only when its row is returned, where the full read failed on every
+candidate.
+**Why:** after D268, a warm `next` on a 5k-task store still built a full `Task`, with a dozen heap
+strings, for each of about 2,750 candidates in order to return one.
+That mapping, not SQLite, was most of the time.
+Reading in place and keeping 16 bytes of ranking per candidate takes the warm MCP `tasqx_next` from
+about 6.4 ms to about 2.5 ms on that store.
+`crates/tasqx-core/tests/list_lean.rs` compares the lean answer, byte for byte, with the full read
+forced by appending `estimate` to the sort.
+No fixture row has an estimate, so that key changes no order.
+The comparison covers 20 filters, 9 sorts and 7 windows, including actors, `limit: 0` and an offset
+past the end.
+Another test there makes a column the scan never reads unreadable on every row but the one `next`
+returns, and checks that `next` still answers while the full read fails.
+`tests/list_prefilter.rs` is unchanged and still passes.
+Since this entry, its widened filter also takes the lean path, so the comparison against the full
+read lives in `list_lean.rs`.
+The CLI cost of `next` and `list` is now mostly outside `task.list`.
+In a cold process `task.list` takes about 4 to 6 ms; the rest is the process floor, opening the
+store and rendering.
+To re-derive the split, time `tasqx --version`, a `core.capabilities` request through `tasqx api`
+and `tasqx next` against the same scratch store; task #13's annotations hold the numbers.
+**Where:** `crates/tasqx-core/src/engine/task.rs` (`LEAN_SORT_KEYS`, `lean_window`, `lean_match`,
+`lean_page`, `sort_skeleton`, `full_window`, `ReadScope`), `crates/tasqx-core/tests/list_lean.rs`.
