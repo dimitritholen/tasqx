@@ -439,11 +439,28 @@ pub(super) fn persist(
     touch: Option<Touch>,
     lost: &Cell<Option<Duration>>,
 ) -> Result<usize, NotPersisted> {
-    if !conn.is_autocommit() || conn.is_readonly("main").unwrap_or(true) || lost.get().is_some() {
-        return Err(NotPersisted::Skipped);
+    match without_waiting(conn, lost, |conn| write_guarded(conn, pending, touch)) {
+        Ok(Some(inserted)) => Ok(inserted),
+        Ok(None) => Err(NotPersisted::Skipped),
+        Err(e) => Err(NotPersisted::Failed(e)),
     }
-    let _no_wait = NoWait::new(conn, lost).map_err(NotPersisted::Failed)?;
-    write_guarded(conn, pending, touch).map_err(NotPersisted::Failed)
+}
+
+/// Run `write` with the connection's busy timeout at zero, so a write lock
+/// another connection holds refuses it at once instead of stalling the
+/// caller. `None` when it was not attempted: a read-only connection, inside
+/// a transaction someone else owns, or while `lost` holds a timeout not yet
+/// put back.
+fn without_waiting<T, E: From<rusqlite::Error>>(
+    conn: &Connection,
+    lost: &Cell<Option<Duration>>,
+    write: impl FnOnce(&Connection) -> Result<T, E>,
+) -> Result<Option<T>, E> {
+    if !conn.is_autocommit() || conn.is_readonly("main").unwrap_or(true) || lost.get().is_some() {
+        return Ok(None);
+    }
+    let _no_wait = NoWait::new(conn, lost)?;
+    write(conn).map(Some)
 }
 
 fn write_guarded(
@@ -699,6 +716,25 @@ fn absorb_into(entries: &mut Vec<Entry>, pending: &[Pending]) {
 }
 
 impl Engine {
+    /// A best-effort write that never waits for the write lock (task #18):
+    /// [`without_waiting`] on this connection, sharing the index's record of
+    /// a busy timeout [`NoWait`] could not put back, which it first tries to
+    /// put back itself.
+    pub(super) fn write_without_waiting<T, E: From<rusqlite::Error>>(
+        &self,
+        write: impl FnOnce(&Connection) -> Result<T, E>,
+    ) -> Result<Option<T>, E> {
+        let Ok(cache) = self.vectors.try_borrow() else {
+            return Ok(None);
+        };
+        if let Some(previous) = cache.lost_timeout.get() {
+            if self.conn.busy_timeout(previous).is_ok() {
+                cache.lost_timeout.set(None);
+            }
+        }
+        without_waiting(&self.conn, &cache.lost_timeout, write)
+    }
+
     /// Bring the copy (and, when it can, the stored index) up to date, and
     /// say which entries this call answers from. Never fails: on an error
     /// the call answers with none, and outside a caller's transaction the
