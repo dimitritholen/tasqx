@@ -111,6 +111,9 @@ Same command surface either way.
   Two `tasqx add` racing from two shells are safe.
 - `busy_timeout` (e.g. 3s) so a one-shot invocation waits briefly rather than erroring under
   contention.
+  Opening a store already at the current schema version writes nothing and takes no write lock, so
+  a read never waits on a writer; a write still locked out when the timeout runs out is a
+  retryable `conflict` (§12-D269).
 - The daemon is the *only socket-served writer* when running, but in-process writers — one-shot
   commands, and `mcp serve` beside it (§12-D73) — stay safe because SQLite's file locking is
   authoritative across processes — no custom lockfile.
@@ -296,7 +299,7 @@ It is JSON-RPC-shaped but deliberately minimal.
 |---|---|
 | `bad_request` | Malformed params / failed validation (`data` lists field errors); also permission denial (`data.reason="permission_denied"`). |
 | `not_found` | Referenced entity doesn't exist. |
-| `conflict` | Optimistic-concurrency / dependency-cycle / duplicate. |
+| `conflict` | Optimistic-concurrency / dependency-cycle / duplicate; also a store another writer held locked past the busy timeout (`data.retryable=true`, D269). |
 | `unsupported_version` | Client major version not served. |
 | `internal` | Bug; safe to retry-report. |
 
@@ -16117,3 +16120,42 @@ the store shape and the numbers.
 `crates/tasqx-core/src/engine/task.rs` (`unmatchable_stored_statuses`, `list_candidates`,
 `load_snapshot_base`, `tags_of`, `sort_window`, `SnapshotParts::without_tags`),
 `crates/tasqx-core/tests/list_prefilter.rs`.
+
+### D269 — Opening a store at the current schema version runs no write: `migrate` is gated on `PRAGMA user_version`, the drift repairs read before they write, and a lock timeout is a retryable `conflict` (task #12)
+
+**Decision.**
+`storage::open` reads `PRAGMA user_version`.
+Below `SCHEMA_VERSION` it runs `migrate` in full and then stamps the version; at or above it, it
+skips `migrate`.
+A store written before the stamp existed reads 0, so it migrates once and is stamped.
+A store stamped by a newer build is not migrated and keeps its stamp.
+Four repairs still run on every open, because a binary from before the stamp can still write to a
+stamped store: the D135 `search_body` backfill, the D172 tag fold, the D23 stale-default repair and
+the stale-model sweep.
+Each one first checks with a read, and takes the write lock only when it has something to change.
+`configure` reads `journal_mode` and sets WAL only when the file is not in WAL mode already.
+`SQLITE_BUSY`, including its extended codes, maps to `conflict` with `data: {"retryable": true}`.
+The message says another connection held the write lock past the busy timeout and that the call can
+be retried.
+`ApiError::is_retryable` reads that flag.
+The CLI keeps the typed error from opening the store, so a busy store at open is `conflict` (exit
+5) too.
+**Why:** `open` ran the whole migration on every call, and the migration's DDL, its `DELETE FROM
+config` and its `BEGIN IMMEDIATE` all need the write lock.
+So while any writer held a transaction, every one-shot read and every new MCP session waited out
+the three-second busy timeout and then failed as `internal`.
+That broke WAL's promise that readers never wait for a writer, and it told an agent nothing about
+whether to retry (D44, D46).
+`conflict` is the existing code for a well-formed call that the store's current state refused.
+A stale `_rev` is already a `conflict` an agent answers by trying again, so no sixth error code was
+added.
+**Guard:** a stamped store skips `migrate`, so a schema change that forgets to bump
+`SCHEMA_VERSION` would never reach an existing store.
+`a_schema_change_bumps_the_schema_version` pins a fingerprint of a fresh store's schema for each
+version, and the only way to pass it after a schema change is to append a new fingerprint and bump
+the version.
+A data-only step in `migrate` changes no fingerprint, so it has to bump the version by hand.
+**Where:** `crates/tasqx-core/src/storage.rs` (`prepare`, `repair_drift`, `SCHEMA_VERSION`, and the
+trace test `opening_an_up_to_date_store_runs_no_write_statement`), `crates/tasqx-core/src/error.rs`,
+`crates/tasqx-cli/src/backend.rs` (`open_engine`).
+The before-and-after timings are in task #12's annotations.
