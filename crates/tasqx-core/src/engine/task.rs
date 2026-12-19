@@ -509,6 +509,198 @@ fn sort_window<T>(
     rows.truncate(limit);
 }
 
+/// The sort keys the lean `task.list` scan orders by (D272): each reads a
+/// field the scan already holds as a number or reads anyway for urgency. Any
+/// other key, a `depends_on` projection or a token sort takes the full read.
+const LEAN_SORT_KEYS: [&str; 4] = ["urgency", "short_id", "priority", "due"];
+
+/// A row `task.list` returns: the snapshot, its token totals, its live claim.
+type ListRow = (
+    TaskSnapshot,
+    crate::tokens::TokenTotals,
+    Option<(String, String)>,
+);
+
+/// Column `i` as text read in place, `None` for SQL NULL. Any other type is
+/// the error `Row::get::<_, Option<String>>` gives.
+fn text_at<'r>(row: &'r rusqlite::Row<'_>, i: usize) -> rusqlite::Result<Option<&'r str>> {
+    let value = row.get_ref(i)?;
+    value.as_str_or_null().map_err(|_| {
+        let name = row.as_ref().column_name(i).unwrap_or_default().to_string();
+        rusqlite::Error::InvalidColumnType(i, name, value.data_type())
+    })
+}
+
+/// [`text_at`] for a NOT NULL column: NULL is the error `Row::get::<_, String>`
+/// gives.
+fn required_text_at<'r>(row: &'r rusqlite::Row<'_>, i: usize) -> rusqlite::Result<&'r str> {
+    text_at(row, i)?.ok_or_else(|| {
+        let name = row.as_ref().column_name(i).unwrap_or_default().to_string();
+        rusqlite::Error::InvalidColumnType(i, name, rusqlite::types::Type::Null)
+    })
+}
+
+/// A `Task` carrying only what the lean sort keys and the final tiebreak read
+/// (`urgency`, `short_id`, `priority`, `due`), so the scan orders candidates
+/// with `compare_by` itself. Every other field is empty and never read: the
+/// rows `task.list` returns are read whole afterwards.
+fn sort_skeleton(
+    short_id: i64,
+    priority: Option<Priority>,
+    due: Option<String>,
+    urgency: f64,
+) -> Task {
+    Task {
+        id: String::new(),
+        short_id,
+        title: String::new(),
+        status: Status::Pending,
+        status_raw: None,
+        priority,
+        project: None,
+        due,
+        scheduled: None,
+        wait: None,
+        estimate: None,
+        recurrence: None,
+        urgency,
+        active_since: None,
+        tracked_seconds: 0,
+        rev: 0,
+        created: String::new(),
+        modified: String::new(),
+        completed: None,
+        remind: None,
+        budget_tokens: None,
+        delivered_annotation_id: None,
+        tracked_adjustment_seconds: 0,
+    }
+}
+
+/// What the lean scan hands `task.list`'s page read: the returned short ids in
+/// order, how many rows matched, and the blocked set it classified them by.
+struct LeanWindow {
+    page: Vec<i64>,
+    total: usize,
+    blocked: HashSet<String>,
+}
+
+/// A `task.list` window: the returned rows, how many rows matched, and the
+/// id → short id map a `depends_on` projection names edges by (empty otherwise).
+type ListWindow = (Vec<ListRow>, usize, HashMap<String, i64>);
+
+/// What the full `task.list` read needs beyond its [`ListScope`].
+#[derive(Clone, Copy)]
+struct FullWindow {
+    want_deps: bool,
+    want_tokens: bool,
+    offset: usize,
+    limit: usize,
+}
+
+/// A read transaction for one `task.list` (D272): a savepoint, so it nests
+/// inside a caller's transaction and starts a deferred one otherwise, and is
+/// released when dropped, error paths included.
+struct ReadScope<'c>(&'c rusqlite::Connection);
+
+impl<'c> ReadScope<'c> {
+    fn open(conn: &'c rusqlite::Connection) -> Result<Self, ApiError> {
+        conn.execute_batch("SAVEPOINT task_list")?;
+        Ok(Self(conn))
+    }
+}
+
+impl Drop for ReadScope<'_> {
+    fn drop(&mut self) {
+        // A read-only savepoint has nothing to commit; a failed release
+        // leaves nothing the next statement depends on.
+        let _ = self.0.execute_batch("RELEASE task_list");
+    }
+}
+
+/// The facts `task.list` decides a row by, beside the filter itself.
+struct ListScope<'a> {
+    filter: &'a Filter,
+    /// The caller when the list chooses work (an `actor` and `@working`).
+    choosing_for: Option<&'a str>,
+    now: Timestamp,
+}
+
+/// One scanned row decided the way the full read decides it: the stored
+/// status through `effective_status` (an unreadable one reads as `pending`),
+/// urgency from `score_at`, the live claim from `lease_is_live`, then D236's
+/// choosing rule and the filter. A match yields its sort skeleton.
+fn lean_match(
+    row: &rusqlite::Row<'_>,
+    scope: &ListScope<'_>,
+    tags: &HashMap<String, Vec<String>>,
+    blocked: &HashSet<String>,
+    want_due: bool,
+) -> Result<Option<Task>, ApiError> {
+    let id = required_text_at(row, 0)?;
+    let short_id: i64 = row.get(1)?;
+    let stored = Status::parse(required_text_at(row, 2)?).unwrap_or(Status::Pending);
+    let priority = text_at(row, 3)?.and_then(Priority::parse);
+    let due = text_at(row, 5)?;
+    let status = effective_status(stored, text_at(row, 7)?, text_at(row, 6)?, scope.now);
+    let created = required_text_at(row, 8)?;
+    let claimed_by = text_at(row, 11)?
+        .zip(text_at(row, 12)?)
+        .filter(|(_, until)| lease_is_live(until, scope.now))
+        .map(|(by, _)| by);
+    if scope
+        .choosing_for
+        .is_some_and(|caller| claimed_by.is_some_and(|by| by != caller))
+    {
+        return Ok(None);
+    }
+    let ctx = MatchCtx {
+        status,
+        priority,
+        project: text_at(row, 4)?,
+        tags: tags.get(id).map_or(&[], Vec::as_slice),
+        due,
+        completed: text_at(row, 9)?,
+        blocked: blocked.contains(id),
+        title: required_text_at(row, 10)?,
+    };
+    if !scope
+        .filter
+        .matches_with_claims(&ctx, &ClaimCtx { claimed_by })
+    {
+        return Ok(None);
+    }
+    let urgency = urgency::score_at(priority, due, created, scope.now);
+    let due = if want_due {
+        due.map(str::to_string)
+    } else {
+        None
+    };
+    Ok(Some(sort_skeleton(short_id, priority, due, urgency)))
+}
+
+/// A snapshot's live claim as the owned `(holder, expiry)` pair a listed row
+/// carries (D236).
+fn live_claim_pair(snapshot: &TaskSnapshot) -> Option<(String, String)> {
+    snapshot
+        .live_claim()
+        .zip(snapshot.live_claim_expires())
+        .map(|(by, until)| (by.to_string(), until.to_string()))
+}
+
+/// ` {kw} {col} NOT IN (...)` for the statuses in `skip`, or nothing when it
+/// is empty. `NOT IN`, never `IN`: a stored status no variant spells is read
+/// as `pending` (storage.rs), so only a named status may be left out.
+fn not_skipped(skip: &[Status], kw: &str, col: &str) -> String {
+    match skip {
+        [] => String::new(),
+        _ => format!(
+            " {kw} {col} NOT IN ({})",
+            Status::sql_in_list(|s| skip.contains(&s))
+        ),
+    }
+}
+
 /// `(task_id, tag)` rows, already in `task_id, name` order, grouped per task.
 fn group_tags(
     rows: impl Iterator<Item = rusqlite::Result<(String, String)>>,
@@ -2838,77 +3030,89 @@ impl Engine {
         with_tags: bool,
         statements: &mut usize,
     ) -> Result<SnapshotBase, ApiError> {
-        // `NOT IN`, never `IN`: a stored status no variant spells is read as
-        // `pending` (storage.rs), so only a named status may be left out.
-        let skipped = Status::sql_in_list(|s| skip.contains(&s));
-        let not_skipped = |kw: &str, col: &str| match skip {
-            [] => String::new(),
-            _ => format!(" {kw} {col} NOT IN ({skipped})"),
-        };
         // `spawned_from` (D170) rides on this statement rather than adding one:
         // it is a column of the same row, read after `TASK_COLS` so every
         // positional index `map_task_row_at` reads is untouched.
-        let ncols = TASK_COLS.split(',').count();
         // D236's claim pair rides on it the same way.
         *statements += 1;
-        let tasks: Vec<SnapshotRow> = {
-            let mut stmt = self.conn.prepare(&format!(
-                "SELECT {TASK_COLS}, spawned_from, claimed_by, claim_expires FROM tasks{}",
-                not_skipped("WHERE", "status")
-            ))?;
-            let rows = stmt.query_map([], |r| {
-                let by: Option<String> = r.get(ncols + 1)?;
-                let until: Option<String> = r.get(ncols + 2)?;
-                Ok((map_task_row_at(r, now)?, r.get(ncols)?, by.zip(until)))
-            })?;
-            let mut out = Vec::new();
-            for row in rows {
-                out.push(row?);
-            }
-            out
-        };
+        let tasks = self.snapshot_rows(&not_skipped(skip, "WHERE", "status"), [], now)?;
 
         let tags = if with_tags {
             *statements += 1;
-            let mut stmt = self.conn.prepare(&format!(
-                "SELECT tt.task_id, t.name FROM task_tags tt \
-                 JOIN tags t ON t.id = tt.tag_id{} ORDER BY tt.task_id, t.name",
-                match skip {
-                    [] => String::new(),
-                    _ => format!(
-                        " WHERE tt.task_id IN (SELECT id FROM tasks{})",
-                        not_skipped("WHERE", "status")
-                    ),
-                },
-            ))?;
-            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            group_tags(rows)?
+            self.tag_join(skip)?
         } else {
             HashMap::new()
         };
 
         *statements += 1;
-        let mut blocked = HashSet::new();
-        {
-            // The same predicate the per-task readers take — literally, from
-            // `unmet_blocker_source` (D145) — so a dependent already
-            // `done`/`cancelled` is never blocked here either, no matter what
-            // its blocker's status is. What differs is the SELECT: one
-            // statement classifying every task at once, because a query per
-            // row is the D70 cost this snapshot exists to avoid, which is why
-            // this reader appends its own `SELECT DISTINCT` rather than
-            // calling `unmet_blockers` per task.
-            let mut stmt = self.conn.prepare(&format!(
-                "SELECT DISTINCT d.task_id {}{}",
-                Self::unmet_blocker_source(),
-                not_skipped("AND", "self.status")
-            ))?;
-            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-            for row in rows {
-                blocked.insert(row?);
-            }
-        }
+        let blocked = self.blocked_ids(skip)?;
         Ok((tasks, tags, blocked))
+    }
+
+    /// The full task rows `where_clause` selects, each with its
+    /// `spawned_from` and claim pair, classified at `now`.
+    fn snapshot_rows(
+        &self,
+        where_clause: &str,
+        params: impl rusqlite::Params,
+        now: Timestamp,
+    ) -> Result<Vec<SnapshotRow>, ApiError> {
+        let ncols = TASK_COLS.split(',').count();
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {TASK_COLS}, spawned_from, claimed_by, claim_expires FROM tasks{where_clause}"
+        ))?;
+        let rows = stmt.query_map(params, |r| {
+            let by: Option<String> = r.get(ncols + 1)?;
+            let until: Option<String> = r.get(ncols + 2)?;
+            Ok((map_task_row_at(r, now)?, r.get(ncols)?, by.zip(until)))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Every task's tags in name order, leaving out the tasks whose stored
+    /// status is in `skip`.
+    fn tag_join(&self, skip: &[Status]) -> Result<HashMap<String, Vec<String>>, ApiError> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT tt.task_id, t.name FROM task_tags tt \
+             JOIN tags t ON t.id = tt.tag_id{} ORDER BY tt.task_id, t.name",
+            match skip {
+                [] => String::new(),
+                _ => format!(
+                    " WHERE tt.task_id IN (SELECT id FROM tasks{})",
+                    not_skipped(skip, "WHERE", "status")
+                ),
+            },
+        ))?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        group_tags(rows)
+    }
+
+    /// The ids of the blocked tasks, leaving out the tasks whose stored status
+    /// is in `skip`.
+    fn blocked_ids(&self, skip: &[Status]) -> Result<HashSet<String>, ApiError> {
+        // The same predicate the per-task readers take — literally, from
+        // `unmet_blocker_source` (D145) — so a dependent already
+        // `done`/`cancelled` is never blocked here either, no matter what
+        // its blocker's status is. What differs is the SELECT: one
+        // statement classifying every task at once, because a query per
+        // row is the D70 cost this snapshot exists to avoid, which is why
+        // this reader appends its own `SELECT DISTINCT` rather than
+        // calling `unmet_blockers` per task.
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT DISTINCT d.task_id {}{}",
+            Self::unmet_blocker_source(),
+            not_skipped(skip, "AND", "self.status")
+        ))?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let mut blocked = HashSet::new();
+        for row in rows {
+            blocked.insert(row?);
+        }
+        Ok(blocked)
     }
 
     /// The tags of the tasks `ids` names, per task id and in name order: the
@@ -3072,6 +3276,182 @@ impl Engine {
         Ok((snapshots, statements))
     }
 
+    /// D272: `task.list`'s window without a `Task` per candidate. One pass
+    /// reads the columns the filter, the claim rule and urgency need, in place,
+    /// and keeps a sort skeleton for each matching row; only the window is
+    /// sorted, and only its rows are read whole ([`Engine::lean_page`]).
+    fn lean_window(
+        &self,
+        scope: &ListScope<'_>,
+        sort_keys: &[SortKey],
+        offset: usize,
+        limit: usize,
+    ) -> Result<LeanWindow, ApiError> {
+        let skip = unmatchable_stored_statuses(scope.filter);
+        let tags = if scope.filter.mentions_tags() {
+            self.tag_join(&skip)?
+        } else {
+            HashMap::new()
+        };
+        let blocked = self.blocked_ids(&skip)?;
+        let want_due = sort_keys.iter().any(|k| k.key == "due");
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT id, short_id, status, priority, project, due, scheduled, wait, created, \
+             completed, title, claimed_by, claim_expires FROM tasks{}",
+            not_skipped(&skip, "WHERE", "status")
+        ))?;
+        let mut rows = stmt.query([])?;
+        let mut matched: Vec<Task> = Vec::new();
+        while let Some(row) = rows.next()? {
+            if let Some(skeleton) = lean_match(row, scope, &tags, &blocked, want_due)? {
+                matched.push(skeleton);
+            }
+        }
+        let total = matched.len();
+        sort_window(&mut matched, offset, limit, |a, b| {
+            compare_by(a, b, 0, 0, sort_keys)
+        });
+        Ok(LeanWindow {
+            page: matched.iter().map(|t| t.short_id).collect(),
+            total,
+            blocked,
+        })
+    }
+
+    /// The rows `window.page` names, read whole and in that order, as
+    /// `task.list` returns them: urgency at `now`, the page's tags, the blocked
+    /// flag the scan used, and the live claim.
+    fn lean_page(&self, window: &LeanWindow, now: Timestamp) -> Result<Vec<ListRow>, ApiError> {
+        let ids =
+            serde_json::to_string(&window.page).map_err(|e| ApiError::internal(e.to_string()))?;
+        let rows = self.snapshot_rows(
+            " WHERE short_id IN (SELECT value FROM json_each(?1))",
+            [ids],
+            now,
+        )?;
+        let mut tags = self.tags_of(rows.iter().map(|(t, _, _)| t.id.as_str()))?;
+        let mut by_short_id: HashMap<i64, TaskSnapshot> = rows
+            .into_iter()
+            .map(|(mut task, spawned_from, claim)| {
+                task.urgency =
+                    urgency::score_at(task.priority, task.due.as_deref(), &task.created, now);
+                let snapshot = TaskSnapshot {
+                    spawned_from,
+                    claim,
+                    read_at: now,
+                    tags: tags.remove(&task.id).unwrap_or_default(),
+                    blocked: window.blocked.contains(&task.id),
+                    depends_on: Vec::new(),
+                    annotations: Vec::new(),
+                    checks: Vec::new(),
+                    tokens: Vec::new(),
+                    task,
+                };
+                (snapshot.task.short_id, snapshot)
+            })
+            .collect();
+        Ok(window
+            .page
+            .iter()
+            .filter_map(|sid| by_short_id.remove(sid))
+            .map(|snapshot| {
+                let claim = live_claim_pair(&snapshot);
+                (snapshot, crate::tokens::TokenTotals::default(), claim)
+            })
+            .collect())
+    }
+
+    /// `task.list`'s window from the full read: every candidate read whole,
+    /// as before D272. Taken for a `depends_on` projection, a token field or
+    /// sort, and any sort key outside [`LEAN_SORT_KEYS`]. Returns the window,
+    /// how many rows matched, and the id → short id map `depends_on` needs.
+    fn full_window(
+        &self,
+        scope: &ListScope<'_>,
+        sort_keys: &[SortKey],
+        window: &FullWindow,
+    ) -> Result<ListWindow, ApiError> {
+        let FullWindow {
+            want_deps,
+            want_tokens,
+            offset,
+            limit,
+        } = *window;
+        let (mut all, tags_later) =
+            self.list_candidates(scope.filter, want_deps, want_tokens, scope.now)?;
+
+        // `TaskSnapshot::depends_on` carries store ids; every surface an agent
+        // reads names dependencies by `short_id` (`task.get` does), so one map
+        // over the rows already in hand translates them. Built before the
+        // filter drains `all`, because an edge may point at a task the filter
+        // is about to drop and the reader still has to be able to name it.
+        let short_ids: std::collections::HashMap<String, i64> = if want_deps {
+            all.iter()
+                .map(|s| (s.task.id.clone(), s.task.short_id))
+                .collect()
+        } else {
+            std::collections::HashMap::new()
+        };
+
+        // Urgency has time-dependent terms (due proximity, age), so the value
+        // persisted at write time goes stale. Recompute it for the fetched page
+        // before sorting/rendering so "urgency-hot first" stays honest.
+        // Carry each surviving task's tags (already fetched for the filter) so
+        // the projection loop below reuses them instead of re-querying.
+        // `blocked` is carried alongside the tags for the same reason: it is
+        // already computed here for the filter, and throwing it away meant
+        // `@blocked` could FILTER on a fact that `fields:["blocked"]` could not
+        // RETURN. A caller wanting it per row had to issue one `task.get` each.
+        // Paired with each surviving snapshot: the saturating sum of its own
+        // measurements (#215), computed only when `want_tokens` gated the read
+        // above — otherwise the default zero totals, never read back as a
+        // number, only ever used to compare below and to render the `tokens`
+        // field when projected.
+        let mut tasks: Vec<ListRow> = Vec::new();
+        for mut snapshot in all.drain(..) {
+            let t = &mut snapshot.task;
+            t.urgency = urgency::score_at(t.priority, t.due.as_deref(), &t.created, scope.now);
+            let ctx = MatchCtx::from(&snapshot);
+            // D236: the live claim, decided once for this row.
+            let claim = live_claim_pair(&snapshot);
+            // A caller choosing work — an `actor` AND `@working` — never gets
+            // another holder's live claim. Every other list is a view.
+            let others = |c: &str| claim.as_ref().is_some_and(|(by, _)| by != c);
+            if scope.choosing_for.is_some_and(others) {
+                continue;
+            }
+            if scope.filter.matches_with_claims(&ctx, &snapshot.claims()) {
+                let totals = if want_tokens {
+                    tokens::measurement_totals(&snapshot.tokens)
+                } else {
+                    crate::tokens::TokenTotals::default()
+                };
+                tasks.push((snapshot, totals, claim));
+            }
+        }
+
+        // How many rows MATCHED, counted before the window is applied (D70).
+        // `count` has always been the number of rows returned, which is the
+        // same number under no limit and a different one under any limit — so
+        // a caller that did the right thing and bounded its request got a list
+        // that looked complete, could not tell how much had been dropped, and
+        // had no way to ask for the rest.
+        let total = tasks.len();
+
+        // Sort (default: hottest urgency first). Validated, so an unknown key
+        // fails here rather than quietly producing some other order.
+        sort_window(&mut tasks, offset, limit, |a, b| {
+            compare_by(&a.0.task, &b.0.task, a.1.total(), b.1.total(), sort_keys)
+        });
+        if tags_later {
+            let mut page_tags = self.tags_of(tasks.iter().map(|t| t.0.task.id.as_str()))?;
+            for (snapshot, _, _) in &mut tasks {
+                snapshot.tags = page_tags.remove(&snapshot.task.id).unwrap_or_default();
+            }
+        }
+        Ok((tasks, total, short_ids))
+    }
+
     /// The snapshots `task.list` evaluates its filter on (#13), and whether
     /// the tags were left for the page (`true`: the filter names no tag).
     fn list_candidates(
@@ -3155,72 +3535,6 @@ impl Engine {
         // `priority` never puts a priority rank in the row.
         let want_tokens_field = crate::engine::fields_want_tokens(fields.as_ref());
         let want_tokens = want_tokens_field || sort_keys.iter().any(|k| k.key == "tokens");
-        let (mut all, tags_later) =
-            self.list_candidates(&filter, want_deps, want_tokens, now_ts)?;
-
-        // `TaskSnapshot::depends_on` carries store ids; every surface an agent
-        // reads names dependencies by `short_id` (`task.get` does), so one map
-        // over the rows already in hand translates them. Built before the
-        // filter drains `all`, because an edge may point at a task the filter
-        // is about to drop and the reader still has to be able to name it.
-        let short_ids: std::collections::HashMap<String, i64> = if want_deps {
-            all.iter()
-                .map(|s| (s.task.id.clone(), s.task.short_id))
-                .collect()
-        } else {
-            std::collections::HashMap::new()
-        };
-
-        // Urgency has time-dependent terms (due proximity, age), so the value
-        // persisted at write time goes stale. Recompute it for the fetched page
-        // before sorting/rendering so "urgency-hot first" stays honest.
-        // Carry each surviving task's tags (already fetched for the filter) so
-        // the projection loop below reuses them instead of re-querying.
-        // `blocked` is carried alongside the tags for the same reason: it is
-        // already computed here for the filter, and throwing it away meant
-        // `@blocked` could FILTER on a fact that `fields:["blocked"]` could not
-        // RETURN. A caller wanting it per row had to issue one `task.get` each.
-        // Paired with each surviving snapshot: the saturating sum of its own
-        // measurements (#215), computed only when `want_tokens` gated the read
-        // above — otherwise the default zero totals, never read back as a
-        // number, only ever used to compare below and to render the `tokens`
-        // field when projected.
-        type Claim = Option<(String, String)>;
-        let mut tasks: Vec<(TaskSnapshot, crate::tokens::TokenTotals, Claim)> = Vec::new();
-        self.shelve_archived(&mut filter)?;
-        for mut snapshot in all.drain(..) {
-            let t = &mut snapshot.task;
-            t.urgency = urgency::score_at(t.priority, t.due.as_deref(), &t.created, now_ts);
-            let ctx = MatchCtx::from(&snapshot);
-            // D236: the live claim, decided once for this row.
-            let claim = snapshot
-                .live_claim()
-                .zip(snapshot.live_claim_expires())
-                .map(|(by, until)| (by.to_string(), until.to_string()));
-            // A caller choosing work — an `actor` AND `@working` — never gets
-            // another holder's live claim. Every other list is a view.
-            let others = |c: &str| claim.as_ref().is_some_and(|(by, _)| by != c);
-            if choosing && caller.as_deref().is_some_and(others) {
-                continue;
-            }
-            if filter.matches_with_claims(&ctx, &snapshot.claims()) {
-                let totals = if want_tokens {
-                    tokens::measurement_totals(&snapshot.tokens)
-                } else {
-                    crate::tokens::TokenTotals::default()
-                };
-                tasks.push((snapshot, totals, claim));
-            }
-        }
-
-        // How many rows MATCHED, counted before the window is applied (D70).
-        // `count` has always been the number of rows returned, which is the
-        // same number under no limit and a different one under any limit — so
-        // a caller that did the right thing and bounded its request got a list
-        // that looked complete, could not tell how much had been dropped, and
-        // had no way to ask for the rest.
-        let total = tasks.len();
-
         // Window: offset first, then limit. Both are optional and the pair is
         // meaningless without the stable tiebreak `compare_by` ends on — a
         // page walked over an order that varies between calls shows a row
@@ -3236,17 +3550,33 @@ impl Engine {
         // response just by spelling a large number instead of omitting the
         // field.
         let limit = resolve_task_list_limit(p)?;
-        // Sort (default: hottest urgency first). Validated, so an unknown key
-        // fails here rather than quietly producing some other order.
-        sort_window(&mut tasks, offset, limit as usize, |a, b| {
-            compare_by(&a.0.task, &b.0.task, a.1.total(), b.1.total(), &sort_keys)
-        });
-        if tags_later {
-            let mut page_tags = self.tags_of(tasks.iter().map(|t| t.0.task.id.as_str()))?;
-            for (snapshot, _, _) in &mut tasks {
-                snapshot.tags = page_tags.remove(&snapshot.task.id).unwrap_or_default();
-            }
-        }
+        self.shelve_archived(&mut filter)?;
+        let scope = ListScope {
+            filter: &filter,
+            choosing_for: caller.as_deref().filter(|_| choosing),
+            now: now_ts,
+        };
+        // D272: every read below shares one snapshot, because the lean path
+        // reads the returned rows in a second pass.
+        let _snapshot = ReadScope::open(&self.conn)?;
+        let lean = !want_deps
+            && !want_tokens
+            && sort_keys
+                .iter()
+                .all(|k| LEAN_SORT_KEYS.contains(&k.key.as_str()));
+        let (tasks, total, short_ids) = if lean {
+            let window = self.lean_window(&scope, &sort_keys, offset, limit as usize)?;
+            let page = self.lean_page(&window, now_ts)?;
+            (page, window.total, HashMap::new())
+        } else {
+            let window = FullWindow {
+                want_deps,
+                want_tokens,
+                offset,
+                limit: limit as usize,
+            };
+            self.full_window(&scope, &sort_keys, &window)?
+        };
         // Nullable, never absent: a key that comes and goes makes every client
         // branch on presence, and this one would flip on the last page of
         // every walk (D63's rule for `annotations_next_offset`).
