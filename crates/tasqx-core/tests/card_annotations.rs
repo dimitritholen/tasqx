@@ -6,17 +6,12 @@
 //! and a wrong description could only be corrected by deleting it, which made
 //! the next-oldest note the Description.
 
+mod common;
+
+use common::{engine, ok as call};
 use serde_json::{json, Value};
 use tasqx_core::markdown::{task_card, Borders, CardOpts, DetailOpts, TimeFormat};
 use tasqx_core::{dispatch, Engine};
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Value {
-    dispatch(e, method, &params).unwrap_or_else(|err| panic!("{method}: {err:?}"))
-}
 
 fn note(e: &Engine, r: i64, body: &str) -> String {
     call(e, "annotation.add", json!({ "ref": r, "body": body }))["annotation"]["id"]

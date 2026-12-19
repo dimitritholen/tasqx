@@ -2,13 +2,12 @@
 //! grammar, real dependency/blocked logic, default project, instant `due`
 //! comparison, report.summary, and store export/import round-trip).
 
+mod common;
+
+use common::engine;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{json, Value};
 use tasqx_core::{Engine, ErrorCode};
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
 
 /// An RFC3339 (UTC) instant `h` hours from now.
 fn plus_hours(h: i64) -> String {

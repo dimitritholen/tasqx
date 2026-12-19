@@ -3,6 +3,9 @@
 //! round trip, and the no-rev-bump rule that keeps async attribution from
 //! breaking a client's `expected_rev`.
 
+mod common;
+
+use common::{count, engine};
 use serde_json::json;
 use tasqx_core::{dispatch, Engine, ErrorCode};
 
@@ -42,15 +45,6 @@ fn compute_attribution(
 ) -> Result<tasqx_core::attribution::AttributionResult, tasqx_core::ApiError> {
     tasqx_core::attribution::compute_attribution_sessions(pa, &[], &[], now)
 }
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn count(engine: &Engine, sql: &str) -> i64 {
-    engine.conn().query_row(sql, [], |r| r.get(0)).unwrap()
-}
-
 // ---- token.add ----------------------------------------------------------------
 
 #[test]

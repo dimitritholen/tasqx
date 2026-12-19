@@ -15,22 +15,11 @@
 //! Driven through `dispatch` so the D33 params gate is exercised along with
 //! the engine, like `tests/outcomes.rs`.
 
+mod common;
+
+use common::{add, call, engine};
 use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine, ErrorCode};
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Result<Value, tasqx_core::ApiError> {
-    dispatch(e, method, &params)
-}
-
-fn add(e: &Engine, title: &str) -> i64 {
-    call(e, "task.add", json!({ "title": title })).expect("task.add")["short_id"]
-        .as_i64()
-        .expect("short_id")
-}
+use tasqx_core::{Engine, ErrorCode};
 
 /// `depends_on` blocks `task`: the edge every test here is about.
 fn depend(e: &Engine, task: i64, depends_on: i64) {

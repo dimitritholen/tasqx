@@ -1,32 +1,21 @@
 //! `tasqx mcp instructions` (D253): the handshake's `instructions` string and
 //! the packer's own counts, printed from the caller's working directory.
 
+mod common;
+
+use common::scratch;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use tasqx_core::engine::Engine;
 use tasqx_core::mcp::{handshake_instructions, McpServer, Scope, MCP_INSTRUCTIONS_CAP};
 
-fn scratch(tag: &str) -> PathBuf {
-    let mut p = std::env::temp_dir();
-    p.push(format!("tasqx-mcpinstr-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&p);
-    std::fs::create_dir_all(&p).expect("create scratch dir");
-    p
-}
-
-fn bin(dir: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-    c.env("TASQX_CONFIG_DIR", dir)
-        .env("TASQX_DB", dir.join("store.db"))
+fn run(dir: &Path, args: &[&str]) -> String {
+    let out = common::bin(dir, &dir.join("store.db"))
         .env_remove("TASQX_SOCK")
         .current_dir(dir)
-        .arg("--no-daemon");
-    c
-}
-
-fn run(dir: &Path, args: &[&str]) -> String {
-    let out = bin(dir).args(args).output().expect("run tasqx");
+        .args(args)
+        .output()
+        .expect("run tasqx");
     assert!(
         out.status.success(),
         "{args:?} failed: {}",
@@ -159,8 +148,9 @@ fn a_store_that_cannot_open_gives_the_json_error_envelope() {
     // A directory, not `/dev/null/store.db`: that path is Unix-specific and,
     // on Windows, is an ordinary creatable relative path, so the store opened.
     // Neither POSIX nor Win32 will open a directory as a regular file.
-    let out = bin(&dir)
-        .env("TASQX_DB", &dir)
+    let out = common::bin(&dir, &dir)
+        .env_remove("TASQX_SOCK")
+        .current_dir(&dir)
         .args(["--json", "mcp", "instructions"])
         .output()
         .expect("run tasqx");

@@ -5,20 +5,11 @@
 //! Driven through `dispatch` so the D33 params gate is exercised with the
 //! engine, the way `tests/memory.rs` drives the memory subsystem.
 
+mod common;
+
+use common::{call, engine, ok};
 use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine, ErrorCode};
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Result<Value, tasqx_core::ApiError> {
-    dispatch(e, method, &params)
-}
-
-fn ok(e: &Engine, method: &str, params: Value) -> Value {
-    call(e, method, params).unwrap_or_else(|err| panic!("{method}: {}", err.message))
-}
+use tasqx_core::{Engine, ErrorCode};
 
 /// Two tasks and one memory doc — one endpoint of every kind the link tests
 /// reach for, so each test below adds only what it is about.

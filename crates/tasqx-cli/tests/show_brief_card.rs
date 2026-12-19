@@ -7,6 +7,8 @@
 //! `markdown::task_card` directly. Same store/`--no-daemon` isolation as
 //! `write_echoes.rs`.
 
+mod common;
+
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -19,21 +21,12 @@ struct Store {
 
 impl Store {
     fn new(tag: &str) -> Store {
-        let mut dir = std::env::temp_dir();
-        dir.push(format!("tasqx-card-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create config dir");
-        let db = dir.join("tasks.db");
+        let (dir, db) = common::scratch_store(&format!("card-{tag}"));
         Store { dir, db }
     }
 
     fn bin(&self) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-        c.env("TASQX_CONFIG_DIR", &self.dir)
-            .env("TASQX_DB", &self.db)
-            .env("TASQX_SOCK", self.dir.join("no-daemon.sock"))
-            .arg("--no-daemon");
-        c
+        common::bin(&self.dir, &self.db)
     }
 
     fn run(&self, args: &[&str]) -> Output {

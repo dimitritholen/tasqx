@@ -12,28 +12,18 @@
 //! relative to anything. Every test that compares bytes pins the format for
 //! that reason; the ones that do not check the geometry instead.
 
+mod common;
+
+use common::{add_with as add, engine, is_error, mcp_call as call};
 use serde_json::{json, Value};
 use tasqx_core::markdown::{self, Borders, CardOpts, DetailOpts, TimeFormat, CARD_WIDTH};
 use tasqx_core::{dispatch, Engine, McpServer, Scope};
 use unicode_width::UnicodeWidthStr;
 
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
 /// A server whose instants are absolute, so a card it draws is a pure function
 /// of the result and can be compared byte for byte (see the module note).
 fn iso_server(engine: &Engine) -> McpServer<'_> {
     McpServer::new(engine, Scope::Read).with_time_format(TimeFormat::Iso)
-}
-
-fn call(server: &McpServer, id: i64, name: &str, arguments: Value) -> Value {
-    server
-        .handle_message(&json!({
-            "jsonrpc": "2.0", "id": id, "method": "tools/call",
-            "params": { "name": name, "arguments": arguments }
-        }))
-        .expect("tools/call is a request and yields a response")
 }
 
 fn blocks(result: &Value) -> Vec<String> {
@@ -43,22 +33,6 @@ fn blocks(result: &Value) -> Vec<String> {
         .iter()
         .map(|b| b["text"].as_str().unwrap_or_default().to_string())
         .collect()
-}
-
-fn is_error(result: &Value) -> bool {
-    result["result"]["isError"].as_bool().unwrap_or(false)
-}
-
-fn add(e: &Engine, title: &str, extra: Value) -> i64 {
-    let mut params = json!({ "title": title });
-    if let Some(obj) = extra.as_object() {
-        for (k, v) in obj {
-            params[k] = v.clone();
-        }
-    }
-    dispatch(e, "task.add", &params).expect("task.add")["short_id"]
-        .as_i64()
-        .expect("add returns short_id")
 }
 
 fn annotate(e: &Engine, r: i64, body: &str) {

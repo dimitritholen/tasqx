@@ -13,29 +13,16 @@
 //! seam now carries every other site; the watch loop's exit-on-closed-pipe
 //! behaviour is unit-tested at that seam in `lib.rs`.
 
-use std::io::{Read, Write};
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+mod common;
 
-/// A fresh, isolated config dir + store for this test.
-fn scratch(tag: &str) -> (PathBuf, PathBuf) {
-    let mut cfg = std::env::temp_dir();
-    cfg.push(format!("tasqx-pipe-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&cfg);
-    std::fs::create_dir_all(&cfg).expect("create config dir");
-    let mut db = std::env::temp_dir();
-    db.push(format!("tasqx-pipe-{tag}-{}.db", std::process::id()));
-    let _ = std::fs::remove_file(&db);
-    (cfg, db)
-}
+use std::io::{Read, Write};
+use std::process::Stdio;
 
 #[test]
 fn api_survives_a_reader_that_closed_before_the_response() {
-    let (cfg, db) = scratch("api");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_CONFIG_DIR", &cfg)
-        .env("TASQX_DB", &db)
-        .args(["--no-daemon", "api"])
+    let (cfg, db) = common::scratch_store("pipe-api");
+    let mut child = common::bin(&cfg, &db)
+        .arg("api")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

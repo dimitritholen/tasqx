@@ -5,12 +5,11 @@
 //! handshake, tools/list, tools/call, scope enforcement, and ApiError
 //! passthrough as `isError` results.
 
+mod common;
+
+use common::{engine, is_error, mcp_call as call};
 use serde_json::{json, Value};
 use tasqx_core::{Engine, McpServer, Scope};
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
 
 /// Extract and parse the first text-content block of a tools/call result.
 fn tool_text(result: &Value) -> Value {
@@ -34,19 +33,6 @@ fn tool_json(result: &Value) -> Value {
         .and_then(|b| b["text"].as_str())
         .expect("tools/call result carries text content");
     serde_json::from_str(text).unwrap_or(Value::String(text.to_string()))
-}
-
-fn is_error(result: &Value) -> bool {
-    result["result"]["isError"].as_bool().unwrap_or(false)
-}
-
-fn call(server: &McpServer, id: i64, name: &str, arguments: Value) -> Value {
-    server
-        .handle_message(&json!({
-            "jsonrpc": "2.0", "id": id, "method": "tools/call",
-            "params": { "name": name, "arguments": arguments }
-        }))
-        .expect("tools/call is a request and yields a response")
 }
 
 // ---- full protocol sequence --------------------------------------------------

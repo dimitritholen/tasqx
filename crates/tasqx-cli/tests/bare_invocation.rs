@@ -24,35 +24,10 @@
 //! in-process helper: the thing being guarded is what a *process* does when
 //! nobody is holding its streams.
 
-use std::path::PathBuf;
+mod common;
+
+use common::{bin, scratch_store as scratch};
 use std::process::Command;
-
-/// A fresh, isolated config dir + store for one test.
-///
-/// Same shape as `json_contract.rs`'s: the tag keeps parallel test binaries off
-/// each other's paths, and both halves are removed first so a crashed earlier
-/// run cannot make this one pass for the wrong reason.
-fn scratch(tag: &str) -> (PathBuf, PathBuf) {
-    let mut cfg = std::env::temp_dir();
-    cfg.push(format!("tasqx-bare-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&cfg);
-    std::fs::create_dir_all(&cfg).expect("create config dir");
-    let mut db = std::env::temp_dir();
-    db.push(format!("tasqx-bare-{tag}-{}.db", std::process::id()));
-    let _ = std::fs::remove_file(&db);
-    (cfg, db)
-}
-
-fn bin(cfg: &std::path::Path, db: &std::path::Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-    // `--no-daemon` for the reason `json_contract.rs` gives: a developer with a
-    // daemon listening on the default socket must not change what this guard
-    // sees.
-    c.env("TASQX_CONFIG_DIR", cfg)
-        .env("TASQX_DB", db)
-        .arg("--no-daemon");
-    c
-}
 
 /// Seed one project and two tasks, so the table under test has rows in it.
 ///

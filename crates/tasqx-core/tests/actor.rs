@@ -11,22 +11,11 @@
 //! median `tracked / estimate`, so under parallel agents the figure reads low
 //! by an amount nobody can see.
 
-use serde_json::{json, Value};
-use tasqx_core::{dispatch, Engine, ErrorCode};
+mod common;
 
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Result<Value, tasqx_core::ApiError> {
-    dispatch(e, method, &params)
-}
-
-fn add(e: &Engine, title: &str) -> i64 {
-    call(e, "task.add", json!({ "title": title })).expect("task.add")["short_id"]
-        .as_i64()
-        .expect("short_id")
-}
+use common::{add, call, engine};
+use serde_json::json;
+use tasqx_core::{Engine, ErrorCode};
 
 fn status(e: &Engine, r: i64) -> String {
     call(e, "task.get", json!({ "ref": r })).expect("task.get")["status"]

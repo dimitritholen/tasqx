@@ -26,29 +26,16 @@ struct Store {
 }
 
 impl Store {
-    /// A fresh config dir and store per test, named by tag and pid so
-    /// parallel tests never share one.
     fn new(tag: &str) -> Store {
-        let mut dir = std::env::temp_dir();
-        dir.push(format!("tasqx-echo-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create config dir");
-        let db = dir.join("tasks.db");
+        let (dir, db) = common::scratch_store(&format!("echo-{tag}"));
         Store { dir, db }
     }
 
-    /// The binary on this store. `--no-daemon` rides on the fixture: a
-    /// reachable daemon ignores `TASQX_DB` and would answer from the real
-    /// store instead.
     fn bin(&self) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-        c.env("TASQX_CONFIG_DIR", &self.dir)
-            .env("TASQX_DB", &self.db)
-            .env("TASQX_SOCK", self.dir.join("no-daemon.sock"))
-            .env_remove("NO_COLOR")
+        let mut c = common::bin(&self.dir, &self.db);
+        c.env_remove("NO_COLOR")
             .env_remove("TASQX_FORCE_COLOR")
-            .env_remove("CLICOLOR_FORCE")
-            .arg("--no-daemon");
+            .env_remove("CLICOLOR_FORCE");
         c
     }
 

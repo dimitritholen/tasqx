@@ -11,6 +11,8 @@
 //! apply to).
 #![cfg(unix)]
 
+mod common;
+
 use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -29,13 +31,11 @@ fn wait_for_socket(path: &std::path::Path, deadline: Instant) -> bool {
 
 #[test]
 fn sigterm_stops_the_daemon_and_removes_the_socket() {
-    let stem = format!("tasqx-sigterm-{}", std::process::id());
-    let db = std::env::temp_dir().join(format!("{stem}.db"));
-    let sock = std::env::temp_dir().join(format!("{stem}.sock"));
-    let _ = std::fs::remove_file(&db);
-    let _ = std::fs::remove_file(&sock);
+    let dir = common::scratch("sigterm");
+    let db = dir.join("tasks.db");
+    let sock = dir.join("d.sock");
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    let mut child = common::raw_bin(&dir, &db)
         .arg("daemon")
         .arg("--socket")
         .arg(&sock)

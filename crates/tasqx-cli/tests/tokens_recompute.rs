@@ -6,7 +6,9 @@
 //! a bare `tasqx tokens recompute` must write NOTHING no matter how often it is
 //! repeated) and the human rendering a user reads before granting that opt-in.
 
-use std::path::PathBuf;
+mod common;
+
+use common::scratch;
 use std::process::Command;
 
 use serde_json::json;
@@ -31,25 +33,8 @@ fn done_payload(completed: &str, transcript_path: &str) -> String {
     .to_string()
 }
 
-/// A fresh, isolated scratch dir (config + store + transcript) for one test.
-fn scratch(tag: &str) -> PathBuf {
-    let mut p = std::env::temp_dir();
-    p.push(format!("tasqx-tokrec-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&p);
-    std::fs::create_dir_all(&p).expect("create scratch dir");
-    p
-}
-
-/// The binary against this test's own store. `--no-daemon` and `TASQX_DB` are
-/// BOTH load-bearing (see regressions.rs `bin`): without them the recompute
-/// under test — the one verb built to delete measurement rows — would run
-/// against the developer's real store through a reachable daemon.
 fn bin(dir: &std::path::Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tasqx"));
-    c.env("TASQX_CONFIG_DIR", dir)
-        .env("TASQX_DB", dir.join("store.db"))
-        .arg("--no-daemon");
-    c
+    common::bin(dir, &dir.join("store.db"))
 }
 
 fn run(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
@@ -539,7 +524,7 @@ fn a_daemon_routed_recompute_surfaces_the_in_process_refusal_verbatim() {
     // D204 refuses with its own message instead of the daemon's, and an
     // ambient `TASQX_NOW` pin routes in-process (`open_backend`), which would
     // run the recompute against the platform default store.
-    let out = Command::new(env!("CARGO_BIN_EXE_tasqx"))
+    let out = Command::new(common::tasqx_exe())
         .env_remove("TASQX_DB")
         .env_remove("TASQX_NOW")
         .env("TASQX_CONFIG_DIR", &dir)

@@ -2,17 +2,12 @@
 //! task #1129), `project.unarchive`, and an archived project's tasks leaving
 //! `@working`.
 
+mod common;
+
+use common::{count, engine, ok as call};
 use rusqlite::params;
 use serde_json::{json, Value};
 use tasqx_core::{dispatch, Engine, ErrorCode};
-
-fn engine() -> Engine {
-    Engine::open_in_memory().expect("open in-memory store")
-}
-
-fn call(e: &Engine, method: &str, params: Value) -> Value {
-    dispatch(e, method, &params).unwrap_or_else(|err| panic!("{method}: {err:?}"))
-}
 
 fn fail(e: &Engine, method: &str, params: Value) -> tasqx_core::ApiError {
     dispatch(e, method, &params).expect_err(method)
@@ -32,10 +27,6 @@ fn undo_err(e: &Engine) -> String {
 
 fn get(e: &Engine, r: i64) -> Value {
     call(e, "task.get", json!({ "ref": r }))
-}
-
-fn count(e: &Engine, sql: &str) -> i64 {
-    e.conn().query_row(sql, [], |r| r.get(0)).unwrap()
 }
 
 fn backdate(e: &Engine, r: i64) {

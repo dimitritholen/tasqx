@@ -4,29 +4,21 @@
 //! clock pinned per call (`TASQX_NOW`), which a test inside the engine cannot
 //! do without moving every other test in its binary.
 
+mod common;
+
+use common::scratch;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use serde_json::{json, Value};
-
-/// A scratch directory holding one store per machine.
-fn scratch(tag: &str) -> PathBuf {
-    let mut dir = std::env::temp_dir();
-    dir.push(format!("tasqx-fold-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("create scratch dir");
-    dir
-}
 
 /// One JSON API call against `machine`'s store at the pinned instant `now`.
 fn api(dir: &Path, machine: &str, now: &str, method: &str, params: Value) -> Value {
     use std::io::Write;
     let req = json!({ "tasqx": "1", "id": "t", "method": method, "params": params }).to_string();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_tasqx"))
-        .env("TASQX_CONFIG_DIR", dir)
-        .env("TASQX_DB", dir.join(format!("{machine}.db")))
+    let mut child = common::bin(dir, &dir.join(format!("{machine}.db")))
         .env("TASQX_NOW", format!("2030-01-01T{now}:00Z"))
-        .args(["--no-daemon", "api"])
+        .arg("api")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
