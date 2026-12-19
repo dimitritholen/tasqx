@@ -254,7 +254,7 @@ impl Status {
     /// It exists because the status sets were previously typed by hand into four
     /// separate `IN`/`NOT IN` clauses, so a new variant meant remembering all
     /// four — and forgetting one does not error, it just quietly drops rows.
-    pub(crate) fn sql_in_list(pred: fn(Status) -> bool) -> String {
+    pub(crate) fn sql_in_list(pred: impl Fn(Status) -> bool) -> String {
         Status::ALL
             .into_iter()
             .filter(|s| pred(*s))
