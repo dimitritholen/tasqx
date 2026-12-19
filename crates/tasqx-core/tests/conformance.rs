@@ -4109,7 +4109,7 @@ type KeyFacts = (&'static str, bool, bool);
 /// Flatten a frozen [`Shape`] into `path -> key -> facts`, descending into every
 /// nested shape the freeze declares.
 ///
-/// The path vocabulary is `tasqx_core::docs`': `result` is the result object,
+/// The path vocabulary is `tasqx_core::response_docs`': `result` is the result object,
 /// `result.tasks[]` the shape of one element of its `tasks` array,
 /// `result.groups[].cost` an object inside such an element. A field whose
 /// `inner` is empty is not descended into — that is the freeze saying "this
@@ -4136,7 +4136,7 @@ fn flatten(shape: Shape, path: &str, out: &mut BTreeMap<String, BTreeMap<&'stati
 /// The same map, built from the documentation module instead.
 fn documented(method: &str) -> BTreeMap<String, BTreeMap<&'static str, KeyFacts>> {
     let mut out: BTreeMap<String, BTreeMap<&'static str, KeyFacts>> = BTreeMap::new();
-    for (path, group) in tasqx_core::docs::result_shape(method) {
+    for (path, group) in tasqx_core::response_docs::result_shape(method) {
         let here = out.entry((*path).to_string()).or_default();
         for f in *group {
             here.insert(f.key, (f.ty, f.null_ok, f.optional));
@@ -4145,7 +4145,7 @@ fn documented(method: &str) -> BTreeMap<String, BTreeMap<&'static str, KeyFacts>
     out
 }
 
-/// `src/docs.rs` describes every key this suite freezes, and no other.
+/// `src/response_docs.rs` describes every key this suite freezes, and no other.
 ///
 /// The reference site renders those descriptions as the response table for each
 /// method, so an undescribed key is a table with a hole in it and a described
@@ -4182,7 +4182,7 @@ fn documented_response_shapes_match_the_freeze() {
         let doc_paths: Vec<&String> = docs.keys().collect();
         assert_eq!(
             frozen_paths, doc_paths,
-            "`{}`: tasqx_core::docs::result_shape documents a different set of nested objects \
+            "`{}`: tasqx_core::response_docs::result_shape documents a different set of nested objects \
              than the freeze holds",
             c.method
         );
@@ -4227,7 +4227,7 @@ fn every_documented_field_carries_a_description() {
     let mut bare: Vec<String> = Vec::new();
     let mut count = 0usize;
     for (method, ..) in PARAMS {
-        for (path, group) in tasqx_core::docs::result_shape(method) {
+        for (path, group) in tasqx_core::response_docs::result_shape(method) {
             for f in *group {
                 count += 1;
                 if f.desc.trim().len() < 10 {
@@ -4253,11 +4253,11 @@ fn every_served_method_has_a_documented_response_shape() {
     let undocumented: Vec<&str> = PARAMS
         .iter()
         .map(|(m, _, _)| *m)
-        .filter(|m| tasqx_core::docs::result_shape(m).is_empty())
+        .filter(|m| tasqx_core::response_docs::result_shape(m).is_empty())
         .collect();
     assert!(
         undocumented.is_empty(),
         "these methods answer with a shape nobody described: {undocumented:?} — add them to \
-         `result_shape` in crates/tasqx-core/src/docs.rs"
+         `result_shape` in crates/tasqx-core/src/response_docs.rs"
     );
 }

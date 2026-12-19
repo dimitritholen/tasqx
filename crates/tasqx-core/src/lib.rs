@@ -20,7 +20,7 @@
 //!  * [`storage`]   — SQLite setup (WAL, busy_timeout), schema, row primitives.
 //!  * [`engine`]    — [`Engine`] and the per-method mutation/query logic.
 //!  * [`mod@dispatch`] — the single dispatch table + envelope handling.
-//!  * [`docs`]      — one line of English per response key, beside the freeze.
+//!  * [`response_docs`] — one line of English per response key, beside the freeze.
 //!  * [`filter`]    — the filter DSL subset used by `task.list`.
 //!  * [`urgency`]   — the fixed urgency formula.
 //!  * [`datetime`]  — the natural-language date grammar (`now` always injected) and shared time/duration helpers (D17).
@@ -96,7 +96,6 @@ pub mod clock;
 pub mod daemon;
 pub mod datetime;
 pub mod dispatch;
-pub mod docs;
 pub mod embed;
 pub mod engine;
 #[cfg(test)]
@@ -117,6 +116,7 @@ pub(crate) mod recur;
 #[cfg_attr(not(feature = "test-support"), allow(unreachable_pub))]
 pub(crate) mod remind;
 pub mod remote;
+pub mod response_docs;
 #[cfg_attr(not(feature = "test-support"), allow(unreachable_pub))]
 pub(crate) mod scheduler;
 pub mod storage;

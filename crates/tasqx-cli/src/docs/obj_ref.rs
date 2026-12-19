@@ -4,7 +4,7 @@
 //!
 //! | What | Where it comes from |
 //! |---|---|
-//! | every field row | the `tasqx_core::docs` groups [`OBJECTS`] names, the same rows the API page renders |
+//! | every field row | the `tasqx_core::response_docs` groups [`OBJECTS`] names, the same rows the API page renders |
 //! | the example object | a slice of one method's example on the API page — captured, or illustrative with its reason |
 //! | the operations list | every method whose namespace is the object's, or whose response shape carries one of its groups or a group it is `linked` to ([`objects_of`]) |
 //! | each operation's CLI verb and MCP tool | the API page's own `verbs_for` / `tool_for` |
@@ -36,7 +36,7 @@ use super::{
     term_screen,
 };
 use crate::html::esc;
-use tasqx_core::docs::{self as d, FieldDoc};
+use tasqx_core::response_docs::{self as d, FieldDoc};
 use tasqx_core::urgency::{AGE_CAP, AGE_PER_DAY, DUE_RAMP_DAYS, PRIORITY_TERMS};
 
 /// One object page.

@@ -13,7 +13,7 @@
 //! Each screen's driver — the data fetch and the alt-screen loop around it —
 //! sits beside its widget: [`dashboard_screen`], [`memory_screen`],
 //! [`notes_screen`] and [`pick_screen`]. The settings and setup screens are
-//! driven from [`crate::settings`] and [`crate::setup`], next to the verbs that
+//! driven from [`crate::config_cmd`] and [`crate::setup`], next to the verbs that
 //! open them. [`fuzzy`] and [`list`] are the parts the screens share.
 
 pub mod dashboard;
