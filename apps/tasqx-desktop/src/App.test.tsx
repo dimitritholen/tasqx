@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { App } from './App';
-import { ConnectionController, FakeTransport } from './api';
+import { ConnectionController } from './api';
 import { reloadLayout } from './shell/layout';
 import { navigate } from './shell/router';
 import { reloadTheme } from './shell/theme';
+import { FakeTransport } from './test/fakeTransport';
 import { baselineScript, harness, live, mount } from './test/harness';
 import { EDIT_CAPABILITIES, taskDetail, taskList, taskRow } from './test/scripted';
 
