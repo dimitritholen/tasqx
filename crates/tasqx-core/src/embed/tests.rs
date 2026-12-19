@@ -197,26 +197,6 @@ fn similarity_rounds_to_three_decimals() {
     assert_eq!(round_similarity(1.0), 1.0);
 }
 
-/// Throughput, measured rather than asserted in a debug build: run with
-/// `cargo test --release -p tasqx-core embed_throughput -- --ignored --nocapture`.
-#[test]
-#[ignore = "a measurement, not a check; run in --release"]
-fn embed_throughput() {
-    let t = std::time::Instant::now();
-    model::model();
-    let parse = t.elapsed();
-    let chunk = "The release checklist lists every feature flag older than two releases; \
-                 a flag is deleted within two releases of reaching one hundred percent, \
-                 because forty stale flags made the pricing page untestable and nobody \
-                 knew which combinations were live. Ship on Tuesdays unless CI is red.";
-    let texts: Vec<String> = (0..1000).map(|i| format!("{chunk} #{i}")).collect();
-    let t = std::time::Instant::now();
-    let n = texts.iter().filter_map(|s| embed(s)).count();
-    let took = t.elapsed();
-    assert_eq!(n, 1000);
-    eprintln!("parse {parse:?}; 1000 chunks of ~50 words in {took:?}");
-}
-
 fn cosine_quantized(query: &[f32; DIMS], stored: &[u8; BLOB_LEN]) -> f32 {
     StoredVector::from_blob(stored).map_or(0.0, |s| s.similarity(&QueryVector::new(query)))
 }

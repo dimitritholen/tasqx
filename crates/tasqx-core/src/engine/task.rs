@@ -23,6 +23,12 @@ pub const DEFAULT_TASK_LIST_LIMIT: u64 = 100;
 /// clamp closes elsewhere in this file's neighbourhood.
 pub const MAX_TASK_LIST_LIMIT: u64 = 10_000;
 
+fn resolve_task_list_limit(p: &Value) -> Result<u64, ApiError> {
+    Ok(opt_u64(p, "limit")?
+        .unwrap_or(DEFAULT_TASK_LIST_LIMIT)
+        .min(MAX_TASK_LIST_LIMIT))
+}
+
 /// How much of a task's opening note `task.next` carries as its summary (D213).
 const NEXT_SUMMARY_CHARS: usize = 400;
 /// How much of a task's newest note `task.next`'s resume rows carry (D213).
@@ -3015,9 +3021,7 @@ impl Engine {
         // honoured as named, so a caller cannot opt back into an unbounded
         // response just by spelling a large number instead of omitting the
         // field.
-        let limit = opt_u64(p, "limit")?
-            .unwrap_or(DEFAULT_TASK_LIST_LIMIT)
-            .min(MAX_TASK_LIST_LIMIT);
+        let limit = resolve_task_list_limit(p)?;
         tasks.truncate(limit as usize);
         // Nullable, never absent: a key that comes and goes makes every client
         // branch on presence, and this one would flip on the last page of
@@ -4624,9 +4628,7 @@ impl Engine {
     /// Answers `{tasks, total, next_offset}`; `next_offset` is null on the
     /// last page.
     pub fn task_triage_list(&self, p: &Value) -> Result<Value, ApiError> {
-        let limit = opt_u64(p, "limit")?
-            .unwrap_or(DEFAULT_TASK_LIST_LIMIT)
-            .min(MAX_TASK_LIST_LIMIT);
+        let limit = resolve_task_list_limit(p)?;
         let offset = opt_u64(p, "offset")?.unwrap_or(0);
         let total: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM tasks WHERE status = 'triage'",
@@ -5413,27 +5415,37 @@ mod tests {
     /// number instead of omitting the field.
     #[test]
     fn task_list_clamps_an_absurdly_large_named_limit() {
+        assert_eq!(
+            resolve_task_list_limit(&json!({})).unwrap(),
+            DEFAULT_TASK_LIST_LIMIT
+        );
+        assert_eq!(resolve_task_list_limit(&json!({ "limit": 0 })).unwrap(), 0);
+        assert_eq!(
+            resolve_task_list_limit(&json!({ "limit": 25 })).unwrap(),
+            25
+        );
+        assert_eq!(
+            resolve_task_list_limit(&json!({ "limit": MAX_TASK_LIST_LIMIT })).unwrap(),
+            MAX_TASK_LIST_LIMIT
+        );
+        assert_eq!(
+            resolve_task_list_limit(&json!({ "limit": MAX_TASK_LIST_LIMIT + 1 })).unwrap(),
+            MAX_TASK_LIST_LIMIT
+        );
+        assert_eq!(
+            resolve_task_list_limit(&json!({ "limit": 999_999_999_u64 })).unwrap(),
+            MAX_TASK_LIST_LIMIT
+        );
+        assert_eq!(
+            resolve_task_list_limit(&json!({ "limit": u64::MAX })).unwrap(),
+            MAX_TASK_LIST_LIMIT
+        );
+
         let e = Engine::open_in_memory().unwrap();
         e.task_add(&json!({ "title": "one task" })).unwrap();
         let out = e.task_list(&json!({ "limit": 999_999_999_u64 })).unwrap();
-        assert_eq!(
-            out["count"],
-            json!(1),
-            "one task in the store is still one row back"
-        );
-
-        // The clamp itself: a limit above the ceiling never truncates BELOW
-        // what the store actually holds when the store is small, so prove it
-        // against a page bigger than the ceiling instead.
-        for i in 0..(MAX_TASK_LIST_LIMIT + 5) {
-            e.task_add(&json!({ "title": format!("t{i}") })).unwrap();
-        }
-        let out = e.task_list(&json!({ "limit": 999_999_999_u64 })).unwrap();
-        assert_eq!(
-            out["count"].as_u64().unwrap(),
-            MAX_TASK_LIST_LIMIT,
-            "a named limit past the ceiling must be clamped to it, not honoured whole"
-        );
+        assert_eq!(out["count"], json!(1));
+        assert_eq!(out["next_offset"], Value::Null);
     }
 
     /// An explicit `limit` UNDER the default page is still honoured exactly —
@@ -5962,47 +5974,6 @@ mod tests {
         // Same `blocked` answer either way — the narrow load is a smaller read,
         // not a different one.
         assert_eq!(full.iter().filter(|s| s.blocked).count(), 1);
-    }
-
-    /// Manual fixture, ignored in CI for the same reason as
-    /// `benchmark_task_snapshot_bulk_readers`: wall-clock timing is a lousy
-    /// correctness gate. It exists separately because that one seeds NO
-    /// annotations, and so is structurally blind to the cost this variant
-    /// removes — the side tables, not the task table, are what a big store
-    /// grows. Release profile, 2000 tasks × 2 annotations, best of 5:
-    /// 10.6 ms loading every part, 3.5 ms with `FILTERS_ONLY`.
-    #[test]
-    #[ignore = "manual annotated-store task.list benchmark"]
-    fn benchmark_task_list_on_an_annotated_store() {
-        use std::time::Instant;
-
-        let task_count = 2_000usize;
-        let e = Engine::open_in_memory().unwrap();
-        let tasks: Vec<Value> = (0..task_count)
-            .map(|index| {
-                json!({
-                    "id": format!("019f7eb6-0000-7000-8000-{:012x}", index + 1),
-                    "short_id": index + 1,
-                    "title": format!("benchmark task {index}"),
-                    "tags": ["shared", format!("bucket-{}", index % 10)],
-                    "annotations": [
-                        { "body": "first note on this task", "created": "2026-01-01T00:00:00Z" },
-                        { "body": "second note on this task", "created": "2026-01-02T00:00:00Z" },
-                    ],
-                })
-            })
-            .collect();
-        e.store_import(&json!({ "tasks": tasks })).unwrap();
-
-        let mut best = None;
-        for _ in 0..5 {
-            let started = Instant::now();
-            let listed = e.task_list(&json!({ "limit": 12 })).unwrap();
-            let elapsed = started.elapsed();
-            assert_eq!(listed["count"], 12);
-            best = Some(best.map_or(elapsed, |b: std::time::Duration| b.min(elapsed)));
-        }
-        println!("task.list over {task_count} annotated tasks: {best:?} (best of 5)");
     }
 
     // ---- #141: wait/scheduled later than due -----------------------------
