@@ -1981,7 +1981,7 @@ fn a_due_bound_takes_the_dates_the_tool_advertises_and_refuses_the_rest() {
     // `"in 2 weeks"`, and every fixed future spelling, whatever day the suite
     // runs, so a bound failing to FIND it can only mean the bound was
     // mis-parsed, never that the calendar disagreed.
-    let first_of_month = jiff::Timestamp::now()
+    let first_of_month = tasqx_core::clock::now()
         .to_zoned(jiff::tz::TimeZone::UTC)
         .date()
         .first_of_month()
@@ -2374,9 +2374,9 @@ fn the_completion_timestamp_reaches_every_human_surface() {
 
     // The UTC date on both sides of the write, so a run that crosses midnight
     // is recognised rather than failed (see the wording assertion below).
-    let before_day = jiff::Timestamp::now().to_string()[..10].to_string();
+    let before_day = tasqx_core::clock::now().to_string()[..10].to_string();
     let done = run(&["done", "1"]);
-    let after_day = jiff::Timestamp::now().to_string()[..10].to_string();
+    let after_day = tasqx_core::clock::now().to_string()[..10].to_string();
     assert!(
         done.status.success(),
         "done: {}",
@@ -4696,7 +4696,8 @@ fn stop_reports_the_same_tracked_total_show_does() {
     ));
     // The interval the line must name is derived from the total the binary
     // stored, not from this test's clock (WSL2 was seen to step 2.4 s).
-    let two_hours_ago = (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(2)).to_string();
+    let two_hours_ago =
+        (tasqx_core::clock::now() - jiff::SignedDuration::from_hours(2)).to_string();
     std::fs::write(
         &fixture,
         serde_json::json!({ "tasks": [{

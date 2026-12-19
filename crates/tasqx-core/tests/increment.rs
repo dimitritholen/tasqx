@@ -11,7 +11,7 @@ use tasqx_core::{Engine, ErrorCode};
 
 /// An RFC3339 (UTC) instant `h` hours from now.
 fn plus_hours(h: i64) -> String {
-    (Timestamp::now() + SignedDuration::from_hours(h)).to_string()
+    (tasqx_core::clock::now() + SignedDuration::from_hours(h)).to_string()
 }
 
 fn count(r: &serde_json::Value) -> i64 {
@@ -666,7 +666,7 @@ fn overdue_count_matches_the_due_before_now_filter() {
 #[test]
 fn a_date_only_deadline_today_is_not_yet_overdue_in_report_summary() {
     let e = engine();
-    let today = jiff::Timestamp::now()
+    let today = tasqx_core::clock::now()
         .to_zoned(jiff::tz::TimeZone::UTC)
         .date();
     let yesterday = today.yesterday().expect("a day before today");
@@ -1380,7 +1380,7 @@ fn long_gap_collapses_to_a_single_catch_up() {
     // The single instance's due is in the future (anchor advanced past now).
     let new_due = spawned["due"].as_str().unwrap();
     assert!(
-        secs(new_due) > Timestamp::now().as_second(),
+        secs(new_due) > tasqx_core::clock::now().as_second(),
         "next slot is in the future"
     );
     // And it is on the 3-day lattice from the original anchor.
@@ -1445,7 +1445,7 @@ fn completing_monthly_5th_friday_spawns_a_real_5th_friday() {
     // It is a Friday, in the future, and genuinely the 5th Friday of its month.
     assert_eq!(d.weekday(), jiff::civil::Weekday::Friday);
     assert!(
-        secs(new_due) > Timestamp::now().as_second(),
+        secs(new_due) > tasqx_core::clock::now().as_second(),
         "next slot is in the future"
     );
     let fifth = d
@@ -1477,7 +1477,7 @@ fn completing_monthly_day_31_clamps_to_month_end() {
         .to_zoned(jiff::tz::TimeZone::UTC)
         .date();
     assert!(
-        secs(new_due) > Timestamp::now().as_second(),
+        secs(new_due) > tasqx_core::clock::now().as_second(),
         "next slot is in the future"
     );
     // Day is 31, or the clamped last day of a shorter month.
@@ -1944,7 +1944,7 @@ fn a_recurring_instance_shifts_an_absolute_reminder_instead_of_inheriting_the_pa
 
     // It must move with the instance, not sit in the past firing immediately.
     assert!(
-        got_ts > Timestamp::now(),
+        got_ts > tasqx_core::clock::now(),
         "a spawned absolute reminder must be in the future"
     );
     let new_due = done["spawned"]["due"]
