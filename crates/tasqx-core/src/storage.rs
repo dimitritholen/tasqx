@@ -209,8 +209,26 @@ fn configure(conn: &Connection) -> Result<(), ApiError> {
     }
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MS as u64))?;
+    // D273: both are ceilings, not allocations, and both last only as long
+    // as this connection, so a small store costs what it did before.
+    conn.pragma_update(None, "cache_size", -PAGE_CACHE_KIB)?;
+    conn.pragma_update(None, "mmap_size", MMAP_BYTES)?;
     Ok(())
 }
+
+/// Ceiling on this connection's page cache, in KiB (D273).
+/// SQLite's default of 2,000 KiB holds a fraction of a store with stored
+/// vectors, so one scan evicted the pages the next join needed.
+/// Pages are allocated as they are read, so a store smaller than this
+/// never reaches it.
+const PAGE_CACHE_KIB: i64 = 64 * 1024;
+
+/// Bytes of the database file read through a memory map instead of a
+/// copy into the page cache (D273).
+/// SQLite maps no more of the file than exists, and the bundled build's
+/// limit (`SQLITE_MAX_MMAP_SIZE`, 2 GiB on Linux, macOS and Windows) is
+/// above this, which `open_sets_the_page_cache_and_the_memory_map` checks.
+const MMAP_BYTES: i64 = 256 * 1024 * 1024;
 
 /// The columns `task_git_refs` has today, for [`reconcile_task_git_refs`].
 const TASK_GIT_REFS_COLUMNS: [&str; 8] = [
@@ -3524,6 +3542,33 @@ mod tests {
             .collect();
         assert!(writes.is_empty(), "open wrote: {writes:#?}");
         assert_eq!(changes, 0, "open changed rows");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// #15: every read-write connection carries the page cache and the
+    /// memory map, on a fresh store (full migrate) and on a stamped one
+    /// (drift repairs only), since both are per-connection settings.
+    /// Reading the map size back is what proves the platform honours it:
+    /// a build whose `SQLITE_MAX_MMAP_SIZE` is 0 answers 0 here.
+    #[test]
+    fn open_sets_the_page_cache_and_the_memory_map() {
+        let path = scratch_path("pragmas");
+        for pass in ["fresh", "stamped"] {
+            let conn = open(&path).unwrap();
+            let cache: i64 = conn
+                .pragma_query_value(None, "cache_size", |r| r.get(0))
+                .unwrap();
+            let mmap: i64 = conn
+                .pragma_query_value(None, "mmap_size", |r| r.get(0))
+                .unwrap();
+            assert_eq!(cache, -65_536, "{pass}: cache_size");
+            assert_eq!(mmap, 256 * 1024 * 1024, "{pass}: mmap_size");
+        }
+        let mem = open_in_memory().unwrap();
+        let cache: i64 = mem
+            .pragma_query_value(None, "cache_size", |r| r.get(0))
+            .unwrap();
+        assert_eq!(cache, -65_536, "in-memory: cache_size");
         let _ = std::fs::remove_file(&path);
     }
 
