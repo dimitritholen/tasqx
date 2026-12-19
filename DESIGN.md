@@ -12087,7 +12087,9 @@ past the claim it backs.
   says why.
   In hybrid mode the all-words list and the semantic list take part in the fusion to 1,000 entries
   each, and the any-word list to 200 — each ranked with a `LIMIT`, and a list that fills its cap
-  reads the rest of its match set by id alone, without bm25 — by bm25 (then `(kind, id)`, so equal
+  reads the rest of its match set by id alone, without bm25 (**how a list is read is amended by
+  D271**: every match once, with its score, ordered and cut in Rust) — by bm25 (then `(kind, id)`,
+  so equal
   scores never fall to rowid order) and by similarity: constants, so the fusion does bounded work; a
   match past its cap takes no part in the fusion, but `total`, `via` and `partial` read every match,
   so an entry past one cap that another side found is still `both`.
@@ -16200,6 +16202,50 @@ To re-measure, hold `BEGIN IMMEDIATE` on a scratch store from a second connectio
 `a_skipped_brief_record_is_written_by_the_next_one_that_gets_through`,
 `a_queued_brief_record_for_a_task_since_deleted_writes_nothing` and
 `a_read_only_store_counts_the_brief_it_could_not_record`.
+
+### D271 — The meaning index reads its copy by plain scans joined in memory, and the hybrid words side reads each match once and the page by rowid (task #14; amends D196's capped-list read, extends D196, D237)
+
+**Decision.**
+The per-process copy of `memory_vectors` is read without SQL joins.
+`docs`, `tasks` and the live `annotations` are each read by one plain scan, and `memory_vectors` by
+one scan of the current model's rows in primary-key order, `ORDER BY kind, owner_id` and no `chunk`.
+They are joined in memory: a vector counts only while its doc, or its live note and that note's
+task, still exists, exactly as the joins had it.
+The same pass says which entries have no row under the model, so the reconcile no longer runs an
+anti-join per entry, and their texts are read by the rowids the scan already saw.
+A task's id and project are shared by its notes' entries rather than copied into each.
+In hybrid mode each lexical list reads every match once, with its bm25 score and full-text rowid,
+and orders it in Rust by `(score, kind, id)`, which is SQLite's order for a REAL then two BINARY
+texts.
+The first `cap` are the ranked list and the rest is everything after, so a capped list no longer
+joins its whole match set a second time to learn its rest.
+The page's whole rows are read by those rowids, filtered with `+rowid IN (...)` on the full-text
+table so the filter runs before the joins and stays out of FTS5's own plan.
+A doc and a note may share a rowid; the row nobody asked for matches the expression too, and the
+page takes only its own keys.
+**Why:** on a store of 5,000 tasks, 20,000 notes and 400 docs, the joined load and the anti-join
+were most of every process's first semantic list, and of every reload after a change to memory.
+Each join was a random read per vector through a page cache far smaller than the store.
+A warm hybrid search spent its time not on the meaning side, whose comparison of every vector is
+cheap, but on the any-word list joining each of thousands of matches twice and on the page's
+snippets joining them all again.
+What a search and a brief return is unchanged:
+`crates/tasqx-core/tests/memory_search_equivalence.rs` digests every corpus query's answer in each
+mode, a set of variants and every task's brief, over the memory-eval corpus
+and the edge cases the joins decided (a removed note, a note whose task row is gone, a doc with no
+known token, stray vector rows).
+It compares them with answers recorded before this change, on the engine that embedded, on a new
+engine that reads the stored vectors, and after a change that moved the generation.
+A persisted per-vector project and task, or an id in the full-text table, would remove the remaining
+scans and joins, and are not taken here: either is a schema change, and the page cache size is task
+#15's.
+To re-measure, import a generated store of that shape into a scratch `TASQX_DB`, search it once so
+every vector is stored, and time `tasqx --no-daemon memory search` and a warm MCP
+`tasqx_search_memory` and first `tasqx_brief_task` against the previous release binary, interleaved;
+task #14's annotations name the store and the numbers.
+**Where:** `crates/tasqx-core/src/engine/vectors.rs` (`Owners`, `read_stored`, `embed_missing`,
+`texts`, `Shared`), `crates/tasqx-core/src/engine/memory.rs` (`lexical_list`, `LexicalList::rowid`,
+`lexical_rows`), `crates/tasqx-core/tests/memory_search_equivalence.rs`.
 
 ### D272 — `task.list` orders its candidates from a lean scan and reads only the returned rows whole (task #13; extends D268)
 

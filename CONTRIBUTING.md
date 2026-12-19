@@ -129,8 +129,10 @@ These checks are advisory, not blocking:
   binary for `tasqx about --notices`), `scripts/embedding-model.py` (whose
   pinned revision a test checks against the model id) and the memory-search
   eval corpora in `crates/tasqx-core/tests/fixtures/` (`memory-eval.json`, its
-  recorded lexical rankings `memory-eval-lexical.json`, and the English and
-  Dutch `multilingual-eval.json`) and the `tools/list` snapshot
+  recorded lexical rankings `memory-eval-lexical.json`, the English and
+  Dutch `multilingual-eval.json`, and `memory-search-equivalence.json`, the
+  digests of search and brief answers that the index's read paths must keep)
+  and the `tools/list` snapshot
   `mcp-tools-list.json`. Editing them can
   redden a test, and moving one is a compile error on purpose. `DESIGN.md` is
   read at run time instead, one section at a time: the task browser test reads
