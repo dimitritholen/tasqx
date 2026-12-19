@@ -669,6 +669,53 @@ struct DocWrite<'a> {
     replaced: bool,
 }
 
+/// D174: refuse a `memory.import` batch that names one `source` twice.
+fn refuse_repeated_sources(docs: &[Value]) -> Result<(), ApiError> {
+    let mut seen = HashSet::new();
+    let mut twice: Vec<&str> = Vec::new();
+    let sources = docs.iter().filter_map(|d| d.get("source")?.as_str());
+    for src in sources.filter(|s| !s.is_empty()) {
+        if !seen.insert(src) && !twice.contains(&src) {
+            twice.push(src);
+        }
+    }
+    if !twice.is_empty() {
+        return Err(ApiError::bad_request(format!(
+            "memory.import names the same source more than once: {} — a source \
+             names one doc (D174), so send each file once",
+            twice.join(", ")
+        )));
+    }
+    Ok(())
+}
+
+/// The doc already stored under `source`, if any.
+fn existing_doc_by_source(
+    tx: &Transaction,
+    source: Option<&str>,
+) -> Result<Option<Existing>, ApiError> {
+    Ok(match source {
+        Some(src) => tx
+            .query_row(
+                "SELECT id, rev, title, origin_path, body, project \
+                 FROM docs WHERE source = ?1",
+                params![src],
+                |r| {
+                    Ok(Existing {
+                        id: r.get(0)?,
+                        rev: r.get(1)?,
+                        title: r.get(2)?,
+                        origin_path: r.get(3)?,
+                        body: r.get(4)?,
+                        project: r.get(5)?,
+                    })
+                },
+            )
+            .optional()?,
+        None => None,
+    })
+}
+
 /// The row a `memory.import` entry's `source` already names, as far as the
 /// replace-or-no-op decision needs it.
 struct Existing {
@@ -1003,21 +1050,7 @@ impl Engine {
         // it with the second, reporting two entries for one id. Refused whole,
         // before the write lock is taken. A malformed `source` is left to the
         // per-doc validation below, and so is `""`, which is no identity.
-        let mut seen = HashSet::new();
-        let mut twice: Vec<&str> = Vec::new();
-        let sources = docs.iter().filter_map(|d| d.get("source")?.as_str());
-        for src in sources.filter(|s| !s.is_empty()) {
-            if !seen.insert(src) && !twice.contains(&src) {
-                twice.push(src);
-            }
-        }
-        if !twice.is_empty() {
-            return Err(ApiError::bad_request(format!(
-                "memory.import names the same source more than once: {} — a source \
-                 names one doc (D174), so send each file once",
-                twice.join(", ")
-            )));
-        }
+        refuse_repeated_sources(docs)?;
 
         let ts = now();
         let tx = self.begin_mutation()?;
@@ -1065,26 +1098,7 @@ impl Engine {
             // 404'd the moment ANY re-run happened — announced nowhere, and
             // at scale on a real store one source had been silently
             // overwritten 34 times.
-            let existing: Option<Existing> = match &source {
-                Some(src) => tx
-                    .query_row(
-                        "SELECT id, rev, title, origin_path, body, project \
-                         FROM docs WHERE source = ?1",
-                        params![src],
-                        |r| {
-                            Ok(Existing {
-                                id: r.get(0)?,
-                                rev: r.get(1)?,
-                                title: r.get(2)?,
-                                origin_path: r.get(3)?,
-                                body: r.get(4)?,
-                                project: r.get(5)?,
-                            })
-                        },
-                    )
-                    .optional()?,
-                None => None,
-            };
+            let existing = existing_doc_by_source(&tx, source.as_deref())?;
             if let Some(Existing {
                 id,
                 origin_path: Some(stored),
