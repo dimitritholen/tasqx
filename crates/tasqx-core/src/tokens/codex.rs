@@ -215,12 +215,15 @@ pub fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiError> {
                     _ if dropped_pending => delta,
                     Some(last) if last == delta => last,
                     Some(last) => {
-                        eprintln!(
-                            "codex token-count drift in {}: Δtotal {:?} != last_token_usage {:?}; \
-                             using the authoritative delta",
-                            path.display(),
-                            delta,
-                            last
+                        crate::log::line(
+                            "tokens",
+                            &format!(
+                                "codex token-count drift in {}: Δtotal {:?} != last_token_usage {:?}; \
+                                 using the authoritative delta",
+                                path.display(),
+                                delta,
+                                last
+                            ),
                         );
                         delta
                     }

@@ -2881,7 +2881,7 @@ impl<'e> McpServer<'e> {
         let result = match self.engine.memory_refresh(&json!({ "dry_run": dry_run })) {
             Ok(r) => r,
             Err(e) => {
-                eprintln!("tasqx mcp: memory refresh failed: {e}");
+                crate::log::line("mcp", &format!("memory refresh failed: {e}"));
                 return None;
             }
         };

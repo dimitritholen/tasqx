@@ -28,6 +28,7 @@
 //!  * [`remind`]    — reminder specs: `due`-anchored offsets + absolute instants.
 //!  * [`scheduler`] — the daemon's reminder min-heap (§9), ripeness by injected now.
 //!  * [`notify`]    — the `Notifier` trait and its stderr log backend.
+//!  * [`log`]       — the `Logger` trait and default stderr sink for core diagnostics.
 //!  * [`daemon`]    — the long-lived socket transport over that same table.
 //!  * [`mcp`]       — the bundled stdio MCP server (§7), a thin dispatch client.
 //!  * [`markdown`]  — the one task-detail rendering: pure, caller-independent.
@@ -82,6 +83,7 @@ pub mod exec;
 pub mod filter;
 pub mod frontmatter;
 pub mod http;
+pub mod log;
 pub mod markdown;
 pub mod mcp;
 pub mod memory_doc;
@@ -102,6 +104,7 @@ pub mod util;
 pub use dispatch::{capabilities, dispatch, handle_envelope, API_VERSION, PARAMS};
 pub use engine::Engine;
 pub use error::{ApiError, ErrorCode};
+pub use log::{Logger, StderrLogger};
 pub use mcp::{McpServer, Scope};
 pub use notify::{Notification, Notifier};
 pub use scheduler::ReminderScheduler;

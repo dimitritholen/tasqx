@@ -45,10 +45,7 @@ fn start_daemon(db: &str, sock: &str) {
     thread::spawn(move || {
         let options = daemon::DaemonOptions {
             notifier: Arc::new(LogNotifier),
-            tokens_enabled: false,
-            otlp_port: None,
-            idle_timeout: None,
-            retired_marker: None,
+            ..Default::default()
         };
         let engine = Engine::open(&db).expect("open engine");
         daemon::serve_with_options(engine, &sk, Arc::new(AtomicBool::new(false)), options)
