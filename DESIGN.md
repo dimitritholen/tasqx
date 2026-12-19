@@ -1974,9 +1974,8 @@ The verb also ignores `dashboard.enabled`. That setting is the escape hatch a br
 
 ### D79 — A leading `next` on a weekday joins `this`/`last` on the refused side, not a third guess *(Superseded by D214: `next <weekday>` is now the following ISO week.)*
 
-**Decision:** `datetime::parse_when`'s weekday grammar refuses `next <weekday>` (`next friday`, `next mon`, …) exactly as it already refused `this <weekday>` and `last <weekday>` — a bad_request naming the accepted forms, not a resolved date. It had instead been a silent, untested-in-the-open synonym for the bare weekday: `due:next friday` and `due:friday` resolved to the identical instant, while `due:next banana` proved the `next` token was being inspected — only the weekday branch swallowed it (tasqx audit #137).
+**Superseded by D214.** The full entry is in `git show 277fe006:DESIGN.md`.
 
-**Why:** "next Friday" has no consensus reading — plenty of people mean the bare upcoming Friday by it (what this tool silently gave), and plenty mean the Friday of the week after that, seven days further out. Picking either meaning is a second guess in the same ambiguous spot the tool already refuses for `this`/`last`, and D27's own reasoning (a guess that returns a silent wrong answer is worse than a refusal that costs a retype) applies to this token exactly as it does to a filter value or a CLI argv reading. Refusing is also the narrower fix: it removes a landmine without adding a new guessable interpretation for a future audit to relitigate, and it makes the three weekday modifiers (`this`/`last`/`next`) one rule instead of two accepted and one silently wrong. A caller who means "seven days from Friday" still has `friday +7d`-shaped alternatives (an explicit date, or `in N days`) that do not depend on anyone agreeing what "next" means.
 ### D81 — The CLI's `list` sugar treats an empty filter argument as none; D35's engine-level exception stays put
 
 **Decision:** `run_list`'s filter-assembly sugar now checks the *joined* filter text, not the argv slice: an argv that joins to empty or whitespace-only takes the same `@working` default that no argument at all already took. #149 (audit-2026-09) tagged this against D35 ("`filter:""` is the recorded exception, meaning no filter") as a design conflict; it targets a different layer. D35 governs `util::opt_str` handing the *engine* an explicit `filter:""` — a value a JSON API or MCP caller sent on purpose, and it still means "no filter" exactly as before; `tasqx api {"filter":""}` is unchanged. The CLI sits one layer up, deciding what string to *send* in the first place, and that decision had never accounted for the shell handing it one empty element instead of zero.
@@ -2158,9 +2157,7 @@ Before that: the burndown's step line, in `chart::plot_step_line` — shared geo
 
 ### D101 — `pick`'s stop confirmation ships as a screen-local stand-in ahead of #75, and duplicates on purpose until the engine reports it (tasqx audit #205)
 
-**Retired by D124:** #75 landed and `render::started` prints what `task.start` auto-stopped, so the stand-in below was deleted, as this entry said it would be. **Decision:** `pick` now prints `Stopped #<id> · tracked <duration>` above its "Started" line whenever starting the highlighted task auto-stops a different one (D6) — computed CLI-side, from a `status:active` snapshot taken immediately before the `task.start` call, paired with the exact `interval_started` instant that same call's own answer names for the interval it just opened (and used internally to close the displaced one). This is deliberately narrower than #75's ruling — `task.start`'s own response should carry what it auto-stopped, for every caller, not just this screen — and is expected to be deleted, not extended, once #75 lands at the engine layer.
-
-**Why:** #205 is tagged `data-safety`: a running timer stopped with no word of it anywhere on the one screen most likely to cause it by accident is a usability defect that also destroys data nothing else can reconstruct. Waiting for #75 — the correct, single-source fix — would leave that gap open for however long the general fix takes; the duplication this stand-in costs is one screen's worth of query-then-diff logic, is committed as explicitly temporary, and is a smaller risk than shipping nothing meanwhile. It cannot disagree with what #75 will later report: the engine's single-active rule already treats every `status='active'` row besides the one being started as displaced whenever `keep` is false, unconditionally — the same rule this stand-in reads from the other side of the write — and no `single_active`-style config toggle exists in the engine today to put the two views of "what got stopped" at odds.
+**Superseded by D124.** The full entry is in `git show 277fe006:DESIGN.md`.
 
 ### D102 — `watch`'s TTY path is alt-screen and viewport-bounded, not a second ratatui renderer
 
@@ -5432,3 +5429,28 @@ Rulings: `task.brief` takes optional `rulings: true` and `workdir`, and then ans
 **Why.** A `pub` item always counts as used, so with every module exported rustc's dead-code lint could not see inside the engine; making those modules `pub(crate)` once is how #46's six dead items were found. Moving the tests in-module instead was ruled out for the binaries D264 keeps separate (`tokens.rs` sets `HOME`, `utc_clock.rs` sets `TZ`), and `required-features` on those targets would skip them silently on a plain `cargo test`. The three modules holding re-exported items allow `unreachable_pub` only when the feature is off, so a client build stays quiet while every gate, which builds with the feature on, still enforces it. The narrowing surfaced one dead item: `embed`'s `REVISION`, `TOKENIZER_VERSION` and `CHUNKER_VERSION`, read only by the test that pins `MODEL_ID`, are now `cfg(test)`.
 
 **Where:** `crates/tasqx-core/src/lib.rs` (module visibility, the lint, `test_support`), `crates/tasqx-core/Cargo.toml` (`test-support`, the self dev-dependency), the narrowed items across `crates/tasqx-core/src/`, and `crates/tasqx-core/tests/` (`board.rs`, `daemon.rs`, `increment.rs`, `remote_runner.rs`, `tokens.rs`, `triage.rs`, `utc_clock.rs`).
+
+### D266 — DESIGN.md stays one file, but a wholly superseded D-entry shrinks to its heading and a pointer, and prose breaks at sentences within about 100 columns (task #62)
+
+**Decision:** two rules for this file, applied once by task #62 and kept from here on.
+(a) A D-entry whose own text says a later entry supersedes or retires all of it is cut to its
+heading and one line, `**Superseded by D<m>.**`, with the commit to `git show` for the full text.
+The heading stays as it was, so its anchor and every `D<n>` citation still resolve.
+An entry superseded only in part keeps its text and its in-place note; that is most of them.
+Task #62 collapsed two: D79 (superseded by D214) and D101 (retired by D124).
+(b) Prose starts each sentence on a new line and wraps within a sentence at about 100 columns.
+Headings, tables, fenced blocks and link targets are left as they are.
+A break never falls inside a code span, a link or a short bold span, so `memory_doc`'s per-line
+code-span scan reads the same references.
+A line never starts with a token that would turn it into a list item, quote, heading or fence.
+The rendered page is unchanged: every break is a soft break inside the paragraph it was already in.
+**Why:** the file is read whole by every agent session that greps or imports it, and its
+paragraphs were single lines of a few hundred characters, so a one-word fix showed as a rewritten
+paragraph in every diff and review.
+With sentence breaks, a one-sentence change is a diff of that sentence's lines and nothing else.
+Collapsing only what the text itself says is fully superseded keeps the log honest: a reader
+following an old `D<n>` lands on a heading that names its replacement.
+To re-derive the file's size, run `wc -c -l DESIGN.md`.
+**Where:** `DESIGN.md`; `crates/tasqx-cli/src/tui/pick/tests.rs`
+(`the_design_sample_shows_the_bar_the_screen_draws` reads §5 at run time instead of
+`include_str!`ing the file).
