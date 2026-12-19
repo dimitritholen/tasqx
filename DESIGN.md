@@ -114,6 +114,8 @@ Same command surface either way.
   Opening a store already at the current schema version writes nothing and takes no write lock, so
   a read never waits on a writer; a write still locked out when the timeout runs out is a
   retryable `conflict` (§12-D269).
+- Every read-write connection reads the file through a memory map and keeps a larger page cache
+  than SQLite's default; `synchronous` stays at SQLite's default (§12-D273).
 - The daemon is the *only socket-served writer* when running, but in-process writers — one-shot
   commands, and `mcp serve` beside it (§12-D73) — stay safe because SQLite's file locking is
   authoritative across processes — no custom lockfile.
@@ -16288,3 +16290,31 @@ To re-derive the split, time `tasqx --version`, a `core.capabilities` request th
 and `tasqx next` against the same scratch store; task #13's annotations hold the numbers.
 **Where:** `crates/tasqx-core/src/engine/task.rs` (`LEAN_SORT_KEYS`, `lean_window`, `lean_match`,
 `lean_page`, `sort_skeleton`, `full_window`, `ReadScope`), `crates/tasqx-core/tests/list_lean.rs`.
+
+### D273 — Every read-write connection gets a 64 MiB page-cache ceiling and a 256 MiB memory map; `synchronous` is left alone (task #15)
+
+**Decision.**
+`storage::configure` sets `cache_size = -65536` (a 64 MiB page cache) and `mmap_size = 268435456` (256 MiB) on every connection `open` and `open_in_memory` return.
+Both are ceilings, not allocations.
+SQLite allocates cache pages as it reads them and maps no more of the file than exists, so a store smaller than either costs what it did before.
+Both pragmas set this connection only and write nothing to the file, so D269's no-write open still holds.
+`open_read_only` is unchanged: the completion lookup it serves reads a few rows and exits.
+`synchronous` stays at SQLite's default (FULL).
+Relaxing it to NORMAL under WAL keeps the file consistent but can lose the last commits on a power cut or OS crash, which is a durability call for the owner, not a tuning step.
+What NORMAL would save on `add` and `annotate` is measured in task #15's annotations.
+**Why:** SQLite's default page cache is 2,000 KiB.
+A store holding stored vectors outgrows it, so a query that revisits pages evicts them and reads them again within the same statement.
+Before D271 the meaning index's load was such a query, joining every vector to its owner, and it was most of a semantic search's time.
+D271's plain scans revisit little, so on its read the gain is smaller and lands mostly on the joins that remain, such as the hybrid search's words side.
+The memory map takes most of the gain on its own: pages come straight from the OS file cache instead of being copied into SQLite's.
+The larger cache holds the pages the map cannot serve: those newer than the last checkpoint, which are read from the WAL, and those a write changes.
+Platforms: the bundled SQLite's `SQLITE_MAX_MMAP_SIZE` is 2 GiB on Linux, macOS and Windows.
+The test reads the map size back, so a build that capped or disabled the map would fail CI on that platform.
+On Windows SQLite unmaps the file before truncating it.
+A mapped read that hits an I/O error faults instead of returning `SQLITE_IOERR`.
+That risk is accepted because the store is already required to sit on a local disk: WAL's shared-memory index does not work over a network filesystem either.
+A long-lived process such as the daemon or `mcp serve` shows the mapped pages in its working set.
+Those pages belong to the file and can be dropped by the OS; the process's private memory does not grow.
+To re-measure, copy a store with stored vectors, run `memory search --mode semantic` and `add` with a release build against the copy (`TASQX_DB=<copy> --no-daemon`), and alternate binaries built with and without the two pragmas.
+**Where:** `crates/tasqx-core/src/storage.rs` (`configure`, `PAGE_CACHE_KIB`, `MMAP_BYTES`); test
+`open_sets_the_page_cache_and_the_memory_map`.
