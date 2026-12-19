@@ -1673,17 +1673,8 @@ impl Engine {
         // depended on the blocker: it releases dependents (D11) rather than
         // claiming the work was carried out.
         let blockers = self.open_blockers(&task.id)?;
-        if !blockers.is_empty() && !force {
-            let named = blockers
-                .iter()
-                .map(|b| format!("#{} ({})", b.short_id, b.status))
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(ApiError::conflict(format!(
-                "cannot complete #{}: blocked by {named}; force:true (or --force) completes it \
-                 anyway and records the override",
-                task.short_id
-            )));
+        if !force {
+            refuse_open_blockers(&task, &blockers)?;
         }
 
         let now_ts = crate::clock::now();
@@ -1737,26 +1728,12 @@ impl Engine {
         // unblocked task overrode nothing, so the payload stays exactly as it
         // has always been — `report.outcomes` counts overrides, not callers
         // who pass the flag by habit.
-        if !blockers.is_empty() {
-            done_payload["forced"] = json!(true);
-            done_payload["blocked_by"] =
-                json!(blockers.iter().map(|b| b.short_id).collect::<Vec<_>>());
-        }
-        // D236: whose live claim this completion went past.
-        if let Some(by) = &claim_forced {
-            done_payload["claim_forced"] = json!(by);
-        }
-        // One rule, not two: what the caller named is on the event whether or
-        // not a measurement was written beside it. The measurement is the fact
-        // about spend; the event is the audit of the call. They can differ —
-        // the measurement's `tool` falls back to `client` and this does not —
-        // and that is not drift to reconcile: this key records what was said,
-        // the measurement records what was concluded.
-        for (key, value) in [("tool", &named_tool), ("model", &named_model)] {
-            if let Some(v) = value {
-                done_payload[key] = json!(v);
-            }
-        }
+        stamp_done_overrides(
+            &mut done_payload,
+            &blockers,
+            claim_forced.as_deref(),
+            [("tool", &named_tool), ("model", &named_model)],
+        );
         // #13: a self-report is one measurement row in the SAME transaction,
         // echoed in this done event's payload — NOT a second `token.add`
         // event, because one mutation writes exactly one event (the invariant
@@ -4983,6 +4960,52 @@ fn annotation_row(r: &rusqlite::Row, max_body: Option<u64>) -> rusqlite::Result<
     put_body(&mut row, r.get::<_, String>(1)?, max_body);
     row.insert("created".to_string(), json!(r.get::<_, String>(2)?));
     Ok(Value::Object(row))
+}
+
+/// The overrides a `done` event records: the open blockers `force` went
+/// past, whose live claim it went past (D236), and the `tool` and `model` the
+/// caller named. One rule, not two: what the caller named is on the event
+/// whether or not a measurement was written beside it. The measurement is
+/// the fact about spend; the event is the audit of the call. They can differ
+/// — the measurement's `tool` falls back to `client` and this does not — and
+/// that is not drift to reconcile: this key records what was said, the
+/// measurement records what was concluded.
+fn stamp_done_overrides(
+    done_payload: &mut Value,
+    blockers: &[OpenBlocker],
+    claim_forced: Option<&str>,
+    named: [(&str, &Option<String>); 2],
+) {
+    if !blockers.is_empty() {
+        done_payload["forced"] = json!(true);
+        done_payload["blocked_by"] = json!(blockers.iter().map(|b| b.short_id).collect::<Vec<_>>());
+    }
+    if let Some(by) = claim_forced {
+        done_payload["claim_forced"] = json!(by);
+    }
+    for (key, value) in named {
+        if let Some(v) = value {
+            done_payload[key] = json!(v);
+        }
+    }
+}
+
+/// Refuse to complete `task` while any of `blockers` is still open; `force`
+/// is the caller's way past it, checked by the caller.
+fn refuse_open_blockers(task: &Task, blockers: &[OpenBlocker]) -> Result<(), ApiError> {
+    if blockers.is_empty() {
+        return Ok(());
+    }
+    let named = blockers
+        .iter()
+        .map(|b| format!("#{} ({})", b.short_id, b.status))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(ApiError::conflict(format!(
+        "cannot complete #{}: blocked by {named}; force:true (or --force) completes it \
+         anyway and records the override",
+        task.short_id
+    )))
 }
 
 /// `task.list`'s `next_offset`: where the next page starts, or null when
