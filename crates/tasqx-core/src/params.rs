@@ -293,9 +293,7 @@ mod tests {
     ///
     /// Derived from the source rather than from a list of params (D30): it bans
     /// the shape, so a param added tomorrow to a file already scanned is covered
-    /// the day it is written. The *file* list is the hand-maintained part, and
-    /// it is the part that has already failed once — see the comment on
-    /// `ENGINE_SOURCES` below.
+    /// the day it is written.
     #[test]
     fn no_engine_param_is_read_with_a_raw_json_accessor() {
         // `engine` is a directory module: the handlers live in its submodules,
@@ -303,15 +301,10 @@ mod tests {
         // eighths of the engine unguarded behind a doc claiming the opposite.
         // `sample_ids` in engine/tokens.rs sat in that blind spot, reading
         // `.get("sample_ids").and_then(Value::as_array)`, so a present-but-
-        // wrong-typed value was banked as an absent one at `ok: true`. A file
-        // missing from `engine_sources!` (in `engine.rs`) has its handlers
-        // simply not checked — that is the cost of a source scan, and the
-        // reason the list is spelled out there rather than globbed
-        // (`include_str!` needs a literal path, and it is also what makes each
-        // file a rebuild dependency, so the scan can never read a stale copy).
+        // wrong-typed value was banked as an absent one at `ok: true`.
 
         let mut holes = Vec::new();
-        for (file, source) in crate::engine::engine_sources!() {
+        for (file, source) in crate::engine_sources::read() {
             // `//` lines are stripped first: the prose in these files *quotes*
             // the banned shape when explaining why it is banned.
             let code: String = source
