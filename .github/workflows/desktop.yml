@@ -199,6 +199,7 @@ jobs:
             librsvg2-dev \
             xvfb \
             lsof \
+            dbus \
             webkit2gtk-driver
 
       - if: env.DESKTOP == 'true'
@@ -328,9 +329,18 @@ jobs:
           cargo install --git https://github.com/chippers/msedgedriver-tool --rev 8c4b34f51b45f5cf08013366d703de464ab871d1 --locked
           & "$HOME/.cargo/bin/msedgedriver-tool.exe"
           $PWD.Path >> $env:GITHUB_PATH
+      # The same headless WebKitGTK the release check launches the app under
+      # (scripts/desktop-release-check.sh): a 24-bit screen, no DMA-BUF,
+      # compositing or GPU, no bubblewrap sandbox (the runner restricts the
+      # user namespaces it needs), and a session bus the runner lacks.
       - name: tauri-driver smoke (Linux)
         if: env.DESKTOP == 'true' && matrix.os == 'ubuntu-latest'
-        run: xvfb-run --auto-servernum npm run e2e:tauri
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: '1'
+        run: xvfb-run --auto-servernum --server-args='-screen 0 1280x1024x24 -nolisten tcp' dbus-run-session -- npm run e2e:tauri
       - name: tauri-driver smoke (Windows)
         if: env.DESKTOP == 'true' && matrix.os == 'windows-latest'
         run: npm run e2e:tauri

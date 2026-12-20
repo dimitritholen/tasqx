@@ -291,7 +291,9 @@ fn the_build_job_runs_the_e2e_suite_and_the_tauri_smoke_in_order() {
     let cli = at("run: cargo build -p tasqx-cli");
     let e2e = at("run: npm run e2e");
     let bundle = at("run: bash scripts/desktop-bundle.sh");
-    let linux = at("run: xvfb-run --auto-servernum npm run e2e:tauri");
+    let linux = at(
+        "run: xvfb-run --auto-servernum --server-args='-screen 0 1280x1024x24 -nolisten tcp' dbus-run-session -- npm run e2e:tauri",
+    );
     let windows = at("run: npm run e2e:tauri");
     assert!(
         cli < e2e,
@@ -318,6 +320,21 @@ fn the_build_job_runs_the_e2e_suite_and_the_tauri_smoke_in_order() {
         "the Windows smoke runs on windows only: {}",
         step_of(windows)
     );
+    // The headless WebKitGTK setup scripts/desktop-release-check.sh launches
+    // the app under: without it the runner's WebKitGTK may never render, or
+    // never load the page behind its bubblewrap sandbox.
+    for var in [
+        "WEBKIT_DISABLE_DMABUF_RENDERER: '1'",
+        "WEBKIT_DISABLE_COMPOSITING_MODE: '1'",
+        "LIBGL_ALWAYS_SOFTWARE: '1'",
+        "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: '1'",
+    ] {
+        assert!(
+            step_of(linux).contains(var),
+            "the Linux smoke sets {var}: {}",
+            step_of(linux)
+        );
+    }
     assert!(
         !job.iter()
             .any(|l| l.contains("e2e:tauri") && l.contains("macos")),
