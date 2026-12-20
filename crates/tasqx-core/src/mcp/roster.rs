@@ -394,7 +394,7 @@ pub(super) static FACADES: &[Facade] = &[
         props: &[
             (
                 "checks_passed",
-                "Checks this work proved: ids, or 1-based positions as strings (a row's `position` + 1, D138).",
+                "Checks this work proved: ids, or 1-based indexes in `tasqx_get_task`'s `checks` array, as strings (D138).",
             ),
             ("annotation", "The delivery note: what was decided and delivered."),
             ("evidence", "One citation for `checks_passed`: a test name, output, a sha."),
