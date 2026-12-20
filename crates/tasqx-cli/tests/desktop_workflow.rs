@@ -239,3 +239,38 @@ fn the_build_job_skips_its_steps_and_never_itself() {
         );
     }
 }
+
+/// Task 38: the host crate's tests drive the Rust transport (the named pipe
+/// on Windows) against a real daemon, so every leg runs them, after the
+/// tasqx-cli build they spawn and from the host crate's own workspace.
+#[test]
+fn the_build_job_runs_the_host_crate_tests_after_the_cli_build() {
+    let text = workflow();
+    let job = block(&text, "  build:");
+    let at = |needle: &str| {
+        job.iter()
+            .position(|l| l.trim() == needle)
+            .unwrap_or_else(|| panic!("the build job has no `{needle}` line"))
+    };
+    let cli = at("run: cargo build -p tasqx-cli");
+    let test = at("run: cargo test --no-fail-fast");
+    assert!(
+        cli < test,
+        "the host tests spawn the tasqx-cli debug build, so it comes first"
+    );
+    let step = &job[..test];
+    let start = step
+        .iter()
+        .rposition(|l| l.trim_start().starts_with("- "))
+        .expect("the test line sits in a step");
+    let step = &job[start..=test];
+    assert!(
+        step.iter()
+            .any(|l| l.trim() == "working-directory: apps/tasqx-desktop/src-tauri"),
+        "the host tests run from src-tauri, its own Cargo workspace: {step:?}"
+    );
+    assert!(
+        step.iter().any(|l| l.trim() == "if: env.DESKTOP == 'true'"),
+        "the host test step is gated like every other build step: {step:?}"
+    );
+}
