@@ -11,7 +11,7 @@ where the binaries, checksums and installers are.
 - **Sixteen MCP tools instead of forty-three** (D291, #24). Tools are grouped by
   object and by effect: a read tool never writes, and every permanent delete is
   `tasqx_remove`. A tool with several actions takes `action`. `tools/list` drops
-  from 46,202 to 24,048 bytes. `tasqx_start_task` claims and starts in one call,
+  from 46,202 to 24,353 bytes. `tasqx_start_task` claims and starts in one call,
   and `tasqx_add_task` and `tasqx_complete_task` take an `annotation`, written in
   the same transaction. `tasqx mcp serve --tools core` lists ten tools.
 - **The old tool names still answer**, with the exceptions listed below. They are listed only under
