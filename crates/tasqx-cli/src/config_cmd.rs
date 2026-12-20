@@ -535,11 +535,31 @@ fn theme_show(ctx: &Ctx, name: Option<&str>) -> CmdOutcome {
         .chain([render::width("STYLE")])
         .max()
         .unwrap_or(0);
+    // A role that paints a background names the pair, `fg on bg`, so a
+    // piped preview, whose sample cannot show the ground, still says it
+    // (D301).
+    let colour = |st: &theme::Style| match (st.fg, st.bg) {
+        (fg, Some(bg)) => format!(
+            "{} on {}",
+            fg.map_or_else(|| "-".to_string(), |c| c.hex()),
+            bg.hex()
+        ),
+        (Some(fg), None) => fg.hex(),
+        (None, None) => "-".to_string(),
+    };
     // A column no row fills is not drawn (D51, one screen over): in
     // `mono` no role has a colour, and COLOUR was seventeen rows of
     // `-` where the emphasis beside it is the whole preview.
-    let hex_w = if names.iter().any(|r| preview.theme.role(r).fg.is_some()) {
-        HEX.max(render::width("COLOUR"))
+    let hex_w = if names.iter().any(|r| {
+        let st = preview.theme.role(r);
+        st.fg.is_some() || st.bg.is_some()
+    }) {
+        names
+            .iter()
+            .map(|r| render::width(&colour(&preview.theme.role(r))))
+            .chain([HEX, render::width("COLOUR")])
+            .max()
+            .unwrap_or(HEX)
     } else {
         0
     };
@@ -566,7 +586,7 @@ fn theme_show(ctx: &Ctx, name: Option<&str>) -> CmdOutcome {
     let mut roles = serde_json::Map::new();
     for role in names {
         let st = preview.theme.role(&role);
-        let colour = st.fg.map_or_else(|| "-".to_string(), |c| c.hex());
+        let colour = colour(&st);
         text.push_str(&line([
             (None, &role),
             (Some(&role), SAMPLE),
@@ -578,6 +598,7 @@ fn theme_show(ctx: &Ctx, name: Option<&str>) -> CmdOutcome {
             role.clone(),
             json!({
                 "fg": st.fg.map(|c| c.hex()),
+                "bg": st.bg.map(|c| c.hex()),
                 "bold": st.bold, "dim": st.dim, "underline": st.underline,
             }),
         );

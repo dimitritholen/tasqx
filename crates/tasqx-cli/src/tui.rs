@@ -463,11 +463,19 @@ pub(crate) struct Surface {
 impl Surface {
     pub(crate) fn of(theme: &crate::theme::Theme, caps: &Caps) -> Self {
         let role = |r: &str| rt_style(theme.role(r), caps);
+        // A key is read on the strip: unless a theme file gave it a ground
+        // of its own, it takes the strip's, so the strip stays one bar.
+        let keys = theme.role("surface.keys");
+        let key = theme.role("surface.key");
+        let key = crate::theme::Style {
+            bg: key.bg.or(keys.bg),
+            ..key
+        };
         Surface {
             canvas: role("surface.canvas"),
             selected: role("surface.selected"),
-            keys: role("surface.keys"),
-            key: role("surface.key"),
+            keys: rt_style(keys, caps),
+            key: rt_style(key, caps),
         }
     }
 
@@ -543,21 +551,32 @@ pub fn rt_style(s: crate::theme::Style, caps: &Caps) -> ratatui::style::Style {
     if !caps.ansi {
         return out;
     }
-    let color = |rgb: crate::theme::Rgb| match caps.depth {
-        ColorDepth::Truecolor => Some(Color::Rgb(rgb.r, rgb.g, rgb.b)),
-        ColorDepth::Ansi256 => Some(Color::Indexed(rgb.to_xterm256())),
-        ColorDepth::Ansi16 => Some(Color::Indexed(rgb.to_ansi16())),
-        // NO_COLOR: emphasis survives, color does not.
-        ColorDepth::None => None,
+    // The same indices `Style::paint` sends: a role's words judged on the
+    // ground they are read on (D301). NO_COLOR: emphasis survives, colour
+    // does not.
+    let (fg, bg) = match caps.depth {
+        ColorDepth::Truecolor => {
+            let rgb = |c: crate::theme::Rgb| Color::Rgb(c.r, c.g, c.b);
+            (s.fg.map(rgb), s.bg.map(rgb))
+        }
+        ColorDepth::Ansi256 | ColorDepth::Ansi16 => (
+            s.fg_index(caps.depth).map(Color::Indexed),
+            s.bg.and_then(|c| c.index(caps.depth)).map(Color::Indexed),
+        ),
+        ColorDepth::None => (None, None),
     };
     // A pair the terminal's palette folds into one colour is drawn in the
-    // terminal's own colours, bold, as `Style::paint` prints it (D301).
+    // terminal's own colours, bold, as `Style::paint` prints it (D301). The
+    // reset is explicit, so a band laid over a painted row clears the
+    // canvas's colours rather than keeping them under its bold.
     let collapsed = s.collapses(caps.depth);
-    if !collapsed {
-        if let Some(c) = s.fg.and_then(color) {
+    if collapsed {
+        out = out.fg(Color::Reset).bg(Color::Reset);
+    } else {
+        if let Some(c) = fg {
             out = out.fg(c);
         }
-        if let Some(c) = s.bg.and_then(color) {
+        if let Some(c) = bg {
             out = out.bg(c);
         }
     }
@@ -630,7 +649,7 @@ impl Input for Crossterm {
 /// machine, the renderer, the restore sequence — is tested elsewhere.
 pub fn with_terminal<T>(
     body: impl FnOnce(
-        &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<io::Stdout>>,
+        &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<BasicSgr<io::Stdout>>>,
     ) -> io::Result<T>,
 ) -> io::Result<T> {
     use ratatui::crossterm::terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen};
@@ -653,10 +672,119 @@ pub fn with_terminal<T>(
     // From here every exit — `?`, an early return inside `body`, or a panic
     // unwinding through this frame — runs the guard's Drop.
     let guard = Restore::new(io::stdout(), true);
-    let backend = ratatui::backend::CrosstermBackend::new(io::stdout());
+    let backend = ratatui::backend::CrosstermBackend::new(BasicSgr::new(io::stdout()));
     let out = ratatui::Terminal::new(backend).and_then(|mut t| body(&mut t));
     drop(guard);
     out
+}
+
+/// The terminal's writer, sending the 16 basic colours as the basic SGR codes.
+///
+/// crossterm writes every indexed colour as `38;5;n` or `48;5;n`, the 16
+/// basic ones included. A terminal that speaks only the basic codes (30–37,
+/// 90–97, 40–47, 100–107) drops those, and on a 16-colour terminal that is
+/// every colour a screen draws, the ground slate paints among them (D301).
+/// Indices 0 to 15 mean the same colours in both forms, so the rewrite is
+/// safe at every depth; nothing else is touched. A sequence split across two
+/// writes is held until its final byte arrives.
+pub(crate) struct BasicSgr<W: io::Write> {
+    inner: W,
+    /// An escape sequence begun and not yet ended.
+    pending: Vec<u8>,
+}
+
+impl<W: io::Write> BasicSgr<W> {
+    pub(crate) fn new(inner: W) -> Self {
+        BasicSgr {
+            inner,
+            pending: Vec::new(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn into_inner(self) -> W {
+        self.inner
+    }
+}
+
+impl<W: io::Write> io::Write for BasicSgr<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let mut out = Vec::with_capacity(buf.len() + self.pending.len());
+        for &b in buf {
+            if self.pending.is_empty() {
+                if b == 0x1b {
+                    self.pending.push(b);
+                } else {
+                    out.push(b);
+                }
+                continue;
+            }
+            self.pending.push(b);
+            let csi = self.pending[1] == b'[';
+            if !csi || (self.pending.len() > 2 && !(b.is_ascii_digit() || b == b';')) {
+                // Not a CSI, or one with more than SGR's digits: its end, or
+                // something this does not read, either way passed on whole.
+                if csi && b == b'm' {
+                    out.extend(basic_sgr(&self.pending));
+                } else {
+                    out.extend_from_slice(&self.pending);
+                }
+                self.pending.clear();
+            }
+        }
+        self.inner.write_all(&out)?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+/// `ESC [ … m` with each `38;5;n` and `48;5;n` below 16 as its basic code.
+fn basic_sgr(seq: &[u8]) -> Vec<u8> {
+    let params = String::from_utf8_lossy(&seq[2..seq.len() - 1]).into_owned();
+    let parts: Vec<&str> = params.split(';').collect();
+    let mut out: Vec<String> = Vec::with_capacity(parts.len());
+    let mut i = 0;
+    while i < parts.len() {
+        let colour = matches!(parts[i], "38" | "48");
+        match (colour, parts.get(i + 1).copied()) {
+            (true, Some("5")) => {
+                let n = parts.get(i + 2).and_then(|n| n.parse::<u8>().ok());
+                match n {
+                    Some(n) if n < 16 => {
+                        let base = if parts[i] == "38" { 30 } else { 40 };
+                        out.push(if n < 8 { base + n } else { base + 60 + n - 8 }.to_string());
+                    }
+                    _ => out.extend(
+                        parts[i..(i + 3).min(parts.len())]
+                            .iter()
+                            .map(|p| p.to_string()),
+                    ),
+                }
+                i += 3;
+            }
+            // A truecolor colour is five parameters; its channels are numbers
+            // this must not read as codes of their own.
+            (true, Some("2")) => {
+                out.extend(
+                    parts[i..(i + 5).min(parts.len())]
+                        .iter()
+                        .map(|p| p.to_string()),
+                );
+                i += 5;
+            }
+            _ => {
+                out.push(parts[i].to_string());
+                i += 1;
+            }
+        }
+    }
+    let mut v = b"\x1b[".to_vec();
+    v.extend(out.join(";").into_bytes());
+    v.push(b'm');
+    v
 }
 
 // ============================================================================
@@ -1086,7 +1214,7 @@ pub(crate) mod testing {
     /// `CrosstermBackend` over a byte buffer, at a fixed size: the bytes are
     /// the ones a real terminal would have been sent.
     pub(crate) struct Recording {
-        inner: CrosstermBackend<Tape>,
+        inner: CrosstermBackend<super::BasicSgr<Tape>>,
         tape: Tape,
         size: Size,
         /// Size queries answered so far, and the size reported from query
@@ -1113,7 +1241,7 @@ pub(crate) mod testing {
         pub(crate) fn new(width: u16, height: u16) -> Self {
             let tape = Tape::default();
             Recording {
-                inner: CrosstermBackend::new(tape.clone()),
+                inner: CrosstermBackend::new(super::BasicSgr::new(tape.clone())),
                 tape,
                 size: Size::new(width, height),
                 queries: std::cell::Cell::new(0),
@@ -1495,28 +1623,151 @@ mod tests {
         }
     }
 
-    /// At 16 colours the mint band and its dark words are still two colours,
-    /// and the key strip's pair is judged as one: a pair that folds into one
-    /// colour is drawn in the terminal's own, bold, never invisible.
+    /// At 256 and 16 colours the mint band and its dark words are still two
+    /// colours, and so is every other pair a screen paints, the key on its
+    /// strip included: a pair that folds into one colour is drawn in the
+    /// terminal's own, bold, never invisible.
     #[test]
     fn every_slate_surface_pair_stays_two_colours_or_drops_to_bold() {
         for name in ["slate", "slate-light"] {
             let th = crate::theme::builtin(name).unwrap();
             for depth in [ColorDepth::Ansi256, ColorDepth::Ansi16] {
-                let c = caps(depth, true);
-                for role in crate::theme::SURFACE_ROLES {
-                    let st = rt_style(th.role(role), &c);
+                let s = Surface::of(&th, &caps(depth, true));
+                let pairs = [
+                    ("canvas", s.canvas),
+                    ("selected", s.selected),
+                    ("keys", s.keys),
+                    ("key", s.key),
+                ];
+                for (role, st) in pairs {
                     match (st.fg, st.bg) {
-                        (Some(fg), Some(bg)) => assert_ne!(fg, bg, "{name} {role} {depth:?}"),
-                        (None, None) => assert!(
+                        (Some(Color::Reset), Some(Color::Reset)) => assert!(
                             st.add_modifier.contains(Modifier::BOLD),
                             "{name} {role} {depth:?} collapsed without emphasis"
                         ),
+                        (Some(fg), Some(bg)) => assert_ne!(fg, bg, "{name} {role} {depth:?}"),
                         other => panic!("{name} {role} {depth:?}: half a pair {other:?}"),
                     }
                 }
             }
         }
+    }
+
+    fn slate_with(roles: &str) -> crate::theme::Theme {
+        let src = format!("extends = \"slate\"\n[roles]\n{roles}");
+        crate::theme::merge(&slate(), &crate::theme::parse_user_theme(&src).unwrap())
+    }
+
+    /// A selected pair that is one colour (a user file that set the band's
+    /// words to its own ground) is drawn in the terminal's own colours, bold,
+    /// on both paths: laid over a painted row, and patched into a panel's
+    /// line. The band used to keep the canvas's colours under its bold, and
+    /// `band` dropped it whole, bold included.
+    #[test]
+    fn a_collapsed_band_resets_to_the_terminals_colours_and_stays_bold() {
+        use ratatui::text::Span;
+        let th = slate_with("surface.selected = { fg = \"#9ce7d4\" }\n");
+        let buf = draw_with(&th, |s, f| {
+            s.paint_canvas(f);
+            let a = f.area();
+            line_at(f, a, 1, 0, vec![Span::raw("row")]);
+            s.paint_selected(
+                f,
+                ratatui::layout::Rect {
+                    y: 1,
+                    height: 1,
+                    ..a
+                },
+            );
+        });
+        for x in 0..12 {
+            let c = &buf[(x, 1)];
+            assert_eq!((c.fg, c.bg), (Color::Reset, Color::Reset), "x {x}");
+            assert!(c.modifier.contains(Modifier::BOLD), "x {x}");
+        }
+        assert_eq!(buf[(0, 0)].bg, Color::Rgb(0x10, 0x1b, 0x22));
+
+        let s = Surface::of(&th, &caps(ColorDepth::Truecolor, true));
+        let got = band(vec![Span::raw("a")], s.selected, 4);
+        let text: String = got.iter().map(|sp| sp.content.as_ref()).collect();
+        assert_eq!(text, "a   ");
+        for sp in &got {
+            assert_eq!(sp.style.fg, Some(Color::Reset), "{sp:?}");
+            assert_eq!(sp.style.bg, Some(Color::Reset), "{sp:?}");
+            assert!(sp.style.add_modifier.contains(Modifier::BOLD), "{sp:?}");
+        }
+    }
+
+    /// A key is read on the strip: a user file that moves only the strip's
+    /// ground moves the keys' ground with it, so the strip stays one bar. A
+    /// key ground the file names itself is kept.
+    #[test]
+    fn a_key_sits_on_the_strips_ground_unless_it_names_its_own() {
+        let tc = caps(ColorDepth::Truecolor, true);
+        let s = Surface::of(&slate_with("surface.keys = { bg = \"#000000\" }\n"), &tc);
+        assert_eq!(s.key.bg, Some(Color::Rgb(0, 0, 0)));
+        assert_eq!(s.key.fg, Some(Color::Rgb(0x80, 0xe3, 0xce)));
+        let s = Surface::of(
+            &slate_with(
+                "surface.keys = { bg = \"#000000\" }\nsurface.key = { bg = \"#222222\" }\n",
+            ),
+            &tc,
+        );
+        assert_eq!(s.key.bg, Some(Color::Rgb(0x22, 0x22, 0x22)));
+    }
+
+    /// A 16-colour terminal is sent basic SGR (30–37, 90–97, 40–47,
+    /// 100–107), never the indexed `38;5;n` crossterm writes for every
+    /// colour: a terminal that speaks only the basic codes drops those, and
+    /// with them the ground slate paints.
+    #[test]
+    fn a_16_colour_frame_reaches_the_terminal_as_basic_sgr() {
+        use ratatui::text::Span;
+        let th = slate();
+        let c = caps(ColorDepth::Ansi16, true);
+        let mut term = ratatui::Terminal::new(testing::Recording::new(12, 3)).unwrap();
+        term.draw(|f| {
+            let s = Surface::of(&th, &c);
+            s.paint_canvas(f);
+            let a = f.area();
+            let hot = rt_style(th.role("overdue"), &c);
+            line_at(f, a, 1, 0, vec![Span::styled("late", hot)]);
+        })
+        .unwrap();
+        let bytes = String::from_utf8_lossy(&term.backend().bytes()).into_owned();
+        assert!(
+            !bytes.contains("38;5;") && !bytes.contains("48;5;"),
+            "indexed colour reached a 16-colour terminal: {bytes:?}"
+        );
+        let basic_bg = (40..48)
+            .chain(100..108)
+            .any(|n| bytes.contains(&format!("[{n}m")) || bytes.contains(&format!(";{n}m")));
+        assert!(
+            basic_bg,
+            "the canvas was not sent as a basic background: {bytes:?}"
+        );
+    }
+
+    /// The rewrite holds across writes that split a sequence, and leaves the
+    /// 256-colour and truecolor forms and plain text alone.
+    #[test]
+    fn basic_sgr_rewrites_only_the_sixteen_indexed_colours() {
+        use std::io::Write;
+        let mut w = BasicSgr::new(Vec::new());
+        for part in [
+            "a\x1b[38;5;",
+            "3;48;5;12mb",
+            "\x1b[38;5;200m\x1b[48;2;1;2;3m",
+            "\x1b[48;5;8m\x1b[",
+            "1mc",
+        ] {
+            w.write_all(part.as_bytes()).unwrap();
+        }
+        w.flush().unwrap();
+        assert_eq!(
+            String::from_utf8(w.into_inner()).unwrap(),
+            "a\x1b[33;104mb\x1b[38;5;200m\x1b[48;2;1;2;3m\x1b[100m\x1b[1mc"
+        );
     }
 
     fn caps(depth: ColorDepth, ansi: bool) -> Caps {

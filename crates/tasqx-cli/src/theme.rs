@@ -87,13 +87,85 @@ impl Rgb {
     /// The colour this anchor becomes at `depth`, as one comparable value:
     /// what [`Style::collapses`] compares, so a pair is judged by the colours
     /// the terminal will really show and not by the hexes asked for.
+    #[cfg(test)]
     fn at_depth(self, depth: ColorDepth) -> Option<(u8, u8, u8)> {
         match depth {
             ColorDepth::Truecolor => Some((self.r, self.g, self.b)),
-            ColorDepth::Ansi256 => Some((self.to_xterm256(), 0, 0)),
-            ColorDepth::Ansi16 => Some((self.to_ansi16(), 0, 0)),
-            ColorDepth::None => None,
+            _ => self.index(depth).map(|i| (i, 0, 0)),
         }
+    }
+
+    /// The index this colour is sent as at `depth`: the nearest of the 16
+    /// basic colours, or of xterm's 240 fixed ones. `None` at truecolor,
+    /// which sends the colour itself, and where no colour is sent.
+    pub fn index(self, depth: ColorDepth) -> Option<u8> {
+        match depth {
+            ColorDepth::Ansi256 => Some(self.to_xterm256()),
+            ColorDepth::Ansi16 => Some(self.to_ansi16()),
+            ColorDepth::Truecolor | ColorDepth::None => None,
+        }
+    }
+
+    /// The colour xterm shows for index `i`: what a pair is judged on below
+    /// truecolor. A terminal may tune its first 16; these are the values
+    /// [`Rgb::to_ansi16`] already picks by.
+    pub fn reference(i: u8) -> Rgb {
+        match i {
+            0..=15 => {
+                let (r, g, b) = XTERM16[i as usize];
+                Rgb::new(r, g, b)
+            }
+            16..=231 => {
+                let i = (i - 16) as usize;
+                let l = |n: usize| CUBE[n] as u8;
+                Rgb::new(l(i / 36), l(i / 6 % 6), l(i % 6))
+            }
+            _ => {
+                let v = 8 + 10 * (i - 232);
+                Rgb::new(v, v, v)
+            }
+        }
+    }
+
+    /// The index sent for this colour as words on `ground` at `depth`.
+    ///
+    /// The nearest colour, unless it reads under 4.5:1 on the ground's own
+    /// nearest colour; then the nearest that clears it, or the one that reads
+    /// best when none does (D301). Quantising each colour alone folds two
+    /// hexes 6:1 apart into colours 3:1 apart: slate-light's grey words fall
+    /// to xterm's grey on white. With no ground (a theme that paints none)
+    /// this is the nearest colour, as it always was.
+    pub fn index_on(self, ground: Option<Rgb>, depth: ColorDepth) -> Option<u8> {
+        let near = self.index(depth)?;
+        let Some(g) = ground.and_then(|g| g.index(depth)) else {
+            return Some(near);
+        };
+        let lum = luminances();
+        let ratio = |i: u8| {
+            let (a, b) = (lum[i as usize], lum[g as usize]);
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        if ratio(near) >= TEXT_FLOOR {
+            return Some(near);
+        }
+        let range = match depth {
+            ColorDepth::Ansi16 => 0..=15u8,
+            _ => 16..=255u8,
+        };
+        // Nearest, with a change of colourfulness weighed twice over, so a
+        // grey that has to move stays a grey and is not traded for the
+        // green that happens to sit as close.
+        let chroma = |c: Rgb| i32::from(c.r.max(c.g).max(c.b)) - i32::from(c.r.min(c.g).min(c.b));
+        let dist = |i: u8| {
+            let c = Rgb::reference(i);
+            let dc = chroma(c) - chroma(self);
+            sqdist(self.r, self.g, self.b, c.r, c.g, c.b) + 2 * dc * dc
+        };
+        range
+            .clone()
+            .filter(|&i| ratio(i) >= TEXT_FLOOR)
+            .min_by_key(|&i| dist(i))
+            .or_else(|| range.max_by(|&a, &b| ratio(a).total_cmp(&ratio(b))))
     }
 
     /// Nearest xterm-256 index (16..=231 color cube, 232..=255 grayscale).
@@ -104,7 +176,7 @@ impl Rgb {
     /// "nord accent" looks like on a 256-color terminal, which is precisely the
     /// question the live theme preview is there to answer.
     pub fn to_xterm256(self) -> u8 {
-        const LEVELS: [i32; 6] = [0, 95, 135, 175, 215, 255];
+        const LEVELS: [i32; 6] = CUBE;
         let nearest = |v: u8| -> (usize, i32) {
             let mut best = 0usize;
             let mut bestd = i32::MAX;
@@ -156,28 +228,9 @@ impl Rgb {
     /// color searches would let the two renderers disagree on a 16-color
     /// terminal.
     pub fn to_ansi16(self) -> u8 {
-        // Canonical xterm 16-color palette.
-        const PAL: [(u8, u8, u8); 16] = [
-            (0, 0, 0),
-            (205, 0, 0),
-            (0, 205, 0),
-            (205, 205, 0),
-            (0, 0, 238),
-            (205, 0, 205),
-            (0, 205, 205),
-            (229, 229, 229),
-            (127, 127, 127),
-            (255, 0, 0),
-            (0, 255, 0),
-            (255, 255, 0),
-            (92, 92, 255),
-            (255, 0, 255),
-            (0, 255, 255),
-            (255, 255, 255),
-        ];
         let mut best = 0usize;
         let mut bestd = i32::MAX;
-        for (i, (r, g, b)) in PAL.iter().enumerate() {
+        for (i, (r, g, b)) in XTERM16.iter().enumerate() {
             let d = sqdist(self.r, self.g, self.b, *r, *g, *b);
             if d < bestd {
                 bestd = d;
@@ -186,6 +239,45 @@ impl Rgb {
         }
         best as u8
     }
+}
+
+/// The canonical xterm 16-colour palette.
+const XTERM16: [(u8, u8, u8); 16] = [
+    (0, 0, 0),
+    (205, 0, 0),
+    (0, 205, 0),
+    (205, 205, 0),
+    (0, 0, 238),
+    (205, 0, 205),
+    (0, 205, 205),
+    (229, 229, 229),
+    (127, 127, 127),
+    (255, 0, 0),
+    (0, 255, 0),
+    (255, 255, 0),
+    (92, 92, 255),
+    (255, 0, 255),
+    (0, 255, 255),
+    (255, 255, 255),
+];
+
+/// The six levels of each channel of xterm's 6x6x6 colour cube.
+const CUBE: [i32; 6] = [0, 95, 135, 175, 215, 255];
+
+/// WCAG 2's floor for text, the one every painted pair is held to (D301).
+const TEXT_FLOOR: f64 = 4.5;
+
+/// The relative luminance of each of the 256 reference colours, worked out
+/// once: [`Rgb::index_on`] runs on every styled span of every frame.
+fn luminances() -> &'static [f64; 256] {
+    static LUM: std::sync::OnceLock<[f64; 256]> = std::sync::OnceLock::new();
+    LUM.get_or_init(|| {
+        let mut out = [0.0; 256];
+        for (i, l) in out.iter_mut().enumerate() {
+            *l = crate::html::relative_luminance(Rgb::reference(i as u8));
+        }
+        out
+    })
 }
 
 fn sqdist(r1: u8, g1: u8, b1: u8, r2: u8, g2: u8, b2: u8) -> i32 {
@@ -472,6 +564,12 @@ pub struct Style {
     /// its own ground carry one (D301); every other role leaves it `None`, so
     /// its words sit on whatever the screen or the terminal put under them.
     pub bg: Option<Rgb>,
+    /// What this role's words are read on when it paints no background of
+    /// its own: the canvas of a theme that paints one, the strip for a key.
+    /// Never drawn. It only picks the colour sent to a terminal with 256 or
+    /// 16 colours, so the pair it lands in still reads (D301,
+    /// [`Rgb::index_on`]).
+    pub ground: Option<Rgb>,
     pub bold: bool,
     pub dim: bool,
     pub underline: bool,
@@ -497,10 +595,41 @@ impl Style {
     /// mint": check each pair together).
     pub fn collapses(&self, depth: ColorDepth) -> bool {
         match (self.fg, self.bg) {
-            (Some(fg), Some(bg)) => {
-                fg.at_depth(depth).is_some() && fg.at_depth(depth) == bg.at_depth(depth)
-            }
+            (Some(fg), Some(bg)) => match depth {
+                ColorDepth::Truecolor => fg == bg,
+                ColorDepth::None => false,
+                _ => self.fg_index(depth) == bg.index(depth),
+            },
             _ => false,
+        }
+    }
+
+    /// The index sent for this role's words at 256 or 16 colours: judged on
+    /// its own background, or on the ground it is read on.
+    pub fn fg_index(&self, depth: ColorDepth) -> Option<u8> {
+        self.fg?.index_on(self.bg.or(self.ground), depth)
+    }
+
+    /// The index of the background this role's words are read on at 256 or
+    /// 16 colours, when the theme names one.
+    #[cfg(test)]
+    pub fn ground_index(&self, depth: ColorDepth) -> Option<u8> {
+        self.bg.or(self.ground)?.index(depth)
+    }
+
+    /// The SGR parameter for this role's words at `depth`.
+    fn sgr_fg(&self, depth: ColorDepth) -> Option<String> {
+        match depth {
+            ColorDepth::Truecolor => self.fg?.sgr_fg(depth),
+            ColorDepth::None => None,
+            ColorDepth::Ansi256 | ColorDepth::Ansi16 => {
+                let i = self.fg_index(depth)?;
+                Some(match i {
+                    0..=7 => format!("3{i}"),
+                    8..=15 => format!("9{}", i - 8),
+                    _ => format!("38;5;{i}"),
+                })
+            }
         }
     }
 
@@ -530,7 +659,7 @@ impl Style {
             codes.push("4".into());
         }
         if !collapsed {
-            if let Some(code) = self.fg.and_then(|rgb| rgb.sgr_fg(caps.depth)) {
+            if let Some(code) = self.sgr_fg(caps.depth) {
                 codes.push(code);
             }
             if let Some(code) = self.bg.and_then(|rgb| rgb.sgr_bg(caps.depth)) {
@@ -565,13 +694,32 @@ pub struct Theme {
     pub name: String,
     palette: BTreeMap<String, Rgb>,
     roles: BTreeMap<String, Style>,
+    /// Roles that read another role until a theme file names them: the key
+    /// strip of a theme that paints no ground is `accent` keys over `muted`
+    /// words, whatever a file makes of those two.
+    derived: BTreeMap<String, String>,
     ramp: Vec<Rgb>,
 }
 
 impl Theme {
     /// Look up a role's style; unknown roles render as plain text.
     pub fn role(&self, name: &str) -> Style {
-        self.roles.get(name).copied().unwrap_or_default()
+        match (self.roles.get(name), self.derived.get(name)) {
+            (Some(style), _) => *style,
+            (None, Some(source)) => self.role(source),
+            (None, None) => Style::default(),
+        }
+    }
+
+    /// Set each role's [`Style::ground`] from the canvas, and a key's from
+    /// the strip, after the roles are final: built, or merged with a file.
+    fn grounded(mut self) -> Theme {
+        let canvas = self.role("surface.canvas").bg;
+        let strip = self.role("surface.keys").bg.or(canvas);
+        for (name, style) in self.roles.iter_mut() {
+            style.ground = if name == "surface.key" { strip } else { canvas };
+        }
+        self
     }
 
     /// Paint `text` with the named role at the given capability.
@@ -609,7 +757,8 @@ impl Theme {
 
     /// The urgency ramp as a `Style` for a position on the urgency scale.
     pub fn ramp_style(&self, t: f64) -> Style {
-        let base = self.ramp_band(t).map_or_else(Style::default, Style::fg);
+        let mut base = self.ramp_band(t).map_or_else(Style::default, Style::fg);
+        base.ground = self.role("surface.canvas").bg;
         // The top band is bold in every theme, `mono` included, because
         // `NO_COLOR` keeps emphasis and drops hue. The `overdue` role pairs
         // `danger` with bold for the same reason. Nothing below the top band
@@ -623,7 +772,9 @@ impl Theme {
 
     /// Names of the roles this theme defines (for `theme show`).
     pub fn role_names(&self) -> Vec<String> {
-        self.roles.keys().cloned().collect()
+        let names: std::collections::BTreeSet<&String> =
+            self.roles.keys().chain(self.derived.keys()).collect();
+        names.into_iter().cloned().collect()
     }
 }
 
@@ -672,6 +823,7 @@ fn build(
                 Style {
                     fg: resolve(spec.fg.as_deref()),
                     bg: resolve(spec.bg.as_deref()),
+                    ground: None,
                     bold: spec.bold.unwrap_or(false),
                     dim: spec.dim.unwrap_or(false),
                     underline: spec.underline.unwrap_or(false),
@@ -684,8 +836,10 @@ fn build(
         name: name.to_string(),
         palette,
         roles,
+        derived: BTreeMap::new(),
         ramp,
     }
+    .grounded()
 }
 
 /// Emphasis a role carries on top of (or instead of) its hue.
@@ -953,37 +1107,37 @@ fn from_template(name: &str, p: &Palette) -> Theme {
         bold: bold.then_some(true),
         ..Default::default()
     };
-    let surfaces: [StyleSpec; 5] = match &p.surfaces {
-        Some(s) => [
+    // A key carries no ground of its own: it is read on the strip's, so a
+    // file that moves the strip moves the keys with it.
+    let key = |fg: &str| StyleSpec {
+        fg: Some(fg.to_string()),
+        bold: Some(true),
+        ..Default::default()
+    };
+    let mut derived = BTreeMap::new();
+    match &p.surfaces {
+        Some(s) => roles.extend(SURFACE_ROLES.into_iter().zip([
             pair(s.canvas, false),
             pair(s.selected, true),
             pair(s.context, false),
             pair(s.keys, false),
-            pair((s.key, s.keys.1), true),
-        ],
+            key(s.key),
+        ])),
         None => {
-            let copy = |role: &str| {
-                roles
+            roles.extend(
+                SURFACE_ROLES[..3]
                     .iter()
-                    .find(|(r, _)| *r == role)
-                    .map(|(_, spec)| spec.clone())
-                    .unwrap_or_default()
-            };
-            [
-                StyleSpec::default(),
-                StyleSpec::default(),
-                StyleSpec::default(),
-                copy("muted"),
-                copy("accent"),
-            ]
+                    .map(|&r| (r, StyleSpec::default())),
+            );
+            derived.insert("surface.keys".to_string(), "muted".to_string());
+            derived.insert("surface.key".to_string(), "accent".to_string());
         }
-    };
-    roles.extend(SURFACE_ROLES.into_iter().zip(surfaces));
+    }
     let ramp: &[&str] = match p.hues {
         Some(_) => &[quiet, p.warn, p.danger],
         None => &[],
     };
-    build(
+    let mut theme = build(
         name,
         &[
             ("bg", p.bg),
@@ -995,7 +1149,9 @@ fn from_template(name: &str, p: &Palette) -> Theme {
         ],
         &roles,
         ramp,
-    )
+    );
+    theme.derived = derived;
+    theme
 }
 
 /// Return a built-in theme by name, or None.
@@ -1198,8 +1354,12 @@ pub fn merge(base: &Theme, user: &UserTheme) -> Theme {
     // override (`fg` alone) therefore keeps the base role's bold/dim/underline,
     // which matters most under NO_COLOR where emphasis is the only signal left.
     let mut roles = base.roles.clone();
+    let mut derived = base.derived.clone();
     for (k, spec) in &user.roles {
-        let mut style = roles.get(k).copied().unwrap_or_default();
+        // A role the base derives from another starts from what it reads
+        // now, and from here on is the file's own.
+        let mut style = roles.get(k).copied().unwrap_or_else(|| base.role(k));
+        derived.remove(k);
         if spec.fg.is_some() {
             style.fg = resolve(spec.fg.as_deref());
         }
@@ -1227,8 +1387,10 @@ pub fn merge(base: &Theme, user: &UserTheme) -> Theme {
         name: user.name.clone().unwrap_or_else(|| base.name.clone()),
         palette,
         roles,
+        derived,
         ramp,
     }
+    .grounded()
 }
 
 /// What the user's `<name>.toml` contributed to a load, and what it cost.
@@ -2346,7 +2508,9 @@ urgency.ramp = ["#000000", "#ffffff"]
         assert!(t.role("surface.selected").bold, "the selected band is bold");
         assert_eq!(pair("surface.context"), both("#c1e8e3", "#1a353d"));
         assert_eq!(pair("surface.keys"), both("#d8e2e7", "#1d2c37"));
-        assert_eq!(pair("surface.key"), both("#80e3ce", "#1d2c37"));
+        // A key is read on the strip's ground and carries none of its own,
+        // so a file that moves the strip moves the keys with it.
+        assert_eq!(pair("surface.key"), (Some("#80e3ce".to_string()), None));
         assert!(t.role("surface.key").bold, "keys in the strip are bold");
         let fg = |role: &str| t.role(role).fg.map(|c| c.hex());
         let some = |h: &str| Some(h.to_string());
@@ -2367,9 +2531,14 @@ urgency.ramp = ["#000000", "#ffffff"]
         }
     }
 
-    /// The background a role's words land on: its own, or the canvas.
+    /// The background a role's words land on: its own, the strip's for a
+    /// key, or the canvas.
     fn ground(t: &Theme, role: &str) -> Option<Rgb> {
-        t.role(role).bg.or(t.role("surface.canvas").bg)
+        let strip = (role == "surface.key").then(|| t.role("surface.keys").bg);
+        t.role(role)
+            .bg
+            .or(strip.flatten())
+            .or(t.role("surface.canvas").bg)
     }
 
     /// Every text token of every built-in that paints its own background
@@ -2386,10 +2555,17 @@ urgency.ramp = ["#000000", "#ffffff"]
                 continue;
             }
             painted += 1;
+            for role in SURFACE_ROLES {
+                assert!(
+                    t.role(role).fg.is_some(),
+                    "{name} {role} has no text colour"
+                );
+            }
+            let body = t.role("surface.canvas").fg.unwrap();
             for role in t.role_names() {
-                let (Some(fg), Some(bg)) = (t.role(&role).fg, ground(&t, &role)) else {
-                    continue;
-                };
+                // A role with no colour of its own is read in the canvas's.
+                let fg = t.role(&role).fg.unwrap_or(body);
+                let bg = ground(&t, &role).expect("a painted theme grounds every role");
                 let floor = if GRAPHIC_ROLES.contains(&role.as_str()) {
                     3.0
                 } else {
@@ -2410,6 +2586,99 @@ urgency.ramp = ["#000000", "#ffffff"]
             }
         }
         assert_eq!(painted, 2, "slate and slate-light paint their background");
+    }
+
+    /// The colours a role's words and their ground become on a 256- or
+    /// 16-colour terminal: the reference colours of the indices sent. A role
+    /// with no colour of its own is read in the canvas's.
+    fn shown(t: &Theme, role: &str, depth: ColorDepth) -> (Rgb, Rgb) {
+        let canvas = t.role("surface.canvas");
+        let s = t.role(role);
+        let fg = s
+            .fg_index(depth)
+            .or(canvas.fg_index(depth))
+            .unwrap_or_else(|| panic!("{} {role} has no colour at {depth:?}", t.name));
+        let ground = s
+            .ground_index(depth)
+            .unwrap_or_else(|| panic!("{} {role} has no ground at {depth:?}", t.name));
+        (Rgb::reference(fg), Rgb::reference(ground))
+    }
+
+    /// A painted theme keeps its contrast where the terminal has only 256 or
+    /// 16 colours: each pair is judged as the indices the terminal is sent,
+    /// read in the reference xterm colours, and a foreground whose nearest
+    /// index falls under the floor takes the nearest one that clears it.
+    /// Under the plain nearest-colour mapping slate-light's keys read at
+    /// 3.18:1 and its muted words at 4.00:1 on 16 colours.
+    #[test]
+    fn every_painted_builtin_reads_at_4_5_to_1_at_256_and_16_colours() {
+        for name in ["slate", "slate-light"] {
+            let t = builtin(name).unwrap();
+            for depth in [ColorDepth::Ansi256, ColorDepth::Ansi16] {
+                for role in t.role_names() {
+                    let floor = if GRAPHIC_ROLES.contains(&role.as_str()) {
+                        3.0
+                    } else {
+                        4.5
+                    };
+                    let (fg, bg) = shown(&t, &role, depth);
+                    let got = contrast(fg, bg);
+                    assert!(
+                        got >= floor,
+                        "{name} {role} at {depth:?}: {} on {} is {got:.2}:1",
+                        fg.hex(),
+                        bg.hex()
+                    );
+                }
+                let (_, canvas) = shown(&t, "surface.canvas", depth);
+                for x in [0.0, 0.5, 1.0] {
+                    let i = t.ramp_style(x).fg_index(depth).unwrap();
+                    let got = contrast(Rgb::reference(i), canvas);
+                    assert!(got >= 4.5, "{name} ramp {x} at {depth:?}: {got:.2}:1");
+                }
+            }
+        }
+    }
+
+    /// A theme that paints no ground keeps the plain nearest-colour mapping:
+    /// it has no ground to judge a pair on, and nord's bytes stay nord's.
+    #[test]
+    fn a_legacy_theme_quantises_to_the_nearest_colour() {
+        let t = builtin("nord").unwrap();
+        for role in t.role_names() {
+            let Some(fg) = t.role(&role).fg else { continue };
+            assert_eq!(
+                t.role(&role).fg_index(ColorDepth::Ansi16),
+                Some(fg.to_ansi16())
+            );
+            assert_eq!(
+                t.role(&role).fg_index(ColorDepth::Ansi256),
+                Some(fg.to_xterm256())
+            );
+        }
+    }
+
+    /// The key strip of a theme that paints no ground is `accent` keys over
+    /// `muted` words, read after a user file is merged: a file that recolours
+    /// `accent` or `muted` recolours the strip, as it did before the strip
+    /// had roles of its own. A strip role the file names itself wins.
+    #[test]
+    fn a_legacy_themes_key_strip_follows_a_users_accent_and_muted() {
+        let nord = builtin("nord").unwrap();
+        let with = |roles: &str| {
+            let src = format!("extends = \"nord\"\n[roles]\n{roles}");
+            merge(&nord, &parse_user_theme(&src).unwrap())
+        };
+        let t = with("accent = { fg = \"#123456\" }\nmuted = { fg = \"#654321\" }\n");
+        assert_eq!(t.role("surface.key"), t.role("accent"));
+        assert_eq!(t.role("surface.key").fg, Some(hex("#123456")));
+        assert_eq!(t.role("surface.keys").fg, Some(hex("#654321")));
+        assert!(t.role_names().contains(&"surface.key".to_string()));
+
+        let t = with("accent = { fg = \"#123456\" }\nsurface.key = { fg = \"#111111\" }\n");
+        assert_eq!(t.role("surface.key").fg, Some(hex("#111111")));
+        assert_eq!(t.role("surface.key").bold, nord.role("accent").bold);
+        assert_eq!(t.role("accent").fg, Some(hex("#123456")));
     }
 
     /// Task #34: the light theme reads on a plain white terminal too, not only
@@ -2531,18 +2800,27 @@ surface.keys = { fg = "#ffffff", bg = "#000000" }
             s.paint("x", &tc),
             "\x1b[38;2;12;36;36;48;2;156;231;212mx\x1b[0m"
         );
-        // Two greys one step apart are one colour on a 16-colour terminal.
+        // Two greys one step apart are one black on a 16-colour terminal, so
+        // the words take the nearest colour that reads on it (D301).
         let close = Style {
             fg: Some(hex("#101010")),
             bg: Some(hex("#141414")),
             ..Default::default()
         };
-        assert!(close.collapses(ColorDepth::Ansi16));
         let c16 = Caps {
             depth: ColorDepth::Ansi16,
             ..tc
         };
-        assert_eq!(close.paint("x", &c16), "\x1b[1mx\x1b[0m");
+        assert!(!close.collapses(ColorDepth::Ansi16));
+        assert_eq!(close.paint("x", &c16), "\x1b[90;40mx\x1b[0m");
+        // Words set to their own ground are one colour at any depth: drawn in
+        // the terminal's own colours, bold.
+        let same = Style {
+            fg: Some(hex("#141414")),
+            ..close
+        };
+        assert!(same.collapses(ColorDepth::Truecolor));
+        assert_eq!(same.paint("x", &tc), "\x1b[1mx\x1b[0m");
         let none = Caps {
             depth: ColorDepth::None,
             ..tc
