@@ -16392,9 +16392,15 @@ The owner ruled on 2026-12-20 to keep the Desktop workflow in CI and require `de
 A `changes` job runs first and asks the pull request files API for every file the pull request
 touched, the old name of a rename included.
 It answers `desktop=false` only when none of them matches `DESKTOP_PATHS`, which is the push
-filter's list.
-A push, a tag and a manual run answer `true`, as does a pull request listing 3,000 files or more,
-which is all the API lists.
+filter's list, and only for a listing it knows is complete and of this event's revision.
+The API answers for the pull request as it is now, so a rerun, or a push during the run, would be
+decided on another revision's files.
+So the job reads the pull request's head and base SHAs before and after listing, and builds unless
+both reads equal the event's; and it builds unless the files listed equal the event's
+`changed_files`.
+A push, a tag and a manual run answer `true`, as does a pull request with no file count in its
+event, and one of 3,000 files or more, which is all the API lists.
+Anything the job cannot read answers `true`.
 The `build` job keeps its name and its matrix and has no job-level `if:` on that answer.
 Every one of its steps is gated on `env.DESKTOP == 'true'`, and `DESKTOP` is true unless `changes`
 answered exactly `false`.
@@ -16413,7 +16419,9 @@ Skipping the steps lets the matrix expand and each leg post its own name.
 The `changes` job reads the API instead of a third-party action, so it needs no pinned dependency
 and no checkout, only `pull-requests: read`.
 `crates/tasqx-cli/tests/desktop_workflow.rs` fails when `pull_request` gains a path filter, when
-`DESKTOP_PATHS` drifts from `on.push.paths`, when the build job is skipped on the answer at the job
-level, or when a build step runs ungated.
+`DESKTOP_PATHS` drifts from `on.push.paths`, when the matrix is not exactly the three runners, when
+the build job's own condition is anything but `!cancelled()`, when the gate stops building on an
+empty answer, when a build step runs ungated, or when `changes` loses its SHA or count check or
+answers `false` anywhere but last.
 **Where:** `.github/workflows/desktop.yml` (`changes`, `build`),
 `crates/tasqx-cli/tests/desktop_workflow.rs`.

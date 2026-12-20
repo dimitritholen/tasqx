@@ -105,6 +105,55 @@ fn the_changes_job_matches_the_push_path_filter() {
     );
 }
 
+/// The `changes` job may answer `false` only for a listing it knows is this
+/// event's revision and complete. The API answers for the pull request as it
+/// is now, so a rerun, or a push during the run, would otherwise be decided on
+/// a different revision's files.
+#[test]
+fn the_changes_job_skips_only_on_a_complete_listing_of_this_revision() {
+    let text = workflow();
+    let job = block(&text, "  changes:");
+    let script: Vec<&str> = job.iter().map(|l| l.trim()).collect();
+
+    for guard in [
+        r#"[ "$before" = "$event" ] || build "the pull request is at $before, not $event""#,
+        r#"[ "$after" = "$event" ] || build "the pull request moved to $after while listing""#,
+        r#"[ "$listed" = "$CHANGED_FILES" ] \"#,
+        r#"[[ "$CHANGED_FILES" =~ ^[0-9]+$ ]] || build "the event carries no file count""#,
+    ] {
+        assert!(
+            script.contains(&guard),
+            "the `changes` job lost the guard `{guard}`; without it a pull request \
+             can be skipped on a listing that is not this event's revision"
+        );
+    }
+    for env in [
+        "HEAD_SHA: ${{ github.event.pull_request.head.sha }}",
+        "BASE_SHA: ${{ github.event.pull_request.base.sha }}",
+        "CHANGED_FILES: ${{ github.event.pull_request.changed_files }}",
+    ] {
+        assert!(
+            script.contains(&env),
+            "the `changes` job no longer reads `{env}` from the event"
+        );
+    }
+
+    // One place answers false, and it is the script's last line.
+    let skips: Vec<usize> = script
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.contains("desktop=false"))
+        .map(|(i, _)| i)
+        .collect();
+    let last = script.iter().rposition(|l| !l.is_empty()).unwrap_or(0);
+    assert_eq!(
+        skips,
+        [last],
+        "`desktop=false` must be written once, as the `changes` script's last \
+         line, after every check that can answer true"
+    );
+}
+
 #[test]
 fn the_build_job_skips_its_steps_and_never_itself() {
     let text = workflow();
@@ -121,19 +170,46 @@ fn the_build_job_skips_its_steps_and_never_itself() {
         "the build job no longer waits on the `changes` job"
     );
 
-    // Job-level keys sit at four spaces. Its `if:` may only keep the job
-    // running when `changes` fails; anything reading the decision would skip
-    // the matrix before it expands.
-    for line in job.iter().filter(|l| indent(l) == 4) {
-        if let Some(cond) = line.trim().strip_prefix("if:") {
-            assert!(
-                !cond.contains("needs.changes"),
-                "the build job is skipped at the job level ({cond:?}); a skipped \
-                 matrix posts `desktop (${{{{ matrix.os }}}})` and none of the \
-                 three required names"
-            );
-        }
-    }
+    // The required checks are these three names, and no others.
+    let oses: Vec<&str> = job
+        .iter()
+        .map(|l| l.trim())
+        .filter_map(|l| l.strip_prefix("os: ["))
+        .collect();
+    assert_eq!(
+        oses,
+        ["ubuntu-latest, windows-latest, macos-latest]"],
+        "the build matrix must be exactly ubuntu-latest, windows-latest and \
+         macos-latest: each leg is a required check on main, and a dropped leg \
+         leaves its check waiting forever"
+    );
+
+    // Job-level keys sit at four spaces. The one `if:` keeps the job running
+    // when `changes` fails, so a failed decision builds rather than skipping;
+    // anything stricter is decided before the matrix expands and posts none of
+    // the three required names.
+    let conditions: Vec<&str> = job
+        .iter()
+        .filter(|l| indent(l) == 4)
+        .filter_map(|l| l.trim().strip_prefix("if:"))
+        .map(str::trim)
+        .collect();
+    assert_eq!(
+        conditions,
+        ["${{ !cancelled() }}"],
+        "the build job's own condition must be `!cancelled()`: without it a \
+         failed `changes` job skips the matrix, which posts \
+         `desktop (${{{{ matrix.os }}}})` and none of the three required names"
+    );
+
+    // Only an explicit `false` from `changes` skips; an empty answer (a failed
+    // or missing `changes`) builds.
+    assert!(
+        job.iter()
+            .any(|l| l.trim() == "DESKTOP: ${{ needs.changes.outputs.desktop != 'false' }}"),
+        "the build job's DESKTOP gate must read `!= 'false'`, so that a failed \
+         `changes` job, whose output is empty, builds in full"
+    );
 
     // Every step is gated, so a docs-only pull request runs none of them.
     let mut steps: Vec<Vec<&str>> = Vec::new();
