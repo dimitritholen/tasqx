@@ -243,22 +243,21 @@ pub(crate) fn tasqx_db_elsewhere(
 /// [`tasqx_db_elsewhere`] for a given `$TASQX_DB`, so a test need not set the
 /// process-wide variable.
 ///
-/// A daemon that does not answer in time is an error, not a store it cannot
-/// name: counting it as elsewhere sent an explicit `--socket` to a store
+/// A request that gets no answer is an error, not a store the daemon cannot
+/// name: a timeout, a hang-up, a refusal, or a reply deadline that could not be
+/// armed. Counting one as elsewhere sent an explicit `--socket` to a store
 /// mismatch refusal, and the default socket silently on to the file in-process,
-/// while the daemon that owns the store was still holding it (D296).
+/// while the daemon that owns the store may still be holding it (D296). Only an
+/// answer that names no store is D204's "cannot prove they agree".
 fn db_elsewhere(
     conn: &mut daemon::Conn,
     db: String,
 ) -> std::io::Result<Option<(String, Option<String>)>> {
-    let store = match conn.request("core.capabilities", &json!({})) {
-        Ok(env) => env
-            .pointer("/result/store")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Err(e),
-        Err(_) => None,
-    };
+    let env = conn.request("core.capabilities", &json!({}))?;
+    let store = env
+        .pointer("/result/store")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     if store.as_deref().is_some_and(|s| same_store(s, &db)) {
         return Ok(None);
     }
@@ -554,6 +553,37 @@ pub(crate) fn db_path_resolved(create_dirs: bool) -> Result<PathBuf, String> {
 mod tests {
     use super::*;
     use std::time::Duration;
+    use tasqx_core::test_support::{set_reply_deadline, silent_daemon};
+
+    fn probe_socket(label: &str) -> String {
+        if cfg!(windows) {
+            format!("tasqx-cli-probe-{label}-{}", std::process::id())
+        } else {
+            std::env::temp_dir()
+                .join(format!(
+                    "tasqx-cli-probe-{label}-{}.sock",
+                    std::process::id()
+                ))
+                .to_string_lossy()
+                .into_owned()
+        }
+    }
+
+    /// Probe `db_elsewhere` against a daemon that accepts and answers nothing,
+    /// closing after `hold`.
+    fn probe_a_silent_daemon(label: &str, hold: Duration) -> std::io::Result<()> {
+        let socket = probe_socket(label);
+        let server = silent_daemon(&socket, hold).expect("bind");
+        let mut conn = daemon::try_connect(&socket).expect("connect");
+        set_reply_deadline(&mut conn, Duration::from_millis(200));
+        let outcome = db_elsewhere(&mut conn, "elsewhere/tasks.db".to_string());
+        drop(conn);
+        server.join().expect("server thread");
+        if cfg!(unix) {
+            let _ = std::fs::remove_file(&socket);
+        }
+        outcome.map(|_| ())
+    }
 
     /// A silent daemon on the store probe is a timeout, not a daemon on
     /// another store. The probe used to drop the error, so with `$TASQX_DB`
@@ -562,55 +592,23 @@ mod tests {
     /// that owns the store still held it (D296).
     #[test]
     fn a_silent_daemon_on_the_store_probe_is_a_timeout_not_another_store() {
-        use interprocess::local_socket::prelude::*;
-        use interprocess::local_socket::ListenerOptions;
-
-        let socket = if cfg!(windows) {
-            format!("tasqx-cli-silent-probe-{}", std::process::id())
-        } else {
-            std::env::temp_dir()
-                .join(format!(
-                    "tasqx-cli-silent-probe-{}.sock",
-                    std::process::id()
-                ))
-                .to_string_lossy()
-                .into_owned()
-        };
-        #[cfg(windows)]
-        let name = socket
-            .as_str()
-            .to_ns_name::<interprocess::local_socket::GenericNamespaced>()
-            .expect("pipe name");
-        #[cfg(unix)]
-        let name = {
-            let _ = std::fs::remove_file(&socket);
-            socket
-                .as_str()
-                .to_fs_name::<interprocess::local_socket::GenericFilePath>()
-                .expect("socket path")
-        };
-        let listener = ListenerOptions::new()
-            .name(name)
-            .create_sync()
-            .expect("bind");
-        let server = std::thread::spawn(move || {
-            // Accepted and held, never answered.
-            let held = listener.accept().expect("accept");
-            std::thread::sleep(Duration::from_secs(2));
-            drop(held);
-        });
-
-        let mut conn = daemon::try_connect(&socket).expect("connect");
-        conn.set_reply_deadline(Duration::from_millis(200));
-        let outcome = db_elsewhere(&mut conn, "elsewhere/tasks.db".to_string());
         assert_eq!(
-            outcome.map_err(|e| e.kind()),
+            probe_a_silent_daemon("silent", Duration::from_secs(2)).map_err(|e| e.kind()),
             Err(std::io::ErrorKind::TimedOut),
             "a silent daemon is not a daemon on another store"
         );
-        drop(conn);
-        server.join().expect("server thread");
-        #[cfg(unix)]
-        let _ = std::fs::remove_file(&socket);
+    }
+
+    /// Any transport failure on the probe is an error, not an unknown store:
+    /// only an answer that names no store means D204's "cannot prove they
+    /// agree". A daemon that hangs up stands in here for every other way the
+    /// request can fail to reach an answer, the Windows watchdog that cannot
+    /// start included.
+    #[test]
+    fn a_daemon_that_hangs_up_on_the_store_probe_is_an_error_not_another_store() {
+        assert!(
+            probe_a_silent_daemon("hangup", Duration::ZERO).is_err(),
+            "a probe that got no answer must not read as a daemon on another store"
+        );
     }
 }
