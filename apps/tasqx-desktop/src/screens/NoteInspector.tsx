@@ -3,7 +3,7 @@ import type { MouseEvent } from 'react';
 
 import type { Note } from '../api/types';
 import { openUrl } from '../platform';
-import { navigate } from '../shell/router';
+import { openTask } from '../shell/pane';
 import { splitLinks } from '../state/notes';
 import { relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
@@ -110,7 +110,7 @@ export function NoteInspector() {
 
       <div className="note-actions">
         {taskRef !== null && (
-          <Button size="sm" onClick={() => navigate({ screen: 'tasks', query: { sel: String(taskRef) } })}>
+          <Button size="sm" onClick={() => openTask(taskRef)}>
             Open task #{taskRef}
           </Button>
         )}

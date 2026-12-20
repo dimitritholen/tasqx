@@ -22,16 +22,18 @@ test('the sidebar reaches every screen, and marks the one it is on', async ({ pa
   await world.app.open(page);
   const nav = page.getByRole('navigation', { name: 'Screens' });
   for (const screen of SCREENS) {
-    await nav.getByRole('link', { name: screen.nav }).click();
+    // A link's name carries its count where it has one: "Tasks, 1 open" (D307).
+    const link = nav.getByRole('link', { name: new RegExp(`^${screen.nav}(, .+)?$`) });
+    await link.click();
     await expect(page).toHaveURL(new RegExp(`${screen.hash.replace('/', '\\/')}$`));
     await expect(page.getByRole('heading', { level: 1, name: screen.heading })).toBeVisible();
-    await expect(nav.getByRole('link', { name: screen.nav })).toHaveAttribute('aria-current', 'page');
+    await expect(link).toHaveAttribute('aria-current', 'page');
   }
 });
 
 test('the command palette finds a screen by name and goes there', async ({ page }) => {
   await world.app.open(page);
-  await page.getByRole('button', { name: 'Command palette' }).click();
+  await page.getByRole('button', { name: 'Search' }).click();
   const palette = page.getByRole('dialog', { name: 'Command palette' });
   await palette.getByRole('combobox', { name: 'Command' }).fill('notes');
   await palette.getByRole('combobox', { name: 'Command' }).press('Enter');
@@ -52,13 +54,13 @@ test('the go-to keys switch screens', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
 });
 
-test('the inspector toggles from the toolbar', async ({ page }) => {
-  await world.app.open(page);
-  await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
-  await page.getByRole('button', { name: 'Hide inspector' }).click();
+test('the pane starts closed and toggles from the toolbar (D307)', async ({ page }) => {
+  await world.app.open(page, '#/tasks?sel=1');
   await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeHidden();
   await page.getByRole('button', { name: 'Show inspector' }).click();
   await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
+  await page.getByRole('button', { name: 'Hide inspector' }).click();
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeHidden();
 });
 
 test('an unknown route lands on the dashboard', async ({ page }) => {

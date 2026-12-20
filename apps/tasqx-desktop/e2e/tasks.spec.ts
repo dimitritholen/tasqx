@@ -163,6 +163,7 @@ test('a blocker link opens the blocking task', async ({ page }) => {
   const id = world.app.json<{ short_id: number }>('add', 'Blocked by alpha').short_id;
   world.app.cli('dep', String(id), '1');
   await world.app.open(page, `#/tasks?sel=${id}`);
+  await page.keyboard.press('i');
   await inspector(page).getByRole('region', { name: 'Blocked by' }).getByRole('button', { name: '#1' }).click();
   await expect(inspector(page).getByRole('heading', { level: 2, name: 'Alpha task' })).toBeVisible();
   await expect(page).toHaveURL(/sel=1(&|$)/);
@@ -170,6 +171,7 @@ test('a blocker link opens the blocking task', async ({ page }) => {
 
 test('an annotation the CLI writes shows up in the open inspector', async ({ page }) => {
   await world.app.open(page, '#/tasks?sel=2');
+  await page.keyboard.press('i');
   await expect(inspector(page).getByRole('heading', { level: 2, name: 'Beta task' })).toBeVisible();
   world.app.cli('annotate', '2', 'written from the terminal');
   await expect(inspector(page).getByText('written from the terminal')).toBeVisible();

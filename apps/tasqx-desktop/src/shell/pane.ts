@@ -1,5 +1,8 @@
 import { createContext, useContext, useEffect } from 'react';
 
+import { setLayout } from './layout';
+import { navigate } from './router';
+
 /**
  * The detail pane as the screens see it (D307): closed by default, opened by
  * Enter on a row or `i`, closed by Esc, and focus goes back to whatever opened
@@ -51,4 +54,14 @@ export function restoreFocus(target: Element | null | undefined, instead?: () =>
 /** The row that holds the selection, which is where a closed pane or a left field gives focus back. */
 export function selectedRow(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[role="row"][aria-selected="true"]');
+}
+
+/**
+ * Follow a link to one task from another screen (a graph node, a memory hit,
+ * a note's task): that is asking to read it, so it lands in the open pane. A
+ * click in a list opens the row in place instead.
+ */
+export function openTask(shortId: number): void {
+  setLayout({ inspectorOpen: true });
+  navigate({ screen: 'tasks', query: { sel: String(shortId) } });
 }
