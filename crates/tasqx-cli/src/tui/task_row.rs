@@ -353,6 +353,30 @@ fn fill(s: &str, w: usize, unicode: bool) -> String {
     out
 }
 
+/// The words of `s`: runs of grapheme clusters between clusters that are
+/// nothing but white space. Split on clusters, not on characters, because a
+/// space can carry a combining mark (U+0020 U+0301 is one cluster, drawn in
+/// one cell): `split_whitespace` cut the mark off, and alone at the start of
+/// a line it is a zero-width cluster the buffer drops. Lazy, so a wrap that
+/// stops early reads no further.
+fn words(s: &str) -> impl Iterator<Item = &str> {
+    let mut clusters = s.grapheme_indices(true).peekable();
+    std::iter::from_fn(move || {
+        let blank = |g: &str| g.chars().all(char::is_whitespace);
+        while clusters.next_if(|(_, g)| blank(g)).is_some() {}
+        let (start, _) = *clusters.peek()?;
+        let mut end = s.len();
+        while let Some(&(i, g)) = clusters.peek() {
+            if blank(g) {
+                end = i;
+                break;
+            }
+            clusters.next();
+        }
+        Some(&s[start..end])
+    })
+}
+
 /// The title cut into at most `max` lines of `w` cells: words where they fit,
 /// a word wider than the line broken on a grapheme boundary (a title in a
 /// script without spaces is one "word"), and the last line ellipsized when
@@ -368,7 +392,7 @@ fn title_lines(title: &str, w: usize, max: usize, unicode: bool) -> Vec<String> 
     let mut line = String::new();
     let mut used = 0;
     let mut more = false;
-    'words: for word in title.split_whitespace() {
+    'words: for word in words(title) {
         let (fits, word_w) = head(word, w);
         let whole = fits.len() == word.len();
         if whole && !line.is_empty() && used + 1 + word_w <= w {
@@ -818,6 +842,35 @@ mod tests {
             for l in title_lines(&title, title_w, 99, true) {
                 assert!(cells(&l) <= title_w, "{width}: {l:?}");
             }
+        }
+    }
+
+    /// Review round 2: words were split with `split_whitespace` before the
+    /// graphemes were read, so a space carrying a combining mark (U+0020
+    /// U+0301, one cluster) was cut in two. The mark started the next line
+    /// alone, a zero-width cluster the buffer drops, and the accent vanished
+    /// from the continuation. A break is now a cluster that is only white
+    /// space, so the space and its mark stay one unit.
+    #[test]
+    fn a_space_carrying_a_combining_mark_is_not_a_word_break() {
+        let now = at("2026-09-16T12:00:00Z");
+        let title = "Ferry abcdefghijklmnopq \u{301}x";
+        let mut v = ferry();
+        v["title"] = json!(title);
+        let f = Facts::from_json(&v, now);
+        let cols = Columns::of([&f]);
+        for width in 30usize..=60 {
+            let fit = fit(width, cols);
+            let drawn = lines(&f, true, true, &fit, &look(), true);
+            let buf = painted(&drawn, width);
+            let symbols: String = (0..drawn.len() as u16)
+                .map(|y| cells_of(&buf, y, 0, width as u16))
+                .collect();
+            assert!(
+                symbols.contains(" \u{301}") && symbols.contains('x'),
+                "{width}: the accent was lost: {:?}",
+                text(&drawn)
+            );
         }
     }
 
