@@ -1003,6 +1003,7 @@ impl ToolDoc {
             match a {
                 roster::Arg::Rename(from, to) if *from == arg => return Some(to),
                 roster::Arg::Check(from) if *from == arg => return Some("check_id"),
+                roster::Arg::StableId(from, to, _) if *from == arg => return Some(to),
                 roster::Arg::Group(from, _) if *from == arg => return None,
                 _ => {}
             }
@@ -1045,6 +1046,10 @@ impl ToolDoc {
             for a in route.args {
                 match a {
                     roster::Arg::Rename(from, to) if to == k => {
+                        out.insert((*from).to_string(), v.clone());
+                        placed = true;
+                    }
+                    roster::Arg::StableId(from, to, _) if to == k => {
                         out.insert((*from).to_string(), v.clone());
                         placed = true;
                     }
@@ -1800,7 +1805,7 @@ impl<'e> McpServer<'e> {
             if let Some(refusal) = self.scope_refusal(name, route.action, spec) {
                 return refusal;
             }
-            return self.call_spec(spec, &json!({ "arguments": args }));
+            return in_roster_terms(route, self.call_spec(spec, &json!({ "arguments": args })));
         }
 
         let specs = tool_specs();
@@ -3202,6 +3207,31 @@ fn brief_view_only_text(view: &str) -> String {
          `max_body_bytes` (default 16384) is cut IN THIS RESPONSE ONLY, marked with its real \
          size and the call that reads it whole._\n"
     )
+}
+
+/// The engine's check refusal names the earlier keys (`check_id`,
+/// `position`); through a roster action it names the key that action takes
+/// instead, since it refuses the earlier ones (D291).
+fn in_roster_terms(route: &roster::Route, mut result: Value) -> Value {
+    const EARLIER: &str = "name one by `check_id` or by `position`";
+    let ours = route.args.iter().find_map(|a| match a {
+        roster::Arg::StableId(from, "check_id", _) => Some(format!("name one by its `{from}`")),
+        roster::Arg::Check(from) => Some(format!("name one by `{from}`")),
+        _ => None,
+    });
+    let Some(ours) = ours else { return result };
+    let mut swap = |v: &mut Value| {
+        if let Some(t) = v.as_str().filter(|t| t.contains(EARLIER)) {
+            *v = json!(t.replace(EARLIER, &ours));
+        }
+    };
+    for block in result["content"].as_array_mut().into_iter().flatten() {
+        swap(&mut block["text"]);
+    }
+    if let Some(msg) = result.pointer_mut("/structuredContent/error/message") {
+        swap(msg);
+    }
+    result
 }
 
 /// D292: the row array of each paged read, the one [`McpServer::fit_list_to_budget`]

@@ -1387,3 +1387,33 @@ fn work_is_hinted_destructive_because_a_correction_overwrites_time() {
     let tools = listed(&server);
     assert_eq!(hint(&tools, "tasqx_work", "destructiveHint"), true);
 }
+
+/// A check the roster cannot find is named back by the key the roster takes:
+/// `id` on `tasqx_remove`, `check` on `set_check`, never the earlier keys
+/// those actions refuse.
+#[test]
+fn a_missing_check_remedy_names_the_roster_s_own_key() {
+    let e = engine();
+    let id = common::add_with(&e, "one check", json!({ "checks": ["a"] }));
+    let server = McpServer::new(&e, Scope::Write);
+    let got = call(
+        &server,
+        1,
+        "tasqx_remove",
+        json!({ "object": "check", "ref": id, "id": "01a00000-0000-7000-8000-000000000000" }),
+    );
+    let text = text_of(&got);
+    assert!(is_error(&got), "{text}");
+    assert!(text.contains("by its `id`"), "{text}");
+    assert!(!text.contains("`position`"), "{text}");
+    let got = call(
+        &server,
+        2,
+        "tasqx_modify_task",
+        json!({ "action": "set_check", "ref": id, "check": "9", "state": "passed" }),
+    );
+    let text = text_of(&got);
+    assert!(is_error(&got), "{text}");
+    assert!(text.contains("by `check`"), "{text}");
+    assert!(!text.contains("`check_id`"), "{text}");
+}
