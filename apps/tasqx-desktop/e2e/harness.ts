@@ -88,6 +88,12 @@ export class Seeder {
     return this.daemon.cli(args);
   }
 
+  /** A write stamped `daysAgo` days back (TASQX_NOW), for anything that reads history. */
+  cliAt(daysAgo: number, ...args: string[]): string {
+    const now = new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+    return this.daemon.cli(args, { env: { TASQX_NOW: now } });
+  }
+
   /**
    * Many tasks in one `tasqx import`, where one `tasqx add` each would cost
    * half a second apiece: `template` is added the slow way and exported, and
