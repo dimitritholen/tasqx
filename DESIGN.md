@@ -17480,9 +17480,12 @@ When not even one character fits beside the doc's own fields (a title over the b
 is refused with `response_too_large`, naming `tasqx memory show`.
 A caller who raises `max_body_bytes` past the default is answered as asked, oversized or not
 (D148's escape).
-`tasqx_update_memory` refuses any body shorter than the stored one for a doc that a default read
-would cut, unless the call says `replace_body: true`, a transport-only argument.
-A doc that a default read answers whole was seen whole, and a shorter edit of it stands.
+On MCP, `tasqx_memory` `update` and the legacy `tasqx_update_memory` refuse any body shorter
+than the stored one unless the call says `replace_body: true`, a transport-only argument, whatever
+cut the read: the default cap, the budget, the session's `stale_refs`, or a slice the caller
+asked for.
+The JSON API stays as frozen: `memory.get` answers whole unless the caller asks for a slice, so a
+caller who slices there owns the write-back, and `memory.update` stores what it is sent.
 **Why.**
 The re-cut once rebuilt the page from five named keys, so the `rulings` addendum, the one channel
 to clients that ignore `initialize.instructions`, was lost on exactly the pages big enough to cut.
@@ -17492,8 +17495,9 @@ A note cut at 16 KB is read whole by raising the cap, but a doc raised to its si
 no client carries, so a doc read names an offset to walk instead.
 Escapes cluster unevenly, so a ratio taken over a slice misjudged it (27 KB sent); a measured cut
 cannot.
-A prefix check catches only a first slice written back unedited; the last slice, or an edited
-first one, would still have dropped the rest of the doc.
+A prefix check caught only a first slice written back unedited, and a check on whether a default
+read cuts missed an explicit slice and a cut the session's `stale_refs` caused; one rule on the
+body's length has no such case.
 **Where:** `crates/tasqx-core/src/mcp.rs` (`fit_list_to_budget`, `fit_doc`, `refuse_cut_body`,
 `TRANSPORT_ONLY_ARGS`), `crates/tasqx-core/src/mcp/tools.rs`,
 `crates/tasqx-core/src/engine/memory.rs` (`slice_doc_body`),

@@ -522,7 +522,7 @@ pub(super) static FACADES: &[Facade] = &[
             ("project", "Project scope; never defaulted. On `update`, \"\" clears it."),
             ("source", "Where it came from; one doc per source (D174)."),
             ("standing", "A ruling every session of its scope reads (D156)."),
-            ("replace_body", "true: a shorter body for a doc a default read cuts (D305)."),
+            ("replace_body", "true: allow a body shorter than the stored one (D305)."),
         ],
         extra: &[],
         claim: false,
