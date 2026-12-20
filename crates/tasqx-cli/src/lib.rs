@@ -2193,6 +2193,7 @@ mod tests {
             &mut errs,
             MCP_MAX_LINE_BYTES,
             dispatch,
+            null_id_error,
         );
         (
             String::from_utf8(out).expect("stdout frames are UTF-8"),
@@ -2265,9 +2266,14 @@ mod tests {
         }
         let mut reader = std::io::BufReader::new(Broken);
         let (mut out, mut errs) = (Vec::new(), Vec::new());
-        mcp_stdio_loop(&mut reader, &mut out, &mut errs, MCP_MAX_LINE_BYTES, |_| {
-            panic!("dispatch must not be reached for an unreadable stream")
-        });
+        mcp_stdio_loop(
+            &mut reader,
+            &mut out,
+            &mut errs,
+            MCP_MAX_LINE_BYTES,
+            |_| panic!("dispatch must not be reached for an unreadable stream"),
+            null_id_error,
+        );
 
         let errs = String::from_utf8(errs).expect("diagnostics are UTF-8");
         assert!(
@@ -2277,13 +2283,24 @@ mod tests {
         assert!(out.is_empty(), "nothing belongs on stdout: {out:?}");
     }
 
+    /// The answer to a line whose `id` cannot be read, as JSON-RPC 2.0 spells
+    /// it; the server's own depends on the negotiated revision (D309).
+    fn null_id_error(code: i64, message: String) -> Value {
+        json!({ "jsonrpc": "2.0", "id": null, "error": { "code": code, "message": message } })
+    }
+
     /// Frames of a canned byte input, one JSON value per stdout line.
     fn mcp_frames(input: &[u8], max: usize) -> Vec<Value> {
         let mut reader = std::io::BufReader::with_capacity(16, input);
         let (mut out, mut errs) = (Vec::new(), Vec::new());
-        mcp_stdio_loop(&mut reader, &mut out, &mut errs, max, |msg| {
-            Some(json!({ "jsonrpc": "2.0", "id": msg["id"].clone(), "result": {} }))
-        });
+        mcp_stdio_loop(
+            &mut reader,
+            &mut out,
+            &mut errs,
+            max,
+            |msg| Some(json!({ "jsonrpc": "2.0", "id": msg["id"].clone(), "result": {} })),
+            null_id_error,
+        );
         String::from_utf8(out)
             .expect("stdout frames are UTF-8")
             .lines()
@@ -2336,6 +2353,36 @@ mod tests {
         // A capped line with no newline before EOF is refused too.
         let tail = mcp_frames(long.trim_end().as_bytes(), 64);
         assert_eq!(tail[0]["error"]["code"], json!(-32600), "{tail:?}");
+    }
+
+    /// D309: every answer to a line whose `id` cannot be read (not UTF-8, past
+    /// the cap, not JSON) is spelt by the session, because 2025-11-25 wants the
+    /// `id` left out where earlier revisions want `null`. The loop wrote
+    /// `"id": null` itself, whatever had been negotiated.
+    #[test]
+    fn an_unreadable_line_is_answered_in_the_sessions_own_spelling() {
+        let mut reader = std::io::BufReader::new(&b"\xff\nnot json\n{\"pad\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n"[..]);
+        let (mut out, mut errs) = (Vec::new(), Vec::new());
+        mcp_stdio_loop(
+            &mut reader,
+            &mut out,
+            &mut errs,
+            64,
+            |_| panic!("no line here is dispatched"),
+            |code, message| json!({ "jsonrpc": "2.0", "error": { "code": code, "message": message } }),
+        );
+        let frames: Vec<Value> = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let codes: Vec<&Value> = frames.iter().map(|f| &f["error"]["code"]).collect();
+        assert_eq!(
+            codes,
+            [&json!(-32700), &json!(-32700), &json!(-32600)],
+            "{frames:?}"
+        );
+        assert!(frames.iter().all(|f| f.get("id").is_none()), "{frames:?}");
     }
 
     /// A panic while serving a batch has no single `id` to answer, and an array

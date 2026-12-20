@@ -2976,8 +2976,8 @@ that daemon's store; after, 53 tests pass and the store is untouched.
 the stderr diagnostic was reachable from a test without spawning the binary — and spawning it would
 have coupled the panic test to the recurrence bug D43 fixes, making the test vacuous the moment that
 landed.
-The loop is now `mcp_stdio_loop(reader, out, errs, dispatch)`, behaviour bit-for-bit unchanged, with
-the panic injected by the test.
+The read/dispatch/write loop is now `mcp_stdio_loop` in `serve.rs`, which takes its reader, writer
+and `dispatch` as parameters, behaviour bit-for-bit unchanged, with the panic injected by the test.
 The TUI's console step is an injected `impl FnOnce()` rather than a `raw: bool`, because a bool is
 not observable from a test — the thing it gates is the real `disable_raw_mode()`, which does nothing
 meaningful under cargo.
@@ -17610,38 +17610,58 @@ answer keys no table named. The two-way check found that the `work` chooser
 answered `g`/`G`, now named, and `s`, which launched like Enter under no name;
 the chooser now launches on Enter only.
 
-### D309 — `tasqx mcp serve` answers every JSON-RPC message it can read: batches, non-objects, unreadable and over-long lines, unknown tools; it negotiates 2025-11-25, the newest revision with a handshake (task #25; extends D7, D44)
-**Decision:** A batch array is answered with an array of its requests' responses, and with nothing
-when it holds only notifications (JSON-RPC 2.0 §6); an empty batch, a batch element that is not an
-object, and a message that is JSON but not an object each get `-32600` with `id: null`; `initialize`
-inside a batch gets `-32600` and the rest of the batch is served. A panic while serving a batch
-answers each of its requests with `-32603`. Stdin is read as bytes, one line at a time, capped at
-`MCP_MAX_LINE_BYTES` (the daemon's frame cap, 1 MiB, newline included): a line that is not UTF-8
-gets `-32700`, a line past the cap gets `-32600` and its bytes are skipped without being buffered,
-and either way the next line is served. A `tools/call` that names no tool, or a tool the server does
-not have, is the protocol error `-32602`; bad arguments, an unknown roster `action`, a scope denial
-and every core error stay `isError` results. `SUPPORTED_PROTOCOL_VERSIONS` gains `2025-11-25`, which
-becomes `PROTOCOL_VERSION`, the answer to a revision the server does not know.
+### D309 — `tasqx mcp serve` answers every JSON-RPC message it can read, as the negotiated revision spells it: batches, malformed messages, unreadable and over-long lines, unknown tools; it negotiates 2025-11-25, the newest revision with a handshake (task #25; extends D7, D44)
+**Decision:** The server keeps the revision `initialize` settled on, 2025-11-25 until then.
 
-**Why.** Each was a request the client waited on forever, or a session one stray byte ended. 2025-03-26
-defines batching and is still negotiated here, so silence was a violation and not a choice; later
-revisions dropped batching, and an array reply is still what JSON-RPC 2.0 asks of a server that gets
-one. The unknown tool is the spec's own example of a protocol error (2025-11-25, Tools, Error
-Handling); its input-validation errors are tool execution errors so the model can correct itself,
-which is why the line is drawn at the tool's name. The cap matches the daemon's because a tool call
-past it would not fit a daemon frame either.
+- **Batches.** Under 2025-03-26, which defines batching, and 2024-11-05, which is plain JSON-RPC 2.0,
+  a batch array is answered with an array of its requests' responses, and with nothing when it holds
+  only notifications (JSON-RPC 2.0 §6). An empty batch and a member that is not an object get
+  `-32600`. `initialize` inside a batch gets `-32600` and the rest of the batch is served. Each
+  member is contained on its own: a panicking member costs its own `-32603`, and the members around
+  it keep their answers. Under 2025-06-18 and later, and before any handshake, a batch is one
+  `-32600` and none of its members runs.
+- **Malformed messages.** A message that is not an object, an object without `"jsonrpc": "2.0"` or
+  a string `method`, and an `id` that is neither a string nor a number each get `-32600`. That
+  includes `{}`, which used to be taken for a notification. A notification is a well-formed message
+  that only lacks an `id`, and it stays silent.
+- **Unread ids.** An error whose `id` cannot be read leaves `id` out under 2025-11-25, whose
+  JSONRPCErrorResponse makes it optional and never `null`. Earlier revisions keep JSON-RPC 2.0's
+  `"id": null`. `McpServer::unaddressed_error` spells it, for core and for the stdio loop alike.
+- **Stdin.** Stdin is read as bytes, one line at a time, capped at `MCP_MAX_LINE_BYTES` (the
+  daemon's frame cap, 1 MiB, newline included). A line that is not UTF-8 or not JSON gets `-32700`.
+  A line past the cap gets `-32600`, and its bytes are skipped without being buffered. Either way the
+  next line is served.
+- **`tools/call`.** A call that names no tool, names a tool the server does not have, or carries
+  `arguments` that are present and not an object fails the CallToolRequest schema. It is the protocol
+  error `-32602`, for roster and legacy names alike. An arguments object the tool rejects (an unknown
+  roster `action`, a bad value), a scope denial and every core error stay `isError` results.
+- **Versions.** `SUPPORTED_PROTOCOL_VERSIONS` gains `2025-11-25`. It becomes `PROTOCOL_VERSION`, the
+  answer to a revision the server does not know.
+
+**Why.** Each was a request the client waited on forever, an answer a strict client's schema
+rejects, or a session one stray byte ended. Batching is a property of the revision: 2025-03-26 makes
+receiving batches a MUST, 2025-06-18 removed it, and 2025-11-25's stdio transport carries one
+request, notification or response per message. So the answer follows the handshake, and refusing a
+batch runs none of it, rather than half of it. Containing a panic per member matters because a
+member before it may have committed a write: answering it `-32603` would invite a retry that repeats
+the write. The unknown tool is the spec's own example of a protocol error (2025-11-25, Tools, Error
+Handling). Its input-validation errors are tool execution errors so the model can correct itself, so
+the line is drawn at the request's shape: name and arguments envelope. The cap matches the daemon's,
+because a tool call past it would not fit a daemon frame either.
 
 **The current revision is 2026-07-28 and is not in the list.** Checked against the specification's
 own versioning page (modelcontextprotocol.io/specification/versioning, and the 2026-07-28 Versioning
-and Compatibility page) on 2026-12-20. 2026-07-28 removes the `initialize` handshake: each request
-carries its revision in `_meta`, the server must implement `server/discover` and answers an
-unsupported revision with `-32022`. `SUPPORTED_PROTOCOL_VERSIONS` is what `initialize` negotiates
-in, so `2026-07-28` there would claim a revision whose requests this server cannot read. In the
-spec's terms tasqx is a legacy server, and the compatibility matrix makes that work with every
-client: a modern-only client fails deterministically on its `server/discover` probe, which answers
-`-32601`, and a dual-era client takes that as a non-modern error and falls back to `initialize`.
-Serving 2026-07-28 as well (dual-era) is a separate change, task #25 does not make it.
+and Compatibility page) on 2026-12-20. 2026-07-28 removes the `initialize` handshake. Each request
+carries its revision in `_meta`, the server must implement `server/discover`, and an unsupported
+revision gets `-32022`. `SUPPORTED_PROTOCOL_VERSIONS` is what `initialize` negotiates in, so
+`2026-07-28` there would claim a revision whose requests this server cannot read. In the spec's terms
+tasqx is a legacy server. In its compatibility matrix, a dual-era client probes with
+`server/discover`, takes this server's `-32601` as a non-modern error, and falls back to
+`initialize`. Claude Code and Codex both do exactly that today. A modern-only client fails. Serving
+2026-07-28 as well (dual-era) is task #134.
 
-**Rejected: refuse batches with `-32600` everywhere.** Simpler, but wrong for a client that
-negotiated 2025-03-26, where receiving batches is a MUST; answering a batch costs a loop, and no
-session state is needed to decide.
+**Rejected: refuse batches with `-32600` under every revision.** Simpler, but wrong for a client that
+negotiated 2025-03-26, where receiving batches is a MUST.
+**Rejected: answer batches as arrays under every revision.** That is what JSON-RPC 2.0 alone would
+ask, but the newer revisions' stdio framing has no batch, and a client on them that sends one has a
+bug the server should name, not paper over.

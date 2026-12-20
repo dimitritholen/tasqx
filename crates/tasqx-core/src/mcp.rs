@@ -1558,6 +1558,9 @@ pub struct McpServer<'e> {
     /// D306: the freshness line `initialize` sent (D180), so the `session`
     /// prompt repeats it rather than running the sweep a second time.
     refresh_line: std::cell::RefCell<Option<String>>,
+    /// D309: the revision `initialize` settled on, [`PROTOCOL_VERSION`] until
+    /// then. It decides what a batch gets and how an unread `id` is spelt.
+    protocol: std::cell::Cell<&'static str>,
 }
 
 impl<'e> McpServer<'e> {
@@ -1577,6 +1580,7 @@ impl<'e> McpServer<'e> {
             legacy_tools: false,
             profile: Profile::Full,
             refresh_line: std::cell::RefCell::new(None),
+            protocol: std::cell::Cell::new(PROTOCOL_VERSION),
         }
     }
 
@@ -1635,47 +1639,108 @@ impl<'e> McpServer<'e> {
     /// become `tools/call` results with `isError: true`.
     pub fn handle_message(&self, msg: &Value) -> Option<Value> {
         match msg {
+            Value::Array(_) if !self.has_batching() => Some(self.unaddressed_error(
+                -32600,
+                format!(
+                    "Invalid Request: protocol revision {} has no JSON-RPC batching; \
+                     send each message on its own line",
+                    self.protocol.get()
+                ),
+            )),
             Value::Array(batch) => self.handle_batch(batch),
             Value::Object(_) => self.handle_request(msg, false),
-            _ => Some(not_an_object()),
+            _ => Some(self.not_an_object()),
         }
     }
 
-    /// D309: 2025-03-26 defines batching and this server still negotiates it.
-    /// A batch got silence before, because the array has no `id`.
+    /// D309: 2025-03-26 defines batching, and 2024-11-05 is plain JSON-RPC 2.0;
+    /// 2025-06-18 removed it. A batch got silence before, because the array
+    /// has no `id`. Revision strings are dates, so they compare as text.
+    fn has_batching(&self) -> bool {
+        self.protocol.get() < "2025-06-18"
+    }
+
     fn handle_batch(&self, batch: &[Value]) -> Option<Value> {
         if batch.is_empty() {
-            return Some(rpc_error(
-                Value::Null,
-                -32600,
-                "Invalid Request: empty batch",
-            ));
+            return Some(self.unaddressed_error(-32600, "Invalid Request: empty batch"));
         }
+        self.handle_batch_with(batch, |m| self.handle_request(m, true))
+    }
+
+    /// Answer each member of a batch through `member`, each contained on its
+    /// own: a panicking member costs its own `-32603`, while the replies of the
+    /// members before it (whose writes may have committed) are kept and the
+    /// members after it still run. `member` is the test seam.
+    fn handle_batch_with(
+        &self,
+        batch: &[Value],
+        member: impl Fn(&Value) -> Option<Value>,
+    ) -> Option<Value> {
         let replies: Vec<Value> = batch
             .iter()
             .filter_map(|m| match m {
-                Value::Object(_) => self.handle_request(m, true),
-                _ => Some(not_an_object()),
+                // `AssertUnwindSafe` for the reason the stdio loop gives: the
+                // `MutationContext` rolls its transaction back while unwinding.
+                Value::Object(_) => {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| member(m)))
+                        .unwrap_or_else(|_| {
+                            readable_id(m).map(|id| rpc_error(id, -32603, "internal error"))
+                        })
+                }
+                _ => Some(self.not_an_object()),
             })
             .collect();
         (!replies.is_empty()).then_some(Value::Array(replies))
     }
 
-    fn handle_request(&self, msg: &Value, in_batch: bool) -> Option<Value> {
-        let has_id = msg.get("id").is_some();
-        let method = msg.get("method").and_then(Value::as_str);
+    /// The JSON-RPC error for a message whose `id` could not be read, spelt as
+    /// the negotiated revision's schema accepts it (D309): 2025-11-25 makes the
+    /// `id` optional and never `null`, so it is left out; earlier revisions
+    /// follow JSON-RPC 2.0 §5, `"id": null`. The stdio loop answers unreadable
+    /// lines through this too.
+    pub fn unaddressed_error(&self, code: i64, message: impl Into<String>) -> Value {
+        let error = json!({ "code": code, "message": message.into() });
+        if self.protocol.get() >= "2025-11-25" {
+            json!({ "jsonrpc": "2.0", "error": error })
+        } else {
+            json!({ "jsonrpc": "2.0", "id": Value::Null, "error": error })
+        }
+    }
 
+    /// A message that is JSON but neither an object nor a batch has no `id` to
+    /// read.
+    fn not_an_object(&self) -> Value {
+        self.unaddressed_error(
+            -32600,
+            "Invalid Request: a message is a JSON object, or a batch array of them",
+        )
+    }
+
+    fn handle_request(&self, msg: &Value, in_batch: bool) -> Option<Value> {
+        // D309: `{}` and a `ping` with no `jsonrpc` were taken for a
+        // notification and a request. A notification is a well-formed message
+        // that only lacks an `id`; anything else malformed is an Invalid
+        // Request, answered at its `id` when that `id` can be read.
+        let id = readable_id(msg);
+        let method = msg.get("method").and_then(Value::as_str);
+        let well_formed = msg.get("jsonrpc") == Some(&json!("2.0"))
+            && method.is_some()
+            && (msg.get("id").is_none() || id.is_some());
+        let method = match (method, well_formed) {
+            (Some(m), true) => m,
+            _ => {
+                let msg = "Invalid Request: a message carries \"jsonrpc\": \"2.0\" and a \
+                           string `method`, and an `id` that is a string or a number \
+                           unless it is a notification";
+                return Some(match id {
+                    Some(id) => rpc_error(id, -32600, msg),
+                    None => self.unaddressed_error(-32600, msg),
+                });
+            }
+        };
         // A message with no `id` member is a notification: we act on it (or
         // ignore it) and emit nothing, per JSON-RPC 2.0.
-        if !has_id {
-            return None;
-        }
-        let id = msg.get("id").cloned().unwrap_or(Value::Null);
-
-        let method = match method {
-            Some(m) => m,
-            None => return Some(rpc_error(id, -32600, "Invalid Request: missing method")),
-        };
+        let id = id?;
         let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
         if in_batch && method == "initialize" {
             return Some(rpc_error(
@@ -1721,10 +1786,11 @@ impl<'e> McpServer<'e> {
         // Negotiate: if the client asked for a revision we speak, echo it back;
         // otherwise report our own supported default (spec-compliant either way).
         let requested = params.get("protocolVersion").and_then(Value::as_str);
-        let version = match requested {
-            Some(v) if SUPPORTED_PROTOCOL_VERSIONS.contains(&v) => v,
-            _ => PROTOCOL_VERSION,
-        };
+        let version = requested
+            .and_then(|r| SUPPORTED_PROTOCOL_VERSIONS.iter().find(|v| **v == r))
+            .copied()
+            .unwrap_or(PROTOCOL_VERSION);
+        self.protocol.set(version);
         // D252: the standing rulings (D157) first and the whole string
         // bounded; the freshness line (D180) and D141's scope-aware text
         // follow. A packing failure falls back to D141's text alone: the
@@ -1911,14 +1977,22 @@ impl<'e> McpServer<'e> {
             Some(n) => n,
             None => return Err("Invalid params: tools/call is missing the tool `name`".into()),
         };
+        // The CallToolRequest schema takes `arguments` as an object or not at
+        // all, for roster and legacy names alike; a JSON `null` is read as
+        // absent.
+        if !matches!(
+            params.get("arguments"),
+            None | Some(Value::Null) | Some(Value::Object(_))
+        ) {
+            return Err("Invalid params: tools/call `arguments` must be an object".into());
+        }
 
         // D291: a roster tool picks its action and rewrites the arguments
         // into the earlier tool's, then runs exactly that tool's path below.
         if let Some(facade) = roster::find(name) {
             let args = match params.get("arguments") {
-                None | Some(Value::Null) => Map::new(),
                 Some(Value::Object(m)) => m.clone(),
-                Some(_) => return Ok(tool_error("bad_request", "`arguments` must be an object")),
+                _ => Map::new(),
             };
             let (route, args) = match facade.resolve(args) {
                 Ok(resolved) => resolved,
@@ -3582,7 +3656,7 @@ fn too_large(bytes: usize, what: &str, lever: &str) -> Value {
     )
 }
 
-/// An error `tools/call` result (scope denial, bad arguments, or a core
+/// An error `tools/call` result (scope denial, an invalid `action`, or a core
 /// `ApiError`): the code + message as text content, flagged `isError`, with
 /// no structured detail. Most refusals raised inside this module (an unknown
 /// tool name, a scope denial) have none to carry; a dispatch `ApiError` goes
@@ -3693,14 +3767,12 @@ fn rpc_result(id: Value, result: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }
 
-/// A message that is JSON but neither an object nor a batch has no `id` to
-/// read, so its Invalid Request answer carries `id: null` (JSON-RPC 2.0 §5).
-fn not_an_object() -> Value {
-    rpc_error(
-        Value::Null,
-        -32600,
-        "Invalid Request: a message is a JSON object, or a batch array of them",
-    )
+/// A message's `id` when it is one JSON-RPC lets a reply echo: a string or a
+/// number. `null` and anything else cannot be answered at.
+fn readable_id(msg: &Value) -> Option<Value> {
+    msg.get("id")
+        .filter(|id| id.is_string() || id.is_number())
+        .cloned()
 }
 
 fn rpc_error(id: Value, code: i64, message: impl Into<String>) -> Value {
@@ -3712,6 +3784,50 @@ mod tests {
     use super::*;
     use crate::engine::{SUMMARY_GROUP_BY, SUMMARY_METRICS};
     use crate::types::Priority;
+
+    /// Finding from the round-1 review: the stdio loop caught a panic around
+    /// the whole batch, so a member that had already run (its write committed)
+    /// got `-32603` instead of its result, and the members after the panic
+    /// never ran, inviting a retry that repeats the write. Each member is now
+    /// contained on its own.
+    #[test]
+    fn a_panicking_batch_member_costs_only_that_member() {
+        let engine = Engine::open_in_memory().expect("in-memory store");
+        let server = McpServer::new(&engine, Scope::Read);
+        let ran = std::cell::RefCell::new(Vec::new());
+        let reply = server
+            .handle_batch_with(
+                &[
+                    json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }),
+                    json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" }),
+                    json!({ "jsonrpc": "2.0", "method": "notifications/x" }),
+                    json!({ "jsonrpc": "2.0", "id": 3, "method": "ping" }),
+                ],
+                |m| {
+                    ran.borrow_mut().push(m["id"].clone());
+                    if m["id"] == json!(2) || m.get("id").is_none() {
+                        panic!("simulated panic inside a batch member");
+                    }
+                    Some(rpc_result(m["id"].clone(), json!({})))
+                },
+            )
+            .expect("answered");
+        assert_eq!(
+            reply,
+            json!([
+                { "jsonrpc": "2.0", "id": 1, "result": {} },
+                { "jsonrpc": "2.0", "id": 2,
+                  "error": { "code": -32603, "message": "internal error" } },
+                { "jsonrpc": "2.0", "id": 3, "result": {} }
+            ])
+        );
+        assert_eq!(
+            ran.borrow().len(),
+            4,
+            "every member ran: {:?}",
+            ran.borrow()
+        );
+    }
 
     /// Read the JSON-Schema `enum` array at `properties.<prop>[.items]` of a
     /// tool's `inputSchema`, as the strings an agent would actually see.
