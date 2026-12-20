@@ -16904,9 +16904,21 @@ The README embeds no screenshot, recording, map or badge; the only picture is th
 markdown or HTML, and on a README with no logo at all.
 The captures in `docs/img` and their tapes stay in the tree for now; whether they are deleted, as
 D279 did for D163's recording, or find a page, is task #98.
+The logo is new (owner's choice of concept 07 of twelve, 2026-12-20): a squared loop, one stroke
+weight and one corner radius, that closes in an arrow whose tip stays inside the square, so it
+reads as work brought to a conclusion and as a squared q.
+The old wordmark and icon are deleted from `docs/brand`.
+The mark is drawn from stroke centerlines and outlined, with real transparent counters, and each
+file is path-only SVG: the app icon (slate rounded square, the mark at 74% of its side so it holds
+at 16 and 32 px), the symbol for dark, for light (deep teal `#17806D` for mint, which is too faint
+on white) and in one colour, and a lockup with a lighter monoline lowercase wordmark on dark and on
+light.
+The README shows the lockup through a `<picture>` that follows `prefers-color-scheme`, and the
+guard also checks that each source it names exists.
 **Why:** the owner asked for a sales pitch a user reads in two minutes.
 A picture of a screen goes stale with every change to that screen and no test can tell, and the
 old README needed seven of them to carry its argument.
 Citing the D-entry beside a measured figure keeps the number dated by its source, which is what
 CONTRIBUTING.md asks of a figure in prose.
-**Where:** `README.md`, `crates/tasqx-cli/tests/readme.rs`, the `docs/img` row in `CONTRIBUTING.md`.
+**Where:** `README.md`, `crates/tasqx-cli/tests/readme.rs`, `docs/brand`, the `docs/img` row and the
+`docs/brand` list in `CONTRIBUTING.md`.

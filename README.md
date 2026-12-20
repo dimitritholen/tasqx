@@ -1,8 +1,11 @@
 <div align="center">
 
-<!-- Logo slot: the one picture this README shows (D290). The wordmark below is
-     a placeholder until the new mark lands in docs/brand. -->
-<img src="docs/brand/tasqx-wordmark-outlined.svg" alt="tasqx" width="440">
+<!-- Logo slot: the one picture this README shows (D290). GitHub picks the
+     lockup that matches the reader's colour scheme. -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/tasqx-lockup-on-dark.svg">
+  <img src="docs/brand/tasqx-lockup-on-light.svg" alt="tasqx" width="380">
+</picture>
 
 **Your AI coding agent, finishing work correctly.**
 
