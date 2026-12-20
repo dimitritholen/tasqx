@@ -16898,6 +16898,11 @@ A quick guide then gives the installers, `tasqx setup` with the three `mcp add` 
 config shape for any other client, and the everyday commands, each checked against a dev build's
 `--help` and run on a scratch store.
 Everything deeper is a link into the wiki, the guides or the documentation site.
+The quick guide lists only channels that deliver the latest release: the installer scripts, the
+release binaries and a source build.
+The Homebrew tap and the Scoop bucket stayed on v0.14.0, whose `tasqx setup` knows only Claude Code,
+after the v0.16.0 bump job failed, so the guide names them only as lagging until they are refreshed
+(task #99).
 The README embeds no screenshot, recording, map or badge; the only picture is the logo from
 `docs/brand/`, above the first section heading.
 `readme_shows_no_picture_but_the_logo` in `crates/tasqx-cli/tests/readme.rs` fails on any other image,
