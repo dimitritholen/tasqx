@@ -759,6 +759,75 @@ mod tests {
         );
     }
 
+    /// #71: the running clock is drawn, never written. Moving the cursor
+    /// past the running task, a refresh, and a round trip through `pick`
+    /// that starts nothing leave the event log, the timer's start and the
+    /// task's status exactly as they were: nothing on the way can stop,
+    /// restart or double-count the session.
+    #[test]
+    fn moving_refreshing_and_returning_from_pick_write_no_tracking_event() {
+        use crate::tui::testing::{Recording, Script};
+        let mut be = Backend::Local(tasqx_core::Engine::open_in_memory().expect("store"));
+        for i in 0..4 {
+            be.call("task.add", &json!({ "title": format!("task {i}") }))
+                .unwrap();
+        }
+        be.call("task.start", &json!({ "ref": "2" })).unwrap();
+        let log = |be: &mut Backend| {
+            be.call("event.list", &json!({ "limit": 1000 })).unwrap()["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["id"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        let timer = |be: &mut Backend| {
+            let t = be.call("task.get", &json!({ "ref": "2" })).unwrap();
+            (t["status"].clone(), t["active_since"].clone())
+        };
+        let (events, started) = (log(&mut be), timer(&mut be));
+
+        let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        let (data, mark) = marked_data(&mut be, 7).unwrap();
+        let mut app = tui::dashboard::App::new(data, dashboard_panels(), 7, true);
+        let mut term = ratatui::Terminal::new(Recording::new(120, 36)).unwrap();
+        // Scroll down past the running task and back, refresh, open pick,
+        // move in it and leave it without starting, scroll again, quit.
+        let mut input = Script::new()
+            .ch('j')
+            .ch('j')
+            .ch('j')
+            .ch('k')
+            .ch('r')
+            .ch('p')
+            .ch('j')
+            .ch('q')
+            .ch('G')
+            .ch('g')
+            .ch('q');
+        let mut picked = None;
+        let leave = dashboard_session(
+            &mut term,
+            &mut input,
+            &mut be,
+            &ctx,
+            &mut app,
+            mark,
+            &mut picked,
+        )
+        .expect("terminal")
+        .expect("store");
+        assert_eq!(leave, Leave::Quit);
+        assert_eq!(input.remaining(), 0);
+        assert_eq!(picked, None, "pick started something");
+        assert_eq!(log(&mut be), events, "a tracking event was written");
+        assert_eq!(
+            timer(&mut be),
+            started,
+            "the session was stopped or restarted"
+        );
+    }
+
     /// A dashboard over a store of three tasks, its mark, and a terminal.
     fn refreshing() -> (
         Backend,

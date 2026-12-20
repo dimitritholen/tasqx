@@ -311,6 +311,8 @@ fn tasks_fit(t: &super::model::Tasks, w: usize, height: u16) -> row::Fit {
         cols: t.cols,
         title_lines: (h / 2).max(1),
         context: h >= 3,
+        // The group headings already name it.
+        project: false,
     }
 }
 

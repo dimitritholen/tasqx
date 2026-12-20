@@ -448,14 +448,15 @@ pub(crate) fn draw_too_small(
 /// depth. Under a theme that paints no ground (`nord` and the other upstream
 /// palettes) `canvas` and `selected` are empty styles, so every call below
 /// draws nothing and the screen is what it was before slate.
-/// `surface.context`, the band under a selected row's facts, has no screen
-/// yet: the line it paints comes with the dashboard's wave-2 layout.
 pub(crate) struct Surface {
     /// The whole frame: body text on the theme's ground.
     pub canvas: ratatui::style::Style,
     /// The selected row's band. Its foreground replaces every colour on the
     /// row, so a state word stays readable on the mint.
     pub selected: ratatui::style::Style,
+    /// The band under the selected task's context line (D312): quieter than
+    /// `selected`, and like it, its foreground replaces the line's colours.
+    pub context: ratatui::style::Style,
     /// The key strip and a hint's words.
     pub keys: ratatui::style::Style,
     /// A key in the strip.
@@ -477,6 +478,7 @@ impl Surface {
         Surface {
             canvas: role("surface.canvas"),
             selected: role("surface.selected"),
+            context: role("surface.context"),
             keys,
             key,
         }
@@ -507,6 +509,13 @@ impl Surface {
     pub(crate) fn paint_selected(&self, frame: &mut ratatui::Frame, row: ratatui::layout::Rect) {
         let row = row.intersection(frame.area());
         frame.buffer_mut().set_style(row, self.selected);
+    }
+
+    /// Lay the context band over the selected task's context line, the way
+    /// [`Surface::paint_selected`] lays the band over its title. A theme
+    /// that paints no ground leaves the line as drawn.
+    pub(crate) fn paint_context(&self, frame: &mut ratatui::Frame, row: ratatui::layout::Rect) {
+        ground(frame, row, self.context);
     }
 }
 
@@ -827,14 +836,14 @@ fn basic_sgr(seq: &[u8]) -> Vec<u8> {
 // The printed renderers, drawn inside a screen (D124)
 // ============================================================================
 
-/// A line the terminal renderers painted (`render::row_line_at`,
-/// `render::task_detail`, `render::table_summary`), as the ratatui spans that
-/// draw the same cells in the same styles.
+/// A line the terminal renderers painted (`render::task_detail`,
+/// `render::table_summary`), as the ratatui spans that draw the same cells in
+/// the same styles.
 ///
-/// This is how `pick` shows `list`'s rows and `show`'s card without a second
-/// renderer for either: the text, the widths, the glyphs and the roles all come
-/// from the function the printed command calls, so the screen and the table
-/// cannot drift. `watch` made the same choice for the same reason (D102).
+/// This is how `pick` shows `show`'s card and `list`'s summary without a
+/// second renderer for either: the text, the widths, the glyphs and the roles
+/// all come from the function the printed command calls, so the screen and the
+/// printed command cannot drift. Its rows are the dashboard's (D312). `watch` made the same choice for the same reason (D102).
 ///
 /// It reads exactly the vocabulary [`crate::theme::Style::paint`] writes, and
 /// nothing else: `ESC[…m` with `0`, `1`, `2`, `4`, `38;2;r;g;b`, `38;5;n` and
@@ -937,51 +946,6 @@ pub(crate) fn painted_line(s: &str) -> ratatui::text::Line<'static> {
         spans.push(Span::styled(text, style));
     }
     Line::from(spans)
-}
-
-/// `spans` cut to `width` cells, the cut marked with an ellipsis in the style of
-/// the span it falls in, so a line wider than the frame is never stopped
-/// mid-word by the frame's own clip (rule 2). A line that fits is untouched.
-pub(crate) fn fit_spans(
-    spans: Vec<ratatui::text::Span<'static>>,
-    width: usize,
-    unicode: bool,
-) -> Vec<ratatui::text::Span<'static>> {
-    use ratatui::text::Span;
-    use unicode_truncate::UnicodeTruncateStr;
-    // Measured and cut over the WHOLE line, never span by span: a cluster
-    // may straddle two spans (a ZWJ family split at a joiner, a heart whose
-    // VS16 opens the next span), and only the joined text has its real width
-    // and its real grapheme boundaries. Everything is in cells (#36).
-    let line: String = spans.iter().map(|s| s.content.as_ref()).collect();
-    if crate::render::width(&line) <= width {
-        return spans;
-    }
-    // The mark is reserved across the whole line and clipped to the cells
-    // there are: an ASCII `...` in a four-cell row leaves one, in a one-cell
-    // window none.
-    let dots = if unicode { "…" } else { "..." };
-    let (mark, mark_w) = dots.unicode_truncate(width);
-    let (kept, _) = line.unicode_truncate(width - mark_w);
-    // The span the first dropped grapheme starts in carries the mark, in its
-    // style; padding before the edge is trimmed so the mark follows the text.
-    let edge = kept.len();
-    let cut = kept.trim_end().len();
-    let mut out = Vec::new();
-    let mut start = 0;
-    for s in spans {
-        let end = start + s.content.len();
-        let text = &s.content[..cut.clamp(start, end) - start];
-        if (start..end).contains(&edge) {
-            out.push(Span::styled(format!("{text}{mark}"), s.style));
-            break;
-        }
-        if !text.is_empty() {
-            out.push(Span::styled(text.to_string(), s.style));
-        }
-        start = end;
-    }
-    out
 }
 
 /// A search on a screen's header line: `filter   / query▏   N of M match`,
@@ -2302,124 +2266,6 @@ mod tests {
         );
     }
 
-    fn fitted(text: &str, width: usize) -> String {
-        fit_spans(
-            vec![ratatui::text::Span::raw(text.to_string())],
-            width,
-            true,
-        )
-        .iter()
-        .map(|s| s.content.to_string())
-        .collect()
-    }
-
-    /// #36: a cut is measured in display cells, not in characters. CJK and
-    /// emoji are two cells each, a combining mark is none, and a cut that
-    /// counted characters overflowed the budget and lost its ellipsis to the
-    /// frame's own clip. Every case keeps the mark and stays inside the width.
-    #[test]
-    fn fit_spans_cuts_by_display_cells_and_keeps_the_ellipsis() {
-        for (text, width) in [
-            ("日本語 ", 4),
-            ("日本 ", 4),
-            ("日本  ", 4),
-            ("🙂🙂 ", 4),
-            ("🙂🙂🙂", 5),
-            ("e\u{301}e\u{301}e\u{301}e\u{301} ", 4),
-            ("ab日本 ", 5),
-        ] {
-            let out = fitted(text, width);
-            assert!(
-                out.ends_with('…'),
-                "{text:?} cut to {width} cells must end in the mark, got {out:?}"
-            );
-            assert!(
-                crate::render::width(&out) <= width,
-                "{text:?} cut to {width} cells must fit them, got {out:?} ({} cells)",
-                crate::render::width(&out)
-            );
-        }
-    }
-
-    fn fitted_spans(spans: &[&str], width: usize, unicode: bool) -> String {
-        fit_spans(
-            spans
-                .iter()
-                .map(|t| ratatui::text::Span::raw(t.to_string()))
-                .collect(),
-            width,
-            unicode,
-        )
-        .iter()
-        .map(|s| s.content.to_string())
-        .collect()
-    }
-
-    /// Review round 1: the ASCII mark is three cells, and it was reserved
-    /// only inside the span the edge fell in, so `"abc"` + `"  "` fitted to
-    /// four came out `"abc..."`, six. The mark is reserved across the whole
-    /// line and clipped to the width when even it does not fit.
-    #[test]
-    fn the_ascii_mark_is_reserved_across_the_line_and_clipped_to_tiny_widths() {
-        assert_eq!(fitted_spans(&["abc", "  "], 4, false), "a...");
-        assert_eq!(fitted_spans(&["ab", "cdef"], 5, false), "ab...");
-        assert_eq!(fitted_spans(&["abcdef"], 2, false), "..");
-        assert_eq!(fitted_spans(&["abcdef"], 1, false), ".");
-        assert_eq!(fitted_spans(&["abcdef"], 0, false), "");
-        assert_eq!(fitted_spans(&["abcdef"], 1, true), "…");
-    }
-
-    /// Exact output across span boundaries for marks that take no cell and
-    /// clusters that take two: a combining accent stays on its letter, a ZWJ
-    /// family is kept or dropped whole, and the mark lands inside the width.
-    #[test]
-    fn a_cut_across_spans_keeps_clusters_whole() {
-        let e = "e\u{301}";
-        assert_eq!(
-            fitted_spans(&[&format!("{e}{e}"), &format!("{e}{e}{e}")], 4, true),
-            format!("{e}{e}{e}…")
-        );
-        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
-        let fam_w = crate::render::width(family);
-        let out = fitted_spans(&["ab", &format!("{family}{family}")], 2 + fam_w + 1, true);
-        assert_eq!(out, format!("ab{family}…"));
-        // One cell short of the family and its mark: the family is dropped
-        // whole, never split at a joiner.
-        let out = fitted_spans(&["ab", &format!("{family}{family}")], 2 + fam_w, true);
-        assert_eq!(out, "ab…");
-    }
-
-    /// Round 2 of the review: a cluster can straddle two spans. Cut span by
-    /// span, a ZWJ family split at its joiner was measured as two pieces and
-    /// kept half, and a heart whose VS16 (which makes it two cells) opens
-    /// the next span was counted one cell short, so the line overflowed.
-    /// The cut now runs over the whole line's graphemes.
-    #[test]
-    fn a_cluster_split_across_two_spans_is_kept_or_dropped_whole() {
-        let man = "\u{1F468}\u{200D}";
-        let rest = "\u{1F469}\u{200D}\u{1F467}";
-        let family = format!("{man}{rest}");
-        let fam_w = crate::render::width(&family);
-        let spans = [&*format!("ab{man}"), &*format!("{rest}cd")];
-        assert_eq!(
-            fitted_spans(&spans, 2 + fam_w + 2, true),
-            format!("ab{family}cd")
-        );
-        assert_eq!(
-            fitted_spans(&spans, 2 + fam_w + 1, true),
-            format!("ab{family}…")
-        );
-        assert_eq!(fitted_spans(&spans, 2 + fam_w, true), "ab…");
-
-        let heart = "\u{2764}\u{FE0F}";
-        assert_eq!(crate::render::width(heart), 2);
-        let spans = ["ab\u{2764}", "\u{FE0F}cd"];
-        // Five cells counted span by span, six on screen: it must be cut.
-        assert_eq!(fitted_spans(&spans, 5, true), format!("ab{heart}…"));
-        assert_eq!(fitted_spans(&spans, 4, true), "ab…");
-        assert_eq!(fitted_spans(&spans, 6, true), format!("ab{heart}cd"));
-    }
-
     /// The warning at one and two columns: the size line is cut to the width
     /// rather than to a mark wider than it, and nothing underflows.
     #[test]
@@ -2436,14 +2282,5 @@ mod tests {
         }
         assert_eq!(crate::render::truncate("window too small", 2, false), "..");
         assert_eq!(crate::render::truncate("window too small", 1, false), ".");
-    }
-
-    /// The zero-width case the other way round: four letters with a combining
-    /// accent each are four cells, so they fit four cells untouched.
-    #[test]
-    fn fit_spans_leaves_a_line_that_fits_by_cells_alone() {
-        let accented = "e\u{301}e\u{301}e\u{301}e\u{301}";
-        assert_eq!(fitted(accented, 4), accented);
-        assert_eq!(fitted("日本", 4), "日本");
     }
 }

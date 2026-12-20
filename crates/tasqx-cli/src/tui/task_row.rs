@@ -86,6 +86,7 @@ pub(crate) struct Facts {
     urgency: f64,
     estimate: Option<String>,
     tags: Vec<String>,
+    project: Option<String>,
     /// `due_cell`'s words, for the context line of a task whose edge is
     /// taken by something more urgent than its date.
     due: Option<String>,
@@ -144,6 +145,7 @@ impl Facts {
                         .collect()
                 })
                 .unwrap_or_default(),
+            project: text("project").map(render::san),
             due: due_words,
             blocked,
             since: since.map(|s| {
@@ -195,6 +197,10 @@ pub(crate) enum Ground {
 pub(crate) struct Look {
     muted: Style,
     accent: Style,
+    /// The selected title: accent and bold, so the row is marked by more
+    /// than the glyph where colour is gone (`NO_COLOR`, `mono`), the way
+    /// `list`'s cursor row was (D124). Plain on a terminal with no escapes.
+    chosen: Style,
     plain: Style,
     warn: Style,
     overdue: Style,
@@ -204,9 +210,15 @@ pub(crate) struct Look {
 impl Look {
     pub(crate) fn of(theme: &Theme, caps: &Caps) -> Self {
         let role = |r: &str| rt_style(theme.role(r), caps);
+        let accent = role("accent");
         Look {
             muted: role("muted"),
-            accent: role("accent"),
+            accent,
+            chosen: if caps.ansi {
+                accent.add_modifier(ratatui::style::Modifier::BOLD)
+            } else {
+                accent
+            },
             plain: Style::default(),
             warn: role("warn"),
             overdue: role("overdue"),
@@ -224,6 +236,10 @@ pub(crate) struct Fit {
     pub title_lines: usize,
     /// Whether the selected row may spend a line on its context.
     pub context: bool,
+    /// Whether the context names the task's project: on a list that spans
+    /// several and draws no project headings (`pick`), it is the one place
+    /// the reader can see the field a search may have matched on.
+    pub project: bool,
 }
 
 impl Fit {
@@ -363,7 +379,7 @@ pub(crate) fn lines(
         };
         spans.push(Span::styled(
             render::pad(text, title_w),
-            if marked { look.accent } else { look.plain },
+            if marked { look.chosen } else { look.plain },
         ));
         if i == 0 && edge_on && !edge_text.is_empty() {
             let pad = fit.cols.edge_w - render::width(&edge_text);
@@ -375,7 +391,7 @@ pub(crate) fn lines(
     if selected && fit.context {
         let indent = CURSOR + id_w + ID_GAP;
         let room = fit.width.saturating_sub(indent);
-        let text = context(f, room, unicode);
+        let text = context(f, room, fit.project, unicode);
         out.push((
             Line::from(vec![
                 Span::raw(" ".repeat(indent)),
@@ -406,7 +422,7 @@ struct Unit {
 /// deadline and estimate: the three numbers a work block is checked against.
 /// Any other says its priority, urgency, estimate and tags — the columns the
 /// unselected rows leave out — and its date when the edge says something else.
-pub(crate) fn context(f: &Facts, room: usize, unicode: bool) -> String {
+pub(crate) fn context(f: &Facts, room: usize, project: bool, unicode: bool) -> String {
     let mut units: Vec<Unit> = Vec::new();
     let unit = |full: String, short: Option<String>, drop: u8| Unit { full, short, drop };
     let due_unit = |drop: u8| {
@@ -449,6 +465,9 @@ pub(crate) fn context(f: &Facts, room: usize, unicode: bool) -> String {
         if !matches!(f.edge, Edge::Due(_)) {
             units.extend(due_unit(2));
         }
+    }
+    if let Some(p) = f.project.as_ref().filter(|_| project) {
+        units.push(unit(p.clone(), None, 3));
     }
     let sep = if unicode { "  ·  " } else { "  -  " };
     let join = |us: &[Unit], short: bool| {
@@ -512,6 +531,7 @@ mod tests {
             cols,
             title_lines: 4,
             context: true,
+            project: false,
         }
     }
 
@@ -539,7 +559,7 @@ mod tests {
             assert_eq!(f.edge().text(false), "* 12m");
             assert_eq!(f.edge().text(true), "▶ 12m");
             assert_eq!(
-                context(&f, 200, true),
+                context(&f, 200, false, true),
                 "Running 12m  ·  since 11:48 UTC  ·  due today 17:00  ·  2h"
             );
         }
@@ -584,14 +604,11 @@ mod tests {
         let sel = text(&lines(&f, true, true, &fit, &look(), false));
         assert_eq!(
             sel,
-            vec![
+            [
                 "> #42   Keep the last ferry timetable available offline when     today 17:00",
                 "        the harbor connection drops                            ",
                 "        H  -  13.5  -  2h estimate  -  +mobile +offline",
             ]
-            .iter()
-            .map(|s| s.to_string())
-            .collect::<Vec<_>>()
         );
         assert_eq!(height(&f, true, &fit), 3);
         assert_eq!(height(&f, false, &fit), 1);
@@ -688,17 +705,35 @@ mod tests {
     fn the_context_line_shortens_then_drops_whole_units() {
         let f = Facts::from_json(&ferry(), at("2026-09-16T12:00:00Z"));
         assert_eq!(
-            context(&f, 60, true),
+            context(&f, 60, false, true),
             "H  ·  13.5  ·  2h estimate  ·  +mobile +offline"
         );
         assert_eq!(
-            context(&f, 40, true),
+            context(&f, 40, false, true),
             "H  ·  13.5  ·  2h  ·  +mobile +offline"
         );
-        assert_eq!(context(&f, 20, true), "H  ·  13.5  ·  2h");
+        assert_eq!(context(&f, 20, false, true), "H  ·  13.5  ·  2h");
         let mut v = ferry();
         v["active_since"] = json!("2026-09-16T11:48:00Z");
         let f = Facts::from_json(&v, at("2026-09-16T12:00:00Z"));
-        assert_eq!(context(&f, 40, true), "Running 12m  ·  due 17:00  ·  2h");
+        assert_eq!(
+            context(&f, 40, false, true),
+            "Running 12m  ·  due 17:00  ·  2h"
+        );
+    }
+
+    /// The project joins the context only where the list asks for it, and is
+    /// dropped before the urgency figure when the line runs short.
+    #[test]
+    fn the_project_is_named_only_where_the_list_asks() {
+        let mut v = ferry();
+        v["project"] = json!("harbor");
+        let f = Facts::from_json(&v, at("2026-09-16T12:00:00Z"));
+        assert!(!context(&f, 200, false, true).contains("harbor"));
+        assert_eq!(
+            context(&f, 200, true, true),
+            "H  ·  13.5  ·  2h estimate  ·  +mobile +offline  ·  harbor"
+        );
+        assert_eq!(context(&f, 20, true, true), "H  ·  13.5  ·  2h");
     }
 }
