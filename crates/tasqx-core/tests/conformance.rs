@@ -1203,11 +1203,22 @@ const R_MEMORY_REMOVE: Shape = &[&[req("id", Ty::Str), req("removed", Ty::Bool)]
 /// One doc, whole. The same eight columns `store.export` emits per doc, because
 /// they are the same row — a per-document read and a whole-store dump that
 /// disagreed about what a document IS would be two answers to one question.
-const R_MEMORY_GET: Shape = &[DOC_EXPORT_ROW, MEMORY_GET_REFS];
+const R_MEMORY_GET: Shape = &[DOC_EXPORT_ROW, MEMORY_GET_REFS, MEMORY_GET_SLICE];
 
 /// D235: what a read adds to the stored row — a check against the working
 /// tree, so `store.export` does not carry it.
 const MEMORY_GET_REFS: &[Field] = &[nul("stale_refs", Ty::Array)];
+
+/// D305: the slice markers, [`ANNOTATION_CAP`]'s reason one read over —
+/// optional, present only when `max_body_bytes` or `body_offset` was given
+/// and the answer is not the whole body, so a read that names neither keeps
+/// the shape it always had.
+const MEMORY_GET_SLICE: &[Field] = &[
+    opt("body_offset", Ty::Int),
+    opt("body_bytes", Ty::Int),
+    opt("body_truncated", Ty::Bool),
+    opt("next_body_offset", Ty::Int),
+];
 
 /// #133: one row of `memory.list` — recency metadata plus a short preview, not
 /// the full body (a browse page of whole bodies is the thing `memory.search`'s
@@ -2712,6 +2723,17 @@ fn cases() -> Vec<Case> {
                     }))
                     .expect("doc");
                 json!({ "id": added["id"] })
+            },
+            R_MEMORY_GET,
+        ),
+        case(
+            "memory.get",
+            "D305: a slice from an offset, cut, so every marker is observed",
+            |e| {
+                let added = e
+                    .memory_add(&json!({ "title": "long", "body": "abcdefghij" }))
+                    .expect("doc");
+                json!({ "id": added["id"], "body_offset": 2, "max_body_bytes": 3 })
             },
             R_MEMORY_GET,
         ),

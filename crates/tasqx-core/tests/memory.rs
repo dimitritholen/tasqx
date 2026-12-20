@@ -4939,3 +4939,52 @@ fn memory_update_project_null_clears_the_scope_and_omitted_keeps_it() {
     assert!(doc["project"].is_null(), "{doc}");
     assert_eq!(in_other(&e), 1);
 }
+
+/// #22 (D305): `memory.get` without the new params answers the doc whole and
+/// unmarked, the frozen shape; `max_body_bytes` cuts on a character boundary
+/// and `body_offset` starts the slice, both marked so the reader can walk on.
+#[test]
+fn memory_get_answers_whole_unless_asked_to_cut_and_marks_the_slice() {
+    let e = engine();
+    let body = "ab—cd".repeat(4); // `—` is three bytes
+    let id = e
+        .memory_add(&json!({ "title": "t", "body": body }))
+        .expect("add")["id"]
+        .clone();
+
+    let whole = call(&e, "memory.get", json!({ "id": id })).unwrap();
+    assert_eq!(whole["body"], json!(body));
+    for key in [
+        "body_truncated",
+        "body_bytes",
+        "body_offset",
+        "next_body_offset",
+    ] {
+        assert!(whole.get(key).is_none(), "{key} on an uncut read: {whole}");
+    }
+
+    // 3 lands inside the first `—`, so the cut steps back to 2.
+    let cut = call(&e, "memory.get", json!({ "id": id, "max_body_bytes": 3 })).unwrap();
+    assert_eq!(cut["body"], json!("ab"));
+    assert_eq!(cut["body_truncated"], json!(true));
+    assert_eq!(cut["body_bytes"], json!(body.len()));
+    assert_eq!(cut["next_body_offset"], json!(2));
+
+    let rest = call(
+        &e,
+        "memory.get",
+        json!({ "id": id, "body_offset": 2, "max_body_bytes": 1000 }),
+    )
+    .unwrap();
+    assert_eq!(rest["body"], json!(&body[2..]));
+    assert_eq!(rest["body_offset"], json!(2));
+    assert!(rest.get("next_body_offset").is_none(), "{rest}");
+
+    // An offset inside a character steps back to its start; one past the
+    // end is an empty tail, not an error.
+    let mid = call(&e, "memory.get", json!({ "id": id, "body_offset": 3 })).unwrap();
+    assert_eq!(mid["body_offset"], json!(2));
+    let past = call(&e, "memory.get", json!({ "id": id, "body_offset": 999 })).unwrap();
+    assert_eq!(past["body"], json!(""));
+    assert_eq!(past["body_offset"], json!(body.len()));
+}

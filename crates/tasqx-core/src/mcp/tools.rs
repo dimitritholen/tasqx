@@ -11,7 +11,7 @@ use serde_json::json;
 
 use super::{
     enum_of, lifecycle_rev_schema, max_body_bytes_schema, modifiable_fields_schema, ref_schema,
-    when_schema, with_correlation, ListPage, Prep, Present, Render, RevPin, ToolSpec,
+    when_schema, with_correlation, CutBodyRead, ListPage, Prep, Present, Render, RevPin, ToolSpec,
     ANNOTATION_BODY_CAP, ANNOTATION_PAGE, LIST_DEFAULT_FIELDS, LIST_PAGE, MEMORY_LIST_PAGE,
     NOTE_LIST_BODY_CAP, START_MEMORY_LIMIT,
 };
@@ -583,12 +583,17 @@ pub(super) const fn get_memory() -> ToolSpec {
         idempotent: true,
         prep: Prep {
             session_workdir: true,
+            body_cap: Some(ANNOTATION_BODY_CAP),
             ..Prep::NONE
         },
-        present: Present::NONE,
-        description: "Read one knowledge doc whole, by the `id` a search hit carries — \
-            `tasqx_search_memory` returns only an excerpt. An annotation id is refused, \
-            naming the task to read it from instead.",
+        present: Present {
+            fit_body: true,
+            ..Present::NONE
+        },
+        description: "Read one knowledge doc by the `id` a search hit carries — \
+            `tasqx_search_memory` returns only an excerpt. A body over `max_body_bytes` \
+            is cut and marked `body_truncated` with `body_bytes`; `next_body_offset` \
+            reads on (D305). An annotation id is refused, naming its task.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
@@ -596,7 +601,9 @@ pub(super) const fn get_memory() -> ToolSpec {
                     "id": {
                         "type": "string",
                         "description": "The doc UUID, as a search hit or `tasqx_add_memory` prints it."
-                    }
+                    },
+                    "max_body_bytes": { "type": "integer", "minimum": 0, "description": format!("Default {ANNOTATION_BODY_CAP}, cut further to the budget.") },
+                    "body_offset": { "type": "integer", "minimum": 0, "description": "Start at this body byte: a cut's `next_body_offset`." }
                 },
                 "required": ["id"]
             })
@@ -1514,6 +1521,7 @@ pub(super) const fn update_memory() -> ToolSpec {
         idempotent: false,
         prep: Prep {
             pin_rev: Some(RevPin::Doc("memory.get")),
+            refuse_cut_body: Some(CutBodyRead::Doc),
             ..Prep::NONE
         },
         present: Present::NONE,
@@ -1685,7 +1693,7 @@ pub(super) const fn update_note() -> ToolSpec {
         idempotent: false,
         prep: Prep {
             pin_rev: Some(RevPin::Doc("note.get")),
-            refuse_cut_body: true,
+            refuse_cut_body: Some(CutBodyRead::Note),
             ..Prep::NONE
         },
         present: Present::NONE,

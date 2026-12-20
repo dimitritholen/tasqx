@@ -187,8 +187,9 @@ struct ToolSpec {
 struct Prep {
     /// Pin an omitted `expected_rev` to the entity's current rev.
     pin_rev: Option<RevPin>,
-    /// Refuse a `body` that is a strict prefix of the stored note's.
-    refuse_cut_body: bool,
+    /// Refuse a `body` that is a strict prefix of the stored one, read
+    /// through this `tasqx_browse` action.
+    refuse_cut_body: Option<CutBodyRead>,
     /// Supply the transport's page for an omitted `limit`.
     list_page: Option<ListPage>,
     /// Send this server's launch directory as `workdir`.
@@ -208,7 +209,7 @@ struct Prep {
 impl Prep {
     const NONE: Prep = Prep {
         pin_rev: None,
-        refuse_cut_body: false,
+        refuse_cut_body: None,
         list_page: None,
         session_workdir: false,
         annotation_page: false,
@@ -245,6 +246,8 @@ struct Present {
     /// Add the task's memory half unless the caller sent
     /// `include_memory: false`.
     start_memory: bool,
+    /// Cut a doc body further until the answer fits the budget (D305).
+    fit_body: bool,
 }
 
 impl Present {
@@ -258,6 +261,7 @@ impl Present {
         working_rulings: false,
         created_rulings: false,
         start_memory: false,
+        fit_body: false,
     };
 }
 
@@ -269,6 +273,25 @@ enum Render {
     Next,
     /// `markdown::task_detail` or its card, fitted by `fit_to_budget`.
     Detail,
+}
+
+/// The read that returns a body whole, for [`Prep::refuse_cut_body`].
+#[derive(Clone, Copy)]
+enum CutBodyRead {
+    /// `note.get`, the `get_note` action.
+    Note,
+    /// `memory.get`, the `get_memory` action (D305).
+    Doc,
+}
+
+impl CutBodyRead {
+    /// The method, the `tasqx_browse` action and the noun a refusal names.
+    const fn parts(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            CutBodyRead::Note => ("note.get", "get_note", "note"),
+            CutBodyRead::Doc => ("memory.get", "get_memory", "doc"),
+        }
+    }
 }
 
 /// Whose `_rev` an omitted `expected_rev` is pinned to.
@@ -1923,7 +1946,7 @@ impl<'e> McpServer<'e> {
             .cloned()
             .unwrap_or_else(|| json!({}));
         self.pin_expected_rev(spec, &mut args);
-        self.refuse_cut_note_body(spec, &args)?;
+        self.refuse_cut_body(spec, &args)?;
         let fields_defaulted_by_us = Self::default_list_page(spec, &mut args);
         Self::refuse_pinned_args(spec, &args)?;
         // D235: `stale_refs` is checked in the session's checkout, the
@@ -2053,32 +2076,34 @@ impl<'e> McpServer<'e> {
         }
     }
 
-    /// Refuse a note `body` that is a strict prefix of the stored one: a cut
-    /// read written back (D241 addendum).
-    fn refuse_cut_note_body(&self, spec: &ToolSpec, args: &Value) -> Result<(), Value> {
+    /// Refuse a note or doc `body` that is a strict prefix of the stored one:
+    /// a cut read written back (D241 addendum, D305).
+    fn refuse_cut_body(&self, spec: &ToolSpec, args: &Value) -> Result<(), Value> {
         // D241 addendum: this transport cuts note bodies, and a note has no
         // undo, so a cut read written back would lose the tail for good. A
         // body that is a strict prefix of the stored one is refused here;
         // `note.update` itself stays unguarded for a deliberate shortening.
-        if spec.prep.refuse_cut_body {
-            if let Some(obj) = args.as_object() {
-                if let (Some(id), Some(body)) =
-                    (obj.get("id"), obj.get("body").and_then(Value::as_str))
-                {
-                    let held = dispatch(self.engine, "note.get", &json!({ "id": id })).ok();
-                    if let Some(stored) = held.as_ref().and_then(|n| n["body"].as_str()) {
-                        if stored.len() > body.len() && stored.starts_with(body) {
-                            return Err(tool_error(
-                                "conflict",
-                                format!(
-                                    "this body is a prefix of the stored note — probably a cut \
-                                     read; read it whole with tasqx_browse get_note (max_body_bytes = \
-                                     {}) and resend",
-                                    stored.len()
-                                ),
-                            ));
-                        }
-                    }
+        // D305: doc bodies are cut too, and a doc's tail is gone as surely.
+        let Some(read) = spec.prep.refuse_cut_body else {
+            return Ok(());
+        };
+        let (method, action, noun) = read.parts();
+        let Some(obj) = args.as_object() else {
+            return Ok(());
+        };
+        if let (Some(id), Some(body)) = (obj.get("id"), obj.get("body").and_then(Value::as_str)) {
+            let held = dispatch(self.engine, method, &json!({ "id": id })).ok();
+            if let Some(stored) = held.as_ref().and_then(|n| n["body"].as_str()) {
+                if stored.len() > body.len() && stored.starts_with(body) {
+                    return Err(tool_error(
+                        "conflict",
+                        format!(
+                            "this body is a prefix of the stored {noun} — probably a cut \
+                             read; read it whole with tasqx_browse {action} (max_body_bytes = \
+                             {}) and resend",
+                            stored.len()
+                        ),
+                    ));
                 }
             }
         }
@@ -2373,6 +2398,9 @@ impl<'e> McpServer<'e> {
         // names the first row it did not send.
         if let Some(rows_key) = paged_rows(spec.method) {
             return self.fit_list_to_budget(result, &prepared.args, rows_key);
+        }
+        if spec.present.fit_body {
+            return self.fit_body_to_budget(spec.method, &prepared.args, result);
         }
         // D186: the same addendum on the task a caller just created,
         // scoped to the project it actually landed in (`task.add`'s
@@ -3028,6 +3056,45 @@ impl<'e> McpServer<'e> {
             }
         }
         tool_ok(&best.unwrap_or(first))
+    }
+
+    /// Fit a `memory.get` answer to [`RESPONSE_BUDGET_BYTES`] (D305).
+    ///
+    /// The default cap is [`ANNOTATION_BODY_CAP`] BYTES of body, and the
+    /// budget is bytes of escaped JSON: a doc dense in quotes, backslashes or
+    /// control characters can double on the wire. So an answer still over is
+    /// re-read at a cap shrunk by the overshoot, until it fits. Any cut is
+    /// a correct answer here, because it names `next_body_offset`, the read
+    /// that continues where it stopped.
+    ///
+    /// A caller who raised `max_body_bytes` past the default asked for the
+    /// bytes on purpose, D148's escape, and is answered as asked.
+    fn fit_body_to_budget(&self, method: &str, args: &Value, first: Value) -> Value {
+        let size = |r: &Value| serde_json::to_string(r).map_or(0, |s| s.len());
+        let cap = args.get("max_body_bytes").and_then(Value::as_u64);
+        if cap.is_some_and(|c| c > ANNOTATION_BODY_CAP) {
+            return tool_ok(&first);
+        }
+        let mut result = first;
+        // Each pass drops the overshoot divided by the body's own escape
+        // ratio, so one pass usually lands; the bound only guards a doc
+        // whose own fields, not its body, are what is over.
+        for _ in 0..4 {
+            let len = size(&result);
+            let body = result["body"].as_str().unwrap_or_default();
+            if len <= RESPONSE_BUDGET_BYTES || body.is_empty() {
+                break;
+            }
+            let escaped = size(&result["body"]).max(1);
+            let over = (len - RESPONSE_BUDGET_BYTES) * body.len() / escaped + 1;
+            let mut retry = args.clone();
+            retry["max_body_bytes"] = json!(body.len().saturating_sub(over).max(1));
+            match dispatch(self.engine, method, &retry) {
+                Ok(r) => result = r,
+                Err(_) => break,
+            }
+        }
+        tool_ok(&result)
     }
 
     /// The captured clientInfo as one display string, `"<name> <version>"`
@@ -3906,6 +3973,14 @@ mod tests {
             .expect("seed a task");
         // And one note, for `tasqx_get_note`'s cap behind its required `id`.
         dispatch(&e, "note.add", &json!({ "body": "probe" })).expect("seed a note");
+        // And one doc, for `tasqx_get_memory`'s cap and offset (D305).
+        let doc = dispatch(
+            &e,
+            "memory.add",
+            &json!({ "title": "probe", "body": "probe" }),
+        )
+        .expect("seed a doc")["id"]
+            .clone();
         let mut probed = 0;
         for spec in tool_specs() {
             let required: Vec<&str> = spec.schema["required"]
@@ -3932,6 +4007,9 @@ mod tests {
                         }
                         "query" => {
                             call.insert("query".to_string(), json!("probe"));
+                        }
+                        "id" if spec.method == "memory.get" => {
+                            call.insert("id".to_string(), doc.clone());
                         }
                         "id" => {
                             call.insert("id".to_string(), json!(1));

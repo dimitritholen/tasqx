@@ -2407,12 +2407,18 @@ impl Engine {
     /// returns the bodies), and a second spelling of a reachable behaviour is
     /// the drift D30 warns about. The refusal names `task.get`, because an id
     /// that is real and rejected with a bare "not found" is the worst of both.
+    ///
+    /// `max_body_bytes` and `body_offset` slice the body (D305); with neither
+    /// the doc is answered whole, the shape this method has always had. See
+    /// `slice_doc_body`.
     pub fn memory_get(&self, p: &Value) -> Result<Value, ApiError> {
         let id = req_str(p, "id")?;
         require_uuid_shape(&id)?;
         // D235: a bad `workdir` is the request's fault, refused before the
         // store is asked (bad_request before not_found).
         let root = refs_root(p)?;
+        let cap = opt_u64(p, "max_body_bytes")?;
+        let offset = opt_u64(p, "body_offset")?;
         let found = self
             .conn
             .query_row(
@@ -2458,6 +2464,10 @@ impl Engine {
                 ),
                 None => Value::Null,
             };
+            // After the refs check, which reads the whole body.
+            if cap.is_some() || offset.is_some() {
+                slice_doc_body(&mut doc, offset, cap);
+            }
             return Ok(doc);
         }
         // The id might be a real annotation, which `memory.search` returns
@@ -3106,6 +3116,46 @@ pub(super) fn delete_doc(tx: &rusqlite::Transaction, id: &str) -> Result<bool, A
         params![id],
     )?;
     Ok(n > 0)
+}
+
+/// `memory.get`'s slice of a doc body (D305): from `offset` (stepped back to
+/// a character boundary, and echoed as `body_offset` when given), at most
+/// `cap` bytes (cut back to one).
+///
+/// D148's marker, one read over, plus the one fact a DOC needs that a note
+/// does not: a note cut at 16 KB is read whole by raising the cap, a 1 MB doc
+/// raised to its size is the response nobody can carry. So a cut tail names
+/// `next_body_offset`, the call that reads on, and `body_bytes` is the whole
+/// body's length on any read that is not the whole body.
+fn slice_doc_body(doc: &mut Value, offset: Option<u64>, cap: Option<u64>) {
+    let Some(obj) = doc.as_object_mut() else {
+        return;
+    };
+    let Some(Value::String(body)) = obj.remove("body") else {
+        return;
+    };
+    let total = body.len();
+    let mut start = offset.map_or(0, |o| usize::try_from(o).unwrap_or(usize::MAX).min(total));
+    while !body.is_char_boundary(start) {
+        start -= 1;
+    }
+    let rest = &body[start..];
+    let cap = cap.map_or(usize::MAX, |c| usize::try_from(c).unwrap_or(usize::MAX));
+    let mut end = rest.len().min(cap);
+    while !rest.is_char_boundary(end) {
+        end -= 1;
+    }
+    if offset.is_some() {
+        obj.insert("body_offset".to_string(), json!(start));
+    }
+    obj.insert("body".to_string(), json!(&rest[..end]));
+    if end < rest.len() {
+        obj.insert("body_truncated".to_string(), json!(true));
+        obj.insert("next_body_offset".to_string(), json!(start + end));
+    }
+    if end < total {
+        obj.insert("body_bytes".to_string(), json!(total));
+    }
 }
 
 #[cfg(test)]
