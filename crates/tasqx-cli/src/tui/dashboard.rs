@@ -81,12 +81,10 @@ pub struct App {
     order: Vec<PanelId>,
     /// The focused panel — never [`PanelId::Slot`]. Focus is always a real
     /// panel, and the *screen* decides whether that means highlighting its own
-    /// rectangle or filling the analytics slot with it. That is what answers
-    /// D58's "on a narrow screen a digit places rather than focuses" without
-    /// putting one dimension of geometry in here.
+    /// rectangle or drawing it in the narrow rung's one rectangle (D313).
+    /// That is what answers D58's "on a narrow screen a digit places rather
+    /// than focuses" without putting one dimension of geometry in here.
     focus: PanelId,
-    /// Which slot member the analytics slot shows. Sticky across refreshes.
-    slot: PanelId,
     /// Where the reader is in each panel, as a SELECTABLE-ROW index — never a
     /// body-line index and never a scroll offset.
     ///
@@ -155,23 +153,18 @@ impl App {
         window_days: usize,
         auto_refresh: bool,
     ) -> Self {
-        let focus = order.first().copied().unwrap_or(PanelId::Tasks);
-        // The slot opens on the first slot member the reader CONFIGURED, in
-        // their own ordering. It used to open on a hard-coded Burndown, so a
-        // `dashboard.panels` naming only `projects` drew the excluded panel and
-        // hid the requested one — and the slot is sticky, so it stayed wrong.
-        // The fallback is unreachable in practice: with no slot member
-        // configured `layout` builds no slot, so nothing ever draws from here.
-        let slot = order
-            .iter()
-            .copied()
-            .find(|id| PanelId::SLOT_MEMBERS.contains(id))
-            .unwrap_or(PanelId::Burndown);
+        // The list when it is configured, wherever the reader listed it: it
+        // is the panel a narrow screen opens on, and the one the screen is
+        // for. Otherwise the first panel they named.
+        let focus = if order.contains(&PanelId::Tasks) {
+            PanelId::Tasks
+        } else {
+            order.first().copied().unwrap_or(PanelId::Tasks)
+        };
         App {
             dash,
             order,
             focus,
-            slot,
             cursor: HashMap::new(),
             placed: Vec::new(),
             has_slot: false,
@@ -202,30 +195,17 @@ impl App {
     /// different arguments, which would tell the state machine about a screen
     /// nobody drew.
     ///
-    /// It also owns the demand closure, which needs the CONFIGURED slot
-    /// members: the analytics slot is one rectangle for several panels, and it is
-    /// sized for the tallest of them so that `6`/`7`/`8` swap the occupant
-    /// without resizing the box under the reader.
+    /// It also owns the demand closure, which needs the focus: a focused
+    /// PROJECTS asks for the rows its urgent tasks take.
     pub fn screen(&self, width: u16, height: u16) -> Option<Screen> {
-        let members: Vec<PanelId> = self
-            .order
-            .iter()
-            .copied()
-            .filter(|id| PanelId::SLOT_MEMBERS.contains(id))
-            .collect();
-        model::layout(width, height, &self.order, &|id| {
-            model::demand(&self.dash, &members, id)
+        model::layout(width, height, &self.order, self.focus, &|id| {
+            model::demand(&self.dash, id, id == self.focus)
         })
     }
 
     #[cfg(test)]
     pub fn focus(&self) -> PanelId {
         self.focus
-    }
-
-    #[cfg(test)]
-    pub fn slot(&self) -> PanelId {
-        self.slot
     }
 
     #[cfg(test)]
@@ -367,16 +347,14 @@ impl App {
     }
 
     /// Whether `id` can be reached right now — either it has its own rectangle,
-    /// or it can be summoned into the analytics slot.
+    /// or it can be drawn in the narrow rung's one rectangle (D313).
     ///
-    /// The slot half is guarded by `order` as well, and that is not belt and
-    /// braces: the slot is one rectangle shared by several panels, so "a slot
-    /// exists" says nothing about WHICH members were configured. Without the
-    /// guard a digit summoned any of the three into it, overriding
-    /// `dashboard.panels` from the keyboard.
+    /// The second half is guarded by `order`, and that is not belt and braces:
+    /// the rectangle takes any panel, so "there is one" says nothing about
+    /// WHICH panels were configured. Without the guard a digit brought in a
+    /// panel `dashboard.panels` left out, overriding it from the keyboard.
     fn reachable(&self, id: PanelId) -> bool {
-        self.placed.contains(&id)
-            || (self.has_slot && PanelId::SLOT_MEMBERS.contains(&id) && self.order.contains(&id))
+        self.placed.contains(&id) || (self.has_slot && self.order.contains(&id))
     }
 
     /// How many rows the cursor can reach in `id` — [`model::row_count`], the
@@ -391,16 +369,14 @@ impl App {
         model::row_count(&self.dash, id)
     }
 
-    /// Point focus at `id`, and if it lives in the analytics slot, put it there.
+    /// Point focus at `id`.
     ///
     /// One assignment covers both of D58's behaviours: where the panel has its
     /// own rectangle the renderer highlights it, and where it does not the
-    /// renderer draws the slot from `slot` — so a digit genuinely *places*.
+    /// renderer draws the narrow rung's rectangle as the focused panel — so a
+    /// digit genuinely *places*.
     fn aim(&mut self, id: PanelId) {
         self.focus = id;
-        if PanelId::SLOT_MEMBERS.contains(&id) {
-            self.slot = id;
-        }
     }
 
     pub fn on_key(&mut self, key: KeyEvent) -> Option<Action> {
@@ -696,32 +672,18 @@ fn glyph(b: u8, unicode: bool) -> char {
     }
 }
 
-/// The x of the frame's left edge plus the last cell of every column — the
-/// cells the screen owns and no panel may write into.
-///
-/// Derived from `Screen::columns`, never from the placements: a configured
-/// `dashboard.panels` can leave a whole column empty, and a seam derived from
-/// placements would then vanish while the columns beside it still need
-/// separating.
-fn chrome_cols(width: u16, columns: u16) -> Vec<u16> {
-    let mut out = vec![0u16];
-    for (x, w) in model::column_extents(width, columns) {
-        out.push(x + w - 1);
-    }
-    out
-}
-
-/// The greatest chrome column at or left of `x`.
-fn left_chrome(cols: &[u16], x: u16) -> u16 {
-    cols.iter().copied().rev().find(|c| *c <= x).unwrap_or(0)
+/// The x of the rule cell left of a panel: the frame's left edge for a panel
+/// at column 0, otherwise the seam the panel to its left ends on.
+fn left_chrome(p: &Placement) -> u16 {
+    p.x.saturating_sub(1)
 }
 
 /// Where a panel may actually write: its body rect, inset past the chrome the
 /// screen owns on either side.
 ///
-/// Column 0 loses two cells (the frame's left edge and its own right seam);
-/// every other column loses one, because its left seam belongs to the column
-/// before it.
+/// A panel at column 0 loses two cells (the frame's left edge and its own
+/// right seam); every other panel loses one, because its left seam belongs to
+/// the panel before it.
 pub(crate) fn interior(p: &Placement) -> Rect {
     let (x, y, w, h) = p.body();
     let left = u16::from(x == 0);
@@ -752,11 +714,96 @@ fn rule_label(id: PanelId, focused: bool, unicode: bool) -> String {
     format!("{dash}{dash}{n}{dash}{mark}{} ", id.title())
 }
 
+/// The list's order and the refresh state, for the right end of its rule:
+/// the longest spelling that fits `room`, or nothing (D313).
+///
+/// On the rule and not in the footer, because both describe the list, and a
+/// footer badge was the first thing a narrow strip dropped.
+pub(crate) fn list_cues(sort: model::Sort, auto: bool, room: usize, unicode: bool) -> String {
+    let mid = if unicode { " · " } else { " - " };
+    let refresh = if auto {
+        "auto-refresh on"
+    } else {
+        "auto-refresh off"
+    };
+    let short = if auto { "auto" } else { "manual" };
+    let sort = sort.label();
+    [
+        format!(" by {sort}{mid}{refresh} "),
+        format!(" {sort}{mid}{short} "),
+        format!(" {sort} "),
+    ]
+    .into_iter()
+    .find(|c| render::width(c) <= room)
+    .unwrap_or_default()
+}
+
+/// What the narrow rung's closing rule says: where the list is, and the
+/// number that brings in each panel not on screen (D313).
+///
+/// Whole units, dropped from the end when the rule is too short for them, the
+/// way the key strip drops hints. `rich` spells PROJECTS as the busiest
+/// project's totals, which is the summary an 80-column screen has room for.
+pub(crate) fn narrow_cues(app: &App, list_rows: u16, room: usize) -> Vec<String> {
+    let mut units: Vec<String> = Vec::new();
+    let has = |id: PanelId| app.order.contains(&id) && app.focus != id;
+    if app.focus == PanelId::Tasks && app.dash.tasks.total > 0 {
+        let (first, last) =
+            panels::tasks_range(&app.dash, list_rows, app.cursor_of(PanelId::Tasks));
+        units.push(format!("{first}–{last} of {}", app.dash.tasks.total));
+    }
+    if has(PanelId::Tasks) {
+        units.push("[1] tasks".to_string());
+    }
+    if has(PanelId::Projects) {
+        let busiest = app.dash.projects.rows.iter().find(|r| r.open > 0);
+        let rich = busiest.map(|r| {
+            let mut s = format!("[2] {}  {} open", r.name().unwrap_or("(none)"), r.open);
+            if r.overdue > 0 {
+                s.push_str(&format!("  {} overdue", r.overdue));
+            }
+            if r.est_secs > 0 {
+                s.push_str(&format!(
+                    "  {} estimated",
+                    tasqx_core::markdown::dur_compact(r.est_secs)
+                ));
+            }
+            s
+        });
+        units.push(match rich {
+            // From a 72-column frame: the rule less its two corners.
+            Some(r) if room >= 70 => r,
+            _ => "[2] projects".to_string(),
+        });
+    }
+    let metrics: Vec<u8> = model::METRICS
+        .iter()
+        .filter(|id| has(**id))
+        .filter_map(|id| id.digit())
+        .collect();
+    match metrics.as_slice() {
+        [] => {}
+        [one] => {
+            let id = panel_of_digit(*one).expect("a metric has a digit");
+            units.push(format!("[{one}] {}", id.title().to_lowercase()));
+        }
+        [first, .., last] => units.push(format!("[{first}–{last}] metrics")),
+    }
+    // Two cells of rule before each unit and one after the last.
+    let mut used = 0usize;
+    units
+        .into_iter()
+        .take_while(|u| {
+            used += render::width(u) + 4;
+            used <= room
+        })
+        .collect()
+}
+
 /// Draw every rule, corner, tee and vertical in one pass.
 fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let area = frame.area();
     let (w, h) = (area.width, area.height);
-    let cols = chrome_cols(w, screen.columns);
     let mut grid: HashMap<(u16, u16), u8> = HashMap::new();
     let mut mark = |x: u16, y: u16, bits: u8| {
         *grid.entry((x, y)).or_insert(0) |= bits;
@@ -778,25 +825,38 @@ fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
     horiz(0, 0, w - 1, &mut mark);
     horiz(screen.rule_y, 0, w - 1, &mut mark);
     for p in &screen.panels {
-        let x0 = left_chrome(&cols, p.x);
-        horiz(p.y, x0, p.x + p.w - 1, &mut mark);
+        horiz(p.y, left_chrome(p), p.x + p.w - 1, &mut mark);
     }
 
-    // Vertical: the frame's edges over the whole height, the seams from row 1
-    // down. Starting the seams at row 1 rather than 0 is what makes the first
-    // rule read `┬` rather than `┼`.
-    for (i, cx) in cols.iter().enumerate() {
-        let y0 = if i == 0 || i + 1 == cols.len() { 0 } else { 1 };
-        for y in y0..=screen.rule_y {
+    let vert = |x: u16, y0: u16, y1: u16, m: &mut dyn FnMut(u16, u16, u8)| {
+        for y in y0..=y1 {
             let mut bits = 0;
             if y > y0 {
                 bits |= UP;
             }
-            if y < screen.rule_y {
+            if y < y1 {
                 bits |= DOWN;
             }
-            mark(*cx, y, bits);
+            m(x, y, bits);
         }
+    };
+    // The frame's edges over the whole height; a seam from its panel's rule
+    // down to the rule under it — the next band's, or the closing rule when
+    // nothing starts there, so a seam never ends in the air.
+    vert(0, 0, screen.rule_y, &mut mark);
+    vert(w - 1, 0, screen.rule_y, &mut mark);
+    for p in &screen.panels {
+        let x = p.x + p.w - 1;
+        if x >= w - 1 {
+            continue;
+        }
+        let below = p.y + p.h;
+        let y1 = if screen.panels.iter().any(|q| q.y == below) {
+            below
+        } else {
+            screen.rule_y
+        };
+        vert(x, p.y, y1, &mut mark);
     }
 
     let muted = rt_style(theme.role("muted"), caps);
@@ -815,20 +875,61 @@ fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
     let accent = rt_style(theme.role("accent"), caps);
     for p in &screen.panels {
         let id = if p.id == PanelId::Slot {
-            app.slot
+            app.focus
         } else {
             p.id
         };
         let focused = id == app.focus;
         let label = rule_label(id, focused, caps.unicode);
-        let x0 = left_chrome(&cols, p.x) + 1;
+        let x0 = left_chrome(p) + 1;
         let avail = (p.x + p.w).saturating_sub(x0 + 1);
         let cut = render::truncate(&label, avail as usize, caps.unicode);
+        let used = render::width(&cut) as u16;
         let style = if focused { accent } else { muted };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(cut, style))),
             Rect::new(x0, p.y, avail, 1),
         );
+        if id == PanelId::Tasks {
+            // Two cells of rule stay on either side of the cues.
+            let room = avail.saturating_sub(used + 4);
+            let cues = list_cues(app.sort, app.auto_refresh, room as usize, caps.unicode);
+            let cw = render::width(&cues) as u16;
+            if cw > 0 {
+                frame.render_widget(
+                    Paragraph::new(Line::from(Span::styled(cues, muted))),
+                    Rect::new(x0 + avail - cw - 2, p.y, cw, 1),
+                );
+            }
+        }
+    }
+
+    if screen.rung == model::Rung::Narrow {
+        let list_rows = screen
+            .placement(PanelId::Slot)
+            .map(|p| interior(p).height)
+            .unwrap_or(0);
+        let room = w.saturating_sub(2) as usize;
+        let mut x = 1u16;
+        for unit in narrow_cues(app, list_rows, room) {
+            x += 2;
+            let mut spans = Vec::new();
+            // The number in the key colour, so the eye finds what to press.
+            match unit.split_once("] ") {
+                Some((key, rest)) if unit.starts_with('[') => {
+                    spans.push(Span::styled(" [".to_string(), muted));
+                    spans.push(Span::styled(key[1..].to_string(), accent));
+                    spans.push(Span::styled(format!("] {rest} "), muted));
+                }
+                _ => spans.push(Span::styled(format!(" {unit} "), muted)),
+            }
+            let uw = render::width(&unit) as u16 + 2;
+            frame.render_widget(
+                Paragraph::new(Line::from(spans)),
+                Rect::new(x, screen.rule_y, uw, 1),
+            );
+            x += uw;
+        }
     }
 }
 
@@ -906,7 +1007,7 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
 /// its interior, which is impossible if this is inlined.
 pub(crate) fn draw_panel(p: &Placement, app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let id = if p.id == PanelId::Slot {
-        app.slot
+        app.focus
     } else {
         p.id
     };
@@ -916,7 +1017,6 @@ pub(crate) fn draw_panel(p: &Placement, app: &App, theme: &Theme, caps: &Caps, f
     }
     let lines = panels::body(
         id,
-        p.detail,
         &app.dash,
         inner.as_size(),
         panels::Cursor {
@@ -953,12 +1053,17 @@ fn draw_footer(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
     } else {
         Some(app.status.as_str())
     };
-    // #228.10: auto-refresh's state is drawn every frame, in its own
-    // right-aligned cell — never inside `app.status`, the slot a stale
-    // detail-card or digit-refusal message also borrows. `R`'s confirmation
-    // used to overwrite the whole legend and then nothing ever cleared it,
-    // because nothing after the keypress happens to press another key. A
-    // badge that is simply always current cannot go stale.
+    // #228.10: auto-refresh's state is drawn every frame, in its own cell —
+    // never inside `app.status`, the slot a stale detail-card or
+    // digit-refusal message also borrows. `R`'s confirmation used to
+    // overwrite the whole legend and then nothing ever cleared it, because
+    // nothing after the keypress happens to press another key. A badge that
+    // is simply always current cannot go stale. It sits on the list's rule
+    // (D313, `list_cues`), and here only while no list is on screen.
+    let list_shown = screen
+        .panels
+        .iter()
+        .any(|p| p.id == PanelId::Tasks || (p.id == PanelId::Slot && app.focus == PanelId::Tasks));
     let badge = if app.auto_refresh() {
         "auto-refresh on"
     } else {
@@ -987,7 +1092,7 @@ fn draw_footer(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
     // narrow strip keeps every hint it already fit and simply goes without
     // the badge, rather than the badge silently displacing one.
     let mut spans = key_bar(table, width, None, accent, muted, caps.unicode);
-    if app.detail.is_none() {
+    if app.detail.is_none() && !list_shown {
         let leftover = width.saturating_sub(spans_width(&spans));
         if leftover >= badge_w + 2 {
             let pad = leftover - badge_w;
@@ -1308,7 +1413,7 @@ const CTRL_C: Key = Key {
 pub const KEYS: &[Key] = &[
     Key {
         keys: "1-6",
-        help: "focus a panel (or place it in the analytics slot)",
+        help: "focus a panel (on a narrow window, show it in the list's place)",
         footer: Some(Hint {
             keys: "1-6",
             word: "panel",
@@ -1496,9 +1601,9 @@ pub(crate) const HELP: help::Help = help::Help {
     notes: &[
         (
             "panels",
-            "1 tasks, 2 projects, 3 burndown, 4 pulse, 5 effort, 6 tokens. tab \
-             walks the ones on screen; a narrow window shows one analytics panel, \
-             and a number puts its panel there.",
+            "1 tasks, 2 projects, 3 burndown, 4 pulse, 5 effort, 6 tokens. A narrow \
+             window shows one at a time: a number or tab puts its panel in the \
+             list's place.",
         ),
         (
             "moving",

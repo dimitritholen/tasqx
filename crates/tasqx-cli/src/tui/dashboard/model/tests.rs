@@ -153,48 +153,46 @@ fn all_panels() -> Vec<PanelId> {
 /// range of terminal sizes rather than at a handful of sampled points.
 ///
 /// A violation of any of these is a panel drawn on top of another, a panel
-/// hanging off the screen, or a bordered box with nothing inside it — the three
-/// things that read as a broken program rather than a small screen.
+/// hanging off the screen, or a box with nothing inside it — the three things
+/// that read as a broken program rather than a small screen.
 #[test]
 fn every_placement_is_inside_the_frame_and_overlaps_nothing() {
-    for w in [56u16, 60, 72, 80, 96, 100, 120, 150, 200] {
-        for h in [14u16, 18, 22, 24, 28, 32, 40, 50] {
-            let Some(screen) = layout(w, h, &all_panels(), ANY) else {
-                panic!("{w}x{h} is at or above the floor and must produce a layout");
-            };
-            for p in &screen.panels {
-                assert!(
-                    p.x + p.w <= w && p.y + p.h <= h,
-                    "{w}x{h}: {:?} at ({},{}) {}x{} escapes the frame",
-                    p.id,
-                    p.x,
-                    p.y,
-                    p.w,
-                    p.h
-                );
-                // Row 0 is the status bar; the last two rows are the closing
-                // rule and the footer. No panel may be drawn over them.
-                assert!(p.y >= 1, "{w}x{h}: {:?} overwrites the status bar", p.id);
-                assert!(
-                    p.y + p.h <= screen.rule_y,
-                    "{w}x{h}: {:?} runs into the footer chrome",
-                    p.id
-                );
-                let (_, _, _, body_h) = p.body();
-                assert!(
-                    body_h >= 1,
-                    "{w}x{h}: {:?} was placed with no room for content — it should \
-                     have been omitted instead",
-                    p.id
-                );
-            }
-            for (i, a) in screen.panels.iter().enumerate() {
-                for b in &screen.panels[i + 1..] {
-                    let disjoint = a.x + a.w <= b.x
-                        || b.x + b.w <= a.x
-                        || a.y + a.h <= b.y
-                        || b.y + b.h <= a.y;
-                    assert!(disjoint, "{w}x{h}: {:?} and {:?} overlap", a.id, b.id);
+    for w in [56u16, 60, 72, 80, 95, 96, 100, 120, 150, 200] {
+        for h in [14u16, 18, 22, 24, 27, 28, 32, 40, 50] {
+            for focus in all_panels() {
+                let Some(screen) = layout(w, h, &all_panels(), focus, ANY) else {
+                    panic!("{w}x{h} is at or above the floor and must produce a layout");
+                };
+                for p in &screen.panels {
+                    assert!(
+                        p.x + p.w <= w && p.y + p.h <= h,
+                        "{w}x{h}: {:?} at ({},{}) {}x{} escapes the frame",
+                        p.id,
+                        p.x,
+                        p.y,
+                        p.w,
+                        p.h
+                    );
+                    assert!(p.y >= 1, "{w}x{h}: {:?} overwrites the status bar", p.id);
+                    assert!(
+                        p.y + p.h <= screen.rule_y,
+                        "{w}x{h}: {:?} runs into the footer chrome",
+                        p.id
+                    );
+                    assert!(
+                        p.body().3 >= 1,
+                        "{w}x{h}: {:?} was placed with no room for content",
+                        p.id
+                    );
+                }
+                for (i, a) in screen.panels.iter().enumerate() {
+                    for b in &screen.panels[i + 1..] {
+                        let disjoint = a.x + a.w <= b.x
+                            || b.x + b.w <= a.x
+                            || a.y + a.h <= b.y
+                            || b.y + b.h <= a.y;
+                        assert!(disjoint, "{w}x{h}: {:?} and {:?} overlap", a.id, b.id);
+                    }
                 }
             }
         }
@@ -205,175 +203,127 @@ fn every_placement_is_inside_the_frame_and_overlaps_nothing() {
 /// is exact rather than approximately right.
 #[test]
 fn the_layout_refuses_below_the_floor_and_accepts_exactly_at_it() {
+    let t = PanelId::Tasks;
+    assert!(layout(55, 14, &all_panels(), t, ANY).is_none(), "55 wide");
+    assert!(layout(56, 13, &all_panels(), t, ANY).is_none(), "13 high");
     assert!(
-        layout(55, 14, &all_panels(), ANY).is_none(),
-        "55 wide is too narrow"
-    );
-    assert!(
-        layout(56, 13, &all_panels(), ANY).is_none(),
-        "13 high is too short"
-    );
-    assert!(
-        layout(56, 14, &all_panels(), ANY).is_some(),
+        layout(56, 14, &all_panels(), t, ANY).is_some(),
         "56x14 is the floor itself and must draw"
     );
 }
 
-/// The most common terminal there is, counted row by row. This size was missing
-/// from both original plans and is the one a reader is most likely to see.
+/// Under the wide size one rectangle takes every row between the status bar
+/// and the closing rule, at the full width (D313).
 #[test]
-fn eighty_by_twentyfour_fills_the_frame_exactly() {
-    let screen = layout(80, 24, &all_panels(), ANY).expect("80x24 draws");
-    assert_eq!(screen.columns, 1, "80 cells is a single column");
-    assert_eq!(rung_for(80, 24), Rung::S);
-
-    // Panels occupy every row between the status bar and the closing rule, with
-    // no gap and no overlap — asserted by walking them rather than by trusting
-    // the sum.
-    let mut expected_y = 1u16;
-    for p in &screen.panels {
+fn a_narrow_frame_is_one_full_width_rectangle_the_panels_take_turns_in() {
+    for (w, h) in [
+        (56u16, 14u16),
+        (56, 16),
+        (60, 20),
+        (80, 24),
+        (95, 40),
+        (200, 27),
+    ] {
+        let screen = layout(w, h, &all_panels(), PanelId::Tasks, ANY).unwrap();
+        assert_eq!(screen.rung, Rung::Narrow, "{w}x{h}");
+        assert_eq!(rung_for(w, h), Rung::Narrow, "{w}x{h}");
+        assert!(screen.has_slot(), "{w}x{h}");
+        let [p] = screen.panels.as_slice() else {
+            panic!("{w}x{h}: one rectangle, got {:?}", screen.panels);
+        };
+        assert_eq!((p.x, p.y, p.w), (0, 1, w), "{w}x{h}");
         assert_eq!(
-            p.y, expected_y,
-            "{:?} starts at {} but the previous panel ended at {expected_y}",
-            p.id, p.y
+            p.y + p.h,
+            screen.rule_y,
+            "{w}x{h}: down to the closing rule"
         );
-        expected_y += p.h;
+        assert_eq!((screen.rule_y, screen.footer_y), (h - 2, h - 1));
     }
+}
+
+/// On a wide frame the list is on top at the full width, PROJECTS under it at
+/// the full width, and the metrics side by side under that (D313).
+#[test]
+fn a_wide_frame_stacks_the_list_projects_and_the_metrics_band() {
+    for (w, h) in [(96u16, 28u16), (120, 36), (200, 60)] {
+        let screen = layout(w, h, &all_panels(), PanelId::Tasks, ANY).unwrap();
+        assert_eq!(screen.rung, Rung::Wide, "{w}x{h}");
+        assert!(!screen.has_slot(), "{w}x{h}");
+        let tasks = screen.placement(PanelId::Tasks).unwrap();
+        let projects = screen.placement(PanelId::Projects).unwrap();
+        assert_eq!((tasks.x, tasks.y, tasks.w), (0, 1, w), "{w}x{h}");
+        assert_eq!((projects.x, projects.w), (0, w), "{w}x{h}");
+        assert_eq!(projects.y, tasks.y + tasks.h, "{w}x{h}");
+        let band: Vec<&Placement> = METRICS
+            .iter()
+            .map(|id| screen.placement(*id).unwrap())
+            .collect();
+        let mut x = 0;
+        for m in &band {
+            assert_eq!(m.y, projects.y + projects.h, "{w}x{h}: {:?}", m.id);
+            assert_eq!(m.h, band[0].h, "{w}x{h}: one band, one height");
+            assert_eq!(m.x, x, "{w}x{h}: {:?} follows its neighbour", m.id);
+            assert!(m.w >= 24, "{w}x{h}: {:?} is {} cells", m.id, m.w);
+            x += m.w;
+        }
+        assert_eq!(x, w, "{w}x{h}: the band covers the width");
+    }
+}
+
+/// The list grows before anything under it, and what is under it keeps a
+/// floor the list cannot take.
+#[test]
+fn the_list_takes_the_rows_first_and_the_bands_keep_their_floor() {
+    let screen = layout(120, 36, &all_panels(), PanelId::Tasks, ANY).unwrap();
+    let body = |id| screen.placement(id).unwrap().body().3;
+    assert_eq!(body(PanelId::Projects), 3);
+    assert_eq!(body(PanelId::Burndown), 3);
     assert_eq!(
-        expected_y, screen.rule_y,
-        "the panels must reach the closing rule exactly, leaving no dead rows"
+        body(PanelId::Tasks),
+        33 - 3 * 2 - 3,
+        "the rest is the list's"
     );
-    assert_eq!(screen.rule_y, 22);
-    assert_eq!(screen.footer_y, 23);
+
+    // A short list hands the rest down, top to bottom, and what nobody can
+    // fill goes back to the list so the bands still end on the closing rule.
+    let small: &dyn Fn(PanelId) -> u16 = &|id| match id {
+        PanelId::Tasks => 10,
+        PanelId::Projects => 2,
+        _ => 9,
+    };
+    let screen = layout(120, 36, &all_panels(), PanelId::Tasks, small).unwrap();
+    let body = |id| screen.placement(id).unwrap().body().3;
+    assert_eq!(body(PanelId::Projects), 2, "never more than it can fill");
+    assert_eq!(body(PanelId::Burndown), 9);
+    assert_eq!(body(PanelId::Tasks), 33 - 3 - 10 - 1);
+    let band = screen.placement(PanelId::Burndown).unwrap();
+    assert_eq!(band.y + band.h, screen.rule_y, "no gap under the band");
 }
 
-/// The slot exists when the three analysis panels cannot each have their own
-/// rectangle, and does not when they can.
+/// Focusing a band serves it first, up to half the frame, so a number shows
+/// what its panel holds without the list vanishing behind it.
 #[test]
-fn the_analytics_slot_appears_only_where_the_three_panels_cannot_fit_separately() {
-    let narrow = layout(80, 24, &all_panels(), ANY).unwrap();
-    assert!(
-        narrow.has_slot(),
-        "on one column the three analysis panels share a slot"
-    );
-    for id in PanelId::SLOT_MEMBERS {
+fn a_focused_band_is_served_first_but_never_past_half_the_frame() {
+    let base = layout(120, 36, &all_panels(), PanelId::Tasks, ANY).unwrap();
+    for focus in [PanelId::Projects, PanelId::Pulse] {
+        let screen = layout(120, 36, &all_panels(), focus, ANY).unwrap();
+        let got = screen.placement(focus).unwrap().body().3;
+        assert_eq!(got, 33 / 2, "{focus:?} grows to half the budget");
         assert!(
-            narrow.placement(id).is_none(),
-            "{id:?} must not also have its own rectangle beside the slot"
+            screen.placement(PanelId::Tasks).unwrap().body().3
+                < base.placement(PanelId::Tasks).unwrap().body().3
         );
-    }
-
-    let wide = layout(160, 44, &all_panels(), ANY).unwrap();
-    assert!(
-        !wide.has_slot(),
-        "a wide terminal places all three separately"
-    );
-    for id in PanelId::SLOT_MEMBERS {
-        assert!(
-            wide.placement(id).is_some(),
-            "{id:?} must have its own rectangle when there is room"
-        );
+        assert!(screen.placement(PanelId::Tasks).unwrap().body().3 >= 3);
     }
 }
 
-/// The slot is all-or-nothing: its floor or it is not drawn at all. D58 forbids
-/// drawing a panel clipped, and a slot one row short of its occupant is exactly
-/// that.
-///
-/// Asserted against the SPEC rather than a literal. This test read `body >= 6`
-/// under a comment claiming "a three-line burndown is not a burndown" — but
-/// `burndown_body` emits two lines, three when the window is clipped, and never
-/// more however tall the box. The literal outlived the number it was copied
-/// from, and pinned three blank rows in place as if they were a requirement.
+/// Bands that cannot have their floor are dropped from the bottom.
 #[test]
-fn the_slot_is_never_drawn_below_its_floor() {
-    let floor = spec_body(PanelId::Slot, Detail::Full);
-    for h in 14u16..=40 {
-        let screen = layout(80, h, &all_panels(), ANY).unwrap();
-        if let Some(slot) = screen.placement(PanelId::Slot) {
-            let (_, _, _, body) = slot.body();
-            assert!(
-                body >= floor,
-                "80x{h}: the slot was placed with {body} body lines, under a \
-                 floor of {floor} — below it the slot must be omitted, not shrunk"
-            );
-        }
-    }
-}
-
-/// A column too narrow to hold a task title is not a column.
-///
-/// This is asserted against the BREAKPOINT TABLE, not against sampled sizes,
-/// because that is where the property actually lives: each rung's column count
-/// divided into the narrowest width that can reach it must still leave a
-/// readable column. Written this way after a bite-check showed the runtime guard
-/// it replaces could never fire — the breakpoints already satisfied it, so the
-/// branch was unreachable and the test that "covered" it proved nothing. Lower a
-/// breakpoint or add a column and this goes red at the table.
-#[test]
-fn every_rung_gives_its_columns_room_to_read() {
-    for (rung, min_w) in RUNG_MIN_WIDTH {
-        let cols = columns_for(rung);
-        let narrowest = min_w / cols;
-        assert!(
-            narrowest >= MIN_COLUMN,
-            "{rung:?} can be reached at {min_w} cells with {cols} columns, giving \
-             {narrowest}-cell columns — below the {MIN_COLUMN} a title needs"
-        );
-    }
-    // And the property holds in the built layouts too, at every real width.
-    for w in MIN_WIDTH..=200 {
-        for p in &layout(w, 44, &all_panels(), ANY).unwrap().panels {
-            assert!(
-                p.w >= MIN_COLUMN,
-                "{w} wide: {:?} got a {}-cell column",
-                p.id,
-                p.w
-            );
-        }
-    }
-}
-
-/// The fit's first phase, driven directly at a budget no real terminal reaches.
-///
-/// With today's specs and column assignments the drop never fires through
-/// `layout` — the floors always fit, which a bite-check proved by disabling the
-/// loop and watching nothing go red. It is kept and tested here anyway, because
-/// it is the phase that holds "a panel that does not fit is omitted, never drawn
-/// clipped": add a panel to a column or raise a floor and it becomes reachable,
-/// and an untested fit phase would fail by drawing off-screen.
-#[test]
-fn the_fit_drops_panels_from_the_bottom_rather_than_overflowing() {
-    let members = [
-        PanelId::Tasks,
-        PanelId::Projects,
-        PanelId::Burndown,
-        PanelId::Tokens,
-        PanelId::Slot,
-    ];
-    // Five panels need more than 5 rows at their floors. Give them 5.
-    let placed = fit(&members, 5, 0, 80, ANY);
-    let total: u16 = placed.iter().map(|p| p.h).sum();
-    assert!(
-        total <= 5,
-        "the fit returned {total} rows for a 5-row budget: {placed:?}"
-    );
-    assert!(
-        !placed.is_empty() && placed.len() < members.len(),
-        "some panels must be dropped and some kept, got {} of {}",
-        placed.len(),
-        members.len()
-    );
-    // Dropping is from the BOTTOM: the first panels in column order survive.
-    assert_eq!(placed[0].id, PanelId::Tasks, "the top panel is kept");
-    assert!(
-        !placed.iter().any(|p| p.id == PanelId::Slot),
-        "the bottom panel is the first to go"
-    );
-
-    // And a budget that fits nothing places nothing rather than something broken.
-    assert!(fit(&members, 1, 0, 80, ANY).is_empty());
-    assert!(fit(&members, 0, 0, 80, ANY).is_empty());
+fn the_wide_rung_drops_bands_from_the_bottom_rather_than_overflowing() {
+    let placed = wide(120, 9, &all_panels(), PanelId::Tasks, ANY);
+    let ids: Vec<PanelId> = placed.iter().map(|p| p.id).collect();
+    assert_eq!(ids, vec![PanelId::Tasks, PanelId::Projects], "{placed:?}");
+    assert!(wide(120, 3, &all_panels(), PanelId::Tasks, ANY).is_empty());
 }
 
 /// Configuration decides what exists. A panel absent from `dashboard.panels` is
@@ -381,25 +331,40 @@ fn the_fit_drops_panels_from_the_bottom_rather_than_overflowing() {
 #[test]
 fn a_panel_left_out_of_the_configured_order_is_never_placed() {
     let order = vec![PanelId::Tasks, PanelId::Pulse];
-    let screen = layout(120, 40, &order, ANY).unwrap();
-    for p in &screen.panels {
-        assert!(
-            p.id == PanelId::Tasks || p.id == PanelId::Pulse || p.id == PanelId::Slot,
-            "{:?} was placed but is not in the configured order",
-            p.id
-        );
-    }
-    assert!(screen.placement(PanelId::Tasks).is_some());
-    assert!(screen.placement(PanelId::Pulse).is_some());
-
-    // Dropping every slot member drops the slot with them. `Tasks` is the only
-    // configurable panel that is not one, so this is the whole of the rest.
-    let no_analytics = vec![PanelId::Tasks];
-    let screen = layout(80, 24, &no_analytics, ANY).unwrap();
-    assert!(
-        !screen.has_slot(),
-        "with no analytics panels configured the slot must not appear"
+    let screen = layout(120, 40, &order, PanelId::Tasks, ANY).unwrap();
+    let ids: Vec<PanelId> = screen.panels.iter().map(|p| p.id).collect();
+    assert_eq!(ids, vec![PanelId::Tasks, PanelId::Pulse]);
+    let pulse = screen.placement(PanelId::Pulse).unwrap();
+    assert_eq!(
+        (pulse.x, pulse.w),
+        (0, 120),
+        "a band of one is the full width"
     );
+
+    let none = layout(80, 24, &[], PanelId::Tasks, ANY).unwrap();
+    assert!(none.panels.is_empty(), "nothing configured, nothing placed");
+}
+
+/// A taller terminal never shows LESS of any panel, on either rung.
+#[test]
+fn a_taller_terminal_never_shrinks_a_panel() {
+    for w in [56u16, 80, 96, 120, 200] {
+        let mut prev: Option<(Rung, std::collections::HashMap<PanelId, u16>)> = None;
+        for h in MIN_HEIGHT..=60 {
+            let screen = layout(w, h, &all_panels(), PanelId::Tasks, ANY).unwrap();
+            let bodies: std::collections::HashMap<PanelId, u16> =
+                screen.panels.iter().map(|p| (p.id, p.body().3)).collect();
+            if let Some((rung, was)) = &prev {
+                if *rung == screen.rung {
+                    for (id, before) in was {
+                        let now = bodies.get(id).copied().unwrap_or(0);
+                        assert!(now >= *before, "{w}x{h}: {id:?} {before} -> {now}");
+                    }
+                }
+            }
+            prev = Some((screen.rung, bodies));
+        }
+    }
 }
 
 // ============================================================================
@@ -1030,256 +995,6 @@ fn the_touched_order_is_newest_first_and_keeps_finished_work() {
     );
 }
 
-/// No panel is given more rows than it has content for.
-///
-/// Growers used to take rows until the column ran out, so on a big terminal
-/// against a small store the space went to whoever was early in `RAISE_ORDER`
-/// rather than to whoever could use it. Measured at 120x40 before the fix:
-/// BLOCKED held two tasks in a twelve-row box, DUE swallowed the rest of its
-/// column, and BURNDOWN — whose neighbour had nothing left to show — sat on its
-/// floor. A third of the screen was blank INSIDE panels.
-///
-/// The floor is the other half of the bound: a panel is never given LESS than
-/// the level it was placed at costs, or it would be drawn clipped.
-#[test]
-fn no_panel_is_given_more_rows_than_it_has_content_for() {
-    // Deliberately less content than any of these terminals can hold, which is
-    // the case that exposed the bug — a store big enough to fill the screen
-    // hides it completely.
-    let small: &dyn Fn(PanelId) -> u16 = &|id| match id {
-        PanelId::Tasks => 3,
-        PanelId::Projects => 1,
-        PanelId::Tokens => 1,
-        PanelId::Burndown => 2,
-        PanelId::Pulse => 2,
-        PanelId::Effort => 2,
-        PanelId::Slot => 2,
-    };
-    for w in [56u16, 80, 96, 120, 160, 200] {
-        for h in [14u16, 20, 24, 30, 40, 50] {
-            let screen = layout(w, h, &all_panels(), small).expect("above the floor");
-            for p in &screen.panels {
-                let (_, _, _, body) = p.body();
-                let floor = floor_body(p.id);
-                let ceiling = small(p.id).max(floor);
-                assert!(
-                    body <= ceiling,
-                    "{w}x{h}: {:?} was given {body} rows for {} lines of content \
-                     (floor {floor})",
-                    p.id,
-                    small(p.id)
-                );
-                assert!(
-                    body >= floor,
-                    "{w}x{h}: {:?} was given {body} rows, under its floor of {floor}",
-                    p.id
-                );
-            }
-        }
-    }
-}
-
-/// The slot is sized for the tallest member the reader configured, not for the
-/// one currently in it.
-///
-/// `6`, `7` and `8` swap the occupant in place. A slot that fitted only the
-/// current one would have to resize under the reader on every such keypress —
-/// or fail to find the rows and vanish, which is a key that deletes a panel.
-#[test]
-fn the_slot_is_sized_for_its_tallest_member() {
-    // Six projects against one token row: PROJECTS is much the taller member,
-    // so a slot sized from any other member — or from whichever happens to be
-    // showing — would come out short.
-    // Every project holds an open task. PROJECTS is sized from the projects
-    // with WORK in them (a dashboard answers "what now", and an idle project
-    // does not participate), so a fixture of idle ones would make the tallest
-    // member two rows and the rest of this test vacuous.
-    let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
-    let d = build_with(
-        task_list(
-            names
-                .iter()
-                .enumerate()
-                .map(|(i, p)| {
-                    let mut t = task_row(i as i64 + 1, "one");
-                    t["project"] = json!(*p);
-                    t
-                })
-                .collect(),
-        ),
-        summary(vec![group("a", "PT1H", "PT0S", [0, 0, 0, 0])]),
-        project_list(
-            names
-                .iter()
-                .enumerate()
-                .map(|(i, p)| project(p, i == 0, false))
-                .collect(),
-        ),
-    );
-    let members = PanelId::SLOT_MEMBERS.to_vec();
-    let tall = demand(&d, &members, PanelId::Projects);
-    // Read off the model, not written down: a literal here would be asserting
-    // my count of the fixture rather than the rule.
-    let live = d.projects.rows.iter().filter(|r| r.open > 0).count();
-    assert_eq!(
-        tall as usize,
-        live + usize::from(live < d.projects.rows.len()),
-        "PROJECTS wants a row per project with work, plus the line accounting \
-         for the ones without"
-    );
-    assert!(
-        demand(&d, &members, PanelId::Tokens) < tall
-            && demand(&d, &members, PanelId::Burndown) < tall,
-        "the fixture must have one clearly tallest member for this to mean anything"
-    );
-
-    // The function itself, because the layout below would be satisfied by a
-    // slot that merely happened to be big enough.
-    assert_eq!(
-        demand(&d, &members, PanelId::Slot),
-        tall,
-        "the slot's demand is the tallest member's, not the shortest or the current one"
-    );
-
-    // Tall enough that nothing is competing. The slot is LAST in the raise
-    // order, and rows are handed out in strict priority now, so on a cramped
-    // screen it correctly sits at its floor while the task panels fill — which
-    // would satisfy this assertion for the wrong reason if the terminal were
-    // short. The subject here is the slot's SIZE, not who wins a squeeze.
-    let screen =
-        layout(80, 60, &all_panels(), &|id| demand(&d, &members, id)).expect("above the floor");
-    let slot = screen
-        .placement(PanelId::Slot)
-        .expect("the one-column rung uses the slot");
-    let (_, _, _, body) = slot.body();
-    assert_eq!(body, tall, "and the layout gives it those rows");
-}
-
-/// A squeeze is settled by the raise order, not shared out equally.
-///
-/// The allocator used to hand out leftover rows one at a time, cycling through
-/// `RAISE_ORDER` until nobody could take another. That is monotonic, which is
-/// what it was written for, but it is not a priority: everyone grew together
-/// and the order only decided who took the last odd row. Measured at 120x40 on
-/// a real store, NEXT UP stopped at fifteen of its twenty-four tasks with
-/// `…9 more` while RECENT — history, and last in the order — held seventeen
-/// rows in the same column.
-#[test]
-fn a_column_too_small_for_both_fills_the_higher_priority_panel_first() {
-    // TASKS and PROJECTS in one column, each with more content than the column
-    // can hold. TASKS comes first in RAISE_ORDER.
-    let members = [PanelId::Tasks, PanelId::Projects];
-    let want = |id: PanelId| -> u16 {
-        match id {
-            PanelId::Tasks | PanelId::Projects => 20,
-            _ => 1,
-        }
-    };
-    let budget = 14u16;
-    let placed = fit(&members, budget, 0, 40, &want);
-
-    let body = |id: PanelId| -> u16 {
-        placed
-            .iter()
-            .find(|p| p.id == id)
-            .map(|p| p.body().3)
-            .unwrap_or(0)
-    };
-    let (list, context) = (body(PanelId::Tasks), body(PanelId::Projects));
-    assert!(
-        list > context,
-        "the panel the screen exists for got {list} rows and its context got {context}"
-    );
-    assert_eq!(
-        list + context + 2,
-        budget,
-        "every row in the budget should be spent: {list} + {context} + 2 titles"
-    );
-    // The lower-priority panel is not starved to nothing — it keeps its floor,
-    // which is what stops the priority from turning into "one panel takes the
-    // whole column".
-    assert!(context >= floor_body(PanelId::Projects), "{context}");
-}
-
-/// A taller terminal never shows LESS of any panel.
-///
-/// Within one rung this is absolute. It was not: raising a panel a whole level
-/// cost up to three rows at once and emptied the pool feeding its neighbours,
-/// so one extra row of terminal could take a row away from two panels at once.
-/// Measured before the fix, at 80 columns:
-///
-///     80x28   Now:3  Next:4  Due:2  Blocked:2  Slot:6  Recent:2
-///     80x29   Now:3  Next:4  Due:5  Blocked:1  Slot:6  Recent:1
-///
-/// Five such inversions existed between 14 and 40 rows. Rows are handed out one
-/// at a time now, so one more row in the budget is one more row for exactly one
-/// panel and no panel can lose one.
-#[test]
-fn a_taller_terminal_never_shrinks_a_panel() {
-    for w in [56u16, 60, 80, 96, 120, 150, 200] {
-        let mut prev: Option<(Rung, std::collections::HashMap<PanelId, u16>)> = None;
-        for h in MIN_HEIGHT..=60 {
-            let screen = layout(w, h, &all_panels(), ANY).unwrap();
-            let bodies: std::collections::HashMap<PanelId, u16> = screen
-                .panels
-                .iter()
-                .map(|p| {
-                    let (_, _, _, body) = p.body();
-                    (p.id, body)
-                })
-                .collect();
-
-            if let Some((prev_rung, prev_bodies)) = &prev {
-                if *prev_rung == rung_for(w, h) {
-                    for (id, was) in prev_bodies {
-                        let now = bodies.get(id).copied().unwrap_or(0);
-                        assert!(
-                            now >= *was,
-                            "{w}x{h}: {id:?} shrank from {was} to {now} when the terminal \
-                             grew by one row (rung {:?})",
-                            rung_for(w, h)
-                        );
-                    }
-                } else {
-                    // Across a rung boundary the panel SET changes — the
-                    // analytics slot appears and claims its floor — so a light
-                    // panel giving rows back is a deliberate trade. The trade
-                    // still has to be worth something: it may not lose a panel.
-                    assert!(
-                        bodies.len() >= prev_bodies.len(),
-                        "{w}x{h}: crossing into {:?} dropped a panel ({} -> {})",
-                        rung_for(w, h),
-                        prev_bodies.len(),
-                        bodies.len()
-                    );
-                }
-            }
-            prev = Some((rung_for(w, h), bodies));
-        }
-    }
-}
-
-/// A panel's detail level is what its rows can pay for.
-///
-/// The two used to be decided separately, which allowed a panel labelled `Full`
-/// to be drawn in two rows. The level is derived from the allocation now, so
-/// they cannot disagree.
-#[test]
-fn the_detail_level_matches_the_rows_the_panel_actually_got() {
-    for (w, h) in [(56u16, 14u16), (80, 24), (96, 28), (120, 32), (200, 50)] {
-        for p in &layout(w, h, &all_panels(), ANY).unwrap().panels {
-            let (_, _, _, body) = p.body();
-            let claimed = spec_body(p.id, p.detail);
-            assert!(
-                body >= claimed,
-                "{w}x{h}: {:?} claims {:?} ({claimed} rows) but was given {body}",
-                p.id,
-                p.detail
-            );
-        }
-    }
-}
-
 /// The list asks for a row per task plus a heading per group, and no more.
 ///
 /// This replaced a test about the idle NOW card asking for one row rather than
@@ -1288,15 +1003,13 @@ fn the_detail_level_matches_the_rows_the_panel_actually_got() {
 /// lines under a heading.
 #[test]
 fn the_list_asks_for_its_rows_plus_its_headings() {
-    let members = PanelId::SLOT_MEMBERS.to_vec();
-
     let empty = build_with(
         task_list(vec![]),
         summary(vec![]),
         project_list(vec![project("a", true, false)]),
     );
     assert_eq!(
-        demand(&empty, &members, PanelId::Tasks),
+        demand(&empty, PanelId::Tasks, false),
         1,
         "an empty list asks for the one line it draws"
     );
@@ -1311,7 +1024,7 @@ fn the_list_asks_for_its_rows_plus_its_headings() {
         project_list(vec![project("a", true, false), project("b", false, false)]),
     );
     assert_eq!(
-        demand(&full, &members, PanelId::Tasks) as usize,
+        demand(&full, PanelId::Tasks, false) as usize,
         full.tasks.total + full.tasks.groups.len(),
         "three tasks in two groups is three rows and two headings"
     );

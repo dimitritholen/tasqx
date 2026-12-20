@@ -1588,7 +1588,7 @@ None is a prerequisite for the v1 contract freeze; all are additive.
 | Deferred | Ruling | Status & why it is safe to defer |
 |---|---|---|
 | **Git-first sync** | **D3** (§12) | **Not built.** Sync is a pure *consumer* of the append-only event log, which has shipped and is written transactionally with every mutation (the load-bearing invariant). Because the log is already the record of truth, the git backend (`store.export` → commit → merge, per-field LWW) can land later without a migration, and the CRDT-per-field upgrade after that is additive on top. Deferring costs nothing structural; building it now would freeze a conflict policy against zero real-world merge evidence. The evidence is now being gathered one door down: `store.import --merge` (**D185**) applies D3's per-field LWW to a task a second live store already holds — unioning its notes, checks, tags and edges, taking each scalar field group from the side whose latest event touched it, and counting tracked time from the union of both event logs (**D189**), and applying the removals either log holds where they are the last word on a row (**D197**) — so the policy, read off the event log as D3 prescribes, is exercised over the export document before any backend is committed to. The first backend to ship is not git but a connector (**D198**), driven by `tasqx sync` (**D201**) over that same merge. |
-| **Full ratatui TUI** | §2 / D26 / **D58** | **Foundation built; `config edit`, `pick` (D55, the task browser since **D124**) and the memory browser (D121) ship on it; the dashboard is ruled (D58) and shipped, its legibility pass is ruled (D62) and its per-project board is ruled (**D80**) and shipped in part — PROJECTS, TASKS, BURNDOWN, PULSE, EFFORT and TOKENS; the board's row actions (`s`/`d`/`t`/`p`/`u`), D62's scope strip and D80's filter chips are deferred (**D260**), and so are editing and completing *in place*.** The `tui` module ships the part that is genuinely hard to get right — terminal lifecycle, capability gating, theme→ratatui style mapping, and the size floor: below 40x12 (the dashboard: 56x14) an open screen draws only `window too small` and takes no key but its way out, while the launch rules of D58 and D121 are unchanged (**D285**); and every screen grounds itself in the theme's `surface.*` roles, a canvas, a band under the selected row and a key strip, which a theme without them leaves on the terminal's own colours (**D301**); every screen's key strip and its `?` help are drawn from one key table per mode (**D302**) — and its screens are pure state machines (key in, intent out) so they stay testable in a repo that fails the build on a warning. The dashboard is the third such screen: an overview whose row cursor opens a task's card, and whose row actions — the write methods every other surface already sends (D80, superseding D58's read-only ruling) — are deferred (D260). Browsing shipped as `pick` (D124): navigate, search, read a task's card and start it. What remains deferred — the row actions, the scope strip, the filter chips, editing and completing in place — is more keys on these screens, not a second foundation. The daemon, socket/named-pipe transport and live `task.changed` push are exercised by `tasqx watch`, and D58's refresh reuses that same data path. Nothing in the JSON API freeze depends on any of it. |
+| **Full ratatui TUI** | §2 / D26 / **D58** | **Foundation built; `config edit`, `pick` (D55, the task browser since **D124**) and the memory browser (D121) ship on it; the dashboard is ruled (D58) and shipped, its legibility pass is ruled (D62) and its per-project board is ruled (**D80**) and shipped in part — PROJECTS, TASKS, BURNDOWN, PULSE, EFFORT and TOKENS; the board's row actions (`s`/`d`/`t`/`p`/`u`), D62's scope strip and D80's filter chips are deferred (**D260**), and so are editing and completing *in place*.** The `tui` module ships the part that is genuinely hard to get right — terminal lifecycle, capability gating, theme→ratatui style mapping, and the size floor: below 40x12 (the dashboard: 56x14) an open screen draws only `window too small` and takes no key but its way out, while the launch rules of D58 and D121 are unchanged (**D285**); and every screen grounds itself in the theme's `surface.*` roles, a canvas, a band under the selected row and a key strip, which a theme without them leaves on the terminal's own colours (**D301**); every screen's key strip and its `?` help are drawn from one key table per mode (**D302**); the dashboard's task list keeps the full width, with PROJECTS and the metrics under it on a wide screen and taking turns in its space on a narrow one (**D313**) — and its screens are pure state machines (key in, intent out) so they stay testable in a repo that fails the build on a warning. The dashboard is the third such screen: an overview whose row cursor opens a task's card, and whose row actions — the write methods every other surface already sends (D80, superseding D58's read-only ruling) — are deferred (D260). Browsing shipped as `pick` (D124): navigate, search, read a task's card and start it. What remains deferred — the row actions, the scope strip, the filter chips, editing and completing in place — is more keys on these screens, not a second foundation. The daemon, socket/named-pipe transport and live `task.changed` push are exercised by `tasqx watch`, and D58's refresh reuses that same data path. Nothing in the JSON API freeze depends on any of it. |
 | **CLI ref grammar extras** | §5, **D260** (§12) | **Not built.** A `REF` is a `short_id` or a UUID: ranges (`40-45`), comma lists (`42,47`), `@active`/`@last` (and the bare `start`/`stop` that would resume them), ref-first dispatch (`tasqx 42 done`, `tasqx 42 +blocking`) and fuzzy verb correction are deferred. Each is client-side parsing over methods that already take one ref, so it can land later without an API change; until then a mistyped verb is refused with clap's own list of similar subcommands. |
 | **Plugins & hooks** | §6 (6a plugin API, 6b hooks + custom subcommands) | **Not built.** MCP proves read/write capability filtering but deliberately does not authenticate plugins: its scope is operator-selected configuration for a local stdio child (D7). A plugin loader therefore still needs a real trust and credential design. Shipping one now would freeze an ABI before there is a second consumer. |
 | **No-daemon OS-scheduler notification path** | **§9b** | **Not built.** §9a (the daemon min-heap path) ships and covers every user who has a daemon, TUI, or `watch` running. §9b would add per-OS scheduler integration (launchd / Task Scheduler / systemd timers) for users who want reminders with *no* long-lived process — three OS-specific integrations, each with its own failure modes, for a strictly narrower audience. `reminder.fire` is already an additive public method with an idempotent `reminded` event, so the scheduler path can call the same API later with no core change. |
@@ -17722,3 +17722,42 @@ is held only to uniqueness.
 on the next pair of reservations that lands out of order.
 **Rejected: a custom merge driver that sorts §12.** It would need every clone to configure it, and
 GitHub ignores it as it ignores `union`.
+### D313 — The dashboard's task list keeps the full width: wide, PROJECTS and the metrics sit under it; narrow, the panels take turns in its space (task #66, wave 2 of the owner's TUI redesign ruling of 2026-12-20; amends D58's slot and D80's two columns)
+
+**Decision.** The dashboard has two arrangements, and the task list gets
+the full width in both.
+
+- *Wide*, from 96x28: three bands from top to bottom. TASKS is first, then
+  PROJECTS, then BURNDOWN, PULSE, EFFORT and TOKENS side by side in one
+  band. A panel left out of `dashboard.panels` gives up its place. Each
+  band gets three body rows first (PROJECTS gets fewer when it has fewer
+  projects to show), and the band at the bottom is dropped when even that
+  does not fit. Then the focused band gets rows up to what it can fill,
+  but never more than half the frame unless it is the list. Then each band
+  in order gets the same. Rows that no band can fill go to the list, so
+  the bands always end on the closing rule.
+- *Narrow*, below that: one rectangle at the full width and height. It shows
+  whichever panel is focused, and the screen opens on TASKS. `1`–`6`, Tab and
+  Shift-Tab bring each configured panel into it. The closing rule names what
+  is not on screen, whole units dropped from the end when they do not fit:
+  the visible range of the list (`1–8 of 15`), `[1] tasks`, the busiest
+  project and its totals on a frame 72 columns or wider (`[2] harbor  14 open  14h
+  estimated`), or `[2] projects` when narrower, and `[3–6] metrics`.
+- The list's rule carries its order and the refresh state on the right
+  (`by urgency · auto-refresh on`, then `urgency · auto`, then `urgency`).
+  The footer badge appears only while no list is on screen.
+- A focused PROJECTS also lists, under its table, the five most urgent open
+  tasks of the project under the cursor. Their rows are set aside before
+  the table, so a long project list cannot push them off. Enter still
+  leaves and prints that project's list, `p` still opens `pick` in it, and
+  the list's cursor comes back to the same task.
+
+The launch rule and the draw-time floor stay at 56x14 (D58, D285).
+
+**Why.** Two columns divided the width between the list and its context,
+so a 120-column frame cut a title that 80 columns showed whole. Width
+mattered most to titles and deadlines, and it went to panels that seldom
+need it. A narrow screen gave the list most of a column and the slot the
+rest, so neither had room to read. Now it costs one key to switch, and
+whatever is on screen can be read. Folding the slot into focus also
+removes the second state (`slot`) that had to agree with it.

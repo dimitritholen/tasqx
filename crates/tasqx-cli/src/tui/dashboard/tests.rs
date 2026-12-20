@@ -209,15 +209,14 @@ fn every_panel_draws_its_rule_where_the_layout_put_it() {
         let a = app();
         let buf = draw_at(&a, w, h, &caps());
         let screen = a.screen(w, h).unwrap();
-        let cols = chrome_cols(w, screen.columns);
         for p in &screen.panels {
             let id = if p.id == PanelId::Slot {
-                a.slot()
+                a.focus()
             } else {
                 p.id
             };
             let label = rule_label(id, id == a.focus(), true);
-            let x0 = left_chrome(&cols, p.x) + 1;
+            let x0 = left_chrome(p) + 1;
             let got = cell_text(&buf, x0, p.y, render::width(&label) as u16, 1);
             assert_eq!(
                 got,
@@ -259,7 +258,7 @@ fn no_panel_is_drawn_that_the_layout_did_not_place() {
                 })
                 .count();
             let placed = usize::from(
-                screen.placement(id).is_some() || (id == a.slot() && screen.has_slot()),
+                screen.placement(id).is_some() || (id == a.focus() && screen.has_slot()),
             );
             assert_eq!(
                 drawn,
@@ -339,21 +338,24 @@ fn the_body_in_each_rect_is_the_panel_the_layout_placed_there() {
     }
 }
 
-/// The chrome and the layout must agree about where a column ends, or a seam
+/// The chrome and the layout must agree about where a panel ends, or a seam
 /// glyph lands in the middle of a task title on every row.
 #[test]
-fn the_chrome_columns_agree_with_every_placement() {
+fn every_panel_ends_on_a_seam_or_the_frame_edge() {
     for (w, h) in SIZES {
         let a = app();
-        let screen = a.screen(w, h).unwrap();
-        let cols = chrome_cols(w, screen.columns);
-        for p in &screen.panels {
-            assert!(
-                cols.contains(&(p.x + p.w - 1)),
-                "{w}x{h}: {:?} ends at {} which is not a chrome column {cols:?}",
-                p.id,
-                p.x + p.w - 1
-            );
+        let buf = draw_at(&a, w, h, &caps());
+        for p in &a.screen(w, h).unwrap().panels {
+            let x = p.x + p.w - 1;
+            for y in p.y + 1..p.y + p.h {
+                assert_eq!(
+                    buf[(x, y)].symbol(),
+                    "│",
+                    "{w}x{h}: {:?} does not end on a vertical at ({x},{y}):\n{}",
+                    p.id,
+                    all_text(&buf)
+                );
+            }
         }
     }
 }
@@ -365,15 +367,14 @@ fn a_junction_reflects_the_panels_on_both_sides_of_it() {
     let a = app();
     let buf = draw_at(&a, 160, 44, &caps());
     let screen = a.screen(160, 44).unwrap();
-    let cols = chrome_cols(160, screen.columns);
-    let seam = cols[1];
+    let burndown = screen.placement(PanelId::Burndown).unwrap();
+    let seam = burndown.x + burndown.w - 1;
 
-    // The first rule: every column starts a panel there, and there is no seam
-    // above row 1 — so it tees DOWN, not across.
+    // The metrics band's rule: a seam starts under it, so it tees down.
     assert_eq!(
-        buf[(seam, 1)].symbol(),
+        buf[(seam, burndown.y)].symbol(),
         "┬",
-        "the first rule must tee downward at the seam:\n{}",
+        "the band's rule must tee downward at the seam:\n{}",
         all_text(&buf)
     );
     // The closing rule tees back up.
@@ -389,42 +390,15 @@ fn a_junction_reflects_the_panels_on_both_sides_of_it() {
     assert_eq!(buf[(159, screen.rule_y)].symbol(), "┘");
 }
 
-/// A rule that stops mid-screen terminates in a tee rather than running into a
-/// neighbouring column's body.
+/// A rule between two full-width bands meets the frame in a tee at both ends.
 #[test]
-fn a_rule_that_ends_mid_screen_terminates_in_a_tee() {
+fn a_rule_between_bands_tees_into_the_frame() {
     let a = app();
     let buf = draw_at(&a, 160, 44, &caps());
     let screen = a.screen(160, 44).unwrap();
-    let cols = chrome_cols(160, screen.columns);
-    let seam = cols[1];
-
-    // A row where the LEFT column starts a panel and the one to its right does
-    // not — that is where a rule has to stop at the seam.
-    let starts_at = |x_min: u16, x_max: u16| -> Vec<u16> {
-        screen
-            .panels
-            .iter()
-            .filter(|p| p.x >= x_min && p.x <= x_max)
-            .map(|p| p.y)
-            .collect()
-    };
-    let left = starts_at(0, seam);
-    let right = starts_at(seam + 1, 159);
-    let solo = left.iter().find(|y| !right.contains(y) && **y > 1);
-    let y = solo.unwrap_or_else(|| {
-        panic!(
-            "the fixture must produce a rule that stops at the seam, else this \
-             guard proves nothing:\n{}",
-            all_text(&buf)
-        )
-    });
-    assert_eq!(
-        buf[(seam, *y)].symbol(),
-        "┤",
-        "a rule ending at the seam must tee, row {y}:\n{}",
-        all_text(&buf)
-    );
+    let y = screen.placement(PanelId::Projects).unwrap().y;
+    assert_eq!(buf[(0, y)].symbol(), "├", "{}", all_text(&buf));
+    assert_eq!(buf[(159, y)].symbol(), "┤", "{}", all_text(&buf));
 }
 
 // ============================================================================
@@ -497,10 +471,10 @@ fn a_key_release_is_not_a_second_key_press() {
     assert!(a.help_open(), "the following Press still counts");
 }
 
-/// D58: on a narrow screen a digit PLACES its panel into the analytics slot
-/// rather than merely focusing something that is not drawn.
+/// D58: on a narrow screen a digit PLACES its panel in the one rectangle
+/// rather than merely focusing something that is not drawn (D313).
 #[test]
-fn a_digit_places_its_panel_into_the_analytics_slot() {
+fn a_digit_places_its_panel_into_the_narrow_rectangle() {
     let mut a = app();
     let screen = a.screen(80, 24).unwrap();
     let placed: Vec<PanelId> = screen.panels.iter().map(|p| p.id).collect();
@@ -508,7 +482,7 @@ fn a_digit_places_its_panel_into_the_analytics_slot() {
     assert!(screen.has_slot(), "80x24 uses the slot");
 
     a.on_key(key(KeyCode::Char('2')));
-    assert_eq!(a.slot(), PanelId::Projects);
+    assert_eq!(a.focus(), PanelId::Projects);
     let buf = draw_at(&a, 80, 24, &caps());
     assert!(
         all_text(&buf).contains("PROJECTS"),
@@ -517,7 +491,7 @@ fn a_digit_places_its_panel_into_the_analytics_slot() {
     );
 
     a.on_key(key(KeyCode::Char('3')));
-    assert_eq!(a.slot(), PanelId::Burndown);
+    assert_eq!(a.focus(), PanelId::Burndown);
     let buf = draw_at(&a, 80, 24, &caps());
     let text = all_text(&buf);
     assert!(text.contains("BURNDOWN"), "7 must swap the slot:\n{text}");
@@ -532,10 +506,9 @@ fn a_digit_places_its_panel_into_the_analytics_slot() {
 #[test]
 fn a_digit_for_an_unreachable_panel_reports_instead_of_moving_focus() {
     let mut a = app();
-    let screen = a.screen(56, 14).unwrap();
-    let placed: Vec<PanelId> = screen.panels.iter().map(|p| p.id).collect();
-    a.observe(&placed, screen.has_slot());
-    assert!(!screen.has_slot(), "the XS rung has no slot");
+    // A wide frame that had room for the list and PROJECTS and dropped the
+    // metrics band, which is what a short wide terminal does.
+    a.observe(&[PanelId::Tasks, PanelId::Projects], false);
 
     let before = a.focus();
     assert_eq!(a.on_key(key(KeyCode::Char('3'))), None);
@@ -551,33 +524,19 @@ fn a_digit_for_an_unreachable_panel_reports_instead_of_moving_focus() {
     );
 }
 
-/// A configuration that names one slot member must not be answered with a
-/// different one.
-///
-/// The slot used to open on a hard-coded [`PanelId::Burndown`] regardless of
-/// `dashboard.panels`. With `projects` configured and `burndown` left out, the
-/// screen opened showing the panel the reader had excluded and hiding the one
-/// they had asked for — and because the slot is sticky, it stayed that way
-/// until they found a key that changed it.
+/// The screen opens on the list wherever the reader listed it, and on the
+/// first panel they named when the list is not one of them (D313).
 #[test]
-fn the_slot_opens_on_a_configured_member_not_a_hard_coded_one() {
-    let order = vec![
-        PanelId::Tasks,
-        PanelId::Tasks,
-        PanelId::Tasks,
-        PanelId::Projects,
-    ];
-    let a = App::new(dash(), order, 7, true);
-    assert_eq!(
-        a.slot(),
-        PanelId::Projects,
-        "the only configured slot member must be the one the slot opens on"
-    );
+fn the_screen_opens_on_the_list_or_on_the_first_configured_panel() {
+    let a = App::new(dash(), vec![PanelId::Projects, PanelId::Tasks], 7, true);
+    assert_eq!(a.focus(), PanelId::Tasks);
 
+    let a = App::new(dash(), vec![PanelId::Pulse, PanelId::Projects], 7, true);
+    assert_eq!(a.focus(), PanelId::Pulse);
     let text = all_text(&draw_at(&a, 80, 24, &caps()));
     assert!(
-        text.contains("PROJECTS") && !text.contains("BURNDOWN"),
-        "the screen must draw the configured member and not the excluded one:\n{text}"
+        text.contains("PULSE") && !text.contains("BURNDOWN"),
+        "the screen must draw the configured panel and not an excluded one:\n{text}"
     );
 }
 
@@ -614,11 +573,6 @@ fn a_digit_for_an_unconfigured_panel_neither_places_it_nor_blames_the_size() {
         before,
         "focus must not move to a panel nobody asked for"
     );
-    assert_eq!(
-        a.slot(),
-        PanelId::Projects,
-        "and the slot must keep the member that WAS configured"
-    );
 
     let text = all_text(&draw_at(&a, 80, 24, &caps()));
     // The RULE, not the bare word: the footer message names BURNDOWN on
@@ -629,8 +583,8 @@ fn a_digit_for_an_unconfigured_panel_neither_places_it_nor_blames_the_size() {
         "an unconfigured panel must not be drawn by a keypress:\n{text}"
     );
     assert!(
-        text.contains(&rule_label(PanelId::Projects, false, true)),
-        "and the configured member must still hold the slot:\n{text}"
+        text.contains(&rule_label(PanelId::Tasks, true, true)),
+        "and the panel that was focused must still be the one drawn:\n{text}"
     );
     assert!(
         text.contains("dashboard.panels"),
@@ -814,7 +768,6 @@ fn the_due_cursor_steps_through_tasks_and_never_onto_a_bucket_name() {
     for row in [0usize, 3, 7] {
         let body = panels::body(
             PanelId::Tasks,
-            model::Detail::Full,
             a.dash(),
             ratatui::layout::Size::new(60, 5),
             panels::Cursor { row, shown: true },
@@ -895,7 +848,6 @@ fn the_viewport_follows_the_cursor_to_a_row_below_the_fold() {
 
     let body = panels::body(
         PanelId::Tasks,
-        model::Detail::Full,
         d,
         ratatui::layout::Size::new(60, 3),
         panels::Cursor {
@@ -941,7 +893,6 @@ fn an_unfocused_panel_reserves_the_cursor_column_without_drawing_it() {
     let render_one = |shown: bool| {
         panels::body(
             PanelId::Tasks,
-            model::Detail::Full,
             d,
             ratatui::layout::Size::new(60, 6),
             panels::Cursor { row: 0, shown },
@@ -994,7 +945,6 @@ fn the_cursor_is_a_glyph_so_it_survives_ascii_and_no_color() {
     let d = a.dash();
     let body = panels::body(
         PanelId::Tasks,
-        model::Detail::Full,
         d,
         ratatui::layout::Size::new(60, 6),
         panels::Cursor {
@@ -1562,8 +1512,13 @@ fn a_long_annotation_wraps_instead_of_being_cut() {
         text.contains("eighteen"),
         "the tail of a long annotation must survive, not be cut with …:\n{text}"
     );
+    // Inside the card only: the panels behind it cut their own lines.
+    let card_rows: Vec<&str> = text
+        .lines()
+        .filter(|r| r.contains("2026-08-02") || r.contains("thirteen"))
+        .collect();
     assert!(
-        !text.contains('…'),
+        card_rows.iter().all(|r| !r.contains('…')),
         "wrapping, not truncation, is the fix — no ellipsis should appear:\n{text}"
     );
 }
@@ -1658,7 +1613,6 @@ fn a_panel_whose_rows_all_fit_does_not_scroll() {
     // the cursor is.
     let tall = panels::body(
         PanelId::Tasks,
-        model::Detail::Full,
         d,
         ratatui::layout::Size::new(60, rows as u16 + 3),
         panels::Cursor {
@@ -1693,7 +1647,6 @@ fn scrolling_to_the_end_leaves_no_blank_rows() {
     let visible = 3u16;
     let body = panels::body(
         PanelId::Tasks,
-        model::Detail::Full,
         d,
         ratatui::layout::Size::new(60, visible),
         panels::Cursor {
@@ -1920,7 +1873,6 @@ fn a_single_row_panel_spends_its_row_on_data() {
     for scroll in [0, 1, 99] {
         let body = panels::body(
             PanelId::Tasks,
-            model::Detail::OneLine,
             d,
             ratatui::layout::Size::new(60, 1),
             panels::Cursor {
@@ -2137,9 +2089,8 @@ fn the_help_overlay_and_the_key_handler_agree() {
     fn snapshot(a: &App) -> String {
         let scrolls: Vec<usize> = all_panels().iter().map(|id| a.cursor_of(*id)).collect();
         format!(
-            "{:?}|{:?}|{scrolls:?}|{}|{}|{}|{}|{}",
+            "{:?}|{scrolls:?}|{}|{}|{}|{}|{}",
             a.focus(),
-            a.slot(),
             a.help_open(),
             a.detail_open(),
             a.window_days(),
@@ -2219,7 +2170,7 @@ fn jumping_to_the_bottom_reaches_it_on_a_panel_with_section_headers() {
     // proves nothing about the mismatch. DUE's bucket names were the original
     // cause; the list's per-project group headings are the same hazard, which
     // is why this test survived the fold that removed DUE.
-    let lines = model::demand(a.dash(), &[], PanelId::Tasks);
+    let lines = model::demand(a.dash(), PanelId::Tasks, false);
     let tasks = a.dash().tasks.total;
     assert!(
         lines as usize > tasks,
@@ -2237,6 +2188,7 @@ fn jumping_to_the_bottom_reaches_it_on_a_panel_with_section_headers() {
     let laid_out = a.screen(w, h).unwrap();
     let tasks_panel = laid_out
         .placement(PanelId::Tasks)
+        .or_else(|| laid_out.placement(PanelId::Slot))
         .expect("TASKS is placed at this size");
     let buf = draw_at(&a, w, h, &caps());
     let (bx, by, bw, bh) = tasks_panel.body();
@@ -2316,7 +2268,11 @@ fn a_project_name_is_measured_against_its_summary_in_cells_not_bytes() {
         .placement(PanelId::Projects)
         .or_else(|| laid_out.placement(PanelId::Slot))
         .expect("PROJECTS is drawn, in its own rectangle or in the slot");
-    assert_eq!(a.slot(), PanelId::Projects, "and it is the slot's occupant");
+    assert_eq!(
+        a.focus(),
+        PanelId::Projects,
+        "and it is the slot's occupant"
+    );
     let buf = draw_at(&a, w, h, &caps());
     let (bx, by, bw, bh) = p.body();
     let panel = cell_text(&buf, bx, by, bw, bh);
@@ -2457,15 +2413,18 @@ fn toggling_auto_refresh_leaves_the_legend_intact_and_the_state_visible() {
             "the legend must survive toggling auto-refresh, missing {word:?}:\n{text}"
         );
     }
+    // The state sits on the list's rule (D313), not in the legend.
+    let screen = all_text(&draw_at(&a, 200, 40, &caps()));
     assert!(
-        text.contains("auto-refresh off"),
-        "the current state must be visible on the very next frame:\n{text}"
+        screen.contains("auto-refresh off"),
+        "the current state must be visible on the very next frame:\n{screen}"
     );
 
     // And it stays visible with no further keypress at all — the bug was
     // exactly this: nothing else ever ran to bring the legend back.
     let text = footer_text(&a, 200, 40);
-    assert!(text.contains("auto-refresh off"), "{text}");
+    let screen = all_text(&draw_at(&a, 200, 40, &caps()));
+    assert!(screen.contains("auto-refresh off"), "{screen}");
     for word in ["keys", "close", "pick"] {
         assert!(
             text.contains(word),
@@ -2782,4 +2741,305 @@ fn a_tall_card_leaves_the_key_strip_on_the_bottom_row() {
             );
         }
     }
+}
+
+// ============================================================================
+// D313: the list keeps the full width; the metrics move below it
+// ============================================================================
+
+/// The title the width tests read: long enough that no frame shows it whole
+/// below 120 columns.
+const LONG_TITLE: &str =
+    "Keep the last ferry timetable available offline when the harbor connection drops";
+
+/// Two projects, a long title, and more tasks than a 56x16 frame can show.
+fn harbor() -> Dashboard {
+    let task = |id: i64, title: &str, project: &str, urgency: f64| {
+        json!({
+            "_rev": 1, "active_since": null, "blocked": false, "completed": null,
+            "created": "2026-08-01T09:00:00Z", "due": null, "estimate": "PT1H",
+            "id": format!("019fd213-0000-7000-8000-{id:012}"),
+            "modified": "2026-08-01T09:00:00Z", "priority": "M", "project": project,
+            "recurrence": null, "remind": null, "scheduled": null, "short_id": id,
+            "status": "pending", "tags": [], "title": title, "tracked": "PT0S",
+            "urgency": urgency, "wait": null
+        })
+    };
+    let mut rows = vec![task(42, LONG_TITLE, "harbor", 20.0)];
+    for i in 0..13 {
+        rows.push(task(
+            50 + i,
+            &format!("harbor chore {i}"),
+            "harbor",
+            10.0 - i as f64 * 0.5,
+        ));
+    }
+    rows.push(task(90, "a work task", "work", 1.0));
+    model::build(
+        Sources {
+            tasks: &json!({ "count": rows.len(), "tasks": rows }),
+            summary: &json!({ "groups": [
+                { "count": 14, "project": "harbor", "est_total": "PT14H", "tracked_total": "PT0S",
+                  "tokens_cache_read": 0, "tokens_cache_creation": 0, "tokens_in": 0, "tokens_out": 0 },
+                { "count": 1, "project": "work", "est_total": "PT1H", "tracked_total": "PT0S",
+                  "tokens_cache_read": 0, "tokens_cache_creation": 0, "tokens_in": 0, "tokens_out": 0 }
+            ]}),
+            projects: &json!({ "count": 2, "projects": [
+                { "archived": false, "default": true, "description": null,
+                  "id": "019fd213-0001-7000-8000-000000000001", "name": "harbor" },
+                { "archived": false, "default": false, "description": null,
+                  "id": "019fd213-0001-7000-8000-000000000002", "name": "work" }
+            ]}),
+            events: &json!({ "count": 0, "events": [] }),
+            event_limit: 100,
+            days: 7,
+        },
+        "2026-08-05T12:00:00Z".parse().unwrap(),
+        date(2026, 8, 5),
+    )
+}
+
+fn harbor_app() -> App {
+    App::new(harbor(), all_panels(), 7, true)
+}
+
+/// Feed the state machine what a draw at this size placed, as the loop does.
+fn settle(a: &mut App, w: u16, h: u16) {
+    if let Some(s) = a.screen(w, h) {
+        let placed: Vec<PanelId> = s.panels.iter().map(|p| p.id).collect();
+        a.observe(&placed, s.has_slot());
+    }
+}
+
+fn rows_of(buf: &Buffer) -> Vec<String> {
+    all_text(buf).lines().map(str::to_string).collect()
+}
+
+/// The row a panel's label sits on, by its title.
+fn rule_row(buf: &Buffer, title: &str) -> Option<usize> {
+    rows_of(buf)
+        .iter()
+        .position(|r| r.contains(&format!("─ {title} ")) || r.contains(&format!("▸{title} ")))
+}
+
+/// How much of [`LONG_TITLE`] a frame shows: the longest prefix on any row.
+fn title_shown(buf: &Buffer) -> usize {
+    let words: Vec<&str> = LONG_TITLE.split(' ').collect();
+    (1..=words.len())
+        .rev()
+        .find(|n| {
+            let prefix = words[..*n].join(" ");
+            rows_of(buf).iter().any(|r| r.contains(&prefix))
+        })
+        .map(|n| words[..n].join(" ").len())
+        .unwrap_or(0)
+}
+
+#[test]
+fn at_120_by_36_the_list_has_the_full_width_and_the_metrics_sit_under_it() {
+    let a = harbor_app();
+    let buf = draw_at(&a, 120, 36, &caps());
+    let text = all_text(&buf);
+    let tasks = rule_row(&buf, "TASKS").unwrap_or_else(|| panic!("TASKS has a rule:\n{text}"));
+    let projects =
+        rule_row(&buf, "PROJECTS").unwrap_or_else(|| panic!("PROJECTS has a rule:\n{text}"));
+    assert!(tasks < projects, "PROJECTS sits under the list:\n{text}");
+    for m in ["BURNDOWN", "PULSE", "EFFORT", "TOKENS"] {
+        let row = rule_row(&buf, m).unwrap_or_else(|| panic!("{m} is on screen:\n{text}"));
+        assert!(row > projects, "{m} sits under PROJECTS:\n{text}");
+        assert_eq!(
+            Some(row),
+            rule_row(&buf, "BURNDOWN"),
+            "the four metrics share one band:\n{text}"
+        );
+    }
+    assert!(
+        text.contains(LONG_TITLE),
+        "at 120 columns the whole title is on screen:\n{text}"
+    );
+}
+
+#[test]
+fn widening_from_80_columns_never_shortens_a_task_title() {
+    for h in [24u16, 36] {
+        let mut last = 0;
+        for w in 80..=200u16 {
+            let a = harbor_app();
+            let shown = title_shown(&draw_at(&a, w, h, &caps()));
+            assert!(
+                shown >= last,
+                "at {w}x{h} the title shows {shown} cells, {last} one column narrower"
+            );
+            last = shown;
+        }
+    }
+}
+
+#[test]
+fn at_80_by_24_the_closing_rule_names_the_busiest_project_and_the_metrics() {
+    let a = harbor_app();
+    let buf = draw_at(&a, 80, 24, &caps());
+    let rule = &rows_of(&buf)[22];
+    assert!(rule.contains("[2] harbor"), "the project summary: {rule}");
+    assert!(rule.contains("14 open"), "with its totals: {rule}");
+    assert!(
+        rule.contains("[3–6] metrics"),
+        "and the way to the metrics: {rule}"
+    );
+}
+
+#[test]
+fn at_56_by_16_the_closing_rule_shows_the_visible_range() {
+    let mut a = harbor_app();
+    let buf = draw_at(&a, 56, 16, &caps());
+    let rule = rows_of(&buf)[14].clone();
+    assert!(rule.contains(" of 15"), "the visible range: {rule}");
+    assert!(
+        rule.starts_with("├─ 1–") || rule.contains("─ 1–"),
+        "from the top: {rule}"
+    );
+    assert!(
+        rule.contains("[2] projects"),
+        "and where projects are: {rule}"
+    );
+    settle(&mut a, 56, 16);
+    for _ in 0..14 {
+        a.on_key(key(KeyCode::Char('j')));
+    }
+    let rule = rows_of(&draw_at(&a, 56, 16, &caps()))[14].clone();
+    assert!(
+        rule.contains("–15 of 15"),
+        "the range follows the cursor: {rule}"
+    );
+}
+
+#[test]
+fn at_56_columns_a_digit_brings_its_panel_into_the_lists_space() {
+    let mut a = harbor_app();
+    settle(&mut a, 56, 16);
+    a.on_key(key(KeyCode::Char('j')));
+    a.on_key(key(KeyCode::Char('j')));
+    let cursor = a.cursor_of(PanelId::Tasks);
+
+    a.on_key(key(KeyCode::Char('2')));
+    assert_eq!(a.focus(), PanelId::Projects, "{}", a.status_line());
+    let buf = draw_at(&a, 56, 16, &caps());
+    let text = all_text(&buf);
+    assert!(
+        rule_row(&buf, "PROJECTS").is_some(),
+        "PROJECTS takes over:\n{text}"
+    );
+    assert!(
+        rule_row(&buf, "TASKS").is_none(),
+        "in the list's place:\n{text}"
+    );
+    assert!(
+        text.contains("harbor") && text.contains("work"),
+        "totals:\n{text}"
+    );
+    assert!(text.contains("most urgent"), "and what is waiting:\n{text}");
+    assert!(text.contains("#42"), "the most urgent task first:\n{text}");
+
+    a.on_key(key(KeyCode::Char('3')));
+    let text = all_text(&draw_at(&a, 56, 16, &caps()));
+    assert!(
+        text.contains("BURNDOWN"),
+        "3 brings in the burndown:\n{text}"
+    );
+
+    a.on_key(key(KeyCode::Char('1')));
+    assert_eq!(
+        a.cursor_of(PanelId::Tasks),
+        cursor,
+        "1 comes back to the same row"
+    );
+}
+
+#[test]
+fn projects_enter_lists_and_p_picks_in_that_project_and_coming_back_keeps_the_row() {
+    let mut a = harbor_app();
+    settle(&mut a, 56, 16);
+    for _ in 0..3 {
+        a.on_key(key(KeyCode::Char('j')));
+    }
+    let row = task_rows(a.dash())[a.cursor_of(PanelId::Tasks)].short_id;
+    a.on_key(key(KeyCode::Char('2')));
+    let scope = vec![format!("project:{}", tasqx_core::filter::quote("harbor"))];
+    assert_eq!(
+        a.on_key(key(KeyCode::Enter)),
+        Some(Action::List(scope.clone()))
+    );
+    assert_eq!(a.on_key(key(KeyCode::Char('p'))), Some(Action::Pick(scope)));
+    // Back from pick the loop reads the store again and hands the new data in.
+    a.replace(harbor());
+    a.on_key(key(KeyCode::Char('1')));
+    assert_eq!(
+        task_rows(a.dash())[a.cursor_of(PanelId::Tasks)].short_id,
+        row,
+        "the list keeps the task it was on"
+    );
+}
+
+#[test]
+fn every_panel_number_and_tab_reach_every_configured_panel_at_every_size() {
+    for (w, h) in [(120u16, 36u16), (80, 24), (60, 20), (56, 16)] {
+        let mut a = harbor_app();
+        settle(&mut a, w, h);
+        for (d, id) in (1u8..).zip(all_panels()) {
+            a.on_key(key(KeyCode::Char((b'0' + d) as char)));
+            settle(&mut a, w, h);
+            assert_eq!(a.focus(), id, "{d} at {w}x{h}: {}", a.status_line());
+        }
+        a.on_key(key(KeyCode::Char('1')));
+        let mut seen = vec![a.focus()];
+        for _ in 0..5 {
+            a.on_key(key(KeyCode::Tab));
+            settle(&mut a, w, h);
+            seen.push(a.focus());
+        }
+        assert_eq!(seen, all_panels(), "tab at {w}x{h}");
+        a.on_key(key(KeyCode::BackTab));
+        assert_eq!(a.focus(), PanelId::Effort, "shift-tab at {w}x{h}");
+    }
+    // A resize between the keys: focus survives and stays reachable.
+    let mut a = harbor_app();
+    settle(&mut a, 120, 36);
+    a.on_key(key(KeyCode::Char('4')));
+    settle(&mut a, 56, 16);
+    let text = all_text(&draw_at(&a, 56, 16, &caps()));
+    assert!(text.contains("PULSE"), "PULSE survives the resize:\n{text}");
+    a.on_key(key(KeyCode::Tab));
+    assert_eq!(a.focus(), PanelId::Effort);
+}
+
+#[test]
+fn configured_panels_keep_their_numbers_and_only_theirs() {
+    let order = vec![PanelId::Tasks, PanelId::Pulse];
+    for (w, h) in [(120u16, 36u16), (56, 16)] {
+        let mut a = App::new(harbor(), order.clone(), 7, true);
+        settle(&mut a, w, h);
+        a.on_key(key(KeyCode::Char('4')));
+        assert_eq!(a.focus(), PanelId::Pulse, "4 at {w}x{h}");
+        a.on_key(key(KeyCode::Char('2')));
+        assert_eq!(a.focus(), PanelId::Pulse, "2 is not configured at {w}x{h}");
+        a.on_key(key(KeyCode::Tab));
+        assert_eq!(a.focus(), PanelId::Tasks, "tab wraps at {w}x{h}");
+    }
+}
+
+#[test]
+fn the_sort_and_refresh_cues_sit_on_the_lists_rule() {
+    let mut a = harbor_app();
+    let buf = draw_at(&a, 120, 36, &caps());
+    let row = &rows_of(&buf)[rule_row(&buf, "TASKS").unwrap()];
+    assert!(row.contains("by urgency · auto-refresh on"), "{row}");
+    a.on_key(key(KeyCode::Char('s')));
+    a.on_key(key(KeyCode::Char('R')));
+    let buf = draw_at(&a, 56, 16, &caps());
+    let row = &rows_of(&buf)[rule_row(&buf, "TASKS").unwrap()];
+    assert!(row.contains("due"), "the new order at 56 columns: {row}");
+    assert!(
+        row.contains("auto-refresh off"),
+        "and the refresh state: {row}"
+    );
 }

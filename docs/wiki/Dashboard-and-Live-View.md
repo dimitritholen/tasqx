@@ -59,7 +59,14 @@ counts what matters
   for. `pulse` and `effort` are drawn from the screen's own model, so
   `tasqx --json dashboard --panels pulse,effort` is a valid request that
   answers with no panel payload at all.
-- Layout adapts to your window; below 56×14 it won't open.
+- The task list always gets the full width. On a wide window (96×28 and
+  up) projects sit under it, with burndown, pulse, effort and tokens side by
+  side under those. On a narrow one the list fills the screen, and `2`–`6`
+  (or Tab) show each other panel in its place, `1` brings the list back. The
+  bottom line then says which rows of the list are on screen and which
+  numbers open what. On projects, the most urgent tasks of the project under
+  the cursor are listed too; Enter prints that project's list and `p` opens
+  `pick` in it. Below 56×14 the dashboard won't open.
 - Configure it under `[dashboard]` in the config: which panels, in what order,
   refresh mode and time window (`tasqx config list` shows the options).
 
