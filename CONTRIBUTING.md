@@ -241,7 +241,8 @@ Releases are cut from `main` by pushing a tag:
 4. Tag and push: `git tag -a vX.Y.Z -m "tasqx X.Y.Z" && git push origin vX.Y.Z`.
 
 The tag runs `.github/workflows/release.yml`:
-- It checks that the tag matches `Cargo.toml`.
+- It checks that the tag matches `Cargo.toml`, and that the token which bumps
+  the Homebrew tap and the Scoop bucket still works (D295).
 - It tests and builds five targets — the suite runs on every one it can run
   natively, which is all of them but the cross-compiled Intel Mac (D259).
 - It publishes the GitHub release, with that version's `CHANGELOG.md` section
