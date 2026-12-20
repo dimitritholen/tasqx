@@ -335,11 +335,14 @@ The column names the commands on screen and the ones the tape's hidden setup
 runs; a change to any command a tape types, or to `scripts/demo-store.py`, is
 a reason to re-record it.
 
-Every tape starts with `Source scripts/demo-prelude.tape`, which rebuilds the
-demo store under the same pin as the capture and wraps `tasqx` in
-`--no-daemon`, so the installed binary records the demo and never the real
-store; its header lists what recording needs. Record from the repo root, with
-the installed binary built from the tree:
+The four feature-row tapes (`deps`, `memory`, `brief`, `outcomes`) start with
+`Source scripts/demo-prelude.tape`, which rebuilds the demo store under the
+same pin as the capture and wraps `tasqx` in `--no-daemon`, so the installed
+binary records the demo and never the real store; its header lists what
+recording them needs. The two agent-session tapes, `hero-receipt.tape` and
+`memory-recall.tape`, do not source it: `scripts/hero-stage.sh` builds their
+room (below). Record from the repo root, with the installed binary built from
+the tree:
 
 ```console
 $ cargo install --path crates/tasqx-cli --force
