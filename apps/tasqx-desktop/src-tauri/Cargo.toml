@@ -38,3 +38,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Pipes",
     "Win32_System_Threading",
 ] }
+
+# The icon tests (tests/icons.rs) decode the generated icons; both crates are
+# already in the lockfile through tauri.
+[dev-dependencies]
+ico = "0.5"
+png = "0.18"
