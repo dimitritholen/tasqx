@@ -58,7 +58,7 @@ pub fn open(path: &str) -> Result<Connection, ApiError> {
 /// catches the schema changes that forget to.
 ///
 /// Every file written before the stamp existed reads 0.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 /// Pragmas, then the schema: in full below [`SCHEMA_VERSION`], otherwise
 /// only the drift repairs, each of which reads before it writes.
@@ -3682,6 +3682,38 @@ mod tests {
         }
     }
 
+    /// #30: a v1 store carries the task_id-only annotations index; opening it
+    /// swaps that for annotations(task_id, id), which also serves task_id
+    /// alone, so the old one is dropped and not kept beside it.
+    #[test]
+    fn a_v1_store_trades_its_task_id_annotations_index_for_task_id_and_id() {
+        let path = scratch_path("v1-annotations-index");
+        {
+            let conn = open(&path).unwrap();
+            conn.execute_batch(
+                "DROP INDEX idx_annotations_task_id; \
+                 CREATE INDEX idx_annotations_task ON annotations(task_id);",
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+        }
+
+        let conn = open(&path).unwrap();
+        let indexes: Vec<String> = conn
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'index' \
+                 AND tbl_name = 'annotations' AND sql IS NOT NULL ORDER BY name",
+            )
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(indexes, ["idx_annotations_task_id"]);
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
     /// The task columns the desktop release smoke test strips to fake a
     /// store from an older tasqx (`release.test.tsx`, `LATER_TASK_COLUMNS`).
     const LATER_TASK_COLUMNS: &[&str] = &[
@@ -3820,7 +3852,7 @@ mod tests {
 
     /// The fresh schema's fingerprint at each [`SCHEMA_VERSION`], oldest
     /// first. Append, never edit: see the test below.
-    const SCHEMA_FINGERPRINTS: &[u64] = &[0x0a8d_76bf_1f86_d62b];
+    const SCHEMA_FINGERPRINTS: &[u64] = &[0x0a8d_76bf_1f86_d62b, 0x9093_f10b_217a_9096];
 
     /// #12: a stamped store skips `migrate`, so a schema change that does not
     /// bump [`SCHEMA_VERSION`] would never reach an existing store. A change
