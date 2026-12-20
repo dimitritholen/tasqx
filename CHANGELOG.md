@@ -14,7 +14,7 @@ where the binaries, checksums and installers are.
   from 46,202 to 24,048 bytes. `tasqx_start_task` claims and starts in one call,
   and `tasqx_add_task` and `tasqx_complete_task` take an `annotation`, written in
   the same transaction. `tasqx mcp serve --tools core` lists ten tools.
-- **The old tool names still answer** with the same results, byte for byte. They are listed only under
+- **The old tool names still answer**, with the exceptions listed below. They are listed only under
   `tasqx mcp serve --legacy-tools`. Each description names its replacement:
 
   | Old tool | Now |
@@ -34,17 +34,46 @@ where the binaries, checksums and installers are.
   | `create_project` | `project` |
   | `remove_memory`, `remove_note`, `remove_annotation`, `remove_check`, `remove_dependency`, `untag_task` | `remove` with `object` `memory`, `note`, `annotation`, `check`, `dependency`, `tag` |
 
-  All names carry the `tasqx_` prefix. In the roster, `set_check` takes `check`
-  (an id or a 1-based position) for `check_id`. `add_task`'s rarer fields go in
-  `set`. Token counts go in `tokens`.
+  All names carry the `tasqx_` prefix.
+- **Keys that moved under a tool's new name**:
+
+  | Tool and action | Earlier key | Now |
+  |---|---|---|
+  | `modify_task` `set_check` | `check_id` or `position` | `check`: an id, or a 1-based index in `get_task`'s `checks` as a string |
+  | `add_task` | `estimate`, `scheduled`, `wait`, `remind`, `recurrence`, `status`, `budget_tokens`, `discovered_from` | the same keys inside `set` (flat still accepted) |
+  | `complete_task` | `input_tokens` … `total_tokens`, `model`, `tool` | the same keys inside `tokens` (flat still accepted) |
+  | `complete_task` | `checks_passed` ids | ids, or 1-based indexes in `get_task`'s `checks` as strings |
+  | `modify_task` `set` | `set: {due: null}` | `clear: ["due"]` (null still accepted) |
+  | `memory` `update` | `project: null` | `project: ""` (null still accepted) |
+  | `remove` `annotation` | `annotation_id` | `id`, the stable id; a position is refused |
+  | `remove` `check` | `check_id` or `position` | `id`, the stable id; a position is refused, so a retry never removes a second check |
+  | `remove` `dependency` | `depends_on` | `id` |
+  | `remove` `memory`, `note` | `id` | `id` |
+
+- **What the earlier names now answer differently.** Their results are the
+  same, with these exceptions:
+  - A `ref`, `of`, `to` or `depends_on` is listed as a string; a number is still
+    accepted.
+  - `tasqx_update_memory` still refuses `project: ""`; only the new `tasqx_memory`
+    `update` reads it as a clear.
+  - `tasqx_adjust_tracked` is hinted destructive, and `tasqx_remove_check` and
+    `tasqx_remove_annotation` are no longer hinted idempotent, because a retry by
+    position removes the next row.
+  - A paged read is cut to the response budget even when the call names a
+    `limit` (below).
+  - Under `--legacy-tools`, a shared name such as `tasqx_add_task` lists its
+    earlier flat keys beside the new ones.
 - **Strict-client schemas** (D292, #23). No tool schema uses a type array, a
   `null` type, `oneOf` or a property-less object. A `ref` is a string, and
   `tasqx_memory` `update` clears `project` with `""`.
 - **One pagination contract** (D292, #26). Paged reads take `limit` and `offset`
   and answer `count`, `total` and `next_offset`. `memory.search` gains `offset`
-  and `next_offset` (additive). Over MCP, an explicit `limit` on
-  `tasqx_list_tasks` or `tasqx_search_memory` is now cut to the response
-  budget, with `next_offset` naming the rest.
+  and `next_offset` (additive), and a `limit: 0` page answers `next_offset`
+  null. Over MCP, every paged read (`tasqx_list_tasks`, `tasqx_search_memory`,
+  and `tasqx_browse`'s `list_memory` and `list_notes`) is cut to the response
+  budget, even with an explicit `limit`, and `next_offset` names the rest. A
+  single row over the budget is refused with `response_too_large`, naming the
+  `fields` or `max_body_bytes` that make it fit.
 
 ## 0.16.0
 

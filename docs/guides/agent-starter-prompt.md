@@ -71,7 +71,7 @@ a one-line fix does not; do it and move on.
 
 - One project per repo or initiative. Check `tasqx_browse` `list_projects` before
   `tasqx_project`; name it after the repo so every session finds the same one.
-- Decompose with `tasqx_add_task` (title, project, priority H/M/L, estimate) and order
+- Decompose with `tasqx_add_task` (title, project, priority H/M/L, and `set: {estimate}`) and order
   the pieces with `tasqx_modify_task` (`action: depend`). Acceptance criteria go in the add's
   `checks`, where something can ask at completion time whether they were met; other context goes
   in an annotation, not the title.
