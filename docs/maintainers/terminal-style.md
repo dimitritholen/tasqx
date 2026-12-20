@@ -320,13 +320,10 @@ viewport and any console error the page threw.
 The GIFs are the pictures that do not come through this loop, because they
 move: a fixture is one screen, and a GIF is a few commands in sequence. Each is
 scripted by a tape for [VHS](https://github.com/charmbracelet/vhs), which types
-into a real terminal and encodes what it draws (D163). `hero.gif` is no longer
-linked from the README (D176), but its tape is kept, and the others name it for
-their requirements:
+into a real terminal and encodes what it draws (D163):
 
 | GIF | Tape | Re-record after a change to |
 |---|---|---|
-| `docs/img/hero.gif` | `scripts/hero.tape` | `add`, `dep`, `pick` (search and card), short-id allocation |
 | `docs/img/hero-receipt.gif` | `scripts/hero-receipt.tape` | #50/#51 in `scripts/demo-store.py`, the MCP tool surface, `task.get` and `task.brief` output (not deterministic: see below) |
 | `docs/img/memory-recall.gif` | `scripts/memory-recall.tape` | #50/#51 and their notes and `MEMORY` in `scripts/demo-store.py`, `memory.search`, the MCP tool surface (not deterministic: see below) |
 | `docs/img/deps.gif` | `scripts/deps.tape` | `init`, `add`, `dep`, `list`, `done`, `next`, short-id allocation |
@@ -341,18 +338,18 @@ a reason to re-record it.
 Every tape starts with `Source scripts/demo-prelude.tape`, which rebuilds the
 demo store under the same pin as the capture and wraps `tasqx` in
 `--no-daemon`, so the installed binary records the demo and never the real
-store. Record from the repo root, with the installed binary built from the tree:
+store; its header lists what recording needs. Record from the repo root, with
+the installed binary built from the tree:
 
 ```console
 $ cargo install --path crates/tasqx-cli --force
-$ vhs scripts/hero.tape                                   # → docs/img/hero.gif
+$ vhs scripts/deps.tape                                   # → docs/img/deps.gif
 ```
 
-Use vhs 0.11.0: 0.12.0 prints "Creating docs/img/hero.gif...", exits 0 and
+Use vhs 0.11.0: 0.12.0 prints "Creating docs/img/deps.gif...", exits 0 and
 writes nothing (charmbracelet/vhs#787). Keep a feature-row GIF at 15 seconds or
-less and `hero.gif` at about 25, each around 2 MB at most, and look at its last
-frame before committing — a GIF loops, and the last frame is the one a reader
-sits on.
+less and around 2 MB at most, and look at its last frame before committing —
+a GIF loops, and the last frame is the one a reader sits on.
 
 `docs/img/hero-receipt.gif`, the README's first picture, is not deterministic
 (D192), and neither is `memory-recall.gif` below. Its tape types a single prompt into a real Claude Code

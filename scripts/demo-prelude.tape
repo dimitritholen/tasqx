@@ -10,6 +10,12 @@
 # `ready` is set only when the store rebuilt. A tape ends its hidden setup with
 # `... && [ "$ready" ] && clear`, so a failed step leaves its error on screen
 # for the recording to show instead of being wiped by the clear.
+#
+# Every tape that sources this needs vhs 0.11.0 with ttyd and ffmpeg, Python 3
+# for scripts/demo-store.py, and a `tasqx` on PATH built from this tree
+# (`cargo install --path crates/tasqx-cli --force`). vhs 0.12.0 prints
+# "Creating docs/img/<name>.gif...", exits 0 and writes nothing
+# (charmbracelet/vhs#787); take 0.11.0 from its GitHub release until that ships.
 
 Hide
 Type "export TASQX_DB=$PWD/target/demo/tasks.db TASQX_CONFIG_DIR=$PWD/target/demo/config TASQX_NOW=2026-09-16T09:00:00Z TZ=UTC COLORTERM=truecolor"

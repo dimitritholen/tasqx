@@ -2,7 +2,7 @@
 #
 #   vhs scripts/memory.tape          # from the repo root → docs/img/memory.gif
 #
-# Same requirements as scripts/hero.tape. The docs are invented, committed in
+# Requirements: see scripts/demo-prelude.tape. The docs are invented, committed in
 # scripts/demo-decisions/, and copied into target/demo/decisions/ while the
 # terminal is hidden, so the path on screen is the short one a user would type.
 

@@ -3,7 +3,7 @@
 #
 #   vhs scripts/outcomes.tape        # from the repo root → docs/img/outcomes.gif
 #
-# Same requirements as scripts/hero.tape. The numbers are the demo store's
+# Requirements: see scripts/demo-prelude.tape. The numbers are the demo store's
 # (scripts/demo-store.py, `outcomes()`), so a change there is a re-record.
 
 Output docs/img/outcomes.gif
