@@ -485,13 +485,18 @@ impl App {
 /// called `clear` with nothing to clear.
 pub const LIST_KEYS: &[Key] = &[
     Key {
-        keys: "j / k",
-        help: "move down / up (the arrows too)",
+        keys: "j / k / down / up",
+        help: "move down / up",
         footer: Some(Hint {
             keys: "j/k",
             word: "move",
             rank: 3,
         }),
+    },
+    Key {
+        keys: "ctrl-n / ctrl-p",
+        help: "move down / up",
+        footer: None,
     },
     Key {
         keys: "/",
@@ -521,7 +526,7 @@ pub const LIST_KEYS: &[Key] = &[
         }),
     },
     Key {
-        keys: "g / G",
+        keys: "g / G / home / end",
         help: "first / last task",
         footer: Some(Hint {
             keys: "g/G",
@@ -529,9 +534,19 @@ pub const LIST_KEYS: &[Key] = &[
             rank: 5,
         }),
     },
+    Key {
+        keys: "pgdn / pgup",
+        help: "a page down / up",
+        footer: None,
+    },
+    Key {
+        keys: "ctrl-d / ctrl-u",
+        help: "half a page down / up",
+        footer: None,
+    },
     tui::help::HELP_KEY,
     Key {
-        keys: "q / esc",
+        keys: "q / esc / ctrl-c",
         // "leave", not "quit": opened from the dashboard, `q` goes back to it.
         help: "leave, starting nothing (back to the dashboard, when opened from it)",
         footer: Some(Hint {
@@ -545,13 +560,18 @@ pub const LIST_KEYS: &[Key] = &[
 /// The list's keys with a search kept: Esc clears it first.
 pub const LIST_FILTERED_KEYS: &[Key] = &[
     Key {
-        keys: "j / k",
-        help: "move down / up (the arrows too)",
+        keys: "j / k / down / up",
+        help: "move down / up",
         footer: Some(Hint {
             keys: "j/k",
             word: "move",
             rank: 3,
         }),
+    },
+    Key {
+        keys: "ctrl-n / ctrl-p",
+        help: "move down / up",
+        footer: None,
     },
     Key {
         keys: "/",
@@ -581,13 +601,23 @@ pub const LIST_FILTERED_KEYS: &[Key] = &[
         }),
     },
     Key {
-        keys: "g / G",
+        keys: "g / G / home / end",
         help: "first / last task",
         footer: Some(Hint {
             keys: "g/G",
             word: "ends",
             rank: 5,
         }),
+    },
+    Key {
+        keys: "pgdn / pgup",
+        help: "a page down / up",
+        footer: None,
+    },
+    Key {
+        keys: "ctrl-d / ctrl-u",
+        help: "half a page down / up",
+        footer: None,
     },
     Key {
         keys: "esc",
@@ -600,7 +630,7 @@ pub const LIST_FILTERED_KEYS: &[Key] = &[
     },
     tui::help::HELP_KEY,
     Key {
-        keys: "q",
+        keys: "q / ctrl-c",
         help: "leave, starting nothing (back to the dashboard, when opened from it)",
         footer: Some(Hint {
             keys: "q",
@@ -633,7 +663,7 @@ pub const LIST_EMPTY_KEYS: &[Key] = &[
     },
     tui::help::HELP_KEY,
     Key {
-        keys: "q",
+        keys: "q / ctrl-c",
         help: "leave, starting nothing",
         footer: Some(Hint {
             keys: "q",
@@ -646,13 +676,18 @@ pub const LIST_EMPTY_KEYS: &[Key] = &[
 /// `tasqx work`'s chooser (D245): enter launches, and there is no card.
 pub const CHOOSE_KEYS: &[Key] = &[
     Key {
-        keys: "j / k",
-        help: "move down / up (the arrows too)",
+        keys: "j / k / down / up",
+        help: "move down / up",
         footer: Some(Hint {
             keys: "j/k",
             word: "move",
             rank: 2,
         }),
+    },
+    Key {
+        keys: "ctrl-n / ctrl-p",
+        help: "move down / up",
+        footer: None,
     },
     Key {
         keys: "/",
@@ -673,7 +708,7 @@ pub const CHOOSE_KEYS: &[Key] = &[
         }),
     },
     Key {
-        keys: "g / G",
+        keys: "g / G / home / end",
         help: "first / last task",
         footer: Some(Hint {
             keys: "g/G",
@@ -681,9 +716,19 @@ pub const CHOOSE_KEYS: &[Key] = &[
             rank: 5,
         }),
     },
+    Key {
+        keys: "pgdn / pgup",
+        help: "a page down / up",
+        footer: None,
+    },
+    Key {
+        keys: "ctrl-d / ctrl-u",
+        help: "half a page down / up",
+        footer: None,
+    },
     tui::help::HELP_KEY,
     Key {
-        keys: "q / esc",
+        keys: "q / esc / ctrl-c",
         help: "leave, launching nothing",
         footer: Some(Hint {
             keys: "q",
@@ -696,13 +741,18 @@ pub const CHOOSE_KEYS: &[Key] = &[
 /// [`CHOOSE_KEYS`] with a search kept: Esc clears it first.
 pub const CHOOSE_FILTERED_KEYS: &[Key] = &[
     Key {
-        keys: "j / k",
-        help: "move down / up (the arrows too)",
+        keys: "j / k / down / up",
+        help: "move down / up",
         footer: Some(Hint {
             keys: "j/k",
             word: "move",
             rank: 2,
         }),
+    },
+    Key {
+        keys: "ctrl-n / ctrl-p",
+        help: "move down / up",
+        footer: None,
     },
     Key {
         keys: "/",
@@ -732,7 +782,7 @@ pub const CHOOSE_FILTERED_KEYS: &[Key] = &[
         }),
     },
     Key {
-        keys: "g / G",
+        keys: "g / G / home / end",
         help: "first / last task",
         footer: Some(Hint {
             keys: "g/G",
@@ -740,9 +790,19 @@ pub const CHOOSE_FILTERED_KEYS: &[Key] = &[
             rank: 5,
         }),
     },
+    Key {
+        keys: "pgdn / pgup",
+        help: "a page down / up",
+        footer: None,
+    },
+    Key {
+        keys: "ctrl-d / ctrl-u",
+        help: "half a page down / up",
+        footer: None,
+    },
     tui::help::HELP_KEY,
     Key {
-        keys: "q",
+        keys: "q / ctrl-c",
         help: "leave, launching nothing",
         footer: Some(Hint {
             keys: "q",
@@ -765,7 +825,7 @@ pub const SEARCH_KEYS: &[Key] = &[
     },
     Key {
         keys: "up / down",
-        help: "move while typing (ctrl-p / ctrl-n too)",
+        help: "move while typing",
         footer: Some(Hint {
             keys: "↑↓",
             word: "move",
@@ -773,8 +833,13 @@ pub const SEARCH_KEYS: &[Key] = &[
         }),
     },
     Key {
+        keys: "ctrl-p / ctrl-n",
+        help: "move while typing",
+        footer: None,
+    },
+    Key {
         keys: "ctrl-u",
-        help: "clear the query (ctrl-w deletes a word)",
+        help: "clear the query",
         footer: Some(Hint {
             keys: "ctrl-u",
             word: "clear",
@@ -797,7 +862,7 @@ pub const SEARCH_EMPTY_KEYS: &[Key] = &[
     },
     Key {
         keys: "ctrl-u",
-        help: "clear the query (ctrl-w deletes a word)",
+        help: "clear the query",
         footer: Some(Hint {
             keys: "ctrl-u",
             word: "clear",
@@ -809,7 +874,7 @@ pub const SEARCH_EMPTY_KEYS: &[Key] = &[
 /// The card's keys.
 pub const DETAIL_KEYS: &[Key] = &[
     Key {
-        keys: "j / k",
+        keys: "j / k / down / up",
         help: "scroll down / up",
         footer: Some(Hint {
             keys: "j/k",
@@ -818,7 +883,7 @@ pub const DETAIL_KEYS: &[Key] = &[
         }),
     },
     Key {
-        keys: "space / b",
+        keys: "space / b / pgdn / pgup",
         help: "a page down / up",
         footer: Some(Hint {
             keys: "space",
@@ -827,7 +892,7 @@ pub const DETAIL_KEYS: &[Key] = &[
         }),
     },
     Key {
-        keys: "g / G",
+        keys: "g / G / home / end",
         help: "top / bottom",
         footer: Some(Hint {
             keys: "g/G",
@@ -846,13 +911,18 @@ pub const DETAIL_KEYS: &[Key] = &[
     },
     tui::help::HELP_KEY,
     Key {
-        keys: "esc / q",
+        keys: "esc / q / backspace / left",
         help: "back to the list",
         footer: Some(Hint {
             keys: "esc",
             word: "back",
             rank: 0,
         }),
+    },
+    Key {
+        keys: "ctrl-c",
+        help: "leave, starting nothing (back to the dashboard, when opened from it)",
+        footer: None,
     },
 ];
 
@@ -869,13 +939,18 @@ pub const DETAIL_FIT_KEYS: &[Key] = &[
     },
     tui::help::HELP_KEY,
     Key {
-        keys: "esc / q",
+        keys: "esc / q / backspace / left",
         help: "back to the list",
         footer: Some(Hint {
             keys: "esc",
             word: "back",
             rank: 0,
         }),
+    },
+    Key {
+        keys: "ctrl-c",
+        help: "leave, starting nothing (back to the dashboard, when opened from it)",
+        footer: None,
     },
 ];
 

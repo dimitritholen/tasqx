@@ -281,13 +281,18 @@ impl App {
 /// The list's keys. The footer is drawn from this, lowest rank first.
 pub const LIST_KEYS: &[Key] = &[
     Key {
-        keys: "j / k",
-        help: "move down / up (the arrows too)",
+        keys: "j / k / down / up",
+        help: "move down / up",
         footer: Some(Hint {
             keys: "j/k",
             word: "move",
             rank: 1,
         }),
+    },
+    Key {
+        keys: "ctrl-n / ctrl-p",
+        help: "move down / up",
+        footer: None,
     },
     Key {
         keys: "/",
@@ -308,13 +313,23 @@ pub const LIST_KEYS: &[Key] = &[
         }),
     },
     Key {
-        keys: "g / G",
+        keys: "g / G / home / end",
         help: "first / last doc",
         footer: Some(Hint {
             keys: "g/G",
             word: "ends",
             rank: 3,
         }),
+    },
+    Key {
+        keys: "pgdn / pgup",
+        help: "a page down / up",
+        footer: None,
+    },
+    Key {
+        keys: "ctrl-d / ctrl-u",
+        help: "half a page down / up",
+        footer: None,
     },
     Key {
         keys: "esc",
@@ -327,7 +342,7 @@ pub const LIST_KEYS: &[Key] = &[
     },
     tui::help::HELP_KEY,
     Key {
-        keys: "q",
+        keys: "q / ctrl-c",
         help: "leave",
         footer: Some(Hint {
             keys: "q",
@@ -358,6 +373,11 @@ pub const SEARCH_KEYS: &[Key] = &[
         }),
     },
     Key {
+        keys: "ctrl-p / ctrl-n",
+        help: "move while typing",
+        footer: None,
+    },
+    Key {
         keys: "ctrl-u",
         help: "clear the query",
         footer: Some(Hint {
@@ -371,7 +391,7 @@ pub const SEARCH_KEYS: &[Key] = &[
 /// The detail view's keys.
 pub const DETAIL_KEYS: &[Key] = &[
     Key {
-        keys: "j / k",
+        keys: "j / k / down / up",
         help: "scroll down / up",
         footer: Some(Hint {
             keys: "j/k",
@@ -380,7 +400,7 @@ pub const DETAIL_KEYS: &[Key] = &[
         }),
     },
     Key {
-        keys: "space / b",
+        keys: "space / b / pgdn / pgup",
         help: "a page down / up",
         footer: Some(Hint {
             keys: "space",
@@ -389,7 +409,7 @@ pub const DETAIL_KEYS: &[Key] = &[
         }),
     },
     Key {
-        keys: "g / G",
+        keys: "g / G / home / end",
         help: "top / bottom",
         footer: Some(Hint {
             keys: "g/G",
@@ -399,13 +419,18 @@ pub const DETAIL_KEYS: &[Key] = &[
     },
     tui::help::HELP_KEY,
     Key {
-        keys: "esc / q",
+        keys: "esc / q / backspace / left",
         help: "back to the list",
         footer: Some(Hint {
             keys: "esc",
             word: "back",
             rank: 0,
         }),
+    },
+    Key {
+        keys: "ctrl-c",
+        help: "leave",
+        footer: None,
     },
 ];
 

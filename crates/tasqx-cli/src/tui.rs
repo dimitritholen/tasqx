@@ -1431,10 +1431,15 @@ pub(crate) mod testing {
                     "down" => plain(KeyCode::Down),
                     "pgdn" => plain(KeyCode::PageDown),
                     "pgup" => plain(KeyCode::PageUp),
+                    "left" => plain(KeyCode::Left),
+                    "right" => plain(KeyCode::Right),
+                    "home" => plain(KeyCode::Home),
+                    "end" => plain(KeyCode::End),
+                    "del" => plain(KeyCode::Delete),
                     "backspace" => plain(KeyCode::Backspace),
-                    "ctrl-u" => ctrl('u'),
-                    "ctrl-w" => ctrl('w'),
-                    "ctrl-c" => ctrl('c'),
+                    t if t.starts_with("ctrl-") && t.chars().count() == 6 => {
+                        ctrl(t.chars().last().unwrap())
+                    }
                     t if t.chars().count() == 1 => plain(KeyCode::Char(t.chars().next().unwrap())),
                     t => panic!("the key table names {t:?}, which this test cannot press"),
                 };
@@ -1446,8 +1451,9 @@ pub(crate) mod testing {
 
     /// A key table and its screen's handler agree (D62, D302): every key the
     /// table names does something, and, unless the state types (a search, a
-    /// form), every printable key and every one of enter, esc, tab and S-tab
-    /// it leaves out does nothing. `moved` presses one key on a freshly
+    /// form), every key it leaves out does nothing: every printable key, every
+    /// ctrl-letter, and enter, esc, tab, S-tab, backspace, delete, the arrows,
+    /// home, end and the page keys. `moved` presses one key on a freshly
     /// prepared screen and says whether anything a reader could notice
     /// changed: an action, the state, the status line, the help.
     pub(crate) fn assert_table_agrees(
@@ -1468,22 +1474,48 @@ pub(crate) mod testing {
             return;
         }
         let named: Vec<KeyEvent> = named.into_iter().map(|(_, ev)| ev).collect();
-        let others = (' '..='~').map(KeyCode::Char).chain([
+        let plain = (' '..='~').map(KeyCode::Char).chain([
             KeyCode::Enter,
             KeyCode::Esc,
             KeyCode::Tab,
             KeyCode::BackTab,
+            KeyCode::Backspace,
+            KeyCode::Delete,
+            KeyCode::Left,
+            KeyCode::Right,
+            KeyCode::Up,
+            KeyCode::Down,
+            KeyCode::Home,
+            KeyCode::End,
+            KeyCode::PageUp,
+            KeyCode::PageDown,
         ]);
-        for code in others {
-            let ev = KeyEvent::new(code, KeyModifiers::NONE);
-            if named.contains(&ev) {
-                continue;
-            }
-            assert!(
-                !moved(ev),
-                "{state}: {code:?} does something, but the table never names it"
-            );
-        }
+        let others = plain
+            .map(|code| KeyEvent::new(code, KeyModifiers::NONE))
+            .chain(('a'..='z').map(|c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)));
+        // A handler that ignores ctrl on a letter gives ctrl-x the meaning of
+        // x. When the table names x, that meaning is already in the help.
+        // Not ctrl-c: that leaves every screen, whatever `c` does there.
+        let plain_named = |ev: &KeyEvent| {
+            ev.modifiers.contains(KeyModifiers::CONTROL)
+                && ev.code != KeyCode::Char('c')
+                && named.contains(&KeyEvent::new(ev.code, KeyModifiers::NONE))
+        };
+        let unnamed: Vec<String> = others
+            .filter(|ev| !named.contains(ev) && !plain_named(ev) && moved(*ev))
+            .map(|ev| {
+                let ctrl = if ev.modifiers.contains(KeyModifiers::CONTROL) {
+                    "ctrl-"
+                } else {
+                    ""
+                };
+                format!("{ctrl}{:?}", ev.code)
+            })
+            .collect();
+        assert!(
+            unnamed.is_empty(),
+            "{state}: these keys do something, but the table never names them: {unnamed:?}"
+        );
     }
 }
 

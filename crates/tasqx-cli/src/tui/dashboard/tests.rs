@@ -2128,8 +2128,9 @@ fn an_empty_panel_says_so_rather_than_drawing_nothing() {
 /// "Does something" is measured, not declared: press the key on a prepared app
 /// and see whether ANY observable — the returned action, focus, slot, scroll,
 /// help, detail, window, auto-refresh or the status line — moved. That makes the second
-/// direction possible at all, by sweeping every printable key and asking which
-/// ones the screen answers to.
+/// direction possible at all, by sweeping every key `tui::testing` knows (the
+/// printable ones, the arrows, the page keys, the ctrl-letters) and asking
+/// which ones the screen answers to.
 #[test]
 fn the_help_overlay_and_the_key_handler_agree() {
     /// Everything a reader could notice about a keypress.
@@ -2176,63 +2177,17 @@ fn the_help_overlay_and_the_key_handler_agree() {
         a
     };
 
-    let moves = |code: KeyCode| -> bool {
+    // Both directions, and every key the shared sweep presses: the arrows,
+    // home/end, the page keys and the ctrl-letters as well as the printable
+    // ones (D302).
+    crate::tui::testing::assert_table_agrees("dashboard", KEYS, false, &|ev| {
         (0u8..=2).any(|state| {
             let mut a = prepared(state);
             let before = snapshot(&a);
-            let action = a.on_key(key(code));
+            let action = a.on_key(ev);
             action.is_some() || snapshot(&a) != before
         })
-    };
-
-    // --- what the overlay promises ------------------------------------------
-    // Tokens are split on `/`; a one-character token is that key, `1-6` is the
-    // range it reads as, and the named ones are spelled out because they are
-    // not `Char` at all.
-    let mut advertised: Vec<char> = Vec::new();
-    let mut named = 0usize;
-    for k in KEYS {
-        for tok in k.keys.split('/').map(str::trim) {
-            match tok {
-                "1-6" => advertised.extend('1'..='6'),
-                "tab" | "S-tab" | "esc" | "ctrl-c" | "enter" => named += 1,
-                t if t.chars().count() == 1 => advertised.push(t.chars().next().unwrap()),
-                t => panic!("unreadable key label {t:?} in KEYS — teach this test its shape"),
-            }
-        }
-    }
-    assert_eq!(
-        named, 5,
-        "tab, S-tab, esc, ctrl-c and enter are the non-Char keys"
-    );
-    assert!(
-        advertised.len() > 10,
-        "the parse produced almost nothing, so this test proves nothing: {advertised:?}"
-    );
-
-    for c in &advertised {
-        assert!(
-            moves(KeyCode::Char(*c)),
-            "the help promises {c:?} but pressing it changes nothing"
-        );
-    }
-    for code in [KeyCode::Tab, KeyCode::BackTab, KeyCode::Esc, KeyCode::Enter] {
-        assert!(
-            moves(code),
-            "the help promises {code:?} but it does nothing"
-        );
-    }
-
-    // --- and what it leaves out ---------------------------------------------
-    for c in ' '..='~' {
-        if advertised.contains(&c) {
-            continue;
-        }
-        assert!(
-            !moves(KeyCode::Char(c)),
-            "{c:?} does something but the help never mentions it"
-        );
-    }
+    });
 }
 
 /// `G` reaches the actual bottom of a panel whose body has more lines than it

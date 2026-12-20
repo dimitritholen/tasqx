@@ -19,8 +19,8 @@ use crate::tui::{key_bar, rt_style, Hint, Key};
 
 pub const KEYS: &[Key] = &[
     Key {
-        keys: "j / k",
-        help: "move down / up (the arrows too)",
+        keys: "j / k / down / up",
+        help: "move down / up",
         footer: Some(Hint {
             keys: "j/k",
             word: "move",
@@ -47,7 +47,7 @@ pub const KEYS: &[Key] = &[
     },
     help::HELP_KEY,
     Key {
-        keys: "q / esc",
+        keys: "q / esc / ctrl-c",
         help: "leave without installing anything",
         footer: Some(Hint {
             keys: "q",
