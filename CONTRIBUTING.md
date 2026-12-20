@@ -156,6 +156,13 @@ These checks are advisory, not blocking:
   §5's sample, so moving or renaming that section fails the test, not the build.
 - **The README, wiki and guides are guarded.** Tests check relative links, the
   MCP tool roster, exit codes and command samples against the binary.
+- **`DESIGN.md` and `CHANGELOG.md` merge with `union`** (D315), so two
+  appended entries never conflict in a local merge or rebase. Because `union`
+  never reports a clash, `crates/tasqx-cli/tests/design_log.rs` fails on a
+  conflict marker left in any doc and on a §12 D-number that is used twice. It
+  also fails on a number up to D280 that is out of order. GitHub's own merge
+  buttons ignore `union`, so a PR they call conflicting still needs a local
+  rebase.
 - **The conformance suite freezes the JSON API's shape**
   (`crates/tasqx-core/tests/conformance.rs`). New methods and new fields are
   fine; renaming or removing a response field is not. MCP tool names,

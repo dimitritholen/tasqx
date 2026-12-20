@@ -2362,6 +2362,7 @@ NL-capture example from `#infra` to `+infra` to match the fixed `+tag` syntax us
 (e) expanded the spine-only roadmap into a per-surface roadmap so every phase ships across
 CLI/MCP/presentation/extensibility, per the brief; (f) authored §12 fresh, since none of the drafts
 carried an open-questions section.*
+
 ### D27 — An unrecognised filter token is an error, not an always-true term
 **Decision:** `Filter::parse` returns `Result`.
 A token the D8 grammar does not recognise is a `bad_request` naming the token and listing the shapes
@@ -5355,6 +5356,80 @@ follow-up, not part of this ruling.
 
 **Superseded by D214.** The full entry is in `git show 277fe006:DESIGN.md`.
 
+### D80 — The dashboard is a per-project board with a working cursor, and read-only was the scaffolding, not the point
+
+**Decision:** the dashboard's eight panels become five — PROJECTS, TASKS, BURNDOWN, PULSE, EFFORT —
+over the same snapshot-plus-summary-plus-events data path, adding two existing read methods
+(`project.list` per refresh, `memory.search` on demand from the search overlay) and no new one.
+The task list is singular and scoped: project selection via the PROJECTS panel or `[`/`]` is the
+primary narrowing, and `all` opens grouped by project with a per-group `n open · n overdue` header —
+the five task panels D58 drew (NOW, NEXT UP, DUE, BLOCKED, RECENT) fold into it as a marker, a
+column, a filter and a sort.
+The cursor row acts: `s`, `d`, `t`, `p`, `u` send the write methods every other surface already
+sends (`task.start`/`task.stop`, `task.done`, `tag.add`, `task.modify`), each echoing a one-line
+confirmation naming the call it made and naming undo where `event.revert`'s newest-event contract
+applies — superseding D58's read-only ruling and D62's "`⏎` opens a read" clause, while D58's entry
+conditions, config keys and refusal shape, and D62's scope strip, one-key-table rule and
+lazy-`task.get` rulings all stand.
+Filters are ANDed chips over the loaded snapshot (`status:` `pri:` `tag:` `due<Nd` `age>Nd`
+`+overdue` `+blocked` `+waiting` `+timer`), rendered in the TASKS rule; `/` is a modal fuzzy search
+over title/tags/project in memory with debounced `memory.search` hits appended, its query line
+consuming every printable key.
+The burndown draws remaining and cumulative scope-added as connected rounded step-lines
+(`─ │ ╭ ╮ ╰ ╯` — box-drawing, the ambiguous-width class D76 already accepted; chosen over
+`Marker::Braille`, whose one-sub-cell dots grey out at panel sizes) over a dotted ideal, under the
+`w` window.
+Five theme roles are added — `filter.chip`, `search.match`, `chart.ideal`, `chart.scope`, `group` —
+all defaulting into existing roles, so every shipped theme stays complete.
+`p` moves from pick to priority; `pick` stays reachable as its own verb.
+
+**Landed so far:** the TASKS panel, and with it the fold. NOW, NEXT UP, DUE, BLOCKED and
+RECENT are gone as panels — five rectangles over the same rows, on a screen where the one
+answering "what now" truncated at fifteen of twenty-four tasks while a task could be drawn
+three times elsewhere. They are a marker (`▶` running, `⊘` blocked, in the left rail), a
+column (the deadline, in `due_cell`'s calendar words) and a sort (`s` cycles urgency, due
+and touched). The list is grouped by project with a `▍name — n open · n overdue` heading,
+ordered by each group's hottest row, and drawn in `tasqx list`'s own layout (D117), so the
+two surfaces no longer draw the same task two ways. `touched` is deliberately unfiltered by
+status, which is the half of RECENT that had to survive the fold. The elapsed time the NOW
+card carried lives on the running row. Digits are `1-4`; `now`, `next`, `due`, `blocked`
+and `recent` still parse in `dashboard.panels` and all resolve to `tasks`, deduplicated,
+because a config written against the eight-panel screen was written against a screen that
+existed. PULSE and EFFORT are built too, which closes the panel inventory: PROJECTS, TASKS,
+BURNDOWN, PULSE, EFFORT — plus TOKENS, kept because D58's token accounting has nowhere
+else to show. PULSE carries throughput over 7/14/30 days, the cycle-time MEDIAN against
+the last fortnight with a trend word, the oldest open task and how many have gone
+untouched for a fortnight, and the scope churn over the burndown's own window. EFFORT
+carries the estimate summed over OPEN rows — deliberately not `report.summary`'s
+`est_total`, whose D24 scope counts finished work and so answers "how much was ever
+estimated" rather than "how much is left" — beside the tracked time on those same rows,
+and a bar per project. Neither adds a call: both are derived from the snapshot the other
+panels already read, which is what the spec checked before naming them. `dashboard.panels`
+defaults to the six, digits are `1-6`, and the analytics slot sizes for the tallest of the
+five members it can hold. Not built: the scope strip, the filter chips, the fuzzy search
+overlay, the row actions (`s`/`d`/`t`/`p`/`u`), and `chart.scope` with the cumulative
+scope-added series. The row actions, the scope strip and the filter chips are deferred by
+**D260** (§11a).
+
+Before that: the burndown's step line, in `chart::plot_step_line` — shared geometry, painted
+separately by the ANSI and ratatui paths, over a dotted ideal in the `chart.ideal` role this entry
+named.
+It replaced three copies of a one-row sparkline (the `chart burndown` verb, `render_burndown`, and
+the dashboard's own panel), each with its own glyph table and its own ASCII fallback, all of which
+spent a colour channel re-encoding the height they already drew — hot for "almost done", cold for
+"barely started".
+The cumulative scope-added series, `chart.scope`, and the other three roles named above are not
+built.
+
+**Why:** five separate task panels made every reader scan twelve projects five times, and a viewer
+that cannot touch the row it points at sends its user back out to the CLI mid-thought — the cursor
+D62 built is the confirmation-free `expected_rev` carrier D58 said a viewer didn't need.
+
+**What is honestly not derivable yet, recorded so the panels do not fake it:** tokens per *day*
+needs a time grouping `report.summary` does not have; cost needs a pricing ruling no surface has; an
+overdue *trend* needs due-date history replay.
+EFFORT names the first two as missing on screen rather than drawing a number nobody measured.
+
 ### D81 — The CLI's `list` sugar treats an empty filter argument as none; D35's engine-level exception stays put
 
 **Decision:** `run_list`'s filter-assembly sugar now checks the *joined* filter text, not the argv
@@ -5599,79 +5674,6 @@ Those lived in `task_table`, `done` and `task_added_card`, not `detail_rows`, a 
 this cluster's scope ("task-detail rendering convergence"), so #143 stayed open for that remainder.
 **D117** closed the DUE column and **D126** the echoes, whose renderers are now one builder
 (`render::echo`; `task_added_card` is gone).
-### D80 — The dashboard is a per-project board with a working cursor, and read-only was the scaffolding, not the point
-
-**Decision:** the dashboard's eight panels become five — PROJECTS, TASKS, BURNDOWN, PULSE, EFFORT —
-over the same snapshot-plus-summary-plus-events data path, adding two existing read methods
-(`project.list` per refresh, `memory.search` on demand from the search overlay) and no new one.
-The task list is singular and scoped: project selection via the PROJECTS panel or `[`/`]` is the
-primary narrowing, and `all` opens grouped by project with a per-group `n open · n overdue` header —
-the five task panels D58 drew (NOW, NEXT UP, DUE, BLOCKED, RECENT) fold into it as a marker, a
-column, a filter and a sort.
-The cursor row acts: `s`, `d`, `t`, `p`, `u` send the write methods every other surface already
-sends (`task.start`/`task.stop`, `task.done`, `tag.add`, `task.modify`), each echoing a one-line
-confirmation naming the call it made and naming undo where `event.revert`'s newest-event contract
-applies — superseding D58's read-only ruling and D62's "`⏎` opens a read" clause, while D58's entry
-conditions, config keys and refusal shape, and D62's scope strip, one-key-table rule and
-lazy-`task.get` rulings all stand.
-Filters are ANDed chips over the loaded snapshot (`status:` `pri:` `tag:` `due<Nd` `age>Nd`
-`+overdue` `+blocked` `+waiting` `+timer`), rendered in the TASKS rule; `/` is a modal fuzzy search
-over title/tags/project in memory with debounced `memory.search` hits appended, its query line
-consuming every printable key.
-The burndown draws remaining and cumulative scope-added as connected rounded step-lines
-(`─ │ ╭ ╮ ╰ ╯` — box-drawing, the ambiguous-width class D76 already accepted; chosen over
-`Marker::Braille`, whose one-sub-cell dots grey out at panel sizes) over a dotted ideal, under the
-`w` window.
-Five theme roles are added — `filter.chip`, `search.match`, `chart.ideal`, `chart.scope`, `group` —
-all defaulting into existing roles, so every shipped theme stays complete.
-`p` moves from pick to priority; `pick` stays reachable as its own verb.
-
-**Landed so far:** the TASKS panel, and with it the fold. NOW, NEXT UP, DUE, BLOCKED and
-RECENT are gone as panels — five rectangles over the same rows, on a screen where the one
-answering "what now" truncated at fifteen of twenty-four tasks while a task could be drawn
-three times elsewhere. They are a marker (`▶` running, `⊘` blocked, in the left rail), a
-column (the deadline, in `due_cell`'s calendar words) and a sort (`s` cycles urgency, due
-and touched). The list is grouped by project with a `▍name — n open · n overdue` heading,
-ordered by each group's hottest row, and drawn in `tasqx list`'s own layout (D117), so the
-two surfaces no longer draw the same task two ways. `touched` is deliberately unfiltered by
-status, which is the half of RECENT that had to survive the fold. The elapsed time the NOW
-card carried lives on the running row. Digits are `1-4`; `now`, `next`, `due`, `blocked`
-and `recent` still parse in `dashboard.panels` and all resolve to `tasks`, deduplicated,
-because a config written against the eight-panel screen was written against a screen that
-existed. PULSE and EFFORT are built too, which closes the panel inventory: PROJECTS, TASKS,
-BURNDOWN, PULSE, EFFORT — plus TOKENS, kept because D58's token accounting has nowhere
-else to show. PULSE carries throughput over 7/14/30 days, the cycle-time MEDIAN against
-the last fortnight with a trend word, the oldest open task and how many have gone
-untouched for a fortnight, and the scope churn over the burndown's own window. EFFORT
-carries the estimate summed over OPEN rows — deliberately not `report.summary`'s
-`est_total`, whose D24 scope counts finished work and so answers "how much was ever
-estimated" rather than "how much is left" — beside the tracked time on those same rows,
-and a bar per project. Neither adds a call: both are derived from the snapshot the other
-panels already read, which is what the spec checked before naming them. `dashboard.panels`
-defaults to the six, digits are `1-6`, and the analytics slot sizes for the tallest of the
-five members it can hold. Not built: the scope strip, the filter chips, the fuzzy search
-overlay, the row actions (`s`/`d`/`t`/`p`/`u`), and `chart.scope` with the cumulative
-scope-added series. The row actions, the scope strip and the filter chips are deferred by
-**D260** (§11a).
-
-Before that: the burndown's step line, in `chart::plot_step_line` — shared geometry, painted
-separately by the ANSI and ratatui paths, over a dotted ideal in the `chart.ideal` role this entry
-named.
-It replaced three copies of a one-row sparkline (the `chart burndown` verb, `render_burndown`, and
-the dashboard's own panel), each with its own glyph table and its own ASCII fallback, all of which
-spent a colour channel re-encoding the height they already drew — hot for "almost done", cold for
-"barely started".
-The cumulative scope-added series, `chart.scope`, and the other three roles named above are not
-built.
-
-**Why:** five separate task panels made every reader scan twelve projects five times, and a viewer
-that cannot touch the row it points at sends its user back out to the CLI mid-thought — the cursor
-D62 built is the confirmation-free `expected_rev` carrier D58 said a viewer didn't need.
-
-**What is honestly not derivable yet, recorded so the panels do not fake it:** tokens per *day*
-needs a time grouping `report.summary` does not have; cost needs a pricing ruling no surface has; an
-overdue *trend* needs due-date history replay.
-EFFORT names the first two as missing on screen rather than drawing a number nobody measured.
 
 ### D89 — `project.archive` counts and reports the open work it leaves behind
 
@@ -6196,66 +6198,6 @@ off the real `task.start` response was named as follow-up work rather than requi
 is `render::started`, which prints what `auto_stopped` reports.
 Until then the two printed the same stop twice, with two different durations.
 
-### D111 — A partial OTLP buffer no longer outranks a complete transcript without comparison (tasqx audit #74)
-
-**Decision:** `compute_attribution`'s OTLP arm no longer returns the moment it finds *any* non-empty
-buffered result — but only when there is an explicit `transcript_path` to compare it against.
-With one, the OTLP result is stashed and log-parse still runs underneath it; the two are reconciled
-once both are known, and log-parse wins whenever it also found something — the more complete source,
-matching how #79/D50 already treats a transcript as primary — with the passed-over OTLP total riding
-along on the winning result as `otel_disagreement: Option<u64>` rather than being discarded.
-Without a named path, log-parse falls back to `discover_samples`'s root scan — documented as a
-non-deterministic filesystem guess, not a known correlated transcript — and a non-empty OTLP result
-still wins immediately exactly as before this decision, never waiting on a scan it has no
-completeness claim over.
-OTLP also still wins outright in every case where log-parse (explicit-path or not) produces nothing:
-no client parser, an absent/unreadable transcript past its give-up deadline, or a transcript that is
-readable but empty/contested for the window.
-Only the "both sources have data, over a NAMED transcript" case changes.
-
-**Why:** "non-empty" was standing in for "complete", and it is not the same thing — a single stray
-sample sitting in the OTLP buffer previously outranked a full transcript for the identical window,
-at `CONFIDENCE_HIGH`, with nothing to compare against.
-The fix does not invent a new merge or voting rule between the two channels (D50's "ownership is
-provenance, only the caller has it" reasoning still applies — this is not a claim that
-OTLP+log-parse together prove more than either alone); it applies the SAME precedence D50 already
-established between self-report and log-parse, one level down, and makes the loser's number visible
-instead of silently dropping it.
-Surfaced the way this file already surfaces confidence and contest information — `#218`'s daemon
-stderr summary line pattern (`attribution_summary_line`) — with one line per disagreeing task naming
-both totals, so an operator can see it without a second query, and nothing about it is persisted as
-a new durable field.
-
-**Where:** `crates/tasqx-core/src/attribution.rs` (`compute_attribution`,
-`AttributionResult::otel_disagreement`), `crates/tasqx-core/src/daemon.rs` (`attribution_tick`'s
-per-task note).
-
-### D112 — `prompt_id` is removed from every surface: accepted everywhere, read nowhere (tasqx audit #80)
-
-**Decision:** `prompt_id` is gone — the MCP tool schemas (`tasqx_start_timer`/`tasqx_complete_task`,
-`with_correlation`), the `task.start`/`task.done` entries in `dispatch::PARAMS`, `Correlation` (and
-`Correlation::apply`'s payload write), and the CLI's `--prompt-id` flag on `start`/`done`.
-It is not deprecated or silently accepted-and-dropped: sending it is now refused like any other
-unknown param, exactly as every other dispatch method already refuses one.
-
-**Why:** measured, not assumed: `prompt_id` was accepted on every surface a correlation field can
-arrive on since #12, and read by none of `attribution.rs`, `engine/tokens.rs` or `daemon.rs` — 0 of
-15 real paired start/done events on a live store ever supplied it.
-A field with acceptance but no reader is the inverse of this file's usual defect (state mutated with
-no response to show for it); here the API surface itself was the invisible part, a param an agent
-could reasonably spend a call filling in that tasqx has never once consulted.
-This reverses `prompt_id`'s original acceptance rather than belatedly making it load-bearing,
-because nothing in the attribution design (D50) ever needed prompt-level granularity — correlation
-keys off `session_id`/`transcript_path`/`client`, and a fourth id that selects no parser and settles
-no contest was carried for three months on the strength of "it might be useful later," which is the
-same reasoning D33 refuses everywhere else in this codebase.
-
-**Where:** `crates/tasqx-core/src/dispatch.rs` (`PARAMS`),
-`crates/tasqx-core/src/engine/commands.rs` (`Correlation`, `parse_correlation`),
-`crates/tasqx-core/src/mcp.rs` (`with_correlation`), `crates/tasqx-cli/src/command.rs`
-(`CorrelationArgs`), `crates/tasqx-cli/src/verbs.rs` (`apply_correlation`),
-`crates/tasqx-cli/src/cmddoc.rs`, `crates/tasqx-cli/src/docs.rs`, `docs/wiki/Working-on-Tasks.md`.
-
 ### D106 — A daemon that fell silent says so too, not only one that retired on a timer
 
 **Decision:** `open_backend`'s in-process fallback prints a one-line stderr note —
@@ -6394,6 +6336,66 @@ ceiling that had always existed for MCP now also applies elsewhere.
 The clamp closes the matching escape hatch: an absurd named `limit` (`999999999`) could otherwise
 turn the default page's protection back off just by spelling a number instead of omitting the field,
 mirroring D43's own reasoning for other user-supplied counts.
+
+### D111 — A partial OTLP buffer no longer outranks a complete transcript without comparison (tasqx audit #74)
+
+**Decision:** `compute_attribution`'s OTLP arm no longer returns the moment it finds *any* non-empty
+buffered result — but only when there is an explicit `transcript_path` to compare it against.
+With one, the OTLP result is stashed and log-parse still runs underneath it; the two are reconciled
+once both are known, and log-parse wins whenever it also found something — the more complete source,
+matching how #79/D50 already treats a transcript as primary — with the passed-over OTLP total riding
+along on the winning result as `otel_disagreement: Option<u64>` rather than being discarded.
+Without a named path, log-parse falls back to `discover_samples`'s root scan — documented as a
+non-deterministic filesystem guess, not a known correlated transcript — and a non-empty OTLP result
+still wins immediately exactly as before this decision, never waiting on a scan it has no
+completeness claim over.
+OTLP also still wins outright in every case where log-parse (explicit-path or not) produces nothing:
+no client parser, an absent/unreadable transcript past its give-up deadline, or a transcript that is
+readable but empty/contested for the window.
+Only the "both sources have data, over a NAMED transcript" case changes.
+
+**Why:** "non-empty" was standing in for "complete", and it is not the same thing — a single stray
+sample sitting in the OTLP buffer previously outranked a full transcript for the identical window,
+at `CONFIDENCE_HIGH`, with nothing to compare against.
+The fix does not invent a new merge or voting rule between the two channels (D50's "ownership is
+provenance, only the caller has it" reasoning still applies — this is not a claim that
+OTLP+log-parse together prove more than either alone); it applies the SAME precedence D50 already
+established between self-report and log-parse, one level down, and makes the loser's number visible
+instead of silently dropping it.
+Surfaced the way this file already surfaces confidence and contest information — `#218`'s daemon
+stderr summary line pattern (`attribution_summary_line`) — with one line per disagreeing task naming
+both totals, so an operator can see it without a second query, and nothing about it is persisted as
+a new durable field.
+
+**Where:** `crates/tasqx-core/src/attribution.rs` (`compute_attribution`,
+`AttributionResult::otel_disagreement`), `crates/tasqx-core/src/daemon.rs` (`attribution_tick`'s
+per-task note).
+
+### D112 — `prompt_id` is removed from every surface: accepted everywhere, read nowhere (tasqx audit #80)
+
+**Decision:** `prompt_id` is gone — the MCP tool schemas (`tasqx_start_timer`/`tasqx_complete_task`,
+`with_correlation`), the `task.start`/`task.done` entries in `dispatch::PARAMS`, `Correlation` (and
+`Correlation::apply`'s payload write), and the CLI's `--prompt-id` flag on `start`/`done`.
+It is not deprecated or silently accepted-and-dropped: sending it is now refused like any other
+unknown param, exactly as every other dispatch method already refuses one.
+
+**Why:** measured, not assumed: `prompt_id` was accepted on every surface a correlation field can
+arrive on since #12, and read by none of `attribution.rs`, `engine/tokens.rs` or `daemon.rs` — 0 of
+15 real paired start/done events on a live store ever supplied it.
+A field with acceptance but no reader is the inverse of this file's usual defect (state mutated with
+no response to show for it); here the API surface itself was the invisible part, a param an agent
+could reasonably spend a call filling in that tasqx has never once consulted.
+This reverses `prompt_id`'s original acceptance rather than belatedly making it load-bearing,
+because nothing in the attribution design (D50) ever needed prompt-level granularity — correlation
+keys off `session_id`/`transcript_path`/`client`, and a fourth id that selects no parser and settles
+no contest was carried for three months on the strength of "it might be useful later," which is the
+same reasoning D33 refuses everywhere else in this codebase.
+
+**Where:** `crates/tasqx-core/src/dispatch.rs` (`PARAMS`),
+`crates/tasqx-core/src/engine/commands.rs` (`Correlation`, `parse_correlation`),
+`crates/tasqx-core/src/mcp.rs` (`with_correlation`), `crates/tasqx-cli/src/command.rs`
+(`CorrelationArgs`), `crates/tasqx-cli/src/verbs.rs` (`apply_correlation`),
+`crates/tasqx-cli/src/cmddoc.rs`, `crates/tasqx-cli/src/docs.rs`, `docs/wiki/Working-on-Tasks.md`.
 
 ### D113 — `annotation.remove` scrubs a note's text from storage by id, on a new terminal event, permanently and outside `undo` (task #181)
 
@@ -7228,6 +7230,7 @@ with `-h` and the HTML guide, so degrading it here alone would make the three di
 `docs/maintainers/terminal-style.md`,
 `docs/wiki/Getting-Started.md`, and
 §11's Presentation row above.
+
 ### D124 — `pick` is the task browser: `list`'s rows, a `/` search, `show`'s card on Enter, and `s` to start (tasks #392, #399; amends D55, D58, D100, D101, D105's addendum, D121)
 
 **Decision (D123 while it was written; renumbered when the manual's ruling took that
@@ -7400,6 +7403,7 @@ stand-in deleted), `dashboard_screen.rs`, `tui/dashboard.rs` (the `p` help), `cm
 `command.rs` (the `-h` text), `docs.rs` (the key tables, generated from the screen's own),
 `README.md`, `docs/wiki/`, `docs/maintainers/terminal-style.md`, and
 §5, §8 and §11 above.
+
 ### D125 — `memory search` prints a two-line record per hit, whose handle opens it; `*` marks the one in effect; one rule fits every line of facts; the fitter returns what a drop frees (task #346)
 
 **Decision:** five amendments, found by rendering #346's first cut and by its two reviews.
@@ -9062,6 +9066,7 @@ was scrubbed would otherwise read as one that never had a history), and the box 
 Before this the only trace of a scrub in `task.get` was a count that had gone down — a reader
 comparing two reads watched a note vanish with nothing saying it went on purpose, which is the
 silent-drop shape D63's own paging notices exist against.
+
 ### D149 — The docs pipeline pins the clock (`TASQX_NOW`) and shows captured output as text; one manifest, fixtures in the tree, drift is a CI failure
 
 **(a) Decision — the clock is pinned from the environment, through one door in the engine and one in
@@ -9855,6 +9860,7 @@ Claude Code rewrites `~/.claude.json` while it runs, so its own CLI is the only 
 **Rejected: telling an outdated copy from a user's edit.**
 Without a record of what was installed both are just "different"; a manifest of shipped hashes is
 the upgrade path if overwriting on upgrade ever matters.
+
 ### D160 — Tasqx Desktop is a Tauri 2 client of API major 1: one socket protocol, no frontend storage path, and bounded, provenance-visible graph projections
 
 **Decision:** Tasqx Desktop is a cross-platform local-first client, not another
@@ -14479,6 +14485,106 @@ duplicates on the labelled pairs and did not fit 50 ms.
 `engine/task.rs` and `engine/memory.rs`, `stored_pass`, `doc_vectors` and `store_doc_vectors` in
 `engine/vectors.rs`, `render::similar_notes`, `tests/similar.rs`.
 
+### D238 — `triage` is a sixth `Status` for proposed tasks, kept out of `@working` until `task.triage` accepts, declines or marks it a duplicate; it adds a `Status` variant, so tasqx-core 0.15.0 is a breaking minor (task #2330; extends D29, D211, D160, D54, D215)
+
+**Decision.**
+A task can be filed as a proposal: `task.add {status: "triage"}`, `tasqx add --triage`, and, over
+MCP, every add that names no status when `mcp.add_status = triage` (a `config.toml` setting, default
+`pending`; the MCP server reads it once at start, `McpServer::with_add_status`).
+`status` on `task.add` takes `pending` or `triage` and nothing else.
+`discovered_from: <ref>` on `task.add` (`--discovered-from`) writes a `derived_from` link from the
+new task to that one, and the MCP server stamps `client` (the handshake's tool) on the `add` event,
+as it does on `start`/`done`.
+
+- **The status.**
+  `Status::Triage`, stored as `triage`, first in `Status::ALL`.
+  It is open (`is_open`: it still blocks its dependents, counts in reports and the burndown, and is
+  in every SQL open set) but not actionable: `@working`, `task.next` (and its `resume` rows), the
+  default `list` and the urgency ranking leave it out, it is never overdue
+  (`Status::can_be_overdue`, the one answer `report.summary`, an archive's `open_overdue` and the
+  reminder schedule read; the dashboard, the HTML report and the desktop count none) and never
+  reminded of, it is never `@blocked` (the filter's predicate, which the board's Blocked column, the
+  HTML report and the desktop card read; the dashboard header, which counts the row flag, skips it
+  too), `task.start` and `task.done` refuse it (`conflict`, naming `tasqx accept`), and
+  `effective_status` never moves it, whatever its `wait`/`scheduled`.
+  `status:triage` filters it, through the filter's ordinary `Status::parse`; so do
+  `graph.query {status}` and `store.import`.
+  `task.cancel` and the `modify` path to `cancelled` take it like any open status, and every refusal
+  names it as `triage`.
+- **One method out.**
+  `task.triage {ref, action, reason?, of?, expected_rev?}`, MCP `tasqx_triage_task`, CLI
+  `tasqx accept|decline|duplicate`.
+  `accept` stores `pending` (so a future date still reads `backlog`) and records an `accept` event;
+  `decline` records the `reason` as an `annotation.add`, then the `cancel` event (`from: "triage"`);
+  `duplicate` records the `cancel` (`duplicate_of`), moves every live note to `of` as one
+  `annotation.move` each (D211), re-points every task that depended on the proposal at `of` (a
+  `dependency.remove` and `dependency.add` on each dependent; an edge that would close a cycle or
+  point `of` at itself is only dropped), and links the two with the new `duplicates` relation, then
+  writes a `duplicate` event last, always, even when the link was already there.
+  A task not in triage is a `conflict`; `reason` goes with `decline` and `of` with `duplicate` only.
+  Decline and duplicate close the task, so they take `actor`/`force_claim` and pass D236's claim
+  guard as `task.cancel` does, and the `cancel` payload records the claim it ended.
+- **Back again.**
+  `task.reopen` of a cancelled task whose newest cancellation left `triage` (a decline, a duplicate,
+  a cancel, or a `modify` to `cancelled`) puts it back in triage, not in `pending`, and says so in
+  its `status`; the `reopen` event records the status it went `to`, so a replay (the desktop's
+  cumulative flow, which has a `triage` band and reads `accept` as triage to pending) can follow it.
+- **Undo.**
+  `accept` joins `UNDOABLE_OPS` (puts `triage` back while the task is still pending or backlog); a
+  `cancel` whose `from` is `triage` is undone back into triage, the reason note staying and the
+  ended claim restored.
+  A duplicate is not undone: its `duplicate` event is in `NOT_UNDOABLE`, which says `tasqx reopen`
+  brings the status back while the notes, the dependents and the link stay on the original, and
+  names the commands that move each back.
+  The sync merge counts `accept` (and its undo) in the status group.
+- **The inbox.**
+  `task.triage_list {limit?, offset?}` answers the proposals oldest first (by short id) in one read,
+  each with the tool that filed it (its `add` event's `client`) and the task it was found on (its
+  `derived_from` link), plus `total` and `next_offset`.
+  `tasqx triage` prints its first page and says how many more there are; MCP agents use
+  `tasqx_list_tasks status:triage`.
+  The dashboard header, the HTML report's stand-up grid and the desktop's summary cards count
+  proposals, and `tasqx board` gives them a Triage column, out of which no drag and no key starts
+  one.
+  A proposal is never counted blocked (the dashboard header) nor shown in the board's Blocked
+  column, is left out of the dashboard's urgency and due lists, and is left out of `tasqx agenda`
+  unless the filter names a status.
+- **Store compatibility.**
+  No migration: an existing store holds no `triage` row and reads as before.
+  `store.export` emits `triage` and `store.import` accepts it, so export, import and sync round-trip
+  it.
+
+**Semver.**
+`Status` is a public exhaustive enum, so the variant is a breaking change and `cargo semver-checks`
+reports it against the baseline.
+That is accepted by the owner: tasqx-core 0.15.0 is unreleased and is already a breaking minor
+(CHANGELOG, D210), and a placeholder status carried in `status_raw` with a hidden filter tag was
+tried and rejected as a second, quieter representation every reader would have to know about.
+
+**Why.**
+Agents add tasks for what they discover mid-work, and those went straight into `@working` to compete
+with planned work.
+A status rather than a flag on `pending` because a proposal must fail every working-set question by
+construction — `@working`, `next`, start, done, overdue — and a flag would have to be remembered at
+each.
+One method for the three ways out keeps the MCP roster to one tool; the three CLI verbs are the
+human spelling of its `action`.
+
+**Rejected: snooze** (Linear's fourth action).
+`wait:` on an accepted task already parks it.
+**Rejected: an event `actor` for the proposing tool.**
+`actor` is the board's envelope field (D228); `client` is what MCP already stamps on lifecycle
+events.
+
+**Where:** `crates/tasqx-core/src/types.rs` (`Status::Triage`), `engine/task.rs` (`task_add`,
+`task_triage`, `task_triage_list`, `task_reopen`, `cancelled_from_triage`, `resume_rows`),
+`engine/reports.rs` (overdue), `engine/graph.rs` (`insert_link`, `link_tasks`, `LINK_RELATIONS`),
+`engine/undo.rs` (`revert_accept`, `put_back_status`), `engine/field_merge.rs`, `mcp.rs`
+(`tasqx_triage_task`, `with_add_status`); `crates/tasqx-cli/src/verbs.rs` (`run_triage`,
+`run_triage_inbox`), `render/table.rs` (`triage_inbox`), `config.rs` (`mcp.add_status`),
+`board_page.rs`, the dashboard, `html.rs`; `apps/tasqx-desktop/src/screens/DashboardScreen.tsx`;
+`crates/tasqx-core/tests/triage.rs`.
+
 ### D239 — A PR event comes in through `git.event` (`tasqx git event`), never by tasqx asking GitHub: a task's branch, PR and merge commit are recorded on it, opened starts it, merged completes it only past every check, closed only annotates, and every event re-evaluates the outcome against what the branch has already done (task #2329; applies §1, extends D138, D165, D205, D185, D236)
 
 **Decision.**
@@ -14585,106 +14691,6 @@ one-event-per-commit rule every other mutation keeps.
 `crates/tasqx-core/src/engine.rs` (`write_note`), `crates/tasqx-core/src/engine/undo.rs`,
 `crates/tasqx-core/src/storage.rs` (`task_git_refs`), `crates/tasqx-cli/src/verbs.rs` (`run_git`),
 `.claude/skills/land-tasqx-pr/SKILL.md` (step 6).
-
-### D238 — `triage` is a sixth `Status` for proposed tasks, kept out of `@working` until `task.triage` accepts, declines or marks it a duplicate; it adds a `Status` variant, so tasqx-core 0.15.0 is a breaking minor (task #2330; extends D29, D211, D160, D54, D215)
-
-**Decision.**
-A task can be filed as a proposal: `task.add {status: "triage"}`, `tasqx add --triage`, and, over
-MCP, every add that names no status when `mcp.add_status = triage` (a `config.toml` setting, default
-`pending`; the MCP server reads it once at start, `McpServer::with_add_status`).
-`status` on `task.add` takes `pending` or `triage` and nothing else.
-`discovered_from: <ref>` on `task.add` (`--discovered-from`) writes a `derived_from` link from the
-new task to that one, and the MCP server stamps `client` (the handshake's tool) on the `add` event,
-as it does on `start`/`done`.
-
-- **The status.**
-  `Status::Triage`, stored as `triage`, first in `Status::ALL`.
-  It is open (`is_open`: it still blocks its dependents, counts in reports and the burndown, and is
-  in every SQL open set) but not actionable: `@working`, `task.next` (and its `resume` rows), the
-  default `list` and the urgency ranking leave it out, it is never overdue
-  (`Status::can_be_overdue`, the one answer `report.summary`, an archive's `open_overdue` and the
-  reminder schedule read; the dashboard, the HTML report and the desktop count none) and never
-  reminded of, it is never `@blocked` (the filter's predicate, which the board's Blocked column, the
-  HTML report and the desktop card read; the dashboard header, which counts the row flag, skips it
-  too), `task.start` and `task.done` refuse it (`conflict`, naming `tasqx accept`), and
-  `effective_status` never moves it, whatever its `wait`/`scheduled`.
-  `status:triage` filters it, through the filter's ordinary `Status::parse`; so do
-  `graph.query {status}` and `store.import`.
-  `task.cancel` and the `modify` path to `cancelled` take it like any open status, and every refusal
-  names it as `triage`.
-- **One method out.**
-  `task.triage {ref, action, reason?, of?, expected_rev?}`, MCP `tasqx_triage_task`, CLI
-  `tasqx accept|decline|duplicate`.
-  `accept` stores `pending` (so a future date still reads `backlog`) and records an `accept` event;
-  `decline` records the `reason` as an `annotation.add`, then the `cancel` event (`from: "triage"`);
-  `duplicate` records the `cancel` (`duplicate_of`), moves every live note to `of` as one
-  `annotation.move` each (D211), re-points every task that depended on the proposal at `of` (a
-  `dependency.remove` and `dependency.add` on each dependent; an edge that would close a cycle or
-  point `of` at itself is only dropped), and links the two with the new `duplicates` relation, then
-  writes a `duplicate` event last, always, even when the link was already there.
-  A task not in triage is a `conflict`; `reason` goes with `decline` and `of` with `duplicate` only.
-  Decline and duplicate close the task, so they take `actor`/`force_claim` and pass D236's claim
-  guard as `task.cancel` does, and the `cancel` payload records the claim it ended.
-- **Back again.**
-  `task.reopen` of a cancelled task whose newest cancellation left `triage` (a decline, a duplicate,
-  a cancel, or a `modify` to `cancelled`) puts it back in triage, not in `pending`, and says so in
-  its `status`; the `reopen` event records the status it went `to`, so a replay (the desktop's
-  cumulative flow, which has a `triage` band and reads `accept` as triage to pending) can follow it.
-- **Undo.**
-  `accept` joins `UNDOABLE_OPS` (puts `triage` back while the task is still pending or backlog); a
-  `cancel` whose `from` is `triage` is undone back into triage, the reason note staying and the
-  ended claim restored.
-  A duplicate is not undone: its `duplicate` event is in `NOT_UNDOABLE`, which says `tasqx reopen`
-  brings the status back while the notes, the dependents and the link stay on the original, and
-  names the commands that move each back.
-  The sync merge counts `accept` (and its undo) in the status group.
-- **The inbox.**
-  `task.triage_list {limit?, offset?}` answers the proposals oldest first (by short id) in one read,
-  each with the tool that filed it (its `add` event's `client`) and the task it was found on (its
-  `derived_from` link), plus `total` and `next_offset`.
-  `tasqx triage` prints its first page and says how many more there are; MCP agents use
-  `tasqx_list_tasks status:triage`.
-  The dashboard header, the HTML report's stand-up grid and the desktop's summary cards count
-  proposals, and `tasqx board` gives them a Triage column, out of which no drag and no key starts
-  one.
-  A proposal is never counted blocked (the dashboard header) nor shown in the board's Blocked
-  column, is left out of the dashboard's urgency and due lists, and is left out of `tasqx agenda`
-  unless the filter names a status.
-- **Store compatibility.**
-  No migration: an existing store holds no `triage` row and reads as before.
-  `store.export` emits `triage` and `store.import` accepts it, so export, import and sync round-trip
-  it.
-
-**Semver.**
-`Status` is a public exhaustive enum, so the variant is a breaking change and `cargo semver-checks`
-reports it against the baseline.
-That is accepted by the owner: tasqx-core 0.15.0 is unreleased and is already a breaking minor
-(CHANGELOG, D210), and a placeholder status carried in `status_raw` with a hidden filter tag was
-tried and rejected as a second, quieter representation every reader would have to know about.
-
-**Why.**
-Agents add tasks for what they discover mid-work, and those went straight into `@working` to compete
-with planned work.
-A status rather than a flag on `pending` because a proposal must fail every working-set question by
-construction — `@working`, `next`, start, done, overdue — and a flag would have to be remembered at
-each.
-One method for the three ways out keeps the MCP roster to one tool; the three CLI verbs are the
-human spelling of its `action`.
-
-**Rejected: snooze** (Linear's fourth action).
-`wait:` on an accepted task already parks it.
-**Rejected: an event `actor` for the proposing tool.**
-`actor` is the board's envelope field (D228); `client` is what MCP already stamps on lifecycle
-events.
-
-**Where:** `crates/tasqx-core/src/types.rs` (`Status::Triage`), `engine/task.rs` (`task_add`,
-`task_triage`, `task_triage_list`, `task_reopen`, `cancelled_from_triage`, `resume_rows`),
-`engine/reports.rs` (overdue), `engine/graph.rs` (`insert_link`, `link_tasks`, `LINK_RELATIONS`),
-`engine/undo.rs` (`revert_accept`, `put_back_status`), `engine/field_merge.rs`, `mcp.rs`
-(`tasqx_triage_task`, `with_add_status`); `crates/tasqx-cli/src/verbs.rs` (`run_triage`,
-`run_triage_inbox`), `render/table.rs` (`triage_inbox`), `config.rs` (`mcp.add_status`),
-`board_page.rs`, the dashboard, `html.rs`; `apps/tasqx-desktop/src/screens/DashboardScreen.tsx`;
-`crates/tasqx-core/tests/triage.rs`.
 
 ### D240 — `memory.search` takes a `source_prefix`: only docs whose stored `source` starts with it, literally, on every side before the page and the count (task #2358; extends D41, D136, D193, D196)
 
@@ -15784,6 +15790,7 @@ Measured with `cargo check --workspace --all-targets --locked` on toolchains 1.9
 `atomic_try_update`) and 1.95.0 (passes), and `cargo deny --all-features check`.
 
 **Semver.** `tasqx-core` minor: one added public method, no signature removed.
+
 ### D259 — The release builds a fifth target, `aarch64-unknown-linux-gnu`, on GitHub's own arm64 runner and `install.sh` serves it; D61's "no reporter yet" no longer holds (task #3; supersedes the `aarch64-unknown-linux-gnu` bullet of D61)
 
 **Decision.**
@@ -17670,3 +17677,48 @@ negotiated 2025-03-26, where receiving batches is a MUST.
 **Rejected: answer batches as arrays under every revision.** That is what JSON-RPC 2.0 alone would
 ask, but the newer revisions' stdio framing has no batch, and a client on them that sends one has a
 bug the server should name, not paper over.
+
+### D315 — DESIGN.md and CHANGELOG.md merge with git's `union` driver, and two guards catch what `union` hides: a committed conflict marker, and a §12 D-number that is duplicated or filed out of order (task #136)
+**Decision.**
+- **`union` for the two append files.** `.gitattributes` gives `DESIGN.md` and `CHANGELOG.md`
+  `merge=union`. Two branches that each append a §12 entry, or a bullet to the end of the same
+  `Unreleased` subsection, then merge or rebase without a conflict: git keeps both sides' lines, the
+  upstream side first. `CHANGELOG.md` gets it too because its bullets collide the same way, at the
+  end of a subsection. `crates/tasqx-cli/tests/design_log.rs` builds a scratch repo with this
+  checkout's `.gitattributes` and two such branches, then merges one into the other and rebases one
+  onto the other.
+- **No conflict marker in a tracked doc.** The same file scans every Markdown file at the root and
+  under `docs/`. It fails on a line that opens with `<<<<<<<`, `|||||||` or `>>>>>>>`, and on a line
+  that is `=======` and nothing else, so a setext underline of any other length passes.
+- **§12 D-numbers.** Every `### D<n>` heading in §12 has a number no other heading has. Entries
+  through D280 are in ascending order, and no entry numbered D280 or lower comes after D280's entry.
+  The entries after it stay in the order they landed. Three early entries were out of order (D80,
+  D111 and D112, D238); this change moved them into place, text unchanged.
+
+**Why.** Nearly every branch appends to the end of §12, so nearly every PR behind `main` met a
+conflict that was not one, and twice a hand resolution committed its markers.
+
+**What `union` costs.** It never reports a conflict. When two branches change the same line, it
+keeps both versions, with no marker. On a §12 heading that is a duplicated D-number, which the guard
+catches. A clash in other prose comes out as both versions, and only review catches it. The trade
+holds because the files are mostly appended to and rarely edited in the same line by two branches.
+
+**Where `union` applies.** Only in a local git: a local merge, a local rebase, or a worker bringing
+a branch behind `main` up to date. GitHub's own merges ignore the repository's merge drivers. Its
+mergeability check, merge button and auto-merge `--rebase` still report such a PR as conflicting.
+GitHub documents no support for `.gitattributes` merge drivers. Its support wrote in 2017 that
+user-defined `.gitattributes` is not considered, and the community request for `merge=union`
+(github.com/orgs/community/discussions/9288) was still open with no change on 2026-12-20. Not tested
+on a live repo: the owner ruled against creating a scratch repository for it. So a conflicting PR
+still needs one local rebase, but that rebase now completes on its own.
+
+**Why the order check stops at D280.** D-numbers are reserved when a task is handed out and land
+in merge order, and `main` does not require a branch to be up to date before it merges. A strict
+order would let two green PRs, D311 and D315, land as D315 and then D311, and turn `main` red with
+no PR check failing. Everything through D280 was already settled, so it is held in order. The tail
+is held only to uniqueness.
+
+**Rejected: strict ascending order over all of §12, re-sorted now.** That is the failure above,
+on the next pair of reservations that lands out of order.
+**Rejected: a custom merge driver that sorts §12.** It would need every clone to configure it, and
+GitHub ignores it as it ignores `union`.
