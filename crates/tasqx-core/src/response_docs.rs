@@ -1347,8 +1347,8 @@ pub const R_MEMORY_ADD: &[FieldDoc] = &[
 pub const R_MEMORY_SEARCH: &[FieldDoc] = &[
     f("count", "integer", "How many hits came back."),
     f("total", "integer", "How many entries matched before `limit` truncated: every all-words match and every semantic one at or above the floor, counted once. An entry only the any-word list found is not counted unless those two found nothing (#132, D196)."),
-    f("has_more", "boolean", "Whether a counted match (see `total`) was left behind."),
-    n("next_offset", "integer", "The `offset` that reads the next window of hits; null once nothing is left (D292)."),
+    f("has_more", "boolean", "Whether a counted match (see `total`) is left in the ranked pool a cursor reaches; a hybrid search ranks at most 1,000 entries per list (D292)."),
+    n("next_offset", "integer", "The `offset` that reads the next window of hits; null once the ranked pool is walked, and for `limit: 0` (D292)."),
     f("hits", "array", "The hits, best first: the all-words, any-word and semantic lists fused by weighted reciprocal rank, docs and annotations together (D196)."),
     n("matched", "string", "The FTS5 expression actually run — how `count: 0` is told apart from a store holding nothing on the subject. Null under `mode: semantic`, which runs none."),
     f("relaxed", "boolean", "Whether no entry held every word of a plain query and the any-word list ran (D193). In hybrid mode that list always runs for two content words or more and its hits say `partial`; under `mode: lexical` it runs only when no entry has every word, and then `matched` is that OR. Always false for `raw` and `mode: semantic`."),

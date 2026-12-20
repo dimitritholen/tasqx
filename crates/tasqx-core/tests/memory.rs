@@ -4713,6 +4713,30 @@ fn memory_list_with_limit_zero_ends_the_walk() {
     assert!(out["next_offset"].is_null(), "{out}");
 }
 
+/// D292: a count-only search page ends the walk too; `next_offset: 0` would
+/// hand a client walking it the same empty page forever.
+#[test]
+fn memory_search_with_limit_zero_ends_the_walk() {
+    let e = engine();
+    call(
+        &e,
+        "memory.add",
+        json!({ "title": "A", "body": "zebra crossing" }),
+    )
+    .unwrap();
+    for mode in ["lexical", "hybrid"] {
+        let out = call(
+            &e,
+            "memory.search",
+            json!({ "query": "zebra", "limit": 0, "mode": mode }),
+        )
+        .unwrap();
+        assert_eq!(out["count"], 0, "{mode}: {out}");
+        assert_eq!(out["total"], 1, "{mode}: {out}");
+        assert!(out["next_offset"].is_null(), "{mode}: {out}");
+    }
+}
+
 /// The unknown-column refusal names the columns of the scope searched, not the
 /// generic all-scope sentence.
 #[test]

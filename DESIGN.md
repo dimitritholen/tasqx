@@ -17156,6 +17156,10 @@ schema caps its `limit` at 100.
 The response budget (24,576 B) now holds for `tasqx_list_tasks` and `tasqx_search_memory` even when
 the caller names a `limit`.
 The limit is a ceiling: an over-budget page is cut and `next_offset` names the first row not sent.
+A count-only page (`limit: 0`) answers `next_offset` null, so a client walking it stops.
+A hybrid `memory.search` pages the pool its fusion ranked, at most 1,000 entries per list (200
+for the any-word list); `total` still counts every match, and `has_more` and `next_offset` say
+what the cursor can still reach, so a walk ends where the pool does.
 **Why.**
 Strict clients (OpenAI-compatible tool runners, some Gemini hosts) refuse a type array or a bare
 `object` and drop the whole server, not the one tool.

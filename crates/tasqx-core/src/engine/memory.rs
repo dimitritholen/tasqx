@@ -461,28 +461,26 @@ impl<'a> SearchWindow<'a> {
     }
 }
 
-/// D292: the page of `fused` that starts at `offset`, how many counted
-/// matches the skipped entries held, and the `next_offset` that names the
-/// entry after the page while any is left (null once none is).
+/// D292: the page of `fused` from `offset`, whether a counted match is left
+/// in the pool after it, and the `next_offset` that names the entry after
+/// the page while any is left (null once none is, and for a count-only
+/// `limit: 0` page). Both answer for the pool the fusion ranked: a hybrid
+/// search ranks each list to its depth ([`ALL_WORDS_DEPTH`],
+/// [`ANY_WORD_DEPTH`]), so a cursor reaches that far while `total` counts
+/// every match.
 fn page_of(
     fused: Vec<Fused>,
-    window: &SearchWindow<'_>,
+    offset: usize,
+    limit: usize,
     counted: &HashSet<&HitKey>,
-) -> (Vec<Fused>, usize, Option<usize>) {
+) -> (Vec<Fused>, bool, Option<usize>) {
     let len = fused.len();
-    let counted_skipped = fused
-        .iter()
-        .take(window.offset)
-        .filter(|h| counted.contains(&h.key))
-        .count();
-    let page: Vec<Fused> = fused
-        .into_iter()
-        .skip(window.offset)
-        .take(window.limit)
-        .collect();
-    let reached = window.offset.saturating_add(page.len());
-    let next = (page.len() == window.limit && reached < len).then_some(reached);
-    (page, counted_skipped, next)
+    let reached = offset.saturating_add(limit).min(len);
+    let has_more = fused.iter().skip(reached).any(|h| counted.contains(&h.key));
+    let page: Vec<Fused> = fused.into_iter().skip(offset).take(limit).collect();
+    let reached = offset.saturating_add(page.len());
+    let next = (limit > 0 && page.len() == limit && reached < len).then_some(reached);
+    (page, has_more, next)
 }
 
 /// How one search runs its sides.
@@ -1733,8 +1731,8 @@ impl Engine {
                 _ => Via::Semantic,
             }
         };
-        let (page, counted_skipped, next_offset) =
-            page_of(fuse(&lists, &via_of), &window, &counted);
+        let (page, has_more, next_offset) =
+            page_of(fuse(&lists, &via_of), window.offset, window.limit, &counted);
 
         // Whole rows for the page alone, each snippet cut by the expression
         // that found it: all the words when it holds them, any word when not.
@@ -1772,7 +1770,6 @@ impl Engine {
 
         let mut hits = Vec::with_capacity(page.len());
         let mut files = Vec::new();
-        let mut counted_shown = 0;
         for fused in &page {
             let row = match rows.remove(&fused.key) {
                 Some(row) => Some(row),
@@ -1790,9 +1787,6 @@ impl Engine {
                         .copied()
                 });
             let is_partial = partial(&fused.key);
-            if counted.contains(&fused.key) {
-                counted_shown += 1;
-            }
             row["via"] = json!(fused.via.as_str());
             row["partial"] = json!(is_partial);
             row["similarity"] = json!(similarity);
@@ -1820,7 +1814,7 @@ impl Engine {
             "total": total,
             // Whether a COUNTED match was left behind (#132): partial hits
             // past `total` fill a page without making it longer.
-            "has_more": counted_skipped + counted_shown < total,
+            "has_more": has_more,
             "next_offset": next_offset,
             "hits": hits,
             "matched": matched,
@@ -3117,8 +3111,8 @@ pub(super) fn delete_doc(tx: &rusqlite::Transaction, id: &str) -> Result<bool, A
 #[cfg(test)]
 mod tests {
     use super::{
-        chunk_snippet, content_words, fuse, is_content, vectors, HitKey, Ranked, Via, FUSION_K,
-        WEIGHT_ALL_WORDS, WEIGHT_ANY_WORD, WEIGHT_SEMANTIC,
+        chunk_snippet, content_words, fuse, is_content, page_of, vectors, Fused, HitKey, Ranked,
+        Via, FUSION_K, WEIGHT_ALL_WORDS, WEIGHT_ANY_WORD, WEIGHT_SEMANTIC,
     };
     use rusqlite::params;
     use serde_json::{json, Value};
@@ -3128,6 +3122,45 @@ mod tests {
         /// where a test puts the concurrent write #93's snapshot must not see.
         static AFTER_LEXICAL_RANK: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
             const { std::cell::RefCell::new(None) };
+    }
+
+    fn pool(n: usize) -> Vec<Fused> {
+        (0..n)
+            .map(|i| Fused {
+                key: HitKey::parse("doc", format!("d{i}")),
+                via: Via::Lexical,
+                score: 1.0,
+            })
+            .collect()
+    }
+
+    /// D292: the hybrid fusion ranks a bounded pool, while `total` counts
+    /// every match. `has_more` speaks for the pool a cursor can reach: past
+    /// its end it is false, as `next_offset` is null, however many matches
+    /// lie beyond the depth.
+    #[test]
+    fn has_more_and_next_offset_agree_at_the_end_of_a_capped_pool() {
+        let fused = pool(3);
+        // Five counted matches, of which the pool holds three.
+        let keys: Vec<HitKey> = (0..5)
+            .map(|i| HitKey::parse("doc", format!("d{i}")))
+            .collect();
+        let counted = keys.iter().collect();
+        let (page, has_more, next) = page_of(fused, 2, 5, &counted);
+        assert_eq!(page.len(), 1);
+        assert!(!has_more);
+        assert_eq!(next, None);
+
+        let (page, has_more, next) = page_of(pool(3), 0, 2, &counted);
+        assert_eq!(page.len(), 2);
+        assert!(has_more);
+        assert_eq!(next, Some(2));
+
+        // A count-only page names no next offset.
+        let (page, has_more, next) = page_of(pool(3), 0, 0, &counted);
+        assert!(page.is_empty());
+        assert!(has_more);
+        assert_eq!(next, None);
     }
 
     /// `search_fused`'s call into [`AFTER_LEXICAL_RANK`].
