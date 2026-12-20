@@ -74,6 +74,15 @@ impl Engine {
         let _ = insert_event(tx, Entity::Task, id, "test_stmt.op", p);
     }
 
+    // REAL: it delegates the lock, and reads in the call's arguments first.
+    pub fn delegating(&self, p: &Value) {
+        self.delegating_within({ self.resolve_ref(p); p }, None)
+    }
+
+    fn delegating_within(&self, p: &Value, outer: Option<&Transaction>) {
+        let tx = self.begin_mutation();
+    }
+
     // DECOY: the only key read is in a nested test-only fn.
     fn outer_reader(&self) {
         #[cfg(test)]
