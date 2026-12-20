@@ -1806,8 +1806,14 @@ fn every_handler_that_opens_a_mutation_also_appends_an_event() {
                  engine sources hold no such function"
                 )
             });
+        // A door appends the event itself, or hands it to another door that
+        // does: `claim_within` writes through `write_claim`, itself checked.
+        let delegates = EVENT_VIA_HELPER
+            .iter()
+            .filter(|h| **h != helper)
+            .any(|h| body.contains(h));
         assert!(
-            body.contains("insert_event("),
+            body.contains("insert_event(") || delegates,
             "`{helper}` is named as a handler's event door and appends no event itself"
         );
     }
@@ -1842,10 +1848,12 @@ const EVENTLESS_BY_DESIGN: [&str; 1] = ["otlp_ingest"];
 /// D236: `task_claim` and `task_start` both write a lease through
 /// `write_claim`, which appends the `claim`/`renew`/`takeover` event.
 /// D241: `memory_add` lands its doc through `insert_new_doc`, the write
-/// `note.promote` shares.
-const EVENT_VIA_HELPER: [&str; 5] = [
+/// `note.promote` shares. D291: `task_claim` and `task_start`'s `claim`
+/// share `claim_within`, which writes the lease through `write_claim`.
+const EVENT_VIA_HELPER: [&str; 6] = [
     "upsert_doc(",
     "write_claim(",
+    "claim_within(",
     "write_note(",
     "insert_link(",
     "insert_new_doc(",

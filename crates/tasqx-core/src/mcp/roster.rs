@@ -42,6 +42,10 @@ pub(super) enum Arg {
     /// strict client cannot send `null` to a property typed `string`. The
     /// new tool's reading only; the earlier tool refuses `""` as it did.
     EmptyClears(&'static str),
+    /// D292: the array `.0` names fields of the object `.1` to clear, each
+    /// forwarded as `null`: the strict-client spelling of `set: {due: null}`.
+    /// Only the names in [`CLEARABLE`]; one also set is refused.
+    Clear(&'static str, &'static str),
     /// Earlier args the new tool does not list, still forwarded when sent:
     /// `client` is filled from the handshake.
     Unlisted(&'static [&'static str]),
@@ -174,6 +178,22 @@ const fn action(default: Option<&'static str>) -> Select {
 /// What [`Facade::resolve`] hands back: the route and the earlier tool's
 /// arguments.
 pub(super) type Resolved = (&'static Route, Map<String, Value>);
+
+/// The `set` fields `clear` can name: every modifiable field that has an
+/// unset state. A title is never cleared (D13), and a status is moved, not
+/// cleared.
+pub(super) const CLEARABLE: &[&str] = &[
+    "priority",
+    "project",
+    "due",
+    "scheduled",
+    "wait",
+    "estimate",
+    "recurrence",
+    "remind",
+    "budget_tokens",
+    "tracked",
+];
 
 /// The shortest string [`Arg::StableId`] takes: the annotation prefix floor.
 const MIN_STABLE_ID: usize = 8;
@@ -398,7 +418,7 @@ pub(super) static FACADES: &[Facade] = &[
             Deletes are `tasqx_remove`.",
         select: action(Some("set")),
         routes: &[
-            act("set", "tasqx_modify_task", &[]),
+            act("set", "tasqx_modify_task", &[Arg::Clear("clear", "set")]),
             act("cancel", "tasqx_cancel_task", &[]),
             act("reopen", "tasqx_reopen_task", &[]),
             act(
@@ -432,8 +452,18 @@ pub(super) static FACADES: &[Facade] = &[
             ("reason", "Why it was declined."),
             ("of", "The task it duplicates."),
             ("tags", "Tags to add."),
+            (
+                "set",
+                "Field → new value, e.g. {\"priority\":\"M\",\"due\":\"2026-07-22T17:00:00+02:00\"}; \
+                 `clear` unsets one.",
+            ),
         ],
-        extra: &[],
+        extra: &[(
+            "clear",
+            "array",
+            "With `set`: fields to unset, e.g. [\"due\"]: priority, project, due, scheduled, \
+             wait, estimate, recurrence, remind, budget_tokens or tracked (to zero).",
+        )],
         claim: false,
         core: false,
     },
@@ -735,6 +765,30 @@ impl Facade {
                     None => {}
                 }
             }
+            Arg::Clear(from, into) => match args.remove(*from) {
+                Some(Value::Array(names)) => {
+                    let target = args.entry((*into).to_string()).or_insert_with(|| json!({}));
+                    let Some(fields) = target.as_object_mut() else {
+                        return Err(format!("`{into}` is an object"));
+                    };
+                    for name in names {
+                        let Some(name) = name.as_str().filter(|n| CLEARABLE.contains(n)) else {
+                            return Err(format!(
+                                "`{from}` names fields to clear: {}, not {name}",
+                                CLEARABLE.join(", ")
+                            ));
+                        };
+                        if fields.contains_key(name) {
+                            return Err(format!(
+                                "`{name}` is in both `{into}` and `{from}`; send it in one"
+                            ));
+                        }
+                        fields.insert(name.to_string(), Value::Null);
+                    }
+                }
+                None | Some(Value::Null) => {}
+                Some(other) => return Err(format!("`{from}` is an array of names, got {other}")),
+            },
             Arg::EmptyClears(key) => {
                 if args.get(*key) == Some(&json!("")) {
                     args.insert((*key).to_string(), Value::Null);
@@ -802,10 +856,11 @@ impl Facade {
             });
         }
         for (name, ty, desc) in self.extra {
-            props.insert(
-                (*name).to_string(),
-                json!({ "type": ty, "description": desc }),
-            );
+            let mut prop = json!({ "type": ty, "description": desc });
+            if *ty == "array" {
+                prop["items"] = json!({ "type": "string" });
+            }
+            props.insert((*name).to_string(), prop);
         }
         for (name, desc) in COMMON.iter().chain(self.props) {
             if let Some(p) = props.get_mut(*name) {
