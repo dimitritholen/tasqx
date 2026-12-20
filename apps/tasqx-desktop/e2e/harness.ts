@@ -1,0 +1,124 @@
+import { test, expect, type Page } from '@playwright/test';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { preview, type PreviewServer } from 'vite';
+
+import { ScratchDaemon } from '../src/test/scratchDaemon';
+import { daemonBridge } from '../vite-plugins/daemonBridge';
+
+/**
+ * One spec file's world: a real `tasqx daemon` on a scratch store and socket
+ * (src/test/scratchDaemon.ts, the same one the Vitest integration test runs),
+ * and a `vite preview` of the built app whose bridge (vite-plugins/
+ * daemonBridge.ts) reaches that daemon and no other. Nothing here can touch
+ * the developer's own store or the default socket.
+ *
+ * Selectors in the specs are roles, labels and test ids, never classes or
+ * layout, so a restyle does not break them.
+ */
+
+export const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+export class ScratchApp {
+  private constructor(
+    readonly daemon: ScratchDaemon,
+    private server: PreviewServer,
+    readonly url: string,
+  ) {}
+
+  static async start(seed?: (app: Seeder) => void): Promise<ScratchApp> {
+    const daemon = new ScratchDaemon();
+    try {
+      seed?.(new Seeder(daemon));
+      await daemon.start();
+      const server = await preview({
+        configFile: false,
+        root: APP_DIR,
+        logLevel: 'silent',
+        plugins: [daemonBridge(daemon.socketAddress)],
+        // Port 0: the OS picks, so parallel files never race for one.
+        preview: { host: '127.0.0.1', port: 0, strictPort: true, open: false },
+      });
+      const url = server.resolvedUrls?.local[0];
+      if (url === undefined) throw new Error('vite preview reported no local URL');
+      return new ScratchApp(daemon, server, url);
+    } catch (err) {
+      await daemon.dispose();
+      throw err;
+    }
+  }
+
+  /** A one-shot CLI call against this file's store, in-process. */
+  cli(...args: string[]): string {
+    return this.daemon.cli(args);
+  }
+
+  /** The same, as the JSON API result. */
+  json<T = unknown>(...args: string[]): T {
+    return JSON.parse(this.daemon.cli(['--json', ...args])) as T;
+  }
+
+  /** Open the app on `hash` and wait for the connection to be live. */
+  async open(page: Page, hash = '#/dashboard'): Promise<void> {
+    await page.goto(`${this.url}${hash}`);
+    await expect(page.getByTestId('connection-status')).toHaveText('live');
+  }
+
+  async stopDaemon(): Promise<void> {
+    await this.daemon.stop();
+  }
+
+  async restartDaemon(): Promise<void> {
+    await this.daemon.start();
+  }
+
+  async dispose(): Promise<void> {
+    await new Promise<void>((done) => this.server.httpServer.close(() => done()));
+    await this.daemon.dispose();
+  }
+}
+
+/** Seeding runs before the daemon starts, straight into the scratch store. */
+export class Seeder {
+  constructor(private readonly daemon: ScratchDaemon) {}
+
+  cli(...args: string[]): string {
+    return this.daemon.cli(args);
+  }
+}
+
+/**
+ * Registers this file's scratch app: started before its first test, torn down
+ * after its last. Tests in one file share it, so each makes its own data.
+ */
+export function scratchApp(seed?: (app: Seeder) => void): { readonly app: ScratchApp } {
+  let current: ScratchApp | null = null;
+  test.beforeAll(async () => {
+    current = await ScratchApp.start(seed);
+  });
+  test.afterAll(async () => {
+    await current?.dispose();
+    current = null;
+  });
+  // Hermetic: the page may reach this file's preview server and nothing else
+  // (the update check, were it switched on, would otherwise ask GitHub).
+  test.beforeEach(async ({ context }) => {
+    await context.route(
+      (url) => url.hostname !== '127.0.0.1',
+      (route) => route.abort('blockedbyclient'),
+    );
+  });
+  return {
+    get app(): ScratchApp {
+      if (current === null) throw new Error('the scratch app is not running');
+      return current;
+    },
+  };
+}
+
+/** The shell's inspector column. */
+export function inspector(page: Page) {
+  return page.getByRole('complementary', { name: 'Inspector' });
+}
+
+export { expect, test };

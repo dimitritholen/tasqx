@@ -120,7 +120,11 @@ function ConnectedApp() {
         onRefresh={refresh}
         sidebarFooter={
           <>
-            <ConnectionPill status={state.status} title={state.socket ?? UNKNOWN_SOCKET} />
+            <ConnectionPill
+              status={state.status}
+              title={state.socket ?? UNKNOWN_SOCKET}
+              testId="connection-status"
+            />
             {/* Data on screen the daemon may already have moved on from. */}
             {state.stale && (
               <Pill status="pending" title="Not live: what you see may be out of date">

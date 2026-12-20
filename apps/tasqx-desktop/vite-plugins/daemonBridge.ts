@@ -118,8 +118,11 @@ function attachEvents(middlewares: Connect.Server, sockPath: string, sessions: M
   });
 }
 
-export function daemonBridge(): Plugin {
-  const sockPath = env['TASQX_SOCK'] ?? '';
+/**
+ * @param sockPath - the daemon to bridge; TASQX_SOCK by default. The e2e suite
+ * (e2e/harness.ts) passes its own scratch daemon, one preview server per file.
+ */
+export function daemonBridge(sockPath: string = env['TASQX_SOCK'] ?? ''): Plugin {
   if (sockPath === '') {
     console.log('daemon bridge off: TASQX_SOCK unset');
     return { name: 'tasqx-daemon-bridge' };

@@ -70,3 +70,5 @@ node_modules/
 apps/tasqx-desktop/dist/
 apps/tasqx-desktop/src-tauri/target/
 apps/tasqx-desktop/src-tauri/gen/
+# The e2e suite's traces and screenshots of failed tests (e2e/playwright.config.ts).
+apps/tasqx-desktop/test-results/
