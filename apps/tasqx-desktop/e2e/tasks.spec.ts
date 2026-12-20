@@ -234,3 +234,31 @@ test('a window opened on a filtered, sorted page reads that page first (D307)', 
   await expect(row(page, 'Bulk 54')).toBeVisible();
   await expect(grid(page).getByRole('row').filter({ hasText: 'Bulk 00' })).toHaveCount(0);
 });
+
+test('a filter that matches nothing closes the open pane, and a later click does not bring it back (D307)', async ({ page }) => {
+  // Codex review round 1, finding 4: the pane stayed open beside "No match".
+  await world.app.open(page, '#/tasks?sel=1');
+  await expect(row(page, 'Alpha task')).toBeVisible();
+  await page.keyboard.press('i');
+  await expect(inspector(page)).toBeVisible();
+
+  const filter = page.getByLabel('Filter');
+  await filter.fill('+nosuchtag');
+  await filter.press('Enter');
+  await expect(page.getByText('No task matches this filter')).toBeVisible();
+  await expect(inspector(page)).toBeHidden();
+  await expect(page).not.toHaveURL(/sel=/);
+
+  await filter.fill('@working');
+  await filter.press('Enter');
+  await row(page, 'Beta task').click();
+  await expect(row(page, 'Beta task')).toHaveAttribute('aria-selected', 'true');
+  await expect(inspector(page)).toBeHidden();
+});
+
+test('a link to a task outside the page still opens it in the pane (D307)', async ({ page }) => {
+  await world.app.open(page, '#/tasks?filter=project:beta&sel=1');
+  await expect(row(page, 'Beta task')).toBeVisible();
+  await page.keyboard.press('i');
+  await expect(inspector(page).getByRole('heading', { level: 2, name: 'Alpha task' })).toBeVisible();
+});
