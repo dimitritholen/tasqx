@@ -4,10 +4,49 @@ What changed in each tasqx release, newest first. Every release also lists its
 commits on the [releases page](https://github.com/dimitritholen/tasqx/releases),
 where the binaries, checksums and installers are.
 
-## Unreleased
+## 0.17.0
+
+Sixteen MCP tools grouped by effect in place of forty-three one-verb tools,
+with the old names kept as aliases for this release. The default theme is now
+slate. The store's schema moves from 1 to 2, and the migration runs once, in
+one transaction.
+
+### Upgrading
+
+- **Your store migrates once, the first time 0.17.0 opens it.** Schema 2 adds
+  the `annotations(task_id, id)` index and records the schema version in the
+  file (D269, D308). The whole migration and the version stamp commit in one
+  transaction: if it fails, nothing changes, and the next open runs it again.
+  After that an open checks the stamp and skips the migration, so a read no
+  longer waits behind another process's write. Going back to 0.16.0 still
+  opens the store: 0.16.0 ignores the stamp and only adds back its older index,
+  which 0.17.0 then leaves in place.
+- **The old MCP tool names stay as aliases for this one release.** They are
+  removed in the next release. Move a prompt, hook or script to the new names
+  using the tables under Changed. Under `tasqx mcp serve --legacy-tools` each
+  old name is listed, and its description names its replacement.
+- **The default theme is now `slate`.** To keep the old colours, set
+  `tasqx config set theme.name nord` (more under Changed).
+- **`retro` is installed for Claude Code only.** Delete a Codex or Gemini copy
+  that an earlier setup installed (more under Changed).
 
 ### Added
 
+- **`tasqx history <ref>`** (D262, #52) reads one task's events, newest first:
+  when, what changed and who did it. `--limit N` sets the page, and `--json`
+  prints the `event.list` result unchanged. It reads `event.list`, so it adds
+  no API method or MCP tool.
+- **`?` opens a full-frame help** on the dashboard, pick, the memory and notes
+  browsers, `config edit` and `setup` (D302). It is drawn from the same key
+  tables as the key strip, so the help and the strip list the same keys. Any
+  key closes a help that fits the window. When it does not fit, `j`/`k` scroll
+  it and `q` closes it.
+- **`memory.get` reads a long doc in slices** (D305). It takes optional
+  `max_body_bytes` and `body_offset`, and marks a cut with `body_truncated`,
+  `body_bytes` and `next_body_offset`. With neither key it answers the doc
+  whole, as before. Over MCP, `tasqx_browse` `get_memory` cuts the body to the
+  response budget by default and names the offset that reads on, where an
+  imported `DESIGN.md` used to arrive as a single 1.3 MB answer.
 - **The handshake as an MCP prompt** (D306, #21). Some MCP hosts never show the
   agent the `instructions` that `initialize` sends, so the agent missed both the
   workflow and your standing rulings. `tasqx mcp serve` now also offers one prompt,
@@ -16,6 +55,19 @@ where the binaries, checksums and installers are.
   repeats the line the session opened with, while the CLI only dry-runs the
   refresh. In Claude Code it is
   `/mcp__tasqx__session`. The prompt adds nothing to `tools/list`.
+- **`slate-light`**, a light built-in for a light terminal (D301, task #34).
+  Every text role reads at 4.5:1 or better on its own ground and on plain
+  white, and a test holds every built-in that paints its ground to that.
+  `config edit` previews it like any other theme.
+- **A theme role can set `bg`** (D301), by hex or by palette anchor. The five
+  `surface.*` roles (`surface.canvas`, `surface.selected`, `surface.context`,
+  `surface.keys`, `surface.key`) are what a full-screen view paints with, and
+  a theme file can override them like any other role. `theme show` names a
+  role's background in its COLOUR column and as `bg` in its JSON.
+- **A painted theme keeps its contrast on 256 and 16 colours** (D301): where
+  the nearest colour would read under 4.5:1 on its ground, the words take the
+  nearest that does not, and the full-screen views send the 16 basic colours
+  as basic SGR codes, which every terminal reads.
 
 ### Changed
 
@@ -31,8 +83,10 @@ where the binaries, checksums and installers are.
   from 46,202 to 24,353 bytes. `tasqx_start_task` claims and starts in one call,
   and `tasqx_add_task` and `tasqx_complete_task` take an `annotation`, written in
   the same transaction. `tasqx mcp serve --tools core` lists ten tools.
-- **The old tool names still answer**, with the exceptions listed below. They are listed only under
-  `tasqx mcp serve --legacy-tools`. Each description names its replacement:
+- **The old tool names still answer, for this one release**, with the
+  exceptions listed below. The next release removes them. They are listed only
+  under `tasqx mcp serve --legacy-tools`. Each description names its
+  replacement:
 
   | Old tool | Now |
   |---|---|
@@ -99,22 +153,119 @@ where the binaries, checksums and installers are.
   (`tasqx config set theme.name nord`). A config or environment that already
   names a theme is untouched, and so is a theme file: one without `extends`
   still extends `nord`.
+- **Schema 2, stamped in the file** (D269, D308). See Upgrading. A store at
+  the current version opens without taking the write lock.
+- **A busy store is a retryable `conflict`** (D269). When another process
+  holds the write lock, a command that must write exits 5 with
+  `data.retryable` and names the remedy, where it used to exit 1 as
+  `internal`. `tasqx daemon` and `tasqx mcp serve` exit 5 too when they start
+  on a busy store that still needs its migration.
+- **A daemon that stops answering no longer hangs the CLI** (D296). Each
+  request routed through the daemon has a reply deadline: 30 s, and 10 minutes
+  for `store.import`, `store.export`, `memory.import` and `memory.refresh`.
+  Past it the command fails, says that a write may still land, and names
+  `--no-daemon`.
+- **`tasqx mcp serve` follows the MCP JSON-RPC rules** (D309). It negotiates
+  protocol revision 2025-11-25, and that is now the default. A batch is
+  answered with an array only under 2025-03-26 and 2024-11-05, the revisions
+  that allow batching. Under later revisions, and before the handshake, a batch
+  is one -32600 error and none of it runs. Each member of a batch is served on
+  its own, so a panic in one does not cost the others. A line that is not
+  UTF-8 gets -32700 and the session goes on. A line over 1 MiB gets -32600. An
+  unknown tool, or `arguments` that are not an object (`null` included), get
+  -32602. A message without `"jsonrpc": "2.0"`, with a fractional id or with
+  non-object `params` gets -32600. A second `initialize` gets -32600 and the
+  session keeps its first handshake.
+- **`tasqx_update_memory` refuses a body that is a strict prefix of the stored
+  one** (D305), as `tasqx_update_note` already did, so writing back a cut read
+  cannot drop the rest of the doc.
+- **The `config edit` footer and `setup` draw their key strip from key tables**
+  (D302). The footer used to say up/down where `j`/`k` move, and never named
+  `q`. At 60 columns pick's strip now keeps `j/k move`.
+- **The README** tells a user what tasqx does for their agent, in place of
+  seven screen captures, and shows the new closed-loop mark (D290). The desktop
+  app's icons are drawn from the same mark, where they used to be the
+  scaffold's cyan checkmark.
+- **tasqx-core: `Engine::otlp_ingest`, `log::line` and `log::format_line` are
+  no longer public** (D283). No code outside core could call them usefully:
+  `otlp_ingest` took a type no client could import.
 
-### Added
+### Fixed
 
-- **`slate-light`**, a light built-in for a light terminal (D301, task #34).
-  Every text role reads at 4.5:1 or better on its own ground and on plain
-  white, and a test holds every built-in that paints its ground to that.
-  `config edit` previews it like any other theme.
-- **A theme role can set `bg`** (D301), by hex or by palette anchor. The five
-  `surface.*` roles (`surface.canvas`, `surface.selected`, `surface.context`,
-  `surface.keys`, `surface.key`) are what a full-screen view paints with, and
-  a theme file can override them like any other role. `theme show` names a
-  role's background in its COLOUR column and as `bg` in its JSON.
-- **A painted theme keeps its contrast on 256 and 16 colours** (D301): where
-  the nearest colour would read under 4.5:1 on its ground, the words take the
-  nearest that does not, and the full-screen views send the 16 basic colours
-  as basic SGR codes, which every terminal reads.
+- **A migration interrupted part-way left a half-migrated store** (D308).
+  Each step committed on its own and the stamp came last, so a fault late in
+  the migration kept the earlier steps. Concurrent first opens also each ran
+  the whole migration. Now one opener migrates, under the write lock, and the
+  others wait and commit nothing.
+- **Reads waited out any writer** (D269). Every open ran the migration, which
+  needs the write lock, so `list`, `next`, `show` and `memory search` behind
+  another process's write waited 3 s and then failed. A store that holds a doc
+  with an empty frontmatter fence also took the write lock on every open.
+- **A brief behind a writer waited 3 s and then lost its `briefed` record**
+  (D270). It now records without waiting, and a refused record is written by
+  the next write that gets the lock.
+- **Sync** (#61): a corrupt or unreadable sync state or key file now fails
+  `tasqx sync` and `sync --status` with the path and the error. It used to say
+  sync was not set up, and `sync setup` minted a key the other machines
+  refuse. Every file tasqx replaces (`export --out`, skills, `config.toml`,
+  the sync state and key, the board token) is written atomically, with fsync.
+- **`memory.refresh`** reads the origin files before its write transaction,
+  and refuses the whole refresh if a doc it probed moved in the meantime (#56).
+- **Memory search** could return a hit with no snippet when a re-import landed
+  during the search, and `stale_refs` could read docs from after the search's
+  snapshot (D288).
+- **`@working`** read its archive and project checks outside the list's
+  snapshot, so one list could mix two commits (#92).
+- **`tasqx next`'s resume** showed a removed note as an empty body and hid the
+  newest live note.
+- **The OTLP receiver** serves each connection on its own thread, so one slow
+  client no longer blocks the others (#57).
+- **Token attribution**: a task waiting on its transcript retries on its own
+  backoff, and an unparseable `window_end` gives up (#55).
+- **The HTML report's Next 5** ranks by the exported urgency instead of its own
+  weights, and its fallback reason says "ready task" (#58).
+- **Tracked time and estimates are spelled by one formatter** on the card,
+  `show`, the report, the markdown detail table and the HTML page (#59).
+- **The dashboard's auto-refresh** never fired while keys were being pressed,
+  and re-read the whole store every 5 s when nothing had changed. It now
+  re-reads only when the store changed, or once a minute (D286). `p` and `N`
+  no longer leave the alternate screen, so the shell's scrollback no longer
+  flashes between screens (D58).
+- **Below the 40x12 floor a key nobody could see still wrote to the store**
+  (D285): `s` in pick started a task, `a` in notes archived a note. Under the
+  "window too small" warning only `q`, Esc, ctrl-c and a resize act now, and
+  the warning says `q to close`. A cut line no longer splits an emoji or a
+  wide character, or overflows a window narrower than its own mark.
+- **`config edit`'s live preview** missed a theme file rewritten under the same
+  name (#36).
+- **The daemon's log** was written under the daemon's own locks and from
+  threads with no sink; codex drift lost its stderr and the configured sink
+  (D281).
+- **Tasqx Desktop on Windows froze on its first send** to the daemon (D293).
+  A slow connect could also overwrite a later one, and a replaced
+  connection's close could tear down its successor. With no daemon at its
+  address, the app now names the address and the command that starts one,
+  where it used to retry without saying why (D303).
+- **The release checks the Homebrew and Scoop token before it publishes**
+  (D295). v0.16.0 published on an expired token, so Homebrew and Scoop stayed
+  two releases behind until it was rotated.
+- **serde_json 1.0.157** clears RUSTSEC-2026-0649, -0650 and -0659 (#46).
+
+### Performance
+
+- **`task.list`** reads only the rows its filter can return, ranks candidates
+  from a lean scan, and reads only the returned rows whole. A status filter
+  uses an index (D268, D272, D275, D289).
+- **Memory search and the meaning index** read stored vectors in plain scans
+  and read each hybrid match once (D271). Every connection maps the file and
+  keeps a 64 MiB page cache (D273).
+- **Every command** parses `config.toml` once and builds the command tree once
+  (D274). A CLI `add` checks for duplicates beside its write instead of before
+  it (D277).
+- **The daemon** with token attribution on no longer rescans every completion
+  after each write (D276).
+- **The TUI** measures a cut in cells, and pick no longer rebuilds its card and
+  summary on every frame (D285).
 
 ## 0.16.0
 
