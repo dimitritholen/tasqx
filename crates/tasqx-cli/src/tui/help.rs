@@ -267,13 +267,17 @@ pub(crate) fn draw(
     help: &Help,
     state: &State,
     sty: &dyn Fn(&str) -> Style,
+    surface: &crate::tui::Surface,
     unicode: bool,
 ) {
     let area = frame.area();
     if area.width == 0 || area.height == 0 {
         return;
     }
+    // A screen like the others (D301): the theme's canvas under it all, and
+    // its strip under the keys.
     frame.render_widget(ratatui::widgets::Clear, area);
+    surface.paint_canvas(frame);
     let title = "tasqx keys";
     let gap = (area.width as usize)
         .saturating_sub(2 + render::width(title) + render::width(help.screen) + 1)
@@ -311,20 +315,22 @@ pub(crate) fn draw(
     } else {
         (KEYS, None)
     };
+    let strip = Rect {
+        y: area.bottom() - 1,
+        height: 1,
+        ..area
+    };
+    surface.paint_strip(frame, strip);
     frame.render_widget(
         Paragraph::new(Line::from(key_bar(
             table,
             area.width,
             position,
-            sty("accent"),
-            sty("muted"),
+            surface.key,
+            surface.keys,
             unicode,
         ))),
-        Rect {
-            y: area.bottom() - 1,
-            height: 1,
-            ..area
-        },
+        strip,
     );
 }
 
@@ -392,7 +398,12 @@ mod tests {
     fn text(state: &State, w: u16, h: u16, unicode: bool) -> Vec<String> {
         let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
         let sty = |_: &str| Style::default();
-        term.draw(|f| draw(f, &HELP, state, &sty, unicode)).unwrap();
+        let surface = crate::tui::Surface::of(
+            &crate::theme::load("nord", None),
+            &crate::theme::Caps::PLAIN,
+        );
+        term.draw(|f| draw(f, &HELP, state, &sty, &surface, unicode))
+            .unwrap();
         let buf = term.backend().buffer().clone();
         (0..h)
             .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())

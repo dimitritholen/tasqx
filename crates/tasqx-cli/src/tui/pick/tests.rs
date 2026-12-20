@@ -1680,3 +1680,16 @@ fn the_help_says_what_enter_and_s_do_here() {
         "{text}"
     );
 }
+
+/// D301, D302: the help is a screen like the others, so under slate it sits on
+/// the canvas and its strip on the key ground, scrolling or not.
+#[test]
+fn under_slate_the_help_sits_on_the_canvas_and_its_strip() {
+    for (w, h) in [(80u16, 24u16), (120, 40)] {
+        let mut a = app();
+        a.theme = theme::load("slate", None);
+        a.on_key(press(KeyCode::Char('?')));
+        let buf = draw(&a, w, h);
+        crate::tui::testing::assert_slate_ground(&buf, 0, 0..0, h - 1);
+    }
+}

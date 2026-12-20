@@ -1089,7 +1089,7 @@ pub fn render(app: &App, frame: &mut Frame) {
     }
     if app.help.is_open() {
         let help = if app.choose { &CHOOSE_HELP } else { &HELP };
-        tui::help::draw(frame, help, &app.help, &sty, app.caps.unicode);
+        tui::help::draw(frame, help, &app.help, &sty, &surface, app.caps.unicode);
         return;
     }
     match app.ls.mode {

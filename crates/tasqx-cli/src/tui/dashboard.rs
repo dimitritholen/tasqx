@@ -871,7 +871,14 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     // The help takes the whole frame, so nothing behind it competes (D302).
     if app.help.is_open() {
         let sty = |role: &str| rt_style(theme.role(role), caps);
-        help::draw(frame, &HELP, &app.help, &sty, caps.unicode);
+        help::draw(
+            frame,
+            &HELP,
+            &app.help,
+            &sty,
+            &crate::tui::Surface::of(theme, caps),
+            caps.unicode,
+        );
         return;
     }
     draw_chrome(&screen, app, theme, caps, frame);
