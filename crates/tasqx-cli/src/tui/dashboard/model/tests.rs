@@ -562,22 +562,27 @@ fn a_blocked_task_is_in_the_list_marked_rather_than_hidden_from_it() {
     );
 }
 
-/// The running row reports time INCLUDING the open interval — once.
+/// The running row's clock is THIS run's: `now` less `active_since`, and
+/// nothing from the stored total (D312, #71).
 ///
-/// `tracked` alone reads as the final answer when it is only the total so far.
-/// This was the NOW card's number; D80 retired the card, and a row marked `▶`
-/// with nothing beside it answers "which task" and drops "for how long". So the
-/// number moved onto the row, and only onto the one that is running.
+/// It used to be `tracked`, which since D166 already includes the open
+/// interval, so it said how long the task had taken in all, not how long the
+/// reader has been at it now. A first run started at 11:00 read the same as a
+/// task with days banked. The total is still on the row for the panels that
+/// sum it.
 #[test]
-fn the_running_row_adds_the_open_interval_to_the_tracked_total() {
+fn the_running_row_counts_this_run_not_the_tracked_total() {
+    use crate::tui::task_row::Edge;
     let d = build_with(
         task_list(vec![task_row(1, "idle")]),
         summary(vec![]),
         project_list(vec![]),
     );
     assert!(
-        rows(&d).iter().all(|t| t.running_secs.is_none()),
-        "no timer, no elapsed on any row"
+        rows(&d)
+            .iter()
+            .all(|t| !matches!(t.row.edge(), Edge::Running(_))),
+        "no timer, no clock on any row"
     );
 
     let tasks = task_list(vec![with(
@@ -586,18 +591,15 @@ fn the_running_row_adds_the_open_interval_to_the_tracked_total() {
             "active_since",
             json!("2026-08-05T11:00:00Z"),
         ),
-        // D166: the engine's `tracked` already carries the hour since 11:00
-        // on top of the 30m banked before it, so the row must not add it again.
+        // D166: the engine's `tracked` carries the hour since 11:00 on top of
+        // the 30m banked before it; the clock reads the hour alone.
         "tracked",
         json!("PT1H30M"),
     )]);
     let d = build_with(tasks, summary(vec![]), project_list(vec![]));
-    let running: Vec<i64> = rows(&d).iter().filter_map(|t| t.running_secs).collect();
-    assert_eq!(
-        running,
-        vec![1800 + 3600],
-        "the row shows the banked 30m plus the hour since 11:00 once, and only that row does"
-    );
+    let running: Vec<&Edge> = rows(&d).iter().map(|t| t.row.edge()).collect();
+    assert_eq!(running, vec![&Edge::Running(3600)]);
+    assert_eq!(rows(&d)[0].tracked_secs, 1800 + 3600, "the total is kept");
 }
 
 /// Estimates are stored verbatim-normalised, not canonicalised, so the one
@@ -995,7 +997,8 @@ fn the_touched_order_is_newest_first_and_keeps_finished_work() {
     );
 }
 
-/// The list asks for a row per task plus a heading per group, and no more.
+/// The list asks for a row per task, a heading per group and the selected
+/// row's room (D312), and no more.
 ///
 /// This replaced a test about the idle NOW card asking for one row rather than
 /// three. The card is gone; the rule it stood for is the same one — a panel
@@ -1025,8 +1028,8 @@ fn the_list_asks_for_its_rows_plus_its_headings() {
     );
     assert_eq!(
         demand(&full, PanelId::Tasks, false) as usize,
-        full.tasks.total + full.tasks.groups.len(),
-        "three tasks in two groups is three rows and two headings"
+        full.tasks.total + full.tasks.groups.len() + super::SELECTED_ROOM,
+        "three tasks in two groups is three rows, two headings and the selection's room"
     );
 }
 

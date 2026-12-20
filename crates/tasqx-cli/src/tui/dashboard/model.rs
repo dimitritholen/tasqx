@@ -139,30 +139,23 @@ pub struct Task {
     pub active_since: Option<Timestamp>,
     pub estimate_secs: Option<i64>,
     pub tracked_secs: i64,
-    /// Tracked time PLUS the interval still running, on the one task whose
-    /// timer is going; `None` on every other row.
+    /// What the TASKS row draws (D312): the due words, the state the right
+    /// edge carries and the running clock, read at the snapshot's `now` so a
+    /// renderer never reads the clock itself and disagrees with the row above
+    /// it across a redraw. The clock is THIS run's, from `active_since`; the
+    /// tracked total above is a different number (D166).
     ///
-    /// The NOW card carried this and NOW is gone (D80). The number is not: a
-    /// row marked `▶` with no elapsed beside it answers "which one" and drops
-    /// "for how long", which is the half a reader glancing at the screen is
-    /// usually after. Computed in the builder, where `now` is — a renderer that
-    /// read the clock would disagree with the row above it across a redraw.
-    pub running_secs: Option<i64>,
-    /// Sanitised at construction like every other display string, and spelled
-    /// `+tag` at draw time — the one spelling `list`'s filter grammar accepts
-    /// (#228.16), so a tag read off this screen can be pasted into a query.
-    tags: Vec<String>,
+    /// Its tags are sanitised there like every other display string, and
+    /// spelled `+tag` at draw time — the one spelling `list`'s filter grammar
+    /// accepts (#228.16), so a tag read off this screen can be pasted into a
+    /// query.
+    pub row: crate::tui::task_row::Facts,
 }
 
 impl Task {
     /// Sanitised title. The only way to read it.
     pub fn title(&self) -> &str {
         &self.title
-    }
-
-    /// The tags, already sanitised. The only way to read them.
-    pub fn tags(&self) -> &[String] {
-        &self.tags
     }
 
     /// Sanitised project name, `None` for the project-less bucket.
@@ -187,7 +180,7 @@ impl Task {
                 .is_some_and(|d| tasqx_core::filter::overdue_at(d, now))
     }
 
-    fn from_json(v: &Value) -> Option<Self> {
+    fn from_json(v: &Value, now: Timestamp) -> Option<Self> {
         let id = v.get("id")?.as_str()?.to_string();
         let modified = v.get("modified").and_then(Value::as_str)?.parse().ok()?;
         Some(Task {
@@ -204,17 +197,7 @@ impl Task {
                 .and_then(Prio::parse),
             urgency: v.get("urgency").and_then(Value::as_f64).unwrap_or(0.0),
             status: Status::parse(v.get("status").and_then(Value::as_str).unwrap_or("")),
-            running_secs: None,
-            tags: v
-                .get("tags")
-                .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .map(render::san)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            row: crate::tui::task_row::Facts::from_json(v, now),
             blocked: v.get("blocked").and_then(Value::as_bool).unwrap_or(false),
             due: v
                 .get("due")
@@ -286,6 +269,10 @@ pub struct Tasks {
     /// walking them.
     pub total: usize,
     pub sort: Sort,
+    /// The ID and right-edge widths every row shares (D312), measured once
+    /// per read over all of them, so the titles do not move as the viewport
+    /// scrolls past a wider ID or a longer deadline.
+    pub cols: crate::tui::task_row::Columns,
 }
 
 /// One project's tasks, and the two counts its heading carries.
@@ -385,6 +372,7 @@ pub fn group_tasks(rows: Vec<Task>, now: Timestamp, sort: Sort) -> Tasks {
             .then(a.short_id.cmp(&b.short_id)),
     };
     rows.sort_by(order);
+    let cols = crate::tui::task_row::Columns::of(rows.iter().map(|t| &t.row));
 
     if sort == Sort::Touched {
         let overdue = rows.iter().filter(|t| overdue_of(t)).count();
@@ -396,6 +384,7 @@ pub fn group_tasks(rows: Vec<Task>, now: Timestamp, sort: Sort) -> Tasks {
             }],
             total,
             sort,
+            cols,
         };
     }
 
@@ -425,6 +414,7 @@ pub fn group_tasks(rows: Vec<Task>, now: Timestamp, sort: Sort) -> Tasks {
         groups,
         total,
         sort,
+        cols,
     }
 }
 
@@ -628,7 +618,7 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
         days: burndown_days,
     } = src;
     let all: Vec<Task> = rows_of(tasks, "tasks")
-        .filter_map(Task::from_json)
+        .filter_map(|v| Task::from_json(v, now))
         .collect();
 
     // ---- the one list -----------------------------------------------------
@@ -637,15 +627,7 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
     // same rows, and each cloned. One grouped list replaces all five (D80);
     // what they selected on is on the row — `active_since`, `blocked`, `due`,
     // `modified` — so the marker, the column and the sort read it directly.
-    let mut rows: Vec<Task> = all.clone();
-    for t in &mut rows {
-        // D166: `tracked` on the wire already includes the open interval, up
-        // to the read this snapshot came from — adding the elapsed time here
-        // again would count the running hour twice.
-        if t.active_since.is_some() {
-            t.running_secs = Some(t.tracked_secs);
-        }
-    }
+    let rows: Vec<Task> = all.clone();
     let overdue_now = rows.iter().filter(|t| t.is_overdue(now)).count();
     // D238: a proposal counts under triage, never under blocked.
     let blocked_now = rows
@@ -1344,6 +1326,10 @@ pub fn urgent_in<'a>(dash: &'a Dashboard, project: Option<&str>) -> Vec<&'a Task
 ///
 /// `focused` matters only to PROJECTS: focused, it also lists the most urgent
 /// tasks of the project under its cursor, and asks for the rows that takes.
+/// The lines a selected task row may add to its one: the context line and
+/// two more of title (D312).
+pub(crate) const SELECTED_ROOM: usize = 3;
+
 pub fn demand(dash: &Dashboard, id: PanelId, focused: bool) -> u16 {
     let n = |len: usize| -> u16 { u16::try_from(len).unwrap_or(u16::MAX).max(1) };
     match id {
@@ -1354,7 +1340,16 @@ pub fn demand(dash: &Dashboard, id: PanelId, focused: bool) -> u16 {
             } else {
                 dash.tasks.groups.len()
             };
-            n(dash.tasks.total + headings)
+            // Plus the selected row's room (D312): its context line and up
+            // to two more lines of title. Without them a list that fits
+            // exactly pushes its last rows behind `…N more` the moment the
+            // cursor lands on a long title.
+            let room = if dash.tasks.total > 0 {
+                SELECTED_ROOM
+            } else {
+                0
+            };
+            n(dash.tasks.total + headings + room)
         }
         // A step line reads better the taller it is: eight rows is where a
         // swing stops being a texture and becomes a slope.

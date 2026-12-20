@@ -53,6 +53,12 @@ counts what matters
   panels were folded into the one TASKS panel, so a blocked task keeps its row
   there (and its `"blocked": true` under `--json`), and the header counts them
   (`3 blocked`).
+- Each TASKS row is one line: the ID, the title and, at the right, the one
+  thing that decides what to do with it now: `▶ 12m` while it runs (how long
+  this run has gone, not its total), `blocked`, `! overdue`, or its deadline.
+  The selected task shows its whole title and a line under it with its
+  priority, urgency, estimate and tags. For a running task that line says
+  `Running 12m`, since when, its deadline and its estimate.
 - `--json` is not the screen in text. The document carries a payload for four
   of the six panels — `tasks`, `projects`, `burndown` and `tokens` — beside the
   `status` header it always writes and a `panels` array naming what you asked
