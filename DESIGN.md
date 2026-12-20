@@ -10028,6 +10028,9 @@ are the product's integrity guarantee.
 explicit `select` and under the same caps. A full-store graph is still never the
 default, and a call that names neither a `root` nor a `select` is still refused.
 
+**Amended by D307:** the desktop's palette, widths, breakpoints, focus ring and
+offline banner are D307's tokens, three widths and four offline regions.
+
 ### D161 — the reference gains one page per object; a field is documented on the page of the object it describes, exactly once, and the object pages and method sections link each other from one function (extends D158)
 
 **Decision:** The site's Objects section carries a page per thing the JSON API hands back — Task,
@@ -18039,3 +18042,72 @@ the detection, and
 `dashboard::tests::the_default_theme_puts_each_signal_in_its_own_colour` the
 screen. `theme::tests::every_builtins_words_read_as_the_terminal_shows_them`
 holds every built-in to 4.5:1 with faint counted in.
+### D307 — The desktop shell, sidebar, top bar and task table wear the slate/mint design: named tokens in both themes, the pane starts closed, three widths, and a table that never scrolls sideways (task #133, wave 1; amends D160's layout, palette and offline banner, keeps D303)
+
+**Decision.** `apps/tasqx-desktop/src/styles/tokens.css` names every colour,
+type size, space, radius and the focus ring once, for `slate` (dark) and
+`slate-light`, the same family as the TUI's D301. `tokens.test.ts` holds every
+declared text pair to 4.5:1 and every control boundary to 3:1 in both themes;
+the screens not yet restyled read the new palette through their old
+`--color-*` names, each an alias of a token. The UI uses the system stacks
+(Segoe UI Variable, then the platform's), Cascadia Mono for IDs, dates and
+keys, and a named symbol font for the state glyphs ▶ ⊘ ⧗; no font is bundled.
+
+The shell is a 220 px sidebar (brand from `docs/brand`, nav groups with live
+counts, a running card), a top bar that owns the screen's single `h1`, a
+Search button for the palette and the connection word, the centre, and a key
+strip at the foot that lists the keys the focused part answers and reads
+READ-ONLY while offline. The detail pane starts closed and opens on Enter or
+`i`, or from a link to one task on another screen (`openTask` in
+`src/shell/pane.ts`); a click in a list selects the row in place. The layout
+key moved to `tasqx.desktop.layout.v2` so every reader gets the closed pane
+once; a v1 layout keeps its sidebar state and pane width. There are three
+widths: `wide` from 1180 px, `narrow` from 760 px, where an open pane folds the
+sidebar to a rail, and `floor` below it, where the rail is always shown and
+the pane overlays the list. 640x480 is the floor the layout is held to.
+
+The task table's columns are state, ID, task, project, tags, urgency and due,
+on the 4 px grid, with a title floor and no fixed minimum width. It sits in a
+container query: under 760 px of its own width it drops tags, under 640 the
+project, under 520 the gauge and priority letter, so it never scrolls
+sideways at 1280 or 1024 with the pane open or shut. Dashboard stat labels
+wrap instead of truncating, and the stat row stacks at 900 and 520 px of
+centre. Before the first copy arrives the table shows a skeleton; a store
+with nothing in it says so.
+
+Offline has four states, each a `region` named Offline or Reconnecting with
+a polite status line and a countdown hidden from the reader: warm (a copy on
+screen, its age), cold (no copy), reconnecting, and stopped after Stop, with
+Try again. D303's explanation lines are unchanged. The copy's age chip reads
+"planned · #127" until that task gives the daemon a time to report.
+
+The keyboard contract holds for all of it: a skip link, then sidebar, screen
+controls, sortable headers, one Tab stop in the list with `j`/`k` moving focus
+and selection together, then the pane. Esc closes the innermost thing first:
+palette or dialog, then a text field, then the pane, then the screen's own
+fallback. Closing anything puts focus back on what opened it. Bindings are
+case-sensitive, a chord with a modifier folds case, and a chord in progress
+(`g d`) beats a one-key command (`d`). `e2e/keyboard.spec.ts` holds this in a
+browser.
+
+**Why.** The owner approved the slate/mint mockups for the desktop as they
+did for the TUI (D301). The old shell had three measured faults: stat labels
+cut mid-word, a task table that scrolled sideways at 1280 px, and an empty
+detail pane that took a third of the window before anything was selected.
+Data the design shows but the daemon does not yet give (gap tasks 125 to 129,
+106, 112, 118) has a placeholder, never a made-up value.
+
+**Cost, measured.** Median of 15, same machine, same scratch 5k store,
+interleaved: start to the first painted task list went from 137 ms to
+176 ms. The first layout before connecting grew from 9.5 ms to 34 ms and
+more; connecting from a layout effect and naming the symbol font took about
+15 ms back, and the rest is spread across the richer shell. Paging the 5k
+table is unchanged (62 against 63 to 68 ms, render bound by the frame).
+
+**Rejected: an open pane by default with a placeholder.** That was the third
+fault. **Rejected: a horizontal scroller for narrow widths.** The table drops
+columns by its own width instead, so the pane never pushes it off screen.
+
+**Amends D160:** the palette table, the 240/360 px widths, the 1100 px pane
+breakpoint and the accent focus ring give way to the tokens, widths and ring
+above, and the offline "banner" is the four regions; Stop stays.
