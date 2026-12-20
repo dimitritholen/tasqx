@@ -14,6 +14,8 @@ export class FakeTransport implements Transport {
   socket = '/tmp/tasqx-fake.sock';
   /** Set to a message to make the next `connect` reject; stays set. */
   failConnect: string | null = null;
+  /** Set to an error to make every `connect` reject with exactly it; stays set. */
+  failConnectWith: Error | null = null;
   /** Set to a message to make the next `send` reject once. */
   failNextSend: string | null = null;
   /** Answer a `subscribe` frame the way the daemon does, so tests need not. */
@@ -24,6 +26,7 @@ export class FakeTransport implements Transport {
 
   async connect(): Promise<{ socket: string }> {
     this.connects += 1;
+    if (this.failConnectWith !== null) throw this.failConnectWith;
     if (this.failConnect !== null) throw new Error(this.failConnect);
     this.connected = true;
     return { socket: this.socket };
