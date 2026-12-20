@@ -3263,7 +3263,7 @@ fn in_roster_terms(route: &roster::Route, mut result: Value) -> Value {
         _ => None,
     });
     let Some(ours) = ours else { return result };
-    let mut swap = |v: &mut Value| {
+    let swap = |v: &mut Value| {
         if let Some(t) = v.as_str().filter(|t| t.contains(EARLIER)) {
             *v = json!(t.replace(EARLIER, &ours));
         }
