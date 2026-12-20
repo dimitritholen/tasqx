@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { join } from 'node:path';
-import { env } from 'node:process';
+import { env, platform } from 'node:process';
 
 import { ScratchDaemon } from '../scratchDaemon';
 
@@ -34,6 +34,21 @@ describe('the scratch daemon', { timeout: 60_000 }, () => {
     daemon = new ScratchDaemon();
     await daemon.start();
     expect(daemon.running).toBe(true);
+  });
+
+  // Windows env names are case-insensitive: a child sees `tasqx_now` as
+  // TASQX_NOW, so a copy that drops only the upper-case key still pins it.
+  it.runIf(platform === 'win32')('drops a pinned clock whatever case the shell spelt it in', async () => {
+    delete env['TASQX_NOW'];
+    env['TasQx_Now'] = '2026-01-02T03:04:05Z';
+    try {
+      daemon = new ScratchDaemon();
+      expect(Object.keys(daemon.env).filter((key) => key.toUpperCase() === 'TASQX_NOW')).toEqual([]);
+      await daemon.start();
+      expect(daemon.running).toBe(true);
+    } finally {
+      delete env['TasQx_Now'];
+    }
   });
 
   it('reads its config from its own scratch directory', () => {

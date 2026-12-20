@@ -62,9 +62,15 @@ export class ScratchDaemon {
     const pipe = `tasqx-desktop-${randomUUID().slice(0, 8)}`;
     this.socketArg = platform === 'win32' ? pipe : join(this.scratch, 'd.sock');
     this.socketAddress = platform === 'win32' ? `\\\\.\\pipe\\${pipe}` : this.socketArg;
-    const inherited = { ...processEnv };
-    delete inherited['TASQX_NOW'];
-    this.env = { ...inherited, TASQX_DB: this.db, TASQX_SOCK: this.socketArg, TASQX_CONFIG_DIR: this.scratch };
+    const own = { TASQX_DB: this.db, TASQX_SOCK: this.socketArg, TASQX_CONFIG_DIR: this.scratch };
+    // By name in any case: Windows env names are case-insensitive, so an
+    // inherited `tasqx_now` or `Tasqx_Db` would reach the child as the real
+    // thing, and beside one of ours it is a coin toss which one wins.
+    const replaced = new Set(['TASQX_NOW', ...Object.keys(own)]);
+    const inherited = Object.fromEntries(
+      Object.entries(processEnv).filter(([key]) => !replaced.has(key.toUpperCase())),
+    );
+    this.env = { ...inherited, ...own };
   }
 
   /** A one-shot CLI call, in-process against the scratch store — never the real one. */
