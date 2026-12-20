@@ -15,9 +15,12 @@ import { NodeSocketTransport } from './nodeTransport';
  * A real `tasqx daemon` on a store in a temp directory that nothing else can
  * see, for the tests that must talk to the real thing. Tests only.
  *
- * Every child it starts carries TASQX_DB and TASQX_SOCK pointing into the temp
- * directory, so neither the daemon nor a CLI call can reach the developer's
- * own store or the default socket.
+ * Every child it starts carries TASQX_DB, TASQX_SOCK and TASQX_CONFIG_DIR
+ * pointing into the temp directory, so neither the daemon nor a CLI call can
+ * reach the developer's own store, the default socket or the developer's
+ * config (token attribution, an OTLP port). An inherited TASQX_NOW is dropped:
+ * a daemon refuses to serve a pinned clock, and a test that wants one passes
+ * it per call.
  */
 
 const HERE = fileURLToPath(import.meta.url);
@@ -59,7 +62,9 @@ export class ScratchDaemon {
     const pipe = `tasqx-desktop-${randomUUID().slice(0, 8)}`;
     this.socketArg = platform === 'win32' ? pipe : join(this.scratch, 'd.sock');
     this.socketAddress = platform === 'win32' ? `\\\\.\\pipe\\${pipe}` : this.socketArg;
-    this.env = { ...processEnv, TASQX_DB: this.db, TASQX_SOCK: this.socketArg };
+    const inherited = { ...processEnv };
+    delete inherited['TASQX_NOW'];
+    this.env = { ...inherited, TASQX_DB: this.db, TASQX_SOCK: this.socketArg, TASQX_CONFIG_DIR: this.scratch };
   }
 
   /** A one-shot CLI call, in-process against the scratch store — never the real one. */
