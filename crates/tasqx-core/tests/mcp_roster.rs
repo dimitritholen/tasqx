@@ -1532,3 +1532,36 @@ fn an_oversized_doc_row_is_named_with_the_read_that_fetches_it() {
         id
     );
 }
+
+/// A page cut to the budget says `has_more` only when a COUNTED match was
+/// cut or lies beyond: partial hits fill a page without counting (#132), and
+/// `next_offset` still reaches them.
+#[test]
+fn a_cut_search_page_keeps_has_more_to_counted_matches() {
+    let e = engine();
+    ok(
+        &e,
+        "memory.add",
+        json!({ "title": "alpha beta", "body": "alpha beta together" }),
+    );
+    for i in 0..24 {
+        ok(
+            &e,
+            "memory.add",
+            json!({ "title": format!("alpha only {i} {}", "w".repeat(2_000)), "body": "alpha" }),
+        );
+    }
+    let server = McpServer::new(&e, Scope::Write);
+    let got = call(
+        &server,
+        1,
+        "tasqx_search_memory",
+        json!({ "query": "alpha beta", "mode": "hybrid", "limit": 25, "min_similarity": 0.999 }),
+    );
+    assert!(!is_error(&got), "{got}");
+    let out = json_of(&got);
+    assert_eq!(out["total"], 1, "{}", out["total"]);
+    assert!(out["count"].as_u64().unwrap() < 25, "the page was cut");
+    assert_eq!(out["has_more"], false, "only partial hits were cut");
+    assert!(out["next_offset"].is_u64(), "the partials stay reachable");
+}
