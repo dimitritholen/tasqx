@@ -45,6 +45,13 @@ const registered = new Set<{ bindings: Binding[] }>();
 let pending: { key: string; at: number } | null = null;
 
 function onKeyDown(event: KeyboardEvent): void {
+  // An open modal owns the keyboard (D307): its own handlers take Esc, Tab and
+  // whatever else it answers, and nothing behind it is reachable, not even
+  // the global chords that would stack a second modal on it.
+  if (document.querySelector('[aria-modal="true"]') !== null) {
+    pending = null;
+    return;
+  }
   const mod = isMac() ? event.metaKey : event.ctrlKey;
   const key = normalize(event.key, mod);
   const typing = isTyping(event.target);

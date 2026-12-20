@@ -26,6 +26,8 @@ function KeyGrid({ label, variant, columns, rows }: { label: string; variant: st
   const index = rows.length === 0 ? -1 : Math.min(focused, rows.length - 1);
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    // A chord with Ctrl, ⌘ or Alt is the shell's (mod+k), never a list step.
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'row') return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();

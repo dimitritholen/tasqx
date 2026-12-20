@@ -114,6 +114,19 @@ describe('TaskTable', () => {
     expect(it.store.getState().selected.data?.title).toBe('Third');
   });
 
+  it('a modifier chord on a row is the shell’s: Ctrl+K opens search and the row keeps focus (D307)', async () => {
+    const it = await live(baselineScript(PAGE), '#/tasks?sel=3');
+    await it.user.keyboard('j');
+    const third = screen.getAllByRole('row')[3] as HTMLElement;
+    expect(third).toHaveFocus();
+
+    await it.user.keyboard('{Control>}k{/Control}');
+    expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeInTheDocument();
+    await it.user.keyboard('{Escape}');
+    expect(third).toHaveFocus();
+    expect(third).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('j from outside the list lands on the selected row, and typing a j does not', async () => {
     const it = await live(baselineScript(PAGE), '#/tasks?sel=3');
 

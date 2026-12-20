@@ -3,6 +3,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 
 import { isMac } from '../platform';
 import { Icon } from '../ui/icons';
+import { trapTab } from '../ui/focusTrap';
 import { cx } from '../ui/primitives';
 
 /**
@@ -63,6 +64,7 @@ export function KeysDialog({
   }, []);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    trapTab(event);
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();

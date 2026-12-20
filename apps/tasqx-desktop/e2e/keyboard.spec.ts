@@ -138,6 +138,73 @@ test('closing the palette and the keys sheet gives focus back to what opened the
   await expect(first).toBeFocused();
 });
 
+for (const modal of ['keys', 'palette'] as const) {
+  test(`the ${modal === 'keys' ? 'keys sheet' : 'palette'} is modal: no key reaches the task behind it, and Tab stays inside`, async ({ page }) => {
+    // Codex review round 1, finding 1: with Keys open over a selected task,
+    // d sent task.done to it, Tab left the sheet and Ctrl+K stacked the palette.
+    await world.app.open(page, '#/tasks?sel=2');
+    const second = row(page, 'Second keyboard task');
+    await second.click();
+    await expect(second).toBeFocused();
+    const writes: string[] = [];
+    page.on('request', (request) => {
+      const body = request.postData() ?? '';
+      if (request.url().includes('/__tasqx/send') && !/"method":"(task\.(list|get)|report\.summary|project\.list|core\.capabilities|subscribe|ping)"/.test(body)) {
+        writes.push(body);
+      }
+    });
+
+    let dialog;
+    if (modal === 'keys') {
+      await page.keyboard.press('?');
+      dialog = page.getByRole('dialog', { name: 'Keys · Tasks' });
+    } else {
+      await page.keyboard.press('Control+k');
+      dialog = page.getByRole('dialog', { name: 'Command palette' });
+    }
+    await expect(dialog).toBeVisible();
+
+    if (modal === 'keys') {
+      // d is done on a selected task: behind a modal it must do nothing.
+      await page.keyboard.press('d');
+      await page.waitForTimeout(500);
+      expect(writes).toEqual([]);
+      expect(world.app.json<{ status: string }>('show', '2').status).toBe('pending');
+      for (const key of ['s', 'i', 'n', 'j', 'g']) await page.keyboard.press(key);
+    }
+    for (let at = 0; at < 6; at++) {
+      await page.keyboard.press('Tab');
+      expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    }
+    for (let at = 0; at < 6; at++) {
+      await page.keyboard.press('Shift+Tab');
+      expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    }
+    await page.keyboard.press(modal === 'keys' ? 'Control+k' : '?');
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await expect(page.getByRole('form', { name: 'New task' })).toHaveCount(0);
+    await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeHidden();
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(second).toBeFocused();
+    expect(writes).toEqual([]);
+    expect(world.app.json<{ status: string; start: string | null }>('show', '2')).toMatchObject({ status: 'pending' });
+  });
+}
+
+test('row actions belong to the list and the pane: d from the sidebar does nothing to the selected task', async ({ page }) => {
+  await world.app.open(page, '#/tasks?sel=2');
+  const second = row(page, 'Second keyboard task');
+  await second.click();
+  await page.getByRole('navigation', { name: 'Screens' }).getByRole('link').first().focus();
+  await page.keyboard.press('d');
+  await page.keyboard.press('s');
+  await page.waitForTimeout(500);
+  expect(world.app.json<{ status: string; start?: string | null }>('show', '2')).toMatchObject({ status: 'pending' });
+  await expect(second).not.toContainText('▶');
+});
+
 test('single letters are off while a text field has focus, and on again outside it', async ({ page }) => {
   await world.app.open(page, '#/tasks');
   await expect(row(page, 'First keyboard task')).toBeVisible();
