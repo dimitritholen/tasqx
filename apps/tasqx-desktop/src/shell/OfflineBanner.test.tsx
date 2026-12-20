@@ -48,9 +48,11 @@ test('with no daemon on the address it names the address and the command that st
   const alert = screen.getByRole('alert');
   expect(alert).toHaveTextContent(/^Offline — retrying at .+ \(attempt 7\)/);
   expect(alert).toHaveTextContent(
-    'No tasqx daemon is running at tasqx-default. Start one in a terminal with tasqx daemon; the app connects as soon as it is up.',
+    'No tasqx daemon is running at tasqx-default. Start one on that address in a terminal with tasqx daemon --socket tasqx-default; the app connects as soon as it is up.',
   );
-  expect(screen.getByText('tasqx daemon', { selector: 'code' })).toBeInTheDocument();
+  // The address goes into the command: a bare `tasqx daemon` binds wherever that
+  // terminal's TASQX_SOCK points, which need not be where the app is looking.
+  expect(screen.getByText('tasqx daemon --socket tasqx-default', { selector: 'code' })).toBeInTheDocument();
 });
 
 test('any other failure shows its reason and where to look next', () => {

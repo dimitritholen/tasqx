@@ -251,6 +251,29 @@ describe('ConnectionController', () => {
     expect(controller.getState()).toMatchObject({ status: 'live', noDaemonAt: null });
   });
 
+  it('forgets the missing daemon as soon as a connect opens, before the baseline settles (task 100)', async () => {
+    const gate = deferred();
+    const { transport, controller } = make(() => gate.promise);
+    transport.failConnectWith = new ApiError('daemon_not_running', 'no tasqx daemon at tasqx-default', {
+      socket: 'tasqx-default',
+    });
+    await controller.start();
+    expect(controller.getState().noDaemonAt).toBe('tasqx-default');
+
+    transport.failConnectWith = null;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(controller.getState()).toMatchObject({ status: 'synchronizing', noDaemonAt: null });
+    gate.resolve();
+  });
+
+  it('never reads a missing daemon into a failure after the connect opened (task 100)', async () => {
+    const { controller } = make(async () => {
+      throw new ApiError('daemon_not_running', 'no tasqx daemon at elsewhere', { socket: 'elsewhere' });
+    });
+    await controller.start();
+    expect(controller.getState().noDaemonAt).toBeNull();
+  });
+
   it('reports offline after a second without a live connection and clears it on live', async () => {
     const { transport, controller } = make();
     transport.failConnect = 'no daemon';
