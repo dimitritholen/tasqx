@@ -20,6 +20,10 @@ pub(crate) mod checks;
 // REAL: a `#[path]` spelled with a comment, a raw string and a space.
 #[path = /* the file */ r"with space.rs"]
 pub(crate) mod spaced;
+// REAL: an inline crate-private module, whose type `offender` names.
+pub(crate) mod inline_types {
+    pub struct InlineType;
+}
 // REAL: a standalone test module, test-only.
 #[cfg(test)]
 mod seed;
@@ -44,7 +48,7 @@ impl Engine {
     fn with_test_param(&self, #[cfg(test)] _extra: usize) {}
 
     // REAL: every guard's offender, declared `pub async fn`.
-    pub async fn offender(&self, p: &Value, s: OtlpSample) -> usize {
+    pub async fn offender(&self, p: &Value, s: OtlpSample, t: InlineType) -> usize {
         let task = self.resolve_ref(p);
         let tx = self.begin_mutation();
         eprintln!("real");

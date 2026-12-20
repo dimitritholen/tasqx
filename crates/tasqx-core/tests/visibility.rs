@@ -27,19 +27,28 @@ fn crate_private_types() -> Vec<(String, String)> {
 
 /// [`crate_private_types`] for the crate root `lib`, reading each module's
 /// file, relative to `src`, through `read`.
-/// A module declared with `#[path = "..."]` is read from the file it names.
+/// A module declared with `#[path = "..."]` is read from the file it names,
+/// and an inline one from its own braces.
 fn crate_private_types_in(lib: &str, read: impl Fn(&str) -> String) -> Vec<(String, String)> {
+    let chars: Vec<char> = lib.chars().collect();
     items(lib)
         .into_iter()
-        .filter(|m| m.kind == "mod" && m.vis == "pub(crate)" && !m.block)
+        .filter(|m| m.kind == "mod" && m.vis == "pub(crate)")
         .filter(|m| !m.attrs.iter().any(|a| is_test_only(a)))
         .flat_map(|m| {
-            let file = m
-                .attrs
-                .iter()
-                .find_map(|a| a.strip_prefix("path=\"")?.strip_suffix('"'))
-                .map_or_else(|| format!("{}.rs", m.name), str::to_string);
-            let text = read(&file);
+            // An inline module is read from its braces, a declared one from
+            // its file.
+            let text = match &m.inner {
+                Some(inner) => chars[inner.clone()].iter().collect(),
+                None => {
+                    let file = m
+                        .attrs
+                        .iter()
+                        .find_map(|a| a.strip_prefix("path=\"")?.strip_suffix('"'))
+                        .map_or_else(|| format!("{}.rs", m.name), str::to_string);
+                    read(&file)
+                }
+            };
             vis_items(&text)
                 .into_iter()
                 .filter(|t| {
@@ -209,11 +218,18 @@ fn both_guards_flag_only_the_real_offenders_in_the_shared_fixture() {
     let pair = |m: &str, t: &str| (m.to_string(), t.to_string());
     assert_eq!(
         types,
-        [pair("checks", "OtlpSample"), pair("spaced", "Spaced")]
+        [
+            pair("checks", "OtlpSample"),
+            pair("spaced", "Spaced"),
+            pair("inline_types", "InlineType")
+        ]
     );
     assert_eq!(
         public_fns_naming(&[("x.rs".into(), fixture.into())], &types),
-        ["x.rs: `offender` names checks::OtlpSample"]
+        [
+            "x.rs: `offender` names checks::OtlpSample",
+            "x.rs: `offender` names inline_types::InlineType",
+        ]
     );
     let exported: Vec<String> = vis_items(fixture)
         .into_iter()
