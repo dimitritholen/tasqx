@@ -461,7 +461,8 @@
 
 .filter-group {
   display: flex;
-  flex: 1 1 320px;
+  /* 240px keeps Sort and New on the filter's row at the 640x480 floor (D307). */
+  flex: 1 1 240px;
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;

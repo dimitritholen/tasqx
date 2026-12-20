@@ -279,3 +279,13 @@ test('at the 640x480 floor the sidebar is a rail, the pane overlays the list, an
   await page.keyboard.press('Escape');
   await expect(pane).toBeHidden();
 });
+
+test('at the 640x480 floor the toolbar keeps New on the filter’s row, on one line (D307)', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await world.app.open(page, '#/tasks');
+  const field = await page.locator('.filter-field').boundingBox();
+  const create = await page.getByRole('button', { name: 'New task' }).boundingBox();
+  expect(field !== null && create !== null).toBe(true);
+  expect(Math.abs(create!.y - field!.y), 'same row').toBeLessThanOrEqual(1);
+  expect(create!.height, 'one line').toBeLessThanOrEqual(field!.height + 1);
+});

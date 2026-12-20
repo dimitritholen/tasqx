@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { PAGE_SIZE } from '../api/baseline';
 import { baselineScript, live } from '../test/harness';
 import { fails, taskDetail, taskList, taskRow } from '../test/scripted';
-import { routeStateOf, screenRouteState, toggleSort } from './route';
+import { prefillOf, routeStateOf, screenRouteState, toggleSort } from './route';
 import { pageLabel } from './TasksScreen';
 
 const ROWS = Array.from({ length: PAGE_SIZE }, (_, at) => taskRow({ short_id: at + 1 }));
@@ -182,5 +182,16 @@ describe('screenRouteState', () => {
       sel: null,
     });
     expect(screenRouteState({ screen: 'notes', query: {} })).toBeNull();
+  });
+});
+
+describe('prefillOf', () => {
+  it('takes one explicit project and the plus-tags, and nothing else (D307)', () => {
+    expect(prefillOf('@working project:mobile +a11y due.before:today')).toEqual({ project: 'mobile', tags: ['a11y'] });
+    expect(prefillOf('+a +b -c')).toEqual({ project: undefined, tags: ['a', 'b'] });
+    // Two projects, or a project test that is not equality, name no project.
+    expect(prefillOf('project:a project:b')).toEqual({ project: undefined, tags: [] });
+    expect(prefillOf('project.not:a project.has:b')).toEqual({ project: undefined, tags: [] });
+    expect(prefillOf('status:done priority:H')).toEqual({ project: undefined, tags: [] });
   });
 });
