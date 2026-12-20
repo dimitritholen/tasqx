@@ -135,6 +135,8 @@ function ConnectedApp() {
               <OfflineBanner
                 nextRetryAt={state.nextRetryAt}
                 attempt={state.attempt}
+                noDaemonAt={state.noDaemonAt}
+                diagnostic={state.diagnostic}
                 onStop={() => void controller.stop()}
                 onRetryNow={() => void controller.retryNow()}
               />

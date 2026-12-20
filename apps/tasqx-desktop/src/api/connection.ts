@@ -14,6 +14,8 @@ export interface ConnectionState {
   offline: boolean;
   offlineSince: number | null;
   diagnostic: string | null;
+  /** The address the last connect found no daemon on; null once anything else happens (D303). */
+  noDaemonAt: string | null;
   stopped: boolean;
   /** The last 20 resync reasons, newest last, for the diagnostics panel. */
   resyncReasons: string[];
@@ -88,6 +90,13 @@ function reason(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** The address a connect found no daemon on, or null for any other failure. */
+function noDaemonAt(err: unknown): string | null {
+  if (!(err instanceof ApiError) || err.code !== 'daemon_not_running') return null;
+  const socket = err.data?.['socket'];
+  return typeof socket === 'string' ? socket : null;
+}
+
 /**
  * Drives disconnected -> connecting -> synchronizing -> live and keeps it
  * there: it retries forever on the ladder, buffers events while the baseline
@@ -109,6 +118,7 @@ export class ConnectionController {
     offline: false,
     offlineSince: null,
     diagnostic: null,
+    noDaemonAt: null,
     stopped: false,
     resyncReasons: [],
   };
@@ -208,7 +218,9 @@ export class ConnectionController {
       if (generation !== this.generation) return;
       await this.synchronize(generation);
     } catch (err) {
-      if (generation === this.generation) this.fail(`connect failed: ${reason(err)}`);
+      if (generation !== this.generation) return;
+      this.set({ noDaemonAt: noDaemonAt(err) });
+      this.fail(`connect failed: ${reason(err)}`);
     }
   }
 
@@ -230,6 +242,7 @@ export class ConnectionController {
       nextRetryAt: null,
       offline: false,
       offlineSince: null,
+      noDaemonAt: null,
     });
     this.armHeartbeat(generation);
     const buffered = this.buffer;

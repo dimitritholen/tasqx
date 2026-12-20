@@ -6,7 +6,10 @@
  * push, and anything else is malformed and forces a resync.
  */
 
-/** The daemon's stable error codes, plus the client-side transport failure. */
+/**
+ * The daemon's stable error codes, plus the two client-side ones: the
+ * transport failing, and the host finding no daemon on the address (D303).
+ */
 export const ERROR_CODES = [
   'bad_request',
   'not_found',
@@ -15,6 +18,7 @@ export const ERROR_CODES = [
   'internal',
   'unavailable',
   'transport_unavailable',
+  'daemon_not_running',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

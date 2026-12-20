@@ -36,6 +36,11 @@ const EVENT_CLOSED: &str = "tasqx://closed";
 /// connect overtook it while it was still opening.
 const CONNECT_SUPERSEDED: &str = "connect superseded";
 
+/// The prefix of the error `daemon_connect` returns when nothing listens on
+/// the address, followed by `: <address>`. The client turns it into a banner
+/// that says so and names the command that starts a daemon (D303).
+const DAEMON_NOT_RUNNING: &str = "daemon_not_running";
+
 /// The error string `daemon_send` returns when there is no connection; the
 /// client maps it onto its `transport_unavailable` error code.
 const TRANSPORT_UNAVAILABLE: &str = "transport_unavailable";
@@ -252,7 +257,26 @@ fn connect<S: Sink + Clone>(
     generation: u64,
     socket: &str,
 ) -> Result<(), String> {
-    connect_with(daemon, sink, generation, || open_stream(socket))
+    connect_with(daemon, sink, generation, || open_stream(socket)).map_err(|err| {
+        if err == DAEMON_NOT_RUNNING {
+            format!("{DAEMON_NOT_RUNNING}: {socket}")
+        } else {
+            err
+        }
+    })
+}
+
+/// The reason a failed open reports. A missing pipe or socket file is "not
+/// found", and a Unix socket file a dead daemon left behind refuses the
+/// connection: both mean no daemon, which the app explains with a next step.
+/// Anything else goes on in the OS's own words.
+fn open_failure(err: &std::io::Error) -> String {
+    match err.kind() {
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => {
+            DAEMON_NOT_RUNNING.to_string()
+        }
+        _ => err.to_string(),
+    }
 }
 
 /// `connect` with the open supplied, so the tests can hold it.
@@ -271,7 +295,7 @@ fn connect_with<S: Sink + Clone>(
     if daemon.generation.load(Ordering::SeqCst) != generation {
         return Err(CONNECT_SUPERSEDED.to_string());
     }
-    let stream = open().map_err(|e| e.to_string())?;
+    let stream = open().map_err(|e| open_failure(&e))?;
     let reader = stream.try_clone().map_err(|e| e.to_string())?;
     let writer = stream.try_clone().map_err(|e| e.to_string())?;
     let (lines, queue) = mpsc::channel();

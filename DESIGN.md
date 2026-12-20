@@ -16827,6 +16827,41 @@ without this change, interleaved; task #93's annotations hold the numbers.
 `a_search_reads_origin_files_only_after_its_snapshot_is_released` and
 `a_docs_heavy_page_stages_only_what_its_file_checks_need`.
 
+### D303 — With no daemon on its address the desktop app says so, names the address and the command that starts one, and keeps retrying; it never starts a daemon itself (task #100; refines D160)
+
+**Decision.**
+When the open finds nothing listening (`NotFound` for a missing pipe or socket file,
+`ConnectionRefused` for a Unix socket file a dead daemon left behind), `daemon_connect` answers
+`daemon_not_running: <address>`.
+`TauriTransport` turns that into the client-side error code `daemon_not_running`, with the address
+in `data.socket`.
+`ConnectionController` keeps the address in `noDaemonAt` until a later failure of another kind or
+going live clears it.
+`OfflineBanner` keeps its retry line and adds one line under it.
+With no daemon, the line names the address and `tasqx daemon`, and says the app connects as soon
+as one is up.
+For any other failure it shows the reason, and says that Settings › Connection shows the address,
+which has to match the one `tasqx daemon` listens on.
+The retry ladder is unchanged.
+The app does not start a daemon.
+**Why:** the owner's app showed "Offline — retrying at … (attempt 7)" and nothing else.
+No daemon was listening on `\\.\pipe\tasqx-default`. The CLI and the MCP server run in-process
+when none is reachable (`open_backend` in `crates/tasqx-cli/src/backend.rs`), so everything else
+kept working and nothing had started one.
+The pipe open failed with "The system cannot find the file specified. (os error 2)", and that
+reason only reached Settings › Connection's "Last resync" row.
+D293's pipe and connect code was ruled out: the same build connects to a scratch daemon on Windows,
+goes live, and its own pipe tests pass against a real daemon.
+The host stays thin (D160), so it does not spawn a daemon.
+A spawned daemon would also pick a store for the user without asking, and it would outlive the
+window.
+**Where:** `apps/tasqx-desktop/src-tauri/src/lib.rs` (`DAEMON_NOT_RUNNING`, `open_failure`,
+`connect`), `apps/tasqx-desktop/src/api/envelope.ts`, `apps/tasqx-desktop/src/api/transport.ts`,
+`apps/tasqx-desktop/src/api/connection.ts`, `apps/tasqx-desktop/src/shell/OfflineBanner.tsx`,
+`apps/tasqx-desktop/src/App.tsx`, `apps/tasqx-desktop/src/styles/shell.css`; tests
+`no_daemon_on_the_address_is_named_with_the_address`, and the task 100 cases in
+`transport.test.ts`, `connection.test.ts` and `OfflineBanner.test.tsx`.
+
 ### D293 — The desktop host opens the Windows named pipe for overlapped I/O, `daemon_send` queues each frame for one writer thread per connection, and every host event names the connect attempt it belongs to (task #38; refines D160)
 
 **Decision.**

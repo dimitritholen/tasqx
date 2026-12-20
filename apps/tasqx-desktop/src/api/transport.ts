@@ -22,12 +22,22 @@ const EVENT_CLOSED = 'tasqx://closed';
 /** The marker string the host returns when there is no connection to write to. */
 const TRANSPORT_UNAVAILABLE = 'transport_unavailable';
 
-/** Tauri rejects with the command's error string; keep it, only retype it. */
+/** The prefix of the host's connect error when nothing listens on the address. */
+const DAEMON_NOT_RUNNING = 'daemon_not_running: ';
+
+/**
+ * Tauri rejects with the command's error string; keep it, only retype it. No
+ * daemon on the address becomes a typed error carrying that address, so the
+ * app can name it (D303).
+ */
 function hostError(err: unknown): Error {
   const message = typeof err === 'string' ? err : err instanceof Error ? err.message : String(err);
-  return message === TRANSPORT_UNAVAILABLE
-    ? new ApiError('transport_unavailable', message)
-    : new Error(message);
+  if (message === TRANSPORT_UNAVAILABLE) return new ApiError('transport_unavailable', message);
+  if (message.startsWith(DAEMON_NOT_RUNNING)) {
+    const socket = message.slice(DAEMON_NOT_RUNNING.length);
+    return new ApiError('daemon_not_running', `no tasqx daemon at ${socket}`, { socket });
+  }
+  return new Error(message);
 }
 
 /**
