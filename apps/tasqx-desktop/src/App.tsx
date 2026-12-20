@@ -160,7 +160,8 @@ function ConnectedApp({ started }: { started: boolean }) {
   // The baseline has landed at least once in this window: there is a copy to show.
   const hasCopy = dashboard.summary.data.report !== null;
   const offline = offlineKind(state, hasCopy);
-  const readOnly = state.status !== 'live' && hasCopy;
+  // Read-only while offline, copy or not; not in the first connect of a launch.
+  const readOnly = state.status !== 'live' && (hasCopy || offline !== null);
   const cold = offline === 'cold' && route.screen !== 'settings';
 
   return (
@@ -170,7 +171,7 @@ function ConnectedApp({ started }: { started: boolean }) {
         commands={commands}
         onRefresh={refresh}
         counts={navCounts(cards, dashboard.projects.data.length)}
-        savedViews={savedViews(cards, route.screen, route.query['filter'])}
+        savedViews={savedViews(cards, route.screen, route.query['filter'], hasCopy)}
         running={
           <RunningCard
             rows={dashboard.tasks.data}
@@ -206,6 +207,7 @@ function ConnectedApp({ started }: { started: boolean }) {
                 attempt={state.attempt}
                 noDaemonAt={state.noDaemonAt}
                 diagnostic={state.diagnostic}
+                stopped={state.stopped}
                 connectionHref={formatRoute({ screen: 'settings', query: {} })}
                 onStop={() => void controller.stop()}
                 onRetryNow={() => void controller.retryNow()}

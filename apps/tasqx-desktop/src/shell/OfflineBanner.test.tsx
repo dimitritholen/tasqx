@@ -14,6 +14,7 @@ function banner(overrides: Partial<Props> = {}) {
     attempt: 3,
     noDaemonAt: null,
     diagnostic: null,
+    stopped: false,
     onStop: vi.fn(),
     onRetryNow: vi.fn(),
     connectionHref: '#/settings',
@@ -29,7 +30,7 @@ test('the four states follow from the connection and whether a copy is on screen
   expect(offlineKind({ offline: true, stopped: false, status: 'disconnected' }, false)).toBe('cold');
   expect(offlineKind({ offline: true, stopped: false, status: 'synchronizing' }, true)).toBe('reconnecting');
   expect(offlineKind({ offline: true, stopped: true, status: 'disconnected' }, true)).toBe('stopped');
-  expect(offlineKind({ offline: true, stopped: true, status: 'disconnected' }, false)).toBe('stopped');
+  expect(offlineKind({ offline: true, stopped: true, status: 'disconnected' }, false)).toBe('cold');
 });
 
 test('warm offline is a labelled region with one polite message, never an alert, and the countdown stays out of it', () => {

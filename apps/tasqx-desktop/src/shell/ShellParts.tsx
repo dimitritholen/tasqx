@@ -25,14 +25,15 @@ export function navCounts(cards: Cards, projects: number): Partial<Record<Screen
   return counts;
 }
 
-export function savedViews(cards: Cards, screen: Screen, filter: string | undefined): SavedView[] {
+/** `counted` is false until the window has a copy: no count beats a made-up 0. */
+export function savedViews(cards: Cards, screen: Screen, filter: string | undefined, counted = true): SavedView[] {
   const current = screen === 'tasks' ? viewOf(filter ?? '@working')?.id : undefined;
   // Working is the Tasks link itself; the sidebar lists the others under it.
   return SAVED_VIEWS.filter((view) => view.id !== 'working').map((view) => ({
     id: view.id,
     label: view.label,
     href: formatRoute({ screen: 'tasks', query: { filter: view.filter } }),
-    count: view.count === undefined ? undefined : cards[view.count],
+    count: view.count === undefined || !counted ? undefined : cards[view.count],
     current: current === view.id,
   }));
 }
