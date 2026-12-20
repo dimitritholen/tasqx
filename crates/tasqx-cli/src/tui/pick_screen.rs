@@ -328,14 +328,16 @@ pub(crate) fn pick_loop<T: tui::Term>(
                 .map_err(|e| format!("#{id} could not be read: {}", e.message));
             app.set_detail(id, got);
         }
-        term.draw(|f| tui::pick::render(app, f))?;
+        let warned = tui::drew_warning(term.draw(|f| tui::pick::render(app, f))?.area);
         // Resize and paste events just redraw; only keys are decisions.
         let Some(Event::Key(key)) = input.next(None)? else {
             continue;
         };
         // Under the floor only the warning is drawn, so only the way out is
-        // answered: any other key would act on rows nobody can see.
-        if tui::under_floor(size.width, size.height, tui::FLOOR) {
+        // answered: any other key would act on rows nobody can see. Decided
+        // by the frame that was drawn, not by a size read before it: a resize
+        // in between would gate the keys on a screen nobody saw.
+        if warned {
             if tui::leaves(&key) {
                 return Ok(None);
             }
@@ -428,6 +430,32 @@ mod tests {
         let task = be.call("task.get", &json!({ "ref": "1" })).unwrap();
         assert_eq!(task["status"], "pending", "a hidden s started the task");
         assert_eq!(input.remaining(), 0);
+    }
+
+    /// Round 2 of the review: the gate read the size BEFORE the draw, so a
+    /// window shrunk between that read and the draw showed the warning while
+    /// the keys still acted on the full screen. The gate now follows the
+    /// frame that was drawn. Size queries: 1 is `Terminal::new`, 2 the
+    /// loop's own read, 3 the draw's.
+    #[test]
+    fn a_resize_between_the_size_read_and_the_draw_still_gates_keys() {
+        use crate::tui::testing::{Recording, Script};
+        let mut be = Backend::Local(tasqx_core::Engine::open_in_memory().expect("store"));
+        be.call("task.add", &json!({ "title": "hidden" })).unwrap();
+        let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        let backend = Recording::new(80, 24).resized_at_query(3, 39, 11);
+        let mut term = ratatui::Terminal::new(backend).unwrap();
+        let mut input = Script::new().ch('s').ch('q');
+        let (body, _) = pick_on(&mut term, &mut input, &mut be, &ctx, &[])
+            .expect("terminal")
+            .expect("store");
+        assert_eq!(term.get_frame().area().width, 39, "the shrink never landed");
+        assert!(body["short_id"].is_null(), "{body}");
+        let task = be.call("task.get", &json!({ "ref": "1" })).unwrap();
+        assert_eq!(
+            task["status"], "pending",
+            "a key under the warning started the task"
+        );
     }
 
     #[test]

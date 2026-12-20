@@ -1206,16 +1206,18 @@ pub(crate) fn settings_loop<T: tui::Term>(
         let active = frame_theme(&mut loaded, &name, dir.as_deref(), |n, file| {
             theme::load_file(n, file).theme
         });
-        let size = term.size()?;
-        term.draw(|f| tui::settings::render(app, active, &caps, f))?;
+        let drawn = term.draw(|f| tui::settings::render(app, active, &caps, f))?;
+        let warned = tui::drew_warning(drawn.area);
 
         // Resize and paste events just redraw; only keys are decisions.
         let Some(Event::Key(key)) = input.next(None)? else {
             continue;
         };
         // Under the floor only the warning is drawn, so only the way out is
-        // answered: any other key would act on rows nobody can see.
-        if tui::under_floor(size.width, size.height, tui::FLOOR) {
+        // answered: any other key would act on rows nobody can see. Decided
+        // by the frame that was drawn, not by a size read before it: a resize
+        // in between would gate the keys on a screen nobody saw.
+        if warned {
             if tui::leaves(&key) {
                 return Ok(saved);
             }
