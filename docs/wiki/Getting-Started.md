@@ -10,7 +10,7 @@ offline.
 With a package manager — updates then come from `brew upgrade tasqx` /
 `scoop update tasqx`, and brew switches Tab completion on by itself.
 
-macOS and Linux, with Homebrew:
+macOS and x86-64 Linux, with Homebrew:
 
 ```console
 brew install dimitritholen/tasqx/tasqx

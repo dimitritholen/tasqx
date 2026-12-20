@@ -7,7 +7,8 @@ it with a package manager, an installer script, or build it from source.
 
 Updates then come from `brew upgrade tasqx` / `scoop update tasqx`, and brew
 switches Tab completion on by itself. macOS and x86-64 Linux, with Homebrew
-(there is no prebuilt ARM Linux binary yet, so ARM Linux builds from source):
+(the formula has no ARM Linux build, so on 64-bit ARM Linux use the installer
+script below):
 
 ```console
 brew install dimitritholen/tasqx/tasqx
@@ -31,7 +32,7 @@ scoop install tasqx
 
 ## With the installer script
 
-macOS and x86-64 Linux:
+macOS, x86-64 Linux and 64-bit ARM Linux (`aarch64`):
 
 ```console
 curl -fsSL https://raw.githubusercontent.com/dimitritholen/tasqx/main/install.sh | sh
