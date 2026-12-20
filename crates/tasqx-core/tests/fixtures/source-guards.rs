@@ -17,6 +17,9 @@ mod checks; */
 // REAL: `tests.rs` is compiled through `#[path]`, so it is production code.
 #[path = "tests.rs"]
 pub(crate) mod checks;
+// REAL: a `#[path]` spelled with a comment, a raw string and a space.
+#[path = /* the file */ r"with space.rs"]
+pub(crate) mod spaced;
 // REAL: a standalone test module, test-only.
 #[cfg(test)]
 mod seed;
