@@ -33,6 +33,11 @@ pub(super) enum Arg {
     Group(&'static str, &'static [&'static str]),
     /// The earlier arg `.0` is pinned to `.1` and not listed.
     Fixed(&'static str, &'static str),
+    /// `.0` is the earlier `.1`, a stable id only: a number, a digit string
+    /// shorter than an id prefix, or any of the earlier args `.2` (positions)
+    /// is refused, because a position shifts once a row is removed and a
+    /// retried call would then remove a different row.
+    StableId(&'static str, &'static str, &'static [&'static str]),
     /// Earlier args the new tool does not list, still forwarded when sent:
     /// `client` is filled from the handshake.
     Unlisted(&'static [&'static str]),
@@ -168,6 +173,9 @@ pub(super) type Resolved = (
     Map<String, Value>,
     Option<Map<String, Value>>,
 );
+
+/// The shortest string [`Arg::StableId`] takes: the annotation prefix floor.
+const MIN_STABLE_ID: usize = 8;
 
 /// The roster, in `tools/list` order: reads first.
 pub(super) static FACADES: &[Facade] = &[
@@ -544,9 +552,13 @@ pub(super) static FACADES: &[Facade] = &[
             act(
                 "annotation",
                 "tasqx_remove_annotation",
-                &[Arg::Rename("id", "annotation_id")],
+                &[Arg::StableId("id", "annotation_id", &[])],
             ),
-            act("check", "tasqx_remove_check", &[Arg::Check("id")]),
+            act(
+                "check",
+                "tasqx_remove_check",
+                &[Arg::StableId("id", "check_id", &["position", "check_id"])],
+            ),
             act(
                 "dependency",
                 "tasqx_remove_dependency",
@@ -557,8 +569,8 @@ pub(super) static FACADES: &[Facade] = &[
         props: &[
             (
                 "id",
-                "What to delete: a doc or note id, an annotation id, a check id or 1-based \
-                 position, or the prerequisite task.",
+                "What to delete: a doc or note id, an annotation or check id (never a \
+                 position, so a retry is safe), or the prerequisite task.",
             ),
             ("tags", "`tag`: the tags to take off; all of them must be on the task."),
         ],
@@ -740,6 +752,28 @@ impl Facade {
             Arg::Fixed(to, value) => {
                 args.insert((*to).to_string(), json!(value));
             }
+            Arg::StableId(from, to, refused) => {
+                if let Some(k) = refused.iter().find(|k| args.contains_key(**k)) {
+                    return Err(format!(
+                        "`{k}` is not taken here: pass `{from}`, the stable id from tasqx_get_task"
+                    ));
+                }
+                match args.remove(*from) {
+                    Some(Value::String(s))
+                        if s.len() >= MIN_STABLE_ID && !s.bytes().all(|c| c.is_ascii_digit()) =>
+                    {
+                        args.insert((*to).to_string(), Value::String(s));
+                    }
+                    Some(other) => {
+                        return Err(format!(
+                            "`{from}` must be the stable id from tasqx_get_task, not a position \
+                             ({other}): a position shifts once a row is removed, so a retry would \
+                             remove a different one"
+                        ))
+                    }
+                    None => {}
+                }
+            }
             Arg::Unlisted(_) => {}
         }
         Ok(())
@@ -853,6 +887,13 @@ impl Facade {
                     ))
                 }
                 Arg::Check(_) if name == "position" => return None,
+                Arg::StableId(from, to, _) if *to == name => {
+                    return Some((
+                        (*from).to_string(),
+                        json!({ "type": "string", "description": "The stable id from `tasqx_get_task`; a position is refused." }),
+                    ))
+                }
+                Arg::StableId(_, _, refused) if refused.contains(&name) => return None,
                 Arg::Group(from, keys) if keys.contains(&name) => {
                     let mut p = prop.clone();
                     if let Some(o) = p.as_object_mut() {

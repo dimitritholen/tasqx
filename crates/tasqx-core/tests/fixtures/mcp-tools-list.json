@@ -1539,7 +1539,7 @@
       {
         "annotations": {
           "destructiveHint": true,
-          "idempotentHint": true,
+          "idempotentHint": false,
           "openWorldHint": false,
           "readOnlyHint": false,
           "title": "tasqx_remove"
@@ -1552,7 +1552,7 @@
               "type": "integer"
             },
             "id": {
-              "description": "What to delete: a doc or note id, an annotation id, a check id or 1-based position, or the prerequisite task. (memory, note, annotation, check, dependency)",
+              "description": "What to delete: a doc or note id, an annotation or check id (never a position, so a retry is safe), or the prerequisite task. (memory, note, annotation, check, dependency)",
               "type": "string"
             },
             "object": {
