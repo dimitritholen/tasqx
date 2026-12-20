@@ -348,7 +348,7 @@
           "readOnlyHint": true,
           "title": "tasqx_browse"
         },
-        "description": "Browse without a query: `list_memory`, `get_memory` (one doc), `list_notes`, `get_note`, `list_projects`. Pages carry `total` and `next_offset` (D292).",
+        "description": "Browse docs, notes and projects without a query. Pages carry `total` and `next_offset` (D292).",
         "inputSchema": {
           "properties": {
             "action": {
@@ -363,12 +363,12 @@
               "type": "string"
             },
             "body_offset": {
-              "description": "Start at this body byte: a cut's `next_body_offset`. (get_memory)",
+              "description": "A cut's `next_body_offset`. (get_memory)",
               "minimum": 0,
               "type": "integer"
             },
             "id": {
-              "description": "A doc UUID, or a note's id or short id. (get_memory, get_note)",
+              "description": "A doc UUID or a note id. (get_memory, get_note)",
               "type": "string"
             },
             "include_archived": {
@@ -376,7 +376,7 @@
               "type": "boolean"
             },
             "include_preview": {
-              "description": "The whole doc row, not four fields (D154). (list_memory)",
+              "description": "The whole doc row (D154). (list_memory)",
               "type": "boolean"
             },
             "include_unscoped": {
@@ -398,7 +398,7 @@
               "type": "integer"
             },
             "offset": {
-              "description": "Rows to skip; pass the previous `next_offset`. (list_memory, list_notes)",
+              "description": "Pass the previous `next_offset`. (list_memory, list_notes)",
               "minimum": 0,
               "type": "integer"
             },
@@ -786,7 +786,7 @@
           "readOnlyHint": true,
           "title": "tasqx_browse"
         },
-        "description": "Browse without a query: `list_memory`, `get_memory` (one doc), `list_notes`, `get_note`, `list_projects`. Pages carry `total` and `next_offset` (D292).",
+        "description": "Browse docs, notes and projects without a query. Pages carry `total` and `next_offset` (D292).",
         "inputSchema": {
           "properties": {
             "action": {
@@ -801,12 +801,12 @@
               "type": "string"
             },
             "body_offset": {
-              "description": "Start at this body byte: a cut's `next_body_offset`. (get_memory)",
+              "description": "A cut's `next_body_offset`. (get_memory)",
               "minimum": 0,
               "type": "integer"
             },
             "id": {
-              "description": "A doc UUID, or a note's id or short id. (get_memory, get_note)",
+              "description": "A doc UUID or a note id. (get_memory, get_note)",
               "type": "string"
             },
             "include_archived": {
@@ -814,7 +814,7 @@
               "type": "boolean"
             },
             "include_preview": {
-              "description": "The whole doc row, not four fields (D154). (list_memory)",
+              "description": "The whole doc row (D154). (list_memory)",
               "type": "boolean"
             },
             "include_unscoped": {
@@ -836,7 +836,7 @@
               "type": "integer"
             },
             "offset": {
-              "description": "Rows to skip; pass the previous `next_offset`. (list_memory, list_notes)",
+              "description": "Pass the previous `next_offset`. (list_memory, list_notes)",
               "minimum": 0,
               "type": "integer"
             },

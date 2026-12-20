@@ -305,9 +305,8 @@ pub(super) static FACADES: &[Facade] = &[
     },
     Facade {
         name: "tasqx_browse",
-        description: "Browse without a query: `list_memory`, `get_memory` (one doc), \
-            `list_notes`, `get_note`, `list_projects`. Pages carry `total` and \
-            `next_offset` (D292).",
+        description: "Browse docs, notes and projects without a query. Pages carry \
+            `total` and `next_offset` (D292).",
         select: action(None),
         routes: &[
             act("list_memory", "tasqx_list_memory", &[]),
@@ -317,12 +316,13 @@ pub(super) static FACADES: &[Facade] = &[
             act("list_projects", "tasqx_list_projects", &[]),
         ],
         props: &[
-            ("id", "A doc UUID, or a note's id or short id."),
+            ("id", "A doc UUID or a note id."),
             ("limit", "Rows per page."),
-            ("offset", "Rows to skip; pass the previous `next_offset`."),
+            ("offset", "Pass the previous `next_offset`."),
             ("project", "Only rows of this project."),
             ("max_body_bytes", "Cap each body; 640 on a note list."),
-            ("include_preview", "The whole doc row, not four fields (D154)."),
+            ("body_offset", "A cut's `next_body_offset`."),
+            ("include_preview", "The whole doc row (D154)."),
             ("standing", "true: only standing docs; false: the rest (D156)."),
             ("unscoped_only", "Only docs with no project (D250)."),
             ("links", "Only notes holding a link."),
