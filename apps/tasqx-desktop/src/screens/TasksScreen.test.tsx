@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { PAGE_SIZE } from '../api/baseline';
 import { baselineScript, live } from '../test/harness';
 import { fails, taskDetail, taskList, taskRow } from '../test/scripted';
-import { prefillOf, routeStateOf, screenRouteState, toggleSort } from './route';
+import { NO_PREFILL, prefillOf, routeStateOf, screenRouteState, toggleSort } from './route';
 import { pageLabel } from './TasksScreen';
 
 const ROWS = Array.from({ length: PAGE_SIZE }, (_, at) => taskRow({ short_id: at + 1 }));
@@ -264,5 +264,18 @@ describe('prefillOf', () => {
     expect(prefillOf('project:a project:b')).toEqual({ project: undefined, tags: [] });
     expect(prefillOf('project.not:a project.has:b')).toEqual({ project: undefined, tags: [] });
     expect(prefillOf('status:done priority:H')).toEqual({ project: undefined, tags: [] });
+  });
+
+  it('prefills only a plain conjunction: and joins terms, and quotes, groups or or skip it (D307)', () => {
+    // Codex review round 2, finding 4: project:"Home Renovation" +a11y opened
+    // the form on project "Home; a split on spaces also took words inside
+    // quoted title text for tags, and merged independent or branches.
+    expect(prefillOf('project:mobile and +a11y AND +ux')).toEqual({ project: 'mobile', tags: ['a11y', 'ux'] });
+    expect(prefillOf('project:"Home Renovation" +a11y')).toEqual(NO_PREFILL);
+    expect(prefillOf('"ship +urgent fix" project:web')).toEqual(NO_PREFILL);
+    expect(prefillOf('project:web or +urgent')).toEqual(NO_PREFILL);
+    expect(prefillOf('project:web OR project:mobile')).toEqual(NO_PREFILL);
+    expect(prefillOf('(project:web +a) or +b')).toEqual(NO_PREFILL);
+    expect(prefillOf('-urgent project:web')).toEqual({ project: 'web', tags: [] });
   });
 });

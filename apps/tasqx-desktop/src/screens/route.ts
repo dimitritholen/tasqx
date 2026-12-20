@@ -93,13 +93,27 @@ export const NO_PREFILL: Prefill = { project: undefined, tags: [] };
 /**
  * The filter's explicit project and plus-tags, the only things a new task
  * made from it is given: never dates, status or priority, which a filter
- * narrows by but a new task does not inherit. Two projects name none.
+ * narrows by but a new task does not inherit (D307).
+ *
+ * Only a filter whose every term applies is read: one conjunction of plain
+ * words, joined by spaces or `and`. A quote, a group or an `or` (any case, as
+ * the core parser reads them) means a term may apply only on some branch, or
+ * a space may sit inside one term, so nothing is prefilled. Of the terms, one
+ * plain `project:<name>` names the project (two name none), and each plain
+ * `+<tag>` is a tag.
  */
 export function prefillOf(filter: string): Prefill {
+  if (!isPlainConjunction(filter)) return NO_PREFILL;
   const tokens = filter.split(/\s+/).filter((token) => token !== '');
-  const projects = tokens.filter((token) => token.startsWith('project:')).map((token) => token.slice('project:'.length));
-  const tags = tokens.filter((token) => /^\+[^+\s]+$/.test(token)).map((token) => token.slice(1));
-  return { project: projects.length === 1 && projects[0] !== '' ? projects[0] : undefined, tags };
+  const projects = tokens.flatMap((token) => /^project:([^\s\\]+)$/.exec(token)?.[1] ?? []);
+  const tags = tokens.flatMap((token) => /^\+([^+\s\\]+)$/.exec(token)?.[1] ?? []);
+  return { project: projects.length === 1 ? projects[0] : undefined, tags };
+}
+
+/** No quote, group or `or`: every term of the filter applies to every row it matches. */
+export function isPlainConjunction(filter: string): boolean {
+  if (/["()]/.test(filter)) return false;
+  return !filter.split(/\s+/).some((token) => token.toLowerCase() === 'or');
 }
 
 /** Writing the query is how anything changes; changing the filter starts over at page 0. */

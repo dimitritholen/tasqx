@@ -386,6 +386,24 @@ describe('new task', () => {
     });
   });
 
+  it('from a quoted project filter that matches nothing, offers a blank task and says why (D307)', async () => {
+    // Codex review round 2, finding 4: project:"Home Renovation" prefilled
+    // the project "Home.
+    const filter = 'project:"Home Renovation" +a11y';
+    const { script } = daemon({
+      'task.list': (params: Record<string, unknown>) =>
+        params['filter'] === filter ? taskList([], { total: 0, store_empty: false }) : PAGE,
+    });
+    const it = await live(script, `#/tasks?filter=${encodeURIComponent(filter)}`);
+
+    const nomatch = (await screen.findByText('No task matches this filter')).closest('.empty-state') as HTMLElement;
+    expect(nomatch).toHaveTextContent('This filter has quotes, a group or or, so a new task starts blank.');
+    await it.user.click(within(nomatch).getByRole('button', { name: 'New task' }));
+    const create = screen.getByRole('form', { name: 'New task' });
+    expect(within(create).getByLabelText('Project')).toHaveValue('');
+    expect(within(create).getByLabelText('Tags')).toHaveValue('');
+  });
+
   it('keeps what was typed when the daemon refuses it', async () => {
     const { script } = daemon({ 'task.add': fails('bad_request', 'unrecognised date expression "soon"') });
     const it = await live(script, '#/tasks');

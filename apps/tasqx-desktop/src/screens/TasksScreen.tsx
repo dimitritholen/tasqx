@@ -10,7 +10,7 @@ import type { Binding } from '../shell/shortcuts';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
-import { NO_PREFILL, prefillOf, screenRouteState, setFilter, setPage, setSelection, setSort, SORT_KEYS, useRouteSync } from './route';
+import { isPlainConjunction, NO_PREFILL, prefillOf, screenRouteState, setFilter, setPage, setSelection, setSort, SORT_KEYS, useRouteSync } from './route';
 import type { Prefill } from './route';
 import { NewTaskForm, useSupports } from './TaskEditing';
 import { TaskTable } from './TaskTable';
@@ -145,7 +145,11 @@ function NoMatch({ filter, onNew }: { filter: string; onNew?: (prefill: Prefill)
         )}
       </div>
       {onNew && (
-        <p className="empty-note">New task prefills only project and tags from the filter; never dates, status or priority.</p>
+        <p className="empty-note">
+          {isPlainConjunction(filter)
+            ? 'New task prefills only project and tags from the filter; never dates, status or priority.'
+            : 'This filter has quotes, a group or or, so a new task starts blank.'}
+        </p>
       )}
     </div>
   );
