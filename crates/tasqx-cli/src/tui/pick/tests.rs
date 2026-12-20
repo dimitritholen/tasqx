@@ -1840,3 +1840,97 @@ fn running_overdue_and_the_cursor_differ_without_colour() {
         line("#51")
     );
 }
+
+/// The `#id` of every task row drawn between the label and the key bar.
+fn drawn_ids(buf: &Buffer) -> Vec<i64> {
+    (3..buf.area().height.saturating_sub(2))
+        .filter_map(|y| {
+            let line = line_at(buf, y);
+            let rest = line.trim_start().trim_start_matches("▸ ");
+            let digits: String = rest
+                .strip_prefix('#')?
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            digits.parse().ok()
+        })
+        .collect()
+}
+
+/// Review round 1: PageDown moved by the list's lines, 19 at 80x24, while a
+/// long selected title and its context left room for ten tasks, so a page
+/// jumped past rows nobody had seen. A page is the tasks the screen fits
+/// beside the selection, and two pages in a row leave none unseen.
+#[test]
+fn a_page_moves_by_the_tasks_that_fit_beside_a_long_selected_title() {
+    let long = "harbor timetable ".repeat(40);
+    let tasks = (1..=40)
+        .map(|i| {
+            let title = format!("Task {i} {long}");
+            task(i, &title, "harbor", "M", 50.0 - i as f64, &[])
+        })
+        .collect();
+    let mut a = app_of(tasks);
+    a.observe(80, 24);
+    let mut seen: Vec<i64> = Vec::new();
+    for _ in 0..3 {
+        let buf = draw(&a, 80, 24);
+        let ids = drawn_ids(&buf);
+        assert!(ids.len() < 15, "the long title took no room: {ids:?}");
+        seen.extend(ids);
+        a.on_key(press(KeyCode::PageDown));
+    }
+    seen.sort_unstable();
+    seen.dedup();
+    let last = *seen.last().unwrap();
+    assert_eq!(seen, (1..=last).collect::<Vec<_>>(), "a page skipped tasks");
+    assert!(last > 19, "two pages did not get past the first: {seen:?}");
+    a.on_key(press(KeyCode::PageUp));
+    a.on_key(press(KeyCode::PageUp));
+    let back = drawn_ids(&draw(&a, 80, 24));
+    assert!(
+        back.contains(&11),
+        "two pages up did not come back: {back:?}"
+    );
+}
+
+/// Review round 1: pick read the clock once, on entry, so a run started at
+/// 11:48 still said 12m after any number of keys. Every redraw measures the
+/// run again from its `active_since`, at the one instant that frame is
+/// drawn at.
+#[test]
+fn the_running_clock_moves_on_from_active_since_at_every_redraw() {
+    let mut a = harbor(true, caps());
+    a.observe(120, 36);
+    assert!(all_text(&draw(&a, 120, 36)).contains("▶ 12m"));
+    a.retime("2026-09-16T12:05:00Z".parse().unwrap());
+    a.on_key(press(KeyCode::Char('j')));
+    let text = all_text(&draw(&a, 120, 36));
+    assert!(text.contains("▶ 17m"), "{text}");
+    assert!(!text.contains("12m"), "{text}");
+    // Hours later the row still ends on its last cell.
+    a.retime("2026-09-16T15:30:00Z".parse().unwrap());
+    a.on_key(press(KeyCode::Char('k')));
+    let buf = draw(&a, 120, 36);
+    let ferry = (3..36)
+        .map(|y| line_at(&buf, y))
+        .find(|l| l.contains("#42"))
+        .unwrap();
+    assert!(ferry.ends_with("▶ 3h42"), "{ferry:?}");
+    assert_eq!(ferry.chars().count(), 119, "{ferry:?}");
+}
+
+/// Review round 1: under a query the list is ranked by how well each task
+/// matches, so the heading says that rather than `by urgency`.
+#[test]
+fn the_heading_says_by_match_while_a_query_ranks_the_list() {
+    let mut a = app();
+    let heading = |a: &App| line_at(&draw(a, 100, 24), 2);
+    assert!(heading(&a).ends_with("by urgency"), "{}", heading(&a));
+    search(&mut a, "api");
+    assert!(heading(&a).ends_with("by match"), "{}", heading(&a));
+    a.on_key(press(KeyCode::Enter));
+    assert!(heading(&a).ends_with("by match"), "{}", heading(&a));
+    a.on_key(press(KeyCode::Esc));
+    assert!(heading(&a).ends_with("by urgency"), "{}", heading(&a));
+}
