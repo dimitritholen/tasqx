@@ -19,15 +19,89 @@ use serde_json::{json, Value};
 use tasqx_core::engine::{NOT_UNDOABLE, UNDOABLE_OPS};
 use tasqx_core::{dispatch, handle_envelope, storage, Engine, ErrorCode};
 
+/// The roster's exact results on a tree with two sibling subdirectories, a
+/// deeper `.rs` file and a non-`.rs` file. Checking the real tree for "some
+/// nested path" passed with either sibling subtree dropped, so a walker that
+/// skipped a directory would lose production coverage unnoticed.
 #[test]
-fn engine_sources_cover_root_and_nested_modules() {
-    let sources = engine_sources::read();
-    let names: Vec<_> = sources.iter().map(|(name, _)| name.as_str()).collect();
-    assert!(names.contains(&"engine.rs"));
-    assert!(names
+fn engine_sources_walk_every_subtree_and_only_rust_files() {
+    let root = engine_sources::fixture(
+        "walk",
+        &[
+            ("engine.rs", "root"),
+            ("engine/alpha.rs", "alpha"),
+            ("engine/alpha/inner.rs", "alpha inner"),
+            ("engine/beta/one.rs", "beta one"),
+            ("engine/beta/deeper/two.rs", "beta deeper two"),
+            ("engine/beta/pairs.json", "{}"),
+            ("lib.rs", "outside the engine"),
+        ],
+    );
+    let sources = engine_sources::read_from(&root);
+    let _ = std::fs::remove_dir_all(&root);
+    let got: Vec<_> = sources
         .iter()
-        .any(|name| name.starts_with("engine/") && name.matches('/').count() > 1));
-    assert!(names.is_sorted());
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("engine.rs", "root"),
+            ("engine/alpha.rs", "alpha"),
+            ("engine/alpha/inner.rs", "alpha inner"),
+            ("engine/beta/deeper/two.rs", "beta deeper two"),
+            ("engine/beta/one.rs", "beta one"),
+        ]
+    );
+}
+
+/// The production roster is the full one minus the files a parent pulls in as
+/// `#[cfg(test)] mod NAME;`. Those files carry no attribute of their own, so a
+/// guard cutting each file at `#[cfg(test)]` would read them whole.
+#[test]
+fn production_sources_drop_standalone_test_modules_and_nothing_else() {
+    let root = engine_sources::fixture(
+        "production",
+        &[
+            ("engine.rs", "mod alpha;\n"),
+            (
+                "engine/alpha.rs",
+                "mod helper;\n\n#[cfg(test)]\nmod tests;\n",
+            ),
+            ("engine/alpha/helper.rs", "helper"),
+            ("engine/alpha/tests.rs", "test only"),
+            ("engine/beta.rs", "#[cfg(test)]\nmod other;\nmod tests;\n"),
+            ("engine/beta/tests.rs", "production after all"),
+            ("engine/beta/other.rs", "test only too"),
+        ],
+    );
+    let production = engine_sources::production_of(engine_sources::read_from(&root));
+    let _ = std::fs::remove_dir_all(&root);
+    let names: Vec<_> = production.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "engine.rs",
+            "engine/alpha.rs",
+            "engine/alpha/helper.rs",
+            "engine/beta.rs",
+            "engine/beta/tests.rs",
+        ]
+    );
+
+    let real: Vec<_> = engine_sources::production_of(engine_sources::read())
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let all: Vec<_> = engine_sources::read()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let dropped: Vec<_> = all.iter().filter(|name| !real.contains(name)).collect();
+    assert_eq!(
+        dropped,
+        ["engine/similar/tests.rs", "engine/vectors/tests.rs"]
+    );
 }
 
 // ---- storage round-trip -----------------------------------------------------
@@ -1767,12 +1841,19 @@ fn every_handler_that_opens_a_mutation_also_appends_an_event() {
 /// skipped a call site it could not parse would under-report the vocabulary,
 /// which is the one failure mode that makes the guard below pass vacuously.
 fn event_ops_the_engine_writes() -> BTreeSet<String> {
+    event_ops_written_by(engine_sources::read())
+}
+
+/// [`event_ops_the_engine_writes`] over any engine roster.
+fn event_ops_written_by(sources: Vec<(String, String)>) -> BTreeSet<String> {
     const CALL: &str = "insert_event(";
     // storage.rs too: the D172 tag migration logs `tag.normalize` from there.
     // It also holds `insert_event`'s own definition, skipped below.
     let storage = ("storage.rs", include_str!("../src/storage.rs"));
     let mut ops = BTreeSet::new();
-    let sources = engine_sources::read();
+    // The cut at `#[cfg(test)]` below misses a standalone test module, which
+    // carries no attribute of its own, so the production roster drops those.
+    let sources = engine_sources::production_of(sources);
     let engine = sources
         .iter()
         .map(|(name, text)| (name.as_str(), text.as_str()));
@@ -1818,6 +1899,28 @@ fn event_ops_the_engine_writes() -> BTreeSet<String> {
 /// The reverse direction matters just as much: an entry left behind after its
 /// writer is deleted is a refusal message describing an operation that can no
 /// longer happen.
+/// A standalone test module that seeds a fixture with `insert_event` writes no
+/// production operation, so its op must stay out of the undo vocabulary.
+#[test]
+fn a_test_module_insert_event_is_not_an_op_the_engine_writes() {
+    let root = engine_sources::fixture(
+        "event-ops",
+        &[
+            ("engine.rs", "#[cfg(test)]\nmod seed;\n"),
+            (
+                "engine/seed.rs",
+                "fn seed() { insert_event(tx, Entity::Task, id, \"fixture.seed\", p); }\n",
+            ),
+        ],
+    );
+    let ops = event_ops_written_by(engine_sources::read_from(&root));
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(
+        !ops.contains("fixture.seed"),
+        "a test module's insert_event was read as an engine op: {ops:?}"
+    );
+}
+
 #[test]
 fn every_event_op_the_engine_writes_is_either_undoable_or_refused_by_name() {
     let written = event_ops_the_engine_writes();

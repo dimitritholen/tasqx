@@ -293,8 +293,22 @@ mod tests {
         // `.get("sample_ids").and_then(Value::as_array)`, so a present-but-
         // wrong-typed value was banked as an absent one at `ok: true`.
 
+        let holes = raw_accessor_holes(crate::engine_sources::read());
+        assert!(
+            holes.is_empty(),
+            "the engine reads a param with a raw accessor, which cannot tell an absent value \
+             from a wrong-typed one — route it through params' typed layer (opt_i64, opt_bool, \
+             opt_u64, opt_str, opt_str_array, opt_array, req_*) instead:\n  {}",
+            holes.join("\n  ")
+        );
+    }
+
+    /// The raw-accessor reads [`no_engine_param_is_read_with_a_raw_json_accessor`]
+    /// bans, found in any engine roster.
+    fn raw_accessor_holes(sources: Vec<(String, String)>) -> Vec<String> {
+        // The standalone test modules read responses, not params.
         let mut holes = Vec::new();
-        for (file, source) in crate::engine_sources::read() {
+        for (file, source) in crate::engine_sources::production_of(sources) {
             // `//` lines are stripped first: the prose in these files *quotes*
             // the banned shape when explaining why it is banned.
             let code: String = source
@@ -319,12 +333,28 @@ mod tests {
                 }
             }
         }
+        holes
+    }
+
+    /// A test reading a response with a raw accessor is not an engine param
+    /// read: the standalone test modules stay out of the guard.
+    #[test]
+    fn a_test_module_raw_accessor_is_not_an_engine_param_read() {
+        let root = crate::engine_sources::fixture(
+            "params",
+            &[
+                ("engine.rs", "#[cfg(test)]\nmod tests;\n"),
+                (
+                    "engine/tests.rs",
+                    "fn t() { r.get(\"short_id\").and_then(Value::as_i64); }\n",
+                ),
+            ],
+        );
+        let holes = raw_accessor_holes(crate::engine_sources::read_from(&root));
+        let _ = std::fs::remove_dir_all(&root);
         assert!(
             holes.is_empty(),
-            "the engine reads a param with a raw accessor, which cannot tell an absent value \
-             from a wrong-typed one — route it through params' typed layer (opt_i64, opt_bool, \
-             opt_u64, opt_str, opt_str_array, opt_array, req_*) instead:\n  {}",
-            holes.join("\n  ")
+            "a test module was read as engine code: {holes:?}"
         );
     }
 
