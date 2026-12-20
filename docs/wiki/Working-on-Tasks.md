@@ -315,8 +315,12 @@ The key bar is the screen's bottom row, below the rest of the list:
 
 <!-- fixture: pick -->
 ```text
- j/k move   / search   enter open   s start   g/G ends   q leave
+ j/k move   / search   enter open   s start   g/G ends   ? keys   q leave
 ```
+
+A narrow window drops whole hints from the bar. `?` shows every key, the
+dropped ones included, on this screen and on every other full-screen view;
+any key closes it and leaves the list as it was.
 
 `pick` needs a real terminal (it draws a screen), so in scripts use
 `tasqx next` to ask the same question and `tasqx start <ref>` to act on it.

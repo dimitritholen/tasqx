@@ -45,6 +45,7 @@ use tasqx_core::markdown::TimeFormat;
 
 use crate::render::{self, TaskCols, TaskRow};
 use crate::theme::{Caps, Ctx, Theme};
+use crate::tui::help::Section;
 use crate::tui::list::{ListState, Mode};
 use crate::tui::{self, first_visible, fuzzy, rt_style, Hint, Key};
 
@@ -168,6 +169,8 @@ pub struct App {
     choose: bool,
     /// What a frame would otherwise rebuild on every draw (#36).
     memo: Memo,
+    /// The help screen `?` opens (D302).
+    help: tui::help::State,
 }
 
 /// The painted card for one (task id, rev, width), and `list`'s column fit
@@ -203,6 +206,7 @@ impl App {
             now,
             choose: false,
             memo: Memo::default(),
+            help: tui::help::State::default(),
         }
     }
 
@@ -237,6 +241,12 @@ impl App {
     #[cfg(test)]
     pub fn cursor(&self) -> usize {
         self.ls.cursor
+    }
+
+    /// Whether the help screen is open.
+    #[cfg(test)]
+    pub fn help_open(&self) -> bool {
+        self.help.is_open()
     }
 
     #[cfg(test)]
@@ -288,6 +298,10 @@ impl App {
         // dashboard it leaves the picker, not the dashboard (#229 item 10).
         if ctrl && key.code == KeyCode::Char('c') {
             return Some(Action::Cancel);
+        }
+        // Open, the help takes every other key and acts on nothing behind it.
+        if self.help.on_key(&key) {
+            return None;
         }
         match self.ls.mode {
             Mode::List => self.list_key(key, ctrl),
@@ -343,7 +357,13 @@ impl App {
             return None;
         }
         match key.code {
-            KeyCode::Char('s') => self.start(),
+            // The chooser launches on Enter alone: an `s` there did the same
+            // as Enter, under a name its key table never gave it (D302).
+            KeyCode::Char('s') if !self.choose => self.start(),
+            KeyCode::Char('?') if !ctrl => {
+                self.help.open();
+                None
+            }
             KeyCode::Esc | KeyCode::Char('q') => Some(Action::Cancel),
             _ => None,
         }
@@ -353,6 +373,10 @@ impl App {
         // Read, then start: the card is where the decision gets made.
         if key.code == KeyCode::Char('s') {
             return self.start();
+        }
+        if key.code == KeyCode::Char('?') {
+            self.help.open();
+            return None;
         }
         // The card is read again the next time it opens, so a failed read
         // is retried and a card does not outlive the list around it.
@@ -505,6 +529,7 @@ pub const LIST_KEYS: &[Key] = &[
             rank: 5,
         }),
     },
+    tui::help::HELP_KEY,
     Key {
         keys: "q / esc",
         // "leave", not "quit": opened from the dashboard, `q` goes back to it.
@@ -573,6 +598,7 @@ pub const LIST_FILTERED_KEYS: &[Key] = &[
             rank: 4,
         }),
     },
+    tui::help::HELP_KEY,
     Key {
         keys: "q",
         help: "leave, starting nothing (back to the dashboard, when opened from it)",
@@ -605,6 +631,7 @@ pub const LIST_EMPTY_KEYS: &[Key] = &[
             rank: 4,
         }),
     },
+    tui::help::HELP_KEY,
     Key {
         keys: "q",
         help: "leave, starting nothing",
@@ -645,6 +672,16 @@ pub const CHOOSE_KEYS: &[Key] = &[
             rank: 1,
         }),
     },
+    Key {
+        keys: "g / G",
+        help: "first / last task",
+        footer: Some(Hint {
+            keys: "g/G",
+            word: "ends",
+            rank: 5,
+        }),
+    },
+    tui::help::HELP_KEY,
     Key {
         keys: "q / esc",
         help: "leave, launching nothing",
@@ -694,6 +731,16 @@ pub const CHOOSE_FILTERED_KEYS: &[Key] = &[
             rank: 3,
         }),
     },
+    Key {
+        keys: "g / G",
+        help: "first / last task",
+        footer: Some(Hint {
+            keys: "g/G",
+            word: "ends",
+            rank: 5,
+        }),
+    },
+    tui::help::HELP_KEY,
     Key {
         keys: "q",
         help: "leave, launching nothing",
@@ -797,6 +844,7 @@ pub const DETAIL_KEYS: &[Key] = &[
             rank: 2,
         }),
     },
+    tui::help::HELP_KEY,
     Key {
         keys: "esc / q",
         help: "back to the list",
@@ -819,6 +867,7 @@ pub const DETAIL_FIT_KEYS: &[Key] = &[
             rank: 1,
         }),
     },
+    tui::help::HELP_KEY,
     Key {
         keys: "esc / q",
         help: "back to the list",
@@ -849,6 +898,65 @@ fn keys_for(app: &App) -> &'static [Key] {
     }
 }
 
+/// What `?` shows in `pick` (D302).
+pub(crate) const HELP: tui::help::Help = tui::help::Help {
+    screen: "pick",
+    sections: &[
+        Section {
+            title: "In the list",
+            keys: LIST_KEYS,
+        },
+        Section {
+            title: "With a search kept",
+            keys: LIST_FILTERED_KEYS,
+        },
+        Section {
+            title: "In the search",
+            keys: SEARCH_KEYS,
+        },
+        Section {
+            title: "On a task's card",
+            keys: DETAIL_KEYS,
+        },
+    ],
+    notes: &[
+        (
+            "enter",
+            "reads the task under the cursor and never starts it; s starts it, \
+             from the list or from its card.",
+        ),
+        (
+            "search",
+            "/ opens the search line, where every letter types. enter or esc \
+             keeps the filter; esc in the list then clears it.",
+        ),
+    ],
+};
+
+/// What `?` shows in `tasqx work`'s chooser (D245, D302).
+pub(crate) const CHOOSE_HELP: tui::help::Help = tui::help::Help {
+    screen: "work",
+    sections: &[
+        Section {
+            title: "Choosing a task",
+            keys: CHOOSE_KEYS,
+        },
+        Section {
+            title: "With a search kept",
+            keys: CHOOSE_FILTERED_KEYS,
+        },
+        Section {
+            title: "In the search",
+            keys: SEARCH_KEYS,
+        },
+    ],
+    notes: &[(
+        "enter",
+        "launches the agent on the task under the cursor; nothing is read or \
+         started before that.",
+    )],
+};
+
 // ============================================================================
 // Rendering
 // ============================================================================
@@ -865,6 +973,11 @@ pub fn render(app: &App, frame: &mut Frame) {
     let surface = tui::Surface::of(&app.theme, &app.caps);
     surface.paint_canvas(frame);
     if tui::too_small(frame, tui::FLOOR, sty("warn"), app.caps.unicode) {
+        return;
+    }
+    if app.help.is_open() {
+        let help = if app.choose { &CHOOSE_HELP } else { &HELP };
+        tui::help::draw(frame, help, &app.help, &sty, app.caps.unicode);
         return;
     }
     match app.ls.mode {

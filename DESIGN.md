@@ -659,7 +659,7 @@ $ tasqx
 ├──8─ TOKENS ──────────────┤ 38m  #47 Conformance  pending │   │▇▇▆▆▅▅▄▄▃▃▂    │
 │ work  ████████░░▒│ 13.6M │  2h  #12 README        done   │ 12┤        ▲17    │
 └──────────────────────────┴───────────────────────────────┴───────────────────┘
- 1-8 panel   tab cycle   j/k scroll   p pick   l list   r refresh   ? help   q quit
+ 1-8 panel   tab cycle   j/k scroll   p pick   l list   r refresh   ? keys   q quit
 ```
 Eight panels over one shared `task.list` snapshot, one `report.summary` and one window-bounded
 `event.list` — no new API method (**D58**).
@@ -755,7 +755,7 @@ $ tasqx pick                           # then: / api enter
        51  H ▄▄▄▄ 16.2  Rate-limit the /search endpo…  api      Mon             +perf
        57  M ▄▄▁▁  6.7  Accessibility pass on the si…  website  23 Sep          +a11y
 
- j/k move   / search   enter open   s start   g/G ends   esc clear   q leave
+ j/k move   / search   enter open   s start   g/G ends   esc clear   ? keys   q leave
 ```
 Each row is the row `tasqx list` prints, drawn by `list`'s own renderer. Without a
 search the header carries `list`'s summary instead (`14 tasks · 2 overdue · #49

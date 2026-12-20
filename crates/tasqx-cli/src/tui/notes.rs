@@ -138,6 +138,8 @@ pub struct App {
     /// The line above the key bar: what the last write did, or why not.
     echo: Option<(String, bool)>,
     unicode: bool,
+    /// The help screen `?` opens (D302).
+    help: tui::help::State,
 }
 
 impl App {
@@ -151,6 +153,7 @@ impl App {
             confirm: None,
             echo: None,
             unicode,
+            help: tui::help::State::default(),
         };
         app.refilter();
         app
@@ -245,6 +248,14 @@ impl App {
                 });
             }
             self.echo = Some((format!("Kept note #{}", n.short_id), false));
+            return Outcome::Stay;
+        }
+        // Open, the help takes every other key and acts on nothing behind it.
+        if self.help.on_key(&key) {
+            return Outcome::Stay;
+        }
+        if plain && key.code == KeyCode::Char('?') && self.ls.mode != Mode::Search {
+            self.help.open();
             return Outcome::Stay;
         }
         if matches!(self.ls.mode, Mode::List | Mode::Detail) {
@@ -542,6 +553,7 @@ pub const LIST_KEYS: &[Key] = &[
             rank: 9,
         }),
     },
+    tui::help::HELP_KEY,
     Key {
         keys: "q",
         help: "leave",
@@ -618,6 +630,7 @@ pub const DETAIL_KEYS: &[Key] = &[
             rank: 4,
         }),
     },
+    tui::help::HELP_KEY,
     Key {
         keys: "esc / q",
         help: "back to the list",
@@ -630,6 +643,40 @@ pub const DETAIL_KEYS: &[Key] = &[
 ];
 
 /// While `x` waits for an answer.
+/// What `?` shows in the notes browser (D302).
+pub(crate) const HELP: tui::help::Help = tui::help::Help {
+    screen: "notes",
+    sections: &[
+        tui::help::Section {
+            title: "In the list",
+            keys: LIST_KEYS,
+        },
+        tui::help::Section {
+            title: "In the search",
+            keys: tui::memory::SEARCH_KEYS,
+        },
+        tui::help::Section {
+            title: "On a note",
+            keys: DETAIL_KEYS,
+        },
+        tui::help::Section {
+            title: "Removing a note",
+            keys: CONFIRM_KEYS,
+        },
+    ],
+    notes: &[
+        (
+            "enter",
+            "reads the note under the cursor; it never changes it.",
+        ),
+        (
+            "writes",
+            "a, t, m and x act on the note under the cursor, from the list or \
+             from the note. x asks first, and only y removes.",
+        ),
+    ],
+};
+
 pub const CONFIRM_KEYS: &[Key] = &[
     Key {
         keys: "y",
@@ -670,6 +717,10 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         return;
     }
     if area.height < 2 || area.width == 0 {
+        return;
+    }
+    if app.help.is_open() {
+        tui::help::draw(frame, &HELP, &app.help, &sty, caps.unicode);
         return;
     }
     match app.ls.mode {
@@ -1360,18 +1411,6 @@ mod tests {
             }
             a
         };
-        let key_of = |tok: &str| -> KeyEvent {
-            match tok {
-                "enter" => press(KeyCode::Enter),
-                "esc" => press(KeyCode::Esc),
-                "up" => press(KeyCode::Up),
-                "down" => press(KeyCode::Down),
-                "space" => ch(' '),
-                "ctrl-u" => KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
-                t if t.chars().count() == 1 => ch(t.chars().next().unwrap()),
-                t => panic!("the key table names {t:?}, which this test cannot press"),
-            }
-        };
         let state = |a: &App| {
             (
                 a.ls.mode,
@@ -1381,6 +1420,7 @@ mod tests {
                 a.filter.links,
                 a.confirm,
                 a.echo.clone(),
+                a.help.is_open(),
             )
         };
         for (name, table) in [
@@ -1389,18 +1429,15 @@ mod tests {
             ("detail", DETAIL_KEYS),
             ("confirm", CONFIRM_KEYS),
         ] {
-            for k in table {
-                for tok in k.keys.split(" / ") {
-                    let mut a = setup(name);
-                    let before = state(&a);
-                    let out = a.on_key(key_of(tok));
-                    assert!(
-                        out != Outcome::Stay || state(&a) != before,
-                        "{name}: `{tok}` ({}) did nothing",
-                        k.help
-                    );
-                }
-            }
+            // Confirming answers every key (any but y keeps the note), and
+            // the search types them, so neither has keys it leaves out.
+            let typing = matches!(name, "search" | "confirm");
+            tui::testing::assert_table_agrees(name, table, typing, &|ev| {
+                let mut a = setup(name);
+                let before = state(&a);
+                let out = a.on_key(ev);
+                out != Outcome::Stay || state(&a) != before
+            });
         }
     }
 
