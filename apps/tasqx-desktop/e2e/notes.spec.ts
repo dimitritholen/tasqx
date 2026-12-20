@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import { expect, inspector, sent, test, scratchApp } from './harness';
+import { expect, frameArrived, framesWith, inspector, recordFrames, sent, test, scratchApp } from './harness';
 
 /** Notes: capture, search, the filters, and every action the inspector offers. */
 
@@ -71,23 +71,48 @@ test('archive hides a note from Open, and unarchive brings it back', async ({ pa
 
 // Task #105: the reload a note event schedules re-runs the last ANSWERED
 // filter, so a Show change inside its 300 ms debounce is superseded and the
-// list stays on the old filter. The paused clock makes the order certain:
-// the Show query's 250 ms timer fires, then the event's 300 ms one.
-test.fail('a note event never undoes a newer filter', async ({ page }) => {
+// list stays on the old filter. Two things make the order certain:
+// - the paused page clock holds both debounces, so the Show query's 250 ms
+//   timer fires before the event's 300 ms one;
+// - the archived query is held at the bridge until the event's reload has
+//   been sent, so it is still unanswered when that reload starts.
+test('a note event never undoes a newer filter', async ({ page }) => {
+  await recordFrames(page);
   await page.clock.install();
   await world.app.open(page, '#/notes');
   await capture(page, 'archived in the window');
   await note(page, 'archived in the window').click();
   await page.clock.pauseAt(new Date(Date.now() + 60_000));
-  const pushed = sent(page, 'note.list', 1);
+
+  const noteEvent = '"entity":"note"';
+  const before = await framesWith(page, noteEvent);
+  const reloaded = sent(page, 'note.list', 1);
   await inspector(page).getByRole('button', { name: 'Archive' }).click();
-  await pushed;
+  await reloaded;
   await expect(note(page, 'archived in the window')).toHaveCount(0);
-  // The daemon's push is local and immediate; its refresh now waits on the paused clock.
-  await page.waitForTimeout(500);
+  // The daemon's push for the archive has reached the page: its refresh is
+  // now scheduled, waiting on the paused clock.
+  await frameArrived(page, noteEvent, before);
+
+  let release = (): void => undefined;
+  const held = new Promise<void>((done) => (release = done));
+  const isNoteList = (body: string, status: string): boolean =>
+    body.includes('"method":"note.list"') && body.includes(`"status":"${status}"`);
+  await page.route('**/__tasqx/send', async (route) => {
+    if (isNoteList(route.request().postData() ?? '', 'archived')) await held;
+    await route.continue();
+  });
+  // Two reads: the Show query, then the event's reload, whatever filter it uses.
+  const bothAsked = sent(page, 'note.list', 2);
+
   await page.getByLabel('Show').selectOption('archived');
   await page.clock.runFor(1_000);
+  await bothAsked;
+  release();
   await page.clock.resume();
+
+  // Everything above is the healthy setup; only the outcome is the bug.
+  test.fail(true, 'task #105: the event reload supersedes the newer Show query');
   await expect(note(page, 'archived in the window')).toBeVisible({ timeout: 5_000 });
 });
 

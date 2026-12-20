@@ -187,6 +187,40 @@ export function sent(page: Page, method: string, count: number): Promise<void> {
   });
 }
 
+type FramesWindow = Window & { __tasqxFrames?: string[] };
+
+/**
+ * Records every frame the page's event stream delivers, from before the app
+ * loads, so a test can wait for a daemon push itself instead of sleeping.
+ * Call it before `open`.
+ */
+export async function recordFrames(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const frames: string[] = [];
+    (window as FramesWindow).__tasqxFrames = frames;
+    const Native = window.EventSource;
+    window.EventSource = class extends Native {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        this.addEventListener('message', (event: MessageEvent<string>) => frames.push(event.data));
+      }
+    };
+  });
+}
+
+/** How many recorded frames so far contain `needle`. */
+export function framesWith(page: Page, needle: string): Promise<number> {
+  return page.evaluate(
+    (n) => ((window as FramesWindow).__tasqxFrames ?? []).filter((f) => f.includes(n)).length,
+    needle,
+  );
+}
+
+/** Resolves once more than `seen` recorded frames contain `needle`. */
+export async function frameArrived(page: Page, needle: string, seen: number): Promise<void> {
+  await expect.poll(() => framesWith(page, needle)).toBeGreaterThan(seen);
+}
+
 /** The shell's inspector column. */
 export function inspector(page: Page) {
   return page.getByRole('complementary', { name: 'Inspector' });
