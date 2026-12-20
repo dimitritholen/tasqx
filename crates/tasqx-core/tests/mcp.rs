@@ -366,7 +366,149 @@ fn initialize_negotiates_supported_protocol_version() {
             "params": { "protocolVersion": "1999-01-01", "capabilities": {} }
         }))
         .expect("initialize is a request");
-    assert_eq!(unknown["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(unknown["result"]["protocolVersion"], "2025-11-25");
+}
+
+/// D309: 2025-11-25 is the newest revision that opens with `initialize`, so a
+/// host asking for it gets it back instead of being pushed down to 2025-06-18.
+/// The spec's current revision, 2026-07-28, has no handshake to negotiate in;
+/// a modern client probes with `server/discover` and falls back to
+/// `initialize` on any non-modern error, which `-32601` is.
+#[test]
+fn initialize_negotiates_the_newest_handshake_revision_and_discover_is_not_found() {
+    let engine = engine();
+    let server = McpServer::new(&engine, Scope::Read);
+    let init = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": { "protocolVersion": "2025-11-25", "capabilities": {} }
+        }))
+        .expect("initialize is a request");
+    assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
+
+    let probe = server
+        .handle_message(&json!({ "jsonrpc": "2.0", "id": 2, "method": "server/discover" }))
+        .expect("a probe is a request");
+    assert_eq!(probe["error"]["code"], -32601, "{probe}");
+}
+
+// ---- JSON-RPC framing ----------------------------------------------------------
+
+/// A batch got silence: `handle_message` looked for an `id` on the array, found
+/// none, and treated the whole batch as a notification, so the client waited
+/// forever. 2025-03-26, which this server still negotiates, defines batching.
+#[test]
+fn a_batch_is_answered_with_an_array_of_its_responses() {
+    let engine = engine();
+    let server = McpServer::new(&engine, Scope::Read);
+    let reply = server
+        .handle_message(&json!([
+            { "jsonrpc": "2.0", "id": 1, "method": "ping" },
+            { "jsonrpc": "2.0", "method": "notifications/initialized" },
+            { "jsonrpc": "2.0", "id": "two", "method": "no/such" },
+            7
+        ]))
+        .expect("a batch with requests in it is answered");
+    let replies = reply.as_array().expect("a batch reply is an array");
+    assert_eq!(
+        replies.len(),
+        3,
+        "one reply per request, none per notification: {reply}"
+    );
+    assert_eq!(replies[0]["id"], 1);
+    assert!(replies[0]["result"].is_object(), "{reply}");
+    assert_eq!(replies[1]["id"], "two");
+    assert_eq!(replies[1]["error"]["code"], -32601);
+    assert_eq!(replies[2]["id"], Value::Null);
+    assert_eq!(replies[2]["error"]["code"], -32600);
+}
+
+/// JSON-RPC 2.0 §6: an empty batch is one Invalid Request, not an empty array,
+/// and a batch of notifications only is answered with nothing at all.
+#[test]
+fn an_empty_batch_is_invalid_and_a_batch_of_notifications_is_silent() {
+    let engine = engine();
+    let server = McpServer::new(&engine, Scope::Read);
+    let empty = server
+        .handle_message(&json!([]))
+        .expect("an empty batch is answered");
+    assert_eq!(empty["id"], Value::Null);
+    assert_eq!(empty["error"]["code"], -32600, "{empty}");
+
+    let quiet = server.handle_message(&json!([
+        { "jsonrpc": "2.0", "method": "notifications/initialized" },
+        { "jsonrpc": "2.0", "method": "notifications/cancelled" }
+    ]));
+    assert!(quiet.is_none(), "notifications get no reply: {quiet:?}");
+}
+
+/// 2025-03-26: "the initialize request MUST NOT be part of a JSON-RPC batch".
+#[test]
+fn initialize_inside_a_batch_is_refused_and_the_rest_is_served() {
+    let engine = engine();
+    let server = McpServer::new(&engine, Scope::Read);
+    let reply = server
+        .handle_message(&json!([
+            { "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} },
+            { "jsonrpc": "2.0", "id": 2, "method": "ping" }
+        ]))
+        .expect("answered");
+    assert_eq!(reply[0]["id"], 1);
+    assert_eq!(reply[0]["error"]["code"], -32600, "{reply}");
+    assert_eq!(reply[1]["id"], 2);
+    assert!(reply[1]["result"].is_object(), "{reply}");
+}
+
+/// A message that is JSON but not an object has no `id` to read, so it was
+/// taken for a notification and dropped. It is an Invalid Request.
+#[test]
+fn a_message_that_is_not_an_object_is_an_invalid_request() {
+    let engine = engine();
+    let server = McpServer::new(&engine, Scope::Read);
+    for msg in [json!(5), json!("ping"), json!(null), json!(true)] {
+        let reply = server
+            .handle_message(&msg)
+            .unwrap_or_else(|| panic!("{msg} got silence"));
+        assert_eq!(reply["id"], Value::Null, "{reply}");
+        assert_eq!(reply["error"]["code"], -32600, "{reply}");
+    }
+}
+
+/// The spec's own example of a protocol error is the unknown tool, `-32602`;
+/// tasqx answered it as an `isError` result. A call with no `name` fails the
+/// CallToolRequest schema and is the same kind of error. Input the tool itself
+/// rejects (a roster tool's unknown `action`) stays a tool execution error,
+/// which is what 2025-11-25 asks for so the model can correct itself.
+#[test]
+fn an_unknown_tool_is_a_protocol_error_and_a_bad_action_is_not() {
+    let engine = engine();
+    let server = McpServer::new(&engine, Scope::Write);
+    for (params, needle) in [
+        (
+            json!({ "name": "tasqx_no_such_tool", "arguments": {} }),
+            "tasqx_no_such_tool",
+        ),
+        (json!({ "arguments": {} }), "name"),
+    ] {
+        let reply = server
+            .handle_message(
+                &json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": params }),
+            )
+            .expect("a request");
+        assert_eq!(reply["id"], 9);
+        assert_eq!(reply["error"]["code"], -32602, "{reply}");
+        assert!(reply.get("result").is_none(), "{reply}");
+        let msg = reply["error"]["message"].as_str().unwrap();
+        assert!(msg.contains(needle), "{msg}");
+    }
+
+    let bad_action = call(
+        &server,
+        10,
+        "tasqx_work",
+        json!({ "ref": "1", "action": "explode" }),
+    );
+    assert!(is_error(&bad_action), "{bad_action}");
 }
 
 // ---- initialize instructions -------------------------------------------------

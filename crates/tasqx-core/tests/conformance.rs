@@ -41,7 +41,7 @@
 //! **This suite freezes the core JSON API (DESIGN.md §4). It does not freeze
 //! the MCP tool layer (§7).** D7 separates them on purpose: MCP is a *host
 //! integration*, versioned by the MCP protocol revision (`PROTOCOL_VERSION`,
-//! currently `2025-06-18`), scope-filtered per process, and free to rename a
+//! currently `2025-11-25`), scope-filtered per process, and free to rename a
 //! tool or reshape an `inputSchema` when the protocol or the host ecosystem
 //! moves. The JSON API is versioned by `tasqx: "1"` and may not. Freezing both
 //! in one file would hand MCP the API's immutability guarantee, which nobody

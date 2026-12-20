@@ -1556,7 +1556,7 @@ mod tests {
         theme_pointer, unknown_theme_warning, validate_setting,
     };
     use crate::docs::open::{browser_candidates, docs_default_path, spawn_first};
-    use crate::serve::{mcp_stdio_loop, watch_stream_line};
+    use crate::serve::{mcp_stdio_loop, watch_stream_line, MCP_MAX_LINE_BYTES};
     use crate::tui::dashboard_screen::{
         burndown_members, dashboard_active, dashboard_enabled_in, dashboard_enabled_with,
         dashboard_refusal, events_since, parse_panel_list, DASHBOARD_NEEDS_A_TERMINAL,
@@ -2187,7 +2187,13 @@ mod tests {
     fn drive_mcp_loop(input: &str, dispatch: impl Fn(&Value) -> Option<Value>) -> (String, String) {
         let mut reader = std::io::BufReader::new(input.as_bytes());
         let (mut out, mut errs) = (Vec::new(), Vec::new());
-        mcp_stdio_loop(&mut reader, &mut out, &mut errs, dispatch);
+        mcp_stdio_loop(
+            &mut reader,
+            &mut out,
+            &mut errs,
+            MCP_MAX_LINE_BYTES,
+            dispatch,
+        );
         (
             String::from_utf8(out).expect("stdout frames are UTF-8"),
             String::from_utf8(errs).expect("diagnostics are UTF-8"),
@@ -2247,22 +2253,107 @@ mod tests {
     }
 
     /// A read failure ends the session, so it is the last thing the operator can
-    /// learn anything from: swallowing the error leaves an I/O fault or a
-    /// non-UTF-8 byte on stdin looking exactly like a clean EOF.
+    /// learn anything from: swallowing the error leaves an I/O fault on stdin
+    /// looking exactly like a clean EOF.
     #[test]
     fn a_failed_stdin_read_is_reported_on_stderr_before_the_loop_ends() {
-        let mut reader = std::io::BufReader::new(&b"\xff\xfe not utf-8\n"[..]);
+        struct Broken;
+        impl std::io::Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("pipe broke"))
+            }
+        }
+        let mut reader = std::io::BufReader::new(Broken);
         let (mut out, mut errs) = (Vec::new(), Vec::new());
-        mcp_stdio_loop(&mut reader, &mut out, &mut errs, |_| {
-            panic!("dispatch must not be reached for an unreadable line")
+        mcp_stdio_loop(&mut reader, &mut out, &mut errs, MCP_MAX_LINE_BYTES, |_| {
+            panic!("dispatch must not be reached for an unreadable stream")
         });
 
         let errs = String::from_utf8(errs).expect("diagnostics are UTF-8");
         assert!(
-            errs.contains("tasqx mcp: stdin read failed:"),
+            errs.contains("tasqx mcp: stdin read failed: pipe broke"),
             "read failure went unreported: {errs:?}"
         );
         assert!(out.is_empty(), "nothing belongs on stdout: {out:?}");
+    }
+
+    /// Frames of a canned byte input, one JSON value per stdout line.
+    fn mcp_frames(input: &[u8], max: usize) -> Vec<Value> {
+        let mut reader = std::io::BufReader::with_capacity(16, input);
+        let (mut out, mut errs) = (Vec::new(), Vec::new());
+        mcp_stdio_loop(&mut reader, &mut out, &mut errs, max, |msg| {
+            Some(json!({ "jsonrpc": "2.0", "id": msg["id"].clone(), "result": {} }))
+        });
+        String::from_utf8(out)
+            .expect("stdout frames are UTF-8")
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("every stdout frame is JSON"))
+            .collect()
+    }
+
+    /// D309: one byte that is not UTF-8 ended the session, because `read_line`
+    /// fails on it and the loop broke. It is a Parse error for that line, and
+    /// the next request is still served.
+    #[test]
+    fn an_invalid_utf8_line_is_a_parse_error_and_the_session_survives() {
+        let frames = mcp_frames(
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"\xff\"}\n\
+              {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n",
+            MCP_MAX_LINE_BYTES,
+        );
+        assert_eq!(frames.len(), 2, "{frames:?}");
+        assert_eq!(frames[0]["id"], Value::Null);
+        assert_eq!(frames[0]["error"]["code"], json!(-32700));
+        assert_eq!(frames[1]["id"], json!(2));
+    }
+
+    /// D309: stdin had no line cap, so a peer that never sent `\n` grew the
+    /// buffer without bound. A line past the cap is refused, its bytes are
+    /// skipped rather than kept, and the next line is served.
+    #[test]
+    fn a_line_over_the_cap_is_refused_and_the_next_line_is_served() {
+        let long = format!(
+            "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"pad\":\"{}\"}}\n",
+            "x".repeat(200)
+        );
+        let fits = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n";
+        let frames = mcp_frames(format!("{long}{fits}").as_bytes(), 64);
+        assert_eq!(frames.len(), 2, "{frames:?}");
+        assert_eq!(frames[0]["id"], Value::Null);
+        assert_eq!(frames[0]["error"]["code"], json!(-32600));
+        assert!(
+            frames[0]["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("64"),
+            "the refusal names the cap: {frames:?}"
+        );
+        assert_eq!(frames[1]["id"], json!(2));
+
+        // Exactly at the cap, newline included, is still a line.
+        let at_cap = mcp_frames(fits.as_bytes(), fits.len());
+        assert_eq!(at_cap[0]["id"], json!(2), "{at_cap:?}");
+        // A capped line with no newline before EOF is refused too.
+        let tail = mcp_frames(long.trim_end().as_bytes(), 64);
+        assert_eq!(tail[0]["error"]["code"], json!(-32600), "{tail:?}");
+    }
+
+    /// A panic while serving a batch has no single `id` to answer, and an array
+    /// has none at all, so it got silence. Each request in it gets its own
+    /// internal error instead.
+    #[test]
+    fn a_panicking_batch_answers_each_of_its_requests() {
+        let (out, _errs) = drive_mcp_loop(
+            "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"},\
+              {\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}]\n",
+            |_| panic!("simulated panic inside a batch"),
+        );
+        let frame: Value = serde_json::from_str(out.trim()).expect("one JSON frame");
+        assert_eq!(
+            frame,
+            json!([{ "jsonrpc": "2.0", "id": 1,
+            "error": { "code": -32603, "message": "internal error" } }])
+        );
     }
 
     #[test]

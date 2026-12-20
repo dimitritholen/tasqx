@@ -49,14 +49,20 @@ impl Profile {
 }
 
 /// MCP protocol revision this server implements by default (the `initialize`
-/// handshake reports it when it cannot honor the client's request). Kept
-/// current with the stable spec.
-pub const PROTOCOL_VERSION: &str = "2025-06-18";
+/// handshake reports it when it cannot honor the client's request): the
+/// newest revision that has a handshake (D309).
+pub const PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// Protocol revisions this server can speak. On `initialize` the server echoes
 /// the client's requested `protocolVersion` when it appears here (negotiation),
 /// otherwise it falls back to [`PROTOCOL_VERSION`]. Newest first.
-const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+///
+/// D309: every one of them opens with `initialize`. The spec's current
+/// revision, 2026-07-28, drops the handshake for per-request `_meta` and
+/// `server/discover`, so it cannot be negotiated here; a client that speaks it
+/// probes with `server/discover`, gets `-32601`, and falls back to these.
+const SUPPORTED_PROTOCOL_VERSIONS: &[&str] =
+    &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// Server identity reported in `initialize` → `serverInfo.name`.
 pub(crate) const SERVER_NAME: &str = "tasqx";
@@ -1618,13 +1624,44 @@ impl<'e> McpServer<'e> {
         self.scope
     }
 
-    /// Handle one JSON-RPC 2.0 message.
+    /// Handle one JSON-RPC 2.0 message: a request object, a notification, or a
+    /// batch array of them.
     ///
     /// Returns `Some(response)` for a request (a message with an `id`) and
     /// `None` for a notification (no `id`, e.g. `notifications/initialized`).
-    /// Never panics: protocol problems become JSON-RPC error objects and
-    /// tool-level problems become `tools/call` results with `isError: true`.
+    /// A batch is answered with an array of its requests' responses, or `None`
+    /// when it held only notifications (JSON-RPC 2.0 §6). Never panics:
+    /// protocol problems become JSON-RPC error objects and tool-level problems
+    /// become `tools/call` results with `isError: true`.
     pub fn handle_message(&self, msg: &Value) -> Option<Value> {
+        match msg {
+            Value::Array(batch) => self.handle_batch(batch),
+            Value::Object(_) => self.handle_request(msg, false),
+            _ => Some(not_an_object()),
+        }
+    }
+
+    /// D309: 2025-03-26 defines batching and this server still negotiates it.
+    /// A batch got silence before, because the array has no `id`.
+    fn handle_batch(&self, batch: &[Value]) -> Option<Value> {
+        if batch.is_empty() {
+            return Some(rpc_error(
+                Value::Null,
+                -32600,
+                "Invalid Request: empty batch",
+            ));
+        }
+        let replies: Vec<Value> = batch
+            .iter()
+            .filter_map(|m| match m {
+                Value::Object(_) => self.handle_request(m, true),
+                _ => Some(not_an_object()),
+            })
+            .collect();
+        (!replies.is_empty()).then_some(Value::Array(replies))
+    }
+
+    fn handle_request(&self, msg: &Value, in_batch: bool) -> Option<Value> {
         let has_id = msg.get("id").is_some();
         let method = msg.get("method").and_then(Value::as_str);
 
@@ -1640,6 +1677,13 @@ impl<'e> McpServer<'e> {
             None => return Some(rpc_error(id, -32600, "Invalid Request: missing method")),
         };
         let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
+        if in_batch && method == "initialize" {
+            return Some(rpc_error(
+                id,
+                -32600,
+                "Invalid Request: initialize must not be part of a batch",
+            ));
+        }
 
         match method {
             "initialize" => Some(rpc_result(id, self.initialize_result(&params))),
@@ -1648,7 +1692,10 @@ impl<'e> McpServer<'e> {
                 id,
                 json!({ "tools": tools_list(self.scope, self.profile, self.legacy_tools) }),
             )),
-            "tools/call" => Some(rpc_result(id, self.tools_call(&params))),
+            "tools/call" => Some(match self.tools_call(&params) {
+                Ok(result) => rpc_result(id, result),
+                Err(msg) => rpc_error(id, -32602, msg),
+            }),
             "prompts/list" => Some(rpc_result(
                 id,
                 json!({ "prompts": [session_prompt_entry()] }),
@@ -1854,13 +1901,15 @@ impl<'e> McpServer<'e> {
         Ok((!out.is_empty()).then(|| out.to_string()))
     }
 
-    /// Execute a `tools/call`. Always returns a CallToolResult value (never a
-    /// transport error): unknown tools, scope denials, and core `ApiError`s all
-    /// surface as `isError: true` text results the model can read and recover from.
-    fn tools_call(&self, params: &Value) -> Value {
+    /// Execute a `tools/call`. A call that names no tool, or a tool this server
+    /// does not have, is a protocol error: `Err` carries the `-32602` message
+    /// (D309, the spec's own example). Everything else is a CallToolResult:
+    /// bad arguments, scope denials, and core `ApiError`s all surface as
+    /// `isError: true` text results the model can read and recover from.
+    fn tools_call(&self, params: &Value) -> Result<Value, String> {
         let name = match params.get("name").and_then(Value::as_str) {
             Some(n) => n,
-            None => return tool_error("bad_request", "tools/call is missing the tool `name`"),
+            None => return Err("Invalid params: tools/call is missing the tool `name`".into()),
         };
 
         // D291: a roster tool picks its action and rewrites the arguments
@@ -1869,28 +1918,31 @@ impl<'e> McpServer<'e> {
             let args = match params.get("arguments") {
                 None | Some(Value::Null) => Map::new(),
                 Some(Value::Object(m)) => m.clone(),
-                Some(_) => return tool_error("bad_request", "`arguments` must be an object"),
+                Some(_) => return Ok(tool_error("bad_request", "`arguments` must be an object")),
             };
             let (route, args) = match facade.resolve(args) {
                 Ok(resolved) => resolved,
-                Err(msg) => return tool_error("bad_request", msg),
+                Err(msg) => return Ok(tool_error("bad_request", msg)),
             };
             let spec = roster::legacy(route.tool);
             if let Some(refusal) = self.scope_refusal(name, route.action, spec) {
-                return refusal;
+                return Ok(refusal);
             }
-            return in_roster_terms(route, self.call_spec(spec, &json!({ "arguments": args })));
+            return Ok(in_roster_terms(
+                route,
+                self.call_spec(spec, &json!({ "arguments": args })),
+            ));
         }
 
         let specs = tool_specs();
         let spec = match specs.iter().find(|s| s.name == name) {
             Some(s) => s,
-            None => return tool_error("not_found", format!("unknown tool: {name}")),
+            None => return Err(format!("Unknown tool: {name}")),
         };
         if let Some(refusal) = self.scope_refusal(name, "", spec) {
-            return refusal;
+            return Ok(refusal);
         }
-        self.call_spec(spec, params)
+        Ok(self.call_spec(spec, params))
     }
 
     /// Scope fence: a write under a read-only scope is refused before the
@@ -3530,7 +3582,7 @@ fn too_large(bytes: usize, what: &str, lever: &str) -> Value {
     )
 }
 
-/// An error `tools/call` result (scope denial, unknown tool, or a core
+/// An error `tools/call` result (scope denial, bad arguments, or a core
 /// `ApiError`): the code + message as text content, flagged `isError`, with
 /// no structured detail. Most refusals raised inside this module (an unknown
 /// tool name, a scope denial) have none to carry; a dispatch `ApiError` goes
@@ -3639,6 +3691,16 @@ fn mcp_surface_message(message: String, data: Option<&Value>) -> String {
 
 fn rpc_result(id: Value, result: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+/// A message that is JSON but neither an object nor a batch has no `id` to
+/// read, so its Invalid Request answer carries `id: null` (JSON-RPC 2.0 §5).
+fn not_an_object() -> Value {
+    rpc_error(
+        Value::Null,
+        -32600,
+        "Invalid Request: a message is a JSON object, or a batch array of them",
+    )
 }
 
 fn rpc_error(id: Value, code: i64, message: impl Into<String>) -> Value {
