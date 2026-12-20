@@ -16710,31 +16710,45 @@ purpose.
 `crates/tasqx-core/tests/fn_length.rs`, `crates/tasqx-core/tests/daemon.rs`,
 `crates/tasqx-core/tests/engine.rs`, `crates/tasqx-core/tests/tokens.rs`, `CONTRIBUTING.md`.
 
-### D288 — A standalone `memory.search` ranks its lexical lists and reads its page in one deferred snapshot opened after the semantic pass, and each list maps every hit to its rowid (task #93; amends D271)
+### D288 — A standalone `memory.search` ranks its lexical lists and reads its page in one deferred snapshot opened after the semantic pass, runs the page's file checks after releasing it, and each list maps every hit to its rowid (task #93; amends D271)
 
 **Decision.**
-`search_fused` opens a DEFERRED transaction after the semantic pass and before the lexical lists, and
-holds it until the answer is built, so the lists, the page's rows, the semantic-only rows and their
-snippets all answer from one point in time.
-The semantic pass runs first and outside it, because the reconcile inside that pass stores what it
-embedded, and a deferred read cannot upgrade to a write without risking `SQLITE_BUSY_SNAPSHOT`.
+`search_fused` opens a DEFERRED transaction after the semantic pass and before the lexical lists.
+It holds the transaction while the lexical lists, the page's rows, the semantic-only rows and their
+snippets are read, so all of those answer from one point in time.
+The semantic ranking runs before it and outside it, because the reconcile inside that pass stores what
+it embedded, and a deferred read cannot upgrade to a write without risking `SQLITE_BUSY_SNAPSHOT`.
 When the connection is already inside a transaction, as `task.brief`'s snapshot is, no second one is
 opened: the caller owns the snapshot, and `unchecked_transaction` is not reentrant.
+A doc row on the page carries what its file checks need, read in the same snapshot: its origin path,
+mtime and size, and its title, body, source and project.
+`stale` (#790) and, with `workdir`, `stale_refs` (D235) are computed from those inputs once the
+snapshot is released, so no file is touched while it holds the WAL read mark, and the refs are checked
+against the body the snippet came from.
 Each `LexicalList` keeps a map from every hit it matched, ranked or past the cap, to its full-text
 rowid, so finding a page hit's rowid is one lookup.
 **Why:** D271 reads the page by the rowids the lists ranked, and those rowids are only good inside
 the snapshot that ranked them.
-A non-merge `store.import` deletes a task's annotations and inserts them again, so one committing
-between the two reads moved a match to a new rowid under the same id and text.
+A non-merge `store.import` deletes a task's annotations and inserts them again.
+One committing between the two reads moved a match to a new rowid under the same id and text.
 The page read then found nothing at the old rowid, and the hit went out as lexical with an empty
 snippet.
-Before the map, the rowid of a hit inside the cap was found by scanning the ranked list, so a page of
-every match was quadratic in the matches: a lexical query matching 20,000 notes with `limit` 20000
-visited about 200 million positions.
-Hybrid answers are unchanged, and its capped lists never paid that scan.
+`stale_refs` read the page's docs again after the search, so an update landing in between paired the
+old snippet with refs checked against the new body.
+An origin check is a metadata read, and a whole-file read when the stamp moved, for each doc on the
+page.
+Run under the snapshot, a slow path kept an old WAL read mark pinned.
+A writer could still commit, but a checkpoint could not finish past that mark until the reader let go.
+Before the map, a hit's rowid was looked for in the past-the-cap map and, on a miss, by scanning the
+ranked list.
+An uncapped list made that quadratic in the matches: a lexical query matching 20,000 notes with
+`limit` 20000 visited about 200 million positions.
+The hybrid lists' caps bounded that scan, and their answers are unchanged.
 To re-measure, run `memory_search_over_twenty_thousand_matches_on_five_thousand_tasks` in
 `crates/tasqx-core/tests/perf.rs` with `--release --ignored --nocapture` on release builds with and
 without this change, interleaved; task #93's annotations hold the numbers.
-**Where:** `crates/tasqx-core/src/engine/memory.rs` (`search_fused`, `search_snapshot`, `LexicalList`,
-`lexical_list`);
-test `a_reimport_between_the_lexical_rank_and_the_page_keeps_the_hits_snippet`.
+**Where:** `crates/tasqx-core/src/engine/memory.rs` (`search_fused`, `search_snapshot`,
+`check_page_files`, `DocFile`, `hit_row`, `LexicalList`, `lexical_list`); tests
+`a_reimport_between_the_lexical_rank_and_the_page_keeps_the_hits_snippet`,
+`stale_refs_are_checked_against_the_body_the_page_was_read_from` and
+`a_search_reads_origin_files_only_after_its_snapshot_is_released`.

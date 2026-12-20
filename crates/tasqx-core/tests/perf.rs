@@ -443,8 +443,13 @@ fn memory_search_over_twenty_thousand_matches_on_five_thousand_tasks() {
         }
     }
     tx.commit().unwrap();
-    let median = |label: &str, p: &Value| {
+    // The warm-up's answer is checked and dropped before the timed runs, so
+    // a 20,000-hit page is not held while they allocate their own.
+    let median = |label: &str, p: &Value, check: &dyn Fn(&Value)| {
         let first = e.memory_search(p).unwrap();
+        check(&first);
+        let (total, count) = (first["total"].clone(), first["count"].clone());
+        drop(first);
         let mut runs: Vec<Duration> = (0..15)
             .map(|_| {
                 let t = Instant::now();
@@ -454,15 +459,19 @@ fn memory_search_over_twenty_thousand_matches_on_five_thousand_tasks() {
             .collect();
         runs.sort();
         println!(
-            "{label}: total {}, count {}, median of 15 {:?} (min {:?}, max {:?})",
-            first["total"], first["count"], runs[7], runs[0], runs[14]
+            "{label}: total {total}, count {count}, median of 15 {:?} (min {:?}, max {:?})",
+            runs[7], runs[0], runs[14]
         );
     };
     let all = (TASKS * NOTES_PER_TASK) as u64;
     let lexical = json!({ "query": "ledger", "mode": "lexical", "limit": all });
-    median("lexical, every match, limit 20000", &lexical);
+    median("lexical, every match, limit 20000", &lexical, &|out| {
+        assert_eq!(out["count"], json!(all), "every match on one page");
+        assert_eq!(out["total"], json!(all));
+    });
     median(
         "hybrid, default limit",
         &json!({ "query": "release deploy review budget" }),
+        &|out| assert!(!out["semantic"].is_null(), "the meaning side ran: {out}"),
     );
 }
