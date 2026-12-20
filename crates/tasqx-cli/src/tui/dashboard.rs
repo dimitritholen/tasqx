@@ -744,17 +744,21 @@ pub(crate) fn list_cues(sort: model::Sort, auto: bool, room: usize, unicode: boo
 /// Whole units, dropped from the end when the rule is too short for them, the
 /// way the key strip drops hints. `rich` spells PROJECTS as the busiest
 /// project's totals, which is the summary an 80-column screen has room for.
-pub(crate) fn narrow_cues(app: &App, list_rows: u16, room: usize) -> Vec<String> {
+pub(crate) fn narrow_cues(app: &App, list_rows: u16, room: usize, unicode: bool) -> Vec<String> {
+    let dash = if unicode { "–" } else { "-" };
     let mut units: Vec<String> = Vec::new();
     let has = |id: PanelId| app.order.contains(&id) && app.focus != id;
     if app.focus == PanelId::Tasks && app.dash.tasks.total > 0 {
         let (first, last) =
             panels::tasks_range(&app.dash, list_rows, app.cursor_of(PanelId::Tasks));
-        units.push(format!("{first}–{last} of {}", app.dash.tasks.total));
+        units.push(format!("{first}{dash}{last} of {}", app.dash.tasks.total));
     }
     if has(PanelId::Tasks) {
         units.push("[1] tasks".to_string());
     }
+    // Where `[2]`'s unit sits, so a summary too long to share the rule with the
+    // metric shortcut can give way to the short cue below.
+    let mut summary: Option<usize> = None;
     if has(PanelId::Projects) {
         let busiest = app.dash.projects.rows.iter().find(|r| r.open > 0);
         let rich = busiest.map(|r| {
@@ -770,11 +774,14 @@ pub(crate) fn narrow_cues(app: &App, list_rows: u16, room: usize) -> Vec<String>
             }
             s
         });
-        units.push(match rich {
+        match rich {
             // From a 72-column frame: the rule less its two corners.
-            Some(r) if room >= 70 => r,
-            _ => "[2] projects".to_string(),
-        });
+            Some(r) if room >= 70 => {
+                summary = Some(units.len());
+                units.push(r);
+            }
+            _ => units.push("[2] projects".to_string()),
+        }
     }
     let metrics: Vec<u8> = model::METRICS
         .iter()
@@ -787,9 +794,23 @@ pub(crate) fn narrow_cues(app: &App, list_rows: u16, room: usize) -> Vec<String>
             let id = panel_of_digit(*one).expect("a metric has a digit");
             units.push(format!("[{one}] {}", id.title().to_lowercase()));
         }
-        [first, .., last] => units.push(format!("[{first}–{last}] metrics")),
+        // A run of digits is a range; a gap in it is listed, so the rule never
+        // offers the digit of a panel the configuration left out.
+        [first, .., last] if usize::from(last - first) + 1 == metrics.len() => {
+            units.push(format!("[{first}{dash}{last}] metrics"))
+        }
+        digits => {
+            let list: Vec<String> = digits.iter().map(u8::to_string).collect();
+            units.push(format!("[{}] metrics", list.join(",")));
+        }
     }
     // Two cells of rule before each unit and one after the last.
+    let cost = |us: &[String]| us.iter().map(|u| render::width(u) + 4).sum::<usize>();
+    if let Some(i) = summary {
+        if cost(&units) > room {
+            units[i] = "[2] projects".to_string();
+        }
+    }
     let mut used = 0usize;
     units
         .into_iter()
@@ -911,7 +932,7 @@ fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
             .unwrap_or(0);
         let room = w.saturating_sub(2) as usize;
         let mut x = 1u16;
-        for unit in narrow_cues(app, list_rows, room) {
+        for unit in narrow_cues(app, list_rows, room, caps.unicode) {
             x += 2;
             let mut spans = Vec::new();
             // The number in the key colour, so the eye finds what to press.
@@ -1414,11 +1435,10 @@ pub const KEYS: &[Key] = &[
     Key {
         keys: "1-6",
         help: "focus a panel (on a narrow window, show it in the list's place)",
-        footer: Some(Hint {
-            keys: "1-6",
-            word: "panel",
-            rank: 4,
-        }),
+        // No strip hint (D313): a fixed `1-6` offers digits the configuration
+        // may leave out. Each panel's title carries its own number, and a
+        // narrow window's closing rule names the ones that work.
+        footer: None,
     },
     Key {
         keys: "s",

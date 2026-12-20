@@ -527,10 +527,13 @@ fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'
         Some(name) if cursor.shown => model::urgent_in(dash, name),
         _ => Vec::new(),
     };
-    let reserve = if !urgent.is_empty() && height >= 6 {
-        2 + urgent.len().min(3)
-    } else {
-        0
+    // The whole preview when the table keeps its floor of three rows (one of
+    // them the `…N more` line); as much of it as fits beside that floor when
+    // it does not, and none when not even one task would show.
+    let table_floor = rows.len().min(3);
+    let reserve = match (height as usize).saturating_sub(table_floor) {
+        room if !urgent.is_empty() && room >= 3 => (2 + urgent.len()).min(room),
+        _ => 0,
     };
     let visible = (height as usize).saturating_sub(reserve).max(1);
     let (start, room, hidden) = window(cursor.row, rows.len(), visible);
@@ -646,6 +649,8 @@ fn pulse_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     let (s, w, unicode) = (&ctx.s, ctx.w, ctx.unicode());
     let p = &dash.pulse;
     let mid = if unicode { " · " } else { " - " };
+    let arrow = if unicode { "→" } else { "->" };
+    let span = |t: String, st: RtStyle| Span::styled(t, st);
 
     let days = |d: f64| -> String {
         if d < 1.0 {
@@ -655,72 +660,161 @@ fn pulse_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
         }
     };
 
-    let mut out = vec![Line::from(vec![
-        Span::styled("done ".to_string(), s.muted),
-        Span::styled(format!("{} ", p.done[0]), s.plain),
-        Span::styled(format!("7d{mid}"), s.muted),
-        Span::styled(format!("{} ", p.done[1]), s.plain),
-        Span::styled(format!("14d{mid}"), s.muted),
-        Span::styled(format!("{} ", p.done[2]), s.plain),
-        Span::styled("30d".to_string(), s.muted),
-    ])];
+    // Every row comes in forms from the sentence down to the bare figures, and
+    // the first that fits is drawn (D313): a metric column can be 23 cells, and
+    // a sentence clipped there loses the figure or the trend at its end, which
+    // is the part a reader came for. Labels go before values do.
+    let [d7, d14, d30] = p.done;
+    let mut out = vec![first_fit(
+        vec![
+            vec![
+                span("done ".into(), s.muted),
+                span(format!("{d7} "), s.plain),
+                span(format!("7d{mid}"), s.muted),
+                span(format!("{d14} "), s.plain),
+                span(format!("14d{mid}"), s.muted),
+                span(format!("{d30} "), s.plain),
+                span("30d".into(), s.muted),
+            ],
+            vec![
+                span("done ".into(), s.muted),
+                span(format!("{d7}/{d14}/{d30}"), s.plain),
+                span(" 7/14/30d".into(), s.muted),
+            ],
+            vec![
+                span(format!("{d7}/{d14}/{d30}"), s.plain),
+                span(" done".into(), s.muted),
+            ],
+        ],
+        w,
+        unicode,
+    )];
 
     // The trend word compares the fortnight against the whole history, which is
     // the comparison a reader is making anyway — "is this getting faster" has
     // no answer from one number.
-    let cycle = match (p.cycle_days, p.cycle_days_recent) {
+    match (p.cycle_days, p.cycle_days_recent) {
         (Some(all), Some(recent)) => {
             let word = if recent < all * 0.9 {
-                " faster"
+                "faster"
             } else if recent > all * 1.1 {
-                " slower"
+                "slower"
             } else {
-                " steady"
+                "steady"
             };
-            Some((
-                format!("cycle {} median{mid}{} last 14d,", days(all), days(recent)),
-                word,
-            ))
+            let (all, recent) = (days(all), days(recent));
+            let trend = |t: &str| span(t.to_string(), s.active);
+            out.push(first_fit(
+                vec![
+                    vec![
+                        span(
+                            format!("cycle {all} median{mid}{recent} last 14d, "),
+                            s.muted,
+                        ),
+                        trend(word),
+                    ],
+                    vec![
+                        span(format!("cycle {all}{mid}14d {recent} "), s.muted),
+                        trend(word),
+                    ],
+                    vec![
+                        span(format!("cycle {all}{arrow}{recent} "), s.muted),
+                        trend(word),
+                    ],
+                    vec![span(format!("{all}{arrow}{recent} "), s.muted), trend(word)],
+                ],
+                w,
+                unicode,
+            ));
         }
-        (Some(all), None) => Some((format!("cycle {} median", days(all)), "")),
-        _ => None,
-    };
-    if let Some((text, word)) = cycle {
-        out.push(Line::from(vec![
-            Span::styled(text, s.muted),
-            Span::styled(word.to_string(), s.active),
-        ]));
+        (Some(all), None) => out.push(first_fit(
+            vec![
+                vec![span(format!("cycle {} median", days(all)), s.muted)],
+                vec![span(format!("cycle {}", days(all)), s.muted)],
+            ],
+            w,
+            unicode,
+        )),
+        _ => {}
     }
 
     if let Some((id, age)) = p.oldest {
-        let mut spans = vec![
-            Span::styled("oldest ".to_string(), s.muted),
-            Span::styled(format!("#{id}"), s.accent),
-            Span::styled(format!(" {age}d"), s.muted),
-        ];
-        if p.untouched > 0 {
-            spans.push(Span::styled(
-                format!("{mid}{} untouched ≥14d", p.untouched),
-                s.warn,
-            ));
-        }
-        out.push(Line::from(spans));
+        let head = |label: &str| {
+            vec![
+                span(label.to_string(), s.muted),
+                span(format!("#{id}"), s.accent),
+                span(format!(" {age}d"), s.muted),
+            ]
+        };
+        let ge = if unicode { "≥" } else { ">=" };
+        let with = |label: &str, tail: String| {
+            let mut v = head(label);
+            v.push(span(tail, s.warn));
+            v
+        };
+        let n = p.untouched;
+        let forms = if n > 0 {
+            vec![
+                with("oldest ", format!("{mid}{n} untouched {ge}14d")),
+                with("oldest ", format!("{mid}{n} idle {ge}14d")),
+                with("", format!("{mid}{n} idle {ge}14d")),
+                with("", format!("{mid}{n} idle")),
+                head("oldest "),
+                head(""),
+            ]
+        } else {
+            vec![head("oldest "), head("")]
+        };
+        out.push(first_fit(forms, w, unicode));
     }
 
     // Growing is the state worth colouring: a backlog that is shrinking needs
     // no attention drawn to it.
-    let (word, style) = if p.churn > 0 {
-        (format!("scope +{} over the window", p.churn), s.warn)
+    let (figure, style) = if p.churn > 0 {
+        (format!("+{}", p.churn), s.warn)
     } else if p.churn < 0 {
-        (format!("scope {} over the window", p.churn), s.active)
+        (format!("{}", p.churn), s.active)
     } else {
-        ("scope flat over the window".to_string(), s.muted)
+        ("flat".to_string(), s.muted)
     };
-    out.push(Line::from(Span::styled(
-        render::truncate(&word, w, unicode),
-        style,
-    )));
+    out.push(first_fit(
+        vec![
+            vec![span(format!("scope {figure} over the window"), style)],
+            vec![span(format!("scope {figure}"), style)],
+        ],
+        w,
+        unicode,
+    ));
     out
+}
+
+/// The first of `forms` that fits in `w` cells, longest form first; the last,
+/// clipped with an ellipsis, when none does.
+fn first_fit(forms: Vec<Vec<Span<'static>>>, w: usize, unicode: bool) -> Line<'static> {
+    let width = |f: &[Span<'static>]| f.iter().map(|sp| render::width(&sp.content)).sum::<usize>();
+    let mut last = Vec::new();
+    for f in forms {
+        if width(&f) <= w {
+            return Line::from(f);
+        }
+        last = f;
+    }
+    let mut left = w;
+    let mut out = Vec::new();
+    for sp in last {
+        let sw = render::width(&sp.content);
+        if sw <= left {
+            left -= sw;
+            out.push(sp);
+        } else {
+            out.push(Span::styled(
+                render::truncate(&sp.content, left, unicode),
+                sp.style,
+            ));
+            break;
+        }
+    }
+    Line::from(out)
 }
 
 /// The EFFORT panel: what the open work will cost, beside what it has cost.
@@ -810,7 +904,11 @@ fn burndown_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     // One row goes to the footer, and one more to the clipped warning when
     // there is one. A plot floored at two rows still shows a direction; at one
     // it is the sparkline again.
-    let reserved = 1 + usize::from(dash.burndown.truncated && height >= 3);
+    // Below four rows the warning has no line of its own: two plot rows and the
+    // footer fill the panel, so the footer opens with a short `clipped` instead.
+    // A partial history drawn without either would read as the whole one.
+    let warn_line = dash.burndown.truncated && height >= 4;
+    let reserved = 1 + usize::from(warn_line);
     let plot_rows = (height as usize).saturating_sub(reserved).clamp(2, 12);
     let gutter = format!("{max}").len();
     let plot_cols = (w.saturating_sub(gutter + 2)).max(4);
@@ -848,19 +946,21 @@ fn burndown_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
         }
         out.push(Line::from(spans));
     }
-    out.push(Line::from(Span::styled(
-        render::truncate(
-            &format!(
-                "{}{foot} {} days · now {last} · net {net:+}",
-                " ".repeat(gutter),
-                dash.burndown.days
-            ),
-            w,
-            unicode,
-        ),
-        s.muted,
-    )));
-    if dash.burndown.truncated && height >= 3 {
+    let mid = if unicode { " · " } else { " - " };
+    let lead = format!("{}{foot} ", " ".repeat(gutter));
+    let marker = if dash.burndown.truncated && !warn_line {
+        format!("clipped{mid}")
+    } else {
+        String::new()
+    };
+    let rest = format!("{} days{mid}now {last}{mid}net {net:+}", dash.burndown.days);
+    let room = w.saturating_sub(render::width(&lead) + render::width(&marker));
+    out.push(Line::from(vec![
+        Span::styled(lead, s.muted),
+        Span::styled(marker, s.warn),
+        Span::styled(render::truncate(&rest, room, unicode), s.muted),
+    ]));
+    if warn_line {
         out.push(Line::from(Span::styled(
             render::truncate("window clipped — history may be incomplete", w, unicode),
             s.warn,

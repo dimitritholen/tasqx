@@ -17742,15 +17742,27 @@ the full width in both.
   is not on screen, whole units dropped from the end when they do not fit:
   the visible range of the list (`1–8 of 15`), `[1] tasks`, the busiest
   project and its totals on a frame 72 columns or wider (`[2] harbor  14 open  14h
-  estimated`), or `[2] projects` when narrower, and `[3–6] metrics`.
+  estimated`), or `[2] projects` when narrower or when the summary would
+  push the metric cue off, and `[3–6] metrics`. Metrics whose digits are not
+  a run are listed (`[3,6] metrics`), so the rule never offers a digit the
+  configuration left out. On an ASCII terminal the dashes are `-`. The
+  footer strip has no digit hint: the panel titles and this rule carry the
+  numbers that work.
 - The list's rule carries its order and the refresh state on the right
   (`by urgency · auto-refresh on`, then `urgency · auto`, then `urgency`).
   The footer badge appears only while no list is on screen.
 - A focused PROJECTS also lists, under its table, the five most urgent open
-  tasks of the project under the cursor. Their rows are set aside before
-  the table, so a long project list cannot push them off. Enter still
+  tasks of the project under the cursor: open and out of triage, under
+  every order, `touched` included. Their rows are set aside before the
+  table, which keeps three, so a long project list cannot push them off. Enter still
   leaves and prints that project's list, `p` still opens `pick` in it, and
   the list's cursor comes back to the same task.
+
+- A metric band can be three rows or 23 columns. BURNDOWN then opens its
+  footer with `clipped` when the history window is incomplete, instead of
+  a warning line it has no row for. PULSE draws each row in the longest of
+  several forms that fits, from the sentence down to the bare figures, so
+  it drops labels before it drops a figure or the trend.
 
 The launch rule and the draw-time floor stay at 56x14 (D58, D285).
 

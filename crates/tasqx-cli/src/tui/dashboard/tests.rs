@@ -2754,6 +2754,11 @@ const LONG_TITLE: &str =
 
 /// Two projects, a long title, and more tasks than a 56x16 frame can show.
 fn harbor() -> Dashboard {
+    harbor_in("harbor")
+}
+
+/// [`harbor`], with the busy project under another name.
+fn harbor_in(name: &str) -> Dashboard {
     let task = |id: i64, title: &str, project: &str, urgency: f64| {
         json!({
             "_rev": 1, "active_since": null, "blocked": false, "completed": null,
@@ -2765,12 +2770,12 @@ fn harbor() -> Dashboard {
             "urgency": urgency, "wait": null
         })
     };
-    let mut rows = vec![task(42, LONG_TITLE, "harbor", 20.0)];
+    let mut rows = vec![task(42, LONG_TITLE, name, 20.0)];
     for i in 0..13 {
         rows.push(task(
             50 + i,
             &format!("harbor chore {i}"),
-            "harbor",
+            name,
             10.0 - i as f64 * 0.5,
         ));
     }
@@ -2779,14 +2784,14 @@ fn harbor() -> Dashboard {
         Sources {
             tasks: &json!({ "count": rows.len(), "tasks": rows }),
             summary: &json!({ "groups": [
-                { "count": 14, "project": "harbor", "est_total": "PT14H", "tracked_total": "PT0S",
+                { "count": 14, "project": name, "est_total": "PT14H", "tracked_total": "PT0S",
                   "tokens_cache_read": 0, "tokens_cache_creation": 0, "tokens_in": 0, "tokens_out": 0 },
                 { "count": 1, "project": "work", "est_total": "PT1H", "tracked_total": "PT0S",
                   "tokens_cache_read": 0, "tokens_cache_creation": 0, "tokens_in": 0, "tokens_out": 0 }
             ]}),
             projects: &json!({ "count": 2, "projects": [
                 { "archived": false, "default": true, "description": null,
-                  "id": "019fd213-0001-7000-8000-000000000001", "name": "harbor" },
+                  "id": "019fd213-0001-7000-8000-000000000001", "name": name },
                 { "archived": false, "default": false, "description": null,
                   "id": "019fd213-0001-7000-8000-000000000002", "name": "work" }
             ]}),
@@ -3109,5 +3114,197 @@ fn a_list_with_more_below_the_fold_leaves_no_blank_rows() {
                 a.on_key(key(KeyCode::Char('j')));
             }
         }
+    }
+}
+
+// ============================================================================
+// D313, review round 1
+// ============================================================================
+
+/// The text of a panel body built at `w`x`h`, a line per row.
+fn body_lines(id: PanelId, d: &Dashboard, w: u16, h: u16, cursor: panels::Cursor) -> Vec<String> {
+    panels::body(
+        id,
+        d,
+        ratatui::layout::Size::new(w, h),
+        cursor,
+        &theme::load("nord", None),
+        &caps(),
+    )
+    .iter()
+    .map(|l| l.to_string())
+    .collect()
+}
+
+/// Under `touched` the list carries closed and triage rows too. The project
+/// preview is open, agreed work, whatever order the list is in.
+#[test]
+fn the_project_preview_lists_open_work_only_under_every_sort() {
+    let mut d = harbor();
+    let mut rows: Vec<model::Task> = task_rows(&d).into_iter().cloned().collect();
+    let mut done = rows[0].clone();
+    done.short_id = 7;
+    done.status = model::Status::Done;
+    done.urgency = 99.0;
+    let mut gone = rows[0].clone();
+    gone.short_id = 8;
+    gone.status = model::Status::Cancelled;
+    gone.urgency = 98.0;
+    let mut proposal = rows[0].clone();
+    proposal.short_id = 9;
+    proposal.status = model::Status::Other(tasqx_core::types::Status::Triage.as_str().to_string());
+    proposal.urgency = 97.0;
+    rows.extend([done, gone, proposal]);
+    d.tasks = model::group_tasks(
+        rows,
+        "2026-08-05T12:00:00Z".parse().unwrap(),
+        model::Sort::Touched,
+    );
+    let ids: Vec<i64> = model::urgent_in(&d, Some("harbor"))
+        .iter()
+        .map(|t| t.short_id)
+        .collect();
+    assert_eq!(
+        ids,
+        vec![42, 50, 51, 52, 53],
+        "open work, most urgent first"
+    );
+}
+
+/// A long project table cannot squeeze the preview below the five D313
+/// promises when the body has the rows for both.
+#[test]
+fn a_long_project_table_leaves_the_preview_all_five_tasks() {
+    let mut d = harbor();
+    let extra = d.projects.rows[1].clone();
+    for _ in 0..12 {
+        d.projects.rows.push(extra.clone());
+    }
+    let lines = body_lines(
+        PanelId::Projects,
+        &d,
+        54,
+        12,
+        panels::Cursor {
+            row: 0,
+            shown: true,
+        },
+    );
+    let text = lines.join("\n");
+    for id in [42, 50, 51, 52, 53] {
+        assert!(
+            text.contains(&format!("#{id} ")),
+            "#{id} is in the preview:\n{text}"
+        );
+    }
+    assert!(text.contains("work"), "and the table keeps rows:\n{text}");
+}
+
+/// A metric band three rows tall still says the history was clipped.
+#[test]
+fn a_three_row_burndown_still_says_its_history_is_clipped() {
+    let mut d = dash();
+    assert!(!d.burndown.series.is_empty(), "the fixture has a burndown");
+    d.burndown.truncated = true;
+    for h in 3..=8u16 {
+        let lines = body_lines(
+            PanelId::Burndown,
+            &d,
+            30,
+            h,
+            panels::Cursor {
+                row: 0,
+                shown: false,
+            },
+        );
+        let text = lines.join("\n");
+        assert!(text.contains("clipped"), "at {h} rows:\n{text}");
+        assert!(lines.len() <= h as usize, "at {h} rows:\n{text}");
+    }
+}
+
+/// An overlong project summary gives way to `[2] projects` rather than
+/// pushing the metric shortcut off the rule with it.
+#[test]
+fn a_long_project_name_falls_back_to_the_short_cue_and_keeps_the_metrics() {
+    let name = "a-project-name-long-enough-to-crowd-the-closing-rule";
+    let a = App::new(harbor_in(name), all_panels(), 7, true);
+    let buf = draw_at(&a, 80, 24, &caps());
+    let rule = &rows_of(&buf)[22];
+    assert!(rule.contains("[2] projects"), "the short cue: {rule}");
+    assert!(rule.contains("[3–6] metrics"), "the metrics stay: {rule}");
+}
+
+/// Metrics that are not a run of digits are listed, never spanned: a range
+/// would offer the digits of panels the configuration left out.
+#[test]
+fn sparse_metrics_are_listed_by_their_own_digits() {
+    let a = App::new(
+        harbor(),
+        vec![PanelId::Tasks, PanelId::Burndown, PanelId::Tokens],
+        7,
+        true,
+    );
+    let buf = draw_at(&a, 80, 24, &caps());
+    let rule = &rows_of(&buf)[22];
+    assert!(rule.contains("[3,6] metrics"), "the two digits: {rule}");
+    assert!(!rule.contains("3–6"), "no range over 4 and 5: {rule}");
+}
+
+#[test]
+fn the_closing_rule_is_ascii_on_an_ascii_terminal() {
+    let a = harbor_app();
+    let buf = draw_at(&a, 80, 24, &ascii_caps());
+    let rule = &rows_of(&buf)[22];
+    assert!(rule.is_ascii(), "{rule}");
+    assert!(rule.contains("[3-6] metrics"), "{rule}");
+    assert!(rule.contains(" of 15"), "{rule}");
+}
+
+/// PULSE at the narrowest a metric column gets keeps every figure and the
+/// trend whole, and no line runs past the panel.
+#[test]
+fn pulse_keeps_its_figures_and_trend_at_every_width() {
+    let mut d = dash();
+    d.pulse = model::Pulse {
+        done: [3, 6, 13],
+        cycle_days: Some(10.0),
+        cycle_days_recent: Some(15.5),
+        oldest: Some((58, 38)),
+        untouched: 8,
+        churn: -1,
+    };
+    for w in 20..=60u16 {
+        let lines = body_lines(
+            PanelId::Pulse,
+            &d,
+            w,
+            6,
+            panels::Cursor {
+                row: 0,
+                shown: false,
+            },
+        );
+        let text = lines.join("\n");
+        for l in &lines {
+            assert!(
+                render::width(l) <= w as usize,
+                "at {w} a line runs past the panel: {l:?}"
+            );
+        }
+        for want in ["13", "10.0d", "15.5d", "slower", "#58", "38d"] {
+            assert!(text.contains(want), "at {w} PULSE lost {want:?}:\n{text}");
+        }
+    }
+}
+
+/// The strip never offers digits the configuration left out: the panel
+/// titles and the narrow rule carry the numbers that work.
+#[test]
+fn the_footer_does_not_advertise_a_fixed_digit_range() {
+    let a = App::new(harbor(), vec![PanelId::Tasks, PanelId::Pulse], 7, true);
+    for (w, h) in [(120u16, 36u16), (80, 24), (56, 16)] {
+        let text = footer_text(&a, w, h);
+        assert!(!text.contains("1-6"), "at {w}x{h}: {text}");
     }
 }

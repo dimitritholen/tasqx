@@ -1321,7 +1321,9 @@ pub fn urgent_in<'a>(dash: &'a Dashboard, project: Option<&str>) -> Vec<&'a Task
         .groups
         .iter()
         .flat_map(|g| &g.rows)
-        .filter(|t| t.project() == project)
+        // Open, agreed work only: under `touched` the list also carries closed
+        // rows and proposals in triage, and neither is waiting to be done.
+        .filter(|t| t.project() == project && t.status.is_open() && !t.is_triage())
         .collect();
     rows.sort_by(|a, b| {
         b.urgency
