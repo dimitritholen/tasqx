@@ -78,6 +78,7 @@ pub(crate) struct TaskRow {
 
 /// The width of every column of one table, in cells. A `0` means the column is
 /// ABSENT — not empty-but-drawn — and neither its header nor its gap is emitted.
+#[derive(Clone, Copy)]
 pub(crate) struct TaskCols {
     /// The left rail: `0` when no visible row has a state to show, else
     /// [`TaskCols::RAIL`] — glyph plus the one space that keeps it off a

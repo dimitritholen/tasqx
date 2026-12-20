@@ -1144,32 +1144,77 @@ fn at_sixty_columns_every_line_is_fitted_not_clipped() {
 
 /// The same property through the REAL render on a terminal too short for the
 /// list: the marker scrolls into view, and `s` names the task it sits on.
+/// Twelve rows is the floor a screen lays out at (`tui::FLOOR`), which leaves
+/// seven for the list, so ten tasks outgrow it.
 #[test]
 fn a_list_taller_than_the_terminal_scrolls_the_marker_into_view() {
-    for (presses, expected) in [(0, "Ship"), (1, "Publish"), (2, "Write"), (3, "Draft")] {
-        let mut b = app();
-        b.observe(100, 7);
+    let ten = || {
+        app_of(
+            (0..10)
+                .map(|n| {
+                    task(
+                        60 + n,
+                        &format!("Task{n} body"),
+                        "w",
+                        "M",
+                        20.0 - n as f64,
+                        &[],
+                    )
+                })
+                .collect(),
+        )
+    };
+    for presses in [0, 4, 7, 9] {
+        let mut b = ten();
+        b.observe(100, 12);
         for _ in 0..presses {
             b.on_key(press(KeyCode::Down));
         }
-        let text = all_text(&draw(&b, 100, 7));
+        let text = all_text(&draw(&b, 100, 12));
+        let expected = format!("Task{presses} ");
         assert!(
             text.lines()
-                .any(|l| l.starts_with(" ▸") && l.contains(expected)),
+                .any(|l| l.starts_with(" ▸") && l.contains(&expected)),
             "after {presses} Down the marker on {expected} was not drawn:\n{text}"
         );
     }
-    let mut a = app();
-    a.observe(100, 7);
-    for _ in 0..3 {
+    let mut a = ten();
+    a.observe(100, 12);
+    for _ in 0..9 {
         a.on_key(press(KeyCode::Down));
     }
-    let text = all_text(&draw(&a, 100, 7));
-    assert!(text.contains("Draft") && !text.contains("Ship"), "{text}");
+    let text = all_text(&draw(&a, 100, 12));
+    assert!(
+        text.contains("Task9 ") && !text.contains("Task0 "),
+        "{text}"
+    );
     assert_eq!(
         a.on_key(press(KeyCode::Char('s'))),
-        Some(Action::Start { short_id: 55 })
+        Some(Action::Start { short_id: 69 })
     );
+}
+
+/// Under the floor every screen draws the same two lines instead of a layout
+/// too cramped to read (owner ruling 2026-12-20), and draws them whole.
+#[test]
+fn under_the_floor_the_screen_says_the_window_is_too_small() {
+    for (w, h) in [(39, 20), (100, 11), (20, 5), (39, 11)] {
+        let mut a = app();
+        a.observe(w, h);
+        let text = all_text(&draw(&a, w, h));
+        assert!(text.contains("window too small"), "{w}x{h}:\n{text}");
+        assert!(
+            text.contains(&format!("{w}x{h} · needs 40x12")),
+            "{w}x{h}:\n{text}"
+        );
+        assert!(
+            !text.contains("Ship"),
+            "{w}x{h} drew the list under the message"
+        );
+    }
+    let mut a = app();
+    a.observe(40, 12);
+    assert!(!all_text(&draw(&a, 40, 12)).contains("too small"));
 }
 
 /// Painted through the theme it is handed, like every other surface.
@@ -1289,10 +1334,11 @@ fn the_search_bar_degrades_to_ascii() {
 // ---- found by review round 1 ------------------------------------------------
 
 /// Every mode's bar names the way out at any width the screen draws, down to
-/// 24 columns: at 40 the list's bar used to drop `q` and `esc` whole.
+/// the floor's 40 columns, where the list's bar used to drop `q` and `esc`
+/// whole.
 #[test]
 fn every_bar_names_the_way_out_at_any_width() {
-    for w in 24..=100u16 {
+    for w in 40..=100u16 {
         let mut a = app();
         a.observe(w, 12);
         assert!(line_at(&draw(&a, w, 12), 11).contains("q "), "list at {w}");
@@ -1474,4 +1520,63 @@ fn a_scrolling_card_always_says_what_scrolls_it() {
         assert!(bar.contains("j/k scroll"), "at {w}: {bar}");
         assert!(bar.contains("esc back"), "at {w}: {bar}");
     }
+}
+
+/// #36: the card is painted once per (task, rev, width), not on every frame.
+/// A draw asks for it up to four times (scroll limit, key table, position,
+/// body), and each ask used to run `render::task_detail` again. The same
+/// `Rc` back is the proof it was not rebuilt; a new rev, a new width, or a
+/// re-read through `set_detail` each build it afresh, and the new card is the
+/// one drawn.
+#[test]
+fn the_card_is_built_once_per_task_rev_and_width() {
+    let mut a = app();
+    a.on_key(press(KeyCode::Enter));
+    let mut t = task(42, "Ship", "w", "H", 11.8, &[]);
+    t["_rev"] = json!(3);
+    a.set_detail(42, Ok(t.clone()));
+    let first = a.card();
+    draw(&a, 100, 24);
+    a.observe(100, 24);
+    assert!(
+        std::rc::Rc::ptr_eq(&first, &a.card()),
+        "a redraw at the same width rebuilt the card"
+    );
+
+    a.observe(80, 24);
+    let narrower = a.card();
+    assert!(
+        !std::rc::Rc::ptr_eq(&first, &narrower),
+        "a resize kept the old card"
+    );
+    assert!(all_text(&draw(&a, 80, 24)).contains("rev"));
+
+    t["_rev"] = json!(4);
+    t["title"] = json!("Ship it twice");
+    a.set_detail(42, Ok(t));
+    assert!(
+        !std::rc::Rc::ptr_eq(&narrower, &a.card()),
+        "a re-read kept the old card"
+    );
+    assert!(
+        all_text(&draw(&a, 80, 24)).contains("Ship it twice"),
+        "the card drawn is not the one the store sent last"
+    );
+}
+
+/// #36: `list`'s column fit and summary walk every candidate, so they are
+/// built once per width; a resize rebuilds them, and what is drawn matches a
+/// screen that never had a cache.
+#[test]
+fn the_list_layout_is_fitted_once_per_width() {
+    let a = app();
+    let before = all_text(&draw(&a, 100, 24));
+    assert_eq!(all_text(&draw(&a, 100, 24)), before);
+    let narrow = all_text(&draw(&a, 60, 24));
+    assert_eq!(
+        narrow,
+        all_text(&draw(&app(), 60, 24)),
+        "a resize kept the wide fit"
+    );
+    assert_eq!(all_text(&draw(&a, 100, 24)), before);
 }

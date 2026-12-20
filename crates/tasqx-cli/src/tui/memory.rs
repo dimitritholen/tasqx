@@ -14,6 +14,7 @@
 //! [`App::set_body`].
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
@@ -143,6 +144,10 @@ pub struct App {
     ls: ListState,
     bodies: HashMap<String, String>,
     unicode: bool,
+    /// The last body laid out, by (doc id, width) (#36): a frame wrapped the
+    /// same body two or three times (the scroll limit, the position on the key
+    /// bar, the draw), and a long doc on every j.
+    wrapped: tui::memo::Memo<(String, usize), Vec<DocLine>>,
 }
 
 impl App {
@@ -152,6 +157,7 @@ impl App {
             docs,
             bodies: HashMap::new(),
             unicode,
+            wrapped: Default::default(),
         }
     }
 
@@ -178,6 +184,7 @@ impl App {
     pub fn set_body(&mut self, id: &str, body: &str) {
         self.bodies
             .insert(id.to_string(), render::san_multiline(body));
+        self.wrapped.clear();
     }
 
     /// Fold one key into the state.
@@ -230,11 +237,20 @@ impl App {
         (self.ls.size.0 as usize).saturating_sub(2).max(8)
     }
 
-    fn body_lines(&self, width: usize) -> Vec<DocLine> {
-        self.selected()
-            .and_then(|d| self.bodies.get(&d.id))
-            .map(|b| doc_lines(b, width, self.unicode))
-            .unwrap_or_default()
+    fn body_lines(&self, width: usize) -> Rc<Vec<DocLine>> {
+        let Some(d) = self.selected() else {
+            return Rc::default();
+        };
+        self.doc_body(&d.id, width).unwrap_or_default()
+    }
+
+    /// `id`'s body laid out at `width`, or `None` when it has not been read:
+    /// wrapped once per (doc, width), however often a frame asks (#36).
+    fn doc_body(&self, id: &str, width: usize) -> Option<Rc<Vec<DocLine>>> {
+        let body = self.bodies.get(id)?;
+        Some(self.wrapped.get((id.to_string(), width), || {
+            doc_lines(body, width, self.unicode)
+        }))
     }
 
     fn max_scroll(&self) -> usize {
@@ -649,6 +665,15 @@ fn wrap(
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let sty = |role: &str| rt_style(theme.role(role), caps);
     let area = frame.area();
+    if tui::too_small(
+        frame,
+        tui::FLOOR,
+        None,
+        rt_style(theme.role("warn"), caps),
+        caps.unicode,
+    ) {
+        return;
+    }
     if area.height == 0 || area.width == 0 {
         return;
     }
@@ -896,13 +921,9 @@ fn draw_list(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: 
         facts(doc, false, mid, sty),
         Vec::new(),
     ];
-    match app.bodies.get(&doc.id) {
+    match app.doc_body(&doc.id, pw) {
         Some(body) => {
-            lines.extend(
-                doc_lines(body, pw, app.unicode)
-                    .iter()
-                    .map(|l| doc_spans(l, sty)),
-            );
+            lines.extend(body.iter().map(|l| doc_spans(l, sty)));
         }
         None => lines.push(vec![Span::styled(doc.summary.clone(), sty("muted"))]),
     }
@@ -1075,6 +1096,47 @@ mod tests {
         let bar = row(&draw(&a, 44, 12), 11);
         let total = a.body_lines(a.detail_width()).len();
         assert!(bar.trim_end().ends_with(&format!("of {total}")), "{bar}");
+    }
+
+    /// Under `tui::FLOOR` the screen draws the "window too small" lines and
+    /// nothing else (owner ruling 2026-12-20).
+    #[test]
+    fn under_the_floor_the_screen_says_the_window_is_too_small() {
+        let mut a = app();
+        a.observe(39, 11);
+        let text = all(&draw(&a, 39, 11));
+        assert!(
+            text.contains("window too small") && text.contains("39x11 · needs 40x12"),
+            "{text}"
+        );
+        assert!(!all(&draw(&a, 40, 12)).contains("too small"));
+    }
+
+    /// #36: a body is wrapped once per (doc, width), not on every ask: the
+    /// same `Rc` back across frames, a fresh layout for a new width, and a
+    /// body read again through `set_body` is the one drawn.
+    #[test]
+    fn a_body_is_wrapped_once_per_doc_and_width() {
+        let mut a = app();
+        a.set_body("a", "first body");
+        a.on_key(press(KeyCode::Enter));
+        a.observe(80, 20);
+        let w = a.detail_width();
+        let first = a.body_lines(w);
+        draw(&a, 80, 20);
+        assert!(
+            Rc::ptr_eq(&first, &a.body_lines(w)),
+            "a redraw re-wrapped the body"
+        );
+        assert!(
+            !Rc::ptr_eq(&first, &a.body_lines(w - 10)),
+            "a new width reused the old wrap"
+        );
+        a.set_body("a", "second body");
+        assert!(
+            all(&draw(&a, 80, 20)).contains("second body"),
+            "a re-read was not drawn"
+        );
     }
 
     #[test]

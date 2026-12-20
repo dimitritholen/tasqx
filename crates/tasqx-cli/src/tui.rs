@@ -20,6 +20,7 @@ pub mod dashboard;
 pub(crate) mod dashboard_screen;
 pub(crate) mod fuzzy;
 pub(crate) mod list;
+pub(crate) mod memo;
 pub mod memory;
 pub(crate) mod memory_screen;
 pub mod notes;
@@ -361,6 +362,65 @@ pub(crate) fn line_at(
     );
 }
 
+/// The smallest window a full-screen view lays itself out in (owner ruling
+/// 2026-12-20): below it every screen draws [`too_small`]'s two lines instead
+/// of a layout too cramped to read. The supported size is 60x20; between the
+/// two a screen draws, tighter.
+pub(crate) const FLOOR: (u16, u16) = (40, 12);
+
+/// When the frame is under `floor`, draw the clean "window too small" message
+/// in `warn`, centred, each line cut to the width, and say so; the caller then
+/// draws nothing else. `hint` is a third line for a screen that can promise a
+/// key there (the dashboard answers only `q` at that size).
+pub(crate) fn too_small(
+    frame: &mut ratatui::Frame,
+    floor: (u16, u16),
+    hint: Option<&str>,
+    warn: ratatui::style::Style,
+    unicode: bool,
+) -> bool {
+    let area = frame.area();
+    if area.width >= floor.0 && area.height >= floor.1 {
+        return false;
+    }
+    draw_too_small(frame, floor, hint, warn, unicode);
+    true
+}
+
+/// [`too_small`]'s message, drawn unconditionally: for the dashboard, whose
+/// own layout decides when it cannot draw.
+pub(crate) fn draw_too_small(
+    frame: &mut ratatui::Frame,
+    floor: (u16, u16),
+    hint: Option<&str>,
+    warn: ratatui::style::Style,
+    unicode: bool,
+) {
+    let area = frame.area();
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let size = format!(
+        "{}x{} · needs {}x{}",
+        area.width, area.height, floor.0, floor.1
+    );
+    let mut lines = vec!["window too small", size.as_str()];
+    lines.extend(hint);
+    let lines: Vec<&str> = lines.into_iter().take(area.height as usize).collect();
+    let top = area.y + (area.height - lines.len() as u16) / 2;
+    for (i, text) in lines.iter().enumerate() {
+        let cut = crate::render::truncate(text, area.width as usize, unicode);
+        let w = crate::render::width(&cut) as u16;
+        line_at(
+            frame,
+            area,
+            top + i as u16,
+            area.x + (area.width - w) / 2,
+            vec![ratatui::text::Span::styled(cut, warn)],
+        );
+    }
+}
+
 pub fn rt_style(s: crate::theme::Style, caps: &Caps) -> ratatui::style::Style {
     let mut out = ratatui::style::Style::default();
     if !caps.ansi {
@@ -561,8 +621,12 @@ pub(crate) fn fit_spans(
         let cut = if cut == s.content.trim_end() {
             // Only padding crossed the edge; the mark still says the row went on.
             let dots = if unicode { "…" } else { "..." };
+            // Measured in cells, never characters (#36): a CJK glyph or an
+            // emoji is two cells, a combining mark none, and counting chars
+            // overflowed the budget and lost the mark to the frame's clip.
             let room = (width - used).saturating_sub(crate::render::width(dots));
-            let keep: String = cut.chars().take(room).collect();
+            let (keep, _) =
+                unicode_truncate::UnicodeTruncateStr::unicode_truncate(cut.as_str(), room);
             format!("{keep}{dots}")
         } else {
             cut
@@ -1222,5 +1286,53 @@ mod tests {
             none.add_modifier.contains(Modifier::BOLD),
             "emphasis survives NO_COLOR"
         );
+    }
+
+    fn fitted(text: &str, width: usize) -> String {
+        fit_spans(
+            vec![ratatui::text::Span::raw(text.to_string())],
+            width,
+            true,
+        )
+        .iter()
+        .map(|s| s.content.to_string())
+        .collect()
+    }
+
+    /// #36: a cut is measured in display cells, not in characters. CJK and
+    /// emoji are two cells each, a combining mark is none, and a cut that
+    /// counted characters overflowed the budget and lost its ellipsis to the
+    /// frame's own clip. Every case keeps the mark and stays inside the width.
+    #[test]
+    fn fit_spans_cuts_by_display_cells_and_keeps_the_ellipsis() {
+        for (text, width) in [
+            ("日本語 ", 4),
+            ("日本 ", 4),
+            ("日本  ", 4),
+            ("🙂🙂 ", 4),
+            ("🙂🙂🙂", 5),
+            ("e\u{301}e\u{301}e\u{301}e\u{301} ", 4),
+            ("ab日本 ", 5),
+        ] {
+            let out = fitted(text, width);
+            assert!(
+                out.ends_with('…'),
+                "{text:?} cut to {width} cells must end in the mark, got {out:?}"
+            );
+            assert!(
+                crate::render::width(&out) <= width,
+                "{text:?} cut to {width} cells must fit them, got {out:?} ({} cells)",
+                crate::render::width(&out)
+            );
+        }
+    }
+
+    /// The zero-width case the other way round: four letters with a combining
+    /// accent each are four cells, so they fit four cells untouched.
+    #[test]
+    fn fit_spans_leaves_a_line_that_fits_by_cells_alone() {
+        let accented = "e\u{301}e\u{301}e\u{301}e\u{301}";
+        assert_eq!(fitted(accented, 4), accented);
+        assert_eq!(fitted("日本", 4), "日本");
     }
 }

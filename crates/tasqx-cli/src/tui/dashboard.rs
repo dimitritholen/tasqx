@@ -820,27 +820,22 @@ fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
 ///
 /// Says the same three things `dashboard_screen::dashboard_refusal`'s startup
 /// sentence does — this terminal, the floor it needs, what fixes it — kept to
-/// one short line rather than that sentence's full prose: unlike the startup
+/// the short lines every screen draws under `tui::FLOOR` rather than that
+/// sentence's full prose: unlike the startup
 /// refusal, which owns a whole (wide enough) terminal before anything is
 /// drawn, this can be reached at any width down to the smallest a resize can
 /// produce, and "press q to close" replaces "run `tasqx list`" — there is no
 /// shell to run a command from inside the alternate screen, but there is a
 /// key that leaves it.
-fn draw_too_small(area: Rect, theme: &Theme, caps: &Caps, frame: &mut Frame) {
+fn draw_too_small(theme: &Theme, caps: &Caps, frame: &mut Frame) {
     use model::{MIN_HEIGHT, MIN_WIDTH};
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
     let warn = rt_style(theme.role("warn"), caps);
-    let text = format!(
-        "{}x{}, need {MIN_WIDTH}x{MIN_HEIGHT} · q to close",
-        area.width, area.height
-    );
-    let cut = render::truncate(&text, area.width as usize, caps.unicode);
-    let y = (area.height / 2).min(area.height.saturating_sub(1));
-    frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(cut, warn))),
-        Rect::new(0, y, area.width, 1),
+    crate::tui::draw_too_small(
+        frame,
+        (MIN_WIDTH, MIN_HEIGHT),
+        Some("q to close"),
+        warn,
+        caps.unicode,
     );
 }
 
@@ -854,7 +849,7 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         // and an empty frame with the keyboard still live reads as a hang —
         // `q`/`esc`/`ctrl-c` are the only keys `run_dashboard`'s event loop
         // answers to at this size, which is what the message says.
-        draw_too_small(area, theme, caps, frame);
+        draw_too_small(theme, caps, frame);
         return;
     };
     draw_chrome(&screen, app, theme, caps, frame);
