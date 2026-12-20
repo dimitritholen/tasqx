@@ -670,6 +670,7 @@ pub(crate) fn run_mcp_serve(scope: Scope, legacy_tools: bool, profile: tasqx_cor
         &mut std::io::stderr(),
         MCP_MAX_LINE_BYTES,
         |msg| server.handle_message(msg),
+        |code, message| server.unaddressed_error(code, message),
     );
 }
 
@@ -684,25 +685,29 @@ pub(crate) const MCP_MAX_LINE_BYTES: usize = 1 << 20;
 /// without a real process's stdio. `dispatch` is the injection seam: the server
 /// passes `McpServer::handle_message`, tests pass a closure that panics; the
 /// server passes [`MCP_MAX_LINE_BYTES`] as `max_line`, tests a small cap.
+/// `unaddressed` spells the answer to a line whose `id` cannot be read; the
+/// server passes `McpServer::unaddressed_error`, whose spelling depends on the
+/// negotiated revision (D309).
 pub(crate) fn mcp_stdio_loop(
     reader: &mut impl BufRead,
     out: &mut impl Write,
     errs: &mut impl Write,
     max_line: usize,
     dispatch: impl Fn(&Value) -> Option<Value>,
+    unaddressed: impl Fn(i64, String) -> Value,
 ) {
     let mut line = Vec::new();
 
     loop {
         let resp = match read_capped_line(reader, &mut line, max_line) {
             Ok(StdinLine::Eof) => break, // EOF: peer closed stdin.
-            Ok(StdinLine::TooLong) => Some(unaddressed_error(
+            Ok(StdinLine::TooLong) => Some(unaddressed(
                 -32600,
                 format!("Invalid Request: line exceeds the {max_line}-byte limit"),
             )),
             // D309: a byte that is not UTF-8 costs its line, not the session.
             Ok(StdinLine::Line) => match std::str::from_utf8(&line) {
-                Err(e) => Some(unaddressed_error(
+                Err(e) => Some(unaddressed(
                     -32700,
                     format!("Parse error: invalid UTF-8: {e}"),
                 )),
@@ -723,7 +728,7 @@ pub(crate) fn mcp_stdio_loop(
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dispatch(&msg)))
                             .unwrap_or_else(|_| internal_errors(&msg))
                     }
-                    Err(e) => Some(unaddressed_error(-32700, format!("Parse error: {e}"))),
+                    Err(e) => Some(unaddressed(-32700, format!("Parse error: {e}"))),
                 },
             },
             // A read failure ends the session, so it is the operator's last
@@ -812,16 +817,13 @@ fn skip_line(reader: &mut impl BufRead) -> std::io::Result<()> {
     }
 }
 
-/// A JSON-RPC error for a line whose `id` could not be read (JSON-RPC 2.0 §5).
-fn unaddressed_error(code: i64, message: String) -> Value {
-    json!({ "jsonrpc": "2.0", "id": Value::Null, "error": { "code": code, "message": message } })
-}
-
 /// The answer to a dispatch that panicked: an internal error for each request
 /// in it. Gated on a present, non-null `id`: a notification is answered with
 /// silence by contract, and an `id: null` error would put a frame nobody asked
 /// for on the stdout channel reserved for responses. A batch (D309) has no `id`
-/// of its own, so its requests are answered one by one.
+/// of its own, so its requests are answered one by one. `McpServer` contains a
+/// panic per batch member itself, so for a batch this is only the backstop for
+/// one that escapes that.
 fn internal_errors(msg: &Value) -> Option<Value> {
     let internal = |m: &Value| {
         m.get("id").filter(|id| !id.is_null()).map(|id| {
