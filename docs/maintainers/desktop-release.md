@@ -179,3 +179,5 @@ previous bundle over the current one, from that run's artifacts. Before trying a
 new build on a store you care about, `tasqx export > backup.json` gives you a
 copy, links included (D181), that `tasqx import backup.json` restores into a
 fresh store.
+
+<!-- scratch probe for PR #392, never merged -->
