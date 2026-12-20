@@ -1711,7 +1711,7 @@ const EXAMPLES: &[Example] = &[
     },
     Example {
         method: "annotation.move",
-        request: r#"{"tasqx":"1","id":"am1","method":"annotation.move","params":{"ref":"51","annotation_id":"1","to":"52"}}"#,
+        request: r#"{"tasqx":"1","id":"am1","method":"annotation.move","params":{"ref":"51","annotation_id":"17dd6621-7db4-43b5-9f36-ddf89018081e","to":"52"}}"#,
         fixture: "api-annotation-move",
         response: "",
         why: "",
