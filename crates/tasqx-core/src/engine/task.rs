@@ -1555,9 +1555,17 @@ impl Engine {
     pub(super) fn task_start_via(&self, p: &Value, via: Option<&str>) -> Result<Value, ApiError> {
         let command = commands::parse_start_task(p)?;
         let expected_rev = opt_i64(p, "expected_rev")?;
+        let claim_lease = Self::start_claim_lease(p)?;
         let tx = self.begin_mutation()?;
-        let task = self.resolve_ref_value_on(&tx, &command.target)?;
+        let mut task = self.resolve_ref_value_on(&tx, &command.target)?;
         guard_rev(expected_rev, &task)?;
+        // D291: `claim` takes the lease in this transaction, so a start
+        // refused below rolls it back; `expected_rev` guarded the task before.
+        if let Some(lease) = claim_lease {
+            let holder = identity(command.holder.as_deref(), command.actor.as_deref());
+            self.claim_within(&tx, &task, &holder, lease)?;
+            task = self.resolve_ref_value_on(&tx, &command.target)?;
+        }
 
         // D236: a live claim by another holder refuses the start — before the
         // already-running answer too, so a claimed running task is not
@@ -1575,7 +1583,11 @@ impl Engine {
         match task.status {
             Status::Active => {
                 // Idempotent: already running, and no write (D236: renewing a
-                // running task's lease is an explicit `task.claim`).
+                // running task's lease is an explicit `task.claim`) — beyond
+                // the claim a `claim: true` start just took.
+                if claim_lease.is_some() {
+                    tx.commit()?;
+                }
                 return Ok(commands::TaskStarted {
                     id: task.id,
                     interval_started: task.active_since,
@@ -1735,6 +1747,18 @@ impl Engine {
         .into())
     }
 
+    /// `task.start`'s `claim` and `lease` (D291): the lease to claim with
+    /// first, or `None`. A `lease` without `claim: true` is refused.
+    fn start_claim_lease(p: &Value) -> Result<Option<i64>, ApiError> {
+        let lease = opt_str_nonempty(p, "lease")?;
+        match (opt_bool(p, "claim")?.unwrap_or(false), lease) {
+            (true, Some(raw)) => Ok(Some(parse_lease(&raw)?)),
+            (true, None) => Ok(Some(DEFAULT_LEASE_SECS)),
+            (false, Some(_)) => Err(ApiError::bad_request("`lease` goes with `claim: true`")),
+            (false, None) => Ok(None),
+        }
+    }
+
     // ---- task.stop -----------------------------------------------------------
 
     /// `task.stop` — close the open interval and fold it into
@@ -1821,6 +1845,28 @@ impl Engine {
         let tx = self.begin_mutation()?;
         let task = self.resolve_ref_value_on(&tx, &target)?;
         guard_rev(expected_rev, &task)?;
+        let (op, expires) = self.claim_within(&tx, &task, &holder, lease)?;
+        tx.commit()?;
+        Ok(json!({
+            "short_id": task.short_id,
+            "title": task.title,
+            "op": op.name(),
+            "claimed_by": holder,
+            "claim_expires": expires,
+            "_rev": task.rev + 1,
+        }))
+    }
+
+    /// The body of `task.claim` on an open transaction (D236), shared with
+    /// `task.start`'s `claim` so a refused start takes its claim with it
+    /// (D291). Writes the claim and its event; the caller commits.
+    fn claim_within(
+        &self,
+        tx: &rusqlite::Transaction,
+        task: &Task,
+        holder: &str,
+        lease: i64,
+    ) -> Result<(ClaimOp, String), ApiError> {
         if task.status.is_terminal() {
             return Err(ApiError::conflict(format!(
                 "cannot claim {} {} task: only open work takes a claim",
@@ -1831,7 +1877,7 @@ impl Engine {
         // D236 beside D140: a running task is its clock owner's work, claimed
         // or not — the owner being the identity its start recorded.
         let now_ts = crate::clock::now();
-        let held = Self::claim_on(&tx, &task.id)?;
+        let held = Self::claim_on(tx, &task.id)?;
         if task.status == Status::Active {
             let clock = self.clock_holder_of(&task.id)?;
             if clock != holder {
@@ -1857,16 +1903,8 @@ impl Engine {
             None => ClaimOp::Claim,
         };
         let expires = lease_end(now_ts, lease)?.to_string();
-        write_claim(&tx, &task, &holder, &expires, &op, true)?;
-        tx.commit()?;
-        Ok(json!({
-            "short_id": task.short_id,
-            "title": task.title,
-            "op": op.name(),
-            "claimed_by": holder,
-            "claim_expires": expires,
-            "_rev": task.rev + 1,
-        }))
+        write_claim(tx, task, holder, &expires, &op, true)?;
+        Ok((op, expires))
     }
 
     /// `task.release` — give a claim up (D236). Params: `ref`, `actor`.

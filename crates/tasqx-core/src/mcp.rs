@@ -1799,22 +1799,13 @@ impl<'e> McpServer<'e> {
                 Some(Value::Object(m)) => m.clone(),
                 Some(_) => return tool_error("bad_request", "`arguments` must be an object"),
             };
-            let (route, args, claim) = match facade.resolve(args) {
+            let (route, args) = match facade.resolve(args) {
                 Ok(resolved) => resolved,
                 Err(msg) => return tool_error("bad_request", msg),
             };
             let spec = roster::legacy(route.tool);
             if let Some(refusal) = self.scope_refusal(name, route.action, spec) {
                 return refusal;
-            }
-            if let Some(claim) = claim {
-                let claimed = self.call_spec(
-                    roster::legacy("tasqx_claim_task"),
-                    &json!({ "arguments": claim }),
-                );
-                if claimed["isError"] == json!(true) {
-                    return claimed;
-                }
             }
             return self.call_spec(spec, &json!({ "arguments": args }));
         }

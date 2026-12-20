@@ -75,7 +75,8 @@ pub(super) struct Facade {
     /// Properties of the new tool alone, consumed by the router: name, JSON
     /// type, description.
     pub(super) extra: &'static [(&'static str, &'static str, &'static str)],
-    /// `tasqx_start_task`: `claim: true` claims the task before starting it.
+    /// `tasqx_start_task`: `claim: true` claims the task, in the start's own
+    /// transaction (D291), so its hints count `task.claim` as well.
     pub(super) claim: bool,
     /// Listed by `--tools core`.
     pub(super) core: bool,
@@ -166,13 +167,9 @@ const fn action(default: Option<&'static str>) -> Select {
     }
 }
 
-/// What [`Facade::resolve`] hands back: the route, the earlier tool's
-/// arguments, and the `claim` step's arguments when one was asked for.
-pub(super) type Resolved = (
-    &'static Route,
-    Map<String, Value>,
-    Option<Map<String, Value>>,
-);
+/// What [`Facade::resolve`] hands back: the route and the earlier tool's
+/// arguments.
+pub(super) type Resolved = (&'static Route, Map<String, Value>);
 
 /// The shortest string [`Arg::StableId`] takes: the annotation prefix floor.
 const MIN_STABLE_ID: usize = 8;
@@ -355,10 +352,7 @@ pub(super) static FACADES: &[Facade] = &[
             ("include_memory", "Add the memory half, 3 hits (D186). Default true."),
             ("keep", "Keep other active tasks running."),
         ],
-        extra: &[
-            ("claim", "boolean", "Claim the task first (D236). Default false."),
-            ("lease", "string", "With `claim`: how long, default 30m, at most 24h."),
-        ],
+        extra: &[],
         claim: true,
         core: true,
     },
@@ -633,7 +627,6 @@ impl Facade {
     }
 
     /// Pick the action for `args` and rewrite them into the earlier tool's.
-    /// The `claim` step's args come back separately when one was asked for.
     pub(super) fn resolve(&self, mut args: Map<String, Value>) -> Result<Resolved, String> {
         let wanted: String = match self.select {
             Select::One => String::new(),
@@ -671,46 +664,10 @@ impl Facade {
                     self.action_names()
                 )
             })?;
-        let claim = if self.claim {
-            Self::claim_args(&mut args)?
-        } else {
-            None
-        };
         for arg in route.args {
             Self::map_arg(arg, &mut args)?;
         }
-        Ok((route, args, claim))
-    }
-
-    /// `tasqx_start_task`'s claim step: `claim` and `lease` are the router's,
-    /// and an `expected_rev` guards the first write, the claim, since the
-    /// claim moves the rev the start would otherwise be checked against.
-    fn claim_args(args: &mut Map<String, Value>) -> Result<Option<Map<String, Value>>, String> {
-        let claim = match args.remove("claim") {
-            None | Some(Value::Null) | Some(Value::Bool(false)) => false,
-            Some(Value::Bool(true)) => true,
-            Some(other) => return Err(format!("`claim` is a boolean, got {other}")),
-        };
-        let lease = args.remove("lease");
-        if !claim {
-            return match lease {
-                Some(_) => Err("`lease` goes with `claim: true`".to_string()),
-                None => Ok(None),
-            };
-        }
-        let mut out = Map::new();
-        for key in ["ref", "actor"] {
-            if let Some(v) = args.get(key) {
-                out.insert(key.to_string(), v.clone());
-            }
-        }
-        if let Some(rev) = args.remove("expected_rev") {
-            out.insert("expected_rev".to_string(), rev);
-        }
-        if let Some(l) = lease {
-            out.insert("lease".to_string(), l);
-        }
-        Ok(Some(out))
+        Ok((route, args))
     }
 
     fn map_arg(arg: &Arg, args: &mut Map<String, Value>) -> Result<(), String> {

@@ -144,6 +144,9 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
             "holder",
             // #638: the lifecycle verbs take `task.modify`'s guard too.
             "expected_rev",
+            // D291: claim first, in the start's own transaction, and for how long.
+            "claim",
+            "lease",
         ],
         false,
     ),

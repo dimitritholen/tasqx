@@ -976,7 +976,7 @@
               "type": "string"
             },
             "claim": {
-              "description": "Claim the task first (D236). Default false.",
+              "description": "Claim the task first, in the same transaction (D236, D291). Default false.",
               "type": "boolean"
             },
             "expected_rev": {
