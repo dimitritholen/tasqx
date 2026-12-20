@@ -7259,19 +7259,20 @@ mod tests {
     /// lookup finishes. One snapshot shows either the project's task and not
     /// the new one (before both writes) or the new one and not the project's
     /// (after both). A lookup outside the read scope saw the first state and
-    /// the scan the second, so the list carried both.
+    /// the scan the second, so the list carried both. The hook's outcome is
+    /// kept, because rusqlite swallows a panic in a trace callback, and a
+    /// second list proves the writes landed and the first snapshot ended.
     #[test]
     fn working_reads_its_archive_lookup_and_its_scan_from_one_snapshot() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::sync::Arc;
+        use std::sync::{Arc, Mutex};
         let s = BusyStore::new("list-scope");
         let mut e = Engine::open(&s.db()).unwrap();
         e.project_create(&json!({ "name": "home" })).unwrap();
         e.project_create(&json!({ "name": "shelf" })).unwrap();
         e.task_add(&json!({ "title": "on the shelf", "project": "shelf" }))
             .unwrap();
-        let fired = Arc::new(AtomicBool::new(false));
-        let hook = Arc::clone(&fired);
+        let outcome: Arc<Mutex<Option<Result<(), String>>>> = Arc::new(Mutex::new(None));
+        let hook = Arc::clone(&outcome);
         let db = s.db();
         e.conn_mut()
             .trace_v2(
@@ -7280,31 +7281,43 @@ mod tests {
                     let rusqlite::trace::TraceEvent::Profile(stmt, _) = ev else {
                         return;
                     };
-                    if !stmt.sql().contains("FROM projects WHERE archived = 1")
-                        || hook.swap(true, Ordering::SeqCst)
-                    {
+                    let mut slot = hook.lock().unwrap();
+                    if !stmt.sql().contains("FROM projects WHERE archived = 1") || slot.is_some() {
                         return;
                     }
-                    let other = Engine::open(&db).unwrap();
-                    other.project_archive(&json!({ "name": "shelf" })).unwrap();
-                    other
-                        .task_add(&json!({ "title": "added later", "project": "home" }))
-                        .unwrap();
+                    let write = || -> Result<(), String> {
+                        let other = Engine::open(&db).map_err(|e| e.message)?;
+                        other
+                            .project_archive(&json!({ "name": "shelf" }))
+                            .map_err(|e| e.message)?;
+                        other
+                            .task_add(&json!({ "title": "added later", "project": "home" }))
+                            .map_err(|e| e.message)?;
+                        Ok(())
+                    };
+                    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(write))
+                        .unwrap_or_else(|_| Err("the writer panicked".into()));
+                    *slot = Some(done);
                 }),
             )
             .unwrap();
+        let titles = |e: &Engine| -> Vec<String> {
+            e.task_list(&json!({ "filter": "@working" })).unwrap()["tasks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["title"].as_str().unwrap().to_owned())
+                .collect()
+        };
 
-        let out = e.task_list(&json!({ "filter": "@working" })).unwrap();
-        assert!(fired.load(Ordering::SeqCst), "the hook never ran");
-        let titles: Vec<&str> = out["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["title"].as_str().unwrap())
-            .collect();
-        assert!(
-            titles == ["on the shelf"] || titles == ["added later"],
-            "no single commit shows {titles:?}"
+        let first = titles(&e);
+        let written = outcome.lock().unwrap().clone();
+        assert_eq!(written, Some(Ok(())), "the second connection's writes");
+        assert_eq!(first, ["on the shelf"], "one snapshot, before both writes");
+        assert_eq!(
+            titles(&e),
+            ["added later"],
+            "the next list sees both writes"
         );
     }
 }
