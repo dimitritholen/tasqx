@@ -2253,7 +2253,8 @@ The value here is direct manipulation and live feedback, so that is all there is
 
 **Why it exists at all:** the live theme preview.
 While the picker moves, `App::preview_theme` reports the candidate under the cursor rather than the
-saved value, and the event loop reloads the theme and repaints on every frame — so the user sees
+saved value, and the event loop resolves the theme again whenever that name or the user's
+`<name>.toml` changes (#36) and repaints on every frame — so the user sees
 nord, gruvbox and dracula on their own terminal, in their own colour depth, before committing to
 one.
 A config file cannot do that, and `theme show` can only do it one name at a time.
