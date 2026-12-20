@@ -117,8 +117,6 @@ struct PreparedCall {
     /// `fields_defaulted_by_us` performs one tool over, with no `fields` param
     /// on the method to express it as.
     include_preview: bool,
-    /// Whether THIS transport supplied the `task.list` page.
-    paged_list_by_us: bool,
     /// Whether THIS transport supplied the `task.list` projection (D152).
     /// When it did — and only then — a null-valued key is dropped from every
     /// row on the way out, because a default row nobody asked for should not
@@ -366,9 +364,10 @@ const ANNOTATION_BODY_CAP: u64 = 16_384;
 /// twenty rows of 640 bytes plus their keys sit under
 /// [`RESPONSE_BUDGET_BYTES`] for plain prose, where twenty bodies at 16 KB
 /// would be thirteen times it. A note is quick capture, so an ordinary one
-/// is never cut; one that is reads whole through `tasqx_get_note`. A budget,
-/// not a guarantee: escaping can double a body's bytes on the wire, and an
-/// explicit `limit` above [`MEMORY_LIST_PAGE`] multiplies the rows.
+/// is never cut; one that is reads whole through `tasqx_get_note`. The page
+/// is still cut to the budget behind it (D292): escaping can double a body's
+/// bytes on the wire, and a larger `max_body_bytes` or `limit` multiplies
+/// them.
 const NOTE_LIST_BODY_CAP: u64 = 640;
 
 /// How many tasks `tasqx_list_tasks` returns when the caller names no `limit`.
@@ -406,13 +405,11 @@ const LIST_PAGE: u64 = crate::engine::task::DEFAULT_TASK_LIST_LIMIT;
 /// 160-character `body_preview` the caller had not asked to read.
 ///
 /// Twenty because that is what a browse page is FOR: enough to see what is in
-/// the store, with `next_offset` to walk further. There is no byte-shrink
-/// behind it the way [`LIST_PAGE`] has one, because the row this page carries
+/// the store, with `next_offset` to walk further. The row this page carries
 /// is narrowed too (see [`McpServer::present`]) — a title and a source path
 /// rather than a body preview, which on the store that provoked this measured
-/// 7 KB for the twenty against 42.7 KB for the fifty-one. A pathological page
-/// of very long titles is still possible and would arrive whole; the lever if
-/// that ever shows up is the same bisection `fit_list_to_budget` already is.
+/// 7 KB for the twenty against 42.7 KB for the fifty-one — and since D292 the
+/// page is cut to the budget behind it, like [`LIST_PAGE`]'s.
 ///
 /// The bound lives here and not in `memory_list` for D63's reason: the CLI and
 /// `tasqx api` have no payload limit and keep answering whole.
@@ -1883,7 +1880,7 @@ impl<'e> McpServer<'e> {
             args["project"] = Value::Null;
         }
         self.refuse_cut_note_body(spec, &args)?;
-        let (paged_list_by_us, fields_defaulted_by_us) = Self::default_list_page(spec, &mut args);
+        let fields_defaulted_by_us = Self::default_list_page(spec, &mut args);
         Self::refuse_pinned_args(spec, &args)?;
         // D235: `stale_refs` is checked in the session's checkout, the
         // directory this server was launched in, never one a caller names.
@@ -1970,7 +1967,6 @@ impl<'e> McpServer<'e> {
             include_body,
             include_rank,
             include_preview,
-            paged_list_by_us,
             fields_defaulted_by_us,
             include_memory,
             include_retro,
@@ -2046,8 +2042,8 @@ impl<'e> McpServer<'e> {
     }
 
     /// Supply the transport's page (and, for tasks, the default row) to a
-    /// browse tool that named none. Answers whether each was supplied here.
-    fn default_list_page(spec: &ToolSpec, args: &mut Value) -> (bool, bool) {
+    /// browse tool that named none. Answers whether the default row was supplied here.
+    fn default_list_page(spec: &ToolSpec, args: &mut Value) -> bool {
         // The expected_rev pattern a third time, for the one field with no
         // bound: a task's annotations are unbounded text, and the tasks worth
         // reading are the ones that have the most of them, so `task.get`
@@ -2077,13 +2073,11 @@ impl<'e> McpServer<'e> {
         // how a caller asks this transport for the whole row. A JSON `null`
         // counts as absent, the D32 reading this file already applies to
         // `view` and `client`.
-        let mut paged_list_by_us = false;
         let mut fields_defaulted_by_us = false;
         if let Some(ListPage::Tasks) = spec.prep.list_page {
             if let Some(obj) = args.as_object_mut() {
                 if !obj.contains_key("limit") {
                     obj.insert("limit".to_string(), json!(LIST_PAGE));
-                    paged_list_by_us = true;
                 }
                 if obj.get("fields").is_none_or(Value::is_null) {
                     obj.insert("fields".to_string(), json!(LIST_DEFAULT_FIELDS));
@@ -2109,7 +2103,7 @@ impl<'e> McpServer<'e> {
                 }
             }
         }
-        (paged_list_by_us, fields_defaulted_by_us)
+        fields_defaulted_by_us
     }
 
     /// Refuse an argument [`PINNED_ARGS`] pins for this tool.
@@ -2333,11 +2327,8 @@ impl<'e> McpServer<'e> {
         // D292: the budget holds for a page the caller sized too; an
         // explicit `limit` is a ceiling, not a promise, and `next_offset`
         // names the first row it did not send.
-        if prepared.paged_list_by_us || matches!(spec.prep.list_page, Some(ListPage::Tasks)) {
-            return self.fit_list_to_budget(result, &prepared.args, "tasks");
-        }
-        if spec.method == "memory.search" {
-            return self.fit_list_to_budget(result, &prepared.args, "hits");
+        if let Some(rows_key) = paged_rows(spec.method) {
+            return self.fit_list_to_budget(result, &prepared.args, rows_key);
         }
         // D186: the same addendum on the task a caller just created,
         // scoped to the project it actually landed in (`task.add`'s
@@ -2862,15 +2853,12 @@ impl<'e> McpServer<'e> {
         }
     }
 
-    /// Fit a `task.list` response to [`RESPONSE_BUDGET_BYTES`] by re-cutting
-    /// the page this transport supplied.
+    /// Fit a paged read ([`paged_rows`]) to [`RESPONSE_BUDGET_BYTES`] by
+    /// re-cutting the page in hand.
     ///
-    /// Only for a caller who named no `limit`. One that did is answered
-    /// exactly as asked, however large: a request second-guessed is a caller
-    /// who can never fetch a big page on purpose. The exemption is safe HERE in
-    /// a way D148 found it was not for `annotations_limit` — a `task.list` row
-    /// is bounded fields, and `MAX_TASK_LIST_LIMIT` bounds how many (D110),
-    /// while one annotation is unbounded prose.
+    /// For every caller, a named `limit` too (D292): the limit is a ceiling,
+    /// and a cut page says where the rest starts in `next_offset`, so nothing
+    /// is lost by cutting it.
     ///
     /// # Why this re-cuts instead of re-dispatching
     ///
@@ -2903,9 +2891,9 @@ impl<'e> McpServer<'e> {
     /// the conformance guard reads.
     ///
     /// The floor is one whole row: below it the only lever left is cutting a
-    /// task in half, and a row that stops mid-field is worse than an oversized
-    /// answer. `fields` is the caller's lever for a store whose single row
-    /// exceeds the budget, and the schema says so.
+    /// row in half, and a row that stops mid-field is no answer. A page whose
+    /// first row alone is over the budget is refused (D292), naming the
+    /// projection that makes it fit ([`row_lever`]).
     fn fit_list_to_budget(&self, first: Value, args: &Value, rows_key: &str) -> Value {
         let size = |result: &Value| serde_json::to_string(result).map(|s| s.len()).unwrap_or(0);
         if size(&first) <= RESPONSE_BUDGET_BYTES {
@@ -2947,7 +2935,7 @@ impl<'e> McpServer<'e> {
                 lo = mid + 1;
             } else {
                 if mid == 1 {
-                    return tool_ok(&candidate);
+                    return row_too_large(rows_key, offset, size(&candidate));
                 }
                 hi = mid - 1;
             }
@@ -3198,6 +3186,42 @@ fn brief_view_only_text(view: &str) -> String {
          heading names the `annotations_offset` that reads the rest. A body longer than \
          `max_body_bytes` (default 16384) is cut IN THIS RESPONSE ONLY, marked with its real \
          size and the call that reads it whole._\n"
+    )
+}
+
+/// D292: the row array of each paged read, the one [`McpServer::fit_list_to_budget`]
+/// cuts to the byte budget.
+fn paged_rows(method: &str) -> Option<&'static str> {
+    match method {
+        "task.list" => Some("tasks"),
+        "memory.search" => Some("hits"),
+        "memory.list" => Some("docs"),
+        "note.list" => Some("notes"),
+        _ => None,
+    }
+}
+
+/// What narrows one row of `rows_key` under the budget.
+fn row_lever(rows_key: &str) -> &'static str {
+    match rows_key {
+        "tasks" => "pass `fields` naming fewer columns (`short_id` and `status` always fit), or read the task with `tasqx_get_task`",
+        "notes" => "pass a smaller `max_body_bytes`; `get_note` reads a body whole",
+        _ => "read the entry on its own with its id",
+    }
+}
+
+/// D292: a page whose first row alone is over [`RESPONSE_BUDGET_BYTES`].
+/// Sent whole it would break the bound every page promises; cut mid-field
+/// it would be no row at all.
+fn row_too_large(rows_key: &str, offset: u64, bytes: usize) -> Value {
+    tool_error_with_data(
+        "response_too_large",
+        format!(
+            "the row at offset {offset} is {bytes} bytes alone, over the {RESPONSE_BUDGET_BYTES}-byte \
+             response budget: {}.",
+            row_lever(rows_key)
+        ),
+        Some(json!({ "offset": offset, "bytes": bytes, "budget": RESPONSE_BUDGET_BYTES })),
     )
 }
 
