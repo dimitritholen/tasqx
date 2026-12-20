@@ -456,7 +456,7 @@ The split left room for both tags but hid what had to be ready by five.
 **Target.** Give the queue the full width and put analytics below it. The
 examples below show the approved redesign. The [Contract](#contract) still
 describes the existing renderer. Printed tables keep their gauge and rail,
-and `nord` remains the default theme.
+and `slate` is the default theme (D301).
 
 ### Reserve space for the selected task
 
@@ -583,6 +583,10 @@ Closing help must consume the key, even if it is also a command.
 
 ### Dark slate and mint
 
+This is the built-in `slate`, the default since D301; `slate-light` puts the
+same roles on an off-white ground. The backgrounds are the `surface.*` roles
+(`surface.canvas`, `surface.selected`, `surface.context`, `surface.keys`,
+`surface.key`), which every screen paints through `tui::Surface`.
 Use these truecolor pairs by role. Keep the selected title and all its
 continuations on one mint band. Use the same dark foreground for state
 words on that band. Reserve warning colors for individual signals elsewhere.

@@ -12,7 +12,7 @@ Options:
           Print each item and its status, then exit
 
       --theme <THEME>
-          Theme name (built-in nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file (DESIGN.md §8)
+          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file (DESIGN.md §8)
 
       --yes
           Install every item that is not installed, without the screen

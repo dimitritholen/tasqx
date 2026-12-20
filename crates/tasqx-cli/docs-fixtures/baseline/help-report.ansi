@@ -19,7 +19,7 @@ Options:
           `requires` because only the `--html` branch of `execute` ever reads it: the terminal-table branch destructures it away with `..`, so `report --out r.html` used to print the table, write no file, and exit 0. Under a CI redirect that reads as a report that was written. Same silent omission `--all` below is guarded against.
 
       --theme <THEME>
-          Theme name (built-in nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file (DESIGN.md §8)
+          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file (DESIGN.md §8)
 
       --all
           Count cancelled tasks too. By default a report excludes cancelled tasks, unless the filter itself names a status (DESIGN D24).
