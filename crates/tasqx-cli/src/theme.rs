@@ -1084,21 +1084,43 @@ pub struct Loaded {
 /// rendered every subsequent command in nord and never said why, even though
 /// `parse_user_theme` had already formatted the line and column.
 pub fn load_reporting(name: &str, themes_dir: Option<&std::path::Path>) -> Loaded {
+    load_file(name, read_theme_file(name, themes_dir).as_ref())
+}
+
+/// A user's `<name>.toml` as read once: where it is and what reading it gave.
+/// Split from the parse so a caller can key a cache on exactly the bytes it
+/// then parses (`config edit`'s preview), with no second read in between.
+pub(crate) struct ThemeFile {
+    pub path: std::path::PathBuf,
+    pub read: std::io::Result<String>,
+}
+
+/// Read `<themes_dir>/<name>.toml`; `None` when there is no themes dir.
+pub(crate) fn read_theme_file(
+    name: &str,
+    themes_dir: Option<&std::path::Path>,
+) -> Option<ThemeFile> {
+    let path = themes_dir?.join(format!("{name}.toml"));
+    let read = std::fs::read_to_string(&path);
+    Some(ThemeFile { path, read })
+}
+
+/// [`load_reporting`] on a file already read: no file system access.
+pub(crate) fn load_file(name: &str, file: Option<&ThemeFile>) -> Loaded {
     // The fallback used by every early return below: the built-in of the same
     // name if there is one, else the default. Unchanged from before.
     let fallback = || Loaded {
         theme: builtin(name).unwrap_or_else(default_theme),
         file: FileOutcome::Untouched,
     };
-    let Some(dir) = themes_dir else {
+    let Some(file) = file else {
         return fallback();
     };
-    let path = dir.join(format!("{name}.toml"));
     // `at` prefixes every message: a user with several theme files needs to know
     // WHICH one is being skipped, and the path is the only thing that says so.
-    let at = format!("theme file {}", path.display());
+    let at = format!("theme file {}", file.path.display());
 
-    let src = match std::fs::read_to_string(&path) {
+    let src = match &file.read {
         Ok(src) => src,
         // "No such file" is how a built-in name resolves, not a problem.
         // Anything else — a directory, a permission bit, a bad symlink — is a
@@ -1112,7 +1134,7 @@ pub fn load_reporting(name: &str, themes_dir: Option<&std::path::Path>) -> Loade
         }
     };
 
-    let user = match parse_user_theme(&src) {
+    let user = match parse_user_theme(src) {
         Ok(user) => user,
         // The toml error carries the line and column; that string was built and
         // then dropped on the floor by the old `if let Ok`.
@@ -1186,13 +1208,11 @@ pub fn load_reporting(name: &str, themes_dir: Option<&std::path::Path>) -> Loade
     }
 }
 
-/// Load a theme by name, discarding what loading it had to say.
-///
-/// Kept because five of the eight call sites pass `themes_dir = None` and so can
-/// never produce a diagnostic, and a sixth renders a live preview inside the
-/// TUI's alt screen where an `eprintln!` would corrupt the frame. Only the two
-/// call sites that can actually reach a user — the render path and `theme show`
-/// — need `load_reporting`.
+/// Load a theme by name, discarding what loading it had to say: the tests'
+/// shorthand. The program itself reports (`load_reporting`), or, for
+/// `config edit`'s live preview, parses one read it keyed a cache on
+/// ([`load_file`]), where an `eprintln!` would corrupt the frame.
+#[cfg(test)]
 pub fn load(name: &str, themes_dir: Option<&std::path::Path>) -> Theme {
     load_reporting(name, themes_dir).theme
 }

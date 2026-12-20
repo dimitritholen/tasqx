@@ -3336,9 +3336,9 @@ mod tests {
         let mut loaded = None;
         let mut loads = Vec::new();
         for name in ["nord", "nord", "nord", "gruvbox", "gruvbox", "nord"] {
-            let th = frame_theme(&mut loaded, name, None, |n| {
+            let th = frame_theme(&mut loaded, name, None, |n, file| {
                 loads.push(n.to_string());
-                crate::theme::load(n, None)
+                crate::theme::load_file(n, file).theme
             });
             assert_eq!(th.name, name);
         }
@@ -3358,10 +3358,18 @@ mod tests {
         let file = dir.join("nord.toml");
         let mut loaded = None;
         let mut loads = 0;
+        // Review round 2: the theme is parsed from the very read the cache
+        // key came from; the loader is handed it and never reads again.
         let mut tag = |loaded: &mut _| {
-            frame_theme(loaded, "nord", Some(&dir), |n| {
+            frame_theme(loaded, "nord", Some(&dir), |n, file| {
                 loads += 1;
-                crate::theme::load(n, Some(&dir))
+                let file = file.expect("a themes dir was given");
+                assert_eq!(
+                    file.read.as_ref().ok(),
+                    std::fs::read_to_string(dir.join("nord.toml")).ok().as_ref(),
+                    "the loader was not handed the file as read"
+                );
+                crate::theme::load_file(n, Some(file)).theme
             })
             .role("tag")
         };
