@@ -213,3 +213,61 @@ fn write_scope_reports_the_refresh_line_without_refreshing() {
     assert!(after.1.contains("second body"), "{after:?}");
     assert_ne!(after.0, before.0);
 }
+
+/// D306: what a real `tasqx mcp serve` answers on `prompts/get` of `session`,
+/// after its `initialize`, from `dir`.
+fn served_prompt(dir: &Path, scope: &str) -> (String, String) {
+    use std::io::Write;
+    let mut child = common::bin(dir, &dir.join("store.db"))
+        .env_remove("TASQX_SOCK")
+        .current_dir(dir)
+        .args(["mcp", "serve", "--scope", scope])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn tasqx mcp serve");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for msg in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize",
+               "params":{"protocolVersion":"2025-06-18","capabilities":{}}}),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        json!({"jsonrpc":"2.0","id":2,"method":"prompts/get","params":{"name":"session"}}),
+    ] {
+        writeln!(stdin, "{msg}").unwrap();
+    }
+    drop(stdin);
+    let out = child.wait_with_output().expect("wait");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let lines: Vec<Value> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("one JSON-RPC message per line"))
+        .collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let handshake = lines[0]["result"]["instructions"].as_str().unwrap();
+    let prompt = lines[1]["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no prompt text: {}", lines[1]));
+    (handshake.to_string(), prompt.to_string())
+}
+
+/// D306: a host that drops `initialize.instructions` can still read the
+/// handshake as the `session` prompt, and it is the same bytes `tasqx mcp
+/// instructions` prints, in either scope.
+#[test]
+fn the_served_session_prompt_is_byte_identical_to_mcp_instructions() {
+    let dir = seeded("prompt", 3, "rule");
+    for scope in ["read", "write"] {
+        let (handshake, prompt) = served_prompt(&dir, scope);
+        let cli = json_of(&dir, &["--scope", scope]);
+        let cli = cli["instructions"].as_str().unwrap();
+        assert!(cli.contains("rule 0"), "{cli}");
+        assert_eq!(prompt.as_bytes(), cli.as_bytes(), "scope {scope}");
+        assert_eq!(prompt, handshake, "scope {scope}");
+    }
+}

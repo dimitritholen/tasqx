@@ -6180,3 +6180,87 @@ fn tools_list_matches_its_snapshot_byte_for_byte() {
         );
     }
 }
+
+// ---- the handshake as a prompt (D306) ------------------------------------------
+
+/// D306: `prompts/get` of `session` on a server that already ran `initialize`.
+fn session_prompt(server: &McpServer, id: u64) -> Value {
+    server
+        .handle_message(&json!({
+            "jsonrpc": "2.0", "id": id, "method": "prompts/get",
+            "params": { "name": "session" }
+        }))
+        .expect("prompts/get is a request")
+}
+
+/// D306: a client that drops `initialize.instructions` still lists one prompt,
+/// and its text is the handshake string byte for byte, in either scope, rulings
+/// included.
+#[test]
+fn the_session_prompt_is_the_handshake_instructions_byte_for_byte() {
+    for scope in [Scope::Read, Scope::Write] {
+        let engine = engine();
+        add_doc(&engine, "never push to main", "branch first", None, true);
+        let server = McpServer::new(&engine, scope);
+        let init = server
+            .handle_message(&json!({
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": { "protocolVersion": "2025-06-18", "capabilities": {} }
+            }))
+            .unwrap();
+        assert!(
+            init["result"]["capabilities"]["prompts"].is_object(),
+            "{init}"
+        );
+        let handshake = init["result"]["instructions"].as_str().unwrap();
+        assert!(handshake.contains("never push to main"), "{handshake}");
+
+        let listed = server
+            .handle_message(&json!({ "jsonrpc": "2.0", "id": 2, "method": "prompts/list" }))
+            .unwrap();
+        let prompts = listed["result"]["prompts"].as_array().expect("prompts");
+        assert_eq!(prompts.len(), 1, "{listed}");
+        assert_eq!(prompts[0]["name"], "session");
+        assert!(prompts[0]["description"].is_string());
+
+        let got = session_prompt(&server, 3);
+        let messages = got["result"]["messages"].as_array().expect("messages");
+        assert_eq!(messages.len(), 1, "{got}");
+        assert_eq!(messages[0]["role"], "user");
+        assert_eq!(messages[0]["content"]["type"], "text");
+        assert_eq!(messages[0]["content"]["text"].as_str().unwrap(), handshake);
+    }
+}
+
+/// D306: a ruling stored after `initialize` reaches the prompt, which packs
+/// afresh like `tasqx mcp instructions` does.
+#[test]
+fn the_session_prompt_packs_the_rulings_as_they_stand_now() {
+    let engine = engine();
+    let server = McpServer::new(&engine, Scope::Write);
+    let before = instructions_from(&server);
+    add_doc(&engine, "always rebase", "never merge commits", None, true);
+    let got = session_prompt(&server, 2);
+    let text = got["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .unwrap();
+    assert!(!before.contains("always rebase"));
+    assert!(text.contains("always rebase"), "{text}");
+}
+
+/// D306: an unknown prompt name is a JSON-RPC invalid-params error, not an
+/// empty prompt.
+#[test]
+fn an_unknown_prompt_name_is_invalid_params() {
+    let engine = engine();
+    let server = McpServer::new(&engine, Scope::Write);
+    for params in [json!({ "name": "nope" }), json!({})] {
+        let resp = server
+            .handle_message(&json!({
+                "jsonrpc": "2.0", "id": 4, "method": "prompts/get", "params": params
+            }))
+            .unwrap();
+        assert_eq!(resp["error"]["code"], -32602, "{resp}");
+        assert!(resp.get("result").is_none());
+    }
+}

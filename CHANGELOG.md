@@ -6,6 +6,15 @@ where the binaries, checksums and installers are.
 
 ## Unreleased
 
+### Added
+
+- **The handshake as an MCP prompt** (D306, #21). Some MCP hosts never show the
+  agent the `instructions` that `initialize` sends, so the agent missed both the
+  workflow and your standing rulings. `tasqx mcp serve` now also offers one prompt,
+  `session`, through `prompts/list` and `prompts/get`. Its text is the same string,
+  byte for byte, that `tasqx mcp instructions` prints. In Claude Code it is
+  `/mcp__tasqx__session`. The prompt adds nothing to `tools/list`.
+
 ### Changed
 
 - **Sixteen MCP tools instead of forty-three** (D291, #24). Tools are grouped by
