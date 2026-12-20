@@ -30,3 +30,17 @@
 # binary carries. `-text` keeps them exactly as scripts/embedding-model.py
 # wrote them.
 crates/tasqx-core/assets/embed/** -text
+
+# DESIGN.md and CHANGELOG.md use git's built-in `union` merge driver (DESIGN.md D315).
+#
+# Nearly every branch appends one entry to the end of DESIGN.md §12, and many
+# append a bullet to the end of a CHANGELOG.md `Unreleased` subsection. Two
+# branches doing that touch the same spot, and git calls that a conflict
+# although both entries belong. `union` keeps both sides' lines, ours first.
+# It never reports a conflict, so a real clash (two edits to one line) comes
+# out as both versions; `crates/tasqx-cli/tests/design_log.rs` catches a
+# duplicated D-number and any committed conflict marker. GitHub's own merge
+# and rebase buttons ignore this line. It applies to local merges and rebases,
+# where a branch behind `main` is brought up to date.
+DESIGN.md merge=union
+CHANGELOG.md merge=union
