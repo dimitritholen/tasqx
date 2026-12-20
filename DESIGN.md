@@ -17217,3 +17217,40 @@ With `next_offset` on every page, a cut page loses nothing: the rest is one call
 (`fit_list_to_budget`), `crates/tasqx-core/src/engine/memory.rs`,
 `crates/tasqx-core/src/response_docs.rs`, `crates/tasqx-core/tests/conformance.rs`,
 `crates/tasqx-core/tests/mcp_roster.rs`.
+
+### D296 — A request through the daemon has a reply deadline: 30 s, or 10 minutes for the bulk methods, and a request that passes it fails with an error that names the wait and the `--no-daemon` remedy (task #42; extends D74, D106)
+
+**Decision.**
+`Conn::request` bounds its send and its wait for the answer by one deadline, counted from the
+start of the send.
+The deadline is 30 seconds, and 10 minutes for `store.import`, `store.export`, `memory.import` and
+`memory.refresh` (`BULK_METHODS` in `crates/tasqx-core/src/daemon.rs`).
+A request that passes it fails with `TimedOut` and the message "daemon did not answer in Ns". The
+message says that a write it carried may still land, and names `--no-daemon` and a daemon restart
+as the ways on.
+The connection is spent after that, and every later request on it fails with the same error.
+The deadline covers one request only. `Conn::next_frame`, the wait for the next push, stays
+unbounded.
+On Unix each blocking step is bounded with the socket's own receive and send timeouts, set to what
+is left of the deadline and lifted again before `request` returns.
+Named pipes have no timeouts, so on Windows one process-wide thread, started by the first request,
+cancels the pipe's pending I/O with `CancelIoEx` when an armed deadline passes.
+Arming, disarming and cancelling share one lock, so a cancel never reaches a later request's I/O.
+`try_connect` keeps its unbounded wait. On Windows it waits for as long as every pipe instance is
+busy, and it gives up once the pipe is gone. That wait needs a stuck accept loop, and the daemon's
+accept loop never takes the engine mutex. A wedged engine therefore leaves the connect working and
+stops the reply, and the reply is what the deadline bounds.
+**Why:** `request` blocked in `read_line` with no limit, so a deadlocked daemon, or one holding the
+engine mutex through a long tick, hung every routed command and every TUI and board client with it.
+D74 and D106 already require that a daemon's leaving is said, and a daemon that stops answering is
+said too now.
+An ordinary answer takes milliseconds, so 30 seconds only ever fires on a daemon that is stuck or
+very busy. The bulk methods move a whole store or docs folder in one request, so on them a short
+deadline would report a failure for a write that then lands.
+The Windows thread is shared and started once because arming it then costs a lock and a notify.
+A request that gets its answer at once pays nothing measurable for a deadline it never reaches.
+`a_request_to_a_daemon_that_never_answers_fails_at_its_deadline` hangs on the code before this
+ruling. `the_reply_deadline_does_not_outlive_its_request` fails when the Windows ticket is never
+disarmed. `try_connect_waits_while_every_pipe_instance_is_busy` records the connect behaviour.
+**Where:** `crates/tasqx-core/src/daemon.rs` (`Conn::request_as`, `Conn::exchange`,
+`reply_deadline_for`, `reply_watchdog`).
