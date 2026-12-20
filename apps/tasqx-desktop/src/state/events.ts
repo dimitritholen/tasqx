@@ -46,10 +46,16 @@ export function attachEvents(
     };
   }
 
-  const schedulePageRefresh = debounced(() => {
-    void refreshPage(controller.client, store);
-    void refreshReport(controller.client, store);
-  });
+  // Any change to a task can change the counts the top bar, the cards and the
+  // running card show (a start stops the task that was running), so every
+  // task event re-reads them, once per burst (D307).
+  const scheduleCountsRefresh = debounced(() => void refreshReport(controller.client, store));
+
+  const debouncedPage = debounced(() => void refreshPage(controller.client, store));
+  function schedulePageRefresh(): void {
+    debouncedPage();
+    scheduleCountsRefresh();
+  }
 
   // A note's event carries no body, so the Notes list is re-read whole (D241).
   const scheduleNotesRefresh = debounced(() => void store.reloadNotes().catch(() => undefined));
@@ -89,7 +95,10 @@ export function attachEvents(
     // showing it. Follow the selection whether or not it has a row.
     const selected = state.selected.data;
     if (selected !== null && selected.short_id === shortId) {
-      if (applyEvent({ rev: selected._rev }, event) !== 'ignore') scheduleSelectedRefresh();
+      if (applyEvent({ rev: selected._rev }, event) !== 'ignore') {
+        scheduleSelectedRefresh();
+        scheduleCountsRefresh();
+      }
       if (row === undefined) schedulePageRefresh();
       return;
     }
@@ -100,6 +109,7 @@ export function attachEvents(
     if (applyEvent({ rev: row._rev }, event) === 'ignore') return;
     // Not the open task: only the table shows it, so the row alone is re-read.
     store.refetchTask(shortId, false).catch(() => schedulePageRefresh());
+    scheduleCountsRefresh();
   }
 
   const off = controller.onEvent(handle);

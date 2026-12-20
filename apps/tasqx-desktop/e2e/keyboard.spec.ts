@@ -250,9 +250,13 @@ test('s on the selected row starts and stops it, and d in the pane marks the pan
   await expect.poll(() => world.app.json<{ status: string }>('show', '3').status).toBe('active');
   // s toggles what the row shows, so it waits for the row to show it running.
   await expect(third).toContainText('▶');
+  // The top bar's count follows the write, through the daemon's event.
+  const bar = page.locator('header').first();
+  await expect(bar).toContainText('1 running');
   await expect(third).toBeFocused();
   await page.keyboard.press('s');
   await expect.poll(() => world.app.json<{ status: string }>('show', '3').status).toBe('pending');
+  await expect(bar).not.toContainText('running');
 
   await page.keyboard.press('Enter');
   const pane = page.getByRole('complementary', { name: 'Inspector' });

@@ -82,6 +82,35 @@ describe('attachEvents', () => {
     expect(transport.methods).toEqual(['task.get']);
     expect(transport.calls[0]?.params).toMatchObject({ ref: 2 });
     expect(store.getState().tasks.data.map((row) => row.title)).toEqual(['Task 1', 'Refetched']);
+    // The counts follow, debounced: a started task changes what is running.
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+    expect(transport.methods).toEqual(['task.get', 'report.summary']);
+    detach();
+  });
+
+  it('a burst of status changes to rows on the page re-reads the counts once, and they land (D307)', async () => {
+    // Found driving the app: start #3 (which stops the running #2), stop #3,
+    // and the top bar and running card still said 1 running, because an
+    // event for a row on the page re-read only that row.
+    let active = 1;
+    const { transport, store, detach } = await live({
+      'report.summary': () => ({
+        ...SUMMARY,
+        groups: [
+          { status: 'pending', count: 2 - active, overdue: 0 },
+          ...(active > 0 ? [{ status: 'active', count: active, overdue: 0 }] : []),
+        ],
+      }),
+    });
+    expect(store.getState().summary.data.report?.groups.some((group) => group.status === 'active')).toBe(true);
+    active = 0;
+    transport.pushEvent({ entity: 'task', op: 'start', short_id: 2, _rev: 6 });
+    transport.pushEvent({ entity: 'task', op: 'stop', short_id: 1, _rev: 6 });
+    transport.pushEvent({ entity: 'task', op: 'stop', short_id: 2, _rev: 7 });
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+
+    expect(transport.countOf('report.summary')).toBe(1);
+    expect(store.getState().summary.data.report?.groups.some((group) => group.status === 'active')).toBe(false);
     detach();
   });
 
@@ -104,7 +133,7 @@ describe('attachEvents', () => {
     transport.pushEvent({ entity: 'task', op: 'done', short_id: 1, _rev: 7 });
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
 
-    expect(transport.methods).toEqual(['task.get']);
+    expect(transport.methods).toEqual(['task.get', 'report.summary']);
     expect(store.getState().tasks.data[0]?.title).toBe('Refetched');
     expect(store.getState().selected.data?.title).toBe('Refetched');
     detach();
