@@ -5798,7 +5798,113 @@ fn a_shorter_body_for_a_doc_a_default_read_cuts_needs_replace_body() {
         "tasqx_update_memory",
         json!({ "id": small, "body": "a b" }),
     );
+    assert!(
+        is_error(&out),
+        "round 3: any shorter body needs replace_body: {out}"
+    );
+    let out = call(
+        &server,
+        22,
+        "tasqx_update_memory",
+        json!({ "id": small, "body": "a b", "replace_body": true }),
+    );
     assert!(!is_error(&out), "{out}");
+}
+
+/// D305, round 3: on MCP any body shorter than the stored doc's is refused
+/// without `replace_body: true`, however the doc was read. A short doc read
+/// with an explicit `max_body_bytes: 5`, then with a `body_offset`, and
+/// written back is refused, through `name` (one test per entry name).
+fn a_sliced_short_doc_written_back_is_refused_through(name: &str, extra: Value) {
+    let engine = engine();
+    let body = "first second third fourth fifth sixth";
+    let id = engine
+        .memory_add(&json!({ "title": "short", "body": body }))
+        .expect("memory.add")["id"]
+        .clone();
+    let server = McpServer::new(&engine, Scope::Write);
+    for (n, read) in [json!({ "max_body_bytes": 5 }), json!({ "body_offset": 6 })]
+        .into_iter()
+        .enumerate()
+    {
+        let mut args = read.clone();
+        args["id"] = id.clone();
+        let slice = tool_text(&call(&server, 1, "tasqx_get_memory", args));
+        let mut write = extra.clone();
+        write["id"] = id.clone();
+        write["body"] = slice["body"].clone();
+        let out = call(&server, 2, name, write);
+        assert!(is_error(&out), "{name} read {n}: {out}");
+        let err = &out["result"]["structuredContent"]["error"];
+        assert_eq!(err["code"], json!("conflict"), "{name} read {n}");
+        let msg = err["message"].as_str().expect("message");
+        assert!(
+            msg.contains("replace_body") && msg.contains("slice"),
+            "{msg}"
+        );
+        let held = tasqx_core::dispatch(&engine, "memory.get", &json!({ "id": id })).expect("get");
+        assert_eq!(
+            held["body"],
+            json!(body),
+            "{name} read {n}: the doc is intact"
+        );
+    }
+    let mut write = extra;
+    write["id"] = id.clone();
+    write["body"] = json!("first");
+    write["replace_body"] = json!(true);
+    let out = call(&server, 3, name, write);
+    assert!(!is_error(&out), "{out}");
+}
+
+#[test]
+fn a_sliced_short_doc_written_back_is_refused_through_tasqx_update_memory() {
+    a_sliced_short_doc_written_back_is_refused_through("tasqx_update_memory", json!({}));
+}
+
+#[test]
+fn a_sliced_short_doc_written_back_is_refused_through_tasqx_memory_update() {
+    a_sliced_short_doc_written_back_is_refused_through(
+        "tasqx_memory",
+        json!({ "action": "update" }),
+    );
+}
+
+/// D305, round 3: a default read the session's own `stale_refs` pushed over
+/// the budget is cut, and that cut written back is refused like any other
+/// shorter body.
+#[test]
+fn a_default_cut_caused_by_stale_refs_written_back_is_refused() {
+    let engine = engine();
+    let repo = temp_repo("stale-cut/stalecut");
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    engine
+        .project_create(&json!({ "name": "stalecut" }))
+        .unwrap();
+    let body: String = (0..20)
+        .map(|i| format!("see `src/{}{i}.rs` and ", "n".repeat(600)))
+        .collect();
+    assert!(body.len() < 16_384, "{}", body.len());
+    let id = engine
+        .memory_add(&json!({ "title": "stale", "body": body, "project": "stalecut" }))
+        .expect("memory.add")["id"]
+        .clone();
+    let server = McpServer::new(&engine, Scope::Write).with_workdir(Some(repo));
+    let read = tool_text(&call(&server, 1, "tasqx_get_memory", json!({ "id": id })));
+    assert_eq!(
+        read["body_truncated"],
+        json!(true),
+        "stale_refs made the read cut"
+    );
+    let out = call(
+        &server,
+        2,
+        "tasqx_update_memory",
+        json!({ "id": id, "body": read["body"] }),
+    );
+    assert!(is_error(&out), "{out}");
+    let held = tasqx_core::dispatch(&engine, "memory.get", &json!({ "id": id })).expect("get");
+    assert!(held["body"] == json!(body), "the doc is intact");
 }
 
 /// D305, review round 1: the fit measures what it sends. A body whose first

@@ -541,7 +541,8 @@ const METHODS: [(&str, &[&str], &str); 63] = [
         "<code>{id, title, body, source, project, rev, created, modified}</code> — one doc \
          whole, by the id a search hit carries, unless <code>max_body_bytes</code> or \
          <code>body_offset</code> slices the body; a cut names <code>next_body_offset</code> \
-         (D305). An annotation id is refused, naming the task to read it from.",
+         (D305). A caller who slices here owns the write-back: <code>memory.update</code> \
+         stores what it is sent. An annotation id is refused, naming the task to read it from.",
     ),
     (
         "memory.search",

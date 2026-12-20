@@ -871,7 +871,7 @@ const TRANSPORT_ONLY_ARGS: &[(&str, &str, &str)] = &[
     (
         "tasqx_update_memory",
         "replace_body",
-        "the caller's word that a body shorter than the stored doc is meant to replace all of it (D305). This transport cuts doc bodies, so a slice read back and written back would drop the rest of the doc, and only the caller knows whether it read the whole; `memory.update` stores what it is sent and has no notion of a cut read.",
+        "the caller's word that a body shorter than the stored doc is meant to replace all of it (D305). This transport cuts doc bodies (the default cap, the budget, an explicit slice), so any shorter body is refused without it: a slice written back would drop the rest of the doc, and only the caller knows whether it read the whole. `memory.update` stores what it is sent and has no notion of a cut read.",
     ),
     (
         "tasqx_complete_task",
@@ -2106,51 +2106,34 @@ impl<'e> McpServer<'e> {
         if stored.len() <= body.len() {
             return Ok(());
         }
-        let prefix = stored.starts_with(body);
-        // D305: for a doc a prefix check is not enough. Its final slice, or a
-        // first slice with one character edited, is no prefix and drops the
-        // rest of the doc all the same. So for a doc a default read cuts, ANY
-        // shorter body needs the caller's `replace_body: true`; a doc a
-        // default read answers whole was seen whole, and its edit stands.
-        let refuse = match read {
-            CutBodyRead::Note => prefix,
-            CutBodyRead::Doc => {
-                obj.get("replace_body").and_then(Value::as_bool) != Some(true)
-                    && self.default_doc_read_cuts(id)
-            }
-        };
-        if refuse {
-            let why = if prefix {
-                format!("this body is a prefix of the stored {noun} — probably a cut read")
-            } else {
-                format!("this body is shorter than the stored {noun}, which a default read cuts")
-            };
-            let escape = if matches!(read, CutBodyRead::Doc) {
-                "; pass `replace_body: true` if replacing the whole body is meant"
-            } else {
-                ""
-            };
-            return Err(tool_error(
-                "conflict",
+        // D305: for a doc ANY shorter body needs the caller's
+        // `replace_body: true`. A doc read is cut by the default cap, by the
+        // budget the session's own `stale_refs` spend, or by a slice the
+        // caller asked for, and a write-back of any of them drops the rest;
+        // only the caller knows whether it read the whole.
+        let refused = match read {
+            CutBodyRead::Note => stored.starts_with(body).then(|| {
                 format!(
-                    "{why}; read it whole with tasqx_browse {action} (max_body_bytes = {}) and \
-                     resend{escape}",
+                    "this body is a prefix of the stored note — probably a cut read; read it \
+                     whole with tasqx_browse {action} (max_body_bytes = {}) and resend",
                     stored.len()
-                ),
-            ));
-        }
-        Ok(())
-    }
-
-    /// Whether `tasqx_get_memory` with no cap of the caller's would answer
-    /// doc `id` cut, or not at all (D305).
-    fn default_doc_read_cuts(&self, id: &Value) -> bool {
-        let args = json!({ "id": id, "max_body_bytes": ANNOTATION_BODY_CAP });
-        match dispatch(self.engine, "memory.get", &args) {
-            Ok(first) => {
-                fit_doc(&args, first).map_or(true, |doc| doc.get("body_truncated").is_some())
-            }
-            Err(_) => false,
+                )
+            }),
+            CutBodyRead::Doc => (obj.get("replace_body").and_then(Value::as_bool) != Some(true))
+                .then(|| {
+                    format!(
+                        "this body is shorter than the stored {noun} ({} of {} bytes) — the read \
+                         was probably a slice. Pass `replace_body: true` to replace the whole body, \
+                         or read it whole with tasqx_browse {action} (max_body_bytes = {}) and resend",
+                        body.len(),
+                        stored.len(),
+                        stored.len()
+                    )
+                }),
+        };
+        match refused {
+            Some(message) => Err(tool_error("conflict", message)),
+            None => Ok(()),
         }
     }
 

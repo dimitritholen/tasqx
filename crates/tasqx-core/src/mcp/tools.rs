@@ -602,7 +602,7 @@ pub(super) const fn get_memory() -> ToolSpec {
                         "type": "string",
                         "description": "The doc UUID, as a search hit or `tasqx_add_memory` prints it."
                     },
-                    "max_body_bytes": { "type": "integer", "minimum": 0, "description": format!("Cap the body at this many bytes. Over MCP the default is {ANNOTATION_BODY_CAP}, cut further to the response budget; the JSON API answers whole without it (D305).") },
+                    "max_body_bytes": { "type": "integer", "minimum": 0, "description": format!("Cap the body at this many bytes, never below one character. Over MCP the default is {ANNOTATION_BODY_CAP}, cut further to the response budget; the JSON API answers the whole body unless this or `body_offset` is given (D305).") },
                     "body_offset": { "type": "integer", "minimum": 0, "description": "Start the body at this byte, stepped back to a character boundary: a cut's `next_body_offset` (D305)." }
                 },
                 "required": ["id"]
@@ -1549,7 +1549,7 @@ pub(super) const fn update_memory() -> ToolSpec {
                             unchanged (D156)."
                     },
                     "expected_rev": { "type": "integer", "description": "Optimistic-concurrency guard. Supplied by the server from the doc's current `rev` when omitted; pass it to pin a rev you read earlier." },
-                    "replace_body": { "type": "boolean", "description": "Replace a doc a default read cuts with a shorter body (D305)." }
+                    "replace_body": { "type": "boolean", "description": "true: replace the doc with a shorter body. Without it a shorter body is refused, as probably a slice read back (D305)." }
                 },
                 "required": ["id"]
             })
