@@ -140,11 +140,7 @@ impl Rgb {
         let Some(g) = ground.and_then(|g| g.index(depth)) else {
             return Some(near);
         };
-        let lum = luminances();
-        let ratio = |i: u8| {
-            let (a, b) = (lum[i as usize], lum[g as usize]);
-            (a.max(b) + 0.05) / (a.min(b) + 0.05)
-        };
+        let ratio = |i: u8| index_contrast(i, g);
         if ratio(near) >= TEXT_FLOOR {
             return Some(near);
         }
@@ -278,6 +274,13 @@ fn luminances() -> &'static [f64; 256] {
         }
         out
     })
+}
+
+/// The WCAG contrast between two indices' reference colours.
+fn index_contrast(a: u8, b: u8) -> f64 {
+    let lum = luminances();
+    let (a, b) = (lum[a as usize], lum[b as usize]);
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 fn sqdist(r1: u8, g1: u8, b1: u8, r2: u8, g2: u8, b2: u8) -> i32 {
@@ -612,9 +615,24 @@ impl Style {
 
     /// The index of the background this role's words are read on at 256 or
     /// 16 colours, when the theme names one.
-    #[cfg(test)]
     pub fn ground_index(&self, depth: ColorDepth) -> Option<u8> {
         self.bg.or(self.ground)?.index(depth)
+    }
+
+    /// Whether this role is drawn bold at `depth`. xterm draws a bold colour
+    /// 0-7 as its bright twin (boldColors), so on 16 colours a bold that
+    /// would brighten the words under 4.5:1 on their ground is dropped: the
+    /// words keep their colour, and a selected row keeps its marker (D301).
+    /// Slate's band is the case: bold black on xterm's light grey is drawn
+    /// dark grey, 3.18:1.
+    pub fn bold_at(&self, depth: ColorDepth) -> bool {
+        if !self.bold || depth != ColorDepth::Ansi16 {
+            return self.bold;
+        }
+        match (self.fg_index(depth), self.ground_index(depth)) {
+            (Some(i), Some(g)) if i < 8 => index_contrast(i + 8, g) >= TEXT_FLOOR,
+            _ => true,
+        }
     }
 
     /// The SGR parameter for this role's words at `depth`.
@@ -649,7 +667,7 @@ impl Style {
         }
         let collapsed = self.collapses(caps.depth);
         let mut codes: Vec<String> = Vec::new();
-        if self.bold || collapsed {
+        if self.bold_at(caps.depth) || collapsed {
             codes.push("1".into());
         }
         if self.dim && caps.depth != ColorDepth::None {
@@ -658,7 +676,13 @@ impl Style {
         if self.underline {
             codes.push("4".into());
         }
-        if !collapsed {
+        if collapsed {
+            // The terminal's own colours, explicitly: a span read back into
+            // a screen (`tui::painted_line`) lands on a painted ground, and
+            // bold alone would keep it.
+            codes.push("39".into());
+            codes.push("49".into());
+        } else {
             if let Some(code) = self.sgr_fg(caps.depth) {
                 codes.push(code);
             }
@@ -2629,6 +2653,21 @@ urgency.ramp = ["#000000", "#ffffff"]
                         fg.hex(),
                         bg.hex()
                     );
+                    // xterm draws a bold colour 0-7 as its bright twin
+                    // (boldColors), so a pair that keeps its bold there is
+                    // judged in both.
+                    let s = t.role(&role);
+                    if let Some(i) = s.fg_index(depth).filter(|&i| i < 8) {
+                        if depth == ColorDepth::Ansi16 && s.bold_at(depth) {
+                            let got = contrast(Rgb::reference(i + 8), bg);
+                            assert!(
+                                got >= floor,
+                                "{name} {role} bold at 16: bright {} on {} is {got:.2}:1",
+                                i + 8,
+                                bg.hex()
+                            );
+                        }
+                    }
                 }
                 let (_, canvas) = shown(&t, "surface.canvas", depth);
                 for x in [0.0, 0.5, 1.0] {
@@ -2638,6 +2677,29 @@ urgency.ramp = ["#000000", "#ffffff"]
                 }
             }
         }
+    }
+
+    /// Slate's band at 16 colours is black words on xterm's light grey, and
+    /// bold black is drawn as dark grey there (3.18:1), so the band drops its
+    /// bold at that depth and the row's marker carries the selection; the
+    /// words stay black. At truecolor and 256 colours it stays bold.
+    #[test]
+    fn a_bold_that_would_brighten_under_the_floor_is_dropped_at_16_colours() {
+        let t = builtin("slate").unwrap();
+        let band = t.role("surface.selected");
+        assert!(band.bold_at(ColorDepth::Truecolor) && band.bold_at(ColorDepth::Ansi256));
+        assert!(!band.bold_at(ColorDepth::Ansi16));
+        assert_eq!(band.fg_index(ColorDepth::Ansi16), Some(0));
+        let c16 = Caps {
+            depth: ColorDepth::Ansi16,
+            ansi: true,
+            unicode: true,
+        };
+        assert_eq!(band.paint("x", &c16), "\x1b[30;47mx\x1b[0m");
+        assert!(
+            t.role("overdue").bold_at(ColorDepth::Ansi16),
+            "overdue keeps its bold"
+        );
     }
 
     /// A theme that paints no ground keeps the plain nearest-colour mapping:
@@ -2820,7 +2882,7 @@ surface.keys = { fg = "#ffffff", bg = "#000000" }
             ..close
         };
         assert!(same.collapses(ColorDepth::Truecolor));
-        assert_eq!(same.paint("x", &tc), "\x1b[1mx\x1b[0m");
+        assert_eq!(same.paint("x", &tc), "\x1b[1;39;49mx\x1b[0m");
         let none = Caps {
             depth: ColorDepth::None,
             ..tc
