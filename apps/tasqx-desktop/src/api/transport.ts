@@ -31,26 +31,22 @@ function hostError(err: unknown): Error {
 }
 
 /**
- * The host tags every event with the connect attempt it belongs to
- * (DESIGN.md D293): a replaced connection's threads can still emit after the
- * replacement is up, and only the current attempt's events are delivered.
+ * The host tags every event with the connection it belongs to, the number
+ * `daemon_reserve` handed out (DESIGN.md D293): a replaced connection's
+ * threads can still emit after the replacement is up, and only the current
+ * connection's events are delivered.
  */
 interface LineEvent {
-  attempt: string;
+  attempt: number;
   line: string;
 }
 interface ClosedEvent {
-  attempt: string;
+  attempt: number;
   reason: string;
 }
 
-/** Unique per connect, across transports and reloads of this window. */
-const ATTEMPT_NONCE = Math.random().toString(36).slice(2, 10);
-let attempts = 0;
-function nextAttempt(): string {
-  attempts += 1;
-  return `${ATTEMPT_NONCE}-${attempts}`;
-}
+/** What a connect overtaken by a later connect or close rejects with. */
+const SUPERSEDED = 'connect superseded';
 
 function fanOut<T>(listeners: Set<(value: T) => void>, value: T): void {
   for (const listener of [...listeners]) listener(value);
@@ -65,32 +61,23 @@ export class TauriTransport implements Transport {
   private readonly lineListeners = new Set<(line: string) => void>();
   private readonly closeListeners = new Set<(reason: string) => void>();
   private unlisten: UnlistenFn[] = [];
-  /** The connect whose events are delivered; empty when none is. */
-  private attempt = '';
+  /** The host connection whose events are delivered; null when none is. */
+  private attempt: number | null = null;
+  /**
+   * Bumped, synchronously, by every `connect` and `close` call. A connect
+   * whose epoch has moved on gives up at its next step and releases what it
+   * took.
+   */
+  private epoch = 0;
+  /** Connects and closes run one at a time, in the order they were called. */
+  private lifecycle: Promise<unknown> = Promise.resolve();
 
   /** @param socket - an explicit address; empty means the host's default. */
   constructor(private readonly socket?: string) {}
 
-  async connect(): Promise<{ socket: string }> {
-    await this.detach();
-    const attempt = nextAttempt();
-    this.attempt = attempt;
-    // Listen before connecting: the host's reader thread starts inside
-    // `daemon_connect`, and a line emitted before the listener exists is gone.
-    this.unlisten = [
-      await listen<LineEvent>(EVENT_LINE, (e) => {
-        if (e.payload.attempt === this.attempt) fanOut(this.lineListeners, e.payload.line);
-      }),
-      await listen<ClosedEvent>(EVENT_CLOSED, (e) => {
-        if (e.payload.attempt === this.attempt) fanOut(this.closeListeners, e.payload.reason);
-      }),
-    ];
-    try {
-      return await invoke<{ socket: string }>('daemon_connect', { socket: this.socket, attempt });
-    } catch (err) {
-      await this.detach();
-      throw hostError(err);
-    }
+  connect(): Promise<{ socket: string }> {
+    const epoch = this.supersede();
+    return this.inTurn(() => this.open(epoch));
   }
 
   async send(line: string): Promise<void> {
@@ -111,19 +98,80 @@ export class TauriTransport implements Transport {
     return () => this.closeListeners.delete(cb);
   }
 
-  async close(): Promise<void> {
-    await this.detach();
+  close(): Promise<void> {
+    this.supersede();
+    return this.inTurn(async () => {
+      await this.release(this.unlisten);
+      try {
+        await invoke('daemon_disconnect');
+      } catch (err) {
+        throw hostError(err);
+      }
+    });
+  }
+
+  /** Stop delivering the current connection's events, and outdate any connect in progress. */
+  private supersede(): number {
+    this.attempt = null;
+    this.epoch += 1;
+    return this.epoch;
+  }
+
+  private inTurn<T>(step: () => Promise<T>): Promise<T> {
+    const run = this.lifecycle.then(step);
+    this.lifecycle = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * One connect, in its turn. The host's reservation comes first: it is what
+   * orders this connect against every other connect and disconnect on the host
+   * side, and its number tags the events. Listen before connecting: the host's
+   * reader thread starts inside `daemon_connect`, and a line emitted before the
+   * listener exists is gone.
+   */
+  private async open(epoch: number): Promise<{ socket: string }> {
+    await this.release(this.unlisten);
+    const taken: UnlistenFn[] = [];
+    const stillCurrent = () => {
+      if (epoch !== this.epoch) throw new ApiError('transport_unavailable', SUPERSEDED);
+    };
     try {
-      await invoke('daemon_disconnect');
+      stillCurrent();
+      const attempt = await invoke<number>('daemon_reserve');
+      stillCurrent();
+      this.attempt = attempt;
+      taken.push(
+        await listen<LineEvent>(EVENT_LINE, (e) => {
+          if (e.payload.attempt === this.attempt) fanOut(this.lineListeners, e.payload.line);
+        }),
+      );
+      taken.push(
+        await listen<ClosedEvent>(EVENT_CLOSED, (e) => {
+          if (e.payload.attempt === this.attempt) fanOut(this.closeListeners, e.payload.reason);
+        }),
+      );
+      stillCurrent();
+      this.unlisten = taken;
+      const info = await invoke<{ socket: string }>('daemon_connect', {
+        socket: this.socket,
+        attempt,
+      });
+      // A close or connect called meanwhile runs next and ends this
+      // connection on the host; this one only reports that it lost.
+      stillCurrent();
+      return info;
     } catch (err) {
-      throw hostError(err);
+      // Connects run in turn, so no later one has set its attempt yet.
+      this.attempt = null;
+      await this.release(taken);
+      throw err instanceof ApiError ? err : hostError(err);
     }
   }
 
-  private async detach(): Promise<void> {
-    this.attempt = '';
-    const unlisten = this.unlisten;
-    this.unlisten = [];
-    for (const off of unlisten) await off();
+  /** Unlisten `handles`, and forget them if they are the current ones. */
+  private async release(handles: UnlistenFn[]): Promise<void> {
+    if (this.unlisten === handles) this.unlisten = [];
+    for (const off of handles.splice(0)) await off();
   }
 }

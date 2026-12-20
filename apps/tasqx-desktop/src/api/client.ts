@@ -66,14 +66,17 @@ export class ApiClient {
     this.nonce = `c${++connectionSeq}`;
     this.counter = 0;
     this.capabilities = null;
-    this.detachers = [
+    const mine = [
       this.transport.onLine((line) => this.handleLine(line)),
       this.transport.onClose((reason) => this.handleClose(reason)),
     ];
+    this.detachers = mine;
     try {
       return await this.transport.connect();
     } catch (err) {
-      this.detach();
+      // Only this connect's own listeners: a later connect, or a close, has
+      // replaced them already when this one fails after it.
+      if (this.detachers === mine) this.detach();
       throw toError(err);
     }
   }

@@ -16846,16 +16846,22 @@ Every connection, Unix included, has a reader thread and a writer thread.
 and returns, or answers `transport_unavailable` when nothing is connected.
 A failed write ends the connection. When the writer is the thread that ends it, the write error is
 the reason the one `tasqx://closed` carries.
-`daemon_connect` is `#[tauri::command(async)]`.
-It takes its generation, and drops the live connection, before the open.
-A disconnect or a later connect during the open moves the generation on. The opened stream is then
-shut, never installed, and the connect answers `connect superseded`.
-The last request wins, not the last open to finish.
+A connect is two commands.
+`daemon_reserve` is a plain command, so it runs on the main thread in order with
+`daemon_disconnect` and every other reservation. It drops the live connection and answers the next
+generation.
+`daemon_connect` is `#[tauri::command(async)]` and opens only the generation it is given.
+A later reservation or a disconnect, before the open or during it, moves the generation on. The
+connect then never opens, or shuts what it opened, and answers `connect superseded`.
+The order of the requests decides which connect wins, not the order in which the opens finish.
 The generation changes only under the connection lock, so a close is still raised once per
 connection.
-The frontend names each connect with an `attempt` id. The host tags every event with it, as
-`{ attempt, line }` and `{ attempt, reason }`, and `TauriTransport` delivers only the current
-attempt's events.
+The host tags every event with that generation, as `{ attempt, line }` and `{ attempt, reason }`.
+`TauriTransport` delivers only the current attempt's events.
+`TauriTransport` runs its connects and closes one at a time, on one promise chain, in call order.
+Each call bumps an epoch synchronously. A connect whose epoch has moved on stops at its next step:
+it never calls `daemon_connect`, and it releases the listeners it took.
+`ApiClient.connect`, failing, detaches only the listeners it registered itself.
 **Why:** a pipe opened without the flag is synchronous, and Windows serialises every operation on a
 synchronous file object, clones included.
 The reader parks in `ReadFile` before anything is sent, because the daemon sends no greeting.
@@ -16868,10 +16874,14 @@ With the handle opened synchronously it fails with no reply within its 10 s dead
 `daemon_send` is not async because the client sends without awaiting, and async commands run on a
 thread pool that could reorder frames.
 The queue keeps send order and still never blocks the main thread on the daemon.
+The reservation is a separate plain command because async commands run on a thread pool: an older
+connect could start after a later disconnect, and one that reserved its own generation would then
+undo the disconnect.
 The attempt tag exists because an emit happens outside the lock. A replaced connection's thread
 that already won its teardown can emit after the replacement is up, and an untagged close would tear
 the replacement down.
 **Where:** `apps/tasqx-desktop/src-tauri/src/pipe.rs`, `apps/tasqx-desktop/src-tauri/src/lib.rs`,
 `apps/tasqx-desktop/src-tauri/Cargo.toml`, `apps/tasqx-desktop/src/api/transport.ts`,
+`apps/tasqx-desktop/src/api/client.ts`,
 `.github/workflows/desktop.yml` (the host crate's `cargo test` step),
 `crates/tasqx-cli/tests/desktop_workflow.rs`, `CONTRIBUTING.md`.

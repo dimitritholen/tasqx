@@ -200,6 +200,30 @@ describe('ApiClient', () => {
     await expect(loading).resolves.toMatchObject({ api: '1' });
   });
 
+  it('a connect that fails after a later one succeeded leaves the later one attached', async () => {
+    // Connects settle on cue, out of order: A is rejected after B resolved.
+    const t = new FakeTransport();
+    const settles: { resolve: () => void; reject: (err: Error) => void }[] = [];
+    t.connect = () =>
+      new Promise<{ socket: string }>((resolve, reject) => {
+        settles.push({ resolve: () => resolve({ socket: t.socket }), reject });
+      });
+    const client = new ApiClient(t);
+    const reasons: string[] = [];
+    client.onClose((reason) => reasons.push(reason));
+
+    const a = client.connect();
+    const b = client.connect();
+    settles[1]?.resolve();
+    await b;
+    settles[0]?.reject(new Error('No such file or directory (os error 2)'));
+    await expect(a).rejects.toThrow('No such file or directory (os error 2)');
+
+    // B's close listener survived A's cleanup.
+    t.pushClose('eof');
+    expect(reasons).toEqual(['eof']);
+  });
+
   it('rejects every in-flight request with transport_unavailable when the pipe drops', async () => {
     const { t, client } = await connected();
     const first = client.request('task.list');
