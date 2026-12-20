@@ -205,10 +205,26 @@ fn write_scope_reports_the_refresh_line_without_refreshing() {
         .unwrap()
         .contains("refreshed from disk"));
 
-    // A real write-scoped initialize still refreshes.
-    let real = initialize(&dir, Scope::Write);
-    assert!(real.contains("1 doc(s) refreshed from disk"), "{real}");
-    assert!(!real.contains("would be"), "{real}");
+    // D314: a real write-scoped initialize writes nothing; the session
+    // refreshes on `notifications/initialized`, and its prompt says so.
+    let engine = Engine::open(&dir.join("store.db").to_string_lossy()).unwrap();
+    let server = McpServer::new(&engine, Scope::Write).with_workdir(Some(dir.clone()));
+    let init = server
+        .handle_message(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}))
+        .unwrap();
+    let real = init["result"]["instructions"].as_str().unwrap();
+    assert!(!real.contains("refreshed from disk"), "{real}");
+    assert_eq!(read_doc(), before, "initialize wrote");
+    server.handle_message(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+    let prompt = server
+        .handle_message(&json!({"jsonrpc":"2.0","id":2,"method":"prompts/get",
+                                "params":{"name":"session"}}))
+        .unwrap();
+    let prompt = prompt["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .unwrap();
+    assert!(prompt.contains("1 doc(s) refreshed from disk"), "{prompt}");
+    assert!(!prompt.contains("would be"), "{prompt}");
     let after = read_doc();
     assert!(after.1.contains("second body"), "{after:?}");
     assert_ne!(after.0, before.0);
