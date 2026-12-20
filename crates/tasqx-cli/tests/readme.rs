@@ -463,6 +463,50 @@ fn readme_theme_count_matches_the_builtins() {
     );
 }
 
+/// The README shows no picture but the logo (D290): no screenshot, no
+/// recording, no badge. A picture of a screen goes stale with every change to
+/// that screen and nothing here can tell, and the pitch has to read without
+/// one. Every image the README embeds, as markdown `![..](..)` or as an HTML
+/// `src=` / `srcset=`, must come from `docs/brand/` and sit above the first
+/// `## ` heading, which is the logo slot; and there must be one, so an empty
+/// scan cannot pass for a clean one.
+#[test]
+fn readme_shows_no_picture_but_the_logo() {
+    let readme = readme();
+    let first_heading = readme.find("\n## ").expect("the README has sections");
+    let mut sources: Vec<(usize, &str)> = Vec::new();
+    for (at, open) in readme.match_indices("![") {
+        let tail = &readme[at + open.len()..];
+        let src = tail
+            .split_once("](")
+            .and_then(|(_, rest)| rest.split(')').next())
+            .unwrap_or("");
+        sources.push((at, src));
+    }
+    for attr in ["src=\"", "srcset=\""] {
+        for (at, open) in readme.match_indices(attr) {
+            let tail = &readme[at + open.len()..];
+            sources.push((at, tail.split('"').next().unwrap_or("")));
+        }
+    }
+    assert!(
+        !sources.is_empty(),
+        "the README embeds no image at all, so the logo slot at its top is gone"
+    );
+    for (at, src) in sources {
+        assert!(
+            src.starts_with("docs/brand/"),
+            "the README embeds {src:?}; since D290 the only picture it shows is \
+             the logo from docs/brand/"
+        );
+        assert!(
+            at < first_heading,
+            "the README embeds {src:?} below its first section heading; the logo \
+             slot is the top of the page"
+        );
+    }
+}
+
 /// Every relative link in the README must name a file that exists. The guides
 /// list is the load-bearing case: a guide renamed or moved leaves the README
 /// 404-ing on the repo's own landing page, and nothing else reads those paths.
