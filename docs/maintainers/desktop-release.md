@@ -190,9 +190,11 @@ npm run e2e
 
 Selectors are roles, accessible names, labels and `data-testid`, never class
 names or layout, so a restyle does not break a test. A test that fails on a
-real bug is written for the behaviour the app should have, marked `test.fail`,
-and names the tasqx task that tracks the bug; when the bug is fixed the
-marker comes off. The suite runs without retries: a test that needs one is a
+real bug is written for the behaviour the app should have. It first proves
+its setup is healthy, then calls `test.fail(true, 'task #<id>: …')` just
+before the assertion the bug breaks, so a broken setup still fails the run.
+When the bug is fixed the test passes unexpectedly, which fails the run, and
+the marker comes off. The suite runs without retries: a test that needs one is a
 flake to fix. A failed CI run uploads its traces as the
 `e2e-traces-<os>` artifact; open one with `npx playwright show-trace`.
 
