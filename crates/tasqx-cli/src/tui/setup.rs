@@ -399,12 +399,17 @@ mod tests {
             a
         };
         let state = |a: &App| (a.cursor, names(a), a.help.is_open());
-        crate::tui::testing::assert_table_agrees("setup", KEYS, false, &|ev| {
-            let mut a = make();
-            let before = state(&a);
-            let action = a.on_key(ev);
-            action.is_some() || state(&a) != before
-        });
+        crate::tui::testing::assert_table_agrees(
+            "setup",
+            KEYS,
+            crate::tui::testing::Input::Keys,
+            &|ev| {
+                let mut a = make();
+                let before = state(&a);
+                let action = a.on_key(ev);
+                action.is_some() || state(&a) != before
+            },
+        );
     }
 
     /// `?` opens the help, and the key that closes it installs nothing and

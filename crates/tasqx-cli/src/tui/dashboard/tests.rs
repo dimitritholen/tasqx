@@ -2180,14 +2180,19 @@ fn the_help_overlay_and_the_key_handler_agree() {
     // Both directions, and every key the shared sweep presses: the arrows,
     // home/end, the page keys and the ctrl-letters as well as the printable
     // ones (D302).
-    crate::tui::testing::assert_table_agrees("dashboard", KEYS, false, &|ev| {
-        (0u8..=2).any(|state| {
-            let mut a = prepared(state);
-            let before = snapshot(&a);
-            let action = a.on_key(ev);
-            action.is_some() || snapshot(&a) != before
-        })
-    });
+    crate::tui::testing::assert_table_agrees(
+        "dashboard",
+        KEYS,
+        crate::tui::testing::Input::Keys,
+        &|ev| {
+            (0u8..=2).any(|state| {
+                let mut a = prepared(state);
+                let before = snapshot(&a);
+                let action = a.on_key(ev);
+                action.is_some() || snapshot(&a) != before
+            })
+        },
+    );
 }
 
 /// `G` reaches the actual bottom of a panel whose body has more lines than it
@@ -2709,12 +2714,17 @@ fn the_card_s_key_table_and_its_handler_agree() {
         a
     };
     let state = |a: &App| (a.detail_open(), a.detail_scroll, a.help_open());
-    crate::tui::testing::assert_table_agrees("card", DETAIL_KEYS, false, &|ev| {
-        let mut a = make();
-        let before = state(&a);
-        let action = a.on_key(ev);
-        action.is_some() || state(&a) != before
-    });
+    crate::tui::testing::assert_table_agrees(
+        "card",
+        DETAIL_KEYS,
+        crate::tui::testing::Input::Keys,
+        &|ev| {
+            let mut a = make();
+            let before = state(&a);
+            let action = a.on_key(ev);
+            action.is_some() || state(&a) != before
+        },
+    );
 }
 
 /// D302: the card leaves the bottom row to the key strip. A card whose

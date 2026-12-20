@@ -632,8 +632,12 @@ fn every_key_in_the_tables_does_something() {
         ("empty search", SEARCH_EMPTY_KEYS, &|| empty(true)),
     ];
     for (mode, table, make) in tables {
-        let typing = mode.starts_with("search") || mode == "empty search";
-        tui::testing::assert_table_agrees(mode, table, typing, &|ev| {
+        let input = if mode.starts_with("search") || mode == "empty search" {
+            tui::testing::Input::Text
+        } else {
+            tui::testing::Input::Keys
+        };
+        tui::testing::assert_table_agrees(mode, table, input, &|ev| {
             let mut a = make();
             let before = state(&a);
             let action = a.on_key(ev);

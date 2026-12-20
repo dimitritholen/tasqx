@@ -17592,10 +17592,11 @@ A help taller than the window scrolls with `j`/`k`, and its strip then says
 `j/k scroll   q close` with the visible range. The hint reads `? keys`.
 
 `tui::testing::assert_table_agrees` presses every key a table names and
-expects something to change; outside typing states it also presses every
-key the table leaves out and expects nothing to change: every printable key,
-every ctrl-letter, and enter, esc, tab, S-tab, backspace, delete, the arrows,
-home, end and the page keys. A table therefore names each alias its handler
+expects something to change; it also presses every key the table leaves out
+and expects nothing to change: every printable key, every ctrl-letter, and
+enter, esc, tab, S-tab, backspace, delete, the arrows, home, end and the page
+keys. A search or a form may type a printable key unnamed, but not a special
+key or a ctrl-letter; only a question that every key answers skips this half. A table therefore names each alias its handler
 answers (`down`/`up` beside `j`/`k`, `home`/`end` beside `g`/`G`, `ctrl-c`),
 in the help only; the strip keeps one hint per binding. Every table of every
 screen runs through it.

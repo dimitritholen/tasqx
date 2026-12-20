@@ -386,6 +386,21 @@ pub const SEARCH_KEYS: &[Key] = &[
             rank: 2,
         }),
     },
+    Key {
+        keys: "backspace",
+        help: "delete the last character",
+        footer: None,
+    },
+    Key {
+        keys: "ctrl-w",
+        help: "delete the word behind the cursor",
+        footer: None,
+    },
+    Key {
+        keys: "ctrl-c",
+        help: "leave",
+        footer: None,
+    },
 ];
 
 /// The detail view's keys.
@@ -1373,12 +1388,21 @@ mod tests {
             (Mode::Detail, DETAIL_KEYS),
         ] {
             let name = format!("{mode:?}");
-            tui::testing::assert_table_agrees(&name, table, mode == Mode::Search, &|ev| {
-                let mut a = setup(mode);
-                let before = state(&a);
-                let quit = a.on_key(ev);
-                quit || state(&a) != before
-            });
+            tui::testing::assert_table_agrees(
+                &name,
+                table,
+                if mode == Mode::Search {
+                    tui::testing::Input::Text
+                } else {
+                    tui::testing::Input::Keys
+                },
+                &|ev| {
+                    let mut a = setup(mode);
+                    let before = state(&a);
+                    let quit = a.on_key(ev);
+                    quit || state(&a) != before
+                },
+            );
         }
     }
 
