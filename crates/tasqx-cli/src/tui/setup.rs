@@ -84,6 +84,7 @@ pub(crate) const HELP: help::Help = help::Help {
     sections: &[Section {
         title: "Choosing what to install",
         keys: KEYS,
+        only: &[],
     }],
     notes: &[(
         "enter",

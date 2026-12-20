@@ -905,18 +905,22 @@ pub(crate) const HELP: tui::help::Help = tui::help::Help {
         Section {
             title: "In the list",
             keys: LIST_KEYS,
+            only: &[],
         },
         Section {
             title: "With a search kept",
             keys: LIST_FILTERED_KEYS,
+            only: &[],
         },
         Section {
             title: "In the search",
             keys: SEARCH_KEYS,
+            only: &[],
         },
         Section {
             title: "On a task's card",
             keys: DETAIL_KEYS,
+            only: &[],
         },
     ],
     notes: &[
@@ -940,14 +944,17 @@ pub(crate) const CHOOSE_HELP: tui::help::Help = tui::help::Help {
         Section {
             title: "Choosing a task",
             keys: CHOOSE_KEYS,
+            only: &[],
         },
         Section {
             title: "With a search kept",
             keys: CHOOSE_FILTERED_KEYS,
+            only: &[],
         },
         Section {
             title: "In the search",
             keys: SEARCH_KEYS,
+            only: &[],
         },
     ],
     notes: &[(

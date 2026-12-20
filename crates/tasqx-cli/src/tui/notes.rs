@@ -650,18 +650,22 @@ pub(crate) const HELP: tui::help::Help = tui::help::Help {
         tui::help::Section {
             title: "In the list",
             keys: LIST_KEYS,
+            only: &[],
         },
         tui::help::Section {
             title: "In the search",
             keys: tui::memory::SEARCH_KEYS,
+            only: &[],
         },
         tui::help::Section {
             title: "On a note",
             keys: DETAIL_KEYS,
+            only: &[],
         },
         tui::help::Section {
             title: "Removing a note",
             keys: CONFIRM_KEYS,
+            only: &[],
         },
     ],
     notes: &[

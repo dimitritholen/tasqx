@@ -40,8 +40,14 @@ pub(crate) struct Help {
 
 /// One labelled table on the help screen.
 pub(crate) struct Section {
+    /// Drawn in capitals, as the screens draw their panel labels, so it
+    /// names no key: `s` would read as `S`.
     pub title: &'static str,
     pub keys: &'static [Key],
+    /// When not empty, only the bindings of `keys` whose `Key::keys` is one
+    /// of these: another screen's table, cut to what means something else
+    /// there (the dashboard shows `pick`'s Enter and `s`, not its movement).
+    pub only: &'static [&'static str],
 }
 
 /// The `?` binding, the same in every table that offers it. Ranked right
@@ -49,7 +55,7 @@ pub(crate) struct Section {
 /// is the key that gets every one of them back.
 pub(crate) const HELP_KEY: Key = Key {
     keys: "?",
-    help: "every key on this screen, and what it does here",
+    help: "all the keys, and what each does here",
     footer: Some(Hint {
         keys: "?",
         word: "keys",
@@ -155,16 +161,22 @@ pub(crate) fn lines(
     sty: &dyn Fn(&str) -> Style,
     unicode: bool,
 ) -> Vec<Line<'static>> {
-    let mut seen: Vec<(&str, &str)> = Vec::new();
+    // A binding is shown once: one whose sentence an earlier one already
+    // gave, for every key it names (`q` after `q / esc`), is left out.
+    let mut seen: Vec<(Vec<&str>, &str)> = Vec::new();
     let mut shown: Vec<(&'static str, Vec<&'static Key>)> = Vec::new();
     for s in help.sections {
         let keys: Vec<&Key> = s
             .keys
             .iter()
+            .filter(|k| s.only.is_empty() || s.only.contains(&k.keys))
             .filter(|k| {
-                let new = !seen.contains(&(k.keys, k.help));
+                let tokens: Vec<&str> = k.keys.split(" / ").collect();
+                let new = !seen
+                    .iter()
+                    .any(|(had, help)| *help == k.help && tokens.iter().all(|t| had.contains(t)));
                 if new {
-                    seen.push((k.keys, k.help));
+                    seen.push((tokens, k.help));
                 }
                 new
             })
@@ -339,6 +351,11 @@ mod tests {
             footer: None,
         },
         Key {
+            keys: "j",
+            help: "move down / up",
+            footer: None,
+        },
+        Key {
             keys: "s",
             help: "start the task and leave",
             footer: None,
@@ -350,10 +367,12 @@ mod tests {
             Section {
                 title: "On the list",
                 keys: ONE,
+                only: &[],
             },
             Section {
                 title: "In the other place",
                 keys: TWO,
+                only: &[],
             },
         ],
         notes: &[(
