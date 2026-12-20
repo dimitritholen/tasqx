@@ -16899,11 +16899,18 @@ A quick guide then gives the installers, `tasqx setup` with the three `mcp add` 
 config shape for any other client, and the everyday commands, each checked against a dev build's
 `--help` and run on a scratch store.
 Everything deeper is a link into the wiki, the guides or the documentation site.
-The quick guide lists only channels that deliver the latest release: the installer scripts, the
-release binaries and a source build.
-The Homebrew tap and the Scoop bucket stayed on v0.14.0, whose `tasqx setup` knows only Claude Code,
-after the v0.16.0 bump job failed, so the guide names them only as lagging until they are refreshed
-(task #99).
+The quick guide lists only channels that deliver the latest release.
+For a while those were the installer scripts, the release binaries and a source build: the Homebrew
+tap and the Scoop bucket stayed on v0.14.0, whose `tasqx setup` knows only Claude Code, after the
+v0.16.0 bump job failed (D295).
+Amended by task #99: both ship v0.16.0 again (homebrew-tasqx#12, scoop-tasqx#12), so the guide lists
+Homebrew and Scoop first, with the same commands as Getting Started, and drops the lagging note.
+Homebrew 6 requires trust for third-party taps; `brew install dimitritholen/tasqx/tasqx` grants it to
+that one formula, so the guide adds `brew trust --formula dimitritholen/tasqx/tasqx` only for a reader
+who tapped first and installs by the short name.
+`the_readme_package_manager_commands_match_the_wiki_and_the_bumped_repos` in
+`crates/tasqx-cli/tests/readme.rs` fails when the README drops a package-manager install, gives a
+`brew` or `scoop` line Getting Started lacks, or names a repository `release.yml` no longer bumps.
 The README embeds no screenshot, recording, map or badge; the only picture is the logo from
 `docs/brand/`, above the first section heading.
 `readme_shows_no_picture_but_the_logo` in `crates/tasqx-cli/tests/readme.rs` fails on any other image,

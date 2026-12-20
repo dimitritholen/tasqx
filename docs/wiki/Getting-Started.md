@@ -16,6 +16,15 @@ macOS and Linux, with Homebrew:
 brew install dimitritholen/tasqx/tasqx
 ```
 
+Naming the formula in full taps the repository and trusts that one formula,
+which Homebrew 6 requires of every third-party tap. If you tapped it with
+`brew tap dimitritholen/tasqx` and want to install by the short name, trust it
+first:
+
+```console
+brew trust --formula dimitritholen/tasqx/tasqx
+```
+
 Windows, with Scoop:
 
 ```console

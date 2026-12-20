@@ -70,7 +70,30 @@ between machines is optional, through a folder or your own R2 bucket.
 
 ### 1. Install
 
-The installer scripts fetch the latest GitHub release. Linux and macOS:
+macOS and x86-64 Linux with Homebrew:
+
+```console
+brew install dimitritholen/tasqx/tasqx
+```
+
+Naming the formula in full taps the repository and trusts that one formula,
+which Homebrew 6 requires of every third-party tap. If you tapped it with
+`brew tap dimitritholen/tasqx` and want to install by the short name, trust it
+first:
+
+```console
+brew trust --formula dimitritholen/tasqx/tasqx
+```
+
+Windows with Scoop:
+
+```console
+scoop bucket add tasqx https://github.com/dimitritholen/scoop-tasqx
+scoop install tasqx
+```
+
+No package manager? The installer scripts fetch the latest GitHub release.
+Linux and macOS:
 
 ```console
 curl -fsSL https://raw.githubusercontent.com/dimitritholen/tasqx/main/install.sh | sh
@@ -83,8 +106,6 @@ Windows PowerShell (the first statement lets older PowerShell negotiate TLS):
 ```
 
 Prebuilt binaries are on the [Releases page](https://github.com/dimitritholen/tasqx/releases).
-The Homebrew tap and Scoop bucket lag behind the latest release, so use one of
-these until they catch up.
 Building from source needs Rust 1.95 or newer:
 `cargo install --path crates/tasqx-cli --force` in a clone. Checksums, flags
 and what the scripts promise are in the
