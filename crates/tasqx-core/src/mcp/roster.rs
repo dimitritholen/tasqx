@@ -115,23 +115,19 @@ const COMMON: &[(&str, &str)] = &[
         "include_unscoped",
         "Widen `project` to docs with no project (D250).",
     ),
-    (
-        "actor",
-        "Who is acting (D236); defaults to this connection.",
-    ),
+    ("actor", "Actor ID (D236). Defaults to this connection."),
     ("force_claim", "Override another holder's claim (D236)."),
     (
         "max_body_bytes",
-        "Cap each annotation body in the response, default 16384; the store is never cut (D148).",
+        "Cap each body, default 16384; the store is never cut (D148).",
     ),
     (
         "annotations_limit",
-        "Newest annotations to return, default 20, cut to the byte budget `include_json` \
-         also spends.",
+        "Newest annotations, default 20, cut to the budget `include_json` also spends.",
     ),
     (
         "annotations_offset",
-        "Annotations to skip from the newest; pass `annotations_next_offset`.",
+        "Skip from the newest; pass `annotations_next_offset`.",
     ),
 ];
 
@@ -254,8 +250,8 @@ pub(super) static FACADES: &[Facade] = &[
     Facade {
         name: "tasqx_get_task",
         description: "One task in full: fields, checks, dependencies, newest annotations. \
-            `brief: true` adds what its prerequisites concluded, what it blocks, and memory \
-            searched from the task itself (D136): read it before you start.",
+            `brief: true` adds its prerequisites' conclusions, what it blocks, and memory \
+            from the task itself (D136); read it before starting.",
         select: Select::Flag("brief"),
         routes: &[
             act("", "tasqx_get_task", &[]),
@@ -322,7 +318,7 @@ pub(super) static FACADES: &[Facade] = &[
             act("list_projects", "tasqx_list_projects", &[]),
         ],
         props: &[
-            ("id", "The doc UUID, or the note's uuid or short id."),
+            ("id", "A doc UUID, or a note's id or short id."),
             ("limit", "Rows per page."),
             ("offset", "Rows to skip; pass the previous `next_offset`."),
             ("project", "Only rows of this project."),
@@ -372,13 +368,8 @@ pub(super) static FACADES: &[Facade] = &[
         select: Select::One,
         routes: &[one("tasqx_start_timer", &[UNLISTED_CLIENT])],
         props: &[
-            (
-                "actor",
-                "Who starts (D140), default this connection; another's clock or claim is a \
-                 `conflict` unless `keep`.",
-            ),
             ("include_memory", "Add the memory half, 3 hits (D186). Default true."),
-            ("keep", "Keep other active tasks running."),
+            ("keep", "Keep your other clocks running."),
         ],
         extra: &[],
         claim: true,
@@ -398,7 +389,7 @@ pub(super) static FACADES: &[Facade] = &[
         props: &[
             (
                 "checks_passed",
-                "Checks this work proved: ids, or 1-based indexes in `tasqx_get_task`'s `checks` array, as strings (D138).",
+                "Checks proved: ids, or 1-based indexes into `checks`, as strings (D138).",
             ),
             ("annotation", "The delivery note: what was decided and delivered."),
             ("evidence", "One citation for `checks_passed`: a test name, output, a sha."),
@@ -484,7 +475,7 @@ pub(super) static FACADES: &[Facade] = &[
         ],
         props: &[
             ("body", "Note text, stored verbatim."),
-            ("annotation_id", "The note's id or a unique 8+ prefix; never a position, so a retry is safe."),
+            ("annotation_id", "The note's id or an 8+ prefix, never a position."),
             ("include_body", "Echo the body as proof it was kept (D72). Default true."),
             ("to", "The task to move it to."),
             ("expected_rev", "Guard on the task's `_rev`."),
