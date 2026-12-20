@@ -141,3 +141,37 @@ fn skill_cli_only_fallback_list_names_no_verb_the_mcp_already_serves() {
         );
     }
 }
+
+/// D306: `tasqx setup` installs this skill for Codex and Gemini too, whose
+/// hosts may never show `initialize.instructions`, so the skill states the
+/// loop itself rather than pointing at the handshake. Every `tasqx_*` tool
+/// the write-scope handshake names is named here, and the skill says where the
+/// standing rulings are when the handshake did not arrive.
+#[test]
+fn skill_states_the_handshake_loop_itself() {
+    let doc = skill();
+    assert!(
+        !doc.contains("sends the loop itself"),
+        "SKILL.md still defers the loop to the handshake, which some hosts drop"
+    );
+    let handshake = tasqx_core::mcp::instructions(tasqx_core::mcp::Scope::Write);
+    let mut names: Vec<&str> = handshake
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|w| w.starts_with("tasqx_"))
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    assert!(names.len() >= 5, "{names:?}");
+    for name in names {
+        assert!(
+            doc.contains(name),
+            "the handshake's loop names {name}, the skill does not"
+        );
+    }
+    for fallback in ["`session` prompt", "tasqx mcp instructions"] {
+        assert!(
+            doc.contains(fallback),
+            "SKILL.md does not name {fallback:?}, where the rulings are when the handshake is dropped"
+        );
+    }
+}

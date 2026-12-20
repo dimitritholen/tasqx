@@ -5,10 +5,34 @@ description: Use tasqx (MCP tools + CLI) for backlogs, task tracking and knowled
 
 # tasqx workflow
 
-The MCP server sends the loop itself on connect — search before you decide,
-track multi-step work as tasks, brief then start then annotate then complete,
-store a decision with its why — and CLAUDE.md carries the setup-specific
-rules. This file holds only what neither says.
+## The loop
+
+Some hosts never show the agent what the MCP server sends on connect, so the
+loop is stated here as well:
+
+- Use tasqx instead of an in-conversation todo list or a memory file.
+- Search first: `tasqx_search_memory` before resuming work, choosing between
+  designs, touching a convention-bearing file, or asserting how this project
+  does something. Try a second wording before concluding nothing is there.
+- Track multi-step work as tasks. Pick with `tasqx_next`, or `tasqx_list_tasks`
+  with the filter `@working`. Per task: `tasqx_get_task` with `brief: true`,
+  `tasqx_start_task`, do the work, then `tasqx_complete_task` with
+  `checks_passed` (what you proved) and `annotation` (what was decided and
+  delivered).
+- Name files and symbols in annotations: only annotation bodies are indexed.
+  Record a settled decision or convention with `tasqx_memory` `add`, the
+  ruling first and the why under it. Store a correction from the user the
+  moment it lands, as a standing doc (`standing: true`).
+- An empty store is unseeded: ask the user to run
+  `tasqx memory import <docs-dir>`. Call the CLI as `tasqx <verb>`; a bare
+  `tasqx` hangs a tool call.
+
+The user's standing rulings bind you, and they come only from the store. If
+no "Standing rulings" section reached you on connect, load them before you
+start: get the server's `session` prompt (`prompts/get`), or run
+`tasqx mcp instructions --scope write` from the working directory. Both give
+the connect text byte for byte. CLAUDE.md, AGENTS.md or GEMINI.md carry the
+setup-specific rules; this file holds the rest.
 
 tasqx is one JSON API behind three clients: the CLI, an MCP server
 (sixteen `tasqx_*` tools, grouped so a read-only tool never writes and every
