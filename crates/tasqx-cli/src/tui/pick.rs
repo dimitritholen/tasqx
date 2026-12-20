@@ -6,11 +6,12 @@
 //! store. The key bar on the bottom row is generated from the table for the
 //! mode the screen is in, so it cannot advertise a key the screen ignores.
 //!
-//! Every row is `list`'s row, drawn by `list`'s own renderer
-//! (`render::TaskCols` on `columns::fit`, the rail, the urgency gauge), and the
-//! card is `show`'s: the printed renderers paint, and [`tui::painted_line`]
-//! carries what they painted into the frame. There is no second layout of a
-//! task here to drift from the first.
+//! Every row is the dashboard's task row ([`tui::task_row`], D312): ID, title
+//! and a right edge for the running clock, a blocker or the deadline, with the
+//! selected task's whole title and a context line under it. The card is
+//! `show`'s: the printed renderer paints, and [`tui::painted_line`] carries
+//! what it painted into the frame. There is no second layout of a task here
+//! to drift from the first.
 //!
 //! Same split as every screen on the `tui` foundation (D26): [`App`] folds one
 //! key into state and answers with an [`Action`] the caller performs, and
@@ -43,14 +44,11 @@ use ratatui::Frame;
 use serde_json::Value;
 use tasqx_core::markdown::TimeFormat;
 
-use crate::render::{self, TaskCols, TaskRow};
+use crate::render::{self, TaskRow};
 use crate::theme::{Caps, Ctx, Theme};
 use crate::tui::help::Section;
 use crate::tui::list::{ListState, Mode};
 use crate::tui::{self, first_visible, fuzzy, rt_style, Hint, Key};
-
-/// A margin, the cursor glyph and a space: the memory browser's lead.
-const LEAD: usize = 3;
 
 /// One candidate task: the `task.list` row as the store sent it, for
 /// `render::task_row` to lay out, plus what the search reads.
@@ -146,6 +144,14 @@ pub struct App {
     rows: Vec<Row>,
     /// `render::task_row` of each row, measured once: `list`'s cells.
     table: Vec<TaskRow>,
+    /// What each candidate's row draws, read once at `now` (D312).
+    facts: Vec<tui::task_row::Facts>,
+    /// The ID and right-edge widths, measured over every candidate rather
+    /// than the matches, so a search does not move the titles sideways.
+    cols: tui::task_row::Columns,
+    /// How many projects the candidates span: past one, the selected row's
+    /// context names its project (D312).
+    projects: usize,
     /// Cursor, query, mode and scroll (the first card line the detail view
     /// shows); `matches` is in the store's `-urgency` order while there is no
     /// query.
@@ -173,17 +179,18 @@ pub struct App {
     help: tui::help::State,
 }
 
-/// The painted card for one (task id, rev, width), and `list`'s column fit
-/// and summary line for one width: each was rebuilt on every frame, the card
-/// up to four times (the scroll limit, the key table, the position and the
-/// draw), and the fit and the summary walk every candidate row. Rows, the
-/// theme and the screen's instant never change during a session, so the
-/// width is the whole key for the last two; a card is keyed on the task's
-/// `_rev` as well, and `set_detail` empties it, so a re-read always shows.
+/// The painted card for one (task id, rev, width), and `list`'s summary line
+/// for one width: each was rebuilt on every frame, the card up to four times
+/// (the scroll limit, the key table, the position and the draw), and the
+/// summary walks every candidate row. Rows, the theme and the screen's
+/// instant never change during a session, so the width is the whole key for
+/// the summary; a card is keyed on the task's `_rev` as well, and
+/// `set_detail` empties it, so a re-read always shows. The rows' own facts
+/// and columns (D312) do not depend on the width at all, so they are read
+/// once in [`App::new`].
 #[derive(Default)]
 struct Memo {
     card: tui::memo::Memo<(i64, i64, usize), Vec<String>>,
-    cols: tui::memo::Memo<usize, TaskCols>,
     summary: tui::memo::Memo<usize, String>,
 }
 
@@ -193,10 +200,23 @@ impl App {
             .iter()
             .map(|r| render::task_row(&r.task, now, ctx.caps.unicode))
             .collect();
+        let facts: Vec<tui::task_row::Facts> = rows
+            .iter()
+            .map(|r| tui::task_row::Facts::from_json(&r.task, now))
+            .collect();
+        let cols = tui::task_row::Columns::of(&facts);
+        let projects = rows
+            .iter()
+            .map(|r| r.fields[2].as_str())
+            .collect::<std::collections::HashSet<_>>()
+            .len();
         App {
             ls: ListState::new(rows.len()),
             rows,
             table,
+            facts,
+            cols,
+            projects,
             detail: None,
             status: None,
             theme: ctx.theme.clone(),
@@ -433,19 +453,6 @@ impl App {
             }
             _ => Rc::default(),
         }
-    }
-
-    /// `list`'s columns at `w` cells, fitted over every candidate once per
-    /// width (#36).
-    fn cols_at(&self, w: usize) -> TaskCols {
-        *self.memo.cols.get(w, || {
-            TaskCols::fit(
-                &self.table,
-                w.saturating_sub(LEAD),
-                "DUE",
-                self.caps.unicode,
-            )
-        })
     }
 
     /// `list`'s summary line for the header, at `w` cells, once per width.
@@ -1206,57 +1213,66 @@ fn draw_list(
         return;
     }
 
-    // `list`'s columns, fitted over EVERY candidate rather than the matches or
-    // the screenful: a layout sized to what is showing would reflow on every
-    // keystroke of a search and every scroll, the same text jumping under a
-    // cursor that has not moved.
-    let ctx = app.ctx_at(w);
-    // The whole width less the lead: no right margin, because at 60 columns
-    // one more cell of nothing is what made the fit drop DUE (rule 2).
-    let cols = app.cols_at(w);
-    let mut labels = vec![Span::raw(" ".repeat(LEAD))];
-    labels.push(Span::styled(
-        render::header_line(&cols, "DUE"),
-        sty("table.label"),
-    ));
-    tui::line_at(
-        frame,
-        area,
-        area.y + 2,
-        area.x,
-        tui::fit_spans(labels, w, unicode),
-    );
+    // A quiet label where `list`'s column headings were: the rows carry no
+    // columns to name any more (D312), and the order is the one thing about
+    // them the header does not already say.
+    let label = render::truncate("TASKS", w.saturating_sub(2), unicode);
+    let order = "by urgency";
+    let gap = w.saturating_sub(2 + render::width(&label) + render::width(order));
+    let mut spans = vec![Span::raw(" "), Span::styled(label, sty("table.label"))];
+    if gap >= 3 {
+        spans.push(Span::raw(" ".repeat(gap)));
+        spans.push(Span::styled(order, sty("table.label")));
+    }
+    tui::line_at(frame, area, area.y + 2, area.x, spans);
 
+    // One margin cell at each side, then the shared row. The selected row's
+    // extra lines come out of the viewport before it is placed, so a
+    // selection at the bottom scrolls far enough to show all of itself; its
+    // title may take at most half the list.
     let rows = app.list_rows();
+    let fit = tui::task_row::Fit {
+        width: w.saturating_sub(2),
+        cols: app.cols,
+        title_lines: (rows / 2).max(1),
+        context: rows >= 3,
+        project: app.projects > 1,
+    };
+    let look = tui::task_row::Look::of(&app.theme, &app.caps);
+    let extra = app
+        .ls
+        .matches
+        .get(app.ls.cursor)
+        .map_or(0, |&i| tui::task_row::height(&app.facts[i], true, &fit) - 1);
     let top = area.y + 3;
-    let first = first_visible(app.ls.cursor, app.ls.matches.len(), rows);
-    for (n, &i) in app.ls.matches.iter().enumerate().skip(first).take(rows) {
+    let bottom = top + rows as u16;
+    let first = first_visible(
+        app.ls.cursor,
+        app.ls.matches.len(),
+        rows.saturating_sub(extra).max(1),
+    );
+    let mut y = top;
+    for (n, &i) in app.ls.matches.iter().enumerate().skip(first) {
+        if y >= bottom {
+            break;
+        }
         let on = n == app.ls.cursor;
-        let mark = match (on, unicode) {
-            (true, true) => "▸",
-            (true, false) => ">",
-            _ => " ",
-        };
-        let mut spans = vec![
-            Span::raw(" "),
-            Span::styled(mark, sty("accent")),
-            Span::raw(" "),
-        ];
-        spans.extend(tui::painted_line(&render::row_line_at(&ctx, &cols, &app.table[i], on)).spans);
-        // Past `list`'s floors a row overflows; cut it with an ellipsis rather
-        // than let the frame stop it mid-word (rule 2).
-        let spans = tui::fit_spans(spans, w, unicode);
-        let y = top + (n - first) as u16;
-        tui::line_at(frame, area, y, area.x, spans);
-        if on {
-            surface.paint_selected(
-                frame,
-                Rect {
-                    y,
-                    height: 1,
-                    ..area
-                },
-            );
+        for (line, ground) in tui::task_row::lines(&app.facts[i], on, on, &fit, &look, unicode) {
+            if y >= bottom {
+                break;
+            }
+            tui::line_at(frame, area, y, area.x + 1, line.spans);
+            let band = Rect {
+                y,
+                height: 1,
+                ..area
+            };
+            match ground {
+                tui::task_row::Ground::Selected => surface.paint_selected(frame, band),
+                tui::task_row::Ground::Context => surface.paint_context(frame, band),
+                tui::task_row::Ground::Plain => {}
+            }
+            y += 1;
         }
     }
 }

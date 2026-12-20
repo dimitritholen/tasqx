@@ -664,78 +664,29 @@ fn the_key_tables_say_s_starts_and_enter_reads() {
 
 // ---- rendering --------------------------------------------------------------
 
-/// D124: a row is `list`'s row, cell for cell. The screen draws what
-/// `render::task_table` prints for the same tasks at the same width, behind
-/// the three cells of cursor lead — one renderer, so the two cannot drift.
+/// D312: a row carries its right edge — the running clock of this run,
+/// `blocked`, the deadline — and the list a quiet label where `list`'s
+/// column headings were; the gauge stays on the printed table.
 #[test]
-fn the_rows_are_lists_rows_cell_for_cell() {
-    let mut blocked = task(61, "Waiting on legal", "work", "H", 7.0, &["legal"]);
-    blocked["blocked"] = json!(true);
-    let mut running = task(62, "Write the release notes", "work", "M", 13.5, &["docs"]);
-    running["status"] = json!("active");
-    running["due"] = json!("2026-09-11T17:00:00Z");
-    let mut late = task(63, "Renew the certificate", "infra", "H", 18.1, &["ops"]);
-    late["due"] = json!("2026-09-08T00:00:00Z");
-    let tasks = vec![
-        late,
-        running,
-        blocked,
-        task(64, "Tidy", "home", "-", 0.2, &[]),
-    ];
-    for w in [40u16, 60, 80, 100, 140] {
-        let a = app_of(tasks.clone());
-        let buf = draw(&a, w, 16);
-        let ctx = Ctx::new(theme::load("nord", None), caps()).with_cols(w as usize - LEAD);
-        let printed = render::task_table(&ctx, &json!({ "tasks": tasks, "count": 4 }), now());
-        let printed: Vec<String> = printed
-            .lines()
-            .skip(2) // the summary and the blank line under it
-            .take(5)
-            .map(|l| {
-                tui::painted_line(l)
-                    .spans
-                    .iter()
-                    .map(|s| s.content.to_string())
-                    .collect()
-            })
-            .collect();
-        for (i, want) in printed.iter().enumerate() {
-            let got: String = line_at(&buf, 2 + i as u16).chars().skip(LEAD).collect();
-            // Past `list`'s floors (40 columns) `list`'s own row overflows its
-            // budget; the screen shows that same row cut once at its edge, so
-            // the expectation is `list`'s row through the same cut.
-            let want = tui::fit_spans(
-                vec![ratatui::text::Span::raw(want.trim_end().to_string())],
-                w as usize - LEAD,
-                true,
-            )
-            .iter()
-            .map(|s| s.content.to_string())
-            .collect::<String>();
-            assert_eq!(got.trim_end(), want.trim_end(), "row {i} at {w} columns");
-        }
-    }
-}
-
-/// What `list` shows a reader, the screen shows too: the calendar day, the
-/// rail, the gauge and the priority in the urgency cell (rules 3–6).
-#[test]
-fn a_row_carries_the_date_the_rail_and_the_gauge() {
+fn a_row_carries_its_edge_and_no_gauge() {
     let mut running = task(62, "Write the release notes", "work", "M", 13.5, &[]);
     running["status"] = json!("active");
+    running["active_since"] = json!("2026-09-10T11:30:00Z");
     running["due"] = json!("2026-09-11T17:00:00Z");
     let mut blocked = task(61, "Waiting on legal", "work", "H", 7.0, &[]);
     blocked["blocked"] = json!(true);
-    let text = all_text(&draw(&app_of(vec![running, blocked]), 100, 12));
-    let r62 = text.lines().find(|l| l.contains("release notes")).unwrap();
-    assert!(r62.contains("▶") && r62.contains("tomorrow 17:00"), "{r62}");
-    assert!(r62.contains("M ▄▄▄▄ 13.5"), "{r62}");
-    let r61 = text.lines().find(|l| l.contains("legal")).unwrap();
-    assert!(r61.contains("⊘"), "{r61}");
+    let mut later = task(60, "Book the venue", "work", "L", 2.0, &[]);
+    later["due"] = json!("2026-09-11T17:00:00Z");
+    let text = all_text(&draw(&app_of(vec![running, blocked, later]), 100, 12));
+    let row = |needle: &str| text.lines().find(|l| l.contains(needle)).unwrap();
+    assert!(row("release notes").ends_with("▶ 30m"), "{text}");
+    assert!(row("legal").ends_with("blocked"), "{text}");
+    assert!(row("venue").ends_with("tomorrow 17:00"), "{text}");
     assert!(
-        text.contains("DUE") && text.contains("TASK"),
-        "no column labels:\n{text}"
+        !text.chars().any(|c| matches!(c, '▁' | '▂' | '▃' | '▄')),
+        "{text}"
     );
+    assert!(text.contains("TASKS") && !text.contains("DUE"), "{text}");
 }
 
 /// Rule 8 on the header: the filter that was asked, and the facts the reader
@@ -780,12 +731,12 @@ fn every_candidate_is_drawn_with_the_fields_that_tell_them_apart() {
     for needle in [
         "42",
         "Ship the v1 JSON API freeze",
+        // The selected row's context: the columns the other rows leave out.
         "work.tasqx",
         "+release +api",
         "11.8",
         "55",
         "Draft README quickstart",
-        "home",
         "enter open",
         "s start",
     ] {
@@ -993,6 +944,7 @@ fn find(buf: &Buffer, needle: &str) -> (u16, u16) {
 fn the_running_task_is_marked_independently_of_the_cursor() {
     let mut running = task(43, "Publish API docs", "work.tasqx", "M", 6.0, &[]);
     running["status"] = json!("active");
+    running["active_since"] = json!("2026-09-10T11:00:00Z");
     let tasks = vec![
         task(42, "Ship the freeze", "work.tasqx", "H", 11.8, &[]),
         running,
@@ -1032,22 +984,32 @@ fn a_non_unicode_terminal_gets_ascii_glyphs_and_no_rule_anywhere() {
     assert!(!unicode.contains('─'), "a rule is drawn:\n{unicode}");
 }
 
-/// #202: an over-wide title is cut with an ellipsis, never glued to PROJECT.
+/// An over-wide title gives way with an ellipsis and its edge stays whole
+/// (D312): the deadline is never what is cut.
 #[test]
-fn an_over_wide_title_is_truncated_with_a_visible_gap_before_project() {
+fn an_over_wide_title_is_cut_with_an_ellipsis_before_its_edge() {
     let long = "VH-STD-001 ratificatie: Owner invullen, D39 STS-vraag, effective date (RC 28-7) and then some more words";
-    let a = app_of(vec![task(
+    let mut t = task(
         9,
         long,
         "qore-architecture",
         "H",
         18.5,
         &["pr-55", "vh-std"],
-    )]);
-    let text = all_text(&draw(&a, 140, 12));
-    let row = text.lines().find(|l| l.contains("VH-STD")).unwrap();
-    assert!(row.contains('…'), "{row:?}");
-    assert!(!row.contains("more wordsqore"), "{row:?}");
+    );
+    t["due"] = json!("2026-09-11T17:00:00Z");
+    let other = task(8, "Second", "qore-architecture", "L", 1.0, &[]);
+    let mut a = app_of(vec![other, t]);
+    // The long one unselected, so it is the one-line row.
+    a.on_key(press(KeyCode::Char('k')));
+    for w in [60u16, 80, 140] {
+        let text = all_text(&draw(&a, w, 12));
+        let row = text.lines().find(|l| l.contains("VH-STD")).unwrap();
+        if render::width(long) > w as usize - 25 {
+            assert!(row.contains('…'), "{w}: {row:?}");
+        }
+        assert!(row.ends_with("tomorrow 17:00"), "{w}: {row:?}");
+    }
 }
 
 /// #202's other half: a long project runs into TAGS with no separator.
@@ -1066,15 +1028,29 @@ fn an_over_wide_project_is_truncated_with_a_visible_gap_before_tags() {
     assert!(!row.contains("qore-architecture+pr-55"), "{row:?}");
 }
 
-/// #202 at a narrow terminal: PROJECT must not be pushed off the frame by an
-/// over-wide title (the fit shrinks the title first, rule 2).
+/// pick draws no project headings, and a search matches on the project, so
+/// the selected row's context names it once the list spans more than one
+/// project (D312); a list of one project says nothing it already says.
 #[test]
-fn a_narrow_terminal_still_shows_project_after_an_over_wide_title() {
+fn the_selected_row_names_its_project_when_the_list_spans_several() {
     let long = "VH-STD-001 ratificatie: Owner invullen, D39 STS-vraag, effective date (RC 28-7)";
-    let a = app_of(vec![task(9, long, "qore-arch", "H", 18.5, &["vh-std"])]);
-    let text = all_text(&draw(&a, 80, 12));
-    let row = text.lines().find(|l| l.contains("VH-STD")).unwrap();
-    assert!(row.contains("qore-arch"), "{row:?}");
+    let one = app_of(vec![
+        task(9, long, "qore-arch", "H", 18.5, &["vh-std"]),
+        task(8, "Second", "qore-arch", "L", 1.0, &[]),
+    ]);
+    let text = all_text(&draw(&one, 80, 12));
+    assert!(!text.contains("qore-arch"), "{text}");
+    let two = app_of(vec![
+        task(9, long, "qore-arch", "H", 18.5, &["vh-std"]),
+        task(8, "Second", "home", "L", 1.0, &[]),
+    ]);
+    let text = all_text(&draw(&two, 80, 12));
+    let context = text.lines().find(|l| l.contains("qore-arch")).unwrap();
+    assert!(context.trim_start().starts_with("H  ·  18.5"), "{text}");
+    assert!(
+        !text.contains("home"),
+        "an unselected row named its project:\n{text}"
+    );
 }
 
 /// At 60 columns (D120) every line is FITTED rather than clipped by the frame:
@@ -1103,28 +1079,30 @@ fn at_sixty_columns_every_line_is_fitted_not_clipped() {
     soon["due"] = json!("2026-09-10T17:00:00Z");
     let mut running = task(65, "Write notes", "work", "M", 3.0, &[]);
     running["status"] = json!("active");
+    running["active_since"] = json!("2026-09-10T11:00:00Z");
     let mut blocked = task(66, "Waiting", "work", "L", 1.0, &[]);
     blocked["blocked"] = json!(true);
     let mut a = app_of(vec![late, soon, running, blocked]);
     a.observe(60, 20);
     let buf = draw(&a, 60, 20);
 
-    // The row: the title gives way with an ellipsis and the columns on the
-    // right drop whole, in `list`'s order (rule 2). The cursor's three cells
-    // of lead are what `list` does not spend: at 60 the browser lays out what
-    // `list` would at 57, which drops DUE; the header still says `1 overdue`.
-    let row = line_at(&buf, 3);
-    assert!(row.contains('…') && row.ends_with("infra"), "{row}");
-    // A row can be clipped exactly on a column boundary and look whole; the
-    // label line is the one a clip cuts mid-word (`PROJEC`), so it is the
-    // check that the columns were fitted to the frame rather than past it.
+    // Every row inside the frame with its edge whole (D312): a clip by the
+    // frame would cut `! overdue` or `today 17:00` mid-word.
+    for y in 3..19 {
+        assert!(
+            render::width(&line_at(&buf, y)) <= 59,
+            "{}",
+            line_at(&buf, y)
+        );
+    }
+    let text = all_text(&buf);
+    let row = |needle: &str| text.lines().find(|l| l.contains(needle)).unwrap();
+    assert!(row("#63").ends_with("! overdue"), "{text}");
+    assert!(row("#64").ends_with("today 17:00"), "{text}");
+    assert!(row("#65").ends_with("▶ 1h"), "{text}");
+    assert!(row("#66").ends_with("blocked"), "{text}");
     let labels = line_at(&buf, 2);
-    assert!(
-        ["TASK", "STATUS", "PROJECT", "DUE", "TAGS"]
-            .iter()
-            .any(|l| labels.ends_with(l)),
-        "the column labels were clipped: {labels}"
-    );
+    assert!(labels.ends_with("by urgency"), "{labels}");
     // The header: facts drop from the right until the line fits (rule 9), so
     // it ends on a whole one.
     let head = line_at(&buf, 0);
@@ -1578,11 +1556,11 @@ fn the_card_is_built_once_per_task_rev_and_width() {
     );
 }
 
-/// #36: `list`'s column fit and summary walk every candidate, so they are
-/// built once per width; a resize rebuilds them, and what is drawn matches a
-/// screen that never had a cache.
+/// #36: the summary walks every candidate, so it is built once per width; a
+/// resize rebuilds it, and what is drawn matches a screen that never had a
+/// cache.
 #[test]
-fn the_list_layout_is_fitted_once_per_width() {
+fn the_list_is_laid_out_once_per_width() {
     let a = app();
     let before = all_text(&draw(&a, 100, 24));
     assert_eq!(all_text(&draw(&a, 100, 24)), before);
@@ -1692,4 +1670,173 @@ fn under_slate_the_help_sits_on_the_canvas_and_its_strip() {
         let buf = draw(&a, w, h);
         crate::tui::testing::assert_slate_ground(&buf, 0, 0..0, h - 1);
     }
+}
+
+// ---- D312: the selected task's room, and the running clock (#65, #71) ------
+
+const FERRY: &str =
+    "Keep the last ferry timetable available offline when the harbor connection drops";
+
+/// The study's harbor queue at 12:00 UTC (pick's own `now()` is a different
+/// day): the ferry task due today 17:00 with a two-hour estimate, and with
+/// `running` its timer going since 11:48 after five hours of earlier runs.
+fn harbor(running: bool, caps: Caps) -> App {
+    let mut late = task(
+        38,
+        "Correct Sunday departures at East Pier",
+        "harbor",
+        "H",
+        15.3,
+        &[],
+    );
+    late["due"] = json!("2026-09-15T12:00:00Z");
+    let mut ferry = task(42, FERRY, "harbor", "H", 13.5, &["mobile", "offline"]);
+    ferry["due"] = json!("2026-09-16T17:00:00Z");
+    ferry["estimate"] = json!("PT2H");
+    if running {
+        ferry["status"] = json!("active");
+        ferry["active_since"] = json!("2026-09-16T11:48:00Z");
+        ferry["tracked"] = json!("PT5H12M");
+    }
+    let rows = vec![
+        late,
+        task(51, "Recheck transfer times at North Quay", "harbor", "H", 14.4, &[]),
+        ferry,
+        task(37, "Add a route key to the pocket map", "harbor", "M", 12.6, &[]),
+        task(
+            53,
+            "Check ferry fares against the ticket office, the kiosk, the harbor website and the night boat's own price list",
+            "harbor",
+            "M",
+            9.9,
+            &[],
+        ),
+    ];
+    let ctx = Ctx::new(theme::load("slate", None), caps);
+    App::new(
+        rows.into_iter().map(Row::new).collect(),
+        &ctx,
+        "@working",
+        "2026-09-16T12:00:00Z".parse().unwrap(),
+    )
+}
+
+/// The list's lines: the frame less its header (which names the running
+/// task too) and the blank line under it.
+fn lines_at(app: &mut App, w: u16, h: u16) -> Vec<String> {
+    app.observe(w, h);
+    all_text(&draw(app, w, h))
+        .lines()
+        .skip(2)
+        .map(str::to_string)
+        .collect()
+}
+
+/// #65 in pick: at all three reference sizes the selected ferry task shows
+/// every word of its title and the whole `today 17:00`, then one context line
+/// with priority, urgency, estimate and tags; an unselected long title stays
+/// on one line, cut with an ellipsis.
+#[test]
+fn the_selected_task_shows_its_whole_title_deadline_and_context() {
+    for (w, h) in [(120, 36), (80, 24), (60, 20)] {
+        let mut a = harbor(false, caps());
+        a.on_key(press(KeyCode::Char('j')));
+        a.on_key(press(KeyCode::Char('j')));
+        let text = lines_at(&mut a, w, h);
+        let at = text
+            .iter()
+            .position(|l| l.contains("#42"))
+            .unwrap_or_else(|| panic!("{w}x{h}: no ferry row:\n{}", text.join("\n")));
+        assert!(text[at].contains('▸'), "{w}x{h}: {}", text[at]);
+        assert!(text[at].ends_with("today 17:00"), "{w}x{h}: {}", text[at]);
+        let col = text[at].chars().position(|c| c == 'K').unwrap();
+        let mut words = String::new();
+        let mut next = at;
+        for line in &text[at..] {
+            let rest: String = line.chars().skip(col).collect();
+            if rest.starts_with("H  ") {
+                break;
+            }
+            words.push_str(rest.trim_end_matches("today 17:00").trim());
+            words.push(' ');
+            next += 1;
+        }
+        assert_eq!(words.trim(), FERRY, "{w}x{h}:\n{}", text.join("\n"));
+        assert!(
+            text[next].trim_start().starts_with("H  ·  13.5  ·  2h"),
+            "{w}x{h}: {}",
+            text[next]
+        );
+        assert!(
+            text.iter()
+                .any(|l| l.contains("#53") && l.contains('…') && !l.contains("price list")),
+            "{w}x{h}:\n{}",
+            text.join("\n")
+        );
+        assert!(
+            text.iter()
+                .any(|l| l.contains("#38") && l.ends_with("! overdue")),
+            "{w}x{h}:\n{}",
+            text.join("\n")
+        );
+    }
+}
+
+/// #71 in pick: the running row carries its marker and THIS run's clock — 12
+/// minutes since 11:48, not the five hours tracked before — on its own row
+/// wherever the cursor is, and selected it keeps its deadline and estimate.
+#[test]
+fn the_running_clock_is_this_runs_and_stays_with_its_task() {
+    for down in 0..4 {
+        let mut a = harbor(true, caps());
+        for _ in 0..down {
+            a.on_key(press(KeyCode::Char('j')));
+        }
+        let text = lines_at(&mut a, 120, 36);
+        let ferry: Vec<&String> = text.iter().filter(|l| l.contains("#42")).collect();
+        assert_eq!(ferry.len(), 1, "{}", text.join("\n"));
+        assert!(
+            ferry[0].ends_with("▶ 12m"),
+            "cursor {down}:\n{}",
+            text.join("\n")
+        );
+        assert!(
+            !text.iter().any(|l| l.contains("5h")),
+            "cursor {down}: the tracked total is not this run's clock:\n{}",
+            text.join("\n")
+        );
+        assert_eq!(
+            text.iter().filter(|l| l.contains('▸')).count(),
+            1,
+            "{}",
+            text.join("\n")
+        );
+    }
+    let mut a = harbor(true, caps());
+    a.on_key(press(KeyCode::Char('j')));
+    a.on_key(press(KeyCode::Char('j')));
+    let text = lines_at(&mut a, 120, 36);
+    assert!(
+        text.iter().any(|l| l
+            .trim_start()
+            .starts_with("Running 12m  ·  since 11:48 UTC  ·  due today 17:00  ·  2h")),
+        "{}",
+        text.join("\n")
+    );
+}
+
+/// #71 in monochrome: clock, overdue word and cursor are three shapes.
+#[test]
+fn running_overdue_and_the_cursor_differ_without_colour() {
+    let mut a = harbor(true, Caps::PLAIN);
+    a.on_key(press(KeyCode::Char('j')));
+    let text = lines_at(&mut a, 80, 24);
+    let line = |id: &str| text.iter().find(|l| l.contains(id)).unwrap().clone();
+    assert!(line("#42").ends_with("* 12m"), "{}", line("#42"));
+    assert!(line("#38").ends_with("! overdue"), "{}", line("#38"));
+    assert!(
+        line("#51").trim_start().starts_with("> #51"),
+        "{}",
+        line("#51")
+    );
 }

@@ -369,15 +369,6 @@ pub(crate) fn header_line(c: &TaskCols, when_label: &str) -> String {
 
 /// One painted row of a fitted table.
 pub(crate) fn row_line(ctx: &Ctx, c: &TaskCols, r: &TaskRow) -> String {
-    row_line_at(ctx, c, r, false)
-}
-
-/// [`row_line`], for a screen with a cursor (`pick`, D124): the row the reader
-/// is on carries its id and title in `accent`, the title bold as well, so the
-/// row survives `NO_COLOR` and `mono` with more than the cursor glyph to mark
-/// it. The memory browser marks its cursor row the same way. `list` never
-/// passes `true`, so its bytes do not move.
-pub(crate) fn row_line_at(ctx: &Ctx, c: &TaskCols, r: &TaskRow, on_cursor: bool) -> String {
     let prio_role = match r.prio.as_str() {
         "H" => "priority.H",
         "M" => "priority.M",
@@ -409,20 +400,7 @@ pub(crate) fn row_line_at(ctx: &Ctx, c: &TaskCols, r: &TaskRow, on_cursor: bool)
         (w, Some((role, glyph))) => cell(ctx, Some(role), glyph, w),
         (w, None) => " ".repeat(w),
     };
-    let (sid, title) = if on_cursor {
-        let at = ctx.theme.role("accent");
-        let t = truncate(&r.title, c.title, ctx.caps.unicode);
-        (
-            at.paint(&rpad(&r.sid, c.id), &ctx.caps),
-            format!(
-                "{}{}",
-                at.bold().paint(&t, &ctx.caps),
-                " ".repeat(c.title.saturating_sub(width(&t)))
-            ),
-        )
-    } else {
-        (rpad(&r.sid, c.id), cell(ctx, None, &r.title, c.title))
-    };
+    let (sid, title) = (rpad(&r.sid, c.id), cell(ctx, None, &r.title, c.title));
     let mut line = vec![format!("{rail}{sid}"), urg, title];
     if c.marker > 0 {
         let (role, text) = r

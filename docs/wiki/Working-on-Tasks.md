@@ -277,7 +277,10 @@ waiting in triage.
 
 *Aliases: `p`, `fzf`*
 
-A full-screen browser over your tasks, each row the row `tasqx list` prints.
+A full-screen browser over your tasks, in the dashboard's rows: one line per
+task with its deadline, `blocked`, `! overdue` or a running clock at the right,
+and the selected task's whole title with its priority, urgency, estimate,
+tags and, when the list spans several projects, its project under it.
 
 | Command | What it does |
 |---|---|
@@ -306,9 +309,10 @@ Captured on a terminal 120 columns wide, since this screen cannot be piped:
 ```text
  pick   @working   14 tasks · 1 overdue · 1 due today · ▶ #48 running
 
-       ID          URG  TASK                                           PROJECT  DUE             TAGS
- ▸     47  H ▄▄▄▄ 18.1  Renew the TLS certificate for api.example.dev  infra    2d ago          +ops
-   ▶   48  H ▄▄▄▄ 17.8  Ship the v2 pricing page                       website  today 17:00     +launch
+ TASKS                                                                                                       by urgency
+ ▸ #47   Renew the TLS certificate for api.example.dev                                                        ! overdue
+         H  ·  18.1  ·  1h estimate  ·  +ops  ·  due 2d ago  ·  infra
+   #48   Ship the v2 pricing page                                                                                  ▶ 0s
 ```
 
 The key bar is the screen's bottom row, below the rest of the list:
