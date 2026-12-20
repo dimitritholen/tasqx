@@ -117,6 +117,20 @@ test('Stop on a cold launch stays cold: no screen of zeros, no claim of a copy, 
   }
 });
 
+test('the dashboard’s top bar sums up the open, overdue and running tasks once there is a copy, and not before (D307)', async () => {
+  // Codex review round 1: the mockup's dashboard has a top-bar summary; ours had none.
+  const before = render(<App />);
+  expect(document.querySelector('.topbar-summary')).toBeNull();
+  before.unmount();
+
+  await live(baselineScript(taskList([taskRow({ short_id: 1 })])), '#/dashboard');
+  const summary = document.querySelector('.topbar-summary') as HTMLElement;
+  // The harness's summary: the Open card's 10 (7 pending + 3 backlog), 3 overdue, 1 running.
+  expect(summary).toHaveTextContent('10 open');
+  expect(summary).toHaveTextContent('3 overdue');
+  expect(summary).toHaveTextContent('▶ 1 running');
+});
+
 describe('the command palette and the refresh key', () => {
   const PAGE = taskList([taskRow({ short_id: 1 })], { total: 1 });
 

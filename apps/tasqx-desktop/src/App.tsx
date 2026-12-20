@@ -9,7 +9,7 @@ import { currentLayout, setLayout } from './shell/layout';
 import { OfflineBanner, offlineKind } from './shell/OfflineBanner';
 import { currentRoute, formatRoute, navigate, useRoute } from './shell/router';
 import type { Screen } from './shell/router';
-import { ConnectionLine, navCounts, RunningCard, savedViews, screenKeys, StripStatus, TasksSummary } from './shell/ShellParts';
+import { ConnectionLine, DashboardSummary, navCounts, RunningCard, savedViews, screenKeys, StripStatus, TasksSummary } from './shell/ShellParts';
 import { currentTheme, nextTheme, setTheme, useTheme } from './shell/theme';
 import { UpdateNotice } from './shell/UpdateNotice';
 import { useUpdateCheckOnStart } from './shell/updates';
@@ -190,6 +190,8 @@ function ConnectedApp({ started }: { started: boolean }) {
               loading={dashboard.tasks.loading}
               cards={cards}
             />
+          ) : route.screen === 'dashboard' && hasCopy ? (
+            <DashboardSummary cards={cards} />
           ) : undefined
         }
         keys={screenKeys(route.screen)}
