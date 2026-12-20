@@ -13822,6 +13822,7 @@ does.
 `.github/workflows/desktop.yml` builds macOS, Windows and Linux bundles on pull requests, pushes to
 `main`, `v*` tags and dispatch, and uploads them as workflow artifacts; none of its jobs is a
 required check.
+(**Superseded by D280**: all three are required checks on `main`.)
 The secrets it names are `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
 `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`, `WINDOWS_CERTIFICATE` and
 `WINDOWS_CERTIFICATE_PASSWORD`; off a tag every one is forced empty.
@@ -16411,3 +16412,38 @@ note says so, so the others are not mistaken for clutter.
 **Where:** `scripts/demo-prelude.tape`, the headers of `scripts/brief.tape`, `scripts/deps.tape`,
 `scripts/memory.tape` and `scripts/outcomes.tape`, `docs/maintainers/terminal-style.md` §14,
 `CONTRIBUTING.md` (the `docs/brand` list).
+
+### D280 — The three `desktop (<os>)` jobs are required checks on `main`, so the Desktop workflow starts on every pull request and skips its build steps, never its jobs, when no desktop path changed (task #84; supersedes D230's "none of its jobs is a required check")
+
+**Decision.**
+The owner ruled on 2026-12-20 to keep the Desktop workflow in CI and require `desktop
+(ubuntu-latest)`, `desktop (windows-latest)` and `desktop (macos-latest)` on `main`.
+`pull_request` in `.github/workflows/desktop.yml` carries no path filter.
+A `changes` job runs first and asks the pull request files API for every file the pull request
+touched, the old name of a rename included.
+It answers `desktop=false` only when none of them matches `DESKTOP_PATHS`, which is the push
+filter's list.
+A push, a tag and a manual run answer `true`, as does a pull request listing 3,000 files or more,
+which is all the API lists.
+The `build` job keeps its name and its matrix and has no job-level `if:` on that answer.
+Every one of its steps is gated on `env.DESKTOP == 'true'`, and `DESKTOP` is true unless `changes`
+answered exactly `false`.
+A docs-only pull request therefore gets all three checks under their own names, each finishing green
+in seconds with every step skipped.
+A pull request that touches a desktop path builds exactly as before, and push and tag triggers are
+unchanged.
+`build` runs on `!cancelled()`, so a failed `changes` job builds in full rather than passing the
+required checks with nothing built.
+**Why:** a required check waits on a check run by name.
+A workflow a path filter skips posts no check run at all, so the pull request waits forever.
+A matrix job skipped by a job-level `if:` is decided before the matrix expands, and GitHub posts a
+single skipped check named `desktop (${{ matrix.os }})`, literally, which matches none of the three
+required names.
+Skipping the steps lets the matrix expand and each leg post its own name.
+The `changes` job reads the API instead of a third-party action, so it needs no pinned dependency
+and no checkout, only `pull-requests: read`.
+`crates/tasqx-cli/tests/desktop_workflow.rs` fails when `pull_request` gains a path filter, when
+`DESKTOP_PATHS` drifts from `on.push.paths`, when the build job is skipped on the answer at the job
+level, or when a build step runs ungated.
+**Where:** `.github/workflows/desktop.yml` (`changes`, `build`),
+`crates/tasqx-cli/tests/desktop_workflow.rs`.

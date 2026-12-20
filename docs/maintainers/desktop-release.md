@@ -12,18 +12,22 @@ bundle to a GitHub release is a decision for later and is not wired anywhere.
 
 ## Getting the CI bundles
 
-Every run of the **Desktop** workflow uploads one artifact per runner:
-`tasqx-desktop-macos-latest`, `tasqx-desktop-windows-latest` and
-`tasqx-desktop-ubuntu-latest`. It runs on pull requests that touch
-`apps/tasqx-desktop`, either desktop script or the workflow, on pushes to
-`main` that touch them, on every `v*` tag, and on demand:
+Every run of the **Desktop** workflow that builds uploads one artifact per
+runner: `tasqx-desktop-macos-latest`, `tasqx-desktop-windows-latest` and
+`tasqx-desktop-ubuntu-latest`. It builds on pull requests and pushes to `main`
+that touch `apps/tasqx-desktop`, `crates/tasqx-core`, `crates/tasqx-cli`, either
+desktop script or the workflow, on every `v*` tag, and on demand:
 
 ```console
 gh workflow run desktop.yml --ref main
 gh run download <run-id> --dir desktop-bundles
 ```
 
-None of its jobs is a required check on `main`.
+Its three jobs, `desktop (ubuntu-latest)`, `desktop (windows-latest)` and
+`desktop (macos-latest)`, are required checks on `main` (DESIGN.md D280). So the
+workflow starts on every pull request: when the pull request touches none of
+those paths, each job skips all its steps and passes in seconds, and nothing is
+built or uploaded.
 
 ## Building locally
 

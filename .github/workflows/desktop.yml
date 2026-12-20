@@ -9,8 +9,17 @@ name: Desktop
 # version tag is the one run that reads the signing secrets, and it passes
 # without them: the first desktop release ships unsigned, and a tag run on a
 # repository holding none of them uploads the same unsigned bundles a pull
-# request does. None of these jobs is a required check on `main`, so the path
-# filter below never leaves a pull request waiting on a job that cannot start.
+# request does.
+#
+# The three `desktop (<os>)` jobs are required checks on `main` (D280), so
+# `pull_request` carries no path filter: a workflow the filter skips posts no
+# check run, and a required check with none waits forever. Every pull request
+# starts this workflow; the `changes` job asks the API which files it touched,
+# and when none is a desktop path every build step is skipped and each job
+# reports green under its own name within seconds. The steps are skipped, not
+# the job: an `if:` on a matrix job is decided before the matrix expands, and
+# the one check GitHub posts then is named `desktop (${{ matrix.os }})`,
+# literally, which no rule requires.
 #
 # It publishes nothing. The token is read-only (`permissions` below) and no step
 # calls `gh release` or `git tag`, so even a tag run can only upload artifacts;
@@ -29,13 +38,6 @@ on:
       - 'scripts/desktop-release-check.sh'
       - '.github/workflows/desktop.yml'
   pull_request:
-    paths:
-      - 'apps/tasqx-desktop/**'
-      - 'crates/tasqx-core/**'
-      - 'crates/tasqx-cli/**'
-      - 'scripts/desktop-bundle.sh'
-      - 'scripts/desktop-release-check.sh'
-      - '.github/workflows/desktop.yml'
   workflow_dispatch:
 
 permissions:
@@ -55,31 +57,110 @@ defaults:
     working-directory: apps/tasqx-desktop
 
 jobs:
+  # Answers `desktop=true` unless this is a pull request whose files (old and
+  # new names of a rename both) all miss DESKTOP_PATHS. A push or a tag already
+  # passed its own filter, and a manual run means to build, so both say true.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      desktop: ${{ steps.decide.outputs.desktop }}
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Decide whether a desktop path changed
+        id: decide
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+          # The same list as `on.push.paths`; tests/desktop_workflow.rs in
+          # tasqx-cli holds the two equal. `**` reads as bash's `*`, which
+          # crosses `/` too.
+          DESKTOP_PATHS: |
+            apps/tasqx-desktop/**
+            crates/tasqx-core/**
+            crates/tasqx-cli/**
+            scripts/desktop-bundle.sh
+            scripts/desktop-release-check.sh
+            .github/workflows/desktop.yml
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+            echo "$GITHUB_EVENT_NAME run: building"
+            exit 0
+          fi
+          # The files endpoint stops at 3000 entries; past that, build.
+          if [ "$CHANGED_FILES" -ge 3000 ]; then
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+            echo "$CHANGED_FILES files changed, more than the API lists: building"
+            exit 0
+          fi
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          if [ -z "$files" ]; then
+            echo "the API listed no files for a pull request" >&2
+            exit 1
+          fi
+          desktop=false
+          while IFS= read -r file; do
+            while IFS= read -r pattern; do
+              [ -n "$pattern" ] || continue
+              # Unquoted on purpose: the right side of == is a glob.
+              # shellcheck disable=SC2053
+              if [[ "$file" == ${pattern//\*\*/*} ]]; then
+                echo "desktop path changed: $file"
+                desktop=true
+                break 2
+              fi
+            done <<< "$DESKTOP_PATHS"
+          done <<< "$files"
+          [ "$desktop" = true ] || echo "no desktop path changed: every build step is skipped"
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+
   build:
     name: desktop (${{ matrix.os }})
+    needs: changes
+    # Not `needs.changes.outputs.desktop == 'true'`: decided before the matrix
+    # expands, that skip posts none of the three required names. And not
+    # skipped when `changes` fails, which would pass the required checks
+    # vacuously: an unanswered question builds.
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      # Every step below is gated on this. Only an explicit `false` from
+      # `changes` skips; a failed or empty answer builds in full.
+      DESKTOP: ${{ needs.changes.outputs.desktop != 'false' }}
     steps:
-      - uses: actions/checkout@v4
+      - if: env.DESKTOP == 'true'
+        uses: actions/checkout@v4
 
       # 22.13 is the first Node 22 with node:sqlite unflagged, which the
       # release smoke suite uses to downgrade its scratch store.
-      - uses: actions/setup-node@v4
+      - if: env.DESKTOP == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: '^22.13.0'
           cache: npm
           cache-dependency-path: apps/tasqx-desktop/package-lock.json
 
-      - uses: dtolnay/rust-toolchain@stable
+      - if: env.DESKTOP == 'true'
+        uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
 
       # Both workspaces: the host crate, and the root one whose tasqx-cli the
       # desktop integration test spawns as a daemon.
-      - uses: Swatinem/rust-cache@v2
+      - if: env.DESKTOP == 'true'
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             apps/tasqx-desktop/src-tauri
@@ -88,7 +169,7 @@ jobs:
       # Tauri 2 on Linux links against WebKitGTK 4.1; the rest are what its
       # bundler and the appindicator/SVG paths need.
       - name: Install Linux dependencies
-        if: matrix.os == 'ubuntu-latest'
+        if: env.DESKTOP == 'true' && matrix.os == 'ubuntu-latest'
         working-directory: .
         run: |
           sudo apt-get update
@@ -105,25 +186,33 @@ jobs:
             xvfb \
             lsof
 
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
+      - if: env.DESKTOP == 'true'
+        run: npm ci
+      - if: env.DESKTOP == 'true'
+        run: npm run typecheck
+      - if: env.DESKTOP == 'true'
+        run: npm run lint
 
       # src/test/integration/daemon.test.ts runs the real daemon against a
       # scratch store; it FAILS rather than skips when the binary is missing,
       # so the binary is built here and not from inside the test run.
       - name: Build tasqx-cli for the integration test
+        if: env.DESKTOP == 'true'
         working-directory: .
         run: cargo build -p tasqx-cli
 
-      - run: npm test -- --run
-      - run: npm run build
+      - if: env.DESKTOP == 'true'
+        run: npm test -- --run
+      - if: env.DESKTOP == 'true'
+        run: npm run build
 
       - name: cargo fmt
+        if: env.DESKTOP == 'true'
         working-directory: apps/tasqx-desktop/src-tauri
         run: cargo fmt --check
 
       - name: cargo clippy
+        if: env.DESKTOP == 'true'
         working-directory: apps/tasqx-desktop/src-tauri
         run: cargo clippy --all-targets -- -D warnings
 
@@ -131,7 +220,7 @@ jobs:
       # thumbprint from the user's store, so the .pfx goes into the store here
       # and the thumbprint on to desktop-bundle.sh.
       - name: Import the Windows signing certificate
-        if: runner.os == 'Windows' && github.ref_type == 'tag'
+        if: env.DESKTOP == 'true' && runner.os == 'Windows' && github.ref_type == 'tag'
         shell: pwsh
         env:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
@@ -154,6 +243,7 @@ jobs:
       # an absent secret is empty too, and desktop-bundle.sh treats empty as
       # unset and builds that platform unsigned.
       - name: tauri build
+        if: env.DESKTOP == 'true'
         working-directory: .
         shell: bash
         env:
@@ -169,10 +259,12 @@ jobs:
       # resolves `ls -R` against Get-ChildItem, where `-R` is an ambiguous
       # prefix and the step fails before it lists anything.
       - name: Bundle check
+        if: env.DESKTOP == 'true'
         shell: bash
         run: ls -R src-tauri/target/release/bundle
 
-      - uses: actions/upload-artifact@v4
+      - if: env.DESKTOP == 'true'
+        uses: actions/upload-artifact@v4
         with:
           name: tasqx-desktop-${{ matrix.os }}
           path: apps/tasqx-desktop/src-tauri/target/release/bundle
@@ -185,6 +277,7 @@ jobs:
       # the bundles to look at. --no-suite because `npm test` above already
       # ran the release smoke suite in this job.
       - name: Release checks
+        if: env.DESKTOP == 'true'
         working-directory: .
         shell: bash
         run: bash scripts/desktop-release-check.sh --no-suite
