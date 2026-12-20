@@ -16949,7 +16949,9 @@ message, the same on every screen, says what is wrong and what size fixes it.
 check reads `data_mark`: the newest event in append order (`event.list
 {limit: 1, order: "append"}`). It runs `dashboard_data` and `model::build`
 only when the mark differs from the one the screen was last read at, or when
-`STALE_AFTER` (60 s) has passed since that read. `r`, a return from `pick`
+`STALE_AFTER` (60 s) has passed since that read. A tick that is due runs
+before the next queued event is read, so a backlog of keys cannot hold it
+off. `r`, a return from `pick`
 or the notes browser, and the first read all take the mark before the data,
 so a write that lands between the two is read again on the next tick.
 

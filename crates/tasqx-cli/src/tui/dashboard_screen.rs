@@ -426,10 +426,18 @@ pub(crate) fn dashboard_session<T: tui::Term>(
         // fresh five seconds per event (#33): every key, resize and (on
         // Windows) key release used to restart it, so steady navigation never
         // refreshed at all.
+        //
+        // A tick that is due runs BEFORE another event is taken: a zero wait
+        // still hands back a key already queued, so a burst of queued keys
+        // would otherwise starve the read for as long as it lasts.
         let wait = app
             .auto_refresh()
             .then(|| Duration::from_secs(REFRESH_TICK).saturating_sub(input.now() - checked));
-        let Some(ev) = input.next(wait)? else {
+        let ev = match wait {
+            Some(left) if left.is_zero() => None,
+            _ => input.next(wait)?,
+        };
+        let Some(ev) = ev else {
             // The tick: one small read, and the four big ones only when the
             // store moved or the clock-driven text is a minute old (D286).
             checked = input.now();
@@ -821,6 +829,37 @@ mod tests {
         assert!(
             text.contains("written elsewhere"),
             "the read did not reach the screen"
+        );
+    }
+
+    /// Review round 1: once the tick was due, the loop still polled for an
+    /// event with a zero wait, which hands back a key already queued, so keys
+    /// queued faster than they are drawn starved the read. A key queued AT
+    /// the deadline, and a burst behind it, must not keep a write off screen:
+    /// the read happens before the next key is taken.
+    #[test]
+    fn a_key_queued_at_the_deadline_cannot_delay_the_read() {
+        use crate::tui::testing::Script;
+        use ratatui::crossterm::event::KeyCode;
+        use std::time::Duration;
+        let (mut be, ctx, mut app, mark, mut term) = refreshing();
+        be.call("task.add", &json!({ "title": "written elsewhere" }))
+            .unwrap();
+        let mut input = Script::new().key(Duration::from_secs(5), KeyCode::Down);
+        for _ in 0..50 {
+            input = input.key(Duration::ZERO, KeyCode::Down);
+        }
+        let mut input = input.key(Duration::ZERO, KeyCode::Char('q'));
+        let before = full_reads();
+        dashboard_session(
+            &mut term, &mut input, &mut be, &ctx, &mut app, mark, &mut None,
+        )
+        .expect("terminal")
+        .expect("store");
+        assert_eq!(
+            full_reads() - before,
+            1,
+            "queued keys kept the due read from running"
         );
     }
 
