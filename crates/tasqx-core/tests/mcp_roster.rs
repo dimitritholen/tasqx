@@ -1048,6 +1048,30 @@ fn a_retried_removal_never_removes_a_second_row() {
     }
     assert_eq!((checks(), notes()), (3, 2));
 
+    // The earlier keys are refused here too, a replay through them
+    // included: `annotation_id: 1` is a position, and a second run of it
+    // would scrub the note that moved up into first place.
+    for n in 0..2 {
+        for (object, key) in [
+            ("annotation", "annotation_id"),
+            ("check", "check_id"),
+            ("check", "position"),
+        ] {
+            let got = call(
+                &server,
+                40 + n,
+                "tasqx_remove",
+                json!({ "object": object, "ref": id, key: 1 }),
+            );
+            assert!(is_error(&got), "{object}/{key}: {got}");
+        }
+        assert_eq!(
+            (checks(), notes()),
+            (3, 2),
+            "replay {n} through an earlier key"
+        );
+    }
+
     // The same stable-id call twice removes one row; the replay changes nothing.
     let first = newest_id(&e, "SELECT id FROM checks ORDER BY position LIMIT 1");
     for n in 0..2 {
