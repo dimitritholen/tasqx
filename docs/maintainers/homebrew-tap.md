@@ -18,6 +18,7 @@ A tap is a GitHub repository named `homebrew-<name>`, and nothing else:
 ```console
 gh repo create dimitritholen/homebrew-tasqx --public --description "Homebrew tap for tasqx"
 brew tap dimitritholen/tasqx
+brew trust dimitritholen/tasqx
 ```
 
 `brew tap` rather than `git clone`, and that is not a style preference:
@@ -27,8 +28,18 @@ an arbitrary directory is not one. Tapping puts the working copy under
 `$(brew --repository)/Library/Taps/dimitritholen/homebrew-tasqx`, which is a
 normal git checkout you commit and push from, and which the checks below accept.
 
-Users need no tap command of their own — `brew install
-dimitritholen/tasqx/tasqx` taps it on the way past.
+`brew trust` because Homebrew 6 loads no Ruby from a third-party tap nobody
+trusted ([Tap Trust](https://docs.brew.sh/Tap-Trust)): `brew style` and
+`brew audit` refuse the formula until the tap or the formula is trusted. Whole-tap
+trust fits the maintainer, who writes everything in it. The tap's own CI runs the
+same `brew trust dimitritholen/tasqx` before its checks.
+
+Users need neither command. `brew install dimitritholen/tasqx/tasqx` names the
+formula in full, which taps the repository on the way past and trusts that one
+formula, so `brew upgrade tasqx` keeps working after it. Only a user who taps
+first and installs by the short name needs
+`brew trust --formula dimitritholen/tasqx/tasqx`; the README and Getting
+Started say so.
 
 ## Per release
 

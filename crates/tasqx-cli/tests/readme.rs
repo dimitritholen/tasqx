@@ -1159,3 +1159,66 @@ fn the_installers_map_only_targets_the_release_workflow_builds() {
         );
     }
 }
+
+/// The `brew` and `scoop` lines in the README's console blocks, trimmed.
+fn package_manager_lines(doc: &str) -> BTreeSet<String> {
+    let mut lines = BTreeSet::new();
+    let mut in_console = false;
+    for line in doc.lines() {
+        let line = line.trim();
+        if line.starts_with("```") {
+            in_console = !in_console && line == "```console";
+            continue;
+        }
+        if in_console && (line.starts_with("brew ") || line.starts_with("scoop ")) {
+            lines.insert(line.to_string());
+        }
+    }
+    lines
+}
+
+/// The README quick guide installs through Homebrew and Scoop with the same
+/// commands Getting Started gives, and both name the tap and bucket the release
+/// job bumps.
+///
+/// # Why this is worth a guard
+///
+/// D290 took both channels out of the quick guide while they shipped v0.14.0
+/// (task #99), and putting them back is a hand edit of a second copy of
+/// commands the wiki already owns. A tap or bucket renamed in one place, or a
+/// trust step added to one page and not the other, sends a reader to a
+/// command that fails, and only an install would notice. So the README's
+/// lines must each appear in Getting Started, the install commands must be
+/// there at all, and the repositories they name must be the ones
+/// `.github/workflows/release.yml` bumps.
+#[test]
+fn the_readme_package_manager_commands_match_the_wiki_and_the_bumped_repos() {
+    let readme_lines = package_manager_lines(&readme());
+    let wiki_lines = package_manager_lines(&wiki("Getting-Started.md"));
+    for needed in [
+        "brew install dimitritholen/tasqx/tasqx",
+        "scoop bucket add tasqx https://github.com/dimitritholen/scoop-tasqx",
+        "scoop install tasqx",
+    ] {
+        assert!(
+            readme_lines.contains(needed),
+            "the README quick guide has no `{needed}` in a console block; it shows \
+             {readme_lines:?}. Homebrew and Scoop ship the latest release again \
+             (task #99), so the guide lists them."
+        );
+    }
+    let missing: Vec<&String> = readme_lines.difference(&wiki_lines).collect();
+    assert!(
+        missing.is_empty(),
+        "the README gives {missing:?}, which Getting-Started.md does not; the two \
+         pages disagree on how to install"
+    );
+    let release = fs::read_to_string(root().join(".github/workflows/release.yml"))
+        .expect("release.yml is readable");
+    for repo in ["homebrew-tasqx", "scoop-tasqx"] {
+        assert!(
+            release.contains(&format!("bump {repo} ")),
+            "release.yml no longer bumps {repo}, which the README installs from"
+        );
+    }
+}
