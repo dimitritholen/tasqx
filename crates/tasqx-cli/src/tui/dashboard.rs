@@ -1279,6 +1279,22 @@ fn wrap_text(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
+/// Ctrl-C, on the dashboard and on its card alike: one entry, so the help
+/// lists it once.
+const CTRL_C: Key = Key {
+    keys: "ctrl-c",
+    // Not "always": `p` opens `crate::tui::pick`, and there ctrl-c is
+    // that screen's own cancel key (same as Esc, and load-bearing —
+    // `pick::App`'s tests pin it as "leaves even with a query in
+    // progress"), so it backs out of the picker rather than quitting
+    // the dashboard underneath it (#229 item 10).
+    // In `pick` (D124) ctrl-c goes back here, like `q`; Esc there clears a
+    // search first and on the card goes back to the list, so it is not
+    // the key to name.
+    help: "close (inside pick, go back to the dashboard)",
+    footer: None,
+};
+
 /// Every binding, once. The strip and the help screen both draw from this,
 /// and a gate asserts it agrees with `on_key` — the docs-drift idiom, applied
 /// inside the TUI.
@@ -1311,7 +1327,7 @@ pub const KEYS: &[Key] = &[
         }),
     },
     Key {
-        keys: "j / k",
+        keys: "j / k / down / up",
         help: "move the cursor in the focused panel",
         footer: Some(Hint {
             keys: "j/k",
@@ -1412,27 +1428,15 @@ pub const KEYS: &[Key] = &[
             rank: 1,
         }),
     },
-    Key {
-        keys: "ctrl-c",
-        // Not "always": `p` opens `crate::tui::pick`, and there ctrl-c is
-        // that screen's own cancel key (same as Esc, and load-bearing —
-        // `pick::App`'s tests pin it as "leaves even with a query in
-        // progress"), so it backs out of the picker rather than quitting
-        // the dashboard underneath it (#229 item 10).
-        // In `pick` (D124) ctrl-c goes back here, like `q`; Esc there clears a
-        // search first and on the card goes back to the list, so it is not
-        // the key to name.
-        help: "close (inside pick, go back to the dashboard)",
-        footer: None,
-    },
+    CTRL_C,
 ];
 
 /// The detail card's keys, which replace [`KEYS`] on the strip while a card
 /// is open: the card is modal, so a dashboard key would do nothing there.
 pub const DETAIL_KEYS: &[Key] = &[
     Key {
-        keys: "j / k",
-        help: "scroll the card (the arrows too)",
+        keys: "j / k / down / up",
+        help: "scroll the card",
         footer: Some(Hint {
             keys: "j/k",
             word: "scroll",
@@ -1457,6 +1461,7 @@ pub const DETAIL_KEYS: &[Key] = &[
             rank: 0,
         }),
     },
+    CTRL_C,
     help::HELP_KEY,
 ];
 

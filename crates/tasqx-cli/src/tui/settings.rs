@@ -893,11 +893,18 @@ fn keys_for(mode: &Mode) -> &'static [Key] {
     }
 }
 
+/// Ctrl-C leaves the settings from every mode, mid-edit and mid-question too.
+const LEAVE_NOW: Key = Key {
+    keys: "ctrl-c",
+    help: "leave the settings at once, saving nothing more",
+    footer: None,
+};
+
 /// The settings list's keys.
 pub const BROWSE_KEYS: &[Key] = &[
     Key {
-        keys: "j / k",
-        help: "move down / up (the arrows too)",
+        keys: "j / k / down / up",
+        help: "move down / up",
         footer: Some(Hint {
             keys: "j/k",
             word: "move",
@@ -942,7 +949,7 @@ pub const BROWSE_KEYS: &[Key] = &[
     },
     help::HELP_KEY,
     Key {
-        keys: "q / esc",
+        keys: "q / esc / ctrl-c",
         help: "leave",
         footer: Some(Hint {
             keys: "q",
@@ -955,7 +962,7 @@ pub const BROWSE_KEYS: &[Key] = &[
 /// The keys of a setting's open list of values.
 pub const PICK_KEYS: &[Key] = &[
     Key {
-        keys: "j / k",
+        keys: "j / k / down / up",
         help: "move through the values; a theme previews as you move",
         footer: Some(Hint {
             keys: "j/k",
@@ -982,12 +989,13 @@ pub const PICK_KEYS: &[Key] = &[
             rank: 0,
         }),
     },
+    LEAVE_NOW,
 ];
 
 /// The keys of the connector list `c` opens.
 pub const SYNC_PICK_KEYS: &[Key] = &[
     Key {
-        keys: "j / k",
+        keys: "j / k / down / up",
         help: "move through the connectors",
         footer: Some(Hint {
             keys: "j/k",
@@ -1014,6 +1022,7 @@ pub const SYNC_PICK_KEYS: &[Key] = &[
             rank: 0,
         }),
     },
+    LEAVE_NOW,
 ];
 
 /// The connector form's keys: every other character types into the field.
@@ -1059,6 +1068,7 @@ pub const FORM_KEYS: &[Key] = &[
             rank: 0,
         }),
     },
+    LEAVE_NOW,
 ];
 
 /// The disconnect question's keys: `y` disconnects, any other key keeps sync.
@@ -1081,6 +1091,7 @@ pub const CONFIRM_KEYS: &[Key] = &[
             rank: 0,
         }),
     },
+    LEAVE_NOW,
 ];
 
 /// What `?` shows on the settings screen (D302).
