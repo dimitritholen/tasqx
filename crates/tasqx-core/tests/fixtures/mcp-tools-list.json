@@ -1034,7 +1034,7 @@
               "type": "string"
             },
             "checks_passed": {
-              "description": "Checks this work proved: ids, or 1-based positions as strings (a row's `position` + 1, D138).",
+              "description": "Checks this work proved: ids, or 1-based indexes in `tasqx_get_task`'s `checks` array, as strings (D138).",
               "items": {
                 "type": "string"
               },

@@ -507,6 +507,31 @@ fn complete_task_takes_positions_and_an_annotation_that_becomes_the_delivery_not
         task["delivered_annotation"]["body"], "delivered: src/y.rs",
         "{task}"
     );
+    // A position is the 1-based index in the returned `checks` array, not
+    // the stored `position` + 1: after the first check is removed the
+    // second is "1", though it still stores position 1.
+    let gapped = common::add_with(&e, "gapped", json!({ "checks": ["a", "b", "c"] }));
+    let first = ok(&e, "task.get", json!({ "ref": gapped }))["checks"][0]["id"].clone();
+    ok(
+        &e,
+        "check.remove",
+        json!({ "ref": gapped, "check_id": first }),
+    );
+    let got = call(
+        &server,
+        3,
+        "tasqx_complete_task",
+        json!({ "ref": gapped, "checks_passed": ["1", "2"], "include_retro": false }),
+    );
+    assert!(!is_error(&got), "{got}");
+    let checks = ok(&e, "task.get", json!({ "ref": gapped }))["checks"].clone();
+    let states: Vec<(&str, &str)> = checks
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["body"].as_str().unwrap(), c["state"].as_str().unwrap()))
+        .collect();
+    assert_eq!(states, [("b", "passed"), ("c", "passed")], "{checks}");
     // A refused completion keeps no annotation.
     let other = common::add_with(&e, "held", json!({ "checks": ["a"] }));
     let before = common::count(&e, "SELECT COUNT(*) FROM annotations");
