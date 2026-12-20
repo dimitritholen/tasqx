@@ -563,14 +563,16 @@ fn setup_loop<T: tui::Term>(
 ) -> std::io::Result<bool> {
     use ratatui::crossterm::event::Event;
     loop {
-        let size = term.size()?;
-        term.draw(|f| tui::setup::render(app, &ctx.theme, &ctx.caps, f))?;
+        let drawn = term.draw(|f| tui::setup::render(app, &ctx.theme, &ctx.caps, f))?;
+        let warned = tui::drew_warning(drawn.area);
         let Some(Event::Key(key)) = input.next(None)? else {
             continue;
         };
         // Under the floor only the warning is drawn, so only the way out is
-        // answered: any other key would act on rows nobody can see.
-        if tui::under_floor(size.width, size.height, tui::FLOOR) {
+        // answered: any other key would act on rows nobody can see. Decided
+        // by the frame that was drawn, not by a size read before it: a resize
+        // in between would gate the keys on a screen nobody saw.
+        if warned {
             if tui::leaves(&key) {
                 return Ok(false);
             }

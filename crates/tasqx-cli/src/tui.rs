@@ -373,6 +373,13 @@ pub(crate) fn under_floor(width: u16, height: u16, floor: (u16, u16)) -> bool {
     width < floor.0 || height < floor.1
 }
 
+/// Whether the frame just drawn, of `area`, was the warning: what the loops
+/// gate their keys on, taken from the drawn frame (`CompletedFrame::area`)
+/// and never from a size read before the draw.
+pub(crate) fn drew_warning(area: ratatui::layout::Rect) -> bool {
+    under_floor(area.width, area.height, FLOOR)
+}
+
 /// The keys a screen under its floor answers: `q`, `esc` and `ctrl-c`, which
 /// leave it, and nothing else. Its message names `q`; every other key would
 /// act on rows the reader cannot see (a hidden `s` in `pick` started a task),
@@ -922,6 +929,10 @@ pub(crate) mod testing {
         inner: CrosstermBackend<Tape>,
         tape: Tape,
         size: Size,
+        /// Size queries answered so far, and the size reported from query
+        /// `n` on: a window resized between two reads of its size.
+        queries: std::cell::Cell<usize>,
+        later: Option<(usize, Size)>,
     }
 
     /// The bytes written, shared with the backend that writes them.
@@ -945,6 +956,22 @@ pub(crate) mod testing {
                 inner: CrosstermBackend::new(tape.clone()),
                 tape,
                 size: Size::new(width, height),
+                queries: std::cell::Cell::new(0),
+                later: None,
+            }
+        }
+
+        /// From the `n`th size query on (1-based, counting the one
+        /// `Terminal::new` makes), report `width` x `height` instead.
+        pub(crate) fn resized_at_query(mut self, n: usize, width: u16, height: u16) -> Self {
+            self.later = Some((n, Size::new(width, height)));
+            self
+        }
+
+        fn current(&self) -> Size {
+            match self.later {
+                Some((n, later)) if self.queries.get() >= n => later,
+                _ => self.size,
             }
         }
 
@@ -980,11 +1007,12 @@ pub(crate) mod testing {
             self.inner.clear_region(clear_type)
         }
         fn size(&self) -> io::Result<Size> {
-            Ok(self.size)
+            self.queries.set(self.queries.get() + 1);
+            Ok(self.current())
         }
         fn window_size(&mut self) -> io::Result<WindowSize> {
             Ok(WindowSize {
-                columns_rows: self.size,
+                columns_rows: self.current(),
                 pixels: Size::new(0, 0),
             })
         }
