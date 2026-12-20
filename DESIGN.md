@@ -16885,3 +16885,28 @@ the replacement down.
 `apps/tasqx-desktop/src/api/client.ts`,
 `.github/workflows/desktop.yml` (the host crate's `cargo test` step),
 `crates/tasqx-cli/tests/desktop_workflow.rs`, `CONTRIBUTING.md`.
+
+### D290 — the README is a user pitch with a verified quick guide, and its one picture is the logo (task #96; amends D162, supersedes the README placement in D176, D192 and D194)
+
+**Decision:** `README.md` speaks to users, not contributors.
+It opens on the logo slot and a two-line answer to what tasqx is: a local-first task manager with a
+built-in MCP server and memory that helps any MCP coding agent finish work correctly.
+Five benefit sections follow, each resting on a fact the spec or the code owns: the order and
+`@working`, memory with the model in the binary (D196), the brief, acceptance checks with
+`report --outcomes`, and local speed, citing D272's measured `tasqx_next` with the entry it came from.
+A quick guide then gives the installers, `tasqx setup` with the three `mcp add` lines it runs, the
+config shape for any other client, and the everyday commands, each checked against a dev build's
+`--help` and run on a scratch store.
+Everything deeper is a link into the wiki, the guides or the documentation site.
+The README embeds no screenshot, recording, map or badge; the only picture is the logo from
+`docs/brand/`, above the first section heading.
+`readme_shows_no_picture_but_the_logo` in `crates/tasqx-cli/tests/readme.rs` fails on any other image,
+markdown or HTML, and on a README with no logo at all.
+The captures in `docs/img` and their tapes stay in the tree for now; whether they are deleted, as
+D279 did for D163's recording, or find a page, is task #98.
+**Why:** the owner asked for a sales pitch a user reads in two minutes.
+A picture of a screen goes stale with every change to that screen and no test can tell, and the
+old README needed seven of them to carry its argument.
+Citing the D-entry beside a measured figure keeps the number dated by its source, which is what
+CONTRIBUTING.md asks of a figure in prose.
+**Where:** `README.md`, `crates/tasqx-cli/tests/readme.rs`, the `docs/img` row in `CONTRIBUTING.md`.
