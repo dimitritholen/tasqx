@@ -769,10 +769,17 @@ mod tests {
     fn the_key_scan_reads_only_the_real_key_in_the_shared_fixture() {
         let keys = keys_read_per_fn_in(crate::engine_sources::guard_fixture_roster());
         let read: BTreeSet<&str> = keys.values().flatten().map(String::as_str).collect();
-        // Whitespace is collapsed before the scan, inside literals too.
-        let real = ["real_key", "review_key", "spacedkey", "raw_one_line"];
+        // Inside a kept literal, a space or delimiter reads as U+FFFD, so a
+        // key no PARAMS row can name stays one no row matches.
+        let real = [
+            "real_key",
+            "review_key",
+            "spaced\u{fffd}key",
+            "raw_one_line",
+        ];
         let mut all = BTreeSet::from(real);
         all.insert("after_literal");
+        all.insert("paren\u{fffd}key");
         assert_eq!(read, all);
         assert_eq!(keys["offender"], BTreeSet::from(real.map(String::from)));
     }

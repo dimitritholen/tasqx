@@ -213,6 +213,7 @@ fn both_guards_flag_only_the_real_offenders_in_the_shared_fixture() {
     let types = crate_private_types_in(fixture, |file| match file {
         "tests.rs" => "pub struct OtlpSample;\n".to_string(),
         "with space.rs" => "pub struct Spaced;\n".to_string(),
+        "sub\\module.rs" => "pub struct Backslashed;\n".to_string(),
         other => panic!("the guard read {other}, not the file #[path] names"),
     });
     let pair = |m: &str, t: &str| (m.to_string(), t.to_string());
@@ -221,6 +222,7 @@ fn both_guards_flag_only_the_real_offenders_in_the_shared_fixture() {
         [
             pair("checks", "OtlpSample"),
             pair("spaced", "Spaced"),
+            pair("backslashed", "Backslashed"),
             pair("inline_types", "InlineType")
         ]
     );

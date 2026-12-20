@@ -123,8 +123,8 @@ const VIS_KINDS: [&str; 10] = [
 #[derive(Debug, PartialEq)]
 pub struct Item {
     /// Each outer attribute's inside, comments and whitespace removed outside
-    /// its string literals, which are kept decoded (see
-    /// [`blank_comments_and_prose`]): `cfg(test)`, `path="with space.rs"`.
+    /// its string literals, which keep their complete decoded value:
+    /// `cfg(test)`, `path="with space.rs"`, `path="sub\module.rs"`.
     pub attrs: Vec<String>,
     /// `pub`, `pub(crate)`, ..., or empty.
     pub vis: String,
@@ -276,12 +276,12 @@ fn item_head(src: &[char], i: usize) -> (String, String, String) {
     }
 }
 
-/// An attribute's inside, `source`, as [`Item::attrs`] spells it: read
-/// through [`blank_comments_and_prose`] on its own, then whitespace and
-/// comments removed outside string literals, and each literal kept decoded,
-/// spaces and all.
+/// An attribute's inside, `source`, as [`Item::attrs`] spells it: comments
+/// and whitespace removed outside string literals, and each literal written
+/// `"..."` around its complete decoded value, so a `#[path]` keeps its
+/// spaces and backslashes.
 fn attr_text(source: &[char]) -> String {
-    let code = blank_comments_and_prose(&source.iter().collect::<String>());
+    let code = blank(&source.iter().collect::<String>(), Literals::Decoded);
     let mut out = String::new();
     let mut in_string = false;
     for c in code.chars() {
@@ -675,20 +675,28 @@ fn skip_ws(src: &[char], mut i: usize) -> usize {
 /// `text` with every comment, string literal and char literal replaced by
 /// spaces, newlines kept, so brackets and keywords left are code.
 pub fn blank_literals_and_comments(text: &str) -> String {
-    blank(text, false)
+    blank(text, Literals::Blank)
 }
 
 /// As [`blank_literals_and_comments`], but a string literal on one line,
 /// plain, byte, C or raw, is kept so a scan can read the key or op a call
 /// passes: written `"..."` with its escapes decoded (`"review\u{5f}key"`
 /// reads `"review_key"`), padded with spaces to its width in the source so
-/// every position and line stays where it was. A quote, backslash or control
-/// char inside it reads as a space, so text in a literal cannot make a
-/// `.get("` or `(p, "` of its own. A literal that spans lines (where code
+/// every position and line stays where it was. A space, delimiter, quote,
+/// backslash or control char inside it reads as [`LITERAL_STAND_IN`], so text
+/// in a literal can neither make a `.get("` or `(p, "` of its own nor end
+/// the call it sits in. A literal that spans lines (where code
 /// samples live) is still blanked whole.
 pub fn blank_comments_and_prose(text: &str) -> String {
-    blank(text, true)
+    blank(text, Literals::Kept)
 }
+
+/// What a space, control char, quote, backslash, bracket, `,` or `;` inside
+/// a kept literal reads as: one char, so widths hold, that no scan takes for
+/// code and whitespace collapsing cannot remove. A key holding one can match
+/// no `PARAMS` row, so the guard reports it rather than approving a
+/// look-alike.
+pub const LITERAL_STAND_IN: char = '\u{fffd}';
 
 /// The kept form of the string literal `span` (prefix and quotes included),
 /// as [`blank_comments_and_prose`] keeps it, or `None` when it spans lines.
@@ -696,18 +704,11 @@ fn kept_literal(span: &[char], raw: bool) -> Option<String> {
     if span.contains(&'\n') {
         return None;
     }
-    let open = span.iter().position(|c| *c == '"')?;
-    let close = span.iter().rposition(|c| *c == '"')?;
-    let body = &span[open + 1..close];
-    let text: String = if raw {
-        body.iter().collect()
-    } else {
-        unescape(body)
-    };
+    let text = literal_value(span, raw);
     let mut out = String::from('"');
     out.extend(text.chars().map(|c| {
-        if c == '"' || c == '\\' || c.is_control() {
-            ' '
+        if c.is_whitespace() || c.is_control() || "\"\\()[]{},;".contains(c) {
+            LITERAL_STAND_IN
         } else {
             c
         }
@@ -716,6 +717,20 @@ fn kept_literal(span: &[char], raw: bool) -> Option<String> {
     let width = out.chars().count();
     out.extend(std::iter::repeat_n(' ', span.len().saturating_sub(width)));
     Some(out)
+}
+
+/// The complete value the string literal `span` (prefix and quotes
+/// included) spells: a raw string's body as written, any other's with its
+/// escapes decoded.
+fn literal_value(span: &[char], raw: bool) -> String {
+    let open = span.iter().position(|c| *c == '"').unwrap_or(0);
+    let close = span.iter().rposition(|c| *c == '"').unwrap_or(span.len());
+    let body = &span[(open + 1).min(close)..close];
+    if raw {
+        body.iter().collect()
+    } else {
+        unescape(body)
+    }
 }
 
 /// The text a plain string literal's `body` spells, its escapes decoded. A
@@ -756,7 +771,20 @@ fn unescape(body: &[char]) -> String {
     out
 }
 
-fn blank(text: &str, keep_strings: bool) -> String {
+/// What [`blank`] does with a string literal.
+#[derive(Clone, Copy, PartialEq)]
+enum Literals {
+    /// Spaces, newlines kept.
+    Blank,
+    /// [`kept_literal`]'s form: one-line literals decoded, sanitized and
+    /// padded to their width; the rest blanked.
+    Kept,
+    /// `"..."` around the complete decoded value, unpadded: for an
+    /// attribute, whose positions no scan uses.
+    Decoded,
+}
+
+fn blank(text: &str, literals: Literals) -> String {
     let s: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let blank = |out: &mut String, span: &[char]| {
@@ -814,12 +842,17 @@ fn blank(text: &str, keep_strings: bool) -> String {
             i += 1;
             continue;
         };
-        match literal.filter(|_| keep_strings) {
-            Some(raw) => match kept_literal(&s[i..end], raw) {
+        match (literal, literals) {
+            (Some(raw), Literals::Kept) => match kept_literal(&s[i..end], raw) {
                 Some(kept) => out.push_str(&kept),
                 None => blank(&mut out, &s[i..end]),
             },
-            None => blank(&mut out, &s[i..end]),
+            (Some(raw), Literals::Decoded) => {
+                out.push('"');
+                out.push_str(&literal_value(&s[i..end], raw));
+                out.push('"');
+            }
+            _ => blank(&mut out, &s[i..end]),
         }
         i = end;
     }
