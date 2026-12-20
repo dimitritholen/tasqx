@@ -16218,6 +16218,9 @@ To re-measure, hold `BEGIN IMMEDIATE` on a scratch store from a second connectio
 
 ### D271 — The meaning index reads its copy by plain scans joined in memory, and the hybrid words side reads each match once and the page by rowid (task #14; amends D196's capped-list read, extends D196, D237)
 
+**Amended by D288:** a standalone search ranks its lexical lists and reads its page in one deferred
+snapshot, and every list keeps its rowids in a map keyed by hit.
+
 **Decision.**
 The per-process copy of `memory_vectors` is read without SQL joins.
 `docs`, `tasks` and the live `annotations` are each read by one plain scan, and `memory_vectors` by
@@ -16257,7 +16260,7 @@ every vector is stored, and time `tasqx --no-daemon memory search` and a warm MC
 `tasqx_search_memory` and first `tasqx_brief_task` against the previous release binary, interleaved;
 task #14's annotations name the store and the numbers.
 **Where:** `crates/tasqx-core/src/engine/vectors.rs` (`Owners`, `read_stored`, `embed_missing`,
-`texts`, `Shared`), `crates/tasqx-core/src/engine/memory.rs` (`lexical_list`, `LexicalList::rowid`,
+`texts`, `Shared`), `crates/tasqx-core/src/engine/memory.rs` (`lexical_list`, `LexicalList`,
 `lexical_rows`), `crates/tasqx-core/tests/memory_search_equivalence.rs`.
 
 ### D272 — `task.list` orders its candidates from a lean scan and reads only the returned rows whole (task #13; extends D268)
@@ -16770,3 +16773,32 @@ task #94's annotations hold the numbers.
 `crates/tasqx-cli/src/config.rs` (`reads`), `crates/tasqx-cli/src/lib.rs` (`in_config_child`,
 `config_child_dir`),
 `crates/tasqx-cli/src/argv.rs` (`prepass_with`).
+
+### D288 — A standalone `memory.search` ranks its lexical lists and reads its page in one deferred snapshot opened after the semantic pass, and each list maps every hit to its rowid (task #93; amends D271)
+
+**Decision.**
+`search_fused` opens a DEFERRED transaction after the semantic pass and before the lexical lists, and
+holds it until the answer is built, so the lists, the page's rows, the semantic-only rows and their
+snippets all answer from one point in time.
+The semantic pass runs first and outside it, because the reconcile inside that pass stores what it
+embedded, and a deferred read cannot upgrade to a write without risking `SQLITE_BUSY_SNAPSHOT`.
+When the connection is already inside a transaction, as `task.brief`'s snapshot is, no second one is
+opened: the caller owns the snapshot, and `unchecked_transaction` is not reentrant.
+Each `LexicalList` keeps a map from every hit it matched, ranked or past the cap, to its full-text
+rowid, so finding a page hit's rowid is one lookup.
+**Why:** D271 reads the page by the rowids the lists ranked, and those rowids are only good inside
+the snapshot that ranked them.
+A non-merge `store.import` deletes a task's annotations and inserts them again, so one committing
+between the two reads moved a match to a new rowid under the same id and text.
+The page read then found nothing at the old rowid, and the hit went out as lexical with an empty
+snippet.
+Before the map, the rowid of a hit inside the cap was found by scanning the ranked list, so a page of
+every match was quadratic in the matches: a lexical query matching 20,000 notes with `limit` 20000
+visited about 200 million positions.
+Hybrid answers are unchanged, and its capped lists never paid that scan.
+To re-measure, run `memory_search_over_twenty_thousand_matches_on_five_thousand_tasks` in
+`crates/tasqx-core/tests/perf.rs` with `--release --ignored --nocapture` on release builds with and
+without this change, interleaved; task #93's annotations hold the numbers.
+**Where:** `crates/tasqx-core/src/engine/memory.rs` (`search_fused`, `search_snapshot`, `LexicalList`,
+`lexical_list`);
+test `a_reimport_between_the_lexical_rank_and_the_page_keeps_the_hits_snippet`.

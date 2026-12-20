@@ -467,22 +467,11 @@ struct LexicalList {
     /// The first entries by bm25, to the list's cap: what takes part in
     /// the fusion.
     keys: Vec<HitKey>,
-    /// The full-text rowid of each of `keys`, in the same order.
-    key_rowids: Vec<i64>,
-    /// Every other entry the expression matched, past the cap, with its
-    /// full-text rowid: with `keys`, what `total`, `via` and `partial` read.
-    /// Empty when nothing was cut.
-    rest: HashMap<HitKey, i64>,
-}
-
-impl LexicalList {
-    /// The full-text rowid `k` matched at, when this list holds it.
-    fn rowid(&self, k: &HitKey) -> Option<i64> {
-        self.rest.get(k).copied().or_else(|| {
-            let i = self.keys.iter().position(|x| x == k)?;
-            self.key_rowids.get(i).copied()
-        })
-    }
+    /// Every entry the expression matched, `keys` and those past the cap
+    /// alike, with its full-text rowid: what `total`, `via` and `partial`
+    /// read, and where the page's rows are read. A map, so a page of every
+    /// match finds each rowid in one step, not in a scan of `keys` (#93).
+    rowids: HashMap<HitKey, i64>,
 }
 
 /// The semantic side of one search, when it compared anything.
@@ -1646,16 +1635,14 @@ impl Engine {
         }
         let cap = |n: usize| hybrid.then_some(n);
 
+        // #93: the lists and the page answer from one point in time.
+        let _snapshot = self.search_snapshot()?;
         let (all_words, any_word, fell_back) = self.lexical_lists(p, f, &window, hybrid)?;
+        #[cfg(test)]
+        tests::after_lexical_rank();
 
-        let all_set: HashSet<&HitKey> = all_words
-            .iter()
-            .flat_map(|l| l.keys.iter().chain(l.rest.keys()))
-            .collect();
-        let any_set: HashSet<&HitKey> = any_word
-            .iter()
-            .flat_map(|l| l.keys.iter().chain(l.rest.keys()))
-            .collect();
+        let all_set: HashSet<&HitKey> = all_words.iter().flat_map(|l| l.rowids.keys()).collect();
+        let any_set: HashSet<&HitKey> = any_word.iter().flat_map(|l| l.rowids.keys()).collect();
         let sem_set: HashSet<&HitKey> = semantic.iter().flat_map(|s| &s.keys).collect();
         // `total` counts what every word and meaning matched. An entry that
         // holds only some of the words fills a page beyond them but is not
@@ -1706,7 +1693,7 @@ impl Engine {
                 [&all_words, &any_word]
                     .into_iter()
                     .flatten()
-                    .find_map(|l| l.rowid(k))
+                    .find_map(|l| l.rowids.get(k).copied())
             })
             .collect();
         let mut rows: HashMap<HitKey, Value> = match (&any_word, &all_words) {
@@ -1788,6 +1775,24 @@ impl Engine {
             // when it ran, and when it was not asked (`mode: lexical`).
             "semantic_skipped": semantic_skipped,
         }))
+    }
+
+    /// The snapshot a search's lexical lists and page reads share (#93, D288),
+    /// or `None` when the caller's own transaction already is one.
+    ///
+    /// Without it a non-merge `store.import` committing between the two moved
+    /// a match to a new full-text rowid, and the page read by the rowid the
+    /// list ranked found nothing. DEFERRED, as `task.get`'s, so it never takes
+    /// the write lock; opened after the semantic pass, so that pass can still
+    /// store what it embedded. A caller already inside a transaction
+    /// (`task.brief`) owns the snapshot, and `unchecked_transaction` is not
+    /// reentrant.
+    fn search_snapshot(&self) -> Result<Option<rusqlite::Transaction<'_>>, ApiError> {
+        Ok(self
+            .conn
+            .is_autocommit()
+            .then(|| self.conn.unchecked_transaction())
+            .transpose()?)
     }
 
     /// The meaning query's content words and how many of them the model
@@ -2111,20 +2116,15 @@ impl Engine {
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then_with(|| a.1.cmp(&b.1))
         });
-        let rest: HashMap<HitKey, i64> = scored
-            .split_off(cap.unwrap_or(usize::MAX).min(scored.len()))
-            .into_iter()
-            .map(|(_, k, rowid)| (k, rowid))
+        let keys: Vec<HitKey> = scored
+            .iter()
+            .take(cap.unwrap_or(usize::MAX))
+            .map(|(_, k, _)| k.clone())
             .collect();
-        let (keys, key_rowids): (Vec<HitKey>, Vec<i64>) =
-            scored.into_iter().map(|(_, k, rowid)| (k, rowid)).unzip();
+        let rowids: HashMap<HitKey, i64> =
+            scored.into_iter().map(|(_, k, rowid)| (k, rowid)).collect();
         drop(named);
-        Ok(LexicalList {
-            expr,
-            keys,
-            key_rowids,
-            rest,
-        })
+        Ok(LexicalList { expr, keys, rowids })
     }
 
     /// The whole rows at `rowids`, the full-text rowids the lists read the
@@ -3009,6 +3009,20 @@ mod tests {
     use rusqlite::params;
     use serde_json::json;
 
+    thread_local! {
+        /// Run once between a search's lexical ranking and its page reads:
+        /// where a test puts the concurrent write #93's snapshot must not see.
+        static AFTER_LEXICAL_RANK: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// `search_fused`'s call into [`AFTER_LEXICAL_RANK`].
+    pub(super) fn after_lexical_rank() {
+        if let Some(between) = AFTER_LEXICAL_RANK.with(|h| h.borrow_mut().take()) {
+            between();
+        }
+    }
+
     /// #229 item 4: a malformed identifier was `bad_request` for a task
     /// `ref` (`resolve_ref_value_on`) but `not_found` for a memory id — a
     /// script that retries on `not_found` (transient/wrong id) and gives up
@@ -3384,5 +3398,72 @@ mod tests {
             "Title",
             "a doc with no body is its title"
         );
+    }
+
+    /// #93: a standalone search ranked its lexical hits in one snapshot and
+    /// read the page in another. A non-merge `store.import` landing between
+    /// them deletes a task's annotations and inserts them again, so a match
+    /// moves to a new full-text rowid under the same id and text; the page
+    /// read by the old rowid then found nothing, and the hit went out with an
+    /// empty snippet. Ranking and page now share one deferred snapshot.
+    #[test]
+    fn a_reimport_between_the_lexical_rank_and_the_page_keeps_the_hits_snippet() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "tasqx-memory-snapshot-{}-{}.db",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let db = path.to_str().expect("UTF-8 temp path").to_string();
+        let e = crate::Engine::open(&db).expect("open");
+        let first = e.task_add(&json!({ "title": "first" })).unwrap()["short_id"].clone();
+        e.annotation_add(&json!({ "ref": first, "body": "the quokka ledger moved" }))
+            .unwrap();
+        // A later row, so the reinserted note cannot take its old rowid back.
+        let second = e.task_add(&json!({ "title": "second" })).unwrap()["short_id"].clone();
+        e.annotation_add(&json!({ "ref": second, "body": "an unrelated note" }))
+            .unwrap();
+        let rowid = |conn: &rusqlite::Connection| -> i64 {
+            conn.query_row(
+                "SELECT rowid FROM annotations WHERE body LIKE '%quokka%'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        let before = rowid(&e.conn);
+        let payload = e.store_export(&json!({})).expect("export");
+        let writer_db = db.clone();
+        AFTER_LEXICAL_RANK.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move || {
+                let other = crate::Engine::open(&writer_db).expect("open a second engine");
+                other.store_import(&payload).expect("a non-merge import");
+            }));
+        });
+
+        let out = e
+            .memory_search(&json!({ "query": "quokka", "mode": "lexical" }))
+            .expect("search");
+
+        assert_ne!(
+            rowid(&e.conn),
+            before,
+            "precondition: the import moved the note to a new rowid"
+        );
+        assert_eq!(out["count"], 1, "{out}");
+        let hit = &out["hits"][0];
+        assert_eq!(hit["via"], "lexical", "{out}");
+        assert!(
+            hit["snippet"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("quokka"),
+            "the page must be read in the snapshot the rank ran in: {out}"
+        );
+        drop(e);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
     }
 }
