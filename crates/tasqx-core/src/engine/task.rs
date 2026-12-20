@@ -594,6 +594,10 @@ type ListWindow = (Vec<ListRow>, usize, HashMap<String, i64>);
 struct FullWindow {
     want_deps: bool,
     want_tokens: bool,
+    /// False for a `fields` projection that does not name `tags` (D275): the
+    /// page's late tag read is then skipped. A filter naming a tag still reads
+    /// them, because the filter needs them.
+    want_tags: bool,
     offset: usize,
     limit: usize,
 }
@@ -3321,7 +3325,16 @@ impl Engine {
     /// The rows `window.page` names, read whole and in that order, as
     /// `task.list` returns them: urgency at `now`, the page's tags, the blocked
     /// flag the scan used, and the live claim.
-    fn lean_page(&self, window: &LeanWindow, now: Timestamp) -> Result<Vec<ListRow>, ApiError> {
+    ///
+    /// `want_tags` false leaves every row's tags empty and the tag join unrun:
+    /// for a `fields` projection that does not name `tags` (D275), which the
+    /// chart scopes ask of every task in the store.
+    fn lean_page(
+        &self,
+        window: &LeanWindow,
+        now: Timestamp,
+        want_tags: bool,
+    ) -> Result<Vec<ListRow>, ApiError> {
         let ids =
             serde_json::to_string(&window.page).map_err(|e| ApiError::internal(e.to_string()))?;
         let rows = self.snapshot_rows(
@@ -3329,7 +3342,11 @@ impl Engine {
             [ids],
             now,
         )?;
-        let mut tags = self.tags_of(rows.iter().map(|(t, _, _)| t.id.as_str()))?;
+        let mut tags = if want_tags {
+            self.tags_of(rows.iter().map(|(t, _, _)| t.id.as_str()))?
+        } else {
+            HashMap::new()
+        };
         let mut by_short_id: HashMap<i64, TaskSnapshot> = rows
             .into_iter()
             .map(|(mut task, spawned_from, claim)| {
@@ -3374,6 +3391,7 @@ impl Engine {
         let FullWindow {
             want_deps,
             want_tokens,
+            want_tags,
             offset,
             limit,
         } = *window;
@@ -3443,7 +3461,7 @@ impl Engine {
         sort_window(&mut tasks, offset, limit, |a, b| {
             compare_by(&a.0.task, &b.0.task, a.1.total(), b.1.total(), sort_keys)
         });
-        if tags_later {
+        if tags_later && want_tags {
             let mut page_tags = self.tags_of(tasks.iter().map(|t| t.0.task.id.as_str()))?;
             for (snapshot, _, _) in &mut tasks {
                 snapshot.tags = page_tags.remove(&snapshot.task.id).unwrap_or_default();
@@ -3564,14 +3582,20 @@ impl Engine {
             && sort_keys
                 .iter()
                 .all(|k| LEAN_SORT_KEYS.contains(&k.key.as_str()));
+        // D275: a projection that does not name `tags` never reads the page's
+        // tags, on either path.
+        let want_tags = fields
+            .as_ref()
+            .is_none_or(|f| f.iter().any(|k| k == "tags"));
         let (tasks, total, short_ids) = if lean {
             let window = self.lean_window(&scope, &sort_keys, offset, limit as usize)?;
-            let page = self.lean_page(&window, now_ts)?;
+            let page = self.lean_page(&window, now_ts, want_tags)?;
             (page, window.total, HashMap::new())
         } else {
             let window = FullWindow {
                 want_deps,
                 want_tokens,
+                want_tags,
                 offset,
                 limit: limit as usize,
             };
@@ -3604,21 +3628,23 @@ impl Engine {
                 v
             });
             let token_field: Option<Value> = want_tokens_field.then(|| tokens::bucket_json(totals));
-            let full = list_row_json(
-                &snapshot.task,
-                &snapshot.tags,
-                snapshot.blocked,
-                claim
-                    .as_ref()
-                    .map(|(by, until)| (by.as_str(), until.as_str())),
-                deps.as_deref(),
-                token_field.as_ref(),
-                now_ts,
-            );
-            out.push(project_row(full, fields.as_ref()));
+            out.push(list_row_json(
+                &RowFacts {
+                    t: &snapshot.task,
+                    tags: &snapshot.tags,
+                    blocked: snapshot.blocked,
+                    claim: claim
+                        .as_ref()
+                        .map(|(by, until)| (by.as_str(), until.as_str())),
+                    depends_on: deps.as_deref(),
+                    tokens: token_field.as_ref(),
+                    now: now_ts,
+                },
+                fields.as_ref(),
+            ));
         }
 
-        Ok(json!({
+        let mut answer = json!({
             "count": out.len(),
             "total": total,
             "next_offset": next_offset,
@@ -3627,8 +3653,12 @@ impl Engine {
             // "nothing matched" apart (#233), which an empty `tasks` array
             // alone cannot say.
             "store_empty": self.store_is_empty()?,
-            "tasks": out,
-        }))
+        });
+        // Moved in, not interpolated (D275): `json!` takes an expression by
+        // reference and serialises it, so `"tasks": out` deep-copied every
+        // row the page holds — the whole store, for an agenda or a burndown.
+        answer["tasks"] = Value::Array(out);
+        Ok(answer)
     }
 
     /// D215: the working set is what to do next, and a shelved project is
@@ -5548,22 +5578,6 @@ fn list_next_offset(limit: u64, offset: usize, shown: usize, total: usize) -> Va
     }
 }
 
-/// One listed row, narrowed to `fields` when the caller named them.
-fn project_row(full: Value, fields: Option<&Vec<String>>) -> Value {
-    match fields {
-        Some(keys) => {
-            let mut obj = Map::new();
-            for k in keys {
-                if let Some(v) = full.get(k) {
-                    obj.insert(k.clone(), v.clone());
-                }
-            }
-            Value::Object(obj)
-        }
-        None => full,
-    }
-}
-
 impl SnapshotParts {
     /// These parts without the tag join: for a `task.list` whose filter names
     /// no tag, which reads the tags of its page afterwards instead (#13).
@@ -6353,6 +6367,171 @@ mod tests {
             empty["tasks"][0].get("title").is_some(),
             "an empty `fields` list must not strip every field: {empty}"
         );
+    }
+
+    /// The store [`a_projected_row_is_the_full_row_cut_to_its_fields`] reads:
+    /// tags, a dependency, a live claim, a token measurement, an unrecognised
+    /// status, and an estimate per task so `sort: ["estimate"]` (outside
+    /// `LEAN_SORT_KEYS`, so the full read) orders them by short id.
+    fn projection_store() -> Engine {
+        let e = Engine::open_in_memory().unwrap();
+        let first = e
+            .task_add(
+                &json!({ "title": "first", "tags": ["b", "a"], "due": "2030-01-02",
+                              "priority": "H", "estimate": "PT1H" }),
+            )
+            .unwrap();
+        e.task_add(&json!({ "title": "second", "estimate": "PT2H" }))
+            .unwrap();
+        e.task_add(&json!({ "title": "third", "estimate": "PT3H" }))
+            .unwrap();
+        e.dependency_add(&json!({ "ref": 2, "depends_on": first["id"] }))
+            .unwrap();
+        e.task_claim(&json!({ "ref": 1, "actor": "agent-1" }))
+            .unwrap();
+        e.token_add(&json!({
+            "ref": 1,
+            "source": crate::tokens::SOURCE_SELF_REPORT,
+            "tool": "claude-code",
+            "confidence": "medium",
+            "input_tokens": 500,
+            "output_tokens": 100,
+        }))
+        .unwrap();
+        e.conn()
+            .execute("UPDATE tasks SET status = 'zombie' WHERE short_id = 3", [])
+            .unwrap();
+        e
+    }
+
+    /// `task.list`'s rows with the values a run cannot repeat replaced by
+    /// placeholders: the ids and the stamps the clock wrote.
+    fn repeatable_rows(listed: &Value) -> Value {
+        let mut rows = listed["tasks"].clone();
+        for row in rows.as_array_mut().unwrap() {
+            let row = row.as_object_mut().unwrap();
+            for key in ["id", "created", "modified", "claim_expires"] {
+                if let Some(v) = row.get_mut(key).filter(|v| v.is_string()) {
+                    *v = json!(format!("<{key}>"));
+                }
+            }
+        }
+        rows
+    }
+
+    /// D275: a `fields` row is built key by key rather than cut out of the
+    /// whole row. Every key, asked for alone and all together, on the lean
+    /// read and on the full one, must give exactly the rows below — captured
+    /// from the build before D275, when a projection was the whole row cut
+    /// down — so drift shared by the whole row and the projection (a key on
+    /// a row that should not carry it, a lost `null`) fails here too.
+    #[test]
+    fn a_projected_row_is_the_full_row_cut_to_its_fields() {
+        let e = projection_store();
+        let whole = json!([
+            {
+                "_rev": 2, "active_since": null, "blocked": false, "budget_tokens": null,
+                "claim_expires": "<claim_expires>", "claimed_by": "agent-1", "completed": null,
+                "created": "<created>", "depends_on": [], "due": "2030-01-02T00:00:00Z",
+                "estimate": "PT1H", "id": "<id>", "modified": "<modified>", "priority": "H",
+                "project": null, "recurrence": null, "remind": null, "scheduled": null,
+                "short_id": 1, "status": "pending", "tags": ["a", "b"], "title": "first",
+                "tokens": { "cache_creation_tokens": 0, "cache_read_tokens": 0,
+                            "input_tokens": 500, "output_tokens": 100, "total_tokens": 0 },
+                "tracked": "PT0S", "tracked_adjustment": "PT0S", "urgency": 6.0, "wait": null
+            },
+            {
+                "_rev": 2, "active_since": null, "blocked": true, "budget_tokens": null,
+                "claim_expires": null, "claimed_by": null, "completed": null,
+                "created": "<created>", "depends_on": [1], "due": null, "estimate": "PT2H",
+                "id": "<id>", "modified": "<modified>", "priority": null, "project": null,
+                "recurrence": null, "remind": null, "scheduled": null, "short_id": 2,
+                "status": "pending", "tags": [], "title": "second",
+                "tokens": { "cache_creation_tokens": 0, "cache_read_tokens": 0,
+                            "input_tokens": 0, "output_tokens": 0, "total_tokens": 0 },
+                "tracked": "PT0S", "tracked_adjustment": "PT0S", "urgency": 0.0, "wait": null
+            },
+            {
+                "_rev": 1, "active_since": null, "blocked": false, "budget_tokens": null,
+                "claim_expires": null, "claimed_by": null, "completed": null,
+                "created": "<created>", "depends_on": [], "due": null, "estimate": "PT3H",
+                "id": "<id>", "modified": "<modified>", "priority": null, "project": null,
+                "recurrence": null, "remind": null, "scheduled": null, "short_id": 3,
+                "status": "zombie", "status_unrecognized": true, "tags": [], "title": "third",
+                "tokens": { "cache_creation_tokens": 0, "cache_read_tokens": 0,
+                            "input_tokens": 0, "output_tokens": 0, "total_tokens": 0 },
+                "tracked": "PT0S", "tracked_adjustment": "PT0S", "urgency": 0.0, "wait": null
+            }
+        ]);
+        let cut = |keys: &[&str]| -> Value {
+            whole
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| {
+                    Value::Object(
+                        keys.iter()
+                            .filter_map(|&k| row.get(k).map(|v| (k.to_string(), v.clone())))
+                            .collect(),
+                    )
+                })
+                .collect()
+        };
+        let all: Vec<&str> = TASK_FIELDS.iter().map(String::as_str).collect();
+        // `short_id` is a lean sort key, `estimate` is not: one read each.
+        for sort in ["short_id", "estimate"] {
+            let list = |params: Value| {
+                let mut params = params;
+                params["sort"] = json!([sort]);
+                repeatable_rows(&e.task_list(&params).unwrap())
+            };
+            assert_eq!(list(json!({ "fields": all })), whole, "sort {sort}");
+            for key in &all {
+                assert_eq!(
+                    list(json!({ "fields": [key] })),
+                    cut(&[key]),
+                    "`fields: [{key}]`, sort {sort}"
+                );
+            }
+            // The default row is the whole row without its two opt-in keys.
+            let default: Vec<&str> = all
+                .iter()
+                .copied()
+                .filter(|k| !["depends_on", "tokens"].contains(k))
+                .collect();
+            assert_eq!(list(json!({})), cut(&default), "default row, sort {sort}");
+            // A tag filter still reads the tags a projection leaves out.
+            assert_eq!(
+                list(json!({ "filter": "+a", "fields": ["short_id"] })),
+                json!([{ "short_id": 1 }]),
+                "tag filter under a projection without tags, sort {sort}"
+            );
+        }
+    }
+
+    /// D275: a projection that does not name `tags` never reads them, on the
+    /// lean read and on the full one. A tag stored as a blob cannot be read
+    /// as text, so any read of it fails the call.
+    #[test]
+    fn a_projection_without_tags_never_reads_them() {
+        let e = projection_store();
+        e.conn()
+            .execute("UPDATE tags SET name = x'ff' WHERE name = 'a'", [])
+            .unwrap();
+        for sort in ["short_id", "estimate"] {
+            let listed = e
+                .task_list(&json!({ "fields": ["short_id"], "sort": [sort] }))
+                .unwrap_or_else(|err| panic!("sort {sort}: {err:?}"));
+            assert_eq!(
+                listed["tasks"],
+                json!([{ "short_id": 1 }, { "short_id": 2 }, { "short_id": 3 }])
+            );
+            assert!(
+                e.task_list(&json!({ "fields": ["tags"], "sort": [sort] }))
+                    .is_err(),
+                "sort {sort}: asking for `tags` must still read them"
+            );
+        }
     }
 
     /// A recurring task with neither `due` nor `scheduled` used to anchor its
