@@ -17195,6 +17195,9 @@ The limit is a ceiling: an over-budget page is cut and `next_offset` names the f
 A row over the budget on its own cannot be cut without breaking it, so the page is refused with
 `response_too_large`, naming the projection that fits (`fields` for tasks, `max_body_bytes` for
 notes).
+So is any answer with nothing left to cut: a task or brief whose own fields are over (the lever is
+`tasqx_list_tasks` `fields`), or a page with no rows whose echoed query is. D148's escape stands: a
+caller who raises `max_body_bytes` past its default is sent the one whole note it asked for.
 A task read pages its annotations under the names it always had (`annotations_limit`,
 `annotations_offset`, answered by `annotations_total` and `annotations_next_offset`), because
 `limit` and `offset` there would be ambiguous beside the task itself; its own fit (D66) holds the

@@ -2690,7 +2690,15 @@ impl<'e> McpServer<'e> {
             .and_then(Value::as_u64)
             .unwrap_or(ANNOTATION_PAGE);
         if hi == 0 {
-            return close(&view);
+            return if fits(&view) {
+                close(&view)
+            } else {
+                too_large(
+                    finish(&view).len(),
+                    "the task's own fields",
+                    TASK_FIELDS_LEVER,
+                )
+            };
         }
         let mut best: Option<String> = None;
         while lo <= hi {
@@ -2721,7 +2729,22 @@ impl<'e> McpServer<'e> {
                 hi = mid - 1;
             }
         }
-        close(&best.unwrap_or(view))
+        // D148's escape stands: a caller who raised `max_body_bytes` past the
+        // default asked for one whole note on purpose. Under the default cap a
+        // floor still over the budget is the task's own fields (D292).
+        let raised = args
+            .get("max_body_bytes")
+            .and_then(Value::as_u64)
+            .is_some_and(|n| n > ANNOTATION_BODY_CAP);
+        match best {
+            Some(best) => close(&best),
+            None if raised || fits(&view) => close(&view),
+            None => too_large(
+                finish(&view).len(),
+                "the task's own fields",
+                TASK_FIELDS_LEVER,
+            ),
+        }
     }
 
     /// Fit a `task.brief` response to [`RESPONSE_BUDGET_BYTES`] (D136, D220).
@@ -2847,7 +2870,18 @@ impl<'e> McpServer<'e> {
             .unwrap_or(ANNOTATION_PAGE);
         match largest_fitting(&base, "annotations_limit", page) {
             Ok(best) => close(&best),
-            Err(floor) => close(&floor.unwrap_or(view)),
+            Err(floor) => {
+                let floor = floor.unwrap_or(view);
+                if fits(&floor) {
+                    close(&floor)
+                } else {
+                    too_large(
+                        finish(&floor).len(),
+                        "the brief with no memory and no annotations",
+                        TASK_FIELDS_LEVER,
+                    )
+                }
+            }
         }
     }
 
@@ -2898,8 +2932,16 @@ impl<'e> McpServer<'e> {
             return tool_ok(&first);
         }
 
-        let Some(rows) = first.get(rows_key).and_then(Value::as_array).cloned() else {
-            return tool_ok(&first);
+        let rows = match first.get(rows_key).and_then(Value::as_array) {
+            Some(rows) if !rows.is_empty() => rows.clone(),
+            // No row to cut: the answer's own fields are what is over.
+            _ => {
+                return too_large(
+                    size(&first),
+                    "the answer's own fields, such as the echoed query,",
+                    "send a shorter `query` or `filter`",
+                )
+            }
         };
         // Every other key is carried through unchanged (#233): `total`,
         // `store_empty` and a search's `matched` describe the STORE or the
@@ -3267,6 +3309,22 @@ fn row_too_large(rows_key: &str, offset: u64, bytes: usize) -> Value {
             row_lever(rows_key)
         ),
         Some(json!({ "offset": offset, "bytes": bytes, "budget": RESPONSE_BUDGET_BYTES })),
+    )
+}
+
+/// The lever for a task whose own fields are over the budget.
+const TASK_FIELDS_LEVER: &str = "read the columns you need with `tasqx_list_tasks`, naming them \
+     in `fields` and the task in `filter`";
+
+/// D292: an answer with nothing left to cut under [`RESPONSE_BUDGET_BYTES`],
+/// refused naming `what` is over and the `lever` that makes it fit.
+fn too_large(bytes: usize, what: &str, lever: &str) -> Value {
+    tool_error_with_data(
+        "response_too_large",
+        format!(
+            "{what} is {bytes} bytes, over the {RESPONSE_BUDGET_BYTES}-byte response budget: {lever}."
+        ),
+        Some(json!({ "bytes": bytes, "budget": RESPONSE_BUDGET_BYTES })),
     )
 }
 

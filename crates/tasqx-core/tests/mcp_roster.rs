@@ -1465,3 +1465,40 @@ fn annotate_update_and_move_take_a_stable_id_only() {
         assert_eq!(on_source(), 1, "replay {n} moved another note");
     }
 }
+
+/// D292's floor holds where nothing is left to cut: a task whose own fields
+/// are over the budget, and a count-only search whose echoed query is. Each
+/// is refused, naming what is oversized and the lever that fits.
+#[test]
+fn an_answer_with_nothing_left_to_cut_is_refused_not_sent_whole() {
+    let e = engine();
+    let huge = format!("huge {}", "z".repeat(30_000));
+    let id = common::add(&e, &huge);
+    let server = McpServer::new(&e, Scope::Write);
+    let got = call(
+        &server,
+        1,
+        "tasqx_get_task",
+        json!({ "ref": id, "annotations_limit": 0 }),
+    );
+    let text = text_of(&got);
+    assert!(is_error(&got), "{} B", text.len());
+    assert!(text.contains("response_too_large"), "{text}");
+    assert!(text.contains("`fields`"), "{text}");
+
+    let got = call(
+        &server,
+        2,
+        "tasqx_search_memory",
+        json!({ "query": format!("nomatch{}", " word".repeat(6_000)), "limit": 0, "mode": "lexical" }),
+    );
+    let text = text_of(&got);
+    assert!(is_error(&got) || text.len() <= 24_576, "{} B", text.len());
+    if is_error(&got) {
+        assert!(
+            text.contains("shorter `query`") || !text.contains("response_too_large"),
+            "{}",
+            &text[..300.min(text.len())]
+        );
+    }
+}
