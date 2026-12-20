@@ -661,30 +661,38 @@ pub(crate) fn fit_spans(
     unicode: bool,
 ) -> Vec<ratatui::text::Span<'static>> {
     use ratatui::text::Span;
-    let total: usize = spans.iter().map(|s| crate::render::width(&s.content)).sum();
-    if total <= width {
+    use unicode_truncate::UnicodeTruncateStr;
+    // Measured and cut over the WHOLE line, never span by span: a cluster
+    // may straddle two spans (a ZWJ family split at a joiner, a heart whose
+    // VS16 opens the next span), and only the joined text has its real width
+    // and its real grapheme boundaries. Everything is in cells (#36).
+    let line: String = spans.iter().map(|s| s.content.as_ref()).collect();
+    if crate::render::width(&line) <= width {
         return spans;
     }
-    use unicode_truncate::UnicodeTruncateStr;
-    // The mark is reserved across the whole line, not inside the span the
-    // edge falls in, and is itself clipped to the cells there are: an ASCII
-    // `...` in a four-cell row left one cell, and a one-cell window none.
-    // Everything is measured in cells (#36), never characters.
+    // The mark is reserved across the whole line and clipped to the cells
+    // there are: an ASCII `...` in a four-cell row leaves one, in a one-cell
+    // window none.
     let dots = if unicode { "…" } else { "..." };
     let (mark, mark_w) = dots.unicode_truncate(width);
-    let room = width - mark_w;
+    let (kept, _) = line.unicode_truncate(width - mark_w);
+    // The span the first dropped grapheme starts in carries the mark, in its
+    // style; padding before the edge is trimmed so the mark follows the text.
+    let edge = kept.len();
+    let cut = kept.trim_end().len();
     let mut out = Vec::new();
-    let mut used = 0;
+    let mut start = 0;
     for s in spans {
-        let w = crate::render::width(&s.content);
-        if used + w <= room {
-            used += w;
-            out.push(s);
-            continue;
+        let end = start + s.content.len();
+        let text = &s.content[..cut.clamp(start, end) - start];
+        if (start..end).contains(&edge) {
+            out.push(Span::styled(format!("{text}{mark}"), s.style));
+            break;
         }
-        let (keep, _) = s.content.trim_end().unicode_truncate(room - used);
-        out.push(Span::styled(format!("{keep}{mark}"), s.style));
-        break;
+        if !text.is_empty() {
+            out.push(Span::styled(text.to_string(), s.style));
+        }
+        start = end;
     }
     out
 }
@@ -1580,6 +1588,37 @@ mod tests {
         // whole, never split at a joiner.
         let out = fitted_spans(&["ab", &format!("{family}{family}")], 2 + fam_w, true);
         assert_eq!(out, "ab…");
+    }
+
+    /// Round 2 of the review: a cluster can straddle two spans. Cut span by
+    /// span, a ZWJ family split at its joiner was measured as two pieces and
+    /// kept half, and a heart whose VS16 (which makes it two cells) opens
+    /// the next span was counted one cell short, so the line overflowed.
+    /// The cut now runs over the whole line's graphemes.
+    #[test]
+    fn a_cluster_split_across_two_spans_is_kept_or_dropped_whole() {
+        let man = "\u{1F468}\u{200D}";
+        let rest = "\u{1F469}\u{200D}\u{1F467}";
+        let family = format!("{man}{rest}");
+        let fam_w = crate::render::width(&family);
+        let spans = [&*format!("ab{man}"), &*format!("{rest}cd")];
+        assert_eq!(
+            fitted_spans(&spans, 2 + fam_w + 2, true),
+            format!("ab{family}cd")
+        );
+        assert_eq!(
+            fitted_spans(&spans, 2 + fam_w + 1, true),
+            format!("ab{family}…")
+        );
+        assert_eq!(fitted_spans(&spans, 2 + fam_w, true), "ab…");
+
+        let heart = "\u{2764}\u{FE0F}";
+        assert_eq!(crate::render::width(heart), 2);
+        let spans = ["ab\u{2764}", "\u{FE0F}cd"];
+        // Five cells counted span by span, six on screen: it must be cut.
+        assert_eq!(fitted_spans(&spans, 5, true), format!("ab{heart}…"));
+        assert_eq!(fitted_spans(&spans, 4, true), "ab…");
+        assert_eq!(fitted_spans(&spans, 6, true), format!("ab{heart}cd"));
     }
 
     /// The warning at one and two columns: the size line is cut to the width
