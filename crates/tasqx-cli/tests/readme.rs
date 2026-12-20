@@ -499,6 +499,12 @@ fn readme_shows_no_picture_but_the_logo() {
             "the README embeds {src:?}; since D290 the only picture it shows is \
              the logo from docs/brand/"
         );
+        // The relative-link guard reads `](` only, so an `<img>` or a
+        // `<source srcset>` naming a deleted brand file is checked here.
+        assert!(
+            root().join(src).is_file(),
+            "the README embeds {src:?}, and that file does not exist"
+        );
         assert!(
             at < first_heading,
             "the README embeds {src:?} below its first section heading; the logo \
