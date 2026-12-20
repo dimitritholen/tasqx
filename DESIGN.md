@@ -16369,6 +16369,50 @@ Task #19's annotations hold the measured split.
 `config_detail_time_format_in`), `crates/tasqx-cli/src/lib.rs` (`run`, `parse_argv`,
 `build_ctx_in`), `crates/tasqx-cli/src/argv.rs` (`prepass_with`, `prepass_built`).
 
+### D275 — A list's rows are moved into the answer, never copied, and a `fields` row is built from its fields alone (task #16)
+
+**Decision.**
+No large `Value` is written into a `json!` literal.
+`json!` takes an expression by reference and serialises it, so `"tasks": out` deep-copied every row
+an answer held.
+`task.list` and `event.list` now build the small keys with `json!` and move the row array in after.
+`event.list` does the same per event with its parsed payload.
+The CLI's `merge_pages` consumes its pages and moves their rows, where it cloned each page's array
+and then serialised the result again.
+A `task.list` naming `fields` builds only those keys.
+`task_to_json` and the list row are folds over one key list, `TASK_JSON_KEYS` and `LIST_ROW_KEYS`,
+read through `task_json_field` and `list_row_field`.
+A projected row and the whole row are therefore one code path and cannot disagree.
+`TASK_FIELDS` is still read off a real row.
+A projection that does not name `tags` leaves the page's tag read unrun, on the lean read and on
+the full one.
+A filter that names a tag still reads the tags it is evaluated on.
+The output is byte-identical: `serde_json` is built without `preserve_order`, so an object's keys
+come out in sorted order however it was assembled.
+**Why:** `tasqx agenda` reads every open task and `tasqx chart burndown` every task in scope, in
+pages of up to `MAX_TASK_LIST_LIMIT` rows that they walk by `next_offset`, so a store under that
+ceiling is one page.
+On a store of thousands of tasks, the copies cost more than the `task.list` that produced the rows.
+The burndown also built the whole row for each task to keep three keys of it.
+The same reads serve the dashboard's five-second refresh and `pick`.
+What is left of both commands is mostly the process floor and the allocations a `serde_json` row is
+made of: one `String` per key and per text value.
+A different global allocator removes much of the second cost, but it touches every command, the
+binary and the licence set on three platforms.
+It is left to its own task and measurement rather than ruled here.
+To re-derive, time `tasqx --no-daemon agenda` and `tasqx --no-daemon chart burndown` against a
+scratch store of a few thousand imported tasks, interleaving this build with the one before it.
+Task #16's annotations hold the measured figures.
+`a_projected_row_is_the_full_row_cut_to_its_fields` checks every `TASK_FIELDS` key alone, all of
+them together, and the default row against rows captured from the build before this entry, on both
+reads, over tasks carrying tags, a dependency, a claim, a token measurement and an unrecognised
+status.
+`a_projection_without_tags_never_reads_them` stores a tag that cannot be read as text, and a
+projection without `tags` still answers on both reads.
+**Where:** `crates/tasqx-core/src/engine.rs` (`task_to_json`, `TASK_JSON_KEYS`, `task_json_field`,
+`RowFacts`, `list_row_field`, `list_row_json`, `event_list`), `crates/tasqx-core/src/engine/task.rs`
+(`task_list`, `lean_page`, `full_window`), `crates/tasqx-cli/src/tui/pick_screen.rs` (`merge_pages`).
+
 ### D276 — The attribution tick rebuilds its pending set only when a `done` or an `import` landed or a retry is due; the daemon keeps one engine behind one mutex (task #17)
 
 **Decision.**
