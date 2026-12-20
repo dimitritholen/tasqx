@@ -39,6 +39,8 @@ pub(crate) fn read_from(src: &Path) -> Vec<(String, String)> {
 /// no `#[cfg(test)]`, so a consumer that cuts each file at that attribute reads
 /// it whole. The guards over production code filter their roster through this.
 pub(crate) fn production_of(sources: Vec<(String, String)>) -> Vec<(String, String)> {
+    // Each parent is lexed once, however many files sit beside it.
+    let mut parents: std::collections::BTreeMap<String, Vec<String>> = Default::default();
     let test_only: Vec<String> = sources
         .iter()
         .filter(|(name, _)| {
@@ -49,10 +51,14 @@ pub(crate) fn production_of(sources: Vec<(String, String)>) -> Vec<(String, Stri
                 return false;
             };
             let parent = format!("{dir}.rs");
-            sources
+            let Some((_, text)) = sources.iter().find(|(other, _)| *other == parent) else {
+                return false;
+            };
+            parents
+                .entry(parent)
+                .or_insert_with(|| test_modules(text))
                 .iter()
-                .find(|(other, _)| *other == parent)
-                .is_some_and(|(_, text)| declares_test_module(text, stem))
+                .any(|m| m == stem)
         })
         .map(|(name, _)| name.clone())
         .collect();
@@ -62,41 +68,36 @@ pub(crate) fn production_of(sources: Vec<(String, String)>) -> Vec<(String, Stri
         .collect()
 }
 
-/// Whether `parent` certainly compiles `stem.rs` beside it under `cfg(test)`
-/// only. That holds when its one `mod stem;` sits at the top level (column 0,
-/// so not inside an inline module) under an attribute run holding
-/// `#[cfg(test)]` and no `#[path]`, and no `#[path]` anywhere in `parent`
-/// names `stem.rs`. Anything less is ambiguous, and an ambiguous file stays in
-/// the production roster: a guard then scans more, never less.
-fn declares_test_module(parent: &str, stem: &str) -> bool {
-    let file = format!("{stem}.rs");
-    if parent
-        .lines()
-        .any(|l| l.trim_start().starts_with("#[path") && l.contains(&file))
-    {
-        return false;
-    }
-    let decl = format!("mod {stem};");
-    let lines: Vec<&str> = parent.lines().collect();
-    let decls: Vec<usize> = (0..lines.len())
-        .filter(|&i| {
-            let l = lines[i].trim();
-            l == decl || (l.starts_with("pub") && l.ends_with(&format!(" {decl}")))
-        })
+/// The stems `parent` certainly compiles beside it under `cfg(test)` only.
+/// A stem is one when its one top-level `mod stem;` (so not inside an inline
+/// module) is private and carries `#[cfg(test)]` and no `#[path]`, and no
+/// `#[path]` anywhere in `parent` names `stem.rs`. `parent` is read through
+/// the shared lexer in `tests/support/rust_source.rs`, so a declaration or an
+/// attribute in a comment or a string is not one. Anything less is ambiguous,
+/// and an ambiguous file stays in the production roster: a guard then scans
+/// more, never less.
+fn test_modules(parent: &str) -> Vec<String> {
+    use crate::rust_source::{attributes, items};
+    let paths: Vec<String> = attributes(parent)
+        .into_iter()
+        .filter(|a| a.starts_with("path"))
         .collect();
-    let [at] = decls[..] else {
-        return false;
-    };
-    if lines[at] != decl {
-        return false;
-    }
-    let attrs: Vec<&str> = lines[..at]
+    let decls: Vec<_> = items(parent)
+        .into_iter()
+        .filter(|i| i.kind == "mod" && !i.block)
+        .collect();
+    decls
         .iter()
-        .rev()
-        .take_while(|l| l.starts_with("#["))
-        .copied()
-        .collect();
-    attrs.contains(&"#[cfg(test)]") && !attrs.iter().any(|l| l.starts_with("#[path"))
+        .filter(|d| {
+            let file = format!("{}.rs", d.name);
+            decls.iter().filter(|o| o.name == d.name).count() == 1
+                && d.vis.is_empty()
+                && d.attrs.iter().any(|a| a == "cfg(test)")
+                && !d.attrs.iter().any(|a| a.starts_with("path"))
+                && !paths.iter().any(|a| a.contains(&file))
+        })
+        .map(|d| d.name.clone())
+        .collect()
 }
 
 /// Writes `files` (paths relative to `src`) under a fresh temp root named after
@@ -112,4 +113,34 @@ pub(crate) fn fixture(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
         fs::write(path, text).unwrap();
     }
     root
+}
+
+/// The production roster of the shared mutation fixture
+/// (`tests/fixtures/source-guards.rs`, task #95), standing in for `engine.rs`:
+/// beside it the `tests.rs` its `#[path]` compiles, holding one more real
+/// offender, and the `seed.rs` it declares `#[cfg(test)]`, which only decoys.
+#[cfg(test)]
+pub(crate) fn guard_fixture_roster() -> Vec<(String, String)> {
+    production_of(vec![
+        (
+            String::from("engine.rs"),
+            String::from(crate::rust_source::GUARD_FIXTURE),
+        ),
+        (
+            String::from("engine/seed.rs"),
+            String::from(
+                "impl Engine {\n    pub fn seeded(&self, p: &Value) {\n        \
+                 self.resolve_ref(p);\n        let tx = self.begin_mutation();\n        \
+                 insert_event(tx, Entity::Task, id, \"seed.op\", p);\n        \
+                 let _ = p.get(\"seed_key\").and_then(Value::as_str);\n    }\n}\n",
+            ),
+        ),
+        (
+            String::from("engine/tests.rs"),
+            String::from(
+                "impl Engine {\n    pub fn via_path(&self) {\n        \
+                 let tx = self.begin_mutation();\n    }\n}\n",
+            ),
+        ),
+    ])
 }

@@ -6063,35 +6063,13 @@ mod tests {
     /// is not compiled in.
     #[test]
     fn every_detail_read_opens_its_snapshot_before_the_first_read() {
-        let source = include_str!("task.rs");
-        // Assembled rather than written out: `dispatch`'s accepted-key guard
-        // splits this same source at every `fn NAME(`, so a marker spelled in
-        // full would register here as a second definition of the handler.
+        // Each body through the shared lexer, test-only items skipped and
+        // comments blanked: this function's prose names the constructor it
+        // does not use, and a scanner that cannot tell code from a comment
+        // would read that as the defect it warns about.
         let body_of = |name: &str| -> String {
-            let marker = format!("fn {name}(");
-            let start = source
-                .find(&marker)
-                .unwrap_or_else(|| panic!("{name} exists"));
-            let rest = &source[start..];
-            // BOTH visibilities: the next item after one of these is often
-            // `pub fn`, so a terminator of `\n    fn ` alone runs the slice on
-            // into every later handler — and one of those opens a write
-            // transaction, which this guard would then report as a defect in a
-            // function that never had one.
-            let end = ["\n    pub fn ", "\n    fn "]
-                .iter()
-                .filter_map(|t| rest[marker.len()..].find(t))
-                .min()
-                .map(|offset| marker.len() + offset)
-                .unwrap_or(rest.len());
-            // Comments out: this function's prose names the constructor it does
-            // not use, and a scanner that cannot tell code from a comment would
-            // read that as the defect it warns about.
-            rest[..end]
-                .lines()
-                .filter(|line| !line.trim_start().starts_with("//"))
-                .collect::<Vec<_>>()
-                .join("\n")
+            crate::rust_source::fn_body(include_str!("task.rs"), name)
+                .unwrap_or_else(|| panic!("{name} exists"))
         };
 
         // D136 split the detail read in two: `task_get` opens the snapshot and

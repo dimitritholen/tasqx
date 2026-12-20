@@ -14,8 +14,9 @@
 #[path = "support/rust_source.rs"]
 mod rust_source;
 
+use rust_source::rust_files;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The cap. A fn past it is a god function: split it into named steps, the way
 /// #44 split `import_task`, `import_docs` and `run_theme`.
@@ -95,10 +96,7 @@ fn no_production_fn_in_core_is_over_the_cap_outside_the_exception_list() {
             .to_string_lossy()
             .replace('\\', "/");
         let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {rel}: {e}"));
-        for f in fn_spans(&text) {
-            if f.lines <= MAX_FN_LINES {
-                continue;
-            }
+        for f in over_cap(&text, MAX_FN_LINES) {
             match EXCEPTIONS
                 .iter()
                 .position(|(p, n, _)| *p == rel && *n == f.name)
@@ -127,24 +125,6 @@ fn no_production_fn_in_core_is_over_the_cap_outside_the_exception_list() {
     );
 }
 
-/// Every `.rs` file under `dir`, in sorted path order.
-fn rust_files(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(d) = stack.pop() {
-        for entry in fs::read_dir(&d).unwrap_or_else(|e| panic!("reading {}: {e}", d.display())) {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.extension().is_some_and(|x| x == "rs") {
-                out.push(path);
-            }
-        }
-    }
-    out.sort();
-    out
-}
-
 /// The fns in `text` that production builds compile, with their lengths.
 fn fn_spans(text: &str) -> Vec<FnSpan> {
     rust_source::fn_items(text)
@@ -155,6 +135,14 @@ fn fn_spans(text: &str) -> Vec<FnSpan> {
             line: f.line,
             lines: f.lines,
         })
+        .collect()
+}
+
+/// The fns in `text` longer than `cap` lines.
+fn over_cap(text: &str, cap: usize) -> Vec<FnSpan> {
+    fn_spans(text)
+        .into_iter()
+        .filter(|f| f.lines > cap)
         .collect()
 }
 
@@ -226,4 +214,24 @@ fn outer() {
 ";
     let names: Vec<String> = fn_spans(text).into_iter().map(|f| f.name).collect();
     assert_eq!(names, ["on_windows", "outer", "inner"]);
+}
+
+/// Task #95: the shared mutation fixture turns the gate red on its one long
+/// fn, a `pub async fn`, and the decoys add no fn and move no count: not the
+/// signature in a comment or a raw string, not the nested test-only items.
+#[test]
+fn the_gate_flags_only_the_real_long_fn_in_the_shared_fixture() {
+    let text = rust_source::GUARD_FIXTURE;
+    let names: Vec<String> = fn_spans(text).into_iter().map(|f| f.name).collect();
+    assert_eq!(names, ["doc", "offender", "writes_event", "exported"]);
+    let first = text
+        .lines()
+        .position(|l| l.contains("pub async fn offender"))
+        .unwrap()
+        + 1;
+    let over: Vec<(String, usize, usize)> = over_cap(text, 15)
+        .into_iter()
+        .map(|f| (f.name, f.line, f.lines))
+        .collect();
+    assert_eq!(over, [("offender".to_string(), first, 18)]);
 }

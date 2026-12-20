@@ -11,27 +11,7 @@ use std::path::Path;
 
 #[path = "support/rust_source.rs"]
 mod rust_source;
-use rust_source::{production_matches, production_text};
-
-/// Every `.rs` file under `dir`, in sorted path order.
-fn rust_files(dir: &Path) -> Vec<std::path::PathBuf> {
-    let mut out = Vec::new();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(d) = stack.pop() {
-        for entry in
-            std::fs::read_dir(&d).unwrap_or_else(|e| panic!("reading {}: {e}", d.display()))
-        {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.extension().is_some_and(|x| x == "rs") {
-                out.push(path);
-            }
-        }
-    }
-    out.sort();
-    out
-}
+use rust_source::{production_matches, production_text, rust_files};
 
 fn src() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
@@ -194,4 +174,24 @@ fn spawn_offenders(files: &[std::path::PathBuf]) -> Vec<String> {
         }
     }
     out
+}
+
+/// Task #95: the shared mutation fixture turns both guards red on its real
+/// offenders only, past the comment, raw-string and nested test-only decoys.
+#[test]
+fn both_guards_flag_only_the_real_offenders_in_the_shared_fixture() {
+    let text = rust_source::GUARD_FIXTURE;
+    let line_of = |needle: &str| {
+        text.lines()
+            .position(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("the fixture holds {needle}"))
+            + 1
+    };
+    let eprintlns: Vec<usize> = production_matches(text, "eprintln!")
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(eprintlns, [line_of("eprintln!(\"real\")")]);
+    let spawns: Vec<usize> = bare_spawns(text).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(spawns, [line_of("std::thread::spawn")]);
 }

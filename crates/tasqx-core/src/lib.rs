@@ -118,6 +118,10 @@ pub(crate) mod recur;
 pub(crate) mod remind;
 pub mod remote;
 pub mod response_docs;
+#[cfg(test)]
+#[allow(unreachable_pub)]
+#[path = "../tests/support/rust_source.rs"]
+mod rust_source;
 #[cfg_attr(not(feature = "test-support"), allow(unreachable_pub))]
 pub(crate) mod scheduler;
 pub mod storage;

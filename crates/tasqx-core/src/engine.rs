@@ -2089,13 +2089,6 @@ mod tests {
 
     #[test]
     fn every_mutation_locks_before_authoritative_reads() {
-        // The production roster: a test module's same-named fn found first
-        // would stand in for the handler.
-        let source = crate::engine_sources::production_of(crate::engine_sources::read())
-            .into_iter()
-            .map(|(_, text)| text)
-            .collect::<Vec<_>>()
-            .join("\n");
         let handlers = [
             "project_create",
             "project_use",
@@ -2125,22 +2118,49 @@ mod tests {
             "token_add",
             "token_attribute",
         ];
+        let early = reads_before_lock(crate::engine_sources::read(), &handlers);
+        assert!(
+            early.is_empty(),
+            "a mutation performs an authoritative read before begin_mutation:\n{}",
+            early.join("\n")
+        );
+    }
 
+    /// The authoritative reads each of `handlers` in `roster` performs before
+    /// it calls `begin_mutation`, as `handler: read`. Panics when a handler is
+    /// missing or takes no lock.
+    fn reads_before_lock(roster: Vec<(String, String)>, handlers: &[&str]) -> Vec<String> {
+        // The production roster, read through the shared lexer: a test
+        // module's same-named fn cannot stand in for the handler, and a
+        // comment or literal cannot end a body early.
+        let fns: Vec<crate::rust_source::FnItem> = crate::engine_sources::production_of(roster)
+            .iter()
+            .flat_map(|(_, text)| crate::rust_source::fn_items(text))
+            .collect();
+        const LOCK: &str = "self.begin_mutation()";
+        let mut out = Vec::new();
         for handler in handlers {
-            let marker = format!("pub fn {handler}(");
-            let start = source
-                .find(&marker)
+            let body = fns
+                .iter()
+                .find(|f| f.name == *handler && f.vis == "pub")
+                .and_then(|f| f.body.as_deref())
                 .unwrap_or_else(|| panic!("missing mutation {handler}"));
-            let rest = &source[start..];
-            let end = rest[marker.len()..]
-                .find("\n    pub fn ")
-                .map(|offset| marker.len() + offset)
-                .unwrap_or(rest.len());
-            let body = &rest[..end];
-            let lock = body
-                .find("self.begin_mutation()")
-                .unwrap_or_else(|| panic!("{handler} must acquire a MutationContext"));
-            let before_lock = &body[..lock];
+            // A handler that delegates (`task_add` calls `task_add_within`)
+            // locks in the fn it calls: what runs before the lock is its own
+            // code up to that call, then the callee's up to its lock.
+            let before_lock = match body.find(LOCK) {
+                Some(lock) => body[..lock].to_string(),
+                None => fns
+                    .iter()
+                    .filter(|f| f.name != *handler)
+                    .find_map(|f| {
+                        let call = body.find(&format!("self.{}(", f.name))?;
+                        let inner = f.body.as_deref()?;
+                        let lock = inner.find(LOCK)?;
+                        Some(format!("{}{}", &body[..call], &inner[..lock]))
+                    })
+                    .unwrap_or_else(|| panic!("{handler} must acquire a MutationContext")),
+            };
             for forbidden in [
                 "self.resolve_ref(",
                 "self.resolve_ref_on(",
@@ -2148,12 +2168,25 @@ mod tests {
                 "self.default_project(",
                 "self.conn.",
             ] {
-                assert!(
-                    !before_lock.contains(forbidden),
-                    "{handler} performs authoritative read {forbidden} before begin_mutation"
-                );
+                if before_lock.contains(forbidden) {
+                    out.push(format!("{handler}: {forbidden}"));
+                }
             }
         }
+        out
+    }
+
+    /// Task #95: on the shared mutation fixture the guard flags the real
+    /// `pub async fn offender`'s early read, and the decoys hide nothing.
+    #[test]
+    fn the_lock_guard_flags_only_the_real_early_read_in_the_shared_fixture() {
+        assert_eq!(
+            reads_before_lock(
+                crate::engine_sources::guard_fixture_roster(),
+                &["offender", "via_path"]
+            ),
+            ["offender: self.resolve_ref("]
+        );
     }
 
     #[test]

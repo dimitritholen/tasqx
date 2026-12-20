@@ -1758,26 +1758,10 @@ mod tests {
     /// at the first task.
     #[test]
     fn token_recompute_snapshots_its_read_phase() {
-        let source = include_str!("tokens.rs");
-        // Assembled, never written out literally: `dispatch`'s accepted-key
-        // guard splits this same source at every `fn NAME(`, so a marker
-        // spelled in full would register HERE as a second definition of the
-        // handler and overwrite the real one.
-        let marker = format!("pub fn {}(", "token_recompute");
-        let marker = marker.as_str();
-        let start = source.find(marker).expect("token_recompute exists");
-        let rest = &source[start..];
-        let end = rest[marker.len()..]
-            .find("\n    fn ")
-            .map(|offset| marker.len() + offset)
-            .unwrap_or(rest.len());
-        // Comments out: prose in the body may name the constructs this test
-        // scans for without being them.
-        let body: String = rest[..end]
-            .lines()
-            .filter(|line| !line.trim_start().starts_with("//"))
-            .collect::<Vec<_>>()
-            .join("\n");
+        // Through the shared lexer, comments blanked: prose in the body may
+        // name the constructs this test scans for without being them.
+        let body = crate::rust_source::fn_body(include_str!("tokens.rs"), "token_recompute")
+            .expect("token_recompute exists");
         let body = body.as_str();
 
         let guard = body
