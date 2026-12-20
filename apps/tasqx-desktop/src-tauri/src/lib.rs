@@ -53,35 +53,36 @@ trait Sink: Send + 'static {
     fn closed(&self, reason: String);
 }
 
-/// The webview, with every event tagged by the connect attempt it belongs
-/// to. A replaced connection's thread can still emit after the replacement is
-/// up (an emit happens outside the lock), so the frontend keeps only the
-/// events of the attempt it is waiting on.
+/// The webview, with every event tagged by the generation of the connection
+/// it belongs to, which is the `attempt` `daemon_reserve` handed out. A
+/// replaced connection's thread can still emit after the replacement is up
+/// (an emit happens outside the lock), so the frontend keeps only the events
+/// of the attempt it is waiting on.
 #[derive(Clone)]
 struct Webview {
     app: AppHandle,
-    attempt: String,
+    attempt: u64,
 }
 
 #[derive(Clone, Serialize)]
-struct LineEvent<'a> {
-    attempt: &'a str,
+struct LineEvent {
+    attempt: u64,
     line: String,
 }
 
 #[derive(Clone, Serialize)]
-struct ClosedEvent<'a> {
-    attempt: &'a str,
+struct ClosedEvent {
+    attempt: u64,
     reason: String,
 }
 
 impl Sink for Webview {
     fn line(&self, line: String) {
-        let attempt = &self.attempt;
+        let attempt = self.attempt;
         let _ = self.app.emit(EVENT_LINE, LineEvent { attempt, line });
     }
     fn closed(&self, reason: String) {
-        let attempt = &self.attempt;
+        let attempt = self.attempt;
         let _ = self.app.emit(EVENT_CLOSED, ClosedEvent { attempt, reason });
     }
 }
@@ -167,13 +168,20 @@ fn shutdown(stream: &Stream) {
     stream.shutdown();
 }
 
-/// Drop any live connection and silence its threads.
-fn close_connection(daemon: &Daemon) {
+/// Drop any live connection, silence its threads, and overtake every connect
+/// still opening. Answers the new generation, which only a connect reserved by
+/// this call may install.
+fn reserve(daemon: &Daemon) -> u64 {
     let mut live = daemon.live.lock().expect("daemon connection lock");
-    daemon.generation.fetch_add(1, Ordering::SeqCst);
     if let Some(conn) = live.take() {
         shutdown(&conn.stream);
     }
+    daemon.generation.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// A disconnect is a reservation nobody claims.
+fn close_connection(daemon: &Daemon) {
+    reserve(daemon);
 }
 
 /// End connection `generation` from one of its own threads. True only for the
@@ -238,29 +246,31 @@ fn write_lines(
 
 /// Connect to `socket`, replacing any live connection, and start its reader
 /// and writer threads. Blocks for as long as the open does.
-fn connect<S: Sink + Clone>(daemon: &Arc<Daemon>, sink: S, socket: &str) -> Result<(), String> {
-    connect_with(daemon, sink, || open_stream(socket))
+fn connect<S: Sink + Clone>(
+    daemon: &Arc<Daemon>,
+    sink: S,
+    generation: u64,
+    socket: &str,
+) -> Result<(), String> {
+    connect_with(daemon, sink, generation, || open_stream(socket))
 }
 
 /// `connect` with the open supplied, so the tests can hold it.
 ///
-/// The attempt takes its generation, and drops any live connection, before
-/// the open, which can block for seconds on a busy pipe. A disconnect or a
-/// later connect in that time moves the generation on, and then the opened
-/// stream is shut and never installed: the last request wins, not the last
-/// open to finish.
+/// `generation` comes from `reserve`, which ran in order with every other
+/// connect and disconnect. Anything reserved or disconnected since moves the
+/// generation on, before the open (which can block for seconds on a busy
+/// pipe) or after it, and then nothing is installed: the last request wins,
+/// not the last open to finish.
 fn connect_with<S: Sink + Clone>(
     daemon: &Arc<Daemon>,
     sink: S,
+    generation: u64,
     open: impl FnOnce() -> std::io::Result<Stream>,
 ) -> Result<(), String> {
-    let generation = {
-        let mut live = daemon.live.lock().expect("daemon connection lock");
-        if let Some(old) = live.take() {
-            shutdown(&old.stream);
-        }
-        daemon.generation.fetch_add(1, Ordering::SeqCst) + 1
-    };
+    if daemon.generation.load(Ordering::SeqCst) != generation {
+        return Err(CONNECT_SUPERSEDED.to_string());
+    }
     let stream = open().map_err(|e| e.to_string())?;
     let reader = stream.try_clone().map_err(|e| e.to_string())?;
     let writer = stream.try_clone().map_err(|e| e.to_string())?;
@@ -302,22 +312,32 @@ fn daemon_default_socket() -> String {
     socket_from_env(std::env::var("TASQX_SOCK").ok().as_deref())
 }
 
-/// Connect, and start the reader and writer threads. A second call replaces
-/// the previous connection. `attempt` is the frontend's name for this call,
-/// and tags every event the connection emits. `async`: Tauri runs a plain
-/// command on the main thread, and the open can wait seconds for a busy pipe.
+/// Drop any live connection and answer the attempt a `daemon_connect` may
+/// claim. A plain command, so it runs on the main thread in order with
+/// `daemon_disconnect` and every other reservation: the order of the
+/// requests, not of the opens, decides which connect wins.
+#[tauri::command]
+fn daemon_reserve(daemon: State<'_, Arc<Daemon>>) -> u64 {
+    reserve(&daemon)
+}
+
+/// Open the connection `attempt` reserved, and start its reader and writer
+/// threads; every event it emits carries `attempt`. Answers `connect
+/// superseded` once a later reservation or a disconnect has overtaken it.
+/// `async`: Tauri runs a plain command on the main thread, and the open can
+/// wait seconds for a busy pipe.
 #[tauri::command(async)]
 fn daemon_connect(
     app: AppHandle,
     daemon: State<'_, Arc<Daemon>>,
     socket: Option<String>,
-    attempt: String,
+    attempt: u64,
 ) -> Result<ConnectInfo, String> {
     let socket = match socket {
         Some(s) if !s.is_empty() => s,
         _ => daemon_default_socket(),
     };
-    connect(&daemon, Webview { app, attempt }, &socket)?;
+    connect(&daemon, Webview { app, attempt }, attempt, &socket)?;
     Ok(ConnectInfo { socket })
 }
 
@@ -518,6 +538,7 @@ pub fn run() {
             daemon_default_socket,
             daemon_connect,
             daemon_send,
+            daemon_reserve,
             daemon_disconnect,
             graph_views_read,
             graph_views_write,
@@ -696,7 +717,7 @@ mod tests {
         let scratch = ScratchDaemon::start("parked");
         let daemon = Arc::new(Daemon::default());
         let (sink, lines, closed) = caught();
-        connect(&daemon, sink, &scratch.socket).expect("connect");
+        connect(&daemon, sink, reserve(&daemon), &scratch.socket).expect("connect");
         wait_until_the_reader_is_parked(&daemon);
 
         for id in ["t38-a", "t38-b", "t38-c"] {
@@ -727,7 +748,7 @@ mod tests {
         let mut scratch = ScratchDaemon::start("gone");
         let daemon = Arc::new(Daemon::default());
         let (sink, _lines, closed) = caught();
-        connect(&daemon, sink, &scratch.socket).expect("connect");
+        connect(&daemon, sink, reserve(&daemon), &scratch.socket).expect("connect");
         wait_until_the_reader_is_parked(&daemon);
 
         scratch.child.kill().expect("kill the scratch daemon");
@@ -752,10 +773,10 @@ mod tests {
         let scratch = ScratchDaemon::start("again");
         let daemon = Arc::new(Daemon::default());
         let (first, _, first_closed) = caught();
-        connect(&daemon, first, &scratch.socket).expect("first connect");
+        connect(&daemon, first, reserve(&daemon), &scratch.socket).expect("first connect");
         wait_until_the_reader_is_parked(&daemon);
         let (second, lines, second_closed) = caught();
-        connect(&daemon, second, &scratch.socket).expect("second connect");
+        connect(&daemon, second, reserve(&daemon), &scratch.socket).expect("second connect");
 
         send(&daemon, capabilities("t38-again")).expect("send");
         let line = lines
@@ -777,9 +798,10 @@ mod tests {
         let daemon = Arc::new(Daemon::default());
         let (open, started, go) = held_open(scratch.socket.clone());
         let (sink, lines, closed) = caught();
+        let generation = reserve(&daemon);
         let connecting = std::thread::spawn({
             let daemon = Arc::clone(&daemon);
-            move || connect_with(&daemon, sink, open)
+            move || connect_with(&daemon, sink, generation, open)
         });
         started.recv_timeout(REPLY).expect("the open started");
 
@@ -804,14 +826,15 @@ mod tests {
         let daemon = Arc::new(Daemon::default());
         let (open, started, go) = held_open(scratch.socket.clone());
         let (slow, slow_lines, slow_closed) = caught();
+        let generation = reserve(&daemon);
         let connecting = std::thread::spawn({
             let daemon = Arc::clone(&daemon);
-            move || connect_with(&daemon, slow, open)
+            move || connect_with(&daemon, slow, generation, open)
         });
         started.recv_timeout(REPLY).expect("the slow open started");
 
         let (later, lines, later_closed) = caught();
-        connect(&daemon, later, &scratch.socket).expect("the later connect");
+        connect(&daemon, later, reserve(&daemon), &scratch.socket).expect("the later connect");
         go.send(()).unwrap();
         let slow_connected = connecting.join().expect("connect thread");
         assert!(slow_connected.is_err(), "the superseded connect reports so");
@@ -824,6 +847,44 @@ mod tests {
         assert!(slow_lines.recv_timeout(QUIET).is_err());
         assert!(slow_closed.try_recv().is_err());
         assert!(later_closed.try_recv().is_err());
+    }
+
+    /// Codex round 2: `daemon_connect` is async, so an older connect can be
+    /// scheduled after a later disconnect or reservation. It holds an old
+    /// generation then, and gives up before it ever opens.
+    #[test]
+    fn a_connect_scheduled_after_a_later_request_never_opens() {
+        let scratch = ScratchDaemon::start("queued");
+        let daemon = Arc::new(Daemon::default());
+        let never = || -> std::io::Result<Stream> { panic!("a superseded connect opened") };
+
+        let stopped = reserve(&daemon);
+        close_connection(&daemon);
+        let (sink, _, _) = caught();
+        let connected = connect_with(&daemon, sink, stopped, never);
+        assert_eq!(
+            connected,
+            Err(CONNECT_SUPERSEDED.into()),
+            "after a disconnect"
+        );
+
+        let older = reserve(&daemon);
+        let later = reserve(&daemon);
+        let (sink, _, _) = caught();
+        let connected = connect_with(&daemon, sink, older, never);
+        assert_eq!(
+            connected,
+            Err(CONNECT_SUPERSEDED.into()),
+            "after a later reservation"
+        );
+
+        let (sink, lines, _) = caught();
+        connect(&daemon, sink, later, &scratch.socket).expect("the later connect");
+        send(&daemon, capabilities("t38-queued")).expect("send");
+        let line = lines
+            .recv_timeout(REPLY)
+            .expect("the later connect answers");
+        assert!(line.contains(r#""id":"t38-queued""#), "{line}");
     }
 
     #[test]
