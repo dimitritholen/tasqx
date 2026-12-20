@@ -1,6 +1,6 @@
-[1;38;2;136;192;208mTASQX MANUAL[0m
+[1;38;2;128;227;206mTASQX MANUAL[0m
 
-[38;2;138;138;138mTOPICS[0m
+[38;2;167;186;197mTOPICS[0m
   getting-started  Getting started
   projects         Projects
   capturing        Capturing tasks
@@ -14,7 +14,7 @@
   json-api         JSON API
   completion       Shell completion
 
-[38;2;138;138;138mCOMMANDS[0m
+[38;2;167;186;197mCOMMANDS[0m
   init         Create a project — just a name, no folder.
   add          Capture a task — title plus inline sugar.
   modify       Change a task — set fields or --clear them.

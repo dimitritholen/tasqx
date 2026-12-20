@@ -143,7 +143,7 @@ fn theme_show_without_a_name_still_works() {
         .expect("run theme show");
 
     assert!(out.status.success(), "the bare form must keep working");
-    assert!(String::from_utf8_lossy(&out.stdout).contains("Theme: nord"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Theme: slate"));
 }
 
 /// A value of the wrong TYPE in `config.toml` was silently ignored.
@@ -174,7 +174,7 @@ fn config_get_warns_about_a_wrong_typed_value() {
     );
     assert_eq!(
         String::from_utf8_lossy(&out.stdout).trim(),
-        "nord",
+        "slate",
         "stdout stays the usable default, so `$(tasqx config get ...)` still works"
     );
     let err = String::from_utf8_lossy(&out.stderr);
@@ -2588,7 +2588,7 @@ fn an_unknown_theme_in_the_config_file_is_reported_as_the_theme_actually_used() 
     let get = run(&["config", "get", "theme.name"]);
     assert_eq!(
         String::from_utf8_lossy(&get.stdout).trim(),
-        "nord",
+        "slate",
         "`config get` must report the theme in effect, not the one the file asked for"
     );
     let err = String::from_utf8_lossy(&get.stderr);
@@ -2610,10 +2610,10 @@ fn an_unknown_theme_in_the_config_file_is_reported_as_the_theme_actually_used() 
     let get_json = run(&["--json", "config", "get", "theme.name"]);
     let v: serde_json::Value =
         serde_json::from_slice(&get_json.stdout).expect("config get --json is JSON");
-    assert_eq!(v["value"], "nord", "--json reported the ignored name: {v}");
+    assert_eq!(v["value"], "slate", "--json reported the ignored name: {v}");
 
     // `config list` reports a SOURCE too, and a source of "config.toml" beside
-    // an effective value of "nord" would be a second, subtler lie.
+    // an effective value of "slate" would be a second, subtler lie.
     let list = run(&["--json", "config", "list"]);
     let v: serde_json::Value =
         serde_json::from_slice(&list.stdout).expect("config list --json is JSON");
@@ -2625,7 +2625,7 @@ fn an_unknown_theme_in_the_config_file_is_reported_as_the_theme_actually_used() 
         .expect("theme.name row")
         .clone();
     assert_eq!(
-        row["value"], "nord",
+        row["value"], "slate",
         "`config list` reported the ignored name: {row}"
     );
     assert_eq!(
@@ -2633,11 +2633,11 @@ fn an_unknown_theme_in_the_config_file_is_reported_as_the_theme_actually_used() 
         "the ignored layer must not be credited: {row}"
     );
 
-    // And the surface that disagreed in the first place still renders nord, so
+    // And the surface that disagreed in the first place still renders slate, so
     // the two now agree by having been made to compute the same thing.
     let show = run(&["theme", "show"]);
     assert!(
-        String::from_utf8_lossy(&show.stdout).contains("Theme: nord"),
+        String::from_utf8_lossy(&show.stdout).contains("Theme: slate"),
         "theme show: {}",
         String::from_utf8_lossy(&show.stdout)
     );

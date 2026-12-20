@@ -62,7 +62,7 @@ Your tasks and memory are one SQLite file on your disk, with no account and no
 network on the hot path. On a 5,000-task store, the warm MCP `tasqx_next`
 answers in about 2.5 ms (measured for DESIGN.md D272). The MCP server is
 read-only unless you grant `--scope write`, and the HTML report makes zero
-external requests. Five built-in themes style the terminal and the report.
+external requests. Seven built-in themes style the terminal and the report.
 CI runs the suite on Linux, Windows and macOS for every pull request. Syncing
 between machines is optional, through a folder or your own R2 bucket.
 

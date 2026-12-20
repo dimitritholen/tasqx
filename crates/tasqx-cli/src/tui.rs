@@ -446,19 +446,25 @@ pub fn rt_style(s: crate::theme::Style, caps: &Caps) -> ratatui::style::Style {
     if !caps.ansi {
         return out;
     }
-    if let Some(rgb) = s.fg {
-        let color = match caps.depth {
-            ColorDepth::Truecolor => Some(Color::Rgb(rgb.r, rgb.g, rgb.b)),
-            ColorDepth::Ansi256 => Some(Color::Indexed(rgb.to_xterm256())),
-            ColorDepth::Ansi16 => Some(Color::Indexed(rgb.to_ansi16())),
-            // NO_COLOR: emphasis survives, color does not.
-            ColorDepth::None => None,
-        };
-        if let Some(c) = color {
+    let color = |rgb: crate::theme::Rgb| match caps.depth {
+        ColorDepth::Truecolor => Some(Color::Rgb(rgb.r, rgb.g, rgb.b)),
+        ColorDepth::Ansi256 => Some(Color::Indexed(rgb.to_xterm256())),
+        ColorDepth::Ansi16 => Some(Color::Indexed(rgb.to_ansi16())),
+        // NO_COLOR: emphasis survives, color does not.
+        ColorDepth::None => None,
+    };
+    // A pair the terminal's palette folds into one colour is drawn in the
+    // terminal's own colours, bold, as `Style::paint` prints it (D301).
+    let collapsed = s.collapses(caps.depth);
+    if !collapsed {
+        if let Some(c) = s.fg.and_then(color) {
             out = out.fg(c);
         }
+        if let Some(c) = s.bg.and_then(color) {
+            out = out.bg(c);
+        }
     }
-    if s.bold {
+    if s.bold || collapsed {
         out = out.add_modifier(Modifier::BOLD);
     }
     // Dim is a colour substitute, so `NO_COLOR` drops it with the colour, as
@@ -646,6 +652,17 @@ pub(crate) fn painted_line(s: &str) -> ratatui::text::Line<'static> {
                 }
                 38 if codes.get(i + 1) == Some(&5) => {
                     style = style.fg(Color::Indexed(codes.get(i + 2).copied().unwrap_or(0) as u8));
+                    i += 2;
+                }
+                n @ 40..=47 => style = style.bg(Color::Indexed((n - 40) as u8)),
+                n @ 100..=107 => style = style.bg(Color::Indexed((n - 100 + 8) as u8)),
+                48 if codes.get(i + 1) == Some(&2) && i + 4 < codes.len() => {
+                    let c = |k: usize| codes[k] as u8;
+                    style = style.bg(Color::Rgb(c(i + 2), c(i + 3), c(i + 4)));
+                    i += 4;
+                }
+                48 if codes.get(i + 1) == Some(&5) => {
+                    style = style.bg(Color::Indexed(codes.get(i + 2).copied().unwrap_or(0) as u8));
                     i += 2;
                 }
                 _ => {}

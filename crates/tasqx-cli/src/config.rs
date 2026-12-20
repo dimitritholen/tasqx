@@ -164,7 +164,7 @@ pub const SETTINGS: &[Setting] = &[
         flag: Some("--theme"),
         choices: Choices::Themes,
         summary:
-            "Terminal theme: a built-in (nord, gruvbox, dracula, solarized, mono) or a user file.",
+            "Terminal theme: a built-in (slate, slate-light, nord, gruvbox, dracula, solarized, mono) or a user file.",
     },
     Setting {
         key: "dashboard.enabled",
@@ -1031,7 +1031,7 @@ mod tests {
             resolve(s, None, Some("gruvbox")),
             ("gruvbox".into(), Source::File)
         );
-        assert_eq!(resolve(s, None, None), ("nord".into(), Source::Default));
+        assert_eq!(resolve(s, None, None), ("slate".into(), Source::Default));
     }
 
     /// A whitespace-only value at any layer means "unset", not "the empty
@@ -1044,7 +1044,10 @@ mod tests {
             resolve(s, Some("   "), Some("gruvbox")),
             ("gruvbox".into(), Source::File)
         );
-        assert_eq!(resolve(s, None, Some("")), ("nord".into(), Source::Default));
+        assert_eq!(
+            resolve(s, None, Some("")),
+            ("slate".into(), Source::Default)
+        );
     }
 
     /// An unknown key must be rejected rather than silently ignored. Today an
@@ -1570,7 +1573,7 @@ name = \"nord\"
     /// from the same constant moves with it and guards nothing.
     #[test]
     fn the_shipped_defaults_are_pinned_by_literal() {
-        assert_eq!(find("theme.name").unwrap().default, "nord");
+        assert_eq!(find("theme.name").unwrap().default, "slate");
         assert_eq!(
             find("tokens.enabled").unwrap().default,
             "false",
