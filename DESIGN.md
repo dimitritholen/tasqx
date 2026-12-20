@@ -1622,7 +1622,7 @@ decision lands in §12, walk the phase tables.
 | **Core / API** | Additive growth (new methods/fields only; major stays `"1"`); attachments / larger annotations, saved-filter storage, richer query grammar. |
 | **Extensibility** | Hooks + git-style custom subcommands (process invocation — no ABI, no credentials), then the plugin capability/permission model once a second consumer exists to design the trust boundary against. Moved here from v1; see §6 and §11a. |
 | **Ecosystem** | Importers (Taskwarrior/Todoist/GitHub), webhook bridge, templates, semantic task search (over D196's model), AI estimate suggestion, bi-directional GitHub sync. |
-| **Agent efficiency** | `report.outcomes` (**D137**), `task.brief` (**D136**), token budgets (**D139**) and acceptance checks (**D138**) have all shipped. `tasqx work` (**D245**) launches the user's own agent CLI bound to a task; Claude's session hooks are one constant `tasqx hook claude` and its tokens are measured at completion from the start's session id (**D247**, **D248**); Codex's hook is one constant `tasqx hook codex`, and codex's own session id is recorded on a start after it exits (**D256**). The MCP handshake's whole `instructions` string is bounded and puts the rulings first (**D252**). Additive throughout: new methods, new params, one nullable column and one child table; no existing response field moves, so the D56 freeze holds and the conformance suite gains rows rather than changing them — which is what D137's own landing demonstrated. `task.brief`'s own scoping was then tightened (**D168**): it excludes the task's own annotations from its memory hits, each hit names its `project`, and `memory.import` gains a batch-level `--project` so an executor's CLI-only writes can land scoped in the first place. `task.add` and `memory.add` name up to three near-duplicates in an always-present `similar` (**D237**), additive in the same way. |
+| **Agent efficiency** | `report.outcomes` (**D137**), `task.brief` (**D136**), token budgets (**D139**) and acceptance checks (**D138**) have all shipped. `tasqx work` (**D245**) launches the user's own agent CLI bound to a task; Claude's session hooks are one constant `tasqx hook claude` and its tokens are measured at completion from the start's session id (**D247**, **D248**); Codex's hook is one constant `tasqx hook codex`, and codex's own session id is recorded on a start after it exits (**D256**). The MCP handshake's whole `instructions` string is bounded and puts the rulings first (**D252**). A host that drops it reads the same string as the `session` prompt (**D306**). Additive throughout: new methods, new params, one nullable column and one child table; no existing response field moves, so the D56 freeze holds and the conformance suite gains rows rather than changing them — which is what D137's own landing demonstrated. `task.brief`'s own scoping was then tightened (**D168**): it excludes the task's own annotations from its memory hits, each hit names its `project`, and `memory.import` gains a batch-level `--project` so an executor's CLI-only writes can land scoped in the first place. `task.add` and `memory.add` name up to three near-duplicates in an always-present `similar` (**D237**), additive in the same way. |
 
 ---
 
@@ -8703,6 +8703,7 @@ The paste-anywhere block and the repo's own skill remain the fuller version — 
 each rule, and the placeholders an operator tunes — for hosts that ignore `instructions` or truncate
 it.
 *Amended by D157: the session's standing rulings follow the workflow text.*
+*Amended by D306: the same string is also the `session` prompt, and the skill states the loop.*
 
 ### D142 — Annotations are ordered by their UUIDv7 id, never by the `created` text (extends D59's ruling on events)
 
@@ -17288,3 +17289,49 @@ behaviour.
 `reply_deadline_for`, `reply_watchdog`), `crates/tasqx-cli/src/backend.rs` (`tasqx_db_elsewhere`),
 `crates/tasqx-cli/src/complete.rs`, `crates/tasqx-cli/Cargo.toml`, `crates/tasqx-core/src/lib.rs`
 (`test_support::set_reply_deadline`, `test_support::silent_daemon`).
+||||||| parent of 0cd9a977 (docs(design): D306 amends D141, since the handshake it kept to instructions now carries binding rulings)
+
+### D306 — The handshake string is also the MCP `session` prompt, and the workflow skill states the loop itself (task #21; amends D141, extends D252, D253)
+
+**Decision.**
+`tasqx mcp serve` advertises `prompts` beside `tools`.
+`prompts/list` names one prompt, `session`.
+`prompts/get` answers it with one user message whose text is the handshake string: D252's packing
+from the session's workdir and scope, packed again on each call, so a ruling stored since
+`initialize` is in it.
+The freshness line (D180) is the one `initialize` sent; the sweep does not run a second time.
+With nothing changed since `initialize`, the text is byte-identical to `initialize.instructions`
+and to `tasqx mcp instructions` for the same scope (D253).
+A test pipes both through a real `mcp serve` and compares the bytes.
+An unknown or missing prompt name is JSON-RPC `-32602`.
+`.claude/skills/tasqx-workflow/SKILL.md`, which `tasqx setup` installs for Codex and Gemini too
+(D224), states the loop itself.
+It tells the agent to load the rulings from the `session` prompt or `tasqx mcp instructions
+--scope write` when no "Standing rulings" section reached it.
+A guard requires every `tasqx_*` tool the write-scope handshake names to appear in the skill.
+
+**Why D141 is amended.**
+D141 left out prompts and resources because `instructions` was then "a nudge toward the workflow",
+and the skill was the fallback for hosts that ignore it.
+Since D157 and D252 the string carries the user's standing rulings, which bind.
+Several Codex and Gemini builds never show `instructions` to the model, and the skill said "the MCP
+server sends the loop itself on connect", so on those hosts the agent had neither the loop nor the
+rulings.
+
+**Why a prompt and not a tool.**
+A tool costs every prompt its `tools/list` bytes. After D291, the core profile is within a few
+hundred bytes of its 15,000 B budget.
+A prompt costs nothing until a host or a user asks for it.
+Claude Code shows it as `/mcp__tasqx__session`.
+For a host that surfaces neither, the skill names the CLI command, which prints the same bytes.
+
+**Rejected: a `tasqx_session` read tool.**
+It would duplicate `tasqx mcp instructions` in `tools/list` on every turn, for every host,
+including the ones that already show `instructions`.
+
+**Where:** `crates/tasqx-core/src/mcp.rs` (`McpServer::session_prompt`, `packed_instructions`),
+`.claude/skills/tasqx-workflow/SKILL.md`.
+Tests: `crates/tasqx-core/tests/mcp.rs` (`the_session_prompt_*`),
+`crates/tasqx-cli/tests/mcp_instructions.rs`
+(`the_served_session_prompt_is_byte_identical_to_mcp_instructions`),
+`crates/tasqx-cli/tests/skill_workflow.rs` (`skill_states_the_handshake_loop_itself`).
