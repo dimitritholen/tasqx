@@ -90,6 +90,17 @@ function bounded(what: string, work: Promise<void>, ms: number): Promise<void> {
 }
 
 /**
+ * Stops the preview listening, then ends the connections still open: an
+ * event stream never ends on its own, and `close` alone waits for it.
+ */
+function closePreview(server: PreviewServer): Promise<void> {
+  const http = server.httpServer;
+  const closed = new Promise<void>((done) => http.close(() => done()));
+  if ('closeAllConnections' in http) http.closeAllConnections();
+  return closed;
+}
+
+/**
  * Closes the preview and disposes the daemon independently, each bounded: a
  * preview that stalls on a connection nothing ends still lets the daemon stop
  * and its store go, and the other way round.
@@ -98,7 +109,7 @@ async function teardown(daemon: ScratchDaemon, server: PreviewServer | null): Pr
   const results = await Promise.allSettled([
     server === null
       ? Promise.resolve()
-      : bounded('closing the vite preview', new Promise<void>((done) => server.httpServer.close(() => done())), 5_000),
+      : bounded('closing the vite preview', closePreview(server), 5_000),
     bounded('disposing the scratch daemon', daemon.dispose(), 15_000),
   ]);
   const failures = results.flatMap((r) => (r.status === 'rejected' ? [r.reason as unknown] : []));
