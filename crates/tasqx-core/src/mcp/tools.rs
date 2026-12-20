@@ -962,7 +962,7 @@ pub(super) const fn start_timer() -> ToolSpec {
                     },
                     "claim": {
                         "type": "boolean",
-                        "description": "Claim the task first, in the same transaction (D236, D291). Default false."
+                        "description": "Claim it in the start's own transaction (D236). Default false."
                     },
                     "lease": {
                         "type": "string",

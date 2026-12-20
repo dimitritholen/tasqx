@@ -13,7 +13,7 @@
         "inputSchema": {
           "properties": {
             "actor": {
-              "description": "Who is acting (D236); defaults to this connection.",
+              "description": "Actor ID (D236). Defaults to this connection.",
               "type": "string"
             },
             "filter": {
@@ -125,16 +125,16 @@
           "readOnlyHint": true,
           "title": "tasqx_get_task"
         },
-        "description": "One task in full: fields, checks, dependencies, newest annotations. `brief: true` adds what its prerequisites concluded, what it blocks, and memory searched from the task itself (D136): read it before you start.",
+        "description": "One task in full: fields, checks, dependencies, newest annotations. `brief: true` adds its prerequisites' conclusions, what it blocks, and memory from the task itself (D136); read it before starting.",
         "inputSchema": {
           "properties": {
             "annotations_limit": {
-              "description": "Newest annotations to return, default 20, cut to the byte budget `include_json` also spends.",
+              "description": "Newest annotations, default 20, cut to the budget `include_json` also spends.",
               "minimum": 0,
               "type": "integer"
             },
             "annotations_offset": {
-              "description": "Annotations to skip from the newest; pass `annotations_next_offset`.",
+              "description": "Skip from the newest; pass `annotations_next_offset`.",
               "minimum": 0,
               "type": "integer"
             },
@@ -155,7 +155,7 @@
               "type": "boolean"
             },
             "max_body_bytes": {
-              "description": "Cap each annotation body in the response, default 16384; the store is never cut (D148).",
+              "description": "Cap each body, default 16384; the store is never cut (D148).",
               "minimum": 0,
               "type": "integer"
             },
@@ -363,7 +363,7 @@
               "type": "string"
             },
             "id": {
-              "description": "The doc UUID, or the note's uuid or short id. (get_memory, get_note)",
+              "description": "A doc UUID, or a note's id or short id. (get_memory, get_note)",
               "type": "string"
             },
             "include_archived": {
@@ -446,7 +446,7 @@
         "inputSchema": {
           "properties": {
             "actor": {
-              "description": "Who is acting (D236); defaults to this connection.",
+              "description": "Actor ID (D236). Defaults to this connection.",
               "type": "string"
             },
             "filter": {
@@ -558,16 +558,16 @@
           "readOnlyHint": true,
           "title": "tasqx_get_task"
         },
-        "description": "One task in full: fields, checks, dependencies, newest annotations. `brief: true` adds what its prerequisites concluded, what it blocks, and memory searched from the task itself (D136): read it before you start.",
+        "description": "One task in full: fields, checks, dependencies, newest annotations. `brief: true` adds its prerequisites' conclusions, what it blocks, and memory from the task itself (D136); read it before starting.",
         "inputSchema": {
           "properties": {
             "annotations_limit": {
-              "description": "Newest annotations to return, default 20, cut to the byte budget `include_json` also spends.",
+              "description": "Newest annotations, default 20, cut to the budget `include_json` also spends.",
               "minimum": 0,
               "type": "integer"
             },
             "annotations_offset": {
-              "description": "Annotations to skip from the newest; pass `annotations_next_offset`.",
+              "description": "Skip from the newest; pass `annotations_next_offset`.",
               "minimum": 0,
               "type": "integer"
             },
@@ -588,7 +588,7 @@
               "type": "boolean"
             },
             "max_body_bytes": {
-              "description": "Cap each annotation body in the response, default 16384; the store is never cut (D148).",
+              "description": "Cap each body, default 16384; the store is never cut (D148).",
               "minimum": 0,
               "type": "integer"
             },
@@ -796,7 +796,7 @@
               "type": "string"
             },
             "id": {
-              "description": "The doc UUID, or the note's uuid or short id. (get_memory, get_note)",
+              "description": "A doc UUID, or a note's id or short id. (get_memory, get_note)",
               "type": "string"
             },
             "include_archived": {
@@ -972,11 +972,11 @@
         "inputSchema": {
           "properties": {
             "actor": {
-              "description": "Who starts (D140), default this connection; another's clock or claim is a `conflict` unless `keep`.",
+              "description": "Actor ID (D236). Defaults to this connection.",
               "type": "string"
             },
             "claim": {
-              "description": "Claim the task first, in the same transaction (D236, D291). Default false.",
+              "description": "Claim it in the start's own transaction (D236). Default false.",
               "type": "boolean"
             },
             "expected_rev": {
@@ -987,7 +987,7 @@
               "type": "boolean"
             },
             "keep": {
-              "description": "Keep other active tasks running.",
+              "description": "Keep your other clocks running.",
               "type": "boolean"
             },
             "lease": {
@@ -1026,7 +1026,7 @@
         "inputSchema": {
           "properties": {
             "actor": {
-              "description": "Who is acting (D236); defaults to this connection.",
+              "description": "Actor ID (D236). Defaults to this connection.",
               "type": "string"
             },
             "annotation": {
@@ -1034,7 +1034,7 @@
               "type": "string"
             },
             "checks_passed": {
-              "description": "Checks this work proved: ids, or 1-based indexes in `tasqx_get_task`'s `checks` array, as strings (D138).",
+              "description": "Checks proved: ids, or 1-based indexes into `checks`, as strings (D138).",
               "items": {
                 "type": "string"
               },
@@ -1142,7 +1142,7 @@
               "type": "string"
             },
             "actor": {
-              "description": "Who is acting (D236); defaults to this connection. (set, cancel, accept, decline, duplicate)",
+              "description": "Actor ID (D236). Defaults to this connection. (set, cancel, accept, decline, duplicate)",
               "type": "string"
             },
             "body": {
@@ -1275,7 +1275,7 @@
               "type": "string"
             },
             "annotation_id": {
-              "description": "The note's id or a unique 8+ prefix; never a position, so a retry is safe. (update, move)",
+              "description": "The note's id or an 8+ prefix, never a position. (update, move)",
               "type": "string"
             },
             "body": {
@@ -1329,7 +1329,7 @@
               "type": "string"
             },
             "actor": {
-              "description": "Who is acting (D236); defaults to this connection. (stop, claim, release)",
+              "description": "Actor ID (D236). Defaults to this connection. (stop, claim, release)",
               "type": "string"
             },
             "delta": {
