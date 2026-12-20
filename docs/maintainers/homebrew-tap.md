@@ -67,6 +67,25 @@ The sums come from the `.sha256` files the release workflow publishes beside eac
 archive, so they cannot disagree with what a user downloads. A tag with no
 release fails the script instead of producing a formula with dead URLs.
 
+## The bump token
+
+`release.yml` opens the tap and bucket pull requests with the
+`PACKAGE_REPOS_TOKEN` secret: a fine-grained PAT with contents and
+pull-requests read/write on `dimitritholen/homebrew-tasqx` and
+`dimitritholen/scoop-tasqx`. Fine-grained PATs expire. The `package-token`
+job checks it before the release is published and fails the run, naming the
+secret, when GitHub rejects it; it warns in the run when fewer than 30 days
+are left (D295). To rotate it:
+
+```console
+GH_TOKEN=<new token> scripts/package-token-check.sh
+gh secret set PACKAGE_REPOS_TOKEN --repo dimitritholen/tasqx
+```
+
+Then re-run the failed jobs of the release run. A dispatch run of
+`release.yml` rehearses the check, the clones and the render against the
+newest release without publishing anything.
+
 ## The Linux glibc floor
 
 The Linux release binary links the system glibc of the runner it was built on

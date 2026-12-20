@@ -16977,3 +16977,26 @@ Some text moves with the clock and not with the store: a running task's
 elapsed time (which the read carries, D166), a deadline turning overdue, an
 age. Those are drawn at minute resolution, so a minute is how late any of
 them may be.
+
+### D295 — a release whose tap and bucket bump cannot authenticate is not published: `package-token` checks `PACKAGE_REPOS_TOKEN` before `release` runs (task #99; refines D77)
+
+**Decision:** `.github/workflows/release.yml` gains a `package-token` job that starts beside
+`version-guard`, runs `scripts/package-token-check.sh` with `PACKAGE_REPOS_TOKEN`, and that `release`
+needs, so a token the tap and bucket bump cannot use stops the run before anything is published.
+The script proves the token authenticates and can read `dimitritholen/homebrew-tasqx` and
+`dimitritholen/scoop-tasqx`, and warns when the expiry GitHub reports for it is under 30 days away.
+It cannot prove push or pull-request rights without writing, so a real tag stays the only proof
+of the PR half, as D77 already said of the dispatch rehearsal.
+The bump job reads the public release with the workflow's own token (`RELEASE_TOKEN`) and keeps the
+PAT for the clone, push and pull requests, so a bad PAT is never reported as a broken render.
+`crates/tasqx-cli/tests/release_workflow.rs` guards the wiring, checks that the script reads every
+repository the bump pushes to, and runs the script against a stand-in `gh` on Unix.
+**Why:** v0.16.0 published on 2026-11-21 while the PAT, stored on 2026-08-31, was rejected with
+"401 Bad credentials" (run 44925669435): the bump job runs after the publish, so Homebrew and Scoop
+stayed on v0.14.0 for two releases.
+The dispatch rehearsal had gone red the same afternoon (run 44914533868) and nothing stopped the tag.
+Holding the release costs a re-run after rotating the token; letting it out costs users of two
+channels a stale tasqx until someone notices.
+**Where:** `.github/workflows/release.yml`, `scripts/package-token-check.sh`,
+`crates/tasqx-cli/tests/release_workflow.rs`, `docs/maintainers/homebrew-tap.md`, the Releasing
+section of `CONTRIBUTING.md`.
