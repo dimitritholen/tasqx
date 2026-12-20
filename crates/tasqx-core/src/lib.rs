@@ -153,6 +153,22 @@ pub mod test_support {
     pub use crate::remind::{parse_remind, resolve, Remind};
     pub use crate::scheduler::ReminderScheduler;
 
+    /// Give `conn` a reply deadline of `deadline` for every request (D296), so
+    /// a test need not wait the 30 s default out.
+    pub fn set_reply_deadline(conn: &mut crate::daemon::Conn, deadline: std::time::Duration) {
+        conn.set_reply_deadline(deadline);
+    }
+
+    /// A daemon at `socket` that accepts one connection and answers nothing,
+    /// closing it after `hold` (at once for zero). For client tests in other
+    /// crates; binding happens before this returns.
+    pub fn silent_daemon(
+        socket: &str,
+        hold: std::time::Duration,
+    ) -> std::io::Result<std::thread::JoinHandle<()>> {
+        crate::daemon::silent_daemon(socket, hold)
+    }
+
     /// [`Engine::otlp_ingest`](crate::Engine), which is `pub(crate)` because
     /// its argument type is: a default build cannot name `OtlpSample`.
     pub fn otlp_ingest(

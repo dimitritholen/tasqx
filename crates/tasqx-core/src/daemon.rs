@@ -2673,6 +2673,20 @@ impl SocketTimeout for SendHalf {
     }
 }
 
+/// A stand-in daemon for client tests outside this crate: bind `socket` now,
+/// then on its own thread accept one connection and hold it for `hold` without
+/// reading or answering, and close it. A `hold` of zero hangs up at once.
+#[cfg(feature = "test-support")]
+pub(crate) fn silent_daemon(socket: &str, hold: Duration) -> io::Result<thread::JoinHandle<()>> {
+    let listener = bind(socket)?;
+    Ok(crate::log::spawn(move || {
+        if let Ok(held) = listener.accept() {
+            thread::sleep(hold);
+            drop(held);
+        }
+    }))
+}
+
 /// Try to connect to a daemon at `socket`. Returns `None` immediately (no
 /// hang) if nothing is listening — the CLI uses this to fall back to the
 /// in-process path.
@@ -2716,9 +2730,10 @@ impl Drop for Conn {
 
 impl Conn {
     /// Use `deadline` for every request on this connection instead of the
-    /// per-method one (D296). For tests and tools that need a short wait; a
-    /// command routed through the daemon keeps the default.
-    pub fn set_reply_deadline(&mut self, deadline: Duration) {
+    /// per-method one (D296). Test support only, through
+    /// `test_support::set_reply_deadline`: a routed command keeps the default.
+    #[cfg(feature = "test-support")]
+    pub(crate) fn set_reply_deadline(&mut self, deadline: Duration) {
         self.reply_deadline = Some(deadline);
     }
 
@@ -2812,22 +2827,34 @@ impl Conn {
         let limit = self
             .reply_deadline
             .unwrap_or_else(|| reply_deadline_for(method));
-        let deadline = Instant::now() + limit;
+        // A limit too far off for `Instant` to hold is no deadline at all,
+        // rather than a panic in the addition.
+        let deadline = Instant::now().checked_add(limit);
         #[cfg(windows)]
-        let _ticket = {
-            use std::os::windows::io::{AsHandle, AsRawHandle};
-            let RecvHalf::NamedPipe(recv) = &self.reader.get_ref().io;
-            reply_watchdog::arm(recv.as_handle().as_raw_handle() as usize, deadline).ok_or_else(
-                || io::Error::other("could not start the thread that bounds daemon replies"),
-            )?
+        let _ticket = match deadline {
+            Some(deadline) => {
+                use std::os::windows::io::{AsHandle, AsRawHandle};
+                let RecvHalf::NamedPipe(recv) = &self.reader.get_ref().io;
+                let handle = recv.as_handle().as_raw_handle() as usize;
+                Some(reply_watchdog::arm(handle, deadline).ok_or_else(|| {
+                    io::Error::other("could not start the thread that bounds daemon replies")
+                })?)
+            }
+            None => None,
         };
-        self.set_deadline(Some(deadline));
-        let outcome = self.exchange(actor, method, params);
+        self.set_deadline(deadline);
+        // An answer that arrives in time can still be handed back late: parsing
+        // a large frame takes time no transport check sees. So the deadline is
+        // checked once more on the way out.
+        let outcome = self
+            .exchange(actor, method, params)
+            .and_then(|answer| self.within_deadline().map(|()| answer));
         self.set_deadline(None);
         match outcome {
             // Only the deadline produces these on a blocking connection: the
-            // socket timeout (`WouldBlock` on Unix), a refused call
-            // ([`Bounded`]) or the watchdog's cancel (`TimedOut`).
+            // socket timeout (`WouldBlock` on Unix), a refused call or an
+            // expired check ([`Bounded`], [`Conn::within_deadline`]) or the
+            // watchdog's cancel (`TimedOut`).
             Err(e)
                 if matches!(
                     e.kind(),
@@ -2838,6 +2865,18 @@ impl Conn {
                 Err(reply_timeout(limit))
             }
             other => other,
+        }
+    }
+
+    /// `TimedOut` once the current request's deadline has passed. For the
+    /// steps no transport call guards: an answer already queued in
+    /// `pending_responses` or buffered in the reader, and the parse.
+    fn within_deadline(&self) -> io::Result<()> {
+        match self.writer.deadline {
+            Some(deadline) if Instant::now() >= deadline => {
+                Err(io::Error::from(io::ErrorKind::TimedOut))
+            }
+            _ => Ok(()),
         }
     }
 
@@ -2868,6 +2907,7 @@ impl Conn {
             thread::sleep(pause);
         }
 
+        self.within_deadline()?;
         if let Some(i) = self
             .pending_responses
             .iter()
@@ -2880,6 +2920,7 @@ impl Conn {
         }
 
         loop {
+            self.within_deadline()?;
             match self.read_wire_frame()? {
                 None => {
                     return Err(io::Error::new(
@@ -3574,6 +3615,87 @@ mod tests {
             joined_within(client, Duration::from_secs(5)).expect("the read after the pause hung"),
             Some(io::ErrorKind::TimedOut)
         );
+    }
+
+    /// A reply the client already holds is not returned once the deadline has
+    /// passed: one queued in `pending_responses` or one sitting in the read
+    /// buffer is reached without another read, so no transport check sees the
+    /// deadline. `order` is how the daemon sends the two answers, in one write.
+    fn second_reply_after_its_deadline(label: &str, order: [u64; 2]) -> Option<io::ErrorKind> {
+        let socket = client_test_socket(label);
+        let listener = bind(&socket).expect("bind");
+        let client = thread::spawn({
+            let socket = socket.clone();
+            move || {
+                let mut conn = try_connect(&socket).expect("connect");
+                conn.request("task.list", &json!({}))
+                    .expect("the first answer");
+                conn.reply_deadline = Some(Duration::from_millis(100));
+                conn.pause_after_send = Some(Duration::from_millis(400));
+                let second = conn.request("task.list", &json!({})).map_err(|e| e.kind());
+                let spent = conn.request("task.list", &json!({})).map_err(|e| e.kind());
+                (second.err(), spent.err())
+            }
+        });
+        let mut server = BufReader::new(listener.accept().expect("accept"));
+        let mut line = String::new();
+        server.read_line(&mut line).expect("the first request");
+        let both: String = order
+            .iter()
+            .map(|id| format!("{}\n", json!({ "id": id, "ok": true })))
+            .collect();
+        server
+            .get_mut()
+            .write_all(both.as_bytes())
+            .expect("both answers");
+        let (second, spent) =
+            joined_within(client, Duration::from_secs(5)).expect("the client hung");
+        assert_eq!(
+            spent,
+            Some(io::ErrorKind::TimedOut),
+            "the connection is spent after it"
+        );
+        second
+    }
+
+    #[test]
+    fn a_queued_reply_is_not_returned_past_its_deadline() {
+        assert_eq!(
+            second_reply_after_its_deadline("queued", [2, 1]),
+            Some(io::ErrorKind::TimedOut)
+        );
+    }
+
+    #[test]
+    fn a_buffered_reply_is_not_returned_past_its_deadline() {
+        assert_eq!(
+            second_reply_after_its_deadline("buffered", [1, 2]),
+            Some(io::ErrorKind::TimedOut)
+        );
+    }
+
+    /// A deadline too far off for `Instant` to hold means no deadline, not a
+    /// panic in the addition.
+    #[test]
+    fn an_unrepresentable_deadline_waits_unbounded_instead_of_panicking() {
+        let socket = client_test_socket("max-deadline");
+        let listener = bind(&socket).expect("bind");
+        let client = thread::spawn({
+            let socket = socket.clone();
+            move || {
+                let mut conn = try_connect(&socket).expect("connect");
+                conn.reply_deadline = Some(Duration::MAX);
+                conn.request("task.list", &json!({}))
+                    .map(|v| v["ok"] == json!(true))
+            }
+        });
+        let mut server = BufReader::new(listener.accept().expect("accept"));
+        let mut line = String::new();
+        server.read_line(&mut line).expect("the request");
+        writeln!(server.get_mut(), "{}", json!({ "id": 1, "ok": true })).expect("answer");
+        let outcome =
+            joined_within(client, Duration::from_secs(5)).map(|r| r.map_err(|e| e.kind()));
+        assert_eq!(outcome, Some(Ok(true)));
     }
 
     /// The watchdog's cancel is sticky: a read that starts after the deadline

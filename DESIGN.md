@@ -17237,13 +17237,20 @@ unbounded.
 Both halves of the transport check the deadline before every underlying read and write
 (`Bounded`), so a reply dripped a byte at a time cannot hold the client past it. On Unix each call
 also sets the socket's timeout to what is left.
+The deadline is also checked before an answer already queued or buffered is taken, and once more
+before the answer is returned, because neither step, nor parsing a large frame, makes a call the
+transport could check. An answer handed back past the deadline is a timeout like any other.
+A limit too large for `Instant` to hold means no deadline, not a panic.
 Named pipes have no timeouts, so on Windows one process-wide thread, started by the first request,
 cancels the pipe's pending I/O with `CancelIoEx` once the deadline has passed. The cancel is sticky:
 it repeats every 20 ms until the request drops its ticket.
 Arming, dropping a ticket and cancelling share one lock, so a cancel never reaches a later request's
 I/O. A request whose watchdog thread cannot start fails before it sends.
-The CLI's store probe (`core.capabilities`, D204) passes a timeout through as an error. A silent
-daemon is not counted as a daemon on another store.
+The CLI's store probe (`core.capabilities`, D204) passes every transport failure through as an
+error: a timeout, a hang-up, a refusal, or a watchdog that could not start. Only an answer that
+names no store keeps D204's handling.
+The per-connection deadline override and a silent stand-in daemon are test support
+(`tasqx_core::test_support`, behind the `test-support` feature), not public API.
 `try_connect` keeps its unbounded wait. On Windows it waits for as long as every pipe instance is
 busy, and it gives up once the pipe is gone. That wait needs a stuck accept loop, and the daemon's
 accept loop never takes the engine mutex. A wedged engine therefore leaves the connect working and
@@ -17261,18 +17268,23 @@ The deadline is one instant because `read_line` and `write_all` make as many cal
 need. A bound set once per frame gave each call the whole remaining time again.
 The cancel is sticky because `CancelIoEx` reaches only I/O pending when it runs. A deadline that
 passed between two calls was cancelled once, found nothing, and the next read waited for ever.
-The probe had dropped the timeout, so with `$TASQX_DB` set an explicit `--socket` was refused as a
-store mismatch, and the default socket fell back to the file in-process.
+The probe had dropped transport failures, so with `$TASQX_DB` set an explicit `--socket` was refused
+as a store mismatch, and the default socket fell back to the file in-process.
 `a_request_to_a_daemon_that_never_answers_fails_at_its_deadline` hangs on the code before this
 ruling. `a_reply_dripped_a_byte_at_a_time_still_ends_at_the_deadline` fails on Unix with a bound
 per frame. `a_deadline_that_passes_between_two_io_calls_still_ends_the_next_one` hangs on Windows
 with a one-shot cancel and no check between calls, and
 `an_expired_ticket_cancels_io_that_starts_after_its_first_cancel` hangs with a one-shot cancel
-alone. `a_timed_out_connection_neither_sends_again_nor_reads_the_late_answer` fails without the
+alone. `a_queued_reply_is_not_returned_past_its_deadline` and
+`a_buffered_reply_is_not_returned_past_its_deadline` fail without the checks outside the transport,
+and `an_unrepresentable_deadline_waits_unbounded_instead_of_panicking` panics with a plain addition.
+`a_timed_out_connection_neither_sends_again_nor_reads_the_late_answer` fails without the
 spent connection, `the_reply_deadline_does_not_outlive_its_request` fails when a ticket is never
 dropped, and `a_silent_daemon_on_the_store_probe_is_a_timeout_not_another_store` fails when the
-probe drops the error. `try_connect_waits_while_every_pipe_instance_is_busy` records the connect
+probe drops the error, as `a_daemon_that_hangs_up_on_the_store_probe_is_an_error_not_another_store`
+does when the probe drops anything but a timeout. `try_connect_waits_while_every_pipe_instance_is_busy` records the connect
 behaviour.
 **Where:** `crates/tasqx-core/src/daemon.rs` (`Conn::request_as`, `Conn::exchange`, `Bounded`,
 `reply_deadline_for`, `reply_watchdog`), `crates/tasqx-cli/src/backend.rs` (`tasqx_db_elsewhere`),
-`crates/tasqx-cli/src/complete.rs`, `crates/tasqx-cli/Cargo.toml`.
+`crates/tasqx-cli/src/complete.rs`, `crates/tasqx-cli/Cargo.toml`, `crates/tasqx-core/src/lib.rs`
+(`test_support::set_reply_deadline`, `test_support::silent_daemon`).

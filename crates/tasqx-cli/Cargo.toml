@@ -128,7 +128,7 @@ signal-hook = "0.3"
 # same target dir, and one run's truncating write is the other's empty read
 # (#87). Already in `Cargo.lock` through the build graph, so it adds no package.
 tempfile = "3.27"
-# A listener that accepts and never answers, for the store probe's reply
-# deadline test. The same crate and version tasqx-core builds, so the lockfile
-# gains no package.
-interprocess = "2.2"
+# `test_support`'s silent daemon and reply-deadline override, for the store
+# probe's deadline tests (D296). Core's own tests already build it with this
+# feature, so a workspace test run compiles nothing new.
+tasqx-core = { path = "../tasqx-core", version = "0.16.0", features = ["test-support"] }
