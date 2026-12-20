@@ -152,7 +152,9 @@ pub(crate) fn open_backend(
             socket_flag.is_some() || std::env::var("TASQX_SOCK").is_ok_and(|v| !v.is_empty());
         let target = resolve_socket(socket_flag);
         if let Some(mut conn) = daemon::try_connect(&target) {
-            let Some((db, daemon_store)) = tasqx_db_elsewhere(&mut conn) else {
+            let elsewhere = tasqx_db_elsewhere(&mut conn)
+                .map_err(|e| ApiError::internal(format!("daemon transport error: {e}")))?;
+            let Some((db, daemon_store)) = elsewhere else {
                 return Ok(Backend::Remote {
                     conn,
                     socket: target,
@@ -229,20 +231,38 @@ pub(crate) static BYPASSED: std::sync::OnceLock<Bypassed> = std::sync::OnceLock:
 /// unset, or it names the daemon's own file. A daemon that cannot name its
 /// store cannot prove they agree, so it counts as elsewhere — the one shared
 /// decision every routed verb and the completion callback go through (D204).
-pub(crate) fn tasqx_db_elsewhere(conn: &mut daemon::Conn) -> Option<(String, Option<String>)> {
-    let db = std::env::var("TASQX_DB").ok().filter(|v| !v.is_empty())?;
-    let store = conn
-        .request("core.capabilities", &json!({}))
-        .ok()
-        .and_then(|env| {
-            env.pointer("/result/store")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        });
-    if store.as_deref().is_some_and(|s| same_store(s, &db)) {
-        return None;
+pub(crate) fn tasqx_db_elsewhere(
+    conn: &mut daemon::Conn,
+) -> std::io::Result<Option<(String, Option<String>)>> {
+    match std::env::var("TASQX_DB").ok().filter(|v| !v.is_empty()) {
+        Some(db) => db_elsewhere(conn, db),
+        None => Ok(None),
     }
-    Some((db, store))
+}
+
+/// [`tasqx_db_elsewhere`] for a given `$TASQX_DB`, so a test need not set the
+/// process-wide variable.
+///
+/// A daemon that does not answer in time is an error, not a store it cannot
+/// name: counting it as elsewhere sent an explicit `--socket` to a store
+/// mismatch refusal, and the default socket silently on to the file in-process,
+/// while the daemon that owns the store was still holding it (D296).
+fn db_elsewhere(
+    conn: &mut daemon::Conn,
+    db: String,
+) -> std::io::Result<Option<(String, Option<String>)>> {
+    let store = match conn.request("core.capabilities", &json!({})) {
+        Ok(env) => env
+            .pointer("/result/store")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Err(e),
+        Err(_) => None,
+    };
+    if store.as_deref().is_some_and(|s| same_store(s, &db)) {
+        return Ok(None);
+    }
+    Ok(Some((db, store)))
 }
 
 /// Where an idle-retired daemon leaves its note (D74): beside `config.toml`,
@@ -528,4 +548,69 @@ pub(crate) fn db_path_resolved(create_dirs: bool) -> Result<PathBuf, String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("cannot create data dir: {e}"))?;
     }
     Ok(dir.join("tasks.db"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// A silent daemon on the store probe is a timeout, not a daemon on
+    /// another store. The probe used to drop the error, so with `$TASQX_DB`
+    /// set an explicit `--socket` was refused as a store mismatch and the
+    /// default socket fell back to the file in-process, both while the daemon
+    /// that owns the store still held it (D296).
+    #[test]
+    fn a_silent_daemon_on_the_store_probe_is_a_timeout_not_another_store() {
+        use interprocess::local_socket::prelude::*;
+        use interprocess::local_socket::ListenerOptions;
+
+        let socket = if cfg!(windows) {
+            format!("tasqx-cli-silent-probe-{}", std::process::id())
+        } else {
+            std::env::temp_dir()
+                .join(format!(
+                    "tasqx-cli-silent-probe-{}.sock",
+                    std::process::id()
+                ))
+                .to_string_lossy()
+                .into_owned()
+        };
+        #[cfg(windows)]
+        let name = socket
+            .as_str()
+            .to_ns_name::<interprocess::local_socket::GenericNamespaced>()
+            .expect("pipe name");
+        #[cfg(unix)]
+        let name = {
+            let _ = std::fs::remove_file(&socket);
+            socket
+                .as_str()
+                .to_fs_name::<interprocess::local_socket::GenericFilePath>()
+                .expect("socket path")
+        };
+        let listener = ListenerOptions::new()
+            .name(name)
+            .create_sync()
+            .expect("bind");
+        let server = std::thread::spawn(move || {
+            // Accepted and held, never answered.
+            let held = listener.accept().expect("accept");
+            std::thread::sleep(Duration::from_secs(2));
+            drop(held);
+        });
+
+        let mut conn = daemon::try_connect(&socket).expect("connect");
+        conn.set_reply_deadline(Duration::from_millis(200));
+        let outcome = db_elsewhere(&mut conn, "elsewhere/tasks.db".to_string());
+        assert_eq!(
+            outcome.map_err(|e| e.kind()),
+            Err(std::io::ErrorKind::TimedOut),
+            "a silent daemon is not a daemon on another store"
+        );
+        drop(conn);
+        server.join().expect("server thread");
+        #[cfg(unix)]
+        let _ = std::fs::remove_file(&socket);
+    }
 }

@@ -771,7 +771,7 @@ fn read_only_backend() -> Option<crate::backend::Backend> {
     if let Some(mut conn) = tasqx_core::daemon::try_connect(&socket) {
         // D204: a daemon on another store than `$TASQX_DB` is not the store
         // a command would write to; complete from the file instead.
-        if crate::backend::tasqx_db_elsewhere(&mut conn).is_none() {
+        if matches!(crate::backend::tasqx_db_elsewhere(&mut conn), Ok(None)) {
             return Some(crate::backend::Backend::Remote { conn, socket });
         }
     }
