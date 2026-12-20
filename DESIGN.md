@@ -17439,8 +17439,9 @@ the failing assertion `test.fail` with the bug's task; there are no retries.
 `e2e/tauri` launches the release binary through tauri-driver, on ports of its
 own, against a scratch daemon and waits for `live` and the daemon's task. It
 runs on Windows and Linux only: tauri-driver has no macOS backend. Linux runs
-it under the headless WebKitGTK setup of the release check; Windows sets the
-HKLM WebView2 policy for the app's debugging port for the smoke alone, since
+it under the headless WebKitGTK setup of the release check; on Windows,
+`scripts/with-webview2-debug-port.ps1` merges the debugging port into the
+HKLM WebView2 policy for the smoke alone and restores the key after it, since
 an elevated host on WebView2 150+ ignores the variable msedgedriver uses. Both
 run in the `desktop (<os>)` jobs of `desktop.yml`, the smoke after the bundle,
 on pull requests that touch a desktop path (D280); on the rest those steps
