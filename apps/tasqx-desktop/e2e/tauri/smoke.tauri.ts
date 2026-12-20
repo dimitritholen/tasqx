@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test as base } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -20,6 +20,14 @@ import { APP_DIR } from '../harness';
  * WebKitWebDriver on Linux; macOS has neither, so this test skips there.
  */
 
+/**
+ * One deadline for the whole run, well inside the Playwright test timeout
+ * (e2e/tauri/playwright.config.ts), so every wait below fails with its own
+ * message before Playwright gives up on the test.
+ */
+const RUN_MS = 100_000;
+/** Cleanup runs as fixture teardown, on its own clock, even after a test timeout. */
+const TEARDOWN_MS = 30_000;
 /** Each request is bounded, so a wedged driver fails the test instead of hanging it. */
 const REQUEST_MS = 30_000;
 /** Session creation launches the app, and a cold WebView start is slow. */
@@ -45,13 +53,15 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
-function webdriverAt(base: string) {
+type WebDriver = <T>(method: string, path: string, body?: unknown, budgetMs?: number) => Promise<T>;
+
+function webdriverAt(base: string): WebDriver {
   return async function webdriver<T>(method: string, path: string, body?: unknown, budgetMs = REQUEST_MS): Promise<T> {
     const res = await fetch(`${base}${path}`, {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(budgetMs),
+      signal: AbortSignal.timeout(Math.max(1, budgetMs)),
     });
     const json = (await res.json()) as { value: T };
     if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${JSON.stringify(json.value)}`);
@@ -59,19 +69,22 @@ function webdriverAt(base: string) {
   };
 }
 
-/** Ends the driver this test started and waits until it is gone, bounded. */
+/** Resolves true when `child` exits within `ms`, false when it does not. */
+async function exitsWithin(child: ChildProcess, ms: number): Promise<boolean> {
+  if (child.exitCode !== null || child.signalCode !== null) return true;
+  let timer: NodeJS.Timeout | undefined;
+  const exited = once(child, 'exit').then(() => true);
+  const late = new Promise<boolean>((done) => (timer = setTimeout(() => done(false), ms)));
+  return Promise.race([exited, late]).finally(() => clearTimeout(timer));
+}
+
+/** Ends the driver this test started and waits until it is gone, bounded twice over. */
 async function reap(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = once(child, 'exit');
   child.kill();
-  const timedOut = await Promise.race([
-    exited.then(() => false),
-    new Promise<boolean>((done) => setTimeout(() => done(true), 5_000)),
-  ]);
-  if (timedOut) {
-    child.kill('SIGKILL');
-    await exited;
-  }
+  if (await exitsWithin(child, 5_000)) return;
+  child.kill('SIGKILL');
+  if (!(await exitsWithin(child, 5_000))) throw new Error(`tauri-driver (pid ${child.pid}) outlived SIGKILL`);
 }
 
 async function until<T>(what: string, read: () => Promise<T | null>, budgetMs: number): Promise<T> {
@@ -89,75 +102,118 @@ async function until<T>(what: string, read: () => Promise<T | null>, budgetMs: n
   }
 }
 
+/** What the run owns: everything here is let go by the fixture, not the test. */
+interface Native {
+  daemon: ScratchDaemon;
+  port: number;
+  nativePort: number;
+  webdriver: WebDriver;
+  driver: ChildProcess | null;
+  session: string | null;
+}
+
+const test = base.extend<{ native: Native }>({
+  native: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright reads the fixture's dependencies off this pattern.
+    async ({}, use) => {
+      const port = await freePort();
+      const nativePort = await freePort();
+      const native: Native = {
+        daemon: new ScratchDaemon(),
+        port,
+        nativePort,
+        webdriver: webdriverAt(`http://127.0.0.1:${port}`),
+        driver: null,
+        session: null,
+      };
+      await use(native);
+      // Teardown runs on the fixture's own timeout, after a test timeout too.
+      // Each step is bounded and independent: a session that will not close
+      // still lets the driver be reaped, and a driver that will not die still
+      // lets the scratch store go.
+      const failures: unknown[] = [];
+      if (native.session !== null) {
+        await native.webdriver('DELETE', `/session/${native.session}`, undefined, 5_000).catch(() => undefined);
+      }
+      if (native.driver !== null) await reap(native.driver).catch((err: unknown) => failures.push(err));
+      await native.daemon.dispose().catch((err: unknown) => failures.push(err));
+      if (failures.length > 0) throw new AggregateError(failures, 'tauri smoke teardown failed');
+    },
+    { timeout: TEARDOWN_MS },
+  ],
+});
+
 test.skip(platform === 'darwin', 'tauri-driver has no macOS driver (WKWebView has no WebDriver)');
 
-test('the real app launches against a scratch daemon and shows its task', async () => {
+test('the real app launches against a scratch daemon and shows its task', async ({ native }) => {
   expect(existsSync(APP), `no app binary at ${APP}: run \`npx tauri build --no-bundle\` first`).toBe(true);
+  const deadline = Date.now() + RUN_MS;
+  const left = (budgetMs: number): number => Math.max(0, Math.min(budgetMs, deadline - Date.now()));
+  const { daemon, webdriver } = native;
 
-  const daemon = new ScratchDaemon();
-  const port = await freePort();
-  const nativePort = await freePort();
-  const webdriver = webdriverAt(`http://127.0.0.1:${port}`);
-  let driver: ChildProcess | null = null;
-  let session: string | null = null;
-  try {
-    daemon.cli(['add', TITLE]);
-    await daemon.start();
+  daemon.cli(['add', TITLE]);
+  await daemon.start();
 
-    // The app inherits the driver's environment: TASQX_SOCK points it at the
-    // scratch daemon (a bare pipe name on Windows, a socket path elsewhere),
-    // and TASQX_DB is set too so nothing it might spawn reaches the real store.
-    const args = env['NATIVE_DRIVER'] === undefined ? [] : ['--native-driver', env['NATIVE_DRIVER']];
-    driver = spawn(TAURI_DRIVER, ['--port', String(port), '--native-port', String(nativePort), ...args], {
+  // The app inherits the driver's environment: TASQX_SOCK points it at the
+  // scratch daemon (a bare pipe name on Windows, a socket path elsewhere),
+  // and TASQX_DB is set too so nothing it might spawn reaches the real store.
+  const args = env['NATIVE_DRIVER'] === undefined ? [] : ['--native-driver', env['NATIVE_DRIVER']];
+  const driver = spawn(
+    TAURI_DRIVER,
+    ['--port', String(native.port), '--native-port', String(native.nativePort), ...args],
+    {
       env: { ...daemon.env },
       stdio: ['ignore', 'inherit', 'inherit'],
-    });
-    const exited = new Promise<never>((_, reject) => {
-      driver?.once('error', reject);
-      driver?.once('exit', (code) => reject(new Error(`tauri-driver exited with ${code}`)));
-    });
-    await Promise.race([
-      exited,
-      until(
-        'tauri-driver to report ready',
-        async () => ((await webdriver<{ ready?: boolean }>('GET', '/status')).ready === true ? true : null),
-        30_000,
-      ),
-    ]);
+    },
+  );
+  native.driver = driver;
+  const exited = new Promise<never>((_, reject) => {
+    driver.once('error', reject);
+    driver.once('exit', (code) => reject(new Error(`tauri-driver exited with ${code}`)));
+  });
+  exited.catch(() => undefined);
+  await Promise.race([
+    exited,
+    until(
+      'tauri-driver to report ready',
+      async () =>
+        (await webdriver<{ ready?: boolean }>('GET', '/status', undefined, left(REQUEST_MS))).ready === true
+          ? true
+          : null,
+      left(30_000),
+    ),
+  ]);
 
-    const created = await webdriver<{ sessionId: string }>(
+  const created = await webdriver<{ sessionId: string }>(
+    'POST',
+    '/session',
+    { capabilities: { alwaysMatch: { browserName: 'wry', 'tauri:options': { application: resolve(APP) } } } },
+    left(SESSION_MS),
+  );
+  native.session = created.sessionId;
+  const text = (script: string) =>
+    webdriver<string | null>(
       'POST',
-      '/session',
-      { capabilities: { alwaysMatch: { browserName: 'wry', 'tauri:options': { application: resolve(APP) } } } },
-      SESSION_MS,
+      `/session/${created.sessionId}/execute/sync`,
+      { script, args: [] },
+      left(REQUEST_MS),
     );
-    session = created.sessionId;
-    const text = (script: string) =>
-      webdriver<string | null>('POST', `/session/${session}/execute/sync`, { script, args: [] });
 
-    const status = await until(
-      'the connection to go live',
-      async () => {
-        const value = await text(
-          "const el = document.querySelector('[data-testid=\"connection-status\"]'); return el && el.textContent;",
-        );
-        return value === 'live' ? value : null;
-      },
-      60_000,
-    );
-    expect(status).toBe('live');
+  const status = await until(
+    'the connection to go live',
+    async () => {
+      const value = await text(
+        'const el = document.querySelector(\'[data-testid="connection-status"]\'); return el && el.textContent;',
+      );
+      return value === 'live' ? value : null;
+    },
+    left(60_000),
+  );
+  expect(status).toBe('live');
 
-    await until(
-      'the daemon task on the dashboard',
-      async () => ((await text('return document.body.innerText;'))?.includes(TITLE) ? true : null),
-      30_000,
-    );
-  } finally {
-    // Each step bounded and independent: a session that will not close still
-    // lets the driver be reaped, and a driver that will not die still lets the
-    // scratch store go.
-    if (session !== null) await webdriver('DELETE', `/session/${session}`, undefined, 10_000).catch(() => undefined);
-    if (driver !== null) await reap(driver).catch(() => undefined);
-    await daemon.dispose();
-  }
+  await until(
+    'the daemon task on the dashboard',
+    async () => ((await text('return document.body.innerText;'))?.includes(TITLE) ? true : null),
+    left(30_000),
+  );
 });
