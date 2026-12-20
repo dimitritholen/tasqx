@@ -638,6 +638,8 @@ impl App {
 /// `App`, and every colour comes from `theme` at `caps`' real depth.
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let sty = |role: &str| rt_style(theme.role(role), caps);
+    let surface = crate::tui::Surface::of(theme, caps);
+    surface.paint_canvas(frame);
     if crate::tui::too_small(
         frame,
         crate::tui::FLOOR,
@@ -711,9 +713,9 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     // own line and ratatui clips it there.
     match &app.mode {
         Mode::SyncPick { names, cursor } => {
-            render_sync_pick(names, *cursor, &sty, caps, body, frame)
+            render_sync_pick(names, *cursor, &sty, &surface, caps, body, frame)
         }
-        Mode::SyncForm(form) => render_sync_form(form, &sty, caps, body, frame),
+        Mode::SyncForm(form) => render_sync_form(form, &sty, &surface, caps, body, frame),
         Mode::SyncConfirmDisconnect => render_sync_confirm(&app.sync, &sty, body, frame),
         Mode::Browse | Mode::Pick { .. } => {
             let key_w = app
@@ -795,6 +797,19 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
             let start = first_visible(anchor, lines.len(), height);
             let visible: Vec<Line> = lines.into_iter().skip(start).take(height).collect();
             frame.render_widget(Paragraph::new(visible), body);
+            // The band sits on the line with the marker: the selected row, or
+            // the candidate the picker is previewing.
+            if anchor >= start && anchor - start < height {
+                let y = body.y + (anchor - start) as u16;
+                surface.paint_selected(
+                    frame,
+                    Rect {
+                        y,
+                        height: 1,
+                        ..body
+                    },
+                );
+            }
         }
     }
 
@@ -828,7 +843,8 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         Paragraph::new(Line::styled(sync_status_line(&app.sync), sty("muted"))),
         sync_area,
     );
-    frame.render_widget(Paragraph::new(Line::styled(help, sty("muted"))), help_area);
+    surface.paint_strip(frame, help_area);
+    frame.render_widget(Paragraph::new(Line::styled(help, surface.keys)), help_area);
 }
 
 /// The Sync section's one line: the connector, its short version, when this
@@ -870,6 +886,7 @@ fn render_sync_pick(
     names: &[String],
     cursor: usize,
     sty: &dyn Fn(&str) -> Style,
+    surface: &crate::tui::Surface,
     caps: &Caps,
     area: Rect,
     frame: &mut Frame,
@@ -881,7 +898,7 @@ fn render_sync_pick(
     ];
     for (i, name) in names.iter().enumerate() {
         let here = i == cursor;
-        lines.push(Line::from(vec![
+        let spans = vec![
             Span::styled(
                 if here {
                     format!("{marker} ")
@@ -898,7 +915,12 @@ fn render_sync_pick(
                     Style::default()
                 },
             ),
-        ]));
+        ];
+        lines.push(Line::from(if here {
+            crate::tui::band(spans, surface.selected, area.width as usize)
+        } else {
+            spans
+        }));
     }
     frame.render_widget(Paragraph::new(lines), area);
 }
@@ -906,6 +928,7 @@ fn render_sync_pick(
 fn render_sync_form(
     form: &SyncForm,
     sty: &dyn Fn(&str) -> Style,
+    surface: &crate::tui::Surface,
     caps: &Caps,
     area: Rect,
     frame: &mut Frame,
@@ -924,7 +947,7 @@ fn render_sync_form(
         } else {
             form.value(i).to_string()
         };
-        lines.push(Line::from(vec![
+        let spans = vec![
             Span::styled(
                 if here {
                     format!("{marker} ")
@@ -942,7 +965,12 @@ fn render_sync_form(
                     Style::default()
                 },
             ),
-        ]));
+        ];
+        lines.push(Line::from(if here {
+            crate::tui::band(spans, surface.selected, area.width as usize)
+        } else {
+            spans
+        }));
     }
     frame.render_widget(
         Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: true }),
@@ -2099,5 +2127,33 @@ mod tests {
         let text = all_text(&buf);
         assert!(text.contains("Disconnect from dir?"), "{text}");
         assert!(text.contains("untouched"), "{text}");
+    }
+
+    /// D301: under slate (the default `draw` previews) the selected row is
+    /// the mint band and the help line a strip; with the picker open the band
+    /// moves to the candidate being previewed.
+    #[test]
+    fn under_slate_the_selected_row_is_the_band_and_the_help_a_strip() {
+        let mut a = app();
+        let buf = draw(&a);
+        let (w, h) = (buf.area().width, buf.area().height);
+        // The last marked row: with the picker open, the row keeps its
+        // glyph and the candidate under the cursor carries the band.
+        let marked = |buf: &Buffer| {
+            (0..h)
+                .rev()
+                .find(|&y| (0..w).any(|x| buf[(x, y)].symbol() == "\u{25b8}"))
+                .expect("a cursor row")
+        };
+        crate::tui::testing::assert_slate_ground(&buf, marked(&buf), 0..w, h - 1);
+        a.on_key(press(KeyCode::Enter));
+        let open = draw(&a);
+        let y = marked(&open);
+        assert!(
+            line_at(&open, y).contains(theme::DEFAULT_THEME),
+            "{}",
+            line_at(&open, y)
+        );
+        crate::tui::testing::assert_slate_ground(&open, y, 0..w, h - 1);
     }
 }

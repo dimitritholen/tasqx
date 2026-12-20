@@ -124,6 +124,8 @@ impl App {
 
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let sty = |role: &str| rt_style(theme.role(role), caps);
+    let surface = crate::tui::Surface::of(theme, caps);
+    surface.paint_canvas(frame);
     if crate::tui::too_small(
         frame,
         crate::tui::FLOOR,
@@ -179,7 +181,7 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
             lines.push(Line::styled(format!("  {group}"), sty("table.label")));
         }
         let here = i == app.cursor;
-        lines.push(Line::from(vec![
+        let spans = vec![
             Span::styled(
                 if here {
                     format!("{marker} ")
@@ -199,16 +201,22 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
                     sty("muted")
                 },
             ),
-        ]));
+        ];
+        lines.push(Line::from(if here {
+            crate::tui::band(spans, surface.selected, body.width as usize)
+        } else {
+            spans
+        }));
     }
     frame.render_widget(Paragraph::new(lines), body);
+    surface.paint_strip(frame, foot);
     frame.render_widget(
         Paragraph::new(Line::from(key_bar(
             KEYS,
             area.width,
             None,
-            sty("accent"),
-            sty("muted"),
+            surface.key,
+            surface.keys,
             caps.unicode,
         ))),
         foot,
@@ -331,5 +339,24 @@ mod tests {
             all.contains("enter install") && all.contains("q quit"),
             "{all}"
         );
+    }
+
+    /// D301: under slate the cursor row is the mint band and the key bar a
+    /// strip.
+    #[test]
+    fn under_slate_the_cursor_row_is_the_band_and_the_keys_a_strip() {
+        let caps = Caps {
+            depth: crate::theme::ColorDepth::Truecolor,
+            ansi: true,
+            unicode: true,
+        };
+        let th = crate::theme::load("slate", None);
+        let mut term = Terminal::new(TestBackend::new(72, 12)).unwrap();
+        term.draw(|f| render(&app(), &th, &caps, f)).unwrap();
+        let buf = term.backend().buffer().clone();
+        let y = (0..12)
+            .find(|&y| (0..72).any(|x| buf[(x, y)].symbol() == "\u{25b8}"))
+            .expect("a cursor row");
+        crate::tui::testing::assert_slate_ground(&buf, y, 0..72, 11);
     }
 }

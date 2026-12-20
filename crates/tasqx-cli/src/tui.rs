@@ -441,6 +441,103 @@ pub(crate) fn draw_too_small(
     }
 }
 
+/// The ground a full-screen view paints under its words, from the theme's
+/// `surface.*` roles (D301), resolved once per frame for the terminal's
+/// depth. Under a theme that paints no ground (`nord` and the other upstream
+/// palettes) `canvas` and `selected` are empty styles, so every call below
+/// draws nothing and the screen is what it was before slate.
+/// `surface.context`, the band under a selected row's facts, has no screen
+/// yet: the line it paints comes with the dashboard's wave-2 layout.
+pub(crate) struct Surface {
+    /// The whole frame: body text on the theme's ground.
+    pub canvas: ratatui::style::Style,
+    /// The selected row's band. Its foreground replaces every colour on the
+    /// row, so a state word stays readable on the mint.
+    pub selected: ratatui::style::Style,
+    /// The key strip and a hint's words.
+    pub keys: ratatui::style::Style,
+    /// A key in the strip.
+    pub key: ratatui::style::Style,
+}
+
+impl Surface {
+    pub(crate) fn of(theme: &crate::theme::Theme, caps: &Caps) -> Self {
+        let role = |r: &str| rt_style(theme.role(r), caps);
+        Surface {
+            canvas: role("surface.canvas"),
+            selected: role("surface.selected"),
+            keys: role("surface.keys"),
+            key: role("surface.key"),
+        }
+    }
+
+    /// Paint the whole frame with the canvas: the first thing a screen draws,
+    /// so every word drawn after it with a foreground alone lands on it.
+    pub(crate) fn paint_canvas(&self, frame: &mut ratatui::Frame) {
+        let area = frame.area();
+        ground(frame, area, self.canvas);
+    }
+
+    /// Paint `rect` with the canvas again, for a box drawn after a `Clear`
+    /// reset its cells to the terminal's own ground.
+    pub(crate) fn paint_canvas_at(&self, frame: &mut ratatui::Frame, rect: ratatui::layout::Rect) {
+        ground(frame, rect, self.canvas);
+    }
+
+    /// Paint one row of the key strip before its hints are drawn over it:
+    /// the strip's background across the whole width, so the hints, drawn in
+    /// `key` and `keys`, sit on one bar.
+    pub(crate) fn paint_strip(&self, frame: &mut ratatui::Frame, row: ratatui::layout::Rect) {
+        ground(frame, row, self.keys);
+    }
+
+    /// Lay the selected band over a row already drawn: its background across
+    /// `row`, and its foreground and bold over every word on it.
+    pub(crate) fn paint_selected(&self, frame: &mut ratatui::Frame, row: ratatui::layout::Rect) {
+        let row = row.intersection(frame.area());
+        frame.buffer_mut().set_style(row, self.selected);
+    }
+}
+
+/// Paint `rect` with `style` when it carries a background, and leave it alone
+/// when it does not: a theme that paints no ground must not leave a
+/// foreground or a dim on cells that hold nothing, or its captures change
+/// for no visible reason.
+fn ground(frame: &mut ratatui::Frame, rect: ratatui::layout::Rect, style: ratatui::style::Style) {
+    if style.bg.is_none() {
+        return;
+    }
+    let rect = rect.intersection(frame.area());
+    frame.buffer_mut().set_style(rect, style);
+}
+
+/// `spans` as the selected band in a list that hands back lines rather than
+/// drawing them (the dashboard's panels): each span takes the band's colours
+/// and bold, and the line is padded to `width` cells so the band runs the
+/// width of its panel. A band with no background (a theme that paints no
+/// ground) changes nothing and pads nothing.
+pub(crate) fn band(
+    spans: Vec<ratatui::text::Span<'static>>,
+    style: ratatui::style::Style,
+    width: usize,
+) -> Vec<ratatui::text::Span<'static>> {
+    if style.bg.is_none() {
+        return spans;
+    }
+    let used: usize = spans.iter().map(|s| crate::render::width(&s.content)).sum();
+    let mut out: Vec<_> = spans
+        .into_iter()
+        .map(|s| {
+            let st = s.style.patch(style);
+            s.style(st)
+        })
+        .collect();
+    if used < width {
+        out.push(ratatui::text::Span::styled(" ".repeat(width - used), style));
+    }
+    out
+}
+
 pub fn rt_style(s: crate::theme::Style, caps: &Caps) -> ratatui::style::Style {
     let mut out = ratatui::style::Style::default();
     if !caps.ansi {
@@ -940,6 +1037,52 @@ pub(crate) mod testing {
     use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
     use ratatui::layout::{Position, Size};
 
+    /// The slate ground a screen drawn in truecolor must show (D301): every
+    /// cell on the canvas, the band or the strip and none on the terminal's
+    /// own; the selected band, dark-on-mint and bold, across `band` cells of
+    /// row `selected`; and the key strip's ground across the whole of row
+    /// `strip`. Returns the screen's text, for a failure message.
+    pub(crate) fn assert_slate_ground(
+        buf: &ratatui::buffer::Buffer,
+        selected: u16,
+        band: std::ops::Range<u16>,
+        strip: u16,
+    ) {
+        use ratatui::style::{Color, Modifier};
+        let canvas = Color::Rgb(0x10, 0x1b, 0x22);
+        let mint = Color::Rgb(0x9c, 0xe7, 0xd4);
+        let keys = Color::Rgb(0x1d, 0x2c, 0x37);
+        let area = buf.area();
+        let text: String = (0..area.height)
+            .map(|y| {
+                let row: String = (0..area.width).map(|x| buf[(x, y)].symbol()).collect();
+                row + "\n"
+            })
+            .collect();
+        for y in 0..area.height {
+            for x in 0..area.width {
+                let bg = buf[(x, y)].bg;
+                assert!(
+                    [canvas, mint, keys].contains(&bg),
+                    "({x},{y}) is on {bg:?}, not the slate ground:\n{text}"
+                );
+            }
+        }
+        for x in band {
+            let c = &buf[(x, selected)];
+            assert_eq!(c.bg, mint, "({x},{selected}) is not on the band:\n{text}");
+            assert_eq!(c.fg, Color::Rgb(0x0c, 0x24, 0x24), "({x},{selected})");
+            assert!(c.modifier.contains(Modifier::BOLD), "({x},{selected})");
+        }
+        for x in 0..area.width {
+            assert_eq!(
+                buf[(x, strip)].bg,
+                keys,
+                "({x},{strip}) is off the strip:\n{text}"
+            );
+        }
+    }
+
     /// `CrosstermBackend` over a byte buffer, at a fixed size: the bytes are
     /// the ones a real terminal would have been sent.
     pub(crate) struct Recording {
@@ -1228,6 +1371,152 @@ mod tests {
         let none = rt_style(s, &caps(ColorDepth::None, true));
         assert!(!none.add_modifier.contains(Modifier::DIM), "{none:?}");
         assert!(none.add_modifier.contains(Modifier::BOLD));
+    }
+
+    fn slate() -> crate::theme::Theme {
+        crate::theme::builtin("slate").unwrap()
+    }
+
+    fn draw_with(
+        th: &crate::theme::Theme,
+        f: impl FnOnce(&Surface, &mut ratatui::Frame),
+    ) -> ratatui::buffer::Buffer {
+        use ratatui::backend::TestBackend;
+        let mut term = ratatui::Terminal::new(TestBackend::new(12, 3)).unwrap();
+        let s = Surface::of(th, &caps(ColorDepth::Truecolor, true));
+        term.draw(|frame| f(&s, frame)).unwrap();
+        term.backend().buffer().clone()
+    }
+
+    /// The canvas reaches every cell, and a word drawn after it with a
+    /// foreground alone keeps the canvas under it.
+    #[test]
+    fn the_canvas_paints_every_cell_and_a_word_keeps_it() {
+        use ratatui::text::Span;
+        let buf = draw_with(&slate(), |s, f| {
+            s.paint_canvas(f);
+            let a = f.area();
+            let accent = ratatui::style::Style::default().fg(Color::Rgb(1, 2, 3));
+            line_at(f, a, 1, 0, vec![Span::styled("word", accent)]);
+        });
+        let ground = Color::Rgb(0x10, 0x1b, 0x22);
+        for y in 0..3 {
+            for x in 0..12 {
+                assert_eq!(buf[(x, y)].bg, ground, "({x},{y})");
+            }
+        }
+        assert_eq!(buf[(0, 1)].fg, Color::Rgb(1, 2, 3));
+        assert_eq!(buf[(5, 1)].fg, Color::Rgb(0xeb, 0xef, 0xf0), "body text");
+    }
+
+    /// The selected band runs the row's whole width and puts its own
+    /// foreground and bold over every word on it: the overdue colour does not
+    /// survive on the mint.
+    #[test]
+    fn the_selected_band_overrides_every_colour_on_its_row() {
+        use ratatui::text::Span;
+        let buf = draw_with(&slate(), |s, f| {
+            s.paint_canvas(f);
+            let a = f.area();
+            let hot = ratatui::style::Style::default().fg(Color::Rgb(0xff, 0xb4, 0x9a));
+            line_at(f, a, 1, 0, vec![Span::raw("> "), Span::styled("late", hot)]);
+            s.paint_selected(
+                f,
+                ratatui::layout::Rect {
+                    y: 1,
+                    height: 1,
+                    ..a
+                },
+            );
+        });
+        for x in 0..12 {
+            assert_eq!(buf[(x, 1)].bg, Color::Rgb(0x9c, 0xe7, 0xd4), "x {x}");
+            assert_eq!(buf[(x, 1)].fg, Color::Rgb(0x0c, 0x24, 0x24), "x {x}");
+            assert!(buf[(x, 1)].modifier.contains(Modifier::BOLD), "x {x}");
+        }
+        assert_eq!(buf[(0, 0)].bg, Color::Rgb(0x10, 0x1b, 0x22));
+    }
+
+    /// A theme that paints no ground draws exactly what it drew before: no
+    /// background, and no style at all on cells that hold nothing.
+    #[test]
+    fn a_theme_on_the_terminals_ground_paints_nothing() {
+        use ratatui::text::Span;
+        let nord = crate::theme::builtin("nord").unwrap();
+        let buf = draw_with(&nord, |s, f| {
+            s.paint_canvas(f);
+            let a = f.area();
+            s.paint_strip(
+                f,
+                ratatui::layout::Rect {
+                    y: 2,
+                    height: 1,
+                    ..a
+                },
+            );
+            line_at(f, a, 1, 0, vec![Span::raw("row")]);
+            s.paint_selected(
+                f,
+                ratatui::layout::Rect {
+                    y: 1,
+                    height: 1,
+                    ..a
+                },
+            );
+        });
+        let blank = ratatui::buffer::Cell::default().style();
+        for y in 0..3 {
+            for x in 0..12 {
+                assert_eq!(buf[(x, y)].style(), blank, "({x},{y})");
+            }
+        }
+        let spans = vec![Span::raw("a")];
+        let s = Surface::of(&nord, &caps(ColorDepth::Truecolor, true));
+        assert_eq!(band(spans.clone(), s.selected, 10), spans);
+    }
+
+    /// `band` patches each span and pads to the width, for a panel that
+    /// returns lines rather than drawing them.
+    #[test]
+    fn a_band_patches_each_span_and_runs_the_width() {
+        use ratatui::text::Span;
+        let s = Surface::of(&slate(), &caps(ColorDepth::Truecolor, true));
+        let warn = ratatui::style::Style::default().fg(Color::Rgb(0xf4, 0xcf, 0x82));
+        let got = band(
+            vec![Span::raw("> "), Span::styled("blocked", warn)],
+            s.selected,
+            12,
+        );
+        let text: String = got.iter().map(|sp| sp.content.as_ref()).collect();
+        assert_eq!(text, "> blocked   ");
+        for sp in &got {
+            assert_eq!(sp.style.fg, Some(Color::Rgb(0x0c, 0x24, 0x24)), "{sp:?}");
+            assert_eq!(sp.style.bg, Some(Color::Rgb(0x9c, 0xe7, 0xd4)), "{sp:?}");
+        }
+    }
+
+    /// At 16 colours the mint band and its dark words are still two colours,
+    /// and the key strip's pair is judged as one: a pair that folds into one
+    /// colour is drawn in the terminal's own, bold, never invisible.
+    #[test]
+    fn every_slate_surface_pair_stays_two_colours_or_drops_to_bold() {
+        for name in ["slate", "slate-light"] {
+            let th = crate::theme::builtin(name).unwrap();
+            for depth in [ColorDepth::Ansi256, ColorDepth::Ansi16] {
+                let c = caps(depth, true);
+                for role in crate::theme::SURFACE_ROLES {
+                    let st = rt_style(th.role(role), &c);
+                    match (st.fg, st.bg) {
+                        (Some(fg), Some(bg)) => assert_ne!(fg, bg, "{name} {role} {depth:?}"),
+                        (None, None) => assert!(
+                            st.add_modifier.contains(Modifier::BOLD),
+                            "{name} {role} {depth:?} collapsed without emphasis"
+                        ),
+                        other => panic!("{name} {role} {depth:?}: half a pair {other:?}"),
+                    }
+                }
+            }
+        }
     }
 
     fn caps(depth: ColorDepth, ansi: bool) -> Caps {
