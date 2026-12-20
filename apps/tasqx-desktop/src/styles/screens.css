@@ -174,12 +174,6 @@
   color: var(--text-muted);
 }
 
-.rail-run,
-.rail-blocked,
-.rail-wait {
-  font-family: var(--font-symbol);
-}
-
 .rail-run {
   color: var(--text-accent);
 }

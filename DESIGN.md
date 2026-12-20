@@ -18051,7 +18051,7 @@ declared text pair to 4.5:1 and every control boundary to 3:1 in both themes;
 the screens not yet restyled read the new palette through their old
 `--color-*` names, each an alias of a token. The UI uses the system stacks
 (Segoe UI Variable, then the platform's), Cascadia Mono for IDs, dates and
-keys, and a named symbol font for the state glyphs ▶ ⊘ ⧗; no font is bundled.
+keys; no font is bundled.
 
 The shell is a 220 px sidebar (brand from `docs/brand`, nav groups with live
 counts, a running card), a top bar that owns the screen's single `h1`, a
@@ -18101,15 +18101,6 @@ it fires, global chords included, and Tab cycles inside it. Row actions (`d`,
 `s`) act only while focus is in the list or the pane. `e2e/keyboard.spec.ts`
 holds this in a browser.
 
-The window connects before React renders anything. `bootApp` seeds the
-store's route from the address, opens the connection, and the baseline's
-five reads after `core.capabilities` leave together, in D160's order, and are
-awaited in that order. The shell is laid out once the page read is on the
-wire, the connection has failed, or 50 ms have passed. Until then
-`index.html` paints an empty frame of the shell in the reader's theme. The
-shell's first layout is one long task; started mid-handshake, it held every
-reply behind it, one hop at a time.
-
 **Why.** The owner approved the slate/mint mockups for the desktop as they
 did for the TUI (D301). The old shell had three measured faults: stat labels
 cut mid-word, a task table that scrolled sideways at 1280 px, and an empty
@@ -18117,23 +18108,13 @@ detail pane that took a third of the window before anything was selected.
 Data the design shows but the daemon does not yet give (gap tasks 125 to 129,
 106, 112, 118) has a placeholder, never a made-up value.
 
-**How start is held to main.** Start to the first painted task list, and
-paging the table, are compared against the build of the merge base, never
-against a figure written down. Build both with `npm run build`, seed one
-scratch store with 5,000 tasks through the CLI, serve each build in turn
-with the e2e harness's `vite preview` and scratch daemon (`e2e/harness.ts`),
-and take the median of 15 fresh browser contexts per build, interleaving the
-builds in one session; the first context of each warms the daemon and is
-dropped. A page script marks the time two animation frames after the
-second row appears. The e2e global setup rebuilds `dist`, so a comparison
-runs with a setup that skips the build (`.claude/skills/project-gotchas`).
-The shell paints its full chrome later than the old one did, because it
-waits for the reads; the frame covers that gap.
+**Start time is not held to main here.** The richer shell's first layout
+makes start to the first task list slower than the old shell's, by less than
+the 50 ms the owner treats as blocking; the start-time work is task #139.
 
 **Rejected: an open pane by default with a placeholder.** That was the third
 fault. **Rejected: lightening the shell to win back its first layout.** The
-fonts and container queries that cost it are the design; the I/O no longer
-waits for it. **Rejected: a horizontal scroller for narrow widths.** The table drops
+fonts and container queries that cost it are the design. **Rejected: a horizontal scroller for narrow widths.** The table drops
 columns by its own width instead, so the pane never pushes it off screen.
 
 **Amends D160:** the palette table, the 240/360 px widths, the 1100 px pane

@@ -9,9 +9,6 @@
   --font-ui: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
   --font-display: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "SF Mono", "JetBrains Mono", ui-monospace, Consolas, monospace;
-  /* The state glyphs (▶ ⊘ ⧗) by name: neither stack has them, and an unnamed
-     fallback makes layout search every installed font (D307). */
-  --font-symbol: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", "Noto Sans Symbols", sans-serif;
 
   --fs-label: 11px;
   --fs-meta: 12px;

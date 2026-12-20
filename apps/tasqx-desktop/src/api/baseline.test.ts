@@ -96,42 +96,6 @@ describe('loadBaseline', () => {
     expect(state.summary.error).toBeNull();
   });
 
-  it('sends the five reads after capabilities without waiting for each reply, in the same order (D307)', async () => {
-    // Each reply waited for before the next read left cost a round trip per
-    // read, every one queued behind the window's first layout.
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const { transport, store, controller } = make(
-      happyScript({
-        'project.list': async () => {
-          await held;
-          return { count: 1, store_empty: false, projects: [project('tasqx', { default: true })] };
-        },
-      }),
-    );
-
-    const started = controller.start();
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(transport.methods).toEqual([
-      'core.capabilities',
-      'project.list',
-      'task.list',
-      'report.summary',
-      'task.list',
-      'task.list',
-    ]);
-    expect(controller.getState().status).not.toBe('live');
-
-    release();
-    await started;
-    expect(controller.getState().status).toBe('live');
-    expect(store.getState().projects.data.map((row) => row.name)).toEqual(['tasqx']);
-    expect(store.getState().tasks.data.map((row) => row.short_id)).toEqual([1, 2]);
-  });
-
   it('reads the page the route asks for and loads the selection after the six', async () => {
     const { transport, store, controller } = make(
       happyScript({ 'task.get': taskDetail({ short_id: 2, title: 'Selected' }) }),
@@ -167,15 +131,7 @@ describe('loadBaseline', () => {
     expect(state.tasks.data.map((row) => row.title)).toEqual(['Still here']);
     expect(controller.getState().status).not.toBe('live');
     expect(controller.getState().stale).toBe(true);
-    // The reads leave together (D307); the failure is still the page's own.
-    expect(transport.methods).toEqual([
-      'core.capabilities',
-      'project.list',
-      'task.list',
-      'report.summary',
-      'task.list',
-      'task.list',
-    ]);
+    expect(transport.methods).toEqual(['core.capabilities', 'project.list', 'task.list']);
 
     await controller.stop();
   });
