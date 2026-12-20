@@ -80,9 +80,20 @@ export function refreshPage(client: ApiClient, store: DashboardStore): Promise<v
   return quiet(store, 'tasks', () => readPage(client, store, store.getRoute()));
 }
 
-/** Re-read the status counts. The two card totals keep their baseline value. */
+/**
+ * Re-read the status counts. The two card totals keep their baseline value.
+ * A superseded read's answer is dropped, as `readPage` drops one (D307).
+ */
 export function refreshReport(client: ApiClient, store: DashboardStore): Promise<void> {
-  return quiet(store, 'summary', async () => store.setReport(await readReport(client)));
+  return quiet(store, 'summary', async () => {
+    const seq = store.beginRead('summary');
+    try {
+      const report = await readReport(client);
+      if (store.isLatestRead('summary', seq)) store.setReport(report);
+    } catch (err) {
+      if (store.isLatestRead('summary', seq)) throw err;
+    }
+  });
 }
 
 export function refreshProjects(client: ApiClient, store: DashboardStore): Promise<void> {
@@ -105,12 +116,12 @@ export function pageKey(route: Pick<RouteState, 'filter' | 'sort' | 'page'>): st
  * own answer lands (D307).
  */
 async function readPage(client: ApiClient, store: DashboardStore, route: RouteState): Promise<void> {
-  const seq = store.beginTaskRead();
+  const seq = store.beginRead('tasks');
   try {
     const result = await client.request<TaskListResult>('task.list', pageParams(route));
-    if (store.isLatestTaskRead(seq)) store.setTasks(result, route.page * PAGE_SIZE, pageKey(route));
+    if (store.isLatestRead('tasks', seq)) store.setTasks(result, route.page * PAGE_SIZE, pageKey(route));
   } catch (err) {
-    if (store.isLatestTaskRead(seq)) throw err;
+    if (store.isLatestRead('tasks', seq)) throw err;
   }
 }
 

@@ -201,7 +201,7 @@ export class DashboardStore {
   private readonly listeners = new Set<() => void>();
   /** Bumped on every Memory Explorer query; a stale answer checks it and drops itself. */
   private memorySeq = 0;
-  private taskReadSeq = 0;
+  private readonly readSeq = new Map<'tasks' | 'summary', number>();
   /** The same guard for `graph.query`: only the newest load or expansion lands. */
   private graphSeq = 0;
   /** The same guard for `note.list`. */
@@ -244,16 +244,19 @@ export class DashboardStore {
   }
 
   /**
-   * Starts a read of the task page. Reads overlap when the query changes
-   * faster than the daemon answers; only the newest one's answer may land
-   * (D307), or an older empty page would stand in for the newer query.
+   * Starts a read of the task page or the counts. Reads overlap when the
+   * query changes, or events arrive, faster than the daemon answers; only the
+   * newest one's answer may land (D307), or an older empty page would stand in
+   * for a newer query and older counts for newer ones.
    */
-  beginTaskRead(): number {
-    return ++this.taskReadSeq;
+  beginRead(key: 'tasks' | 'summary'): number {
+    const seq = (this.readSeq.get(key) ?? 0) + 1;
+    this.readSeq.set(key, seq);
+    return seq;
   }
 
-  isLatestTaskRead(seq: number): boolean {
-    return seq === this.taskReadSeq;
+  isLatestRead(key: 'tasks' | 'summary', seq: number): boolean {
+    return this.readSeq.get(key) === seq;
   }
 
   setTasks(result: TaskListResult, offset: number, query: string | null = null): void {

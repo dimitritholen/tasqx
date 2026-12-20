@@ -1,5 +1,5 @@
 import { ConnectionController } from './connection';
-import { loadBaseline, PAGE_SIZE } from './baseline';
+import { loadBaseline, PAGE_SIZE, refreshReport } from './baseline';
 import { DashboardStore, selectCards } from '../state/store';
 import {
   fails,
@@ -156,5 +156,33 @@ describe('loadBaseline', () => {
     expect(store.getState().summary.data.report).toBeNull();
 
     await controller.stop();
+  });
+});
+
+describe('refreshReport and refreshPage', () => {
+  it('drop an answer a newer read has superseded, rows or counts (D307)', async () => {
+    // Two refreshes in flight answer out of order: the older answer must not
+    // overwrite the newer one, or the counts and rows go back in time.
+    const held: ((value: unknown) => void)[] = [];
+    let reads = 0;
+    const { store, controller } = make(
+      happyScript({
+        'report.summary': () => {
+          reads += 1;
+          if (reads === 1) return SUMMARY;
+          return new Promise((resolve) => held.push(resolve));
+        },
+      }),
+    );
+    await controller.start();
+    const older = refreshReport(controller.client, store);
+    const newer = refreshReport(controller.client, store);
+    await vi.waitFor(() => expect(held).toHaveLength(2));
+    held[1]?.({ ...SUMMARY, generated: 'newer' });
+    await newer;
+    held[0]?.({ ...SUMMARY, generated: 'older' });
+    await older;
+    expect(store.getState().summary.data.report?.generated).toBe('newer');
+    expect(store.getState().summary.loading).toBe(false);
   });
 });
