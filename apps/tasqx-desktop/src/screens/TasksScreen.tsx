@@ -8,7 +8,7 @@ import type { Binding } from '../shell/shortcuts';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
-import { routeStateOf, setFilter, setPage, setSort, SORT_KEYS, useRouteSync } from './route';
+import { screenRouteState, setFilter, setPage, setSort, SORT_KEYS, useRouteSync } from './route';
 import { NewTaskForm, useSupports } from './TaskEditing';
 import { TaskTable } from './TaskTable';
 import { SAVED_VIEWS, viewOf } from './views';
@@ -184,7 +184,7 @@ function Legend() {
 
 export function TasksScreen() {
   const route = useRoute();
-  const target = routeStateOf(route.query);
+  const target = screenRouteState(route)!;
   useRouteSync(target);
 
   const { state, store } = useStore();
