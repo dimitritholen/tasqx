@@ -30,10 +30,11 @@ export class ScratchApp {
 
   static async start(seed?: (app: Seeder) => void): Promise<ScratchApp> {
     const daemon = new ScratchDaemon();
+    let server: PreviewServer | null = null;
     try {
       seed?.(new Seeder(daemon));
       await daemon.start();
-      const server = await preview({
+      server = await preview({
         configFile: false,
         root: APP_DIR,
         logLevel: 'silent',
@@ -45,7 +46,7 @@ export class ScratchApp {
       if (url === undefined) throw new Error('vite preview reported no local URL');
       return new ScratchApp(daemon, server, url);
     } catch (err) {
-      await daemon.dispose();
+      await teardown(daemon, server).catch(() => undefined);
       throw err;
     }
   }
@@ -75,9 +76,33 @@ export class ScratchApp {
   }
 
   async dispose(): Promise<void> {
-    await new Promise<void>((done) => this.server.httpServer.close(() => done()));
-    await this.daemon.dispose();
+    await teardown(this.daemon, this.server);
   }
+}
+
+/** Rejects after `ms`, so no teardown step can hang the run. */
+function bounded(what: string, work: Promise<void>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => fail(new Error(`${what} did not finish in ${ms} ms`)), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Closes the preview and disposes the daemon independently, each bounded: a
+ * preview that stalls on a connection nothing ends still lets the daemon stop
+ * and its store go, and the other way round.
+ */
+async function teardown(daemon: ScratchDaemon, server: PreviewServer | null): Promise<void> {
+  const results = await Promise.allSettled([
+    server === null
+      ? Promise.resolve()
+      : bounded('closing the vite preview', new Promise<void>((done) => server.httpServer.close(() => done())), 5_000),
+    bounded('disposing the scratch daemon', daemon.dispose(), 15_000),
+  ]);
+  const failures = results.flatMap((r) => (r.status === 'rejected' ? [r.reason as unknown] : []));
+  if (failures.length > 0) throw new AggregateError(failures, 'scratch app teardown failed');
 }
 
 /** Seeding runs before the daemon starts, straight into the scratch store. */
