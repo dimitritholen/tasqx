@@ -131,7 +131,11 @@ impl State {
         if key.kind != KeyEventKind::Press {
             return true;
         }
+        // The last frame's bound: a window enlarged since the last key left
+        // `scroll` deeper than that frame could show, and stepping from there
+        // moved nothing on screen.
         let max = self.max.get();
+        self.scroll = self.scroll.min(max);
         match key.code {
             KeyCode::Char('j') | KeyCode::Down if max > 0 => {
                 self.scroll = (self.scroll + 1).min(max);
@@ -411,6 +415,32 @@ mod tests {
             all.lines().last().unwrap().contains("any key closes help"),
             "{all}"
         );
+    }
+
+    /// Scrolled to the bottom of a small window, then enlarged: the first `k`
+    /// moves up from what the bigger window shows, not from the deeper offset
+    /// the small one allowed (which left the range stuck at its last line).
+    #[test]
+    fn a_resize_does_not_leave_the_scroll_stuck_past_the_new_bottom() {
+        let mut st = State::default();
+        st.open();
+        text(&st, 40, 8, true);
+        for _ in 0..50 {
+            st.on_key(&press(KeyCode::Char('j')));
+        }
+        let small = st.scroll();
+        let tall = text(&st, 40, 11, true);
+        let bottom = st.max.get();
+        assert!(bottom < small, "the taller window has less to scroll");
+        assert!(tall[10].contains(&format!("of {}", bottom + 7)), "{tall:?}");
+        st.on_key(&press(KeyCode::Char('k')));
+        assert_eq!(
+            st.scroll(),
+            bottom - 1,
+            "k moves up from the bottom on screen"
+        );
+        let after = text(&st, 40, 11, true);
+        assert_ne!(after, tall, "the frame moved");
     }
 
     #[test]
