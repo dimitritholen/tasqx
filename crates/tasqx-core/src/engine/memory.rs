@@ -396,10 +396,17 @@ struct SearchWindow<'a> {
     /// D240: only docs whose stored `source` starts with this, literally.
     source_prefix: Option<String>,
     exclude_task: Option<&'a str>,
+    /// D235's work tree, as on [`Fusion`]: what a doc row stages for
+    /// `stale_refs`.
+    refs: Option<Option<&'a crate::memory_doc::RefRoot>>,
 }
 
 impl<'a> SearchWindow<'a> {
-    fn parse(p: &Value, exclude_task: Option<&'a str>) -> Result<SearchWindow<'a>, ApiError> {
+    fn parse(
+        p: &Value,
+        exclude_task: Option<&'a str>,
+        refs: Option<Option<&'a crate::memory_doc::RefRoot>>,
+    ) -> Result<SearchWindow<'a>, ApiError> {
         // Checked: a value above i64::MAX once wrapped negative, and SQLite
         // reads a negative LIMIT as UNLIMITED — the exact opposite of the
         // bound the caller asked for (review finding).
@@ -445,6 +452,7 @@ impl<'a> SearchWindow<'a> {
             include_unscoped,
             source_prefix,
             exclude_task,
+            refs,
         })
     }
 }
@@ -464,16 +472,36 @@ struct Fusion<'a> {
 }
 
 /// What a doc hit's file-side checks need, read with its row inside the
-/// search's snapshot so the checks run after it closes (#93): its origin
-/// file for `stale`, and its body, source and project for `stale_refs`.
+/// search's snapshot so the checks run after it closes (#93). Only what a
+/// check needs is kept, and only for a check that applies: never the body,
+/// which a page of large docs would hold many megabytes of.
 struct DocFile {
-    /// `origin_path`, `origin_mtime` and `origin_size`, when it was imported
-    /// from a file.
-    origin: Option<(String, Option<i64>, Option<i64>)>,
-    title: String,
-    body: String,
-    source: Option<String>,
-    project: Option<String>,
+    /// For `stale`, when the doc was imported from a file.
+    origin: Option<Origin>,
+    /// For `stale_refs`, when the caller named a work tree: the refs its
+    /// source and body cite, and its project.
+    refs: Option<(crate::memory_doc::DocRefs, Option<String>)>,
+}
+
+/// A doc's origin file as its row records it: `origin_path`, `origin_mtime`,
+/// `origin_size`, and the [`doc_fingerprint`] of its stored title and body.
+struct Origin {
+    path: String,
+    mtime: Option<i64>,
+    size: Option<i64>,
+    fingerprint: u64,
+}
+
+/// A hash of a doc's title and body: what `stale` compares a re-read origin
+/// file against, in place of the text itself. Process-local, never stored.
+/// A collision reads a changed file as unchanged, an advisory flag missed
+/// at odds of one in 2^64.
+fn doc_fingerprint(title: &str, body: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    title.hash(&mut h);
+    body.hash(&mut h);
+    h.finish()
 }
 
 /// A page row and, for a doc, the inputs of its file-side checks.
@@ -1249,6 +1277,21 @@ impl Engine {
         title: &str,
         body: &str,
     ) -> Option<bool> {
+        self.origin_differs(origin_path, origin_mtime, origin_size, |t, b| {
+            t != title || b != body
+        })
+    }
+
+    /// [`Engine::origin_changed`] with the comparison left to `differs`,
+    /// which is given the file's freshly derived title and body when its
+    /// stamp has moved: a search compares a fingerprint, not a body it kept.
+    fn origin_differs(
+        &self,
+        origin_path: &str,
+        origin_mtime: Option<i64>,
+        origin_size: Option<i64>,
+        differs: impl FnOnce(&str, &str) -> bool,
+    ) -> Option<bool> {
         #[cfg(test)]
         tests::origin_read(&self.conn);
         let path = std::path::Path::new(origin_path);
@@ -1260,7 +1303,7 @@ impl Engine {
             return Some(false);
         }
         let (fresh_title, fresh_body) = crate::memory_doc::read_doc(path).ok()?;
-        Some(fresh_title != title || fresh_body != body)
+        Some(differs(&fresh_title, &fresh_body))
     }
 
     /// `memory.refresh` — re-read every doc whose origin file changed, and
@@ -1573,7 +1616,7 @@ impl Engine {
     /// One search as `f` describes it: its lists, fused, and the page cut
     /// from the fusion. Only the page's rows are read whole.
     fn search_fused(&self, p: &Value, f: &Fusion<'_>) -> Result<Value, ApiError> {
-        let window = SearchWindow::parse(p, f.exclude_task)?;
+        let window = SearchWindow::parse(p, f.exclude_task, f.refs)?;
 
         // The meaning side runs only for a content word (an identifier is
         // looked up by its characters), and — #838's vocabulary gate — only
@@ -1707,7 +1750,7 @@ impl Engine {
         for fused in &page {
             let row = match rows.remove(&fused.key) {
                 Some(row) => Some(row),
-                None => self.semantic_only_row(&fused.key, semantic.as_ref())?,
+                None => self.semantic_only_row(&fused.key, semantic.as_ref(), window.refs)?,
             };
             // An entry deleted between the list and the row has no row;
             // this connection cannot race itself, but a row is not assumed.
@@ -1735,7 +1778,7 @@ impl Engine {
             hits.push(row);
         }
         drop(snapshot);
-        self.check_page_files(&mut hits, files, f.refs);
+        self.check_page_files(&mut hits, files, f.refs.flatten());
 
         // D69: `matched` is the words expression that decided the words
         // side — D193's OR when it stood in for the all-words search, as it
@@ -1798,20 +1841,18 @@ impl Engine {
         &self,
         hits: &mut [Value],
         files: Vec<(usize, DocFile)>,
-        refs: Option<Option<&crate::memory_doc::RefRoot>>,
+        refs: Option<&crate::memory_doc::RefRoot>,
     ) {
+        #[cfg(test)]
+        tests::staged(&files);
         for (i, file) in files {
-            if let Some((path, mtime, size)) = &file.origin {
-                hits[i]["stale"] =
-                    json!(self.origin_changed(path, *mtime, *size, &file.title, &file.body));
+            if let Some(o) = &file.origin {
+                hits[i]["stale"] = json!(self.origin_differs(&o.path, o.mtime, o.size, |t, b| {
+                    doc_fingerprint(t, b) != o.fingerprint
+                }));
             }
-            if let Some(root) = refs {
-                let check = crate::memory_doc::verify_refs(
-                    file.source.as_deref(),
-                    &file.body,
-                    file.project.as_deref(),
-                    root,
-                );
+            if let (Some(root), Some((doc, project))) = (refs, &file.refs) {
+                let check = crate::memory_doc::verify_doc_refs(doc, project.as_deref(), root);
                 hits[i]["stale_refs"] = json!(check.stale_refs);
             }
         }
@@ -2195,7 +2236,7 @@ impl Engine {
         named.push((":rowids", &rowids));
         let run = || -> rusqlite::Result<HashMap<HitKey, PageRow>> {
             let mut stmt = self.conn.prepare(&sql)?;
-            let rows = stmt.query_map(named.as_slice(), |r| self.hit_row(r))?;
+            let rows = stmt.query_map(named.as_slice(), |r| self.hit_row(r, w.refs))?;
             rows.collect()
         };
         match run() {
@@ -2208,7 +2249,15 @@ impl Engine {
     /// One hit as the lexical arms select it (the column order of
     /// `lexical_rows`), keyed, with a doc's [`DocFile`]. `rank` here is a
     /// placeholder; the fusion sets it.
-    fn hit_row(&self, r: &rusqlite::Row<'_>) -> rusqlite::Result<(HitKey, PageRow)> {
+    ///
+    /// `refs` is the search's D235 work tree, as on [`Fusion`]: a doc's
+    /// `stale_refs` is `[]` under any `workdir`, and its refs are staged for
+    /// [`Engine::check_page_files`] only when there is a work tree to check.
+    fn hit_row(
+        &self,
+        r: &rusqlite::Row<'_>,
+        refs: Option<Option<&crate::memory_doc::RefRoot>>,
+    ) -> rusqlite::Result<(HitKey, PageRow)> {
         let id: String = r.get(0)?;
         let kind: String = r.get(1)?;
         let title: String = r.get(2)?;
@@ -2221,18 +2270,33 @@ impl Engine {
         // `origin_path` to compare).
         let file = if kind == "doc" {
             let origin_path: Option<String> = r.get(8)?;
-            Some(DocFile {
-                origin: match origin_path {
-                    Some(path) => Some((path, r.get(9)?, r.get(10)?)),
-                    None => None,
-                },
-                title: title.clone(),
-                body: r.get::<_, Option<String>>(11)?.unwrap_or_default(),
-                source: source.clone(),
-                project: project.clone(),
-            })
+            let work_tree = refs.flatten().is_some();
+            let body = if origin_path.is_some() || work_tree {
+                r.get::<_, Option<String>>(11)?.unwrap_or_default()
+            } else {
+                String::new()
+            };
+            let origin = match origin_path {
+                Some(path) => Some(Origin {
+                    path,
+                    mtime: r.get(9)?,
+                    size: r.get(10)?,
+                    fingerprint: doc_fingerprint(&title, &body),
+                }),
+                None => None,
+            };
+            let refs = work_tree.then(|| {
+                let doc = crate::memory_doc::extract_refs(source.as_deref(), &body);
+                (doc, project.clone())
+            });
+            (origin.is_some() || refs.is_some()).then_some(DocFile { origin, refs })
         } else {
             None
+        };
+        // D235: under a `workdir`, a doc's refs are `[]` until checked.
+        let stale_refs = match (kind == "doc", refs) {
+            (true, Some(_)) => json!([]),
+            _ => Value::Null,
         };
         let row = json!({
             "id": id,
@@ -2248,9 +2312,9 @@ impl Engine {
             // knowledge.
             "project": project,
             "stale": Value::Null,
-            // D235: null here; `memory.search` fills a doc hit's when the
-            // caller names its `workdir`, for the page alone.
-            "stale_refs": Value::Null,
+            // D235: null without a `workdir`; `check_page_files` fills a
+            // doc hit's for the page alone.
+            "stale_refs": stale_refs,
             // #807: a doc's `modified`, an annotation's `created`:
             // annotations carry no modified time, so an edit does not move
             // it (the rule graph.query uses). A date filter can place every hit.
@@ -2265,6 +2329,7 @@ impl Engine {
         &self,
         key: &HitKey,
         semantic: Option<&SemanticSide>,
+        refs: Option<Option<&crate::memory_doc::RefRoot>>,
     ) -> Result<Option<PageRow>, ApiError> {
         let sql = match key.kind {
             vectors::Kind::Doc => {
@@ -2279,7 +2344,7 @@ impl Engine {
         };
         let Some((_, (mut row, file))) = self
             .conn
-            .query_row(sql, params![key.id], |r| self.hit_row(r))
+            .query_row(sql, params![key.id], |r| self.hit_row(r, refs))
             .optional()?
         else {
             return Ok(None);
@@ -3029,7 +3094,7 @@ mod tests {
         WEIGHT_ALL_WORDS, WEIGHT_ANY_WORD, WEIGHT_SEMANTIC,
     };
     use rusqlite::params;
-    use serde_json::json;
+    use serde_json::{json, Value};
 
     thread_local! {
         /// Run once between a search's lexical ranking and its page reads:
@@ -3059,6 +3124,33 @@ mod tests {
                 reads.push(conn.is_autocommit());
             }
         });
+    }
+
+    thread_local! {
+        /// The bytes each search staged for its page's file checks.
+        static STAGED: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// `check_page_files`'s call: note how many bytes its inputs hold.
+    pub(super) fn staged(files: &[(usize, super::DocFile)]) {
+        let bytes = files
+            .iter()
+            .map(|(_, f)| {
+                let origin = f.origin.as_ref().map_or(0, |o| o.path.len() + 24);
+                let refs = f.refs.as_ref().map_or(0, |(doc, project)| {
+                    let cited: usize = doc
+                        .refs
+                        .iter()
+                        .map(|r| r.path.len() + r.symbol.as_ref().map_or(0, String::len))
+                        .sum();
+                    cited
+                        + doc.repo.as_ref().map_or(0, String::len)
+                        + project.as_ref().map_or(0, String::len)
+                });
+                origin + refs
+            })
+            .sum();
+        STAGED.with(|s| s.borrow_mut().push(bytes));
     }
 
     /// A directory for one test's store and files, removed on drop.
@@ -3610,6 +3702,76 @@ mod tests {
         assert!(
             reads.iter().all(|outside| *outside),
             "an origin file was read inside the search's snapshot: {reads:?}"
+        );
+    }
+
+    /// #93 review round 2: a doc hit kept its whole body staged until the
+    /// snapshot closed, file check or not, so a page of 20,000 32 KiB docs
+    /// held about 625 MiB. Only what a check needs is staged now: an origin
+    /// doc's path, stamps and fingerprint, and with `workdir` its parsed refs.
+    #[test]
+    fn a_docs_heavy_page_stages_only_what_its_file_checks_need() {
+        let dir = Scratch::new("staged-bytes");
+        let root = dir.0.join("kuduproj");
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        let e = crate::Engine::open(&dir.db()).expect("open");
+        e.project_create(&json!({ "name": "kuduproj" })).unwrap();
+        let filler = "padding ".repeat(4 * 1024);
+        let body = |i: usize| format!("# Kudu {i}\n\nkudu cites `src/gone.rs`. {filler}");
+        let mut imported = Vec::new();
+        for i in 0..20 {
+            e.memory_add(
+                &json!({ "title": format!("Kudu {i}"), "body": body(i), "project": "kuduproj" }),
+            )
+            .unwrap();
+            let file = dir.0.join(format!("kudu-{i}.md"));
+            std::fs::write(&file, body(100 + i)).unwrap();
+            imported.push(json!({
+                "title": format!("Kudu {}", 100 + i),
+                "body": body(100 + i),
+                "origin_path": file.to_str().unwrap(),
+            }));
+        }
+        e.memory_import(&json!({ "docs": imported, "project": "kuduproj" }))
+            .expect("import");
+        let search = |workdir: Option<&std::path::Path>| {
+            let mut p = json!({ "query": "kudu", "mode": "lexical", "limit": 40 });
+            if let Some(wd) = workdir {
+                p["workdir"] = json!(wd.to_str().unwrap());
+            }
+            STAGED.with(|s| s.borrow_mut().clear());
+            let out = e.memory_search(&p).expect("search");
+            let staged: usize = STAGED.with(|s| s.borrow().iter().sum());
+            (out, staged)
+        };
+
+        let (plain, staged_plain) = search(None);
+        let (refs, staged_refs) = search(Some(&root));
+
+        for out in [&plain, &refs] {
+            assert_eq!(out["count"], 40, "{out}");
+            let hits = out["hits"].as_array().unwrap();
+            let stale: Vec<&Value> = hits.iter().map(|h| &h["stale"]).collect();
+            assert_eq!(
+                stale.iter().filter(|s| ***s == json!(false)).count(),
+                20,
+                "{out}"
+            );
+            assert_eq!(stale.iter().filter(|s| s.is_null()).count(), 20, "{out}");
+        }
+        for hit in refs["hits"].as_array().unwrap() {
+            assert_eq!(hit["stale_refs"], json!(["src/gone.rs"]), "{hit}");
+        }
+        eprintln!("staged bytes: {staged_plain} without workdir, {staged_refs} with");
+        // Each body is over 32 KiB; what a check needs is well under 1 KiB.
+        assert!(
+            staged_plain < 20 * 1024,
+            "no workdir: {staged_plain} bytes staged"
+        );
+        assert!(
+            staged_refs < 40 * 1024,
+            "workdir: {staged_refs} bytes staged"
         );
     }
 }

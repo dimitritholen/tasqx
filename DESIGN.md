@@ -16720,11 +16720,15 @@ The semantic ranking runs before it and outside it, because the reconcile inside
 it embedded, and a deferred read cannot upgrade to a write without risking `SQLITE_BUSY_SNAPSHOT`.
 When the connection is already inside a transaction, as `task.brief`'s snapshot is, no second one is
 opened: the caller owns the snapshot, and `unchecked_transaction` is not reentrant.
-A doc row on the page carries what its file checks need, read in the same snapshot: its origin path,
-mtime and size, and its title, body, source and project.
-`stale` (#790) and, with `workdir`, `stale_refs` (D235) are computed from those inputs once the
-snapshot is released, so no file is touched while it holds the WAL read mark, and the refs are checked
-against the body the snippet came from.
+A doc row on the page carries what its file checks need, read in the same snapshot, and only for a
+check that applies.
+A doc imported from a file carries its origin path, mtime and size and a fingerprint (a process-local
+hash) of its stored title and body.
+Under a `workdir` that is a work tree, a doc carries the refs its source and body cite and its project.
+No body is kept.
+`stale` (#790) and `stale_refs` (D235) are computed from those inputs once the snapshot is released.
+So no file is touched while it holds the WAL read mark, and the refs are the ones the snippet's body
+cites.
 Each `LexicalList` keeps a map from every hit it matched, ranked or past the cap, to its full-text
 rowid, so finding a page hit's rowid is one lookup.
 **Why:** D271 reads the page by the rowids the lists ranked, and those rowids are only good inside
@@ -16739,16 +16743,21 @@ An origin check is a metadata read, and a whole-file read when the stamp moved, 
 page.
 Run under the snapshot, a slow path kept an old WAL read mark pinned.
 A writer could still commit, but a checkpoint could not finish past that mark until the reader let go.
+Keeping each doc's body for those checks instead would hold every body on the page until the snapshot
+closed, about 625 MiB for 20,000 docs of 32 KiB, whether or not any check applied.
 Before the map, a hit's rowid was looked for in the past-the-cap map and, on a miss, by scanning the
 ranked list.
 An uncapped list made that quadratic in the matches: a lexical query matching 20,000 notes with
 `limit` 20000 visited about 200 million positions.
 The hybrid lists' caps bounded that scan, and their answers are unchanged.
-To re-measure, run `memory_search_over_twenty_thousand_matches_on_five_thousand_tasks` in
+To re-measure, run `memory_search_over_twenty_thousand_matches_on_five_thousand_tasks` and
+`memory_search_over_a_page_of_two_thousand_large_docs` (with the process's peak working set) in
 `crates/tasqx-core/tests/perf.rs` with `--release --ignored --nocapture` on release builds with and
 without this change, interleaved; task #93's annotations hold the numbers.
 **Where:** `crates/tasqx-core/src/engine/memory.rs` (`search_fused`, `search_snapshot`,
-`check_page_files`, `DocFile`, `hit_row`, `LexicalList`, `lexical_list`); tests
+`check_page_files`, `DocFile`, `doc_fingerprint`, `hit_row`, `LexicalList`, `lexical_list`),
+`crates/tasqx-core/src/memory_doc.rs` (`verify_doc_refs`); tests
 `a_reimport_between_the_lexical_rank_and_the_page_keeps_the_hits_snippet`,
-`stale_refs_are_checked_against_the_body_the_page_was_read_from` and
-`a_search_reads_origin_files_only_after_its_snapshot_is_released`.
+`stale_refs_are_checked_against_the_body_the_page_was_read_from`,
+`a_search_reads_origin_files_only_after_its_snapshot_is_released` and
+`a_docs_heavy_page_stages_only_what_its_file_checks_need`.
