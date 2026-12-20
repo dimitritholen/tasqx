@@ -1420,21 +1420,47 @@ fn code_str(e: &tasqx_core::ApiError) -> String {
         .unwrap_or_default()
 }
 
+/// The variable that tells a re-run test it is the child, naming the scratch
+/// root its parent made (#94).
+#[cfg(test)]
+const CONFIG_CHILD: &str = "TASQX_CONFIG_CHILD";
+
+/// The name every scratch root of [`in_config_child`] starts with.
+#[cfg(test)]
+const CONFIG_CHILD_ROOT: &str = "tasqx-config-child-";
+
 /// Re-run the unit test `name`, declared in `module` (pass `module_path!()`),
-/// as a child of this test binary whose `$TASQX_CONFIG_DIR` is `config_dir`
-/// and which sees no setting's environment variable (#94).
+/// as a child of this test binary with a `config.toml` directory of its own
+/// and no setting's environment variable (#94).
 ///
 /// The user's `config.toml` is one parse shared by the whole process (D274),
 /// and libtest runs every test in one process, so a test of the readers that
-/// default to that file must have a process of its own. Returns `true` in the
-/// child, which then runs the test's body; the parent asserts the child ran
-/// it and passed, and gets `false`.
+/// default to that file must have a process of its own.
+///
+/// In the parent this makes a fresh scratch root under the temp directory,
+/// runs the child with `$TASQX_CONFIG_DIR` naming an unused `config`
+/// directory inside it, asserts the child passed and reached
+/// [`config_child_passed`], removes the root, and returns `None`. In the child
+/// it returns that directory, which it has just created itself.
+///
+/// A child never takes a directory it did not create: a marker that names no
+/// scratch root, or a `$TASQX_CONFIG_DIR` that is not that root's unused
+/// `config`, panics before anything is read or written. A marker inherited
+/// from a shell or a CI job therefore fails the test and touches nothing.
 #[cfg(test)]
-pub(crate) fn in_config_child(module: &str, name: &str, config_dir: &std::path::Path) -> bool {
-    const CHILD: &str = "TASQX_CONFIG_CHILD";
-    if std::env::var_os(CHILD).is_some() {
-        return true;
+pub(crate) fn in_config_child(module: &str, name: &str) -> Option<std::path::PathBuf> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    if let Some(marker) = std::env::var_os(CONFIG_CHILD) {
+        return Some(config_child_dir(std::path::Path::new(&marker)));
     }
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let root = std::env::temp_dir().join(format!(
+        "{CONFIG_CHILD_ROOT}{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir(&root).expect("make the child's scratch root");
     // libtest names a test by its path without the crate root.
     let module = module.split_once("::").map_or(module, |(_, rest)| rest);
     let filter = format!("{module}::{name}");
@@ -1442,12 +1468,14 @@ pub(crate) fn in_config_child(module: &str, name: &str, config_dir: &std::path::
         std::process::Command::new(std::env::current_exe().expect("locate this test binary"));
     child
         .args([filter.as_str(), "--exact", "--nocapture"])
-        .env(CHILD, "1")
-        .env("TASQX_CONFIG_DIR", config_dir);
+        .env(CONFIG_CHILD, &root)
+        .env("TASQX_CONFIG_DIR", root.join("config"));
     for var in config::SETTINGS.iter().filter_map(|s| s.env) {
         child.env_remove(var);
     }
     let out = child.output().expect("re-run this test as a child process");
+    let passed = root.join("passed").is_file();
+    let _ = std::fs::remove_dir_all(&root);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
         out.status.success(),
@@ -1455,10 +1483,50 @@ pub(crate) fn in_config_child(module: &str, name: &str, config_dir: &std::path::
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(
-        stdout.contains("1 passed"),
-        "the filter {filter:?} ran no test, so this proves nothing:\n{stdout}"
+        stdout.contains("1 passed") && passed,
+        "the child never reached the end of {filter:?}, so this proves nothing:\n{stdout}"
     );
-    false
+    None
+}
+
+/// The child's side of [`in_config_child`]: `marker` must be a scratch root
+/// directly under the temp directory, and `$TASQX_CONFIG_DIR` its `config`,
+/// which must not exist yet. Creates it and returns it.
+#[cfg(test)]
+fn config_child_dir(marker: &std::path::Path) -> std::path::PathBuf {
+    let refuse = |why: &str| -> ! {
+        panic!(
+            "refusing to run: {CONFIG_CHILD} is set to {} but {why}; a config test \
+             only ever runs in the scratch directory its own parent made",
+            marker.display()
+        )
+    };
+    let named_root = marker.parent() == Some(std::env::temp_dir().as_path())
+        && marker
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with(CONFIG_CHILD_ROOT));
+    if !named_root || !marker.is_dir() {
+        refuse("it names no scratch root");
+    }
+    let dir = marker.join("config");
+    if std::env::var_os("TASQX_CONFIG_DIR").as_deref() != Some(dir.as_os_str()) {
+        refuse("TASQX_CONFIG_DIR is not that root's config directory");
+    }
+    if std::fs::create_dir(&dir).is_err() {
+        refuse("its config directory already exists");
+    }
+    dir
+}
+
+/// The last line of a test that [`in_config_child`] runs: the parent fails
+/// unless the child got here.
+#[cfg(test)]
+pub(crate) fn config_child_passed(dir: &std::path::Path) {
+    let root = dir
+        .parent()
+        .expect("the config directory is inside its root");
+    std::fs::write(root.join("passed"), "").expect("tell the parent the child passed");
 }
 
 #[cfg(test)]
@@ -2742,6 +2810,80 @@ mod tests {
         );
     }
 
+    /// #94 review: a config test re-run under a `TASQX_CONFIG_CHILD` it
+    /// inherited (from a shell, a CI job, or a test binary run by hand)
+    /// skipped the fork, took whatever `TASQX_CONFIG_DIR` named for its own
+    /// scratch directory and deleted it, a real user's config included. Each
+    /// config test is run here under an inherited marker against a directory
+    /// holding a config and a sentinel: it must refuse, and leave both alone.
+    #[test]
+    fn a_config_test_under_an_inherited_marker_refuses_and_touches_nothing() {
+        // Every test that calls `in_config_child`.
+        let tests = ["tests::build_ctx_reads_config_toml_once"];
+        let tmp = std::env::temp_dir();
+        let pid = std::process::id();
+        let plain = tmp.join(format!("tasqx-inherited-marker-{pid}"));
+        // Shaped like a scratch root, with a user's config already inside.
+        let root = tmp.join(format!("{}inherited-{pid}", crate::CONFIG_CHILD_ROOT));
+        let held = root.join("config");
+        let cases = [
+            ("0".into(), plain.clone()),
+            ("1".into(), plain.clone()),
+            (plain.clone(), plain.clone()),
+            (root.clone(), plain.clone()),
+            (root.clone(), held.clone()),
+        ];
+        for test in tests {
+            for (marker, config_dir) in &cases {
+                for dir in [&plain, &held] {
+                    let _ = std::fs::remove_dir_all(dir);
+                    std::fs::create_dir_all(dir).unwrap();
+                    std::fs::write(dir.join("config.toml"), "[theme]\nname = \"nord\"\n").unwrap();
+                    std::fs::write(dir.join("sentinel"), "keep me").unwrap();
+                }
+                let out = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args([test, "--exact", "--nocapture"])
+                    .env(crate::CONFIG_CHILD, marker)
+                    .env("TASQX_CONFIG_DIR", config_dir)
+                    .output()
+                    .unwrap();
+                let case = format!("{test} under {marker:?} with {config_dir:?}");
+                assert!(
+                    !out.status.success(),
+                    "{case} must refuse to run:\n{}",
+                    String::from_utf8_lossy(&out.stdout)
+                );
+                let said = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                assert!(
+                    said.contains("refusing to run"),
+                    "{case} failed for another reason than the refusal:\n{said}"
+                );
+                for dir in [&plain, &held] {
+                    assert_eq!(
+                        std::fs::read_to_string(dir.join("sentinel"))
+                            .ok()
+                            .as_deref(),
+                        Some("keep me"),
+                        "{case} touched {dir:?}"
+                    );
+                    assert_eq!(
+                        std::fs::read_to_string(dir.join("config.toml"))
+                            .ok()
+                            .as_deref(),
+                        Some("[theme]\nname = \"nord\"\n"),
+                        "{case} touched the config in {dir:?}"
+                    );
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&plain);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// D274: `build_ctx` reads `config.toml` once, for the file warnings, the
     /// theme name and the time format together, every reader that defaults to
     /// the user's file shares that one parse, and it still honours what it
@@ -2753,15 +2895,10 @@ mod tests {
     /// in a process of its own because the user's file is one per process.
     #[test]
     fn build_ctx_reads_config_toml_once() {
-        let dir = std::env::temp_dir().join(format!("tasqx-cfgonce-{}", std::process::id()));
-        if !crate::in_config_child(module_path!(), "build_ctx_reads_config_toml_once", &dir) {
-            let _ = std::fs::remove_dir_all(&dir);
+        let Some(dir) = crate::in_config_child(module_path!(), "build_ctx_reads_config_toml_once")
+        else {
             return;
-        }
-        // The child's own process id names another directory.
-        let dir = config::config_dir().expect("the parent named one");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        };
         std::fs::write(
             dir.join("config.toml"),
             "[theme]\nname = \"gruvbox\"\n[detail]\ntime_format = \"iso\"\n",
@@ -2795,6 +2932,7 @@ mod tests {
         assert_eq!(config::toml_value(None, tf).as_deref(), Some("relative"));
         assert_eq!(config::toml_value(None, tf).as_deref(), Some("relative"));
         assert_eq!(config::reads(), 3, "one write costs one re-read");
+        crate::config_child_passed(&dir);
     }
 
     /// #192 — a broken or misspelled `config.toml` must earn a warning
