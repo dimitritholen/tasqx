@@ -47,6 +47,39 @@ pub(crate) fn run_pick(
     filter: &[String],
     holder: Option<String>,
 ) -> CmdOutcome {
+    let mut app = open_pick(be, ctx, filter, holder.as_deref())?;
+    let chosen = tui::with_terminal(|term| pick_loop(term, &mut tui::Crossterm, be, &mut app))
+        .map_err(|e| ApiError::internal(format!("terminal error: {e}")))?;
+    finish_pick(be, ctx, holder.as_deref(), &app, chosen)
+}
+
+/// `pick` on a terminal another screen already holds: the dashboard's `p`,
+/// which stays on the alternate screen it opened rather than handing it back
+/// and taking it again (D58, #31). A terminal error is the outer `Err`, so
+/// the dashboard ends on it as it would on one of its own.
+pub(crate) fn pick_on<T: tui::Term>(
+    term: &mut ratatui::Terminal<T>,
+    input: &mut dyn tui::Input,
+    be: &mut Backend,
+    ctx: &Ctx,
+    filter: &[String],
+) -> std::io::Result<CmdOutcome> {
+    let mut app = match open_pick(be, ctx, filter, None) {
+        Ok(app) => app,
+        Err(e) => return Ok(Err(e)),
+    };
+    let chosen = pick_loop(term, input, be, &mut app)?;
+    Ok(finish_pick(be, ctx, None, &app, chosen))
+}
+
+/// The screen's state over `filter`'s candidates, or the refusal an empty set
+/// gives (`no_candidates`, exit 4), read before any terminal is touched.
+fn open_pick(
+    be: &mut Backend,
+    ctx: &Ctx,
+    filter: &[String],
+    holder: Option<&str>,
+) -> Result<tui::pick::App, ApiError> {
     // The same default and the same argv-preserving parse as `list`: `pick` is
     // a chooser over the working set, so the set it offers must be the set
     // `tasqx` shows, token for token.
@@ -56,25 +89,34 @@ pub(crate) fn run_pick(
         tasqx_core::filter::from_argv(filter)
     };
     // D236: `pick` chooses work, as `next` does, so it always names a chooser.
-    let chooser = holder
-        .as_deref()
-        .unwrap_or(tasqx_core::engine::task::SHELL_HOLDER);
+    let chooser = holder.unwrap_or(tasqx_core::engine::task::SHELL_HOLDER);
     let listed = pick_candidates(be, &filter_str, Some(chooser))?;
     let rows = pick_rows(&listed);
     if rows.is_empty() {
         return Err(no_candidates(&filter_str));
     }
+    Ok(tui::pick::App::new(
+        rows,
+        ctx,
+        &filter_str,
+        crate::clock::now(),
+    ))
+}
 
-    let mut app = tui::pick::App::new(rows, ctx, &filter_str, crate::clock::now());
-    let chosen = tui::with_terminal(|term| pick_loop(term, be, &mut app))
-        .map_err(|e| ApiError::internal(format!("terminal error: {e}")))?;
-
+/// What the screen's choice comes to: nothing, or the start and its card.
+fn finish_pick(
+    be: &mut Backend,
+    ctx: &Ctx,
+    holder: Option<&str>,
+    app: &tui::pick::App,
+    chosen: Option<i64>,
+) -> CmdOutcome {
     let Some(short_id) = chosen else {
         return nothing_picked();
     };
     // D236: started as the claim holder the pick ran as, the clock anonymous.
     let mut start = json!({ "ref": short_id.to_string(), "keep": false });
-    if let Some(h) = &holder {
+    if let Some(h) = holder {
         start["holder"] = json!(h);
     }
     let (result, text) = verbs::echo_write(be, "task.start", &start, |be, result, task, _| {
@@ -264,12 +306,13 @@ pub(crate) fn pick_rows(result: &Value) -> Vec<tui::pick::Row> {
 /// Draw, serve the one read the screen asks for, read one key, fold it in.
 /// Returns the `short_id` to start, or `None` when the reader left without
 /// starting anything.
-pub(crate) fn pick_loop(
-    term: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<std::io::Stdout>>,
+pub(crate) fn pick_loop<T: tui::Term>(
+    term: &mut ratatui::Terminal<T>,
+    input: &mut dyn tui::Input,
     be: &mut Backend,
     app: &mut tui::pick::App,
 ) -> std::io::Result<Option<i64>> {
-    use ratatui::crossterm::event::{self, Event};
+    use ratatui::crossterm::event::Event;
 
     loop {
         // Re-read every iteration, so a resize between key presses changes
@@ -287,7 +330,7 @@ pub(crate) fn pick_loop(
         }
         term.draw(|f| tui::pick::render(app, f))?;
         // Resize and paste events just redraw; only keys are decisions.
-        let Event::Key(key) = event::read()? else {
+        let Some(Event::Key(key)) = input.next(None)? else {
             continue;
         };
         match app.on_key(key) {

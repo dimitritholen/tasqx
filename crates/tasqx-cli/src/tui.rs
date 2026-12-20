@@ -454,6 +454,44 @@ pub fn rt_style(s: crate::theme::Style, caps: &Caps) -> ratatui::style::Style {
     out
 }
 
+/// A terminal a screen's loop draws on. Every loop is written against this
+/// rather than the real `CrosstermBackend<Stdout>`, so the dashboard can run
+/// `pick` and the notes browser on its own terminal (D58: one `with_terminal`
+/// per session) and a test can run the same loops on a recording backend.
+pub(crate) trait Term: ratatui::backend::Backend<Error = io::Error> {}
+impl<B: ratatui::backend::Backend<Error = io::Error>> Term for B {}
+
+/// Where a screen's events come from, and the clock they are measured on.
+///
+/// `Crossterm` is the terminal; a test hands in a script. The clock belongs
+/// here too because the dashboard's auto-refresh is decided by time since the
+/// last read (#33), and a script that says "a key every second" has to say
+/// what a second is.
+pub(crate) trait Input {
+    /// The next event, waiting at most `timeout` (forever on `None`); `None`
+    /// back when the wait ran out first.
+    fn next(
+        &mut self,
+        timeout: Option<std::time::Duration>,
+    ) -> io::Result<Option<ratatui::crossterm::event::Event>>;
+}
+
+/// The real terminal's events, on the real clock.
+pub(crate) struct Crossterm;
+
+impl Input for Crossterm {
+    fn next(
+        &mut self,
+        timeout: Option<std::time::Duration>,
+    ) -> io::Result<Option<ratatui::crossterm::event::Event>> {
+        use ratatui::crossterm::event;
+        match timeout {
+            Some(t) if !event::poll(t)? => Ok(None),
+            _ => event::read().map(Some),
+        }
+    }
+}
+
 /// Enter the alt screen, run `body` against a real terminal, and restore on
 /// every exit path.
 ///
@@ -838,6 +876,155 @@ pub(crate) fn footer_spans(
         spans.push(Span::styled(format!(" {}   ", h.word), muted));
     }
     spans
+}
+
+/// What the screen loops run on in a test: a backend that records every byte
+/// a session writes (so a test can say no screen left the alternate screen),
+/// and a script of events on a clock of its own.
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+    use std::io;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use ratatui::backend::{Backend, ClearType, CrosstermBackend, WindowSize};
+    use ratatui::buffer::Cell;
+    use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::layout::{Position, Size};
+
+    /// `CrosstermBackend` over a byte buffer, at a fixed size: the bytes are
+    /// the ones a real terminal would have been sent.
+    pub(crate) struct Recording {
+        inner: CrosstermBackend<Tape>,
+        tape: Tape,
+        size: Size,
+    }
+
+    /// The bytes written, shared with the backend that writes them.
+    #[derive(Clone, Default)]
+    struct Tape(Rc<RefCell<Vec<u8>>>);
+
+    impl io::Write for Tape {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.borrow_mut().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Recording {
+        pub(crate) fn new(width: u16, height: u16) -> Self {
+            let tape = Tape::default();
+            Recording {
+                inner: CrosstermBackend::new(tape.clone()),
+                tape,
+                size: Size::new(width, height),
+            }
+        }
+
+        pub(crate) fn bytes(&self) -> Vec<u8> {
+            self.tape.0.borrow().clone()
+        }
+    }
+
+    impl Backend for Recording {
+        type Error = io::Error;
+        fn draw<'a, I>(&mut self, content: I) -> io::Result<()>
+        where
+            I: Iterator<Item = (u16, u16, &'a Cell)>,
+        {
+            self.inner.draw(content)
+        }
+        fn hide_cursor(&mut self) -> io::Result<()> {
+            self.inner.hide_cursor()
+        }
+        fn show_cursor(&mut self) -> io::Result<()> {
+            self.inner.show_cursor()
+        }
+        fn get_cursor_position(&mut self) -> io::Result<Position> {
+            Ok(Position::ORIGIN)
+        }
+        fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> io::Result<()> {
+            self.inner.set_cursor_position(position)
+        }
+        fn clear(&mut self) -> io::Result<()> {
+            self.inner.clear()
+        }
+        fn clear_region(&mut self, clear_type: ClearType) -> io::Result<()> {
+            self.inner.clear_region(clear_type)
+        }
+        fn size(&self) -> io::Result<Size> {
+            Ok(self.size)
+        }
+        fn window_size(&mut self) -> io::Result<WindowSize> {
+            Ok(WindowSize {
+                columns_rows: self.size,
+                pixels: Size::new(0, 0),
+            })
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            self.inner.flush()
+        }
+    }
+
+    /// Events after a delay each, on a clock that only the script moves. A
+    /// wait shorter than the next delay runs out (`None`) and moves the clock
+    /// by the wait; the end of the script is an error, so a loop that never
+    /// leaves fails the test instead of hanging it.
+    pub(crate) struct Script {
+        events: VecDeque<(Duration, Event)>,
+        at: Duration,
+    }
+
+    impl Script {
+        pub(crate) fn new() -> Self {
+            Script {
+                events: VecDeque::new(),
+                at: Duration::ZERO,
+            }
+        }
+
+        /// `key` pressed `after` the previous event.
+        pub(crate) fn key(mut self, after: Duration, key: KeyCode) -> Self {
+            self.events
+                .push_back((after, Event::Key(KeyEvent::new(key, KeyModifiers::NONE))));
+            self
+        }
+
+        /// `c` typed with no delay.
+        pub(crate) fn ch(self, c: char) -> Self {
+            self.key(Duration::ZERO, KeyCode::Char(c))
+        }
+
+        /// Events the loop never read.
+        pub(crate) fn remaining(&self) -> usize {
+            self.events.len()
+        }
+    }
+
+    impl super::Input for Script {
+        fn next(&mut self, timeout: Option<Duration>) -> io::Result<Option<Event>> {
+            let Some((delay, _)) = self.events.front_mut() else {
+                return Err(io::Error::other("the script ran out of events"));
+            };
+            match timeout {
+                Some(t) if t < *delay => {
+                    *delay -= t;
+                    self.at += t;
+                    Ok(None)
+                }
+                _ => {
+                    let (delay, event) = self.events.pop_front().expect("checked above");
+                    self.at += delay;
+                    Ok(Some(event))
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

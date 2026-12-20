@@ -48,37 +48,69 @@ pub(crate) fn run_notes_screen(
         filter,
         ctx.caps.unicode,
     );
-    let mut failed = None;
     tui::with_terminal(|term| {
-        use ratatui::crossterm::event::{self, Event};
-        loop {
-            let size = term.size()?;
-            app.observe(size.width, size.height);
-            term.draw(|f| tui::notes::render(&app, &ctx.theme, &ctx.caps, f))?;
-            let Event::Key(key) = event::read()? else {
-                continue;
-            };
-            match app.on_key(key) {
-                Outcome::Quit => return Ok(()),
-                Outcome::Stay => {}
-                Outcome::Do(op) => {
-                    // A refusal is the reader's to see, never the end of the
-                    // session; only a list that cannot be read again ends it.
-                    let said = apply(be, &op).map_err(|e| e.message);
-                    match read_notes(be, project.as_deref()) {
-                        Ok(notes) => app.reload(notes),
-                        Err(e) => {
-                            failed = Some(e);
-                            return Ok(());
-                        }
-                    }
-                    app.said(said);
+        notes_loop(
+            term,
+            &mut tui::Crossterm,
+            be,
+            ctx,
+            &mut app,
+            project.as_deref(),
+        )
+    })
+    .map_err(|e| ApiError::internal(format!("terminal error: {e}")))?
+}
+
+/// The notes browser on a terminal another screen already holds: the
+/// dashboard's `N`, which stays on its alternate screen (D58, #31).
+pub(crate) fn notes_on<T: tui::Term>(
+    term: &mut ratatui::Terminal<T>,
+    input: &mut dyn tui::Input,
+    be: &mut Backend,
+    ctx: &Ctx,
+    filter: Filter,
+) -> std::io::Result<Result<(), ApiError>> {
+    let project = filter.project.clone();
+    let notes = match read_notes(be, project.as_deref()) {
+        Ok(notes) => notes,
+        Err(e) => return Ok(Err(e)),
+    };
+    let mut app = tui::notes::App::new(notes, filter, ctx.caps.unicode);
+    notes_loop(term, input, be, ctx, &mut app, project.as_deref())
+}
+
+/// Keys in, writes out, until the reader leaves. A refusal is the reader's to
+/// see, never the end of the session; only a list that cannot be read again
+/// ends it, as the inner `Err`.
+fn notes_loop<T: tui::Term>(
+    term: &mut ratatui::Terminal<T>,
+    input: &mut dyn tui::Input,
+    be: &mut Backend,
+    ctx: &Ctx,
+    app: &mut tui::notes::App,
+    project: Option<&str>,
+) -> std::io::Result<Result<(), ApiError>> {
+    use ratatui::crossterm::event::Event;
+    loop {
+        let size = term.size()?;
+        app.observe(size.width, size.height);
+        term.draw(|f| tui::notes::render(app, &ctx.theme, &ctx.caps, f))?;
+        let Some(Event::Key(key)) = input.next(None)? else {
+            continue;
+        };
+        match app.on_key(key) {
+            Outcome::Quit => return Ok(Ok(())),
+            Outcome::Stay => {}
+            Outcome::Do(op) => {
+                let said = apply(be, &op).map_err(|e| e.message);
+                match read_notes(be, project) {
+                    Ok(notes) => app.reload(notes),
+                    Err(e) => return Ok(Err(e)),
                 }
+                app.said(said);
             }
         }
-    })
-    .map_err(|e| ApiError::internal(format!("terminal error: {e}")))?;
-    failed.map_or(Ok(()), Err)
+    }
 }
 
 /// One write, and the line that says what it did.
