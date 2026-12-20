@@ -64,7 +64,7 @@ pub fn fn_items(text: &str) -> Vec<FnItem> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < src.len() {
-        if let Some(next) = skip_attribute(&src, &src, i) {
+        if let Some(next) = skip_attribute(&src, &src, i, false) {
             i = next;
             continue;
         }
@@ -171,7 +171,9 @@ pub fn items(text: &str) -> Vec<Item> {
             i = skip_ws(&src, i + 1);
             continue;
         }
-        let end = item_end(&src, i);
+        // At least one char per pass, whatever `item_end` returns: a scan
+        // that stops advancing would hang the guard instead of failing it.
+        let end = item_end(&src, i, false).max(i + 1);
         let (vis, kind, name) = item_head(&src, i);
         out.push(Item {
             attrs: std::mem::take(&mut attrs),
@@ -343,7 +345,7 @@ pub fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 ///
 /// The attribute is read from `original`, the source at the same positions:
 /// the blanked copy has lost the string in `cfg(feature = "test-support")`.
-fn skip_attribute(src: &[char], original: &[char], i: usize) -> Option<usize> {
+fn skip_attribute(src: &[char], original: &[char], i: usize, commas: bool) -> Option<usize> {
     if src[i] != '#' || src.get(i + 1) != Some(&'[') {
         return None;
     }
@@ -351,7 +353,7 @@ fn skip_attribute(src: &[char], original: &[char], i: usize) -> Option<usize> {
     let attr = attr_text(&original[i + 2..end]);
     let after = end + 1;
     Some(if is_test_only(&attr) {
-        item_end(src, after)
+        item_end(src, after, commas).max(after)
     } else {
         after
     })
@@ -381,9 +383,14 @@ pub fn production_code(text: &str) -> String {
 fn blank_test_items(text: &str, blanked: String) -> String {
     let original: Vec<char> = text.chars().collect();
     let mut src: Vec<char> = blanked.chars().collect();
+    // Whether a `,` ends an item at each open bracket: inside `(` and `[`,
+    // and inside the `{` of a struct, enum, union or match; not in a block,
+    // an impl, a module or at the top level.
+    let mut commas: Vec<bool> = Vec::new();
     let mut i = 0;
     while i < src.len() {
-        match skip_attribute(&src, &original, i) {
+        let in_list = commas.last().copied().unwrap_or(false);
+        match skip_attribute(&src, &original, i, in_list) {
             Some(next) => {
                 let attr_end = matching(&src, i + 1) + 1;
                 if next > attr_end {
@@ -393,9 +400,19 @@ fn blank_test_items(text: &str, blanked: String) -> String {
                         }
                     }
                 }
-                i = next;
+                i = next.max(i + 1);
             }
-            None => i += 1,
+            None => {
+                match src[i] {
+                    '(' | '[' => commas.push(true),
+                    '{' => commas.push(is_list_brace(&src, i)),
+                    ')' | ']' | '}' => {
+                        commas.pop();
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
         }
     }
     src.into_iter().collect()
@@ -491,11 +508,28 @@ fn signature_end(src: &[char], from: usize) -> usize {
     src.len()
 }
 
+/// Whether the `{` at `open` holds a comma-separated list (a struct, enum or
+/// union body, or match arms) rather than statements or items: the code
+/// since the previous `;`, `{` or `}` names `struct`, `enum`, `union` or
+/// `match`.
+fn is_list_brace(src: &[char], open: usize) -> bool {
+    let start = src[..open]
+        .iter()
+        .rposition(|c| matches!(c, ';' | '{' | '}'))
+        .map_or(0, |k| k + 1);
+    let head: String = src[start..open].iter().collect();
+    ["struct", "enum", "union", "match"]
+        .iter()
+        .any(|w| names(&head, w))
+}
+
 /// The index just past the item, field, parameter, statement or arm that
 /// starts at or after `from`, read in its own context:
 ///
 /// - It ends at its `;` at depth 0, or just past the `{ ... }` closing it.
-/// - A `,` at depth 0 ends a field, parameter or arm, and a closing bracket
+/// - When `commas` (it sits in a list: parameters, fields, variants, arms),
+///   a `,` at depth 0 ends it. Elsewhere a comma ends nothing, so a where
+///   clause's `T: Copy,` does not cut a top-level item. A closing bracket
 ///   that opened before `from` ends it without being consumed: a
 ///   `#[cfg(test)]` parameter does not run on past its fn's `)`.
 /// - Once an `=` at depth 0 starts a value (`const X: T = if a { .. } else
@@ -505,7 +539,7 @@ fn signature_end(src: &[char], from: usize) -> usize {
 ///   `HashMap<K, V>` or `Iterator<Item = u8>` ends nothing.
 ///
 /// Further attributes in front of it are part of the item.
-fn item_end(src: &[char], from: usize) -> usize {
+fn item_end(src: &[char], from: usize, commas: bool) -> usize {
     let mut k = from;
     let mut depth = 0i32;
     let mut angle = 0i32;
@@ -532,7 +566,7 @@ fn item_end(src: &[char], from: usize) -> usize {
             {
                 value = true;
             }
-            ',' if depth == 0 && angle == 0 => return k,
+            ',' if commas && depth == 0 && angle == 0 => return k,
             '{' if depth == 0 => {
                 let close = matching(src, k);
                 let after = skip_ws(src, close + 1);
