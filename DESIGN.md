@@ -16941,3 +16941,23 @@ tighter; 60x20 is the smallest size a review checks.
 **Why.** Under 40 columns or 12 rows the screens drew a layout too cramped to
 read, with the key bar cut off: it looked broken and the keys still worked. One
 message, the same on every screen, says what is wrong and what size fixes it.
+
+### D286 — The dashboard's tick reads the event watermark, and re-reads the store only when it moved or a minute has passed (task #33)
+
+**Decision.** With auto-refresh on, the dashboard checks the store
+`REFRESH_TICK` (5 s) after its last check, whatever arrived in between. A
+check reads `data_mark`: the newest event in append order (`event.list
+{limit: 1, order: "append"}`). It runs `dashboard_data` and `model::build`
+only when the mark differs from the one the screen was last read at, or when
+`STALE_AFTER` (60 s) has passed since that read. `r`, a return from `pick`
+or the notes browser, and the first read all take the mark before the data,
+so a write that lands between the two is read again on the next tick.
+
+**Why.** The wait used to restart on every event, key releases included, so
+steady navigation never refreshed. Each tick re-read every task, the token
+summary and up to 100,000 events even when nothing had changed. Every write
+logs an event, so an unchanged mark means nothing on the screen was written.
+Some text moves with the clock and not with the store: a running task's
+elapsed time (which the read carries, D166), a deadline turning overdue, an
+age. Those are drawn at minute resolution, so a minute is how late any of
+them may be.
