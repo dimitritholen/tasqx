@@ -76,6 +76,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
           # The same list as `on.push.paths`; tests/desktop_workflow.rs in
           # tasqx-cli holds the two equal. `**` reads as bash's `*`, which
@@ -87,40 +89,52 @@ jobs:
             scripts/desktop-bundle.sh
             scripts/desktop-release-check.sh
             .github/workflows/desktop.yml
+        # Only a listing known to be this event's revision, and complete, can
+        # skip. Anything uncertain answers true and builds in full.
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+          build() {
+            echo "$1: building"
             echo "desktop=true" >> "$GITHUB_OUTPUT"
-            echo "$GITHUB_EVENT_NAME run: building"
             exit 0
-          fi
-          # The files endpoint stops at 3000 entries; past that, build.
-          if [ "$CHANGED_FILES" -ge 3000 ]; then
-            echo "desktop=true" >> "$GITHUB_OUTPUT"
-            echo "$CHANGED_FILES files changed, more than the API lists: building"
-            exit 0
-          fi
-          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
-            --jq '.[] | .filename, (.previous_filename // empty)')
-          if [ -z "$files" ]; then
-            echo "the API listed no files for a pull request" >&2
-            exit 1
-          fi
-          desktop=false
+          }
+          [ "$GITHUB_EVENT_NAME" = pull_request ] || build "$GITHUB_EVENT_NAME run"
+          [[ "$CHANGED_FILES" =~ ^[0-9]+$ ]] || build "the event carries no file count"
+          # The files endpoint stops at 3000 entries.
+          [ "$CHANGED_FILES" -lt 3000 ] || build "$CHANGED_FILES files, more than the API lists"
+
+          # The API answers for the pull request as it is now, which a rerun
+          # or a push during this run makes a different revision from the
+          # one this event names. Read its SHAs before and after the listing.
+          shas() {
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"\(.head.sha) \(.base.sha)"'
+          }
+          event="$HEAD_SHA $BASE_SHA"
+          before=$(shas) || build "the pull request could not be read"
+          [ "$before" = "$event" ] || build "the pull request is at $before, not $event"
+          listing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
+            --jq '.[] | .filename, (.previous_filename // empty | "renamed from " + .)') \
+            || build "the files could not be listed"
+          after=$(shas) || build "the pull request could not be read"
+          [ "$after" = "$event" ] || build "the pull request moved to $after while listing"
+
+          listed=$(grep -cv '^renamed from ' <<< "$listing" || true)
+          [ "$listed" = "$CHANGED_FILES" ] \
+            || build "the API listed $listed files where the event counts $CHANGED_FILES"
+
           while IFS= read -r file; do
+            file=${file#renamed from }
             while IFS= read -r pattern; do
               [ -n "$pattern" ] || continue
               # Unquoted on purpose: the right side of == is a glob.
               # shellcheck disable=SC2053
               if [[ "$file" == ${pattern//\*\*/*} ]]; then
-                echo "desktop path changed: $file"
-                desktop=true
-                break 2
+                build "desktop path changed: $file"
               fi
             done <<< "$DESKTOP_PATHS"
-          done <<< "$files"
-          [ "$desktop" = true ] || echo "no desktop path changed: every build step is skipped"
-          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          done <<< "$listing"
+          echo "no desktop path changed in $listed files: every build step is skipped"
+          echo "desktop=false" >> "$GITHUB_OUTPUT"
 
   build:
     name: desktop (${{ matrix.os }})
