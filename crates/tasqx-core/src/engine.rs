@@ -296,6 +296,9 @@ pub struct Engine {
     /// or a read-only store refused, written by the next record that gets
     /// through.
     unrecorded_briefs: RefCell<BTreeSet<String>>,
+    /// A test's rendezvous between an add's write and its comparison (D277).
+    #[cfg(test)]
+    rendezvous: RefCell<Option<similar::WriteSide>>,
 }
 
 /// Owns one serialized mutation from `BEGIN IMMEDIATE` through commit. The
@@ -407,6 +410,8 @@ impl Engine {
             vectors: Default::default(),
             similar: Default::default(),
             unrecorded_briefs: Default::default(),
+            #[cfg(test)]
+            rendezvous: Default::default(),
         })
     }
 
@@ -425,6 +430,8 @@ impl Engine {
             vectors: Default::default(),
             similar: Default::default(),
             unrecorded_briefs: Default::default(),
+            #[cfg(test)]
+            rendezvous: Default::default(),
         })
     }
 
@@ -435,6 +442,8 @@ impl Engine {
             vectors: Default::default(),
             similar: Default::default(),
             unrecorded_briefs: Default::default(),
+            #[cfg(test)]
+            rendezvous: Default::default(),
         })
     }
 

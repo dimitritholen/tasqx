@@ -16,6 +16,7 @@
 //! being token id `n`; the table has one row per line.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::OnceLock;
 
 use super::DIMS;
@@ -24,9 +25,35 @@ const MODEL_BIN: &[u8] = include_bytes!("../../assets/embed/model.bin");
 const VOCAB_TXT: &str = include_str!("../../assets/embed/vocab.txt");
 const HEADER: usize = 16;
 
+/// FNV-1a over a token's bytes. The vocabulary is fixed and compiled in,
+/// so SipHash's guard against chosen keys buys nothing here, and building
+/// the map with it was most of a process's first embedding (D277).
+pub(super) struct Fnv(u64);
+
+impl Default for Fnv {
+    fn default() -> Self {
+        Fnv(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl Hasher for Fnv {
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+/// The vocabulary: token to row.
+pub(super) type Vocab = HashMap<&'static str, u32, BuildHasherDefault<Fnv>>;
+
 /// The parsed table: a vocabulary map and a borrowed view of the int8 rows.
 pub(super) struct Model {
-    pub(super) vocab: HashMap<&'static str, u32>,
+    pub(super) vocab: Vocab,
     scales: Vec<f32>,
     data: &'static [u8],
 }
@@ -87,11 +114,8 @@ pub(super) fn parse(bin: &'static [u8], vocab: &'static str) -> Result<Model, St
         .iter()
         .map(|&b| f32::from_le_bytes(b))
         .collect();
-    let tokens: HashMap<&'static str, u32> = vocab
-        .lines()
-        .enumerate()
-        .map(|(i, t)| (t, i as u32))
-        .collect();
+    let mut tokens = Vocab::with_capacity_and_hasher(rows, BuildHasherDefault::default());
+    tokens.extend(vocab.lines().enumerate().map(|(i, t)| (t, i as u32)));
     if tokens.len() != rows || vocab.lines().count() != rows {
         return Err(format!(
             "{} vocabulary lines for {rows} rows",
