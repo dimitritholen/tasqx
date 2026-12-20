@@ -235,6 +235,7 @@ fn the_gate_flags_only_the_real_long_fn_in_the_shared_fixture() {
             "delegating",
             "delegating_within",
             "outer_reader",
+            "arms",
             "bounded",
             "exported"
         ]
