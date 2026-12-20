@@ -45,7 +45,7 @@ Assemble one bundle per qualifying task:
    long body was the cut) before calling the bundle complete.
 2. The executor's final hand-back report for that task, pasted verbatim, with
    the token count and wall time from its task notification.
-3. The `tasqx_outcomes` result for the task's project (calibration, rework,
+3. The `tasqx_report` `outcomes` result for the task's project (calibration, rework,
    unproven, cost), once per project.
 4. Anything the planner itself reworked or reverted for this task, in two or
    three lines. The fresh agent cannot see the transcript, so rework that was
@@ -85,7 +85,7 @@ report it as "straight through" in the verdict and move to the next bundle.
 
 - A fact, convention, or gotcha from Q3: search `tasqx_search_memory` first
   with two or three keywords. If it is not already there, call
-  `tasqx_add_memory` with a title, a body (the ruling on the first line, the
+  `tasqx_memory` (`action: "add"`) with a title, a body (the ruling on the first line, the
   reasoning under it), and `source` naming the repo path.
 - A mistake worth preventing mechanically (a "never run X against Y" rule):
   name the pattern to the user as a hookify candidate. Hooks are the user's
@@ -124,7 +124,7 @@ Completion criterion: the candidate task exists with that annotation.
 - Draft the skill with the `skill-creator` skill (invoke it via the `Skill`
   tool), using the candidate's annotation as the spec.
 - `tasqx_annotate_task` on the candidate with the path to the new SKILL.md.
-- `tasqx_cancel_task` the candidate.
+- `tasqx_modify_task` with `action: "cancel"` on the candidate.
 
 Completion criterion: the SKILL.md file exists and the candidate task is
 cancelled.

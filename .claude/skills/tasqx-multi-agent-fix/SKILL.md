@@ -13,7 +13,7 @@ those loops side by side, so nothing here replaces a per-task rule.
 ## Steps
 
 1. **Settle every design question before launching.** Brief each task
-   (`tasqx_brief_task`), list the questions a builder would otherwise guess
+   (`tasqx_get_task` with `brief: true`), list the questions a builder would otherwise guess
    at, and ask the user. Write each ruling into that builder's brief and
    onto the task as a ruling annotation. A builder that meets an unsettled
    question stops and reports; it does not pick.

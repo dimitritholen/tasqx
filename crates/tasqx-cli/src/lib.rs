@@ -2138,13 +2138,49 @@ mod tests {
             let cli = Cli::try_parse_from(args).expect("explicit MCP scope should parse");
             match cli.command.expect("mcp command") {
                 Command::Mcp {
-                    action: McpAction::Serve { scope },
+                    action: McpAction::Serve { scope, .. },
                 } => {
                     assert_eq!(scope, expected);
                 }
                 _ => panic!("expected mcp serve"),
             }
         }
+    }
+
+    /// D291: the legacy aliases are listed only on request, and `--tools core`
+    /// trims the listing to the work-session tools; both default off/full.
+    #[test]
+    fn mcp_serve_takes_legacy_tools_and_a_tool_profile() {
+        for (args, legacy, profile) in [
+            (vec!["tasqx", "mcp", "serve"], false, "full"),
+            (
+                vec!["tasqx", "mcp", "serve", "--legacy-tools"],
+                true,
+                "full",
+            ),
+            (
+                vec!["tasqx", "mcp", "serve", "--tools", "core"],
+                false,
+                "core",
+            ),
+        ] {
+            let cli = Cli::try_parse_from(args).expect("mcp serve flags should parse");
+            match cli.command.expect("mcp command") {
+                Command::Mcp {
+                    action:
+                        McpAction::Serve {
+                            legacy_tools,
+                            tools,
+                            ..
+                        },
+                } => {
+                    assert_eq!(legacy_tools, legacy);
+                    assert_eq!(tools, profile);
+                }
+                _ => panic!("expected mcp serve"),
+            }
+        }
+        assert!(Cli::try_parse_from(["tasqx", "mcp", "serve", "--tools", "most"]).is_err());
     }
 
     /// Run the stdio loop over a canned input, returning `(stdout, stderr)`.

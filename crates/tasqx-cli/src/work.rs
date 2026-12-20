@@ -264,7 +264,7 @@ pub(crate) fn decide(
 }
 
 /// The start context: who launched the agent and on what, the task's brief
-/// (`tasqx_brief_task`'s markdown), what "done" means or that it must be
+/// (the markdown of `tasqx_get_task` with `brief: true`), what "done" means or that it must be
 /// asked, and the standing rulings `task.brief` ranked for the task (D246).
 pub(crate) fn start_context(brief: &Value, actor: &str, opts: &DetailOpts) -> String {
     let task = &brief["task"];
@@ -281,7 +281,7 @@ pub(crate) fn start_context(brief: &Value, actor: &str, opts: &DetailOpts) -> St
         out.push_str(
             "\n## Defining done\n\nThis task has no acceptance checks. Before working on it, \
              ask the user what \"done\" means, and record each criterion with \
-             tasqx_add_check.\n",
+             tasqx_modify_task with action: \"add_check\".\n",
         );
     }
     if let Some(rulings) = brief["rulings_section"].as_str() {
@@ -1225,7 +1225,10 @@ mod tests {
             "rulings_section": "Standing rulings for project a.\n- mine: its gist\n",
         });
         let ctx = start_context(&brief, "work:claude:1", &opts);
-        assert!(ctx.contains("tasqx_add_check"), "{ctx}");
+        assert!(
+            ctx.contains("tasqx_modify_task with action: \"add_check\""),
+            "{ctx}"
+        );
         assert!(ctx.contains("actor: \"work:claude:1\""), "{ctx}");
         assert!(ctx.contains("## Project memory"), "{ctx}");
         assert!(ctx.contains("- mine: its gist"), "{ctx}");
@@ -1236,7 +1239,7 @@ mod tests {
             "rulings_section": null,
         });
         let ctx = start_context(&checked, "a", &opts);
-        assert!(!ctx.contains("tasqx_add_check"), "{ctx}");
+        assert!(!ctx.contains("add_check"), "{ctx}");
         assert!(ctx.contains("it works"), "{ctx}");
         assert!(!ctx.contains("Standing rulings"), "{ctx}");
     }

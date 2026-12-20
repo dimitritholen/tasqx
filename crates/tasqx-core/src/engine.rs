@@ -161,6 +161,11 @@ pub(crate) const OUTCOME_METRICS: [&str; 9] = [
 /// silently cap every brief at half the hits.
 pub(crate) const MEMORY_SEARCH_LIMIT: u64 = 10;
 
+/// The most hits one MCP `tasqx_search_memory` page asks for (D292), the
+/// schema's `limit` maximum: past it a caller pages with `offset`. The
+/// engine takes any limit; the transport cuts every page to its byte budget.
+pub(crate) const MEMORY_SEARCH_MAX_LIMIT: u64 = 100;
+
 /// How many #101 standing docs one scope holds before `memory.add` says so.
 ///
 /// A standing doc is re-read every session by design (D156), so the cost of

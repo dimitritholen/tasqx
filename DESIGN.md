@@ -988,26 +988,63 @@ completed task — they log a warning instead.
 
 The MCP server is **a long-lived stdio host over the in-process core** (§4, D73 — earlier revisions
 called it a socket client, which was never wired).
-It maps each MCP tool 1:1 onto a JSON method — it holds *no* task logic, no cache of truth, no
-second data model.
+It maps each MCP tool *action* 1:1 onto a JSON method (D291) — it holds *no* task logic, no cache of
+truth, no second data model.
 The arguments object is the method's params, with one declared class of exception: arguments that
 describe the RESPONSE ENVELOPE rather than the work are read and consumed here, listed in
 `TRANSPORT_ONLY_ARGS` with a reason each and guarded in both directions (D72).
 Kill and restart it; the store is untouched.
 The AI surface is not a special path, it's `tasqx api` with a schema.
 
-### Design principle: few, unambiguous tools
+### Design principle: few, unambiguous tools, grouped by effect
 
-An agent must never dither over *which* tool.
-So: **one verb = one tool**, names are imperative, read and write are visibly separated, and the
-risky ones gate.
-We expose one tool per verb over a closed roster — the table below, which the guide and the wiki's
-AI Agents page both derive from the running server rather than restate — not one
-`tasqx_do(method, params)` passthrough, which forces the model to author raw envelopes and invites
-malformed calls.
+An agent must never dither over *which* tool, and a host must be able to gate a tool by what it does.
+So tools are grouped **by object and by effect** (D291, amending the earlier one verb = one tool):
+a tool that reads never holds a write, every permanent delete is in `tasqx_remove` and nowhere else,
+and a tool with several actions names them in an `action` enum (`object` on `tasqx_remove`).
+Behaviour hints and host permissions are per tool, so a tool that mixed a read with a write, or an
+append with a delete, would make both mean nothing.
+Steps an agent chains on every task are one call: `tasqx_start_task` claims and starts,
+`tasqx_add_task` and `tasqx_complete_task` take the note that goes with them.
+We expose a closed roster — the table below, which the guide and the wiki's AI Agents page both
+derive from the running server rather than restate — not one `tasqx_do(method, params)`
+passthrough, which forces the model to author raw envelopes and invites malformed calls.
 The count is deliberately not written here: it has been wrong in this document twice.
 
 ### Tool surface
+
+| Tool | R/W | Actions → core call |
+|---|---|---|
+| `tasqx_next` | R | → `task.next` |
+| `tasqx_list_tasks` | R | → `task.list` |
+| `tasqx_get_task` | R | → `task.get`; `brief: true` → `task.brief` |
+| `tasqx_search_memory` | R | → `memory.search` |
+| `tasqx_report` | R | `summary` → `report.summary`, `outcomes` → `report.outcomes` |
+| `tasqx_browse` | R | `list_memory` → `memory.list`, `get_memory` → `memory.get`, `list_notes` → `note.list`, `get_note` → `note.get`, `list_projects` → `project.list` |
+| `tasqx_add_task` | W | → `task.add` (rarer fields under `set`) |
+| `tasqx_start_task` | W | → `task.start`, after `task.claim` when `claim: true` |
+| `tasqx_complete_task` | W | → `task.done` (counts under `tokens`) |
+| `tasqx_modify_task` | W | `set` → `task.modify`, `cancel` → `task.cancel`, `reopen` → `task.reopen`, `accept`/`decline`/`duplicate` → `task.triage`, `tag` → `tag.add`, `add_check` → `check.add`, `set_check` → `check.set`, `depend` → `dependency.add` |
+| `tasqx_annotate_task` | W | `add` (default) → `annotation.add`, `update` → `annotation.update`, `move` → `annotation.move` |
+| `tasqx_work` | W | `stop` → `task.stop`, `claim` → `task.claim`, `release` → `task.release`, `adjust_tracked` → `task.adjust_tracked`, `add_tokens` → `token.add` |
+| `tasqx_memory` | W | `add` → `memory.add`, `update` → `memory.update` |
+| `tasqx_note` | W | `add` → `note.add`, `update` → `note.update`, `promote` → `note.promote` |
+| `tasqx_project` | W | `create` (default) → `project.create` |
+| `tasqx_remove` | W | `memory` → `memory.remove`, `note` → `note.remove`, `annotation` → `annotation.remove`, `check` → `check.remove`, `dependency` → `dependency.remove`, `tag` → `tag.remove` |
+
+`tasqx mcp serve --tools core` lists ten of them (`next`, `list_tasks`, `get_task`,
+`search_memory`, `browse`, `add_task`, `start_task`, `complete_task`, `annotate_task`, `memory`);
+the rest stay callable.
+
+### Per-action contracts
+
+Each action keeps the contract of the one-verb tool it replaced, and that tool still answers under
+its old name, byte for byte, listed only under `--legacy-tools` (D291). The rows below are those
+contracts. Inside the roster: `set_check` and `tasqx_remove` `check` take `check` (an id, or a 1-based
+position as a string) for `check_id`; `tasqx_remove` takes `id` for `annotation_id` and
+`depends_on`; `tasqx_add_task`'s schedule, estimate, recurrence, reminder, budget, status and
+`discovered_from` nest under `set`; and the self-report counts, `model` and `tool` nest under
+`tokens`.
 
 | Tool | R/W | Input (key fields) | Output | Core call |
 |---|---|---|---|---|
@@ -1054,17 +1091,17 @@ The count is deliberately not written here: it has been wrong in this document t
 | `tasqx_promote_note` | W | `id`, `to` (`task`\|`memory`), `title?`, `expected_rev?` | `{task\|doc, note}` — files it as a task or a memory doc and archives it with `promoted_to`, in one transaction (**D241**) | `note.promote` |
 | `tasqx_create_project` | W | `name`, `description?` | `{id, name}` | `project.create` |
 
-**Every read tool is on the read scope on purpose** — `tasqx_brief_task` and `tasqx_outcomes`
+**Every read tool is on the read scope on purpose** — the brief and `tasqx_report` `outcomes`
 included — for the reason `tasqx_search_memory` is: an agent that cannot write should still be able
 to orient itself and to see its own record.
 The table above is the shipped set and nothing is pending behind it: the guide and the wiki's AI
 Agents page derive their rosters from the running server, so a row here the server does not serve is
 a roster with two truths.
 
-**Why these, not a `modify` overload:** completion, timing, and tagging get distinct imperative
-tools because the model picks better from distinct names than from a `set` blob — and because they
-map to distinct core methods with distinct side effects (`task.done` returns `unblocked`;
-`task.stop` returns `tracked`).
+**Why actions, not a `modify` overload:** completion and starting keep their own tools because they
+are the loop and carry their own side effects (`task.done` returns `unblocked`). The rest are
+named actions, not a `set` blob: an action is one method with its own schema rows, and the
+description lists them (D291).
 
 **Filter DSL is the single query language.**
 The same string the CLI takes (`"project:work.tasqx status:pending +api due.before:tomorrow"`) is
@@ -1074,14 +1111,13 @@ No parallel "MCP query object".
 ### Read vs write, and destructive-op safety
 
 - **Reads are free.**
-  `tasqx_list_*`, `tasqx_get_*`, `tasqx_summary` never mutate — the agent explores at will.
+  The six read tools never mutate — the agent explores at will.
 - **Behaviour is annotated per tool** in the schema so the host applies its confirmation policy.
-  `destructiveHint` is true for the calls that can overwrite or remove what the store already held —
-  `tasqx_modify_task`, `tasqx_complete_task`, `tasqx_cancel_task`, `tasqx_triage_task`,
-  `tasqx_reopen_task`, `tasqx_untag_task`, `tasqx_set_check`, `tasqx_remove_check`,
-  `tasqx_remove_annotation`, `tasqx_update_annotation`, `tasqx_remove_dependency`,
-  `tasqx_update_memory`, `tasqx_remove_memory`, `tasqx_update_note`, `tasqx_remove_note`,
-  `tasqx_promote_note` — and false for the append-only ones.
+  A roster tool's hints are derived from its actions (D291): `readOnlyHint` only when every action
+  reads, `destructiveHint` when any action can overwrite or remove what the store already held,
+  `idempotentHint` only when every action is.
+  `destructiveHint` is true for `tasqx_complete_task`, `tasqx_modify_task`, `tasqx_annotate_task`,
+  `tasqx_memory`, `tasqx_note` and `tasqx_remove` — and false for the append-only ones.
   It is **not** the write flag restated: computing it that way made it identical to `!readOnlyHint`,
   so a host gating on it gated every write or none, which disarmed the safeguard D64 chose (D68).
 - **Optimistic concurrency by default.**
@@ -1095,7 +1131,7 @@ No parallel "MCP query object".
   so the retry is the normal case and is documented as one.
 - **No hidden bulk delete.**
   There is deliberately no `tasqx_delete_all` / raw-SQL tool.
-  Cancellation goes through `tasqx_cancel_task` (D114; reversible by `undo` or `tasqx_reopen_task`,
+  Cancellation goes through `tasqx_modify_task` `cancel` (D114; reversible by `undo` or `reopen`,
   logged); the event log makes every agent action auditable and later revertible.
 - **Confirmation model:** the server labels writes destructive and defers the actual gate to the MCP
   host's human-in-the-loop UI — it does not invent its own prompt.
@@ -17047,3 +17083,98 @@ channels a stale tasqx until someone notices.
 **Where:** `.github/workflows/release.yml`, `scripts/package-token-check.sh`,
 `crates/tasqx-cli/tests/release_workflow.rs`, `docs/maintainers/homebrew-tap.md`, the Releasing
 section of `CONTRIBUTING.md`.
+### D291 — The MCP roster is sixteen tools grouped by object and effect; the forty-three one-verb tools stay callable as hidden aliases (tasks #24, #23; amends §7's one verb = one tool and D155's roster budget)
+
+**Decision.**
+`tools/list` names sixteen tools instead of forty-three.
+Six read: `tasqx_next`, `tasqx_list_tasks`, `tasqx_get_task` (`brief: true` is the brief),
+`tasqx_search_memory`, `tasqx_report` and `tasqx_browse`.
+Ten write: `tasqx_add_task`, `tasqx_start_task`, `tasqx_complete_task`, `tasqx_modify_task`,
+`tasqx_annotate_task`, `tasqx_work`, `tasqx_memory`, `tasqx_note`, `tasqx_project` and
+`tasqx_remove`.
+A tool with several actions takes an `action` enum, `object` on `tasqx_remove`; §7 maps every action
+to its method.
+No tool mixes a read-only action with a write, and `tasqx_remove` holds every permanent delete
+(memory, note, annotation, check, dependency, tag); no other tool removes anything.
+Each action routes to the old tool's spec: the same argument preparation, the same `dispatch`
+method, the same presentation, so its events, audit rows and result are the old tool's.
+A test walks every action against its old tool on twin engines with the clock pinned and compares
+text and events.
+The hints are derived from the actions: `readOnlyHint` when all read, `destructiveHint` when any
+can overwrite or remove, `idempotentHint` when all are.
+A test asserts that no tool mixes read-only and write actions.
+The old names answer `tools/call` with the same results byte for byte (D56's freeze covers them);
+an error's remedy text, shared by both paths, now names the roster tools.
+They are listed only under `tasqx mcp serve --legacy-tools`, each description opening with
+`Deprecated: use <tool> with action: "<a>".`; nothing is appended to their results.
+`--tools core` lists ten tools, a listing and not a fence: the other six stay callable.
+`tasqx_start_task` with `claim: true` runs `task.claim` and then `task.start`, `lease` and
+`expected_rev` going to the claim.
+`task.add` and `task.done` take an optional `annotation`, additive per D56.
+The add writes it in the add's transaction, after the checks and dependencies.
+The completion writes it in `task.done`'s transaction, before the status changes, so a refused
+completion writes no note and the note is the delivered one.
+`checks_passed` also takes 1-based positions written as digits.
+The byte budgets are tests: the full roster at most 26 KiB, the core listing under 15,000 B, and
+D155's 800 B per description stands.
+**Why.**
+Hints and host permissions are per tool, so a tool is the unit a person allows or gates.
+Forty-three one-verb tools cost 46,202 B of `tools/list` on every prompt; a host allowing
+"tasqx reads" had to name twelve tools; and the deletes sat beside the appends they resemble
+(`add_memory` and `remove_memory`).
+Grouping by object alone would have put `remove` beside `add` in one tool and made
+`destructiveHint` true for every memory write, so the grouping is by effect within each object.
+The aliases are hidden because a listed alias costs its bytes again and doubles the choice.
+They stay callable because scripts and saved prompts name them.
+The 8-parameter guideline is per action, not per tool: a tool's schema is the union of its actions'
+arguments, and each property's description says which actions use it.
+**Measured** on the same harness (a debug build over stdio, scratch store; the baseline is
+6b06a777):
+
+| | Before | After |
+|---|---|---|
+| `tools/list`, write scope | 43 tools, 46,202 B | 16 tools, 24,048 B |
+| `tools/list`, read scope | 12 tools, 16,074 B | 6 tools, 9,498 B |
+| `tools/list`, `--tools core` | — | 10 tools, 14,946 B |
+| Calls: pick the next task and start it | 4 | 2 |
+| Calls: complete with checks and a note | 3 | 1 |
+| Calls: create with checks, a dependency and context | 2 | 1 |
+| Calls: five workflows in total | 13 | 8 |
+
+Server time, release builds, a 5,000-task store, median of 21 calls in each of two alternating
+rounds: `tools/list` 0.84 and 0.93 ms before, 0.66 and 0.67 ms after; `tasqx_list_tasks @working`
+5.26 and 5.15 ms before, 5.71 and 4.95 ms after (noise); `tasqx_get_task` 0.24 ms before, 0.25 and
+0.26 ms after.
+
+**Where:** `crates/tasqx-core/src/mcp/roster.rs`, `crates/tasqx-core/src/mcp.rs`,
+`crates/tasqx-core/src/engine/task.rs`, `crates/tasqx-core/src/dispatch.rs`,
+`crates/tasqx-core/tests/mcp_roster.rs`, `crates/tasqx-cli/src/serve.rs`,
+`crates/tasqx-cli/src/command.rs`, `crates/tasqx-cli/src/docs/mcp_ref.rs`, §7.
+
+### D292 — Tool schemas use only what a strict client accepts, and every MCP page answers `limit`/`offset` with `count`, `total` and `next_offset` inside the byte budget (tasks #23, #26; narrows D63 and D110 for an explicit list `limit`)
+
+**Decision.**
+Every `inputSchema`, in every listing, uses one `type` string per property: no type arrays, no
+`null` type, no `oneOf`, `anyOf`, `allOf`, `$ref` or `not`, no object without `properties`, and no
+array without typed `items`.
+A `ref` is a string (`"609"` resolves as before), and `tasqx_memory` `update` clears `project` with
+`""` (null still works).
+`tasqx_modify_task` `set` lists the modifiable fields as properties.
+A test walks every listing (write, read, core, legacy) and refuses any of the above.
+Every paged read takes `limit` and `offset` and answers `count`, `total` and `next_offset`, null on
+the last page.
+`memory.search` gains `offset` and `next_offset` and keeps `has_more`, additive per D56; the MCP
+schema caps its `limit` at 100.
+The response budget (24,576 B) now holds for `tasqx_list_tasks` and `tasqx_search_memory` even when
+the caller names a `limit`.
+The limit is a ceiling: an over-budget page is cut and `next_offset` names the first row not sent.
+**Why.**
+Strict clients (OpenAI-compatible tool runners, some Gemini hosts) refuse a type array or a bare
+`object` and drop the whole server, not the one tool.
+D63 honoured an explicit limit however large, so a caller could ask for a page the client then
+truncated without a marker.
+With `next_offset` on every page, a cut page loses nothing: the rest is one call away.
+**Where:** `crates/tasqx-core/src/mcp/tools.rs`, `crates/tasqx-core/src/mcp.rs`
+(`fit_list_to_budget`), `crates/tasqx-core/src/engine/memory.rs`,
+`crates/tasqx-core/src/response_docs.rs`, `crates/tasqx-core/tests/conformance.rs`,
+`crates/tasqx-core/tests/mcp_roster.rs`.

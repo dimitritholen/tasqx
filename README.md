@@ -43,7 +43,7 @@ offline (DESIGN.md D196). What one session decided is there for the next.
 
 ### Every task starts with a brief
 
-`tasqx brief` (MCP: `tasqx_brief_task`) is the one read an agent makes before
+`tasqx brief` (MCP: `tasqx_get_task` with `brief: true`) is the one read an agent makes before
 it starts: the task, what each prerequisite concluded when it was finished,
 and the memory that matches the task. The agent starts with the context a
 colleague would hand over, not a blank page.

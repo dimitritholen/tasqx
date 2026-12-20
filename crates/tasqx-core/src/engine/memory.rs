@@ -390,6 +390,8 @@ fn include_unscoped_flag(p: &Value, has_project: bool) -> Result<bool, ApiError>
 /// params every side reads, validated once.
 struct SearchWindow<'a> {
     limit: usize,
+    /// D292: fused entries skipped before the page.
+    offset: usize,
     scope: String,
     project: Option<String>,
     include_unscoped: bool,
@@ -418,6 +420,7 @@ impl<'a> SearchWindow<'a> {
             )));
         }
         let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+        let offset = usize::try_from(opt_u64(p, "offset")?.unwrap_or(0)).unwrap_or(usize::MAX);
         let mut scope = opt_str(p, "scope")?.unwrap_or_else(|| MEMORY_SCOPES[0].to_string());
         if !MEMORY_SCOPES.contains(&scope.as_str()) {
             return Err(ApiError::bad_request(format!(
@@ -447,6 +450,7 @@ impl<'a> SearchWindow<'a> {
         let include_unscoped = include_unscoped_flag(p, project.is_some())?;
         Ok(SearchWindow {
             limit,
+            offset,
             scope,
             project,
             include_unscoped,
@@ -455,6 +459,30 @@ impl<'a> SearchWindow<'a> {
             refs,
         })
     }
+}
+
+/// D292: the page of `fused` that starts at `offset`, how many counted
+/// matches the skipped entries held, and the `next_offset` that names the
+/// entry after the page while any is left (null once none is).
+fn page_of(
+    fused: Vec<Fused>,
+    window: &SearchWindow<'_>,
+    counted: &HashSet<&HitKey>,
+) -> (Vec<Fused>, usize, Option<usize>) {
+    let len = fused.len();
+    let counted_skipped = fused
+        .iter()
+        .take(window.offset)
+        .filter(|h| counted.contains(&h.key))
+        .count();
+    let page: Vec<Fused> = fused
+        .into_iter()
+        .skip(window.offset)
+        .take(window.limit)
+        .collect();
+    let reached = window.offset.saturating_add(page.len());
+    let next = (page.len() == window.limit && reached < len).then_some(reached);
+    (page, counted_skipped, next)
 }
 
 /// How one search runs its sides.
@@ -1054,7 +1082,7 @@ impl Engine {
             if count > STANDING_SOFT_CAP as i64 {
                 out["hint"] = json!(format!(
                     "{count} standing docs for this scope, over the soft cap of \
-                     {STANDING_SOFT_CAP}: merge or retract with tasqx_update_memory \
+                     {STANDING_SOFT_CAP}: merge or retract with tasqx_memory update \
                      standing:false (D156)"
                 ));
             }
@@ -1705,10 +1733,8 @@ impl Engine {
                 _ => Via::Semantic,
             }
         };
-        let page: Vec<Fused> = fuse(&lists, &via_of)
-            .into_iter()
-            .take(window.limit)
-            .collect();
+        let (page, counted_skipped, next_offset) =
+            page_of(fuse(&lists, &via_of), &window, &counted);
 
         // Whole rows for the page alone, each snippet cut by the expression
         // that found it: all the words when it holds them, any word when not.
@@ -1794,7 +1820,8 @@ impl Engine {
             "total": total,
             // Whether a COUNTED match was left behind (#132): partial hits
             // past `total` fill a page without making it longer.
-            "has_more": counted_shown < total,
+            "has_more": counted_skipped + counted_shown < total,
+            "next_offset": next_offset,
             "hits": hits,
             "matched": matched,
             // The any-word expression, when it ran (#838).

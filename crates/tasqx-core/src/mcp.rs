@@ -22,7 +22,31 @@ use serde_json::{json, Map, Value};
 use crate::dispatch::dispatch;
 use crate::engine::{shell_quote, Engine};
 
+mod roster;
 mod tools;
+
+/// Which tools `tools/list` names (D291). A profile is a listing, not a
+/// fence: every tool stays callable under either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Profile {
+    /// Every tool of the roster.
+    #[default]
+    Full,
+    /// The tools an agent's task loop uses, for a host that pays for
+    /// `tools/list` on every prompt.
+    Core,
+}
+
+impl Profile {
+    /// Parse an operator's `--tools` value.
+    pub fn parse(s: &str) -> Option<Profile> {
+        match s {
+            "full" => Some(Profile::Full),
+            "core" => Some(Profile::Core),
+            _ => None,
+        }
+    }
+}
 
 /// MCP protocol revision this server implements by default (the `initialize`
 /// handshake reports it when it cannot honor the client's request). Kept
@@ -181,6 +205,9 @@ struct Prep {
     pin_self_report: bool,
     /// Stamp the handshake client label into this key when the caller sent none.
     stamp_client: Option<&'static str>,
+    /// D292: read `project: ""` as `null`, which clears it. A strict client
+    /// cannot send `null` to a property typed `string`.
+    empty_project_clears: bool,
 }
 
 impl Prep {
@@ -194,6 +221,7 @@ impl Prep {
         add_status: false,
         pin_self_report: false,
         stamp_client: None,
+        empty_project_clears: false,
     };
 }
 
@@ -404,14 +432,14 @@ const START_MEMORY_LIMIT: u64 = 3;
 /// is paid on every completion; a straight-through task spends one line of it.
 const RETRO: &str = "Retro, answer in one line if nothing applies (\"straight through, nothing \
 to record\" is valid; then stop). 1 Did the user correct or redirect you? Each correction is \
-tasqx_add_memory with standing:true, unscoped if it holds in every repo, project-scoped if about \
+tasqx_memory add with standing:true, unscoped if it holds in every repo, project-scoped if about \
 this codebase; search first: a standing doc that already says it stays, one that contradicts it is \
 retracted. 2 Goal vs delivered? 3 Rework? 4 A discovery written down nowhere? 5 Would you redo \
-anything? 6 A procedure others will repeat? Route: a fact to tasqx_add_memory after \
+anything? 6 A procedure others will repeat? Route: a fact to tasqx_memory add after \
 tasqx_search_memory; a prohibition named to the user as a hook candidate; a procedure to a task \
 titled `skill candidate:` on its second sighting. Keep anything worth it as a `retro:` \
 tasqx_annotate_task on this task. Retract: search memory for the same subject; if your new ruling \
-supersedes a doc, read it with tasqx_get_memory, then tasqx_remove_memory it (permanent), so two \
+supersedes a doc, read it with tasqx_browse get_memory, then tasqx_remove it (permanent), so two \
 never contradict.";
 
 /// How many standing-rulings titles the tiny addendum on `tasqx_list_tasks`'s
@@ -506,12 +534,34 @@ fn lifecycle_rev_schema() -> Value {
     json!({ "type": "integer" })
 }
 
-/// Schema fragment for a `ref` argument (short_id int OR full UUID string).
+/// Schema fragment for a `ref` argument: a short_id or a full UUID.
+///
+/// One `type`, a string, because strict clients (Gemini's OpenAPI subset,
+/// OpenAI strict mode) refuse a `type` array (D292). Nothing is lost: the
+/// engine reads `"609"` as short_id 609, and still takes a JSON number.
 fn ref_schema() -> Value {
     json!({
-        "type": ["integer", "string"],
-        "description": "Task short_id (integer) or full UUID (string)."
+        "type": "string",
+        "description": "Task short_id or full UUID, e.g. \"609\"."
     })
+}
+
+/// The `properties` of `tasqx_modify_task`'s `set`, one per field
+/// `task.modify` accepts, rendered from the engine's own list (D30) so a
+/// strict client is told every key rather than two examples (D292).
+fn modifiable_fields_schema() -> Value {
+    let props: Map<String, Value> = Engine::MODIFIABLE_FIELDS
+        .iter()
+        .map(|f| {
+            let ty = if *f == "budget_tokens" {
+                "integer"
+            } else {
+                "string"
+            };
+            ((*f).to_string(), json!({ "type": ty }))
+        })
+        .collect();
+    Value::Object(props)
 }
 
 /// Add the #12 correlation properties to a lifecycle tool's schema.
@@ -668,7 +718,7 @@ const UNEXPOSED_METHODS: &[(&str, &str)] = &[
     (
         "token.remove",
         "the corrective half of `token.add` (#210), kept off although its other half is \
-         `tasqx_add_tokens` (D167): an \
+         `tasqx_work` `add_tokens` (D167): an \
          agent that reports a wrong count fixes it by reporting the right one, and a removal an \
          agent could reach unsupervised on the ledger a lead reads for budget decisions is a \
          bigger foot-gun than the gap it closes. A human runs `tasqx api token.remove` instead.",
@@ -753,7 +803,7 @@ const TRANSPORT_ONLY_ARGS: &[(&str, &str, &str)] = &[
         "tasqx_next",
         "include_json",
         "whether the response carries the machine-readable block beside the rendered view (D213). \
-         Same argument and default as `tasqx_brief_task`'s (D151): the reader is the model and the \
+         Same argument and default as the brief's (D151): the reader is the model and the \
          model reads the view, so the JSON is what a script asks for. `task.next` has no opinion \
          on how its answer is wrapped.",
     ),
@@ -790,7 +840,7 @@ const TRANSPORT_ONLY_ARGS: &[(&str, &str, &str)] = &[
     (
         "tasqx_list_memory",
         "include_preview",
-        "whether a listed doc carries the engine's whole row — `project`, `created`, `_rev`,      the 160-character `body_preview` and `body_truncated` — or the four fields a browse      page is read for: `id`, `title`, `source`, `modified` (D154). Default FALSE, because      the preview is what made one `tasqx_list_memory {}` 42.7 KB for 51 docs, and a      browse page is how you FIND a doc: `tasqx_get_memory` on the id is how you read one.      `memory.list` has no opinion on which of its keys one transport forwards.",
+        "whether a listed doc carries the engine's whole row — `project`, `created`, `_rev`,      the 160-character `body_preview` and `body_truncated` — or the four fields a browse      page is read for: `id`, `title`, `source`, `modified` (D154). Default FALSE, because      the preview is what made one `tasqx_list_memory {}` 42.7 KB for 51 docs, and a      browse page is how you FIND a doc: `get_memory` on the id is how you read one.      `memory.list` has no opinion on which of its keys one transport forwards.",
     ),
     (
         "tasqx_annotate_task",
@@ -876,39 +926,160 @@ static TOOL_SPECS: [ToolSpec; 43] = [
 ///
 /// Public for the doc-drift guards, not for callers: the HTML guide and the
 /// wiki's AI Agents page both restate this roster, and each binds itself to
-/// this list — a tool added to `tool_specs` without reaching those surfaces
+/// this list — a tool added to the roster without reaching those surfaces
 /// (or a tool they name that no longer exists) fails their tests instead of
 /// shipping as a quiet disagreement between the server and its documentation.
 pub fn tool_roster() -> Vec<(&'static str, bool)> {
-    tool_specs().iter().map(|s| (s.name, s.write)).collect()
+    roster::FACADES
+        .iter()
+        .map(|f| (f.name, f.write()))
+        .collect()
 }
 
-/// One tool as a documentation generator has to read it (#647): everything
-/// `tools/list` publishes about it, plus the method it routes to.
-///
-/// A borrowed view of the private `ToolSpec`, rather than that type made
-/// public. The spec is this module's own bookkeeping and gains fields when the
-/// protocol does; this is the subset the MCP reference renders, so widening one
-/// does not silently widen the other. `schema` is borrowed from the built-once
-/// table, so nothing is cloned per tool.
-pub struct ToolDoc {
-    /// The tool name a host calls.
-    pub name: &'static str,
-    /// The JSON API method it routes to — §7's 1:1 mapping, and the anchor the
-    /// reference links to.
+/// The 43 earlier tool names (D291): callable for one release, listed only
+/// under `--legacy-tools`.
+pub fn legacy_tool_names() -> Vec<&'static str> {
+    tool_specs().iter().map(|s| s.name).collect()
+}
+
+/// One action of a roster tool, as the documentation generator reads it.
+pub struct ActionDoc {
+    /// The value that picks it: the `action` (or `object`) string, the flag's
+    /// name, or "" for the default.
+    pub action: &'static str,
+    /// The earlier tool it runs, and still answers to.
+    pub legacy: &'static str,
+    /// The JSON API method it routes to.
     pub method: &'static str,
     /// Whether it needs write scope.
     pub write: bool,
-    /// The MCP `destructiveHint`: can this call destroy information the store
-    /// already holds?
+    /// Whether it can destroy information the store already holds.
     pub destructive: bool,
-    /// The MCP `idempotentHint`: does repeating it leave the store where one
-    /// call left it?
+    /// Whether repeating it leaves the store where one call left it.
     pub idempotent: bool,
+    /// The earlier tool's own `inputSchema`, whose property descriptions
+    /// name the method's params one for one.
+    pub legacy_schema: &'static Value,
+}
+
+/// One tool as a documentation generator has to read it (#647): everything
+/// `tools/list` publishes about it, plus the actions and methods it routes to.
+///
+/// A borrowed view of the private tables, rather than those types made
+/// public, so widening one does not silently widen the other.
+pub struct ToolDoc {
+    /// The tool name a host calls.
+    pub name: &'static str,
+    /// The argument that picks the action, when there is more than one.
+    pub selector: Option<&'static str>,
+    /// Every action, in schema order.
+    pub actions: Vec<ActionDoc>,
+    /// Whether it needs write scope.
+    pub write: bool,
+    /// The MCP `destructiveHint`, derived from the actions.
+    pub destructive: bool,
+    /// The MCP `idempotentHint`, derived from the actions.
+    pub idempotent: bool,
+    /// Whether `--tools core` lists it.
+    pub core: bool,
     /// The description the model reads before choosing the tool.
     pub description: &'static str,
     /// The `inputSchema`, exactly as `tools/list` serves it.
     pub schema: &'static Value,
+    facade: &'static roster::Facade,
+}
+
+impl ToolDoc {
+    /// The action of this tool that reaches `method`, when one does.
+    pub fn action_for(&self, method: &str) -> Option<&ActionDoc> {
+        self.actions.iter().find(|a| a.method == method)
+    }
+
+    /// The method param argument `arg` feeds on `action`: itself, the name
+    /// the action renames it to, or `None` for an argument the router reads
+    /// (the action selector, `claim`) or a group (`set`, `tokens`) whose keys
+    /// are the params.
+    pub fn feeds(&self, action: &str, arg: &str) -> Option<&'static str> {
+        let route = self.facade.routes.iter().find(|r| r.action == action)?;
+        let schema_key = self.selector == Some(arg);
+        let extra = self.facade.extra.iter().any(|(n, _, _)| *n == arg);
+        if schema_key || extra {
+            return None;
+        }
+        for a in route.args {
+            match a {
+                roster::Arg::Rename(from, to) if *from == arg => return Some(to),
+                roster::Arg::Check(from) if *from == arg => return Some("check_id"),
+                roster::Arg::Group(from, _) if *from == arg => return None,
+                _ => {}
+            }
+        }
+        let spec = roster::legacy(route.tool);
+        crate::dispatch::PARAMS
+            .iter()
+            .find(|(m, _, _)| *m == spec.method)
+            .and_then(|(_, keys, _)| keys.iter().find(|k| **k == arg).copied())
+    }
+
+    /// Whether `arg` is a group object (`set`, `tokens`) whose keys are params.
+    pub fn is_group(&self, arg: &str) -> bool {
+        self.facade.routes.iter().any(|r| {
+            r.args
+                .iter()
+                .any(|a| matches!(a, roster::Arg::Group(from, _) if *from == arg))
+        })
+    }
+
+    /// The `arguments` of a call to `action`, from that action's method
+    /// params: each one renamed or grouped as the router maps it back, and
+    /// the selector added.
+    pub fn call_args(&self, action: &str, params: &Value) -> Value {
+        let mut out = Map::new();
+        let Some(route) = self.facade.routes.iter().find(|r| r.action == action) else {
+            return json!({});
+        };
+        match self.facade.select {
+            roster::Select::Key { key, .. } => {
+                out.insert(key.to_string(), json!(action));
+            }
+            roster::Select::Flag(key) if !action.is_empty() => {
+                out.insert(key.to_string(), json!(true));
+            }
+            _ => {}
+        }
+        for (k, v) in params.as_object().into_iter().flatten() {
+            let mut placed = false;
+            for a in route.args {
+                match a {
+                    roster::Arg::Rename(from, to) if to == k => {
+                        out.insert((*from).to_string(), v.clone());
+                        placed = true;
+                    }
+                    roster::Arg::Check(from) if k == "check_id" || k == "position" => {
+                        let as_str = v
+                            .as_i64()
+                            .map_or_else(|| v.clone(), |n| json!(n.to_string()));
+                        out.insert((*from).to_string(), as_str);
+                        placed = true;
+                    }
+                    roster::Arg::Group(from, keys) if keys.contains(&k.as_str()) => {
+                        let group = out.entry((*from).to_string()).or_insert_with(|| json!({}));
+                        group[k] = v.clone();
+                        placed = true;
+                    }
+                    roster::Arg::Fixed(to, _) if to == k => placed = true,
+                    _ => {}
+                }
+                if placed {
+                    break;
+                }
+            }
+            if !placed {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+        Value::Object(out)
+    }
 }
 
 /// Every tool, in `tools/list` order, for the documentation generator.
@@ -917,16 +1088,37 @@ pub struct ToolDoc {
 /// reference page is generated from this, so a tool cannot ship undocumented
 /// and a documented tool cannot outlive the server's roster.
 pub fn tool_docs() -> Vec<ToolDoc> {
-    tool_specs()
+    roster::FACADES
         .iter()
-        .map(|s| ToolDoc {
-            name: s.name,
-            method: s.method,
-            write: s.write,
-            destructive: s.destructive,
-            idempotent: s.idempotent,
-            description: s.description,
-            schema: &s.schema,
+        .map(|f| ToolDoc {
+            name: f.name,
+            selector: match f.select {
+                roster::Select::One => None,
+                roster::Select::Key { key, .. } | roster::Select::Flag(key) => Some(key),
+            },
+            actions: f
+                .routes
+                .iter()
+                .map(|r| {
+                    let s = roster::legacy(r.tool);
+                    ActionDoc {
+                        action: r.action,
+                        legacy: s.name,
+                        method: s.method,
+                        write: s.write,
+                        destructive: s.destructive,
+                        idempotent: s.idempotent,
+                        legacy_schema: &s.schema,
+                    }
+                })
+                .collect(),
+            write: f.write(),
+            destructive: f.destructive(),
+            idempotent: f.idempotent(),
+            core: f.core,
+            description: f.description,
+            schema: roster::schema_of(f),
+            facade: f,
         })
         .collect()
 }
@@ -972,14 +1164,14 @@ pub fn instructions(scope: Scope) -> String {
         something. Try a second wording before concluding nothing is there.";
 
     const TRACK: &str = "Track multi-step work, anything that could outlive this session, as \
-        tasks; pick with tasqx_list_tasks and the filter `@working`. Per task: tasqx_brief_task, \
-        tasqx_start_timer, do the work, tasqx_annotate_task with what was decided and delivered, \
-        tasqx_complete_task naming in checks_passed what you proved. Beside other agents, \
-        tasqx_claim_task first.";
+        tasks; pick with tasqx_next, or tasqx_list_tasks and the filter `@working`. Per task: \
+        tasqx_get_task with brief: true, tasqx_start_task (claim: true beside other agents), do \
+        the work, then tasqx_complete_task naming in checks_passed what you proved and in \
+        annotation what was decided and delivered.";
 
     const WRITE_BACK: &str = "Only annotation bodies are indexed, never titles: name files and \
         symbols in them. Record a settled decision or an unwritten convention with \
-        tasqx_add_memory: the ruling first, the why under it. Store a correction the user gives \
+        tasqx_memory action add: the ruling first, the why under it. Store a correction the user gives \
         you the moment it lands, as a standing doc (standing: true).";
 
     const READ_ONLY: &str = "This server is read-only: no write tool is listed. Say so once, keep \
@@ -1188,7 +1380,7 @@ pub fn handshake_instructions(
             };
             format!(
                 "\n{n} more standing rulings do not fit this handshake. List them with \
-                 tasqx_list_memory {filter} (page with next_offset), then tasqx_get_memory for a body."
+                 tasqx_browse list_memory {filter} (page with next_offset), then get_memory for a body."
             )
         };
         let everything = header.len() + titles.iter().map(String::len).sum::<usize>();
@@ -1205,8 +1397,8 @@ pub fn handshake_instructions(
             omitted = total;
             out = format!(
                 "{total} standing rulings do not fit this handshake. List them with \
-                 tasqx_list_memory {{\"standing\":true,\"include_preview\":true}} (page with \
-                 next_offset, then tasqx_get_memory for a body); it lists every scope, so keep \
+                 tasqx_browse list_memory {{\"standing\":true,\"include_preview\":true}} (page with \
+                 next_offset, then get_memory for a body); it lists every scope, so keep \
                  this project's rulings and the unscoped ones."
             );
         } else {
@@ -1311,6 +1503,11 @@ pub struct McpServer<'e> {
     /// D238: the `status` a `task.add` arriving here takes when it names none
     /// (`mcp.add_status`). `None` leaves the engine's default, `pending`.
     add_status: Option<String>,
+    /// D291: also list the earlier tool names, marked deprecated. They are
+    /// callable either way.
+    legacy_tools: bool,
+    /// D291: which of the roster's tools `tools/list` names.
+    profile: Profile,
 }
 
 impl<'e> McpServer<'e> {
@@ -1327,7 +1524,22 @@ impl<'e> McpServer<'e> {
             time_format: crate::markdown::TimeFormat::Both,
             workdir: None,
             add_status: None,
+            legacy_tools: false,
+            profile: Profile::Full,
         }
+    }
+
+    /// D291: list the earlier tool names too, each description led by the
+    /// call that replaces it, for a host whose prompts still name them.
+    pub fn with_legacy_tools(mut self, on: bool) -> Self {
+        self.legacy_tools = on;
+        self
+    }
+
+    /// D291: list only the core tools (`--tools core`).
+    pub fn with_profile(mut self, profile: Profile) -> Self {
+        self.profile = profile;
+        self
     }
 
     /// D238: file every `task.add` this session makes without a `status` of
@@ -1387,7 +1599,10 @@ impl<'e> McpServer<'e> {
         match method {
             "initialize" => Some(rpc_result(id, self.initialize_result(&params))),
             "ping" => Some(rpc_result(id, json!({}))),
-            "tools/list" => Some(rpc_result(id, json!({ "tools": tools_list(self.scope) }))),
+            "tools/list" => Some(rpc_result(
+                id,
+                json!({ "tools": tools_list(self.scope, self.profile, self.legacy_tools) }),
+            )),
             "tools/call" => Some(rpc_result(id, self.tools_call(&params))),
             other => Some(rpc_error(id, -32601, format!("Method not found: {other}"))),
         }
@@ -1576,25 +1791,69 @@ impl<'e> McpServer<'e> {
             None => return tool_error("bad_request", "tools/call is missing the tool `name`"),
         };
 
+        // D291: a roster tool picks its action and rewrites the arguments
+        // into the earlier tool's, then runs exactly that tool's path below.
+        if let Some(facade) = roster::find(name) {
+            let args = match params.get("arguments") {
+                None | Some(Value::Null) => Map::new(),
+                Some(Value::Object(m)) => m.clone(),
+                Some(_) => return tool_error("bad_request", "`arguments` must be an object"),
+            };
+            let (route, args, claim) = match facade.resolve(args) {
+                Ok(resolved) => resolved,
+                Err(msg) => return tool_error("bad_request", msg),
+            };
+            let spec = roster::legacy(route.tool);
+            if let Some(refusal) = self.scope_refusal(name, route.action, spec) {
+                return refusal;
+            }
+            if let Some(claim) = claim {
+                let claimed = self.call_spec(
+                    roster::legacy("tasqx_claim_task"),
+                    &json!({ "arguments": claim }),
+                );
+                if claimed["isError"] == json!(true) {
+                    return claimed;
+                }
+            }
+            return self.call_spec(spec, &json!({ "arguments": args }));
+        }
+
         let specs = tool_specs();
         let spec = match specs.iter().find(|s| s.name == name) {
             Some(s) => s,
             None => return tool_error("not_found", format!("unknown tool: {name}")),
         };
-
-        // Scope fence: a write tool under a read-only scope is refused here,
-        // before the engine is ever touched (no mutation happens).
-        if spec.write && !self.scope.allows_write() {
-            return tool_error(
-                "bad_request",
-                format!(
-                    "tool `{name}` requires write scope, but this MCP server is running \
-                     read-only. This cannot be changed from a tool call: the operator must \
-                     relaunch the server as `tasqx mcp serve --scope write`."
-                ),
-            );
+        if let Some(refusal) = self.scope_refusal(name, "", spec) {
+            return refusal;
         }
+        self.call_spec(spec, params)
+    }
 
+    /// Scope fence: a write under a read-only scope is refused before the
+    /// engine is ever touched (no mutation happens), per action (D291).
+    fn scope_refusal(&self, name: &str, action: &str, spec: &ToolSpec) -> Option<Value> {
+        if !spec.write || self.scope.allows_write() {
+            return None;
+        }
+        let what = if action.is_empty() {
+            format!("tool `{name}`")
+        } else {
+            format!("tool `{name}` action `{action}`")
+        };
+        Some(tool_error(
+            "bad_request",
+            format!(
+                "{what} requires write scope, but this MCP server is running \
+                 read-only. This cannot be changed from a tool call: the operator must \
+                 relaunch the server as `tasqx mcp serve --scope write`."
+            ),
+        ))
+    }
+
+    /// Run one earlier tool's path: its argument rewrites, the dispatch of
+    /// its method, and its presentation.
+    fn call_spec(&self, spec: &ToolSpec, params: &Value) -> Value {
         // A refusal here is a refusal BEFORE dispatch: an argument this
         // transport owns and cannot read is not a question the engine can be
         // asked, and answering it anyway would mean running the call to hand
@@ -1629,6 +1888,9 @@ impl<'e> McpServer<'e> {
             .cloned()
             .unwrap_or_else(|| json!({}));
         self.pin_expected_rev(spec, &mut args);
+        if spec.prep.empty_project_clears && args.get("project") == Some(&json!("")) {
+            args["project"] = Value::Null;
+        }
         self.refuse_cut_note_body(spec, &args)?;
         let (paged_list_by_us, fields_defaulted_by_us) = Self::default_list_page(spec, &mut args);
         Self::refuse_pinned_args(spec, &args)?;
@@ -1779,7 +2041,7 @@ impl<'e> McpServer<'e> {
                                 "conflict",
                                 format!(
                                     "this body is a prefix of the stored note — probably a cut \
-                                     read; read it whole with tasqx_get_note (max_body_bytes = \
+                                     read; read it whole with tasqx_browse get_note (max_body_bytes = \
                                      {}) and resend",
                                     stored.len()
                                 ),
@@ -2077,8 +2339,14 @@ impl<'e> McpServer<'e> {
         }
         Self::narrow_rows(spec, prepared, &mut result);
         self.add_working_rulings(spec, prepared, &mut result);
-        if prepared.paged_list_by_us {
-            return self.fit_list_to_budget(result, &prepared.args);
+        // D292: the budget holds for a page the caller sized too; an
+        // explicit `limit` is a ceiling, not a promise, and `next_offset`
+        // names the first row it did not send.
+        if prepared.paged_list_by_us || matches!(spec.prep.list_page, Some(ListPage::Tasks)) {
+            return self.fit_list_to_budget(result, &prepared.args, "tasks");
+        }
+        if spec.method == "memory.search" {
+            return self.fit_list_to_budget(result, &prepared.args, "hits");
         }
         // D186: the same addendum on the task a caller just created,
         // scoped to the project it actually landed in (`task.add`'s
@@ -2647,31 +2915,31 @@ impl<'e> McpServer<'e> {
     /// task in half, and a row that stops mid-field is worse than an oversized
     /// answer. `fields` is the caller's lever for a store whose single row
     /// exceeds the budget, and the schema says so.
-    fn fit_list_to_budget(&self, first: Value, args: &Value) -> Value {
+    fn fit_list_to_budget(&self, first: Value, args: &Value, rows_key: &str) -> Value {
         let size = |result: &Value| serde_json::to_string(result).map(|s| s.len()).unwrap_or(0);
         if size(&first) <= RESPONSE_BUDGET_BYTES {
             return tool_ok(&first);
         }
 
-        let Some(rows) = first.get("tasks").and_then(Value::as_array).cloned() else {
+        let Some(rows) = first.get(rows_key).and_then(Value::as_array).cloned() else {
             return tool_ok(&first);
         };
-        let total = first.get("total").and_then(Value::as_u64).unwrap_or(0);
-        // Carried through unchanged (#233): it describes the STORE, not this
-        // page, so re-cutting the array never changes it — dropping it here
-        // would make the re-cut answer diverge from a real `limit: k` call,
-        // which is exactly what this function exists to not do.
-        let store_empty = first.get("store_empty").cloned().unwrap_or(json!(false));
+        // Every other key is carried through unchanged (#233): `total`,
+        // `store_empty` and a search's `matched` describe the STORE or the
+        // query, not this page, so re-cutting the array never changes them.
+        // A cut page says where the rest starts (D292).
         let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0);
         let cut = |k: usize| -> Value {
-            let reached = offset + k as u64;
-            json!({
-                "count": k,
-                "total": total,
-                "next_offset": if reached < total { json!(reached) } else { Value::Null },
-                "store_empty": store_empty,
-                "tasks": rows[..k].to_vec(),
-            })
+            let mut page = first.clone();
+            page[rows_key] = json!(rows[..k].to_vec());
+            page["count"] = json!(k);
+            if k < rows.len() {
+                page["next_offset"] = json!(offset + k as u64);
+                if page.get("has_more").is_some() {
+                    page["has_more"] = json!(true);
+                }
+            }
+            page
         };
 
         // Bisection rather than halving, for the reason D66 records: halving
@@ -2768,25 +3036,63 @@ impl<'e> McpServer<'e> {
 ///
 /// Scope-filtered: a read-only session advertises only the read tools, so a
 /// read-only agent is never shown a write tool it would always be refused.
-fn tools_list(scope: Scope) -> Vec<Value> {
-    tool_specs()
+/// One `tools/list` entry.
+fn tool_entry(
+    name: &str,
+    description: &str,
+    schema: &Value,
+    (write, destructive, idempotent): (bool, bool, bool),
+) -> Value {
+    json!({
+        "name": name,
+        "description": description,
+        "inputSchema": schema,
+        "annotations": {
+            "title": name,
+            "readOnlyHint": !write,
+            "destructiveHint": destructive,
+            "idempotentHint": idempotent,
+            "openWorldHint": false
+        }
+    })
+}
+
+/// The roster as this session lists it: the scope drops the writes, the
+/// profile narrows to the core tools, and `legacy` adds the earlier names
+/// the roster does not keep, each marked deprecated (D291).
+fn tools_list(scope: Scope, profile: Profile, legacy: bool) -> Vec<Value> {
+    let mut out: Vec<Value> = roster::FACADES
         .iter()
-        .filter(|s| !s.write || scope.allows_write())
-        .map(|s| {
-            json!({
-                "name": s.name,
-                "description": s.description,
-                "inputSchema": *s.schema,
-                "annotations": {
-                    "title": s.name,
-                    "readOnlyHint": !s.write,
-                    "destructiveHint": s.destructive,
-                    "idempotentHint": s.idempotent,
-                    "openWorldHint": false
-                }
-            })
+        .filter(|f| !f.write() || scope.allows_write())
+        .filter(|f| profile == Profile::Full || f.core)
+        .map(|f| {
+            tool_entry(
+                f.name,
+                f.description,
+                roster::schema_of(f),
+                (f.write(), f.destructive(), f.idempotent()),
+            )
         })
-        .collect()
+        .collect();
+    if legacy {
+        for s in tool_specs()
+            .iter()
+            .filter(|s| !s.write || scope.allows_write())
+            .filter(|s| roster::find(s.name).is_none())
+        {
+            let description = match roster::replacement(s.name) {
+                Some((tool, how)) => format!("Deprecated: use `{tool}`{how}. {}", s.description),
+                None => s.description.to_string(),
+            };
+            out.push(tool_entry(
+                s.name,
+                &description,
+                &s.schema,
+                (s.write, s.destructive, s.idempotent),
+            ));
+        }
+    }
+    out
 }
 
 /// Drop the fused `rank` and `score` from every hit in `hits` (D154, D196:
@@ -2954,7 +3260,7 @@ fn tool_error_with_data(code: &str, message: impl Into<String>, data: Option<Val
 const MCP_REMEDY_REWRITES: &[(&str, &str)] = &[
     (
         "use task.start/stop/done for other transitions",
-        "use tasqx_start_timer / tasqx_stop_timer / tasqx_complete_task for other transitions",
+        "use tasqx_start_task / tasqx_work stop / tasqx_complete_task for other transitions",
     ),
     (
         "read it with task.get on #",
@@ -2986,7 +3292,7 @@ fn mcp_surface_message(message: String, data: Option<&Value>) -> String {
             )),
             Some((_, Value::String(id))) => Some((
                 format!("re-read it with `tasqx memory show {id} --json`"),
-                "re-read it with tasqx_get_memory",
+                "re-read it with tasqx_browse get_memory",
             )),
             _ => None,
         };

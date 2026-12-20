@@ -69,6 +69,8 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
             "status",
             "discovered_from",
             "client",
+            // D291: the task's first note, written in the same transaction.
+            "annotation",
         ],
         false,
     ),
@@ -195,6 +197,8 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
             // that overrides another holder's (`force` stays D150's).
             "actor",
             "force_claim",
+            // D291: a delivery note written in the completing transaction.
+            "annotation",
         ],
         false,
     ),
@@ -342,6 +346,8 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
         &[
             "query",
             "limit",
+            // D292: the page start, answered back as `next_offset`.
+            "offset",
             "scope",
             "raw",
             "project",

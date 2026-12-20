@@ -65,7 +65,7 @@ cancelled. FORCED counts completions that overrode an open blocker with
 `--force`. OVER counts completions that went past their token budget, UNPROVEN
 those that closed with an acceptance check still open or failed, and UNBRIEFED
 those whose task has no recorded `tasqx brief` (or memory-carrying
-`tasqx_start_timer`); each is read against the completions that could have been
+`tasqx_start_task`); each is read against the completions that could have been
 one. [Reports and Charts](../wiki/Reports-and-Charts.md#tasqx-report)
 has the full column table.
 

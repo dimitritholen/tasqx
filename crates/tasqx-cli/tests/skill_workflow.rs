@@ -104,8 +104,10 @@ fn skill_tool_count_matches_the_mcp_roster() {
 #[test]
 fn skill_cli_only_fallback_list_names_no_verb_the_mcp_already_serves() {
     let doc = skill();
-    let roster = tasqx_core::mcp::tool_roster();
-    let has = |tool: &str| roster.iter().any(|(n, _)| *n == tool);
+    // D291: these verbs are now actions of the roster tools; their one-verb
+    // names stay callable as aliases, which is what this precondition reads.
+    let legacy = tasqx_core::mcp::legacy_tool_names();
+    let has = |tool: &str| legacy.contains(&tool);
 
     let start = doc
         .find("deliberately lacks")

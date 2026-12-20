@@ -28,7 +28,7 @@ the spend served; completing without counts earns a `tokens_hint` saying so.
 A harness that reports only one number passes `total_tokens` instead of the
 four, never beside them. It is stored as its own kind, shown as
 `total (unsplit)`, and never split into input and output. A count that
-arrives after the task was completed goes through `tasqx_add_tokens` over MCP,
+arrives after the task was completed goes through `tasqx_work` `add_tokens` over MCP,
 or from a shell:
 
 ```console
@@ -93,7 +93,7 @@ per-request figures.
 | Log-parse | `medium` | An explicit path to a file with no per-session anchor (Gemini, Copilot) |
 | Log-parse | `low` | No path: the transcript was found by scanning, narrowed to the transcript that matches the session id when one does (Claude Code, Codex), otherwise matched on time overlap alone |
 | Log-parse | `low` | `tokens recompute` found the transcript gone, so it kept the counts and lowered the grade |
-| Self-report | `medium` | Every report on `done`, `tasqx_add_tokens` and `tokens add`; `token.add` through `tasqx api` also accepts `low` |
+| Self-report | `medium` | Every report on `done`, `tasqx_work` `add_tokens` and `tokens add`; `token.add` through `tasqx api` also accepts `low` |
 
 A self-report is `medium` and can never be `high`. Only the agent knows which
 task the spend served, so self-report is the primary channel. But nothing

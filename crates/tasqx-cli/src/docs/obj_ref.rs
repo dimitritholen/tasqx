@@ -559,7 +559,13 @@ fn operations_html(o: &Object) -> String {
             .collect();
         let tool = tool_for(method).map_or_else(
             || "—".to_string(),
-            |t| format!("<a href=\"#mcp-{n}\"><code>{n}</code></a>", n = t.name),
+            |(t, a)| {
+                format!(
+                    "<a href=\"#mcp-{n}\"><code>{n}</code></a>{}",
+                    super::api_ref::action_phrase(t, a),
+                    n = t.name
+                )
+            },
         );
         rows.push(vec![
             format!("<a href=\"#api-{method}\"><code>{method}</code></a>"),

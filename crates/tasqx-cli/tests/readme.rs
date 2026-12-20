@@ -735,7 +735,7 @@ fn the_agent_starter_prompt_names_tools_that_exist() {
         Some(false),
         "the guide promises the searching half works under a read-only server"
     );
-    for w in ["tasqx_add_memory", "tasqx_annotate_task"] {
+    for w in ["tasqx_memory", "tasqx_annotate_task"] {
         assert_eq!(
             scope_of(w),
             Some(true),

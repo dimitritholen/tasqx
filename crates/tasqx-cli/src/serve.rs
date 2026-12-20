@@ -568,8 +568,14 @@ pub(crate) fn run_api() {
 /// returns through [`mcp_instructions`] instead, so it keeps the standard
 /// `--json` result and error envelope.
 pub(crate) fn run_mcp(action: &McpAction) {
-    if let McpAction::Serve { scope } = action {
-        run_mcp_serve(scope_of(scope));
+    if let McpAction::Serve {
+        scope,
+        legacy_tools,
+        tools,
+    } = action
+    {
+        let profile = tasqx_core::mcp::Profile::parse(tools).unwrap_or_default();
+        run_mcp_serve(scope_of(scope), *legacy_tools, profile);
     }
 }
 
@@ -627,7 +633,7 @@ pub(crate) fn mcp_instructions(scope: &str) -> CmdOutcome {
 /// `Scope` configures this local child process; it is not an authentication
 /// credential. Diagnostics go to stderr only, while stdout carries nothing but
 /// newline-delimited JSON-RPC responses.
-pub(crate) fn run_mcp_serve(scope: Scope) {
+pub(crate) fn run_mcp_serve(scope: Scope, legacy_tools: bool, profile: tasqx_core::mcp::Profile) {
     // One line either way: the specific note when a live daemon answers from
     // another store, the generic one otherwise.
     let sock_set = std::env::var("TASQX_SOCK").is_ok_and(|s| !s.is_empty());
@@ -650,7 +656,9 @@ pub(crate) fn run_mcp_serve(scope: Scope) {
     let server = McpServer::new(&engine, scope)
         .with_time_format(config_detail_time_format())
         .with_add_status(&config_mcp_add_status())
-        .with_workdir(std::env::current_dir().ok());
+        .with_workdir(std::env::current_dir().ok())
+        .with_legacy_tools(legacy_tools)
+        .with_profile(profile);
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     // Hold both locks for the whole session: this process writes nothing else
