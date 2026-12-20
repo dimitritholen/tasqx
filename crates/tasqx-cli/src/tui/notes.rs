@@ -659,6 +659,15 @@ pub const CONFIRM_KEYS: &[Key] = &[
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let sty = |role: &str| rt_style(theme.role(role), caps);
     let area = frame.area();
+    if tui::too_small(
+        frame,
+        tui::FLOOR,
+        None,
+        rt_style(theme.role("warn"), caps),
+        caps.unicode,
+    ) {
+        return;
+    }
     if area.height < 2 || area.width == 0 {
         return;
     }
@@ -993,6 +1002,20 @@ mod tests {
             .map(|y| row(buf, y))
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    /// Under `tui::FLOOR` the screen draws the "window too small" lines and
+    /// nothing else (owner ruling 2026-12-20).
+    #[test]
+    fn under_the_floor_the_screen_says_the_window_is_too_small() {
+        let mut a = app();
+        a.observe(30, 20);
+        let text = all(&draw(&a, 30, 20));
+        assert!(
+            text.contains("window too small") && text.contains("30x20 · needs 40x12"),
+            "{text}"
+        );
+        assert!(!all(&draw(&a, 40, 12)).contains("too small"));
     }
 
     /// `tasqx notes`' flags are where the screen opens: open notes by

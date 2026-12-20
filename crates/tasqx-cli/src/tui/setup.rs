@@ -124,6 +124,15 @@ impl App {
 
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let sty = |role: &str| rt_style(theme.role(role), caps);
+    if crate::tui::too_small(
+        frame,
+        crate::tui::FLOOR,
+        None,
+        rt_style(theme.role("warn"), caps),
+        caps.unicode,
+    ) {
+        return;
+    }
     let area = frame.area();
     let [head, body, foot] = Layout::vertical([
         Constraint::Length(2),
@@ -265,6 +274,28 @@ mod tests {
         assert_eq!(a.on_key(press(KeyCode::Esc)), Some(Action::Quit));
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         assert_eq!(a.on_key(ctrl_c), Some(Action::Quit));
+    }
+
+    /// Under `tui::FLOOR` the screen draws the "window too small" lines and
+    /// nothing else (owner ruling 2026-12-20).
+    #[test]
+    fn under_the_floor_the_screen_says_the_window_is_too_small() {
+        let th = crate::theme::load("nord", None);
+        let text = |w: u16, h: u16| {
+            let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+            term.draw(|f| render(&app(), &th, &Caps::PLAIN, f)).unwrap();
+            let buf = term.backend().buffer().clone();
+            (0..h)
+                .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let small = text(39, 12);
+        assert!(
+            small.contains("window too small") && small.contains("39x12 · needs 40x12"),
+            "{small}"
+        );
+        assert!(!text(40, 12).contains("too small"));
     }
 
     #[test]

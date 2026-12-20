@@ -1551,9 +1551,9 @@ mod tests {
     use crate::command::{ChartKind, ConfigAction};
     use crate::config_cmd::{
         apply_save, build_row, config_file_warnings_in, describe_connector, disconnect_sync,
-        effective_setting, frame_theme_name, idle_timeout_from_minutes, run_config, saved_summary,
-        setting_value, settings_rows, submit_sync_setup, sync_now_line, theme_pointer,
-        unknown_theme_warning, validate_setting,
+        effective_setting, frame_theme, frame_theme_name, idle_timeout_from_minutes, run_config,
+        saved_summary, setting_value, settings_rows, submit_sync_setup, sync_now_line,
+        theme_pointer, unknown_theme_warning, validate_setting,
     };
     use crate::docs::open::{browser_candidates, docs_default_path, spawn_first};
     use crate::serve::{mcp_stdio_loop, watch_stream_line};
@@ -3284,6 +3284,24 @@ mod tests {
             previewed,
             "a blank flag is not a flag"
         );
+    }
+
+    /// #36: the settings loop read the theme from disk on every frame. It now
+    /// loads once per name: the same name is served from what was loaded,
+    /// and a new name (the preview moving) loads again, so the preview still
+    /// follows the picker.
+    #[test]
+    fn the_frame_theme_is_loaded_once_per_name() {
+        let mut loaded = None;
+        let mut loads = Vec::new();
+        for name in ["nord", "nord", "nord", "gruvbox", "gruvbox", "nord"] {
+            let th = frame_theme(&mut loaded, name, |n| {
+                loads.push(n.to_string());
+                crate::theme::load(n, None)
+            });
+            assert_eq!(th.name, name);
+        }
+        assert_eq!(loads, ["nord", "gruvbox", "nord"]);
     }
 
     /// Dropping `Home::Store` settings from the snapshot loop — so

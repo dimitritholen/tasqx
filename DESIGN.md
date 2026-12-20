@@ -16927,3 +16927,17 @@ Citing the D-entry beside a measured figure keeps the number dated by its source
 CONTRIBUTING.md asks of a figure in prose.
 **Where:** `README.md`, `crates/tasqx-cli/tests/readme.rs`, `docs/brand`, the `docs/img` row and the
 `docs/brand` list in `CONTRIBUTING.md`.
+
+### D285 — Below 40x12 every full-screen view draws only "window too small"; the supported size is 60x20 (task #36, the owner's TUI redesign ruling of 2026-12-20)
+
+**Decision.** `tui::FLOOR` is 40x12. Under it `pick`, the memory and notes
+browsers, `config edit` and `setup` draw two centred lines, `window too
+small` and `WxH · needs 40x12`, through `tui::too_small`, and nothing else.
+The dashboard draws the same lines through `tui::draw_too_small` at its own
+56x14 layout floor, with `q to close` under them, and keeps D58's refusal to
+open below that size. Between 40x12 and 60x20 a screen still lays itself out,
+tighter; 60x20 is the smallest size a review checks.
+
+**Why.** Under 40 columns or 12 rows the screens drew a layout too cramped to
+read, with the key bar cut off: it looked broken and the keys still worked. One
+message, the same on every screen, says what is wrong and what size fixes it.

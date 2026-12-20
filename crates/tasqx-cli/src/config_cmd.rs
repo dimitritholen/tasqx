@@ -1101,6 +1101,22 @@ pub(crate) fn frame_theme_name(app: &tui::settings::App, theme_flag: Option<&str
         .to_string()
 }
 
+/// The theme a frame is painted in, read from disk only when the name changes
+/// (#36): `theme::load` resolves a user file, and the loop used to call it on
+/// every frame, every key and every resize, for a theme that had not moved.
+/// The name is still re-derived per frame by [`frame_theme_name`], so the
+/// preview follows the cursor.
+pub(crate) fn frame_theme<'a>(
+    loaded: &'a mut Option<(String, theme::Theme)>,
+    name: &str,
+    load: impl FnOnce(&str) -> theme::Theme,
+) -> &'a theme::Theme {
+    if loaded.as_ref().is_none_or(|(have, _)| have != name) {
+        *loaded = Some((name.to_string(), load(name)));
+    }
+    &loaded.as_ref().expect("filled above").1
+}
+
 /// Apply one `Save` action: validate, write, re-resolve, record.
 ///
 /// `write` is injected so a test can observe that the write actually happens.
@@ -1153,10 +1169,11 @@ pub(crate) fn settings_loop(
 
     let dir = themes_dir();
     let mut saved: Vec<(String, String)> = Vec::new();
+    let mut loaded: Option<(String, theme::Theme)> = None;
     loop {
         let name = frame_theme_name(app, theme_flag);
-        let active = theme::load(&name, dir.as_deref());
-        term.draw(|f| tui::settings::render(app, &active, &caps, f))?;
+        let active = frame_theme(&mut loaded, &name, |n| theme::load(n, dir.as_deref()));
+        term.draw(|f| tui::settings::render(app, active, &caps, f))?;
 
         // Resize and paste events just redraw; only keys are decisions.
         let Event::Key(key) = event::read()? else {

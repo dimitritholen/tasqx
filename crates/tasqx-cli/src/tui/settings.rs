@@ -638,6 +638,15 @@ impl App {
 /// `App`, and every colour comes from `theme` at `caps`' real depth.
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let sty = |role: &str| rt_style(theme.role(role), caps);
+    if crate::tui::too_small(
+        frame,
+        crate::tui::FLOOR,
+        None,
+        rt_style(theme.role("warn"), caps),
+        caps.unicode,
+    ) {
+        return;
+    }
     let area = frame.area();
     // The footer gets five lines, not two: `store_home_message` is ~130
     // characters and the summaries are not much shorter, so a single-line
@@ -1055,6 +1064,19 @@ mod tests {
             .map(|y| line_at(buf, y))
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    /// Under `tui::FLOOR` the screen draws the "window too small" lines and
+    /// nothing else (owner ruling 2026-12-20).
+    #[test]
+    fn under_the_floor_the_screen_says_the_window_is_too_small() {
+        let a = app();
+        let text = all_text(&draw_at(&a, 60, 11));
+        assert!(
+            text.contains("window too small") && text.contains("60x11 · needs 40x12"),
+            "{text}"
+        );
+        assert!(!all_text(&draw_at(&a, 60, 12)).contains("too small"));
     }
 
     fn row_of(buf: &Buffer, needle: &str) -> u16 {

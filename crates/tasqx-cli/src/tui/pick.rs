@@ -32,6 +32,8 @@
 //! `pick` answers "which of these am I doing now", and beginning it is that
 //! answer.
 
+use std::rc::Rc;
+
 use jiff::Timestamp;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Rect;
@@ -164,6 +166,22 @@ pub struct App {
     /// `tasqx work`'s chooser (D245): Enter picks the task under the cursor
     /// rather than opening its card.
     choose: bool,
+    /// What a frame would otherwise rebuild on every draw (#36).
+    memo: Memo,
+}
+
+/// The painted card for one (task id, rev, width), and `list`'s column fit
+/// and summary line for one width: each was rebuilt on every frame, the card
+/// up to four times (the scroll limit, the key table, the position and the
+/// draw), and the fit and the summary walk every candidate row. Rows, the
+/// theme and the screen's instant never change during a session, so the
+/// width is the whole key for the last two; a card is keyed on the task's
+/// `_rev` as well, and `set_detail` empties it, so a re-read always shows.
+#[derive(Default)]
+struct Memo {
+    card: tui::memo::Memo<(i64, i64, usize), Vec<String>>,
+    cols: tui::memo::Memo<usize, TaskCols>,
+    summary: tui::memo::Memo<usize, String>,
 }
 
 impl App {
@@ -184,6 +202,7 @@ impl App {
             filter: render::san(filter),
             now,
             choose: false,
+            memo: Memo::default(),
         }
     }
 
@@ -249,6 +268,7 @@ impl App {
         // The error sentence is built from a store message, and it is painted
         // through the same seam as everything else, so it is sanitised too.
         self.detail = Some((id, task.map_err(|why| render::san(&why))));
+        self.memo.card.clear();
         self.ls.scroll = self.ls.scroll.min(self.max_scroll());
     }
 
@@ -367,24 +387,60 @@ impl App {
     }
 
     /// The card for the task under the cursor, painted, one entry per line:
-    /// `show`'s own rendering (D122) at this screen's width.
-    fn card(&self) -> Vec<String> {
+    /// `show`'s own rendering (D122) at this screen's width, built once per
+    /// (task, rev, width) rather than on every frame (#36).
+    fn card(&self) -> Rc<Vec<String>> {
         let Some(sel) = self.selected() else {
-            return Vec::new();
+            return Rc::default();
         };
         let cols = (self.ls.size.0 as usize).saturating_sub(2);
         match &self.detail {
             Some((id, Ok(task))) if *id == sel.short_id => {
-                render::task_detail(&self.ctx_at(cols), task, self.now)
-                    .lines()
-                    .map(str::to_string)
-                    .collect()
+                let rev = task.get("_rev").and_then(Value::as_i64).unwrap_or(0);
+                self.memo.card.get((*id, rev, cols), || {
+                    render::task_detail(&self.ctx_at(cols), task, self.now)
+                        .lines()
+                        .map(str::to_string)
+                        .collect()
+                })
             }
             Some((id, Err(why))) if *id == sel.short_id => {
-                vec![self.theme.paint("warn", why, &self.caps)]
+                Rc::new(vec![self.theme.paint("warn", why, &self.caps)])
             }
-            _ => Vec::new(),
+            _ => Rc::default(),
         }
+    }
+
+    /// `list`'s columns at `w` cells, fitted over every candidate once per
+    /// width (#36).
+    fn cols_at(&self, w: usize) -> TaskCols {
+        *self.memo.cols.get(w, || {
+            TaskCols::fit(
+                &self.table,
+                w.saturating_sub(LEAD),
+                "DUE",
+                self.caps.unicode,
+            )
+        })
+    }
+
+    /// `list`'s summary line for the header, at `w` cells, once per width.
+    fn summary_at(&self, w: usize) -> Rc<String> {
+        self.memo.summary.get(w, || {
+            let tasks: Vec<&Value> = self.rows.iter().map(|r| &r.task).collect();
+            render::table_summary(
+                &self.ctx_at(w),
+                &render::Summary {
+                    tasks: &tasks,
+                    rows: &self.table,
+                    count: self.rows.len() as i64,
+                    total: self.rows.len() as i64,
+                    label: Some(&self.filter),
+                    now: self.now,
+                    day_grouped: false,
+                },
+            )
+        })
     }
 
     fn max_scroll(&self) -> usize {
@@ -806,6 +862,9 @@ pub fn render(app: &App, frame: &mut Frame) {
         return;
     }
     let sty = |role: &str| rt_style(app.theme.role(role), &app.caps);
+    if tui::too_small(frame, tui::FLOOR, None, sty("warn"), app.caps.unicode) {
+        return;
+    }
     match app.ls.mode {
         Mode::Detail => draw_detail(app, frame, area),
         Mode::List | Mode::Search => draw_list(app, &sty, frame, area),
@@ -850,19 +909,6 @@ pub fn render(app: &App, frame: &mut Frame) {
     frame.render_widget(Paragraph::new(Line::from(spans)), foot);
 }
 
-fn line_at(frame: &mut Frame, area: Rect, y: u16, spans: Vec<Span<'static>>) {
-    if y >= area.bottom() {
-        return;
-    }
-    let rect = Rect {
-        x: area.x,
-        y,
-        width: area.width,
-        height: 1,
-    };
-    frame.render_widget(Paragraph::new(Line::from(spans)), rect);
-}
-
 fn draw_list(
     app: &App,
     sty: &dyn Fn(&str) -> ratatui::style::Style,
@@ -900,22 +946,10 @@ fn draw_list(
             unicode,
         ));
     } else {
-        let tasks: Vec<&Value> = app.rows.iter().map(|r| &r.task).collect();
-        let summary = render::table_summary(
-            &app.ctx_at(w.saturating_sub(lead_w + 1)),
-            &render::Summary {
-                tasks: &tasks,
-                rows: &app.table,
-                count: app.rows.len() as i64,
-                total: app.rows.len() as i64,
-                label: Some(&app.filter),
-                now: app.now,
-                day_grouped: false,
-            },
-        );
+        let summary = app.summary_at(w.saturating_sub(lead_w + 1));
         head.extend(tui::painted_line(&summary).spans);
     }
-    line_at(frame, area, area.y, head);
+    tui::line_at(frame, area, area.y, area.x, head);
 
     if app.ls.matches.is_empty() {
         // Each mode names the key that does it there: in the search Esc
@@ -933,10 +967,11 @@ fn draw_list(
         // Cut to the width with an ellipsis rather than by the frame, which
         // would stop it mid-word (rule 2: a line under a record is cut).
         let msg = render::truncate(&msg, w.saturating_sub(3), unicode);
-        line_at(
+        tui::line_at(
             frame,
             area,
             area.y + 2,
+            area.x,
             vec![Span::raw("   "), Span::styled(msg, sty("muted"))],
         );
         return;
@@ -949,13 +984,19 @@ fn draw_list(
     let ctx = app.ctx_at(w);
     // The whole width less the lead: no right margin, because at 60 columns
     // one more cell of nothing is what made the fit drop DUE (rule 2).
-    let cols = TaskCols::fit(&app.table, w.saturating_sub(LEAD), "DUE", unicode);
+    let cols = app.cols_at(w);
     let mut labels = vec![Span::raw(" ".repeat(LEAD))];
     labels.push(Span::styled(
         render::header_line(&cols, "DUE"),
         sty("table.label"),
     ));
-    line_at(frame, area, area.y + 2, tui::fit_spans(labels, w, unicode));
+    tui::line_at(
+        frame,
+        area,
+        area.y + 2,
+        area.x,
+        tui::fit_spans(labels, w, unicode),
+    );
 
     let rows = app.list_rows();
     let top = area.y + 3;
@@ -976,7 +1017,7 @@ fn draw_list(
         // Past `list`'s floors a row overflows; cut it with an ellipsis rather
         // than let the frame stop it mid-word (rule 2).
         let spans = tui::fit_spans(spans, w, unicode);
-        line_at(frame, area, top + (n - first) as u16, spans);
+        tui::line_at(frame, area, top + (n - first) as u16, area.x, spans);
     }
 }
 
@@ -985,7 +1026,7 @@ fn draw_detail(app: &App, frame: &mut Frame, area: Rect) {
     for (r, line) in app.card().iter().skip(app.ls.scroll).take(rows).enumerate() {
         let mut spans = vec![Span::raw(" ")];
         spans.extend(tui::painted_line(line).spans);
-        line_at(frame, area, area.y + r as u16, spans);
+        tui::line_at(frame, area, area.y + r as u16, area.x, spans);
     }
 }
 
