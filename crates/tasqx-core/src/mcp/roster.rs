@@ -580,7 +580,7 @@ pub(super) static FACADES: &[Facade] = &[
             act(
                 "annotation",
                 "tasqx_remove_annotation",
-                &[Arg::StableId("id", "annotation_id", &[])],
+                &[Arg::StableId("id", "annotation_id", &["annotation_id"])],
             ),
             act(
                 "check",
