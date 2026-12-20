@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { get, type ClientRequest } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { get, type ClientRequest, type IncomingMessage } from 'node:http';
 
 import { ScratchApp, expect, test } from './harness';
 
@@ -7,23 +8,29 @@ import { ScratchApp, expect, test } from './harness';
 
 test('teardown finishes and removes the store while an event stream is still open', async () => {
   const app = await ScratchApp.start();
-  // The bridge's SSE response never ends on its own; an HTTP close that waits
-  // for it would never return, and the daemon would never be disposed.
   let stream: ClientRequest | null = null;
-  await new Promise<void>((done, fail) => {
-    stream = get(new URL('__tasqx/events', app.url), (res) => {
-      res.resume();
-      done();
+  try {
+    // A real bridge stream: with a session it is a 200 event stream bound to
+    // a daemon connection, which never ends on its own.
+    const res = await new Promise<IncomingMessage>((done, fail) => {
+      stream = get(new URL(`__tasqx/events?session=${randomUUID()}`, app.url), done);
+      stream.on('error', fail);
     });
-    stream.on('error', fail);
-  });
+    res.resume();
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('text/event-stream');
+    expect(res.complete).toBe(false);
 
-  const started = Date.now();
-  await app.dispose();
-  expect(Date.now() - started).toBeLessThan(10_000);
-  expect(app.daemon.running).toBe(false);
-  expect(existsSync(app.daemon.scratch)).toBe(false);
-  (stream as ClientRequest | null)?.destroy();
+    const started = Date.now();
+    await app.dispose();
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(app.daemon.running).toBe(false);
+    expect(existsSync(app.daemon.scratch)).toBe(false);
+  } finally {
+    (stream as ClientRequest | null)?.destroy();
+    // Idempotent: a no-op after a dispose that ran, the cleanup after one that did not.
+    await app.dispose().catch(() => undefined);
+  }
 });
 
 test('a preview that never finishes closing still lets the daemon and its store go', async () => {
