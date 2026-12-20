@@ -490,7 +490,7 @@ pub const LIST_KEYS: &[Key] = &[
         footer: Some(Hint {
             keys: "j/k",
             word: "move",
-            rank: 3,
+            rank: 2,
         }),
     },
     Key {
@@ -504,7 +504,7 @@ pub const LIST_KEYS: &[Key] = &[
         footer: Some(Hint {
             keys: "/",
             word: "search",
-            rank: 2,
+            rank: 3,
         }),
     },
     Key {
@@ -565,7 +565,7 @@ pub const LIST_FILTERED_KEYS: &[Key] = &[
         footer: Some(Hint {
             keys: "j/k",
             word: "move",
-            rank: 3,
+            rank: 2,
         }),
     },
     Key {
@@ -579,7 +579,7 @@ pub const LIST_FILTERED_KEYS: &[Key] = &[
         footer: Some(Hint {
             keys: "/",
             word: "search",
-            rank: 2,
+            rank: 3,
         }),
     },
     Key {
