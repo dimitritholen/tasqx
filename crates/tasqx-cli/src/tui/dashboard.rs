@@ -1451,30 +1451,33 @@ pub const DETAIL_KEYS: &[Key] = &[
     help::HELP_KEY,
 ];
 
-/// What `?` shows on the dashboard: its own keys, the card's, and `pick`'s,
-/// because `p` lands there and two of its keys mean something else (D302).
+/// What `?` shows on the dashboard: its own keys, the card's, and the two of
+/// `pick`'s that mean something else there, because `p` lands in it (D302).
 pub(crate) const HELP: help::Help = help::Help {
     screen: "dashboard",
     sections: &[
         Section {
             title: "On the dashboard",
             keys: KEYS,
+            only: &[],
         },
         Section {
             title: "On a task's card",
             keys: DETAIL_KEYS,
+            only: &[],
         },
         Section {
-            title: "In pick (p)",
+            title: "In pick",
             keys: crate::tui::pick::LIST_KEYS,
+            only: &["enter", "s"],
         },
     ],
     notes: &[
         (
             "panels",
-            "1 tasks, 2 projects, 3 burndown, 4 pulse, 5 effort, 6 tokens. tab walks \
-             the ones on screen; a window too narrow for all of them shows one \
-             analytics panel, and its number puts that panel there.",
+            "1 tasks, 2 projects, 3 burndown, 4 pulse, 5 effort, 6 tokens. tab \
+             walks the ones on screen; a narrow window shows one analytics panel, \
+             and a number puts its panel there.",
         ),
         (
             "moving",
@@ -1490,12 +1493,7 @@ pub(crate) const HELP: help::Help = help::Help {
         (
             "enter",
             "on a task opens its card here; on a project leaves and prints that \
-             project's list. In pick, enter reads a task and s starts it.",
-        ),
-        (
-            "s",
-            "here s changes the order of the list; in pick s starts the task \
-             under the cursor.",
+             project's list.",
         ),
     ],
 };

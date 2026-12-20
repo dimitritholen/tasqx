@@ -1768,6 +1768,13 @@ fn the_help_takes_the_frame_and_shows_every_binding_whole() {
         .unwrap();
     assert!(text.contains(pick_s.help), "{text}");
     assert!(text.contains("IN PICK"), "{text}");
+    let s_rows = text
+        .lines()
+        .filter(|l| l.trim_start().starts_with("s "))
+        .count();
+    assert_eq!(s_rows, 2, "one s sorts, the other starts:\n{text}");
+    // At the supported 120x36 the whole of it fits on one page.
+    assert_eq!(pages.len(), 1, "{text}");
     for topic in ["panels", "moving", "refresh", "enter"] {
         assert!(
             text.lines().any(|l| l.trim_start().starts_with(topic)),

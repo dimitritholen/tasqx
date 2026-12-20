@@ -416,14 +416,17 @@ pub(crate) const HELP: tui::help::Help = tui::help::Help {
         tui::help::Section {
             title: "In the list",
             keys: LIST_KEYS,
+            only: &[],
         },
         tui::help::Section {
             title: "In the search",
             keys: SEARCH_KEYS,
+            only: &[],
         },
         tui::help::Section {
             title: "Reading a doc",
             keys: DETAIL_KEYS,
+            only: &[],
         },
     ],
     notes: &[(

@@ -1090,22 +1090,27 @@ pub(crate) const HELP: help::Help = help::Help {
         Section {
             title: "In the list",
             keys: BROWSE_KEYS,
+            only: &[],
         },
         Section {
             title: "In a list of values",
             keys: PICK_KEYS,
+            only: &[],
         },
         Section {
             title: "Choosing a connector",
             keys: SYNC_PICK_KEYS,
+            only: &[],
         },
         Section {
             title: "In the connector form",
             keys: FORM_KEYS,
+            only: &[],
         },
         Section {
             title: "Disconnecting",
             keys: CONFIRM_KEYS,
+            only: &[],
         },
     ],
     notes: &[
