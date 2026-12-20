@@ -21,7 +21,7 @@ is a bug worth reporting.
 | `docs/site` | The `tasqx docs` site's own pages (overview, install, filters, …), rendered with the wiki and the guides. |
 | `docs/maintainers` | How the project itself is run: terminal house style, mutation testing, dependency policy, the Homebrew tap, building and signing the desktop app. |
 | `docs/brand` | Brand marks and wordmarks (SVG and PNG sources). |
-| `docs/img` | Screenshots and terminal recordings embedded in `README.md`. |
+| `docs/img` | Screenshots and terminal recordings of tasqx screens. Since D290 the README embeds none of them; its one picture is the logo. |
 | `scripts/` | Release helpers, installer smoke tests and screen-capture tools. |
 | `.claude/` | Claude Code hooks (`gate.sh`, `guard.sh`), settings and repo-local skills. |
 
@@ -189,7 +189,7 @@ screen. Its Contract table is checked against the renderer by a test.
 A screen change is a fixture change in the same commit: `scripts/docs-capture.sh`
 re-captures every screen the documentation ships, and `scripts/snap.sh <name>`
 rasterises one of them through `tasqx docs --screen` when a picture is what is
-wanted — the README's three, or your own eyes on a layout (§14 there).
+wanted — a picture for a page, or your own eyes on a layout (§14 there).
 
 The same script also drives a second, wider corpus that never ships in the
 guide: [`docs/maintainers/behaviour-baseline.md`](docs/maintainers/behaviour-baseline.md)
