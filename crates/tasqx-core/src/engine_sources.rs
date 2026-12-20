@@ -62,13 +62,41 @@ pub(crate) fn production_of(sources: Vec<(String, String)>) -> Vec<(String, Stri
         .collect()
 }
 
-/// Whether `parent` declares `mod stem;` with `#[cfg(test)]` as the line above.
+/// Whether `parent` certainly compiles `stem.rs` beside it under `cfg(test)`
+/// only. That holds when its one `mod stem;` sits at the top level (column 0,
+/// so not inside an inline module) under an attribute run holding
+/// `#[cfg(test)]` and no `#[path]`, and no `#[path]` anywhere in `parent`
+/// names `stem.rs`. Anything less is ambiguous, and an ambiguous file stays in
+/// the production roster: a guard then scans more, never less.
 fn declares_test_module(parent: &str, stem: &str) -> bool {
+    let file = format!("{stem}.rs");
+    if parent
+        .lines()
+        .any(|l| l.trim_start().starts_with("#[path") && l.contains(&file))
+    {
+        return false;
+    }
     let decl = format!("mod {stem};");
-    let lines: Vec<&str> = parent.lines().map(str::trim).collect();
-    lines
-        .windows(2)
-        .any(|pair| pair[0] == "#[cfg(test)]" && pair[1] == decl)
+    let lines: Vec<&str> = parent.lines().collect();
+    let decls: Vec<usize> = (0..lines.len())
+        .filter(|&i| {
+            let l = lines[i].trim();
+            l == decl || (l.starts_with("pub") && l.ends_with(&format!(" {decl}")))
+        })
+        .collect();
+    let [at] = decls[..] else {
+        return false;
+    };
+    if lines[at] != decl {
+        return false;
+    }
+    let attrs: Vec<&str> = lines[..at]
+        .iter()
+        .rev()
+        .take_while(|l| l.starts_with("#["))
+        .copied()
+        .collect();
+    attrs.contains(&"#[cfg(test)]") && !attrs.iter().any(|l| l.starts_with("#[path"))
 }
 
 /// Writes `files` (paths relative to `src`) under a fresh temp root named after
