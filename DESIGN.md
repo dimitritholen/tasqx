@@ -16637,12 +16637,18 @@ feature.
 feature is off: with no `pub` method naming `OtlpSample`, a client build would flag it.
 The daemon integration test no longer formats its collected entries with `format_line`; log.rs's
 unit tests already pin that prefix.
-`no_public_engine_method_names_a_crate_private_type` in `lib.rs` fails when a `pub fn` in the engine
-sources names a type declared in a `pub(crate)` module.
-`the_log_module_exports_only_what_other_crates_name` fails when a `pub` item in `log.rs` is neither
-re-exported at the crate root nor reached as `log::<item>` from another crate in the workspace.
+`tests/visibility.rs` holds two scans.
+`no_public_engine_method_names_a_crate_private_type` fails when a `pub fn` in the engine sources,
+`pub async fn` included, names a type declared in a `pub(crate)` module.
+`the_log_module_exports_only_the_sink_seam` fails when `log.rs` exports anything but `Logger` and
+`StderrLogger`, or the crate root stops re-exporting them.
 The handler-event scan in `tests/engine.rs` reads `pub(crate) fn` methods as well as `pub fn` ones,
 so `otlp_ingest` stays under it.
+All three, and `tests/fn_length.rs`, read the source through `tests/support/rust_source.rs`.
+It blanks comments and string and char literals before it looks for an item, and it skips only items
+under `#[cfg(test)]` or `#[cfg(feature = "test-support")]`.
+So neither a comment nor a string that holds a sample signature, nor a raw string line that starts
+like a method, can add, hide or split one.
 **Why:** `unreachable_pub` accepts any `pub` item in a `pub` module, and it accepts a `pub` fn whose
 argument type a client cannot import.
 A Git-dependency embedding with default features could see `otlp_ingest` and could not name its
@@ -16652,7 +16658,8 @@ helper there would also have passed the lint.
 The scans are limited to the two places the post-merge review of #47 found.
 Widening the `log` scan to every public module would flag the `Engine` methods D265 keeps `pub` on
 purpose.
-**Where:** `crates/tasqx-core/src/lib.rs` (`test_support::otlp_ingest`, `visibility_tests`),
+**Where:** `crates/tasqx-core/src/lib.rs` (`test_support::otlp_ingest`),
 `crates/tasqx-core/src/engine/tokens.rs`, `crates/tasqx-core/src/log.rs`,
-`crates/tasqx-core/tests/daemon.rs`, `crates/tasqx-core/tests/engine.rs`,
-`crates/tasqx-core/tests/tokens.rs`, `CONTRIBUTING.md`.
+`crates/tasqx-core/tests/visibility.rs`, `crates/tasqx-core/tests/support/rust_source.rs`,
+`crates/tasqx-core/tests/fn_length.rs`, `crates/tasqx-core/tests/daemon.rs`,
+`crates/tasqx-core/tests/engine.rs`, `crates/tasqx-core/tests/tokens.rs`, `CONTRIBUTING.md`.

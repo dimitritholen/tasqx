@@ -9,6 +9,8 @@
 mod common;
 #[path = "../src/engine_sources.rs"]
 mod engine_sources;
+#[path = "support/rust_source.rs"]
+mod rust_source;
 
 use std::collections::BTreeSet;
 
@@ -1814,22 +1816,28 @@ fn every_handler_that_opens_a_mutation_also_appends_an_event() {
         "insert_link(",
         "insert_new_doc(",
     ];
-    // The production roster: a test module's same-named fn found first would
-    // stand in for the helper.
-    let sources = engine_sources::production_of(engine_sources::read());
+    // The production roster, each source read through `support/rust_source.rs`:
+    // test-module files dropped, comments and literals blanked, test-only items
+    // skipped. A test module's same-named fn cannot stand in for a helper, and a
+    // raw string or a comment that looks like a method cannot move a boundary or
+    // hide a handler.
+    let sources: Vec<(String, Vec<rust_source::FnItem>)> =
+        engine_sources::production_of(engine_sources::read())
+            .into_iter()
+            .map(|(file, text)| (file, rust_source::fn_items(&text)))
+            .collect();
     for helper in EVENT_VIA_HELPER {
         // `fn NAME(` at any visibility: `insert_link` is `pub(super)` (D238).
-        let decl = format!("fn {}(", helper.trim_end_matches('('));
+        let name = helper.trim_end_matches('(');
         let body = sources
             .iter()
-            .find_map(|(_, source)| {
-                let start = source.find(&decl)?;
-                source[start..].split("\n}").next()
-            })
+            .flat_map(|(_, fns)| fns)
+            .find(|f| f.name == name)
+            .and_then(|f| f.body.as_deref())
             .unwrap_or_else(|| {
                 panic!(
                     "`{helper}` is named as a handler's event door, and the \
-                 engine sources hold no such free function"
+                 engine sources hold no such function"
                 )
             });
         assert!(
@@ -1839,26 +1847,20 @@ fn every_handler_that_opens_a_mutation_also_appends_an_event() {
     }
 
     let mut mutating = 0;
-    for (file, source) in &sources {
-        // engine.rs's own unit tests run a sibling scan and mention
-        // `begin_mutation` inside a string literal; cut there so this scan sees
-        // production code only.
-        let production = source.split("\n#[cfg(test)]").next().unwrap_or(source);
+    for (file, fns) in &sources {
         // `pub(crate)` too: `otlp_ingest` is crate-private (#90) and still a
         // handler this scan has to see.
-        let methods = production.split("\n    pub").skip(1).filter_map(|c| {
-            c.strip_prefix(" fn ")
-                .or_else(|| c.strip_prefix("(crate) fn "))
-        });
-        for chunk in methods {
-            // A chunk runs to the next method; truncate at the `}` in column
-            // zero too, so the last method of an impl block does not absorb the
-            // free functions that follow it.
-            let body = chunk.split("\n}").next().unwrap_or(chunk);
+        let handlers = fns
+            .iter()
+            .filter(|f| f.vis == "pub" || f.vis == "pub(crate)");
+        for f in handlers {
+            let Some(body) = f.body.as_deref() else {
+                continue;
+            };
             if !body.contains("self.begin_mutation()") {
                 continue;
             }
-            let name = chunk.split('(').next().unwrap_or(chunk).trim();
+            let name = f.name.as_str();
             mutating += 1;
             if EVENTLESS_BY_DESIGN.contains(&name) {
                 continue;
@@ -1876,6 +1878,35 @@ fn every_handler_that_opens_a_mutation_also_appends_an_event() {
         mutating >= 26,
         "the scan found only {mutating} mutating handlers — it has stopped matching"
     );
+}
+
+/// The handler scan above finds method boundaries in code only: a raw string
+/// whose line starts with four spaces and `pub` once split `otlp_ingest` off
+/// from its body and hid it from the scan.
+#[test]
+fn a_raw_string_that_looks_like_a_method_does_not_hide_a_handler() {
+    let text = r####"
+impl Engine {
+    pub fn doc(&self) -> &'static str {
+        r#"
+    pub fn fake() {
+"#
+    }
+    pub(crate) fn otlp_ingest(&self) {
+        let tx = self.begin_mutation();
+    }
+}
+"####;
+    let fns = rust_source::fn_items(text);
+    let names: Vec<(&str, &str)> = fns
+        .iter()
+        .map(|f| (f.name.as_str(), f.vis.as_str()))
+        .collect();
+    assert_eq!(names, [("doc", "pub"), ("otlp_ingest", "pub(crate)")]);
+    assert!(fns[1]
+        .body
+        .as_deref()
+        .is_some_and(|b| b.contains("self.begin_mutation()")));
 }
 
 // ---- event.revert (undo) ----------------------------------------------------
