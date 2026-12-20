@@ -30,6 +30,28 @@ function hostError(err: unknown): Error {
     : new Error(message);
 }
 
+/**
+ * The host tags every event with the connect attempt it belongs to
+ * (DESIGN.md D293): a replaced connection's threads can still emit after the
+ * replacement is up, and only the current attempt's events are delivered.
+ */
+interface LineEvent {
+  attempt: string;
+  line: string;
+}
+interface ClosedEvent {
+  attempt: string;
+  reason: string;
+}
+
+/** Unique per connect, across transports and reloads of this window. */
+const ATTEMPT_NONCE = Math.random().toString(36).slice(2, 10);
+let attempts = 0;
+function nextAttempt(): string {
+  attempts += 1;
+  return `${ATTEMPT_NONCE}-${attempts}`;
+}
+
 function fanOut<T>(listeners: Set<(value: T) => void>, value: T): void {
   for (const listener of [...listeners]) listener(value);
 }
@@ -43,20 +65,28 @@ export class TauriTransport implements Transport {
   private readonly lineListeners = new Set<(line: string) => void>();
   private readonly closeListeners = new Set<(reason: string) => void>();
   private unlisten: UnlistenFn[] = [];
+  /** The connect whose events are delivered; empty when none is. */
+  private attempt = '';
 
   /** @param socket - an explicit address; empty means the host's default. */
   constructor(private readonly socket?: string) {}
 
   async connect(): Promise<{ socket: string }> {
     await this.detach();
+    const attempt = nextAttempt();
+    this.attempt = attempt;
     // Listen before connecting: the host's reader thread starts inside
     // `daemon_connect`, and a line emitted before the listener exists is gone.
     this.unlisten = [
-      await listen<string>(EVENT_LINE, (e) => fanOut(this.lineListeners, e.payload)),
-      await listen<string>(EVENT_CLOSED, (e) => fanOut(this.closeListeners, e.payload)),
+      await listen<LineEvent>(EVENT_LINE, (e) => {
+        if (e.payload.attempt === this.attempt) fanOut(this.lineListeners, e.payload.line);
+      }),
+      await listen<ClosedEvent>(EVENT_CLOSED, (e) => {
+        if (e.payload.attempt === this.attempt) fanOut(this.closeListeners, e.payload.reason);
+      }),
     ];
     try {
-      return await invoke<{ socket: string }>('daemon_connect', { socket: this.socket });
+      return await invoke<{ socket: string }>('daemon_connect', { socket: this.socket, attempt });
     } catch (err) {
       await this.detach();
       throw hostError(err);
@@ -91,6 +121,7 @@ export class TauriTransport implements Transport {
   }
 
   private async detach(): Promise<void> {
+    this.attempt = '';
     const unlisten = this.unlisten;
     this.unlisten = [];
     for (const off of unlisten) await off();

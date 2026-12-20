@@ -30,33 +30,92 @@ describe('TauriTransport', () => {
     await expect(transport.connect()).resolves.toEqual({ socket: '/tmp/tasqx.sock' });
 
     expect(order).toEqual(['listen tasqx://line', 'listen tasqx://closed', 'invoke daemon_connect']);
-    expect(invoked).toHaveBeenCalledWith('daemon_connect', { socket: '/tmp/tasqx.sock' });
+    expect(invoked).toHaveBeenCalledWith('daemon_connect', {
+      socket: '/tmp/tasqx.sock',
+      attempt: expect.any(String),
+    });
 
     await transport.close();
     expect(unlisten).toHaveBeenCalledTimes(2);
     expect(invoked).toHaveBeenCalledWith('daemon_disconnect');
   });
 
-  it('delivers host events to the registered callbacks', async () => {
-    const handlers = new Map<string, (event: { payload: string }) => void>();
+  /** Capture the host event handlers, and the attempt each connect names. */
+  function scriptHost(): {
+    emit: (event: string, payload: unknown) => void;
+    attempts: string[];
+  } {
+    const handlers = new Map<string, Set<(event: { payload: unknown }) => void>>();
     listened.mockImplementation(async (event, handler) => {
-      handlers.set(String(event), handler as (e: { payload: string }) => void);
-      return () => {};
+      const set = handlers.get(String(event)) ?? new Set();
+      const h = handler as (e: { payload: unknown }) => void;
+      set.add(h);
+      handlers.set(String(event), set);
+      return () => set.delete(h);
     });
-    invoked.mockResolvedValue({ socket: '/tmp/tasqx.sock' });
+    const attempts: string[] = [];
+    invoked.mockImplementation(async (cmd, args) => {
+      if (cmd === 'daemon_connect') attempts.push((args as { attempt: string }).attempt);
+      return { socket: '/tmp/tasqx.sock' };
+    });
+    return {
+      emit: (event, payload) => {
+        for (const h of handlers.get(event) ?? []) h({ payload });
+      },
+      attempts,
+    };
+  }
 
+  it('delivers host events to the registered callbacks', async () => {
+    const host = scriptHost();
     const transport = new TauriTransport();
     const lines: string[] = [];
     const reasons: string[] = [];
     transport.onLine((line) => lines.push(line));
     transport.onClose((reason) => reasons.push(reason));
     await transport.connect();
+    const attempt = host.attempts[0];
 
-    handlers.get('tasqx://line')?.({ payload: '{"ok":true}' });
-    handlers.get('tasqx://closed')?.({ payload: 'eof' });
+    host.emit('tasqx://line', { attempt, line: '{"ok":true}' });
+    host.emit('tasqx://closed', { attempt, reason: 'eof' });
 
     expect(lines).toEqual(['{"ok":true}']);
     expect(reasons).toEqual(['eof']);
+  });
+
+  it('drops the events of a connection it has replaced', async () => {
+    const host = scriptHost();
+    const transport = new TauriTransport();
+    const lines: string[] = [];
+    const reasons: string[] = [];
+    transport.onLine((line) => lines.push(line));
+    transport.onClose((reason) => reasons.push(reason));
+
+    await transport.connect();
+    await transport.connect();
+    const [first, second] = host.attempts;
+    expect(first).not.toEqual(second);
+
+    // The replaced connection's threads can still emit after the new one is up.
+    host.emit('tasqx://line', { attempt: first, line: 'stale' });
+    host.emit('tasqx://closed', { attempt: first, reason: 'stale close' });
+    host.emit('tasqx://line', { attempt: second, line: 'fresh' });
+
+    expect(lines).toEqual(['fresh']);
+    expect(reasons).toEqual([]);
+  });
+
+  it('drops every event once it is closed', async () => {
+    const host = scriptHost();
+    const transport = new TauriTransport();
+    const reasons: string[] = [];
+    transport.onClose((reason) => reasons.push(reason));
+    await transport.connect();
+    const attempt = host.attempts[0];
+    await transport.close();
+
+    host.emit('tasqx://closed', { attempt, reason: 'late' });
+    expect(reasons).toEqual([]);
   });
 
   it('maps the host transport_unavailable string onto the typed error', async () => {

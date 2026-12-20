@@ -16707,36 +16707,52 @@ purpose.
 `crates/tasqx-core/tests/fn_length.rs`, `crates/tasqx-core/tests/daemon.rs`,
 `crates/tasqx-core/tests/engine.rs`, `crates/tasqx-core/tests/tokens.rs`, `CONTRIBUTING.md`.
 
-### D293 — The desktop host opens the Windows named pipe for overlapped I/O, and `daemon_send` queues each frame for one writer thread per connection; only `daemon_connect` is an async command (task #38; refines D160)
+### D293 — The desktop host opens the Windows named pipe for overlapped I/O, `daemon_send` queues each frame for one writer thread per connection, and every host event names the connect attempt it belongs to (task #38; refines D160)
 
 **Decision.**
 On Windows `open_stream` opens the pipe with `FILE_FLAG_OVERLAPPED` (`src-tauri/src/pipe.rs`).
 Each read and write carries its own `OVERLAPPED` and event, and is then waited for, so the reader
 thread and the writer each still block only themselves.
+After the start the `OVERLAPPED` is reached only through one raw pointer, through cancellation and
+completion, because the kernel writes its status fields until the operation completes.
+It and the buffer stay in place until `GetOverlappedResult` has seen that completion.
 The open waits out `ERROR_PIPE_BUSY` with `WaitNamedPipeW` for up to five seconds.
+It opens again only after a successful wait, and a failed wait's error, the timeout included, is
+the answer.
 A missing daemon still fails at once.
 `shutdown` cancels every operation in flight with `CancelIoEx`, so a disconnect wakes the reader
 thread on Windows too.
 Every connection, Unix included, has a reader thread and a writer thread.
 `daemon_send` stays a plain command on the main thread. It puts the line on the connection's queue
 and returns, or answers `transport_unavailable` when nothing is connected.
-A failed write ends the connection, and its error is the reason the one `tasqx://closed` carries.
+A failed write ends the connection. When the writer is the thread that ends it, the write error is
+the reason the one `tasqx://closed` carries.
 `daemon_connect` is `#[tauri::command(async)]`.
-The generation changes only under the connection lock, and the close event comes from whichever
-thread of the live connection ends it first, so a close is still raised exactly once.
+It takes its generation, and drops the live connection, before the open.
+A disconnect or a later connect during the open moves the generation on. The opened stream is then
+shut, never installed, and the connect answers `connect superseded`.
+The last request wins, not the last open to finish.
+The generation changes only under the connection lock, so a close is still raised once per
+connection.
+The frontend names each connect with an `attempt` id. The host tags every event with it, as
+`{ attempt, line }` and `{ attempt, reason }`, and `TauriTransport` delivers only the current
+attempt's events.
 **Why:** a pipe opened without the flag is synchronous, and Windows serialises every operation on a
 synchronous file object, clones included.
 The reader parks in `ReadFile` before anything is sent, because the daemon sends no greeting.
 So the first `WriteFile` waited on that read, and the read waited on a reply to a frame that never
 left. That deadlocked the first send, and with it the window, since a plain Tauri command runs on
 the main thread.
-`a_write_completes_while_the_reader_is_parked_in_a_read` reproduced this 3 runs out of 3 before the
-fix.
-Its successor, `frames_are_answered_while_the_reader_is_parked_in_a_read`, goes red again when the
-flag is removed.
+`frames_are_answered_while_the_reader_is_parked_in_a_read` waits until the reader's read has gone
+`ERROR_IO_PENDING` before it sends.
+With the handle opened synchronously it fails with no reply within its 10 s deadline.
 `daemon_send` is not async because the client sends without awaiting, and async commands run on a
 thread pool that could reorder frames.
 The queue keeps send order and still never blocks the main thread on the daemon.
+The attempt tag exists because an emit happens outside the lock. A replaced connection's thread
+that already won its teardown can emit after the replacement is up, and an untagged close would tear
+the replacement down.
 **Where:** `apps/tasqx-desktop/src-tauri/src/pipe.rs`, `apps/tasqx-desktop/src-tauri/src/lib.rs`,
-`apps/tasqx-desktop/src-tauri/Cargo.toml`, `.github/workflows/desktop.yml` (the host crate's
-`cargo test` step), `crates/tasqx-cli/tests/desktop_workflow.rs`, `CONTRIBUTING.md`.
+`apps/tasqx-desktop/src-tauri/Cargo.toml`, `apps/tasqx-desktop/src/api/transport.ts`,
+`.github/workflows/desktop.yml` (the host crate's `cargo test` step),
+`crates/tasqx-cli/tests/desktop_workflow.rs`, `CONTRIBUTING.md`.
