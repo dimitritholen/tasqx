@@ -1,6 +1,6 @@
 ---
 name: project-gotchas
-description: Documentation links and anchors - pitfalls and conventions of this project. Read the domain file before editing docs.
+description: Desktop e2e and benchmarks (dist rebuilt by global-setup), documentation links and anchors - pitfalls and conventions of this project. Read the domain file before editing docs.
 ---
 
 # Project gotchas
@@ -10,5 +10,6 @@ Pitfalls that catch anyone working in this project. Read only the file for the d
 | Domain | File |
 |---|---|
 | Documentation links and anchors | `docs.md` |
+| Desktop e2e and benchmarks (global-setup rebuilds `dist`, `getByLabelText` and buttons) | `desktop-e2e.md` |
 
 New domain: create `<domain>.md`, add a row to the table, and put the domain at the front of the `description`.
