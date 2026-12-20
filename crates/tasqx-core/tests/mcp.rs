@@ -3903,8 +3903,9 @@ fn an_mcp_missing_project_refusal_names_the_create_project_tool() {
         !text.contains("tasqx init"),
         "the refusal still names a CLI verb with no MCP equivalent: {text}"
     );
+    // D291: the roster tool a default listing shows, not the hidden alias.
     assert!(
-        text.contains("tasqx_create_project"),
+        text.contains("`tasqx_project` tool with `action: \"create\"`"),
         "the refusal should name the MCP tool that creates a project: {text}"
     );
 }

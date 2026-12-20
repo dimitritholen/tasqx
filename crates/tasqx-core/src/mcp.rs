@@ -3340,7 +3340,7 @@ fn mcp_surface_message(message: String, data: Option<&Value>) -> String {
         if out.contains(&cli_clause) {
             out = out.replace(
                 &cli_clause,
-                "(create it first with the `tasqx_create_project` tool)",
+                "(create it first with the `tasqx_project` tool with `action: \"create\"`)",
             );
         }
     }
