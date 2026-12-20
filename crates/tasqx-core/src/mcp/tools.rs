@@ -1080,7 +1080,9 @@ pub(super) const fn adjust_tracked() -> ToolSpec {
         name: "tasqx_adjust_tracked",
         method: "task.adjust_tracked",
         write: true,
-        destructive: false,
+        // D68: a correction subtracts from or overwrites recorded time, which
+        // no later call restores, so `tasqx_work` derives destructive too.
+        destructive: true,
         idempotent: false,
         prep: Prep::NONE,
         present: Present::NONE,
