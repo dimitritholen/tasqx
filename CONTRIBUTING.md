@@ -20,23 +20,26 @@ is a bug worth reporting.
 | `docs/wiki`, `docs/guides` | User documentation. Drift guards in `crates/tasqx-cli/tests/` check both. |
 | `docs/site` | The `tasqx docs` site's own pages (overview, install, filters, …), rendered with the wiki and the guides. |
 | `docs/maintainers` | How the project itself is run: terminal house style, mutation testing, dependency policy, the Homebrew tap, building and signing the desktop app. |
-| `docs/brand` | Brand marks and wordmarks (SVG and PNG sources). |
+| `docs/brand` | The logo: icon, symbol and lockup, as SVG. |
 | `docs/img` | Screenshots and terminal recordings of tasqx screens. Since D290 the README embeds none of them; its one picture is the logo. |
 | `scripts/` | Release helpers, installer smoke tests and screen-capture tools. |
 | `.claude/` | Claude Code hooks (`gate.sh`, `guard.sh`), settings and repo-local skills. |
 
-The files in `docs/brand`, and what derives from each:
+The files in `docs/brand` are the closed-loop mark (D290): a squared loop that
+closes in an arrow. All are path-only SVG on the approved palette (slate
+`#101B22`, text `#EBEFF0`, mint `#80E3CE`, and deep teal `#17806D` where mint
+would be too faint on a light background).
 
-- `tasqx-icon.svg`: the icon (a bullet list led by an arrow), the vector source.
-  `tasqx-icon-2048.png` is a 2048 px PNG of it for places that cannot take an
-  SVG. Nothing in the repository uses either yet. The desktop app's icons in
-  `apps/tasqx-desktop/src-tauri/icons` are not drawn from it.
-- `tasqx-wordmark.svg`: the wordmark on an opaque near-white card, as first
-  exported. `tasqx-wordmark-4096.png` is a 4096 px PNG of it on white.
-- `tasqx-wordmark-transparent.svg`: the same wordmark with no background, framed
-  to its own bounding box.
-- `tasqx-wordmark-outlined.svg`: the transparent wordmark with a white outline,
-  so it still reads on a dark theme. The top of `README.md` embeds it.
+- `tasqx-icon.svg`: the app icon, a slate rounded square with the mark at 74%
+  of its side. The desktop app's icons in `apps/tasqx-desktop/src-tauri/icons`
+  are not drawn from it yet.
+- `tasqx-symbol.svg`: the mark alone in mint and off-white, for dark
+  backgrounds, on a transparent canvas cropped to the art plus half a stroke of
+  clear space. `tasqx-symbol-light.svg` is the same mark in teal and slate for
+  light backgrounds, and `tasqx-symbol-mono.svg` is one slate shape.
+- `tasqx-lockup-on-dark.svg` and `tasqx-lockup-on-light.svg`: the mark with the
+  lowercase wordmark. The top of `README.md` shows one or the other through a
+  `<picture>` that follows the reader's colour scheme.
 
 There is one JSON API, and every surface — the CLI, the MCP server, the HTML
 report — is a client of the same dispatch. If a change needs a second path to the
