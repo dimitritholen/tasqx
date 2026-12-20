@@ -2975,7 +2975,7 @@ impl<'e> McpServer<'e> {
                 lo = mid + 1;
             } else {
                 if mid == 1 {
-                    return row_too_large(rows_key, offset, size(&candidate));
+                    return row_too_large(rows_key, offset, size(&candidate), &rows[0]);
                 }
                 hi = mid - 1;
             }
@@ -3288,27 +3288,41 @@ fn paged_rows(method: &str) -> Option<&'static str> {
     }
 }
 
-/// What narrows one row of `rows_key` under the budget.
-fn row_lever(rows_key: &str) -> &'static str {
-    match rows_key {
-        "tasks" => "pass `fields` naming fewer columns (`short_id` and `status` always fit), or read the task with `tasqx_get_task`",
-        "notes" => "pass a smaller `max_body_bytes`; `get_note` reads a body whole",
-        _ => "read the entry on its own with its id",
+/// What fits one oversized row of `rows_key`: a narrower projection, or the
+/// read that fetches that row on its own, named by its id.
+fn row_lever(rows_key: &str, row: &Value) -> String {
+    let id = row["id"].as_str().unwrap_or_default();
+    match (rows_key, row["kind"].as_str()) {
+        ("tasks", _) => "pass `fields` naming fewer columns (`short_id` and `status` always fit), \
+             or read the task with `tasqx_get_task`"
+            .to_string(),
+        ("notes", _) => format!(
+            "pass a smaller `max_body_bytes`, or read note `{id}` with `tasqx_browse` `get_note`"
+        ),
+        ("hits", Some("annotation")) => {
+            format!("read annotation `{id}` on its task with `tasqx_get_task`")
+        }
+        _ => format!("read doc `{id}` with `tasqx_browse` `get_memory`"),
     }
 }
 
 /// D292: a page whose first row alone is over [`RESPONSE_BUDGET_BYTES`].
 /// Sent whole it would break the bound every page promises; cut mid-field
 /// it would be no row at all.
-fn row_too_large(rows_key: &str, offset: u64, bytes: usize) -> Value {
+fn row_too_large(rows_key: &str, offset: u64, bytes: usize, row: &Value) -> Value {
     tool_error_with_data(
         "response_too_large",
         format!(
             "the row at offset {offset} is {bytes} bytes alone, over the {RESPONSE_BUDGET_BYTES}-byte \
              response budget: {}.",
-            row_lever(rows_key)
+            row_lever(rows_key, row)
         ),
-        Some(json!({ "offset": offset, "bytes": bytes, "budget": RESPONSE_BUDGET_BYTES })),
+        Some(json!({
+            "offset": offset,
+            "id": row.get("id").or_else(|| row.get("short_id")),
+            "bytes": bytes,
+            "budget": RESPONSE_BUDGET_BYTES,
+        })),
     )
 }
 
