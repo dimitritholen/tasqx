@@ -16,7 +16,7 @@ use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -39,6 +39,9 @@ struct Shared {
     file: std::fs::File,
     /// Set by `shutdown`; an operation started after it fails at once.
     closed: AtomicBool,
+    /// Reads that went pending in the kernel. The tests wait on it to know
+    /// the reader is parked before they send.
+    parked_reads: AtomicU64,
 }
 
 /// One handle to the pipe. `try_clone` shares the handle and gives the clone
@@ -66,7 +69,11 @@ impl Pipe {
     /// Open `path` (a full `\\.\pipe\...` name) for overlapped read and write,
     /// waiting out a busy pipe for up to `BUSY_BUDGET`.
     pub fn open(path: &str) -> io::Result<Pipe> {
-        let deadline = Instant::now() + BUSY_BUDGET;
+        Pipe::open_within(path, BUSY_BUDGET)
+    }
+
+    fn open_within(path: &str, budget: Duration) -> io::Result<Pipe> {
+        let deadline = Instant::now() + budget;
         let wide: Vec<u16> = OsStr::new(path).encode_wide().chain([0]).collect();
         let file = loop {
             match std::fs::OpenOptions::new()
@@ -82,9 +89,12 @@ impl Pipe {
                         return Err(err);
                     }
                     let ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX).max(1);
-                    // Returns early when an instance frees up; a timeout or a
-                    // vanished pipe just sends us round to try the open again.
-                    unsafe { WaitNamedPipeW(wide.as_ptr(), ms) };
+                    // Returns once an instance is free. A failed wait (the
+                    // budget ran out, the pipe went away) is the answer: only
+                    // a successful one sends us round to open again.
+                    if unsafe { WaitNamedPipeW(wide.as_ptr(), ms) } == 0 {
+                        return Err(io::Error::last_os_error());
+                    }
                 }
                 Err(err) => return Err(err),
             }
@@ -93,6 +103,7 @@ impl Pipe {
             shared: Arc::new(Shared {
                 file,
                 closed: AtomicBool::new(false),
+                parked_reads: AtomicU64::new(0),
             }),
             event: new_event()?,
         })
@@ -113,14 +124,28 @@ impl Pipe {
         unsafe { CancelIoEx(self.handle(), std::ptr::null()) };
     }
 
+    /// How many reads on this pipe have gone pending in the kernel, which is
+    /// the state a reader parked before the daemon speaks is in.
+    #[cfg(test)]
+    pub fn parked_reads(&self) -> u64 {
+        self.shared.parked_reads.load(Ordering::SeqCst)
+    }
+
     fn handle(&self) -> HANDLE {
         self.shared.file.as_raw_handle()
     }
 
     /// Start one operation with `start`, then wait for it. Answers the byte
     /// count, `Ok(0)` once the daemon has closed its end.
+    ///
+    /// The kernel writes the `OVERLAPPED`'s status fields until the operation
+    /// completes, so after the start it is reached only through the one raw
+    /// pointer handed to `start`, never through a reference. It and the buffer
+    /// `start` borrowed stay where they are until `GetOverlappedResult`, which
+    /// waits, has seen the completion; a cancelled operation completes too.
     fn overlapped(
         &self,
+        read: bool,
         start: impl FnOnce(HANDLE, *mut OVERLAPPED) -> windows_sys::core::BOOL,
     ) -> io::Result<usize> {
         if self.shared.closed.load(Ordering::SeqCst) {
@@ -129,8 +154,9 @@ impl Pipe {
         // SAFETY: all-zero is a valid OVERLAPPED; offsets are ignored on pipes.
         let mut ov: OVERLAPPED = unsafe { std::mem::zeroed() };
         ov.hEvent = self.event.as_raw_handle();
+        let ov: *mut OVERLAPPED = &raw mut ov;
         let handle = self.handle();
-        if start(handle, &mut ov) == 0 {
+        if start(handle, ov) == 0 {
             let err = io::Error::last_os_error();
             // A message longer than the buffer completes at once, as
             // MORE_DATA; the wait below answers how much did fit.
@@ -138,16 +164,19 @@ impl Pipe {
             if !started.contains(&err.raw_os_error()) {
                 return eof_or(err, 0);
             }
+            if read && err.raw_os_error() == Some(ERROR_IO_PENDING as i32) {
+                self.shared.parked_reads.fetch_add(1, Ordering::SeqCst);
+            }
             // `shutdown` may have run between the check above and the start:
             // its cancel found nothing in flight, so cancel this one here.
             if self.shared.closed.load(Ordering::SeqCst) {
-                unsafe { CancelIoEx(handle, &ov) };
+                unsafe { CancelIoEx(handle, ov) };
             }
         }
         let mut done = 0u32;
-        // SAFETY: `ov` and the buffer `start` borrowed outlive the wait, which
-        // returns only once the operation has completed or been cancelled.
-        if unsafe { GetOverlappedResult(handle, &ov, &mut done, 1) } == 0 {
+        // SAFETY: `ov` points at the local above, which outlives this wait,
+        // and the wait returns only once the operation has completed.
+        if unsafe { GetOverlappedResult(handle, ov, &mut done, 1) } == 0 {
             return eof_or(io::Error::last_os_error(), done as usize);
         }
         Ok(done as usize)
@@ -171,14 +200,18 @@ fn len(n: usize) -> u32 {
 impl io::Read for Pipe {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let (ptr, n) = (buf.as_mut_ptr(), len(buf.len()));
-        self.overlapped(|h, ov| unsafe { ReadFile(h, ptr, n, std::ptr::null_mut(), ov) })
+        self.overlapped(true, |h, ov| unsafe {
+            ReadFile(h, ptr, n, std::ptr::null_mut(), ov)
+        })
     }
 }
 
 impl io::Write for Pipe {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let (ptr, n) = (buf.as_ptr(), len(buf.len()));
-        match self.overlapped(|h, ov| unsafe { WriteFile(h, ptr, n, std::ptr::null_mut(), ov) }) {
+        match self.overlapped(false, |h, ov| unsafe {
+            WriteFile(h, ptr, n, std::ptr::null_mut(), ov)
+        }) {
             // A write that "reached end of file" went nowhere: the daemon is gone.
             Ok(0) if n > 0 => Err(io::Error::from(io::ErrorKind::BrokenPipe)),
             other => other,
@@ -187,5 +220,52 @@ impl io::Write for Pipe {
 
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::Foundation::{ERROR_SEM_TIMEOUT, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
+    use windows_sys::Win32::System::Pipes::CreateNamedPipeW;
+
+    /// A pipe whose only instance a client holds stays busy, so the open waits
+    /// for its budget and then answers the wait's own error, the timeout,
+    /// instead of retrying the open until the deadline.
+    #[test]
+    fn a_pipe_busy_past_the_budget_answers_the_wait_timeout() {
+        let path = format!(r"\\.\pipe\tasqx-desktop-busy-{}", std::process::id());
+        let wide: Vec<u16> = OsStr::new(&path).encode_wide().chain([0]).collect();
+        let server = unsafe {
+            CreateNamedPipeW(
+                wide.as_ptr(),
+                PIPE_ACCESS_DUPLEX,
+                0,
+                1,
+                4096,
+                4096,
+                0,
+                std::ptr::null(),
+            )
+        };
+        assert_ne!(
+            server,
+            INVALID_HANDLE_VALUE,
+            "{}",
+            io::Error::last_os_error()
+        );
+        let _server = unsafe { OwnedHandle::from_raw_handle(server) };
+        let _holder = Pipe::open(&path).expect("the first client takes the instance");
+
+        let began = Instant::now();
+        let busy = Pipe::open_within(&path, Duration::from_millis(200));
+        let err = busy.err().expect("the busy open fails");
+        assert_eq!(err.raw_os_error(), Some(ERROR_SEM_TIMEOUT as i32), "{err}");
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            began.elapsed()
+        );
     }
 }
