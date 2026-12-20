@@ -19,9 +19,9 @@ const STATUS_PILL: Record<ConnectionStatus, Status> = {
 /** Outside the Tauri window there is no host to ask for the default address. */
 export const UNKNOWN_SOCKET = '(unknown until connected)';
 
-export function ConnectionPill({ status, title }: { status: ConnectionStatus; title?: string }) {
+export function ConnectionPill({ status, title, testId }: { status: ConnectionStatus; title?: string; testId?: string }) {
   return (
-    <Pill status={STATUS_PILL[status]} title={title}>
+    <Pill status={STATUS_PILL[status]} title={title} testId={testId}>
       {status}
     </Pill>
   );
@@ -86,7 +86,7 @@ export function ConnectionPanel() {
   return (
     <div className="connection">
       <Row label="State">
-        <ConnectionPill status={state.status} />
+        <ConnectionPill status={state.status} testId="connection-panel-status" />
       </Row>
       <Row label="Socket">
         <span className="mono">{socket}</span>

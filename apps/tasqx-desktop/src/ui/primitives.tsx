@@ -55,9 +55,19 @@ export function IconButton({
 
 export type Status = 'pending' | 'active' | 'done' | 'blocked' | 'overdue' | 'backlog' | 'waiting' | 'warning';
 
-export function Pill({ status, title, children }: { status: Status; title?: string; children: ReactNode }) {
+export function Pill({
+  status,
+  title,
+  testId,
+  children,
+}: {
+  status: Status;
+  title?: string;
+  testId?: string;
+  children: ReactNode;
+}) {
   return (
-    <span className={cx('pill', `pill-${status}`)} title={title}>
+    <span className={cx('pill', `pill-${status}`)} title={title} data-testid={testId}>
       {children}
     </span>
   );
