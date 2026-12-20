@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useLayoutEffect, useMemo } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 
 import { ConnectionContext, createAppConnection, useConnection, useRefresh } from './api';
@@ -84,12 +84,15 @@ function ConnectedApp() {
 
   // The daemon's pushes reach the store only while this is mounted; the
   // controller buffers them until the baseline is in, so none are lost.
-  useEffect(() => attachEvents(controller, store), [controller, store]);
+  // Both are layout effects: connecting is I/O and must not wait behind the
+  // first frame's layout and paint, which a passive effect does whenever a
+  // frame is due before it runs (D307).
+  useLayoutEffect(() => attachEvents(controller, store), [controller, store]);
 
   // The Tauri window and a real dev/preview server (daemonBridge.ts) both
   // have somewhere to connect; only Vitest's `test` mode does not, and there
   // the harness drives `controller.start()` itself.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (import.meta.env.MODE !== 'test') void controller.start();
   }, [controller]);
 
