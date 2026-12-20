@@ -1495,6 +1495,23 @@ fn a_narrow_bar_keeps_the_key_with_an_effect() {
     );
 }
 
+/// D302: at 60 columns the bar keeps how to move and how to see every key,
+/// ahead of `/ search`, which the help still names.
+#[test]
+fn a_sixty_column_bar_keeps_moving_ahead_of_search() {
+    let mut a = app();
+    a.observe(60, 20);
+    let bar = line_at(&draw(&a, 60, 20), 19);
+    assert!(bar.contains("j/k move"), "{bar}");
+    assert!(bar.contains("? keys"), "{bar}");
+    assert!(bar.contains("q leave"), "{bar}");
+    let at = |h: &str| bar.find(h);
+    assert!(
+        at("/ search").is_none() || at("j/k move") < at("/ search"),
+        "{bar}"
+    );
+}
+
 /// A card longer than the screen says which key scrolls it, at every width it
 /// draws: the position alone (`1–22 of 86`) says there is more and not how to
 /// reach it.
