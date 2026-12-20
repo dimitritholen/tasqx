@@ -274,3 +274,53 @@ fn the_build_job_runs_the_host_crate_tests_after_the_cli_build() {
         "the host test step is gated like every other build step: {step:?}"
     );
 }
+
+/// D304: the Playwright suite needs the tasqx-cli debug build its scratch
+/// daemons run, so it comes after that build, on every leg. The tauri-driver
+/// smoke needs the release binary `tauri build` leaves, and has no driver on
+/// macOS, so it runs after the bundle on Ubuntu and Windows and never on macOS.
+#[test]
+fn the_build_job_runs_the_e2e_suite_and_the_tauri_smoke_in_order() {
+    let text = workflow();
+    let job = block(&text, "  build:");
+    let at = |needle: &str| {
+        job.iter()
+            .position(|l| l.trim() == needle)
+            .unwrap_or_else(|| panic!("the build job has no `{needle}` line"))
+    };
+    let cli = at("run: cargo build -p tasqx-cli");
+    let e2e = at("run: npm run e2e");
+    let bundle = at("run: bash scripts/desktop-bundle.sh");
+    let linux = at("run: xvfb-run --auto-servernum npm run e2e:tauri");
+    let windows = at("run: npm run e2e:tauri");
+    assert!(
+        cli < e2e,
+        "the e2e daemons run the tasqx-cli debug build, so it comes first"
+    );
+    assert!(
+        bundle < linux && bundle < windows,
+        "the tauri-driver smoke launches the release binary the bundle step builds"
+    );
+    let step_of = |line: usize| {
+        let start = job[..=line]
+            .iter()
+            .rposition(|l| l.trim_start().starts_with("- "))
+            .expect("the line sits in a step");
+        job[start..=line].join("\n")
+    };
+    assert!(
+        step_of(linux).contains("matrix.os == 'ubuntu-latest'"),
+        "the Linux smoke runs on ubuntu only: {}",
+        step_of(linux)
+    );
+    assert!(
+        step_of(windows).contains("matrix.os == 'windows-latest'"),
+        "the Windows smoke runs on windows only: {}",
+        step_of(windows)
+    );
+    assert!(
+        !job.iter()
+            .any(|l| l.contains("e2e:tauri") && l.contains("macos")),
+        "tauri-driver has no macOS driver; the smoke must not run there"
+    );
+}

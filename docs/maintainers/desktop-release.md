@@ -171,6 +171,47 @@ launches under `Xvfb`; Windows installs the `.msi` with `msiexec`. On Windows
 the connection is checked by the suite only, because a named pipe has no
 `lsof` view.
 
+## End-to-end tests
+
+`apps/tasqx-desktop/e2e` drives the built frontend in Chromium with Playwright
+against a real daemon (D304). Each spec file starts its own `tasqx daemon` on a
+scratch store and socket, and its own `vite preview` of a fresh production
+build bridged to that daemon only, so files run in parallel and never see each
+other's data or your store. Seed data goes in through the CLI with
+`--no-daemon` against the same scratch store, and tests read the result back
+the same way.
+
+```console
+cargo build -p tasqx-cli
+cd apps/tasqx-desktop
+npx playwright install chromium   # once
+npm run e2e
+```
+
+Selectors are roles, accessible names, labels and `data-testid`, never class
+names or layout, so a restyle does not break a test. A test that fails on a
+real bug is written for the behaviour the app should have, marked `test.fail`,
+and names the tasqx task that tracks the bug; when the bug is fixed the
+marker comes off. The suite runs without retries: a test that needs one is a
+flake to fix. A failed CI run uploads its traces as the
+`e2e-traces-<os>` artifact; open one with `npx playwright show-trace`.
+
+`e2e/tauri` is a smoke test of the real app: tauri-driver launches the release
+binary against a scratch daemon and checks that it goes live and shows the
+daemon's task. It runs on Windows and Linux only. tauri-driver has no macOS
+backend, because WKWebView has no WebDriver, so there is no smoke on macOS and
+the test skips there. To run it locally, build the binary with
+`npx tauri build --no-bundle`, install `tauri-driver` with
+`cargo install tauri-driver --locked`, then:
+
+- **Windows**: put an `msedgedriver.exe` that matches the installed WebView2 on
+  `PATH` (`msedgedriver-tool` downloads one), then `npm run e2e:tauri`.
+- **Linux**: install `webkit2gtk-driver`, then
+  `xvfb-run --auto-servernum npm run e2e:tauri`.
+
+`TASQX_DESKTOP_APP`, `TAURI_DRIVER` and `NATIVE_DRIVER` override the paths of the app,
+tauri-driver and the native driver.
+
 ## Rolling back
 
 The desktop app keeps no data of its own: tasks, memory and links live in the
