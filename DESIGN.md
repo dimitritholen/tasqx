@@ -1039,12 +1039,16 @@ the rest stay callable.
 ### Per-action contracts
 
 Each action keeps the contract of the one-verb tool it replaced, and that tool still answers under
-its old name, byte for byte, listed only under `--legacy-tools` (D291). The rows below are those
-contracts. Inside the roster: `set_check` and `tasqx_remove` `check` take `check` (an id, or a 1-based
-position as a string) for `check_id`; `tasqx_remove` takes `id` for `annotation_id` and
-`depends_on`; `tasqx_add_task`'s schedule, estimate, recurrence, reminder, budget, status and
+its old name, listed only under `--legacy-tools` (D291), with the exceptions D291 and D292 name
+(strict schema types, the byte budget on every page, three corrected hints). The rows below are
+those contracts. Inside the roster: `set_check` takes `check` (an id, or a 1-based index in
+`tasqx_get_task`'s `checks` array, as a string) for `check_id` or `position`; `tasqx_remove` takes
+`id` for `annotation_id`, for `check_id` (a stable id only: a position is refused, because it shifts
+once a row is removed and a retry would remove a second one) and for `depends_on`;
+`tasqx_modify_task` `set` takes `clear`, the fields to unset, where a strict client cannot send
+`null`; `tasqx_add_task`'s schedule, estimate, recurrence, reminder, budget, status and
 `discovered_from` nest under `set`; and the self-report counts, `model` and `tool` nest under
-`tokens`.
+`tokens`. The flat earlier keys are still accepted.
 
 | Tool | R/W | Input (key fields) | Output | Core call |
 |---|---|---|---|---|
@@ -1111,13 +1115,16 @@ No parallel "MCP query object".
 ### Read vs write, and destructive-op safety
 
 - **Reads are free.**
-  The six read tools never mutate — the agent explores at will.
+  The six read tools never change what the store holds — the agent explores at will.
+  Two side effects are not changes to it: a brief appends D227's `briefed` audit event, and a
+  search can refresh the derived meaning vectors.
 - **Behaviour is annotated per tool** in the schema so the host applies its confirmation policy.
   A roster tool's hints are derived from its actions (D291): `readOnlyHint` only when every action
   reads, `destructiveHint` when any action can overwrite or remove what the store already held,
   `idempotentHint` only when every action is.
   `destructiveHint` is true for `tasqx_complete_task`, `tasqx_modify_task`, `tasqx_annotate_task`,
-  `tasqx_memory`, `tasqx_note` and `tasqx_remove` — and false for the append-only ones.
+  `tasqx_work` (a tracked-time correction overwrites), `tasqx_memory`, `tasqx_note` and
+  `tasqx_remove` — and false for the append-only ones.
   It is **not** the write flag restated: computing it that way made it identical to `!readOnlyHint`,
   so a host gating on it gated every write or none, which disarmed the safeguard D64 chose (D68).
 - **Optimistic concurrency by default.**
@@ -1600,7 +1607,7 @@ None is a prerequisite for the v1 contract freeze; all are additive.
 | **CLI** | `pick`, `agenda`, `undo`, `next`, `why`, `tag`/`untag`, `archive`, native charts, shell completions, `brief`, the one read an agent makes before starting work (**D136**), and `report --outcomes`, the second method under the `report` verb (**D137**) — with completions switched on by adding the line `tasqx completions <shell>` prints, which tasqx never writes for you (**D223**, overruling D57's note and `--install`). Plus `dashboard` (`dash`), and with it the conditional meaning of a bare `tasqx`: the screen when a human is watching, the working-set table everywhere else (**D58**). And `tasqx about`, the credits screen: who made it, two links, the build this binary was made from and the store it would open — CLI-only, with no API method (**D127**). And `show --card`/`brief --card`, the fixed-width box-drawn document rendering of one task, Unicode borders regardless of terminal capability and `--ascii` for the fallback (**D146**). And `tasqx setup`, which registers the MCP server with Claude Code, Codex and Gemini CLI and installs the skills this binary carries, from a checklist screen or `--yes` (**D159**, extended by **D224**). |
 | **Distribution** | Prebuilt archives for five targets on a tag — `aarch64-linux` is **D259**'s, added on a reporter and built on a native arm64 runner — plus a `completions/` directory inside each one and a generated Homebrew formula that switches completion on at install time (**D57**, `docs/maintainers/homebrew-tap.md`). The tap and the Scoop bucket exist (`dimitritholen/homebrew-tasqx`, `dimitritholen/scoop-tasqx`), each filled per release by its generator (`scripts/brew-formula.sh`, `scripts/scoop-manifest.sh`) and merged only after that repo's own CI has installed the result for real; the README leads with them, and a package manager the reader already has outranks the script (**D77**). On top of those archives, `install.sh` and `install.ps1` are the **universal** install route (**D61**, narrowed by D77): a one-liner served raw from `raw.githubusercontent.com` that resolves one host triple, verifies the published `.sha256` and unpacks into a per-user directory, with re-running it as the update path — which is not the self-update D10 forbids, because the binary still never writes to itself. The archives are **not signed**: D10 required notarization and Authenticode, D61 narrows that to deferred, and the consequence ships with the route — on macOS it bypasses Gatekeeper rather than passing it, on Windows it is what SmartScreen is built to interrupt. Signing is scheduled work, not a decided absence. Each GitHub release leads with its version's `CHANGELOG.md` section, ahead of the generated commit list (**D130**). |
 | **Presentation** | Cascading theme system + built-ins; burndown/heatmap/throughput; self-contained HTML report, leading with a period's change and a standup, scoped per project on one inline script (**D116**, **D212**; D48 slices 4 and 6 — the theme-derived chart palette and the token API delta — remain open). The shared `list`/`agenda` table reads as one screen rather than a grid of equal weights (**D117**): a state rail at the left edge, priority folded into the urgency cell, calendar dates, one rule, and a summary line in place of a count. Its urgency gauge and ramp colour read one absolute scale in three bands, the same on `list`, `agenda` and the dashboard (**D119**). Every table is fitted to the terminal by the same `columns::fit` — `list`, `agenda`, `projects`, `config list`, `report`, `memory list`, `theme list`, `theme show`, and the head line of each `memory search` record — and a number never gives way to make a row fit (**D120**); after a drop the survivors get the freed cells back (**D125**). `memory list` on a terminal is a browser with a live preview and a search, and a one-line-per-doc table everywhere else (**D121**). `projects`, `report`, `theme list` and `theme show` read the same way (#346, under D117 and D120), and `memory search` prints one two-line record per hit whose handle opens it, the id for a doc and the task for an annotation (**D125**). `show`, `add`'s echo, `next` and `why` spell dates as calendar days, say each fact once, and explain themselves (**D122**). `tasqx about` credits its author and states this build, the store it would open and that its clock is UTC (**D132**), in labelled rows whose values — URLs, a path — are copied text and so may overflow rather than be cut (**D127**). Every write echo — `add` and the eighteen verbs after it — is one card in `add`'s voice: the task it named, then what happened and what changed in bold, then `list`'s facts, fitted to the terminal (**D126**). `tasqx manual` is a screen of that style too: a table of contents of two fitted tables with no index numbers, pages that wrap prose to a measure and never cut what a reader copies, and a name that is both a verb and a topic opening both of its pages (**D123**). `pick` is the task browser: `list`'s rows, a `/` search, `show`'s card on Enter and `s` to start (**D124**); closing it without starting anything exits 0, because a browser you close is not a failed run (**D128**). The `tui` module (D26) carries the shared terminal lifecycle; `pick` and the dashboard (**D58**) are screens on it, not second foundations. The dashboard's panels use the semantic theme roles; `chart.ideal`, the one of D80's five new roles built so far (**D80**), defaults into an existing role, so every shipped `themes/*.toml` remains complete for it. |
-| **MCP** | `tasqx mcp serve` with the §7 tools over stdio, scoped read/write per **D7**. Responses are bounded: `task.get` pages its history and drops the duplicate block (D63, D66, D72), still a transport-only bound — and since **D148** that bound holds for EVERY answer rather than being waived by an explicit `annotations_limit`, with a body over `max_body_bytes` cut in the response and marked with its real size and the call that reads it whole. `task.list` pages its rows and reports what it withheld (D70) — that page's DEFAULT now lives in the engine itself (**D110**), reachable by `tasqx api`/the CLI too, not only by this transport; MCP's own default-insertion is what still drives its byte-budget bisection over an oversized page. `task.get`/`task.brief` answer the D146 box card, fenced as a rendered block, when called with `view: "card"`, and since **D151** answer the rendered view ALONE unless `include_json: true` asks for the machine block beside it — the byte budget holds for that view-only answer too. `tasqx_complete_task` takes the same `view: "card"` and answers the closing card of the task as completed ahead of its unchanged JSON (**D153**), so the re-read that used to follow every completion is gone. Memory reads are cut to what an agent reads — the brief's five-hit page, `rank` and the list's preview both opt-in (**D154**). The roster itself is bounded too: since **D155** a tool description carries the contract and the D-number that names its ruling, never the reasoning behind it, with 800 bytes per description and a guard holding the whole `tools/list` under 33.5 KB (31 KB until D165 and D167 each added a tool) — the cost a client that does not defer tool schemas pays on every prompt. |
+| **MCP** | `tasqx mcp serve` with the §7 tools over stdio, scoped read/write per **D7**. Responses are bounded: `task.get` pages its history and drops the duplicate block (D63, D66, D72), still a transport-only bound — and since **D148** that bound holds for EVERY answer rather than being waived by an explicit `annotations_limit`, with a body over `max_body_bytes` cut in the response and marked with its real size and the call that reads it whole. `task.list` pages its rows and reports what it withheld (D70) — that page's DEFAULT now lives in the engine itself (**D110**), reachable by `tasqx api`/the CLI too, not only by this transport; since **D292** every paged read is cut to the byte budget, an explicit `limit` included, with `next_offset` naming the rest. `task.get`/`task.brief` answer the D146 box card, fenced as a rendered block, when called with `view: "card"`, and since **D151** answer the rendered view ALONE unless `include_json: true` asks for the machine block beside it — the byte budget holds for that view-only answer too. `tasqx_complete_task` takes the same `view: "card"` and answers the closing card of the task as completed ahead of its unchanged JSON (**D153**), so the re-read that used to follow every completion is gone. Memory reads are cut to what an agent reads — the brief's five-hit page, `rank` and the list's preview both opt-in (**D154**). The roster itself is bounded too: since **D155** a tool description carries the contract and the D-number that names its ruling, never the reasoning behind it, with 800 bytes per description, and since **D291** sixteen tools whose whole `tools/list` a guard holds under 26 KB (the `--tools core` profile under 15 KB) — the cost a client that does not defer tool schemas pays on every prompt. |
 | **Notifications** | ✅ Daemon-heap path (§9a), `Notifier` + log backend; no native OS notification (**D261**). ⏳ OS-scheduler (no-daemon) path across all three OSes — deferred, §9b. |
 
 A phase table is read as a checklist, so a line in it that contradicts a §12 ruling
@@ -17091,23 +17098,38 @@ text and events.
 The hints are derived from the actions: `readOnlyHint` when all read, `destructiveHint` when any
 can overwrite or remove, `idempotentHint` when all are.
 A test asserts that no tool mixes read-only and write actions.
-The old names answer `tools/call` with the same results byte for byte (D56's freeze covers them);
-an error's remedy text, shared by both paths, now names the roster tools.
+The old names answer `tools/call` with the same results (D56's freeze covers them), except where
+this entry or D292 says otherwise: strict schema types, the byte budget on every page, and three
+corrected hints (`tasqx_adjust_tracked` is destructive; `tasqx_remove_check` and
+`tasqx_remove_annotation` are not idempotent).
+An error's remedy text, shared by both paths, now names the roster tools.
+`tasqx_update_memory` still refuses `project: ""`; only `tasqx_memory` `update` reads it as a clear.
+A roster tool that kept an old name (`tasqx_add_task`, `tasqx_complete_task`) still takes the
+old flat keys, and under `--legacy-tools` lists them beside the new ones.
+A test pins every old name's properties, required keys and hints against the listing of the
+release before this entry, kept as a fixture.
 They are listed only under `tasqx mcp serve --legacy-tools`, each description opening with
 `Deprecated: use <tool> with action: "<a>".`; nothing is appended to their results.
 `--tools core` lists ten tools, a listing and not a fence: the other six stay callable.
-`tasqx_start_task` with `claim: true` runs `task.claim` and then `task.start`, `lease` and
-`expected_rev` going to the claim.
+With `--legacy-tools` beside it the aliases are listed too, outside the core budget by
+construction.
+`tasqx_start_task` with `claim: true` passes `claim` and `lease` to `task.start`, which claims in
+its own transaction: a refused start leaves no lease behind.
 `task.add` and `task.done` take an optional `annotation`, additive per D56.
 The add writes it in the add's transaction, after the checks and dependencies.
 The completion writes it in `task.done`'s transaction, before the status changes, so a refused
-completion writes no note and the note is the delivered one.
-`checks_passed` also takes 1-based positions written as digits.
+completion writes no note, and pins that note by its id as the delivered one (the newest id need
+not be it under a backdated clock).
+`checks_passed` also takes 1-based indexes in the returned `checks` array, written as digits.
+`tasqx_remove` names an annotation or a check by its stable id only, never a position: a position
+shifts once a row is removed, so a retried removal would remove a second row. The earlier
+`tasqx_remove_check` and `tasqx_remove_annotation` still take a position and so are no longer
+hinted idempotent.
 The byte budgets are tests: the full roster at most 26 KiB, the core listing under 15,000 B, and
 D155's 800 B per description stands.
 **Why.**
 Hints and host permissions are per tool, so a tool is the unit a person allows or gates.
-Forty-three one-verb tools cost 46,202 B of `tools/list` on every prompt; a host allowing
+Forty-three one-verb tools cost about twice the `tools/list` bytes on every prompt; a host allowing
 "tasqx reads" had to name twelve tools; and the deletes sat beside the appends they resemble
 (`add_memory` and `remove_memory`).
 Grouping by object alone would have put `remove` beside `add` in one tool and made
@@ -17116,23 +17138,24 @@ The aliases are hidden because a listed alias costs its bytes again and doubles 
 They stay callable because scripts and saved prompts name them.
 The 8-parameter guideline is per action, not per tool: a tool's schema is the union of its actions'
 arguments, and each property's description says which actions use it.
-**Measured** on the same harness (a debug build over stdio, scratch store; the baseline is
-6b06a777):
-
-| | Before | After |
-|---|---|---|
-| `tools/list`, write scope | 43 tools, 46,202 B | 16 tools, 24,048 B |
-| `tools/list`, read scope | 12 tools, 16,074 B | 6 tools, 9,498 B |
-| `tools/list`, `--tools core` | — | 10 tools, 14,946 B |
-| Calls: pick the next task and start it | 4 | 2 |
-| Calls: complete with checks and a note | 3 | 1 |
-| Calls: create with checks, a dependency and context | 2 | 1 |
-| Calls: five workflows in total | 13 | 8 |
-
-Server time, release builds, a 5,000-task store, median of 21 calls in each of two alternating
-rounds: `tools/list` 0.84 and 0.93 ms before, 0.66 and 0.67 ms after; `tasqx_list_tasks @working`
-5.26 and 5.15 ms before, 5.71 and 4.95 ms after (noise); `tasqx_get_task` 0.24 ms before, 0.25 and
-0.26 ms after.
+`tasqx_complete_task` is the one exception, at thirteen top-level parameters: the completion is the
+step every task ends on, and the proof, the note, the correlation keys and the view it carries are
+each needed there; splitting them out would add a call to every task, which is the cost this entry
+removes.
+**Re-deriving the numbers.**
+The byte budgets are `the_full_roster_and_the_core_profile_stay_inside_their_byte_budgets` in
+`crates/tasqx-core/tests/mcp_roster.rs`.
+To compare against a release, send `initialize` and then `tools/list` to
+`tasqx --no-daemon mcp serve --scope write` (and `--scope read`, and `--tools core`) on a scratch
+store, and measure `result.tools` serialized compact.
+The call counts come from five workflows run on both rosters: pick up the next task (read
+`tasqx_next`, brief, claim and start), complete it with its checks and a note, promote a note to a
+task, search memory and read the best doc, and create a task with checks, a dependency and context.
+The pickup names a ref seeded beforehand, the one `tasqx_next` answers, rather than parsing it
+from that answer, on both rosters.
+Server time for `tools/list`, `tasqx_list_tasks @working` and `tasqx_get_task` is compared on
+release builds over a 5,000-task scratch store, as the median of at least fifteen calls in
+alternating rounds, and must not regress.
 
 **Where:** `crates/tasqx-core/src/mcp/roster.rs`, `crates/tasqx-core/src/mcp.rs`,
 `crates/tasqx-core/src/engine/task.rs`, `crates/tasqx-core/src/dispatch.rs`,

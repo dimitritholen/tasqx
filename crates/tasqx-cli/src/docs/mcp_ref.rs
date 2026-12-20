@@ -156,7 +156,9 @@ pub(super) fn page() -> String {
          lists only the tools a work session uses, for a client that pays for every listed byte; \
          the rest still answer. <code>tasqx mcp serve --legacy-tools</code> also lists the \
          one-verb tools of earlier releases, each description naming the tool and action that \
-         replaces it. Those old names answer either way, byte for byte.",
+         replaces it. Those old names answer either way; the changelog lists the few answers \
+         that changed. With <code>--tools core</code> as well, the old names are listed too, \
+         outside the core listing's budget.",
     ));
 
     s.push_str(&h3("Every tool"));

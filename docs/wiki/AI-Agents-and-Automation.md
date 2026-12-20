@@ -103,13 +103,21 @@ A tool with more than one action takes an `action` argument; `remove` takes
 token counts. `remove` is the only tool that deletes.
 
 The forty-three one-verb tools of earlier releases still answer under their old
-names, byte for byte, so a script that still calls the old `add_check` keeps working.
+names, so a script that still calls the old `add_check` keeps working. The
+changelog lists the few answers that changed, such as a page now cut to the
+response budget.
 They are not listed unless `tasqx mcp serve --legacy-tools` asks for them, and
 then each description names the tool and action that replaces it.
 `tasqx mcp serve --tools core` lists only the ten tools a work session uses
 (`next`, `list_tasks`, `get_task`, `search_memory`, `browse`, `add_task`,
 `start_task`, `complete_task`, `annotate_task`, `memory`), for a client that
-pays for every listed byte; the other six stay callable.
+pays for every listed byte; the other six stay callable. With `--legacy-tools`
+as well, the old names are listed too, and the listing is no longer small.
+
+A strict client cannot send `null`, so `modify_task` clears a field by naming it
+in `clear` (`"clear": ["due"]`), and `memory` `update` clears a project with
+`"project": ""`. `remove` names an annotation or a check by its id, never by its
+position, so retrying a removal never removes a second one.
 
 What makes this more than remote CRUD:
 
