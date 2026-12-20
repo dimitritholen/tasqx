@@ -652,7 +652,8 @@ pub(crate) fn run_mcp_serve(scope: Scope, legacy_tools: bool, profile: tasqx_cor
     eprintln!("tasqx mcp: serving over stdio (scope={})", scope.as_str());
 
     // #96/D157: the launch directory names the project whose standing
-    // rulings the handshake carries.
+    // rulings the handshake carries; outside a checkout the client's first
+    // root replaces it once the session is initialized (D314).
     let server = McpServer::new(&engine, scope)
         .with_time_format(config_detail_time_format())
         .with_add_status(&config_mcp_add_status())
@@ -671,6 +672,7 @@ pub(crate) fn run_mcp_serve(scope: Scope, legacy_tools: bool, profile: tasqx_cor
         MCP_MAX_LINE_BYTES,
         |msg| server.handle_message(msg),
         |code, message| server.unaddressed_error(code, message),
+        || server.take_outgoing(),
     );
 }
 
@@ -687,7 +689,9 @@ pub(crate) const MCP_MAX_LINE_BYTES: usize = 1 << 20;
 /// server passes [`MCP_MAX_LINE_BYTES`] as `max_line`, tests a small cap.
 /// `unaddressed` spells the answer to a line whose `id` cannot be read; the
 /// server passes `McpServer::unaddressed_error`, whose spelling depends on the
-/// negotiated revision (D309).
+/// negotiated revision (D309). `outgoing` drains what the server sends
+/// unprompted, a `roots/list` request (D314): each is its own line, written
+/// after the reply to the message that queued it.
 pub(crate) fn mcp_stdio_loop(
     reader: &mut impl BufRead,
     out: &mut impl Write,
@@ -695,6 +699,7 @@ pub(crate) fn mcp_stdio_loop(
     max_line: usize,
     dispatch: impl Fn(&Value) -> Option<Value>,
     unaddressed: impl Fn(i64, String) -> Value,
+    outgoing: impl Fn() -> Vec<Value>,
 ) {
     let mut line = Vec::new();
 
@@ -739,8 +744,8 @@ pub(crate) fn mcp_stdio_loop(
                 break;
             }
         };
-        if let Some(resp) = resp {
-            let _ = writeln!(out, "{}", serde_json::to_string(&resp).unwrap_or_default());
+        for frame in resp.into_iter().chain(outgoing()) {
+            let _ = writeln!(out, "{}", serde_json::to_string(&frame).unwrap_or_default());
             let _ = out.flush();
         }
     }

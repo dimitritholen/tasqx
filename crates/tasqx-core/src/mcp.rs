@@ -1545,8 +1545,9 @@ pub struct McpServer<'e> {
     time_format: crate::markdown::TimeFormat,
     /// The directory the session was launched in, which names its project
     /// for the standing rulings `initialize` appends (#96, D157). `None`
-    /// infers from the default project alone.
-    workdir: Option<std::path::PathBuf>,
+    /// infers from the default project alone. D314: replaced by the client's
+    /// first root when the launch directory is in no git checkout.
+    workdir: std::cell::RefCell<Option<std::path::PathBuf>>,
     /// D238: the `status` a `task.add` arriving here takes when it names none
     /// (`mcp.add_status`). `None` leaves the engine's default, `pending`.
     add_status: Option<String>,
@@ -1555,8 +1556,9 @@ pub struct McpServer<'e> {
     legacy_tools: bool,
     /// D291: which of the roster's tools `tools/list` names.
     profile: Profile,
-    /// D306: the freshness line `initialize` sent (D180), so the `session`
-    /// prompt repeats it rather than running the sweep a second time.
+    /// D306: the freshness line (D180) of the session's one sweep, which D314
+    /// runs after `initialize`; the `session` prompt repeats it rather than
+    /// running the sweep a second time.
     refresh_line: std::cell::RefCell<Option<String>>,
     /// D309: the revision `initialize` settled on, [`PROTOCOL_VERSION`] until
     /// then. It decides what a batch gets and how an unread `id` is spelt.
@@ -1564,6 +1566,20 @@ pub struct McpServer<'e> {
     /// Whether `initialize` has been answered. It is answered once: a repeat
     /// would rewrite `protocol`, and with it the framing, mid-session.
     initialized: std::cell::Cell<bool>,
+    /// D314: whether the client advertised the `roots` capability.
+    client_roots: std::cell::Cell<bool>,
+    /// D314: whether this session takes its workdir from the client's roots,
+    /// settled on `notifications/initialized`.
+    roots_mode: std::cell::Cell<bool>,
+    /// D314: the `id` of the `roots/list` request awaiting its reply.
+    pending_roots: std::cell::RefCell<Option<Value>>,
+    /// D314: how many requests this server has sent the client, for their ids.
+    sent_requests: std::cell::Cell<u64>,
+    /// D314: messages for the client that no request answers, written by the
+    /// stdio loop after the reply it is sending.
+    outbox: std::cell::RefCell<Vec<Value>>,
+    /// D314: whether the memory-freshness sweep has run this session.
+    swept: std::cell::Cell<bool>,
 }
 
 impl<'e> McpServer<'e> {
@@ -1578,13 +1594,19 @@ impl<'e> McpServer<'e> {
             client_info: std::cell::RefCell::new(None),
             connection_id: format!("mcp:{}", crate::clock::uuid_v7()),
             time_format: crate::markdown::TimeFormat::Both,
-            workdir: None,
+            workdir: std::cell::RefCell::new(None),
             add_status: None,
             legacy_tools: false,
             profile: Profile::Full,
             refresh_line: std::cell::RefCell::new(None),
             protocol: std::cell::Cell::new(PROTOCOL_VERSION),
             initialized: std::cell::Cell::new(false),
+            client_roots: std::cell::Cell::new(false),
+            roots_mode: std::cell::Cell::new(false),
+            pending_roots: std::cell::RefCell::new(None),
+            sent_requests: std::cell::Cell::new(0),
+            outbox: std::cell::RefCell::new(Vec::new()),
+            swept: std::cell::Cell::new(false),
         }
     }
 
@@ -1613,9 +1635,22 @@ impl<'e> McpServer<'e> {
     /// Set the working directory whose ancestors name the session's project
     /// for the standing rulings `initialize` appends (#96, D157). A builder
     /// for the reason [`McpServer::with_time_format`] is one.
-    pub fn with_workdir(mut self, dir: Option<std::path::PathBuf>) -> Self {
-        self.workdir = dir;
+    pub fn with_workdir(self, dir: Option<std::path::PathBuf>) -> Self {
+        *self.workdir.borrow_mut() = dir;
         self
+    }
+
+    /// The directory that names this session's project: the launch
+    /// directory, or the client's first root (D314).
+    fn workdir(&self) -> Option<std::path::PathBuf> {
+        self.workdir.borrow().clone()
+    }
+
+    /// D314: the messages this server sends the client unprompted — a
+    /// `roots/list` request — drained, for the stdio loop to write after the
+    /// reply it is sending.
+    pub fn take_outgoing(&self) -> Vec<Value> {
+        std::mem::take(&mut *self.outbox.borrow_mut())
     }
 
     /// Choose how the detail view writes time. A builder rather than a third
@@ -1727,6 +1762,11 @@ impl<'e> McpServer<'e> {
         // Request, answered at its `id` when that `id` can be read.
         let id = readable_id(msg);
         let method = msg.get("method").and_then(Value::as_str);
+        // D314: a reply to a request this server sent is never answered.
+        if is_response(msg) {
+            self.take_response(msg);
+            return None;
+        }
         // MCP's base messages narrow JSON-RPC: a request `id` is a string or
         // an integer, and `params`, when present, an object.
         let valid_id = msg
@@ -1751,7 +1791,10 @@ impl<'e> McpServer<'e> {
         };
         // A message with no `id` member is a notification: we act on it (or
         // ignore it) and emit nothing, per JSON-RPC 2.0.
-        let id = id?;
+        let Some(id) = id else {
+            self.notification(method);
+            return None;
+        };
         let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
         if in_batch && method == "initialize" {
             return Some(rpc_error(
@@ -1781,7 +1824,7 @@ impl<'e> McpServer<'e> {
                 id,
                 json!({ "tools": tools_list(self.scope, self.profile, self.legacy_tools) }),
             )),
-            "tools/call" => Some(match self.tools_call(&params) {
+            "tools/call" => Some(match self.swept_first().tools_call(&params) {
                 Ok(result) => rpc_result(id, result),
                 Err(msg) => rpc_error(id, -32602, msg),
             }),
@@ -1790,7 +1833,7 @@ impl<'e> McpServer<'e> {
                 json!({ "prompts": [session_prompt_entry()] }),
             )),
             "prompts/get" => Some(match params.get("name").and_then(Value::as_str) {
-                Some(SESSION_PROMPT) => rpc_result(id, self.session_prompt()),
+                Some(SESSION_PROMPT) => rpc_result(id, self.swept_first().session_prompt()),
                 Some(other) => rpc_error(id, -32602, format!("Unknown prompt: {other}")),
                 None => rpc_error(id, -32602, "Invalid params: missing prompt name"),
             }),
@@ -1816,13 +1859,17 @@ impl<'e> McpServer<'e> {
             .unwrap_or(PROTOCOL_VERSION);
         self.protocol.set(version);
         self.initialized.set(true);
+        self.client_roots.set(
+            params["capabilities"]
+                .get("roots")
+                .is_some_and(Value::is_object),
+        );
         // D252: the standing rulings (D157) first and the whole string
-        // bounded; the freshness line (D180) and D141's scope-aware text
-        // follow. A packing failure falls back to D141's text alone: the
-        // handshake never fails on account of rulings.
-        let refresh = self.memory_refresh_line();
-        let instructions = self.packed_instructions(refresh.as_deref());
-        *self.refresh_line.borrow_mut() = refresh;
+        // bounded, then D141's scope-aware text. A packing failure falls back
+        // to D141's text alone: the handshake never fails on account of
+        // rulings. D314: no freshness line, because the sweep that writes it
+        // runs after this reply, on `notifications/initialized`.
+        let instructions = self.packed_instructions(None);
         json!({
             "protocolVersion": version,
             // D306: `prompts` carries the same string for a host that drops
@@ -1836,16 +1883,95 @@ impl<'e> McpServer<'e> {
         })
     }
 
+    /// D314: the notifications this server acts on. `initialized` runs the
+    /// freshness sweep `initialize` no longer waits for, then asks for the
+    /// client's roots when the launch directory names no checkout; a changed
+    /// root list is asked for again. Every other notification is ignored.
+    fn notification(&self, method: &str) {
+        match method {
+            "notifications/initialized" if self.initialized.get() => {
+                self.sweep_once();
+                let in_checkout = self
+                    .workdir()
+                    .is_some_and(|d| crate::memory_doc::git_toplevel(&d.join("_")).is_some());
+                if self.client_roots.get() && !in_checkout {
+                    self.roots_mode.set(true);
+                    self.request_roots();
+                }
+            }
+            "notifications/roots/list_changed" if self.roots_mode.get() => self.request_roots(),
+            _ => {}
+        }
+    }
+
+    /// D314: run the freshness sweep (D180) once per session, keeping its
+    /// line for the `session` prompt (D306). A client that calls a tool
+    /// before it sends `notifications/initialized` gets the sweep first.
+    fn sweep_once(&self) {
+        if !self.swept.replace(true) {
+            *self.refresh_line.borrow_mut() = self.memory_refresh_line();
+        }
+    }
+
+    /// [`Self::sweep_once`], then `self`, for a call that reads memory.
+    fn swept_first(&self) -> &Self {
+        if self.initialized.get() {
+            self.sweep_once();
+        }
+        self
+    }
+
+    /// D314: queue a `roots/list` request. A reply still owed to an earlier
+    /// one is dropped when it arrives: only the latest list counts.
+    fn request_roots(&self) {
+        let n = self.sent_requests.get() + 1;
+        self.sent_requests.set(n);
+        let id = json!(format!("tasqx-roots-{n}"));
+        *self.pending_roots.borrow_mut() = Some(id.clone());
+        self.outbox
+            .borrow_mut()
+            .push(json!({ "jsonrpc": "2.0", "id": id, "method": "roots/list" }));
+    }
+
+    /// D314: a reply from the client. The one to the outstanding `roots/list`
+    /// sets the workdir to its first root that is a local `file://` directory
+    /// path; an error, an empty list or any other reply keeps the workdir.
+    fn take_response(&self, msg: &Value) {
+        let pending = self.pending_roots.borrow().clone();
+        if pending.is_none() || msg.get("id") != pending.as_ref() {
+            crate::log::line("mcp", "ignored a reply to no request this server sent");
+            return;
+        }
+        *self.pending_roots.borrow_mut() = None;
+        let first = msg["result"]["roots"]
+            .as_array()
+            .and_then(|r| r.first())
+            .and_then(|r| r["uri"].as_str());
+        match first.and_then(file_uri_path) {
+            Some(dir) => {
+                crate::log::line(
+                    "mcp",
+                    &format!("the session follows the client root {}", dir.display()),
+                );
+                *self.workdir.borrow_mut() = Some(dir);
+            }
+            None => crate::log::line(
+                "mcp",
+                "roots/list gave no local root; kept the launch directory",
+            ),
+        }
+    }
+
     /// The handshake string as it stands now: D252's packing from this
     /// session's workdir and scope, or D141's text alone if packing fails.
     fn packed_instructions(&self, refresh: Option<&str>) -> String {
-        handshake_instructions(self.engine, self.workdir.as_deref(), self.scope, refresh)
+        handshake_instructions(self.engine, self.workdir().as_deref(), self.scope, refresh)
             .map_or_else(|_| instructions(self.scope), |h| h.text)
     }
 
     /// D306: the `session` prompt, the handshake string packed afresh (a
-    /// ruling stored since `initialize` is in it) with the freshness line
-    /// `initialize` sent, so its text is what `tasqx mcp instructions` prints.
+    /// ruling stored since `initialize` is in it) with the session sweep's
+    /// freshness line, so its text is what `tasqx mcp instructions` prints.
     fn session_prompt(&self) -> Value {
         let refresh = self.refresh_line.borrow().clone();
         json!({
@@ -1862,7 +1988,7 @@ impl<'e> McpServer<'e> {
     /// the moment freshness matters is the moment a session starts. `None`
     /// under a read-only scope (it may not write the re-read docs), when
     /// nothing was refreshed or missing, or when the sweep itself errors —
-    /// `initialize` must never fail on its account, so a failure is logged
+    /// the session must never fail on its account, so a failure is logged
     /// and otherwise treated as nothing to report. Of the missing docs only
     /// those whose origin folder exists here count (D255); `memory.refresh`
     /// itself still lists all of them.
@@ -2107,7 +2233,8 @@ impl<'e> McpServer<'e> {
         if spec.prep.session_workdir {
             // A directory that is not UTF-8 cannot be named in JSON without
             // loss; it sends none, and `stale_refs` stays null.
-            let dir = self.workdir.as_deref().and_then(std::path::Path::to_str);
+            let workdir = self.workdir();
+            let dir = workdir.as_deref().and_then(std::path::Path::to_str);
             if let (Some(obj), Some(dir)) = (args.as_object_mut(), dir) {
                 obj.insert("workdir".to_string(), json!(dir));
             }
@@ -2810,7 +2937,7 @@ impl<'e> McpServer<'e> {
             // or verified for a task list.
             let project = self
                 .engine
-                .session_project(self.workdir.as_deref())
+                .session_project(self.workdir().as_deref())
                 .ok()
                 .flatten()
                 .map(|(name, _)| name);
@@ -3801,11 +3928,90 @@ fn rpc_error(id: Value, code: i64, message: impl Into<String>) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message.into() } })
 }
 
+/// D314: a JSON-RPC response — `id`, exactly one of `result` and `error`,
+/// and no `method` — which a server receives only as a reply to its own
+/// request.
+fn is_response(msg: &Value) -> bool {
+    msg.get("jsonrpc") == Some(&json!("2.0"))
+        && msg.get("method").is_none()
+        && msg.get("id").is_some()
+        && (msg.get("result").is_some() != msg.get("error").is_some())
+}
+
+/// D314: the local path a `file://` root URI names, or `None` for another
+/// scheme, a remote host, bad percent-encoding, bytes that are not UTF-8 or a
+/// path that is not absolute. On Windows `file:///C:/x` is `C:/x`.
+fn file_uri_path(uri: &str) -> Option<std::path::PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let (host, path) = rest.split_at(rest.find('/')?);
+    if !(host.is_empty() || host.eq_ignore_ascii_case("localhost")) {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut it = path.bytes();
+    while let Some(b) = it.next() {
+        if b == b'%' {
+            let hex = [it.next()?, it.next()?];
+            if !hex.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
+            bytes.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
+        } else {
+            bytes.push(b);
+        }
+    }
+    let mut path = String::from_utf8(bytes).ok()?;
+    let drive = path.as_bytes();
+    if cfg!(windows) && drive.len() >= 3 && drive[2] == b':' && drive[1].is_ascii_alphabetic() {
+        path.remove(0);
+    }
+    let path = std::path::PathBuf::from(path);
+    path.is_absolute().then_some(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::engine::{SUMMARY_GROUP_BY, SUMMARY_METRICS};
     use crate::types::Priority;
+
+    /// D314: a root is a local directory only when its URI is `file://` with
+    /// no host or `localhost`, decodes to UTF-8 and names an absolute path.
+    #[test]
+    fn a_file_uri_root_decodes_to_a_local_absolute_path() {
+        let abs = |unix: &str, win: &str| {
+            Some(std::path::PathBuf::from(if cfg!(windows) {
+                win
+            } else {
+                unix
+            }))
+        };
+        if cfg!(windows) {
+            assert_eq!(
+                file_uri_path("file:///C:/Users/me/My%20Repo"),
+                abs("", "C:/Users/me/My Repo")
+            );
+            assert_eq!(file_uri_path("file://localhost/d:/x"), abs("", "d:/x"));
+        } else {
+            assert_eq!(
+                file_uri_path("file:///home/me/My%20Repo"),
+                abs("/home/me/My Repo", "")
+            );
+            assert_eq!(file_uri_path("file://localhost/srv/x"), abs("/srv/x", ""));
+        }
+        for bad in [
+            "https://example.com/repo",
+            "file://server/share/repo",
+            "file://",
+            "file:///tmp/%zz",
+            "file:///tmp/%+f",
+            "file:///tmp/%2",
+            "file:///tmp/%ff",
+            "/home/me/repo",
+        ] {
+            assert_eq!(file_uri_path(bad), None, "{bad}");
+        }
+    }
 
     /// Finding from the round-1 review: the stdio loop caught a panic around
     /// the whole batch, so a member that had already run (its write committed)

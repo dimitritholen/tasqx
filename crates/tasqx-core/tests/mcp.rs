@@ -1002,6 +1002,150 @@ fn standing_rulings_follow_the_working_directory_before_the_default_project() {
     );
 }
 
+/// D314: a `file://` URI for `path`, as a client spells a root.
+fn file_uri(path: &std::path::Path) -> String {
+    let p = path
+        .to_string_lossy()
+        .replace('\\', "/")
+        .replace(' ', "%20");
+    if p.starts_with('/') {
+        format!("file://{p}")
+    } else {
+        format!("file:///{p}")
+    }
+}
+
+/// Initialize with `capabilities`, send `notifications/initialized`, and
+/// return what the server then sends unprompted.
+fn initialized_with(server: &McpServer, capabilities: Value) -> Vec<Value> {
+    let init = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": { "protocolVersion": "2025-06-18", "capabilities": capabilities }
+        }))
+        .expect("initialize is a request");
+    assert!(init.get("result").is_some(), "{init}");
+    assert!(
+        server.take_outgoing().is_empty(),
+        "nothing before initialized"
+    );
+    let note =
+        server.handle_message(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+    assert!(note.is_none(), "{note:?}");
+    server.take_outgoing()
+}
+
+/// The `session` prompt's text, the handshake string packed afresh (D306).
+fn session_prompt_of(server: &McpServer) -> String {
+    let reply = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0", "id": 90, "method": "prompts/get",
+            "params": { "name": "session" }
+        }))
+        .expect("a request");
+    reply["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{reply}"))
+        .to_string()
+}
+
+/// D314 (task #27): a host that launches the server outside any checkout
+/// (`/`, `$HOME`) still gets its repo's project: the server asks a client
+/// that advertised `roots` for `roots/list` once initialized, and the first
+/// root names the project from then on. The reply itself is never answered,
+/// and a changed list is asked for again.
+#[test]
+fn outside_a_checkout_the_first_client_root_names_the_project() {
+    let engine = engine();
+    engine.project_create(&json!({ "name": "alpha" })).unwrap();
+    engine.project_create(&json!({ "name": "beta" })).unwrap();
+    add_doc(&engine, "alpha rule", "alpha only", Some("alpha"), true);
+    add_doc(&engine, "beta rule", "beta only", Some("beta"), true);
+    let launch = temp_workdir("roots-launch/nowhere");
+    let beta = temp_repo("roots-beta/beta");
+    let other = temp_repo("roots-other/alpha");
+
+    let server = McpServer::new(&engine, Scope::Write).with_workdir(Some(launch));
+    let sent = initialized_with(&server, json!({ "roots": { "listChanged": true } }));
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["jsonrpc"], "2.0");
+    assert_eq!(sent[0]["method"], "roots/list");
+    let id = sent[0]["id"].clone();
+    assert!(id.is_string() || id.is_i64(), "{id}");
+    assert!(
+        session_prompt_of(&server).starts_with("Standing rulings for project alpha (default"),
+        "before the reply the launch directory decides"
+    );
+
+    let reply = server.handle_message(&json!({
+        "jsonrpc": "2.0", "id": id,
+        "result": { "roots": [
+            { "uri": file_uri(&beta), "name": "beta" },
+            { "uri": file_uri(&other) }
+        ] }
+    }));
+    assert!(reply.is_none(), "a reply is never answered: {reply:?}");
+    assert!(server.take_outgoing().is_empty());
+    let prompt = session_prompt_of(&server);
+    assert!(
+        prompt.starts_with("Standing rulings for project beta"),
+        "{prompt}"
+    );
+    let page = call(
+        &server,
+        5,
+        "tasqx_list_tasks",
+        json!({ "filter": "@working" }),
+    );
+    assert!(
+        page.to_string().contains("beta rule"),
+        "the @working addendum follows the root: {page}"
+    );
+
+    // A changed list is asked for again; an error reply keeps the last root.
+    server.handle_message(&json!({
+        "jsonrpc": "2.0", "method": "notifications/roots/list_changed"
+    }));
+    let again = server.take_outgoing();
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert_eq!(again[0]["method"], "roots/list");
+    assert_ne!(again[0]["id"], sent[0]["id"], "a fresh id per request");
+    let reply = server.handle_message(&json!({
+        "jsonrpc": "2.0", "id": again[0]["id"],
+        "error": { "code": -32601, "message": "no roots" }
+    }));
+    assert!(reply.is_none(), "{reply:?}");
+    assert!(session_prompt_of(&server).starts_with("Standing rulings for project beta"));
+}
+
+/// D314: no `roots/list` goes to a client that did not advertise `roots`,
+/// nor from a launch directory inside a checkout, which already names the
+/// project (D218). A reply to no request this server sent changes nothing
+/// and is not answered, alone or inside a legacy batch.
+#[test]
+fn roots_are_asked_for_only_when_advertised_and_the_launch_directory_is_no_checkout() {
+    let engine = engine();
+    let nowhere = temp_workdir("roots-none/nowhere");
+    let repo = temp_repo("roots-in-repo/repo");
+    for (dir, caps) in [(nowhere.clone(), json!({})), (repo, json!({ "roots": {} }))] {
+        let server = McpServer::new(&engine, Scope::Write).with_workdir(Some(dir.clone()));
+        let sent = initialized_with(&server, caps.clone());
+        assert!(sent.is_empty(), "{dir:?} {caps}: {sent:?}");
+        server.handle_message(&json!({
+            "jsonrpc": "2.0", "method": "notifications/roots/list_changed"
+        }));
+        assert!(server.take_outgoing().is_empty(), "{dir:?} {caps}");
+    }
+
+    let server = negotiated(&engine, Some("2025-03-26"));
+    let stray = json!({ "jsonrpc": "2.0", "id": "tasqx-roots-1", "result": { "roots": [] } });
+    assert!(server.handle_message(&stray).is_none());
+    let reply = server
+        .handle_message(&json!([stray, { "jsonrpc": "2.0", "id": 2, "method": "ping" }]))
+        .expect("the ping is answered");
+    assert_eq!(reply, json!([{ "jsonrpc": "2.0", "id": 2, "result": {} }]));
+}
+
 /// #810: a project named after a directory ABOVE the repo (`home`, `work`,
 /// as on a GitHub runner's `/home/runner/work/<repo>/<repo>`) must not claim
 /// the session; the repo's own name, then the default project, decide.
@@ -1606,44 +1750,47 @@ fn import_origin_doc(engine: &Engine, dir: &std::path::Path, name: &str, text: &
         .to_string()
 }
 
-/// #791: a write-scoped `initialize` runs the sweep before it answers, so a
-/// session that opens on a stale doc sees the edit that happened on disk
-/// since the doc was imported — both through `tasqx_search_memory` and
-/// through the one line `instructions` gained to say so.
+/// D314 (task #27): `initialize` writes nothing, so a handshake never waits
+/// on another writer's lock. The sweep (#791) runs on
+/// `notifications/initialized`, after the reply is out, and its line moves to
+/// the `session` prompt (D306), where it is the only place it is shown.
 #[test]
-fn initialize_runs_the_memory_refresh_sweep_before_answering() {
+fn initialize_writes_nothing_and_the_sweep_runs_on_initialized() {
     let engine = engine();
     let dir = temp_workdir("refresh-a");
     import_origin_doc(&engine, &dir, "a.md", "before the edit");
-
     std::fs::write(dir.join("a.md"), "after the edit, freshly reimported").expect("edit the file");
+    let stale = |engine: &Engine| {
+        engine
+            .memory_refresh(&json!({ "dry_run": true }))
+            .expect("dry sweep")["refreshed"]
+            .as_array()
+            .map_or(0, Vec::len)
+    };
 
     let server = McpServer::new(&engine, Scope::Write);
     let text = instructions_from(&server);
-    // D252: the freshness line sits between the rulings and D141's text.
-    assert!(
-        text.ends_with(&format!(
-            "memory: 1 doc(s) refreshed from disk.\n\n{}",
-            tasqx_core::mcp::instructions(Scope::Write)
-        )),
-        "{text}"
+    assert_eq!(
+        text,
+        tasqx_core::mcp::instructions(Scope::Write),
+        "initialize must carry no freshness line"
     );
+    assert_eq!(stale(&engine), 1, "initialize refreshed the doc");
 
+    let note =
+        server.handle_message(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+    assert!(note.is_none(), "{note:?}");
+    assert_eq!(stale(&engine), 0, "initialized did not run the sweep");
     let found = call(
         &server,
         2,
         "tasqx_search_memory",
         json!({ "query": "reimported" }),
     );
-    assert!(!is_error(&found), "search failed: {found}");
-    assert_eq!(
-        tool_text(&found)["count"],
-        1,
-        "search must return the text now on disk: {found}"
-    );
+    assert_eq!(tool_text(&found)["count"], 1, "{found}");
 
-    // D306: the `session` prompt keeps the line `initialize` sent and runs no
-    // second sweep, so a later edit on disk stays unread until the next session.
+    // D306: the `session` prompt carries the line and runs no second sweep,
+    // so a later edit on disk stays unread until the next session.
     std::fs::write(dir.join("a.md"), "a second edit, never swept").expect("edit again");
     let prompt = server
         .handle_message(&json!({
@@ -1654,18 +1801,44 @@ fn initialize_runs_the_memory_refresh_sweep_before_answering() {
     let prompt = prompt["result"]["messages"][0]["content"]["text"]
         .as_str()
         .expect("prompt text");
-    assert_eq!(prompt, text, "the prompt must repeat initialize's text");
+    assert!(
+        prompt.ends_with(&format!(
+            "memory: 1 doc(s) refreshed from disk.\n\n{}",
+            tasqx_core::mcp::instructions(Scope::Write)
+        )),
+        "{prompt}"
+    );
+    assert_eq!(stale(&engine), 1, "the prompt ran a second sweep");
+}
+
+/// D314: a client that calls a tool before it sends
+/// `notifications/initialized` still reads swept memory, and the
+/// notification arriving late does not sweep again.
+#[test]
+fn a_tool_call_before_initialized_runs_the_sweep_first_and_only_once() {
+    let engine = engine();
+    let dir = temp_workdir("refresh-early");
+    import_origin_doc(&engine, &dir, "a.md", "before the edit");
+    std::fs::write(dir.join("a.md"), "after the edit, freshly reimported").expect("edit the file");
+    let server = McpServer::new(&engine, Scope::Write);
+    instructions_from(&server);
+    let found = call(
+        &server,
+        2,
+        "tasqx_search_memory",
+        json!({ "query": "reimported" }),
+    );
+    assert_eq!(tool_text(&found)["count"], 1, "{found}");
+
+    std::fs::write(dir.join("a.md"), "a second edit, never swept").expect("edit again");
+    server.handle_message(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
     let swept = call(
         &server,
-        4,
+        3,
         "tasqx_search_memory",
         json!({ "query": "swept" }),
     );
-    assert_eq!(
-        tool_text(&swept)["count"],
-        0,
-        "the prompt ran a second sweep: {swept}"
-    );
+    assert_eq!(tool_text(&swept)["count"], 0, "a second sweep ran: {swept}");
 }
 
 /// #791: a store nothing has imported with an origin is a sweep with nothing

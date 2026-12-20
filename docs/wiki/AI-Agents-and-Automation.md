@@ -176,8 +176,12 @@ Safety properties worth knowing:
 - **`initialize` answers with `instructions`,** a scope-aware workflow the
   host may inject into the agent's system prompt; under read-only scope it
   names no write tool. It also carries the session's standing memory docs,
-  for the project named by the directory `mcp serve` runs in (or one of its
-  parents), else the default project. The whole string stays within 2,800
+  for the project named by the git checkout `mcp serve` runs in, else the
+  default project. Launched outside any checkout (a host that starts its
+  servers in `/` or your home folder), the server asks a client that offers
+  MCP roots for them once the session is initialized, and the first root
+  names the project from then on: the `session` prompt and the
+  `tasqx_list_tasks` `@working` rulings follow it. The whole string stays within 2,800
   bytes, because a client cuts what it is sent: the rulings come first, titles
   before any gist, and when some do not fit the string says how many and the
   `tasqx_browse` `list_memory` call that lists them.
@@ -185,14 +189,14 @@ Safety properties worth knowing:
   `prompts/get`), for a host that never shows `instructions` to the agent.
   It is packed again on each call, so a ruling stored mid-session is in it,
   and it is what `tasqx mcp instructions` prints. The one difference is the
-  doc-freshness line: the prompt repeats the one the session opened with, and
-  the CLI only dry-runs the refresh. In Claude Code it is
-  `/mcp__tasqx__session`.
-- **A write-scoped `initialize` also refreshes imported docs from disk**
-  before it answers, so a session opens on the working tree with no
-  watcher and no daemon job needed; a read-only session skips the sweep, and
-  `instructions` names how many docs were refreshed or went missing only when
-  that count is not zero.
+  doc-freshness line, which only the prompt carries, and which the CLI only
+  dry-runs. In Claude Code it is `/mcp__tasqx__session`.
+- **A write-scoped session also refreshes imported docs from disk** right
+  after `initialize` has answered, so it opens on the working tree with no
+  watcher and no daemon job needed, and the handshake writes nothing and
+  never waits on another writer. A read-only session skips the sweep. The
+  `session` prompt names how many docs were refreshed or went missing only
+  when that count is not zero.
 
 `tasqx_get_task`, briefed or not, takes a `view` argument, `"markdown"`
 by default. Pass `view: "card"` when a person has to decide on the task — one

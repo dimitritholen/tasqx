@@ -2194,6 +2194,7 @@ mod tests {
             MCP_MAX_LINE_BYTES,
             dispatch,
             null_id_error,
+            Vec::new,
         );
         (
             String::from_utf8(out).expect("stdout frames are UTF-8"),
@@ -2273,6 +2274,7 @@ mod tests {
             MCP_MAX_LINE_BYTES,
             |_| panic!("dispatch must not be reached for an unreadable stream"),
             null_id_error,
+            Vec::new,
         );
 
         let errs = String::from_utf8(errs).expect("diagnostics are UTF-8");
@@ -2281,6 +2283,41 @@ mod tests {
             "read failure went unreported: {errs:?}"
         );
         assert!(out.is_empty(), "nothing belongs on stdout: {out:?}");
+    }
+
+    /// D314: a request the server queues while handling a line (`roots/list`
+    /// on `notifications/initialized`) goes out on its own line after that
+    /// line's reply, and a line with no reply still sends it.
+    #[test]
+    fn a_queued_server_request_is_written_after_the_reply_on_its_own_line() {
+        let queued = std::cell::RefCell::new(Vec::new());
+        let mut reader = std::io::BufReader::new(&b"{\"id\":1}\n{\"note\":true}\n"[..]);
+        let (mut out, mut errs) = (Vec::new(), Vec::new());
+        mcp_stdio_loop(
+            &mut reader,
+            &mut out,
+            &mut errs,
+            MCP_MAX_LINE_BYTES,
+            |m| {
+                queued.borrow_mut().push(json!({ "req": m.clone() }));
+                m.get("id").map(|id| json!({ "reply": id }))
+            },
+            null_id_error,
+            || std::mem::take(&mut *queued.borrow_mut()),
+        );
+        let frames: Vec<Value> = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("one JSON value per line"))
+            .collect();
+        assert_eq!(
+            frames,
+            vec![
+                json!({ "reply": 1 }),
+                json!({ "req": { "id": 1 } }),
+                json!({ "req": { "note": true } }),
+            ]
+        );
     }
 
     /// The answer to a line whose `id` cannot be read, as JSON-RPC 2.0 spells
@@ -2300,6 +2337,7 @@ mod tests {
             max,
             |msg| Some(json!({ "jsonrpc": "2.0", "id": msg["id"].clone(), "result": {} })),
             null_id_error,
+            Vec::new,
         );
         String::from_utf8(out)
             .expect("stdout frames are UTF-8")
@@ -2370,6 +2408,7 @@ mod tests {
             64,
             |_| panic!("no line here is dispatched"),
             |code, message| json!({ "jsonrpc": "2.0", "error": { "code": code, "message": message } }),
+            Vec::new,
         );
         let frames: Vec<Value> = String::from_utf8(out)
             .unwrap()
