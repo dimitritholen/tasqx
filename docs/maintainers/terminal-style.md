@@ -90,9 +90,12 @@ the two views cannot name one day two ways (D133).
 
 `▶` running, `⊘` blocked, two cells, at the far left where the eye crosses
 first. Never dropped by the width fit. Not drawn at all when no row has one.
-`pick` sizes it over every candidate rather than the rows a search leaves on
-screen, so the rows do not shift sideways as a query crosses the one running
-task; there the rail can stand empty (`DESIGN.md` D124(c)).
+
+The screens with a cursor — the dashboard's TASKS, `pick` and the `work`
+chooser — carry the same states in their row's right edge instead (`DESIGN.md`
+D312): `▶ 12m` for this run's clock, `blocked`, `! overdue`. The edge is
+reserved at the widest any row needs, so it is never what the width cuts, and
+the words keep the states apart in monochrome.
 
 Without Unicode they are `*` and `B` — and NOT `>`, however natural `>` looks
 for "running". `>` is the CURSOR on a terminal that has no better glyph: `pick`
@@ -115,8 +118,8 @@ way `git branch` marks the branch that is checked out. It replaced a
 seven-cell DEFAULT column holding one `*`, and nine cells of `← active`. The
 same glyph is `list`'s running marker without Unicode, which is the
 two-meanings case this rule argues against — and the dashboard does draw
-both at once: `*` for a running task in TASKS, `*` for the default project
-in PROJECTS. `DESIGN.md` D125(d) rules that it stands, and says why: they
+both at once: `* 12m` for a running task in TASKS, `*` for the default
+project in PROJECTS. `DESIGN.md` D125(d) rules that it stands, and says why: they
 are two panels and two columns, never the same column of one row, which is
 the collision the rail exists to prevent.
 
@@ -454,8 +457,10 @@ tasks and analytics. Enter opens an overlay there and a separate card in
 The split left room for both tags but hid what had to be ready by five.
 
 **Target.** Give the queue the full width and put analytics below it. The
-examples below show the approved redesign. The [Contract](#contract) still
-describes the existing renderer. Printed tables keep their gauge and rail,
+examples below show the approved redesign. The task rows are built
+(`DESIGN.md` D312): the dashboard's TASKS panel, `pick` and the `work`
+chooser draw them. The full-width queue is not built yet. The
+[Contract](#contract) still describes the printed tables. Printed tables keep their gauge and rail,
 and `slate` is the default theme (D301).
 
 ### Reserve space for the selected task
@@ -645,4 +650,5 @@ leaving a guide describing a screen that no longer exists.
   counts `N task(s)`.
 - The dashboard carries it. The disagreement its spec had with rule 4 (`⛔` for
   blocked where this file says `⊘`) is settled in favour of `⊘`, which is what
-  `list`, `agenda` and TASKS all now draw.
+  `list` and `agenda` draw. TASKS says `blocked` in its row's right edge
+  instead (D312).
