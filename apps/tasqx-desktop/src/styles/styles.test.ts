@@ -10,10 +10,12 @@ test('body sits on the canvas and uses the UI font at body size', () => {
   expect(base).toMatch(/body\s*\{[^}]*font-size:\s*var\(--text-body\)/);
 });
 
-test('keyboard focus is a 2px accent ring with 2px offset', () => {
+test('keyboard focus is a 2px focus.ring outline with 2px offset, never the accent (D307)', () => {
   expect(base).toMatch(
-    /\*:focus-visible\s*\{[^}]*outline:\s*var\(--focus-ring\)[^}]*outline-offset:\s*var\(--focus-offset\)/,
+    /\*:focus-visible\s*\{[^}]*outline:\s*var\(--focus-width\) solid var\(--focus-ring\)[^}]*outline-offset:\s*var\(--focus-offset\)/,
   );
+  // Focus and selection must read apart: nothing draws focus in the accent.
+  for (const sheet of [base, components, screens, shell]) expect(sheet).not.toMatch(/outline:[^;]*--(?:color|bg|text)-accent/);
 });
 
 test('the app root never scrolls horizontally', () => {

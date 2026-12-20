@@ -147,7 +147,7 @@
   right: 0;
   bottom: 0;
   z-index: 20;
-  box-shadow: -8px 0 24px rgb(0 0 0 / 35%);
+  box-shadow: var(--shadow-pane);
 }
 
 /* --- Breakpoints ------------------------------------------------------- */
@@ -173,7 +173,7 @@
   justify-content: center;
   align-items: flex-start;
   padding-top: 12vh;
-  background: rgb(0 0 0 / 45%);
+  background: var(--scrim);
 }
 
 .palette {

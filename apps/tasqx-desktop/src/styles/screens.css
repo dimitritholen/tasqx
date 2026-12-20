@@ -556,7 +556,7 @@
 }
 
 .graph-import:focus-within {
-  outline: var(--focus-ring);
+  outline: var(--focus-width) solid var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
 
@@ -871,7 +871,7 @@
 }
 
 .dag-node:focus-visible {
-  outline: var(--focus-ring);
+  outline: var(--focus-width) solid var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
 
