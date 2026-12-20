@@ -127,7 +127,7 @@ function Show-UnmappedPlatform {
     $shown = $Architecture
     if ($shown.Length -eq 0) { $shown = 'unknown' }
     Write-Err "tasqx has no prebuilt binary for Windows/$shown."
-    Write-Err 'Prebuilt targets: x86_64-linux, aarch64-macos, x86_64-macos, x86_64-windows.'
+    Write-Err 'Prebuilt targets: x86_64-linux, aarch64-linux, aarch64-macos, x86_64-macos, x86_64-windows.'
     Write-Err "Build from source instead: cargo install --git $TasqxRepoUrl tasqx-cli"
 }
 

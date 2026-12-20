@@ -440,7 +440,8 @@ confirming — the remote itself is untouched either way.</p>
 it with a package manager, an installer script, or build it from source.</p><h3 id="h-with-a-package-manager">With a package manager</h3>
 <p>Updates then come from <code>brew upgrade tasqx</code> / <code>scoop update tasqx</code>, and brew
 switches Tab completion on by itself. macOS and x86-64 Linux, with Homebrew
-(there is no prebuilt ARM Linux binary yet, so ARM Linux builds from source):</p>
+(the formula has no ARM Linux build, so on 64-bit ARM Linux use the installer
+script below):</p>
 <div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>brew install dimitritholen/tasqx/tasqx</code></pre></div>
 <p>Naming the formula in full taps the repository and trusts that one formula,
 which Homebrew 6 requires of every third-party tap. If you tapped it with
@@ -450,7 +451,7 @@ first:</p>
 <p>Windows, with Scoop:</p>
 <div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>scoop bucket add tasqx https://github.com/dimitritholen/scoop-tasqx
 scoop install tasqx</code></pre></div><h3 id="h-with-the-installer-script">With the installer script</h3>
-<p>macOS and x86-64 Linux:</p>
+<p>macOS, x86-64 Linux and 64-bit ARM Linux (<code>aarch64</code>):</p>
 <div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/dimitritholen/tasqx/main/install.sh | sh</code></pre></div>
 <p>Windows (the first statement makes older PowerShell able to download at all):</p>
 <div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; irm https://raw.githubusercontent.com/dimitritholen/tasqx/main/install.ps1 | iex</code></pre></div>
@@ -630,7 +631,7 @@ offline.</p>
 <h3 id="wiki-getting-started--install">Install</h3>
 <p>With a package manager — updates then come from <code>brew upgrade tasqx</code> /
 <code>scoop update tasqx</code>, and brew switches Tab completion on by itself.</p>
-<p>macOS and Linux, with Homebrew:</p>
+<p>macOS and x86-64 Linux, with Homebrew:</p>
 <div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>brew install dimitritholen/tasqx/tasqx</code></pre></div>
 <p>Naming the formula in full taps the repository and trusts that one formula,
 which Homebrew 6 requires of every third-party tap. If you tapped it with

@@ -1160,6 +1160,64 @@ fn the_installers_map_only_targets_the_release_workflow_builds() {
     }
 }
 
+/// The "Prebuilt targets:" line each installer prints when it refuses a
+/// platform names exactly what the release workflow builds.
+///
+/// That line is the user's only answer to "is there a binary for my machine?",
+/// so a stale one sends them off to build from source for a platform that has an
+/// archive. It happened: D259 added `aarch64-unknown-linux-gnu` to the matrix
+/// and to `install.sh`, while `install.ps1`'s copy of the list kept saying there
+/// was no ARM Linux build (task #131). Two-directional, unlike the mapping guard
+/// above, because a missing entry is the defect here, not a clean refusal.
+#[test]
+fn the_installers_refusal_lists_every_target_the_release_workflow_builds() {
+    let workflow = fs::read_to_string(root().join(".github/workflows/release.yml"))
+        .expect("the release workflow is readable");
+    let built: BTreeSet<String> = workflow
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("target: "))
+        .map(|triple| {
+            let triple = triple.trim();
+            let arch = triple.split('-').next().unwrap_or_default();
+            let os = if triple.contains("-linux-") {
+                "linux"
+            } else if triple.contains("-apple-darwin") {
+                "macos"
+            } else if triple.contains("-windows-") {
+                "windows"
+            } else {
+                panic!("release.yml builds {triple}, an OS this guard cannot name")
+            };
+            format!("{arch}-{os}")
+        })
+        .collect();
+    assert!(
+        built.len() >= 3,
+        "parsed {built:?} out of release.yml — the matrix format changed"
+    );
+
+    for name in ["install.sh", "install.ps1"] {
+        let script = fs::read_to_string(root().join(name)).expect("installer is readable");
+        let listed: BTreeSet<String> = script
+            .lines()
+            .find_map(|l| l.split_once("Prebuilt targets: "))
+            .map(|(_, rest)| {
+                rest.split(['.', '"', '\''])
+                    .next()
+                    .unwrap_or_default()
+                    .split(", ")
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_else(|| panic!("{name} no longer prints a `Prebuilt targets:` line"));
+        assert_eq!(
+            listed, built,
+            "{name}'s refusal names {listed:?} as the prebuilt targets, but \
+             release.yml builds {built:?}"
+        );
+    }
+}
+
 /// The `brew` and `scoop` lines in the README's console blocks, trimmed.
 fn package_manager_lines(doc: &str) -> BTreeSet<String> {
     let mut lines = BTreeSet::new();
