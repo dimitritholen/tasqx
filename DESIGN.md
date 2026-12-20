@@ -17458,25 +17458,31 @@ or socket and the webview, is what the tauri-driver smoke is for, and one
 launch per platform is enough to prove the host dials the daemon. Roles and
 labels rather than classes keep the suite stable through a visual restyle.
 
-### D305 — Every MCP answer fits its budget without losing a key: a re-cut page keeps what it does not recompute, and `tasqx_get_memory` cuts a doc body and names the offset that reads on (tasks #20, #22; extends D148 and D292 to `memory.get`)
+### D305 — `tasqx_list_tasks` and `tasqx_get_memory` fit their budget without dropping what an agent needs: a re-cut page keeps every key it does not recompute, and a doc body is cut and names the offset that reads on (tasks #20, #22; extends D148 and D292 to `memory.get`)
 
 **Decision.**
 `fit_list_to_budget` re-cuts a page from a copy of the whole answer and recomputes only `count`,
 `next_offset`, `has_more` and the row array; every other top-level key rides through, `total`,
 `store_empty`, `matched` and D186's `rulings` among them.
-A test pins `rulings` on an over-budget `@working` page.
+A test pins `rulings` on an `@working` page that the byte budget, not a row ceiling, cut.
 `memory.get` takes `max_body_bytes` and `body_offset`, both optional.
 With neither it answers the doc whole, the frozen shape.
 With either, the body is the slice from `body_offset` (stepped back to a character boundary and
-echoed as `body_offset`) of at most `max_body_bytes` (cut back to one).
+echoed as `body_offset`) of at most `max_body_bytes`, cut back to a character boundary and never
+shorter than one character, so a walk always advances.
 A body cut before its end is marked `body_truncated` and `next_body_offset`, and `body_bytes`
 gives the whole body's size on any answer that is not the whole body.
 `tasqx_get_memory` (`tasqx_browse` `get_memory`) defaults `max_body_bytes` to
-`ANNOTATION_BODY_CAP`, and an answer still over the 24,576 B budget once its quotes and
-backslashes are escaped is re-read at a cap shrunk by the overshoot until it fits.
-A caller who raises `max_body_bytes` past the default is answered as asked (D148's escape).
-`tasqx_update_memory` refuses a body that is a strict prefix of the stored one, as
-`tasqx_update_note` does (D241 addendum): a cut read written back would lose the doc's tail.
+`ANNOTATION_BODY_CAP`.
+An answer still over the 24,576 B budget once escaped is cut further, by bisection over the
+slice's character boundaries with each candidate's serialized size measured.
+When not even one character fits beside the doc's own fields (a title over the budget), the read
+is refused with `response_too_large`, naming `tasqx memory show`.
+A caller who raises `max_body_bytes` past the default is answered as asked, oversized or not
+(D148's escape).
+`tasqx_update_memory` refuses any body shorter than the stored one for a doc that a default read
+would cut, unless the call says `replace_body: true`, a transport-only argument.
+A doc that a default read answers whole was seen whole, and a shorter edit of it stands.
 **Why.**
 The re-cut once rebuilt the page from five named keys, so the `rulings` addendum, the one channel
 to clients that ignore `initialize.instructions`, was lost on exactly the pages big enough to cut.
@@ -17484,8 +17490,12 @@ An imported design doc is over a megabyte, and the server's own empty-store hint
 import; one `get_memory` then answered the whole of it.
 A note cut at 16 KB is read whole by raising the cap, but a doc raised to its size is an answer
 no client carries, so a doc read names an offset to walk instead.
-**Where:** `crates/tasqx-core/src/mcp.rs` (`fit_list_to_budget`, `fit_body_to_budget`,
-`refuse_cut_body`), `crates/tasqx-core/src/mcp/tools.rs`,
+Escapes cluster unevenly, so a ratio taken over a slice misjudged it (27 KB sent); a measured cut
+cannot.
+A prefix check catches only a first slice written back unedited; the last slice, or an edited
+first one, would still have dropped the rest of the doc.
+**Where:** `crates/tasqx-core/src/mcp.rs` (`fit_list_to_budget`, `fit_doc`, `refuse_cut_body`,
+`TRANSPORT_ONLY_ARGS`), `crates/tasqx-core/src/mcp/tools.rs`,
 `crates/tasqx-core/src/engine/memory.rs` (`slice_doc_body`),
 `crates/tasqx-core/src/response_docs.rs`, `crates/tasqx-core/tests/mcp.rs`,
-`crates/tasqx-core/tests/memory.rs`.
+`crates/tasqx-core/tests/memory.rs`, `crates/tasqx-core/tests/conformance.rs`.
