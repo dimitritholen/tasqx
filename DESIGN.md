@@ -16095,6 +16095,10 @@ To list the fns still on the exception list, read `EXCEPTIONS` in `fn_length.rs`
 
 ### D268 — `task.list` reads only the rows its filter can return: a status pre-filter on the SQL read, tags for the page only, and a partial sort for the window (task #13; extends D8, D70)
 
+**Amended by D289:** the pre-filter is spelled as the ranges between the skipped names, which
+SQLite searches on `idx_tasks_status`; `status NOT IN (...)` below still left out the same rows but
+planned a scan of every task.
+
 **Decision.**
 The filter is still parsed and evaluated in Rust (D8); what moves is which rows are read.
 `Filter::can_match_status` walks the parsed tree and says whether a row with a given status can
@@ -16328,6 +16332,9 @@ To re-measure, copy a store with stored vectors, run `memory search --mode seman
 
 ### D274 — A command reads `config.toml` once, and clap's command tree is constructed once (task #19)
 
+**Amended by D289:** the `codex` hook hint reads its setting fresh after the agent exits, and the
+read count runs in a process of its own.
+
 **Decision.**
 `config::ConfigFile` is one `config.toml`, read and parsed at most once.
 The user's own file is one shared value per process, `ConfigFile::user()`.
@@ -16336,18 +16343,19 @@ the one parse, and every `toml_value(None, ..)` and `toml_value_strict(None, ..)
 parse.
 A write through `write_value` or `clear_value` bumps a process-wide counter, and a parse older than
 the counter is read again, so the settings screen sees what it just wrote.
-An edit another process makes after the first read is not seen; nothing reads config after start-up
-and expects one.
+An edit another process makes after the first read is not seen.
+The one reader that runs long after start-up, `tasqx work`'s `codex` hook hint, reads its file
+fresh (D289).
 A call naming its own directory, `toml_value(Some(dir), ..)`, reads that file fresh each time, as
 before.
 `run` constructs the flattened command tree once and hands the argv pre-pass a clone, where the
 pre-pass used to construct its own.
-The pre-pass builds that clone without the root `help` subcommand.
-Building `help` copies every subcommand under it, and the pre-pass leaves `tasqx help …` untouched
-whether `help` resolves or not.
 The tree the parser gets is never built beforehand.
-Clap's full build is not the one parsing does, and a tree built before parsing would expand `help`
-differently and fix the usage name before `argv[0]` names the binary.
+Clap's full build is not the one parsing does, and a tree built before parsing would fix the usage
+name before `argv[0]` names the binary.
+The root declares no `help` subcommand (`disable_help_subcommand`, which it always had), so no part
+of the saving comes from the `help` tree; it is the one parse of the config and the one
+construction of the command tree.
 **Why:** each command read and parsed `config.toml` three times before its first line of output, and
 constructed clap's whole tree twice.
 Both costs are small next to the process floor, a fraction of a millisecond per command together,
@@ -16355,8 +16363,9 @@ and below the noise of a whole-process timing on Windows.
 They show only in-process, timed from `run` entry to the end of `build_ctx` over interleaved runs.
 To re-derive, put an `Instant` at the top of `run` and print it after `build_ctx`, in this build and
 the one before it.
-`build_ctx_reads_config_toml_once` counts reads through `ConfigFile::reads`: three before this
-entry, one after, and one more after a write.
+`build_ctx_reads_config_toml_once` counts every read of a `config.toml` in a process of its own,
+through `build_ctx` and the readers that default to the user's file: three before this entry, one
+after, and one more after a write.
 `the_prepass_rewrites_alike_over_the_tree_run_parses_with` compares the pre-pass over `run`'s tree
 with the pass as it was, a fresh and fully built `Cli::command()`, over filter tails, global flag
 values, declared shorts, `check add`, `note` and `help`.
@@ -16706,3 +16715,41 @@ purpose.
 `crates/tasqx-core/tests/visibility.rs`, `crates/tasqx-core/tests/support/rust_source.rs`,
 `crates/tasqx-core/tests/fn_length.rs`, `crates/tasqx-core/tests/daemon.rs`,
 `crates/tasqx-core/tests/engine.rs`, `crates/tasqx-core/tests/tokens.rs`, `CONTRIBUTING.md`.
+
+### D289 — The status pre-filter is the ranges between the skipped names, and the `codex` hook hint reads `config.toml` fresh (task #94; amends D268, D274)
+
+**Decision.**
+`not_skipped` spells "the stored status is none of these names" as the ranges between them:
+`status < 'a' OR (status > 'a' AND status < 'b') OR status > 'b'` for the sorted names `a`, `b`.
+The tasks read, the lean scan and the tag join take it; the blocked set takes it too, and it still
+reads from `dependencies`.
+It selects exactly the rows `status NOT IN (...)` did.
+The column is `NOT NULL`, the names are bare lowercase words, and any other value, of any type,
+sorts below the first name, between two or above the last under `BINARY`.
+A stored status no variant spells is therefore still read, as D268 requires.
+Rows now arrive in index order rather than table order, and every reader that takes the pre-filter
+sorts its rows (`compare_by`, a total order) or keys them by id.
+`tasqx work`'s `codex` hook hint (D256) reads `work.codex_hook_hint` from the file as it is when the
+agent exits, through `toml_value(Some(dir), ..)`, not through the process's one parse.
+The read-count test and the hint's test each re-run themselves as a child of the test binary with a
+scratch `TASQX_CONFIG_DIR` (`in_config_child`), because the user's file is one parse per process.
+D274 credited part of its saving to building the pre-pass's tree without the root `help`
+subcommand; the root never declared one, so the call that left it out is removed.
+**Why:** SQLite plans `NOT IN` as `SCAN tasks`, so `next` stepped over a store's whole closed history
+to find its open rows, and closed history only grows.
+On a store of 100,000 closed tasks and one pending task, the ranges search the index and read one
+row.
+On the 5,000-task store of task #13, which keeps about half its rows, the index read costs no more
+than the scan did.
+The hint's setting was read from the parse taken before the agent started, so a hint another
+`tasqx work` said while this one ran was said again.
+`a_closed_heavy_store_reads_its_open_rows_through_the_status_index` (`engine/task.rs`) fails when any
+of the three reads plans `SCAN tasks` on that store, or drops a stored status sorting before,
+between or after the names.
+To re-measure, import task #13's store and a store of one task plus 100,000 closed rows inserted
+in SQL, and time warm MCP `tasqx_next` and `tasqx --no-daemon next` on both binaries, interleaved;
+task #94's annotations hold the numbers.
+**Where:** `crates/tasqx-core/src/engine/task.rs` (`not_skipped`, `lean_scan_sql`,
+`snapshot_rows_sql`, `tag_join_sql`), `crates/tasqx-cli/src/work.rs` (`hint_due`),
+`crates/tasqx-cli/src/config.rs` (`reads`), `crates/tasqx-cli/src/lib.rs` (`in_config_child`),
+`crates/tasqx-cli/src/argv.rs` (`prepass_with`).
