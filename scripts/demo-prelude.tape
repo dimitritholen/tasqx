@@ -1,5 +1,7 @@
-# The hidden start of every README GIF tape: `Source scripts/demo-prelude.tape`
-# after the tape's Set lines, then any setup of its own, then `clear` and Show.
+# The hidden start of every feature-row GIF tape (deps, memory, brief,
+# outcomes; the agent-session tapes use scripts/hero-stage.sh instead):
+# `Source scripts/demo-prelude.tape` after the tape's Set lines, then any setup
+# of its own, then `clear` and Show.
 #
 # It records only the invented demo store: it rebuilds target/demo/tasks.db
 # under the same pinned clock as scripts/docs-capture.sh, points every variable
