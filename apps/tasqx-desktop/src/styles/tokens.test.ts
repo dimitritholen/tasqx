@@ -258,6 +258,14 @@ test('two system font stacks, no bundled font', () => {
   expect(root['--font-mono']).toMatch(/^"Cascadia Mono", "SF Mono", "JetBrains Mono", ui-monospace, Consolas, monospace$/);
 });
 
+test('state glyphs name a symbol font, so layout never searches every font for them (D307)', () => {
+  // ⊘ and ⧗ are in neither UI stack; an unnamed fallback cost ~10 ms of layout
+  // per window open on Windows, measured with the rail glyphs on 50 rows.
+  const root = decls(body(css, ':root'));
+  expect(root['--font-symbol']).toMatch(/^"Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2"/);
+  expect(screens).toMatch(/\.rail-run,\s*\.rail-blocked,\s*\.rail-wait\s*\{[^}]*font-family:\s*var\(--font-symbol\)/);
+});
+
 test('the unrestyled screens read the new palette through the old names', () => {
   // Graph and Charts read --color-* at run time; until their waves land, each
   // old name is an alias of a design token, never a colour of its own.
