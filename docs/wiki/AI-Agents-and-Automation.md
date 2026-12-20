@@ -191,10 +191,12 @@ Safety properties worth knowing:
   and it is what `tasqx mcp instructions` prints. The one difference is the
   doc-freshness line, which only the prompt carries, and which the CLI only
   dry-runs. In Claude Code it is `/mcp__tasqx__session`.
-- **A write-scoped session also refreshes imported docs from disk** right
-  after `initialize` has answered, so it opens on the working tree with no
+- **A write-scoped session also refreshes imported docs from disk** at its
+  first tool or prompt call, so it works on the working tree with no
   watcher and no daemon job needed, and the handshake writes nothing and
-  never waits on another writer. A read-only session skips the sweep. The
+  never waits on another writer. While another process holds the store's
+  write lock the refresh is skipped after a quarter second and tried again
+  at the next call. A read-only session skips the sweep. The
   `session` prompt names how many docs were refreshed or went missing only
   when that count is not zero.
 

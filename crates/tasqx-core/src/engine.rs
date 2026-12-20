@@ -466,17 +466,29 @@ impl Engine {
         &mut self.conn
     }
 
+    /// D314: `memory.refresh` on this connection with its lock wait cut to at
+    /// most `wait` for the call, then put back, so a held writer costs the
+    /// sweep a `conflict` within `wait` rather than the store's full wait.
+    pub(crate) fn memory_refresh_waiting_at_most(
+        &self,
+        p: &Value,
+        wait: std::time::Duration,
+    ) -> Result<Value, ApiError> {
+        let was: i64 = self
+            .conn
+            .pragma_query_value(None, "busy_timeout", |r| r.get(0))?;
+        let was = std::time::Duration::from_millis(u64::try_from(was).unwrap_or(0));
+        self.conn.busy_timeout(wait.min(was))?;
+        let result = self.memory_refresh(p);
+        self.conn.busy_timeout(was)?;
+        result
+    }
+
     /// Begin a mutating transaction with `BEGIN IMMEDIATE` so the write lock is
     /// taken up front. This lets `busy_timeout` actually serialize racing
     /// one-shot writers instead of one hitting `SQLITE_BUSY_SNAPSHOT` on a
     /// deferred read-then-write upgrade (DESIGN §2: writers wait, don't error).
     /// Keeps the `&self` shape via `new_unchecked`.
-    /// D314: how long this connection waits for another writer's lock.
-    pub(crate) fn set_busy_timeout(&self, wait: std::time::Duration) -> Result<(), ApiError> {
-        self.conn.busy_timeout(wait)?;
-        Ok(())
-    }
-
     fn begin_mutation(&self) -> Result<MutationContext<'_>, ApiError> {
         Ok(MutationContext {
             transaction: Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?,
