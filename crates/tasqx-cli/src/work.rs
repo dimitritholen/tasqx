@@ -739,21 +739,27 @@ fn hint_once() {
 ///
 /// The read, the saying and the write hold an exclusive lock on
 /// [`HINT_LOCK`] beside the file, so two sessions ending together say it
-/// once. The OS drops the lock with the process. A lock that cannot be had
-/// (a read-only directory, say) leaves the hint unserialised, as it was.
+/// once. The lock is only ever tried, never waited for: a session that finds
+/// it held skips the hint, which the holder is saying, rather than hold up
+/// the task release that follows. The OS drops the lock with the process. A
+/// lock file that cannot be opened (a read-only directory, say) leaves the
+/// hint unserialised, as it was.
 fn hint_once_in(dir: Option<&std::path::Path>, say: impl FnOnce()) {
     let setting = config::find("work.codex_hook_hint").expect("work.codex_hook_hint is a setting");
-    let _lock = dir.and_then(|dir| {
+    let lock = dir.and_then(|dir| {
         std::fs::create_dir_all(dir).ok()?;
-        let file = std::fs::OpenOptions::new()
+        std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .open(dir.join(HINT_LOCK))
-            .ok()?;
-        file.lock().ok()?;
-        Some(file)
+            .ok()
     });
+    if let Some(file) = &lock {
+        if let Err(std::fs::TryLockError::WouldBlock) = file.try_lock() {
+            return;
+        }
+    }
     if dir
         .and_then(|dir| config::toml_value(Some(dir), setting))
         .as_deref()
@@ -911,6 +917,38 @@ mod tests {
         assert!(
             !said,
             "a hint another process already said must not be said again"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #94 review: a session that finds the hint's lock held must not wait for
+    /// it. The holder is another session writing the hint to its stderr, and
+    /// this one has a task to release; it skips the hint, which the holder is
+    /// saying anyway.
+    #[test]
+    fn a_held_hint_lock_does_not_delay_the_session_that_finds_it() {
+        let dir = hint_dir("held");
+        let held = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join(HINT_LOCK))
+            .unwrap();
+        held.lock().unwrap();
+        let (done, finished) = std::sync::mpsc::channel();
+        let other = dir.clone();
+        let session = std::thread::spawn(move || {
+            let mut said = false;
+            hint_once_in(Some(&other), || said = true);
+            done.send(said).unwrap();
+        });
+        let said = finished.recv_timeout(std::time::Duration::from_secs(2));
+        drop(held);
+        session.join().unwrap();
+        assert_eq!(
+            said,
+            Ok(false),
+            "the session waited on the lock, or said the hint its holder is saying"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
