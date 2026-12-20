@@ -3295,13 +3295,56 @@ mod tests {
         let mut loaded = None;
         let mut loads = Vec::new();
         for name in ["nord", "nord", "nord", "gruvbox", "gruvbox", "nord"] {
-            let th = frame_theme(&mut loaded, name, |n| {
+            let th = frame_theme(&mut loaded, name, None, |n| {
                 loads.push(n.to_string());
                 crate::theme::load(n, None)
             });
             assert_eq!(th.name, name);
         }
         assert_eq!(loads, ["nord", "gruvbox", "nord"]);
+    }
+
+    /// Round-1 review of #36: the cache was keyed on the name alone, so a user
+    /// rewriting `themes/mine.toml` while the screen was open, or creating or
+    /// deleting it, never saw the preview change. The rewrite here keeps the
+    /// file's length, so a size-only key would miss it too.
+    #[test]
+    fn a_rewritten_theme_file_under_the_same_name_reloads() {
+        let mut dir = std::env::temp_dir();
+        dir.push(format!("tasqx-frame-theme-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch themes dir");
+        let file = dir.join("nord.toml");
+        let mut loaded = None;
+        let mut loads = 0;
+        let mut tag = |loaded: &mut _| {
+            frame_theme(loaded, "nord", Some(&dir), |n| {
+                loads += 1;
+                crate::theme::load(n, Some(&dir))
+            })
+            .role("tag")
+        };
+        let builtin = tag(&mut loaded);
+        assert_eq!(tag(&mut loaded), builtin, "an unchanged file reloaded");
+        std::fs::write(
+            &file,
+            "extends = \"nord\"\n[roles]\ntag = { fg = \"#123456\" }\n",
+        )
+        .expect("write theme");
+        let first = tag(&mut loaded);
+        assert_ne!(first, builtin, "a file that appeared was not picked up");
+        std::fs::write(
+            &file,
+            "extends = \"nord\"\n[roles]\ntag = { fg = \"#654321\" }\n",
+        )
+        .expect("rewrite theme");
+        let second = tag(&mut loaded);
+        assert_ne!(second, first, "a same-name rewrite stayed stale");
+        std::fs::remove_file(&file).expect("remove theme");
+        assert_eq!(tag(&mut loaded), builtin, "a deleted file stayed in use");
+        drop(tag);
+        assert_eq!(loads, 4, "one load per change, none for the repeat");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Dropping `Home::Store` settings from the snapshot loop — so
