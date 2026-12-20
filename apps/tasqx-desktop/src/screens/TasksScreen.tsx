@@ -1,6 +1,7 @@
-import { useCallback, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useConnection } from '../api';
+import { setLayout } from '../shell/layout';
 import { usePane, useEscapeFallback } from '../shell/pane';
 import { useRoute } from '../shell/router';
 import { useShortcuts } from '../shell/shortcuts';
@@ -8,7 +9,7 @@ import type { Binding } from '../shell/shortcuts';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
-import { screenRouteState, setFilter, setPage, setSort, SORT_KEYS, useRouteSync } from './route';
+import { screenRouteState, setFilter, setPage, setSelection, setSort, SORT_KEYS, useRouteSync } from './route';
 import { NewTaskForm, useSupports } from './TaskEditing';
 import { TaskTable } from './TaskTable';
 import { SAVED_VIEWS, viewOf } from './views';
@@ -192,10 +193,34 @@ function rowActionsFocused(): boolean {
   return active instanceof HTMLElement && active.closest('[data-row-actions]') !== null;
 }
 
+/**
+ * A new filter, sort or page that comes back empty leaves nothing to read, so
+ * the pane closes and the selection goes (D307): the pane does not stand open
+ * beside "no match", and a later click selects in place without reopening it.
+ * Only a change of query does this; a link to a task outside the page it
+ * opens on keeps its pane. Focus stays where it is, in the filter field.
+ */
+function useCloseOnEmpty(target: { filter: string; sort: string[]; page: number; sel: number | null }): void {
+  const { state, store } = useStore();
+  const key = `${target.filter}|${target.sort.join(',')}|${target.page}`;
+  const settled = useRef(key);
+  useEffect(() => {
+    if (key === settled.current) return;
+    const now = store.getState();
+    const read = `${now.route.filter}|${now.route.sort.join(',')}|${now.route.page}`;
+    if (read !== key || now.tasks.loading || now.tasks.error !== null) return;
+    settled.current = key;
+    if (now.tasks.data.length > 0) return;
+    setLayout({ inspectorOpen: false });
+    if (target.sel !== null) setSelection(null);
+  }, [key, state.tasks, store, target.sel]);
+}
+
 export function TasksScreen() {
   const route = useRoute();
   const target = screenRouteState(route)!;
   useRouteSync(target);
+  useCloseOnEmpty(target);
 
   const { state, store } = useStore();
   const { state: connection } = useConnection();
