@@ -6900,13 +6900,33 @@ fn serving_an_unstamped_store_under_a_held_writer_exits_with_the_conflict_code()
         &["daemon", "--socket", &sock, "--db", &db_arg][..],
         &["mcp", "serve"],
     ] {
-        let out = common::raw_bin(&cfg, &db)
+        let mut child = common::raw_bin(&cfg, &db)
             .args(args)
             .stdin(std::process::Stdio::null())
-            .output()
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
             .expect("spawn tasqx");
+        // A server that wrongly starts serves until killed: fail on a
+        // deadline instead of hanging the suite.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while child.try_wait().expect("poll tasqx").is_none() {
+            if std::time::Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                writer.conn().execute_batch("ROLLBACK").expect("release");
+                panic!("{args:?} was still running after 30 s: it started serving");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let out = child.wait_with_output().expect("collect tasqx output");
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(5), "{args:?}: {stderr}");
+        assert!(
+            out.stdout.is_empty(),
+            "{args:?} wrote to stdout: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
         assert!(
             stderr.contains("conflict") && stderr.contains("retry"),
             "{args:?}: {stderr}"

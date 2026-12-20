@@ -1132,25 +1132,21 @@ fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
 /// it. A valid doc whose body is only an empty frontmatter fence derives
 /// `''` itself; counting it would take the write lock on every open of a
 /// healthy store and rewrite the row to the value it already holds (#91).
+///
+/// Read-only and run on every open of a stamped store, so it streams the
+/// candidates and stops at the first one that would change, deriving each
+/// as a borrow where it can; [`backfill_search_body`] derives them again
+/// under the write lock.
 fn docs_needing_search_body(conn: &Connection) -> Result<bool, ApiError> {
-    Ok(!search_body_backfills(conn)?.is_empty())
-}
-
-/// `(id, derived search_body)` of every doc at the `''` default whose
-/// derived value differs from it. Read-only; [`repair_drift`] calls it
-/// before taking the write lock and [`backfill_search_body`] again under it.
-fn search_body_backfills(conn: &Connection) -> Result<Vec<(String, String)>, ApiError> {
-    let candidates: Vec<(String, String)> = conn
-        .prepare("SELECT id, body FROM docs WHERE search_body = ''")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?;
-    Ok(candidates
-        .into_iter()
-        .filter_map(|(id, body)| {
-            let search_body = crate::frontmatter::flatten(&body).into_owned();
-            (!search_body.is_empty()).then_some((id, search_body))
-        })
-        .collect())
+    let mut stmt = conn.prepare("SELECT body FROM docs WHERE search_body = ''")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let body: String = row.get(0)?;
+        if !crate::frontmatter::flatten(&body).is_empty() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// D135: fill `docs.search_body` for every row still at its `''` default.
@@ -1163,12 +1159,20 @@ fn search_body_backfills(conn: &Connection) -> Result<Vec<(String, String)>, Api
 /// this open just add the column": `migrate` runs it, and so does every open
 /// of a stamped store that finds such a row (#12). Cheap on a healthy store:
 /// an equality filter over a column that is `''` only for a doc whose body
-/// is an empty frontmatter fence, which derives `''` and is skipped (#91).
+/// is an empty frontmatter fence, which derives `''` and is left alone (#91).
 fn backfill_search_body(conn: &Connection) -> Result<(), ApiError> {
-    for (id, search_body) in search_body_backfills(conn)? {
+    let candidates: Vec<(String, String)> = conn
+        .prepare("SELECT id, body FROM docs WHERE search_body = ''")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (id, body) in candidates {
+        let search_body = crate::frontmatter::flatten(&body);
+        if search_body.is_empty() {
+            continue;
+        }
         conn.execute(
             "UPDATE docs SET search_body = ?1 WHERE id = ?2",
-            params![search_body, id],
+            params![search_body.as_ref(), id],
         )?;
     }
     Ok(())
@@ -3863,6 +3867,40 @@ mod tests {
             })
             .unwrap();
         assert_eq!(search_body, "the cache ruling");
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// #91: an empty-fence doc ahead of a doc an older binary wrote does not
+    /// hide it from the probe, and the backfill leaves the fenced one at the
+    /// `''` it derives.
+    #[test]
+    fn an_up_to_date_open_backfills_past_an_empty_frontmatter_doc() {
+        let path = stamped_store_with(
+            "backfill-fenced",
+            &format!(
+                "{EMPTY_FRONTMATTER_DOC} \
+                 INSERT INTO docs (id, title, body, created, modified) \
+                 VALUES ('d', 't', 'the cache ruling', 't', 't');"
+            ),
+        );
+
+        let conn = open(&path).unwrap();
+
+        let rows: Vec<(String, String)> = conn
+            .prepare("SELECT id, search_body FROM docs ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                ("d".to_string(), "the cache ruling".to_string()),
+                ("fenced".to_string(), String::new()),
+            ]
+        );
         drop(conn);
         let _ = std::fs::remove_file(&path);
     }

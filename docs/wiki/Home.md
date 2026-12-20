@@ -113,10 +113,11 @@ task, and where to find help.
   `--json` and prints the raw API answer instead of the human table. Great for
   scripts.
 - **Exit codes mean something.** `0` ok, `1` failed before or beneath the
-  request (the store would not open, a write failed, `watch` had no daemon to
-  follow, or the engine returned `internal`), `2` bad request, `4` not found,
-  `5` conflict, `6` unsupported API version. They don't change between
-  releases.
+  request (the store could not be opened, a write failed, `watch` had no daemon
+  to follow, or the engine returned `internal`), `2` bad request, `4` not found,
+  `5` conflict (including a store another writer kept locked past the busy
+  timeout: retry once it finishes), `6` unsupported API version. They don't
+  change between releases.
 - **Nothing is silently destroyed.** There is no command that deletes a task:
   `cancel` is reversible with `reopen`, and every change lands in an
   append-only event log. The one exception is an import or sync that folds a

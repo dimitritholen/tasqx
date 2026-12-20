@@ -352,10 +352,10 @@ fn exit_codes() -> String {
         &["Code", "Meaning"],
         &[
             &["<code>0</code>", "Success."],
-            &["<code>1</code>", "<code>internal</code>, or a failure beneath the request: the store would not open, a local write failed, or <code>watch</code> had no daemon to follow."],
+            &["<code>1</code>", "<code>internal</code>, or a failure beneath the request: the store could not be opened, a local write failed, or <code>watch</code> had no daemon to follow."],
             &["<code>2</code>", "<code>bad_request</code> — a bad value, an unparseable date, contradictory flags."],
             &["<code>4</code>", "<code>not_found</code> — no such task, project, or reference."],
-            &["<code>5</code>", "<code>conflict</code> — a lost <code>--expected-rev</code> race, or a lifecycle rule."],
+            &["<code>5</code>", "<code>conflict</code> — a lost <code>--expected-rev</code> race, a lifecycle rule, or a store another writer kept locked past the busy timeout (retry once it finishes)."],
             &["<code>6</code>", "<code>unsupported_version</code> — the <code>tasqx</code> major you sent is not this build's."],
         ],
     ));
