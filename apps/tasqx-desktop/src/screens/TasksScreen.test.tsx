@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 
 import { PAGE_SIZE } from '../api/baseline';
 import { baselineScript, live } from '../test/harness';
@@ -78,6 +78,77 @@ describe('TasksScreen', () => {
     expect(screen.getByLabelText('Filter')).toHaveValue('project:tasqx');
     expect(screen.getByLabelText('Sort')).toHaveValue('due');
     expect(screen.getByRole('complementary', { name: 'Inspector' })).toHaveTextContent('Deep link');
+  });
+
+  it('ignores a superseded empty reply: the newer query keeps its rows, the pane and the selection (D307)', async () => {
+    // Codex review round 2, finding 3: an empty reply to an older filter,
+    // released while a newer one was pending, cleared sel and closed the pane.
+    const base = baselineScript(PAGE)['task.list'] as (params: Record<string, unknown>) => unknown;
+    let releaseEmpty: (value: unknown) => void = () => undefined;
+    let releaseRows: (value: unknown) => void = () => undefined;
+    const it = await live(
+      baselineScript(PAGE, {
+        'task.get': taskDetail({ short_id: 3, title: 'Kept in the pane' }),
+        'task.list': (params: Record<string, unknown>) => {
+          if (params['filter'] === '+nothing') return new Promise((resolve) => (releaseEmpty = resolve));
+          if (params['filter'] === '+some') return new Promise((resolve) => (releaseRows = resolve));
+          return base(params);
+        },
+      }),
+      '#/tasks?sel=3',
+      { pane: 'open' },
+    );
+    const pane = () => screen.queryByRole('complementary', { name: 'Inspector' });
+    expect(pane()).toHaveTextContent('Kept in the pane');
+
+    const field = () => screen.getByLabelText('Filter');
+    await it.user.clear(field());
+    await it.user.type(field(), '+nothing{Enter}');
+    await waitFor(() => expect(pageCalls(it.transport).at(-1)?.params).toMatchObject({ filter: '+nothing' }));
+    await it.user.clear(field());
+    await it.user.type(field(), '+some{Enter}');
+    await waitFor(() => expect(pageCalls(it.transport).at(-1)?.params).toMatchObject({ filter: '+some' }));
+
+    // The older, empty answer lands while the newer read is still out.
+    await act(async () => releaseEmpty(taskList([], { total: 0 })));
+    expect(pane()).toHaveTextContent('Kept in the pane');
+    expect(it.store.getRoute().sel).toBe(3);
+    expect(screen.queryByText('No task matches this filter')).toBeNull();
+
+    await act(async () => releaseRows(taskList([taskRow({ short_id: 3, title: 'Kept in the pane' })], { total: 1 })));
+    await waitFor(() => expect(screen.getByRole('grid', { name: 'Tasks' })).toHaveTextContent('Kept in the pane'));
+    expect(pane()).toHaveTextContent('Kept in the pane');
+    expect(it.store.getRoute().sel).toBe(3);
+  });
+
+  it('closes the pane on an empty reply to the latest query, but not on a failed one (D307)', async () => {
+    let releaseEmpty: (value: unknown) => void = () => undefined;
+    const base = baselineScript(PAGE)['task.list'] as (params: Record<string, unknown>) => unknown;
+    const it = await live(
+      baselineScript(PAGE, {
+        'task.get': taskDetail({ short_id: 3, title: 'Kept in the pane' }),
+        'task.list': (params: Record<string, unknown>) => {
+          if (params['filter'] === 'statuz:open') return fails('bad_request', 'unknown filter token');
+          if (params['filter'] === '+nothing') return new Promise((resolve) => (releaseEmpty = resolve));
+          return base(params);
+        },
+      }),
+      '#/tasks?sel=3',
+      { pane: 'open' },
+    );
+    const pane = () => screen.queryByRole('complementary', { name: 'Inspector' });
+    const field = () => screen.getByLabelText('Filter');
+    await it.user.clear(field());
+    await it.user.type(field(), 'statuz:open{Enter}');
+    await waitFor(() => expect(it.store.getState().tasks.error).not.toBeNull());
+    expect(pane()).toHaveTextContent('Kept in the pane');
+
+    await it.user.clear(field());
+    await it.user.type(field(), '+nothing{Enter}');
+    await waitFor(() => expect(pageCalls(it.transport).at(-1)?.params).toMatchObject({ filter: '+nothing' }));
+    await act(async () => releaseEmpty(taskList([], { total: 0 })));
+    await waitFor(() => expect(pane()).toBeNull());
+    expect(it.store.getRoute().sel).toBeNull();
   });
 
   it('applies the filter on Enter and starts again at the first page', async () => {

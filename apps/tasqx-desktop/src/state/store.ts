@@ -74,6 +74,8 @@ export interface TaskPage {
   offset: number;
   next_offset: number | null;
   store_empty: boolean;
+  /** The query these rows answer (`pageKey`), or null when no read put them here. */
+  query: string | null;
 }
 
 /** The summary cards row: one report plus the two counts it cannot give. */
@@ -168,7 +170,7 @@ function initialState(): DashboardState {
     route: DEFAULT_ROUTE,
     projects: idle<Project[]>([]),
     tasks: idle<TaskRow[]>([]),
-    taskPage: { total: 0, offset: 0, next_offset: null, store_empty: false },
+    taskPage: { total: 0, offset: 0, next_offset: null, store_empty: false, query: null },
     summary: idle<SummaryData>({ report: null, blocked: 0, completed: 0 }),
     selected: idle<TaskDetail | null>(null),
     activity: idle<EventRow[]>([]),
@@ -199,6 +201,7 @@ export class DashboardStore {
   private readonly listeners = new Set<() => void>();
   /** Bumped on every Memory Explorer query; a stale answer checks it and drops itself. */
   private memorySeq = 0;
+  private taskReadSeq = 0;
   /** The same guard for `graph.query`: only the newest load or expansion lands. */
   private graphSeq = 0;
   /** The same guard for `note.list`. */
@@ -240,7 +243,20 @@ export class DashboardStore {
     this.setSlice('projects', { data: projects, loading: false, error: null });
   }
 
-  setTasks(result: TaskListResult, offset: number): void {
+  /**
+   * Starts a read of the task page. Reads overlap when the query changes
+   * faster than the daemon answers; only the newest one's answer may land
+   * (D307), or an older empty page would stand in for the newer query.
+   */
+  beginTaskRead(): number {
+    return ++this.taskReadSeq;
+  }
+
+  isLatestTaskRead(seq: number): boolean {
+    return seq === this.taskReadSeq;
+  }
+
+  setTasks(result: TaskListResult, offset: number, query: string | null = null): void {
     this.set({
       tasks: { data: result.tasks, loading: false, error: null },
       taskPage: {
@@ -248,6 +264,7 @@ export class DashboardStore {
         offset,
         next_offset: result.next_offset,
         store_empty: result.store_empty,
+        query,
       },
     });
   }

@@ -94,9 +94,24 @@ async function readProjects(client: ApiClient, store: DashboardStore): Promise<v
   store.setProjects(result.projects);
 }
 
+/** Which query a page of rows answers: its filter, sort and page. */
+export function pageKey(route: Pick<RouteState, 'filter' | 'sort' | 'page'>): string {
+  return `${route.filter}|${route.sort.join(',')}|${route.page}`;
+}
+
+/**
+ * A superseded read's answer, rows or failure, is dropped: the newer read
+ * that superseded it owns the slice, and its loading flag stays up until its
+ * own answer lands (D307).
+ */
 async function readPage(client: ApiClient, store: DashboardStore, route: RouteState): Promise<void> {
-  const result = await client.request<TaskListResult>('task.list', pageParams(route));
-  store.setTasks(result, route.page * PAGE_SIZE);
+  const seq = store.beginTaskRead();
+  try {
+    const result = await client.request<TaskListResult>('task.list', pageParams(route));
+    if (store.isLatestTaskRead(seq)) store.setTasks(result, route.page * PAGE_SIZE, pageKey(route));
+  } catch (err) {
+    if (store.isLatestTaskRead(seq)) throw err;
+  }
 }
 
 function readReport(client: ApiClient): Promise<Summary> {
