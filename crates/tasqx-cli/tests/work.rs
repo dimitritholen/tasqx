@@ -198,7 +198,7 @@ fn work_claims_times_spawns_claude_with_its_context_and_cleans_up_after() {
     assert!(ctx.contains("Never log tokens"), "{ctx}");
     // D248: the D246 section, gist included, not a list of titles and ids.
     assert!(ctx.contains("Tokens stay out of every log line."), "{ctx}");
-    assert!(!ctx.contains("tasqx_add_check"), "{ctx}");
+    assert!(!ctx.contains("add_check"), "{ctx}");
 
     // While the agent ran: claimed and timed.
     let during: Value = serde_json::from_str(&s.read("claude.during")).unwrap();
@@ -289,7 +289,10 @@ fn a_task_without_checks_tells_the_agent_to_ask_what_done_means() {
     let out = s.run(&["work", "1", "--agent", "claude"]);
     assert!(out.status.success(), "{out:?}");
     let ctx = s.read("claude.context");
-    assert!(ctx.contains("tasqx_add_check"), "{ctx}");
+    assert!(
+        ctx.contains("tasqx_modify_task with action: \"add_check\""),
+        "{ctx}"
+    );
 }
 
 #[test]
