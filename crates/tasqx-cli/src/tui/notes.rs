@@ -744,7 +744,7 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         return;
     }
     if app.help.is_open() {
-        tui::help::draw(frame, &HELP, &app.help, &sty, caps.unicode);
+        tui::help::draw(frame, &HELP, &app.help, &sty, &surface, caps.unicode);
         return;
     }
     match app.ls.mode {
