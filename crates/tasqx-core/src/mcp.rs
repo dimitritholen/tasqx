@@ -1560,7 +1560,7 @@ pub struct McpServer<'e> {
     /// D291: which of the roster's tools `tools/list` names.
     profile: Profile,
     /// D306: the freshness line (D180) of the session's one sweep, which D314
-    /// runs after `initialize`; the `session` prompt repeats it rather than
+    /// runs at the first tool or prompt call; the `session` prompt repeats it rather than
     /// running the sweep a second time.
     refresh_line: std::cell::RefCell<Option<String>>,
     /// D309: the revision `initialize` settled on, [`PROTOCOL_VERSION`] until
@@ -1584,32 +1584,14 @@ pub struct McpServer<'e> {
     /// D314: messages for the client that no request answers, written by the
     /// stdio loop after the reply it is sending.
     outbox: std::cell::RefCell<Vec<Value>>,
-    /// D314: where the session's one memory-freshness sweep stands.
-    sweep: std::cell::RefCell<Sweep>,
+    /// D314: whether the session's one memory-freshness sweep has run.
+    swept: std::cell::Cell<bool>,
 }
 
-/// D314: the session's memory-freshness sweep. On a store with a file it runs
-/// on its own connection on a thread, so a held write lock or a slow origin
-/// file never holds up the protocol; in memory there is no second connection
-/// and it runs in place.
-enum Sweep {
-    NotStarted,
-    /// The thread's answer arrives on the channel; `waited` once a call has
-    /// spent its one bounded wait on it.
-    Running {
-        line: std::sync::mpsc::Receiver<Option<String>>,
-        waited: bool,
-    },
-    Done,
-}
-
-/// D314: how long the sweep's connection waits for another writer's lock
-/// before it gives the sweep up for this session.
+/// D314: how long the sweep waits for another writer's lock, set on the
+/// session's own connection for that one call. A sweep that cannot get the
+/// lock in time is skipped and tried again at the next call.
 const SWEEP_LOCK_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
-
-/// D314: how long the first `tools/call` or `prompts/get` waits for a sweep
-/// still running; later calls do not wait.
-const SWEEP_CALL_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// D314: how long a `roots/list` request waits for its reply.
 const ROOTS_REPLY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
@@ -1640,7 +1622,7 @@ impl<'e> McpServer<'e> {
             roots_deadline: ROOTS_REPLY_DEADLINE,
             sent_requests: std::cell::Cell::new(0),
             outbox: std::cell::RefCell::new(Vec::new()),
-            sweep: std::cell::RefCell::new(Sweep::NotStarted),
+            swept: std::cell::Cell::new(false),
         }
     }
 
@@ -1676,7 +1658,7 @@ impl<'e> McpServer<'e> {
     }
 
     /// D314: how long a `roots/list` request waits for its reply before the
-    /// server cancels it and ignores a late answer.
+    /// server stops waiting and ignores a late answer.
     pub fn with_roots_reply_deadline(mut self, deadline: std::time::Duration) -> Self {
         self.roots_deadline = deadline;
         self
@@ -1719,8 +1701,6 @@ impl<'e> McpServer<'e> {
     /// protocol problems become JSON-RPC error objects and tool-level problems
     /// become `tools/call` results with `isError: true`.
     pub fn handle_message(&self, msg: &Value) -> Option<Value> {
-        self.expire_roots();
-        self.settle_sweep(std::time::Duration::ZERO);
         match msg {
             Value::Array(_) if !self.has_batching() => Some(self.unaddressed_error(
                 -32600,
@@ -1927,10 +1907,10 @@ impl<'e> McpServer<'e> {
         })
     }
 
-    /// D314: the notifications this server acts on. `initialized` runs the
-    /// freshness sweep `initialize` no longer waits for, then asks for the
-    /// client's roots when the launch directory names no checkout; a changed
-    /// root list is asked for again. Every other notification is ignored.
+    /// D314: the notifications this server acts on. `initialized` asks for
+    /// the client's roots when the launch directory names no checkout, and
+    /// runs no sweep; a changed root list is asked for again. Every other
+    /// notification is ignored.
     fn notification(&self, method: &str) {
         match method {
             "notifications/initialized" if self.initialized.get() => {
@@ -1941,111 +1921,38 @@ impl<'e> McpServer<'e> {
                     self.roots_mode.set(true);
                     self.request_roots();
                 }
-                self.start_sweep();
             }
             "notifications/roots/list_changed" if self.roots_mode.get() => self.request_roots(),
             _ => {}
         }
     }
 
-    /// D314: start the freshness sweep (D180) once per session. Its line is
-    /// kept for the `session` prompt (D306). On a store with a file it runs
-    /// on a thread with its own connection, whose lock wait is
-    /// [`SWEEP_LOCK_WAIT`]; in memory, or when no thread can be spawned, it
-    /// runs here.
-    fn start_sweep(&self) {
-        if !matches!(*self.sweep.borrow(), Sweep::NotStarted) {
-            return;
-        }
-        if !self.scope.allows_write() {
-            *self.sweep.borrow_mut() = Sweep::Done;
-            return;
-        }
-        if let Some(path) = self.engine.store_path() {
-            let (tx, rx) = std::sync::mpsc::channel();
-            let spawned = std::thread::Builder::new()
-                .name("tasqx-mcp-sweep".into())
-                .spawn(move || {
-                    let line = match Engine::open(&path) {
-                        Ok(engine) => {
-                            let _ = engine.set_busy_timeout(SWEEP_LOCK_WAIT);
-                            refresh_line_of(&engine, false)
-                        }
-                        Err(e) => {
-                            crate::log::line("mcp", &format!("memory refresh failed: {e}"));
-                            None
-                        }
-                    };
-                    let _ = tx.send(line);
-                });
-            if spawned.is_ok() {
-                *self.sweep.borrow_mut() = Sweep::Running {
-                    line: rx,
-                    waited: false,
-                };
-                return;
-            }
-        }
-        *self.refresh_line.borrow_mut() = self.memory_refresh_line();
-        *self.sweep.borrow_mut() = Sweep::Done;
-    }
-
-    /// D314: take the sweep's line if it has finished, waiting at most `wait`
-    /// — and only the first time a caller asks to wait at all.
-    fn settle_sweep(&self, wait: std::time::Duration) {
-        let mut sweep = self.sweep.borrow_mut();
-        let Sweep::Running { line, waited } = &mut *sweep else {
-            return;
-        };
-        let got = if wait.is_zero() || *waited {
-            line.try_recv()
-                .map_err(|e| e == std::sync::mpsc::TryRecvError::Empty)
-        } else {
-            *waited = true;
-            line.recv_timeout(wait)
-                .map_err(|e| e == std::sync::mpsc::RecvTimeoutError::Timeout)
-        };
-        match got {
-            Ok(l) => {
-                *self.refresh_line.borrow_mut() = l;
-                *sweep = Sweep::Done;
-            }
-            // Still running: answer without its line.
-            Err(true) => {}
-            // The thread ended without an answer.
-            Err(false) => *sweep = Sweep::Done,
-        }
-    }
-
-    /// The sweep started and, within [`SWEEP_CALL_WAIT`] once, finished;
-    /// then `self`, for a call that reads memory. A client that calls before
-    /// it sends `notifications/initialized` starts the sweep here.
+    /// The session's one freshness sweep (D180) first, then `self`, for a
+    /// call that reads memory (D314). It runs on the session's own engine,
+    /// so it can write only what that engine may, with its lock wait cut to
+    /// [`SWEEP_LOCK_WAIT`]. Busy, it is skipped and tried again at the next
+    /// call; any other outcome settles it, and its line is kept for the
+    /// `session` prompt (D306).
     fn swept_first(&self) -> &Self {
-        if self.initialized.get() {
-            self.start_sweep();
-            self.settle_sweep(SWEEP_CALL_WAIT);
+        if self.initialized.get() && !self.swept.get() {
+            if !self.scope.allows_write() {
+                self.swept.set(true);
+                return self;
+            }
+            let result = self
+                .engine
+                .memory_refresh_waiting_at_most(&json!({}), SWEEP_LOCK_WAIT);
+            if matches!(&result, Err(e) if e.code == crate::ErrorCode::Conflict) {
+                crate::log::line(
+                    "mcp",
+                    "memory refresh skipped: the store is busy; retrying at the next call",
+                );
+            } else {
+                self.swept.set(true);
+                *self.refresh_line.borrow_mut() = refresh_line_from(result, false);
+            }
         }
         self
-    }
-
-    /// D314: cancel a `roots/list` past its deadline (lifecycle, Timeouts),
-    /// so a reply that arrives later is one to no request.
-    fn expire_roots(&self) {
-        let expired = self
-            .pending_roots
-            .borrow()
-            .as_ref()
-            .is_some_and(|(_, by)| std::time::Instant::now() >= *by);
-        if !expired {
-            return;
-        }
-        if let Some((id, _)) = self.pending_roots.borrow_mut().take() {
-            crate::log::line("mcp", "roots/list got no reply in time; cancelled it");
-            self.outbox.borrow_mut().push(json!({
-                "jsonrpc": "2.0", "method": "notifications/cancelled",
-                "params": { "requestId": id, "reason": "roots/list got no reply in time" }
-            }));
-        }
     }
 
     /// D314: queue a `roots/list` request. A reply still owed to an earlier
@@ -2061,8 +1968,9 @@ impl<'e> McpServer<'e> {
             .push(json!({ "jsonrpc": "2.0", "id": id, "method": "roots/list" }));
     }
 
-    /// D314: a reply from the client. Only the one to the outstanding,
-    /// unexpired `roots/list` counts. Its first root, when it is a local
+    /// D314: a reply from the client. Only the one to the latest `roots/list`
+    /// counts, and only before its deadline: a superseded or late reply is
+    /// dropped, and nothing is sent for it. Its first root, when it is a local
     /// `file://` directory path, becomes the workdir; a list that is empty
     /// or starts with any other root puts the launch directory back; an
     /// error keeps the last root the session had. An error with no `id` (the
@@ -2075,12 +1983,22 @@ impl<'e> McpServer<'e> {
             );
             return;
         };
-        let pending = self.pending_roots.borrow().as_ref().map(|(p, _)| p.clone());
-        if pending.as_ref() != Some(id) {
+        let Some((pending, by)) = self.pending_roots.borrow().clone() else {
+            crate::log::line("mcp", "ignored a reply to no open request this server sent");
+            return;
+        };
+        if &pending != id {
             crate::log::line("mcp", "ignored a reply to no open request this server sent");
             return;
         }
         *self.pending_roots.borrow_mut() = None;
+        if std::time::Instant::now() >= by {
+            crate::log::line(
+                "mcp",
+                "ignored a roots/list reply that came after its deadline",
+            );
+            return;
+        }
         if msg.get("error").is_some() {
             crate::log::line("mcp", "roots/list failed; kept the session's directory");
             return;
@@ -4038,7 +3956,19 @@ fn readable_id(msg: &Value) -> Option<Value> {
 /// refreshed and missed nothing or failed. D314: a free function so the sweep
 /// thread can run it on its own connection.
 fn refresh_line_of(engine: &Engine, dry_run: bool) -> Option<String> {
-    let result = match engine.memory_refresh(&json!({ "dry_run": dry_run })) {
+    refresh_line_from(
+        engine.memory_refresh(&json!({ "dry_run": dry_run })),
+        dry_run,
+    )
+}
+
+/// The freshness line a `memory.refresh` outcome makes; an error is logged
+/// and makes none.
+fn refresh_line_from(
+    result: Result<Value, crate::error::ApiError>,
+    dry_run: bool,
+) -> Option<String> {
+    let result = match result {
         Ok(r) => r,
         Err(e) => {
             crate::log::line("mcp", &format!("memory refresh failed: {e}"));

@@ -1625,7 +1625,7 @@ decision lands in §12, walk the phase tables.
 | **Core / API** | Additive growth (new methods/fields only; major stays `"1"`); attachments / larger annotations, saved-filter storage, richer query grammar. |
 | **Extensibility** | Hooks + git-style custom subcommands (process invocation — no ABI, no credentials), then the plugin capability/permission model once a second consumer exists to design the trust boundary against. Moved here from v1; see §6 and §11a. |
 | **Ecosystem** | Importers (Taskwarrior/Todoist/GitHub), webhook bridge, templates, semantic task search (over D196's model), AI estimate suggestion, bi-directional GitHub sync. |
-| **Agent efficiency** | `report.outcomes` (**D137**), `task.brief` (**D136**), token budgets (**D139**) and acceptance checks (**D138**) have all shipped. `tasqx work` (**D245**) launches the user's own agent CLI bound to a task; Claude's session hooks are one constant `tasqx hook claude` and its tokens are measured at completion from the start's session id (**D247**, **D248**); Codex's hook is one constant `tasqx hook codex`, and codex's own session id is recorded on a start after it exits (**D256**). The MCP handshake's whole `instructions` string is bounded and puts the rulings first (**D252**). A host that drops it reads the same string as the `session` prompt (**D306**), which alone carries the freshness line of the sweep that runs after the handshake, and a session launched outside any checkout takes its project from the client's MCP roots (**D314**). Additive throughout: new methods, new params, one nullable column and one child table; no existing response field moves, so the D56 freeze holds and the conformance suite gains rows rather than changing them — which is what D137's own landing demonstrated. `task.brief`'s own scoping was then tightened (**D168**): it excludes the task's own annotations from its memory hits, each hit names its `project`, and `memory.import` gains a batch-level `--project` so an executor's CLI-only writes can land scoped in the first place. `task.add` and `memory.add` name up to three near-duplicates in an always-present `similar` (**D237**), additive in the same way. |
+| **Agent efficiency** | `report.outcomes` (**D137**), `task.brief` (**D136**), token budgets (**D139**) and acceptance checks (**D138**) have all shipped. `tasqx work` (**D245**) launches the user's own agent CLI bound to a task; Claude's session hooks are one constant `tasqx hook claude` and its tokens are measured at completion from the start's session id (**D247**, **D248**); Codex's hook is one constant `tasqx hook codex`, and codex's own session id is recorded on a start after it exits (**D256**). The MCP handshake's whole `instructions` string is bounded and puts the rulings first (**D252**). A host that drops it reads the same string as the `session` prompt (**D306**), which alone carries the freshness line of the sweep the session's first call runs, and a session launched outside any checkout takes its project from the client's MCP roots (**D314**). Additive throughout: new methods, new params, one nullable column and one child table; no existing response field moves, so the D56 freeze holds and the conformance suite gains rows rather than changing them — which is what D137's own landing demonstrated. `task.brief`'s own scoping was then tightened (**D168**): it excludes the task's own annotations from its memory hits, each hit names its `project`, and `memory.import` gains a batch-level `--project` so an executor's CLI-only writes can land scoped in the first place. `task.add` and `memory.add` name up to three near-duplicates in an always-present `similar` (**D237**), additive in the same way. |
 
 ---
 
@@ -11004,7 +11004,7 @@ On memory: an imported doc's `origin_path`, `origin_mtime` and `origin_size` are
 `memory.import` (D180).
 Checking freshness never re-reads a file on its own initiative; it happens on demand, at three doors
 — `tasqx memory import --refresh`, a write-scoped MCP `initialize` (since D314 the session's sweep
-after it, on `notifications/initialized`), and every hit `memory.search` or
+at its first tool or prompt call), and every hit `memory.search` or
 `task.brief` returns — and each does the same two-step check: mtime and size against what the
 filesystem answers now is the fast filter, and only a mismatch opens the file for the truth, an
 exact compare of the freshly read title and body against what is stored, so a `touch` with no byte
@@ -17315,7 +17315,7 @@ behaviour.
 from the session's workdir and scope, packed again on each call, so a ruling stored since
 `initialize` is in it.
 The freshness line (D180) is the one `initialize` sent; the sweep does not run a second time.
-D314: the line now comes from the sweep that runs after `initialize`, and only the prompt carries it.
+D314: the line now comes from the sweep the session's first call runs, and only the prompt carries it.
 With nothing changed since `initialize`, the text is byte-identical to `initialize.instructions`.
 It is byte-identical to `tasqx mcp instructions` for the same scope (D253) except for that line:
 the CLI dry-runs the sweep, so after a session refreshed a doc the CLI shows no line where the
@@ -17777,24 +17777,24 @@ need it. A narrow screen gave the list most of a column and the slot the
 rest, so neither had room to read. Now it costs one key to switch, and
 whatever is on screen can be read. Folding the slot into focus also
 removes the second state (`slot`) that had to agree with it.
-### D314 — `initialize` writes nothing: the freshness sweep runs on `notifications/initialized`; a session launched outside any checkout takes its project from the client's first MCP root (task #27; amends D180's #791 sweep, D182's `initialize` door, D218 and D306)
+### D314 — `initialize` writes nothing: the freshness sweep runs at the session's first tool or prompt call; a session launched outside any checkout takes its project from the client's first MCP root (task #27; amends D180's #791 sweep, D182's `initialize` door, D218 and D306)
 **Decision:** `initialize` answers from what is stored. The memory-freshness sweep (D180, #791)
-runs once per write-scoped session, started on `notifications/initialized` after the reply is on the
-wire. A `tools/call` or `prompts/get` that arrives first starts it. Its line moves out of
-`instructions` and into the `session` prompt (D306), which repeats it.
+runs once per write-scoped session, at its first `tools/call` or `prompts/get`, before that call
+is served. Its line moves out of `instructions` and into the `session` prompt (D306), which
+repeats it.
 
-- **The sweep never holds up the protocol.** On a store with a file it runs on its own thread and
-  its own connection, whose lock wait is `SWEEP_LOCK_WAIT` (250 ms) instead of the store's 3 s;
-  past it the sweep gives up for the session and logs why. `ping`, `tools/list`, replies and the
-  `roots/list` request never wait for it. The first `tools/call` or `prompts/get` waits for it at
-  most `SWEEP_CALL_WAIT` (1 s), and later ones not at all, so a hung origin file costs one call
-  one second. An in-memory store has no second connection, and there the sweep runs in place.
+- **The sweep runs on the session's own engine.** There is no second connection and no thread, so
+  it writes only what that engine may: an engine opened read-only stays unwritten whatever scope
+  the session has, and nothing the session started writes after it is dropped. For the one call
+  its connection's lock wait is cut to `SWEEP_LOCK_WAIT` (250 ms) and then put back
+  (`Engine::memory_refresh_waiting_at_most`). A sweep that gets `conflict` (the store is busy) is
+  skipped and tried again at the next call; any other outcome settles it, an error included.
+  `notifications/initialized`, `ping`, `tools/list`, replies and `roots/list` never sweep.
 - **Roots.** `initialize` records whether the client advertised the `roots` capability. On
   `notifications/initialized`, when the launch directory has no git toplevel (D218 step 1 cannot
-  apply) and the client advertised roots, the server sends `roots/list` before it starts the
-  sweep. It is one request on its own stdout line after the reply to the line that queued it
-  (`McpServer::take_outgoing`, drained by `mcp_stdio_loop`). `notifications/roots/list_changed`
-  asks again, and only the latest request's reply counts.
+  apply) and the client advertised roots, the server sends `roots/list`: one request on its own
+  stdout line after the reply to the line that queued it (`McpServer::take_outgoing`, drained by
+  `mcp_stdio_loop`). `notifications/roots/list_changed` asks again.
 - **What a roots reply does.** The first root, when it is a `file://` URI with no host or
   `localhost` that decodes to an absolute UTF-8 path, becomes the session's workdir, and D218's
   inference runs on it as it would on a launch directory. On Windows the decoded path must be
@@ -17802,9 +17802,10 @@ wire. A `tools/call` or `prompts/get` that arrives first starts it. Its line mov
   is empty, or whose first root is not such a path, puts the launch directory back: the client has
   said the root is gone. An error reply keeps the last root the session had: the client has said
   nothing about it.
-- **Deadline.** A `roots/list` waits `ROOTS_REPLY_DEADLINE` (10 s) for its reply. Past it the
-  server sends `notifications/cancelled` for it (lifecycle, Timeouts), and a reply that arrives
-  later is a reply to no request.
+- **Only the latest request, and only in time.** The server tracks the id of its latest
+  `roots/list` alone, with a deadline `ROOTS_REPLY_DEADLINE` (10 s). A reply to a superseded id, or
+  one that arrives after the deadline, is dropped. Nothing goes out on the wire for an expired or
+  superseded request.
 - **Scope.** The `initialize` `instructions` still come from the launch directory, because the
   spec lets a server send requests only after `notifications/initialized`. The `session` prompt,
   the `@working` rulings (D186) and `stale_refs`' checkout (D235) follow the root.
@@ -17816,27 +17817,37 @@ wire. A `tools/call` or `prompts/get` that arrives first starts it. Its line mov
 
 **Why.** A sweep inside `initialize` opens `BEGIN IMMEDIATE`, so the handshake waited out the busy
 timeout whenever another process held the write lock, and it paid for a doc changed on disk before
-the client got its answer. Moving it to `notifications/initialized` on the same thread only moved
-the wait: the `roots/list` it preceded went out only after the lock wait (found in review). Re-derive the cost with a write-scoped `mcp serve` on a scratch store with a few hundred
-imported docs whose files exist, timing `initialize` alone and with another connection holding
-`BEGIN IMMEDIATE` (task #27 holds the figures). A host that starts its servers in `/` or `$HOME`
-named no project and got the default project's rulings. Roots are the client's own answer to
-"which directory is this session about", and a launch directory inside a checkout already answers
-it better, so roots are asked for only when it does not. A deadline keeps a reply from moving the
-session at an arbitrary later point.
+the client got its answer. Re-derive the cost with a write-scoped `mcp serve` on a scratch store
+with a few hundred imported docs whose files exist, timing `initialize` alone and with another
+connection holding `BEGIN IMMEDIATE` (task #27 holds the figures). A host that starts its servers in
+`/` or `$HOME` named no project and got the default project's rulings. Roots are the client's own
+answer to "which directory is this session about", and a launch directory inside a checkout already
+answers it better, so roots are asked for only when it does not. Running the sweep at the first
+call is what this entry first said, and the session's own engine keeps the rules every other write
+follows; a bounded lock wait and a retry are all a held writer needs. Cancellation is optional in
+the spec (a sender MAY cancel), and the receiver of a reply it no longer wants may ignore it, so
+ignoring late and superseded replies is enough; a timer that wakes the writer just to say so would
+be a thread for nothing.
 
 **Rejected: a dry sweep in `initialize` to keep the line there.** It reads every origin file
 before the reply, which is the cost being removed, and it states a refresh that has not happened
 yet. **Rejected: holding the `initialize` reply for `roots/list`.** The client sends
 `notifications/initialized` only after the reply, so the server would wait for a message it has
-not let the client send. **Rejected: running the sweep in place with a short lock wait.** It bounds
-the lock, but not a slow origin file, which still stalls every frame behind it.
+not let the client send. **Rejected: the sweep on `notifications/initialized`, in place or on a
+thread with a second connection (review rounds 1 and 2).** In place it sent `roots/list` only after
+the lock wait. On a thread it reopened the store read/write behind a read-only engine, kept
+writing after the session was dropped, waited the full lock time in the reopen's drift repair,
+and needed a timer to send `notifications/cancelled` with nothing else on the wire.
 
-**Where:** `crates/tasqx-core/src/mcp.rs` (`McpServer::notification`, `start_sweep`,
-`settle_sweep`, `expire_roots`, `take_response`, `is_response`, `file_uri_path`),
-`crates/tasqx-cli/src/serve.rs` (`mcp_stdio_loop`), `crates/tasqx-core/tests/mcp.rs`
+**Where:** `crates/tasqx-core/src/mcp.rs` (`McpServer::notification`, `swept_first`,
+`take_response`, `is_response`, `file_uri_path`), `crates/tasqx-core/src/engine.rs`
+(`memory_refresh_waiting_at_most`), `crates/tasqx-cli/src/serve.rs` (`mcp_stdio_loop`),
+`crates/tasqx-core/tests/mcp.rs`
 (`outside_a_checkout_the_first_client_root_names_the_project`,
-`initialize_writes_nothing_and_the_sweep_runs_on_initialized`,
-`a_held_writer_holds_back_neither_the_roots_request_nor_the_session`,
-`a_roots_reply_after_its_deadline_is_ignored_and_the_request_cancelled`,
+`initialize_writes_nothing_and_the_sweep_runs_at_the_first_call`,
+`a_held_writer_delays_neither_roots_nor_a_tool_call_beyond_the_budget`,
+`a_read_only_engine_is_never_written_by_the_sweep`,
+`nothing_writes_after_the_session_is_dropped`,
+`a_roots_reply_after_its_deadline_is_ignored_and_nothing_is_sent_for_it`,
+`a_reply_to_a_superseded_roots_request_is_ignored`,
 `an_id_less_error_reply_is_dropped_and_leaves_the_roots_request_open`).

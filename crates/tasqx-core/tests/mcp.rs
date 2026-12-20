@@ -1018,10 +1018,15 @@ fn file_uri(path: &std::path::Path) -> String {
 /// Initialize with `capabilities`, send `notifications/initialized`, and
 /// return what the server then sends unprompted.
 fn initialized_with(server: &McpServer, capabilities: Value) -> Vec<Value> {
+    initialized_at(server, "2025-06-18", capabilities)
+}
+
+/// [`initialized_with`] at the protocol revision `version`.
+fn initialized_at(server: &McpServer, version: &str, capabilities: Value) -> Vec<Value> {
     let init = server
         .handle_message(&json!({
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": { "protocolVersion": "2025-06-18", "capabilities": capabilities }
+            "params": { "protocolVersion": version, "capabilities": capabilities }
         }))
         .expect("initialize is a request");
     assert!(init.get("result").is_some(), "{init}");
@@ -1156,7 +1161,7 @@ fn an_id_less_error_reply_is_dropped_and_leaves_the_roots_request_open() {
     let beta = temp_repo("roots-idless/beta");
     let server = McpServer::new(&engine, Scope::Write)
         .with_workdir(Some(temp_workdir("roots-idless-launch/nowhere")));
-    let sent = initialized_with(&server, json!({ "roots": {} }));
+    let sent = initialized_at(&server, "2025-11-25", json!({ "roots": {} }));
     let reply = server.handle_message(&json!({
         "jsonrpc": "2.0", "error": { "code": -32700, "message": "Parse error" }
     }));
@@ -1176,12 +1181,13 @@ fn an_id_less_error_reply_is_dropped_and_leaves_the_roots_request_open() {
     assert!(session_prompt_of(&server).starts_with("Standing rulings for project beta"));
 }
 
-/// Review round 1, finding 5: a `roots/list` the client leaves unanswered
-/// expires. The session keeps serving meanwhile, the server cancels the
-/// request (lifecycle, Timeouts), and a reply that arrives after the
-/// deadline changes nothing.
+/// Review round 1 finding 5, settled in round 2: a `roots/list` the client
+/// leaves unanswered expires on the server's side after its deadline. The
+/// session keeps serving meanwhile, nothing goes out on the wire for it
+/// (cancellation is optional, and ignoring the reply is enough), and a reply
+/// that arrives after the deadline changes nothing.
 #[test]
-fn a_roots_reply_after_its_deadline_is_ignored_and_the_request_cancelled() {
+fn a_roots_reply_after_its_deadline_is_ignored_and_nothing_is_sent_for_it() {
     let engine = engine();
     engine.project_create(&json!({ "name": "alpha" })).unwrap();
     engine.project_create(&json!({ "name": "beta" })).unwrap();
@@ -1201,41 +1207,91 @@ fn a_roots_reply_after_its_deadline_is_ignored_and_the_request_cancelled() {
         json!({ "filter": "@working" }),
     );
     assert!(!is_error(&page), "{page}");
-    let cancelled = server.take_outgoing();
-    assert_eq!(
-        cancelled,
-        vec![json!({
-            "jsonrpc": "2.0", "method": "notifications/cancelled",
-            "params": {
-                "requestId": sent[0]["id"],
-                "reason": "roots/list got no reply in time"
-            }
-        })]
+    assert!(
+        server.take_outgoing().is_empty(),
+        "something was sent for the expired request"
     );
     let late = server.handle_message(&json!({
         "jsonrpc": "2.0", "id": sent[0]["id"],
         "result": { "roots": [{ "uri": file_uri(&beta) }] }
     }));
     assert!(late.is_none(), "{late:?}");
+    assert!(server.take_outgoing().is_empty());
     assert!(
         session_prompt_of(&server).starts_with("Standing rulings for project alpha (default"),
         "a reply past its deadline moved the session"
     );
 }
 
-/// Review round 1, finding 6: with another connection holding the store's
-/// write lock and a doc changed on disk, `notifications/initialized` sent
-/// `roots/list` only after the sweep had waited out the lock (3.37 s on
-/// Windows). The sweep now runs on its own connection with a bounded lock
-/// wait, so the request, a ping and the `session` prompt are all prompt.
+/// Review round 2: only the latest `roots/list` counts. A reply to one a
+/// changed list superseded is ignored, even when it comes after the newer
+/// request went out, and the newer one's reply still applies.
 #[test]
-fn a_held_writer_holds_back_neither_the_roots_request_nor_the_session() {
-    let dir = temp_workdir("held-writer");
+fn a_reply_to_a_superseded_roots_request_is_ignored() {
+    let engine = engine();
+    engine.project_create(&json!({ "name": "alpha" })).unwrap();
+    engine.project_create(&json!({ "name": "beta" })).unwrap();
+    engine.project_create(&json!({ "name": "gamma" })).unwrap();
+    add_doc(&engine, "beta rule", "beta only", Some("beta"), true);
+    add_doc(&engine, "gamma rule", "gamma only", Some("gamma"), true);
+    let beta = temp_repo("roots-superseded/beta");
+    let gamma = temp_repo("roots-superseded/gamma");
+    let server = McpServer::new(&engine, Scope::Write)
+        .with_workdir(Some(temp_workdir("roots-superseded-launch/nowhere")));
+    let first = initialized_with(&server, json!({ "roots": { "listChanged": true } }));
+    server.handle_message(&json!({
+        "jsonrpc": "2.0", "method": "notifications/roots/list_changed"
+    }));
+    let second = server.take_outgoing();
+    assert_eq!(second.len(), 1, "{second:?}");
+    assert_ne!(first[0]["id"], second[0]["id"]);
+    let stale = server.handle_message(&json!({
+        "jsonrpc": "2.0", "id": first[0]["id"],
+        "result": { "roots": [{ "uri": file_uri(&gamma) }] }
+    }));
+    assert!(stale.is_none(), "{stale:?}");
+    assert!(
+        !session_prompt_of(&server).starts_with("Standing rulings for project gamma"),
+        "a superseded reply moved the session"
+    );
+    server.handle_message(&json!({
+        "jsonrpc": "2.0", "id": second[0]["id"],
+        "result": { "roots": [{ "uri": file_uri(&beta) }] }
+    }));
+    assert!(session_prompt_of(&server).starts_with("Standing rulings for project beta"));
+}
+
+/// A file store holding one imported doc whose file changed since, so a
+/// sweep has a write to make; `stale` counts the docs a sweep would refresh.
+fn changed_file_store(rel: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let dir = temp_workdir(rel);
     let db = dir.join("store.db");
     let _ = std::fs::remove_file(&db);
     let engine = Engine::open(&db.to_string_lossy()).expect("file store");
     import_origin_doc(&engine, &dir, "a.md", "before the edit");
     std::fs::write(dir.join("a.md"), "after the edit, freshly reimported").expect("edit");
+    (dir, db)
+}
+
+fn stale(db: &std::path::Path) -> usize {
+    Engine::open(&db.to_string_lossy())
+        .expect("reopen")
+        .memory_refresh(&json!({ "dry_run": true }))
+        .expect("dry sweep")["refreshed"]
+        .as_array()
+        .map_or(0, Vec::len)
+}
+
+/// Review rounds 1 and 2, finding 6: with another connection holding the
+/// store's write lock and a doc changed on disk, `roots/list` went out only
+/// after the sweep had waited out the 3 s lock wait. `notifications/initialized`
+/// now runs no sweep, and the first tool call gives it a short lock wait: it
+/// skips the sweep while the writer holds on, answers within the budget, and
+/// the next call after the writer is gone runs it.
+#[test]
+fn a_held_writer_delays_neither_roots_nor_a_tool_call_beyond_the_budget() {
+    let (_dir, db) = changed_file_store("held-writer");
+    let engine = Engine::open(&db.to_string_lossy()).expect("file store");
     let writer = rusqlite::Connection::open(&db).expect("second connection");
     writer
         .execute_batch("BEGIN IMMEDIATE")
@@ -1249,23 +1305,71 @@ fn a_held_writer_holds_back_neither_the_roots_request_nor_the_session() {
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!(sent[0]["method"], "roots/list");
     assert!(
-        took < std::time::Duration::from_millis(1000),
+        took < std::time::Duration::from_millis(200),
         "initialized took {took:?}"
     );
     let started = std::time::Instant::now();
-    let ping = server.handle_message(&json!({ "jsonrpc": "2.0", "id": 7, "method": "ping" }));
-    assert!(ping.is_some());
-    let prompt = session_prompt_of(&server);
-    let took = started.elapsed();
-    assert!(
-        took < std::time::Duration::from_millis(2000),
-        "ping and prompt took {took:?}"
+    let found = call(
+        &server,
+        2,
+        "tasqx_search_memory",
+        json!({ "query": "before" }),
     );
+    let took = started.elapsed();
+    assert!(!is_error(&found), "{found}");
     assert!(
-        !prompt.contains("refreshed from disk"),
-        "the sweep wrote under a held lock"
+        took < std::time::Duration::from_millis(1000),
+        "a tool call under a held writer took {took:?}"
     );
     writer.execute_batch("ROLLBACK").expect("release");
+    assert_eq!(stale(&db), 1, "the sweep wrote under a held lock");
+
+    let prompt = session_prompt_of(&server);
+    assert!(prompt.contains("1 doc(s) refreshed from disk"), "{prompt}");
+    assert_eq!(stale(&db), 0, "the next call did not run the skipped sweep");
+}
+
+/// Review round 2, finding 1: the sweep runs on the session's own engine, so
+/// an engine opened read-only stays read-only whatever scope the session
+/// was given.
+#[test]
+fn a_read_only_engine_is_never_written_by_the_sweep() {
+    let (_dir, db) = changed_file_store("read-only-engine");
+    let engine = Engine::open_read_only(&db.to_string_lossy()).expect("read-only open");
+    let server = McpServer::new(&engine, Scope::Write);
+    initialized_with(&server, json!({}));
+    call(
+        &server,
+        2,
+        "tasqx_search_memory",
+        json!({ "query": "edit" }),
+    );
+    session_prompt_of(&server);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(stale(&db), 1, "a read-only engine was written");
+}
+
+/// Review round 2, finding 2: nothing the session started writes after the
+/// session is dropped, even when the lock it would have waited for is
+/// released right after.
+#[test]
+fn nothing_writes_after_the_session_is_dropped() {
+    let (_dir, db) = changed_file_store("dropped-session");
+    let engine = Engine::open(&db.to_string_lossy()).expect("file store");
+    let writer = rusqlite::Connection::open(&db).expect("second connection");
+    writer
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("hold the write lock");
+    let server = McpServer::new(&engine, Scope::Write);
+    initialized_with(&server, json!({}));
+    drop(server);
+    writer.execute_batch("ROLLBACK").expect("release");
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    assert_eq!(
+        stale(&db),
+        1,
+        "a write landed after the session was dropped"
+    );
 }
 
 /// D314: no `roots/list` goes to a client that did not advertise `roots`,
@@ -1901,11 +2005,11 @@ fn import_origin_doc(engine: &Engine, dir: &std::path::Path, name: &str, text: &
 }
 
 /// D314 (task #27): `initialize` writes nothing, so a handshake never waits
-/// on another writer's lock. The sweep (#791) runs on
-/// `notifications/initialized`, after the reply is out, and its line moves to
-/// the `session` prompt (D306), where it is the only place it is shown.
+/// on another writer's lock. The sweep (#791) runs at the first tool or
+/// prompt call after it, and its line moves to the `session` prompt (D306),
+/// where it is the only place it is shown.
 #[test]
-fn initialize_writes_nothing_and_the_sweep_runs_on_initialized() {
+fn initialize_writes_nothing_and_the_sweep_runs_at_the_first_call() {
     let engine = engine();
     let dir = temp_workdir("refresh-a");
     import_origin_doc(&engine, &dir, "a.md", "before the edit");
@@ -1930,7 +2034,11 @@ fn initialize_writes_nothing_and_the_sweep_runs_on_initialized() {
     let note =
         server.handle_message(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
     assert!(note.is_none(), "{note:?}");
-    assert_eq!(stale(&engine), 0, "initialized did not run the sweep");
+    assert_eq!(
+        stale(&engine),
+        1,
+        "initialized ran the sweep ahead of the first call"
+    );
     let found = call(
         &server,
         2,

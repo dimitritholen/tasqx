@@ -172,9 +172,9 @@ tasqx memory import docs/adr
   document whose file can no longer be read is *named and kept*, never
   deleted — the file may be on another machine or a volume that is not
   mounted — and the command still exits 0, so a refresh in a script does not
-  fail over a file somebody moved. An MCP session runs this same sweep once
-  its handshake is done, when its scope allows writes, so an agent's session
-  opens on the working tree without a watcher or a daemon job.
+  fail over a file somebody moved. An MCP session runs this same sweep at
+  its first tool or prompt call, when its scope allows writes, so an agent's
+  session works on the working tree without a watcher or a daemon job.
 - The same sweep re-keys a document imported before the repo name led its
   `source` (`README.md`) to the key the file gets now (`repo/README.md`),
   whether or not the file changed. It does so only when the old source is the
