@@ -74,8 +74,10 @@ test('archive hides a note from Open, and unarchive brings it back', async ({ pa
 // list stays on the old filter. Two things make the order certain:
 // - the paused page clock holds both debounces, so the Show query's 250 ms
 //   timer fires before the event's 300 ms one;
-// - the archived query is held at the bridge until the event's reload has
-//   been sent, so it is still unanswered when that reload starts.
+// - the archived query is held at the bridge until the clock has run past the
+//   event's refresh deadline, so it is still unanswered when that refresh
+//   runs. Nothing waits for the refresh to send a request: a fix that skips,
+//   coalesces or re-aims it still reaches the outcome below.
 test('a note event never undoes a newer filter', async ({ page }) => {
   await recordFrames(page);
   await page.clock.install();
@@ -102,12 +104,14 @@ test('a note event never undoes a newer filter', async ({ page }) => {
     if (isNoteList(route.request().postData() ?? '', 'archived')) await held;
     await route.continue();
   });
-  // Two reads: the Show query, then the event's reload, whatever filter it uses.
-  const bothAsked = sent(page, 'note.list', 2);
+  const archivedAsked = page.waitForRequest(
+    (r) => r.url().includes('/__tasqx/send') && isNoteList(r.postData() ?? '', 'archived'),
+  );
 
   await page.getByLabel('Show').selectOption('archived');
+  // Past both debounces: the Show query's 250 ms, then the event's 300 ms.
   await page.clock.runFor(1_000);
-  await bothAsked;
+  await archivedAsked;
   release();
   await page.clock.resume();
 
