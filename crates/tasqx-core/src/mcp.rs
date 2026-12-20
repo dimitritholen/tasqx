@@ -3992,6 +3992,8 @@ mod tests {
                 abs("", "C:/Users/me/My Repo")
             );
             assert_eq!(file_uri_path("file://localhost/d:/x"), abs("", "d:/x"));
+            // VS Code-style clients encode the drive colon.
+            assert_eq!(file_uri_path("file:///c%3A/src/x"), abs("", "c:/src/x"));
         } else {
             assert_eq!(
                 file_uri_path("file:///home/me/My%20Repo"),
