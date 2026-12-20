@@ -229,6 +229,7 @@ fn the_gate_flags_only_the_real_long_fn_in_the_shared_fixture() {
             "doc",
             "with_test_param",
             "offender",
+            "after_attr_literal",
             "writes_event",
             "test_event_only",
             "delegating",
