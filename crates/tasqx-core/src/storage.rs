@@ -486,7 +486,9 @@ const SCHEMA: &str = r#"
             body    TEXT NOT NULL,
             created TEXT NOT NULL
         );
-        CREATE INDEX IF NOT EXISTS idx_annotations_task ON annotations(task_id);
+        -- (task_id, id): every per-task read walks a task's notes in id
+        -- order (#30), which a task_id-only index left to a temp sort.
+        CREATE INDEX IF NOT EXISTS idx_annotations_task_id ON annotations(task_id, id);
 
         -- AI token measurements, many per task (DESIGN.md §10).
         -- Four separate counts by design — cache tokens cost a fraction of fresh
@@ -622,6 +624,9 @@ fn migrate(conn: &Connection) -> Result<(), ApiError> {
     // `NULL` means "never removed"; every reader that lists annotations filters
     // on it. Additive column, same upgrade path as `remind` above.
     add_column_if_missing(conn, "annotations", "removed", "TEXT")?;
+    // #30: idx_annotations_task_id above covers task_id on its own, so the
+    // older single-column index an upgraded store still has is dead weight.
+    conn.execute_batch("DROP INDEX IF EXISTS idx_annotations_task;")?;
     // D167: the unsplit count. 0 on every existing row, which is what those
     // rows mean — each was reported split.
     add_column_if_missing(

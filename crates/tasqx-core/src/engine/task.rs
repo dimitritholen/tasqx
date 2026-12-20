@@ -31,6 +31,32 @@ fn resolve_task_list_limit(p: &Value) -> Result<u64, ApiError> {
 
 /// How much of a task's opening note `task.next` carries as its summary (D213).
 const NEXT_SUMMARY_CHARS: usize = 400;
+/// A task's live notes, newest first, paged (`Engine::annotations_page`).
+const ANNOTATIONS_PAGE_SQL: &str = "SELECT id, body, created FROM annotations \
+     WHERE task_id = ?1 AND removed IS NULL ORDER BY id DESC LIMIT ?2 OFFSET ?3";
+
+/// A task's oldest live note (`Engine::opening_paragraph`).
+const OPENING_PARAGRAPH_SQL: &str = "SELECT a.body FROM annotations a \
+     JOIN tasks t ON t.id = a.task_id \
+     WHERE t.short_id = ?1 AND a.removed IS NULL ORDER BY a.id ASC LIMIT 1";
+
+/// `task.next`'s resume rows: every task still in play with its newest LIVE
+/// note (#30: a removed note keeps its row with an empty body, D113). Done,
+/// cancelled and triage tasks are not resumed; the set comes from `Status`
+/// (D145) so a new status cannot be forgotten here.
+fn resume_rows_sql() -> String {
+    format!(
+        "SELECT t.id, t.short_id, t.title, t.status, t.active_since, a.body, a.created \
+         FROM tasks t \
+         LEFT JOIN annotations a ON a.id = \
+             (SELECT MAX(a2.id) FROM annotations a2 \
+              WHERE a2.task_id = t.id AND a2.removed IS NULL) \
+         WHERE t.status NOT IN ({}) \
+         ORDER BY a.id DESC",
+        Status::sql_in_list(|s| s.is_terminal() || s == Status::Triage)
+    )
+}
+
 /// How much of a task's newest note `task.next`'s resume rows carry (D213).
 const RESUME_NOTE_CHARS: usize = 200;
 /// How many recently annotated open tasks `task.next`'s resume names (D213).
@@ -3949,10 +3975,7 @@ impl Engine {
             None => -1,
         };
         let sql_offset = i64::try_from(offset).unwrap_or(i64::MAX);
-        let mut stmt = self.conn.prepare(
-            "SELECT id, body, created FROM annotations WHERE task_id = ?1 AND removed IS NULL \
-             ORDER BY id DESC LIMIT ?2 OFFSET ?3",
-        )?;
+        let mut stmt = self.conn.prepare(ANNOTATIONS_PAGE_SQL)?;
         let rows = stmt.query_map(params![task_id, sql_limit, sql_offset], |r| {
             annotation_row(r, max_body)
         })?;
@@ -4314,12 +4337,7 @@ impl Engine {
     fn opening_paragraph(&self, short_id: i64) -> Result<Option<String>, ApiError> {
         let body: Option<String> = self
             .conn
-            .query_row(
-                "SELECT a.body FROM annotations a JOIN tasks t ON t.id = a.task_id \
-                 WHERE t.short_id = ?1 AND a.removed IS NULL ORDER BY a.id ASC LIMIT 1",
-                params![short_id],
-                |r| r.get(0),
-            )
+            .query_row(OPENING_PARAGRAPH_SQL, params![short_id], |r| r.get(0))
             .optional()?;
         Ok(body.as_deref().map(opening_summary))
     }
@@ -4344,14 +4362,7 @@ impl Engine {
                     .collect(),
             )
         };
-        let mut stmt = self.conn.prepare(
-            "SELECT t.id, t.short_id, t.title, t.status, t.active_since, a.body, a.created \
-             FROM tasks t \
-             LEFT JOIN annotations a ON a.id = \
-                 (SELECT MAX(a2.id) FROM annotations a2 WHERE a2.task_id = t.id) \
-             WHERE t.status NOT IN ('done', 'cancelled', 'triage') \
-             ORDER BY a.id DESC",
-        )?;
+        let mut stmt = self.conn.prepare(&resume_rows_sql())?;
         let rows = stmt.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -5897,6 +5908,92 @@ mod tests {
                 .unwrap();
             assert_eq!(n, 1, "note {i} must exist exactly once to be stamped");
         }
+    }
+
+    /// #30: a removed note keeps its row with an empty body (D113), so a
+    /// resume that picked "the newest row" showed `body: ""` and hid the
+    /// note an agent actually left last. It must pick the newest LIVE note,
+    /// and a task whose only note is removed has nothing to resume from.
+    #[test]
+    fn resume_shows_the_newest_live_note_never_a_removed_one() {
+        let e = Engine::open_in_memory().unwrap();
+        e.task_add(&json!({ "title": "kept" })).unwrap();
+        e.task_add(&json!({ "title": "emptied" })).unwrap();
+        e.annotation_add(&json!({ "ref": 1, "body": "the live one" }))
+            .unwrap();
+        let gone = e
+            .annotation_add(&json!({ "ref": 1, "body": "taken back" }))
+            .unwrap();
+        let only = e
+            .annotation_add(&json!({ "ref": 2, "body": "also taken back" }))
+            .unwrap();
+        for (task, note) in [(1, &gone), (2, &only)] {
+            e.annotation_remove(&json!({ "ref": task, "annotation_id": note["annotation"]["id"] }))
+                .unwrap();
+        }
+
+        let out = e.task_next(&json!({ "resume": true })).unwrap();
+        let recent = out["recent"].as_array().unwrap();
+        let notes: Vec<(i64, &str)> = recent
+            .iter()
+            .map(|t| {
+                (
+                    t["short_id"].as_i64().unwrap(),
+                    t["note"]["body"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            notes,
+            [(1, "the live one")],
+            "the previous live note, and no row for a task with none left: {out}"
+        );
+    }
+
+    /// #30: `annotations(task_id, id)` serves every per-task note read in id
+    /// order, so none of them sorts a task's notes in a temporary b-tree.
+    ///
+    /// `resume_rows` keeps one sort: its outer `ORDER BY a.id` ranks the
+    /// tasks in play by their newest note, a sort of the result rows (one per
+    /// open task) that no annotations index can serve. It was there before
+    /// the index and is not a per-task note read; what the index changes for
+    /// it is the correlated subquery that finds each task's newest note.
+    #[test]
+    fn per_task_note_reads_walk_the_task_id_index_without_a_temp_sort() {
+        let e = with_annotations(3);
+        let plan = |sql: &str| -> Vec<String> {
+            let mut stmt = e
+                .conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap();
+            let unbound = vec![rusqlite::types::Null; stmt.parameter_count()];
+            stmt.query_map(rusqlite::params_from_iter(unbound), |r| {
+                r.get::<_, String>(3)
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+        };
+        let uses_index = |steps: &[String]| {
+            steps
+                .iter()
+                .any(|step| step.contains("USING INDEX idx_annotations_task_id (task_id=?)"))
+        };
+        for sql in [ANNOTATIONS_PAGE_SQL, OPENING_PARAGRAPH_SQL] {
+            let steps = plan(sql);
+            assert!(
+                uses_index(&steps) && !steps.iter().any(|s| s.contains("TEMP B-TREE")),
+                "{sql}\nmust walk annotations(task_id, id) with no temp sort: {steps:?}"
+            );
+        }
+        let sql = resume_rows_sql();
+        let steps = plan(&sql);
+        let sorts: Vec<&String> = steps.iter().filter(|s| s.contains("TEMP B-TREE")).collect();
+        assert!(
+            uses_index(&steps) && sorts == ["USE TEMP B-TREE FOR ORDER BY"],
+            "{sql}\nmust find each newest note through annotations(task_id, id), \
+             sorting only the result rows: {steps:?}"
+        );
     }
 
     /// The page is ordered by `id`, and `created` may not get a vote (D142).
