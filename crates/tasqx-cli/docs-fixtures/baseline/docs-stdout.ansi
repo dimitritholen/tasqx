@@ -1386,8 +1386,9 @@ screen still open.</p>
 </span><span style="color:#d8e2e7;background:#1d2c37"> </span><span style="color:#80e3ce;background:#1d2c37;font-weight:700">j/k</span><span style="color:#d8e2e7;background:#1d2c37"> move   </span><span style="color:#80e3ce;background:#1d2c37;font-weight:700">/</span><span style="color:#d8e2e7;background:#1d2c37"> search   </span><span style="color:#80e3ce;background:#1d2c37;font-weight:700">enter</span><span style="color:#d8e2e7;background:#1d2c37"> open   </span><span style="color:#80e3ce;background:#1d2c37;font-weight:700">s</span><span style="color:#d8e2e7;background:#1d2c37"> start   </span><span style="color:#80e3ce;background:#1d2c37;font-weight:700">g/G</span><span style="color:#d8e2e7;background:#1d2c37"> ends   </span><span style="color:#80e3ce;background:#1d2c37;font-weight:700">?</span><span style="color:#d8e2e7;background:#1d2c37"> keys   </span><span style="color:#80e3ce;background:#1d2c37;font-weight:700">q</span><span style="color:#d8e2e7;background:#1d2c37"> leave
 </span></pre></div>
 <p>A narrow window drops whole hints from the bar. <code>?</code> shows every key, the
-dropped ones included, on this screen and on every other full-screen view;
-any key closes it and leaves the list as it was.</p>
+dropped ones included, on this screen and on every other full-screen view.
+When the help fits the window, any key closes it. When it is taller, <code>j</code>/<code>k</code>
+scroll it and <code>q</code> closes it. Either way the list is left as it was.</p>
 <p><code>pick</code> needs a real terminal (it draws a screen), so in scripts use
 <code>tasqx next</code> to ask the same question and <code>tasqx start &lt;ref&gt;</code> to act on it.</p>
 <p>Leaving without starting a task exits 0: reading your tasks and starting none

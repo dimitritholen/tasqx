@@ -319,8 +319,9 @@ The key bar is the screen's bottom row, below the rest of the list:
 ```
 
 A narrow window drops whole hints from the bar. `?` shows every key, the
-dropped ones included, on this screen and on every other full-screen view;
-any key closes it and leaves the list as it was.
+dropped ones included, on this screen and on every other full-screen view.
+When the help fits the window, any key closes it. When it is taller, `j`/`k`
+scroll it and `q` closes it. Either way the list is left as it was.
 
 `pick` needs a real terminal (it draws a screen), so in scripts use
 `tasqx next` to ask the same question and `tasqx start <ref>` to act on it.
