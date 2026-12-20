@@ -353,54 +353,90 @@ fn fill(s: &str, w: usize, unicode: bool) -> String {
     out
 }
 
-/// The words of `s`: runs of grapheme clusters between clusters that are
-/// nothing but white space. Split on clusters, not on characters, because a
-/// space can carry a combining mark (U+0020 U+0301 is one cluster, drawn in
-/// one cell): `split_whitespace` cut the mark off, and alone at the start of
-/// a line it is a zero-width cluster the buffer drops. Lazy, so a wrap that
-/// stops early reads no further.
-fn words(s: &str) -> impl Iterator<Item = &str> {
-    let mut clusters = s.grapheme_indices(true).peekable();
-    std::iter::from_fn(move || {
-        let blank = |g: &str| g.chars().all(char::is_whitespace);
-        while clusters.next_if(|(_, g)| blank(g)).is_some() {}
-        let (start, _) = *clusters.peek()?;
-        let mut end = s.len();
-        while let Some(&(i, g)) = clusters.peek() {
-            if blank(g) {
-                end = i;
-                break;
-            }
-            clusters.next();
-        }
-        Some(&s[start..end])
-    })
-}
-
 /// The title cut into at most `max` lines of `w` cells: words where they fit,
 /// a word wider than the line broken on a grapheme boundary (a title in a
 /// script without spaces is one "word"), and the last line ellipsized when
 /// text is left over.
 ///
-/// One walk, which stops at the last line it may show: a word is measured
-/// only as far as a line can hold, and a 200,000-character title costs what
-/// its first few lines cost.
+/// A word is a run of grapheme clusters between clusters that are nothing but
+/// white space. Split on clusters, not on characters, because a space can
+/// carry a combining mark (U+0020 U+0301 is one cluster, drawn in one cell):
+/// `split_whitespace` cut the mark off, and alone at the start of a line it is
+/// a zero-width cluster the buffer drops.
 fn title_lines(title: &str, w: usize, max: usize, unicode: bool) -> Vec<String> {
+    wrap(title, w, max, unicode).0
+}
+
+/// [`title_lines`], and how many grapheme clusters the walk read: the bound
+/// a test holds it to.
+///
+/// One walk over the clusters, which stops at the last line it may show. A
+/// word is looked ahead at no further than a line can hold, so finding out
+/// that it is too wide costs a line, not the word: a 200,000-character title
+/// costs what its first few lines cost.
+fn wrap(title: &str, w: usize, max: usize, unicode: bool) -> (Vec<String>, usize) {
     let w = w.max(1);
     let max = max.max(1);
+    let blank = |g: &str| g.chars().all(char::is_whitespace);
+    let mut read = 0;
+    let mut clusters = title.grapheme_indices(true);
     let mut lines: Vec<String> = Vec::new();
     let mut line = String::new();
     let mut used = 0;
     let mut more = false;
-    'words: for word in words(title) {
-        let (fits, word_w) = head(word, w);
-        let whole = fits.len() == word.len();
-        if whole && !line.is_empty() && used + 1 + word_w <= w {
-            line.push(' ');
+    'walk: loop {
+        // The next word's first cluster, past any white space.
+        let (start, first) = loop {
+            let Some((i, g)) = clusters.next() else {
+                break 'walk;
+            };
+            read += 1;
+            if !blank(g) {
+                break (i, g);
+            }
+        };
+        // Its end, if it fits in a line; `None` once it is known not to.
+        let mut ahead = clusters.clone();
+        let mut word_w = grapheme_cells(first);
+        let mut end = None;
+        while word_w <= w {
+            match ahead.next() {
+                None => {
+                    end = Some(title.len());
+                    break;
+                }
+                Some((i, g)) => {
+                    read += 1;
+                    if blank(g) {
+                        end = Some(i);
+                        break;
+                    }
+                    word_w += grapheme_cells(g);
+                }
+            }
+        }
+        if let Some(end) = end {
+            let word = &title[start..end];
+            clusters = ahead;
+            if !line.is_empty() && used + 1 + word_w <= w {
+                line.push(' ');
+                line.push_str(word);
+                used += 1 + word_w;
+                continue;
+            }
+            if !line.is_empty() {
+                if lines.len() + 1 == max {
+                    more = true;
+                    break;
+                }
+                lines.push(std::mem::take(&mut line));
+            }
             line.push_str(word);
-            used += 1 + word_w;
+            used = word_w;
             continue;
         }
+        // A word wider than the line is broken on grapheme boundaries, and
+        // what is left of it goes on filling the next line, words and all.
         if !line.is_empty() {
             if lines.len() + 1 == max {
                 more = true;
@@ -409,25 +445,29 @@ fn title_lines(title: &str, w: usize, max: usize, unicode: bool) -> Vec<String> 
             lines.push(std::mem::take(&mut line));
             used = 0;
         }
-        if whole {
-            line.push_str(word);
-            used = word_w;
-            continue;
-        }
-        // A word wider than the line is broken on grapheme boundaries, and
-        // what is left of it goes on filling the next line, words and all.
-        for g in word.graphemes(true) {
+        let mut g = first;
+        loop {
             let gw = grapheme_cells(g);
             if used > 0 && used + gw > w {
                 if lines.len() + 1 == max {
                     more = true;
-                    break 'words;
+                    break 'walk;
                 }
                 lines.push(std::mem::take(&mut line));
                 used = 0;
             }
             line.push_str(g);
             used += gw;
+            match clusters.next() {
+                None => break 'walk,
+                Some((_, next)) => {
+                    read += 1;
+                    if blank(next) {
+                        break;
+                    }
+                    g = next;
+                }
+            }
         }
     }
     if more {
@@ -438,7 +478,7 @@ fn title_lines(title: &str, w: usize, max: usize, unicode: bool) -> Vec<String> 
     if !line.is_empty() || lines.is_empty() {
         lines.push(line);
     }
-    lines
+    (lines, read)
 }
 
 /// The row's lines and the ground each takes.
@@ -875,22 +915,46 @@ mod tests {
     }
 
     /// Review round 1: a title with no spaces was measured whole once per
-    /// line it made, and every line was built before the budget cut them,
-    /// 113 ms for 50,000 CJK characters in a release build. The wrap walks
-    /// the graphemes once and stops at the last line it may show.
+    /// line it made, and every line was built before the budget cut them.
+    /// The walk reads each grapheme cluster once and stops at the last line
+    /// it may show: for 200,000 CJK characters at 40 cells and four lines it
+    /// reads the 80 it shows, a line's worth of lookahead and the one that
+    /// overflowed, not the 200,000. Counted rather than timed: a clock bound
+    /// failed on a loaded debug runner (187 ms), and a count cannot.
     #[test]
     fn a_long_unbroken_title_is_walked_once_and_only_as_far_as_it_shows() {
         let title = "港".repeat(200_000);
-        let started = std::time::Instant::now();
-        let got = title_lines(&title, 40, 4, true);
-        let spent = started.elapsed();
+        let (got, read) = wrap(&title, 40, 4, true);
         assert_eq!(got.len(), 4);
         assert!(got[3].ends_with('…'), "{got:?}");
         assert!(got.iter().all(|l| cells(l) <= 40), "{got:?}");
+        let shown: usize = got.iter().map(|l| l.graphemes(true).count()).sum();
         assert!(
-            spent < std::time::Duration::from_millis(50),
-            "wrapping took {spent:?}"
+            read <= shown + 40 + 1,
+            "read {read} clusters to show {shown}"
         );
+        // Words and spaces alike: a long title of short words stops too.
+        let words = "ferry ".repeat(50_000);
+        let (got, read) = wrap(&words, 40, 4, true);
+        assert_eq!(got.len(), 4);
+        let shown: usize = got.iter().map(|l| l.graphemes(true).count()).sum();
+        assert!(
+            read <= shown + 40 + 1,
+            "read {read} clusters to show {shown}"
+        );
+    }
+
+    /// The wall-clock figure behind the count above, kept out of the suite:
+    /// `cargo test -p tasqx-cli --release -- --ignored wrap_timing --nocapture`.
+    #[test]
+    #[ignore = "benchmark, not a check: run it by hand"]
+    fn wrap_timing() {
+        let title = "港".repeat(200_000);
+        let started = std::time::Instant::now();
+        for _ in 0..100 {
+            std::hint::black_box(wrap(std::hint::black_box(&title), 40, 4, true));
+        }
+        eprintln!("wrap: {:?} per call", started.elapsed() / 100);
     }
 
     /// A redraw measures the clock again from `active_since`, and a clock
