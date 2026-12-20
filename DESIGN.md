@@ -18078,8 +18078,16 @@ with nothing in it says so.
 Offline has four states, each a `region` named Offline or Reconnecting with
 a polite status line and a countdown hidden from the reader: warm (a copy on
 screen, its age), cold (no copy), reconnecting, and stopped after Stop, with
-Try again. D303's explanation lines are unchanged. The copy's age chip reads
+Try again. Whether there is a copy does not depend on retrying: a launch
+with no copy stays cold when it is stopped, and shows no zero anywhere, the
+sidebar's counts included. The window is read-only whenever it is offline.
+D303's explanation lines are unchanged. The copy's age chip reads
 "planned · #127" until that task gives the daemon a time to report.
+
+A filter, sort or page change whose read comes back empty closes the pane and
+clears the selection; a link that opens on a task outside its page keeps it.
+The no-match state offers a new task carrying the filter's one explicit
+`project:` and its `+tags`, and nothing else from the filter.
 
 The keyboard contract holds for all of it: a skip link, then sidebar, screen
 controls, sortable headers, one Tab stop in the list with `j`/`k` moving focus
@@ -18087,8 +18095,20 @@ and selection together, then the pane. Esc closes the innermost thing first:
 palette or dialog, then a text field, then the pane, then the screen's own
 fallback. Closing anything puts focus back on what opened it. Bindings are
 case-sensitive, a chord with a modifier folds case, and a chord in progress
-(`g d`) beats a one-key command (`d`). `e2e/keyboard.spec.ts` holds this in a
-browser.
+(`g d`) beats a one-key command (`d`). A key with Ctrl, ⌘ or Alt is never a
+list step. An open modal (`aria-modal`) owns the keyboard: no shortcut behind
+it fires, global chords included, and Tab cycles inside it. Row actions (`d`,
+`s`) act only while focus is in the list or the pane. `e2e/keyboard.spec.ts`
+holds this in a browser.
+
+The window connects before React renders anything. `bootApp` seeds the
+store's route from the address, opens the connection, and the baseline's
+five reads after `core.capabilities` leave together, in D160's order, and are
+awaited in that order. The shell is laid out once the page read is on the
+wire, the connection has failed, or 50 ms have passed. Until then
+`index.html` paints an empty frame of the shell in the reader's theme. The
+shell's first layout is one long task; started mid-handshake, it held every
+reply behind it, one hop at a time.
 
 **Why.** The owner approved the slate/mint mockups for the desktop as they
 did for the TUI (D301). The old shell had three measured faults: stat labels
@@ -18097,15 +18117,23 @@ detail pane that took a third of the window before anything was selected.
 Data the design shows but the daemon does not yet give (gap tasks 125 to 129,
 106, 112, 118) has a placeholder, never a made-up value.
 
-**Cost, measured.** Median of 15, same machine, same scratch 5k store,
-interleaved: start to the first painted task list went from 137 ms to
-176 ms. The first layout before connecting grew from 9.5 ms to 34 ms and
-more; connecting from a layout effect and naming the symbol font took about
-15 ms back, and the rest is spread across the richer shell. Paging the 5k
-table is unchanged (62 against 63 to 68 ms, render bound by the frame).
+**How start is held to main.** Start to the first painted task list, and
+paging the table, are compared against the build of the merge base, never
+against a figure written down. Build both with `npm run build`, seed one
+scratch store with 5,000 tasks through the CLI, serve each build in turn
+with the e2e harness's `vite preview` and scratch daemon (`e2e/harness.ts`),
+and take the median of 15 fresh browser contexts per build, interleaving the
+builds in one session; the first context of each warms the daemon and is
+dropped. A page script marks the time two animation frames after the
+second row appears. The e2e global setup rebuilds `dist`, so a comparison
+runs with a setup that skips the build (`.claude/skills/project-gotchas`).
+The shell paints its full chrome later than the old one did, because it
+waits for the reads; the frame covers that gap.
 
 **Rejected: an open pane by default with a placeholder.** That was the third
-fault. **Rejected: a horizontal scroller for narrow widths.** The table drops
+fault. **Rejected: lightening the shell to win back its first layout.** The
+fonts and container queries that cost it are the design; the I/O no longer
+waits for it. **Rejected: a horizontal scroller for narrow widths.** The table drops
 columns by its own width instead, so the pane never pushes it off screen.
 
 **Amends D160:** the palette table, the 240/360 px widths, the 1100 px pane
