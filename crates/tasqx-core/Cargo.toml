@@ -43,6 +43,7 @@ uuid = { version = "1.23.5", features = ["v7", "v5"] }
 
 [dev-dependencies]
 tasqx-core = { path = ".", features = ["test-support"] }
+tempfile = "3.27"
 # `trace` for test builds only: the storage tests record every statement
 # `open` runs against an up-to-date store and prove none of them writes.
 rusqlite = { version = "0.41.0", features = ["bundled", "trace"] }

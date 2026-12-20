@@ -7,7 +7,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, OnceLock};
 use std::thread;
@@ -22,39 +22,53 @@ use tasqx_core::{Engine, PARAMS};
 const TOKEN: &str = "t0ken-0123456789abcdef";
 const PAGE: &str = "<!doctype html><title>board-test-page</title>";
 
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-fn unique_socket() -> (String, String) {
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("tasqx-board-test-{}-{n}", std::process::id());
-    let db = std::env::temp_dir().join(format!("{stem}.db"));
-    let sock = if cfg!(windows) {
-        stem
-    } else {
-        std::env::temp_dir()
-            .join(format!("{stem}.sock"))
-            .to_string_lossy()
-            .into_owned()
-    };
-    (db.to_string_lossy().into_owned(), sock)
+/// A directory of this rig's own: its store and, off Windows, its socket.
+///
+/// `tempfile` names it at random and creates it new, so a rig can never open
+/// a store an earlier run left behind (task 103). The old names were
+/// `tasqx-board-test-<pid>-<n>` in the shared temp dir, never removed, and a
+/// reused PID handed a test the earlier process's tasks.
+struct Scratch {
+    dir: tempfile::TempDir,
+    db: String,
+    socket: String,
 }
 
-/// An empty store migrated once for this binary, copied into every rig.
+fn scratch() -> Scratch {
+    let dir = tempfile::Builder::new()
+        .prefix("tasqx-board-test-")
+        .tempdir()
+        .expect("scratch dir");
+    let db = dir.path().join("tasks.db").to_string_lossy().into_owned();
+    let socket = if cfg!(windows) {
+        // The dir's random name, as a bare pipe name: as unique as the dir.
+        dir.path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        dir.path().join("d.sock").to_string_lossy().into_owned()
+    };
+    Scratch { dir, db, socket }
+}
+
+/// An empty store migrated once for this binary, written into every rig.
 ///
 /// Migrating a new file is a few dozen commits, each one a WAL sync, and
 /// that disk work is all of a daemon's start-up. On a loaded Windows runner
 /// (task 80) four rigs migrating at once took 18s and more to come up, where
-/// opening a copy of a migrated store is one file copy and a few reads. The
+/// opening a copy of a migrated store is one file write and a few reads. The
 /// board tests are about the board: migrations have their own tests in
 /// `storage.rs`.
-fn migrated_store() -> &'static str {
-    static TEMPLATE: OnceLock<String> = OnceLock::new();
+fn migrated_store() -> &'static [u8] {
+    static TEMPLATE: OnceLock<Vec<u8>> = OnceLock::new();
     TEMPLATE.get_or_init(|| {
-        let (db, _) = unique_socket();
+        let s = scratch();
         // Dropped at once: closing the only connection checkpoints the WAL
-        // into the file, so the copy below takes the whole store.
-        drop(Engine::open(&db).expect("migrate the template store"));
-        db
+        // into the file, so the bytes read below are the whole store.
+        drop(Engine::open(&s.db).expect("migrate the template store"));
+        std::fs::read(&s.db).expect("read the template store")
     })
 }
 
@@ -64,19 +78,27 @@ fn migrated_store() -> &'static str {
 /// thread ends, not when this runs out.
 const SLOW_NOT_BROKEN: Duration = Duration::from_secs(20);
 
-/// Serve `db` at `sock` on a thread, and return its shutdown flag once the
-/// daemon has ANSWERED a request.
+/// A daemon serving on a thread: its shutdown flag, and the channel its
+/// thread reports on when `serve` ends.
+struct Daemon {
+    shutdown: Arc<AtomicBool>,
+    ended: mpsc::Receiver<Step>,
+}
+
+enum Step {
+    Opened(Duration),
+    Ended(String),
+}
+
+/// Serve `db` at `sock` on a thread, and return it once the daemon has
+/// ANSWERED a request.
 ///
 /// The thread reports how it ended over a channel, so a store that will not
 /// open or a socket that will not bind fails the caller at once with that
 /// error. If the budget runs out instead, the panic says whether the store
 /// had opened, which is the one fact the old "never became connectable"
 /// message could not give.
-fn start_daemon(db: &str, sock: &str) -> Arc<AtomicBool> {
-    enum Step {
-        Opened(Duration),
-        Ended(String),
-    }
+fn start_daemon(db: &str, sock: &str) -> Daemon {
     let t0 = Instant::now();
     let shutdown = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::channel();
@@ -106,7 +128,12 @@ fn start_daemon(db: &str, sock: &str) -> Arc<AtomicBool> {
         }
         if let Some(mut c) = daemon::try_connect(sock) {
             match c.request("core.capabilities", &json!({})) {
-                Ok(_) => return shutdown,
+                Ok(_) => {
+                    return Daemon {
+                        shutdown,
+                        ended: rx,
+                    }
+                }
                 Err(e) => panic!("daemon at {sock} accepted but did not answer: {e}"),
             }
         }
@@ -126,14 +153,25 @@ struct Rig {
     socket: String,
     shutdown: Arc<AtomicBool>,
     /// The daemon behind the board, when the rig started one.
-    daemon: Option<Arc<AtomicBool>>,
+    daemon: Option<Daemon>,
+    /// Dropped after the daemon has stopped, so its store can go with it.
+    _scratch: Option<Scratch>,
 }
 
 impl Drop for Rig {
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::SeqCst);
         if let Some(daemon) = &self.daemon {
-            daemon.store(true, Ordering::SeqCst);
+            daemon.shutdown.store(true, Ordering::SeqCst);
+            // Bounded: a daemon slow to leave costs this rig its cleanup, not
+            // the test its result.
+            let deadline = Instant::now() + SLOW_NOT_BROKEN;
+            while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+                match daemon.ended.recv_timeout(left) {
+                    Ok(Step::Opened(_)) => continue,
+                    Ok(Step::Ended(_)) | Err(_) => break,
+                }
+            }
         }
     }
 }
@@ -148,13 +186,14 @@ fn read_rig() -> Rig {
     live_rig(false)
 }
 
-/// A board in front of a daemon serving a fresh copy of [`migrated_store`].
+/// A board in front of a daemon serving its own copy of [`migrated_store`].
 fn live_rig(writes: bool) -> Rig {
-    let (db, socket) = unique_socket();
-    std::fs::copy(migrated_store(), &db).expect("copy the migrated store");
-    let daemon = start_daemon(&db, &socket);
-    let mut rig = board_on(socket, writes);
+    let s = scratch();
+    std::fs::write(&s.db, migrated_store()).expect("write the migrated store");
+    let daemon = start_daemon(&s.db, &s.socket);
+    let mut rig = board_on(s.socket.clone(), writes);
     rig.daemon = Some(daemon);
+    rig._scratch = Some(s);
     rig
 }
 
@@ -181,6 +220,7 @@ fn board_on(socket: String, writes: bool) -> Rig {
         socket,
         shutdown,
         daemon: None,
+        _scratch: None,
     }
 }
 
@@ -297,13 +337,12 @@ fn task(socket: &str, sid: i64) -> Value {
 /// became connectable" with the reason thrown away.
 #[test]
 fn a_daemon_that_cannot_start_fails_the_rig_at_once_with_its_reason() {
-    let (_, socket) = unique_socket();
+    let s = scratch();
     // A directory is no store: `Engine::open` refuses it.
-    let dir = std::env::temp_dir().join(format!("{socket}-not-a-store"));
-    std::fs::create_dir_all(&dir).unwrap();
+    let not_a_store = s.dir.path().to_string_lossy().into_owned();
     let t0 = Instant::now();
     let panic = std::panic::catch_unwind(|| {
-        start_daemon(&dir.to_string_lossy(), &socket);
+        start_daemon(&not_a_store, &s.socket);
     })
     .expect_err("a store that cannot open must fail the rig");
     let message = panic
@@ -709,8 +748,8 @@ fn a_malformed_envelope_is_a_400_not_a_forward() {
 
 #[test]
 fn a_missing_daemon_is_a_503_envelope() {
-    let (_, socket) = unique_socket();
-    let r = board_on(socket, true);
+    let s = scratch();
+    let r = board_on(s.socket.clone(), true);
     let rep = api(
         r.port,
         &json!({ "tasqx": "1", "id": "1", "method": "task.list", "params": {} }),
@@ -949,7 +988,7 @@ fn a_board_is_read_only_until_writes_are_asked_for() {
         IpAddr::V4(Ipv4Addr::LOCALHOST),
         0,
         BoardOptions {
-            socket: unique_socket().1,
+            socket: scratch().socket,
             token: TOKEN.into(),
             nonce: "n".into(),
             page: PAGE.into(),
@@ -1123,4 +1162,44 @@ fn panel_writes_bump_the_rev_by_one_and_undo_at_that_rev() {
     assert_eq!(task(&r.socket, sid)["due"], "2031-01-05T17:00:00Z");
     undo(rev, "task.modify");
     assert_eq!(task(&r.socket, sid)["due"], "2031-01-02T17:00:00Z");
+}
+
+/// A rig's store starts empty even when an earlier run left stores behind
+/// (task 103). Stores used to be named `tasqx-board-test-<pid>-<n>.db` in the
+/// shared temp dir and were never removed, so once Windows reused a PID a
+/// test opened the earlier process's store, tasks and all.
+#[test]
+fn a_rig_never_opens_a_store_an_earlier_run_left_behind() {
+    let seed = tempfile::tempdir().unwrap();
+    let seeded = seed.path().join("leftover.db");
+    {
+        let e = Engine::open(&seeded.to_string_lossy()).unwrap();
+        e.task_add(&json!({ "title": "left by an earlier run" }))
+            .unwrap();
+    }
+    // Every name the old scheme could hand this process next.
+    let planted: Vec<_> = (0..256)
+        .map(|n| {
+            std::env::temp_dir().join(format!("tasqx-board-test-{}-{n}.db", std::process::id()))
+        })
+        .filter(|p| !p.exists())
+        .collect();
+    for p in &planted {
+        std::fs::copy(&seeded, p).unwrap();
+    }
+    let r = rig();
+    let mut c = daemon::try_connect(&r.socket).expect("daemon");
+    let listed = c.request("task.list", &json!({})).unwrap();
+    drop((c, r));
+    for p in &planted {
+        let _ = std::fs::remove_file(p);
+    }
+    let tasks = listed["result"]["tasks"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        tasks.is_empty(),
+        "a fresh rig listed another run's tasks: {listed}"
+    );
 }

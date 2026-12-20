@@ -2323,6 +2323,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tasqx-core",
+ "tempfile",
  "unicode-width",
  "uuid",
  "windows-sys 0.61.2",
