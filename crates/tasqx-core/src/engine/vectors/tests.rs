@@ -777,9 +777,10 @@ fn concurrent_opens_of_one_store_all_succeed() {
         // WAL, which is not what this test is about.
         let e = Engine::open(&s.db()).unwrap();
         if round > 0 {
-            // A store that predates the index, upgraded by every opener.
-            // Such a store also predates the schema stamp, so it reads 0
-            // (#12); a stamped one would skip the migration under test.
+            // A store that predates the index. Such a store also predates
+            // the schema stamp, so it reads 0 (#12) and every opener finds
+            // it unstamped; the first to take the write lock upgrades it and
+            // the rest find the stamp under the lock (D308).
             e.conn
                 .execute_batch(
                     "DROP TRIGGER memory_vectors_docs_au; DROP TABLE memory_vectors; \

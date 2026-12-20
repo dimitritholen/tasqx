@@ -523,3 +523,65 @@ fn memory_search_over_a_page_of_two_thousand_large_docs() {
     with_refs["workdir"] = json!(root.to_str().unwrap());
     median("2,000 large docs, lexical, workdir", &with_refs);
 }
+
+#[test]
+#[ignore = "manual Engine::open plus drop benchmark (the drop runs the last-connection checkpoint): fresh, stamped and unstamped 5k-task stores; run in --release"]
+fn benchmark_engine_open() {
+    fn median(label: &str, mut runs: Vec<Duration>) {
+        runs.sort();
+        println!(
+            "{label}: median of {} {:?} (min {:?}, max {:?})",
+            runs.len(),
+            runs[runs.len() / 2],
+            runs[0],
+            runs[runs.len() - 1]
+        );
+    }
+    let fresh: Vec<Duration> = (0..15)
+        .map(|_| {
+            let s = Scratch::new("open-fresh");
+            let t = Instant::now();
+            drop(Engine::open(&s.db()).unwrap());
+            t.elapsed()
+        })
+        .collect();
+    median("Engine::open plus close, fresh store", fresh);
+
+    let tasks: Vec<Value> = (0..5_000)
+        .map(|i| {
+            json!({
+                "id": format!("019f7eb6-0000-7000-8000-{:012x}", i + 1),
+                "short_id": i + 1,
+                "title": format!("open benchmark task {i}"),
+                "tags": ["bench"],
+            })
+        })
+        .collect();
+    let s = Scratch::new("open-5k");
+    let db = s.db();
+    Engine::open(&db)
+        .unwrap()
+        .store_import(&json!({ "tasks": tasks }))
+        .unwrap();
+    let time_open = || {
+        let t = Instant::now();
+        drop(Engine::open(&db).unwrap());
+        t.elapsed()
+    };
+    median(
+        "Engine::open plus close, stamped 5k-task store",
+        (0..15).map(|_| time_open()).collect(),
+    );
+    let unstamped: Vec<Duration> = (0..15)
+        .map(|_| {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            conn.pragma_update(None, "user_version", 0).unwrap();
+            drop(conn);
+            time_open()
+        })
+        .collect();
+    median(
+        "Engine::open plus close, unstamped 5k-task store",
+        unstamped,
+    );
+}

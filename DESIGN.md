@@ -17529,3 +17529,43 @@ was chosen to avoid exactly that cost (claude-config #675). The workflow skill
 is already neutral since D306, apart from the one file name, so it stays on
 all three tools. The test reads the item list, so a skill added to any tool
 later passes through the same check.
+
+### D308 — An open below the schema stamp migrates in one `BEGIN IMMEDIATE` and reads the stamp again under the lock (task #130; refines #12)
+
+**Decision.**
+`storage::prepare` still reads `PRAGMA user_version` first and, at `SCHEMA_VERSION` or above,
+skips the migration and the write lock it takes (#12). It runs only the drift repairs, which take
+the lock only when they find something to change (D269).
+Below it, it takes `BEGIN IMMEDIATE`, reads the stamp again, and, if another opener stamped the
+store while this one waited, commits nothing and runs the drift repairs as a stamped open would.
+Otherwise the whole migration and the new stamp commit in that one transaction.
+`migrate` and its steps (`migrate_memory`, `migrate_vectors`, the tag fold, the `dependencies`
+rebuild) take that `Transaction` and open none of their own.
+`normalize_stored_tags` keeps its own `BEGIN IMMEDIATE` for the stamped-store path.
+The `dependencies` rebuild now runs with foreign keys on, because `PRAGMA foreign_keys` is a no-op
+inside a transaction. That is safe: the copy keeps only edges whose two tasks exist, and no table
+references `dependencies`.
+
+**Why.**
+`concurrent_opens_of_one_store_all_succeed` failed on `windows-latest` with "the store is busy"
+while 8 threads opened one unstamped store.
+Each opener ran every step of the migration even after the first had finished it.
+Each step ran as its own autocommit statement or transaction, so each opener queued for the write
+lock again per step, with a fresh 3 s busy timeout each time, and committed its own synced stamp.
+On a runner whose syncs are slow, one statement's wait behind the others' commits passed the
+timeout.
+Now every opener waits for the lock once, and every opener after the first writes nothing.
+A larger busy timeout would only have hidden this.
+A fresh store also opens faster, because its DDL commits and syncs once instead of once per
+statement.
+
+**Rejected: a longer busy timeout.**
+It moves the threshold without removing the queueing, and every contended one-shot would wait
+longer before reporting a real conflict.
+
+**Where:** `crates/tasqx-core/src/storage.rs` (`prepare`, `migrate`, `fold_stale_tags`,
+`add_dependency_foreign_keys_if_missing`).
+Tests: `storage::tests::an_open_that_waited_for_another_migration_writes_nothing`,
+`engine::vectors::tests::concurrent_opens_of_one_store_all_succeed`.
+To re-measure the open cost, run `cargo test --release -p tasqx-core --test perf
+benchmark_engine_open -- --ignored --nocapture`.
