@@ -641,7 +641,6 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     if crate::tui::too_small(
         frame,
         crate::tui::FLOOR,
-        None,
         rt_style(theme.role("warn"), caps),
         caps.unicode,
     ) {

@@ -662,7 +662,6 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     if tui::too_small(
         frame,
         tui::FLOOR,
-        None,
         rt_style(theme.role("warn"), caps),
         caps.unicode,
     ) {

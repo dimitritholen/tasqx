@@ -79,6 +79,14 @@ pub(crate) fn run_memory_screen(
             let Event::Key(key) = event::read()? else {
                 continue;
             };
+            // Under the floor only the warning is drawn, so only the way out is
+            // answered: any other key would act on rows nobody can see.
+            if tui::under_floor(size.width, size.height, tui::FLOOR) {
+                if tui::leaves(&key) {
+                    return Ok(());
+                }
+                continue;
+            }
             if app.on_key(key) {
                 return Ok(());
             }

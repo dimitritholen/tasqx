@@ -491,8 +491,12 @@ separates the quiet project and count line from the queue.
 | 120×36 | One line, then context | Show Projects, then Burndown, Pulse, Effort and Tokens side by side below it. |
 
 Use these sizes for review. Keep the existing minimums and panel numbers.
-The smallest supported size is 60×20. Below 40×12, every screen draws only
-`window too small` and the size it needs (D285).
+The smallest supported size is 60×20. The launch rules stay as they are: the
+dashboard does not open below 56×14, and `memory list` and `notes` print a
+table below 48×10. Once a screen is open and the window shrinks below 40×12
+(the dashboard: 56×14), the screen draws only `window too small`, the size it
+needs and `q to close`. It then takes no key except `q`, `Esc` and `ctrl-c`
+(D285).
 The narrow view costs a panel switch. In Projects, show open and late
 counts, estimate and the project's highest-urgency tasks. On a named
 project, `p` opens the scoped picker and Enter exits to print its tasks.

@@ -3286,6 +3286,47 @@ mod tests {
         );
     }
 
+    /// Review round 1: under the floor `config edit` shows only the warning,
+    /// and its keys still acted on rows nobody could see (Enter saves a
+    /// setting). Every key but the way out does nothing until the window is
+    /// big enough again: a hidden Down leaves the cursor where it was, and
+    /// nothing is saved.
+    #[test]
+    fn under_the_floor_settings_keys_do_nothing() {
+        use crate::tui::testing::{Recording, Script};
+        use ratatui::crossterm::event::KeyCode;
+        let s = config::find("theme.name").unwrap();
+        let d = config::find("dashboard.enabled").unwrap();
+        let themes = vec!["nord".to_string()];
+        let mut app = tui::settings::App::new(
+            vec![
+                build_row(s, "nord".into(), "default".into(), &themes),
+                build_row(d, "true".into(), "default".into(), &themes),
+            ],
+            tui::settings::SyncInfo::default(),
+        );
+        let mut be = Backend::Local(tasqx_core::Engine::open_in_memory().expect("store"));
+        let ctx =
+            crate::theme::Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        let mut term = ratatui::Terminal::new(Recording::new(39, 11)).unwrap();
+        let mut input = Script::new()
+            .key(std::time::Duration::ZERO, KeyCode::Down)
+            .ch('q');
+        let saved = crate::config_cmd::settings_loop(
+            &mut term,
+            &mut input,
+            &mut app,
+            crate::theme::Caps::PLAIN,
+            None,
+            &mut be,
+            &ctx,
+        )
+        .unwrap();
+        assert!(saved.is_empty());
+        assert_eq!(app.selected, 0, "a hidden Down moved the cursor");
+        assert_eq!(input.remaining(), 0);
+    }
+
     /// #36: the settings loop read the theme from disk on every frame. It now
     /// loads once per name: the same name is served from what was loaded,
     /// and a new name (the preview moving) loads again, so the preview still

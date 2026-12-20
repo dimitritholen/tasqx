@@ -1009,8 +1009,18 @@ pub(crate) fn run_config_edit(be: &mut Backend, ctx: &Ctx, theme_flag: Option<&s
     let sync = sync_info(be);
     let mut app = tui::settings::App::new(rows, sync);
     let caps = ctx.caps;
-    let saved = tui::with_terminal(|term| settings_loop(term, &mut app, caps, theme_flag, be, ctx))
-        .map_err(|e| ApiError::internal(format!("terminal error: {e}")))?;
+    let saved = tui::with_terminal(|term| {
+        settings_loop(
+            term,
+            &mut tui::Crossterm,
+            &mut app,
+            caps,
+            theme_flag,
+            be,
+            ctx,
+        )
+    })
+    .map_err(|e| ApiError::internal(format!("terminal error: {e}")))?;
 
     // Printed after the alt screen is gone, so the user's scrollback keeps a
     // record of what the session changed — an interactive screen that leaves no
@@ -1172,15 +1182,17 @@ pub(crate) fn apply_save(
 /// The theme is reloaded from `app.preview_theme()` on EVERY frame, which is
 /// what makes the preview live: moving the picker changes what that returns, so
 /// the next frame is painted in the candidate theme before anything is written.
-pub(crate) fn settings_loop(
-    term: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<std::io::Stdout>>,
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn settings_loop<T: tui::Term>(
+    term: &mut ratatui::Terminal<T>,
+    input: &mut dyn tui::Input,
     app: &mut tui::settings::App,
     caps: Caps,
     theme_flag: Option<&str>,
     be: &mut Backend,
     ctx: &Ctx,
 ) -> std::io::Result<Vec<(String, String)>> {
-    use ratatui::crossterm::event::{self, Event};
+    use ratatui::crossterm::event::Event;
 
     let dir = themes_dir();
     let mut saved: Vec<(String, String)> = Vec::new();
@@ -1190,12 +1202,21 @@ pub(crate) fn settings_loop(
         let active = frame_theme(&mut loaded, &name, dir.as_deref(), |n| {
             theme::load(n, dir.as_deref())
         });
+        let size = term.size()?;
         term.draw(|f| tui::settings::render(app, active, &caps, f))?;
 
         // Resize and paste events just redraw; only keys are decisions.
-        let Event::Key(key) = event::read()? else {
+        let Some(Event::Key(key)) = input.next(None)? else {
             continue;
         };
+        // Under the floor only the warning is drawn, so only the way out is
+        // answered: any other key would act on rows nobody can see.
+        if tui::under_floor(size.width, size.height, tui::FLOOR) {
+            if tui::leaves(&key) {
+                return Ok(saved);
+            }
+            continue;
+        }
         match app.on_key(key) {
             Some(tui::settings::Action::Quit) => return Ok(saved),
             Some(tui::settings::Action::Save { key, value }) => {
