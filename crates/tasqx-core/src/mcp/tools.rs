@@ -1209,7 +1209,8 @@ pub(super) const fn remove_check() -> ToolSpec {
         method: "check.remove",
         write: true,
         destructive: true,
-        idempotent: true,
+        // A `position` shifts once a row is removed: a replay removes another.
+        idempotent: false,
         prep: Prep::NONE,
         present: Present::NONE,
         description: "Drop an acceptance criterion that turned out to be the wrong thing \
@@ -1313,7 +1314,8 @@ pub(super) const fn remove_annotation() -> ToolSpec {
         method: "annotation.remove",
         write: true,
         destructive: true,
-        idempotent: true,
+        // A `position` shifts once a row is removed: a replay removes another.
+        idempotent: false,
         prep: Prep::NONE,
         present: Present::NONE,
         // D113. Stated for the same reason `tasqx_remove_memory`'s

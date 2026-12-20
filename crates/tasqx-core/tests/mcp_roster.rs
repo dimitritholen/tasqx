@@ -682,6 +682,13 @@ fn ann(e: &Engine) -> String {
         "SELECT id FROM annotations WHERE removed IS NULL ORDER BY id DESC LIMIT 1",
     )
 }
+fn last_check(e: &Engine) -> String {
+    newest_id(
+        e,
+        "SELECT c.id FROM checks c JOIN tasks t ON t.id = c.task_id \
+         WHERE t.short_id = 1 ORDER BY c.position DESC LIMIT 1",
+    )
+}
 fn doc(e: &Engine) -> String {
     newest_id(e, "SELECT id FROM docs ORDER BY id DESC LIMIT 1")
 }
@@ -786,8 +793,8 @@ fn every_action_leaves_the_same_events_and_answer_as_the_tool_it_replaces() {
         Step {
             legacy: "tasqx_remove_check",
             new: "tasqx_remove",
-            legacy_args: |_| json!({ "ref": 1, "position": 3 }),
-            new_args: |_| json!({ "object": "check", "ref": 1, "id": "3" }),
+            legacy_args: |e| json!({ "ref": 1, "check_id": last_check(e) }),
+            new_args: |e| json!({ "object": "check", "ref": 1, "id": last_check(e) }),
         },
         Step {
             legacy: "tasqx_add_dependency",
@@ -968,6 +975,88 @@ fn every_action_leaves_the_same_events_and_answer_as_the_tool_it_replaces() {
             "{} vs {}: events differ",
             s.legacy,
             s.new
+        );
+    }
+}
+
+// ---- review round 1 ---------------------------------------------------------
+
+fn hint(tools: &[Value], name: &str, key: &str) -> Value {
+    tools
+        .iter()
+        .find(|t| t["name"] == name)
+        .unwrap_or_else(|| panic!("{name} is not listed"))["annotations"][key]
+        .clone()
+}
+
+/// A retried removal must not remove a second row. A position shifts once a
+/// row is gone, so `tasqx_remove` takes only a stable id for a check or an
+/// annotation, and nothing that takes a position claims to be idempotent.
+#[test]
+fn a_retried_removal_never_removes_a_second_row() {
+    let e = engine();
+    let id = common::add_with(&e, "three checks", json!({ "checks": ["a", "b", "c"] }));
+    for body in ["first note", "second note"] {
+        ok(&e, "annotation.add", json!({ "ref": id, "body": body }));
+    }
+    let server = McpServer::new(&e, Scope::Write);
+    let checks = || common::count(&e, "SELECT COUNT(*) FROM checks");
+    let notes = || common::count(&e, "SELECT COUNT(*) FROM annotations WHERE removed IS NULL");
+
+    // A position is refused outright, number or digit string, and removes nothing.
+    for (n, bad) in [json!("1"), json!(1)].into_iter().enumerate() {
+        let got = call(
+            &server,
+            n as i64 + 1,
+            "tasqx_remove",
+            json!({ "object": "check", "ref": id, "id": bad }),
+        );
+        assert!(is_error(&got), "{got}");
+        assert!(text_of(&got).contains("stable id"), "{}", text_of(&got));
+        let got = call(
+            &server,
+            n as i64 + 10,
+            "tasqx_remove",
+            json!({ "object": "annotation", "ref": id, "id": bad }),
+        );
+        assert!(is_error(&got), "{got}");
+    }
+    assert_eq!((checks(), notes()), (3, 2));
+
+    // The same stable-id call twice removes one row; the replay changes nothing.
+    let first = newest_id(&e, "SELECT id FROM checks ORDER BY position LIMIT 1");
+    for n in 0..2 {
+        call(
+            &server,
+            20 + n,
+            "tasqx_remove",
+            json!({ "object": "check", "ref": id, "id": first }),
+        );
+        assert_eq!(checks(), 2, "replay {n} removed another check");
+    }
+    let note = newest_id(&e, "SELECT id FROM annotations ORDER BY id LIMIT 1");
+    for n in 0..2 {
+        call(
+            &server,
+            30 + n,
+            "tasqx_remove",
+            json!({ "object": "annotation", "ref": id, "id": note }),
+        );
+        assert_eq!(notes(), 1, "replay {n} removed another note");
+    }
+
+    // The hints say the same, in both listings.
+    let roster = listed(&McpServer::new(&e, Scope::Write));
+    assert_eq!(
+        hint(&roster, "tasqx_remove", "idempotentHint"),
+        json!(false)
+    );
+    let legacy = listed(&McpServer::new(&e, Scope::Write).with_legacy_tools(true));
+    for name in ["tasqx_remove_check", "tasqx_remove_annotation"] {
+        assert_eq!(
+            hint(&legacy, name, "idempotentHint"),
+            json!(false),
+            "{name}"
         );
     }
 }
