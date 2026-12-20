@@ -1,5 +1,6 @@
 //! A small Rust source reader for the tests that check tasqx-core's own code:
-//! `fn_length.rs`, `visibility.rs` and the handler-event scan in `engine.rs`.
+//! `fn_length.rs`, `visibility.rs`, `source_guard.rs` and the handler-event
+//! scan in `engine.rs`.
 //!
 //! It blanks comments, string literals and char literals before it looks at
 //! anything, so a `{`, a `fn` or a `pub` inside one is not code. Items under
@@ -42,12 +43,13 @@ pub struct VisItem {
 
 /// Every fn in `text` that a production build compiles.
 pub fn fn_items(text: &str) -> Vec<FnItem> {
+    let original: Vec<char> = text.chars().collect();
     let src: Vec<char> = blank_literals_and_comments(text).chars().collect();
     let line_of = |i: usize| src[..i].iter().filter(|c| **c == '\n').count() + 1;
     let mut out = Vec::new();
     let mut i = 0;
     while i < src.len() {
-        if let Some(next) = skip_attribute(&src, i) {
+        if let Some(next) = skip_attribute(&src, &original, i) {
             i = next;
             continue;
         }
@@ -83,12 +85,13 @@ pub fn fn_items(text: &str) -> Vec<FnItem> {
 /// The items at the top level of `text` that carry a visibility, outside
 /// test-only items.
 pub fn vis_items(text: &str) -> Vec<VisItem> {
+    let original: Vec<char> = text.chars().collect();
     let src: Vec<char> = blank_literals_and_comments(text).chars().collect();
     let mut out = Vec::new();
     let mut depth = 0i32;
     let mut i = 0;
     while i < src.len() {
-        if let Some(next) = skip_attribute(&src, i) {
+        if let Some(next) = skip_attribute(&src, &original, i) {
             i = next;
             continue;
         }
@@ -162,12 +165,16 @@ fn vis_item_at(src: &[char], i: usize) -> Option<(VisItem, usize)> {
 
 /// When an attribute opens at `i`, the index just past it, or past the item
 /// it gates when that item is test-only.
-fn skip_attribute(src: &[char], i: usize) -> Option<usize> {
+///
+/// The attribute is read from `original`, the unblanked text at the same
+/// positions: the blanked copy has lost the string in
+/// `cfg(feature = "test-support")`.
+fn skip_attribute(src: &[char], original: &[char], i: usize) -> Option<usize> {
     if src[i] != '#' || src.get(i + 1) != Some(&'[') {
         return None;
     }
     let end = matching(src, i + 1);
-    let attr: String = src[i + 2..end]
+    let attr: String = original[i + 2..end]
         .iter()
         .filter(|c| !c.is_whitespace())
         .collect();
@@ -179,6 +186,44 @@ fn skip_attribute(src: &[char], i: usize) -> Option<usize> {
             after
         },
     )
+}
+
+/// `text` as a production build compiles it: comments and literals blanked
+/// as in [`blank_literals_and_comments`], and every test-only item blanked
+/// whole, the rest of the file kept. Positions and newlines are unchanged.
+pub fn production_text(text: &str) -> String {
+    let original: Vec<char> = text.chars().collect();
+    let mut src: Vec<char> = blank_literals_and_comments(text).chars().collect();
+    let mut i = 0;
+    while i < src.len() {
+        match skip_attribute(&src, &original, i) {
+            Some(next) => {
+                let attr_end = matching(&src, i + 1) + 1;
+                if next > attr_end {
+                    for c in &mut src[i..next] {
+                        if *c != '\n' {
+                            *c = ' ';
+                        }
+                    }
+                }
+                i = next;
+            }
+            None => i += 1,
+        }
+    }
+    src.into_iter().collect()
+}
+
+/// The lines of `text` where `needle` appears in code a production build
+/// compiles (see [`production_text`]), as (1-based line, trimmed line).
+pub fn production_matches(text: &str, needle: &str) -> Vec<(usize, String)> {
+    let lines: Vec<&str> = text.lines().collect();
+    production_text(text)
+        .lines()
+        .enumerate()
+        .filter(|(_, code)| code.contains(needle))
+        .map(|(n, _)| (n + 1, lines[n].trim().to_string()))
+        .collect()
 }
 
 /// The visibility written in front of the `fn` keyword at `i`, past any

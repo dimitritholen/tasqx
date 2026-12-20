@@ -75,7 +75,7 @@ use crate::attribution;
 use crate::dispatch::handle_envelope;
 use crate::engine::Engine;
 use crate::error::ApiError;
-use crate::log::{Logger, StderrLogger};
+use crate::log::{Deferring, Logger, StderrLogger};
 use crate::notify::{LogNotifier, Notifier};
 use crate::otlp;
 use crate::scheduler::{self, ReminderScheduler};
@@ -329,7 +329,7 @@ impl ConnectionIoState {
         out_rx: mpsc::Receiver<String>,
     ) -> thread::JoinHandle<()> {
         let state = self.clone();
-        thread::spawn(move || writer_loop(&mut send, &out_rx, &state))
+        crate::log::spawn(move || writer_loop(&mut send, &out_rx, &state))
     }
 }
 
@@ -560,6 +560,12 @@ impl Hub {
     ///
     /// `retain_mut`, not `retain`: the closure has to update `dropped`.
     fn broadcast(&self, line: &str) {
+        // Logged under the subscriber mutex, delivered after it (D281).
+        crate::log::deferred(|| self.broadcast_locked(line));
+    }
+
+    /// [`Hub::broadcast`]'s body, run inside [`crate::log::deferred`].
+    fn broadcast_locked(&self, line: &str) {
         let mut subs = lock_recover(&self.subs);
         subs.retain_mut(|sub| {
             if sub.dropped > 0 {
@@ -626,6 +632,12 @@ impl Hub {
     /// inside `broadcast`, no event rode on this attempt, so nothing new was
     /// lost by it.
     fn flush_gaps(&self) {
+        // Logged under the subscriber mutex, delivered after it (D281).
+        crate::log::deferred(|| self.flush_gaps_locked());
+    }
+
+    /// [`Hub::flush_gaps`]'s body, run inside [`crate::log::deferred`].
+    fn flush_gaps_locked(&self) {
         let mut subs = lock_recover(&self.subs);
         subs.retain_mut(|sub| {
             if sub.dropped == 0 {
@@ -747,6 +759,13 @@ fn rebuild_due_after(engine: &Engine, rowid: i64) -> Result<bool, ApiError> {
 /// engine lock is taken only briefly to read the new rows (never during the
 /// broadcast).
 fn pump(sh: &Shared) -> Result<(), ApiError> {
+    // Under the watermark (and, inside `broadcast`, the subscriber) mutex, so
+    // a line logged here waits until both are released (D281).
+    crate::log::deferred(|| pump_locked(sh))
+}
+
+/// [`pump`]'s body, run inside [`crate::log::deferred`].
+fn pump_locked(sh: &Shared) -> Result<(), ApiError> {
     let mut wm = lock_recover(&sh.watermark);
     let last = *wm;
     let rows: Vec<EventRow> = {
@@ -816,6 +835,18 @@ pub struct DaemonOptions {
     pub notifier: Arc<dyn Notifier>,
     /// Diagnostic log sink for the daemon and its OTLP receiver. Defaults to
     /// [`StderrLogger`].
+    ///
+    /// The daemon never calls it while holding one of its locks (D281): a
+    /// line logged under the engine, subscriber or watermark mutex is held and
+    /// delivered on the same thread once they are released. It IS called on
+    /// the thread that logged, though, and that includes the accept loop: the
+    /// startup banner, a refused connection, the idle exit, and the gap
+    /// recovery line `subscriber N resumed after dropping M event(s)`, which
+    /// the accept loop logs on every tick. A sink must return without waiting
+    /// on this daemon; one that queries it back from such a line waits on a
+    /// loop that is waiting on it. A panic in the sink is contained. Lines
+    /// from one thread arrive in the order they were logged; lines from
+    /// different threads are not ordered against each other.
     pub logger: Arc<dyn Logger>,
     /// Spawn the async token-attribution thread (#17). Off by default
     /// (DESIGN §10): the daemon parses AI tool transcripts only when the user
@@ -868,6 +899,23 @@ impl Default for DaemonOptions {
 /// seam the CLI uses to honour both `[notify] enabled` (§9) and `[tokens]
 /// enabled` (#17).
 pub fn serve_with_options(
+    engine: Engine,
+    socket: &str,
+    shutdown: Arc<AtomicBool>,
+    mut options: DaemonOptions,
+) -> io::Result<()> {
+    // The configured sink is never called while the daemon holds a lock
+    // (D281): `Deferring` holds a line logged inside a `log::deferred`
+    // section and delivers it on the same thread once the section's guards
+    // have dropped, in order, a panic in the sink contained.
+    options.logger = Arc::new(Deferring::new(options.logger));
+    let sink = options.logger.clone();
+    crate::log::with_sink(sink, || serve_scoped(engine, socket, shutdown, options))
+}
+
+/// [`serve_with_options`] behind its deferring sink, with that sink in scope
+/// for [`crate::log::line`] on this thread and every thread it spawns.
+fn serve_scoped(
     engine: Engine,
     socket: &str,
     shutdown: Arc<AtomicBool>,
@@ -939,7 +987,7 @@ pub fn serve_with_options(
     {
         let sh = shared.clone();
         let sd = shutdown.clone();
-        thread::spawn(move || {
+        crate::log::spawn(move || {
             while !sd.load(Ordering::Relaxed) {
                 if let Err(e) = pump(&sh) {
                     report_fatal(&sh, "event poller", &e);
@@ -961,7 +1009,7 @@ pub fn serve_with_options(
     {
         let sh = shared.clone();
         let sd = shutdown.clone();
-        thread::spawn(move || reminder_loop(sh, notifier, sd));
+        crate::log::spawn(move || reminder_loop(sh, notifier, sd));
     }
 
     // Token attribution (#17): a third supervised thread, spawned only when the
@@ -971,7 +1019,7 @@ pub fn serve_with_options(
     if tokens_enabled {
         let sh = shared.clone();
         let sd = shutdown.clone();
-        thread::spawn(move || attribution_loop(sh, sd));
+        crate::log::spawn(move || attribution_loop(sh, sd));
     }
 
     // Local OTLP/HTTP receiver (#18): a supervised thread on its own std
@@ -995,7 +1043,7 @@ pub fn serve_with_options(
         let sd = shutdown.clone();
         let seen = telemetry_seen.clone();
         let logger = shared.logger.clone();
-        thread::spawn(move || otlp::run_receiver(engine, port, sd, seen, logger));
+        crate::log::spawn(move || otlp::run_receiver(engine, port, sd, seen, logger));
     }
 
     // The server-level idle clock (D5). `None` means "not idle" — either
@@ -1069,7 +1117,7 @@ pub fn serve_with_options(
             Ok(stream) => {
                 if let Some(permit) = admission.try_acquire() {
                     let sh = shared.clone();
-                    conns.push(thread::spawn(move || handle_conn(stream, sh, permit)));
+                    conns.push(crate::log::spawn(move || handle_conn(stream, sh, permit)));
                 } else {
                     admission.note_rejection("client", &*shared.logger);
                     reject_overloaded(stream);
@@ -1800,7 +1848,7 @@ fn start_connection_watchdog(
     let send_handle = send.as_handle().as_raw_handle() as usize;
     let shutdown = shutdown.clone();
     let state = state.clone();
-    thread::spawn(move || {
+    crate::log::spawn(move || {
         let mut shutdown_since: Option<Instant> = None;
         while !state.done.load(Ordering::Acquire) {
             let now = Instant::now();
@@ -2089,13 +2137,15 @@ fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
                 // `internal` error — it must never take down the daemon (and the
                 // poison-recovering lock keeps a mid-panic guard drop from
                 // wedging every other client).
-                let resp = {
+                // A line the engine logs while it holds the lock (the Codex
+                // parser, say) is delivered once the guard is gone (D281).
+                let resp = crate::log::deferred(|| {
                     let g = lock_recover(&sh.engine);
                     match panic::catch_unwind(AssertUnwindSafe(|| handle_envelope(&g, trimmed))) {
                         Ok(v) => v,
                         Err(_) => internal_error_envelope(trimmed),
                     }
-                };
+                });
                 let out = format!("{}\n", serde_json::to_string(&resp).unwrap_or_default());
                 if out_tx.send(out).is_err() {
                     break;
@@ -3494,7 +3544,13 @@ mod tests {
     }
 
     fn shared(engine: Engine) -> Shared {
-        let logger: Arc<dyn Logger> = Arc::new(StderrLogger);
+        shared_logging_to(engine, Arc::new(StderrLogger))
+    }
+
+    /// [`shared`], logging through `logger` as `serve` does: behind
+    /// [`Deferring`].
+    fn shared_logging_to(engine: Engine, logger: Arc<dyn Logger>) -> Shared {
+        let logger: Arc<dyn Logger> = Arc::new(Deferring::new(logger));
         Shared {
             engine: Arc::new(Mutex::new(engine)),
             hub: Hub::new(logger.clone()),
@@ -3504,6 +3560,75 @@ mod tests {
             next_reminder: Arc::new(Mutex::new(None)),
             fatal: None,
         }
+    }
+
+    /// A sink that answers a congestion line by pumping the daemon it came
+    /// from, the way a sink that queries the daemon back reaches its locks.
+    #[derive(Default)]
+    struct Repumping {
+        sh: std::sync::OnceLock<Shared>,
+        lines: Mutex<Vec<String>>,
+        done: Mutex<Option<mpsc::Sender<()>>>,
+    }
+
+    impl Logger for Repumping {
+        fn log(&self, _component: &str, message: &str) {
+            lock_recover(&self.lines).push(message.to_string());
+            if message.contains("is not draining its queue") {
+                if let Some(sh) = self.sh.get() {
+                    pump(sh).unwrap();
+                }
+                if let Some(done) = lock_recover(&self.done).take() {
+                    let _ = done.send(());
+                }
+            }
+        }
+    }
+
+    /// Codex review of #367: the hub logged under the subscriber mutex, and
+    /// a pump under the watermark mutex too, so a sink that re-enters the
+    /// daemon deadlocked on the locks its own line was logged under. The line
+    /// is delivered after both are released, and the gap marker still goes
+    /// out right before the first frame the subscriber can take again.
+    #[test]
+    fn a_sink_that_reenters_the_daemon_does_not_stall_and_the_gap_keeps_its_place() {
+        let sink = Arc::new(Repumping::default());
+        let (done_tx, done_rx) = mpsc::channel();
+        *lock_recover(&sink.done) = Some(done_tx);
+        let sh = shared_logging_to(Engine::open_in_memory().unwrap(), sink.clone());
+        assert!(sink.sh.set(sh.clone()).is_ok());
+        let (tx, rx) = mpsc::sync_channel(2);
+        sh.hub.register(tx);
+        add_task(&sh, "queued");
+        add_task(&sh, "fills the queue");
+        add_task(&sh, "is dropped");
+
+        let pumper = {
+            let sh = sh.clone();
+            thread::spawn(move || pump(&sh).unwrap())
+        };
+        assert!(
+            done_rx.recv_timeout(Duration::from_secs(10)).is_ok(),
+            "a sink that pumps the daemon from its congestion line stalled"
+        );
+        pumper.join().unwrap();
+
+        // The congestion line came before its recovery, and the frames in
+        // order: the two queued events, then the marker, then the next event.
+        assert_eq!(frame(&rx, "first event")["event"], "task.changed");
+        assert_eq!(frame(&rx, "second event")["event"], "task.changed");
+        add_task(&sh, "after the gap");
+        pump(&sh).unwrap();
+        let marker = frame(&rx, "gap marker");
+        assert_eq!(marker["event"], "task.changed.gap");
+        assert_eq!(marker["data"]["dropped"], 1);
+        assert_eq!(frame(&rx, "next event")["event"], "task.changed");
+        let lines = lock_recover(&sink.lines).clone();
+        assert!(
+            lines[0].contains("is not draining its queue")
+                && lines[1].contains("resumed after dropping 1 event(s)"),
+            "{lines:?}"
+        );
     }
 
     /// Records deliveries, so a test asserts on the notification surface itself

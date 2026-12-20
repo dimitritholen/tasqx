@@ -16624,6 +16624,49 @@ answers `false` anywhere but last.
 **Where:** `.github/workflows/desktop.yml` (`changes`, `build`),
 `crates/tasqx-cli/tests/desktop_workflow.rs`.
 
+### D281 — The daemon never calls its log sink under a lock: lines logged in a locked section are held and delivered on the same thread after it, and an empty component keeps a line's legacy stderr bytes (task #88; follows task #56)
+
+**Decision:** `daemon::serve_with_options` wraps `DaemonOptions::logger` in `log::Deferring`, and
+each section that holds a daemon lock and may log runs inside `log::deferred`: the engine dispatch
+in `handle_conn`, `pump` under the watermark mutex, and `Hub::broadcast` and `Hub::flush_gaps`
+under the subscriber mutex. A line logged there goes into a thread-local buffer of owned lines
+before any sink is called, and when the section ends, its guards dropped, the lines are delivered
+on the same thread to the configured sink. When the section unwinds, its guards drop, the held
+lines are delivered, and the panic resumes. Anywhere else a line is delivered at once. The order is
+guaranteed within one thread: its lines arrive in the order it logged them. Lines from different
+threads are not ordered against each other, and the daemon adds no serialisation to make them so.
+`log::deliver` is the one sink boundary. A panic anywhere in the call, an overriding
+`Logger::log_delivered` included, is contained there, so the next diagnostic is still delivered.
+Recursion is tracked per sink the thread is inside: a sink that re-enters itself (through
+`log::line`, say) gets the nested line written to stderr, and a sink handing a line to a different
+sink reaches it. Every daemon and OTLP thread starts through `log::spawn`, which carries the sink
+in scope for `log::line`, so a standalone helper the daemon reaches, the Codex transcript parser,
+logs to it rather than straight to stderr; `tests/source_guard.rs` refuses a bare `thread::spawn`
+(a turbofish call, or an imported `spawn`) in `daemon.rs` and `otlp.rs`. A `Logger::log` call with
+an empty `component` is a line whose stderr bytes predate the `tasqx <component>: ` prefix: the
+default sink writes it bare. The Codex token-count drift warning is the one such line. The OTLP
+receiver gives its protobuf hint once per receiver, and counts it given only when the sink took it.
+The `eprintln!` guard and the spawn guard read source with the shared reader
+`tests/support/rust_source.rs`, which reads an attribute from the unblanked source so
+`cfg(feature = "test-support")` is recognised.
+The sink runs on the thread that logged, outside any lock but not off the accept loop: the
+banner, a refused connection, the idle exit and the gap recovery line are logged there. A sink must
+return without waiting on the daemon it serves; `DaemonOptions::logger` says so.
+**Why:** task #56 called the sink under the engine, subscriber and watermark mutexes, so a sink that
+queried the daemon back deadlocked on the locks its own line was logged under. A first fix handed
+every line to a background queue thread. It was rejected after two reviews: it needed a bound and
+drop counting, a close and drain on return and on unwind, a window for producers still running at
+shutdown, and it still let a late producer call the sink concurrently and out of order. The finding
+was only that the sink ran under a lock; holding the line until the lock is gone fixes exactly
+that, with no thread, no shutdown protocol and no reordering within a thread. The task's original
+acceptance asked for a non-blocking handoff on accept-loop paths; this ruling replaces it, and the
+re-entry limit above is the price. The drift warning had no prefix before #56, and a consumer
+matching its start stopped matching. Each receiver has its own sink, so a process-wide "already
+said it" silenced the second one.
+**Where:** `crates/tasqx-core/src/log.rs`, `daemon.rs` (`DaemonOptions::logger`,
+`serve_with_options`, `pump`, `Hub`, `handle_conn`), `otlp.rs` (`ReceiverLog`), `tokens/codex.rs`,
+`tests/source_guard.rs`, `tests/support/rust_source.rs`.
+
 ### D283 — A `pub` `Engine` method names no type from a `pub(crate)` module, and `log` exports only the sink seam; two source scans check what `unreachable_pub` cannot (task #90; extends D265)
 
 **Decision.**

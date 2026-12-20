@@ -36,7 +36,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "daemon.rs",
-        "serve_with_options",
+        "serve_scoped",
         "found by this gate after #43's audit; task #81",
     ),
     (

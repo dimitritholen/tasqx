@@ -63,11 +63,10 @@
 //! localhost-bound, and why `otel` measurements are only as trustworthy as the
 //! processes on the machine. Do not expose the port beyond loopback.
 
-use std::collections::HashSet;
 use std::io;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -186,6 +185,7 @@ fn accept_loop(
     logger: &Arc<dyn Logger>,
 ) {
     let admission = Arc::new(Admission::new(MAX_CONNECTIONS));
+    let log = Arc::new(ReceiverLog::new(logger.clone()));
     while !shutdown.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((stream, _addr)) => {
@@ -199,9 +199,9 @@ fn accept_loop(
                 *activity.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
                 if let Some(permit) = admission.try_acquire() {
                     let engine = engine.clone();
-                    let logger = logger.clone();
-                    thread::spawn(move || {
-                        handle_connection(stream, &engine, &*logger);
+                    let log = log.clone();
+                    crate::log::spawn(move || {
+                        handle_connection(stream, &engine, &log);
                         drop(permit);
                     });
                 } else {
@@ -220,7 +220,7 @@ fn accept_loop(
 
 /// Handle one connection: read the request, ingest any samples, write the
 /// response. Blocking with a deadline; any transport error just drops the peer.
-fn handle_connection(stream: TcpStream, engine: &Arc<Mutex<Engine>>, logger: &dyn Logger) {
+fn handle_connection(stream: TcpStream, engine: &Arc<Mutex<Engine>>, log: &ReceiverLog) {
     prepare_stream(&stream);
 
     // `&TcpStream` implements both Read and Write, so the reader borrows the
@@ -231,7 +231,7 @@ fn handle_connection(stream: TcpStream, engine: &Arc<Mutex<Engine>>, logger: &dy
     let (status, body) = {
         let mut reader = io::BufReader::new(DeadlineReader::new(&stream, REQUEST_DEADLINE));
         match read_http_request(&mut reader, MAX_BODY_BYTES, &["POST"]) {
-            Ok(req) => dispatch(&req, engine, logger),
+            Ok(req) => dispatch(&req, engine, log),
             Err(HttpError::MethodNotAllowed) => (405, "method not allowed".to_string()),
             Err(HttpError::PayloadTooLarge) => (413, "payload too large".to_string()),
             Err(HttpError::BadRequest) => (400, "bad request".to_string()),
@@ -250,7 +250,7 @@ fn handle_connection(stream: TcpStream, engine: &Arc<Mutex<Engine>>, logger: &dy
 /// Route one parsed request. Only POST reaches here (non-POST is rejected in
 /// [`read_http_request`]). `/v1/logs` and `/v1/metrics` are accepted; only logs
 /// are parsed (see module docs). Any other path is `404`.
-fn dispatch(req: &HttpRequest, engine: &Arc<Mutex<Engine>>, logger: &dyn Logger) -> (u16, String) {
+fn dispatch(req: &HttpRequest, engine: &Arc<Mutex<Engine>>, log: &ReceiverLog) -> (u16, String) {
     // Strip a query string; OTLP exporters do not use one, but be lenient.
     let path = req.path.split(['?', '#']).next().unwrap_or(&req.path);
     if path != "/v1/logs" && path != "/v1/metrics" {
@@ -265,7 +265,7 @@ fn dispatch(req: &HttpRequest, engine: &Arc<Mutex<Engine>>, logger: &dyn Logger)
     // OTHER declared content type (including none) is unchanged: version
     // tolerance for the JSON shape itself is still the prime directive.
     if req.content_type.as_deref() == Some("application/x-protobuf") {
-        log_rejected_content_type_once("application/x-protobuf", logger);
+        log.protobuf_rejected();
         return (
             415,
             "this receiver accepts OTLP/HTTP+JSON; set \
@@ -281,11 +281,17 @@ fn dispatch(req: &HttpRequest, engine: &Arc<Mutex<Engine>>, logger: &dyn Logger)
     };
     let outcome = samples_from_otlp_logs(&root);
     if !outcome.samples.is_empty() {
-        let guard = engine.lock().unwrap_or_else(|p| p.into_inner());
-        if let Err(e) = guard.otlp_ingest(&outcome.samples) {
+        // The guard is gone before the sink is called: a sink must never run
+        // under the engine mutex every request needs (task #88).
+        let ingested = engine
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .otlp_ingest(&outcome.samples);
+        if let Err(e) = ingested {
             // A store fault here must not fail the export (the exporter would
             // retry the same batch forever); log and still answer 200.
-            logger.log("daemon", &format!("OTLP ingest failed: {}", e.message));
+            log.logger
+                .log("daemon", &format!("OTLP ingest failed: {}", e.message));
         }
     }
     // #222: a record recognized as coming from a known tool but missing a
@@ -316,31 +322,53 @@ fn dispatch(req: &HttpRequest, engine: &Arc<Mutex<Engine>>, logger: &dyn Logger)
     }
 }
 
-/// Content types this receiver has already logged a 415 rejection for, so a
-/// retry-storming exporter (the exact failure mode being diagnosed) produces
-/// one stderr line, not one per request. Process-lifetime, like the rest of
-/// this hand-rolled receiver's state — a daemon restart is the natural point
-/// to see the line again, which is also when it is most useful.
-static REJECTED_CONTENT_TYPES_LOGGED: LazyLock<Mutex<HashSet<String>>> =
-    LazyLock::new(|| Mutex::new(HashSet::new()));
+/// One receiver's diagnostics: its sink, and whether it has already logged
+/// the protobuf 415 hint, so a retry-storming exporter (the exact failure
+/// mode being diagnosed) produces one line, not one per request.
+///
+/// Per receiver, not per process (task #88): each receiver has its own sink,
+/// and a second daemon embedded in the same process owes its sink the hint
+/// even after the first has logged it. A daemon restart is still the natural
+/// point to see the line again, which is also when it is most useful.
+struct ReceiverLog {
+    logger: Arc<dyn Logger>,
+    protobuf_hint_logged: AtomicBool,
+}
 
-/// Log a misconfigured-exporter rejection to stderr the first time this
-/// process sees `content_type`, and stay quiet on every repeat — an exporter
-/// that got a 415 typically retries the identical request, and the point is
-/// for an operator's daemon log to show ONE actionable line, not a flood.
-fn log_rejected_content_type_once(content_type: &str, logger: &dyn Logger) {
-    let mut seen = REJECTED_CONTENT_TYPES_LOGGED
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    if seen.insert(content_type.to_string()) {
-        logger.log(
+impl ReceiverLog {
+    fn new(logger: Arc<dyn Logger>) -> Self {
+        ReceiverLog {
+            logger,
+            protobuf_hint_logged: AtomicBool::new(false),
+        }
+    }
+
+    /// Log the misconfigured-exporter hint the first time this receiver
+    /// refuses a protobuf export, and stay quiet on every repeat — an
+    /// exporter that got a 415 typically retries the identical request, and
+    /// the point is for an operator's daemon log to show ONE actionable line,
+    /// not a flood.
+    fn protobuf_rejected(&self) {
+        // Claimed before the call, so two concurrent 415s log one hint, and
+        // released again when the sink did not take it: a hint the sink lost
+        // is owed on the next rejection (task #88).
+        if self
+            .protobuf_hint_logged
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        let taken = crate::log::deliver(
+            &*self.logger,
             "daemon",
-            &format!(
-                "OTLP receiver rejected a {content_type} export — \
-                 this receiver accepts OTLP/HTTP+JSON only \
-                 (set OTEL_EXPORTER_OTLP_PROTOCOL=http/json)"
-            ),
+            "OTLP receiver rejected a application/x-protobuf export — \
+             this receiver accepts OTLP/HTTP+JSON only \
+             (set OTEL_EXPORTER_OTLP_PROTOCOL=http/json)",
         );
+        if !taken {
+            self.protobuf_hint_logged.store(false, Ordering::Release);
+        }
     }
 }
 
@@ -766,6 +794,10 @@ mod tests {
 
     // ---- #222: a known tool's dropped record must be visible, not silent ----
 
+    fn stderr_log() -> ReceiverLog {
+        ReceiverLog::new(Arc::new(crate::log::StderrLogger))
+    }
+
     /// Count how many records `dispatch` would report as `rejectedLogRecords`
     /// for one document, without going through a real socket.
     fn rejected_count(doc: &Value) -> usize {
@@ -777,7 +809,7 @@ mod tests {
             content_type: None,
             headers: Vec::new(),
         };
-        let (status, body) = dispatch(&req, &engine, &crate::log::StderrLogger);
+        let (status, body) = dispatch(&req, &engine, &stderr_log());
         assert_eq!(status, 200, "a dropped record is still a 200, per OTLP");
         let parsed: Value = serde_json::from_str(&body).expect("valid JSON response");
         parsed["partialSuccess"]["rejectedLogRecords"]
@@ -828,7 +860,7 @@ mod tests {
             body: b"{}".to_vec(),
             headers: Vec::new(),
         };
-        let (status, body) = dispatch(&req, &engine, &crate::log::StderrLogger);
+        let (status, body) = dispatch(&req, &engine, &stderr_log());
         assert_eq!(status, 415, "a declared protobuf body must be refused");
         assert!(
             body.contains("OTLP/HTTP+JSON"),
@@ -850,11 +882,130 @@ mod tests {
             body: b"{}".to_vec(),
             headers: Vec::new(),
         };
-        let (status, _) = dispatch(&req, &engine, &crate::log::StderrLogger);
+        let (status, _) = dispatch(&req, &engine, &stderr_log());
         assert_eq!(status, 200, "a JSON declaration must parse as always");
     }
 
     // ---- end-to-end over a real socket ----
+
+    /// Records every line, so a test asserts on what one sink was given.
+    #[derive(Default)]
+    struct Collecting(Mutex<Vec<String>>);
+
+    impl Logger for Collecting {
+        fn log(&self, component: &str, message: &str) {
+            self.0
+                .lock()
+                .unwrap()
+                .push(crate::log::format_line(component, message));
+        }
+    }
+
+    /// POST one `application/x-protobuf` export and read the whole response.
+    fn post_protobuf(addr: std::net::SocketAddr) -> String {
+        use std::io::Read;
+        let mut stream = std::net::TcpStream::connect(addr).expect("connect to receiver");
+        stream
+            .write_all(
+                b"POST /v1/logs HTTP/1.1\r\nContent-Type: application/x-protobuf\r\n\
+                  Content-Length: 2\r\nConnection: close\r\n\r\n{}",
+            )
+            .unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        response
+    }
+
+    /// A sink that panics on the first line it is given.
+    #[derive(Default)]
+    struct FailsOnce {
+        failed: AtomicBool,
+        seen: Collecting,
+    }
+
+    impl Logger for FailsOnce {
+        fn log(&self, component: &str, message: &str) {
+            assert!(
+                self.failed.swap(true, Ordering::Relaxed),
+                "the first line fails"
+            );
+            self.seen.log(component, message);
+        }
+    }
+
+    /// Codex review of task #88: the once flag latched even when the sink did
+    /// not take the hint, so a lost first hint was never said at all.
+    #[test]
+    fn a_hint_the_sink_did_not_take_is_given_on_the_next_rejection() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind ephemeral");
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let sink = Arc::new(FailsOnce::default());
+        let engine = Arc::new(Mutex::new(Engine::open_in_memory().unwrap()));
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let activity: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
+        let handle = {
+            let shutdown = shutdown.clone();
+            let logger: Arc<dyn Logger> = sink.clone();
+            thread::spawn(move || accept_loop(&listener, &engine, &shutdown, &activity, &logger))
+        };
+        for _ in 0..3 {
+            assert!(post_protobuf(addr).starts_with("HTTP/1.1 415"));
+        }
+        shutdown.store(true, Ordering::Relaxed);
+        handle.join().unwrap();
+        let hints = sink.seen.0.lock().unwrap().len();
+        assert_eq!(hints, 1, "the lost hint is given once, on the next 415");
+    }
+
+    /// Codex review of #367: the protobuf hint was deduplicated for the whole
+    /// process, so a second receiver with its own sink never got it once a
+    /// first one had logged a 415. Each receiver owes its own sink one hint,
+    /// and repeats on the same receiver stay quiet.
+    #[test]
+    fn each_receiver_gives_its_own_sink_one_protobuf_hint() {
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let mut receivers = Vec::new();
+        for _ in 0..2 {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind ephemeral");
+            listener.set_nonblocking(true).unwrap();
+            let addr = listener.local_addr().unwrap();
+            let sink = Arc::new(Collecting::default());
+            let engine = Arc::new(Mutex::new(Engine::open_in_memory().unwrap()));
+            let shutdown = shutdown.clone();
+            let activity: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
+            let logger: Arc<dyn Logger> = sink.clone();
+            let handle = thread::spawn(move || {
+                accept_loop(&listener, &engine, &shutdown, &activity, &logger)
+            });
+            receivers.push((addr, sink, handle));
+        }
+
+        for (addr, _, _) in &receivers {
+            for _ in 0..2 {
+                let response = post_protobuf(*addr);
+                assert!(response.starts_with("HTTP/1.1 415"), "{response}");
+            }
+        }
+        shutdown.store(true, Ordering::Relaxed);
+
+        for (n, (_, sink, handle)) in receivers.into_iter().enumerate() {
+            handle.join().unwrap();
+            let hints: Vec<String> = sink
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|line| line.contains("rejected a application/x-protobuf export"))
+                .cloned()
+                .collect();
+            assert_eq!(
+                hints.len(),
+                1,
+                "receiver {n} must log the hint once to its own sink, got {hints:?}"
+            );
+        }
+    }
 
     #[test]
     fn a_slow_connection_does_not_delay_another() {
