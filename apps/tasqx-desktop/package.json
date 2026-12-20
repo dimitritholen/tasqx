@@ -13,7 +13,8 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "e2e": "playwright test -c e2e"
+    "e2e": "playwright test -c e2e",
+    "e2e:tauri": "playwright test -c e2e/tauri"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

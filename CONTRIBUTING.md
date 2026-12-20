@@ -111,12 +111,14 @@ desktop integration test spawns the real daemon against a scratch store:
 
 ```console
 cargo build -p tasqx-cli
-(cd apps/tasqx-desktop && npm run typecheck && npm run lint && npm test -- --run && npm run build)
+(cd apps/tasqx-desktop && npm run typecheck && npm run lint && npm test -- --run && npm run build && npm run e2e)
 (cd apps/tasqx-desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --no-fail-fast)
 ```
 
 (`npm test` runs Vitest in watch mode by default; `-- --run` runs the suite once
-as CI does.)
+as CI does. `npm run e2e` is the Playwright suite against a real daemon, which
+needs `npx playwright install chromium` once; see
+[`docs/maintainers/desktop-release.md`](docs/maintainers/desktop-release.md#end-to-end-tests).)
 
 These checks are advisory, not blocking:
 

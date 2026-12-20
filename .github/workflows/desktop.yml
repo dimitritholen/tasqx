@@ -198,7 +198,8 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev \
             xvfb \
-            lsof
+            lsof \
+            webkit2gtk-driver
 
       - if: env.DESKTOP == 'true'
         run: npm ci
@@ -219,6 +220,23 @@ jobs:
         run: npm test -- --run
       - if: env.DESKTOP == 'true'
         run: npm run build
+
+      # The e2e suite (e2e/, D304): the built app in Chromium, every spec file
+      # against its own scratch daemon running the tasqx-cli debug build above.
+      # No retries: a test that needs one is a flake.
+      - name: Install Playwright Chromium
+        if: env.DESKTOP == 'true'
+        run: npx playwright install --with-deps chromium
+      - name: e2e (Playwright)
+        if: env.DESKTOP == 'true'
+        run: npm run e2e
+      - name: Upload e2e traces
+        if: env.DESKTOP == 'true' && failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-traces-${{ matrix.os }}
+          path: apps/tasqx-desktop/test-results
+          retention-days: 7
 
       - name: cargo fmt
         if: env.DESKTOP == 'true'
@@ -291,6 +309,31 @@ jobs:
           name: tasqx-desktop-${{ matrix.os }}
           path: apps/tasqx-desktop/src-tauri/target/release/bundle
           retention-days: 7
+
+      # The tauri-driver smoke (e2e/tauri, D304): the release binary the bundle
+      # step left, launched through tauri-driver against a scratch daemon, must
+      # go live and show that daemon's task. Not on macOS: WKWebView has no
+      # WebDriver, so tauri-driver has nothing to drive there. Windows needs an
+      # msedgedriver matching the runner's WebView2, which msedgedriver-tool
+      # (pinned) downloads into the working directory, put on PATH here.
+      - name: Install tauri-driver
+        if: env.DESKTOP == 'true' && matrix.os != 'macos-latest'
+        working-directory: .
+        run: cargo install tauri-driver --locked
+      - name: Install msedgedriver
+        if: env.DESKTOP == 'true' && matrix.os == 'windows-latest'
+        working-directory: .
+        shell: pwsh
+        run: |
+          cargo install --git https://github.com/chippers/msedgedriver-tool --rev 8c4b34f51b45f5cf08013366d703de464ab871d1 --locked
+          & "$HOME/.cargo/bin/msedgedriver-tool.exe"
+          $PWD.Path >> $env:GITHUB_PATH
+      - name: tauri-driver smoke (Linux)
+        if: env.DESKTOP == 'true' && matrix.os == 'ubuntu-latest'
+        run: xvfb-run --auto-servernum npm run e2e:tauri
+      - name: tauri-driver smoke (Windows)
+        if: env.DESKTOP == 'true' && matrix.os == 'windows-latest'
+        run: npm run e2e:tauri
 
       # The release checks (scripts/desktop-release-check.sh): one version
       # across the workspace, the app and a tag; the bundles exist; then the

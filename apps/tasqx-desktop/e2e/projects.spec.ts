@@ -21,7 +21,7 @@ test('every live project is listed with its description, counts and state', asyn
   await expect(alpha).toContainText('default');
   await expect(page.getByRole('button', { name: /^beta/ })).toContainText('1 open · 0 done');
   // An archived project is not listed at all: project.list is asked without
-  // archived ones, so the screen's `archived` pill never renders (gap #GAP_PROJECTS).
+  // archived ones, so the screen's `archived` pill never renders (gap #106).
   await expect(page.getByRole('button', { name: /^gamma/ })).toHaveCount(0);
 });
 
