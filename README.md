@@ -70,20 +70,7 @@ between machines is optional, through a folder or your own R2 bucket.
 
 ### 1. Install
 
-macOS and x86-64 Linux with Homebrew:
-
-```console
-brew install dimitritholen/tasqx/tasqx
-```
-
-Windows with Scoop:
-
-```console
-scoop bucket add tasqx https://github.com/dimitritholen/scoop-tasqx
-scoop install tasqx
-```
-
-No package manager? Linux and macOS:
+The installer scripts fetch the latest GitHub release. Linux and macOS:
 
 ```console
 curl -fsSL https://raw.githubusercontent.com/dimitritholen/tasqx/main/install.sh | sh
@@ -96,6 +83,8 @@ Windows PowerShell (the first statement lets older PowerShell negotiate TLS):
 ```
 
 Prebuilt binaries are on the [Releases page](https://github.com/dimitritholen/tasqx/releases).
+The Homebrew tap and Scoop bucket lag behind the latest release, so use one of
+these until they catch up.
 Building from source needs Rust 1.95 or newer:
 `cargo install --path crates/tasqx-cli --force` in a clone. Checksums, flags
 and what the scripts promise are in the
@@ -137,12 +126,12 @@ AI Agents and Automation page.
 
 ```console
 tasqx init work                                   # create a project
-tasqx add Ship the release notes due:friday +docs !high
+tasqx add Ship the release notes due:friday +docs '!high'
 tasqx next                                        # the one task to do now
 tasqx list                                        # the working set
 tasqx brief 1                                     # what to know before starting #1
 tasqx done 1                                      # finish it
-tasqx memory import docs/                         # index a folder of markdown
+tasqx memory import README.md                     # index a markdown file, or a folder of them
 tasqx memory search release process               # find a decision again
 ```
 
@@ -173,5 +162,8 @@ gates, [`DESIGN.md`](DESIGN.md) is the spec and its decision log, and
 
 ## License
 
-[FSL-1.1-MIT](LICENSE.md): use tasqx for anything except selling a competing
-product, and every release becomes plain MIT two years after it ships.
+[FSL-1.1-MIT](LICENSE.md): use tasqx for any purpose except a Competing Use,
+which [the license](LICENSE.md#permitted-purpose) defines as making it available
+to others in a commercial product or service that substitutes for it, or for
+another product or service its licensor offers using it. Every
+release becomes plain MIT two years after it ships.
