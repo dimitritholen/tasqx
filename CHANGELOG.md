@@ -103,7 +103,12 @@ where the binaries, checksums and installers are.
 - **A theme role can set `bg`** (D301), by hex or by palette anchor. The five
   `surface.*` roles (`surface.canvas`, `surface.selected`, `surface.context`,
   `surface.keys`, `surface.key`) are what a full-screen view paints with, and
-  a theme file can override them like any other role.
+  a theme file can override them like any other role. `theme show` names a
+  role's background in its COLOUR column and as `bg` in its JSON.
+- **A painted theme keeps its contrast on 256 and 16 colours** (D301): where
+  the nearest colour would read under 4.5:1 on its ground, the words take the
+  nearest that does not, and the full-screen views send the 16 basic colours
+  as basic SGR codes, which every terminal reads.
 
 ## 0.16.0
 

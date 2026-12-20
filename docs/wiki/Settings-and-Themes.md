@@ -113,7 +113,9 @@ surface.selected = { fg = "#0c2424", bg = "#f4cf82" }
 The `surface.*` roles are what the full-screen views paint: `surface.canvas`
 (the ground and body text), `surface.selected` (the band under the selected
 row), `surface.context` (the band under its facts), `surface.keys` (the key
-strip) and `surface.key` (a key on it).
+strip) and `surface.key` (a key on it, read on the strip's background unless
+it sets its own). Under a theme that paints no background the key strip is
+`accent` keys over `muted` words, so recolouring those two recolours it.
 
 > **Note** Capability is detected, not assumed. Pipe tasqx into `cat` and the
 > colour goes away; on a terminal without Unicode the block glyphs degrade to

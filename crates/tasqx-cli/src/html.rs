@@ -2197,7 +2197,7 @@ fn parse_ts(s: &str) -> Option<jiff::Timestamp> {
 // every current and future theme rather than a second hand-picked palette.
 
 /// WCAG relative luminance of an sRGB color (0.0 = black, 1.0 = white).
-fn relative_luminance(c: Rgb) -> f64 {
+pub(crate) fn relative_luminance(c: Rgb) -> f64 {
     let chan = |v: u8| -> f64 {
         let v = f64::from(v) / 255.0;
         if v <= 0.03928 {

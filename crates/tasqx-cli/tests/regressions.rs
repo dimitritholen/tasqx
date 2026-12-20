@@ -3612,6 +3612,41 @@ fn theme_show_names_each_roles_colour_and_emphasis() {
     );
 }
 
+/// D301: a role that paints a background says so in both of `theme show`'s
+/// answers. The text preview names the pair even piped, where the sample
+/// cannot show it, and the JSON carries `bg` beside `fg`.
+#[test]
+fn theme_show_names_a_roles_background() {
+    let dir = fresh_config_dir("theme-show-bg");
+    let out = bin("theme-show-bg", &dir)
+        .env("COLUMNS", "120")
+        .args(["theme", "show", "slate"])
+        .output()
+        .expect("run tasqx");
+    let text = String::from_utf8(out.stdout).expect("UTF-8");
+    let band = text
+        .lines()
+        .find(|l| l.trim_start().starts_with("surface.selected"))
+        .unwrap_or_else(|| panic!("no surface.selected row: {text}"));
+    assert!(
+        band.contains("#0c2424") && band.contains("#9ce7d4"),
+        "the band row must name its text and its background: {band:?}"
+    );
+
+    let out = bin("theme-show-bg", &dir)
+        .args(["--json", "theme", "show", "slate"])
+        .output()
+        .expect("run tasqx");
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
+    let roles = v
+        .get("roles")
+        .or_else(|| v.pointer("/data/roles"))
+        .expect("roles");
+    assert_eq!(roles["surface.selected"]["bg"], "#9ce7d4", "{v}");
+    assert_eq!(roles["surface.selected"]["fg"], "#0c2424", "{v}");
+    assert_eq!(roles["accent"]["bg"], serde_json::Value::Null, "{v}");
+}
+
 /// D119's `theme show` ramp line fits the terminal it is printed on.
 ///
 /// The band preview carries a note saying what 12 means, and at 60 columns the
