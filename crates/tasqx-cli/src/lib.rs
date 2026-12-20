@@ -1425,6 +1425,10 @@ fn code_str(e: &tasqx_core::ApiError) -> String {
 #[cfg(test)]
 const CONFIG_CHILD: &str = "TASQX_CONFIG_CHILD";
 
+/// The file a child of [`in_config_child`] creates once its test has passed.
+#[cfg(test)]
+const CONFIG_CHILD_PASSED: &str = ".child-passed";
+
 /// The name every scratch root of [`in_config_child`] starts with.
 #[cfg(test)]
 const CONFIG_CHILD_ROOT: &str = "tasqx-config-child-";
@@ -1474,7 +1478,7 @@ pub(crate) fn in_config_child(module: &str, name: &str) -> Option<std::path::Pat
         child.env_remove(var);
     }
     let out = child.output().expect("re-run this test as a child process");
-    let passed = root.join("passed").is_file();
+    let passed = root.join("config").join(CONFIG_CHILD_PASSED).is_file();
     let _ = std::fs::remove_dir_all(&root);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
@@ -1490,8 +1494,9 @@ pub(crate) fn in_config_child(module: &str, name: &str) -> Option<std::path::Pat
 }
 
 /// The child's side of [`in_config_child`]: `marker` must be a scratch root
-/// directly under the temp directory, and `$TASQX_CONFIG_DIR` its `config`,
-/// which must not exist yet. Creates it and returns it.
+/// directly under the temp directory, and the config directory production
+/// resolves ([`config::config_dir`]) its `config`, which must not exist yet.
+/// Creates it and returns it.
 #[cfg(test)]
 fn config_child_dir(marker: &std::path::Path) -> std::path::PathBuf {
     let refuse = |why: &str| -> ! {
@@ -1510,8 +1515,11 @@ fn config_child_dir(marker: &std::path::Path) -> std::path::PathBuf {
         refuse("it names no scratch root");
     }
     let dir = marker.join("config");
-    if std::env::var_os("TASQX_CONFIG_DIR").as_deref() != Some(dir.as_os_str()) {
-        refuse("TASQX_CONFIG_DIR is not that root's config directory");
+    // What production reads, not the variable's bytes: a `TASQX_CONFIG_DIR`
+    // production cannot read (not Unicode, or empty) resolves elsewhere and is
+    // refused here.
+    if config::config_dir().as_deref() != Some(dir.as_path()) {
+        refuse("the config directory it resolves is not that root's config");
     }
     if std::fs::create_dir(&dir).is_err() {
         refuse("its config directory already exists");
@@ -1520,13 +1528,15 @@ fn config_child_dir(marker: &std::path::Path) -> std::path::PathBuf {
 }
 
 /// The last line of a test that [`in_config_child`] runs: the parent fails
-/// unless the child got here.
+/// unless the child got here. The file is new, inside the directory the child
+/// itself created, so it can never overwrite one that was already there.
 #[cfg(test)]
 pub(crate) fn config_child_passed(dir: &std::path::Path) {
-    let root = dir
-        .parent()
-        .expect("the config directory is inside its root");
-    std::fs::write(root.join("passed"), "").expect("tell the parent the child passed");
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dir.join(CONFIG_CHILD_PASSED))
+        .expect("tell the parent the child passed");
 }
 
 #[cfg(test)]

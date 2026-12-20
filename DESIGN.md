@@ -16735,15 +16735,19 @@ order, the tag join has its own `ORDER BY`, and the blocked set is looked up by 
 agent exits, through `toml_value(Some(dir), ..)`, not through the process's one parse.
 The read, the hint and the write of `false` hold an exclusive OS lock on `.codex-hook-hint.lock`
 beside `config.toml`, so two sessions that end together say it once.
-The OS drops the lock with the process; a lock that cannot be taken leaves the hint unserialised.
+The lock is tried, never waited for: a session that finds it held skips the hint its holder is
+saying, so a task release never waits on another session's stderr.
+The OS drops the lock with the process; a lock file that cannot be opened leaves the hint
+unserialised.
 The read-count test re-runs itself as a child of the test binary (`in_config_child`), because the
 user's file is one parse per process.
 Its parent makes a fresh scratch root, and the child takes only that root's `config` directory,
 which it creates itself.
-A `TASQX_CONFIG_CHILD` naming anything else, or a `TASQX_CONFIG_DIR` that already exists, makes the
-child refuse before it reads or writes, so a marker inherited from a shell cannot touch a real
-config.
-The parent fails unless the child passed and reached its last line.
+A `TASQX_CONFIG_CHILD` naming anything else, a config directory that `config_dir` resolves anywhere
+but that root's `config`, or one that already exists, makes the child refuse before it reads or
+writes, so a marker inherited from a shell cannot touch a real config.
+The parent fails unless the child passed and created, as a new file inside that directory, its
+mark of having reached its last line.
 D274 credited part of its saving to building the pre-pass's tree without the root `help`
 subcommand; the root never declared one, so the call that left it out is removed.
 **Why:** SQLite plans `NOT IN` as `SCAN tasks`, so `next` stepped over a store's whole closed history
