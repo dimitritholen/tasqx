@@ -16369,6 +16369,80 @@ Task #19's annotations hold the measured split.
 `config_detail_time_format_in`), `crates/tasqx-cli/src/lib.rs` (`run`, `parse_argv`,
 `build_ctx_in`), `crates/tasqx-cli/src/argv.rs` (`prepass_with`, `prepass_built`).
 
+### D276 — The attribution tick rebuilds its pending set only when a `done` or an `import` landed or a retry is due; the daemon keeps one engine behind one mutex (task #17)
+
+**Decision.**
+`attribution_tick` reads, under the engine lock, whether any `done` or `import` row sits past its
+watermark.
+When none does and no retry is due, it adopts the new watermark and returns without calling
+`pending_with_sessions`.
+Otherwise it rebuilds as before.
+The read is `rebuild_due_after`, a range over the rows past the watermark, so its cost follows what
+was appended and not the size of the event log.
+Its SQL writes `+op` so the planner reads the rowid range instead of walking every matching row
+through `idx_events_op`.
+The gate is sound because of three things.
+After a build every pending task is either banked or waiting in `retries`, and a waiting task
+rebuilds the set when it comes due.
+`correlated_done_scan` takes its candidates from `done` rows alone, and `store.import` and merge
+copy events in under their own op, so an imported completion is a `done` row too.
+And a committed import is the one write that changes what a logged `done` means without appending
+one: it can bring in the task row a `done` already in the log names, and its recurrence fold (D191)
+rewrites the dropped copy's events onto the kept one, which can give a logged `done` a session start
+to fall back on (D247).
+Every committed import that carries tasks appends one `import` row per task, and the fold only runs
+inside one, so an `import` row past the watermark forces the next build.
+Any other write can change a candidate's neighbours, its fallback sessions or its self-report flag,
+but only for a candidate that is already waiting, and the rebuild at its retry reads all of that
+fresh.
+The watermark invariant widens to match: the tick returns a rowid the pending set was built from,
+or one past which no `done` or `import` landed since such a build.
+
+The daemon keeps one `Engine` behind one `Mutex`, reads included, and a read beside a slow read
+waits for it.
+Who waits is set by how requests are routed.
+`mcp serve` runs its own engine in-process (D73), so an agent's searches and briefs never queue on
+the daemon.
+What queues there is the CLI when a daemon is reachable, `watch`, the TUI and the desktop app: one
+person's clients, interleaving a few requests at a time.
+Measured on that traffic, a `task.list` beside a `memory.search` loop on a second connection has a
+tail several times its time alone, bounded by the search it lands behind.
+The alternative, a second engine on a read-only connection for the methods that do not write, was
+measured and not taken, because the reads it would serve write.
+`memory.search` embeds what has no vector yet and persists the vectors and the model's last use
+without waiting for the write lock (D196, D271); on a read-only connection that write is skipped, so
+every search there would re-embed what the last one already embedded, and the meaning index would
+be held twice.
+`task.brief` records `briefed` and keeps the records a held lock refused until one gets through
+(D270); a read-side engine could not write them, and the read-write one would never learn they are
+owed.
+A split would therefore need a table of which methods may run on the read side, kept by hand beside
+`dispatch::PARAMS`, which is the second verb table the daemon's pump comment already declines, and
+its read side would still need write access for the two above.
+
+**Why:** with token attribution on, every write made the next tick run `correlated_done_scan` under
+the engine lock, and on an all-attributed store that scan is linear in the completions the log
+holds.
+A `task.list` arriving inside it waited for it.
+The first version of the gate watched `done` rows alone, and a review reproduced two attributions it
+missed until the daemon restarted: a task-only import after the events that named it, and a fold
+that gave a plain `done` its twin's session.
+`a_task_only_import_makes_an_already_logged_done_attributable` and
+`a_recurrence_fold_that_gives_a_logged_done_a_session_is_attributed` hold both.
+To re-derive the latency, seed a scratch store with thousands of correlated completions that are all
+banked, serve it from a scratch daemon with `[tokens] enabled = true` on its own `TASQX_SOCK`,
+append an annotation and time `task.list` calls for the next 600 ms, against the same with
+attribution off.
+Time `pending_with_sessions` on a copy of that store for the scan the gate skips.
+The mutex ruling is re-derived the same way: time `task.list` on one connection while another runs
+`memory.search` in a loop, against `task.list` alone, and read the tail as well as the median.
+Task #17's annotations hold the measured figures.
+A store with many completions still waiting on transcripts inside the give-up window rebuilds on
+every tick a retry comes due, and that build grows with the waiting count; this entry does not
+change that.
+
+**Where:** `crates/tasqx-core/src/daemon.rs` (`attribution_tick`, `rebuild_due_after`).
+
 ### D278 — Give the selected task the full width of the queue
 
 **Decision.** The [approved TUI design](docs/maintainers/terminal-style.md#approved-tui-design)
