@@ -181,6 +181,11 @@ Safety properties worth knowing:
   bytes, because a client cuts what it is sent: the rulings come first, titles
   before any gist, and when some do not fit the string says how many and the
   `tasqx_browse` `list_memory` call that lists them.
+- **The same string is the `session` prompt** (`prompts/list`,
+  `prompts/get`), for a host that never shows `instructions` to the agent.
+  It is packed again on each call, so a ruling stored mid-session is in it,
+  and it is byte for byte what `tasqx mcp instructions` prints. In Claude Code
+  it is `/mcp__tasqx__session`.
 - **A write-scoped `initialize` also refreshes imported docs from disk**
   before it answers, so a session opens on the working tree with no
   watcher and no daemon job needed; a read-only session skips the sweep, and

@@ -1453,6 +1453,21 @@ pub fn handshake_instructions(
     })
 }
 
+/// D306: the one prompt, named so a host's slash command reads as what it
+/// loads (Claude Code shows it as `/mcp__tasqx__session`).
+const SESSION_PROMPT: &str = "session";
+
+const SESSION_PROMPT_DESCRIPTION: &str = "How to work with tasqx here, and this project's \
+    standing rulings: the initialize instructions, for a host that does not show them.";
+
+fn session_prompt_entry() -> Value {
+    json!({
+        "name": SESSION_PROMPT,
+        "title": "tasqx session",
+        "description": SESSION_PROMPT_DESCRIPTION,
+    })
+}
+
 /// The methods deliberately left off the tool surface, as `(method, why)`.
 ///
 /// Public for the same reason [`tool_roster`] is: the guards that hold this
@@ -1506,6 +1521,9 @@ pub struct McpServer<'e> {
     legacy_tools: bool,
     /// D291: which of the roster's tools `tools/list` names.
     profile: Profile,
+    /// D306: the freshness line `initialize` sent (D180), so the `session`
+    /// prompt repeats it rather than running the sweep a second time.
+    refresh_line: std::cell::RefCell<Option<String>>,
 }
 
 impl<'e> McpServer<'e> {
@@ -1524,6 +1542,7 @@ impl<'e> McpServer<'e> {
             add_status: None,
             legacy_tools: false,
             profile: Profile::Full,
+            refresh_line: std::cell::RefCell::new(None),
         }
     }
 
@@ -1602,6 +1621,15 @@ impl<'e> McpServer<'e> {
                 json!({ "tools": tools_list(self.scope, self.profile, self.legacy_tools) }),
             )),
             "tools/call" => Some(rpc_result(id, self.tools_call(&params))),
+            "prompts/list" => Some(rpc_result(
+                id,
+                json!({ "prompts": [session_prompt_entry()] }),
+            )),
+            "prompts/get" => Some(match params.get("name").and_then(Value::as_str) {
+                Some(SESSION_PROMPT) => rpc_result(id, self.session_prompt()),
+                Some(other) => rpc_error(id, -32602, format!("Unknown prompt: {other}")),
+                None => rpc_error(id, -32602, "Invalid params: missing prompt name"),
+            }),
             other => Some(rpc_error(id, -32601, format!("Method not found: {other}"))),
         }
     }
@@ -1627,21 +1655,39 @@ impl<'e> McpServer<'e> {
         // follow. A packing failure falls back to D141's text alone: the
         // handshake never fails on account of rulings.
         let refresh = self.memory_refresh_line();
-        let instructions = handshake_instructions(
-            self.engine,
-            self.workdir.as_deref(),
-            self.scope,
-            refresh.as_deref(),
-        )
-        .map_or_else(|_| instructions(self.scope), |h| h.text);
+        let instructions = self.packed_instructions(refresh.as_deref());
+        *self.refresh_line.borrow_mut() = refresh;
         json!({
             "protocolVersion": version,
-            "capabilities": { "tools": {} },
+            // D306: `prompts` carries the same string for a host that drops
+            // `instructions`.
+            "capabilities": { "tools": {}, "prompts": {} },
             "serverInfo": {
                 "name": SERVER_NAME,
                 "version": env!("CARGO_PKG_VERSION")
             },
             "instructions": instructions,
+        })
+    }
+
+    /// The handshake string as it stands now: D252's packing from this
+    /// session's workdir and scope, or D141's text alone if packing fails.
+    fn packed_instructions(&self, refresh: Option<&str>) -> String {
+        handshake_instructions(self.engine, self.workdir.as_deref(), self.scope, refresh)
+            .map_or_else(|_| instructions(self.scope), |h| h.text)
+    }
+
+    /// D306: the `session` prompt, the handshake string packed afresh (a
+    /// ruling stored since `initialize` is in it) with the freshness line
+    /// `initialize` sent, so its text is what `tasqx mcp instructions` prints.
+    fn session_prompt(&self) -> Value {
+        let refresh = self.refresh_line.borrow().clone();
+        json!({
+            "description": SESSION_PROMPT_DESCRIPTION,
+            "messages": [{
+                "role": "user",
+                "content": { "type": "text", "text": self.packed_instructions(refresh.as_deref()) }
+            }]
         })
     }
 
