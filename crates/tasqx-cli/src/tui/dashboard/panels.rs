@@ -309,10 +309,37 @@ fn tasks_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'sta
 /// [`tasks_body`] and [`tasks_range`] use.
 fn tasks_window(t: &super::model::Tasks, height: u16, row: usize) -> (bool, usize, usize, usize) {
     let headings = t.sort != Sort::Touched && height as usize > t.groups.len() * 2;
-    let reserved = if headings { t.groups.len() } else { 0 };
-    let visible_rows = (height as usize).saturating_sub(reserved).max(1);
-    let (start, room, hidden) = window(row, t.total, visible_rows);
-    (headings, start, room, hidden)
+    if !headings {
+        let (start, room, hidden) = window(row, t.total, height as usize);
+        return (false, start, room, hidden);
+    }
+    // A heading row for each group the window shows, and only those: set
+    // aside for every group, the rows of the groups below the fold stayed
+    // blank under `…N more`. Fewer rows never show more groups, so the
+    // smallest count that covers the window it leaves is the answer, found
+    // by stepping up one at a time (a jump can overshoot it).
+    let mut reserved = 1;
+    loop {
+        let visible_rows = (height as usize).saturating_sub(reserved).max(1);
+        let (start, room, hidden) = window(row, t.total, visible_rows);
+        if groups_in(t, start, room) <= reserved || reserved >= t.groups.len() {
+            return (true, start, room, hidden);
+        }
+        reserved += 1;
+    }
+}
+
+/// How many groups have a row in `[start, start + room)`.
+fn groups_in(t: &super::model::Tasks, start: usize, room: usize) -> usize {
+    let mut first = 0;
+    t.groups
+        .iter()
+        .filter(|g| {
+            let (a, b) = (first, first + g.rows.len());
+            first = b;
+            b > start && a < start + room
+        })
+        .count()
 }
 
 /// The rows the list shows, 1-based and inclusive, at this height with the
