@@ -783,7 +783,7 @@ mod tests {
         // is collapsed, so a chain split across lines reads as one.
         let mut bodies: BTreeMap<String, String> = BTreeMap::new();
         for (_, text) in crate::engine_sources::production_of(roster) {
-            let code: Vec<char> = crate::rust_source::blank_comments_and_prose(&text)
+            let code: Vec<char> = crate::rust_source::production_code(&text)
                 .chars()
                 .collect();
             for f in crate::rust_source::fn_items(&text) {
