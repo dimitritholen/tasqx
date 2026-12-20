@@ -231,6 +231,8 @@ fn the_gate_flags_only_the_real_long_fn_in_the_shared_fixture() {
             "offender",
             "writes_event",
             "test_event_only",
+            "delegating",
+            "delegating_within",
             "outer_reader",
             "exported"
         ]

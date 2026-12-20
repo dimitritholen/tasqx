@@ -2118,7 +2118,17 @@ mod tests {
             "token_add",
             "token_attribute",
         ];
-        let early = reads_before_lock(crate::engine_sources::read(), &handlers);
+        let early = reads_before_lock(
+            crate::engine_sources::read(),
+            &handlers,
+            // The handlers that lock in a fn they call, each named here so
+            // a new delegation is a decision someone writes down.
+            &[
+                ("task_add", "task_add_within"),
+                ("task_start", "task_start_via"),
+                ("task_done", "task_done_inner"),
+            ],
+        );
         assert!(
             early.is_empty(),
             "a mutation performs an authoritative read before begin_mutation:\n{}",
@@ -2129,7 +2139,11 @@ mod tests {
     /// The authoritative reads each of `handlers` in `roster` performs before
     /// it calls `begin_mutation`, as `handler: read`. Panics when a handler is
     /// missing or takes no lock.
-    fn reads_before_lock(roster: Vec<(String, String)>, handlers: &[&str]) -> Vec<String> {
+    fn reads_before_lock(
+        roster: Vec<(String, String)>,
+        handlers: &[&str],
+        delegates: &[(&str, &str)],
+    ) -> Vec<String> {
         // The production roster, read through the shared lexer: a test
         // module's same-named fn cannot stand in for the handler, and a
         // comment or literal cannot end a body early.
@@ -2146,18 +2160,24 @@ mod tests {
                 .and_then(|f| f.body.as_deref())
                 .unwrap_or_else(|| panic!("missing mutation {handler}"));
             // A handler that delegates (`task_add` calls `task_add_within`)
-            // locks in the fn it calls: what runs before the lock is its own
-            // code up to that call, then the callee's up to its lock.
+            // locks in the fn it calls, which only `delegates` may name: what
+            // runs before the lock is its own code through the call's whole
+            // argument list, then the callee's code up to its lock.
             let before_lock = match body.find(LOCK) {
                 Some(lock) => body[..lock].to_string(),
-                None => fns
+                None => delegates
                     .iter()
-                    .filter(|f| f.name != *handler)
-                    .find_map(|f| {
-                        let call = body.find(&format!("self.{}(", f.name))?;
-                        let inner = f.body.as_deref()?;
+                    .find(|(from, _)| from == handler)
+                    .and_then(|(_, to)| {
+                        let call = format!("self.{to}(");
+                        let open = body.find(&call)? + call.len() - 1;
+                        let args_end = closing_paren(body, open)?;
+                        let inner = fns
+                            .iter()
+                            .find(|f| f.name == *to)
+                            .and_then(|f| f.body.as_deref())?;
                         let lock = inner.find(LOCK)?;
-                        Some(format!("{}{}", &body[..call], &inner[..lock]))
+                        Some(format!("{}{}", &body[..=args_end], &inner[..lock]))
                     })
                     .unwrap_or_else(|| panic!("{handler} must acquire a MutationContext")),
             };
@@ -2176,6 +2196,24 @@ mod tests {
         out
     }
 
+    /// The byte index of the `)` closing the `(` at byte `open` in `text`.
+    fn closing_paren(text: &str, open: usize) -> Option<usize> {
+        let mut depth = 0usize;
+        for (k, c) in text[open..].char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(open + k);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
     /// Task #95: on the shared mutation fixture the guard flags the real
     /// `pub async fn offender`'s early read, and the decoys hide nothing.
     #[test]
@@ -2183,9 +2221,10 @@ mod tests {
         assert_eq!(
             reads_before_lock(
                 crate::engine_sources::guard_fixture_roster(),
-                &["offender", "via_path"]
+                &["offender", "via_path", "delegating"],
+                &[("delegating", "delegating_within")]
             ),
-            ["offender: self.resolve_ref("]
+            ["offender: self.resolve_ref(", "delegating: self.resolve_ref("]
         );
     }
 
