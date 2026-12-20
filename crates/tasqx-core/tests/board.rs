@@ -9,7 +9,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -39,48 +39,123 @@ fn unique_socket() -> (String, String) {
     (db.to_string_lossy().into_owned(), sock)
 }
 
-fn start_daemon(db: &str, sock: &str) {
-    let (db, sk) = (db.to_string(), sock.to_string());
+/// An empty store migrated once for this binary, copied into every rig.
+///
+/// Migrating a new file is a few dozen commits, each one a WAL sync, and
+/// that disk work is all of a daemon's start-up. On a loaded Windows runner
+/// (task 80) four rigs migrating at once took 18s and more to come up, where
+/// opening a copy of a migrated store is one file copy and a few reads. The
+/// board tests are about the board: migrations have their own tests in
+/// `storage.rs`.
+fn migrated_store() -> &'static str {
+    static TEMPLATE: OnceLock<String> = OnceLock::new();
+    TEMPLATE.get_or_init(|| {
+        let (db, _) = unique_socket();
+        // Dropped at once: closing the only connection checkpoints the WAL
+        // into the file, so the copy below takes the whole store.
+        drop(Engine::open(&db).expect("migrate the template store"));
+        db
+    })
+}
+
+/// How long a daemon gets to answer its first request. A healthy start takes
+/// milliseconds; the budget only separates slow from broken, as in
+/// `daemon.rs`, and a daemon that fails to start is reported the moment its
+/// thread ends, not when this runs out.
+const SLOW_NOT_BROKEN: Duration = Duration::from_secs(20);
+
+/// Serve `db` at `sock` on a thread, and return its shutdown flag once the
+/// daemon has ANSWERED a request.
+///
+/// The thread reports how it ended over a channel, so a store that will not
+/// open or a socket that will not bind fails the caller at once with that
+/// error. If the budget runs out instead, the panic says whether the store
+/// had opened, which is the one fact the old "never became connectable"
+/// message could not give.
+fn start_daemon(db: &str, sock: &str) -> Arc<AtomicBool> {
+    enum Step {
+        Opened(Duration),
+        Ended(String),
+    }
+    let t0 = Instant::now();
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = mpsc::channel();
+    let (db, sk, sd) = (db.to_string(), sock.to_string(), shutdown.clone());
     thread::spawn(move || {
-        let options = daemon::DaemonOptions::default();
-        let engine = Engine::open(&db).expect("open engine");
-        daemon::serve_with_options(engine, &sk, Arc::new(AtomicBool::new(false)), options)
-            .expect("serve");
+        let ended = match Engine::open(&db) {
+            Err(e) => e.message.to_string(),
+            Ok(engine) => {
+                let _ = tx.send(Step::Opened(t0.elapsed()));
+                let options = daemon::DaemonOptions::default();
+                match daemon::serve_with_options(engine, &sk, sd, options) {
+                    Ok(()) => "serve returned".to_string(),
+                    Err(e) => format!("serve failed: {e}"),
+                }
+            }
+        };
+        let _ = tx.send(Step::Ended(ended));
     });
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut opened = None;
+    let deadline = Instant::now() + SLOW_NOT_BROKEN;
     while Instant::now() < deadline {
-        if daemon::try_connect(sock).is_some() {
-            return;
+        while let Ok(step) = rx.try_recv() {
+            match step {
+                Step::Opened(after) => opened = Some(after),
+                Step::Ended(why) => panic!("daemon at {sock} ended before it answered: {why}"),
+            }
+        }
+        if let Some(mut c) = daemon::try_connect(sock) {
+            match c.request("core.capabilities", &json!({})) {
+                Ok(_) => return shutdown,
+                Err(e) => panic!("daemon at {sock} accepted but did not answer: {e}"),
+            }
         }
         thread::sleep(Duration::from_millis(10));
     }
-    panic!("daemon never became connectable at {sock}");
+    match opened {
+        Some(after) => panic!(
+            "daemon at {sock} opened its store after {after:?} but did not answer \
+             within {SLOW_NOT_BROKEN:?}"
+        ),
+        None => panic!("daemon at {sock} had not opened its store within {SLOW_NOT_BROKEN:?}"),
+    }
 }
 
 struct Rig {
     port: u16,
     socket: String,
     shutdown: Arc<AtomicBool>,
+    /// The daemon behind the board, when the rig started one.
+    daemon: Option<Arc<AtomicBool>>,
 }
 
 impl Drop for Rig {
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::SeqCst);
+        if let Some(daemon) = &self.daemon {
+            daemon.store(true, Ordering::SeqCst);
+        }
     }
 }
 
 /// A board in front of a live daemon, writes enabled (`--scope write`).
 fn rig() -> Rig {
-    let (db, socket) = unique_socket();
-    start_daemon(&db, &socket);
-    board_on(socket, true)
+    live_rig(true)
 }
 
 /// A `--scope read` board in front of a live daemon.
 fn read_rig() -> Rig {
+    live_rig(false)
+}
+
+/// A board in front of a daemon serving a fresh copy of [`migrated_store`].
+fn live_rig(writes: bool) -> Rig {
     let (db, socket) = unique_socket();
-    start_daemon(&db, &socket);
-    board_on(socket, false)
+    std::fs::copy(migrated_store(), &db).expect("copy the migrated store");
+    let daemon = start_daemon(&db, &socket);
+    let mut rig = board_on(socket, writes);
+    rig.daemon = Some(daemon);
+    rig
 }
 
 /// A board in front of whatever `socket` names (possibly nothing).
@@ -105,6 +180,7 @@ fn board_on(socket: String, writes: bool) -> Rig {
         port,
         socket,
         shutdown,
+        daemon: None,
     }
 }
 
@@ -211,6 +287,58 @@ fn add(socket: &str, title: &str) -> (i64, i64) {
 fn task(socket: &str, sid: i64) -> Value {
     let mut c = daemon::try_connect(socket).expect("daemon");
     c.request("task.get", &json!({ "ref": sid })).unwrap()["result"].clone()
+}
+
+// ---- the rig itself (task 80) ------------------------------------------------
+
+/// A daemon that cannot start fails its test at once and says why. The rig
+/// used to `expect` inside a thread nobody joined, so a store that would not
+/// open looked like a slow daemon: twenty seconds of polling, then "never
+/// became connectable" with the reason thrown away.
+#[test]
+fn a_daemon_that_cannot_start_fails_the_rig_at_once_with_its_reason() {
+    let (_, socket) = unique_socket();
+    // A directory is no store: `Engine::open` refuses it.
+    let dir = std::env::temp_dir().join(format!("{socket}-not-a-store"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let t0 = Instant::now();
+    let panic = std::panic::catch_unwind(|| {
+        start_daemon(&dir.to_string_lossy(), &socket);
+    })
+    .expect_err("a store that cannot open must fail the rig");
+    let message = panic
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_default();
+    assert!(
+        t0.elapsed() < Duration::from_secs(5),
+        "the rig waited out its deadline ({:?}) instead of reporting the failure",
+        t0.elapsed()
+    );
+    assert!(
+        message.contains("cannot open store"),
+        "the panic must carry the daemon's own error, got: {message}"
+    );
+}
+
+/// Dropping a rig stops its daemon. Every daemon the file starts used to live
+/// until the test binary exited, each with its accept loop, poller and
+/// reminder thread still running beside the tests that came after it.
+#[test]
+fn dropping_a_rig_stops_its_daemon() {
+    let r = rig();
+    let socket = r.socket.clone();
+    assert!(daemon::try_connect(&socket).is_some(), "rig daemon is up");
+    drop(r);
+    let deadline = Instant::now() + SLOW_NOT_BROKEN;
+    while daemon::try_connect(&socket).is_some() {
+        assert!(
+            Instant::now() < deadline,
+            "the daemon at {socket} outlived its rig"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
 }
 
 // ---- security: the boundary, before anything else ---------------------------
