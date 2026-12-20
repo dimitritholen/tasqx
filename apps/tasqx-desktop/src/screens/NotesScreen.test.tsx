@@ -78,7 +78,7 @@ describe('NotesScreen', () => {
     const it = await openNotes();
     it.transport.clearCalls();
 
-    const input = screen.getByLabelText('Search');
+    const input = screen.getByLabelText('Search', { selector: 'input' });
     fireEvent.change(input, { target: { value: 'k' } });
     fireEvent.change(input, { target: { value: 'ke' } });
     fireEvent.change(input, { target: { value: 'key' } });
@@ -227,7 +227,7 @@ describe('NotesScreen', () => {
     expect(within(inspector()).queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('removes the open note only after the confirm, and clears the inspector', async () => {
+  it('removes the open note only after the confirm, and the pane closes with nothing left to read', async () => {
     const it = await openNotes({ 'note.remove': { id: LINKED.id, short_id: 2, removed: true } });
     await it.user.click(within(grid()).getByText('Read later'));
 
@@ -236,7 +236,7 @@ describe('NotesScreen', () => {
     await it.user.click(within(inspector()).getByRole('button', { name: 'Confirm' }));
 
     await waitFor(() => expect(it.transport.calls.find((call) => call.method === 'note.remove')?.params).toEqual({ id: LINKED.id }));
-    await waitFor(() => expect(within(inspector()).getByText('Nothing selected')).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Inspector' })).not.toBeInTheDocument());
   });
 
   it('says why an action failed rather than failing silently', async () => {

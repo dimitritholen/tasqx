@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react';
+import { searchForWorkspaceRoot } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 import { daemonBridge } from './vite-plugins/daemonBridge';
@@ -7,7 +8,14 @@ import { daemonBridge } from './vite-plugins/daemonBridge';
 // devUrl), so a port fallback would silently serve a blank window.
 export default defineConfig({
   plugins: [react(), daemonBridge()],
-  server: { port: 1420, strictPort: true },
+  server: {
+    port: 1420,
+    strictPort: true,
+    // The sidebar's lockup and symbol are the repository's own files
+    // (docs/brand), imported with ?raw so the app and the README never drift.
+    // Allowing a path replaces Vite's default, so the workspace root stays in.
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), '../../docs/brand'] },
+  },
   test: {
     environment: 'jsdom',
     globals: true,

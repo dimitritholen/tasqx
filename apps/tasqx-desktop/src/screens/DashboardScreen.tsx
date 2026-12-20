@@ -140,7 +140,6 @@ export function DashboardScreen() {
 
   return (
     <div className="screen screen-wide">
-      <h1>Dashboard</h1>
       <SummaryCards />
       <TaskTable label="Working set" />
       <Activity />

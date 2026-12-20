@@ -189,7 +189,6 @@ export function NotesScreen() {
 
   return (
     <div className="screen screen-wide">
-      <h1>Notes</h1>
       <p className="screen-lede">Quick capture: neither a task nor memory until you promote it.</p>
 
       <CaptureForm />

@@ -1,9 +1,12 @@
 import { useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 
 import { useConnection, useRefresh } from '../api';
-import type { TaskRow } from '../api/types';
+import type { TaskDetail, TaskRow } from '../api/types';
+import { usePane } from '../shell/pane';
+import { calendarDay, dueCell, elapsed, URGENCY_FULL, urgencyBand, urgencyCells } from '../state/due';
 import { relativeTime } from '../state/relative';
+import { useNow } from '../state/useNow';
 import { useStore } from '../state/store';
 import { cx, EmptyState, ErrorState, Pill, Skeleton } from '../ui/primitives';
 import type { Status } from '../ui/primitives';
@@ -16,11 +19,15 @@ import { useListEntry } from './useListEntry';
  * same rows out of the same store slice, because the route decides which page
  * the store holds. It never reads a task of its own — a `task.get` per row is
  * exactly what D160 forbids — so every column comes from the `task.list` row.
+ *
+ * Its look is the TUI queue's (D307, after D117): a state rail, the id, the
+ * title, then project, tags, the urgency cell and a whole deadline. It is
+ * fitted to its own container, not the window: tags drop first, then the
+ * project, then the gauge, and the deadline cell never gives way.
  */
 
-/** Urgency runs 0–19, but 12 is "overdue" and the bar is read against that (D1). */
-export const URGENCY_MAX = 12;
-const URGENCY_STEPS = 4;
+/** Urgency runs 0–19, but 12 is "overdue" and the gauge is read against that (D1). */
+export const URGENCY_MAX = URGENCY_FULL;
 
 /** Enough rows to fill a pane while the first page is in flight. */
 const SKELETON_ROWS = 8;
@@ -28,19 +35,16 @@ const SKELETON_ROWS = 8;
 /** How many tags fit before the rest become "+n". */
 const TAGS_SHOWN = 2;
 
-type Column = { key: string; label: string; sort?: SortKey };
+type Column = { key: string; label: string; className: string; sort?: SortKey };
 
 const COLUMNS: Column[] = [
-  { key: 'short_id', label: 'ID', sort: 'short_id' },
-  { key: 'title', label: 'Title', sort: 'title' },
-  { key: 'status', label: 'Status' },
-  { key: 'priority', label: 'Priority' },
-  { key: 'urgency', label: 'Urgency', sort: 'urgency' },
-  { key: 'due', label: 'Due', sort: 'due' },
-  { key: 'project', label: 'Project' },
-  { key: 'tags', label: 'Tags' },
-  { key: 'blockers', label: 'Blockers' },
-  { key: 'modified', label: 'Modified', sort: 'modified' },
+  { key: 'rail', label: 'State', className: 'cell-rail' },
+  { key: 'short_id', label: 'ID', className: 'cell-id', sort: 'short_id' },
+  { key: 'title', label: 'Task', className: 'cell-title', sort: 'title' },
+  { key: 'project', label: 'Project', className: 'cell-proj' },
+  { key: 'tags', label: 'Tags', className: 'cell-tags' },
+  { key: 'urgency', label: 'Urgency', className: 'cell-urg', sort: 'urgency' },
+  { key: 'due', label: 'Due', className: 'cell-due', sort: 'due' },
 ];
 
 /** D160's semantic colours. A status this build never heard of reads muted. */
@@ -54,7 +58,7 @@ const STATUS_PILL: Record<string, Status> = {
 };
 
 export function urgencySteps(urgency: number): number {
-  return Math.max(0, Math.min(URGENCY_STEPS, Math.ceil((urgency / URGENCY_MAX) * URGENCY_STEPS)));
+  return Math.max(0, Math.min(4, Math.ceil((urgency / URGENCY_MAX) * 4)));
 }
 
 /**
@@ -68,23 +72,36 @@ export function isOverdue(row: { due: string | null; status: string }, now: numb
   return !Number.isNaN(at) && at < now;
 }
 
-export function UrgencyMeter({ urgency }: { urgency: number }) {
-  const steps = urgencySteps(urgency);
+/**
+ * The house-style urgency cell (§5–§6): the priority letter, a four-cell gauge
+ * full at 12 and the figure, coloured by band. It is one meter to a screen
+ * reader, read as its letter and figure.
+ */
+export function UrgencyMeter({ urgency, priority = null }: { urgency: number; priority?: string | null }) {
   const text = urgency.toFixed(1);
+  const letter = priority ?? '–';
   return (
     <span
-      className="meter"
+      className={cx('urg', `urg-${urgencyBand(urgency)}`)}
       role="meter"
       aria-label="Urgency"
       aria-valuemin={0}
       aria-valuemax={URGENCY_MAX}
       aria-valuenow={Math.min(urgency, URGENCY_MAX)}
-      aria-valuetext={text}
+      aria-valuetext={priority === null ? text : `${priority} ${text}`}
       title={`urgency ${text}`}
     >
-      {Array.from({ length: URGENCY_STEPS }, (_, step) => (
-        <span key={step} className={cx('meter-step', step < steps && 'meter-step-on')} />
-      ))}
+      <span className="urg-p" aria-hidden="true">
+        {letter}
+      </span>
+      <span className="gauge" aria-hidden="true">
+        {urgencyCells(urgency).map((fill, cell) => (
+          <i key={cell} style={{ '--fill': fill } as CSSProperties} />
+        ))}
+      </span>
+      <span className="urg-fig" aria-hidden="true">
+        {text}
+      </span>
     </span>
   );
 }
@@ -103,7 +120,7 @@ export function Dash() {
   return <span className="muted">—</span>;
 }
 
-/** A date as the table reads it: relative in mono, the instant in the tooltip. */
+/** A date as the inspector reads it: relative in mono, the instant in the tooltip. */
 export function When({ iso, danger }: { iso: string | null; danger?: boolean }) {
   const { relative, absolute } = relativeTime(iso);
   return (
@@ -113,33 +130,72 @@ export function When({ iso, danger }: { iso: string | null; danger?: boolean }) 
   );
 }
 
+/** `PT6H` → `6h`, `PT1H30M` → `1h 30m`, `P2D` → `2d`; anything else as it came. */
+export function isoDuration(iso: string): string {
+  const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:\d+(?:\.\d+)?S)?)?$/.exec(iso);
+  if (match === null) return iso;
+  const [, days, hours, minutes] = match;
+  const parts = [days && `${days}d`, hours && `${hours}h`, minutes && `${minutes}m`].filter(Boolean);
+  return parts.length === 0 ? '0m' : parts.join(' ');
+}
+
+/** The state rail: running, blocked or waiting, each with a spoken name; pending has no mark. */
+function Rail({ row, now }: { row: TaskRow; now: number }) {
+  if (row.status === 'active') return <span className="rail-run" role="img" aria-label="running">▶</span>;
+  if (row.blocked) return <span className="rail-blocked" role="img" aria-label="blocked">⊘</span>;
+  if (row.wait !== null && Date.parse(row.wait) > now) {
+    return <span className="rail-wait" role="img" aria-label="waiting">⧗</span>;
+  }
+  return null;
+}
+
 function Tags({ tags }: { tags: string[] }) {
-  if (tags.length === 0) return <Dash />;
   const shown = tags.slice(0, TAGS_SHOWN);
   return (
-    <span className="cell-tags" title={tags.join(' ')}>
+    <span className="tag-list" title={tags.map((tag) => `+${tag}`).join(' ') || undefined}>
       {shown.map((tag) => (
         <span className="tag" key={tag}>
-          {tag}
+          +{tag}
         </span>
       ))}
-      {tags.length > shown.length && <span className="muted">+{tags.length - shown.length}</span>}
+      {tags.length > shown.length && <span className="tag-more">+{tags.length - shown.length}</span>}
     </span>
   );
 }
 
+/** The newest annotation of the task the pane would show, when its read is in. */
+function latestNote(detail: TaskDetail | null, shortId: number): { body: string; created: string } | null {
+  if (detail === null || detail.short_id !== shortId || detail.annotations.length === 0) return null;
+  return detail.annotations.reduce((newest, note) => (note.created > newest.created ? note : newest));
+}
+
 /**
- * How many tasks stand in this one's way. A default-field `task.list` row
- * carries `blocked` but not `depends_on`, and asking for the edge list per page
- * is a read the baseline does not make — so the flag is all there is to say
- * until the row is opened in the inspector, which does know the names.
+ * With the pane closed the selection opens in place (D307): the facts the pane
+ * would lead with, on one line under the band, and the newest note.
  */
-function Blockers({ row }: { row: TaskRow }) {
-  // A re-read row (task.get) carries the edge list; an empty one is no blockers, not "0".
-  if (row.depends_on !== undefined && row.depends_on.length > 0) {
-    return <span className={cx('mono', row.blocked && 'cell-danger')}>{row.depends_on.length}</span>;
-  }
-  return row.blocked ? <span className="cell-danger">blocked</span> : <Dash />;
+function ContextLine({ row, detail, now }: { row: TaskRow; detail: TaskDetail | null; now: number }) {
+  const facts: string[] = [];
+  if (row.status === 'active' && row.active_since !== null) facts.push(`Running ${elapsed(now - Date.parse(row.active_since))}`);
+  if (row.due !== null) facts.push(`due ${calendarDay(Date.parse(row.due), now)}`);
+  if (row.estimate !== null) facts.push(`${isoDuration(row.estimate)} estimate`);
+  facts.push(`${row.priority ?? '–'} · ${row.urgency.toFixed(1)}`);
+  if (row.tags.length > 0) facts.push(row.tags.map((tag) => `+${tag}`).join(' '));
+  const note = latestNote(detail, row.short_id);
+  return (
+    <span className="task-context" role="gridcell" aria-colspan={COLUMNS.length}>
+      <span className="context-facts">
+        {facts.map((fact) => (
+          <span key={fact}>{fact}</span>
+        ))}
+      </span>
+      {note && (
+        <span className="context-note">
+          <span className="context-when">{relativeTime(note.created).relative}</span>
+          {note.body}
+        </span>
+      )}
+    </span>
+  );
 }
 
 function SkeletonRows() {
@@ -148,8 +204,10 @@ function SkeletonRows() {
       {Array.from({ length: SKELETON_ROWS }, (_, row) => (
         <div className="task-row" role="row" key={row} aria-hidden="true">
           {COLUMNS.map((column) => (
-            <span className="task-cell" role="gridcell" key={column.key}>
-              <Skeleton />
+            <span className={column.className} role="gridcell" key={column.key}>
+              {column.key === 'title' && <Skeleton width={`${50 + ((row * 37) % 40)}%`} />}
+              {column.key === 'short_id' && <Skeleton width="3ch" />}
+              {column.key === 'urgency' && <Skeleton width="10ch" />}
             </span>
           ))}
         </div>
@@ -158,10 +216,17 @@ function SkeletonRows() {
   );
 }
 
-export function TaskTable({ label }: { label: string }) {
+/**
+ * The table and its in-table states. `empty` is what the screen shows when the
+ * page came back with nothing, because only the screen knows whether that is
+ * an empty store or a filter that excludes everything.
+ */
+export function TaskTable({ label, empty }: { label: string; empty?: ReactNode }) {
   const { state } = useStore();
   const { state: connection } = useConnection();
   const refresh = useRefresh();
+  const pane = usePane();
+  const now = useNow(30_000);
   const [focused, setFocused] = useState(0);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
@@ -170,20 +235,23 @@ export function TaskTable({ label }: { label: string }) {
   const { sel, sort } = state.route;
   const term = sort[0] ?? '';
   const index = rows.length === 0 ? -1 : Math.min(focused, rows.length - 1);
-  const skeleton = error === null && loading && rows.length === 0;
+  // Before the first copy lands the table is loading, not empty: with no
+  // connection yet, "no tasks" would be a claim about the store nobody read.
+  const noCopy = connection.status !== 'live' && state.summary.data.report === null;
+  const skeleton = error === null && (loading || noCopy) && rows.length === 0;
 
   useListEntry(rowRefs, () => rows.findIndex((row) => row.short_id === sel));
-
-  function select(row: TaskRow | undefined): void {
-    if (row !== undefined) setSelection(row.short_id);
-  }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
     // Only a focused row drives the table; a header's sort button keeps Enter.
     if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'row') return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      select(rows[index]);
+      const row = rows[index];
+      if (row === undefined) return;
+      setSelection(row.short_id);
+      // Enter reads the row: it opens the pane, and Esc brings focus back here.
+      pane.open(event.target);
       return;
     }
     const step = event.key === 'j' || event.key === 'ArrowDown' ? 1 : event.key === 'k' || event.key === 'ArrowUp' ? -1 : 0;
@@ -191,36 +259,37 @@ export function TaskTable({ label }: { label: string }) {
     event.preventDefault();
     const next = Math.max(0, Math.min(rows.length - 1, index + step));
     setFocused(next);
-    // A tabindex="-1" row is focusable programmatically, which is what makes
-    // this a roving tabindex rather than ten tab stops.
+    // Focus and selection move together (roving tabindex, one Tab stop).
+    const row = rows[next];
+    if (row !== undefined && row.short_id !== sel) setSelection(row.short_id);
     rowRefs.current[next]?.focus();
   }
 
-  function placeholder(): ReactNode {
-    if (error !== null) return <ErrorState title="Could not load tasks" error={error} onRetry={refresh} />;
-    if (skeleton || rows.length > 0) return null;
-    if (connection.status === 'disconnected' || connection.status === 'connecting') {
-      return <EmptyState title="Not connected" message="Connect to the tasqx daemon to see your tasks." />;
-    }
-    if (state.taskPage.store_empty) {
-      return (
-        <EmptyState
-          title="Your store is empty"
-          message={
-            <>
-              Add a task with <span className="mono">tasqx add</span>.
-            </>
-          }
-        />
-      );
-    }
-    return <EmptyState title="No tasks match" message="No task in the store matches this filter." />;
+  if (error !== null && rows.length === 0) {
+    return <ErrorState title="Could not load tasks" error={error} onRetry={refresh} />;
+  }
+  if (!skeleton && rows.length === 0) {
+    if (empty !== undefined) return <>{empty}</>;
+    // A table without a screen of its own (the dashboard's working set) still
+    // tells an empty store from a filter that excludes everything.
+    return state.taskPage.store_empty ? (
+      <EmptyState
+        title="No tasks yet"
+        message={
+          <>
+            Add one with <span className="mono">tasqx add</span>; agents add theirs through MCP.
+          </>
+        }
+      />
+    ) : (
+      <EmptyState title="Nothing in this list" message="The store has tasks; this filter excludes all of them." />
+    );
   }
 
   return (
-    <div className="table-pane">
+    <div className="task-table-wrap">
       <div
-        className="task-grid"
+        className="task-table"
         role="grid"
         aria-label={label}
         aria-rowcount={state.taskPage.total + 1}
@@ -233,16 +302,17 @@ export function TaskTable({ label }: { label: string }) {
             const active = key !== undefined && sortKeyOf(term) === key;
             return (
               <span
-                className="task-cell"
+                className={cx(column.className, active && 'sorted')}
                 role="columnheader"
                 key={column.key}
                 aria-sort={active ? (term.startsWith('-') ? 'descending' : 'ascending') : 'none'}
               >
                 {key === undefined ? (
-                  column.label
+                  <span className={column.key === 'rail' ? 'sr-only' : undefined}>{column.label}</span>
                 ) : (
                   <button type="button" className="sort-btn" onClick={() => setSort(toggleSort(sort, key))}>
                     {column.label}
+                    {active && <span aria-hidden="true">{term.startsWith('-') ? ' ↓' : ' ↑'}</span>}
                   </button>
                 )}
               </span>
@@ -251,54 +321,49 @@ export function TaskTable({ label }: { label: string }) {
         </div>
         {skeleton && <SkeletonRows />}
         {!skeleton &&
-          rows.map((row, at) => (
-            <div
-              className="task-row"
-              role="row"
-              key={row.short_id}
-              ref={(node) => {
-                rowRefs.current[at] = node;
-              }}
-              aria-rowindex={state.taskPage.offset + at + 2}
-              aria-selected={row.short_id === sel}
-              tabIndex={at === Math.max(index, 0) ? 0 : -1}
-              onClick={() => select(row)}
-              onFocus={() => setFocused(at)}
-            >
-              <span className="task-cell mono" role="gridcell">
-                {row.short_id}
-              </span>
-              <span className="task-cell cell-title" role="gridcell" title={row.title}>
-                {row.title}
-              </span>
-              <span className="task-cell" role="gridcell">
-                <StatusPill status={row.status} />
-              </span>
-              <span className="task-cell" role="gridcell">
-                <PriorityPill priority={row.priority} />
-              </span>
-              <span className="task-cell" role="gridcell">
-                <UrgencyMeter urgency={row.urgency} />
-              </span>
-              <span className="task-cell" role="gridcell">
-                <When iso={row.due} danger={isOverdue(row)} />
-              </span>
-              <span className="task-cell" role="gridcell">
-                {row.project ?? <Dash />}
-              </span>
-              <span className="task-cell" role="gridcell">
-                <Tags tags={row.tags} />
-              </span>
-              <span className="task-cell" role="gridcell">
-                <Blockers row={row} />
-              </span>
-              <span className="task-cell" role="gridcell">
-                <When iso={row.modified} />
-              </span>
-            </div>
-          ))}
+          rows.map((row, at) => {
+            const selected = row.short_id === sel;
+            const due = dueCell(row, now);
+            return (
+              <div
+                className={cx('task-row', selected && !pane.shown && 'task-row-open')}
+                role="row"
+                key={row.short_id}
+                ref={(node) => {
+                  rowRefs.current[at] = node;
+                }}
+                aria-rowindex={state.taskPage.offset + at + 2}
+                aria-selected={selected}
+                tabIndex={at === Math.max(index, 0) ? 0 : -1}
+                onClick={() => setSelection(row.short_id)}
+                onFocus={() => setFocused(at)}
+              >
+                <span className="cell-rail" role="gridcell">
+                  <Rail row={row} now={now} />
+                </span>
+                <span className="cell-id" role="gridcell">
+                  {row.short_id}
+                </span>
+                <span className="cell-title" role="gridcell" title={row.title}>
+                  {row.title}
+                </span>
+                <span className="cell-proj" role="gridcell">
+                  {row.project ?? ''}
+                </span>
+                <span className="cell-tags" role="gridcell">
+                  <Tags tags={row.tags} />
+                </span>
+                <span className="cell-urg" role="gridcell">
+                  <UrgencyMeter urgency={row.urgency} priority={row.priority} />
+                </span>
+                <span className={cx('cell-due', `due-${due.tone}`)} role="gridcell" title={row.due ?? undefined}>
+                  {due.text}
+                </span>
+                {selected && !pane.shown && <ContextLine row={row} detail={state.selected.data} now={now} />}
+              </div>
+            );
+          })}
       </div>
-      {placeholder()}
     </div>
   );
 }

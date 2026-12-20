@@ -64,6 +64,8 @@ describe('TasksScreen', () => {
     const it = await live(
       baselineScript(PAGE, { 'task.get': taskDetail({ short_id: 7, title: 'Deep link' }) }),
       '#/tasks?filter=project%3Atasqx&page=2&sel=7&sort=due',
+      // A deep link to a selection, in a window whose pane was left open.
+      { pane: 'open' },
     );
 
     expect(pageCalls(it.transport)[0]?.params).toEqual({
@@ -106,15 +108,16 @@ describe('TasksScreen', () => {
     await it.user.clear(field);
     await it.user.type(field, 'statuz:open{Enter}');
 
-    // Under the field, in the daemon's spelling — and again in the table's
-    // error state, which is the only thing left where the rows were.
-    const bar = document.querySelector('.filter-bar') as HTMLElement;
-    await waitFor(() => expect(within(bar).getByText(message)).toHaveClass('field-error'));
+    // Under the field, in the daemon's spelling, with the method that refused it.
+    const bar = document.querySelector('.filter-group') as HTMLElement;
+    await waitFor(() => expect(within(bar).getByRole('alert')).toHaveTextContent(`task.list → bad_request: ${message}`));
     // The field is remounted on the route's new filter, so re-read it.
     const applied = screen.getByLabelText('Filter');
     expect(applied).toHaveAccessibleDescription(new RegExp(message.replace(/["]/g, '"')));
     expect(applied).toBeInvalid();
-    expect(screen.getByText('bad_request')).toHaveClass('mono');
+    // The rows that last loaded stay, and say that is what they are (D307).
+    expect(screen.getByText('Showing the last result that loaded, kept until the filter is fixed.')).toBeInTheDocument();
+    expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
   });
 
   it('offers the eight sort keys both ways round and re-reads the page', async () => {

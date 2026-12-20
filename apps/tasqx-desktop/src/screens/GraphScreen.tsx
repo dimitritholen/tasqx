@@ -544,7 +544,6 @@ export function GraphScreen() {
 
   return (
     <div className="screen screen-wide">
-      <h1>Graph</h1>
       <p className="screen-lede">Tasks, memory, annotations and projects, and what links them.</p>
 
       {notice !== null && (

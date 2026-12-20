@@ -148,7 +148,6 @@ export function MemoryScreen() {
 
   return (
     <div className="screen screen-wide">
-      <h1>Memory</h1>
       <p className="screen-lede">Imported documents and the annotations written on tasks.</p>
 
       <div className="filter-bar memory-filter-bar">

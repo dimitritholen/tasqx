@@ -17,15 +17,19 @@ type Parsed = { mod: boolean; key: string; first?: string };
 function parse(keys: string): Parsed {
   if (keys.includes(' ')) {
     const [first = '', second = ''] = keys.split(' ');
-    return { mod: false, key: normalize(second), first: normalize(first) };
+    return { mod: false, key: second, first };
   }
   const mod = keys.startsWith('mod+');
-  return { mod, key: normalize(mod ? keys.slice(4) : keys) };
+  return { mod, key: normalize(mod ? keys.slice(4) : keys, mod) };
 }
 
-/** Printable keys compare case-insensitively; named keys keep their casing. */
-function normalize(key: string): string {
-  return key.length === 1 ? key.toLowerCase() : key;
+/**
+ * Bindings are case-sensitive (D307), so case folding cannot merge two
+ * commands and Caps Lock cannot fire one. Only a modifier chord folds: with
+ * Ctrl or ⌘ held, Shift or Caps Lock still means mod+k.
+ */
+function normalize(key: string, mod: boolean): string {
+  return mod && key.length === 1 ? key.toLowerCase() : key;
 }
 
 function isTyping(target: EventTarget | null): boolean {
@@ -41,25 +45,29 @@ const registered = new Set<{ bindings: Binding[] }>();
 let pending: { key: string; at: number } | null = null;
 
 function onKeyDown(event: KeyboardEvent): void {
-  const key = normalize(event.key);
   const mod = isMac() ? event.metaKey : event.ctrlKey;
+  const key = normalize(event.key, mod);
   const typing = isTyping(event.target);
   const usable = (binding: Binding) => !typing || binding.global;
 
   const previous = pending && Date.now() - pending.at <= SEQUENCE_WINDOW_MS ? pending : null;
   pending = null;
 
-  for (const { bindings } of registered) {
-    for (const binding of bindings) {
-      if (!usable(binding)) continue;
-      const parsed = parse(binding.keys);
-      const matches = parsed.first
-        ? !mod && previous?.key === parsed.first && parsed.key === key
-        : parsed.mod === mod && parsed.key === key;
-      if (!matches) continue;
-      event.preventDefault();
-      binding.run(event);
-      return;
+  // A chord in progress finishes before any one-key command is considered:
+  // `g d` from Tasks goes to the dashboard, it does not mark a task done,
+  // whichever of the two registered first.
+  const passes: ((parsed: Parsed) => boolean)[] = [
+    (parsed) => parsed.first !== undefined && !mod && previous?.key === parsed.first && parsed.key === key,
+    (parsed) => parsed.first === undefined && parsed.mod === mod && parsed.key === key,
+  ];
+  for (const matches of passes) {
+    for (const { bindings } of registered) {
+      for (const binding of bindings) {
+        if (!usable(binding) || !matches(parse(binding.keys))) continue;
+        event.preventDefault();
+        binding.run(event);
+        return;
+      }
     }
   }
 

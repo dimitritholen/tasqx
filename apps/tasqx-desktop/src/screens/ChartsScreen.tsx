@@ -101,7 +101,6 @@ export function ChartsScreen() {
 
   return (
     <div className="screen screen-wide">
-      <h1>Charts</h1>
       <p className="screen-lede">Order, shape and velocity of the work.</p>
       <div className="report-controls">
         <div role="group" aria-label="Chart" className="chart-modes">

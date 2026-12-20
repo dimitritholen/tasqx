@@ -7,7 +7,7 @@ import type { Route, Screen } from './router';
 
 export type Command = { id: string; title: string; hint?: string; run: () => void };
 
-const SCREEN_TITLES: Record<Screen, string> = {
+export const SCREEN_TITLES: Record<Screen, string> = {
   dashboard: 'Dashboard',
   tasks: 'Tasks',
   projects: 'Projects',
@@ -22,10 +22,13 @@ const SCREEN_TITLES: Record<Screen, string> = {
 const SCREEN_HINTS: Partial<Record<Screen, string>> = {
   dashboard: 'g d',
   tasks: 'g t',
+  projects: 'g p',
   memory: 'g m',
   notes: 'g n',
   graph: 'g g',
   charts: 'g c',
+  reports: 'g r',
+  settings: 'g ,',
 };
 
 export function shellCommands(actions: {
@@ -87,7 +90,9 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
     if (event.key === 'Escape') {
+      // The innermost Esc: nothing behind the palette sees this press.
       event.preventDefault();
+      event.stopPropagation();
       onClose();
     } else if (event.key === 'ArrowDown' && found.length > 0) {
       event.preventDefault();

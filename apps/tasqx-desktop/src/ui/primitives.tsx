@@ -209,18 +209,20 @@ export function Field({
   );
 }
 
-/** Shortcut display: "mod+k" → ⌘K on macOS, Ctrl+K elsewhere; "g d" → two keys. */
+/**
+ * Shortcut display: "mod+k" → ⌘K on macOS, Ctrl K elsewhere; "g d" → two keys.
+ * Keys keep the case their binding has (none needs Shift). The chip is a
+ * picture of the key: it is hidden from the accessible name, and the control
+ * it sits in says its key with `aria-keyshortcuts`.
+ */
 export function Kbd({ keys }: { keys: string }) {
   const mac = isMac();
   return (
-    <span className="kbd-group">
+    <span className="kbd-group" aria-hidden="true">
       {/* `g g` is two chords of the same key, so the position is the identity. */}
       {keys.split(' ').map((chord, at) => (
         <kbd className="kbd" key={`${chord}-${at}`}>
-          {chord
-            .split('+')
-            .map((part) => (part === 'mod' ? (mac ? '⌘' : 'Ctrl') : part.length === 1 ? part.toUpperCase() : part))
-            .join(mac ? '' : '+')}
+          {chord.startsWith('mod+') ? `${mac ? '⌘' : 'Ctrl '}${chord.slice(4).toUpperCase()}` : chord}
         </kbd>
       ))}
     </span>

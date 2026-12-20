@@ -1,110 +1,192 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 
+import lockupOnDark from '../../../../docs/brand/tasqx-lockup-on-dark.svg?raw';
+import lockupOnLight from '../../../../docs/brand/tasqx-lockup-on-light.svg?raw';
+import symbolOnDark from '../../../../docs/brand/tasqx-symbol.svg?raw';
+import symbolOnLight from '../../../../docs/brand/tasqx-symbol-light.svg?raw';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
-import { IconButton } from '../ui/primitives';
-import { CommandPalette } from './CommandPalette';
+import { cx, IconButton, Kbd } from '../ui/primitives';
+import { CommandPalette, SCREEN_TITLES } from './CommandPalette';
 import type { Command } from './CommandPalette';
+import { KeysDialog, KeyStrip } from './KeyStrip';
+import type { KeyHint, StripMode } from './KeyStrip';
 import { clampInspector, inspectorMax, setLayout, useLayout, useViewport } from './layout';
+import { PaneContext, restoreFocus, runEscapeFallback, selectedRow } from './pane';
+import type { PaneControl } from './pane';
 import { formatRoute, navigate } from './router';
 import type { Screen } from './router';
 import { useShortcuts } from './shortcuts';
 import type { Binding } from './shortcuts';
 
-const NAV: { screen: Screen; label: string; icon: IconName }[] = [
-  { screen: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
-  { screen: 'tasks', label: 'Tasks', icon: 'tasks' },
-  { screen: 'projects', label: 'Projects', icon: 'projects' },
-  { screen: 'memory', label: 'Memory', icon: 'memory' },
-  { screen: 'notes', label: 'Notes', icon: 'notes' },
-  { screen: 'graph', label: 'Graph', icon: 'graph' },
-  { screen: 'charts', label: 'Charts', icon: 'charts' },
-  { screen: 'reports', label: 'Reports', icon: 'reports' },
-  { screen: 'settings', label: 'Settings', icon: 'settings' },
+/** The brand files are the repository's own (docs/brand), so the app and the README never drift. */
+const svg = (source: string) => `data:image/svg+xml,${encodeURIComponent(source)}`;
+const BRAND = {
+  lockupOnDark: svg(lockupOnDark),
+  lockupOnLight: svg(lockupOnLight),
+  symbolOnDark: svg(symbolOnDark),
+  symbolOnLight: svg(symbolOnLight),
+};
+
+type NavItem = { screen: Screen; icon: IconName; chord: string };
+
+/** The nine screens in the design's three groups; Settings sits at the foot. */
+const GROUPS: { label: string; items: NavItem[] }[] = [
+  {
+    label: 'Work',
+    items: [
+      { screen: 'dashboard', icon: 'dashboard', chord: 'g d' },
+      { screen: 'tasks', icon: 'tasks', chord: 'g t' },
+      { screen: 'projects', icon: 'projects', chord: 'g p' },
+    ],
+  },
+  {
+    label: 'Knowledge',
+    items: [
+      { screen: 'memory', icon: 'memory', chord: 'g m' },
+      { screen: 'notes', icon: 'notes', chord: 'g n' },
+      { screen: 'graph', icon: 'graph', chord: 'g g' },
+    ],
+  },
+  {
+    label: 'Insight',
+    items: [
+      { screen: 'charts', icon: 'charts', chord: 'g c' },
+      { screen: 'reports', icon: 'reports', chord: 'g r' },
+    ],
+  },
 ];
+const SETTINGS: NavItem = { screen: 'settings', icon: 'settings', chord: 'g ,' };
+const CHORDS: NavItem[] = [...GROUPS.flatMap((group) => group.items), SETTINGS];
+
+/** A sidebar count with what it counts, so a link says "Dashboard, 1 overdue". */
+export type NavCount = { count: number; noun: string; warn?: boolean };
+
+/** A saved filter under Tasks; `count` only where a read supplies one. */
+export type SavedView = { id: string; label: string; href: string; count?: number; current: boolean };
 
 const RESIZE_STEP = 16;
-
-type Region = 'nav' | 'center' | 'inspector';
 
 export type AppShellProps = {
   screen: Screen;
   commands: Command[];
   children: ReactNode;
-  sidebarFooter?: ReactNode;
+  /** Above the screen, inside the content: the offline and update notices. */
   banner?: ReactNode;
   inspector?: ReactNode;
   onRefresh?: () => void;
+  counts?: Partial<Record<Screen, NavCount>>;
+  savedViews?: SavedView[];
+  /** The running card at the sidebar's foot. */
+  running?: ReactNode;
+  /** The connection line under it. */
+  connection?: ReactNode;
+  /** One line of facts after the title; it drops whole facts as it narrows. */
+  summary?: ReactNode;
+  /** The focused screen's keys, for the strip and the ? sheet. */
+  keys?: KeyHint[];
+  /** The strip's right-hand side: connection and version. */
+  stripStatus?: ReactNode;
+  /** True while writes are paused (offline, reconnecting): write keys leave the strip. */
+  readOnly?: boolean;
+  /** False when the screen has nothing for the pane (no selection, an empty list): it closes itself. */
+  paneSubject?: boolean;
+  /**
+   * The selection on a screen whose pane is its only reader: when it changes
+   * to something, the pane opens. Tasks and the dashboard leave it null, so
+   * there Enter or `i` opens the pane and a click opens the row in place.
+   */
+  paneKey?: string | null;
 };
 
-export function AppShell({ screen, commands, children, sidebarFooter, banner, inspector, onRefresh }: AppShellProps) {
+export function AppShell({
+  screen,
+  commands,
+  children,
+  banner,
+  inspector,
+  onRefresh,
+  counts = {},
+  savedViews = [],
+  running,
+  connection,
+  summary,
+  keys = [],
+  stripStatus,
+  readOnly = false,
+  paneSubject = true,
+  paneKey = null,
+}: AppShellProps) {
   const layout = useLayout();
   const viewport = useViewport();
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [overlayOpen, setOverlayOpen] = useState(false);
-  // Narrow shows one region at a time; the stack is what Back walks down.
-  const [stack, setStack] = useState<Region[]>(['center']);
-  const region = stack[stack.length - 1] ?? 'center';
+  const [keysOpen, setKeysOpen] = useState(false);
   const dragging = useRef(false);
+  const opener = useRef<Element | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
 
-  const narrow = viewport === 'narrow';
-  const width = clampInspector(layout.inspectorWidth);
-  const showSidebar = !narrow || region === 'nav';
-  const showColumn = !narrow || region === 'center';
-  const showInspector =
-    inspector !== undefined &&
-    (viewport === 'wide' ? layout.inspectorOpen : narrow ? region === 'inspector' : overlayOpen);
+  const paneShown = inspector !== undefined && layout.inspectorOpen && paneSubject;
+  const rail = viewport === 'floor' || (viewport === 'narrow' && paneShown) || (viewport === 'wide' && layout.sidebarCollapsed);
+  const width = viewport === 'wide' ? clampInspector(layout.inspectorWidth) : undefined;
 
-  const back = () => setStack((current) => (current.length > 1 ? current.slice(0, -1) : current));
+  const openPane = useCallback((from?: HTMLElement | null) => {
+    opener.current = from ?? document.activeElement;
+    setLayout({ inspectorOpen: true });
+  }, []);
 
-  const toggleInspector = () => {
-    if (viewport === 'wide') setLayout({ inspectorOpen: !layout.inspectorOpen });
-    else if (narrow) setStack((current) => (region === 'inspector' ? current.slice(0, -1) : [...current, 'inspector']));
-    else setOverlayOpen(!overlayOpen);
-  };
+  const closePane = useCallback(() => {
+    setLayout({ inspectorOpen: false });
+    restoreFocus(opener.current, () => selectedRow() ?? mainRef.current);
+    opener.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (paneKey !== null) setLayout({ inspectorOpen: true });
+  }, [paneKey]);
+
+  const pane = useMemo<PaneControl>(() => ({ shown: paneShown, open: openPane, close: closePane }), [paneShown, openPane, closePane]);
+
+  const togglePane = useCallback(
+    (from?: HTMLElement | null) => (paneShown ? closePane() : openPane(from)),
+    [paneShown, openPane, closePane],
+  );
 
   const bindings = useMemo<Binding[]>(() => {
-    const go = (target: Screen) => () => {
-      navigate({ screen: target, query: {} });
-      setStack(['center']);
-    };
+    const go = (target: Screen) => () => navigate({ screen: target, query: {} });
     return [
       { keys: 'mod+k', global: true, run: () => setPaletteOpen(true) },
       {
         keys: 'Escape',
         global: true,
+        // Innermost first, one thing per press: the palette and the keys sheet
+        // stop their own Esc, then a text field is left, then the pane closes,
+        // then the screen's own (a filter cleared).
         run: () => {
-          if (paletteOpen) setPaletteOpen(false);
-          else if (overlayOpen) setOverlayOpen(false);
-          else back();
+          if (paletteOpen) return setPaletteOpen(false);
+          if (keysOpen) return setKeysOpen(false);
+          const active = document.activeElement;
+          if (active instanceof HTMLElement && active.matches('input, textarea, select, [contenteditable="true"]')) {
+            active.blur();
+            restoreFocus(selectedRow(), () => mainRef.current);
+            return;
+          }
+          if (paneShown) return closePane();
+          runEscapeFallback();
         },
       },
-      { keys: 'g d', run: go('dashboard') },
-      { keys: 'g t', run: go('tasks') },
-      { keys: 'g m', run: go('memory') },
-      { keys: 'g n', run: go('notes') },
-      { keys: 'g g', run: go('graph') },
-      { keys: 'g c', run: go('charts') },
+      { keys: '?', run: () => setKeysOpen(true) },
+      ...(inspector === undefined ? [] : [{ keys: 'i', run: () => togglePane() }]),
+      ...CHORDS.map((item) => ({ keys: item.chord, run: go(item.screen) })),
       { keys: 'r', run: () => onRefresh?.() },
     ];
-    // setStack/setPaletteOpen are stable, so only the read state is a dep.
-  }, [onRefresh, overlayOpen, paletteOpen]);
+  }, [closePane, inspector, keysOpen, onRefresh, paletteOpen, paneShown, togglePane]);
   useShortcuts(bindings);
 
-  // Running a command returns narrow layouts to the centre region. The
-  // inspector toggle is the shell's, because only the shell knows whether the
-  // inspector is a column, an overlay or a region.
-  const paletteCommands = commands.map((command) => ({
-    ...command,
-    run:
-      command.id === 'toggle-inspector'
-        ? toggleInspector
-        : () => {
-            command.run();
-            setStack(['center']);
-          },
-  }));
+  // The pane toggle is the shell's, because only the shell knows the pane.
+  const paletteCommands = commands.map((command) =>
+    command.id === 'toggle-inspector' ? { ...command, run: () => togglePane() } : command,
+  );
 
   function resize(next: number): void {
     setLayout({ inspectorWidth: clampInspector(next) });
@@ -112,8 +194,8 @@ export function AppShell({ screen, commands, children, sidebarFooter, banner, in
 
   function onSeparatorKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
     const moves: Record<string, number> = {
-      ArrowLeft: width + RESIZE_STEP,
-      ArrowRight: width - RESIZE_STEP,
+      ArrowLeft: (width ?? 0) + RESIZE_STEP,
+      ArrowRight: (width ?? 0) - RESIZE_STEP,
       Home: 0,
       End: Number.MAX_SAFE_INTEGER,
     };
@@ -138,16 +220,78 @@ export function AppShell({ screen, commands, children, sidebarFooter, banner, in
     event.currentTarget.releasePointerCapture?.(event.pointerId);
   }
 
+  const navLink = (item: NavItem, extra?: ReactNode) => {
+    const title = SCREEN_TITLES[item.screen];
+    const count = counts[item.screen];
+    const spoken = count === undefined ? title : `${title}, ${count.count} ${count.noun}`;
+    return (
+      <a
+        className="nav-item"
+        href={formatRoute({ screen: item.screen, query: {} })}
+        aria-current={item.screen === screen ? 'page' : undefined}
+        aria-label={spoken}
+        title={rail ? spoken : undefined}
+      >
+        <Icon name={item.icon} />
+        <span className="nav-label">{title}</span>
+        {count !== undefined && <span className={cx('nav-count', count.warn && 'nav-count-warn')}>{count.count}</span>}
+        <span className="nav-chord" aria-hidden="true">
+          {item.chord}
+        </span>
+        {extra}
+      </a>
+    );
+  };
+
+  const mode: StripMode | null = paletteOpen
+    ? { label: 'SEARCH' }
+    : keysOpen
+      ? { label: 'KEYS' }
+      : readOnly
+        ? { label: 'READ-ONLY', warn: true }
+        : null;
+  const stripKeys: KeyHint[] = paletteOpen || keysOpen
+    ? [
+        { keys: '↑↓', label: 'move' },
+        { keys: '↵', label: 'open' },
+        { keys: 'Esc', label: 'close' },
+      ]
+    : [
+        ...keys.filter((hint) => !(readOnly && hint.write)),
+        ...(inspector === undefined
+          ? []
+          : // The pane hint leads the strip at the window floor, so it is never the one cut.
+            [paneShown ? { keys: 'Esc', label: 'close pane', esc: true } : { keys: 'i', label: 'pane', esc: true }]),
+      ];
+
   return (
-    <div className="app-shell" data-viewport={viewport}>
-      {showSidebar && (
-        <div className="sidebar" data-collapsed={layout.sidebarCollapsed && !narrow}>
-          <div className="sidebar-header">
-            {(!layout.sidebarCollapsed || narrow) && <span className="sidebar-brand">Tasqx</span>}
-            {narrow ? (
-              <IconButton icon="chevron" label="Back" onClick={back} />
-            ) : (
+    <PaneContext.Provider value={pane}>
+      <div
+        className="app-shell"
+        data-viewport={viewport}
+        data-rail={rail ? 'true' : undefined}
+        data-pane={paneShown ? 'open' : 'closed'}
+      >
+        <a
+          className="skip-link"
+          href="#main-content"
+          onClick={(event) => {
+            event.preventDefault();
+            mainRef.current?.focus();
+          }}
+        >
+          Skip to content
+        </a>
+
+        <div className="sidebar">
+          <div className="sidebar-brand">
+            <img className="brand-lockup brand-on-dark" src={BRAND.lockupOnDark} alt="tasqx" />
+            <img className="brand-lockup brand-on-light" src={BRAND.lockupOnLight} alt="tasqx" />
+            <img className="brand-symbol brand-on-dark" src={BRAND.symbolOnDark} alt="tasqx" />
+            <img className="brand-symbol brand-on-light" src={BRAND.symbolOnLight} alt="tasqx" />
+            {viewport === 'wide' && (
               <IconButton
+                className="sidebar-toggle"
                 icon="sidebar"
                 label={layout.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                 aria-pressed={layout.sidebarCollapsed}
@@ -156,79 +300,116 @@ export function AppShell({ screen, commands, children, sidebarFooter, banner, in
             )}
           </div>
           <nav className="sidebar-nav" aria-label="Screens">
-            {NAV.map((item) => (
-              <a
-                key={item.screen}
-                className="nav-item"
-                href={formatRoute({ screen: item.screen, query: {} })}
-                aria-current={item.screen === screen ? 'page' : undefined}
-                aria-label={item.label}
-                title={item.label}
-                onClick={() => setStack(['center'])}
-              >
-                <Icon name={item.icon} />
-                <span className="nav-label">{item.label}</span>
-              </a>
+            {GROUPS.map((group) => (
+              <div className="nav-group" key={group.label}>
+                <span className="nav-group-label">{group.label}</span>
+                {group.items.map((item) => (
+                  <div className="nav-entry" key={item.screen}>
+                    {navLink(item)}
+                    {item.screen === 'tasks' && savedViews.length > 0 && (
+                      <div className="nav-views">
+                        {savedViews.map((view) => (
+                          <a
+                            key={view.id}
+                            className="nav-item nav-view"
+                            href={view.href}
+                            aria-current={view.current ? 'true' : undefined}
+                            aria-label={`Saved view ${view.label}${view.count === undefined ? '' : `, ${view.count} tasks`}`}
+                          >
+                            <span className="nav-label">{view.label}</span>
+                            {view.count !== undefined && <span className="nav-count">{view.count}</span>}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
             ))}
+            <div className="sidebar-foot">
+              {running}
+              {navLink(SETTINGS)}
+            </div>
           </nav>
-          {sidebarFooter && <div className="sidebar-footer">{sidebarFooter}</div>}
+          {connection && <div className="sidebar-connection">{connection}</div>}
         </div>
-      )}
 
-      {showColumn && (
-        <div className="app-column">
-          {banner}
-          <div className="app-toolbar">
-            {narrow && <IconButton icon="sidebar" label="Show navigation" onClick={() => setStack(['center', 'nav'])} />}
-            <span className="app-toolbar-spacer" />
-            <IconButton icon="search" label="Command palette" onClick={() => setPaletteOpen(true)} />
-            {onRefresh && <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />}
+        <div className="app-main">
+          <header className="topbar">
+            <h1 className="topbar-title">{SCREEN_TITLES[screen]}</h1>
+            {summary && <div className="topbar-summary">{summary}</div>}
+            <span className="topbar-grow" />
+            <button
+              type="button"
+              className="search-button"
+              aria-label="Search"
+              aria-keyshortcuts="Control+K Meta+K"
+              onClick={() => setPaletteOpen(true)}
+            >
+              <Icon name="search" />
+              <span className="search-button-text">Search…</span>
+              <Kbd keys="mod+k" />
+            </button>
+            {onRefresh && (
+              <IconButton icon="refresh" label="Refresh" aria-keyshortcuts="r" title="Refresh (r)" onClick={onRefresh} />
+            )}
             {inspector !== undefined && (
               <IconButton
                 icon="inspector"
-                label={showInspector ? 'Hide inspector' : 'Show inspector'}
-                aria-pressed={showInspector}
-                onClick={toggleInspector}
+                label={paneShown ? 'Hide inspector' : 'Show inspector'}
+                title={paneShown ? 'Close the detail pane (Esc)' : 'Open the detail pane (i)'}
+                aria-keyshortcuts="i"
+                aria-pressed={paneShown}
+                onClick={(event) => togglePane(event.currentTarget)}
               />
             )}
-          </div>
-          <main className="app-center">{children}</main>
+          </header>
+          <main className="app-center" id="main-content" ref={mainRef} tabIndex={-1}>
+            {banner}
+            {children}
+          </main>
         </div>
-      )}
 
-      {showInspector && !narrow && (
-        <div
-          className="resizer"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize inspector"
-          aria-valuemin={280}
-          aria-valuemax={inspectorMax()}
-          aria-valuenow={width}
-          tabIndex={0}
-          onKeyDown={onSeparatorKeyDown}
-          onPointerDown={onSeparatorPointerDown}
-          onPointerMove={onSeparatorPointerMove}
-          onPointerUp={onSeparatorPointerUp}
-        />
-      )}
-      {showInspector && (
-        <aside
-          className="inspector"
-          aria-label="Inspector"
-          data-overlay={viewport === 'medium' ? 'true' : undefined}
-          style={narrow ? undefined : { width }}
-        >
-          {narrow && (
-            <div className="sidebar-header">
-              <IconButton icon="chevron" label="Back" onClick={back} />
-            </div>
-          )}
-          {inspector}
-        </aside>
-      )}
+        {paneShown && viewport === 'wide' && (
+          <div
+            className="resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize inspector"
+            aria-valuemin={280}
+            aria-valuemax={inspectorMax()}
+            aria-valuenow={width}
+            tabIndex={0}
+            onKeyDown={onSeparatorKeyDown}
+            onPointerDown={onSeparatorPointerDown}
+            onPointerMove={onSeparatorPointerMove}
+            onPointerUp={onSeparatorPointerUp}
+          />
+        )}
+        {paneShown && (
+          <aside
+            className="inspector"
+            aria-label="Inspector"
+            data-overlay={viewport === 'floor' ? 'true' : undefined}
+            style={width === undefined ? undefined : { width }}
+          >
+            <IconButton className="pane-close" icon="close" label="Close pane" title="Close pane (Esc)" onClick={closePane} />
+            {inspector}
+          </aside>
+        )}
 
-      {paletteOpen && <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />}
-    </div>
+        <KeyStrip mode={mode} keys={stripKeys} status={stripStatus} />
+
+        {paletteOpen && <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />}
+        {keysOpen && (
+          <KeysDialog
+            screen={SCREEN_TITLES[screen]}
+            keys={keys}
+            readOnly={readOnly}
+            onClose={() => setKeysOpen(false)}
+          />
+        )}
+      </div>
+    </PaneContext.Provider>
   );
 }

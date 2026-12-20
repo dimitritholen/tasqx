@@ -6,14 +6,17 @@ import type { ConnectionController } from './api';
 import { AppShell } from './shell/AppShell';
 import { shellCommands } from './shell/CommandPalette';
 import { currentLayout, setLayout } from './shell/layout';
-import { OfflineBanner } from './shell/OfflineBanner';
-import { navigate, useRoute } from './shell/router';
-import type { Screen } from './shell/router';
+import { OfflineBanner, offlineKind } from './shell/OfflineBanner';
+import { formatRoute, navigate, useRoute } from './shell/router';
+import type { Query, Screen } from './shell/router';
+import { ConnectionLine, navCounts, RunningCard, savedViews, screenKeys, StripStatus, TasksSummary } from './shell/ShellParts';
 import { currentTheme, nextTheme, setTheme, useTheme } from './shell/theme';
 import { UpdateNotice } from './shell/UpdateNotice';
 import { useUpdateCheckOnStart } from './shell/updates';
 import { attachEvents } from './state/events';
-import { DashboardStore, StoreContext, useStore } from './state/store';
+import { DashboardStore, selectCards, StoreContext, useStore } from './state/store';
+import type { DashboardState } from './state/store';
+import { version } from '../package.json';
 import {
   ChartsScreen,
   DashboardScreen,
@@ -29,9 +32,9 @@ import {
   TaskInspector,
   TasksScreen,
 } from './screens';
-import { ConnectionPanel, ConnectionPill, UNKNOWN_SOCKET } from './screens/ConnectionPanel';
+import { ConnectionPanel } from './screens/ConnectionPanel';
 import { CARDS, openFilter } from './screens/DashboardScreen';
-import { Pill, ScreenBoundary } from './ui/primitives';
+import { ScreenBoundary } from './ui/primitives';
 
 /** Only Settings reads `connection`; the rest ignore the prop. */
 const SCREEN_VIEWS: Record<Screen, ComponentType<{ connection?: ReactNode }>> = {
@@ -112,35 +115,57 @@ function ConnectedApp() {
     [controller, refresh],
   );
 
+  const cards = selectCards(dashboard);
+  // The baseline has landed at least once in this window: there is a copy to show.
+  const hasCopy = dashboard.summary.data.report !== null;
+  const offline = offlineKind(state, hasCopy);
+  const readOnly = state.status !== 'live' && hasCopy;
+  const cold = offline === 'cold' && route.screen !== 'settings';
+
   return (
     <div className="app-root" data-testid="app">
       <AppShell
         screen={route.screen}
         commands={commands}
         onRefresh={refresh}
-        sidebarFooter={
-          <>
-            <ConnectionPill
-              status={state.status}
-              title={state.socket ?? UNKNOWN_SOCKET}
-              testId="connection-status"
-            />
-            {/* Data on screen the daemon may already have moved on from. */}
-            {state.stale && (
-              <Pill status="pending" title="Not live: what you see may be out of date">
-                stale
-              </Pill>
-            )}
-          </>
+        counts={navCounts(cards, dashboard.projects.data.length)}
+        savedViews={savedViews(cards, route.screen, route.query['filter'])}
+        running={
+          <RunningCard
+            rows={dashboard.tasks.data}
+            active={cards.active}
+            writable={state.status === 'live'}
+            offlineSince={state.status === 'live' ? null : state.offlineSince}
+            onStop={(shortId) => void store.taskAction(shortId, 'task.stop').catch(() => undefined)}
+          />
         }
+        connection={<ConnectionLine state={state} />}
+        summary={
+          route.screen === 'tasks' && !cold ? (
+            <TasksSummary
+              filter={dashboard.route.filter}
+              total={dashboard.taskPage.total}
+              loading={dashboard.tasks.loading}
+              cards={cards}
+            />
+          ) : undefined
+        }
+        keys={screenKeys(route.screen)}
+        stripStatus={<StripStatus state={state} version={version} />}
+        readOnly={readOnly}
+        paneSubject={paneSubject(route.screen, dashboard, route.query)}
+        paneKey={paneKey(route.screen, dashboard, route.query)}
         banner={
           <>
-            {state.offline && (
+            {offline !== null && (
               <OfflineBanner
+                kind={offline}
+                offlineSince={state.offlineSince}
                 nextRetryAt={state.nextRetryAt}
                 attempt={state.attempt}
                 noDaemonAt={state.noDaemonAt}
                 diagnostic={state.diagnostic}
+                connectionHref={formatRoute({ screen: 'settings', query: {} })}
                 onStop={() => void controller.stop()}
                 onRetryNow={() => void controller.retryNow()}
               />
@@ -161,11 +186,44 @@ function ConnectedApp() {
           )
         }
       >
-        {/* Keyed on the screen, so leaving a broken one leaves its error behind. */}
-        <ScreenBoundary key={route.screen}>
-          <View connection={<ConnectionPanel />} />
-        </ScreenBoundary>
+        {/* Keyed on the screen, so leaving a broken one leaves its error behind. With nothing
+            loaded and no daemon, the screen would only show zeros: the cold notice stands alone. */}
+        {!cold && (
+          <ScreenBoundary key={route.screen}>
+            <View connection={<ConnectionPanel />} />
+          </ScreenBoundary>
+        )}
       </AppShell>
     </div>
   );
+}
+
+/**
+ * Whether the pane has anything to show (D307): it closes itself when nothing
+ * is selected. Tasks and the dashboard open the selection in place instead.
+ */
+function paneSubject(screen: Screen, state: DashboardState, query: Query): boolean {
+  const key = paneKey(screen, state, query);
+  if (screen === 'tasks' || screen === 'dashboard') return state.route.sel !== null;
+  return key !== null;
+}
+
+/**
+ * On the screens a later wave restyles, the pane is the only place a
+ * selection is read, so choosing something opens it; on Tasks and the
+ * dashboard Enter or `i` does.
+ */
+function paneKey(screen: Screen, state: DashboardState, query: Query): string | null {
+  switch (screen) {
+    case 'memory':
+      return state.memorySelection?.id ?? null;
+    case 'notes':
+      return state.selectedNote?.id ?? null;
+    case 'graph':
+      return state.graphSelection?.id ?? null;
+    case 'charts':
+      return query['sel'] ?? null;
+    default:
+      return null;
+  }
 }

@@ -323,7 +323,7 @@ export function QuickAdds({ task }: { task: TaskDetail }) {
 }
 
 /** The Tasks screen's create form: a title and the three fields people set first. */
-export function NewTaskForm({ onClose }: { onClose: () => void }) {
+export function NewTaskForm({ onClose, onCreated }: { onClose: () => void; onCreated?: (shortId: number) => void }) {
   const { store } = useStore();
   const [values, setValues] = useState({ title: '', project: '', priority: '', due: '' });
   const { busy, error, run } = useWrite();
@@ -338,6 +338,7 @@ export function NewTaskForm({ onClose }: { onClose: () => void }) {
     if (await run(async () => void (created = (await store.createTask(fields)).short_id))) {
       onClose();
       setSelection(created);
+      onCreated?.(created);
     }
   }
 

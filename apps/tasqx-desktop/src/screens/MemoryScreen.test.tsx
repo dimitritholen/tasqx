@@ -69,7 +69,7 @@ describe('MemoryScreen', () => {
     await waitFor(() => expect(it.transport.countOf('memory.list')).toBe(1));
     it.transport.clearCalls();
 
-    const input = screen.getByLabelText('Search');
+    const input = screen.getByLabelText('Search', { selector: 'input' });
     fireEvent.change(input, { target: { value: 'b' } });
     fireEvent.change(input, { target: { value: 'ba' } });
     fireEvent.change(input, { target: { value: 'backup' } });
@@ -124,7 +124,7 @@ describe('MemoryScreen', () => {
       '#/memory',
     );
 
-    await it.user.type(screen.getByLabelText('Search'), 'deploy');
+    await it.user.type(screen.getByLabelText('Search', { selector: 'input' }), 'deploy');
     await waitFor(() => expect(screen.getByText('Task 7')).toBeInTheDocument(), { timeout: 2000 });
     await it.user.click(screen.getByText('Task 7'));
 
@@ -145,7 +145,7 @@ describe('MemoryScreen', () => {
       '#/memory',
     );
 
-    await it.user.type(screen.getByLabelText('Search'), '"');
+    await it.user.type(screen.getByLabelText('Search', { selector: 'input' }), '"');
     await waitFor(() => expect(screen.getByText(message)).toBeInTheDocument(), { timeout: 2000 });
 
     it.transport.clearCalls();
@@ -244,7 +244,7 @@ describe('MemoryScreen', () => {
       '#/memory',
     );
 
-    await it.user.type(screen.getByLabelText('Search'), 'deploy');
+    await it.user.type(screen.getByLabelText('Search', { selector: 'input' }), 'deploy');
     await waitFor(() => expect(screen.getByText('Task 7')).toBeInTheDocument(), { timeout: 2000 });
     await it.user.click(screen.getByText('Task 7'));
     const panel = inspector();
@@ -267,7 +267,7 @@ describe('MemoryScreen', () => {
     });
   });
 
-  it('keeps stale results on screen, marked busy, beside the app’s stale pill', () => {
+  it('keeps stale results on screen, marked busy, while the connection says it is not live', () => {
     const it = harness(memoryScript(), '#/memory');
     it.store.setMemoryResults({
       rows: [rowFromListRow(memoryListRow({ id: 'd1', title: 'Runbook' }))],
@@ -279,6 +279,6 @@ describe('MemoryScreen', () => {
 
     expect(screen.getByText('Runbook')).toBeInTheDocument();
     expect(screen.getByRole('grid', { name: 'Memory search results' })).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getByText('stale')).toHaveClass('pill');
+    expect(screen.getByTestId('connection-status')).not.toHaveTextContent('live');
   });
 });

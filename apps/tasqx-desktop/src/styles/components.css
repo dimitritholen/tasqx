@@ -1,77 +1,106 @@
-/* Primitives from src/ui. One class per primitive, states on that class. */
+/* Primitives from src/ui. One class per primitive, states on that class (D307). */
 
 /* --- Button ------------------------------------------------------------ */
 .btn {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  height: var(--row-primary);
+  justify-content: center;
+  gap: 7px;
+  height: var(--control-height);
   padding: 0 var(--space-3);
-  border: var(--border-width) solid var(--color-border);
+  border: var(--border-width) solid var(--border-control);
   border-radius: var(--radius-control);
-  background: var(--color-elevated);
-  color: var(--color-text);
-  font-size: var(--text-body);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: var(--fs-body);
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 
+.btn .kbd {
+  height: 18px;
+  margin-left: var(--space-half);
+  line-height: 16px;
+}
+
 .btn-sm {
-  height: var(--row-secondary);
-  padding: 0 var(--space-2);
-  font-size: var(--text-secondary);
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--fs-meta);
 }
 
 .btn:hover {
-  background: var(--color-border);
+  background: var(--bg-hover);
 }
 
 .btn:active {
-  background: var(--color-panel);
+  background: var(--bg-selected-context);
 }
 
+/* Disabled reads as unavailable by its dashed edge, not by fading the text. */
 .btn:disabled {
-  opacity: 0.5;
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-muted);
   cursor: not-allowed;
 }
 
 .btn:disabled:hover {
-  background: var(--color-elevated);
+  background: transparent;
 }
 
 .btn-primary {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  color: var(--color-canvas);
+  border-color: var(--bg-accent);
+  background: var(--bg-accent);
+  color: var(--text-on-accent);
   font-weight: 600;
 }
 
+.btn-primary .kbd {
+  border-color: color-mix(in srgb, var(--text-on-accent) 35%, transparent);
+  background: transparent;
+  color: var(--text-on-accent);
+}
+
 .btn-primary:hover {
-  filter: brightness(1.1);
+  background: color-mix(in srgb, var(--bg-accent) 88%, var(--text-primary));
 }
 
 .btn-primary:active {
-  filter: brightness(0.92);
+  background: var(--bg-accent);
+}
+
+.btn-primary:disabled {
+  border-color: var(--border-control);
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.btn-primary:disabled .kbd {
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
 }
 
 .btn-ghost {
   border-color: transparent;
   background: transparent;
+  color: var(--text-primary);
 }
 
 .btn-ghost:active {
-  background: var(--color-elevated);
+  background: var(--bg-selected-context);
 }
 
 .btn-danger {
-  border-color: var(--color-danger);
-  color: var(--color-danger);
+  border-color: var(--text-warn);
+  color: var(--text-warn);
   background: transparent;
 }
 
 .btn-danger:hover {
-  background: var(--color-elevated);
+  background: var(--bg-warn-soft);
 }
 
 .btn[aria-busy='true'] {
@@ -83,39 +112,39 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--row-secondary);
-  height: var(--row-secondary);
+  width: var(--control-height);
+  height: var(--control-height);
   padding: 0;
   border: var(--border-width) solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--color-muted);
+  color: var(--text-muted);
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
 
 .icon-btn:hover {
-  background: var(--color-elevated);
-  color: var(--color-text);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .icon-btn:active {
-  background: var(--color-border);
+  background: var(--bg-selected-context);
 }
 
 .icon-btn[aria-pressed='true'] {
-  background: var(--color-elevated);
-  color: var(--color-accent);
+  background: var(--bg-selected-context);
+  color: var(--text-accent);
 }
 
 .icon-btn:disabled {
-  opacity: 0.5;
+  border: var(--border-width) dashed var(--border-subtle);
   cursor: not-allowed;
 }
 
 .icon-btn:disabled:hover {
   background: transparent;
-  color: var(--color-muted);
+  color: var(--text-muted);
 }
 
 /* Focus rings must not be clipped by a neighbouring surface. */
@@ -221,21 +250,23 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-6) var(--space-4);
-  border: var(--border-width) dashed var(--color-border);
+  padding: var(--space-8) var(--space-6);
+  border: var(--border-width) solid var(--border-subtle);
   border-radius: var(--radius-panel);
+  background: var(--bg-panel);
   text-align: center;
 }
 
 .empty-state-title {
-  font-size: var(--text-heading);
+  font-family: var(--font-display);
+  font-size: var(--fs-title);
   font-weight: 600;
 }
 
 .empty-state-text {
-  max-width: 44ch;
-  color: var(--color-muted);
-  font-size: var(--text-secondary);
+  max-width: 52ch;
+  color: var(--text-muted);
+  font-size: var(--fs-body);
 }
 
 /* --- Spinner ----------------------------------------------------------- */
@@ -307,27 +338,28 @@
 .field input,
 .field textarea {
   max-width: 320px;
-  height: var(--row-secondary);
-  padding: 0 var(--space-2);
-  border: var(--border-width) solid var(--color-border);
+  height: var(--control-height);
+  padding: 0 10px;
+  border: var(--border-width) solid var(--border-control);
   border-radius: var(--radius-control);
-  background: var(--color-elevated);
+  background: var(--bg-input);
 }
 
 .field select:hover:enabled,
 .field input:hover:enabled {
-  border-color: var(--color-muted);
+  border-color: var(--border-strong);
 }
 
 .field select:disabled,
 .field input:disabled,
 .field textarea:disabled {
-  opacity: 0.5;
+  border-style: dashed;
+  color: var(--text-muted);
   cursor: not-allowed;
 }
 
 .field [aria-invalid='true'] {
-  border-color: var(--color-danger);
+  border-color: var(--text-warn);
 }
 
 /* --- Kbd --------------------------------------------------------------- */
@@ -337,15 +369,15 @@
 }
 .kbd {
   display: inline-block;
-  min-width: var(--space-5);
-  padding: 0 var(--space-1);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--space-1);
-  background: var(--color-elevated);
-  color: var(--color-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-mono);
+  min-width: 18px;
+  padding: 0 5px;
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-chip);
+  background: var(--bg-canvas);
+  color: var(--text-muted);
+  font: 500 var(--fs-label) / 16px var(--font-mono);
   text-align: center;
+  white-space: nowrap;
 }
 
 /* --- Task editing (#694) ------------------------------------------------ */
