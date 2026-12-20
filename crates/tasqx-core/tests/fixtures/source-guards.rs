@@ -104,11 +104,23 @@ impl Engine {
         let tx = self.begin_mutation();
     }
 
-    // DECOY: the only key read is in a nested test-only fn.
-    fn outer_reader(&self) {
+    // DECOY: the only key reads are in a nested test-only fn and a gated
+    // statement whose turbofish holds a comma.
+    fn outer_reader(&self, p: &Value) {
+        #[cfg(test)]
+        let _ = make::<A, B>(p.get("turbofish_key"));
         #[cfg(test)]
         fn inner(p: &Value) {
             let _ = p.get("inner_key");
+        }
+    }
+
+    // DECOY: a gated match arm whose turbofish holds a comma.
+    fn arms(&self, x: u8) -> u8 {
+        match x {
+            #[cfg(test)]
+            0 => make::<A, B>(eprintln!("test arm")),
+            _ => 1,
         }
     }
 
