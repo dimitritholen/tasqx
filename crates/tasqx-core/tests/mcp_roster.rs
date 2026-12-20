@@ -1502,3 +1502,33 @@ fn an_answer_with_nothing_left_to_cut_is_refused_not_sent_whole() {
         );
     }
 }
+
+/// An oversized row's refusal names the row and the read that fetches it
+/// whole, instead of an offset the caller cannot act on.
+#[test]
+fn an_oversized_doc_row_is_named_with_the_read_that_fetches_it() {
+    let e = engine();
+    let id = ok(
+        &e,
+        "memory.add",
+        json!({ "title": format!("long {}", "t".repeat(30_000)), "body": "b" }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let server = McpServer::new(&e, Scope::Write);
+    let got = call(
+        &server,
+        1,
+        "tasqx_browse",
+        json!({ "action": "list_memory" }),
+    );
+    let text = text_of(&got);
+    assert!(is_error(&got), "{} B", text.len());
+    assert!(text.contains(&id), "{text}");
+    assert!(text.contains("`get_memory`"), "{text}");
+    assert_eq!(
+        got["result"]["structuredContent"]["error"]["data"]["id"],
+        id
+    );
+}
