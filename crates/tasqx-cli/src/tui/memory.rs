@@ -148,6 +148,8 @@ pub struct App {
     /// same body two or three times (the scroll limit, the position on the key
     /// bar, the draw), and a long doc on every j.
     wrapped: tui::memo::Memo<(String, usize), Vec<DocLine>>,
+    /// The help screen `?` opens (D302).
+    help: tui::help::State,
 }
 
 impl App {
@@ -158,6 +160,7 @@ impl App {
             bodies: HashMap::new(),
             unicode,
             wrapped: Default::default(),
+            help: tui::help::State::default(),
         }
     }
 
@@ -200,6 +203,14 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && key.code == KeyCode::Char('c') {
             return true;
+        }
+        // Open, the help takes every other key and acts on nothing behind it.
+        if self.help.on_key(&key) {
+            return false;
+        }
+        if key.code == KeyCode::Char('?') && !ctrl && self.ls.mode != Mode::Search {
+            self.help.open();
+            return false;
         }
         let docs = &self.docs;
         let score = |i: usize, terms: &[&str]| docs[i].score(terms);
@@ -314,6 +325,7 @@ pub const LIST_KEYS: &[Key] = &[
             rank: 2,
         }),
     },
+    tui::help::HELP_KEY,
     Key {
         keys: "q",
         help: "leave",
@@ -385,6 +397,7 @@ pub const DETAIL_KEYS: &[Key] = &[
             rank: 3,
         }),
     },
+    tui::help::HELP_KEY,
     Key {
         keys: "esc / q",
         help: "back to the list",
@@ -395,6 +408,30 @@ pub const DETAIL_KEYS: &[Key] = &[
         }),
     },
 ];
+
+/// What `?` shows in the memory browser (D302).
+pub(crate) const HELP: tui::help::Help = tui::help::Help {
+    screen: "memory",
+    sections: &[
+        tui::help::Section {
+            title: "In the list",
+            keys: LIST_KEYS,
+        },
+        tui::help::Section {
+            title: "In the search",
+            keys: SEARCH_KEYS,
+        },
+        tui::help::Section {
+            title: "Reading a doc",
+            keys: DETAIL_KEYS,
+        },
+    ],
+    notes: &[(
+        "enter",
+        "opens the doc under the cursor to read; this screen changes nothing \
+         in the store.",
+    )],
+};
 
 fn keys_for(mode: Mode) -> &'static [Key] {
     match mode {
@@ -676,6 +713,10 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         return;
     }
     if area.height == 0 || area.width == 0 {
+        return;
+    }
+    if app.help.is_open() {
+        tui::help::draw(frame, &HELP, &app.help, &sty, caps.unicode);
         return;
     }
     match app.ls.mode {
@@ -1289,36 +1330,27 @@ mod tests {
             }
             a
         };
-        let key_of = |tok: &str| -> KeyEvent {
-            match tok {
-                "enter" => press(KeyCode::Enter),
-                "esc" => press(KeyCode::Esc),
-                "up" => press(KeyCode::Up),
-                "down" => press(KeyCode::Down),
-                "space" => press(KeyCode::Char(' ')),
-                "ctrl-u" => KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
-                t if t.chars().count() == 1 => press(KeyCode::Char(t.chars().next().unwrap())),
-                t => panic!("the key table names {t:?}, which this test cannot press"),
-            }
+        let state = |a: &App| {
+            (
+                a.ls.mode,
+                a.ls.cursor,
+                a.ls.query.clone(),
+                a.ls.scroll,
+                a.help.is_open(),
+            )
         };
-        let state = |a: &App| (a.ls.mode, a.ls.cursor, a.ls.query.clone(), a.ls.scroll);
         for (mode, table) in [
             (Mode::List, LIST_KEYS),
             (Mode::Search, SEARCH_KEYS),
             (Mode::Detail, DETAIL_KEYS),
         ] {
-            for k in table {
-                for tok in k.keys.split(" / ") {
-                    let mut a = setup(mode);
-                    let before = state(&a);
-                    let action = a.on_key(key_of(tok));
-                    assert!(
-                        action || state(&a) != before,
-                        "{mode:?}: `{tok}` ({}) did nothing",
-                        k.help
-                    );
-                }
-            }
+            let name = format!("{mode:?}");
+            tui::testing::assert_table_agrees(&name, table, mode == Mode::Search, &|ev| {
+                let mut a = setup(mode);
+                let before = state(&a);
+                let quit = a.on_key(ev);
+                quit || state(&a) != before
+            });
         }
     }
 

@@ -545,7 +545,8 @@ fn a_row_is_searched_and_drawn_only_as_sanitised_text() {
 }
 
 /// Every key each table advertises changes something, so the bar cannot
-/// promise a key the screen ignores (D62's rule, D121(c)).
+/// promise a key the screen ignores (D62's rule, D121(c)); and every key a
+/// table leaves out does nothing, so the help hides no binding (D302).
 #[test]
 fn every_key_in_the_tables_does_something() {
     let long: Vec<Value> = (0..60)
@@ -574,19 +575,16 @@ fn every_key_in_the_tables_does_something() {
         }
         a
     };
-    let key_of = |tok: &str| -> KeyEvent {
-        match tok {
-            "enter" => press(KeyCode::Enter),
-            "esc" => press(KeyCode::Esc),
-            "up" => press(KeyCode::Up),
-            "down" => press(KeyCode::Down),
-            "space" => press(KeyCode::Char(' ')),
-            "ctrl-u" => ctrl('u'),
-            t if t.chars().count() == 1 => press(KeyCode::Char(t.chars().next().unwrap())),
-            t => panic!("the key table names {t:?}, which this test cannot press"),
-        }
+    let state = |a: &App| {
+        (
+            a.mode(),
+            a.cursor(),
+            a.ls.query.clone(),
+            a.ls.scroll,
+            a.help_open(),
+            a.status.clone(),
+        )
     };
-    let state = |a: &App| (a.mode(), a.cursor(), a.ls.query.clone(), a.ls.scroll);
     // The empty states: a search that matched nothing, kept and still open.
     let empty = |open: bool| {
         let mut a = app();
@@ -634,18 +632,13 @@ fn every_key_in_the_tables_does_something() {
         ("empty search", SEARCH_EMPTY_KEYS, &|| empty(true)),
     ];
     for (mode, table, make) in tables {
-        for k in table {
-            for tok in k.keys.split(" / ") {
-                let mut a = make();
-                let before = state(&a);
-                let action = a.on_key(key_of(tok));
-                assert!(
-                    action.is_some() || state(&a) != before,
-                    "{mode:?}: `{tok}` ({}) did nothing",
-                    k.help
-                );
-            }
-        }
+        let typing = std::ptr::eq(table, SEARCH_KEYS) || std::ptr::eq(table, SEARCH_EMPTY_KEYS);
+        tui::testing::assert_table_agrees(mode, table, typing, &|ev| {
+            let mut a = make();
+            let before = state(&a);
+            let action = a.on_key(ev);
+            action.is_some() || state(&a) != before
+        });
     }
 }
 
@@ -1596,4 +1589,73 @@ fn under_slate_the_cursor_row_is_the_band_and_the_keys_a_strip() {
     let nord = draw(&app(), 80, 24);
     assert_eq!(nord[(0, y)].bg, Color::Reset);
     assert_eq!(nord[(0, 23)].bg, Color::Reset);
+}
+
+/// D302: `?` opens the help over the list, the card or the chooser, and
+/// closing it acts on nothing behind it: the cursor, the kept search and the
+/// card are as they were, and the `s` that closed it started nothing.
+#[test]
+fn closing_the_help_restores_the_screen_behind_it() {
+    let mut a = app();
+    search(&mut a, "a");
+    a.on_key(press(KeyCode::Enter));
+    a.on_key(press(KeyCode::Char('j')));
+    let before = (a.mode(), a.cursor(), a.ls.query.clone());
+    for close in [
+        KeyCode::Char('s'),
+        KeyCode::Enter,
+        KeyCode::Char('q'),
+        KeyCode::Esc,
+    ] {
+        assert_eq!(a.on_key(press(KeyCode::Char('?'))), None);
+        assert!(a.help_open());
+        let text = all_text(&draw(&a, 80, 24));
+        assert!(
+            text.contains("tasqx keys") && text.contains("IN THE LIST"),
+            "{text}"
+        );
+        assert_eq!(
+            a.on_key(press(close)),
+            None,
+            "{close:?} acted behind the help"
+        );
+        assert!(!a.help_open());
+        assert_eq!(
+            (a.mode(), a.cursor(), a.ls.query.clone()),
+            before,
+            "{close:?}"
+        );
+    }
+    // From the card, the help comes back to the card.
+    a.on_key(press(KeyCode::Enter));
+    a.on_key(press(KeyCode::Char('?')));
+    assert!(a.help_open());
+    a.on_key(press(KeyCode::Char('x')));
+    assert_eq!(a.mode(), Mode::Detail);
+    // In the search, `?` is a letter of the query.
+    let mut a = app();
+    a.on_key(press(KeyCode::Char('/')));
+    a.on_key(press(KeyCode::Char('?')));
+    assert!(!a.help_open() && a.ls.query == "?");
+}
+
+/// The help tells the two meanings of the keys a reader carries in from the
+/// dashboard apart, and in the chooser it says Enter launches.
+#[test]
+fn the_help_says_what_enter_and_s_do_here() {
+    let mut a = app();
+    a.on_key(press(KeyCode::Char('?')));
+    let text = all_text(&draw(&a, 120, 36));
+    let s = LIST_KEYS.iter().find(|k| k.keys == "s").unwrap();
+    assert!(
+        text.contains(s.help) && text.contains("never starts it"),
+        "{text}"
+    );
+    let mut c = app().choosing(None);
+    c.on_key(press(KeyCode::Char('?')));
+    let text = all_text(&draw(&c, 120, 36));
+    assert!(
+        text.contains("work") && text.contains("launches the agent"),
+        "{text}"
+    );
 }

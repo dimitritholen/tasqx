@@ -33,7 +33,8 @@ use ratatui::Frame;
 
 use crate::render;
 use crate::theme::{Caps, Theme};
-use crate::tui::{footer_spans, rt_style};
+use crate::tui::help::{self, Section};
+use crate::tui::{key_bar, rt_style};
 pub use crate::tui::{Hint, Key};
 use model::{Dashboard, PanelId, Placement, Screen, Sort};
 
@@ -122,7 +123,8 @@ pub struct App {
     /// order would be the screen undoing a keypress.
     sort: Sort,
     auto_refresh: bool,
-    help: bool,
+    /// The help screen `?` opens (D302).
+    help: help::State,
     /// The open detail card, or nothing.
     ///
     /// State and not a flag, because the card is a fetch: the loop answers
@@ -174,7 +176,7 @@ impl App {
                 .unwrap_or(0),
             sort: Sort::default(),
             auto_refresh,
-            help: false,
+            help: help::State::default(),
             detail: None,
             detail_scroll: 0,
             status: String::new(),
@@ -222,7 +224,7 @@ impl App {
 
     #[cfg(test)]
     pub fn help_open(&self) -> bool {
-        self.help
+        self.help.is_open()
     }
 
     /// The transient footer line, or empty. Read by the gate that checks every
@@ -426,8 +428,7 @@ impl App {
         //
         // The detail card is modal on exactly those terms, and is checked in
         // the same place so the two can never be open at once.
-        if self.help {
-            self.help = false;
+        if self.help.on_key(&key) {
             return None;
         }
         // #228.11: the detail overlay used to close on ANY key, which made it
@@ -456,6 +457,12 @@ impl App {
                 }
                 KeyCode::Esc | KeyCode::Char('q') => {
                     self.detail = None;
+                    None
+                }
+                // The help opens over the card, and closing it comes back to
+                // the card where it was.
+                KeyCode::Char('?') => {
+                    self.help.open();
                     None
                 }
                 _ => None,
@@ -570,7 +577,7 @@ impl App {
             KeyCode::Char('N') => Some(Action::Notes),
             KeyCode::Char('l') => Some(Action::List(self.focused_scope())),
             KeyCode::Char('?') => {
-                self.help = !self.help;
+                self.help.open();
                 None
             }
             // What RECENT was a panel for. Re-sorting is a rebuild of the
@@ -847,18 +854,19 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         draw_too_small(theme, caps, frame);
         return;
     };
+    // The help takes the whole frame, so nothing behind it competes (D302).
+    if app.help.is_open() {
+        let sty = |role: &str| rt_style(theme.role(role), caps);
+        help::draw(frame, &HELP, &app.help, &sty, caps.unicode);
+        return;
+    }
     draw_chrome(&screen, app, theme, caps, frame);
     for p in &screen.panels {
         draw_panel(p, app, theme, caps, frame);
     }
     draw_status(&screen, app, theme, caps, frame);
     draw_footer(&screen, app, theme, caps, frame);
-    // `on_key` closes one before the other can open, so the order here settles
-    // nothing at runtime — it is written down so a future edit that breaks that
-    // invariant still draws one overlay rather than two overlapping boxes.
-    if app.help {
-        draw_help(area, theme, caps, frame);
-    } else if let Some(card) = &app.detail {
+    if let Some(card) = &app.detail {
         draw_detail(card, app.detail_scroll, area, theme, caps, frame);
     }
 }
@@ -929,36 +937,39 @@ fn draw_footer(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
         "auto-refresh off"
     };
     let badge_w = render::width(badge) as u16;
-    let line = match text {
-        Some(t) => Line::from(Span::styled(
-            render::truncate(t, width as usize, caps.unicode),
-            accent,
-        )),
-        // The badge never competes with a key hint for room: `footer_spans`
-        // gets the FULL width first, exactly as it always has, and the badge
-        // only claims whatever is left over. A narrow footer keeps every hint
-        // it already fit and simply goes without the badge, rather than the
-        // badge silently displacing one.
-        None => {
-            // The Rect this line actually renders into is `width - 1` wide
-            // (see the `render_widget` call below), so the badge's
-            // right-alignment math has to agree with that or it lands one
-            // cell past the edge and gets clipped, not padded.
-            let drawable = width.saturating_sub(1);
-            let mut spans = footer_spans(KEYS, drawable, accent, muted, caps.unicode);
-            let used = spans_width(&spans);
-            let leftover = drawable.saturating_sub(used);
-            if leftover >= badge_w + 2 {
-                let pad = leftover - badge_w;
-                spans.push(Span::styled(" ".repeat(pad as usize), muted));
-                spans.push(Span::styled(badge, muted));
-            }
-            Line::from(spans)
-        }
+    if let Some(t) = text {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                render::truncate(t, width as usize, caps.unicode),
+                accent,
+            ))),
+            Rect::new(1, screen.footer_y, width.saturating_sub(1), 1),
+        );
+        return;
+    }
+    // The strip names the keys of what is in front: the card's own while a
+    // card is open, so it never offers a dashboard key the card swallows.
+    let table = if app.detail.is_some() {
+        DETAIL_KEYS
+    } else {
+        KEYS
     };
+    // The badge never competes with a key hint for room: the strip gets the
+    // FULL width first and the badge only claims whatever is left over. A
+    // narrow strip keeps every hint it already fit and simply goes without
+    // the badge, rather than the badge silently displacing one.
+    let mut spans = key_bar(table, width, None, accent, muted, caps.unicode);
+    if app.detail.is_none() {
+        let leftover = width.saturating_sub(spans_width(&spans));
+        if leftover >= badge_w + 2 {
+            let pad = leftover - badge_w;
+            spans.push(Span::styled(" ".repeat(pad as usize), muted));
+            spans.push(Span::styled(badge, muted));
+        }
+    }
     frame.render_widget(
-        Paragraph::new(line),
-        Rect::new(1, screen.footer_y, width.saturating_sub(1), 1),
+        Paragraph::new(Line::from(spans)),
+        Rect::new(0, screen.footer_y, width, 1),
     );
 }
 
@@ -969,73 +980,6 @@ fn spans_width(spans: &[Span<'_>]) -> u16 {
         .map(|s| render::width(s.content.as_ref()) as u16)
         .sum()
 }
-
-/// The help overlay: every binding, from the one table that also drives the
-/// footer, so the two cannot drift.
-fn draw_help(area: Rect, theme: &Theme, caps: &Caps, frame: &mut Frame) {
-    let accent = rt_style(theme.role("accent"), caps);
-    let muted = rt_style(theme.role("muted"), caps);
-    let header = rt_style(theme.role("header"), caps);
-    let key_row = |k: &Key| {
-        Line::from(vec![
-            // Width from the table itself: a hard-coded 10 fused
-            // `tab / S-tab` (11 cells) into the description beside it.
-            Span::styled(
-                format!("  {:<width$}", k.keys, width = key_column()),
-                accent,
-            ),
-            Span::styled(k.help.to_string(), RtStyle::default()),
-        ])
-    };
-
-    // `draw_overlay` clips at `area.height` with a plain top-anchored
-    // `Paragraph` — it draws no more than fit and drops the rest, keeping
-    // whatever happened to be first. Below `KEYS.len()` rows of overhead
-    // (2 border + title + its blank line + a blank + MODAL_FOOT = 6), that
-    // silently dropped the TAIL of the key list — `q / esc`, `ctrl-c` and
-    // the modal's own closing sentence — which is exactly backwards: those
-    // are what a lost reader is looking for. So when it does not all fit,
-    // rows are dropped from KEYS starting at the FRONT, one "… N more" line
-    // takes the slot they vacated, and the close instructions at the tail
-    // are never among the dropped.
-    const OVERHEAD: usize = 6; // 2 border + title + blank + blank + MODAL_FOOT
-    let avail = area.height as usize;
-    let key_budget = avail.saturating_sub(OVERHEAD);
-
-    let mut lines = vec![
-        Line::from(Span::styled("tasqx dashboard".to_string(), header)),
-        Line::from(Span::styled(String::new(), muted)),
-    ];
-    if KEYS.len() <= key_budget || key_budget == 0 {
-        // Either everything fits, or nothing would — in the latter case
-        // showing the whole (truncated-by-the-terminal) list is still more
-        // useful than showing an omission line and nothing else.
-        for k in KEYS {
-            lines.push(key_row(k));
-        }
-    } else {
-        let keep = key_budget - 1; // one row spent on the "… N more" marker
-        let hidden = KEYS.len() - keep;
-        lines.push(Line::from(Span::styled(
-            format!("  … {hidden} more — resize the window to see them"),
-            muted,
-        )));
-        for k in &KEYS[KEYS.len() - keep..] {
-            lines.push(key_row(k));
-        }
-    }
-    lines.push(Line::from(Span::styled(String::new(), muted)));
-    lines.push(Line::from(Span::styled(MODAL_FOOT.to_string(), muted)));
-    draw_overlay(lines, area, theme, caps, frame);
-}
-
-/// The last line of every modal, and the sentence its behaviour is held to.
-///
-/// A constant because it is a promise `on_key` keeps: any key closes, `ctrl-c`
-/// excepted, and nothing falls through to the screen behind. It was a lie once
-/// in both directions — only `?`, `q` and `esc` closed the help, and every
-/// other key acted on the dashboard underneath it.
-const MODAL_FOOT: &str = "  any key closes this";
 
 /// #228.11: the detail overlay's own footer, once it stopped being true that
 /// "any key closes this" — `j`/`k`/arrows/PageUp/PageDown now scroll it, so
@@ -1326,13 +1270,9 @@ fn wrap_text(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-/// The width the help overlay's key column needs, derived rather than guessed.
-fn key_column() -> usize {
-    KEYS.iter().map(|k| k.keys.len()).max().unwrap_or(8) + 1
-}
-
-/// Every binding, once. The help overlay renders from this, and a gate asserts
-/// the two agree — the docs-drift idiom, applied inside the TUI.
+/// Every binding, once. The strip and the help screen both draw from this,
+/// and a gate asserts it agrees with `on_key` — the docs-drift idiom, applied
+/// inside the TUI.
 pub const KEYS: &[Key] = &[
     Key {
         keys: "1-6",
@@ -1447,10 +1387,10 @@ pub const KEYS: &[Key] = &[
     },
     Key {
         keys: "?",
-        help: "this help",
+        help: help::HELP_KEY.help,
         footer: Some(Hint {
             keys: "?",
-            word: "help",
+            word: "keys",
             rank: 0,
         }),
     },
@@ -1477,6 +1417,88 @@ pub const KEYS: &[Key] = &[
         footer: None,
     },
 ];
+
+/// The detail card's keys, which replace [`KEYS`] on the strip while a card
+/// is open: the card is modal, so a dashboard key would do nothing there.
+pub const DETAIL_KEYS: &[Key] = &[
+    Key {
+        keys: "j / k",
+        help: "scroll the card (the arrows too)",
+        footer: Some(Hint {
+            keys: "j/k",
+            word: "scroll",
+            rank: 1,
+        }),
+    },
+    Key {
+        keys: "pgdn / pgup",
+        help: "scroll the card a page",
+        footer: Some(Hint {
+            keys: "pgdn",
+            word: "page",
+            rank: 3,
+        }),
+    },
+    Key {
+        keys: "esc / q",
+        help: "close the card",
+        footer: Some(Hint {
+            keys: "esc",
+            word: "back",
+            rank: 0,
+        }),
+    },
+    help::HELP_KEY,
+];
+
+/// What `?` shows on the dashboard: its own keys, the card's, and `pick`'s,
+/// because `p` lands there and two of its keys mean something else (D302).
+pub(crate) const HELP: help::Help = help::Help {
+    screen: "dashboard",
+    sections: &[
+        Section {
+            title: "On the dashboard",
+            keys: KEYS,
+        },
+        Section {
+            title: "On a task's card",
+            keys: DETAIL_KEYS,
+        },
+        Section {
+            title: "In pick (p)",
+            keys: crate::tui::pick::LIST_KEYS,
+        },
+    ],
+    notes: &[
+        (
+            "panels",
+            "1 tasks, 2 projects, 3 burndown, 4 pulse, 5 effort, 6 tokens. tab walks \
+             the ones on screen; a window too narrow for all of them shows one \
+             analytics panel, and its number puts that panel there.",
+        ),
+        (
+            "moving",
+            "j / k and g / G move the cursor of the focused panel only; the \
+             other panels keep their place.",
+        ),
+        (
+            "refresh",
+            "r reads the store now. With auto-refresh on (R, and the strip says \
+             which) the screen checks for changes every few seconds; w changes \
+             the burndown window and reads again.",
+        ),
+        (
+            "enter",
+            "on a task opens its card here; on a project leaves and prints that \
+             project's list. In pick, enter reads a task and s starts it.",
+        ),
+        (
+            "s",
+            "here s changes the order of the list; in pick s starts the task \
+             under the cursor.",
+        ),
+    ],
+};
 
 #[cfg(test)]
 mod tests;

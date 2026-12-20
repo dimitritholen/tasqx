@@ -19,6 +19,7 @@
 pub mod dashboard;
 pub(crate) mod dashboard_screen;
 pub(crate) mod fuzzy;
+pub(crate) mod help;
 pub(crate) mod list;
 pub(crate) mod memo;
 pub mod memory;
@@ -1403,6 +1404,85 @@ pub(crate) mod testing {
 
         fn now(&self) -> Instant {
             self.start + self.at
+        }
+    }
+
+    /// The presses a key table names: each ` / `-separated token of
+    /// [`super::Key::keys`] as the event a reader types. A token this cannot
+    /// read fails the test loudly rather than being skipped, so a table can
+    /// never advertise a key no test presses.
+    pub(crate) fn presses(table: &[super::Key]) -> Vec<(String, KeyEvent)> {
+        let plain = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+        let mut out = Vec::new();
+        for k in table {
+            for tok in k.keys.split(" / ").map(str::trim) {
+                let ev = match tok {
+                    "1-6" => {
+                        out.extend(('1'..='6').map(|c| (c.to_string(), plain(KeyCode::Char(c)))));
+                        continue;
+                    }
+                    "enter" => plain(KeyCode::Enter),
+                    "esc" => plain(KeyCode::Esc),
+                    "tab" => plain(KeyCode::Tab),
+                    "S-tab" => plain(KeyCode::BackTab),
+                    "space" => plain(KeyCode::Char(' ')),
+                    "up" => plain(KeyCode::Up),
+                    "down" => plain(KeyCode::Down),
+                    "pgdn" => plain(KeyCode::PageDown),
+                    "pgup" => plain(KeyCode::PageUp),
+                    "backspace" => plain(KeyCode::Backspace),
+                    "ctrl-u" => ctrl('u'),
+                    "ctrl-w" => ctrl('w'),
+                    "ctrl-c" => ctrl('c'),
+                    t if t.chars().count() == 1 => plain(KeyCode::Char(t.chars().next().unwrap())),
+                    t => panic!("the key table names {t:?}, which this test cannot press"),
+                };
+                out.push((tok.to_string(), ev));
+            }
+        }
+        out
+    }
+
+    /// A key table and its screen's handler agree (D62, D302): every key the
+    /// table names does something, and, unless the state types (a search, a
+    /// form), every printable key and every one of enter, esc, tab and S-tab
+    /// it leaves out does nothing. `moved` presses one key on a freshly
+    /// prepared screen and says whether anything a reader could notice
+    /// changed: an action, the state, the status line, the help.
+    pub(crate) fn assert_table_agrees(
+        state: &str,
+        table: &[super::Key],
+        typing: bool,
+        moved: &dyn Fn(KeyEvent) -> bool,
+    ) {
+        let named = presses(table);
+        assert!(!named.is_empty(), "{state}: the table names no key");
+        for (tok, ev) in &named {
+            assert!(
+                moved(*ev),
+                "{state}: the table names `{tok}`, which does nothing"
+            );
+        }
+        if typing {
+            return;
+        }
+        let named: Vec<KeyEvent> = named.into_iter().map(|(_, ev)| ev).collect();
+        let others = (' '..='~').map(KeyCode::Char).chain([
+            KeyCode::Enter,
+            KeyCode::Esc,
+            KeyCode::Tab,
+            KeyCode::BackTab,
+        ]);
+        for code in others {
+            let ev = KeyEvent::new(code, KeyModifiers::NONE);
+            if named.contains(&ev) {
+                continue;
+            }
+            assert!(
+                !moved(ev),
+                "{state}: {code:?} does something, but the table never names it"
+            );
         }
     }
 }

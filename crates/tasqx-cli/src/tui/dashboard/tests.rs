@@ -1712,27 +1712,43 @@ fn scrolling_to_the_end_leaves_no_blank_rows() {
     );
 }
 
-/// The help overlay is a bordered box wide enough for its own longest line.
-///
-/// It used to be a fixed 46 cells, which cut `focus a panel (or place it in the
-/// analytics slot)` mid-word at EVERY terminal size — no window revealed the
-/// tail — and it had no border, so the cleared rectangle read as the dashboard
-/// having come apart.
-#[test]
-fn the_help_overlay_is_bordered_and_shows_every_binding_whole() {
-    let mut a = app();
+/// Every line the help screen shows at `w`x`h`, scrolled from top to bottom
+/// with `j`, which is how a reader sees a help taller than the window.
+fn help_pages(a: &mut App, w: u16, h: u16) -> Vec<String> {
     a.on_key(key(KeyCode::Char('?')));
-    let text = all_text(&draw_at(&a, 100, 30, &caps()));
+    let mut pages = Vec::new();
+    for _ in 0..200 {
+        let text = all_text(&draw_at(a, w, h, &caps()));
+        if pages.last() == Some(&text) {
+            break;
+        }
+        pages.push(text);
+        a.on_key(key(KeyCode::Char('j')));
+        if !a.help_open() {
+            break;
+        }
+    }
+    pages
+}
 
-    // A corner somewhere INSIDE the frame, not the frame's own. `contains('┌')`
-    // proves nothing here — the dashboard draws one at (0,0) either way.
-    let buf = draw_at(&a, 100, 30, &caps());
-    let inner_corner = (1..29).any(|y| (1..99).any(|x| buf[(x, y)].symbol() == "┌"));
+/// D302: `?` gives the whole frame to the help, and every binding is on it
+/// whole: its keys and its sentence, read from the one table the strip draws.
+/// It used to be a box over the dashboard, which cut its own tail at 56x14.
+#[test]
+fn the_help_takes_the_frame_and_shows_every_binding_whole() {
+    let mut a = app();
+    let pages = help_pages(&mut a, 120, 36);
+    let first = &pages[0];
     assert!(
-        inner_corner,
-        "the overlay must have a border of its own, not just a cleared hole:\n{text}"
+        !first.contains("TASKS") || first.contains("tasqx keys"),
+        "nothing of the dashboard shows behind the help:\n{first}"
     );
-    for k in KEYS {
+    assert!(
+        first.lines().next().unwrap().contains("tasqx keys"),
+        "{first}"
+    );
+    let text = pages.join("\n");
+    for k in KEYS.iter().chain(DETAIL_KEYS) {
         assert!(
             text.contains(k.keys),
             "help is missing the key {:?}",
@@ -1740,40 +1756,145 @@ fn the_help_overlay_is_bordered_and_shows_every_binding_whole() {
         );
         assert!(
             text.contains(k.help),
-            "help truncates {:?}'s description — {:?} is not shown whole:\n{text}",
+            "help does not show {:?}'s description {:?} whole:\n{text}",
             k.keys,
             k.help
         );
     }
+    // The two meanings of `s`, and what Enter does where.
+    let pick_s = crate::tui::pick::LIST_KEYS
+        .iter()
+        .find(|k| k.keys == "s")
+        .unwrap();
+    assert!(text.contains(pick_s.help), "{text}");
+    assert!(text.contains("IN PICK"), "{text}");
+    for topic in ["panels", "moving", "refresh", "enter"] {
+        assert!(
+            text.lines().any(|l| l.trim_start().starts_with(topic)),
+            "the help never explains {topic}:\n{text}"
+        );
+    }
 }
 
-/// At the documented floor (56x14, `model::MIN_WIDTH`/`MIN_HEIGHT`) the help
-/// overlay used to run out of rows before it reached the lines that say how
-/// to close it — `q / esc close`, `ctrl-c close, always` and the modal's own
-/// `any key closes this` were the ones cut, because a top-anchored `Paragraph`
-/// simply draws as many of its lines as fit and drops the rest. `?` is what a
-/// reader presses when they are lost, and the one window this answered by
-/// hiding the exit was 14 rows up to 17 — a tmux split, not a hypothetical.
+/// At the dashboard's floor (56x14, `model::MIN_WIDTH`/`MIN_HEIGHT`) the
+/// help is taller than the window. Its strip still says how to close it, and
+/// scrolling reaches every line, the close keys included.
 #[test]
-fn the_help_overlay_never_hides_its_own_close_instructions() {
+fn the_help_never_hides_its_own_close_instructions() {
     use model::{MIN_HEIGHT, MIN_WIDTH};
 
     for h in [MIN_HEIGHT, MIN_HEIGHT + 2, MIN_HEIGHT + 4, 30] {
         let mut a = app();
-        a.on_key(key(KeyCode::Char('?')));
-        let text = all_text(&draw_at(&a, MIN_WIDTH.max(70), h, &caps()));
-        // Read from the table rather than restated, so the wording can move
-        // (D124 renamed the picker) without this test going stale.
+        let pages = help_pages(&mut a, MIN_WIDTH, h);
+        for page in &pages {
+            let strip = page.lines().last().unwrap();
+            assert!(
+                strip.contains("q close") || strip.contains("any key closes help"),
+                "at {MIN_WIDTH}x{h} the strip must say how to close:\n{page}"
+            );
+        }
         let ctrl_c = KEYS.iter().find(|k| k.keys == "ctrl-c").unwrap().help;
+        let words = pages
+            .join(" ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         assert!(
-            text.contains(ctrl_c),
-            "at {MIN_WIDTH}x{h} the close instructions must survive: {text}"
-        );
-        assert!(
-            text.contains("any key closes this"),
-            "at {MIN_WIDTH}x{h} the modal's own closing line must survive: {text}"
+            words.contains(ctrl_c),
+            "at {MIN_WIDTH}x{h} the close instructions must be reachable: {words}"
         );
     }
+}
+
+/// The help's strip makes a promise; this is what keeps it true.
+#[test]
+fn the_help_only_claims_what_the_state_machine_does() {
+    let mut a = app();
+    let pages = help_pages(&mut a, 100, 70);
+    assert_eq!(pages.len(), 1, "a help that fits does not scroll");
+    assert!(
+        pages[0].contains("any key closes help"),
+        "the help must say how to dismiss it:\n{}",
+        pages[0]
+    );
+    assert!(!a.help_open(), "and any key did close it");
+}
+
+/// While a card is open the strip names the card's keys, not the
+/// dashboard's: `p` or `s` would do nothing there.
+#[test]
+fn the_card_replaces_the_dashboard_keys_on_the_strip() {
+    let mut a = app();
+    a.observe(&all_panels(), false);
+    let strip = |a: &App| {
+        let text = all_text(&draw_at(a, 100, 30, &caps()));
+        text.lines().last().unwrap().to_string()
+    };
+    let before = strip(&a);
+    assert!(before.contains("p pick"), "{before}");
+    a.show_detail(blocked_card());
+    let open = strip(&a);
+    assert!(
+        open.contains("j/k scroll") && open.contains("esc back") && open.contains("? keys"),
+        "{open}"
+    );
+    assert!(
+        !open.contains("p pick") && !open.contains("auto-refresh"),
+        "{open}"
+    );
+}
+
+/// Closing the help puts the reader back where they were: same focus, same
+/// cursor, the card still open, and nothing acted on behind it.
+#[test]
+fn closing_the_help_restores_the_screen_behind_it() {
+    let mut a = app();
+    let screen = a.screen(120, 40).unwrap();
+    let placed: Vec<PanelId> = screen.panels.iter().map(|p| p.id).collect();
+    a.observe(&placed, screen.has_slot());
+    a.on_key(key(KeyCode::Char('2')));
+    a.on_key(key(KeyCode::Char('1')));
+    a.on_key(key(KeyCode::Char('j')));
+    let before = (
+        a.focus(),
+        a.cursor_of(PanelId::Tasks),
+        a.status_line().to_string(),
+    );
+    for close in [
+        KeyCode::Char('s'),
+        KeyCode::Enter,
+        KeyCode::Char('p'),
+        KeyCode::Esc,
+    ] {
+        a.on_key(key(KeyCode::Char('?')));
+        assert!(a.help_open());
+        assert_eq!(
+            a.on_key(key(close)),
+            None,
+            "{close:?} acted behind the help"
+        );
+        assert!(!a.help_open(), "{close:?} closes the help");
+        let after = (
+            a.focus(),
+            a.cursor_of(PanelId::Tasks),
+            a.status_line().to_string(),
+        );
+        assert_eq!(
+            after, before,
+            "{close:?} changed the screen behind the help"
+        );
+    }
+    a.show_detail(blocked_card());
+    a.on_key(key(KeyCode::Char('?')));
+    assert!(
+        a.help_open() && a.detail_open(),
+        "? opens the help over the card"
+    );
+    a.on_key(key(KeyCode::Char('q')));
+    assert!(
+        !a.help_open() && a.detail_open(),
+        "q closes the help, not the card"
+    );
 }
 
 /// A one-row panel shows a task, never just the count of the tasks it is not
@@ -1882,6 +2003,12 @@ fn an_open_overlay_is_modal_and_no_key_reaches_behind_it() {
             );
 
             let action = a.on_key(key(k));
+            // D302: `?` on the card opens the help over it, and the card
+            // stays open underneath (`closing_the_help_restores_...`).
+            if modal == "detail" && k == KeyCode::Char('?') {
+                assert!(a.help_open() && a.detail_open() && action.is_none());
+                continue;
+            }
 
             // #228.11: the detail overlay stopped promising "any key closes
             // this" — `j`/`k`/`Down` now scroll it instead, so only esc and
@@ -1947,18 +2074,6 @@ fn ctrl_c_still_quits_from_behind_the_help_overlay() {
         state: KeyEventState::NONE,
     };
     assert_eq!(a.on_key(ctrl_c), Some(Action::Quit));
-}
-
-/// The overlay's own last line makes a promise; this is what keeps it true.
-#[test]
-fn the_overlay_only_claims_what_the_state_machine_does() {
-    let mut a = app();
-    a.on_key(key(KeyCode::Char('?')));
-    let text = all_text(&draw_at(&a, 100, 30, &caps()));
-    assert!(
-        text.contains("any key closes this"),
-        "the overlay must say how to dismiss it:\n{text}"
-    );
 }
 
 /// An empty panel prints a sentence. A blank body reads as a hung screen.
@@ -2333,7 +2448,7 @@ fn a_narrow_footer_keeps_the_three_that_matter() {
     let mut a = app();
     a.observe(&all_panels(), false);
     let text = footer_text(&a, 56, 14);
-    for word in ["help", "close", "pick"] {
+    for word in ["keys", "close", "pick"] {
         assert!(
             text.contains(word),
             "a 56-column footer dropped {word:?}:\n{text}"
@@ -2368,7 +2483,7 @@ fn toggling_auto_refresh_leaves_the_legend_intact_and_the_state_visible() {
     );
 
     let text = footer_text(&a, 200, 40);
-    for word in ["help", "close", "pick"] {
+    for word in ["keys", "close", "pick"] {
         assert!(
             text.contains(word),
             "the legend must survive toggling auto-refresh, missing {word:?}:\n{text}"
@@ -2383,7 +2498,7 @@ fn toggling_auto_refresh_leaves_the_legend_intact_and_the_state_visible() {
     // exactly this: nothing else ever ran to bring the legend back.
     let text = footer_text(&a, 200, 40);
     assert!(text.contains("auto-refresh off"), "{text}");
-    for word in ["help", "close", "pick"] {
+    for word in ["keys", "close", "pick"] {
         assert!(
             text.contains(word),
             "missing {word:?} on a later frame:\n{text}"
