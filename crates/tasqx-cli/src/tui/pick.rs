@@ -862,7 +862,7 @@ pub fn render(app: &App, frame: &mut Frame) {
         return;
     }
     let sty = |role: &str| rt_style(app.theme.role(role), &app.caps);
-    if tui::too_small(frame, tui::FLOOR, None, sty("warn"), app.caps.unicode) {
+    if tui::too_small(frame, tui::FLOOR, sty("warn"), app.caps.unicode) {
         return;
     }
     match app.ls.mode {

@@ -367,31 +367,46 @@ pub(crate) fn line_at(
 /// two a screen draws, tighter.
 pub(crate) const FLOOR: (u16, u16) = (40, 12);
 
+/// Whether a `width` x `height` window is under `floor`, where a screen draws
+/// only [`too_small`]'s message.
+pub(crate) fn under_floor(width: u16, height: u16, floor: (u16, u16)) -> bool {
+    width < floor.0 || height < floor.1
+}
+
+/// The keys a screen under its floor answers: `q`, `esc` and `ctrl-c`, which
+/// leave it, and nothing else. Its message names `q`; every other key would
+/// act on rows the reader cannot see (a hidden `s` in `pick` started a task),
+/// so the loops drop them until the window is big enough to show them.
+pub(crate) fn leaves(key: &ratatui::crossterm::event::KeyEvent) -> bool {
+    use ratatui::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+    key.kind == KeyEventKind::Press
+        && (matches!(key.code, KeyCode::Char('q') | KeyCode::Esc)
+            || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL)))
+}
+
 /// When the frame is under `floor`, draw the clean "window too small" message
 /// in `warn`, centred, each line cut to the width, and say so; the caller then
-/// draws nothing else. `hint` is a third line for a screen that can promise a
-/// key there (the dashboard answers only `q` at that size).
+/// draws nothing else, and its loop answers only [`leaves`].
 pub(crate) fn too_small(
     frame: &mut ratatui::Frame,
     floor: (u16, u16),
-    hint: Option<&str>,
     warn: ratatui::style::Style,
     unicode: bool,
 ) -> bool {
     let area = frame.area();
-    if area.width >= floor.0 && area.height >= floor.1 {
+    if !under_floor(area.width, area.height, floor) {
         return false;
     }
-    draw_too_small(frame, floor, hint, warn, unicode);
+    draw_too_small(frame, floor, warn, unicode);
     true
 }
 
 /// [`too_small`]'s message, drawn unconditionally: for the dashboard, whose
-/// own layout decides when it cannot draw.
+/// own layout decides when it cannot draw. Three lines, the last the way
+/// out, each cut to the width (to nothing at all in a one-cell window).
 pub(crate) fn draw_too_small(
     frame: &mut ratatui::Frame,
     floor: (u16, u16),
-    hint: Option<&str>,
     warn: ratatui::style::Style,
     unicode: bool,
 ) {
@@ -403,13 +418,12 @@ pub(crate) fn draw_too_small(
         "{}x{} · needs {}x{}",
         area.width, area.height, floor.0, floor.1
     );
-    let mut lines = vec!["window too small", size.as_str()];
-    lines.extend(hint);
-    let lines: Vec<&str> = lines.into_iter().take(area.height as usize).collect();
+    let lines = ["window too small", size.as_str(), "q to close"];
+    let lines = &lines[..lines.len().min(area.height as usize)];
     let top = area.y + (area.height - lines.len() as u16) / 2;
     for (i, text) in lines.iter().enumerate() {
         let cut = crate::render::truncate(text, area.width as usize, unicode);
-        let w = crate::render::width(&cut) as u16;
+        let w = (crate::render::width(&cut) as u16).min(area.width);
         line_at(
             frame,
             area,

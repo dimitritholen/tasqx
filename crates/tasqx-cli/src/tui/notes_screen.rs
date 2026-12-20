@@ -98,6 +98,14 @@ fn notes_loop<T: tui::Term>(
         let Some(Event::Key(key)) = input.next(None)? else {
             continue;
         };
+        // Under the floor only the warning is drawn, so only the way out is
+        // answered: any other key would act on rows nobody can see.
+        if tui::under_floor(size.width, size.height, tui::FLOOR) {
+            if tui::leaves(&key) {
+                return Ok(Ok(()));
+            }
+            continue;
+        }
         match app.on_key(key) {
             Outcome::Quit => return Ok(Ok(())),
             Outcome::Stay => {}
@@ -167,5 +175,33 @@ fn apply(be: &mut Backend, op: &Op) -> Result<String, ApiError> {
             be.call("note.remove", &json!({ "id": id }))?;
             Ok(format!("Removed note #{short_id}"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::testing::{Recording, Script};
+
+    /// Review round 1: under the floor the browser shows only the warning, and
+    /// `a` there archived the note under the hidden cursor. Every key but the
+    /// way out does nothing until the window is big enough again.
+    #[test]
+    fn under_the_floor_a_hidden_a_archives_nothing() {
+        let mut be = Backend::Local(tasqx_core::Engine::open_in_memory().expect("store"));
+        be.call("note.add", &json!({ "body": "keep me" })).unwrap();
+        let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        let mut term = ratatui::Terminal::new(Recording::new(39, 11)).unwrap();
+        let mut input = Script::new().ch('a').ch('q');
+        notes_on(&mut term, &mut input, &mut be, &ctx, Filter::default())
+            .expect("terminal")
+            .expect("store");
+        let open = be.call("note.list", &json!({ "status": "open" })).unwrap();
+        assert_eq!(
+            open["notes"].as_array().map(Vec::len),
+            Some(1),
+            "a hidden a archived the note"
+        );
+        assert_eq!(input.remaining(), 0);
     }
 }

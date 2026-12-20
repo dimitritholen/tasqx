@@ -554,6 +554,36 @@ pub fn run(ctx: &Ctx, a: Args) -> crate::CmdOutcome {
     Ok((json, text))
 }
 
+/// The checklist's keys until the reader installs (`true`) or leaves.
+fn setup_loop<T: tui::Term>(
+    term: &mut ratatui::Terminal<T>,
+    input: &mut dyn tui::Input,
+    app: &mut tui::setup::App,
+    ctx: &Ctx,
+) -> std::io::Result<bool> {
+    use ratatui::crossterm::event::Event;
+    loop {
+        let size = term.size()?;
+        term.draw(|f| tui::setup::render(app, &ctx.theme, &ctx.caps, f))?;
+        let Some(Event::Key(key)) = input.next(None)? else {
+            continue;
+        };
+        // Under the floor only the warning is drawn, so only the way out is
+        // answered: any other key would act on rows nobody can see.
+        if tui::under_floor(size.width, size.height, tui::FLOOR) {
+            if tui::leaves(&key) {
+                return Ok(false);
+            }
+            continue;
+        }
+        match app.on_key(key) {
+            Some(tui::setup::Action::Install) => return Ok(true),
+            Some(tui::setup::Action::Quit) => return Ok(false),
+            None => {}
+        }
+    }
+}
+
 fn screen(ctx: &Ctx, home: &Path, items: &[&'static Item]) -> crate::CmdOutcome {
     let real_home = directories::BaseDirs::new().map(|d| d.home_dir().to_path_buf());
     let at = if real_home.as_deref() == Some(home) {
@@ -563,25 +593,34 @@ fn screen(ctx: &Ctx, home: &Path, items: &[&'static Item]) -> crate::CmdOutcome 
     };
     let rows = items.iter().map(|i| (*i, status(i, home))).collect();
     let mut app = tui::setup::App::new(rows, at);
-    let go = tui::with_terminal(|term| {
-        use ratatui::crossterm::event::{self, Event};
-        loop {
-            term.draw(|f| tui::setup::render(&app, &ctx.theme, &ctx.caps, f))?;
-            let Event::Key(key) = event::read()? else {
-                continue;
-            };
-            match app.on_key(key) {
-                Some(tui::setup::Action::Install) => return Ok(true),
-                Some(tui::setup::Action::Quit) => return Ok(false),
-                None => {}
-            }
-        }
-    })
-    .map_err(|e| ApiError::internal(format!("terminal error: {e}")))?;
+    let go = tui::with_terminal(|term| setup_loop(term, &mut tui::Crossterm, &mut app, ctx))
+        .map_err(|e| ApiError::internal(format!("terminal error: {e}")))?;
     if !go {
         return Ok((json!({ "items": [] }), String::new()));
     }
     // A tick is the consent `--force` gives on the command line.
     let chosen: Vec<(&Item, bool)> = app.ticked().map(|i| (i, true)).collect();
     apply(ctx, home, &chosen)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::testing::{Recording, Script};
+    use ratatui::crossterm::event::KeyCode;
+    use std::time::Duration;
+
+    /// Review round 1: under the floor the checklist shows only the warning,
+    /// and Enter there installed the rows nobody could see. Every key but the
+    /// way out does nothing until the window is big enough again.
+    #[test]
+    fn under_the_floor_enter_installs_nothing() {
+        let mut app = tui::setup::App::new(vec![(&ITEMS[0], Status::NotInstalled)], "~".into());
+        let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        let mut term = ratatui::Terminal::new(Recording::new(39, 11)).unwrap();
+        let mut input = Script::new().key(Duration::ZERO, KeyCode::Enter).ch('q');
+        let go = setup_loop(&mut term, &mut input, &mut app, &ctx).unwrap();
+        assert!(!go, "a hidden Enter installed");
+        assert_eq!(input.remaining(), 0);
+    }
 }

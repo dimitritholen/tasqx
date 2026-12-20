@@ -333,6 +333,14 @@ pub(crate) fn pick_loop<T: tui::Term>(
         let Some(Event::Key(key)) = input.next(None)? else {
             continue;
         };
+        // Under the floor only the warning is drawn, so only the way out is
+        // answered: any other key would act on rows nobody can see.
+        if tui::under_floor(size.width, size.height, tui::FLOOR) {
+            if tui::leaves(&key) {
+                return Ok(None);
+            }
+            continue;
+        }
         match app.on_key(key) {
             Some(tui::pick::Action::Start { short_id }) => return Ok(Some(short_id)),
             Some(tui::pick::Action::Cancel) => return Ok(None),
@@ -401,6 +409,27 @@ mod tests {
     /// #1124: the one pager hands each page the base params plus its own
     /// `offset`, follows `next_offset` to the end, and stops on a page that
     /// does not advance rather than looping.
+    /// Review round 1: at 39x11 the picker showed only the size warning, and
+    /// `s` there started the task under the hidden cursor. Every key but the
+    /// way out does nothing until the window is big enough again; the store
+    /// is the proof.
+    #[test]
+    fn under_the_floor_a_hidden_s_starts_nothing() {
+        use crate::tui::testing::{Recording, Script};
+        let mut be = Backend::Local(tasqx_core::Engine::open_in_memory().expect("store"));
+        be.call("task.add", &json!({ "title": "hidden" })).unwrap();
+        let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        let mut term = ratatui::Terminal::new(Recording::new(39, 11)).unwrap();
+        let mut input = Script::new().ch('s').ch('q');
+        let (body, _) = pick_on(&mut term, &mut input, &mut be, &ctx, &[])
+            .expect("terminal")
+            .expect("store");
+        assert!(body["short_id"].is_null(), "{body}");
+        let task = be.call("task.get", &json!({ "ref": "1" })).unwrap();
+        assert_eq!(task["status"], "pending", "a hidden s started the task");
+        assert_eq!(input.remaining(), 0);
+    }
+
     #[test]
     fn the_pager_walks_next_offset_and_stops_when_it_does_not_advance() {
         let mut seen: Vec<Value> = Vec::new();

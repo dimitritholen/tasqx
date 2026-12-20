@@ -374,7 +374,7 @@ pub(crate) fn dashboard_session<T: tui::Term>(
     mark: Option<String>,
     picked: &mut Option<String>,
 ) -> std::io::Result<Result<Leave, ApiError>> {
-    use ratatui::crossterm::event::{self, Event};
+    use ratatui::crossterm::event::Event;
     use std::time::Duration;
     use tui::dashboard::Action;
 
@@ -467,12 +467,7 @@ pub(crate) fn dashboard_session<T: tui::Term>(
         // through `app.on_key` so a modal `App` was already holding
         // open cannot swallow the one key that gets out.
         if !fits {
-            let press = key.kind == event::KeyEventKind::Press;
-            let quits = press
-                && (matches!(key.code, event::KeyCode::Char('q') | event::KeyCode::Esc)
-                    || (key.code == event::KeyCode::Char('c')
-                        && key.modifiers.contains(event::KeyModifiers::CONTROL)));
-            if quits {
+            if tui::leaves(&key) {
                 return Ok(Ok(Leave::Quit));
             }
             continue;

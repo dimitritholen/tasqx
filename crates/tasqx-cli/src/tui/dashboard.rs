@@ -830,13 +830,7 @@ fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
 fn draw_too_small(theme: &Theme, caps: &Caps, frame: &mut Frame) {
     use model::{MIN_HEIGHT, MIN_WIDTH};
     let warn = rt_style(theme.role("warn"), caps);
-    crate::tui::draw_too_small(
-        frame,
-        (MIN_WIDTH, MIN_HEIGHT),
-        Some("q to close"),
-        warn,
-        caps.unicode,
-    );
+    crate::tui::draw_too_small(frame, (MIN_WIDTH, MIN_HEIGHT), warn, caps.unicode);
 }
 
 /// Draw the whole screen.

@@ -1542,7 +1542,7 @@ None is a prerequisite for the v1 contract freeze; all are additive.
 | Deferred | Ruling | Status & why it is safe to defer |
 |---|---|---|
 | **Git-first sync** | **D3** (§12) | **Not built.** Sync is a pure *consumer* of the append-only event log, which has shipped and is written transactionally with every mutation (the load-bearing invariant). Because the log is already the record of truth, the git backend (`store.export` → commit → merge, per-field LWW) can land later without a migration, and the CRDT-per-field upgrade after that is additive on top. Deferring costs nothing structural; building it now would freeze a conflict policy against zero real-world merge evidence. The evidence is now being gathered one door down: `store.import --merge` (**D185**) applies D3's per-field LWW to a task a second live store already holds — unioning its notes, checks, tags and edges, taking each scalar field group from the side whose latest event touched it, and counting tracked time from the union of both event logs (**D189**), and applying the removals either log holds where they are the last word on a row (**D197**) — so the policy, read off the event log as D3 prescribes, is exercised over the export document before any backend is committed to. The first backend to ship is not git but a connector (**D198**), driven by `tasqx sync` (**D201**) over that same merge. |
-| **Full ratatui TUI** | §2 / D26 / **D58** | **Foundation built; `config edit`, `pick` (D55, the task browser since **D124**) and the memory browser (D121) ship on it; the dashboard is ruled (D58) and shipped, its legibility pass is ruled (D62) and its per-project board is ruled (**D80**) and shipped in part — PROJECTS, TASKS, BURNDOWN, PULSE, EFFORT and TOKENS; the board's row actions (`s`/`d`/`t`/`p`/`u`), D62's scope strip and D80's filter chips are deferred (**D260**), and so are editing and completing *in place*.** The `tui` module ships the part that is genuinely hard to get right — terminal lifecycle, capability gating, theme→ratatui style mapping — and its screens are pure state machines (key in, intent out) so they stay testable in a repo that fails the build on a warning. The dashboard is the third such screen: an overview whose row cursor opens a task's card, and whose row actions — the write methods every other surface already sends (D80, superseding D58's read-only ruling) — are deferred (D260). Browsing shipped as `pick` (D124): navigate, search, read a task's card and start it. What remains deferred — the row actions, the scope strip, the filter chips, editing and completing in place — is more keys on these screens, not a second foundation. The daemon, socket/named-pipe transport and live `task.changed` push are exercised by `tasqx watch`, and D58's refresh reuses that same data path. Nothing in the JSON API freeze depends on any of it. |
+| **Full ratatui TUI** | §2 / D26 / **D58** | **Foundation built; `config edit`, `pick` (D55, the task browser since **D124**) and the memory browser (D121) ship on it; the dashboard is ruled (D58) and shipped, its legibility pass is ruled (D62) and its per-project board is ruled (**D80**) and shipped in part — PROJECTS, TASKS, BURNDOWN, PULSE, EFFORT and TOKENS; the board's row actions (`s`/`d`/`t`/`p`/`u`), D62's scope strip and D80's filter chips are deferred (**D260**), and so are editing and completing *in place*.** The `tui` module ships the part that is genuinely hard to get right — terminal lifecycle, capability gating, theme→ratatui style mapping, and the size floor: below 40x12 (the dashboard: 56x14) an open screen draws only `window too small` and takes no key but its way out, while the launch rules of D58 and D121 are unchanged (**D285**) — and its screens are pure state machines (key in, intent out) so they stay testable in a repo that fails the build on a warning. The dashboard is the third such screen: an overview whose row cursor opens a task's card, and whose row actions — the write methods every other surface already sends (D80, superseding D58's read-only ruling) — are deferred (D260). Browsing shipped as `pick` (D124): navigate, search, read a task's card and start it. What remains deferred — the row actions, the scope strip, the filter chips, editing and completing in place — is more keys on these screens, not a second foundation. The daemon, socket/named-pipe transport and live `task.changed` push are exercised by `tasqx watch`, and D58's refresh reuses that same data path. Nothing in the JSON API freeze depends on any of it. |
 | **CLI ref grammar extras** | §5, **D260** (§12) | **Not built.** A `REF` is a `short_id` or a UUID: ranges (`40-45`), comma lists (`42,47`), `@active`/`@last` (and the bare `start`/`stop` that would resume them), ref-first dispatch (`tasqx 42 done`, `tasqx 42 +blocking`) and fuzzy verb correction are deferred. Each is client-side parsing over methods that already take one ref, so it can land later without an API change; until then a mistyped verb is refused with clap's own list of similar subcommands. |
 | **Plugins & hooks** | §6 (6a plugin API, 6b hooks + custom subcommands) | **Not built.** MCP proves read/write capability filtering but deliberately does not authenticate plugins: its scope is operator-selected configuration for a local stdio child (D7). A plugin loader therefore still needs a real trust and credential design. Shipping one now would freeze an ABI before there is a second consumer. |
 | **No-daemon OS-scheduler notification path** | **§9b** | **Not built.** §9a (the daemon min-heap path) ships and covers every user who has a daemon, TUI, or `watch` running. §9b would add per-OS scheduler integration (launchd / Task Scheduler / systemd timers) for users who want reminders with *no* long-lived process — three OS-specific integrations, each with its own failure modes, for a strictly narrower audience. `reminder.fire` is already an additive public method with an idempotent `reminded` event, so the scheduler path can call the same API later with no core change. |
@@ -16929,19 +16929,32 @@ CONTRIBUTING.md asks of a figure in prose.
 **Where:** `README.md`, `crates/tasqx-cli/tests/readme.rs`, `docs/brand`, the `docs/img` row and the
 `docs/brand` list in `CONTRIBUTING.md`.
 
-### D285 — Below 40x12 every full-screen view draws only "window too small"; the supported size is 60x20 (task #36, the owner's TUI redesign ruling of 2026-12-20)
+### D285 — Below 40x12 every full-screen view draws only "window too small" and takes no input but its way out; the supported size is 60x20 (task #36, the owner's TUI redesign ruling of 2026-12-20)
 
-**Decision.** `tui::FLOOR` is 40x12. Under it `pick`, the memory and notes
-browsers, `config edit` and `setup` draw two centred lines, `window too
-small` and `WxH · needs 40x12`, through `tui::too_small`, and nothing else.
-The dashboard draws the same lines through `tui::draw_too_small` at its own
-56x14 layout floor, with `q to close` under them, and keeps D58's refusal to
-open below that size. Between 40x12 and 60x20 a screen still lays itself out,
-tighter; 60x20 is the smallest size a review checks.
+**Decision.** Two rules, one at launch and one at draw time.
+
+- *At launch* nothing changes. A bare `tasqx` and `tasqx dashboard` still
+  refuse to open the dashboard below its 56x14 layout floor (D58), and
+  `memory list` and `notes` still print their table below 48x10 (D121).
+  `pick`, `config edit` and `setup` open at any size.
+- *At draw time*, once a screen is open, the window can shrink under
+  `tui::FLOOR`, 40x12, or under the dashboard's own 56x14. The screen then
+  draws three centred lines and nothing else: `window too small`, `WxH ·
+  needs AxB` and `q to close`, each cut to the width there is. `pick`, the
+  memory and notes browsers, `config edit` and `setup` draw them through
+  `tui::too_small`; the dashboard draws them through `tui::draw_too_small`.
+  While the warning is up a screen acts on `q`, `Esc` and `ctrl-c`, which
+  close it, and on a resize. Every other key is dropped, so a key whose
+  label cannot be seen cannot write to the store.
+
+Between 40x12 and 60x20 a screen still lays itself out, tighter; 60x20 is the
+smallest size a review checks.
 
 **Why.** Under 40 columns or 12 rows the screens drew a layout too cramped to
 read, with the key bar cut off: it looked broken and the keys still worked. One
 message, the same on every screen, says what is wrong and what size fixes it.
+Hiding the keys without disarming them was the first version's mistake: at
+39x11 an `s` in `pick` still started the task under a cursor nobody could see.
 
 ### D286 — The dashboard's tick reads the event watermark, and re-reads the store only when it moved or a minute has passed (task #33)
 
