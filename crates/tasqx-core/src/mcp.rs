@@ -203,9 +203,6 @@ struct Prep {
     pin_self_report: bool,
     /// Stamp the handshake client label into this key when the caller sent none.
     stamp_client: Option<&'static str>,
-    /// D292: read `project: ""` as `null`, which clears it. A strict client
-    /// cannot send `null` to a property typed `string`.
-    empty_project_clears: bool,
 }
 
 impl Prep {
@@ -219,7 +216,6 @@ impl Prep {
         add_status: false,
         pin_self_report: false,
         stamp_client: None,
-        empty_project_clears: false,
     };
 }
 
@@ -1876,9 +1872,6 @@ impl<'e> McpServer<'e> {
             .cloned()
             .unwrap_or_else(|| json!({}));
         self.pin_expected_rev(spec, &mut args);
-        if spec.prep.empty_project_clears && args.get("project") == Some(&json!("")) {
-            args["project"] = Value::Null;
-        }
         self.refuse_cut_note_body(spec, &args)?;
         let fields_defaulted_by_us = Self::default_list_page(spec, &mut args);
         Self::refuse_pinned_args(spec, &args)?;
@@ -3045,10 +3038,14 @@ fn tools_list(scope: Scope, profile: Profile, legacy: bool) -> Vec<Value> {
         .filter(|f| !f.write() || scope.allows_write())
         .filter(|f| profile == Profile::Full || f.core)
         .map(|f| {
+            let schema = match (legacy, tool_specs().iter().find(|s| s.name == f.name)) {
+                (true, Some(earlier)) => &with_earlier_keys(roster::schema_of(f), &earlier.schema),
+                _ => roster::schema_of(f),
+            };
             tool_entry(
                 f.name,
                 f.description,
-                roster::schema_of(f),
+                schema,
                 (f.write(), f.destructive(), f.idempotent()),
             )
         })
@@ -3072,6 +3069,24 @@ fn tools_list(scope: Scope, profile: Profile, legacy: bool) -> Vec<Value> {
         }
     }
     out
+}
+
+/// D291: a roster tool that kept an earlier tool's name, listed under
+/// `--legacy-tools` with the earlier keys it no longer lists at the top level
+/// (`add_task`'s `estimate`, `complete_task`'s token counts). The calls were
+/// always understood; a client written against the earlier listing now sees
+/// them advertised again.
+fn with_earlier_keys(schema: &Value, earlier: &Value) -> Value {
+    let mut merged = schema.clone();
+    if let (Some(props), Some(old)) = (
+        merged["properties"].as_object_mut(),
+        earlier["properties"].as_object(),
+    ) {
+        for (key, prop) in old {
+            props.entry(key.clone()).or_insert_with(|| prop.clone());
+        }
+    }
+    merged
 }
 
 /// Drop the fused `rank` and `score` from every hit in `hits` (D154, D196:

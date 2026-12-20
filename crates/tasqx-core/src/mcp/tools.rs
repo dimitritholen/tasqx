@@ -1512,7 +1512,6 @@ pub(super) const fn update_memory() -> ToolSpec {
         idempotent: false,
         prep: Prep {
             pin_rev: Some(RevPin::Doc("memory.get")),
-            empty_project_clears: true,
             ..Prep::NONE
         },
         present: Present::NONE,
@@ -1533,7 +1532,7 @@ pub(super) const fn update_memory() -> ToolSpec {
                     "title": { "type": "string", "description": "New title. Omit to leave unchanged." },
                     "body": { "type": "string", "description": "New body, stored verbatim. Omit to leave unchanged." },
                     "source": { "type": "string", "description": "New source. Omit to leave unchanged. One another doc holds is a `conflict` naming it (D174)." },
-                    "project": { "type": "string", "description": "Project scope; \"\" (or null) clears it. Omit: unchanged." },
+                    "project": { "type": "string", "description": "Project scope; null clears it. Omit: unchanged." },
                     "standing": {
                         "type": "boolean",
                         "description": "Set or clear the standing flag; omit to leave \

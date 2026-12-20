@@ -5647,7 +5647,8 @@ fn update_memory_passes_a_null_project_through_to_clear_it() {
         .iter()
         .find(|t| t["name"] == "tasqx_update_memory")
         .unwrap();
-    // D292: one type, for strict clients; `""` clears it as `null` does.
+    // D292: one type, for strict clients. `""` clears it on the new
+    // `tasqx_memory` update; the earlier tool refuses it as it always did.
     assert_eq!(
         tool["inputSchema"]["properties"]["project"]["type"],
         json!("string")
@@ -5664,6 +5665,13 @@ fn update_memory_passes_a_null_project_through_to_clear_it() {
         4,
         "tasqx_update_memory",
         json!({ "id": id, "project": "" }),
+    );
+    assert!(is_error(&resp), "{resp}");
+    let resp = call(
+        &server,
+        5,
+        "tasqx_memory",
+        json!({ "action": "update", "id": id, "project": "" }),
     );
     assert!(!is_error(&resp), "{resp}");
     let doc = tasqx_core::dispatch(&engine, "memory.get", &json!({ "id": id })).expect("get");

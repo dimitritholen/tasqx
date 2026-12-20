@@ -1,0 +1,647 @@
+{
+  "tasqx_add_check": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "properties": [
+      "body",
+      "ref"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "body",
+      "ref"
+    ]
+  },
+  "tasqx_add_dependency": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "depends_on",
+      "expected_rev",
+      "ref"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "depends_on",
+      "ref"
+    ]
+  },
+  "tasqx_add_memory": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "properties": [
+      "body",
+      "project",
+      "source",
+      "standing",
+      "title"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "body",
+      "title"
+    ]
+  },
+  "tasqx_add_note": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "properties": [
+      "body",
+      "project"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "body"
+    ]
+  },
+  "tasqx_add_task": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "properties": [
+      "budget_tokens",
+      "checks",
+      "client",
+      "depends_on",
+      "discovered_from",
+      "due",
+      "estimate",
+      "priority",
+      "project",
+      "recurrence",
+      "remind",
+      "scheduled",
+      "status",
+      "tags",
+      "title",
+      "wait"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "title"
+    ]
+  },
+  "tasqx_add_tokens": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "properties": [
+      "cache_creation_tokens",
+      "cache_read_tokens",
+      "idempotency_key",
+      "input_tokens",
+      "model",
+      "output_tokens",
+      "ref",
+      "tool",
+      "total_tokens"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "ref"
+    ]
+  },
+  "tasqx_adjust_tracked": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "properties": [
+      "delta",
+      "reason",
+      "ref"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "delta",
+      "reason",
+      "ref"
+    ]
+  },
+  "tasqx_annotate_task": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "properties": [
+      "body",
+      "expected_rev",
+      "include_body",
+      "ref"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "body",
+      "ref"
+    ]
+  },
+  "tasqx_brief_task": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "annotations_limit",
+      "annotations_offset",
+      "include_json",
+      "include_rank",
+      "max_body_bytes",
+      "memory_limit",
+      "ref",
+      "view"
+    ],
+    "readOnlyHint": true,
+    "required": [
+      "ref"
+    ]
+  },
+  "tasqx_cancel_task": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "properties": [
+      "actor",
+      "expected_rev",
+      "force_claim",
+      "ref"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "ref"
+    ]
+  },
+  "tasqx_claim_task": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "properties": [
+      "actor",
+      "expected_rev",
+      "lease",
+      "ref"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "ref"
+    ]
+  },
+  "tasqx_complete_task": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "properties": [
+      "actor",
+      "cache_creation_tokens",
+      "cache_read_tokens",
+      "checks_passed",
+      "client",
+      "evidence",
+      "expected_rev",
+      "force",
+      "force_claim",
+      "include_retro",
+      "input_tokens",
+      "model",
+      "output_tokens",
+      "ref",
+      "session_id",
+      "tool",
+      "total_tokens",
+      "transcript_path",
+      "view"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "ref"
+    ]
+  },
+  "tasqx_create_project": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "description",
+      "name"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "name"
+    ]
+  },
+  "tasqx_get_memory": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "id"
+    ],
+    "readOnlyHint": true,
+    "required": [
+      "id"
+    ]
+  },
+  "tasqx_get_note": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "id",
+      "max_body_bytes"
+    ],
+    "readOnlyHint": true,
+    "required": [
+      "id"
+    ]
+  },
+  "tasqx_get_task": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "annotations_limit",
+      "annotations_offset",
+      "explain",
+      "include_json",
+      "max_body_bytes",
+      "ref",
+      "view"
+    ],
+    "readOnlyHint": true,
+    "required": [
+      "ref"
+    ]
+  },
+  "tasqx_list_memory": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "include_preview",
+      "include_unscoped",
+      "limit",
+      "offset",
+      "project",
+      "standing",
+      "unscoped_only"
+    ],
+    "readOnlyHint": true,
+    "required": []
+  },
+  "tasqx_list_notes": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "limit",
+      "links",
+      "max_body_bytes",
+      "offset",
+      "project",
+      "query",
+      "status"
+    ],
+    "readOnlyHint": true,
+    "required": []
+  },
+  "tasqx_list_projects": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "include_archived"
+    ],
+    "readOnlyHint": true,
+    "required": []
+  },
+  "tasqx_list_tasks": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "actor",
+      "fields",
+      "filter",
+      "limit",
+      "offset",
+      "sort"
+    ],
+    "readOnlyHint": true,
+    "required": []
+  },
+  "tasqx_modify_task": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "properties": [
+      "actor",
+      "expected_rev",
+      "force_claim",
+      "ref",
+      "set"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "ref",
+      "set"
+    ]
+  },
+  "tasqx_move_annotation": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "properties": [
+      "annotation_id",
+      "ref",
+      "to"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "annotation_id",
+      "ref",
+      "to"
+    ]
+  },
+  "tasqx_next": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "actor",
+      "filter",
+      "include_json",
+      "project",
+      "resume"
+    ],
+    "readOnlyHint": true,
+    "required": []
+  },
+  "tasqx_outcomes": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "filter",
+      "group_by",
+      "metrics",
+      "since",
+      "until"
+    ],
+    "readOnlyHint": true,
+    "required": []
+  },
+  "tasqx_promote_note": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "properties": [
+      "expected_rev",
+      "id",
+      "title",
+      "to"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "id",
+      "to"
+    ]
+  },
+  "tasqx_release_task": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "properties": [
+      "actor",
+      "expected_rev",
+      "force_claim",
+      "ref"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "ref"
+    ]
+  },
+  "tasqx_remove_annotation": {
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "properties": [
+      "annotation_id",
+      "ref"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "annotation_id",
+      "ref"
+    ]
+  },
+  "tasqx_remove_check": {
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "properties": [
+      "check_id",
+      "position",
+      "ref"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "ref"
+    ]
+  },
+  "tasqx_remove_dependency": {
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "properties": [
+      "depends_on",
+      "expected_rev",
+      "ref"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "depends_on",
+      "ref"
+    ]
+  },
+  "tasqx_remove_memory": {
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "properties": [
+      "id"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "id"
+    ]
+  },
+  "tasqx_remove_note": {
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "properties": [
+      "id"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "id"
+    ]
+  },
+  "tasqx_reopen_task": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "properties": [
+      "expected_rev",
+      "ref"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "ref"
+    ]
+  },
+  "tasqx_search_memory": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "include_rank",
+      "include_unscoped",
+      "limit",
+      "min_similarity",
+      "mode",
+      "project",
+      "query",
+      "raw",
+      "scope",
+      "source_prefix"
+    ],
+    "readOnlyHint": true,
+    "required": [
+      "query"
+    ]
+  },
+  "tasqx_set_check": {
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "properties": [
+      "check_id",
+      "evidence",
+      "expected_rev",
+      "position",
+      "ref",
+      "state"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "ref",
+      "state"
+    ]
+  },
+  "tasqx_start_timer": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "properties": [
+      "actor",
+      "client",
+      "expected_rev",
+      "include_memory",
+      "keep",
+      "ref",
+      "session_id",
+      "transcript_path"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "ref"
+    ]
+  },
+  "tasqx_stop_timer": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "actor",
+      "expected_rev",
+      "force_claim",
+      "ref"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "ref"
+    ]
+  },
+  "tasqx_summary": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "all",
+      "filter",
+      "group_by",
+      "metrics",
+      "since",
+      "until"
+    ],
+    "readOnlyHint": true,
+    "required": []
+  },
+  "tasqx_tag_task": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "properties": [
+      "ref",
+      "tags"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "ref",
+      "tags"
+    ]
+  },
+  "tasqx_triage_task": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "properties": [
+      "action",
+      "actor",
+      "expected_rev",
+      "force_claim",
+      "of",
+      "reason",
+      "ref"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "action",
+      "ref"
+    ]
+  },
+  "tasqx_untag_task": {
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "properties": [
+      "ref",
+      "tags"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "ref",
+      "tags"
+    ]
+  },
+  "tasqx_update_annotation": {
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "properties": [
+      "annotation_id",
+      "body",
+      "expected_rev",
+      "ref"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "annotation_id",
+      "body",
+      "ref"
+    ]
+  },
+  "tasqx_update_memory": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "properties": [
+      "body",
+      "expected_rev",
+      "id",
+      "project",
+      "source",
+      "standing",
+      "title"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "id"
+    ]
+  },
+  "tasqx_update_note": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "properties": [
+      "body",
+      "expected_rev",
+      "id",
+      "project",
+      "status"
+    ],
+    "readOnlyHint": false,
+    "required": [
+      "id"
+    ]
+  }
+}

@@ -38,6 +38,10 @@ pub(super) enum Arg {
     /// is refused, because a position shifts once a row is removed and a
     /// retried call would then remove a different row.
     StableId(&'static str, &'static str, &'static [&'static str]),
+    /// D292: `.0` sent as `""` is forwarded as `null`, which clears it: a
+    /// strict client cannot send `null` to a property typed `string`. The
+    /// new tool's reading only; the earlier tool refuses `""` as it did.
+    EmptyClears(&'static str),
     /// Earlier args the new tool does not list, still forwarded when sent:
     /// `client` is filled from the handshake.
     Unlisted(&'static [&'static str]),
@@ -487,7 +491,7 @@ pub(super) static FACADES: &[Facade] = &[
         select: action(None),
         routes: &[
             act("add", "tasqx_add_memory", &[]),
-            act("update", "tasqx_update_memory", &[]),
+            act("update", "tasqx_update_memory", &[Arg::EmptyClears("project")]),
         ],
         props: &[
             ("id", "The doc UUID."),
@@ -729,6 +733,11 @@ impl Facade {
                         ))
                     }
                     None => {}
+                }
+            }
+            Arg::EmptyClears(key) => {
+                if args.get(*key) == Some(&json!("")) {
+                    args.insert((*key).to_string(), Value::Null);
                 }
             }
             Arg::Unlisted(_) => {}
