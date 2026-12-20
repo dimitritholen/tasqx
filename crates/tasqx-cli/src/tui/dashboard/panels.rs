@@ -24,7 +24,7 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use tasqx_core::markdown::dur_compact;
 
-use super::model::{Dashboard, Detail, PanelId, Prio, Sort, StatusBar, Task, TaskGroup};
+use super::model::{self, Dashboard, PanelId, Prio, Sort, StatusBar, Task, TaskGroup};
 
 /// Where the reader is in this panel, and whether this panel is the one they
 /// are reading.
@@ -139,11 +139,6 @@ impl PanelCtx<'_> {
 /// Build one panel's body.
 pub fn body(
     id: PanelId,
-    // Unused since D80: every body is handed a height and fills it, and the
-    // one builder that branched on the level (`now_body`) folded into TASKS.
-    // Kept in the signature because `layout` still computes a level and the
-    // caller still has one to pass; dropping it there is a separate change.
-    _detail: Detail,
     dash: &Dashboard,
     size: Size,
     cursor: Cursor,
@@ -258,10 +253,7 @@ fn tasks_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'sta
     // task at all, which is a heading for nothing: the group's whole meaning is
     // the rows under it. Half the panel is the line — below that the rows win,
     // and the project is still on every row's own group when the panel grows.
-    let headings = t.sort != Sort::Touched && height as usize > t.groups.len() * 2;
-    let reserved = if headings { t.groups.len() } else { 0 };
-    let visible_rows = (height as usize).saturating_sub(reserved).max(1);
-    let (start, room, hidden) = window(cursor.row, t.total, visible_rows);
+    let (headings, start, room, hidden) = tasks_window(t, height, cursor.row);
 
     let id_w = t
         .groups
@@ -310,6 +302,29 @@ fn tasks_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'sta
         out.push(line);
     }
     out
+}
+
+/// `(headings drawn, first row, rows drawn, rows hidden below)` for the list
+/// in `height` body rows with the cursor on `row` — the one viewport both
+/// [`tasks_body`] and [`tasks_range`] use.
+fn tasks_window(t: &super::model::Tasks, height: u16, row: usize) -> (bool, usize, usize, usize) {
+    let headings = t.sort != Sort::Touched && height as usize > t.groups.len() * 2;
+    let reserved = if headings { t.groups.len() } else { 0 };
+    let visible_rows = (height as usize).saturating_sub(reserved).max(1);
+    let (start, room, hidden) = window(row, t.total, visible_rows);
+    (headings, start, room, hidden)
+}
+
+/// The rows the list shows, 1-based and inclusive, at this height with the
+/// cursor on `row`: what the narrow rung's closing rule reads as `1–8 of 14`
+/// (D313). `(0, 0)` on an empty list.
+pub fn tasks_range(dash: &Dashboard, height: u16, row: usize) -> (usize, usize) {
+    let t = &dash.tasks;
+    if t.total == 0 {
+        return (0, 0);
+    }
+    let (_, start, room, _) = tasks_window(t, height, row);
+    (start + 1, start + room)
 }
 
 /// `▍ fin-9695 — 5 open · 1 overdue`, the heading over one project's rows.
@@ -476,7 +491,21 @@ fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'
     if rows.is_empty() {
         return empty("no projects yet — tasqx init <name>", s, w as u16, unicode);
     }
-    let visible = height as usize;
+    // Focused, the panel also lists the most urgent open tasks of the project
+    // under the cursor (D313): which project to work in is half a decision
+    // until it says what is waiting there. Its rows are reserved before the
+    // table is windowed, so a long project list cannot push it off.
+    let here = rows.get(cursor.row).map(|r| r.name());
+    let urgent = match here {
+        Some(name) if cursor.shown => model::urgent_in(dash, name),
+        _ => Vec::new(),
+    };
+    let reserve = if !urgent.is_empty() && height >= 6 {
+        2 + urgent.len().min(3)
+    } else {
+        0
+    };
+    let visible = (height as usize).saturating_sub(reserve).max(1);
     let (start, room, hidden) = window(cursor.row, rows.len(), visible);
     let mut out: Vec<Line<'static>> = rows
         .iter()
@@ -547,6 +576,35 @@ fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'
             render::truncate(&text, w, unicode),
             s.muted,
         )));
+    }
+    let left = (height as usize).saturating_sub(out.len());
+    if !urgent.is_empty() && left >= 3 {
+        let name = here.flatten().unwrap_or("(no project)");
+        out.push(Line::default());
+        let tail = " · most urgent";
+        out.push(Line::from(vec![
+            Span::styled("  ".to_string(), s.muted),
+            Span::styled(
+                render::truncate(name, w.saturating_sub(render::width(tail) + 2), unicode),
+                s.project,
+            ),
+            Span::styled(tail.to_string(), s.muted),
+        ]));
+        let id_w = urgent
+            .iter()
+            .map(|t| render::width(&format!("#{}", t.short_id)))
+            .max()
+            .unwrap_or(3);
+        for t in urgent.iter().take(left - 2) {
+            let id = render::pad(&format!("#{}", t.short_id), id_w);
+            let room = w.saturating_sub(id_w + 6);
+            out.push(Line::from(vec![
+                Span::styled("    ".to_string(), s.muted),
+                Span::styled(id, s.accent),
+                Span::styled("  ".to_string(), s.muted),
+                Span::styled(render::truncate(t.title(), room, unicode), s.plain),
+            ]));
+        }
     }
     out
 }
