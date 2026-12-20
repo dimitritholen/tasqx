@@ -2935,6 +2935,9 @@ mod tests {
             // spelled without the prefix to dodge the scan, because dodging a
             // drift guard is how the things it hunts get in.
             "TASQX_PANIC_PROBE_CHILD",
+            // The same fork marker for `in_config_child` (lib.rs), which
+            // re-runs a config test in a process of its own (#94).
+            "TASQX_CONFIG_CHILD",
             // The capture pin (D149): an RFC 3339 instant that both
             // `clock::now` doors answer with instead of the wall clock, so a
             // documentation screen rendered today and rendered next month is

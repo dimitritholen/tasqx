@@ -1420,6 +1420,47 @@ fn code_str(e: &tasqx_core::ApiError) -> String {
         .unwrap_or_default()
 }
 
+/// Re-run the unit test `name`, declared in `module` (pass `module_path!()`),
+/// as a child of this test binary whose `$TASQX_CONFIG_DIR` is `config_dir`
+/// and which sees no setting's environment variable (#94).
+///
+/// The user's `config.toml` is one parse shared by the whole process (D274),
+/// and libtest runs every test in one process, so a test of the readers that
+/// default to that file must have a process of its own. Returns `true` in the
+/// child, which then runs the test's body; the parent asserts the child ran
+/// it and passed, and gets `false`.
+#[cfg(test)]
+pub(crate) fn in_config_child(module: &str, name: &str, config_dir: &std::path::Path) -> bool {
+    const CHILD: &str = "TASQX_CONFIG_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        return true;
+    }
+    // libtest names a test by its path without the crate root.
+    let module = module.split_once("::").map_or(module, |(_, rest)| rest);
+    let filter = format!("{module}::{name}");
+    let mut child =
+        std::process::Command::new(std::env::current_exe().expect("locate this test binary"));
+    child
+        .args([filter.as_str(), "--exact", "--nocapture"])
+        .env(CHILD, "1")
+        .env("TASQX_CONFIG_DIR", config_dir);
+    for var in config::SETTINGS.iter().filter_map(|s| s.env) {
+        child.env_remove(var);
+    }
+    let out = child.output().expect("re-run this test as a child process");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the child failed; stdout {stdout}\nstderr {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains("1 passed"),
+        "the filter {filter:?} ran no test, so this proves nothing:\n{stdout}"
+    );
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -2702,11 +2743,23 @@ mod tests {
     }
 
     /// D274: `build_ctx` reads `config.toml` once, for the file warnings, the
-    /// theme name and the time format together, and still honours what it read.
-    /// It read and parsed the file three times before every command.
+    /// theme name and the time format together, every reader that defaults to
+    /// the user's file shares that one parse, and it still honours what it
+    /// read. It read and parsed the file three times before every command.
+    ///
+    /// #94: this used to count reads through `build_ctx_in` over a
+    /// `ConfigFile` of its own, which `build_ctx` never hands it, so neither
+    /// `build_ctx` nor a `toml_value(None, ..)` was under the count. It runs
+    /// in a process of its own because the user's file is one per process.
     #[test]
     fn build_ctx_reads_config_toml_once() {
         let dir = std::env::temp_dir().join(format!("tasqx-cfgonce-{}", std::process::id()));
+        if !crate::in_config_child(module_path!(), "build_ctx_reads_config_toml_once", &dir) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        // The child's own process id names another directory.
+        let dir = config::config_dir().expect("the parent named one");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -2715,26 +2768,33 @@ mod tests {
         )
         .unwrap();
 
-        let file = config::ConfigFile::at(&dir);
-        let ctx = build_ctx_in(&file, None);
+        let ctx = build_ctx(None);
+        let tf = config::find("detail.time_format").unwrap();
+        let theme = config::find("theme.name").unwrap();
+        assert_eq!(config::toml_value(None, tf).as_deref(), Some("iso"));
         assert_eq!(
-            file.reads(),
+            config::toml_value_strict(None, theme)
+                .unwrap()
+                .value
+                .as_deref(),
+            Some("gruvbox")
+        );
+        assert_eq!(
+            config::reads(),
             1,
-            "config.toml must be read once per build_ctx"
+            "config.toml must be read once for build_ctx and the readers after it"
         );
         assert_eq!(ctx.time_format, tasqx_core::markdown::TimeFormat::Iso);
-        if std::env::var_os("TASQX_THEME").is_none() {
-            assert_eq!(ctx.theme.name, "gruvbox");
-        }
+        assert_eq!(ctx.theme.name, "gruvbox");
 
         // A write through the config writer is seen by the next read, and only
-        // that read goes back to the disk.
-        let tf = config::find("detail.time_format").unwrap();
-        config::write_value(Some(&dir), tf, "relative").unwrap();
-        assert_eq!(file.value(tf).as_deref(), Some("relative"));
-        assert_eq!(file.value(tf).as_deref(), Some("relative"));
-        assert_eq!(file.reads(), 2, "one write costs one re-read");
-        let _ = std::fs::remove_dir_all(&dir);
+        // that read goes back to the disk: the writer reads the file once to
+        // edit it, and the readers once after it.
+        config::write_value(None, tf, "relative").unwrap();
+        assert_eq!(config::reads(), 2, "the writer reads the file it edits");
+        assert_eq!(config::toml_value(None, tf).as_deref(), Some("relative"));
+        assert_eq!(config::toml_value(None, tf).as_deref(), Some("relative"));
+        assert_eq!(config::reads(), 3, "one write costs one re-read");
     }
 
     /// #192 — a broken or misspelled `config.toml` must earn a warning
