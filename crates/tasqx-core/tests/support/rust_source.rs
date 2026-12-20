@@ -29,12 +29,13 @@ pub struct FnItem {
     pub lines: usize,
     /// From `fn` to the body's `{` (or the `;`), comments and literals blanked.
     pub sig: String,
-    /// The body including its braces, blanked the same way; `None` when the
+    /// The body including its braces, blanked the same way and with its
+    /// test-only statements and items blanked too; `None` when the
     /// declaration has no body.
     pub body: Option<String>,
     /// The body's char range in the text, braces included, so a scan can cut
     /// the same body out of another view of it, such as
-    /// [`blank_comments_and_prose`]'s.
+    /// [`production_code`]'s.
     pub span: Option<std::ops::RangeInclusive<usize>>,
 }
 
@@ -54,7 +55,9 @@ pub struct VisItem {
 /// Every fn in `text` that a production build compiles.
 pub fn fn_items(text: &str) -> Vec<FnItem> {
     let original: Vec<char> = text.chars().collect();
-    let src: Vec<char> = blank_literals_and_comments(text).chars().collect();
+    // Test-only items are blanked before any body is cut, so a
+    // `#[cfg(test)]` statement or nested fn is not part of its parent's body.
+    let src: Vec<char> = production_text(text).chars().collect();
     let line_of = line_index(&src);
     let mut out = Vec::new();
     let mut i = 0;

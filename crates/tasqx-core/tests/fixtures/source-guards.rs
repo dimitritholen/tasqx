@@ -67,6 +67,21 @@ impl Engine {
         let _: (&'static str, [char; 2], u8) = ("", ['\'','{'], b'}');
     }
 
+    // REAL: it locks, and its only event is a test-only statement.
+    pub fn test_event_only(&self, id: &str, p: &Value) {
+        let tx = self.begin_mutation();
+        #[cfg(test)]
+        let _ = insert_event(tx, Entity::Task, id, "test_stmt.op", p);
+    }
+
+    // DECOY: the only key read is in a nested test-only fn.
+    fn outer_reader(&self) {
+        #[cfg(test)]
+        fn inner(p: &Value) {
+            let _ = p.get("inner_key");
+        }
+    }
+
     // DECOY, a nested test-only method.
     #[cfg(test)]
     pub async fn test_only(&self, p: &Value, s: OtlpSample) {

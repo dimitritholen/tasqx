@@ -1909,9 +1909,10 @@ fn the_handler_scan_flags_only_the_real_offenders_in_the_shared_fixture() {
         (
             vec![
                 "engine.rs: offender".to_string(),
+                "engine.rs: test_event_only".to_string(),
                 "engine/tests.rs: via_path".to_string()
             ],
-            2
+            3
         )
     );
 }
