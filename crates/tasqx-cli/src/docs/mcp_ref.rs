@@ -91,7 +91,7 @@ pub(super) fn page() -> String {
         // fills the field from `CARGO_PKG_VERSION`, so read it from the same
         // place and the page cannot drift again.
         &format!(
-            "{{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{{\"capabilities\":{{\"tools\":{{}}}},\
+            "{{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{{\"capabilities\":{{\"prompts\":{{}},\"tools\":{{}}}},\
              \"instructions\":\"…\",\"protocolVersion\":\"2024-11-05\",\
              \"serverInfo\":{{\"name\":\"tasqx\",\"version\":\"{}\"}}}}}}",
             env!("CARGO_PKG_VERSION")

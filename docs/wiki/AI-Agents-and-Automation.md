@@ -184,8 +184,10 @@ Safety properties worth knowing:
 - **The same string is the `session` prompt** (`prompts/list`,
   `prompts/get`), for a host that never shows `instructions` to the agent.
   It is packed again on each call, so a ruling stored mid-session is in it,
-  and it is byte for byte what `tasqx mcp instructions` prints. In Claude Code
-  it is `/mcp__tasqx__session`.
+  and it is what `tasqx mcp instructions` prints. The one difference is the
+  doc-freshness line: the prompt repeats the one the session opened with, and
+  the CLI only dry-runs the refresh. In Claude Code it is
+  `/mcp__tasqx__session`.
 - **A write-scoped `initialize` also refreshes imported docs from disk**
   before it answers, so a session opens on the working tree with no
   watcher and no daemon job needed; a read-only session skips the sweep, and

@@ -17300,14 +17300,18 @@ behaviour.
 from the session's workdir and scope, packed again on each call, so a ruling stored since
 `initialize` is in it.
 The freshness line (D180) is the one `initialize` sent; the sweep does not run a second time.
-With nothing changed since `initialize`, the text is byte-identical to `initialize.instructions`
-and to `tasqx mcp instructions` for the same scope (D253).
-A test pipes both through a real `mcp serve` and compares the bytes.
+With nothing changed since `initialize`, the text is byte-identical to `initialize.instructions`.
+It is byte-identical to `tasqx mcp instructions` for the same scope (D253) except for that line:
+the CLI dry-runs the sweep, so after a session refreshed a doc the CLI shows no line where the
+prompt keeps "refreshed", and before one it says "would be refreshed".
+A test pipes both through a real `mcp serve` and compares the bytes on a store with nothing to
+refresh.
 An unknown or missing prompt name is JSON-RPC `-32602`.
 `.claude/skills/tasqx-workflow/SKILL.md`, which `tasqx setup` installs for Codex and Gemini too
 (D224), states the loop itself.
-It tells the agent to load the rulings from the `session` prompt or `tasqx mcp instructions
---scope write` when no "Standing rulings" section reached it.
+It tells the agent to load the rulings from the `session` prompt or `tasqx mcp instructions`
+(with `--scope write` only for a write-scoped session) when no "Standing rulings" section
+reached it.
 A guard requires every `tasqx_*` tool the write-scope handshake names to appear in the skill.
 
 **Why D141 is amended.**
