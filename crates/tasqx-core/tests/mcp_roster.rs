@@ -1060,3 +1060,31 @@ fn a_retried_removal_never_removes_a_second_row() {
         );
     }
 }
+
+/// `claim: true` claims inside the start's own transaction: a start the
+/// engine refuses (here a triage task) leaves no lease and no rev bump.
+#[test]
+fn a_refused_start_with_claim_leaves_no_claim_behind() {
+    let e = engine();
+    let id = common::add_with(&e, "a proposal", json!({ "status": "triage" }));
+    let before = ok(&e, "task.get", json!({ "ref": id }));
+    let server = McpServer::new(&e, Scope::Write);
+    let got = call(
+        &server,
+        1,
+        "tasqx_start_task",
+        json!({ "ref": id, "claim": true }),
+    );
+    assert!(is_error(&got), "{got}");
+    let after = ok(&e, "task.get", json!({ "ref": id }));
+    assert!(after["claimed_by"].is_null(), "{after}");
+    assert_eq!(after["_rev"], before["_rev"]);
+    assert_eq!(
+        common::count(&e, "SELECT COUNT(*) FROM events WHERE op = 'claim'"),
+        0
+    );
+    // The API takes the same flag, for a client that is not MCP.
+    let err = common::call(&e, "task.start", json!({ "ref": id, "claim": true }));
+    assert!(err.is_err());
+    assert!(ok(&e, "task.get", json!({ "ref": id }))["claimed_by"].is_null());
+}

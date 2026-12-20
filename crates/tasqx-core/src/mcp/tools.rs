@@ -960,6 +960,14 @@ pub(super) const fn start_timer() -> ToolSpec {
                         "type": "boolean",
                         "description": "Keep other active tasks running (opt out of single-active)."
                     },
+                    "claim": {
+                        "type": "boolean",
+                        "description": "Claim the task first, in the same transaction (D236, D291). Default false."
+                    },
+                    "lease": {
+                        "type": "string",
+                        "description": "With `claim`: how long, default 30m, at most 24h."
+                    },
                     "actor": {
                         "type": "string",
                         "description": "Who is asking for the clock (D140); filled in with \
