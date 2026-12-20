@@ -1275,7 +1275,7 @@
               "type": "string"
             },
             "annotation_id": {
-              "description": "The note's id, a unique prefix, or its position. (update, move)",
+              "description": "The note's id or a unique 8+ prefix; never a position, so a retry is safe. (update, move)",
               "type": "string"
             },
             "body": {

@@ -1417,3 +1417,51 @@ fn a_missing_check_remedy_names_the_roster_s_own_key() {
     assert!(text.contains("by `check`"), "{text}");
     assert!(!text.contains("`check_id`"), "{text}");
 }
+
+/// A replayed `move` by position would move the note that slid into that
+/// place; `update` and `move` take a note's stable id only, like `remove`.
+#[test]
+fn annotate_update_and_move_take_a_stable_id_only() {
+    let e = engine();
+    let from = common::add(&e, "source");
+    let to = common::add(&e, "target");
+    for body in ["first note", "second note"] {
+        ok(&e, "annotation.add", json!({ "ref": from, "body": body }));
+    }
+    let server = McpServer::new(&e, Scope::Write);
+    let on_source = || {
+        common::count(
+            &e,
+            "SELECT COUNT(*) FROM annotations a JOIN tasks t ON t.id = a.task_id \
+             WHERE t.short_id = 1 AND a.removed IS NULL",
+        )
+    };
+    for (n, bad) in [json!(1), json!("1")].into_iter().enumerate() {
+        let got = call(
+            &server,
+            n as i64 + 1,
+            "tasqx_annotate_task",
+            json!({ "action": "move", "ref": from, "annotation_id": bad, "to": to }),
+        );
+        assert!(is_error(&got), "{got}");
+        assert!(text_of(&got).contains("stable id"), "{}", text_of(&got));
+        let got = call(
+            &server,
+            n as i64 + 10,
+            "tasqx_annotate_task",
+            json!({ "action": "update", "ref": from, "annotation_id": bad, "body": "x" }),
+        );
+        assert!(is_error(&got), "{got}");
+    }
+    assert_eq!(on_source(), 2);
+    let note = newest_id(&e, "SELECT id FROM annotations ORDER BY id LIMIT 1");
+    for n in 0..2 {
+        call(
+            &server,
+            20 + n,
+            "tasqx_annotate_task",
+            json!({ "action": "move", "ref": from, "annotation_id": note, "to": to }),
+        );
+        assert_eq!(on_source(), 1, "replay {n} moved another note");
+    }
+}

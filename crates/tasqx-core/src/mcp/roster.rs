@@ -195,6 +195,10 @@ pub(super) const CLEARABLE: &[&str] = &[
     "tracked",
 ];
 
+/// `update` and `move` name a note by id: a replayed `move` by position
+/// would move the note that slid into that place.
+const STABLE_NOTE: Arg = Arg::StableId("annotation_id", "annotation_id", &[]);
+
 /// The shortest string [`Arg::StableId`] takes: the annotation prefix floor.
 const MIN_STABLE_ID: usize = 8;
 
@@ -475,12 +479,12 @@ pub(super) static FACADES: &[Facade] = &[
         select: action(Some("add")),
         routes: &[
             act("add", "tasqx_annotate_task", &[]),
-            act("update", "tasqx_update_annotation", &[]),
-            act("move", "tasqx_move_annotation", &[]),
+            act("update", "tasqx_update_annotation", &[STABLE_NOTE]),
+            act("move", "tasqx_move_annotation", &[STABLE_NOTE]),
         ],
         props: &[
             ("body", "Note text, stored verbatim."),
-            ("annotation_id", "The note's id, a unique prefix, or its position."),
+            ("annotation_id", "The note's id or a unique 8+ prefix; never a position, so a retry is safe."),
             ("include_body", "Echo the body as proof it was kept (D72). Default true."),
             ("to", "The task to move it to."),
             ("expected_rev", "Guard on the task's `_rev`."),
