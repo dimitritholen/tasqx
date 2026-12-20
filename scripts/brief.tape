@@ -3,7 +3,7 @@
 #
 #   vhs scripts/brief.tape           # from the repo root → docs/img/brief.gif
 #
-# Same requirements as scripts/hero.tape. #51 in the demo store waits on #50;
+# Requirements: see scripts/demo-prelude.tape. #51 in the demo store waits on #50;
 # the tape writes #50's conclusion note while hidden, then records `done 50`
 # and `brief 51` — the read an agent makes before starting (`tasqx_brief_task`
 # over MCP is the same call).

@@ -2,7 +2,7 @@
 #
 #   vhs scripts/deps.tape            # from the repo root → docs/img/deps.gif
 #
-# Same requirements as scripts/hero.tape. The chain is built hidden, so the
+# Requirements: see scripts/demo-prelude.tape. The chain is built hidden, so the
 # ten seconds go to the part that sells it: the blocked rows, `done` naming
 # the task it freed, and `next` handing that task over.
 

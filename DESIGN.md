@@ -16382,3 +16382,26 @@ settings. For note removal (D241), only plain lowercase `y` confirms.
 **Why.** A wider dashboard can leave less room for the task when it adds a
 second column. Showing fewer neighbours during detail is worth keeping the
 title, deadline and next action together.
+
+### D279 — the unlinked hero recording and its tape are deleted; the requirements the other tapes named it for move to `scripts/demo-prelude.tape` (task #59; supersedes the keep in D176 and D192, amends D163)
+
+**Decision:** `docs/img/hero.gif` and `scripts/hero.tape`, D163's recording, are deleted, and so is
+their row in `docs/maintainers/terminal-style.md` §14.
+The recording requirements that `brief.tape`, `deps.tape`, `memory.tape` and `outcomes.tape` named
+`hero.tape` for (vhs 0.11.0 with ttyd and ffmpeg, Python for the demo store, a `tasqx` built from
+the tree) now sit in the header of `scripts/demo-prelude.tape`, which every tape already sources.
+`docs/brand` stays, and `CONTRIBUTING.md` says under its layout table what each file there is and
+what derives from it.
+**Why:** D176 kept the pair because the other tapes pointed at `hero.tape` for their requirements,
+until a later ruling found the GIF a place or dropped it; D192 kept it "linked from nowhere".
+No ruling since has found it a place, and the README's pictures are now D192's and D194's real
+sessions and the feature-row GIFs.
+A capture nobody embeds is still a re-record duty in §14 after every change to `add`, `dep` or
+`pick`, for a picture no reader sees.
+The prelude is the one file every tape shares, so the requirements live where a tape cannot miss
+them.
+The brand files are sources, not unused leftovers: only the outlined wordmark is embedded, and the
+note says so, so the others are not mistaken for clutter.
+**Where:** `scripts/demo-prelude.tape`, the headers of `scripts/brief.tape`, `scripts/deps.tape`,
+`scripts/memory.tape` and `scripts/outcomes.tape`, `docs/maintainers/terminal-style.md` §14,
+`CONTRIBUTING.md` (the `docs/brand` list).

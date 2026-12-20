@@ -25,6 +25,19 @@ is a bug worth reporting.
 | `scripts/` | Release helpers, installer smoke tests and screen-capture tools. |
 | `.claude/` | Claude Code hooks (`gate.sh`, `guard.sh`), settings and repo-local skills. |
 
+The files in `docs/brand`, and what derives from each:
+
+- `tasqx-icon.svg`: the icon (a bullet list led by an arrow), the vector source.
+  `tasqx-icon-2048.png` is a 2048 px PNG of it for places that cannot take an
+  SVG. Nothing in the repository uses either yet. The desktop app's icons in
+  `apps/tasqx-desktop/src-tauri/icons` are not drawn from it.
+- `tasqx-wordmark.svg`: the wordmark on an opaque near-white card, as first
+  exported. `tasqx-wordmark-4096.png` is a 4096 px PNG of it on white.
+- `tasqx-wordmark-transparent.svg`: the same wordmark with no background, framed
+  to its own bounding box.
+- `tasqx-wordmark-outlined.svg`: the transparent wordmark with a white outline,
+  so it still reads on a dark theme. The top of `README.md` embeds it.
+
 There is one JSON API, and every surface — the CLI, the MCP server, the HTML
 report — is a client of the same dispatch. If a change needs a second path to the
 data, it has taken a wrong turn.
