@@ -16,6 +16,48 @@
   --sb: var(--sidebar-rail-width);
 }
 
+/* The frame index.html paints before any script runs (D307): the sidebar,
+   top bar and key strip as empty grounds, so the window has the app's shape
+   while the connection opens. React replaces it with the shell. */
+.boot-frame {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  grid-template-rows: var(--topbar-height) minmax(0, 1fr) var(--keystrip-height);
+  height: 100vh;
+}
+
+.boot-frame[data-rail='true'] {
+  grid-template-columns: var(--sidebar-rail-width) minmax(0, 1fr);
+}
+
+.boot-frame::before {
+  grid-row: 1 / 3;
+  grid-column: 1;
+  border-right: var(--border-width) solid var(--border-subtle);
+  background: var(--bg-sidebar);
+  content: '';
+}
+
+.boot-frame::after {
+  grid-row: 1;
+  grid-column: 2;
+  border-bottom: var(--border-width) solid var(--border-subtle);
+  content: '';
+}
+
+.boot-frame > div {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  border-top: var(--border-width) solid var(--border-subtle);
+  background: var(--bg-keystrip);
+}
+
+@media (max-width: 759px) {
+  .boot-frame {
+    grid-template-columns: var(--sidebar-rail-width) minmax(0, 1fr);
+  }
+}
+
 /* --- Skip link ---------------------------------------------------------- */
 .skip-link {
   position: fixed;

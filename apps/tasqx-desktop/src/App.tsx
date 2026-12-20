@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 
 import { ConnectionContext, createAppConnection, useConnection, useRefresh } from './api';
@@ -56,9 +56,12 @@ const SCREEN_VIEWS: Record<Screen, ComponentType<{ connection?: ReactNode }>> = 
 export function App({
   controller,
   store,
+  started = false,
 }: {
   controller?: ConnectionController;
   store?: DashboardStore;
+  /** `bootApp` already attached the events and opened the connection. */
+  started?: boolean;
 }) {
   const dashboard = useMemo(() => store ?? new DashboardStore(), [store]);
   const connection = useMemo(
@@ -68,13 +71,54 @@ export function App({
   return (
     <StoreContext.Provider value={dashboard}>
       <ConnectionContext.Provider value={connection}>
-        <ConnectedApp />
+        <ConnectedApp started={started} />
       </ConnectionContext.Provider>
     </StoreContext.Provider>
   );
 }
 
-function ConnectedApp() {
+/**
+ * The window's store and connection, connected before React renders anything:
+ * the first render of the shell takes tens of milliseconds, and the daemon's
+ * baseline can be on its way during it rather than after it (D307).
+ */
+export function bootApp(): { controller: ConnectionController; store: DashboardStore } {
+  const store = new DashboardStore();
+  const controller = createAppConnection(store);
+  // The window lives as long as these; nothing ever detaches them.
+  attachEvents(controller, store);
+  void controller.start();
+  return { controller, store };
+}
+
+/**
+ * Resolves once the baseline's reads are on the wire, the connection has
+ * failed, or `capMs` has passed, whichever comes first. The window's first
+ * layout is one long task; started before the handshake has answered, it holds
+ * every reply of the handshake behind it, one hop at a time (D307).
+ */
+export function whenReadsAreOut(
+  controller: ConnectionController,
+  store: DashboardStore,
+  capMs: number,
+): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      offStore();
+      offConnection();
+      resolve();
+    };
+    const check = () => {
+      if (store.getState().tasks.loading || controller.getState().status === 'disconnected') done();
+    };
+    const timer = setTimeout(done, capMs);
+    const offStore = store.subscribe(check);
+    const offConnection = controller.subscribe(check);
+  });
+}
+
+function ConnectedApp({ started }: { started: boolean }) {
   useTheme();
   useUpdateCheckOnStart();
   const route = useRoute();
@@ -82,19 +126,10 @@ function ConnectedApp() {
   const { state: dashboard, store } = useStore();
   const View = SCREEN_VIEWS[route.screen];
 
-  // The daemon's pushes reach the store only while this is mounted; the
-  // controller buffers them until the baseline is in, so none are lost.
-  // Both are layout effects: connecting is I/O and must not wait behind the
-  // first frame's layout and paint, which a passive effect does whenever a
-  // frame is due before it runs (D307).
-  useLayoutEffect(() => attachEvents(controller, store), [controller, store]);
-
-  // The Tauri window and a real dev/preview server (daemonBridge.ts) both
-  // have somewhere to connect; only Vitest's `test` mode does not, and there
-  // the harness drives `controller.start()` itself.
-  useLayoutEffect(() => {
-    if (import.meta.env.MODE !== 'test') void controller.start();
-  }, [controller]);
+  // A test's connection: the daemon's pushes reach the store only while this
+  // is mounted, and the harness drives `controller.start()` itself. The app's
+  // own connection was opened by `bootApp` before the first render.
+  useEffect(() => (started ? undefined : attachEvents(controller, store)), [started, controller, store]);
 
   const refresh = useRefresh();
 
