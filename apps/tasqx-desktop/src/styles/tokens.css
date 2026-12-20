@@ -1,98 +1,205 @@
-/* Tasqx design tokens (DESIGN.md §12 D160). Dark is the default; light overrides.
-   Change a value here, never in a component stylesheet. */
+/* tasqx desktop design tokens (DESIGN.md §12 D307, amending D160's palette).
+   Slate is the dark theme and the default; paper is the light one. A token is
+   named after the design system's dotted name with the dot as a dash
+   (bg.selected → --bg-selected). Change a value here, never in a component
+   stylesheet: no other stylesheet names a colour. */
 
 :root {
-  /* 4px spacing base */
+  /* Type: two system families, so the app bundles no font. */
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "SF Mono", "JetBrains Mono", ui-monospace, Consolas, monospace;
+
+  --fs-label: 11px;
+  --fs-meta: 12px;
+  --fs-body: 13px;
+  --fs-lead: 14px;
+  --fs-title: 16px;
+  --fs-pane-title: 17px;
+  --fs-figure: 26px;
+
+  /* 4px base */
+  --space-half: 2px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
 
-  /* compact density */
+  /* Radii, from the rounded square of the mark. */
+  --radius-chip: 4px;
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --radius-overlay: 12px;
+
+  /* Rows and shell metrics */
+  --row-comfortable: 36px;
+  --row-compact: 30px;
+  --control-height: 32px;
+  --field-height: 34px;
+  --topbar-height: 52px;
+  --keystrip-height: 28px;
+  --sidebar-width: 220px;
+  --sidebar-rail-width: 56px;
+  --pane-width: 384px;
+  --pane-width-narrow: 340px;
+  --title-min: 180px;
+
+  --focus-width: 2px;
+  --focus-offset: 2px;
+  --border-width: 1px;
+
+  --shadow-overlay: 0 24px 60px rgb(0 0 0 / 45%);
+  --shadow-pane: -18px 0 40px rgb(0 0 0 / 35%);
+  --scrim: rgb(5 9 12 / 55%);
+
+  /* Older names, kept for the screens later waves restyle: each is an alias
+     of a design token, so those screens already paint the new palette. */
+  --text-body: var(--fs-body);
+  --text-secondary: var(--fs-meta);
+  --text-mono: var(--fs-meta);
+  --text-heading: var(--fs-lead);
+  --text-title: var(--fs-title);
   --row-primary: 32px;
   --row-secondary: 28px;
   --panel-pad: 8px;
   --section-gap: 12px;
-
-  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-
-  --text-body: 13px;
-  --text-secondary: 12px;
-  --text-mono: 12px;
-  --text-heading: 14px;
-  --text-title: 16px;
-
-  --radius-control: 6px;
-  --radius-panel: 8px;
-  --border-width: 1px;
-
-  --focus-ring: 2px solid var(--color-accent);
-  --focus-offset: 2px;
-
-  /* shell metrics */
-  --sidebar-width: 240px;
-  --sidebar-collapsed-width: 56px;
-  --center-min-width: 480px;
+  --center-min-width: 320px;
   --inspector-min-width: 280px;
 
+  --color-canvas: var(--bg-canvas);
+  --color-panel: var(--bg-panel);
+  --color-elevated: var(--bg-hover);
+  --color-border: var(--border-subtle);
+  --color-text: var(--text-primary);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--text-accent);
+  --color-success: var(--viz-mint);
+  --color-warning: var(--text-blocked);
+  --color-danger: var(--text-warn);
+  --color-purple: var(--viz-lilac);
+
   /* status → colour, the only mapping the UI is allowed to use */
-  --status-pending: var(--color-muted);
-  --status-active: var(--color-accent);
-  --status-done: var(--color-success);
-  --status-blocked: var(--color-danger);
-  --status-overdue: var(--color-danger);
-  --status-backlog: var(--color-purple);
-  --status-waiting: var(--color-purple);
-  --status-warning: var(--color-warning);
+  --status-pending: var(--text-muted);
+  --status-active: var(--text-accent);
+  --status-done: var(--viz-mint);
+  --status-blocked: var(--text-blocked);
+  --status-overdue: var(--text-warn);
+  --status-backlog: var(--viz-lilac);
+  --status-waiting: var(--viz-lilac);
+  --status-warning: var(--text-blocked);
 }
 
 html[data-theme="dark"],
 html[data-theme="system"] {
   color-scheme: dark;
-  --color-canvas: #101214;
-  --color-panel: #171A1F;
-  --color-elevated: #1E232A;
-  --color-border: #2A313A;
-  --color-text: #E8ECF1;
-  --color-muted: #98A2B3;
-  --color-accent: #6AC4DC;
-  --color-success: #32D74B;
-  --color-warning: #FFD60A;
-  --color-danger: #FF453A;
-  --color-purple: #BF5AF2;
+  --bg-canvas: #101B22;
+  --bg-sidebar: #0B141A;
+  --bg-panel: #14222A;
+  --bg-raised: #1A2A33;
+  --bg-hover: #172731;
+  --bg-input: #0D171D;
+  --bg-selected: #9CE7D4;
+  --bg-selected-context: #1A353D;
+  --bg-keystrip: #1D2C37;
+  --bg-accent: #80E3CE;
+  --bg-warn-soft: #3A2620;
+  --border-subtle: #1F313B;
+  --border-strong: #2C4350;
+  --border-control: #6A8291;
+  --focus-ring: #8EC5F2;
+  --text-primary: #EBEFF0;
+  --text-muted: #A7BAC5;
+  --text-accent: #80E3CE;
+  --text-on-accent: #0C2424;
+  --text-on-selected: #0C2424;
+  --text-selected-context: #C1E8E3;
+  --text-keystrip: #D8E2E7;
+  --text-key: #80E3CE;
+  --text-warn: #FFB49A;
+  --text-blocked: #F4CF82;
+  --viz-mint: #80E3CE;
+  --viz-sky: #8EC5F2;
+  --viz-amber: #F4CF82;
+  --viz-lilac: #C6B0F5;
+  --viz-salmon: #FFB49A;
+  --viz-track: #263944;
+  --viz-edge: #6A8291;
 }
 
 html[data-theme="light"] {
   color-scheme: light;
-  --color-canvas: #F5F7FA;
-  --color-panel: #FFFFFF;
-  --color-elevated: #EEF2F6;
-  --color-border: #D8DEE7;
-  --color-text: #18202A;
-  --color-muted: #667085;
-  --color-accent: #087F9B;
-  --color-success: #16833B;
-  --color-warning: #996A00;
-  --color-danger: #C62828;
-  --color-purple: #6B3FA0;
+  --bg-canvas: #F6F8F8;
+  --bg-sidebar: #ECF1F1;
+  --bg-panel: #FFFFFF;
+  --bg-raised: #FFFFFF;
+  --bg-hover: #E8EFEF;
+  --bg-input: #FFFFFF;
+  --bg-selected: #BDEDE1;
+  --bg-selected-context: #E1F4EF;
+  --bg-keystrip: #E3EAEC;
+  --bg-accent: #17806D;
+  --bg-warn-soft: #FBE9E2;
+  --border-subtle: #DCE4E6;
+  --border-strong: #BFCDD1;
+  --border-control: #748891;
+  --focus-ring: #1F5FA8;
+  --text-primary: #101B22;
+  --text-muted: #4A5D68;
+  --text-accent: #0F6B5B;
+  --text-on-accent: #FFFFFF;
+  --text-on-selected: #0C2424;
+  --text-selected-context: #1D4A44;
+  --text-keystrip: #2A3A44;
+  --text-key: #0F6B5B;
+  --text-warn: #A13D1C;
+  --text-blocked: #7A5300;
+  --viz-mint: #17806D;
+  --viz-sky: #2A69AC;
+  --viz-amber: #9A6A00;
+  --viz-lilac: #6A4FBD;
+  --viz-salmon: #C0502C;
+  --viz-track: #D5DFE2;
+  --viz-edge: #748891;
 }
 
 @media (prefers-color-scheme: light) {
   html[data-theme="system"] {
     color-scheme: light;
-    --color-canvas: #F5F7FA;
-    --color-panel: #FFFFFF;
-    --color-elevated: #EEF2F6;
-    --color-border: #D8DEE7;
-    --color-text: #18202A;
-    --color-muted: #667085;
-    --color-accent: #087F9B;
-    --color-success: #16833B;
-    --color-warning: #996A00;
-    --color-danger: #C62828;
-    --color-purple: #6B3FA0;
+    --bg-canvas: #F6F8F8;
+    --bg-sidebar: #ECF1F1;
+    --bg-panel: #FFFFFF;
+    --bg-raised: #FFFFFF;
+    --bg-hover: #E8EFEF;
+    --bg-input: #FFFFFF;
+    --bg-selected: #BDEDE1;
+    --bg-selected-context: #E1F4EF;
+    --bg-keystrip: #E3EAEC;
+    --bg-accent: #17806D;
+    --bg-warn-soft: #FBE9E2;
+    --border-subtle: #DCE4E6;
+    --border-strong: #BFCDD1;
+    --border-control: #748891;
+    --focus-ring: #1F5FA8;
+    --text-primary: #101B22;
+    --text-muted: #4A5D68;
+    --text-accent: #0F6B5B;
+    --text-on-accent: #FFFFFF;
+    --text-on-selected: #0C2424;
+    --text-selected-context: #1D4A44;
+    --text-keystrip: #2A3A44;
+    --text-key: #0F6B5B;
+    --text-warn: #A13D1C;
+    --text-blocked: #7A5300;
+    --viz-mint: #17806D;
+    --viz-sky: #2A69AC;
+    --viz-amber: #9A6A00;
+    --viz-lilac: #6A4FBD;
+    --viz-salmon: #C0502C;
+    --viz-track: #D5DFE2;
+    --viz-edge: #748891;
   }
 }

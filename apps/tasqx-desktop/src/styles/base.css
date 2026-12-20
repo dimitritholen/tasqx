@@ -84,7 +84,7 @@ code,
 }
 
 *:focus-visible {
-  outline: var(--focus-ring);
+  outline: var(--focus-width) solid var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
 
