@@ -22,6 +22,7 @@ pub mod json;
 pub mod model;
 pub mod panels;
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use ratatui::layout::Rect;
@@ -139,6 +140,10 @@ pub struct App {
     /// past whatever fit. Reset to 0 on every open so a stale scroll position
     /// from a previous task never carries over.
     detail_scroll: usize,
+    /// The furthest `detail_scroll` can usefully go, as of the last frame
+    /// drawn: without it `j` kept counting past the card's last line, and `k`
+    /// then had that many presses to undo before anything moved (D302).
+    detail_max: Cell<usize>,
     /// One transient line, shown in the footer instead of the key hints.
     status: String,
 }
@@ -179,6 +184,7 @@ impl App {
             help: help::State::default(),
             detail: None,
             detail_scroll: 0,
+            detail_max: Cell::new(usize::MAX),
             status: String::new(),
         }
     }
@@ -322,6 +328,7 @@ impl App {
     pub fn show_detail(&mut self, card: model::TaskDetail) {
         self.detail = Some(card);
         self.detail_scroll = 0;
+        self.detail_max.set(usize::MAX);
     }
 
     #[cfg(test)]
@@ -438,9 +445,13 @@ impl App {
         // this blocked" that mattered. Scrolling keys now stay inside the
         // overlay; only esc, `q` and ctrl-c (handled above) leave it.
         if self.detail.is_some() {
+            self.detail_scroll = self.detail_scroll.min(self.detail_max.get());
             return match key.code {
                 KeyCode::Char('j') | KeyCode::Down => {
-                    self.detail_scroll = self.detail_scroll.saturating_add(1);
+                    self.detail_scroll = self
+                        .detail_scroll
+                        .saturating_add(1)
+                        .min(self.detail_max.get());
                     None
                 }
                 KeyCode::Char('k') | KeyCode::Up => {
@@ -448,7 +459,10 @@ impl App {
                     None
                 }
                 KeyCode::PageDown => {
-                    self.detail_scroll = self.detail_scroll.saturating_add(10);
+                    self.detail_scroll = self
+                        .detail_scroll
+                        .saturating_add(10)
+                        .min(self.detail_max.get());
                     None
                 }
                 KeyCode::PageUp => {
@@ -867,7 +881,14 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     draw_status(&screen, app, theme, caps, frame);
     draw_footer(&screen, app, theme, caps, frame);
     if let Some(card) = &app.detail {
-        draw_detail(card, app.detail_scroll, area, theme, caps, frame);
+        // Everything above the strip: the card's keys live on the strip
+        // (`DETAIL_KEYS`), so a tall card must never draw over it (D302).
+        let above = Rect {
+            height: screen.footer_y.min(area.height),
+            ..area
+        };
+        let max = draw_detail(card, app.detail_scroll, above, theme, caps, frame);
+        app.detail_max.set(max);
     }
 }
 
@@ -981,21 +1002,9 @@ fn spans_width(spans: &[Span<'_>]) -> u16 {
         .sum()
 }
 
-/// #228.11: the detail overlay's own footer, once it stopped being true that
-/// "any key closes this" — `j`/`k`/arrows/PageUp/PageDown now scroll it, so
-/// only esc, `q` and ctrl-c actually leave.
-const DETAIL_FOOT: &str = "  j/k scroll · esc/q closes this";
-
-/// Draw `lines` as a centred, bordered box over `area`.
-///
-/// One frame for both overlays. It was written once for `?` and the detail card
-/// would have been the second copy — the same second-literal drift the footer
-/// was just rebuilt to end (D62), in the code that draws rather than in the code
-/// that lists.
-/// #228.11: `draw_overlay` with a scroll offset, for the one overlay whose
-/// content can run past the screen (the detail card's annotations) — the
-/// help overlay always fits (`the_help_overlay_is_bordered_and_shows_every_binding_whole`
-/// asserts as much), so it keeps calling the unscrolled `draw_overlay` and
+/// #228.11: `draw_overlay` with a scroll offset, for the detail card, whose
+/// annotations can run past the screen. The `?` help no longer draws as an
+/// overlay at all (D302: `tui::help` takes the frame and scrolls itself), so
 /// this stays a thin wrapper rather than a second implementation.
 fn draw_overlay_scrolled(
     lines: Vec<Line>,
@@ -1004,18 +1013,20 @@ fn draw_overlay_scrolled(
     theme: &Theme,
     caps: &Caps,
     frame: &mut Frame,
-) {
+) -> usize {
     let visible = area.height.saturating_sub(2) as usize;
     if lines.len() <= visible || visible == 0 {
         draw_overlay(lines, area, theme, caps, frame);
-        return;
+        return 0;
     }
     let max_scroll = lines.len() - visible;
     let offset = scroll.min(max_scroll);
     let window: Vec<Line> = lines.into_iter().skip(offset).take(visible).collect();
     draw_overlay(window, area, theme, caps, frame);
+    max_scroll
 }
 
+/// Draw `lines` as a centred, bordered box over `area`.
 fn draw_overlay(lines: Vec<Line>, area: Rect, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let muted = rt_style(theme.role("muted"), caps);
     // Wide enough for the longest line it actually holds. A fixed width cut
@@ -1066,7 +1077,7 @@ fn draw_overlay(lines: Vec<Line>, area: Rect, theme: &Theme, caps: &Caps, frame:
 }
 
 /// The detail overlay: one `task.get`, and the `depends_on` that is the only
-/// answer BLOCKED has ever been able to give.
+/// answer BLOCKED has ever been able to give. Returns how far it can scroll.
 fn draw_detail(
     card: &model::TaskDetail,
     scroll: usize,
@@ -1074,7 +1085,7 @@ fn draw_detail(
     theme: &Theme,
     caps: &Caps,
     frame: &mut Frame,
-) {
+) -> usize {
     let accent = rt_style(theme.role("accent"), caps);
     let muted = rt_style(theme.role("muted"), caps);
     let header = rt_style(theme.role("header"), caps);
@@ -1233,9 +1244,7 @@ fn draw_detail(
         }
     }
 
-    lines.push(Line::from(Span::styled(String::new(), muted)));
-    lines.push(Line::from(Span::styled(DETAIL_FOOT.to_string(), muted)));
-    draw_overlay_scrolled(lines, scroll, area, theme, caps, frame);
+    draw_overlay_scrolled(lines, scroll, area, theme, caps, frame)
 }
 
 /// The width annotation bodies wrap to, given the terminal's actual width —

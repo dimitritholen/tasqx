@@ -1429,11 +1429,12 @@ fn the_detail_overlay_answers_why_a_task_is_blocked() {
             "{probe:?} is missing from the card:\n{text}"
         );
     }
-    // #228.11: the detail overlay's own footer, not the help overlay's — it
-    // stopped being true that any key closes it once scrolling needed keys.
+    // #228.11 / D302: how the card closes is on the strip, from the card's
+    // own key table, not a line inside the card.
+    let bottom = text.lines().last().unwrap_or_default();
     assert!(
-        text.contains("esc/q closes this"),
-        "the overlay must say how it actually closes:\n{text}"
+        bottom.contains("esc back"),
+        "the strip must say how the card actually closes, got {bottom:?}:\n{text}"
     );
 }
 
@@ -2759,4 +2760,61 @@ fn the_card_s_key_table_and_its_handler_agree() {
         let action = a.on_key(ev);
         action.is_some() || state(&a) != before
     });
+}
+
+/// D302: the card leaves the bottom row to the key strip. A card whose
+/// annotations ran past the window used to draw over it, hiding `? keys` and
+/// `esc back`, and a short one carried its own `esc/q` line beside the strip's.
+#[test]
+fn a_tall_card_leaves_the_key_strip_on_the_bottom_row() {
+    let notes: Vec<_> = (0..30)
+        .map(|i| json!({ "created": "2026-08-02T09:00:00Z", "body": format!("note number {i}") }))
+        .collect();
+    let tall = model::TaskDetail::from_json(&json!({
+        "short_id": 9, "id": "019fd213-0000-7000-8000-000000000009",
+        "title": "many notes", "project": "work",
+        "status": "pending", "priority": "M", "urgency": 2.0, "blocked": false,
+        "created": "2026-08-01T09:00:00Z", "modified": "2026-08-01T09:00:00Z",
+        "due": null, "scheduled": null, "wait": null,
+        "estimate": null, "tracked": "PT0S", "recurrence": null,
+        "completed": null, "active_since": null,
+        "depends_on": [], "tags": [], "annotations": notes,
+    }))
+    .expect("fixture parses");
+    // Scrolling stops at the last line the window can show: one `k` from
+    // there moves the card at once, however many `j`s came first.
+    {
+        let mut a = app();
+        a.observe(&all_panels(), false);
+        a.show_detail(tall.clone());
+        draw_at(&a, 60, 20, &caps());
+        for _ in 0..40 {
+            a.on_key(key(KeyCode::Char('j')));
+        }
+        let floor = all_text(&draw_at(&a, 60, 20, &caps()));
+        a.on_key(key(KeyCode::Char('k')));
+        let up = all_text(&draw_at(&a, 60, 20, &caps()));
+        assert_ne!(floor, up, "one k from the bottom must move the card");
+    }
+    for card in [tall, blocked_card()] {
+        let mut a = app();
+        a.observe(&all_panels(), false);
+        a.show_detail(card);
+        for scrolls in [0, 40] {
+            for _ in 0..scrolls {
+                a.on_key(key(KeyCode::Char('j')));
+            }
+            let text = all_text(&draw_at(&a, 60, 20, &caps()));
+            let bottom = text.lines().last().unwrap_or_default();
+            assert!(
+                bottom.contains("? keys") && bottom.contains("esc back"),
+                "the bottom row must stay the strip, got {bottom:?}:\n{text}"
+            );
+            assert_eq!(
+                text.matches("esc").count(),
+                1,
+                "the card must not name its close key a second time:\n{text}"
+            );
+        }
+    }
 }
