@@ -390,6 +390,7 @@ export function AppShell({
           <aside
             className="inspector"
             aria-label="Inspector"
+            data-row-actions
             data-overlay={viewport === 'floor' ? 'true' : undefined}
             style={width === undefined ? undefined : { width }}
           >

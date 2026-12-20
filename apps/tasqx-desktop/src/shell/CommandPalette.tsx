@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
+import { trapTab } from '../ui/focusTrap';
 import { Kbd } from '../ui/primitives';
 import { SCREENS } from './router';
 import type { Route, Screen } from './router';
@@ -114,6 +115,7 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
+        onKeyDown={trapTab}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <input

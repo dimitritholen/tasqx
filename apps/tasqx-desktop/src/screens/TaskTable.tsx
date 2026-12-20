@@ -243,6 +243,8 @@ export function TaskTable({ label, empty }: { label: string; empty?: ReactNode }
   useListEntry(rowRefs, () => rows.findIndex((row) => row.short_id === sel));
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    // A chord with Ctrl, ⌘ or Alt is the shell's (mod+k), never a list step.
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     // Only a focused row drives the table; a header's sort button keeps Enter.
     if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'row') return;
     if (event.key === 'Enter') {
@@ -292,6 +294,7 @@ export function TaskTable({ label, empty }: { label: string; empty?: ReactNode }
         className="task-table"
         role="grid"
         aria-label={label}
+        data-row-actions
         aria-rowcount={state.taskPage.total + 1}
         aria-busy={loading || connection.stale || undefined}
         onKeyDown={onKeyDown}

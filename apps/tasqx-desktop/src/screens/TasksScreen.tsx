@@ -182,6 +182,16 @@ function Legend() {
   );
 }
 
+/**
+ * Row actions act on the selection only while focus is in the list or the
+ * pane (D307): keys belong to the focused mode, so a d pressed on the sidebar
+ * or a toolbar button completes nothing.
+ */
+function rowActionsFocused(): boolean {
+  const active = document.activeElement;
+  return active instanceof HTMLElement && active.closest('[data-row-actions]') !== null;
+}
+
 export function TasksScreen() {
   const route = useRoute();
   const target = screenRouteState(route)!;
@@ -215,6 +225,7 @@ export function TasksScreen() {
       {
         keys: 's',
         run: () => {
+          if (!rowActionsFocused()) return;
           const row = state.tasks.data.find((candidate) => candidate.short_id === sel);
           if (row === undefined || !writable) return;
           void store.taskAction(row.short_id, row.status === 'active' ? 'task.stop' : 'task.start').catch(() => undefined);
@@ -223,6 +234,7 @@ export function TasksScreen() {
       {
         keys: 'd',
         run: () => {
+          if (!rowActionsFocused()) return;
           if (sel === null || !writable) return;
           void store.taskAction(sel, 'task.done').catch(() => undefined);
         },

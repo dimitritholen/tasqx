@@ -76,6 +76,8 @@ function NoteRows({ notes, onRetry }: { notes: Note[]; onRetry: () => void }) {
   useListEntry(rowRefs, () => notes.findIndex((note) => note.id === selectedId));
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    // A chord with Ctrl, ⌘ or Alt is the shell's (mod+k), never a list step.
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'row') return;
     if (event.key === 'Enter') {
       event.preventDefault();
