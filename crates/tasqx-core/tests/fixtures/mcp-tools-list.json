@@ -46,7 +46,7 @@
           "readOnlyHint": true,
           "title": "tasqx_list_tasks"
         },
-        "description": "List tasks matching a filter-DSL query, e.g. \"project:work +api due.before:tomorrow\"; \"@working\" is the actionable set. Paged by `next_offset` (null at the end); an explicit `limit` is still cut to the response budget (D292). Rows are compact unless you name `fields` (D152).",
+        "description": "List tasks by filter-DSL query, e.g. \"project:work +api\"; \"@working\" is the actionable set. Pages by `next_offset`, cut to the byte budget (D292). Rows are compact unless you name `fields` (D152).",
         "inputSchema": {
           "properties": {
             "actor": {
@@ -479,7 +479,7 @@
           "readOnlyHint": true,
           "title": "tasqx_list_tasks"
         },
-        "description": "List tasks matching a filter-DSL query, e.g. \"project:work +api due.before:tomorrow\"; \"@working\" is the actionable set. Paged by `next_offset` (null at the end); an explicit `limit` is still cut to the response budget (D292). Rows are compact unless you name `fields` (D152).",
+        "description": "List tasks by filter-DSL query, e.g. \"project:work +api\"; \"@working\" is the actionable set. Pages by `next_offset`, cut to the byte budget (D292). Rows are compact unless you name `fields` (D152).",
         "inputSchema": {
           "properties": {
             "actor": {
@@ -1404,7 +1404,7 @@
           "readOnlyHint": false,
           "title": "tasqx_memory"
         },
-        "description": "Write memory. `add` records a doc: the ruling first, the why under it; `standing: true` marks a ruling every session of its scope reads (D156). `update` edits one in place, `rev` pinned when omitted. Reading is `tasqx_search_memory` and `tasqx_browse`; removing is `tasqx_remove`.",
+        "description": "Write memory. `add` records a doc, the ruling first and the why under it; `standing: true` is read by every session of its scope (D156). `update` edits one in place. Removing is `tasqx_remove`.",
         "inputSchema": {
           "properties": {
             "action": {
