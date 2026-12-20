@@ -311,7 +311,7 @@ mod tests {
         for (file, source) in crate::engine_sources::production_of(sources) {
             // Read through the shared lexer: the prose in these files *quotes*
             // the banned shape when explaining why it is banned, so comments,
-            // test-only items and every literal but a one-word key are blanked.
+            // test-only items and every literal but a one-line string are blanked.
             let code = crate::rust_source::production_code(&source);
             // Collapse whitespace so a chain split across lines reads as one.
             let flat: String = code.chars().filter(|c| !c.is_whitespace()).collect();
@@ -339,7 +339,12 @@ mod tests {
     fn the_raw_accessor_guard_flags_only_the_real_read_in_the_shared_fixture() {
         assert_eq!(
             raw_accessor_holes(crate::engine_sources::guard_fixture_roster()),
-            ["engine.rs: .get(\"real_key\").and_then(Value::as_str)"]
+            [
+                "engine.rs: .get(\"real_key\").and_then(Value::as_str)",
+                "engine.rs: .get(\"review_key\").and_then(Value::as_str)",
+                "engine.rs: .get(\"spacedkey\").and_then(Value::as_str)",
+                "engine.rs: .get(\"raw_one_line\").and_then(Value::as_str)",
+            ]
         );
     }
 

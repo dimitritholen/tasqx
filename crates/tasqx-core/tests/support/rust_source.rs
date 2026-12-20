@@ -9,7 +9,7 @@
 //! at any depth ([`fn_items`]) and top-level items with their attributes
 //! ([`items`]). Items under `#[cfg(test)]` or `#[cfg(feature =
 //! "test-support")]` are skipped, and no other attribute is. A scan that needs
-//! the key or op a call passes reads [`production_code`], which keeps one-word
+//! the key or op a call passes reads [`production_code`], which keeps one-line
 //! string literals. Every guard must flag the real offenders in
 //! [`GUARD_FIXTURE`] and none of its decoys. Each includer uses part of this
 //! file, hence the `dead_code` allowance.
@@ -330,7 +330,7 @@ pub fn production_text(text: &str) -> String {
     blank_test_items(text, blank_literals_and_comments(text))
 }
 
-/// As [`production_text`], but with word literals kept as
+/// As [`production_text`], but with one-line string literals kept as
 /// [`blank_comments_and_prose`] keeps them, for a scan that reads the key or
 /// op a call passes.
 pub fn production_code(text: &str) -> String {
@@ -483,13 +483,12 @@ fn item_end(src: &[char], from: usize) -> usize {
             '}' if depth == 0 => return k,
             '<' if depth == 0 && !value => angle += 1,
             '>' if depth == 0 && !value && angle > 0 && prev != '-' && prev != '=' => angle -= 1,
-            '='
-                if depth == 0
-                    && angle == 0
-                    && !value
-                    && next != '>'
-                    && next != '='
-                    && !matches!(prev, '=' | '!' | '<' | '>') =>
+            '=' if depth == 0
+                && angle == 0
+                && !value
+                && next != '>'
+                && next != '='
+                && !matches!(prev, '=' | '!' | '<' | '>') =>
             {
                 value = true;
             }
@@ -583,22 +582,85 @@ pub fn blank_literals_and_comments(text: &str) -> String {
     blank(text, false)
 }
 
-/// As [`blank_literals_and_comments`], but a plain string literal holding one
-/// word (letters, digits, `_`, `.`, `:` or `-`: a param key, an op name) is
-/// kept, quotes and all, so a scan can read the key a call passes. Any other
-/// literal, raw strings included, is still blanked: it may hold text that
-/// reads as code.
+/// As [`blank_literals_and_comments`], but a string literal on one line,
+/// plain, byte, C or raw, is kept so a scan can read the key or op a call
+/// passes: written `"..."` with its escapes decoded (`"review\u{5f}key"`
+/// reads `"review_key"`), padded with spaces to its width in the source so
+/// every position and line stays where it was. A quote, backslash or control
+/// char inside it reads as a space, so text in a literal cannot make a
+/// `.get("` or `(p, "` of its own. A literal that spans lines (where code
+/// samples live) is still blanked whole.
 pub fn blank_comments_and_prose(text: &str) -> String {
     blank(text, true)
 }
 
-/// Whether `body`, the inside of a plain string literal, is one word.
-fn is_word_literal(body: &[char]) -> bool {
-    body.iter()
-        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | ':' | '-'))
+/// The kept form of the string literal `span` (prefix and quotes included),
+/// as [`blank_comments_and_prose`] keeps it, or `None` when it spans lines.
+fn kept_literal(span: &[char], raw: bool) -> Option<String> {
+    if span.contains(&'\n') {
+        return None;
+    }
+    let open = span.iter().position(|c| *c == '"')?;
+    let close = span.iter().rposition(|c| *c == '"')?;
+    let body = &span[open + 1..close];
+    let text: String = if raw {
+        body.iter().collect()
+    } else {
+        unescape(body)
+    };
+    let mut out = String::from('"');
+    out.extend(text.chars().map(|c| {
+        if c == '"' || c == '\\' || c.is_control() {
+            ' '
+        } else {
+            c
+        }
+    }));
+    out.push('"');
+    let width = out.chars().count();
+    out.extend(std::iter::repeat_n(' ', span.len().saturating_sub(width)));
+    Some(out)
 }
 
-fn blank(text: &str, keep_words: bool) -> String {
+/// The text a plain string literal's `body` spells, its escapes decoded. A
+/// decoded string is never longer than its source.
+fn unescape(body: &[char]) -> String {
+    let mut out = String::new();
+    let mut k = 0;
+    while k < body.len() {
+        if body[k] != '\\' || k + 1 >= body.len() {
+            out.push(body[k]);
+            k += 1;
+            continue;
+        }
+        let esc = body[k + 1];
+        k += 2;
+        match esc {
+            'n' => out.push('\n'),
+            'r' => out.push('\r'),
+            't' => out.push('\t'),
+            '0' => out.push('\0'),
+            'x' => {
+                let hex: String = body[k..(k + 2).min(body.len())].iter().collect();
+                out.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32));
+                k += 2;
+            }
+            'u' if body.get(k) == Some(&'{') => {
+                let close = body[k..]
+                    .iter()
+                    .position(|c| *c == '}')
+                    .map_or(body.len(), |p| k + p);
+                let hex: String = body[k + 1..close].iter().filter(|c| **c != '_').collect();
+                out.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32));
+                k = close + 1;
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn blank(text: &str, keep_strings: bool) -> String {
     let s: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let blank = |out: &mut String, span: &[char]| {
@@ -607,6 +669,8 @@ fn blank(text: &str, keep_words: bool) -> String {
     let mut i = 0;
     while i < s.len() {
         let prev_ident = i > 0 && is_ident(s[i - 1]);
+        // `Some(raw)` when the span below is a string literal.
+        let mut literal = None;
         let end = if s[i] == '/' && s.get(i + 1) == Some(&'/') {
             s[i..]
                 .iter()
@@ -616,6 +680,7 @@ fn blank(text: &str, keep_words: bool) -> String {
             block_comment_end(&s, i)
         } else if !prev_ident && raw_string_start(&s, i).is_some() {
             let (quote, hashes) = raw_string_start(&s, i).unwrap();
+            literal = Some(true);
             let mut k = quote + 1;
             loop {
                 if s[k] == '"'
@@ -633,14 +698,10 @@ fn blank(text: &str, keep_words: bool) -> String {
         } else if s[i] == '"'
             || (!prev_ident && matches!(s[i], 'b' | 'c') && s.get(i + 1) == Some(&'"'))
         {
+            literal = Some(false);
             let mut k = if s[i] == '"' { i + 1 } else { i + 2 };
             while s[k] != '"' {
                 k += if s[k] == '\\' { 2 } else { 1 };
-            }
-            if keep_words && s[i] == '"' && is_word_literal(&s[i + 1..k]) {
-                out.extend(&s[i..=k]);
-                i = k + 1;
-                continue;
             }
             k + 1
         } else if s[i] == '\'' && s.get(i + 1) == Some(&'\\') {
@@ -657,7 +718,13 @@ fn blank(text: &str, keep_words: bool) -> String {
             i += 1;
             continue;
         };
-        blank(&mut out, &s[i..end]);
+        match literal.filter(|_| keep_strings) {
+            Some(raw) => match kept_literal(&s[i..end], raw) {
+                Some(kept) => out.push_str(&kept),
+                None => blank(&mut out, &s[i..end]),
+            },
+            None => blank(&mut out, &s[i..end]),
+        }
         i = end;
     }
     out

@@ -1986,7 +1986,7 @@ fn event_ops_in(sources: Vec<(String, String)>) -> BTreeSet<String> {
     // A standalone test module carries no attribute of its own, so the
     // production roster drops those files; the shared lexer then blanks the
     // test-only items, the comments (the prose above a call site quotes the
-    // helper's name constantly) and every literal but a one-word one, the op.
+    // helper's name constantly) and every literal but a one-line string, the op.
     for (file, source) in engine_sources::production_of(sources) {
         let code = rust_source::production_code(&source);
         for (i, _) in code.match_indices(CALL) {

@@ -47,6 +47,10 @@ impl Engine {
         eprintln!("real");
         std::thread::spawn(|| ());
         let _ = p.get("real_key").and_then(Value::as_str);
+        // REAL: keys spelled with an escape, with a space, and as a raw string.
+        let _ = p.get("review\u{5f}key").and_then(Value::as_str);
+        let _ = p.get("spaced key").and_then(Value::as_str);
+        let _ = p.get(r"raw_one_line").and_then(Value::as_str);
         let _ = "fn string_fake() { eprintln!(\"str\") }";
         let n = 0;
         let n = n + 1;
