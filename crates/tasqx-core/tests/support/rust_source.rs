@@ -281,6 +281,11 @@ fn item_head(src: &[char], i: usize) -> (String, String, String) {
 /// `"..."` around its complete decoded value, so a `#[path]` keeps its
 /// spaces and backslashes.
 fn attr_text(source: &[char]) -> String {
+    // Most attributes (`test`, `derive(..)`, `cfg(test)`) hold no literal and
+    // no comment: nothing to decode.
+    if !source.iter().any(|c| matches!(c, '"' | '/')) {
+        return squeezed(source);
+    }
     let code = blank(&source.iter().collect::<String>(), Literals::Decoded);
     let mut out = String::new();
     let mut in_string = false;
@@ -369,9 +374,12 @@ pub fn is_test_only(attr: &str) -> bool {
 /// as in [`blank_literals_and_comments`], and every test-only item blanked
 /// whole, the rest of the file kept. Positions and newlines are unchanged.
 pub fn production_text(text: &str) -> String {
-    let blanked = blank_literals_and_comments(text);
-    let ranges = test_item_ranges(text, &blanked);
-    blank_ranges(blanked, ranges)
+    let original: Vec<char> = text.chars().collect();
+    let mut src: Vec<char> = blank_literals_and_comments(text).chars().collect();
+    for range in test_item_ranges(&original, &src) {
+        blank_span(&mut src[range]);
+    }
+    src.into_iter().collect()
 }
 
 /// As [`production_text`], but with one-line string literals kept as
@@ -386,56 +394,55 @@ pub fn production_code(text: &str) -> String {
 /// the fully blanked view only ([`test_item_ranges`]), so no literal kept in
 /// `blanked` can move a boundary.
 fn blank_test_items(text: &str, blanked: String) -> String {
-    let ranges = test_item_ranges(text, &blank_literals_and_comments(text));
-    blank_ranges(blanked, ranges)
-}
-
-/// `view` with every char in `ranges` but newlines turned to spaces.
-fn blank_ranges(view: String, ranges: Vec<std::ops::Range<usize>>) -> String {
-    let mut out: Vec<char> = view.chars().collect();
-    for range in ranges {
-        for c in &mut out[range] {
-            if *c != '\n' {
-                *c = ' ';
-            }
-        }
+    let original: Vec<char> = text.chars().collect();
+    let src: Vec<char> = blank_literals_and_comments(text).chars().collect();
+    let mut out: Vec<char> = blanked.chars().collect();
+    for range in test_item_ranges(&original, &src) {
+        blank_span(&mut out[range]);
     }
     out.into_iter().collect()
 }
 
-/// The char ranges of `text`'s test-only items, attribute included, read
-/// from `blanked`, its [`blank_literals_and_comments`] view.
-fn test_item_ranges(text: &str, blanked: &str) -> Vec<std::ops::Range<usize>> {
-    let original: Vec<char> = text.chars().collect();
-    let src: Vec<char> = blanked.chars().collect();
+/// Every char of `span` but newlines, turned to a space.
+fn blank_span(span: &mut [char]) {
+    for c in span {
+        if *c != '\n' {
+            *c = ' ';
+        }
+    }
+}
+
+/// The char ranges of the test-only items in `original`, attribute
+/// included, read from `src`, its [`blank_literals_and_comments`] view.
+fn test_item_ranges(original: &[char], src: &[char]) -> Vec<std::ops::Range<usize>> {
     let mut ranges = Vec::new();
-    // Whether a `,` ends an item at each open bracket: inside `(` and `[`,
-    // and inside the `{` of a struct, enum, union or match; not in a block,
-    // an impl, a module or at the top level.
-    let mut commas: Vec<bool> = Vec::new();
+    // The open brackets around `i`. Whether a `,` ends an item there (inside
+    // `(` and `[`, and inside the `{` of a struct, enum, union or match; not
+    // in a block, an impl, a module or at the top level) is only worked out
+    // when an attribute sits inside it.
+    let mut open: Vec<usize> = Vec::new();
     let mut i = 0;
     while i < src.len() {
-        let in_list = commas.last().copied().unwrap_or(false);
-        match skip_attribute(&src, &original, i, in_list) {
-            Some(next) => {
-                let attr_end = matching(&src, i + 1) + 1;
-                if next > attr_end {
-                    ranges.push(i..next);
-                }
-                i = next.max(i + 1);
+        if src[i] == '#' && src.get(i + 1) == Some(&'[') {
+            let in_list = open
+                .last()
+                .is_some_and(|&o| src[o] != '{' || is_list_brace(src, o));
+            let next = skip_attribute(src, original, i, in_list).unwrap_or(i + 1);
+            let attr_end = matching(src, i + 1) + 1;
+            if next > attr_end {
+                ranges.push(i..next);
             }
-            None => {
-                match src[i] {
-                    '(' | '[' => commas.push(true),
-                    '{' => commas.push(is_list_brace(&src, i)),
-                    ')' | ']' | '}' => {
-                        commas.pop();
-                    }
-                    _ => {}
-                }
-                i += 1;
-            }
+            i = next.max(i + 1);
+            continue;
         }
+        match src[i] {
+            '(' | '[' | '{' => open.push(i),
+            ')' | ']' | '}' => {
+                open.pop();
+            }
+            _ => {}
+        }
+        i += 1;
     }
     ranges
 }
@@ -539,10 +546,26 @@ fn is_list_brace(src: &[char], open: usize) -> bool {
         .iter()
         .rposition(|c| matches!(c, ';' | '{' | '}'))
         .map_or(0, |k| k + 1);
-    let head: String = src[start..open].iter().collect();
-    ["struct", "enum", "union", "match"]
-        .iter()
-        .any(|w| names(&head, w))
+    let head = &src[start..open];
+    let mut k = 0;
+    while k < head.len() {
+        if !is_ident(head[k]) {
+            k += 1;
+            continue;
+        }
+        let word = k;
+        while k < head.len() && is_ident(head[k]) {
+            k += 1;
+        }
+        let word = &head[word..k];
+        if ["struct", "enum", "union", "match"]
+            .iter()
+            .any(|w| word.iter().copied().eq(w.chars()))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// The index just past the item, field, parameter, statement or arm that
