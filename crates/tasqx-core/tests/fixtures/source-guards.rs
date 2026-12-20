@@ -37,6 +37,9 @@ impl Engine {
 "#
     }
 
+    // DECOY: a test-only parameter is not an item that runs to the file's end.
+    fn with_test_param(&self, #[cfg(test)] _extra: usize) {}
+
     // REAL: every guard's offender, declared `pub async fn`.
     pub async fn offender(&self, p: &Value, s: OtlpSample) -> usize {
         let task = self.resolve_ref(p);
@@ -75,6 +78,10 @@ impl Engine {
         let _ = p.get("test_key").and_then(Value::as_str);
     }
 }
+
+// DECOY: a test-only const ends at its `;`, not at its first brace.
+#[cfg(test)]
+const CALL: fn() = if false { || () } else { || eprintln!("test const") };
 
 // REAL: a public item of this module.
 pub async fn exported() {}

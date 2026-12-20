@@ -448,20 +448,57 @@ fn signature_end(src: &[char], from: usize) -> usize {
     src.len()
 }
 
-/// The index just past the item that starts at or after `from`: its first
-/// top-level `;`, or the brace closing its first top-level `{`. Further
-/// attributes in front of it are part of the item.
+/// The index just past the item, field, parameter, statement or arm that
+/// starts at or after `from`, read in its own context:
+///
+/// - It ends at its `;` at depth 0, or just past the `{ ... }` closing it.
+/// - A `,` at depth 0 ends a field, parameter or arm, and a closing bracket
+///   that opened before `from` ends it without being consumed: a
+///   `#[cfg(test)]` parameter does not run on past its fn's `)`.
+/// - Once an `=` at depth 0 starts a value (`const X: T = if a { .. } else
+///   { .. };`), braces are part of the value and only the `;` ends it; an
+///   `if` block followed by `else` runs on as well.
+/// - Before that `=`, `<`/`>` nest generics, so a `,` or `=` inside
+///   `HashMap<K, V>` or `Iterator<Item = u8>` ends nothing.
+///
+/// Further attributes in front of it are part of the item.
 fn item_end(src: &[char], from: usize) -> usize {
     let mut k = from;
     let mut depth = 0i32;
+    let mut angle = 0i32;
+    let mut value = false;
     while k < src.len() {
+        let prev = if k > 0 { src[k - 1] } else { ' ' };
+        let next = src.get(k + 1).copied().unwrap_or(' ');
         match src[k] {
-            '#' if depth == 0 && src.get(k + 1) == Some(&'[') => {
+            '#' if depth == 0 && next == '[' => {
                 k = matching(src, k + 1);
             }
             '(' | '[' => depth += 1,
+            ')' | ']' if depth == 0 => return k,
             ')' | ']' => depth -= 1,
-            '{' if depth == 0 => return matching(src, k) + 1,
+            '}' if depth == 0 => return k,
+            '<' if depth == 0 && !value => angle += 1,
+            '>' if depth == 0 && !value && angle > 0 && prev != '-' && prev != '=' => angle -= 1,
+            '='
+                if depth == 0
+                    && angle == 0
+                    && !value
+                    && next != '>'
+                    && next != '='
+                    && !matches!(prev, '=' | '!' | '<' | '>') =>
+            {
+                value = true;
+            }
+            ',' if depth == 0 && angle == 0 => return k,
+            '{' if depth == 0 => {
+                let close = matching(src, k);
+                let after = skip_ws(src, close + 1);
+                if !value && word_at(src, after).0 != "else" {
+                    return close + 1;
+                }
+                k = close;
+            }
             ';' if depth == 0 => return k + 1,
             _ => {}
         }
