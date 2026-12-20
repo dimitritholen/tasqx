@@ -1127,14 +1127,30 @@ fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Whether any doc still has `search_body` at its `''` default, which
-/// [`backfill_search_body`] fills.
+/// Whether any doc still has `search_body` at its `''` default AND a
+/// derived value that is not `''`, so [`backfill_search_body`] would change
+/// it. A valid doc whose body is only an empty frontmatter fence derives
+/// `''` itself; counting it would take the write lock on every open of a
+/// healthy store and rewrite the row to the value it already holds (#91).
 fn docs_needing_search_body(conn: &Connection) -> Result<bool, ApiError> {
-    Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM docs WHERE search_body = '')",
-        [],
-        |r| r.get(0),
-    )?)
+    Ok(!search_body_backfills(conn)?.is_empty())
+}
+
+/// `(id, derived search_body)` of every doc at the `''` default whose
+/// derived value differs from it. Read-only; [`repair_drift`] calls it
+/// before taking the write lock and [`backfill_search_body`] again under it.
+fn search_body_backfills(conn: &Connection) -> Result<Vec<(String, String)>, ApiError> {
+    let candidates: Vec<(String, String)> = conn
+        .prepare("SELECT id, body FROM docs WHERE search_body = ''")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(candidates
+        .into_iter()
+        .filter_map(|(id, body)| {
+            let search_body = crate::frontmatter::flatten(&body).into_owned();
+            (!search_body.is_empty()).then_some((id, search_body))
+        })
+        .collect())
 }
 
 /// D135: fill `docs.search_body` for every row still at its `''` default.
@@ -1146,15 +1162,10 @@ fn docs_needing_search_body(conn: &Connection) -> Result<bool, ApiError> {
 /// mixed-version case, not a hypothetical one. So it is not gated on "did
 /// this open just add the column": `migrate` runs it, and so does every open
 /// of a stamped store that finds such a row (#12). Cheap on a healthy store:
-/// an equality filter over a column that is never legitimately `''` (a doc's
-/// `body` is never empty).
+/// an equality filter over a column that is `''` only for a doc whose body
+/// is an empty frontmatter fence, which derives `''` and is skipped (#91).
 fn backfill_search_body(conn: &Connection) -> Result<(), ApiError> {
-    let candidates: Vec<(String, String)> = conn
-        .prepare("SELECT id, body FROM docs WHERE search_body = ''")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?;
-    for (id, body) in candidates {
-        let search_body = crate::frontmatter::flatten(&body).into_owned();
+    for (id, search_body) in search_body_backfills(conn)? {
         conn.execute(
             "UPDATE docs SET search_body = ?1 WHERE id = ?2",
             params![search_body, id],
@@ -3508,6 +3519,13 @@ mod tests {
         (seen, changes)
     }
 
+    /// #91: a valid doc whose body is only an empty frontmatter fence. Its
+    /// derived `search_body` is `''`, the same value the backfill looks for,
+    /// so a healthy stamped store holding one must still open without the
+    /// write lock.
+    const EMPTY_FRONTMATTER_DOC: &str = "INSERT INTO docs (id, title, body, created, modified) \
+         VALUES ('fenced', 't', '---\n---\n', 't', 't');";
+
     /// #12: opening a store already at [`SCHEMA_VERSION`] runs no statement
     /// that writes. Each traced statement is re-prepared on a second
     /// connection and asked `sqlite3_stmt_readonly`, which is true only for a
@@ -3516,8 +3534,8 @@ mod tests {
     /// it takes the write lock without writing anything.
     #[test]
     fn opening_an_up_to_date_store_runs_no_write_statement() {
-        let path = scratch_path("trace");
-        drop(open(&path).unwrap());
+        let path = stamped_store_with("trace", EMPTY_FRONTMATTER_DOC);
+        assert_eq!(crate::frontmatter::flatten("---\n---\n"), "");
 
         let (statements, changes) = traced_prepare(&path);
 
@@ -3577,8 +3595,7 @@ mod tests {
     /// the busy timeout nor fails: under WAL a reader never needs that lock.
     #[test]
     fn opening_an_up_to_date_store_does_not_wait_for_a_writer() {
-        let path = scratch_path("locked");
-        drop(open(&path).unwrap());
+        let path = stamped_store_with("locked", EMPTY_FRONTMATTER_DOC);
         let writer = Connection::open(&path).unwrap();
         writer.execute_batch("BEGIN IMMEDIATE").unwrap();
 
