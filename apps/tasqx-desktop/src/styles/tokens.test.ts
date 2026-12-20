@@ -184,6 +184,11 @@ const BOUNDARY_PAIRS: [string, string][] = [
   ['--border-control', '--bg-panel'],
   ['--border-control', '--bg-input'],
   ['--border-control', '--bg-sidebar'],
+  // Hover strengthens a control's edge, never weakens it (D307, Codex round 1).
+  ['--border-control-hover', '--bg-input'],
+  ['--border-control-hover', '--bg-canvas'],
+  ['--border-control-hover', '--bg-panel'],
+  ['--border-control-hover', '--bg-hover'],
   ['--focus-ring', '--bg-canvas'],
   ['--focus-ring', '--bg-panel'],
   ['--focus-ring', '--bg-sidebar'],
@@ -202,11 +207,35 @@ describe.each([
   test.each(BOUNDARY_PAIRS)('%s against %s stands out at 3:1 or better', (fg, bg) => {
     expect(contrast(tokens[fg]!, tokens[bg]!)).toBeGreaterThanOrEqual(3);
   });
-  test('the selected row is told apart from the panel at 3:1 (band in slate, its edge marker in paper)', () => {
-    const band = contrast(tokens['--bg-selected']!, tokens['--bg-panel']!);
-    const edge = contrast(tokens['--text-on-selected']!, tokens['--bg-panel']!);
-    expect(Math.max(band, edge)).toBeGreaterThanOrEqual(3);
+  test('a hovered control edge is at least as strong as a resting one', () => {
+    expect(contrast(tokens['--border-control-hover']!, tokens['--bg-input']!)).toBeGreaterThan(
+      contrast(tokens['--border-control']!, tokens['--bg-input']!),
+    );
   });
+});
+
+// The selected row is told apart from the panel at 3:1, each theme by its own
+// indicator: the band in slate, the edge marker in paper, which the row paints.
+test('slate tells the selected row by its band', () => {
+  const tokens = theme(DARK_RULE);
+  expect(contrast(tokens['--bg-selected']!, tokens['--bg-panel']!)).toBeGreaterThanOrEqual(3);
+});
+
+test('paper tells the selected row by its edge marker, and the row paints both', () => {
+  const tokens = theme(LIGHT_RULE);
+  expect(contrast(tokens['--text-on-selected']!, tokens['--bg-panel']!)).toBeGreaterThanOrEqual(3);
+  const row = body(screens, ".task-row[aria-selected='true'] {");
+  expect(row).toMatch(/background:\s*var\(--bg-selected\);/);
+  expect(row).toMatch(/box-shadow:\s*inset 4px 0 0 var\(--text-on-selected\);/);
+});
+
+test('no hover rule weakens a control border to a decorative one', () => {
+  const sheets = [screens, components, shell, base];
+  for (const sheet of sheets) {
+    for (const [, selector, block] of sheet.matchAll(/([^{}]*:hover[^{}]*)\{([^}]*)\}/g)) {
+      expect(block, selector?.trim()).not.toMatch(/border-color:\s*var\(--border-(strong|subtle)\)/);
+    }
+  }
 });
 
 test('the contrast formula agrees with the design system table', () => {

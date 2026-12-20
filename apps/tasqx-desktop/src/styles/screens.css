@@ -480,7 +480,7 @@
 }
 
 .filter-field:hover {
-  border-color: var(--border-strong);
+  border-color: var(--border-control-hover);
 }
 
 .filter-field:focus-within {
