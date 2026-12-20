@@ -85,7 +85,7 @@
 #![warn(unreachable_pub)]
 
 pub mod atomic_file;
-// These three hold items `test_support` re-exports, which are `pub` so that
+// These four hold items `test_support` re-exports, which are `pub` so that
 // re-export compiles and so unreachable when the feature is off. The gates
 // build with the feature on (the self dev-dependency), so the guard still
 // bites here in CI; only a plain client build lets these modules be.
@@ -110,6 +110,7 @@ pub mod markdown;
 pub mod mcp;
 pub mod memory_doc;
 pub(crate) mod notify;
+#[cfg_attr(not(feature = "test-support"), allow(unreachable_pub))]
 pub(crate) mod otlp;
 pub(crate) mod params;
 pub(crate) mod recur;
@@ -147,6 +148,15 @@ pub mod test_support {
     pub use crate::otlp::OtlpSample;
     pub use crate::remind::{parse_remind, resolve, Remind};
     pub use crate::scheduler::ReminderScheduler;
+
+    /// [`Engine::otlp_ingest`](crate::Engine), which is `pub(crate)` because
+    /// its argument type is: a default build cannot name `OtlpSample`.
+    pub fn otlp_ingest(
+        engine: &crate::Engine,
+        samples: &[OtlpSample],
+    ) -> Result<usize, crate::ApiError> {
+        engine.otlp_ingest(samples)
+    }
 }
 pub use types::{Entity, Priority, Status, Task};
 
@@ -730,5 +740,168 @@ mod doc_gate_tests {
                  stop leaving the mutant alone. Rows name {named:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod visibility_tests {
+    //! What `unreachable_pub` cannot see (task #90). The lint flags a `pub` item
+    //! in a `pub(crate)` module, but it accepts any `pub` item in a `pub` module,
+    //! and it accepts a `pub` fn whose signature names a type a client cannot
+    //! import. These two scans close the cases that slipped past it once.
+
+    use std::path::Path;
+
+    const SRC: &str = include_str!("lib.rs");
+
+    /// The source above this crate's first test module.
+    fn head(text: &str) -> &str {
+        text.split("#[cfg(test)]")
+            .next()
+            .expect("split yields a head")
+    }
+
+    fn is_ident(c: char) -> bool {
+        c.is_ascii_alphanumeric() || c == '_'
+    }
+
+    /// Whether `word` occurs in `text` as a whole identifier.
+    fn names(text: &str, word: &str) -> bool {
+        text.match_indices(word).any(|(at, _)| {
+            let before = text[..at].chars().next_back();
+            let after = text[at + word.len()..].chars().next();
+            !before.is_some_and(is_ident) && !after.is_some_and(is_ident)
+        })
+    }
+
+    /// The name declared by a `pub struct|enum|type|trait NAME` line.
+    fn declared_pub_type(line: &str) -> Option<&str> {
+        let rest = line.trim_start().strip_prefix("pub ")?;
+        let rest = ["struct ", "enum ", "type ", "trait "]
+            .iter()
+            .find_map(|kw| rest.strip_prefix(kw))?;
+        let end = rest.find(|c: char| !is_ident(c)).unwrap_or(rest.len());
+        Some(&rest[..end])
+    }
+
+    /// A `pub` method on `Engine` is the native-Rust API (D265). One whose
+    /// signature names a type from a `pub(crate)` module compiles, but a client
+    /// building with default features cannot spell its argument, so the method
+    /// is public in name only: `otlp_ingest` took `otlp::OtlpSample` after
+    /// `otlp` went crate-private.
+    #[test]
+    fn no_public_engine_method_names_a_crate_private_type() {
+        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        // The whole file, not `head`: a `#[cfg(test)] mod` sits among the
+        // module declarations.
+        let private_types: Vec<(String, String)> = SRC
+            .lines()
+            .filter_map(|l| l.strip_prefix("pub(crate) mod ")?.strip_suffix(';'))
+            .flat_map(|module| {
+                let text = std::fs::read_to_string(src_dir.join(format!("{module}.rs")))
+                    .unwrap_or_else(|e| panic!("reading {module}.rs: {e}"));
+                head(&text)
+                    .lines()
+                    .filter_map(declared_pub_type)
+                    .map(|ty| (module.to_string(), ty.to_string()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert!(
+            private_types.iter().any(|(_, ty)| ty == "OtlpSample"),
+            "the scan must find the types it guards; it found {private_types:?}"
+        );
+
+        let mut offenders = Vec::new();
+        for (file, text) in crate::engine_sources::read() {
+            let mut rest = head(&text);
+            while let Some(at) = rest.find("pub fn ") {
+                let before = rest[..at].chars().next_back();
+                let sig_start = &rest[at..];
+                let sig = &sig_start[..sig_start.find('{').unwrap_or(sig_start.len())];
+                // `pub fn` only: `pub(crate) fn` and `pub(super) fn` end in `) fn`.
+                if !before.is_some_and(|c| c == ')' || is_ident(c)) {
+                    for (module, ty) in &private_types {
+                        if names(sig, ty) {
+                            let name = sig.split(['(', '<']).next().unwrap_or(sig);
+                            offenders.push(format!("{file}: `{name}` names {module}::{ty}"));
+                        }
+                    }
+                }
+                rest = &sig_start["pub fn ".len()..];
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "a public Engine method takes or returns a type from a crate-private \
+             module, which no client can name; make the method `pub(crate)` and \
+             re-export a wrapper from `test_support` if an integration test \
+             needs it:\n{}",
+            offenders.join("\n")
+        );
+    }
+
+    /// `log` is a `pub` module, so `unreachable_pub` accepts every `pub` item
+    /// in it whether or not another crate calls it. Its public surface is the
+    /// sink seam, and each item in it must be one a client names: re-exported
+    /// at the crate root, or reached as `log::<item>` from a crate other than
+    /// this one.
+    #[test]
+    fn the_log_module_exports_only_what_other_crates_name() {
+        const LOG: &str = include_str!("log.rs");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let outside: String = [
+            "crates/tasqx-cli/src",
+            "crates/tasqx-remote-dir/src",
+            "crates/tasqx-remote-r2/src",
+            "apps/tasqx-desktop/src-tauri/src",
+        ]
+        .iter()
+        .flat_map(|dir| rust_files(&root.join(dir)))
+        .map(|p| std::fs::read_to_string(p).unwrap())
+        .collect();
+        let reexported = SRC
+            .lines()
+            .find(|l| l.starts_with("pub use log::"))
+            .unwrap_or("");
+
+        let exported: Vec<&str> = head(LOG)
+            .lines()
+            .filter_map(|l| {
+                let rest = l.strip_prefix("pub ")?;
+                let rest = ["fn ", "struct ", "enum ", "trait ", "const ", "type "]
+                    .iter()
+                    .find_map(|kw| rest.strip_prefix(kw))?;
+                Some(&rest[..rest.find(|c: char| !is_ident(c)).unwrap_or(rest.len())])
+            })
+            .collect();
+        assert!(exported.contains(&"Logger"), "found {exported:?}");
+        let unreached: Vec<&&str> = exported
+            .iter()
+            // By path: a bare word would match every local called `line`.
+            .filter(|item| !names(reexported, item) && !names(&outside, &format!("log::{item}")))
+            .collect();
+        assert!(
+            unreached.is_empty(),
+            "`log` exports {unreached:?}, which no other crate names; \
+             `unreachable_pub` cannot see this inside a `pub` module, so write \
+             them `pub(crate)`"
+        );
+    }
+
+    fn rust_files(dir: &Path) -> Vec<std::path::PathBuf> {
+        let mut out = Vec::new();
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return out;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                out.extend(rust_files(&path));
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+        out
     }
 }

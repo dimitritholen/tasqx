@@ -7,6 +7,7 @@ mod common;
 
 use common::{count, engine};
 use serde_json::json;
+use tasqx_core::test_support::otlp_ingest;
 use tasqx_core::{dispatch, Engine, ErrorCode};
 
 /// A `done` event payload carrying a transcript path, serialised rather than
@@ -1046,19 +1047,22 @@ fn a_still_active_neighbour_contests_a_shared_session_window() {
 
     // One OTLP sample landing inside both windows: the parent's window has no
     // end yet, because it is still active.
-    e.otlp_ingest(&[OtlpSample {
-        tool: "claude-code".into(),
-        session_id: Some("sess-ov".into()),
-        sample: UsageSample {
-            id: None,
-            ts: "2026-07-25T10:15:00Z".into(),
-            model: None,
-            input_tokens: 5000,
-            output_tokens: 9000,
-            cache_read_tokens: 222_222,
-            cache_creation_tokens: 0,
-        },
-    }])
+    otlp_ingest(
+        &e,
+        &[OtlpSample {
+            tool: "claude-code".into(),
+            session_id: Some("sess-ov".into()),
+            sample: UsageSample {
+                id: None,
+                ts: "2026-07-25T10:15:00Z".into(),
+                model: None,
+                input_tokens: 5000,
+                output_tokens: 9000,
+                cache_read_tokens: 222_222,
+                cache_creation_tokens: 0,
+            },
+        }],
+    )
     .unwrap();
 
     // Only the child finishes; the parent is still active.
@@ -1221,8 +1225,9 @@ fn otlp_ingest_buffers_samples_without_task_events_or_measurements() {
     use tasqx_core::tokens::UsageSample;
 
     let e = engine();
-    let n = e
-        .otlp_ingest(&[
+    let n = otlp_ingest(
+        &e,
+        &[
             OtlpSample {
                 tool: "claude-code".into(),
                 session_id: Some("sess-1".into()),
@@ -1249,8 +1254,9 @@ fn otlp_ingest_buffers_samples_without_task_events_or_measurements() {
                     cache_creation_tokens: 0,
                 },
             },
-        ])
-        .unwrap();
+        ],
+    )
+    .unwrap();
     assert_eq!(n, 2);
     assert_eq!(count(&e, "SELECT COUNT(*) FROM otlp_samples"), 2);
     // Raw telemetry is not a task mutation: no events, no measurements.
@@ -1311,19 +1317,22 @@ fn otlp_ingest_prunes_samples_past_the_retention_window() {
     assert_eq!(count(&e, "SELECT COUNT(*) FROM otlp_samples"), 2);
 
     // A fresh ingest triggers the opportunistic prune of the stale row.
-    e.otlp_ingest(&[OtlpSample {
-        tool: "codex".into(),
-        session_id: Some("sess-new".into()),
-        sample: UsageSample {
-            id: None,
-            ts: "2026-07-24T10:00:00Z".into(),
-            model: None,
-            input_tokens: 1,
-            output_tokens: 1,
-            cache_read_tokens: 0,
-            cache_creation_tokens: 0,
-        },
-    }])
+    otlp_ingest(
+        &e,
+        &[OtlpSample {
+            tool: "codex".into(),
+            session_id: Some("sess-new".into()),
+            sample: UsageSample {
+                id: None,
+                ts: "2026-07-24T10:00:00Z".into(),
+                model: None,
+                input_tokens: 1,
+                output_tokens: 1,
+                cache_read_tokens: 0,
+                cache_creation_tokens: 0,
+            },
+        }],
+    )
     .unwrap();
     // Both halves, and both are load-bearing. Asserting only the prune would
     // stay green if the window shrank to nothing and took every row with it;
@@ -1368,9 +1377,9 @@ fn a_replayed_otlp_export_does_not_duplicate_the_sample() {
         },
     };
 
-    let n1 = e.otlp_ingest(std::slice::from_ref(&sample)).unwrap();
+    let n1 = otlp_ingest(&e, std::slice::from_ref(&sample)).unwrap();
     assert_eq!(n1, 1, "the first export inserts one row");
-    let n2 = e.otlp_ingest(&[sample]).unwrap();
+    let n2 = otlp_ingest(&e, &[sample]).unwrap();
     assert_eq!(n2, 0, "an identical replay must insert nothing new");
 
     assert_eq!(count(&e, "SELECT COUNT(*) FROM otlp_samples"), 1);
@@ -1409,7 +1418,7 @@ fn otlp_samples_that_differ_in_any_one_count_or_key_field_are_distinct_rows() {
 
     let e = engine();
     assert_eq!(
-        e.otlp_ingest(&[base()]).unwrap(),
+        otlp_ingest(&e, &[base()]).unwrap(),
         1,
         "the base sample inserts one row"
     );
@@ -1452,7 +1461,7 @@ fn otlp_samples_that_differ_in_any_one_count_or_key_field_are_distinct_rows() {
         }),
     ];
     for (field, sample) in variants {
-        let n = e.otlp_ingest(&[sample]).unwrap();
+        let n = otlp_ingest(&e, &[sample]).unwrap();
         assert_eq!(
             n, 1,
             "a sample differing only in {field} must insert a new row"
@@ -1464,7 +1473,7 @@ fn otlp_samples_that_differ_in_any_one_count_or_key_field_are_distinct_rows() {
     // must collide with the base row, not mint a ninth.
     let mut model_only = base();
     model_only.sample.model = Some("a-different-model".into());
-    let n = e.otlp_ingest(&[model_only]).unwrap();
+    let n = otlp_ingest(&e, &[model_only]).unwrap();
     assert_eq!(n, 0, "model must not be part of the natural key");
 
     assert_eq!(count(&e, "SELECT COUNT(*) FROM otlp_samples"), 8);
@@ -1649,19 +1658,22 @@ fn an_otel_measurement_that_agrees_on_a_model_records_it() {
     e.task_start(&json!({ "ref": sid, "session_id": "sess-model-otel" }))
         .unwrap();
 
-    e.otlp_ingest(&[OtlpSample {
-        tool: "claude-code".into(),
-        session_id: Some("sess-model-otel".into()),
-        sample: UsageSample {
-            id: None,
-            ts: "2026-07-25T10:15:00Z".into(),
-            model: Some("claude-opus-4-6".into()),
-            input_tokens: 5000,
-            output_tokens: 9000,
-            cache_read_tokens: 111_111,
-            cache_creation_tokens: 0,
-        },
-    }])
+    otlp_ingest(
+        &e,
+        &[OtlpSample {
+            tool: "claude-code".into(),
+            session_id: Some("sess-model-otel".into()),
+            sample: UsageSample {
+                id: None,
+                ts: "2026-07-25T10:15:00Z".into(),
+                model: Some("claude-opus-4-6".into()),
+                input_tokens: 5000,
+                output_tokens: 9000,
+                cache_read_tokens: 111_111,
+                cache_creation_tokens: 0,
+            },
+        }],
+    )
     .unwrap();
 
     e.task_done(&json!({ "ref": sid, "client": "claude-code", "session_id": "sess-model-otel" }))
@@ -1731,19 +1743,22 @@ fn an_otel_measurement_keeps_cache_read_and_cache_creation_in_their_own_columns(
     e.task_start(&json!({ "ref": sid, "session_id": "sess-cache-cols" }))
         .unwrap();
 
-    e.otlp_ingest(&[OtlpSample {
-        tool: "claude-code".into(),
-        session_id: Some("sess-cache-cols".into()),
-        sample: UsageSample {
-            id: None,
-            ts: "2026-07-25T10:15:00Z".into(),
-            model: None,
-            input_tokens: 5,
-            output_tokens: 9,
-            cache_read_tokens: 7,
-            cache_creation_tokens: 11,
-        },
-    }])
+    otlp_ingest(
+        &e,
+        &[OtlpSample {
+            tool: "claude-code".into(),
+            session_id: Some("sess-cache-cols".into()),
+            sample: UsageSample {
+                id: None,
+                ts: "2026-07-25T10:15:00Z".into(),
+                model: None,
+                input_tokens: 5,
+                output_tokens: 9,
+                cache_read_tokens: 7,
+                cache_creation_tokens: 11,
+            },
+        }],
+    )
     .unwrap();
 
     e.task_done(&json!({ "ref": sid, "client": "claude-code", "session_id": "sess-cache-cols" }))

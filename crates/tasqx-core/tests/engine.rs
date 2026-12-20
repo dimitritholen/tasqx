@@ -1844,7 +1844,13 @@ fn every_handler_that_opens_a_mutation_also_appends_an_event() {
         // `begin_mutation` inside a string literal; cut there so this scan sees
         // production code only.
         let production = source.split("\n#[cfg(test)]").next().unwrap_or(source);
-        for chunk in production.split("\n    pub fn ").skip(1) {
+        // `pub(crate)` too: `otlp_ingest` is crate-private (#90) and still a
+        // handler this scan has to see.
+        let methods = production.split("\n    pub").skip(1).filter_map(|c| {
+            c.strip_prefix(" fn ")
+                .or_else(|| c.strip_prefix("(crate) fn "))
+        });
+        for chunk in methods {
             // A chunk runs to the next method; truncate at the `}` in column
             // zero too, so the last method of an impl block does not absorb the
             // free functions that follow it.

@@ -158,10 +158,14 @@ These checks are advisory, not blocking:
   descriptions and input schemas may change; MCP tool *results* may not.
 - **An internal item written `pub` is a warning, so a CI failure.** tasqx-core
   sets `#![warn(unreachable_pub)]`: an item no other crate calls is
-  `pub(crate)`, which is what lets the dead-code lint see it (D265). When one
-  of core's own integration tests needs an internal item, re-export it from
-  `test_support` (behind the `test-support` feature) rather than widening its
-  module.
+  `pub(crate)`, which is what lets the dead-code lint see it (D265). The lint
+  only flags a `pub` item that cannot be reached from outside, so it does not
+  catch an export inside a `pub` module that nothing else calls. Check those by
+  hand. A test fails when a `pub` `Engine` method names a type from a
+  `pub(crate)` module, or when `log` exports something no other crate names
+  (D283). When one of core's own integration tests needs an internal item,
+  re-export it from `test_support` (behind the `test-support` feature) rather
+  than widening its module.
 - **A production fn in tasqx-core over 200 lines is a test failure.**
   `crates/tasqx-core/tests/fn_length.rs` counts from the `fn` line to the
   closing brace, test code excluded. Split the fn into named steps; its

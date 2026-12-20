@@ -16623,3 +16623,36 @@ empty answer, when a build step runs ungated, or when `changes` loses its SHA or
 answers `false` anywhere but last.
 **Where:** `.github/workflows/desktop.yml` (`changes`, `build`),
 `crates/tasqx-cli/tests/desktop_workflow.rs`.
+
+### D283 — A `pub` `Engine` method names no type from a `pub(crate)` module, and `log` exports only the sink seam; two source scans check what `unreachable_pub` cannot (task #90; extends D265)
+
+**Decision.**
+`Engine::otlp_ingest` is `pub(crate)`, because `OtlpSample`, the type it takes, lives in the
+crate-private `otlp` module.
+Core's integration tests call it through `test_support::otlp_ingest`, behind the `test-support`
+feature.
+`log::line` and `log::format_line` are `pub(crate)`, so `log` exports only `Logger` and
+`StderrLogger`.
+`otlp` joins `attribution`, `remind` and `scheduler` in allowing `unreachable_pub` only when the
+feature is off: with no `pub` method naming `OtlpSample`, a client build would flag it.
+The daemon integration test no longer formats its collected entries with `format_line`; log.rs's
+unit tests already pin that prefix.
+`no_public_engine_method_names_a_crate_private_type` in `lib.rs` fails when a `pub fn` in the engine
+sources names a type declared in a `pub(crate)` module.
+`the_log_module_exports_only_what_other_crates_name` fails when a `pub` item in `log.rs` is neither
+re-exported at the crate root nor reached as `log::<item>` from another crate in the workspace.
+The handler-event scan in `tests/engine.rs` reads `pub(crate) fn` methods as well as `pub fn` ones,
+so `otlp_ingest` stays under it.
+**Why:** `unreachable_pub` accepts any `pub` item in a `pub` module, and it accepts a `pub` fn whose
+argument type a client cannot import.
+A Git-dependency embedding with default features could see `otlp_ingest` and could not name its
+argument.
+`line` was `pub` in the public `log` module although only core called it, and promoting another
+helper there would also have passed the lint.
+The scans are limited to the two places the post-merge review of #47 found.
+Widening the `log` scan to every public module would flag the `Engine` methods D265 keeps `pub` on
+purpose.
+**Where:** `crates/tasqx-core/src/lib.rs` (`test_support::otlp_ingest`, `visibility_tests`),
+`crates/tasqx-core/src/engine/tokens.rs`, `crates/tasqx-core/src/log.rs`,
+`crates/tasqx-core/tests/daemon.rs`, `crates/tasqx-core/tests/engine.rs`,
+`crates/tasqx-core/tests/tokens.rs`, `CONTRIBUTING.md`.
