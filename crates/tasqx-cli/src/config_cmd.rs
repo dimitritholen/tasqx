@@ -1111,9 +1111,9 @@ pub(crate) fn frame_theme_name(app: &tui::settings::App, theme_flag: Option<&str
         .to_string()
 }
 
-/// A theme as loaded for a frame: its name, the bytes of the user file that
+/// A theme as loaded for a frame: its name, the text of the user file that
 /// shaped it (`None` when there was none), and the theme itself.
-pub(crate) type FrameTheme = (String, Option<Vec<u8>>, theme::Theme);
+pub(crate) type FrameTheme = (String, Option<String>, theme::Theme);
 
 /// The theme a frame is painted in, resolved again only when the name or the
 /// user's `<name>.toml` changes (#36): `theme::load` reads and parses that
@@ -1126,18 +1126,22 @@ pub(crate) type FrameTheme = (String, Option<Vec<u8>>, theme::Theme);
 /// the preview change. Bytes rather than a modification time, because some
 /// filesystems keep that to the second and a quick rewrite would keep it.
 /// Reading one small file per event is cheap; the parse is what is skipped.
+/// The file is read once, and `load` parses that same read: a second read
+/// could see a later write than the one the key was taken from.
 pub(crate) fn frame_theme<'a>(
     loaded: &'a mut Option<FrameTheme>,
     name: &str,
     dir: Option<&std::path::Path>,
-    load: impl FnOnce(&str) -> theme::Theme,
+    load: impl FnOnce(&str, Option<&theme::ThemeFile>) -> theme::Theme,
 ) -> &'a theme::Theme {
-    let file = dir.and_then(|d| std::fs::read(d.join(format!("{name}.toml"))).ok());
+    let file = theme::read_theme_file(name, dir);
+    let text = file.as_ref().and_then(|f| f.read.as_ref().ok().cloned());
     if loaded
         .as_ref()
-        .is_none_or(|(have, bytes, _)| have != name || *bytes != file)
+        .is_none_or(|(have, seen, _)| have != name || *seen != text)
     {
-        *loaded = Some((name.to_string(), file, load(name)));
+        let theme = load(name, file.as_ref());
+        *loaded = Some((name.to_string(), text, theme));
     }
     &loaded.as_ref().expect("filled above").2
 }
@@ -1199,8 +1203,8 @@ pub(crate) fn settings_loop<T: tui::Term>(
     let mut loaded: Option<FrameTheme> = None;
     loop {
         let name = frame_theme_name(app, theme_flag);
-        let active = frame_theme(&mut loaded, &name, dir.as_deref(), |n| {
-            theme::load(n, dir.as_deref())
+        let active = frame_theme(&mut loaded, &name, dir.as_deref(), |n, file| {
+            theme::load_file(n, file).theme
         });
         let size = term.size()?;
         term.draw(|f| tui::settings::render(app, active, &caps, f))?;
