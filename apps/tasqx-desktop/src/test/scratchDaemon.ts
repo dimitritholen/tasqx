@@ -63,8 +63,8 @@ export class ScratchDaemon {
   }
 
   /** A one-shot CLI call, in-process against the scratch store — never the real one. */
-  cli(args: string[], options: { db?: string; input?: string } = {}): string {
-    const env = options.db === undefined ? this.env : { ...this.env, TASQX_DB: options.db };
+  cli(args: string[], options: { db?: string; input?: string; env?: Record<string, string> } = {}): string {
+    const env = { ...this.env, ...options.env, ...(options.db === undefined ? {} : { TASQX_DB: options.db }) };
     return execFileSync(BIN, ['--no-daemon', ...args], { env, encoding: 'utf8', input: options.input });
   }
 
