@@ -60,6 +60,8 @@ impl Engine {
     // REAL, production: writes an op the undo tables do not name.
     fn writes_event(&self, tx: &Transaction, id: &str, p: &Value) {
         insert_event(tx, Entity::Task, id, "fixture.op", p);
+        // DECOY: brackets in an escaped char, a byte char, past a lifetime.
+        let _: (&'static str, [char; 2], u8) = ("", ['\'','{'], b'}');
     }
 
     // DECOY, a nested test-only method.

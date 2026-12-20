@@ -604,7 +604,8 @@ fn blank(text: &str, keep_words: bool) -> String {
             }
             k + 1
         } else if s[i] == '\'' && s.get(i + 1) == Some(&'\\') {
-            let mut k = i + 2;
+            // Past the escaped char first: in `'\''` it is the quote itself.
+            let mut k = i + 3;
             while s[k] != '\'' {
                 k += 1;
             }
