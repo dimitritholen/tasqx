@@ -4988,3 +4988,29 @@ fn memory_get_answers_whole_unless_asked_to_cut_and_marks_the_slice() {
     assert_eq!(past["body"], json!(""));
     assert_eq!(past["body_offset"], json!(body.len()));
 }
+
+/// D305, review round 1: a cap smaller than the next character still takes
+/// that whole character, so `next_body_offset` always moves past where the
+/// slice started and a walk cannot stall on a four-byte emoji.
+#[test]
+fn a_cap_below_one_character_still_advances_by_that_character() {
+    let e = engine();
+    let body = "\u{1F600}abc";
+    let id = e
+        .memory_add(&json!({ "title": "t", "body": body }))
+        .expect("add")["id"]
+        .clone();
+    for cap in [0, 1, 3] {
+        let cut = call(&e, "memory.get", json!({ "id": id, "max_body_bytes": cap })).unwrap();
+        assert_eq!(cut["body"], json!("\u{1F600}"), "cap {cap}");
+        assert_eq!(cut["next_body_offset"], json!(4), "cap {cap}");
+        let on = call(
+            &e,
+            "memory.get",
+            json!({ "id": id, "body_offset": 4, "max_body_bytes": cap.min(1) }),
+        )
+        .unwrap();
+        assert_eq!(on["body"], json!("a"), "cap {cap}");
+        assert_eq!(on["next_body_offset"], json!(5), "cap {cap}");
+    }
+}

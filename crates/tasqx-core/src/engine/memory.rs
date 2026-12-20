@@ -3120,7 +3120,7 @@ pub(super) fn delete_doc(tx: &rusqlite::Transaction, id: &str) -> Result<bool, A
 
 /// `memory.get`'s slice of a doc body (D305): from `offset` (stepped back to
 /// a character boundary, and echoed as `body_offset` when given), at most
-/// `cap` bytes (cut back to one).
+/// `cap` bytes (cut back to one), and never less than one character.
 ///
 /// D148's marker, one read over, plus the one fact a DOC needs that a note
 /// does not: a note cut at 16 KB is read whole by raising the cap, a 1 MB doc
@@ -3144,6 +3144,11 @@ fn slice_doc_body(doc: &mut Value, offset: Option<u64>, cap: Option<u64>) {
     let mut end = rest.len().min(cap);
     while !rest.is_char_boundary(end) {
         end -= 1;
+    }
+    // A cap below the next character still takes that character, so a cut
+    // always moves `next_body_offset` on and a walk cannot stall (D305).
+    if end == 0 {
+        end = rest.chars().next().map_or(0, char::len_utf8);
     }
     if offset.is_some() {
         obj.insert("body_offset".to_string(), json!(start));
