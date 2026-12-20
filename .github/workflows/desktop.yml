@@ -230,6 +230,14 @@ jobs:
         working-directory: apps/tasqx-desktop/src-tauri
         run: cargo clippy --all-targets -- -D warnings
 
+      # The host's own tests, which drive the Rust transport (the named pipe
+      # on Windows, task 38) against a real scratch daemon: the tasqx-cli
+      # debug build from the step above.
+      - name: cargo test
+        if: env.DESKTOP == 'true'
+        working-directory: apps/tasqx-desktop/src-tauri
+        run: cargo test --no-fail-fast
+
       # Tag runs only, and a no-op without the certificate: Tauri signs with a
       # thumbprint from the user's store, so the .pfx goes into the store here
       # and the thumbprint on to desktop-bundle.sh.

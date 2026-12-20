@@ -24,3 +24,17 @@ tauri-build = { version = "2", features = [] }
 directories = "6"
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2", features = [] }
+
+# The named pipe is opened for overlapped I/O (task 38): on a synchronous
+# handle Windows serialises every read and write on the file object, so the
+# reader parked in ReadFile held the writer's WriteFile until the daemon spoke.
+# Already in the lockfile through tauri; this only names the features.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
