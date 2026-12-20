@@ -458,7 +458,26 @@ struct Fusion<'a> {
     meaning: Option<&'a str>,
     floor: f64,
     exclude_task: Option<&'a str>,
+    /// D235: the checkout a doc hit's cited code is checked against —
+    /// `None` for no check, `Some(None)` outside a work tree.
+    refs: Option<Option<&'a crate::memory_doc::RefRoot>>,
 }
+
+/// What a doc hit's file-side checks need, read with its row inside the
+/// search's snapshot so the checks run after it closes (#93): its origin
+/// file for `stale`, and its body, source and project for `stale_refs`.
+struct DocFile {
+    /// `origin_path`, `origin_mtime` and `origin_size`, when it was imported
+    /// from a file.
+    origin: Option<(String, Option<i64>, Option<i64>)>,
+    title: String,
+    body: String,
+    source: Option<String>,
+    project: Option<String>,
+}
+
+/// A page row and, for a doc, the inputs of its file-side checks.
+type PageRow = (Value, Option<DocFile>);
 
 /// One lexical list: the expression that ran, and every entry it matched,
 /// best bm25 first.
@@ -1230,6 +1249,8 @@ impl Engine {
         title: &str,
         body: &str,
     ) -> Option<bool> {
+        #[cfg(test)]
+        tests::origin_read(&self.conn);
         let path = std::path::Path::new(origin_path);
         let meta = std::fs::metadata(path).ok()?;
         if origin_mtime.is_some()
@@ -1483,7 +1504,7 @@ impl Engine {
         }
         let query = req_str(p, "query")?;
         let root = refs_root(p)?;
-        let mut out = self.search_fused(
+        self.search_fused(
             p,
             &Fusion {
                 lexical: match mode {
@@ -1500,41 +1521,9 @@ impl Engine {
                 meaning: (mode != SearchMode::Lexical).then_some(query.as_str()),
                 floor: floor.unwrap_or(MEMORY_MIN_SIMILARITY),
                 exclude_task: None,
+                refs: root.as_ref().map(Option::as_ref),
             },
-        )?;
-        // D235: checked for the page alone, against one toplevel resolved
-        // once, and only when the caller named its working directory.
-        if let (Some(root), Some(hits)) = (root, out["hits"].as_array_mut()) {
-            let ids: Vec<&str> = hits
-                .iter()
-                .filter(|h| h["kind"] == "doc")
-                .filter_map(|h| h["id"].as_str())
-                .collect();
-            let ids = json!(ids).to_string();
-            let mut stmt = self.conn.prepare(
-                "SELECT id, source, body, project FROM docs \
-                 WHERE id IN (SELECT value FROM json_each(?1))",
-            )?;
-            let refs: HashMap<String, Vec<String>> = stmt
-                .query_map(params![ids], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        crate::memory_doc::verify_refs(
-                            r.get::<_, Option<String>>(1)?.as_deref(),
-                            &r.get::<_, String>(2)?,
-                            r.get::<_, Option<String>>(3)?.as_deref(),
-                            root.as_ref(),
-                        )
-                        .stale_refs,
-                    ))
-                })?
-                .collect::<Result<_, _>>()?;
-            for hit in hits.iter_mut().filter(|h| h["kind"] == "doc") {
-                let found = hit["id"].as_str().and_then(|id| refs.get(id));
-                hit["stale_refs"] = json!(found.cloned().unwrap_or_default());
-            }
-        }
-        Ok(out)
+        )
     }
 
     /// The engine's own path into `memory.search`, widened with two things
@@ -1576,6 +1565,7 @@ impl Engine {
                 meaning,
                 floor: MEMORY_MIN_SIMILARITY,
                 exclude_task: exclude_task_id,
+                refs: None,
             },
         )
     }
@@ -1636,7 +1626,7 @@ impl Engine {
         let cap = |n: usize| hybrid.then_some(n);
 
         // #93: the lists and the page answer from one point in time.
-        let _snapshot = self.search_snapshot()?;
+        let snapshot = self.search_snapshot()?;
         let (all_words, any_word, fell_back) = self.lexical_lists(p, f, &window, hybrid)?;
         #[cfg(test)]
         tests::after_lexical_rank();
@@ -1696,7 +1686,7 @@ impl Engine {
                     .find_map(|l| l.rowids.get(k).copied())
             })
             .collect();
-        let mut rows: HashMap<HitKey, Value> = match (&any_word, &all_words) {
+        let mut rows: HashMap<HitKey, PageRow> = match (&any_word, &all_words) {
             (Some(l), _) => self.lexical_rows(&window, &l.expr, false, &lexical_rowids)?,
             (None, Some(l)) => {
                 let raw = matches!(f.lexical, Some(MatchMode::Raw));
@@ -1712,6 +1702,7 @@ impl Engine {
         };
 
         let mut hits = Vec::with_capacity(page.len());
+        let mut files = Vec::new();
         let mut counted_shown = 0;
         for fused in &page {
             let row = match rows.remove(&fused.key) {
@@ -1720,7 +1711,7 @@ impl Engine {
             };
             // An entry deleted between the list and the row has no row;
             // this connection cannot race itself, but a row is not assumed.
-            let Some(mut row) = row else { continue };
+            let Some((mut row, file)) = row else { continue };
             let similarity = semantic
                 .as_ref()
                 .and_then(|s| s.similarity.get(&fused.key).copied())
@@ -1740,8 +1731,11 @@ impl Engine {
             // D154's contract: a number, lower is better, not a threshold.
             // Negated, so a client sorting ascending gets the result's order.
             row["rank"] = json!(-fused.score);
+            files.extend(file.map(|file| (hits.len(), file)));
             hits.push(row);
         }
+        drop(snapshot);
+        self.check_page_files(&mut hits, files, f.refs);
 
         // D69: `matched` is the words expression that decided the words
         // side — D193's OR when it stood in for the all-words search, as it
@@ -1793,6 +1787,34 @@ impl Engine {
             .is_autocommit()
             .then(|| self.conn.unchecked_transaction())
             .transpose()?)
+    }
+
+    /// A page's file-side checks, run once the search's snapshot is released
+    /// (#93): a slow origin path or checkout must not hold the WAL read mark
+    /// past the SQL. `stale` says whether a doc's origin file moved on since
+    /// its import (#790), `stale_refs` which of its cited paths and symbols
+    /// are gone from the caller's checkout (D235).
+    fn check_page_files(
+        &self,
+        hits: &mut [Value],
+        files: Vec<(usize, DocFile)>,
+        refs: Option<Option<&crate::memory_doc::RefRoot>>,
+    ) {
+        for (i, file) in files {
+            if let Some((path, mtime, size)) = &file.origin {
+                hits[i]["stale"] =
+                    json!(self.origin_changed(path, *mtime, *size, &file.title, &file.body));
+            }
+            if let Some(root) = refs {
+                let check = crate::memory_doc::verify_refs(
+                    file.source.as_deref(),
+                    &file.body,
+                    file.project.as_deref(),
+                    root,
+                );
+                hits[i]["stale_refs"] = json!(check.stale_refs);
+            }
+        }
     }
 
     /// The meaning query's content words and how many of them the model
@@ -2136,7 +2158,7 @@ impl Engine {
         expr: &str,
         raw: bool,
         rowids: &[i64],
-    ) -> Result<HashMap<HitKey, Value>, ApiError> {
+    ) -> Result<HashMap<HitKey, PageRow>, ApiError> {
         if rowids.is_empty() {
             return Ok(HashMap::new());
         }
@@ -2171,7 +2193,7 @@ impl Engine {
         let expr = expr.to_string();
         let mut named = Self::lexical_params(w, &expr);
         named.push((":rowids", &rowids));
-        let run = || -> rusqlite::Result<HashMap<HitKey, Value>> {
+        let run = || -> rusqlite::Result<HashMap<HitKey, PageRow>> {
             let mut stmt = self.conn.prepare(&sql)?;
             let rows = stmt.query_map(named.as_slice(), |r| self.hit_row(r))?;
             rows.collect()
@@ -2184,34 +2206,34 @@ impl Engine {
     }
 
     /// One hit as the lexical arms select it (the column order of
-    /// `lexical_rows`), keyed. `rank` here is a placeholder; the fusion
-    /// sets it.
-    fn hit_row(&self, r: &rusqlite::Row<'_>) -> rusqlite::Result<(HitKey, Value)> {
+    /// `lexical_rows`), keyed, with a doc's [`DocFile`]. `rank` here is a
+    /// placeholder; the fusion sets it.
+    fn hit_row(&self, r: &rusqlite::Row<'_>) -> rusqlite::Result<(HitKey, PageRow)> {
         let id: String = r.get(0)?;
         let kind: String = r.get(1)?;
         let title: String = r.get(2)?;
-        let origin_path: Option<String> = r.get(8)?;
-        let origin_mtime: Option<i64> = r.get(9)?;
-        let origin_size: Option<i64> = r.get(10)?;
-        let body: Option<String> = r.get(11)?;
+        let source: Option<String> = r.get(3)?;
+        let project: Option<String> = r.get(7)?;
         // #790: a doc hit says whether the file it was imported from has
         // moved on since — computed for the page alone, never a store-wide
-        // scan. `null` for an annotation (no such file) and for a doc
-        // `memory.add` wrote (no `origin_path` to compare).
-        let stale = if kind == "doc" {
-            origin_path.as_deref().and_then(|path| {
-                self.origin_changed(
-                    path,
-                    origin_mtime,
-                    origin_size,
-                    &title,
-                    body.as_deref().unwrap_or(""),
-                )
+        // scan, and after the snapshot (`check_page_files`). `null` for an
+        // annotation (no such file) and for a doc `memory.add` wrote (no
+        // `origin_path` to compare).
+        let file = if kind == "doc" {
+            let origin_path: Option<String> = r.get(8)?;
+            Some(DocFile {
+                origin: match origin_path {
+                    Some(path) => Some((path, r.get(9)?, r.get(10)?)),
+                    None => None,
+                },
+                title: title.clone(),
+                body: r.get::<_, Option<String>>(11)?.unwrap_or_default(),
+                source: source.clone(),
+                project: project.clone(),
             })
         } else {
             None
         };
-        let source: Option<String> = r.get(3)?;
         let row = json!({
             "id": id,
             "kind": kind,
@@ -2224,8 +2246,8 @@ impl Engine {
             "standing": r.get::<_, Option<i64>>(6)?.map(|n| n != 0),
             // #657: which project this hit belongs to — `null` for global
             // knowledge.
-            "project": r.get::<_, Option<String>>(7)?,
-            "stale": stale,
+            "project": project,
+            "stale": Value::Null,
             // D235: null here; `memory.search` fills a doc hit's when the
             // caller names its `workdir`, for the page alone.
             "stale_refs": Value::Null,
@@ -2234,7 +2256,7 @@ impl Engine {
             // it (the rule graph.query uses). A date filter can place every hit.
             "modified": r.get::<_, String>(12)?,
         });
-        Ok((HitKey::parse(&kind, id), row))
+        Ok((HitKey::parse(&kind, id), (row, file)))
     }
 
     /// A hit only the semantic side found: the same row a lexical hit has,
@@ -2243,7 +2265,7 @@ impl Engine {
         &self,
         key: &HitKey,
         semantic: Option<&SemanticSide>,
-    ) -> Result<Option<Value>, ApiError> {
+    ) -> Result<Option<PageRow>, ApiError> {
         let sql = match key.kind {
             vectors::Kind::Doc => {
                 "SELECT d.id, 'doc', d.title, d.source, '', 0.0, d.standing, d.project, \
@@ -2255,7 +2277,7 @@ impl Engine {
                  JOIN tasks t ON t.id = a.task_id WHERE a.id = ?1 AND a.removed IS NULL"
             }
         };
-        let Some((_, mut row)) = self
+        let Some((_, (mut row, file))) = self
             .conn
             .query_row(sql, params![key.id], |r| self.hit_row(r))
             .optional()?
@@ -2269,7 +2291,7 @@ impl Engine {
                 row["snippet"] = json!(chunk_snippet(key.kind, &title, ix, &text));
             }
         }
-        Ok(Some(row))
+        Ok(Some((row, file)))
     }
 
     // ---- memory.get ----------------------------------------------------------
@@ -3023,6 +3045,50 @@ mod tests {
         }
     }
 
+    thread_local! {
+        /// Whether the connection was outside any transaction each time
+        /// `origin_changed` went to a file, while a test is watching.
+        static ORIGIN_READS: std::cell::RefCell<Option<Vec<bool>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// `origin_changed`'s call: note whether `conn` held a transaction.
+    pub(super) fn origin_read(conn: &rusqlite::Connection) {
+        ORIGIN_READS.with(|r| {
+            if let Some(reads) = r.borrow_mut().as_mut() {
+                reads.push(conn.is_autocommit());
+            }
+        });
+    }
+
+    /// A directory for one test's store and files, removed on drop.
+    struct Scratch(std::path::PathBuf);
+
+    impl Scratch {
+        fn new(label: &str) -> Scratch {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static SEQ: AtomicU64 = AtomicU64::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "tasqx-memory-{label}-{}-{}",
+                std::process::id(),
+                SEQ.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Scratch(dir)
+        }
+
+        fn db(&self) -> String {
+            self.0.join("tasks.db").to_str().unwrap().to_string()
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// #229 item 4: a malformed identifier was `bad_request` for a task
     /// `ref` (`resolve_ref_value_on`) but `not_found` for a memory id — a
     /// script that retries on `not_found` (transient/wrong id) and gives up
@@ -3465,5 +3531,85 @@ mod tests {
         for suffix in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
         }
+    }
+
+    /// #93 review: `stale_refs` read the page's docs again after the search's
+    /// snapshot closed, so an update landing in between paired the old
+    /// snippet with refs checked against the new body. The refs are now
+    /// taken from the rows the page itself read.
+    #[test]
+    fn stale_refs_are_checked_against_the_body_the_page_was_read_from() {
+        let dir = Scratch::new("stale-refs-snapshot");
+        let root = dir.0.join("snapproj");
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/live.rs"), "pub fn kept() {}").unwrap();
+        let e = crate::Engine::open(&dir.db()).expect("open");
+        e.project_create(&json!({ "name": "snapproj" })).unwrap();
+        let id = e
+            .memory_add(&json!({
+                "title": "zebra ruling",
+                "body": "zebra lives in `src/gone.rs`",
+                "project": "snapproj",
+            }))
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let db = dir.db();
+        AFTER_LEXICAL_RANK.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move || {
+                let other = crate::Engine::open(&db).expect("open a second engine");
+                other
+                    .memory_update(&json!({ "id": id, "body": "zebra lives in `src/live.rs`" }))
+                    .expect("update the doc");
+            }));
+        });
+
+        let out = e
+            .memory_search(&json!({
+                "query": "zebra",
+                "mode": "lexical",
+                "workdir": root.to_str().unwrap(),
+            }))
+            .expect("search");
+
+        let hit = &out["hits"][0];
+        assert!(
+            hit["snippet"].as_str().unwrap_or_default().contains("gone"),
+            "precondition: the page was read before the update: {out}"
+        );
+        assert_eq!(hit["stale_refs"], json!(["src/gone.rs"]), "{out}");
+    }
+
+    /// #93 review: a doc hit's `stale` compares its origin file, a metadata
+    /// read and maybe a whole-file read per doc on the page. Run inside the
+    /// search's snapshot, a slow path kept the WAL read mark pinned past the
+    /// SQL; they now run once the snapshot is released.
+    #[test]
+    fn a_search_reads_origin_files_only_after_its_snapshot_is_released() {
+        let dir = Scratch::new("origin-after-snapshot");
+        let file = dir.0.join("ruling.md");
+        std::fs::write(&file, "# Okapi ruling\n\nokapi grazes here").unwrap();
+        let e = crate::Engine::open(&dir.db()).expect("open");
+        e.memory_import(&json!({ "docs": [{
+            "title": "Okapi ruling",
+            "body": "# Okapi ruling\n\nokapi grazes here",
+            "origin_path": file.to_str().unwrap(),
+        }] }))
+        .expect("import");
+        ORIGIN_READS.with(|r| *r.borrow_mut() = Some(Vec::new()));
+
+        let out = e
+            .memory_search(&json!({ "query": "okapi", "mode": "lexical" }))
+            .expect("search");
+
+        let reads = ORIGIN_READS.with(|r| r.borrow_mut().take()).unwrap();
+        assert_eq!(out["hits"][0]["stale"], json!(false), "{out}");
+        assert!(!reads.is_empty(), "the hit's origin was compared: {out}");
+        assert!(
+            reads.iter().all(|outside| *outside),
+            "an origin file was read inside the search's snapshot: {reads:?}"
+        );
     }
 }
