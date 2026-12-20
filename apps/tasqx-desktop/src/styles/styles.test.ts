@@ -86,12 +86,24 @@ test('every length on a screen sits on the 4px grid', () => {
   for (const px of lengths) expect(px % 4).toBe(0);
 });
 
-test('the task grid fits the centre column of a 1440px window with the inspector open', () => {
-  // 1440 - 240 sidebar - 360 inspector leaves ~800px; a wider minimum scrolls the Blockers column away.
-  const minWidth = /\.task-grid\s*\{[^}]*min-width:\s*(\d+)px/.exec(screens);
-  expect(Number(minWidth?.[1])).toBeLessThanOrEqual(800);
+test('the task table never scrolls sideways: no minimum width, a floor on the title, columns that drop (D307)', () => {
+  // At 1280px the old 720px grid scrolled the Blockers column away; now the container decides.
+  expect(screens).not.toMatch(/\.task-table[^{]*\{[^}]*min-width:\s*[1-9]/);
+  expect(screens).toMatch(/\.task-table\s*\{[^}]*--cols:[^;]*minmax\(var\(--title-min\), 1fr\)/);
+  expect(screens).toMatch(/\.task-table-wrap\s*\{[^}]*container-type:\s*inline-size/);
+  for (const [width, dropped] of [['760', 'cell-tags'], ['640', 'cell-proj'], ['520', 'gauge']] as const) {
+    const blocks = screens.split(`@container (max-width: ${width}px)`).slice(1);
+    expect(blocks.some((block) => block.slice(0, 400).includes('.task-table') && block.slice(0, 400).includes(dropped))).toBe(true);
+  }
 });
 
 test('a check marker never wraps onto two lines', () => {
   expect(screens).toMatch(/\.check-glyph\s*\{[^}]*white-space:\s*nowrap/);
+});
+
+test('a stat label wraps rather than truncating, and the tiles stack before they get narrow (D307)', () => {
+  const label = /\.card-label\s*\{([^}]*)\}/.exec(screens)?.[1] ?? '';
+  expect(label).not.toMatch(/text-overflow|white-space:\s*nowrap/);
+  const at = screens.indexOf('@container (max-width: 900px)');
+  expect(screens.slice(at, at + 200)).toMatch(/\.card-row\s*\{[^}]*repeat\(3/);
 });

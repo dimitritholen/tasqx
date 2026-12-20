@@ -22,8 +22,10 @@ test('mounts the shell on the dashboard', () => {
   expect(screen.getByTestId('app')).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
   expect(screen.getByRole('navigation', { name: 'Screens' })).toBeInTheDocument();
-  expect(screen.getByText('disconnected')).toHaveClass('pill');
-  expect(screen.getByRole('complementary', { name: 'Inspector' })).toBeInTheDocument();
+  expect(screen.getByTestId('connection-status')).toHaveTextContent('disconnected');
+  // The detail pane waits until something is opened in it (D307).
+  expect(screen.queryByRole('complementary', { name: 'Inspector' })).not.toBeInTheDocument();
+  expect(screen.getByTestId('key-strip')).toBeInTheDocument();
 });
 
 test('renders the screen the hash asks for', () => {
@@ -40,31 +42,36 @@ test('applies the persisted theme to the document', () => {
   expect(document.documentElement.dataset.theme).toBe('light');
 });
 
-test('the offline banner follows the connection and the sidebar pill mirrors it', async () => {
+test('with nothing loaded yet, offline is the cold state alone, and the connection line mirrors it', async () => {
   vi.useFakeTimers();
   try {
     const transport = new FakeTransport();
     transport.failConnect = 'no daemon';
     const controller = new ConnectionController({ transport, loadBaseline: async () => {} });
     render(<App controller={controller} />);
-    expect(screen.getByText('disconnected')).toHaveClass('pill');
+    expect(screen.getByTestId('connection-status')).toHaveTextContent('disconnected');
 
     await act(async () => {
       await controller.start();
     });
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Offline' })).toBeNull();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
-    expect(screen.getByRole('alert')).toHaveTextContent(/^Offline — retrying at .+ \(attempt [1-9]\d*\)/);
+    const cold = screen.getByRole('region', { name: 'Offline' });
+    expect(within(cold).getByRole('heading', { name: 'Can’t reach the daemon yet' })).toBeInTheDocument();
+    expect(cold).toHaveTextContent(/attempt [1-9]\d*/);
+    // No copy, so no screen of zeros behind it.
+    expect(screen.queryByRole('grid')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
 
     transport.failConnect = null;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15_000);
     });
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByText('live')).toHaveClass('pill');
+    expect(screen.queryByRole('region', { name: 'Offline' })).toBeNull();
+    expect(screen.getByTestId('connection-status')).toHaveTextContent('live');
   } finally {
     vi.useRealTimers();
   }
@@ -76,10 +83,10 @@ describe('the command palette and the refresh key', () => {
   it('carries Refresh and the five dashboard filters', async () => {
     const it = await live(baselineScript(PAGE));
 
-    await it.user.click(screen.getByRole('button', { name: 'Command palette' }));
+    await it.user.click(screen.getByRole('button', { name: 'Search' }));
     const commands = screen.getAllByRole('option').map((option) => option.textContent ?? '');
 
-    expect(commands).toContain('RefreshR');
+    expect(screen.getByRole('option', { name: 'Refresh' })).toBeInTheDocument();
     for (const label of ['Open', 'Active', 'Overdue', 'Blocked', 'Completed, last 7 days']) {
       expect(commands.some((command) => command.startsWith(`Tasks: ${label}`))).toBe(true);
     }
@@ -88,7 +95,7 @@ describe('the command palette and the refresh key', () => {
   it('runs a filter command as a navigation to Tasks', async () => {
     const it = await live(baselineScript(PAGE));
 
-    await it.user.click(screen.getByRole('button', { name: 'Command palette' }));
+    await it.user.click(screen.getByRole('button', { name: 'Search' }));
     await it.user.click(screen.getByRole('option', { name: 'Tasks: Overdue' }));
 
     await waitFor(() => expect(window.location.hash).toBe('#/tasks?filter=due.before%3Anow+%40working'));
@@ -125,6 +132,8 @@ describe('losing the daemon mid-edit (D160 reconnect)', () => {
           'task.get': taskDetail({ short_id: 2, title: 'Server title', _rev: 3 }),
         }),
         '#/tasks?filter=project%3Atasqx&sel=2',
+        // The draft is edited in the pane, so the window has it open.
+        { pane: 'open' },
       );
       mount(it);
       await act(async () => {
@@ -140,11 +149,13 @@ describe('losing the daemon mid-edit (D160 reconnect)', () => {
       it.transport.failConnect = 'daemon down';
       act(() => it.transport.pushClose('daemon restarted'));
       await tick(999);
-      expect(screen.queryByText(/^Offline/)).toBeNull();
-      expect(screen.getByText('stale')).toHaveClass('pill');
+      expect(screen.queryByRole('region', { name: 'Offline' })).toBeNull();
+      expect(screen.getByTestId('connection-status')).not.toHaveTextContent('live');
       await tick(1);
-      const banner = screen.getByText(/^Offline/).closest('[role="alert"]') as HTMLElement;
-      expect(banner).toHaveTextContent(/retrying at .+ \(attempt \d+\)/);
+      // A copy is on screen, so this is the warm notice: read-only, retrying.
+      const banner = screen.getByRole('region', { name: 'Offline' });
+      expect(banner).toHaveTextContent(/Next try in \d+ s\./);
+      expect(screen.getByTestId('key-strip')).toHaveTextContent('READ-ONLY');
 
       // Stop: no more attempts, however long it is left.
       act(() => fireEvent.click(within(banner).getByRole('button', { name: 'Stop' })));
@@ -152,12 +163,12 @@ describe('losing the daemon mid-edit (D160 reconnect)', () => {
       const connects = it.transport.connects;
       await tick(60_000);
       expect(it.transport.connects).toBe(connects);
-      expect(banner).toHaveTextContent('not retrying');
+      expect(screen.getByRole('region', { name: 'Offline' })).toHaveTextContent('Offline, not retrying.');
 
       it.transport.failConnect = null;
       it.transport.clearCalls();
       const subscribesBefore = it.transport.sentFrames().filter((frame) => frame['method'] === 'subscribe').length;
-      act(() => fireEvent.click(within(banner).getByRole('button', { name: 'Retry now' })));
+      act(() => fireEvent.click(screen.getByRole('button', { name: 'Try again' })));
       await tick(0);
 
       expect(it.controller.getState()).toMatchObject({ status: 'live', stale: false, offline: false });
@@ -169,7 +180,7 @@ describe('losing the daemon mid-edit (D160 reconnect)', () => {
       expect(window.location.hash).toBe(hash);
       const inspector = screen.getByRole('complementary', { name: 'Inspector' });
       expect(within(inspector).getByLabelText('Title')).toHaveValue('Typed while connected');
-      expect(screen.queryByText(/^Offline/)).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Offline' })).toBeNull();
     } finally {
       vi.useRealTimers();
     }

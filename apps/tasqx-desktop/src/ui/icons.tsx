@@ -65,6 +65,15 @@ const PATHS = {
     </>
   ),
   moon: <path d="M13 9.5A5.5 5.5 0 0 1 6.5 3 5.5 5.5 0 1 0 13 9.5" />,
+  chevdown: <path d="m4 6 4 4 4-4" />,
+  plus: <path d="M8 3v10M3 8h10" />,
+  filter: <path d="M2.5 3.5h11l-4.25 5v4l-2.5 1.25V8.5z" />,
+  play: <path d="M5 3.5v9l7.5-4.5z" />,
+  stop: <rect x="4" y="4" width="8" height="8" rx="1.5" />,
+  check: <path d="m3.5 8.5 3 3 6-7" />,
+  edit: <path d="M10.5 2.5 13.5 5.5 6 13H3v-3z" />,
+  offline: <path d="M2 2l12 12M5.5 8.5a3.5 3.5 0 0 1 2-1M2.5 5.8A8 8 0 0 1 5 4.4M13.5 5.8a8 8 0 0 0-5-2.3M10.8 8.6l.7.6M8 12.5h0" />,
+  alert: <path d="M8 2.5 14 13H2zM8 6.5v3M8 11.2h0" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

@@ -1,8 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react';
 
 import type { Annotation, Check } from '../api/types';
-import { baselineScript, harness, live, mount } from '../test/harness';
+import { baselineScript, harness as openHarness, live as openLive, mount } from '../test/harness';
 import { fails, taskDetail, taskList, taskRow } from '../test/scripted';
+import type { Script } from '../test/scripted';
+
+/** These tests read the pane, so the window opens the way a user left it: pane open. */
+const PANE = { pane: 'open' } as const;
+const live = (script: Script, hash?: string) => openLive(script, hash, PANE);
+const harness = (script: Script, hash?: string) => openHarness(script, hash, PANE);
 
 const PAGE = taskList([taskRow({ short_id: 1 }), taskRow({ short_id: 2 })], { total: 2 });
 
@@ -54,9 +60,9 @@ function inspector(): HTMLElement {
 }
 
 describe('TaskInspector', () => {
-  it('says nothing is selected until something is', async () => {
+  it('keeps the pane shut while nothing is selected, even when it was left open (D307)', async () => {
     await live(baselineScript(PAGE));
-    expect(inspector()).toHaveTextContent('Nothing selected');
+    expect(screen.queryByRole('complementary', { name: 'Inspector' })).not.toBeInTheDocument();
   });
 
   it('shows the fields, the revision and both dependency directions', async () => {

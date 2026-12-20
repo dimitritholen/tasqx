@@ -93,3 +93,32 @@ test('keeps one document listener however many hooks are mounted', () => {
     remove.mockRestore();
   }
 });
+
+test('a chord in progress wins over a one-key command on its second key, whoever registered first (D307)', () => {
+  // The Tasks screen binds d (done) and registers before the shell's g d.
+  const done = vi.fn();
+  const dashboard = vi.fn();
+  renderHook(() => useShortcuts([{ keys: 'd', run: done }]));
+  renderHook(() => useShortcuts([{ keys: 'g d', run: dashboard }]));
+
+  fireEvent.keyDown(document.body, { key: 'g' });
+  fireEvent.keyDown(document.body, { key: 'd' });
+  expect(dashboard).toHaveBeenCalledTimes(1);
+  expect(done).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(document.body, { key: 'd' });
+  expect(done).toHaveBeenCalledTimes(1);
+});
+
+test('bindings are case-sensitive, so case folding cannot merge two commands (D307)', () => {
+  const run = vi.fn();
+  const palette = vi.fn();
+  renderHook(() => useShortcuts([{ keys: 'j', run }, { keys: 'mod+k', run: palette, global: true }]));
+  fireEvent.keyDown(document.body, { key: 'J' });
+  expect(run).not.toHaveBeenCalled();
+  fireEvent.keyDown(document.body, { key: 'j' });
+  expect(run).toHaveBeenCalledTimes(1);
+  // A modifier chord still folds: Ctrl+Shift+K or Caps Lock is still mod+k.
+  fireEvent.keyDown(document.body, { key: 'K', ctrlKey: true });
+  expect(palette).toHaveBeenCalledTimes(1);
+});

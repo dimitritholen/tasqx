@@ -1,10 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react';
 
 import type { Check, TaskDetail } from '../api/types';
-import { baselineScript, live } from '../test/harness';
+import { baselineScript, live as openLive } from '../test/harness';
 import type { Harness } from '../test/harness';
 import { EDIT_CAPABILITIES, fails, taskDetail, taskList, taskRow } from '../test/scripted';
 import type { Script } from '../test/scripted';
+
+/** These tests read the pane, so the window opens the way a user left it: pane open. */
+const PANE = { pane: 'open' } as const;
+const live = (script: Script, hash?: string) => openLive(script, hash, PANE);
 
 /**
  * Task writes from the inspector (#694, D160): every edit carries the revision

@@ -100,7 +100,6 @@ export function ProjectsScreen() {
 
   return (
     <div className="screen">
-      <h1>Projects</h1>
       <p className="screen-lede">One project per repo or initiative.</p>
       {body()}
     </div>

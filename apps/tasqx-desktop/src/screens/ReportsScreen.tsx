@@ -144,7 +144,6 @@ export function ReportsScreen() {
 
   return (
     <div className="screen">
-      <h1>Reports</h1>
       <p className="screen-lede">Throughput, estimates and time spent.</p>
       <div className="report-controls">
         <Field label="Group by">

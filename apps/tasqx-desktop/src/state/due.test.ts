@@ -1,0 +1,91 @@
+import { calendarDay, dueCell, elapsed, urgencyBand, urgencyCells } from './due';
+
+/** Wednesday 16 December 2026, 16:56 local time. */
+const NOW = new Date(2026, 11, 16, 16, 56).getTime();
+const at = (month: number, day: number, hour = 0, minute = 0, year = 2026) =>
+  new Date(year, month, day, hour, minute).toISOString();
+
+const row = (over: Partial<Parameters<typeof dueCell>[0]> = {}) => ({
+  status: 'pending',
+  due: null,
+  wait: null,
+  active_since: null,
+  blocked: false,
+  ...over,
+});
+
+describe('calendarDay', () => {
+  test.each([
+    ['today with a time', at(11, 16, 17, 0), 'today 17:00'],
+    ['tomorrow with a time', at(11, 17, 17, 0), 'tomorrow 17:00'],
+    ['tomorrow at midnight drops the time', at(11, 17), 'tomorrow'],
+    ['this week by weekday', at(11, 19), 'Sat'],
+    ['later this year by date', at(11, 29), '29 Dec'],
+    ['another year with its year', at(0, 1, 0, 0, 2027), '1 Jan 27'],
+  ])('%s', (_name, iso, expected) => {
+    expect(calendarDay(Date.parse(iso), NOW)).toBe(expected);
+  });
+});
+
+describe('dueCell', () => {
+  test('a running task shows its run time, whatever its due', () => {
+    expect(dueCell(row({ status: 'active', active_since: at(11, 16, 16, 44), due: at(11, 16, 17) }), NOW)).toEqual({
+      text: '▶ 12m',
+      tone: 'run',
+    });
+  });
+
+  test('a blocked task says so, from the row’s own flag', () => {
+    expect(dueCell(row({ blocked: true, due: at(11, 29) }), NOW)).toEqual({ text: '⊘ blocked', tone: 'blocked' });
+  });
+
+  test('a waiting task names the day it comes back', () => {
+    expect(dueCell(row({ wait: at(11, 21) }), NOW)).toEqual({ text: 'waits Mon', tone: 'wait' });
+  });
+
+  test('an overdue task is marked and says how late it is', () => {
+    expect(dueCell(row({ due: at(11, 14, 16, 0) }), NOW)).toEqual({ text: '! 2d ago', tone: 'late' });
+    expect(dueCell(row({ due: at(11, 16, 13, 50) }), NOW)).toEqual({ text: '! 3h ago', tone: 'late' });
+  });
+
+  test('due today reads strong, later days quiet', () => {
+    expect(dueCell(row({ due: at(11, 16, 17, 0) }), NOW)).toEqual({ text: 'today 17:00', tone: 'today' });
+    expect(dueCell(row({ due: at(11, 29) }), NOW)).toEqual({ text: '29 Dec', tone: 'plain' });
+  });
+
+  test('no date is an empty cell, never a dash or a zero', () => {
+    expect(dueCell(row(), NOW)).toEqual({ text: '', tone: 'plain' });
+  });
+
+  test.each(['done', 'cancelled', 'triage', 'backlog'])('a %s task shows its word', (status) => {
+    expect(dueCell(row({ status, due: at(11, 14) }), NOW)).toEqual({ text: status, tone: 'plain' });
+  });
+});
+
+describe('elapsed', () => {
+  test.each([
+    [0, '0m'],
+    [12 * 60_000, '12m'],
+    [64 * 60_000, '1h 4m'],
+    [26 * 3_600_000, '1d 2h'],
+  ])('%i ms is %s', (ms, expected) => {
+    expect(elapsed(ms)).toBe(expected);
+  });
+});
+
+describe('urgency cell', () => {
+  test('the gauge is full at 12, three floored steps a cell', () => {
+    expect(urgencyCells(0)).toEqual([0, 0, 0, 0]);
+    expect(urgencyCells(2)).toEqual([2 / 3, 0, 0, 0]);
+    expect(urgencyCells(6.3)).toEqual([1, 1, 0, 0]);
+    expect(urgencyCells(9.3)).toEqual([1, 1, 1, 0]);
+    expect(urgencyCells(18.2)).toEqual([1, 1, 1, 1]);
+  });
+
+  test('colour is read in bands, never blended', () => {
+    expect(urgencyBand(5.9)).toBe('low');
+    expect(urgencyBand(6)).toBe('mid');
+    expect(urgencyBand(11.9)).toBe('mid');
+    expect(urgencyBand(12)).toBe('high');
+  });
+});

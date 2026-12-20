@@ -24,7 +24,6 @@ export function SettingsScreen({ connection }: { connection?: ReactNode }) {
   const updates = useUpdates();
   return (
     <div className="screen">
-      <h1>Settings</h1>
       <p className="screen-lede">Appearance, updates and connection, stored on this machine.</p>
 
       <section className="screen-section" aria-labelledby="settings-appearance">

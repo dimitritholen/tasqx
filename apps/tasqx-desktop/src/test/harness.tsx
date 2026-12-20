@@ -6,7 +6,7 @@ import { App } from '../App';
 import { BLOCKED_FILTER, COMPLETED_FILTER, loadBaseline } from '../api/baseline';
 import { ConnectionController } from '../api/connection';
 import type { Summary, TaskListResult } from '../api/types';
-import { reloadLayout } from '../shell/layout';
+import { reloadLayout, setLayout } from '../shell/layout';
 import { reloadTheme } from '../shell/theme';
 import { DashboardStore } from '../state/store';
 import { ScriptedTransport, taskList, taskRow } from './scripted';
@@ -60,18 +60,25 @@ export function baselineScript(page: TaskListResult, overrides: Script = {}): Sc
   };
 }
 
+/**
+ * How the window was left. The detail pane starts closed (D307); a test of
+ * what the pane shows opts into the layout of a user who opened it last time.
+ */
+export type WindowState = { pane?: 'open' | 'closed' };
+
 /** A clean window: no stored layout or theme, a wide viewport, a known hash. */
-export function reset(hash: string): void {
+export function reset(hash: string, { pane = 'closed' }: WindowState = {}): void {
   localStorage.clear();
   reloadLayout();
   reloadTheme();
+  if (pane === 'open') setLayout({ inspectorOpen: true });
   Object.defineProperty(window, 'innerWidth', { value: 1400, writable: true, configurable: true });
   window.location.hash = hash;
 }
 
 /** The app, built but not connected — the disconnected and loading states. */
-export function harness(script: Script, hash = '#/dashboard'): Harness {
-  reset(hash);
+export function harness(script: Script, hash = '#/dashboard', window: WindowState = {}): Harness {
+  reset(hash, window);
   const transport = new ScriptedTransport(script);
   const store = new DashboardStore();
   const controller = new ConnectionController({
@@ -88,8 +95,8 @@ export function mount(it: Harness): void {
 }
 
 /** Mount and take the connection live; the baseline has landed on return. */
-export async function live(script: Script, hash = '#/dashboard'): Promise<Harness> {
-  const it = harness(script, hash);
+export async function live(script: Script, hash = '#/dashboard', window: WindowState = {}): Promise<Harness> {
+  const it = harness(script, hash, window);
   mount(it);
   await act(async () => {
     await it.controller.start();

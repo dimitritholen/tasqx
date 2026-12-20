@@ -77,9 +77,9 @@ test('a field labels its control and describes hint and error', () => {
   expect(select).toHaveAttribute('aria-invalid', 'true');
 });
 
-test('Kbd renders Ctrl off macOS and ⌘ on it', () => {
+test('Kbd renders Ctrl K off macOS and ⌘K on it (D307)', () => {
   const { rerender } = render(<Kbd keys="mod+k" />);
-  expect(screen.getByText('Ctrl+K')).toBeInTheDocument();
+  expect(screen.getByText('Ctrl K')).toBeInTheDocument();
 
   Object.defineProperty(window.navigator, 'platform', { value: 'MacIntel', configurable: true });
   try {
@@ -90,10 +90,20 @@ test('Kbd renders Ctrl off macOS and ⌘ on it', () => {
   }
 });
 
-test('Kbd renders a two-key sequence as two keys', () => {
+test('Kbd renders a two-key sequence as two keys, in the case the binding has', () => {
+  // Bindings are case-sensitive and none needs Shift, so the chip never shows a capital.
   render(<Kbd keys="g d" />);
-  expect(screen.getByText('G')).toBeInTheDocument();
-  expect(screen.getByText('D')).toBeInTheDocument();
+  expect(screen.getByText('g')).toBeInTheDocument();
+  expect(screen.getByText('d')).toBeInTheDocument();
+});
+
+test('a key chip inside a button is not part of its name; the button says its key instead', () => {
+  render(
+    <Button aria-keyshortcuts="n">
+      New <Kbd keys="n" />
+    </Button>,
+  );
+  expect(screen.getByRole('button', { name: 'New' })).toHaveAttribute('aria-keyshortcuts', 'n');
 });
 
 test('a screen that throws shows what broke and a retry, not a blank window', async () => {

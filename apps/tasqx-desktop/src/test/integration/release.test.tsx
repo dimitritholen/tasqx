@@ -290,13 +290,14 @@ describe('release smoke: the app against a real daemon on a disposable store', {
     const { daemon, controller } = ready();
     window.location.hash = '#/dashboard';
     await daemon.stop();
-    const banner = await screen.findByRole('alert', {}, { timeout: 10_000 });
-    expect(banner).toHaveTextContent(/^Offline/);
+    // The dashboard had loaded, so this is the warm notice over the last copy.
+    const banner = await screen.findByRole('region', { name: 'Offline' }, { timeout: 10_000 });
+    expect(banner).toHaveTextContent(/^Offline since \d{2}:\d{2}\./);
 
     await daemon.start();
     await userEvent.setup().click(within(banner).getByRole('button', { name: 'Retry now' }));
     await waitFor(() => expect(controller.getState().status).toBe('live'), { timeout: 15_000 });
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: /^(Offline|Reconnecting)$/ })).toBeNull());
     expect(screen.getByRole('button', { name: /Open$/ })).toHaveTextContent('3');
   });
 

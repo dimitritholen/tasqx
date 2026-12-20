@@ -44,16 +44,16 @@ describe('isOverdue', () => {
 });
 
 describe('TaskTable', () => {
-  it('shows no blockers as a dash after a re-read row brings an empty edge list', async () => {
+  it('marks a blocked row on its state rail, and a re-read row that lost its blockers loses the mark', async () => {
     const it = await live(baselineScript(PAGE));
-    const blockersOf = (index: number): HTMLElement =>
-      within(screen.getAllByRole('row')[index] as HTMLElement).getAllByRole('gridcell')[8] as HTMLElement;
-
-    act(() => it.store.patchRow(taskDetail({ short_id: 1, depends_on: [] })));
-    expect(blockersOf(1)).toHaveTextContent(/^—$/);
+    const railOf = (index: number): HTMLElement =>
+      within(screen.getAllByRole('row')[index] as HTMLElement).getAllByRole('gridcell')[0] as HTMLElement;
 
     act(() => it.store.patchRow(taskDetail({ short_id: 2, depends_on: [7, 9], blocked: true })));
-    expect(blockersOf(2)).toHaveTextContent(/^2$/);
+    expect(within(railOf(2)).getByRole('img', { name: 'blocked' })).toBeInTheDocument();
+
+    act(() => it.store.patchRow(taskDetail({ short_id: 2, depends_on: [], blocked: false })));
+    expect(within(railOf(2)).queryByRole('img')).not.toBeInTheDocument();
   });
 
   it('renders one page of rows as a grid that counts the whole result', async () => {
@@ -62,17 +62,16 @@ describe('TaskTable', () => {
     const grid = screen.getByRole('grid', { name: 'Working set' });
     expect(grid).toHaveAttribute('aria-rowcount', '313');
     expect(rowCount()).toBe(51);
+    // The TUI queue's columns (D307): the rail's header is for screen readers only.
     expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
+      'State',
       'ID',
-      'Title',
-      'Status',
-      'Priority',
-      'Urgency',
-      'Due',
+      'Task',
       'Project',
       'Tags',
-      'Blockers',
-      'Modified',
+      // The default order is urgency, highest first, and its header says so.
+      'Urgency ↓',
+      'Due',
     ]);
     // One page is one task.list; a task.get per row is what D160 forbids.
     expect(screen.getAllByRole('row')[1]).toHaveAttribute('aria-rowindex', '2');
@@ -81,16 +80,16 @@ describe('TaskTable', () => {
   it('sorts by a column header and says which way round', async () => {
     const it = await live(baselineScript(PAGE));
 
-    await it.user.click(screen.getByRole('button', { name: 'Title' }));
+    await it.user.click(screen.getByRole('button', { name: 'Task' }));
     await waitFor(() => expect(it.store.getRoute().sort).toEqual(['title']));
     expect(window.location.hash).toContain('sort=title');
     await waitFor(() =>
-      expect(screen.getAllByRole('columnheader')[1]).toHaveAttribute('aria-sort', 'ascending'),
+      expect(screen.getAllByRole('columnheader')[2]).toHaveAttribute('aria-sort', 'ascending'),
     );
 
-    await it.user.click(screen.getByRole('button', { name: 'Title' }));
+    await it.user.click(screen.getByRole('button', { name: /^Task/ }));
     await waitFor(() =>
-      expect(screen.getAllByRole('columnheader')[1]).toHaveAttribute('aria-sort', 'descending'),
+      expect(screen.getAllByRole('columnheader')[2]).toHaveAttribute('aria-sort', 'descending'),
     );
     expect(it.transport.calls.filter((call) => call.method === 'task.list').at(-1)?.params).toMatchObject({
       sort: ['-title'],
@@ -140,17 +139,24 @@ describe('TaskTable', () => {
     expect(screen.getAllByRole('row')[1]).toHaveAttribute('aria-selected', 'false');
   });
 
-  it('shows urgency as a four-step meter against the overdue mark', async () => {
+  it('shows urgency as a four-cell gauge full at the overdue mark, read as letter and figure', async () => {
     await live(
-      baselineScript(taskList([taskRow({ short_id: 1, urgency: 12 }), taskRow({ short_id: 2, urgency: 3 })])),
+      baselineScript(
+        taskList([taskRow({ short_id: 1, urgency: 12, priority: 'H' }), taskRow({ short_id: 2, urgency: 3, priority: null })]),
+      ),
     );
 
+    const fills = (meter: Element | undefined) =>
+      Array.from(meter?.querySelectorAll<HTMLElement>('.gauge i') ?? []).map((cell) => cell.style.getPropertyValue('--fill'));
     const meters = screen.getAllByRole('meter', { name: 'Urgency' });
     expect(meters[0]).toHaveAttribute('aria-valuenow', '12');
     expect(meters[0]).toHaveAttribute('aria-valuemax', '12');
-    expect(meters[0]?.querySelectorAll('.meter-step-on')).toHaveLength(4);
-    expect(meters[1]).toHaveAttribute('aria-valuenow', '3');
-    expect(meters[1]?.querySelectorAll('.meter-step-on')).toHaveLength(1);
+    expect(meters[0]).toHaveAttribute('aria-valuetext', 'H 12.0');
+    expect(meters[0]).toHaveClass('urg-high');
+    expect(fills(meters[0])).toEqual(['1', '1', '1', '1']);
+    expect(meters[1]).toHaveAttribute('aria-valuetext', '3.0');
+    expect(meters[1]).toHaveClass('urg-low');
+    expect(fills(meters[1])).toEqual(['1', '0', '0', '0']);
   });
 
   it('reads an overdue date in danger and keeps the instant in the tooltip', async () => {
@@ -164,12 +170,11 @@ describe('TaskTable', () => {
     );
 
     const rows = screen.getAllByRole('row');
-    const overdue = within(rows[1] as HTMLElement).getAllByRole('gridcell')[5]?.firstElementChild;
-    expect(overdue).toHaveClass('cell-danger');
-    expect(overdue).toHaveAttribute('title', expect.stringContaining('2026'));
-    expect(within(rows[2] as HTMLElement).getAllByRole('gridcell')[5]?.firstElementChild).not.toHaveClass(
-      'cell-danger',
-    );
+    const overdue = within(rows[1] as HTMLElement).getAllByRole('gridcell')[6];
+    expect(overdue).toHaveClass('due-late');
+    expect(overdue).toHaveTextContent('! 3d ago');
+    expect(overdue).toHaveAttribute('title', expect.stringMatching(/^\d{4}-/));
+    expect(within(rows[2] as HTMLElement).getAllByRole('gridcell')[6]).not.toHaveClass('due-late');
   });
 
   it('fills the grid with skeleton rows while the first page is in flight', () => {
@@ -187,14 +192,14 @@ describe('TaskTable', () => {
   it('says the store is empty rather than that nothing matched', async () => {
     await live(baselineScript(taskList([], { store_empty: true })));
 
-    const empty = screen.getByText('Your store is empty').closest('.empty-state');
-    expect(empty).toHaveTextContent('Add a task with tasqx add');
+    const empty = screen.getByText('No tasks yet').closest('.empty-state');
+    expect(empty).toHaveTextContent('Add one with tasqx add');
     expect(within(empty as HTMLElement).getByText('tasqx add')).toHaveClass('mono');
   });
 
   it('says nothing matched when the store has tasks but this filter finds none', async () => {
     await live(baselineScript(taskList([])));
-    expect(screen.getByText('No tasks match')).toBeInTheDocument();
+    expect(screen.getByText('Nothing in this list')).toBeInTheDocument();
   });
 
   it('keeps the daemon’s words on an error and offers one retry', async () => {
@@ -210,19 +215,21 @@ describe('TaskTable', () => {
     await waitFor(() => expect(it.controller.getState().status).not.toBe('disconnected'));
   });
 
-  it('says it is not connected rather than that the store is empty', () => {
+  it('before the first connect it is loading, never an empty store', () => {
     mount(harness(baselineScript(PAGE)));
-    expect(screen.getByText('Connect to the tasqx daemon to see your tasks.')).toBeInTheDocument();
+    const grid = screen.getByRole('grid', { name: 'Working set' });
+    expect(grid.querySelectorAll('.skeleton').length).toBeGreaterThan(0);
+    expect(screen.queryByText('No tasks yet')).not.toBeInTheDocument();
   });
 
-  it('keeps stale rows on screen, marked busy, beside a stale pill', () => {
+  it('keeps stale rows on screen, marked busy, while the connection says it is not live', () => {
     const it = harness(baselineScript(PAGE));
     it.store.setTasks(PAGE, 0);
     mount(it);
 
     expect(rowCount()).toBe(51);
     expect(screen.getByRole('grid', { name: 'Working set' })).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getByText('stale')).toHaveClass('pill');
+    expect(screen.getByTestId('connection-status')).not.toHaveTextContent('live');
   });
 
   it('renders in both themes', async () => {

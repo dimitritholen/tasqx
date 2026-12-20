@@ -1,0 +1,214 @@
+import type { ConnectionState } from '../api/connection';
+import type { TaskRow } from '../api/types';
+import { calendarDay, clock, elapsed } from '../state/due';
+import type { Cards } from '../state/store';
+import { useNow } from '../state/useNow';
+import { Icon } from '../ui/icons';
+import { cx } from '../ui/primitives';
+import type { NavCount, SavedView } from './AppShell';
+import type { KeyHint } from './KeyStrip';
+import { formatRoute } from './router';
+import type { Screen } from './router';
+import { SAVED_VIEWS, viewOf } from '../screens/views';
+
+/**
+ * What the shell shows around a screen, derived from the store and the
+ * connection and nothing else (D307): a count appears only where a read
+ * already supplies it, and data no read supplies is left out, not made up.
+ */
+
+export function navCounts(cards: Cards, projects: number): Partial<Record<Screen, NavCount>> {
+  const counts: Partial<Record<Screen, NavCount>> = {};
+  if (cards.overdue > 0) counts.dashboard = { count: cards.overdue, noun: 'overdue', warn: true };
+  if (cards.open > 0) counts.tasks = { count: cards.open, noun: 'open' };
+  if (projects > 0) counts.projects = { count: projects, noun: projects === 1 ? 'project' : 'projects' };
+  return counts;
+}
+
+export function savedViews(cards: Cards, screen: Screen, filter: string | undefined): SavedView[] {
+  const current = screen === 'tasks' ? viewOf(filter ?? '@working')?.id : undefined;
+  // Working is the Tasks link itself; the sidebar lists the others under it.
+  return SAVED_VIEWS.filter((view) => view.id !== 'working').map((view) => ({
+    id: view.id,
+    label: view.label,
+    href: formatRoute({ screen: 'tasks', query: { filter: view.filter } }),
+    count: view.count === undefined ? undefined : cards[view.count],
+    current: current === view.id,
+  }));
+}
+
+/**
+ * Each running task with its own Stop (core allows several). Only rows the
+ * loaded page holds can be named; the summary's count says how many run in
+ * all, so a timer off this page is counted, never invented.
+ */
+export function RunningCard({
+  rows,
+  active,
+  writable,
+  offlineSince,
+  onStop,
+}: {
+  rows: TaskRow[];
+  active: number;
+  writable: boolean;
+  offlineSince: number | null;
+  onStop: (shortId: number) => void;
+}) {
+  const now = useNow(30_000);
+  const running = rows.filter((row) => row.status === 'active' && row.active_since !== null);
+  if (active === 0 && running.length === 0) return null;
+  const total = Math.max(active, running.length);
+  const lead = running[0];
+  const seen = offlineSince !== null;
+  return (
+    <section className={cx('running-card', seen && 'running-card-seen')} aria-label={`Running, ${total}`}>
+      <div className="running-top">
+        <Icon name="play" />
+        <span className="running-label">{seen ? `Last seen ${clock(offlineSince)}` : `Running · ${total}`}</span>
+        {lead && (
+          <span className="running-clock">{elapsed((seen ? offlineSince : now) - Date.parse(lead.active_since!))}</span>
+        )}
+      </div>
+      {running.map((row) => (
+        <div className="running-task" key={row.short_id}>
+          <a className="running-title" href={formatRoute({ screen: 'tasks', query: { sel: String(row.short_id) } })}>
+            <span className="running-id">#{row.short_id}</span>
+            {row.title}
+          </a>
+          <div className="running-meta">
+            {row.due !== null && <span>due {calendarDay(Date.parse(row.due), now)}</span>}
+            <button
+              type="button"
+              className="icon-btn running-stop"
+              aria-label={`Stop #${row.short_id}`}
+              title={`Stop #${row.short_id}`}
+              disabled={!writable}
+              onClick={() => onStop(row.short_id)}
+            >
+              <Icon name="stop" />
+            </button>
+          </div>
+        </div>
+      ))}
+      {total > running.length && (
+        <a className="running-more" href={formatRoute({ screen: 'tasks', query: { filter: 'status:active' } })}>
+          {running.length === 0
+            ? `Show ${total === 1 ? 'the running task' : `the ${total} running`}`
+            : `${total - running.length} more running`}
+        </a>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The connection at the sidebar's foot. The word is the controller's own
+ * status, which the e2e harness and the tauri smoke wait on.
+ */
+export function ConnectionLine({ state }: { state: ConnectionState }) {
+  const tone = state.status === 'live' ? 'live' : state.status === 'synchronizing' ? 'sync' : 'off';
+  const qualifier =
+    state.status === 'live' ? 'this machine' : state.stopped ? 'stopped' : state.status === 'synchronizing' ? 'catching up' : 'retrying';
+  return (
+    <span className="connection-line" title={state.socket ?? undefined}>
+      <span className={cx('conn-dot', `conn-dot-${tone}`)} aria-hidden="true" />
+      <span className="connection-words">
+        <span data-testid="connection-status">{state.status}</span>
+        <span className="connection-qualifier"> · {qualifier}</span>
+      </span>
+    </span>
+  );
+}
+
+/** The strip's right side: the connection in a few words, and the app's own version. */
+export function StripStatus({ state, version }: { state: ConnectionState; version: string }) {
+  const now = useNow(1000);
+  if (state.status === 'live') {
+    return (
+      <>
+        <span className="strip-live">● live</span>
+        <span>tasqx {version}</span>
+      </>
+    );
+  }
+  if (state.status === 'synchronizing') return <span>synchronising…</span>;
+  if (state.stopped) {
+    return (
+      <>
+        <span className="strip-warn">○ offline · stopped</span>
+        <span>
+          <b>r</b>try again
+        </span>
+      </>
+    );
+  }
+  const seconds = state.nextRetryAt === null ? null : Math.max(0, Math.ceil((state.nextRetryAt - now) / 1000));
+  return (
+    <>
+      <span className="strip-warn">○ offline</span>
+      {seconds !== null && <span aria-hidden="true">next try {seconds} s</span>}
+      <span>
+        <b>r</b>retry
+      </span>
+    </>
+  );
+}
+
+/** "Working view · 14 tasks · 1 overdue · ▶ 1 running": whole facts, each from a read. */
+export function TasksSummary({
+  filter,
+  total,
+  loading,
+  cards,
+}: {
+  filter: string;
+  total: number;
+  loading: boolean;
+  cards: Cards;
+}) {
+  if (loading && total === 0) return <span>loading…</span>;
+  const view = viewOf(filter);
+  return (
+    <>
+      <span>{view === undefined ? 'Custom view' : `${view.label} view`}</span>
+      <span>
+        {total} {total === 1 ? 'task' : 'tasks'}
+      </span>
+      {cards.overdue > 0 && (
+        <span className="summary-drop">
+          <b>{cards.overdue} overdue</b>
+        </span>
+      )}
+      {cards.active > 0 && <span className="summary-run summary-drop">▶ {cards.active} running</span>}
+    </>
+  );
+}
+
+/** Each screen's keys as the strip and the ? sheet show them. Write keys leave the strip while offline. */
+export function screenKeys(screen: Screen): KeyHint[] {
+  if (screen === 'tasks') {
+    return [
+      { keys: 'j/k', label: 'move' },
+      { keys: '↵', label: 'read' },
+      { keys: '/', label: 'filter' },
+      { keys: 'n', label: 'new', write: true },
+      { keys: 's', label: 'start/stop row', write: true },
+      { keys: 'd', label: 'done', write: true },
+      { keys: '[ ]', label: 'page' },
+      { keys: '?', label: 'keys' },
+    ];
+  }
+  if (screen === 'dashboard') {
+    return [
+      { keys: 'j/k', label: 'move' },
+      { keys: '↵', label: 'read' },
+      { keys: '?', label: 'keys' },
+    ];
+  }
+  return [
+    { keys: 'mod+k', label: 'search' },
+    { keys: 'r', label: 'refresh' },
+    { keys: '?', label: 'keys' },
+  ];
+}

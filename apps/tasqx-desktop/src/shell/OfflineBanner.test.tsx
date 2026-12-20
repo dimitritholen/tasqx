@@ -1,53 +1,92 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ComponentProps } from 'react';
 
-import { OfflineBanner } from './OfflineBanner';
+import { OfflineBanner, offlineKind } from './OfflineBanner';
 
-test('the banner alerts with the next retry time and the attempt count', () => {
-  const at = new Date('2026-09-19T14:05:09Z').getTime();
-  render(<OfflineBanner nextRetryAt={at} attempt={3} noDaemonAt={null} diagnostic={null} onStop={vi.fn()} onRetryNow={vi.fn()} />);
-  const alert = screen.getByRole('alert');
-  expect(alert).toHaveTextContent(`Offline — retrying at ${new Date(at).toLocaleTimeString('en')} (attempt 3)`);
+type Props = ComponentProps<typeof OfflineBanner>;
+
+function banner(overrides: Partial<Props> = {}) {
+  const props: Props = {
+    kind: 'warm',
+    offlineSince: new Date('2026-09-19T14:05:00Z').getTime(),
+    nextRetryAt: Date.now() + 8000,
+    attempt: 3,
+    noDaemonAt: null,
+    diagnostic: null,
+    onStop: vi.fn(),
+    onRetryNow: vi.fn(),
+    connectionHref: '#/settings',
+    ...overrides,
+  };
+  render(<OfflineBanner {...props} />);
+  return props;
+}
+
+test('the four states follow from the connection and whether a copy is on screen (D307)', () => {
+  expect(offlineKind({ offline: false, stopped: false, status: 'live' }, true)).toBeNull();
+  expect(offlineKind({ offline: true, stopped: false, status: 'disconnected' }, true)).toBe('warm');
+  expect(offlineKind({ offline: true, stopped: false, status: 'disconnected' }, false)).toBe('cold');
+  expect(offlineKind({ offline: true, stopped: false, status: 'synchronizing' }, true)).toBe('reconnecting');
+  expect(offlineKind({ offline: true, stopped: true, status: 'disconnected' }, true)).toBe('stopped');
+  expect(offlineKind({ offline: true, stopped: true, status: 'disconnected' }, false)).toBe('stopped');
 });
 
-test('without a scheduled retry it says retries are stopped', () => {
-  render(<OfflineBanner nextRetryAt={null} attempt={4} noDaemonAt={null} diagnostic={null} onStop={vi.fn()} onRetryNow={vi.fn()} />);
-  expect(screen.getByRole('alert')).toHaveTextContent('Offline — not retrying (attempt 4)');
+test('warm offline is a labelled region with one polite message, never an alert, and the countdown stays out of it', () => {
+  banner();
+  const region = screen.getByRole('region', { name: 'Offline' });
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  const status = within(region).getByRole('status');
+  expect(status).toHaveTextContent('Showing the last copy this window loaded. Changes are paused. Retrying automatically.');
+  expect(status).not.toHaveTextContent('Next try');
+  expect(region).toHaveTextContent(/Next try in \d+ s\./);
+  // The copy's time needs #127; it is marked as planned, not invented.
+  expect(within(region).getAllByText('planned · #127')[0]).toBeInTheDocument();
 });
 
-test('a first connect still in flight says connecting, not stopped', () => {
-  render(<OfflineBanner nextRetryAt={null} attempt={0} noDaemonAt={null} diagnostic={null} onStop={vi.fn()} onRetryNow={vi.fn()} />);
-  expect(screen.getByRole('alert')).toHaveTextContent('Offline — connecting (attempt 0)');
-});
-
-test('Stop and Retry now call back', async () => {
-  const onStop = vi.fn();
-  const onRetryNow = vi.fn();
+test('while retrying, Retry now (r) and Stop call back (D160 keeps Stop)', async () => {
   const user = userEvent.setup();
-  render(<OfflineBanner nextRetryAt={Date.now()} attempt={1} noDaemonAt={null} diagnostic={null} onStop={onStop} onRetryNow={onRetryNow} />);
-
+  const props = banner();
+  const retry = screen.getByRole('button', { name: 'Retry now' });
+  expect(retry).toHaveAttribute('aria-keyshortcuts', 'r');
+  await user.click(retry);
   await user.click(screen.getByRole('button', { name: 'Stop' }));
-  await user.click(screen.getByRole('button', { name: 'Retry now' }));
-  expect(onStop).toHaveBeenCalledTimes(1);
-  expect(onRetryNow).toHaveBeenCalledTimes(1);
+  expect(props.onRetryNow).toHaveBeenCalledTimes(1);
+  expect(props.onStop).toHaveBeenCalledTimes(1);
 });
 
-// Task 100: the owner saw only "Offline — retrying (attempt 7)" while no daemon
-// was running at all. The banner says what is wrong and what to run.
-test('with no daemon on the address it names the address and the command that starts one', () => {
-  render(
-    <OfflineBanner
-      nextRetryAt={Date.now()}
-      attempt={7}
-      noDaemonAt="tasqx-default"
-      diagnostic="connect failed: no tasqx daemon at tasqx-default"
-      onStop={vi.fn()}
-      onRetryNow={vi.fn()}
-    />,
-  );
-  const alert = screen.getByRole('alert');
-  expect(alert).toHaveTextContent(/^Offline — retrying at .+ \(attempt 7\)/);
-  expect(alert).toHaveTextContent(
+test('stopped says nothing retries and offers Try again, without a Stop', async () => {
+  const user = userEvent.setup();
+  const props = banner({ kind: 'stopped', nextRetryAt: null });
+  const region = screen.getByRole('region', { name: 'Offline' });
+  expect(region).toHaveTextContent('Offline, not retrying.');
+  expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(props.onRetryNow).toHaveBeenCalledTimes(1);
+});
+
+test('reconnecting is its own region and says the list is still the earlier copy', () => {
+  banner({ kind: 'reconnecting', nextRetryAt: null });
+  const region = screen.getByRole('region', { name: 'Reconnecting' });
+  expect(within(region).getByRole('status')).toHaveTextContent('Reconnected. Synchronising.');
+  expect(region).toHaveTextContent('The list below is still the earlier copy');
+});
+
+test('cold offline shows no data, only what to do and where the address is set', () => {
+  banner({ kind: 'cold', offlineSince: null });
+  const region = screen.getByRole('region', { name: 'Offline' });
+  expect(within(region).getByRole('heading', { name: 'Can’t reach the daemon yet' })).toBeInTheDocument();
+  expect(within(region).getByRole('link', { name: 'Connection settings' })).toHaveAttribute('href', '#/settings');
+  expect(within(region).getByRole('button', { name: 'Retry now' })).toBeInTheDocument();
+  expect(within(region).getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+  expect(region).toHaveTextContent('attempt 3');
+});
+
+// Task 100 / D303: the owner saw only "Offline — retrying (attempt 7)" while no
+// daemon was running at all. The notice says what is wrong and what to run.
+test.each(['warm', 'cold', 'stopped'] as const)('%s, with no daemon on the address, names it and the command that starts one', (kind) => {
+  banner({ kind, attempt: 7, noDaemonAt: 'tasqx-default', diagnostic: 'connect failed: no tasqx daemon at tasqx-default' });
+  expect(screen.getByRole('region', { name: 'Offline' })).toHaveTextContent(
     'No tasqx daemon is running at tasqx-default. Start one on that address in a terminal with tasqx daemon --socket tasqx-default; the app connects as soon as it is up.',
   );
   // The address goes into the command: a bare `tasqx daemon` binds wherever that
@@ -56,17 +95,8 @@ test('with no daemon on the address it names the address and the command that st
 });
 
 test('any other failure shows its reason and where to look next', () => {
-  render(
-    <OfflineBanner
-      nextRetryAt={Date.now()}
-      attempt={2}
-      noDaemonAt={null}
-      diagnostic="connect failed: Access is denied. (os error 5)"
-      onStop={vi.fn()}
-      onRetryNow={vi.fn()}
-    />,
-  );
-  expect(screen.getByRole('alert')).toHaveTextContent(
+  banner({ diagnostic: 'connect failed: Access is denied. (os error 5)' });
+  expect(screen.getByRole('region', { name: 'Offline' })).toHaveTextContent(
     'Cannot reach the tasqx daemon: connect failed: Access is denied. (os error 5). Settings › Connection shows the address the app uses; it has to match the one tasqx daemon listens on.',
   );
 });

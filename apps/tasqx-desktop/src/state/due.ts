@@ -1,0 +1,103 @@
+/**
+ * How the task table spells a row's state and date (D307, after the TUI's
+ * house style: calendar days, not "in 4h"). Pure, so the clock is passed in.
+ */
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** Statuses outside the working set, which the Due cell names instead of a date. */
+const WORDED = new Set(['done', 'cancelled', 'triage', 'backlog']);
+
+function startOfDay(ms: number): number {
+  const day = new Date(ms);
+  day.setHours(0, 0, 0, 0);
+  return day.getTime();
+}
+
+/** A wall-clock time the way the TUI and the design write it: 24-hour, `16:42`. */
+export function clock(at: Date | number): string {
+  const date = typeof at === 'number' ? new Date(at) : at;
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+/** `today 17:00`, `tomorrow`, `Wed`, `29 Dec`, `1 Jan 27`: a time only when one was set. */
+export function calendarDay(ms: number, now: number): string {
+  const date = new Date(ms);
+  const days = Math.round((startOfDay(ms) - startOfDay(now)) / DAY);
+  const time = date.getHours() === 0 && date.getMinutes() === 0 ? '' : ` ${clock(date)}`;
+  if (days === 0) return `today${time}`;
+  if (days === 1) return `tomorrow${time}`;
+  if (days > 1 && days < 7) return DAYS[date.getDay()]!;
+  const day = `${date.getDate()} ${MONTHS[date.getMonth()]!}`;
+  return date.getFullYear() === new Date(now).getFullYear() ? day : `${day} ${String(date.getFullYear()).slice(2)}`;
+}
+
+/** `12m`, `1h 4m`, `1d 2h`: two units at most. */
+export function elapsed(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / MINUTE));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+
+/** How long ago, in the largest whole unit: `2d`, `3h`, `12m`. */
+function ago(ms: number): string {
+  if (ms >= DAY) return `${Math.floor(ms / DAY)}d`;
+  if (ms >= HOUR) return `${Math.floor(ms / HOUR)}h`;
+  return `${Math.max(1, Math.floor(ms / MINUTE))}m`;
+}
+
+export type DueTone = 'run' | 'blocked' | 'wait' | 'late' | 'today' | 'plain';
+
+export type DueRow = {
+  status: string;
+  due: string | null;
+  wait: string | null;
+  active_since: string | null;
+  blocked: boolean;
+};
+
+/**
+ * The Due cell: a running task's run time, then the row's own blocked flag,
+ * then the day a waiting task comes back, then the deadline. Nothing is a
+ * dash or a zero; a row with no date has an empty cell.
+ */
+export function dueCell(row: DueRow, now: number): { text: string; tone: DueTone } {
+  if (WORDED.has(row.status)) return { text: row.status, tone: 'plain' };
+  if (row.status === 'active' && row.active_since !== null) {
+    const since = Date.parse(row.active_since);
+    if (!Number.isNaN(since)) return { text: `▶ ${elapsed(now - since)}`, tone: 'run' };
+  }
+  if (row.blocked) return { text: '⊘ blocked', tone: 'blocked' };
+  if (row.wait !== null) {
+    const until = Date.parse(row.wait);
+    if (!Number.isNaN(until) && until > now) return { text: `waits ${calendarDay(until, now).replace(/ \d\d:\d\d$/, '')}`, tone: 'wait' };
+  }
+  if (row.due === null) return { text: '', tone: 'plain' };
+  const due = Date.parse(row.due);
+  if (Number.isNaN(due)) return { text: '', tone: 'plain' };
+  if (due < now) return { text: `! ${ago(now - due)} ago`, tone: 'late' };
+  const text = calendarDay(due, now);
+  return { text, tone: text.startsWith('today') ? 'today' : 'plain' };
+}
+
+/** Urgency 12 fills the gauge; each of its four cells holds three floored steps (house style §5). */
+export const URGENCY_FULL = 12;
+
+export function urgencyCells(urgency: number): number[] {
+  const steps = Math.max(0, Math.min(URGENCY_FULL, Math.floor(urgency)));
+  return [0, 1, 2, 3].map((cell) => Math.max(0, Math.min(3, steps - cell * 3)) / 3);
+}
+
+/** Muted below 6, blocked's amber from 6, warn from 12: bands, never a blend. */
+export function urgencyBand(urgency: number): 'low' | 'mid' | 'high' {
+  if (urgency >= 12) return 'high';
+  if (urgency >= 6) return 'mid';
+  return 'low';
+}
