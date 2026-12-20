@@ -2,8 +2,8 @@
 //!
 //! One [`Logger`] seam for `tasqx-core`: [`StderrLogger`] writes formatted
 //! `tasqx <component>: <message>` lines to stderr, [`crate::daemon::DaemonOptions::logger`]
-//! lets callers and tests inject a custom sink, and [`line()`] writes through the
-//! default stderr sink for standalone helpers.
+//! lets callers and tests inject a custom sink, and the crate-private `line`
+//! writes through the default stderr sink for standalone helpers.
 
 use std::io::Write;
 
@@ -24,7 +24,7 @@ impl Logger for StderrLogger {
 }
 
 /// Format one log line as `tasqx <component>: <message>`.
-pub fn format_line(component: &str, message: &str) -> String {
+pub(crate) fn format_line(component: &str, message: &str) -> String {
     format!("tasqx {component}: {message}")
 }
 
@@ -34,7 +34,7 @@ pub(crate) fn write_line(out: &mut impl Write, component: &str, message: &str) {
 }
 
 /// Write one diagnostic line to the default stderr sink.
-pub fn line(component: &str, message: &str) {
+pub(crate) fn line(component: &str, message: &str) {
     StderrLogger.log(component, message);
 }
 

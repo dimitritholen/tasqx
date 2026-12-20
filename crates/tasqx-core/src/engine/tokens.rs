@@ -760,7 +760,7 @@ impl Engine {
     /// Returns the number of rows actually inserted — which, since #221, can
     /// be fewer than `samples.len()` when the batch replays a record already
     /// buffered.
-    pub fn otlp_ingest(&self, samples: &[OtlpSample]) -> Result<usize, ApiError> {
+    pub(crate) fn otlp_ingest(&self, samples: &[OtlpSample]) -> Result<usize, ApiError> {
         if samples.is_empty() {
             return Ok(0);
         }

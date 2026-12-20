@@ -15,7 +15,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use tasqx_core::daemon::{self, Frame};
-use tasqx_core::log::{format_line, Logger};
+use tasqx_core::log::Logger;
 use tasqx_core::{dispatch, Engine};
 use tasqx_core::{Notification, Notifier};
 
@@ -1916,15 +1916,7 @@ fn a_daemon_writes_its_log_lines_through_the_configured_logger() {
             .any(|(component, msg)| component == "daemon" && msg == &want_msg),
         "expected daemon listening log entry, got: {entries:?}"
     );
-    let formatted: Vec<String> = entries
-        .iter()
-        .map(|(component, msg)| format_line(component, msg))
-        .collect();
-    assert!(
-        formatted
-            .iter()
-            .any(|line| line == &format!("tasqx daemon: {want_msg}")),
-        "expected formatted prefix line, got: {formatted:?}"
-    );
+    // The `tasqx daemon: ` prefix the default sink adds is `log::format_line`'s,
+    // which is crate-private (D283) and pinned by log.rs's own unit tests.
     let _ = std::fs::remove_file(&db);
 }
