@@ -1353,3 +1353,13 @@ fn modify_task_clears_fields_named_in_clear_and_lists_tracked() {
     assert!(!is_error(&only), "{only}");
     assert!(ok(&e, "task.get", json!({ "ref": id }))["priority"].is_null());
 }
+
+/// D68: `tasqx_work` can subtract from and overwrite recorded time through
+/// its correction action, so it is hinted destructive.
+#[test]
+fn work_is_hinted_destructive_because_a_correction_overwrites_time() {
+    let e = engine();
+    let server = McpServer::new(&e, Scope::Write);
+    let tools = listed(&server);
+    assert_eq!(hint(&tools, "tasqx_work", "destructiveHint"), true);
+}
