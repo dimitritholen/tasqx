@@ -347,7 +347,7 @@
 
 .field select:hover:enabled,
 .field input:hover:enabled {
-  border-color: var(--border-strong);
+  border-color: var(--border-control-hover);
 }
 
 .field select:disabled,
