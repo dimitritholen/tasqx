@@ -464,18 +464,19 @@ impl Surface {
     pub(crate) fn of(theme: &crate::theme::Theme, caps: &Caps) -> Self {
         let role = |r: &str| rt_style(theme.role(r), caps);
         // A key is read on the strip: unless a theme file gave it a ground
-        // of its own, it takes the strip's, so the strip stays one bar.
-        let keys = theme.role("surface.keys");
-        let key = theme.role("surface.key");
-        let key = crate::theme::Style {
-            bg: key.bg.or(keys.bg),
-            ..key
-        };
+        // of its own, it takes the strip's as the strip is drawn, the
+        // terminal's own included when the strip's pair folds into one, so
+        // the strip stays one bar.
+        let keys = role("surface.keys");
+        let mut key = role("surface.key");
+        if theme.role("surface.key").bg.is_none() {
+            key.bg = keys.bg;
+        }
         Surface {
             canvas: role("surface.canvas"),
             selected: role("surface.selected"),
-            keys: rt_style(keys, caps),
-            key: rt_style(key, caps),
+            keys,
+            key,
         }
     }
 
@@ -580,7 +581,7 @@ pub fn rt_style(s: crate::theme::Style, caps: &Caps) -> ratatui::style::Style {
             out = out.bg(c);
         }
     }
-    if s.bold || collapsed {
+    if s.bold_at(caps.depth) || collapsed {
         out = out.add_modifier(Modifier::BOLD);
     }
     // Dim is a colour substitute, so `NO_COLOR` drops it with the colour, as
@@ -672,7 +673,15 @@ pub fn with_terminal<T>(
     // From here every exit — `?`, an early return inside `body`, or a panic
     // unwinding through this frame — runs the guard's Drop.
     let guard = Restore::new(io::stdout(), true);
-    let backend = ratatui::backend::CrosstermBackend::new(BasicSgr::new(io::stdout()));
+    // The rewrite is for a 16-colour terminal only: at every other depth the
+    // bytes go straight through. `Caps::detect` is what every screen's
+    // context was built from.
+    let out_stream = if crate::theme::Caps::detect().depth == ColorDepth::Ansi16 {
+        BasicSgr::new(io::stdout())
+    } else {
+        BasicSgr::off(io::stdout())
+    };
+    let backend = ratatui::backend::CrosstermBackend::new(out_stream);
     let out = ratatui::Terminal::new(backend).and_then(|mut t| body(&mut t));
     drop(guard);
     out
@@ -686,9 +695,12 @@ pub fn with_terminal<T>(
 /// every colour a screen draws, the ground slate paints among them (D301).
 /// Indices 0 to 15 mean the same colours in both forms, so the rewrite is
 /// safe at every depth; nothing else is touched. A sequence split across two
-/// writes is held until its final byte arrives.
+/// writes is held until its final byte arrives. Plain text, which crossterm
+/// writes one cell at a time, goes straight through without a copy, and a
+/// writer that is `off` (any other depth) passes every byte as it is.
 pub(crate) struct BasicSgr<W: io::Write> {
     inner: W,
+    on: bool,
     /// An escape sequence begun and not yet ended.
     pending: Vec<u8>,
 }
@@ -697,7 +709,16 @@ impl<W: io::Write> BasicSgr<W> {
     pub(crate) fn new(inner: W) -> Self {
         BasicSgr {
             inner,
+            on: true,
             pending: Vec::new(),
+        }
+    }
+
+    /// A writer for a terminal with more than 16 colours: no rewrite.
+    pub(crate) fn off(inner: W) -> Self {
+        BasicSgr {
+            on: false,
+            ..BasicSgr::new(inner)
         }
     }
 
@@ -709,13 +730,17 @@ impl<W: io::Write> BasicSgr<W> {
 
 impl<W: io::Write> io::Write for BasicSgr<W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let mut out = Vec::with_capacity(buf.len() + self.pending.len());
-        for &b in buf {
+        if !self.on || (self.pending.is_empty() && !buf.contains(&0x1b)) {
+            self.inner.write_all(buf)?;
+            return Ok(buf.len());
+        }
+        // `plain` is where the run of bytes passed on as they are begins.
+        let mut plain = 0;
+        for (i, &b) in buf.iter().enumerate() {
             if self.pending.is_empty() {
                 if b == 0x1b {
+                    self.inner.write_all(&buf[plain..i])?;
                     self.pending.push(b);
-                } else {
-                    out.push(b);
                 }
                 continue;
             }
@@ -724,21 +749,30 @@ impl<W: io::Write> io::Write for BasicSgr<W> {
             if !csi || (self.pending.len() > 2 && !(b.is_ascii_digit() || b == b';')) {
                 // Not a CSI, or one with more than SGR's digits: its end, or
                 // something this does not read, either way passed on whole.
-                if csi && b == b'm' {
-                    out.extend(basic_sgr(&self.pending));
+                if csi && b == b'm' && indexed(&self.pending) {
+                    self.inner.write_all(&basic_sgr(&self.pending))?;
                 } else {
-                    out.extend_from_slice(&self.pending);
+                    self.inner.write_all(&self.pending)?;
                 }
                 self.pending.clear();
+                plain = i + 1;
             }
         }
-        self.inner.write_all(&out)?;
+        if self.pending.is_empty() {
+            self.inner.write_all(&buf[plain..])?;
+        }
         Ok(buf.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
         self.inner.flush()
     }
+}
+
+/// Whether an SGR sequence names an indexed colour, the only kind
+/// [`basic_sgr`] rewrites.
+fn indexed(seq: &[u8]) -> bool {
+    seq.windows(5).any(|w| w == b"38;5;" || w == b"48;5;")
 }
 
 /// `ESC [ … m` with each `38;5;n` and `48;5;n` below 16 as its basic code.
@@ -879,6 +913,8 @@ pub(crate) fn painted_line(s: &str) -> ratatui::text::Line<'static> {
                     style = style.fg(Color::Indexed(codes.get(i + 2).copied().unwrap_or(0) as u8));
                     i += 2;
                 }
+                39 => style = style.fg(Color::Reset),
+                49 => style = style.bg(Color::Reset),
                 n @ 40..=47 => style = style.bg(Color::Indexed((n - 40) as u8)),
                 n @ 100..=107 => style = style.bg(Color::Indexed((n - 100 + 8) as u8)),
                 48 if codes.get(i + 1) == Some(&2) && i + 4 < codes.len() => {
@@ -1714,6 +1750,53 @@ mod tests {
             &tc,
         );
         assert_eq!(s.key.bg, Some(Color::Rgb(0x22, 0x22, 0x22)));
+    }
+
+    /// A collapsed pair printed by the shared renderer (`Style::paint`, read
+    /// back by `painted_line`, as pick draws `list`'s rows) resets the ground
+    /// under it, as `rt_style` does: bold alone kept the canvas's colours.
+    #[test]
+    fn a_collapsed_printed_span_resets_the_ground_it_lands_on() {
+        let th = slate_with("surface.selected = { fg = \"#9ce7d4\" }\n");
+        let printed = th
+            .role("surface.selected")
+            .paint("row", &caps(ColorDepth::Truecolor, true));
+        let line = painted_line(&printed);
+        let st = line.spans[0].style;
+        assert_eq!(
+            (st.fg, st.bg),
+            (Some(Color::Reset), Some(Color::Reset)),
+            "{printed:?}"
+        );
+        assert!(st.add_modifier.contains(Modifier::BOLD));
+        let buf = draw_with(&th, |s, f| {
+            s.paint_canvas(f);
+            let a = f.area();
+            line_at(f, a, 1, 0, line.spans.clone());
+        });
+        assert_eq!(buf[(0, 1)].bg, Color::Reset);
+        assert_eq!(buf[(5, 1)].bg, Color::Rgb(0x10, 0x1b, 0x22));
+    }
+
+    /// A key inherits the strip as the strip is drawn: when the strip's pair
+    /// folds into one colour and falls back to the terminal's, the keys fall
+    /// back with it rather than repainting the strip's raw colour.
+    #[test]
+    fn a_key_follows_a_strip_that_falls_back_to_the_terminals_colours() {
+        let tc = caps(ColorDepth::Truecolor, true);
+        let s = Surface::of(&slate_with("surface.keys = { fg = \"#1d2c37\" }\n"), &tc);
+        assert_eq!(s.keys.bg, Some(Color::Reset));
+        assert_eq!(s.key.bg, Some(Color::Reset));
+    }
+
+    /// The writer touches nothing when the terminal is not a 16-colour one:
+    /// at 256 colours `38;5;3` is sent as written.
+    #[test]
+    fn a_basic_sgr_writer_that_is_off_passes_every_byte_through() {
+        use std::io::Write;
+        let mut w = BasicSgr::off(Vec::new());
+        w.write_all(b"a\x1b[38;5;3mb").unwrap();
+        assert_eq!(w.into_inner(), b"a\x1b[38;5;3mb");
     }
 
     /// A 16-colour terminal is sent basic SGR (30–37, 90–97, 40–47,

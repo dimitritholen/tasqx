@@ -17388,9 +17388,14 @@ Tests: `crates/tasqx-core/tests/mcp.rs` (`the_session_prompt_*`),
   judge on and keeps the nearest colour, byte for byte. The same test holds
   every role of the painted built-ins at 4.5:1 at 256 and 16 colours. A pair
   that is still one colour (a file that set the band's words to its ground) is
-  drawn in the terminal's own colours, bold, with explicit resets, in
-  `Style::paint`, `rt_style`, the band laid over a row and the band patched
-  into a panel's line alike. At 256 colours slate's overdue, blocked and
+  drawn in the terminal's own colours, bold, with explicit resets (`39;49` in
+  `Style::paint`, which `tui::painted_line` reads back as resets), in
+  `rt_style`, the band laid over a row and the band patched into a panel's
+  line alike, and a key on a strip that fell back follows it. xterm draws a
+  bold colour 0-7 as its bright twin, so on 16 colours a bold that would
+  brighten the words under 4.5:1 is dropped (`Style::bold_at`): slate's band
+  is black on light grey there, and bold black is drawn dark grey at 3.18:1,
+  so the row's marker carries the selection. At 256 colours slate's overdue, blocked and
   running stay three colours. At 16 coral and amber both read as xterm's white,
   so there, as under `NO_COLOR`, the words and the rail glyphs carry the state
   (D117) and `overdue` keeps its bold.
@@ -17398,7 +17403,9 @@ Tests: `crates/tasqx-core/tests/mcp.rs` (`the_session_prompt_*`),
   16 basic ones included, and a terminal that speaks only basic SGR drops
   them, with them the ground. The screens' writer (`tui::BasicSgr`) sends
   indices 0 to 15 as 30–37, 90–97, 40–47 and 100–107, which mean the same
-  colours, and touches nothing else.
+  colours, and touches nothing else. It rewrites only on a 16-colour terminal;
+  at every other depth, and for plain text at any depth, the bytes go
+  straight through without a copy.
 - *Compatibility.* The `[theme] name` key, `$TASQX_THEME` and `--theme` are
   unchanged, and so is anyone who already names a theme. A theme file with no
   `extends`, or one naming no built-in, extends `nord` (`theme::FILE_BASE`), the
