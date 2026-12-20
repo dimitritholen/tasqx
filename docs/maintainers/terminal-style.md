@@ -281,7 +281,7 @@ they simply have nothing to read.
 
 `snap.sh` writes into `target/snaps/`, so pictures do not reach a commit. The
 PNGs in `docs/img/` are the exception and the reason this path exists at all:
-GitHub's markdown cannot carry a styled span, so the README's screens have to be
+GitHub's markdown cannot carry a styled span, so a screen shown there has to be
 raster — and they are rasterised from the same renderer the site uses, not from
 a second toolchain. `freeze` was that second toolchain, and it disagreed with
 the bytes twice: it ignored SGR 39, so a cell resetting to the terminal's
@@ -354,7 +354,7 @@ writes nothing (charmbracelet/vhs#787). Keep a feature-row GIF at 15 seconds or
 less and around 2 MB at most, and look at its last frame before committing —
 a GIF loops, and the last frame is the one a reader sits on.
 
-`docs/img/hero-receipt.gif`, the README's first picture, is not deterministic
+`docs/img/hero-receipt.gif`, a retained recording that no page embeds since D290, is not deterministic
 (D192), and neither is `memory-recall.gif` below. Its tape types a single prompt into a real Claude Code
 session, and the agent's answer is the model's, so two takes differ. What is
 scripted is the room: `scripts/hero-stage.sh` rebuilds the demo store as a
@@ -375,13 +375,13 @@ $ scripts/hero-stage.sh && vhs scripts/hero-receipt.tape && scripts/hero-assembl
 The tape leaves the raw take in `target/hero/take.mp4`; `hero-assemble.sh`
 speeds up only the stretch where the agent works, labels it as sped up, holds
 the answer and adds the end card. A retake is fine. The agent's text is never
-edited, and a take whose answer does not show what the README says it shows is
-retaken, not cut into shape. Re-record after a change to #50 or #51 in
+edited, and a take whose answer does not show the agent checking before it
+closes is retaken, not cut into shape. Re-record after a change to #50 or #51 in
 `scripts/demo-store.py`, to the MCP tool surface, or to what `task.get` and
 `task.brief` return, and watch the whole take before committing it.
 
-`docs/img/memory-recall.gif`, the README's second picture, directly under the
-hero (D195), is a second take in the same room under the same rules (D194).
+`docs/img/memory-recall.gif`, also retained with its tape and embedded nowhere
+since D290, is a second take in the same room under the same rules (D194).
 Its tape is `hero-receipt.tape` with the prompt changed to "Cut the SDK 3.0
 release.", and `HERO=memory` tells `hero-assemble.sh` which GIF to write, when
 the prompt is typed, and what the end card says (the default, `HERO=receipt`,
@@ -421,7 +421,7 @@ Two consequences for anyone changing a screen:
 - **A screen change is a fixture change in the same commit.** The `docs-fixtures`
   CI job re-captures and compares byte for byte, so a layout tweak that is not
   regenerated turns the job red. Regenerate; never hand-edit a `.ansi`.
-- **A README picture is downstream of a fixture.** When `list` or `dashboard`
+- **A picture in `docs/img` is downstream of a fixture.** When `list` or `dashboard`
   changes, re-capture, then re-run `scripts/snap.sh` for that name and copy the
   PNG over `docs/img/`. To read a whole rendered screen instead of looking at
   one, generate the guide (`tasqx docs --out site.html`) and open it.

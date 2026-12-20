@@ -31,8 +31,7 @@ closes in an arrow. All are path-only SVG on the approved palette (slate
 would be too faint on a light background).
 
 - `tasqx-icon.svg`: the app icon, a slate rounded square with the mark at 74%
-  of its side. The desktop app's icons in `apps/tasqx-desktop/src-tauri/icons`
-  are not drawn from it yet.
+  of its side.
 - `tasqx-symbol.svg`: the mark alone in mint and off-white, for dark
   backgrounds, on a transparent canvas cropped to the art plus half a stroke of
   clear space. `tasqx-symbol-light.svg` is the same mark in teal and slate for
