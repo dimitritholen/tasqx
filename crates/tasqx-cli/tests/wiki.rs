@@ -80,11 +80,17 @@ fn read_text(p: &Path) -> String {
 }
 
 /// A CRLF checkout of a page chunks exactly like the LF one.
+///
+/// The CRLF copy lives in a directory of its own. A fixed path under
+/// `CARGO_TARGET_TMPDIR` was one file for every concurrent `cargo test` of the
+/// same target dir, and one run truncating it to rewrite it handed another
+/// run an empty page to read (#87).
 #[test]
 fn a_crlf_page_chunks_like_its_lf_original() {
     let lf = read_text(&wiki_dir().join("Dashboard-and-Live-View.md"));
     assert!(!lf.contains('\r'), "the LF page already carries a CR");
-    let crlf = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wiki-crlf-Dashboard.md");
+    let dir = tempfile::tempdir().expect("a scratch dir can be made");
+    let crlf = dir.path().join("Dashboard-and-Live-View.md");
     fs::write(&crlf, lf.replace('\n', "\r\n")).expect("scratch file is writable");
     assert_eq!(chunks(&read_text(&crlf)), chunks(&lf));
 }

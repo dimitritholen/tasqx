@@ -2306,6 +2306,7 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "tasqx-core",
+ "tempfile",
  "toml_edit",
  "unicode-truncate",
  "unicode-width",
