@@ -1079,20 +1079,21 @@ fn parse_add_params(p: &Value, now_ts: jiff::Timestamp) -> Result<AddParams<'_>,
 }
 
 /// D291: `task.done`'s delivery note. Its own event and rev come first, as
-/// a separate `annotation.add` would have written them; answers how many
-/// revs it took.
+/// a separate `annotation.add` would have written them; answers the id it
+/// wrote, which the completion pins (the newest id need not be it: a
+/// backdated clock mints an id older than notes already there).
 fn delivery_note(
     tx: &Transaction,
     task: &Task,
     body: Option<&str>,
     ts: &str,
-) -> Result<i64, ApiError> {
+) -> Result<Option<String>, ApiError> {
     let Some(body) = body else {
-        return Ok(0);
+        return Ok(None);
     };
     let aid = crate::clock::uuid_v7().to_string();
     super::write_note(tx, task, &aid, body, ts)?;
-    Ok(1)
+    Ok(Some(aid))
 }
 
 /// What `task.add` answers before the optional keys, from the row it wrote.
@@ -2182,16 +2183,19 @@ impl Engine {
         // Tags belong to the same locked snapshot as the template row.
         let template_tags = task_tags(&tx, &task.id)?;
         let noted = delivery_note(&tx, &task, annotation.as_deref(), &ts)?;
+        let revs = 1 + i64::from(noted.is_some());
+        let pin = pin.or(noted.as_deref());
         // D165: the newest live note at this instant is the delivery note,
         // pinned so a note written after completion cannot displace it on the
-        // card. Ordered by id, the order `annotations_page` pages in.
+        // card. Ordered by id, the order `annotations_page` pages in. D291: a
+        // note this completion wrote is pinned by its id, not looked up.
         tx.execute(
             "UPDATE tasks SET status='done', completed=?1, active_since=NULL, \
              tracked_seconds=?2, rev=?3, modified=?4, delivered_annotation_id=COALESCE(?6, ( \
                  SELECT id FROM annotations WHERE task_id=?5 AND removed IS NULL \
                  ORDER BY id DESC LIMIT 1)) \
              WHERE id=?5",
-            params![ts, total, task.rev + 1 + noted, ts, task.id, pin],
+            params![ts, total, task.rev + revs, ts, task.id, pin],
         )?;
         // #12: the done event carries the correlation record for this
         // completion — see `commands::Correlation` for why it lives in the

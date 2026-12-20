@@ -1088,3 +1088,32 @@ fn a_refused_start_with_claim_leaves_no_claim_behind() {
     assert!(err.is_err());
     assert!(ok(&e, "task.get", json!({ "ref": id }))["claimed_by"].is_null());
 }
+
+/// The note a completion writes is the one it pins, whatever ids sort after
+/// it: a backdated clock gives the new note an id older than existing ones.
+#[test]
+fn the_completion_s_own_note_is_its_delivery_note_even_when_older_ids_sort_after() {
+    let e = engine();
+    let id = common::add(&e, "backdated");
+    ok(
+        &e,
+        "annotation.add",
+        json!({ "ref": id, "body": "an earlier note" }),
+    );
+    e.conn()
+        .execute(
+            "UPDATE annotations SET id = 'ffffffff-ffff-7fff-bfff-ffffffffffff'",
+            [],
+        )
+        .unwrap();
+    ok(
+        &e,
+        "task.done",
+        json!({ "ref": id, "annotation": "delivered: the real note" }),
+    );
+    let task = ok(&e, "task.get", json!({ "ref": id }));
+    assert_eq!(
+        task["delivered_annotation"]["body"], "delivered: the real note",
+        "{task}"
+    );
+}
