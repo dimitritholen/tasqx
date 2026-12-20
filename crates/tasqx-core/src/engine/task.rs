@@ -692,17 +692,64 @@ fn live_claim_pair(snapshot: &TaskSnapshot) -> Option<(String, String)> {
         .map(|(by, until)| (by.to_string(), until.to_string()))
 }
 
-/// ` {kw} {col} NOT IN (...)` for the statuses in `skip`, or nothing when it
-/// is empty. `NOT IN`, never `IN`: a stored status no variant spells is read
-/// as `pending` (storage.rs), so only a named status may be left out.
+/// ` {kw} <col is none of skip>`, or nothing when `skip` is empty.
+///
+/// Never `IN` the statuses kept: a stored status no variant spells is read as
+/// `pending` (storage.rs), so only a named status may be left out.
+///
+/// Spelled as the ranges between the skipped names, not as `NOT IN (...)`
+/// (#94). Both select the same rows: the column is `NOT NULL`, and any value
+/// that is none of the names sorts below the first, between two, or above
+/// the last, whatever its type. SQLite can search `idx_tasks_status` for each
+/// range, where it plans `NOT IN` as a scan of every task, so a store's
+/// closed history was stepped over on every `next`.
 fn not_skipped(skip: &[Status], kw: &str, col: &str) -> String {
-    match skip {
-        [] => String::new(),
-        _ => format!(
-            " {kw} {col} NOT IN ({})",
-            Status::sql_in_list(|s| skip.contains(&s))
-        ),
+    let mut names: Vec<&str> = skip.iter().map(|s| s.as_str()).collect();
+    if names.is_empty() {
+        return String::new();
     }
+    // `BINARY` order, which is byte order: the names are bare lowercase ASCII
+    // words (`Status::sql_in_list` asserts it), so they need no escaping.
+    names.sort_unstable();
+    names.dedup();
+    let mut ranges = vec![format!("{col} < '{}'", names[0])];
+    for pair in names.windows(2) {
+        ranges.push(format!("({col} > '{}' AND {col} < '{}')", pair[0], pair[1]));
+    }
+    ranges.push(format!("{col} > '{}'", names[names.len() - 1]));
+    format!(" {kw} ({})", ranges.join(" OR "))
+}
+
+/// The full task rows `where_clause` selects, with `spawned_from` and the
+/// claim pair after `TASK_COLS`.
+fn snapshot_rows_sql(where_clause: &str) -> String {
+    format!("SELECT {TASK_COLS}, spawned_from, claimed_by, claim_expires FROM tasks{where_clause}")
+}
+
+/// Every tag of every task whose stored status is not in `skip`, in
+/// `task_id, name` order.
+fn tag_join_sql(skip: &[Status]) -> String {
+    format!(
+        "SELECT tt.task_id, t.name FROM task_tags tt \
+         JOIN tags t ON t.id = tt.tag_id{} ORDER BY tt.task_id, t.name",
+        match skip {
+            [] => String::new(),
+            _ => format!(
+                " WHERE tt.task_id IN (SELECT id FROM tasks{})",
+                not_skipped(skip, "WHERE", "status")
+            ),
+        },
+    )
+}
+
+/// The 13 columns `lean_match` reads, from every task whose stored status is
+/// not in `skip` (D272).
+fn lean_scan_sql(skip: &[Status]) -> String {
+    format!(
+        "SELECT id, short_id, status, priority, project, due, scheduled, wait, created, \
+         completed, title, claimed_by, claim_expires FROM tasks{}",
+        not_skipped(skip, "WHERE", "status")
+    )
 }
 
 /// `(task_id, tag)` rows, already in `task_id, name` order, grouped per task.
@@ -3070,9 +3117,7 @@ impl Engine {
         now: Timestamp,
     ) -> Result<Vec<SnapshotRow>, ApiError> {
         let ncols = TASK_COLS.split(',').count();
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT {TASK_COLS}, spawned_from, claimed_by, claim_expires FROM tasks{where_clause}"
-        ))?;
+        let mut stmt = self.conn.prepare(&snapshot_rows_sql(where_clause))?;
         let rows = stmt.query_map(params, |r| {
             let by: Option<String> = r.get(ncols + 1)?;
             let until: Option<String> = r.get(ncols + 2)?;
@@ -3088,17 +3133,7 @@ impl Engine {
     /// Every task's tags in name order, leaving out the tasks whose stored
     /// status is in `skip`.
     fn tag_join(&self, skip: &[Status]) -> Result<HashMap<String, Vec<String>>, ApiError> {
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT tt.task_id, t.name FROM task_tags tt \
-             JOIN tags t ON t.id = tt.tag_id{} ORDER BY tt.task_id, t.name",
-            match skip {
-                [] => String::new(),
-                _ => format!(
-                    " WHERE tt.task_id IN (SELECT id FROM tasks{})",
-                    not_skipped(skip, "WHERE", "status")
-                ),
-            },
-        ))?;
+        let mut stmt = self.conn.prepare(&tag_join_sql(skip))?;
         let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
         group_tags(rows)
     }
@@ -3307,11 +3342,7 @@ impl Engine {
         };
         let blocked = self.blocked_ids(&skip)?;
         let want_due = sort_keys.iter().any(|k| k.key == "due");
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT id, short_id, status, priority, project, due, scheduled, wait, created, \
-             completed, title, claimed_by, claim_expires FROM tasks{}",
-            not_skipped(&skip, "WHERE", "status")
-        ))?;
+        let mut stmt = self.conn.prepare(&lean_scan_sql(&skip))?;
         let mut rows = stmt.query([])?;
         let mut matched: Vec<Task> = Vec::new();
         while let Some(row) = rows.next()? {
@@ -5614,6 +5645,78 @@ impl SnapshotParts {
 mod tests {
     use super::*;
     use crate::ErrorCode;
+
+    /// #94: D268's status pre-filter left the closed rows out of the answer
+    /// but not out of the read. `status NOT IN (...)` cannot use
+    /// `idx_tasks_status`, so SQLite planned `SCAN tasks` and stepped over
+    /// every closed row of a store's history to find its open ones. Each read
+    /// the pre-filter narrows must search the index instead, and still keep a
+    /// stored status no variant spells, wherever it sorts against the known
+    /// names (`Weird` before them all, `dz` between two, `zz` after them all).
+    #[test]
+    fn a_closed_heavy_store_reads_its_open_rows_through_the_status_index() {
+        let e = Engine::open_in_memory().unwrap();
+        e.task_add(&json!({ "title": "the one open task" }))
+            .unwrap();
+        e.conn
+            .execute_batch(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000) \
+                 INSERT INTO tasks (id, short_id, title, status, created, modified, completed) \
+                 SELECT printf('closed-%06d', i), i + 10, 'closed ' || i, \
+                        CASE WHEN i % 3 = 0 THEN 'cancelled' ELSE 'done' END, \
+                        '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z' \
+                 FROM n;
+                 INSERT INTO tasks (id, short_id, title, status, created, modified) VALUES \
+                   ('odd-1', 2, 'stored Weird', 'Weird', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'), \
+                   ('odd-2', 3, 'stored dz', 'dz', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'), \
+                   ('odd-3', 4, 'stored zz', 'zz', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');",
+            )
+            .unwrap();
+
+        let now = crate::clock::now();
+        for text in ["@working", "status:pending", "status:active"] {
+            let skip = unmatchable_stored_statuses(&Filter::parse(text, now).unwrap());
+            assert!(!skip.is_empty(), "{text} must rule a status out");
+            for sql in [
+                lean_scan_sql(&skip),
+                snapshot_rows_sql(&not_skipped(&skip, "WHERE", "status")),
+                tag_join_sql(&skip),
+            ] {
+                let mut stmt = e
+                    .conn
+                    .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                    .unwrap();
+                let plan: Vec<String> = stmt
+                    .query_map([], |r| r.get::<_, String>(3))
+                    .unwrap()
+                    .map(Result::unwrap)
+                    .collect();
+                assert!(
+                    !plan.iter().any(|step| step.starts_with("SCAN tasks")),
+                    "{text}: {sql}\nplans a scan of every task: {plan:?}"
+                );
+            }
+        }
+
+        let listed = e.task_list(&json!({ "filter": "@working" })).unwrap();
+        let mut titles: Vec<&str> = listed["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["title"].as_str().unwrap())
+            .collect();
+        titles.sort_unstable();
+        assert_eq!(
+            titles,
+            [
+                "stored Weird",
+                "stored dz",
+                "stored zz",
+                "the one open task"
+            ],
+            "an unknown stored status reads as pending and must stay listed"
+        );
+    }
 
     /// Two tasks — #2 blocked by #1 — plus one annotation and one tag. It seeds
     /// no `token_usage` row: the third gated side table is covered by

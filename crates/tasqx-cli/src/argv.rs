@@ -78,20 +78,13 @@ pub fn prepass<I: IntoIterator<Item = OsString>>(raw: I) -> Prepass {
 /// with, so `run` constructs the tree once and clones it rather than building
 /// it twice (D274).
 ///
-/// The copy must be unbuilt: this function builds it, and clap's full build
-/// is not the one parsing does (it expands `help` into a copy of every
-/// subcommand), so a built tree is never handed back to the parser.
-///
-/// The copy is built without the root's `help` subcommand. Building it is
-/// most of what `build` costs, because clap copies every subcommand under it,
-/// and this pass treats `tasqx help …` the same whether `help` resolves or
-/// not: it is neither a filter command nor `check` or `note`, so the argv
-/// comes back untouched either way.
-pub fn prepass_with<I: IntoIterator<Item = OsString>>(cmd: clap::Command, raw: I) -> Prepass {
+/// The copy must be unbuilt: this function builds it, and a built tree is
+/// never handed back to the parser, because clap's full build is not the one
+/// parsing does.
+pub fn prepass_with<I: IntoIterator<Item = OsString>>(mut cmd: clap::Command, raw: I) -> Prepass {
     // Globals are attached to subcommands during build; without this the
     // root-flag lookup below would miss `--theme`'s value and mistake it for
     // the subcommand.
-    let mut cmd = cmd.disable_help_subcommand(true);
     cmd.build();
     prepass_built(&cmd, raw.into_iter().collect())
 }
@@ -661,8 +654,7 @@ mod tests {
     }
 
     /// D274: `run` hands the pre-pass a clone of the flattened tree it parses
-    /// with, rather than letting it construct `Cli::command()` again, and the
-    /// pass builds that clone without the root's `help` subcommand. The
+    /// with, rather than letting it construct `Cli::command()` again. The
     /// rewrite must be the same as it was, over every shape the pre-pass
     /// treats specially: filter tails, global flag values, declared shorts,
     /// `check add` bodies, `note` reordering and `help` itself.
@@ -692,8 +684,7 @@ mod tests {
             let argv = p.argv.iter().map(|s| s.to_string_lossy().into_owned());
             (argv.collect(), p.filter_command)
         };
-        // The reference is the pass as it was: a fresh tree, fully built,
-        // `help` and all.
+        // The reference is the pass as it was: a fresh tree, fully built.
         let mut full = Cli::command();
         full.build();
         for args in corpus {
@@ -704,6 +695,21 @@ mod tests {
                 "{args:?}"
             );
         }
+    }
+
+    /// #94: the root declares no `help` subcommand (`disable_help_subcommand`
+    /// in command.rs), so a full build has no copy of every subcommand to make
+    /// under one, and `tasqx help …` is an unknown subcommand to the pre-pass
+    /// and the parser alike. D274 credited part of its saving to building the
+    /// pre-pass's tree without `help`; there was never one to leave out.
+    #[test]
+    fn the_root_declares_no_help_subcommand() {
+        let mut full = Cli::command();
+        full.build();
+        assert!(full.find_subcommand("help").is_none());
+        assert!(crate::command::cli_command()
+            .find_subcommand("help")
+            .is_none());
     }
 
     /// N1b: the pre-pass escaped EVERY single-dash token, clap's own help flag

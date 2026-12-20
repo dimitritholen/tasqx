@@ -9,7 +9,7 @@
 //! table row, not four edits in three files.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tasqx_core::ApiError;
@@ -478,6 +478,8 @@ fn parse_config(
     path: &std::path::Path,
     note: &str,
 ) -> Result<Option<toml_edit::DocumentMut>, ApiError> {
+    #[cfg(test)]
+    READS.fetch_add(1, Ordering::SeqCst);
     match std::fs::read_to_string(path) {
         Ok(text) => text
             .parse::<toml_edit::DocumentMut>()
@@ -716,6 +718,17 @@ pub fn toml_value_strict(
     }
 }
 
+/// Every read of a `config.toml` from disk in this process, by any reader or
+/// writer (#94).
+#[cfg(test)]
+static READS: AtomicU64 = AtomicU64::new(0);
+
+/// How many times this process has read a `config.toml` from disk.
+#[cfg(test)]
+pub(crate) fn reads() -> u64 {
+    READS.load(Ordering::SeqCst)
+}
+
 /// Bumped by every write through [`write_document`]; a [`ConfigFile`] whose
 /// parse predates the current count reads the file again.
 static WRITES: AtomicU64 = AtomicU64::new(0);
@@ -738,7 +751,6 @@ type Parsed = Result<Option<Arc<toml_edit::DocumentMut>>, String>;
 pub struct ConfigFile {
     dir: Option<PathBuf>,
     parsed: Mutex<Option<(u64, Parsed)>>,
-    reads: AtomicUsize,
 }
 
 impl ConfigFile {
@@ -751,7 +763,6 @@ impl ConfigFile {
         ConfigFile {
             dir,
             parsed: Mutex::new(None),
-            reads: AtomicUsize::new(0),
         }
     }
 
@@ -788,18 +799,11 @@ impl ConfigFile {
                 return doc.clone().map_err(ApiError::bad_request);
             }
         }
-        self.reads.fetch_add(1, Ordering::SeqCst);
         let fresh = parse_config(&dir.join("config.toml"), "")
             .map(|doc| doc.map(Arc::new))
             .map_err(|e| e.message);
         let (_, doc) = parsed.insert((writes, fresh));
         doc.clone().map_err(ApiError::bad_request)
-    }
-
-    /// How many times this file has been read from disk.
-    #[cfg(test)]
-    pub(crate) fn reads(&self) -> usize {
-        self.reads.load(Ordering::SeqCst)
     }
 
     /// One setting's raw value, or `None` if the file, the key or a value of

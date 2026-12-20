@@ -718,10 +718,10 @@ fn launch_session(env: &WorkEnv, file: &std::ffi::OsStr) -> Option<String> {
 /// The one-time hint that codex skipped the hook (D256), remembered in the
 /// `work.codex_hook_hint` setting.
 fn hint_once() {
-    let setting = config::find("work.codex_hook_hint").expect("work.codex_hook_hint is a setting");
-    if config::toml_value(None, setting).as_deref() == Some("false") {
+    if !hint_due() {
         return;
     }
+    let setting = config::find("work.codex_hook_hint").expect("work.codex_hook_hint is a setting");
     eprintln!(
         "tasqx: codex did not run its `{CODEX_HOOK_COMMAND}` hook, so tasqx found the session \
          from its rollout instead. Codex skips a hook until you trust it: run /hooks in codex \
@@ -730,6 +730,17 @@ fn hint_once() {
     if let Err(e) = config::write_value(None, setting, "false") {
         eprintln!("tasqx: note: could not remember the hint: {}", e.message);
     }
+}
+
+/// Whether the hint is still to be said, from `config.toml` as it is now.
+///
+/// Read fresh, not through the process's one parse (D274, #94): that parse is
+/// from before codex started, and another `tasqx work` or a `tasqx config set`
+/// may have written the setting while codex ran.
+fn hint_due() -> bool {
+    let setting = config::find("work.codex_hook_hint").expect("work.codex_hook_hint is a setting");
+    let now = config::config_dir().and_then(|dir| config::toml_value(Some(&dir), setting));
+    now.as_deref() != Some("false")
 }
 
 /// A new connection to the daemon `be` routes through; `false` when there is
@@ -848,6 +859,37 @@ mod tests {
 
     use super::*;
     use crate::backend::Backend;
+
+    /// #94: the hint's setting is read after codex exits, which can be an hour
+    /// after `build_ctx` parsed `config.toml` (D274). Another `tasqx work` may
+    /// have said the hint and written `false` meanwhile, or the user may have
+    /// run `tasqx config set`; the hint must not be said again. The file is
+    /// written behind the parse's back, as another process writes it.
+    #[test]
+    fn the_codex_hook_hint_reads_the_setting_after_codex_exits() {
+        let dir = std::env::temp_dir().join(format!("tasqx-hookhint-{}", std::process::id()));
+        if !crate::in_config_child(
+            module_path!(),
+            "the_codex_hook_hint_reads_the_setting_after_codex_exits",
+            &dir,
+        ) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        // The child's own process id names another directory.
+        let dir = config::config_dir().expect("the parent named one");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let hint = config::find("work.codex_hook_hint").unwrap();
+        assert_eq!(config::toml_value(None, hint), None, "no file at launch");
+        assert!(hint_due());
+
+        std::fs::write(dir.join("config.toml"), "[work]\ncodex_hook_hint = false\n").unwrap();
+        assert!(
+            !hint_due(),
+            "a hint another process already said must not be said again"
+        );
+    }
 
     /// #12: a store busy past its timeout is `conflict` now, not `internal`,
     /// and still a call that did not happen rather than a refusal.
