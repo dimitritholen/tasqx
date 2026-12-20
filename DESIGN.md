@@ -16835,11 +16835,12 @@ When the open finds nothing listening (`NotFound` for a missing pipe or socket f
 `daemon_not_running: <address>`.
 `TauriTransport` turns that into the client-side error code `daemon_not_running`, with the address
 in `data.socket`.
-`ConnectionController` keeps the address in `noDaemonAt` until a later failure of another kind or
-going live clears it.
+`ConnectionController` sets `noDaemonAt` only from a failed open. The next open that succeeds
+clears it, as does a failure of another kind. A `daemon_not_running` error that arrives after the
+open, in a daemon's reply, never sets it.
 `OfflineBanner` keeps its retry line and adds one line under it.
-With no daemon, the line names the address and `tasqx daemon`, and says the app connects as soon
-as one is up.
+With no daemon, the line names the address and the command `tasqx daemon --socket <address>`, and
+says the app connects as soon as one is up.
 For any other failure it shows the reason, and says that Settings › Connection shows the address,
 which has to match the one `tasqx daemon` listens on.
 The retry ladder is unchanged.
@@ -16852,6 +16853,10 @@ The pipe open failed with "The system cannot find the file specified. (os error 
 reason only reached Settings › Connection's "Last resync" row.
 D293's pipe and connect code was ruled out: the same build connects to a scratch daemon on Windows,
 goes live, and its own pipe tests pass against a real daemon.
+The command carries the address because a bare `tasqx daemon` binds wherever that terminal's
+`TASQX_SOCK` points, which need not be the address the app retries.
+The hint clears on an open, because a close or a baseline failure after one would otherwise keep
+telling the user to start a daemon that had just answered.
 The host stays thin (D160), so it does not spawn a daemon.
 A spawned daemon would also pick a store for the user without asking, and it would outlive the
 window.
