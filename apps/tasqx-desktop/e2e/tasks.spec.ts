@@ -221,3 +221,16 @@ test('j, k and Enter drive the table from the keyboard', async ({ page }) => {
   await expect(inspector(page).getByRole('heading', { level: 2, name: 'Bulk 01' })).toBeVisible();
   await expect(row(page, 'Bulk 01')).toHaveAttribute('aria-selected', 'true');
 });
+
+test('a window opened on a filtered, sorted page reads that page first (D307)', async ({ page }) => {
+  // The connection opens before the screen mounts, so the first read has to
+  // know the route from the address alone.
+  await world.app.open(page, '#/tasks?filter=project:beta');
+  await expect(row(page, 'Beta task')).toBeVisible();
+  await expect(grid(page).getByRole('row').filter({ hasText: 'Alpha task' })).toHaveCount(0);
+  await expect(grid(page).getByRole('row').filter({ hasText: 'Bulk' })).toHaveCount(0);
+
+  await world.app.open(page, '#/tasks?filter=%2Bbulk&page=1');
+  await expect(row(page, 'Bulk 54')).toBeVisible();
+  await expect(grid(page).getByRole('row').filter({ hasText: 'Bulk 00' })).toHaveCount(0);
+});

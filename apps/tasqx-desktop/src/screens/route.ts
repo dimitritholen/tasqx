@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { useConnection } from '../api';
 import { refreshPage } from '../api/baseline';
 import { updateQuery } from '../shell/router';
-import type { Query } from '../shell/router';
+import type { Query, Route } from '../shell/router';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
 import type { RouteState } from '../state/store';
 
@@ -71,6 +71,18 @@ export function routeStateOf(query: Query, fixed: Partial<RouteState> = {}): Rou
     sel: parseIndex(query['sel']),
     ...fixed,
   };
+}
+
+/**
+ * The rows a screen's address asks for, or null for a screen that reads none.
+ * The screens sync from it, and the window seeds the store from it before it
+ * connects, so the baseline's first read is already the page on the address
+ * (D307).
+ */
+export function screenRouteState(route: Route): RouteState | null {
+  if (route.screen === 'tasks') return routeStateOf(route.query);
+  if (route.screen === 'dashboard') return routeStateOf(route.query, { filter: '@working', page: 0 });
+  return null;
 }
 
 /** Writing the query is how anything changes; changing the filter starts over at page 0. */

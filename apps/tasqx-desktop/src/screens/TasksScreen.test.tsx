@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { PAGE_SIZE } from '../api/baseline';
 import { baselineScript, live } from '../test/harness';
 import { fails, taskDetail, taskList, taskRow } from '../test/scripted';
-import { routeStateOf, toggleSort } from './route';
+import { routeStateOf, screenRouteState, toggleSort } from './route';
 import { pageLabel } from './TasksScreen';
 
 const ROWS = Array.from({ length: PAGE_SIZE }, (_, at) => taskRow({ short_id: at + 1 }));
@@ -166,5 +166,21 @@ describe('TasksScreen', () => {
 
     await it.user.keyboard('[[');
     await waitFor(() => expect(it.store.getRoute().page).toBe(1));
+  });
+});
+
+describe('screenRouteState', () => {
+  it('is the Tasks query, the dashboard’s fixed working page, and nothing for a screen that reads no rows', () => {
+    expect(screenRouteState({ screen: 'tasks', query: { filter: 'project:beta', page: '1' } })).toMatchObject({
+      filter: 'project:beta',
+      page: 1,
+    });
+    expect(screenRouteState({ screen: 'dashboard', query: { filter: 'x', page: '3', sort: '-due' } })).toEqual({
+      filter: '@working',
+      sort: ['-due'],
+      page: 0,
+      sel: null,
+    });
+    expect(screenRouteState({ screen: 'notes', query: {} })).toBeNull();
   });
 });

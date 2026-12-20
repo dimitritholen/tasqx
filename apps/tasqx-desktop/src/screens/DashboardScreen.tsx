@@ -8,7 +8,7 @@ import { relativeTime } from '../state/relative';
 import { selectCards, selectRowById, useStore } from '../state/store';
 import type { DashboardState } from '../state/store';
 import { EmptyState, ErrorState, Panel, Skeleton } from '../ui/primitives';
-import { routeStateOf, useRouteSync } from './route';
+import { screenRouteState, useRouteSync } from './route';
 import { TaskTable } from './TaskTable';
 
 /**
@@ -136,7 +136,7 @@ function Activity() {
 
 export function DashboardScreen() {
   const route = useRoute();
-  useRouteSync(routeStateOf(route.query, { filter: '@working', page: 0 }));
+  useRouteSync(screenRouteState(route)!);
 
   return (
     <div className="screen screen-wide">

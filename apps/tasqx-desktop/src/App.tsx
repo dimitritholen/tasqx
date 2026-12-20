@@ -7,7 +7,7 @@ import { AppShell } from './shell/AppShell';
 import { shellCommands } from './shell/CommandPalette';
 import { currentLayout, setLayout } from './shell/layout';
 import { OfflineBanner, offlineKind } from './shell/OfflineBanner';
-import { formatRoute, navigate, useRoute } from './shell/router';
+import { currentRoute, formatRoute, navigate, useRoute } from './shell/router';
 import type { Screen } from './shell/router';
 import { ConnectionLine, navCounts, RunningCard, savedViews, screenKeys, StripStatus, TasksSummary } from './shell/ShellParts';
 import { currentTheme, nextTheme, setTheme, useTheme } from './shell/theme';
@@ -34,6 +34,7 @@ import {
 } from './screens';
 import { ConnectionPanel } from './screens/ConnectionPanel';
 import { CARDS, openFilter } from './screens/DashboardScreen';
+import { screenRouteState } from './screens/route';
 import { ScreenBoundary } from './ui/primitives';
 
 /** Only Settings reads `connection`; the rest ignore the prop. */
@@ -84,6 +85,8 @@ export function App({
  */
 export function bootApp(): { controller: ConnectionController; store: DashboardStore } {
   const store = new DashboardStore();
+  const seed = screenRouteState(currentRoute());
+  if (seed !== null) store.setRoute(seed);
   const controller = createAppConnection(store);
   // The window lives as long as these; nothing ever detaches them.
   attachEvents(controller, store);
