@@ -1442,7 +1442,7 @@
               "type": "string"
             },
             "replace_body": {
-              "description": "true: a shorter body for a doc a default read cuts (D305). (update)",
+              "description": "true: allow a body shorter than the stored one (D305). (update)",
               "type": "boolean"
             },
             "source": {
