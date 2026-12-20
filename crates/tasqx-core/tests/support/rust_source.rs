@@ -54,7 +54,6 @@ pub struct VisItem {
 
 /// Every fn in `text` that a production build compiles.
 pub fn fn_items(text: &str) -> Vec<FnItem> {
-    let original: Vec<char> = text.chars().collect();
     // Test-only items are blanked before any body is cut, so a
     // `#[cfg(test)]` statement or nested fn is not part of its parent's body.
     let src: Vec<char> = production_text(text).chars().collect();
@@ -62,7 +61,7 @@ pub fn fn_items(text: &str) -> Vec<FnItem> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < src.len() {
-        if let Some(next) = skip_attribute(&src, &original, i) {
+        if let Some(next) = skip_attribute(&src, &src, i) {
             i = next;
             continue;
         }
@@ -120,8 +119,9 @@ const VIS_KINDS: [&str; 10] = [
 /// attributes written above it.
 #[derive(Debug, PartialEq)]
 pub struct Item {
-    /// Each outer attribute's inside, whitespace removed: `cfg(test)`,
-    /// `path="tests.rs"`. Read from the source, so a string in one survives.
+    /// Each outer attribute's inside, comments and whitespace removed outside
+    /// its string literals, which are kept decoded (see
+    /// [`blank_comments_and_prose`]): `cfg(test)`, `path="with space.rs"`.
     pub attrs: Vec<String>,
     /// `pub`, `pub(crate)`, ..., or empty.
     pub vis: String,
@@ -142,7 +142,7 @@ pub struct Item {
 /// Every item at the top level of `text`, in order, with its attributes. Inner
 /// attributes (`#![...]`) are skipped.
 pub fn items(text: &str) -> Vec<Item> {
-    let original: Vec<char> = text.chars().collect();
+    let code: Vec<char> = blank_comments_and_prose(text).chars().collect();
     let src: Vec<char> = blank_literals_and_comments(text).chars().collect();
     let line_of = line_index(&src);
     let mut out = Vec::new();
@@ -155,7 +155,7 @@ pub fn items(text: &str) -> Vec<Item> {
             if src.get(open) == Some(&'[') {
                 let close = matching(&src, open);
                 if !inner {
-                    attrs.push(squeezed(&original[open + 1..close]));
+                    attrs.push(attr_text(&code[open + 1..close]));
                 }
                 i = skip_ws(&src, close + 1);
                 continue;
@@ -180,10 +180,10 @@ pub fn items(text: &str) -> Vec<Item> {
     out
 }
 
-/// Every attribute in `text` at any depth, outer or inner, its inside with
-/// whitespace removed as in [`Item::attrs`].
+/// Every attribute in `text` at any depth, outer or inner, its inside
+/// spelled as in [`Item::attrs`].
 pub fn attributes(text: &str) -> Vec<String> {
-    let original: Vec<char> = text.chars().collect();
+    let code: Vec<char> = blank_comments_and_prose(text).chars().collect();
     let src: Vec<char> = blank_literals_and_comments(text).chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -196,7 +196,7 @@ pub fn attributes(text: &str) -> Vec<String> {
             };
             if src.get(open) == Some(&'[') {
                 let close = matching(&src, open);
-                out.push(squeezed(&original[open + 1..close]));
+                out.push(attr_text(&code[open + 1..close]));
                 i = close + 1;
                 continue;
             }
@@ -249,6 +249,23 @@ fn item_head(src: &[char], i: usize) -> (String, String, String) {
     }
 }
 
+/// An attribute's inside as [`Item::attrs`] spells it, from its
+/// [`blank_comments_and_prose`] view: whitespace and comments removed outside
+/// string literals, and each literal kept decoded, spaces and all.
+fn attr_text(code: &[char]) -> String {
+    let mut out = String::new();
+    let mut in_string = false;
+    for c in code {
+        if *c == '"' {
+            in_string = !in_string;
+        }
+        if in_string || *c == '"' || !c.is_whitespace() {
+            out.push(*c);
+        }
+    }
+    out
+}
+
 /// `chars` as a string with every whitespace character removed.
 fn squeezed(chars: &[char]) -> String {
     chars.iter().filter(|c| !c.is_whitespace()).collect()
@@ -297,18 +314,15 @@ pub fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 /// When an attribute opens at `i`, the index just past it, or past the item
 /// it gates when that item is test-only.
 ///
-/// The attribute is read from `original`, the unblanked text at the same
-/// positions: the blanked copy has lost the string in
+/// The attribute is read from `code`, the [`blank_comments_and_prose`] view
+/// at the same positions: the fully blanked copy has lost the string in
 /// `cfg(feature = "test-support")`.
-fn skip_attribute(src: &[char], original: &[char], i: usize) -> Option<usize> {
+fn skip_attribute(src: &[char], code: &[char], i: usize) -> Option<usize> {
     if src[i] != '#' || src.get(i + 1) != Some(&'[') {
         return None;
     }
     let end = matching(src, i + 1);
-    let attr: String = original[i + 2..end]
-        .iter()
-        .filter(|c| !c.is_whitespace())
-        .collect();
+    let attr = attr_text(&code[i + 2..end]);
     let after = end + 1;
     Some(if is_test_only(&attr) {
         item_end(src, after)
@@ -339,11 +353,11 @@ pub fn production_code(text: &str) -> String {
 
 /// `blanked`, a blanked copy of `text`, with every test-only item blanked whole.
 fn blank_test_items(text: &str, blanked: String) -> String {
-    let original: Vec<char> = text.chars().collect();
+    let code: Vec<char> = blank_comments_and_prose(text).chars().collect();
     let mut src: Vec<char> = blanked.chars().collect();
     let mut i = 0;
     while i < src.len() {
-        match skip_attribute(&src, &original, i) {
+        match skip_attribute(&src, &code, i) {
             Some(next) => {
                 let attr_end = matching(&src, i + 1) + 1;
                 if next > attr_end {

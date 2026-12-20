@@ -203,9 +203,14 @@ fn both_guards_flag_only_the_real_offenders_in_the_shared_fixture() {
     let fixture = rust_source::GUARD_FIXTURE;
     let types = crate_private_types_in(fixture, |file| match file {
         "tests.rs" => "pub struct OtlpSample;\n".to_string(),
+        "with space.rs" => "pub struct Spaced;\n".to_string(),
         other => panic!("the guard read {other}, not the file #[path] names"),
     });
-    assert_eq!(types, [("checks".to_string(), "OtlpSample".to_string())]);
+    let pair = |m: &str, t: &str| (m.to_string(), t.to_string());
+    assert_eq!(
+        types,
+        [pair("checks", "OtlpSample"), pair("spaced", "Spaced")]
+    );
     assert_eq!(
         public_fns_naming(&[("x.rs".into(), fixture.into())], &types),
         ["x.rs: `offender` names checks::OtlpSample"]
