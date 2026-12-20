@@ -18086,19 +18086,26 @@ D303's explanation lines are unchanged. The copy's age chip reads
 
 A filter, sort or page change whose read comes back empty closes the pane and
 clears the selection; a link that opens on a task outside its page keeps it.
-The no-match state offers a new task carrying the filter's one explicit
-`project:` and its `+tags`, and nothing else from the filter.
+Only the newest `task.list` read's answer lands, so an empty page for an
+older query never closes the pane under a newer one, and a failed read
+closes nothing. The no-match state offers a new task carrying the filter's
+one plain `project:` and its plain `+tags`, and nothing else, and only from
+a filter whose every term applies: one with a quote, a group or an `or`
+offers a blank task and says so.
 
 The keyboard contract holds for all of it: a skip link, then sidebar, screen
 controls, sortable headers, one Tab stop in the list with `j`/`k` moving focus
-and selection together, then the pane. Esc closes the innermost thing first:
+and selection together, then the pane. That one stop is the selected row
+when it is on the page. Esc closes the innermost thing first:
 palette or dialog, then a text field, then the pane, then the screen's own
 fallback. Closing anything puts focus back on what opened it. Bindings are
 case-sensitive, a chord with a modifier folds case, and a chord in progress
-(`g d`) beats a one-key command (`d`). A key with Ctrl, ⌘ or Alt is never a
-list step. An open modal (`aria-modal`) owns the keyboard: no shortcut behind
+(`g d`) beats a one-key command (`d`). A key with Ctrl, ⌘ or Alt held is
+never a one-key command, a sequence step or a list step, on any platform:
+on macOS Ctrl+D is not D. An open modal (`aria-modal`) owns the keyboard: no shortcut behind
 it fires, global chords included, and Tab cycles inside it. Row actions (`d`,
-`s`) act only while focus is in the list or the pane. `e2e/keyboard.spec.ts`
+`s`) act only on the selected task, and only while focus is on its row or
+in the pane showing it. `e2e/keyboard.spec.ts`
 holds this in a browser.
 
 **Why.** The owner approved the slate/mint mockups for the desktop as they
