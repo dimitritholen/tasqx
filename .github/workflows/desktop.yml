@@ -36,6 +36,7 @@ on:
       - 'crates/tasqx-cli/**'
       - 'scripts/desktop-bundle.sh'
       - 'scripts/desktop-release-check.sh'
+      - 'scripts/with-webview2-debug-port.ps1'
       - '.github/workflows/desktop.yml'
   pull_request:
   workflow_dispatch:
@@ -88,6 +89,7 @@ jobs:
             crates/tasqx-cli/**
             scripts/desktop-bundle.sh
             scripts/desktop-release-check.sh
+            scripts/with-webview2-debug-port.ps1
             .github/workflows/desktop.yml
         # Only a listing known to be this event's revision, and complete, can
         # skip. Anything uncertain answers true and builds in full.
@@ -346,19 +348,18 @@ jobs:
       # which WebView2 150+ ignores in an elevated host, and the runners run
       # elevated: the session then fails with "DevToolsActivePort file doesn't
       # exist" (tauri-apps/wry#1782). The HKLM policy still reaches the runtime.
-      # It replaces the app's own browser arguments, so it is set for the smoke
-      # alone and lifted before the release check launches the app as shipped.
+      # The script merges the flag into whatever the key holds and puts the key
+      # back as it was when the smoke ends, passed or failed, so the release
+      # check launches the app as shipped.
       - name: tauri-driver smoke (Windows)
         if: env.DESKTOP == 'true' && matrix.os == 'windows-latest'
         shell: pwsh
-        run: |
-          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
-          New-Item -Path $key -Force | Out-Null
-          New-ItemProperty -Path $key -Name 'tasqx-desktop.exe' -Value '--remote-debugging-port=0' -PropertyType String -Force | Out-Null
-          npm run e2e:tauri
-          $code = $LASTEXITCODE
-          Remove-ItemProperty -Path $key -Name 'tasqx-desktop.exe'
-          exit $code
+        run: >-
+          ../../scripts/with-webview2-debug-port.ps1
+          -Key 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          -Name 'tasqx-desktop.exe'
+          -Flag '--remote-debugging-port=0'
+          -Run 'npm run e2e:tauri'
 
       # The release checks (scripts/desktop-release-check.sh): one version
       # across the workspace, the app and a tag; the bundles exist; then the

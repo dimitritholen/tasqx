@@ -318,7 +318,8 @@ fn the_build_job_runs_the_e2e_suite_and_the_tauri_smoke_in_order() {
     // An elevated host on WebView2 150+ drops the --remote-debugging-port
     // msedgedriver passes through WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, and
     // the runners run elevated; only the HKLM policy still reaches the runtime.
-    // It is lifted afterwards, so the release check launches the app as shipped.
+    // The script merges it into the key and restores the key afterwards, so
+    // the release check launches the app as shipped (tests/webview2_policy.rs).
     let windows_step = job[windows..]
         .iter()
         .take_while(|l| !l.trim_start().starts_with("- name: Release checks"))
@@ -334,7 +335,7 @@ fn the_build_job_runs_the_e2e_suite_and_the_tauri_smoke_in_order() {
         "'tasqx-desktop.exe'",
         "--remote-debugging-port=0",
         "npm run e2e:tauri",
-        "Remove-ItemProperty",
+        "scripts/with-webview2-debug-port.ps1",
     ] {
         assert!(
             windows_step.contains(needle),
