@@ -1271,6 +1271,31 @@ fn initialize_runs_the_memory_refresh_sweep_before_answering() {
         1,
         "search must return the text now on disk: {found}"
     );
+
+    // D306: the `session` prompt keeps the line `initialize` sent and runs no
+    // second sweep, so a later edit on disk stays unread until the next session.
+    std::fs::write(dir.join("a.md"), "a second edit, never swept").expect("edit again");
+    let prompt = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0", "id": 3, "method": "prompts/get",
+            "params": { "name": "session" }
+        }))
+        .unwrap();
+    let prompt = prompt["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .expect("prompt text");
+    assert_eq!(prompt, text, "the prompt must repeat initialize's text");
+    let swept = call(
+        &server,
+        4,
+        "tasqx_search_memory",
+        json!({ "query": "swept" }),
+    );
+    assert_eq!(
+        tool_text(&swept)["count"],
+        0,
+        "the prompt ran a second sweep: {swept}"
+    );
 }
 
 /// #791: a store nothing has imported with an origin is a sweep with nothing

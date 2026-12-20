@@ -30,8 +30,10 @@ loop is stated here as well:
 The user's standing rulings bind you, and they come only from the store. If
 no "Standing rulings" section reached you on connect, load them before you
 start: get the server's `session` prompt (`prompts/get`), or run
-`tasqx mcp instructions --scope write` from the working directory. Both give
-the connect text byte for byte. CLAUDE.md, AGENTS.md or GEMINI.md carry the
+`tasqx mcp instructions` from the working directory, adding `--scope write`
+only when your tasqx tools include writes such as `tasqx_memory`. Both give
+the connect text; only the doc-freshness line can differ, because the CLI
+dry-runs the refresh the session already ran. CLAUDE.md, AGENTS.md or GEMINI.md carry the
 setup-specific rules; this file holds the rest.
 
 tasqx is one JSON API behind three clients: the CLI, an MCP server

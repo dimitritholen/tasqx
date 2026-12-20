@@ -11,8 +11,10 @@ where the binaries, checksums and installers are.
 - **The handshake as an MCP prompt** (D306, #21). Some MCP hosts never show the
   agent the `instructions` that `initialize` sends, so the agent missed both the
   workflow and your standing rulings. `tasqx mcp serve` now also offers one prompt,
-  `session`, through `prompts/list` and `prompts/get`. Its text is the same string,
-  byte for byte, that `tasqx mcp instructions` prints. In Claude Code it is
+  `session`, through `prompts/list` and `prompts/get`. Its text is the string
+  `tasqx mcp instructions` prints, apart from the doc-freshness line: the prompt
+  repeats the line the session opened with, while the CLI only dry-runs the
+  refresh. In Claude Code it is
   `/mcp__tasqx__session`. The prompt adds nothing to `tools/list`.
 
 ### Changed

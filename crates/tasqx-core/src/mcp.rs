@@ -731,8 +731,8 @@ const PINNED_ARGS: &[(&str, &str, &str)] = &[
     (
         "tasqx_brief_task",
         "rulings",
-        "this session already received its standing rulings in `initialize`; the section on \
-         `task.brief` is for a caller that starts an agent, `tasqx work` (D248).",
+        "this session already received its standing rulings in `initialize`, and a host that \
+         drops them reads them from the `session` prompt (D306); the section on `task.brief` is for a caller that starts an agent, `tasqx work` (D248).",
     ),
     (
         "tasqx_brief_task",
