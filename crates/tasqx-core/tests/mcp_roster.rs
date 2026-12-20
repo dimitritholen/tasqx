@@ -1271,3 +1271,60 @@ fn only_the_new_update_reads_an_empty_project_as_a_clear() {
     let doc = ok(&e, "memory.get", json!({ "id": id }));
     assert_eq!(doc["project"], "p", "{doc}");
 }
+
+/// D292: a strict client cannot send `null` to a typed `set` field, so
+/// `clear` names the fields to clear; `tracked`, which `task.modify` takes,
+/// is listed with the rest.
+#[test]
+fn modify_task_clears_fields_named_in_clear_and_lists_tracked() {
+    let e = engine();
+    let id = common::add(&e, "dated");
+    ok(
+        &e,
+        "task.modify",
+        json!({ "ref": id, "set": { "due": "2027-01-01T00:00:00Z", "priority": "H" } }),
+    );
+    let server = McpServer::new(&e, Scope::Write);
+    let tool = listed(&server)
+        .into_iter()
+        .find(|t| t["name"] == "tasqx_modify_task")
+        .unwrap();
+    let props = &tool["inputSchema"]["properties"];
+    assert_eq!(props["clear"]["type"], "array", "{props}");
+    assert_eq!(props["clear"]["items"]["type"], "string", "{props}");
+    assert!(props["set"]["properties"]["tracked"].is_object(), "{props}");
+    assert!(
+        !props["set"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("null"),
+        "{props}"
+    );
+
+    let got = call(
+        &server,
+        1,
+        "tasqx_modify_task",
+        json!({ "ref": id, "set": { "priority": "L" }, "clear": ["due"] }),
+    );
+    assert!(!is_error(&got), "{got}");
+    let task = ok(&e, "task.get", json!({ "ref": id }));
+    assert!(task["due"].is_null(), "{task}");
+    assert_eq!(task["priority"], "L", "{task}");
+
+    let both = call(
+        &server,
+        2,
+        "tasqx_modify_task",
+        json!({ "ref": id, "set": { "priority": "M" }, "clear": ["priority"] }),
+    );
+    assert!(is_error(&both), "{both}");
+    let only = call(
+        &server,
+        3,
+        "tasqx_modify_task",
+        json!({ "ref": id, "clear": ["priority"] }),
+    );
+    assert!(!is_error(&only), "{only}");
+    assert!(ok(&e, "task.get", json!({ "ref": id }))["priority"].is_null());
+}

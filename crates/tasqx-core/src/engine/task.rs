@@ -2807,6 +2807,7 @@ impl Engine {
         "remind",
         "status",
         "budget_tokens",
+        "tracked",
     ];
 
     /// `task.modify` — set fields on a task. Params: `ref`, `set` (a non-empty
@@ -7427,6 +7428,7 @@ mod tests {
                 "recurrence" => json!("every 1 days"),
                 "remind" => json!("-1h"),
                 "budget_tokens" => json!(1_000),
+                "tracked" => json!("1h"),
                 "status" => json!("cancelled"),
                 other => panic!("no sample value wired for {other:?} — add one"),
             }

@@ -1153,6 +1153,13 @@
               "description": "The check: its id, or its 1-based position as a string. (set_check)",
               "type": "string"
             },
+            "clear": {
+              "description": "With `set`: fields to unset, e.g. [\"due\"]: priority, project, due, scheduled, wait, estimate, recurrence, remind, budget_tokens or tracked (to zero).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "depends_on": {
               "description": "The prerequisite task. (depend)",
               "type": "string"
@@ -1182,7 +1189,7 @@
               "type": "string"
             },
             "set": {
-              "description": "Field → new value, e.g. {\"priority\":\"M\",\"due\":\"2026-07-22T17:00:00+02:00\"}; null clears a field. (set)",
+              "description": "Field → new value, e.g. {\"priority\":\"M\",\"due\":\"2026-07-22T17:00:00+02:00\"}; `clear` unsets one. (set)",
               "properties": {
                 "budget_tokens": {
                   "type": "integer"
@@ -1212,6 +1219,9 @@
                   "type": "string"
                 },
                 "title": {
+                  "type": "string"
+                },
+                "tracked": {
                   "type": "string"
                 },
                 "wait": {
