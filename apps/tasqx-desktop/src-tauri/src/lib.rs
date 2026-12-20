@@ -10,18 +10,22 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-/// The connection handle. `std::os::unix::net::UnixStream` and `std::fs::File`
+#[cfg(windows)]
+mod pipe;
+
+/// The connection handle. `std::os::unix::net::UnixStream` and `pipe::Pipe`
 /// both read, write and `try_clone`, which is the whole interface used here, so
 /// one code path covers both platforms.
 #[cfg(unix)]
 type Stream = std::os::unix::net::UnixStream;
 #[cfg(windows)]
-type Stream = std::fs::File;
+type Stream = pipe::Pipe;
 
 /// Emitted per line the daemon sends.
 const EVENT_LINE: &str = "tasqx://line";
@@ -38,13 +42,38 @@ pub struct ConnectInfo {
     socket: String,
 }
 
+/// Where a connection's lines and its one close go: the webview in the app,
+/// a channel in the tests.
+trait Sink: Send + 'static {
+    fn line(&self, line: String);
+    fn closed(&self, reason: String);
+}
+
+impl Sink for AppHandle {
+    fn line(&self, line: String) {
+        let _ = self.emit(EVENT_LINE, line);
+    }
+    fn closed(&self, reason: String) {
+        let _ = self.emit(EVENT_CLOSED, reason);
+    }
+}
+
+/// The live connection: the queue its writer thread drains, and a handle kept
+/// only to shut it down.
+struct Connection {
+    generation: u64,
+    lines: mpsc::Sender<String>,
+    stream: Stream,
+}
+
 /// The single live connection. `generation` rises on every connect and
-/// disconnect, so the reader thread of a replaced connection can recognise
-/// itself as stale and stay silent instead of emitting a `tasqx://closed` that
-/// would tear down the connection that replaced it.
+/// disconnect, so the threads of a replaced connection can recognise
+/// themselves as stale and stay silent instead of emitting a `tasqx://closed`
+/// that would tear down the connection that replaced it. It only changes
+/// under the `live` lock, which is what makes the close event exactly once.
 #[derive(Default)]
 struct Daemon {
-    writer: Mutex<Option<Stream>>,
+    live: Mutex<Option<Connection>>,
     generation: AtomicU64,
 }
 
@@ -83,9 +112,10 @@ fn platform_default_socket() -> String {
 }
 
 /// Open a client stream. Unix connects to the socket path; Windows opens the
-/// named pipe for read and write, which is what `connect_stream` in
-/// crates/tasqx-core/src/daemon.rs does through `interprocess`. A bare name is
-/// given the `\\.\pipe\` prefix the daemon listens on.
+/// named pipe for overlapped read and write (see `pipe`), waiting out a busy
+/// pipe as `connect_stream` in crates/tasqx-core/src/daemon.rs does through
+/// `interprocess`. A bare name is given the `\\.\pipe\` prefix the daemon
+/// listens on.
 #[cfg(unix)]
 fn open_stream(socket: &str) -> std::io::Result<Stream> {
     Stream::connect(socket)
@@ -98,34 +128,43 @@ fn open_stream(socket: &str) -> std::io::Result<Stream> {
     } else {
         format!(r"\\.\pipe\{socket}")
     };
-    std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
+    pipe::Pipe::open(&path)
 }
 
-/// Unblock a reader parked in `read` on the cloned handle. A Unix shutdown
-/// reaches every clone; a named pipe offers no equivalent, so there the reader
-/// wakes when the daemon closes its end and the generation guard keeps it quiet
-/// until then.
+/// Unblock the reader and writer threads parked on clones of `stream`.
 fn shutdown(stream: &Stream) {
     #[cfg(unix)]
     let _ = stream.shutdown(std::net::Shutdown::Both);
     #[cfg(windows)]
-    let _ = stream;
+    stream.shutdown();
 }
 
-/// Drop any live connection and invalidate its reader thread.
+/// Drop any live connection and silence its threads.
 fn close_connection(daemon: &Daemon) {
+    let mut live = daemon.live.lock().expect("daemon connection lock");
     daemon.generation.fetch_add(1, Ordering::SeqCst);
-    let taken = daemon.writer.lock().expect("daemon writer lock").take();
-    if let Some(stream) = taken {
-        shutdown(&stream);
+    if let Some(conn) = live.take() {
+        shutdown(&conn.stream);
     }
 }
 
+/// End connection `generation` from one of its own threads. True only for the
+/// first caller while it is still the live one, which is the one that emits
+/// the close event.
+fn end_connection(daemon: &Daemon, generation: u64) -> bool {
+    let mut live = daemon.live.lock().expect("daemon connection lock");
+    if live.as_ref().map(|conn| conn.generation) != Some(generation) {
+        return false;
+    }
+    daemon.generation.fetch_add(1, Ordering::SeqCst);
+    if let Some(conn) = live.take() {
+        shutdown(&conn.stream);
+    }
+    true
+}
+
 /// One line per daemon frame until EOF or an I/O error, then one close event.
-fn read_lines(app: AppHandle, daemon: Arc<Daemon>, reader: Stream, generation: u64) {
+fn read_lines(sink: impl Sink, daemon: Arc<Daemon>, reader: Stream, generation: u64) {
     let current = || daemon.generation.load(Ordering::SeqCst) == generation;
     let mut reason = "eof".to_string();
     for line in BufReader::new(reader).lines() {
@@ -133,19 +172,78 @@ fn read_lines(app: AppHandle, daemon: Arc<Daemon>, reader: Stream, generation: u
             return;
         }
         match line {
-            Ok(line) => {
-                let _ = app.emit(EVENT_LINE, line);
-            }
+            Ok(line) => sink.line(line),
             Err(err) => {
                 reason = err.to_string();
                 break;
             }
         }
     }
-    if current() {
-        close_connection(&daemon);
-        let _ = app.emit(EVENT_CLOSED, reason);
+    if end_connection(&daemon, generation) {
+        sink.closed(reason);
     }
+}
+
+/// Write each queued frame in the order `daemon_send` queued it, until the
+/// connection is dropped. A failed write ends the connection, and its reason
+/// is the close event's.
+fn write_lines(
+    sink: impl Sink,
+    daemon: Arc<Daemon>,
+    mut writer: Stream,
+    lines: mpsc::Receiver<String>,
+    generation: u64,
+) {
+    for line in lines {
+        let write = writer
+            .write_all(line.as_bytes())
+            .and_then(|()| writer.write_all(b"\n"))
+            .and_then(|()| writer.flush());
+        if let Err(err) = write {
+            if end_connection(&daemon, generation) {
+                sink.closed(err.to_string());
+            }
+            return;
+        }
+    }
+}
+
+/// Connect to `socket`, replacing any live connection, and start its reader
+/// and writer threads. Blocks for as long as the open does.
+fn connect<S: Sink + Clone>(daemon: &Arc<Daemon>, sink: S, socket: &str) -> Result<(), String> {
+    close_connection(daemon);
+    let stream = open_stream(socket).map_err(|e| e.to_string())?;
+    let reader = stream.try_clone().map_err(|e| e.to_string())?;
+    let writer = stream.try_clone().map_err(|e| e.to_string())?;
+    let (lines, queue) = mpsc::channel();
+
+    let mut live = daemon.live.lock().expect("daemon connection lock");
+    let generation = daemon.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    if let Some(old) = live.replace(Connection {
+        generation,
+        lines,
+        stream,
+    }) {
+        // A connect that raced this one; the newer open wins.
+        shutdown(&old.stream);
+    }
+    drop(live);
+
+    let (d, s) = (Arc::clone(daemon), sink.clone());
+    std::thread::spawn(move || read_lines(s, d, reader, generation));
+    let d = Arc::clone(daemon);
+    std::thread::spawn(move || write_lines(sink, d, writer, queue, generation));
+    Ok(())
+}
+
+/// Queue one frame for the writer thread. Never blocks on the daemon, so it
+/// stays a main-thread command and frames leave in the order they were sent.
+fn send(daemon: &Daemon, line: String) -> Result<(), String> {
+    let live = daemon.live.lock().expect("daemon connection lock");
+    let conn = live.as_ref().ok_or(TRANSPORT_UNAVAILABLE)?;
+    conn.lines
+        .send(line)
+        .map_err(|_| TRANSPORT_UNAVAILABLE.to_string())
 }
 
 /// `$TASQX_SOCK` if non-empty, else the platform default.
@@ -154,9 +252,10 @@ fn daemon_default_socket() -> String {
     socket_from_env(std::env::var("TASQX_SOCK").ok().as_deref())
 }
 
-/// Connect, keep the writer, and start the one reader thread. A second call
-/// replaces the previous connection.
-#[tauri::command]
+/// Connect, and start the reader and writer threads. A second call replaces
+/// the previous connection. `async`: Tauri runs a plain command on the main
+/// thread, and the open can wait seconds for a busy pipe.
+#[tauri::command(async)]
 fn daemon_connect(
     app: AppHandle,
     daemon: State<'_, Arc<Daemon>>,
@@ -166,28 +265,16 @@ fn daemon_connect(
         Some(s) if !s.is_empty() => s,
         _ => daemon_default_socket(),
     };
-    close_connection(&daemon);
-
-    let stream = open_stream(&socket).map_err(|e| e.to_string())?;
-    let reader = stream.try_clone().map_err(|e| e.to_string())?;
-    let generation = daemon.generation.load(Ordering::SeqCst);
-    *daemon.writer.lock().expect("daemon writer lock") = Some(stream);
-
-    let daemon = Arc::clone(&daemon);
-    std::thread::spawn(move || read_lines(app, daemon, reader, generation));
+    connect(&daemon, app, &socket)?;
     Ok(ConnectInfo { socket })
 }
 
-/// Write one newline-terminated frame.
+/// Queue one newline-terminated frame. Deliberately not `async`: an async
+/// command runs on a thread pool, which could reorder frames the client sends
+/// without waiting; the writer thread does the blocking part.
 #[tauri::command]
 fn daemon_send(daemon: State<'_, Arc<Daemon>>, line: String) -> Result<(), String> {
-    let mut guard = daemon.writer.lock().expect("daemon writer lock");
-    let stream = guard.as_mut().ok_or(TRANSPORT_UNAVAILABLE)?;
-    let write = stream
-        .write_all(line.as_bytes())
-        .and_then(|()| stream.write_all(b"\n"))
-        .and_then(|()| stream.flush());
-    write.map_err(|e| e.to_string())
+    send(&daemon, line)
 }
 
 #[tauri::command]
@@ -393,6 +480,188 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A real `tasqx daemon` (the root workspace's debug build) on a scratch
+    /// store and its own socket, so nothing here reaches a real store or the
+    /// default socket. Killed and cleaned up on drop.
+    struct ScratchDaemon {
+        child: std::process::Child,
+        dir: std::path::PathBuf,
+        socket: String,
+    }
+
+    impl ScratchDaemon {
+        fn start(tag: &str) -> Self {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+            let bin = root
+                .join("target/debug")
+                .join(format!("tasqx{}", std::env::consts::EXE_SUFFIX));
+            assert!(
+                bin.exists(),
+                "no tasqx binary at {} — run `cargo build -p tasqx-cli` at the repo root",
+                bin.display()
+            );
+            // Short: a macOS temp dir plus this name plus /d.sock has to stay
+            // under the 104-byte Unix socket path limit.
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos();
+            let name = format!("tqd-{tag}-{}-{stamp}", std::process::id());
+            let dir = std::env::temp_dir().join(&name);
+            std::fs::create_dir_all(&dir).unwrap();
+            let db = dir.join("tasks.db");
+            // Windows takes a bare pipe name; Unix a socket path.
+            let socket = if cfg!(windows) {
+                name
+            } else {
+                dir.join("d.sock").to_string_lossy().into_owned()
+            };
+            let child = std::process::Command::new(&bin)
+                .args(["--socket", &socket, "daemon", "--db"])
+                .arg(&db)
+                .env("TASQX_DB", &db)
+                .env("TASQX_SOCK", &socket)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .expect("spawn the scratch daemon");
+            let daemon = ScratchDaemon { child, dir, socket };
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while open_stream(&daemon.socket).is_err() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the scratch daemon never listened on {}",
+                    daemon.socket
+                );
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            daemon
+        }
+    }
+
+    impl Drop for ScratchDaemon {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// What a connection hands the webview, caught on channels.
+    #[derive(Clone)]
+    struct Caught {
+        lines: mpsc::Sender<String>,
+        closed: mpsc::Sender<String>,
+    }
+
+    impl Sink for Caught {
+        fn line(&self, line: String) {
+            let _ = self.lines.send(line);
+        }
+        fn closed(&self, reason: String) {
+            let _ = self.closed.send(reason);
+        }
+    }
+
+    fn caught() -> (Caught, mpsc::Receiver<String>, mpsc::Receiver<String>) {
+        let (lines, lines_rx) = mpsc::channel();
+        let (closed, closed_rx) = mpsc::channel();
+        (Caught { lines, closed }, lines_rx, closed_rx)
+    }
+
+    const SECOND: std::time::Duration = std::time::Duration::from_secs(1);
+    /// Long enough for the reader thread to be inside its first read.
+    const PARK: std::time::Duration = std::time::Duration::from_millis(300);
+
+    fn capabilities(id: &str) -> String {
+        format!(r#"{{"tasqx":"1","id":"{id}","method":"core.capabilities","params":{{}}}}"#)
+    }
+
+    /// Task 38: the reader thread parks in a read before anything is sent (the
+    /// daemon sends no greeting), then frames are sent. Each reply has to
+    /// arrive within a second. On the old shared synchronous pipe handle the
+    /// first write never returned. The connect also comes straight after the
+    /// startup probe took the pipe instance, which on Windows is the busy pipe
+    /// `open_stream` has to wait out.
+    #[test]
+    fn frames_are_answered_while_the_reader_is_parked_in_a_read() {
+        let scratch = ScratchDaemon::start("parked");
+        let daemon = Arc::new(Daemon::default());
+        let (sink, lines, closed) = caught();
+        connect(&daemon, sink, &scratch.socket).expect("connect");
+        std::thread::sleep(PARK);
+
+        for id in ["t38-a", "t38-b", "t38-c"] {
+            send(&daemon, capabilities(id)).expect("send");
+        }
+        for id in ["t38-a", "t38-b", "t38-c"] {
+            let line = lines
+                .recv_timeout(SECOND)
+                .unwrap_or_else(|_| panic!("no reply to {id} within 1 s"));
+            assert!(line.contains(&format!(r#""id":"{id}""#)), "{id}: {line}");
+        }
+
+        close_connection(&daemon);
+        assert_eq!(
+            send(&daemon, capabilities("late")),
+            Err(TRANSPORT_UNAVAILABLE.into())
+        );
+        assert!(
+            closed.recv_timeout(PARK).is_err(),
+            "a disconnect on our terms raises no close event"
+        );
+    }
+
+    /// The daemon going away ends the connection with exactly one close event,
+    /// and `daemon_send` answers transport_unavailable after it.
+    #[test]
+    fn the_daemon_going_away_closes_the_connection_once() {
+        let mut scratch = ScratchDaemon::start("gone");
+        let daemon = Arc::new(Daemon::default());
+        let (sink, _lines, closed) = caught();
+        connect(&daemon, sink, &scratch.socket).expect("connect");
+        std::thread::sleep(PARK);
+
+        scratch.child.kill().expect("kill the scratch daemon");
+        scratch.child.wait().expect("reap the scratch daemon");
+        closed
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("a close event once the daemon is gone");
+        assert!(
+            closed.recv_timeout(PARK).is_err(),
+            "exactly one close event"
+        );
+        assert_eq!(
+            send(&daemon, capabilities("late")),
+            Err(TRANSPORT_UNAVAILABLE.into())
+        );
+    }
+
+    /// A second connect replaces the first: the old threads stay silent and
+    /// the new connection answers.
+    #[test]
+    fn a_reconnect_replaces_the_connection_quietly() {
+        let scratch = ScratchDaemon::start("again");
+        let daemon = Arc::new(Daemon::default());
+        let (first, _, first_closed) = caught();
+        connect(&daemon, first, &scratch.socket).expect("first connect");
+        std::thread::sleep(PARK);
+        let (second, lines, second_closed) = caught();
+        connect(&daemon, second, &scratch.socket).expect("second connect");
+
+        send(&daemon, capabilities("t38-again")).expect("send");
+        let line = lines
+            .recv_timeout(SECOND)
+            .expect("a reply on the new connection");
+        assert!(line.contains(r#""id":"t38-again""#), "{line}");
+        assert!(
+            first_closed.recv_timeout(PARK).is_err(),
+            "the replaced one is silent"
+        );
+        assert!(second_closed.try_recv().is_err());
+    }
 
     #[test]
     fn env_socket_wins_only_when_non_empty() {

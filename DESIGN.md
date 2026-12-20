@@ -16825,3 +16825,37 @@ without this change, interleaved; task #93's annotations hold the numbers.
 `stale_refs_are_checked_against_the_body_the_page_was_read_from`,
 `a_search_reads_origin_files_only_after_its_snapshot_is_released` and
 `a_docs_heavy_page_stages_only_what_its_file_checks_need`.
+
+### D293 — The desktop host opens the Windows named pipe for overlapped I/O, and `daemon_send` queues each frame for one writer thread per connection; only `daemon_connect` is an async command (task #38; refines D160)
+
+**Decision.**
+On Windows `open_stream` opens the pipe with `FILE_FLAG_OVERLAPPED` (`src-tauri/src/pipe.rs`).
+Each read and write carries its own `OVERLAPPED` and event, and is then waited for, so the reader
+thread and the writer each still block only themselves.
+The open waits out `ERROR_PIPE_BUSY` with `WaitNamedPipeW` for up to five seconds.
+A missing daemon still fails at once.
+`shutdown` cancels every operation in flight with `CancelIoEx`, so a disconnect wakes the reader
+thread on Windows too.
+Every connection, Unix included, has a reader thread and a writer thread.
+`daemon_send` stays a plain command on the main thread. It puts the line on the connection's queue
+and returns, or answers `transport_unavailable` when nothing is connected.
+A failed write ends the connection, and its error is the reason the one `tasqx://closed` carries.
+`daemon_connect` is `#[tauri::command(async)]`.
+The generation changes only under the connection lock, and the close event comes from whichever
+thread of the live connection ends it first, so a close is still raised exactly once.
+**Why:** a pipe opened without the flag is synchronous, and Windows serialises every operation on a
+synchronous file object, clones included.
+The reader parks in `ReadFile` before anything is sent, because the daemon sends no greeting.
+So the first `WriteFile` waited on that read, and the read waited on a reply to a frame that never
+left. That deadlocked the first send, and with it the window, since a plain Tauri command runs on
+the main thread.
+`a_write_completes_while_the_reader_is_parked_in_a_read` reproduced this 3 runs out of 3 before the
+fix.
+Its successor, `frames_are_answered_while_the_reader_is_parked_in_a_read`, goes red again when the
+flag is removed.
+`daemon_send` is not async because the client sends without awaiting, and async commands run on a
+thread pool that could reorder frames.
+The queue keeps send order and still never blocks the main thread on the daemon.
+**Where:** `apps/tasqx-desktop/src-tauri/src/pipe.rs`, `apps/tasqx-desktop/src-tauri/src/lib.rs`,
+`apps/tasqx-desktop/src-tauri/Cargo.toml`, `.github/workflows/desktop.yml` (the host crate's
+`cargo test` step), `crates/tasqx-cli/tests/desktop_workflow.rs`, `CONTRIBUTING.md`.

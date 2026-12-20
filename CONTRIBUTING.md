@@ -110,7 +110,7 @@ desktop integration test spawns the real daemon against a scratch store:
 ```console
 cargo build -p tasqx-cli
 (cd apps/tasqx-desktop && npm run typecheck && npm run lint && npm test -- --run && npm run build)
-(cd apps/tasqx-desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings)
+(cd apps/tasqx-desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --no-fail-fast)
 ```
 
 (`npm test` runs Vitest in watch mode by default; `-- --run` runs the suite once
