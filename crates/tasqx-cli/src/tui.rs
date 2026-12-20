@@ -474,6 +474,9 @@ pub(crate) trait Input {
         &mut self,
         timeout: Option<std::time::Duration>,
     ) -> io::Result<Option<ratatui::crossterm::event::Event>>;
+
+    /// The instant now, on this input's clock.
+    fn now(&self) -> std::time::Instant;
 }
 
 /// The real terminal's events, on the real clock.
@@ -489,6 +492,10 @@ impl Input for Crossterm {
             Some(t) if !event::poll(t)? => Ok(None),
             _ => event::read().map(Some),
         }
+    }
+
+    fn now(&self) -> std::time::Instant {
+        std::time::Instant::now()
     }
 }
 
@@ -887,7 +894,7 @@ pub(crate) mod testing {
     use std::collections::VecDeque;
     use std::io;
     use std::rc::Rc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use ratatui::backend::{Backend, ClearType, CrosstermBackend, WindowSize};
     use ratatui::buffer::Cell;
@@ -977,6 +984,7 @@ pub(crate) mod testing {
     /// leaves fails the test instead of hanging it.
     pub(crate) struct Script {
         events: VecDeque<(Duration, Event)>,
+        start: Instant,
         at: Duration,
     }
 
@@ -984,6 +992,7 @@ pub(crate) mod testing {
         pub(crate) fn new() -> Self {
             Script {
                 events: VecDeque::new(),
+                start: Instant::now(),
                 at: Duration::ZERO,
             }
         }
@@ -1023,6 +1032,10 @@ pub(crate) mod testing {
                     Ok(Some(event))
                 }
             }
+        }
+
+        fn now(&self) -> Instant {
+            self.start + self.at
         }
     }
 }

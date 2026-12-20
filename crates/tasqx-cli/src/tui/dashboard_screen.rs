@@ -211,6 +211,8 @@ pub(crate) fn dashboard_data(
 ) -> Result<tui::dashboard::model::Dashboard, ApiError> {
     use jiff::ToSpan;
     const EVENT_LIMIT: usize = 100_000;
+    #[cfg(test)]
+    FULL_READS.with(|n| n.set(n.get() + 1));
 
     // `task.list` answers one page (100 rows) when no `limit` is named, and the
     // header counts and every panel are drawn from these rows, so walk the
@@ -254,15 +256,58 @@ pub(crate) fn dashboard_data(
     ))
 }
 
-/// How long the dashboard waits for a key before re-reading, with auto-refresh
-/// on.
+#[cfg(test)]
+thread_local! {
+    /// How many times `dashboard_data` ran on this thread: what the refresh
+    /// tests count.
+    static FULL_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The store's write watermark: the newest event in append order, or `None`
+/// on a store with none. Every write logs an event (a token measurement and an
+/// attribution included), so an unchanged mark means nothing the dashboard
+/// draws was written (#33, D286). One indexed row, against the four reads
+/// `dashboard_data` makes.
+pub(crate) fn data_mark(be: &mut Backend) -> Result<Option<String>, ApiError> {
+    let page = be.call("event.list", &json!({ "limit": 1, "order": "append" }))?;
+    Ok(page["events"][0]["id"].as_str().map(str::to_string))
+}
+
+/// The dashboard's data, and the mark it was read at. The mark is read FIRST,
+/// so a write landing between the two moves the mark past the one kept and
+/// the next tick reads again, rather than the write being taken as seen.
+fn marked_data(
+    be: &mut Backend,
+    days: usize,
+) -> Result<(tui::dashboard::model::Dashboard, Option<String>), ApiError> {
+    let mark = data_mark(be)?;
+    // One instant per data fetch, `today` DERIVED from it — never a second
+    // clock read beside it, and never captured once for the process: a session
+    // left open across UTC midnight kept bucketing DUE against yesterday
+    // (OVERDUE/TODAY wrong until restart) while `now` moved on without it.
+    let now = crate::clock::now();
+    let today = now.to_zoned(jiff::tz::TimeZone::UTC).date();
+    Ok((dashboard_data(be, days, now, today)?, mark))
+}
+
+/// How often the dashboard checks the store, with auto-refresh on: five
+/// seconds after the last check, however many keys were pressed in between
+/// (#33). A check reads [`data_mark`] alone and re-reads the dashboard only
+/// when the mark moved.
 ///
-/// Five seconds rather than a configurable interval: every refresh is four
-/// reads, one of which (`report.summary`) aggregates token measurements across
-/// the store, so a knob here is an invitation to set a number that makes the
+/// Five seconds rather than a configurable interval: a refresh is four reads,
+/// one of which (`report.summary`) aggregates token measurements across the
+/// store, so a knob here is an invitation to set a number that makes the
 /// screen slow and blame the screen. `r` is always available, and `R` turns the
 /// tick off entirely.
 pub(crate) const REFRESH_TICK: u64 = 5;
+
+/// The longest the dashboard goes without a full read while it ticks, even
+/// when nothing was written (D286). What it draws also moves with the clock:
+/// a running task's elapsed time (which the read carries), a deadline that
+/// turns overdue, "2d ago". At minute resolution, a minute is how late any
+/// of them may be.
+pub(crate) const STALE_AFTER: u64 = 60;
 
 /// Open the dashboard and stay in it until the user leaves.
 ///
@@ -271,20 +316,9 @@ pub(crate) const REFRESH_TICK: u64 = 5;
 pub(crate) fn run_dashboard(be: &mut Backend, ctx: &Ctx) -> Result<Option<String>, ApiError> {
     use tui::dashboard::App;
 
-    // One instant per data fetch, `today` DERIVED from it — never a second
-    // clock read beside it, and never captured once for the process: a session
-    // left open across UTC midnight kept bucketing DUE against yesterday
-    // (OVERDUE/TODAY wrong until restart) while `now` moved on without it.
-    // Each refresh re-derives the pair the same way.
-    let now = crate::clock::now();
-    let today = now.to_zoned(jiff::tz::TimeZone::UTC).date();
     let days = dashboard_window_days();
-    let mut app = App::new(
-        dashboard_data(be, days, now, today)?,
-        dashboard_panels(),
-        days,
-        dashboard_auto_refresh(),
-    );
+    let (data, mark) = marked_data(be, days)?;
+    let mut app = App::new(data, dashboard_panels(), days, dashboard_auto_refresh());
 
     // ONE terminal session for the whole visit (D58, #31). `p` and `N` used
     // to close it, let `pick` or the notes browser open their own, and open it
@@ -292,7 +326,15 @@ pub(crate) fn run_dashboard(be: &mut Backend, ctx: &Ctx) -> Result<Option<String
     // through the store reads on the way back. They now run on this terminal.
     let mut picked: Option<String> = None;
     let leave = tui::with_terminal(|term| {
-        dashboard_session(term, &mut tui::Crossterm, be, ctx, &mut app, &mut picked)
+        dashboard_session(
+            term,
+            &mut tui::Crossterm,
+            be,
+            ctx,
+            &mut app,
+            mark,
+            &mut picked,
+        )
     })
     .map_err(|e| ApiError::internal(format!("terminal error: {e}")))??;
     match leave {
@@ -329,21 +371,28 @@ pub(crate) fn dashboard_session<T: tui::Term>(
     be: &mut Backend,
     ctx: &Ctx,
     app: &mut tui::dashboard::App,
+    mark: Option<String>,
     picked: &mut Option<String>,
 ) -> std::io::Result<Result<Leave, ApiError>> {
     use ratatui::crossterm::event::{self, Event};
+    use std::time::Duration;
     use tui::dashboard::Action;
 
+    // What the screen was last read at: the mark, and when, on the input's
+    // clock. `checked` is the last tick, read or not.
+    let mut seen = mark;
+    let mut read_at = input.now();
+    let mut checked = read_at;
     // A read that fails mid-session ends the session rather than redrawing
     // stale numbers under a live-looking screen. The error is carried out and
     // reported on the normal terminal, because a message printed here is wiped
     // by the restore that follows it.
-    let reload = |be: &mut Backend, app: &mut tui::dashboard::App| -> Result<(), ApiError> {
-        let now = crate::clock::now();
-        let today = now.to_zoned(jiff::tz::TimeZone::UTC).date();
-        app.replace(dashboard_data(be, app.window_days(), now, today)?);
-        Ok(())
-    };
+    let reload =
+        |be: &mut Backend, app: &mut tui::dashboard::App| -> Result<Option<String>, ApiError> {
+            let (data, mark) = marked_data(be, app.window_days())?;
+            app.replace(data);
+            Ok(mark)
+        };
     loop {
         let mut placed = Vec::new();
         let mut has_slot = false;
@@ -372,12 +421,28 @@ pub(crate) fn dashboard_session<T: tui::Term>(
         // rather than a background thread keeps this loop the only thing
         // that touches the terminal, which is the invariant that lets the
         // existing panic hook and `Restore` guard stay sufficient.
+        //
+        // The wait is what is LEFT of the tick since the last check, not a
+        // fresh five seconds per event (#33): every key, resize and (on
+        // Windows) key release used to restart it, so steady navigation never
+        // refreshed at all.
         let wait = app
             .auto_refresh()
-            .then(|| std::time::Duration::from_secs(REFRESH_TICK));
+            .then(|| Duration::from_secs(REFRESH_TICK).saturating_sub(input.now() - checked));
         let Some(ev) = input.next(wait)? else {
-            if let Err(e) = reload(be, app) {
-                return Ok(Err(e));
+            // The tick: one small read, and the four big ones only when the
+            // store moved or the clock-driven text is a minute old (D286).
+            checked = input.now();
+            let stale = checked - read_at >= Duration::from_secs(STALE_AFTER);
+            let moved = match data_mark(be) {
+                Ok(mark) => mark != seen,
+                Err(e) => return Ok(Err(e)),
+            };
+            if moved || stale {
+                match reload(be, app) {
+                    Ok(mark) => (seen, read_at) = (mark, checked),
+                    Err(e) => return Ok(Err(e)),
+                }
             }
             continue;
         };
@@ -406,11 +471,10 @@ pub(crate) fn dashboard_session<T: tui::Term>(
         }
         match app.on_key(key) {
             Some(Action::Quit) => return Ok(Ok(Leave::Quit)),
-            Some(Action::Refresh) => {
-                if let Err(e) = reload(be, app) {
-                    return Ok(Err(e));
-                }
-            }
+            Some(Action::Refresh) => match reload(be, app) {
+                Ok(mark) => (seen, read_at, checked) = (mark, input.now(), input.now()),
+                Err(e) => return Ok(Err(e)),
+            },
             Some(Action::Detail(id)) => {
                 match be.call("task.get", &json!({ "ref": id })) {
                     Ok(v) => match tui::dashboard::model::TaskDetail::from_json(&v) {
@@ -440,8 +504,9 @@ pub(crate) fn dashboard_session<T: tui::Term>(
                 }
                 // Whatever happened, the screen shows it: a started task turns
                 // up in NOW, and a cancelled pick redraws unchanged.
-                if let Err(e) = reload(be, app) {
-                    return Ok(Err(e));
+                match reload(be, app) {
+                    Ok(mark) => (seen, read_at, checked) = (mark, input.now(), input.now()),
+                    Err(e) => return Ok(Err(e)),
                 }
             }
             Some(Action::Notes) => {
@@ -450,8 +515,9 @@ pub(crate) fn dashboard_session<T: tui::Term>(
                     app.say(said);
                 }
                 // A promote there is a task here.
-                if let Err(e) = reload(be, app) {
-                    return Ok(Err(e));
+                match reload(be, app) {
+                    Ok(mark) => (seen, read_at, checked) = (mark, input.now(), input.now()),
+                    Err(e) => return Ok(Err(e)),
                 }
             }
             None => {}
@@ -664,9 +730,17 @@ mod tests {
         let mut term = ratatui::Terminal::new(Recording::new(120, 36)).unwrap();
         let mut input = Script::new().ch('p').ch('q').ch('N').ch('q').ch('q');
         let mut picked = None;
-        let leave = dashboard_session(&mut term, &mut input, &mut be, &ctx, &mut app, &mut picked)
-            .expect("terminal")
-            .expect("store");
+        let leave = dashboard_session(
+            &mut term,
+            &mut input,
+            &mut be,
+            &ctx,
+            &mut app,
+            None,
+            &mut picked,
+        )
+        .expect("terminal")
+        .expect("store");
         assert_eq!(leave, Leave::Quit);
         assert_eq!(input.remaining(), 0, "a screen did not read its own q");
         assert_eq!(picked, None);
@@ -680,6 +754,106 @@ mod tests {
             !bytes.contains("\x1b[?1049l") && !bytes.contains("\x1b[?1049h"),
             "a screen left or re-entered the alternate screen"
         );
+    }
+
+    /// A dashboard over a store of three tasks, its mark, and a terminal.
+    fn refreshing() -> (
+        Backend,
+        Ctx,
+        tui::dashboard::App,
+        Option<String>,
+        ratatui::Terminal<crate::tui::testing::Recording>,
+    ) {
+        let mut be = Backend::Local(tasqx_core::Engine::open_in_memory().expect("store"));
+        for i in 0..3 {
+            be.call("task.add", &json!({ "title": format!("task {i}") }))
+                .unwrap();
+        }
+        let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        let (data, mark) = marked_data(&mut be, 7).unwrap();
+        let app = tui::dashboard::App::new(data, dashboard_panels(), 7, true);
+        let term = ratatui::Terminal::new(crate::tui::testing::Recording::new(120, 36)).unwrap();
+        (be, ctx, app, mark, term)
+    }
+
+    fn full_reads() -> usize {
+        FULL_READS.with(|n| n.get())
+    }
+
+    /// #33: the tick was a fresh five-second wait after EVERY event, so a key
+    /// a second (or Windows' key releases) kept it from ever firing and a
+    /// task written elsewhere never showed. It is now five seconds after the
+    /// last check: with a key every second, the write is read and drawn
+    /// within five.
+    #[test]
+    fn auto_refresh_fires_while_keys_are_pressed() {
+        use crate::tui::testing::Script;
+        use ratatui::crossterm::event::KeyCode;
+        use std::time::Duration;
+        let (mut be, ctx, mut app, mark, mut term) = refreshing();
+        be.call("task.add", &json!({ "title": "written elsewhere" }))
+            .unwrap();
+        let mut input = Script::new();
+        for _ in 0..5 {
+            input = input.key(Duration::from_secs(1), KeyCode::Down);
+        }
+        let mut input = input.key(Duration::from_millis(500), KeyCode::Char('q'));
+        let before = full_reads();
+        dashboard_session(
+            &mut term, &mut input, &mut be, &ctx, &mut app, mark, &mut None,
+        )
+        .expect("terminal")
+        .expect("store");
+        assert_eq!(
+            full_reads() - before,
+            1,
+            "the write was not read within five seconds"
+        );
+        let mut shown =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 36)).unwrap();
+        shown
+            .draw(|f| tui::dashboard::render(&app, &ctx.theme, &ctx.caps, f))
+            .unwrap();
+        let buf = shown.backend().buffer();
+        let text: String = (0..36)
+            .map(|y| (0..120).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect();
+        assert!(
+            text.contains("written elsewhere"),
+            "the read did not reach the screen"
+        );
+    }
+
+    /// #33: an idle tick with nothing written reads the mark and nothing else;
+    /// a minute without a full read reads once anyway, for the text that moves
+    /// with the clock (D286).
+    #[test]
+    fn an_idle_tick_reads_only_the_mark_until_a_minute_has_passed() {
+        use crate::tui::testing::Script;
+        use ratatui::crossterm::event::KeyCode;
+        use std::time::Duration;
+        for (idle, reads) in [(23, 0), (59, 0), (61, 1), (125, 2)] {
+            let (mut be, ctx, mut app, mark, mut term) = refreshing();
+            let mut input = Script::new().key(Duration::from_secs(idle), KeyCode::Char('q'));
+            let before = full_reads();
+            dashboard_session(
+                &mut term, &mut input, &mut be, &ctx, &mut app, mark, &mut None,
+            )
+            .expect("terminal")
+            .expect("store");
+            assert_eq!(full_reads() - before, reads, "{idle} s idle");
+        }
+    }
+
+    /// A write moves the mark, and the next tick reads it whole.
+    #[test]
+    fn a_write_moves_the_mark() {
+        let (mut be, ..) = refreshing();
+        let first = data_mark(&mut be).unwrap();
+        assert!(first.is_some());
+        assert_eq!(data_mark(&mut be).unwrap(), first, "a read moved the mark");
+        be.call("task.start", &json!({ "ref": "1" })).unwrap();
+        assert_ne!(data_mark(&mut be).unwrap(), first);
     }
 
     /// `l` still leaves: the list is printed into the scrollback, which is on
@@ -700,9 +874,11 @@ mod tests {
         );
         let mut term = ratatui::Terminal::new(Recording::new(120, 36)).unwrap();
         let mut input = Script::new().ch('l');
-        let leave = dashboard_session(&mut term, &mut input, &mut be, &ctx, &mut app, &mut None)
-            .expect("terminal")
-            .expect("store");
+        let leave = dashboard_session(
+            &mut term, &mut input, &mut be, &ctx, &mut app, None, &mut None,
+        )
+        .expect("terminal")
+        .expect("store");
         assert!(matches!(leave, Leave::List(_)), "{leave:?}");
     }
 
