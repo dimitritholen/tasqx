@@ -620,7 +620,17 @@ pub fn verify_refs(
     let Some(root) = root else {
         return unverifiable;
     };
-    let doc = extract_refs(source, body);
+    verify_doc_refs(&extract_refs(source, body), project, root)
+}
+
+/// [`verify_refs`] over refs already extracted, against a work tree: what a
+/// search stages for its page, so a doc's body need not be kept to check it
+/// later (#93).
+pub(crate) fn verify_doc_refs(doc: &DocRefs, project: Option<&str>, root: &RefRoot) -> RefCheck {
+    let unverifiable = RefCheck {
+        status: RefStatus::Unverifiable,
+        stale_refs: Vec::new(),
+    };
     match doc.repo.as_deref().or(project) {
         Some(repo) if root.names.iter().any(|n| n == repo) => {}
         _ => return unverifiable,
