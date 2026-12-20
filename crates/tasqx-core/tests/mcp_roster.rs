@@ -1117,3 +1117,53 @@ fn the_completion_s_own_note_is_its_delivery_note_even_when_older_ids_sort_after
         "{task}"
     );
 }
+
+/// D292's byte bound on every page: a browse page of notes the caller asked
+/// to read whole is cut to fit, and `next_offset` names the first note left.
+#[test]
+fn a_browse_page_is_cut_to_the_byte_budget_too() {
+    let e = engine();
+    let body = "y".repeat(10_000);
+    for i in 0..6 {
+        ok(
+            &e,
+            "note.add",
+            json!({ "body": format!("note {i} {body}") }),
+        );
+    }
+    let server = McpServer::new(&e, Scope::Write);
+    let got = call(
+        &server,
+        1,
+        "tasqx_browse",
+        json!({ "action": "list_notes", "max_body_bytes": 20_000 }),
+    );
+    assert!(!is_error(&got), "{got}");
+    let size = text_of(&got).len();
+    assert!(size <= 24_576, "a notes page answered {size} B");
+    let out = json_of(&got);
+    let count = out["count"].as_u64().unwrap();
+    assert!(count < 6, "{out}");
+    assert_eq!(out["next_offset"], count, "{out}");
+}
+
+/// A single row over the budget cannot be cut; it is refused with the lever
+/// that makes it fit, instead of arriving whole past the bound.
+#[test]
+fn a_row_too_large_for_any_page_is_refused_with_the_projection_that_fits() {
+    let e = engine();
+    common::add(&e, &format!("huge {}", "z".repeat(30_000)));
+    let server = McpServer::new(&e, Scope::Write);
+    let got = call(&server, 1, "tasqx_list_tasks", json!({}));
+    assert!(is_error(&got), "{got}");
+    let text = text_of(&got);
+    assert!(text.contains("response_too_large"), "{text}");
+    assert!(text.contains("`fields`"), "{text}");
+    let narrowed = call(
+        &server,
+        2,
+        "tasqx_list_tasks",
+        json!({ "fields": ["short_id", "status"] }),
+    );
+    assert!(!is_error(&narrowed), "{narrowed}");
+}

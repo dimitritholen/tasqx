@@ -17153,9 +17153,17 @@ Every paged read takes `limit` and `offset` and answers `count`, `total` and `ne
 the last page.
 `memory.search` gains `offset` and `next_offset` and keeps `has_more`, additive per D56; the MCP
 schema caps its `limit` at 100.
-The response budget (24,576 B) now holds for `tasqx_list_tasks` and `tasqx_search_memory` even when
-the caller names a `limit`.
+The response budget (24,576 B) now holds for every paged read (`tasqx_list_tasks`,
+`tasqx_search_memory`, and `tasqx_browse`'s `list_memory` and `list_notes`) even when the caller
+names a `limit` or a larger `max_body_bytes`.
 The limit is a ceiling: an over-budget page is cut and `next_offset` names the first row not sent.
+A row over the budget on its own cannot be cut without breaking it, so the page is refused with
+`response_too_large`, naming the projection that fits (`fields` for tasks, `max_body_bytes` for
+notes).
+A task read pages its annotations under the names it always had (`annotations_limit`,
+`annotations_offset`, answered by `annotations_total` and `annotations_next_offset`), because
+`limit` and `offset` there would be ambiguous beside the task itself; its own fit (D66) holds the
+budget.
 A count-only page (`limit: 0`) answers `next_offset` null, so a client walking it stops.
 A hybrid `memory.search` pages the pool its fusion ranked, at most 1,000 entries per list (200
 for the any-word list); `total` still counts every match, and `has_more` and `next_offset` say
