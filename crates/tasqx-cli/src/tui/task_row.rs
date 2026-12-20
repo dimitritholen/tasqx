@@ -1,0 +1,704 @@
+//! The task row the dashboard's TASKS panel and `pick` both draw (D312).
+//!
+//! One line per task: the cursor cell, the ID, the title, and a reserved
+//! right edge for the one fact that decides what to do with the task now —
+//! its running clock, that it is blocked, that it is overdue, or when it is
+//! due. The selected task gets room: its whole title, wrapped, and one quieter
+//! line under it for priority, urgency, estimate and tags, or, when its timer
+//! runs, for how long this run has gone and since when.
+//!
+//! Two screens, one layout. The rows used to be `list`'s table row in `pick`
+//! and a hand-built copy of it on the dashboard, and both cut the selected
+//! title to whatever the gauge, the tags and the date columns left over. The
+//! printed tables keep their gauge and rail (terminal-style.md §4); a screen
+//! with a cursor has a selection to spend the room on instead.
+//!
+//! Everything here is cut in cells (`render::width`, `render::truncate`), on
+//! grapheme boundaries, so a wide or combining character never straddles the
+//! edge.
+
+use jiff::Timestamp;
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use serde_json::Value;
+use tasqx_core::markdown::dur_compact;
+
+use crate::render;
+use crate::theme::{Caps, Theme};
+use crate::tui::rt_style;
+
+/// Cells between the ID column and the title.
+const ID_GAP: usize = 3;
+/// Cells between the title and the right edge.
+const EDGE_GAP: usize = 2;
+/// The cursor cell: the marker and a space.
+const CURSOR: usize = 2;
+/// The narrowest title worth drawing before the edge gives way.
+const MIN_TITLE: usize = 8;
+
+/// The one fact the right edge carries, most urgent first: a running clock
+/// outranks a blocker (the reader is working on it now), a blocker outranks a
+/// deadline (nothing can be done about the date until it clears), and an
+/// overdue deadline says so in words, because a past date in a grey column is
+/// the one the eye skips.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Edge {
+    Nothing,
+    Due(String),
+    Overdue,
+    Blocked,
+    /// Seconds this run has been going: the active session, never the
+    /// stored tracked total (D312).
+    Running(i64),
+}
+
+impl Edge {
+    /// The words, in the glyph the terminal can draw. The running mark is
+    /// the rail's (`▶`, `*` without Unicode, terminal-style.md §4); `!` and
+    /// the words keep overdue and blocked apart from it in monochrome.
+    pub(crate) fn text(&self, unicode: bool) -> String {
+        match self {
+            Edge::Nothing => String::new(),
+            Edge::Due(d) => d.clone(),
+            Edge::Overdue => "! overdue".to_string(),
+            Edge::Blocked => "blocked".to_string(),
+            Edge::Running(secs) => {
+                format!("{} {}", if unicode { "▶" } else { "*" }, dur_compact(*secs))
+            }
+        }
+    }
+
+    fn width(&self) -> usize {
+        // The running glyph is one cell either way, so the width does not
+        // depend on the terminal.
+        render::width(&self.text(false))
+    }
+}
+
+/// What a task row shows, read once when the list is built rather than on
+/// every frame: the screen's instant is fixed for the life of the list, so
+/// the due words and the running clock are too.
+#[derive(Clone, Debug)]
+pub(crate) struct Facts {
+    pub short_id: i64,
+    title: String,
+    priority: Option<String>,
+    urgency: f64,
+    estimate: Option<String>,
+    tags: Vec<String>,
+    /// `due_cell`'s words, for the context line of a task whose edge is
+    /// taken by something more urgent than its date.
+    due: Option<String>,
+    blocked: bool,
+    /// When this run started, in UTC, `11:48`.
+    since: Option<String>,
+    edge: Edge,
+}
+
+impl Facts {
+    /// The facts of one `task.list` / `task.get` row at `now`. Every string
+    /// goes through the shared sanitiser here, as `pick::Row` and the
+    /// dashboard model do with theirs (D19).
+    pub(crate) fn from_json(v: &Value, now: Timestamp) -> Self {
+        let text = |key: &str| v.get(key).and_then(Value::as_str);
+        let ts = |key: &str| text(key).and_then(|s| s.parse::<Timestamp>().ok());
+        let status = text("status").unwrap_or("");
+        let open = render::status_is_open(status);
+        let due = ts("due");
+        // Core's one definition of overdue (D131), and a proposal in triage
+        // is never late: nobody has agreed to its date (D238). The same rule
+        // `dashboard::model::Task::is_overdue` applies.
+        let overdue = open
+            && status != tasqx_core::types::Status::Triage.as_str()
+            && due.is_some_and(|d| tasqx_core::filter::overdue_at(d, now));
+        let blocked = v.get("blocked").and_then(Value::as_bool).unwrap_or(false);
+        let since = ts("active_since");
+        let due_words = due.map(|d| render::due_cell(d, now));
+        let edge = match (since, blocked, overdue, &due_words) {
+            // The clock of THIS run: `now` less the moment it started. The
+            // row's `tracked` already holds earlier runs and the open one
+            // up to the read (D166), so it answers a different question —
+            // and a task started for the first time at 11:48 has tracked
+            // nothing before it, yet reads 12m at 12:00.
+            (Some(s), ..) => Edge::Running((now.as_second() - s.as_second()).max(0)),
+            (None, true, ..) => Edge::Blocked,
+            (None, false, true, _) => Edge::Overdue,
+            (None, false, false, Some(d)) => Edge::Due(d.clone()),
+            _ => Edge::Nothing,
+        };
+        Facts {
+            short_id: v.get("short_id").and_then(Value::as_i64).unwrap_or(0),
+            title: render::san(text("title").unwrap_or("")),
+            priority: text("priority").map(render::san),
+            urgency: v.get("urgency").and_then(Value::as_f64).unwrap_or(0.0),
+            estimate: text("estimate")
+                .and_then(tasqx_core::datetime::duration_secs)
+                .map(dur_compact),
+            tags: v
+                .get("tags")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(render::san)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            due: due_words,
+            blocked,
+            since: since.map(|s| {
+                let t = s.to_zoned(jiff::tz::TimeZone::UTC).time();
+                format!("{:02}:{:02}", t.hour(), t.minute())
+            }),
+            edge,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn edge(&self) -> &Edge {
+        &self.edge
+    }
+}
+
+/// The columns every row of one list shares, measured over the WHOLE list
+/// rather than the rows on screen: a layout sized to what is showing would
+/// move the titles sideways on every scroll and every keystroke of a search.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Columns {
+    pub id_w: usize,
+    pub edge_w: usize,
+}
+
+impl Columns {
+    pub(crate) fn of<'a>(rows: impl IntoIterator<Item = &'a Facts>) -> Self {
+        let mut c = Columns { id_w: 0, edge_w: 0 };
+        for f in rows {
+            c.id_w = c.id_w.max(render::width(&format!("#{}", f.short_id)));
+            c.edge_w = c.edge_w.max(f.edge.width());
+        }
+        c
+    }
+}
+
+/// Which ground a drawn line takes: the caller lays it, because the
+/// dashboard builds lines and `pick` paints cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Ground {
+    Plain,
+    /// The selected task's title lines (`surface.selected`).
+    Selected,
+    /// The selected task's context line (`surface.context`).
+    Context,
+}
+
+/// The roles a row reads, resolved once per frame.
+pub(crate) struct Look {
+    muted: Style,
+    accent: Style,
+    plain: Style,
+    warn: Style,
+    overdue: Style,
+    running: Style,
+}
+
+impl Look {
+    pub(crate) fn of(theme: &Theme, caps: &Caps) -> Self {
+        let role = |r: &str| rt_style(theme.role(r), caps);
+        Look {
+            muted: role("muted"),
+            accent: role("accent"),
+            plain: Style::default(),
+            warn: role("warn"),
+            overdue: role("overdue"),
+            running: role("timer.active"),
+        }
+    }
+}
+
+/// How one row is laid out: `width` cells, the list's shared columns, and
+/// at most `title_lines` lines for a selected title.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Fit {
+    pub width: usize,
+    pub cols: Columns,
+    pub title_lines: usize,
+    /// Whether the selected row may spend a line on its context.
+    pub context: bool,
+}
+
+impl Fit {
+    /// The title column's width, and whether the edge column is drawn. The
+    /// edge gives way only when keeping it would leave the title less than
+    /// [`MIN_TITLE`] cells: past that, the row is a deadline with no task.
+    fn title_w(&self) -> (usize, bool) {
+        let lead = CURSOR + self.cols.id_w + ID_GAP;
+        let rest = self.width.saturating_sub(lead);
+        let edge = self.cols.edge_w + EDGE_GAP;
+        if self.cols.edge_w > 0 && rest >= edge + MIN_TITLE {
+            (rest - edge, true)
+        } else {
+            (rest.max(1), false)
+        }
+    }
+}
+
+/// How many lines the row takes: one, or for the selected row its wrapped
+/// title plus the context line. What the list windows with, so a selection
+/// near the bottom scrolls far enough to show all of itself.
+pub(crate) fn height(f: &Facts, selected: bool, fit: &Fit) -> usize {
+    if !selected {
+        return 1;
+    }
+    let (title_w, _) = fit.title_w();
+    title_lines(&f.title, title_w, fit.title_lines, false).len() + usize::from(fit.context)
+}
+
+/// The title cut into at most `max` lines of `w` cells: words where they fit,
+/// a word wider than the line broken on a grapheme boundary (a title in a
+/// script without spaces is one "word"), and the last line ellipsized when
+/// text is left over.
+fn title_lines(title: &str, w: usize, max: usize, unicode: bool) -> Vec<String> {
+    let w = w.max(1);
+    let max = max.max(1);
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in title.split_whitespace() {
+        let joined = if line.is_empty() {
+            render::width(word)
+        } else {
+            render::width(&line) + 1 + render::width(word)
+        };
+        if joined <= w {
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+        }
+        // A word wider than the line is broken on grapheme boundaries, and
+        // what is left of it starts the next line for the words after it.
+        let mut rest = word;
+        while render::width(rest) > w {
+            let (head, _) = unicode_truncate::UnicodeTruncateStr::unicode_truncate(rest, w);
+            // One grapheme wider than the whole line: give it the line
+            // anyway rather than loop forever on an empty head.
+            let take = if head.is_empty() {
+                rest.chars().next().map_or(rest.len(), char::len_utf8)
+            } else {
+                head.len()
+            };
+            lines.push(rest[..take].to_string());
+            rest = &rest[take..];
+        }
+        line = rest.to_string();
+    }
+    if !line.is_empty() || lines.is_empty() {
+        lines.push(line);
+    }
+    if lines.len() > max {
+        let kept = lines[max - 1].clone();
+        lines.truncate(max - 1);
+        // The last kept line carries the ellipsis: `truncate` against one
+        // cell less than the line forces the mark onto it.
+        let mark = if unicode { "…" } else { "..." };
+        let cut = render::truncate(&format!("{kept} {mark}"), w, unicode);
+        lines.push(cut);
+    }
+    lines
+}
+
+/// The row's lines and the ground each takes.
+///
+/// `selected` gives the row its room; `marked` draws the cursor and the band
+/// on it. They differ on a panel that has lost focus: it keeps its selection
+/// open, so Tab does not reflow it, but draws no cursor, because the keys act
+/// on the focused panel and two cursors would not say which.
+pub(crate) fn lines(
+    f: &Facts,
+    selected: bool,
+    marked: bool,
+    fit: &Fit,
+    look: &Look,
+    unicode: bool,
+) -> Vec<(Line<'static>, Ground)> {
+    let (title_w, edge_on) = fit.title_w();
+    let id_w = fit.cols.id_w;
+    let marker = match (marked, unicode) {
+        (false, _) => "  ",
+        (true, true) => "▸ ",
+        (true, false) => "> ",
+    };
+    let edge_text = f.edge.text(unicode);
+    let edge_style = match f.edge {
+        Edge::Running(_) => look.running,
+        Edge::Blocked => look.warn,
+        Edge::Overdue => look.overdue,
+        Edge::Due(_) | Edge::Nothing => look.muted,
+    };
+    let titles = if selected {
+        title_lines(&f.title, title_w, fit.title_lines, unicode)
+    } else {
+        vec![render::truncate(&f.title, title_w, unicode)]
+    };
+    let mut out = Vec::with_capacity(titles.len() + 1);
+    let ground = if marked {
+        Ground::Selected
+    } else {
+        Ground::Plain
+    };
+    for (i, text) in titles.iter().enumerate() {
+        let mut spans = if i == 0 {
+            vec![
+                Span::styled(marker, look.accent),
+                Span::styled(
+                    render::pad(&format!("#{}", f.short_id), id_w + ID_GAP),
+                    if marked { look.accent } else { look.muted },
+                ),
+            ]
+        } else {
+            vec![Span::raw(" ".repeat(CURSOR + id_w + ID_GAP))]
+        };
+        spans.push(Span::styled(
+            render::pad(text, title_w),
+            if marked { look.accent } else { look.plain },
+        ));
+        if i == 0 && edge_on && !edge_text.is_empty() {
+            let pad = fit.cols.edge_w - render::width(&edge_text);
+            spans.push(Span::raw(" ".repeat(EDGE_GAP + pad)));
+            spans.push(Span::styled(edge_text.clone(), edge_style));
+        }
+        out.push((Line::from(spans), ground));
+    }
+    if selected && fit.context {
+        let indent = CURSOR + id_w + ID_GAP;
+        let room = fit.width.saturating_sub(indent);
+        let text = context(f, room, unicode);
+        out.push((
+            Line::from(vec![
+                Span::raw(" ".repeat(indent)),
+                Span::styled(text, look.muted),
+            ]),
+            if marked {
+                Ground::Context
+            } else {
+                Ground::Plain
+            },
+        ));
+    }
+    out
+}
+
+/// One unit of the context line: its full words, a shorter form, and how
+/// late it is dropped (higher goes first).
+struct Unit {
+    full: String,
+    short: Option<String>,
+    drop: u8,
+}
+
+/// The selected task's context line, fitted to `room` cells by shortening
+/// units, then dropping whole units, and only then cutting.
+///
+/// A running task says how long this run has gone and since when, then its
+/// deadline and estimate: the three numbers a work block is checked against.
+/// Any other says its priority, urgency, estimate and tags — the columns the
+/// unselected rows leave out — and its date when the edge says something else.
+pub(crate) fn context(f: &Facts, room: usize, unicode: bool) -> String {
+    let mut units: Vec<Unit> = Vec::new();
+    let unit = |full: String, short: Option<String>, drop: u8| Unit { full, short, drop };
+    let due_unit = |drop: u8| {
+        f.due.as_ref().map(|d| {
+            // `due today 17:00` shortens to `due 17:00` on the day itself.
+            let short = d.strip_prefix("today ").map(|c| format!("due {c}"));
+            unit(format!("due {d}"), short, drop)
+        })
+    };
+    if let Edge::Running(secs) = f.edge {
+        units.push(unit(format!("Running {}", dur_compact(secs)), None, 0));
+        if let Some(s) = &f.since {
+            units.push(unit(format!("since {s} UTC"), None, 4));
+        }
+        units.extend(due_unit(2));
+        if let Some(e) = &f.estimate {
+            units.push(unit(e.clone(), None, 3));
+        }
+        if f.blocked {
+            units.push(unit("blocked".to_string(), None, 1));
+        }
+    } else {
+        if let Some(p) = &f.priority {
+            units.push(unit(p.clone(), None, 1));
+        }
+        units.push(unit(format!("{:.1}", f.urgency), None, 2));
+        if let Some(e) = &f.estimate {
+            units.push(unit(format!("{e} estimate"), Some(e.clone()), 3));
+        }
+        if !f.tags.is_empty() {
+            let tags = f
+                .tags
+                .iter()
+                .map(|t| format!("+{t}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            units.push(unit(tags, None, 4));
+        }
+        // The date is on the edge unless something more urgent took it.
+        if !matches!(f.edge, Edge::Due(_)) {
+            units.extend(due_unit(2));
+        }
+    }
+    let sep = if unicode { "  ·  " } else { "  -  " };
+    let join = |us: &[Unit], short: bool| {
+        us.iter()
+            .map(|u| match (&u.short, short) {
+                (Some(s), true) => s.as_str(),
+                _ => u.full.as_str(),
+            })
+            .collect::<Vec<_>>()
+            .join(sep)
+    };
+    let mut line = join(&units, false);
+    if render::width(&line) > room {
+        line = join(&units, true);
+    }
+    while render::width(&line) > room && units.len() > 1 {
+        let worst = units
+            .iter()
+            .enumerate()
+            .max_by_key(|(i, u)| (u.drop, *i))
+            .map(|(i, _)| i)
+            .unwrap_or(0);
+        units.remove(worst);
+        line = join(&units, true);
+    }
+    render::truncate(&line, room, unicode)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn at(s: &str) -> Timestamp {
+        s.parse().unwrap()
+    }
+
+    fn ferry() -> Value {
+        json!({
+            "short_id": 42,
+            "title": "Keep the last ferry timetable available offline when the harbor connection drops",
+            "status": "pending",
+            "priority": "H",
+            "urgency": 13.5,
+            "estimate": "PT2H",
+            "tags": ["mobile", "offline"],
+            "due": "2026-09-16T17:00:00Z",
+        })
+    }
+
+    fn text(lines: &[(Line<'static>, Ground)]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|(l, _)| l.spans.iter().map(|s| s.content.as_ref()).collect())
+            .collect()
+    }
+
+    fn fit(width: usize, cols: Columns) -> Fit {
+        Fit {
+            width,
+            cols,
+            title_lines: 4,
+            context: true,
+        }
+    }
+
+    fn look() -> Look {
+        Look::of(
+            &crate::theme::builtin(crate::theme::DEFAULT_THEME).unwrap(),
+            &Caps::PLAIN,
+        )
+    }
+
+    /// #71: the clock is this run's, from `active_since`, not the stored
+    /// tracked total — a first run started at 11:48 reads 12 minutes at
+    /// 12:00 with nothing tracked before it, and a task with hours tracked
+    /// from earlier runs still reads 12 minutes.
+    #[test]
+    fn the_running_clock_counts_this_run_from_active_since() {
+        let now = at("2026-09-16T12:00:00Z");
+        for tracked in ["PT0S", "PT12M", "PT5H"] {
+            let mut v = ferry();
+            v["status"] = json!("active");
+            v["active_since"] = json!("2026-09-16T11:48:00Z");
+            v["tracked"] = json!(tracked);
+            let f = Facts::from_json(&v, now);
+            assert_eq!(f.edge(), &Edge::Running(12 * 60), "tracked {tracked}");
+            assert_eq!(f.edge().text(false), "* 12m");
+            assert_eq!(f.edge().text(true), "▶ 12m");
+            assert_eq!(
+                context(&f, 200, true),
+                "Running 12m  ·  since 11:48 UTC  ·  due today 17:00  ·  2h"
+            );
+        }
+    }
+
+    /// A clock that ran backwards (a pinned or skewed `now` before the
+    /// start) reads zero rather than a negative span.
+    #[test]
+    fn a_start_after_now_reads_zero() {
+        let mut v = ferry();
+        v["active_since"] = json!("2026-09-16T12:05:00Z");
+        let f = Facts::from_json(&v, at("2026-09-16T12:00:00Z"));
+        assert_eq!(f.edge(), &Edge::Running(0));
+    }
+
+    /// #65: an unselected row is one line, the title cut to its column and
+    /// the edge whole at the right; the selected row wraps the whole title
+    /// and puts priority, urgency, estimate and tags under it.
+    #[test]
+    fn only_the_selected_row_wraps_and_its_context_follows() {
+        let now = at("2026-09-16T12:00:00Z");
+        let f = Facts::from_json(&ferry(), now);
+        let cols = Columns::of([&f]);
+        assert_eq!(
+            cols,
+            Columns {
+                id_w: 3,
+                edge_w: 11
+            }
+        );
+        let fit = fit(76, cols);
+        let plain = text(&lines(&f, false, false, &fit, &look(), true));
+        assert_eq!(plain.len(), 1);
+        assert_eq!(render::width(&plain[0]), 76);
+        assert!(plain[0].ends_with("  today 17:00"), "{plain:?}");
+        assert!(
+            plain[0].starts_with("  #42   Keep the last ferry"),
+            "{plain:?}"
+        );
+        assert!(plain[0].contains('…'), "{plain:?}");
+
+        let sel = text(&lines(&f, true, true, &fit, &look(), false));
+        assert_eq!(
+            sel,
+            vec![
+                "> #42   Keep the last ferry timetable available offline when     today 17:00",
+                "        the harbor connection drops                            ",
+                "        H  -  13.5  -  2h estimate  -  +mobile +offline",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect::<Vec<_>>()
+        );
+        assert_eq!(height(&f, true, &fit), 3);
+        assert_eq!(height(&f, false, &fit), 1);
+    }
+
+    /// The edge is a whole deadline, timer or state at every reference size,
+    /// and IDs and titles start in the same column on every row.
+    #[test]
+    fn the_edge_is_never_clipped_and_titles_align() {
+        let now = at("2026-09-16T12:00:00Z");
+        let mut late = ferry();
+        late["short_id"] = json!(7);
+        late["due"] = json!("2026-09-15T12:00:00Z");
+        let mut stuck = ferry();
+        stuck["short_id"] = json!(105);
+        stuck["blocked"] = json!(true);
+        let rows: Vec<Facts> = [ferry(), late, stuck]
+            .iter()
+            .map(|v| Facts::from_json(v, now))
+            .collect();
+        let cols = Columns::of(&rows);
+        for width in [52, 76, 116] {
+            let fit = fit(width, cols);
+            let drawn: Vec<String> = rows
+                .iter()
+                .map(|f| text(&lines(f, false, false, &fit, &look(), true)).remove(0))
+                .collect();
+            assert!(drawn[0].ends_with("today 17:00"), "{drawn:?}");
+            assert!(drawn[1].ends_with("  ! overdue"), "{drawn:?}");
+            assert!(drawn[2].ends_with("    blocked"), "{drawn:?}");
+            for d in &drawn {
+                assert_eq!(render::width(d), width, "{d:?}");
+                assert_eq!(d.find("Keep"), drawn[0].find("Keep"), "{drawn:?}");
+            }
+        }
+    }
+
+    /// A title in wide characters with combining marks, and no spaces to
+    /// wrap on, stays inside its cells on every line and loses no grapheme.
+    #[test]
+    fn wide_and_combining_titles_stay_within_their_cells() {
+        let now = at("2026-09-16T12:00:00Z");
+        let title =
+            "東京港の最終フェリー時刻表をオフラインでも読めるようにする — cafe\u{301} nai\u{308}ve";
+        let mut v = ferry();
+        v["title"] = json!(title);
+        let f = Facts::from_json(&v, now);
+        let cols = Columns::of([&f]);
+        for width in [52, 76] {
+            let fit = fit(width, cols);
+            let sel = text(&lines(&f, true, true, &fit, &look(), true));
+            for line in &sel {
+                assert!(render::width(line) <= width, "{width}: {line:?}");
+            }
+            let (title_w, _) = fit.title_w();
+            let joined: String = title_lines(title, title_w, 9, true).concat();
+            assert_eq!(
+                joined.replace(' ', ""),
+                title.replace(' ', ""),
+                "a grapheme was lost or split at {width}"
+            );
+            let plain = text(&lines(&f, false, false, &fit, &look(), true));
+            assert_eq!(render::width(&plain[0]), width);
+        }
+    }
+
+    /// The rest of a word broken at the edge keeps filling its line: the
+    /// words after it join it rather than starting a line of their own.
+    #[test]
+    fn the_rest_of_a_broken_word_is_filled_like_any_line() {
+        let lines = title_lines("東京港の最終フェリー時刻表 — café naïve", 12, 9, true);
+        assert_eq!(
+            lines,
+            ["東京港の最終", "フェリー時刻", "表 — café", "naïve"]
+        );
+        for l in &lines {
+            assert!(render::width(l) <= 12, "{l:?}");
+        }
+    }
+
+    /// A title longer than the lines it is given ends in an ellipsis, so a
+    /// cut is never mistaken for the end.
+    #[test]
+    fn a_title_past_its_line_budget_ends_in_an_ellipsis() {
+        let lines = title_lines("one two three four five six seven", 9, 2, true);
+        assert_eq!(lines.len(), 2);
+        assert!(lines[1].ends_with('…'), "{lines:?}");
+        assert!(render::width(&lines[1]) <= 9);
+    }
+
+    /// The context line drops whole units before cutting, the tags first,
+    /// and shortens `2h estimate` to `2h` before dropping anything.
+    #[test]
+    fn the_context_line_shortens_then_drops_whole_units() {
+        let f = Facts::from_json(&ferry(), at("2026-09-16T12:00:00Z"));
+        assert_eq!(
+            context(&f, 60, true),
+            "H  ·  13.5  ·  2h estimate  ·  +mobile +offline"
+        );
+        assert_eq!(
+            context(&f, 40, true),
+            "H  ·  13.5  ·  2h  ·  +mobile +offline"
+        );
+        assert_eq!(context(&f, 20, true), "H  ·  13.5  ·  2h");
+        let mut v = ferry();
+        v["active_since"] = json!("2026-09-16T11:48:00Z");
+        let f = Facts::from_json(&v, at("2026-09-16T12:00:00Z"));
+        assert_eq!(context(&f, 40, true), "Running 12m  ·  due 17:00  ·  2h");
+    }
+}

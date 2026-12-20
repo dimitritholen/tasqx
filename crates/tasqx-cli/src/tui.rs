@@ -30,6 +30,7 @@ pub mod pick;
 pub(crate) mod pick_screen;
 pub mod settings;
 pub mod setup;
+pub(crate) mod task_row;
 
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1217,6 +1218,8 @@ pub(crate) mod testing {
         let canvas = Color::Rgb(0x10, 0x1b, 0x22);
         let mint = Color::Rgb(0x9c, 0xe7, 0xd4);
         let keys = Color::Rgb(0x1d, 0x2c, 0x37);
+        // The selected task's context line (`surface.context`, D312).
+        let context = Color::Rgb(0x1a, 0x35, 0x3d);
         let area = buf.area();
         let text: String = (0..area.height)
             .map(|y| {
@@ -1228,7 +1231,7 @@ pub(crate) mod testing {
             for x in 0..area.width {
                 let bg = buf[(x, y)].bg;
                 assert!(
-                    [canvas, mint, keys].contains(&bg),
+                    [canvas, mint, keys, context].contains(&bg),
                     "({x},{y}) is on {bg:?}, not the slate ground:\n{text}"
                 );
             }

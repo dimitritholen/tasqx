@@ -744,13 +744,22 @@ pub(crate) fn list_cues(sort: model::Sort, auto: bool, room: usize, unicode: boo
 /// Whole units, dropped from the end when the rule is too short for them, the
 /// way the key strip drops hints. `rich` spells PROJECTS as the busiest
 /// project's totals, which is the summary an 80-column screen has room for.
-pub(crate) fn narrow_cues(app: &App, list_rows: u16, room: usize, unicode: bool) -> Vec<String> {
+pub(crate) fn narrow_cues(
+    app: &App,
+    list: ratatui::layout::Size,
+    room: usize,
+    unicode: bool,
+) -> Vec<String> {
     let dash = if unicode { "–" } else { "-" };
     let mut units: Vec<String> = Vec::new();
     let has = |id: PanelId| app.order.contains(&id) && app.focus != id;
     if app.focus == PanelId::Tasks && app.dash.tasks.total > 0 {
-        let (first, last) =
-            panels::tasks_range(&app.dash, list_rows, app.cursor_of(PanelId::Tasks));
+        let (first, last) = panels::tasks_range(
+            &app.dash,
+            list.width,
+            list.height,
+            app.cursor_of(PanelId::Tasks),
+        );
         units.push(format!("{first}{dash}{last} of {}", app.dash.tasks.total));
     }
     if has(PanelId::Tasks) {
@@ -926,13 +935,13 @@ fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
     }
 
     if screen.rung == model::Rung::Narrow {
-        let list_rows = screen
+        let list = screen
             .placement(PanelId::Slot)
-            .map(|p| interior(p).height)
-            .unwrap_or(0);
+            .map(|p| interior(p).as_size())
+            .unwrap_or_default();
         let room = w.saturating_sub(2) as usize;
         let mut x = 1u16;
-        for unit in narrow_cues(app, list_rows, room, caps.unicode) {
+        for unit in narrow_cues(app, list, room, caps.unicode) {
             x += 2;
             let mut spans = Vec::new();
             // The number in the key colour, so the eye finds what to press.

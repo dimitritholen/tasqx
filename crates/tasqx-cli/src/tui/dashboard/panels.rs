@@ -18,13 +18,12 @@ use crate::chart;
 use crate::render;
 use crate::theme::{Caps, Theme};
 use crate::tokens;
+use crate::tui::task_row as row;
 use crate::tui::{first_visible, rt_style};
 
-use jiff::civil::Date;
-use jiff::tz::TimeZone;
 use tasqx_core::markdown::dur_compact;
 
-use super::model::{self, Dashboard, PanelId, Prio, Sort, StatusBar, Task, TaskGroup};
+use super::model::{self, Dashboard, PanelId, Sort, StatusBar, TaskGroup};
 
 /// Where the reader is in this panel, and whether this panel is the one they
 /// are reading.
@@ -77,7 +76,6 @@ struct Styles {
     muted: RtStyle,
     accent: RtStyle,
     warn: RtStyle,
-    danger: RtStyle,
     overdue: RtStyle,
     active: RtStyle,
     project: RtStyle,
@@ -89,6 +87,9 @@ struct Styles {
     /// The selected row's band (`surface.selected`, D301): empty under a
     /// theme that paints no ground, so the glyph stays the whole cursor.
     selected: RtStyle,
+    /// The band under the selected task's context line
+    /// (`surface.context`, D312).
+    context: RtStyle,
 }
 
 fn styles(theme: &Theme, caps: &Caps) -> Styles {
@@ -96,13 +97,13 @@ fn styles(theme: &Theme, caps: &Caps) -> Styles {
         muted: rt_style(theme.role("muted"), caps),
         accent: rt_style(theme.role("accent"), caps),
         warn: rt_style(theme.role("warn"), caps),
-        danger: rt_style(theme.role("danger"), caps),
         overdue: rt_style(theme.role("overdue"), caps),
         active: rt_style(theme.role("timer.active"), caps),
         project: rt_style(theme.role("project"), caps),
         chart_ideal: rt_style(theme.role("chart.ideal"), caps),
         plain: RtStyle::default(),
         selected: rt_style(theme.role("surface.selected"), caps),
+        context: rt_style(theme.role("surface.context"), caps),
     }
 }
 
@@ -220,18 +221,15 @@ fn more_line(hidden: usize, s: &Styles, w: usize, unicode: bool) -> Option<Line<
     })
 }
 
-/// The TASKS panel: one list, grouped by project, in the same idiom `tasqx
-/// list` draws (D117).
+/// The TASKS panel: one list, grouped by project, each row the shared task
+/// row (D312).
 ///
-/// Five panels folded in here. The running timer and anything blocked are the
-/// LEFT RAIL — `▶` and `⊘`, the two states a reader needs before any other, in
-/// the column the eye crosses first. The deadline is a right-hand column
-/// carrying the same calendar words `due_cell` writes. What was RECENT is a
-/// sort, cycled with `s`.
-///
-/// The row is `list`'s: rail, id, priority and the urgency gauge, title, tags.
-/// Two screens drawing the same rows two different ways is what the house style
-/// exists to stop, and the dashboard was the screen still doing it.
+/// Five panels folded in here (D80). What each of them selected on is the
+/// row's right edge now — the running clock, `blocked`, `! overdue` or the
+/// deadline in `due_cell`'s words — and what was RECENT is a sort, cycled
+/// with `s`. The selected row takes the room its title needs and one quieter
+/// line of context under it; every other row is one line, so the queue stays
+/// a list the eye can run down.
 fn tasks_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'static>> {
     let (s, w, height, unicode) = (&ctx.s, ctx.w, ctx.height, ctx.unicode());
     let t = &dash.tasks;
@@ -253,19 +251,13 @@ fn tasks_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'sta
     // task at all, which is a heading for nothing: the group's whole meaning is
     // the rows under it. Half the panel is the line — below that the rows win,
     // and the project is still on every row's own group when the panel grows.
-    let (headings, start, room, hidden) = tasks_window(t, height, cursor.row);
-
-    let id_w = t
-        .groups
-        .iter()
-        .flat_map(|g| &g.rows)
-        .map(|task| render::width(&format!("#{}", task.short_id)))
-        .max()
-        .unwrap_or(3);
-    let gauge_w = if unicode { 5 } else { 0 };
-    // cursor(2) + rail(2) + id + gap + priority(1) + space + gauge
-    // + urgency(4) + gap
-    let head_w = 2 + 2 + id_w + 2 + 2 + gauge_w + 4 + 2;
+    //
+    // The panel's selection keeps its room while focus is elsewhere, so Tab
+    // moves the cursor between panels without reflowing either of them; only
+    // the marker and the band follow focus.
+    let fit = tasks_fit(t, w, height);
+    let (headings, start, room, hidden) = tasks_window(t, &fit, height, cursor.row);
+    let look = row::Look::of(ctx.theme, ctx.caps);
 
     let mut out: Vec<Line<'static>> = Vec::new();
     let mut idx = 0usize; // the row index the cursor is expressed in
@@ -287,15 +279,19 @@ fn tasks_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'sta
             if at < start || at >= start + room {
                 continue;
             }
-            out.push(task_line(
-                task,
-                at == cursor.row && cursor.shown,
-                dash.today,
-                dash.now,
-                ctx,
-                id_w,
-                head_w,
-            ));
+            let on = at == cursor.row;
+            let lines = row::lines(&task.row, on, on && cursor.shown, &fit, &look, unicode);
+            for (line, ground) in lines {
+                let band = match ground {
+                    row::Ground::Plain => None,
+                    row::Ground::Selected => Some(s.selected),
+                    row::Ground::Context => Some(s.context),
+                };
+                out.push(match band {
+                    Some(b) => Line::from(crate::tui::band(line.spans, b, w)),
+                    None => line,
+                });
+            }
         }
     }
     if let Some(line) = more_line(hidden, s, w, unicode) {
@@ -304,13 +300,41 @@ fn tasks_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'sta
     out
 }
 
+/// How the TASKS rows are laid out in a body `w` cells wide and `height`
+/// rows tall (D312). One cell short of the panel, so a deadline does not run
+/// into the panel's right rule; the selected title may take at most half the
+/// panel, because the neighbours are what the reader is choosing between.
+fn tasks_fit(t: &super::model::Tasks, w: usize, height: u16) -> row::Fit {
+    let h = height as usize;
+    row::Fit {
+        width: w.saturating_sub(1),
+        cols: t.cols,
+        title_lines: (h / 2).max(1),
+        context: h >= 3,
+    }
+}
+
 /// `(headings drawn, first row, rows drawn, rows hidden below)` for the list
-/// in `height` body rows with the cursor on `row` — the one viewport both
-/// [`tasks_body`] and [`tasks_range`] use.
-fn tasks_window(t: &super::model::Tasks, height: u16, row: usize) -> (bool, usize, usize, usize) {
+/// in `height` body rows with the cursor on `at` — the one viewport both
+/// [`tasks_body`] and [`tasks_range`] use. The selected row's extra lines
+/// come out of the viewport BEFORE it is placed, so a selection near the
+/// bottom scrolls far enough to show its whole title and its context.
+fn tasks_window(
+    t: &super::model::Tasks,
+    fit: &row::Fit,
+    height: u16,
+    at: usize,
+) -> (bool, usize, usize, usize) {
+    let extra = t
+        .groups
+        .iter()
+        .flat_map(|g| &g.rows)
+        .nth(at)
+        .map_or(0, |task| row::height(&task.row, true, fit) - 1);
+    let rows_in = |h: usize| h.saturating_sub(extra).max(1);
     let headings = t.sort != Sort::Touched && height as usize > t.groups.len() * 2;
     if !headings {
-        let (start, room, hidden) = window(row, t.total, height as usize);
+        let (start, room, hidden) = window(at, t.total, rows_in(height as usize));
         return (false, start, room, hidden);
     }
     // A heading row for each group the window shows, and only those: set
@@ -320,8 +344,8 @@ fn tasks_window(t: &super::model::Tasks, height: u16, row: usize) -> (bool, usiz
     // by stepping up one at a time (a jump can overshoot it).
     let mut reserved = 1;
     loop {
-        let visible_rows = (height as usize).saturating_sub(reserved).max(1);
-        let (start, room, hidden) = window(row, t.total, visible_rows);
+        let visible_rows = rows_in((height as usize).saturating_sub(reserved));
+        let (start, room, hidden) = window(at, t.total, visible_rows);
         if groups_in(t, start, room) <= reserved || reserved >= t.groups.len() {
             return (true, start, room, hidden);
         }
@@ -344,13 +368,15 @@ fn groups_in(t: &super::model::Tasks, start: usize, room: usize) -> usize {
 
 /// The rows the list shows, 1-based and inclusive, at this height with the
 /// cursor on `row`: what the narrow rung's closing rule reads as `1–8 of 14`
-/// (D313). `(0, 0)` on an empty list.
-pub fn tasks_range(dash: &Dashboard, height: u16, row: usize) -> (usize, usize) {
+/// (D313). `(0, 0)` on an empty list. `width` is the body's, because the
+/// selected row's height, and so the window, depends on it (D312).
+pub fn tasks_range(dash: &Dashboard, width: u16, height: u16, at: usize) -> (usize, usize) {
     let t = &dash.tasks;
     if t.total == 0 {
         return (0, 0);
     }
-    let (_, start, room, _) = tasks_window(t, height, row);
+    let fit = tasks_fit(t, width as usize, height);
+    let (_, start, room, _) = tasks_window(t, &fit, height, at);
     (start + 1, start + room)
 }
 
@@ -377,139 +403,6 @@ fn group_heading(g: &TaskGroup, s: &Styles, w: usize, unicode: bool) -> Line<'st
         ),
         Span::styled(tail, if g.overdue > 0 { s.overdue } else { s.muted }),
     ])
-}
-
-/// One task row, in `tasqx list`'s layout.
-fn task_line(
-    t: &Task,
-    on_cursor: bool,
-    today: Date,
-    now: jiff::Timestamp,
-    ctx: &PanelCtx,
-    id_w: usize,
-    head_w: usize,
-) -> Line<'static> {
-    let (s, w, unicode) = (&ctx.s, ctx.w, ctx.unicode());
-
-    // The rail: what is running and what is stuck, before anything else.
-    // Blocked outranks the timer — a task can be blocked while its own timer
-    // runs, and the thing that stops you working is the one to say first.
-    let (rail, rail_style) = if t.blocked {
-        (if unicode { "⊘" } else { "B" }, s.danger)
-    } else if t.active_since.is_some() {
-        // `*` rather than `>`: the cursor column two cells to the left draws
-        // `>` without Unicode, and the same glyph twice on one row is the
-        // ambiguity the rail exists to remove.
-        (if unicode { "▶" } else { "*" }, s.active)
-    } else {
-        (" ", s.plain)
-    };
-
-    let prio = t
-        .priority
-        .map_or("-".to_string(), |p| p.as_str().to_string());
-    let prio_style = match t.priority {
-        Some(Prio::H) => s.danger,
-        Some(Prio::M) => s.warn,
-        _ => s.muted,
-    };
-    let gauge = if unicode {
-        let (bar, track) = render::urgency_meter(render::urgency_scale(t.urgency));
-        Some((bar, track))
-    } else {
-        None
-    };
-
-    // Midnight of the dashboard's own `today`, not the wall clock: the screen
-    // has one instant every relative cell is measured against, and a renderer
-    // that read the clock itself would disagree with the row above it whenever
-    // a redraw straddled midnight.
-    let midnight = today
-        .to_zoned(TimeZone::UTC)
-        .map(|z| z.timestamp())
-        .unwrap_or_else(|_| jiff::Timestamp::UNIX_EPOCH);
-    let due = t
-        .due
-        .map(|d| render::due_cell(d, midnight))
-        .unwrap_or_default();
-    let overdue = t.is_overdue(now);
-    // Capped the way `TaskCols::MAX_TAGS` caps it in `list`: the tail of a tag
-    // list identifies far less than its head, and every cell it takes comes off
-    // the title, which is the column the row is read for.
-    let tags = render::truncate(
-        &t.tags()
-            .iter()
-            .map(|g| format!("+{g}"))
-            .collect::<Vec<_>>()
-            .join(" "),
-        28,
-        unicode,
-    );
-
-    // What is left for the title once the fixed columns are taken out. The
-    // trailing ones are dropped rather than squeezed: a two-cell tag column
-    // says nothing, and the row it truncates is the one being read.
-    let tail_w = render::width(&due)
-        + if tags.is_empty() {
-            0
-        } else {
-            render::width(&tags) + 2
-        };
-    let title_w = w.saturating_sub(head_w + tail_w + 2).max(10);
-
-    let mut spans = vec![
-        // The cursor keeps its own column, reserved on every row whether it is
-        // drawn or not — a marker that only occupies space when it is showing
-        // shifts every row beside it as the reader moves.
-        cursor_cell(on_cursor, s, unicode),
-        Span::styled(format!("{rail} "), rail_style),
-        Span::styled(
-            format!("{:>id_w$}  ", format!("#{}", t.short_id)),
-            if on_cursor { s.accent } else { s.muted },
-        ),
-        Span::styled(format!("{prio} "), prio_style),
-    ];
-    if let Some((bar, track)) = gauge {
-        let ramp = rt_style(
-            ctx.theme.ramp_style(render::urgency_scale(t.urgency)),
-            ctx.caps,
-        );
-        spans.push(Span::styled(bar, ramp));
-        spans.push(Span::styled(track, s.muted));
-        spans.push(Span::styled(" ".to_string(), s.plain));
-    }
-    // The figure takes the ramp, exactly as `list` paints it. Both read
-    // `render::urgency_scale`, so the two screens cannot shade the same task
-    // differently (D119).
-    spans.push(Span::styled(
-        format!("{:>4}  ", format!("{:.1}", t.urgency)),
-        rt_style(
-            ctx.theme.ramp_style(render::urgency_scale(t.urgency)),
-            ctx.caps,
-        ),
-    ));
-    spans.push(Span::styled(
-        render::pad(&render::truncate(t.title(), title_w, unicode), title_w),
-        if on_cursor { s.accent } else { s.plain },
-    ));
-    if !tags.is_empty() {
-        spans.push(Span::styled(format!("  {tags}"), s.project));
-    }
-    // The running task shows how long it has been running, where every other
-    // row shows its deadline. That is the NOW card's number, kept when the card
-    // went: `▶` alone says which task and not for how long.
-    if let Some(secs) = t.running_secs {
-        spans.push(Span::styled(format!(" {}", dur_compact(secs)), s.active));
-    } else if !due.is_empty() {
-        spans.push(Span::styled(
-            format!(" {due}"),
-            if overdue { s.overdue } else { s.muted },
-        ));
-    }
-    if on_cursor {
-        spans = crate::tui::band(spans, s.selected, w);
-    }
-    Line::from(spans)
 }
 
 fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'static>> {
