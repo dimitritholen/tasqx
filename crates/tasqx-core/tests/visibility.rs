@@ -236,5 +236,5 @@ fn both_guards_flag_only_the_real_offenders_in_the_shared_fixture() {
         .filter(|i| i.vis == "pub")
         .map(|i| i.name)
         .collect();
-    assert_eq!(exported, ["exported"]);
+    assert_eq!(exported, ["bounded", "exported"]);
 }

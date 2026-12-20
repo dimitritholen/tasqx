@@ -118,6 +118,13 @@ impl Engine {
 #[cfg(test)]
 const CALL: fn() = if false { || () } else { || eprintln!("test const") };
 
+// REAL: a where clause whose comma once stalled the top-level scan.
+pub fn bounded<T>()
+where
+    T: Copy,
+{
+}
+
 // REAL: a public item of this module.
 pub async fn exported() {}
 
