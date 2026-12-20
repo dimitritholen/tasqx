@@ -471,6 +471,12 @@ impl Engine {
     /// one-shot writers instead of one hitting `SQLITE_BUSY_SNAPSHOT` on a
     /// deferred read-then-write upgrade (DESIGN §2: writers wait, don't error).
     /// Keeps the `&self` shape via `new_unchecked`.
+    /// D314: how long this connection waits for another writer's lock.
+    pub(crate) fn set_busy_timeout(&self, wait: std::time::Duration) -> Result<(), ApiError> {
+        self.conn.busy_timeout(wait)?;
+        Ok(())
+    }
+
     fn begin_mutation(&self) -> Result<MutationContext<'_>, ApiError> {
         Ok(MutationContext {
             transaction: Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?,

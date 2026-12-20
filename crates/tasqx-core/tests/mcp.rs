@@ -1116,6 +1116,156 @@ fn outside_a_checkout_the_first_client_root_names_the_project() {
     }));
     assert!(reply.is_none(), "{reply:?}");
     assert!(session_prompt_of(&server).starts_with("Standing rulings for project beta"));
+
+    // A successful list that is empty, or whose first root is not a local
+    // directory, puts the launch directory back (review round 1, finding 3).
+    for roots in [json!([]), json!([{ "uri": "https://example.com/beta" }])] {
+        server.handle_message(&json!({
+            "jsonrpc": "2.0", "method": "notifications/roots/list_changed"
+        }));
+        let asked = server.take_outgoing();
+        server.handle_message(&json!({
+            "jsonrpc": "2.0", "id": asked[0]["id"], "result": { "roots": [{ "uri": file_uri(&beta) }] }
+        }));
+        assert!(session_prompt_of(&server).starts_with("Standing rulings for project beta"));
+        server.handle_message(&json!({
+            "jsonrpc": "2.0", "method": "notifications/roots/list_changed"
+        }));
+        let asked = server.take_outgoing();
+        server.handle_message(&json!({
+            "jsonrpc": "2.0", "id": asked[0]["id"], "result": { "roots": roots }
+        }));
+        let prompt = session_prompt_of(&server);
+        assert!(
+            prompt.starts_with("Standing rulings for project alpha (default"),
+            "{roots}: {prompt}"
+        );
+    }
+}
+
+/// Review round 1, finding 2: under 2025-11-25 a client that could not read
+/// the server's request answers with an error that carries no `id`. It is a
+/// reply, so it is not answered, and it settles no outstanding request: the
+/// real reply that follows still counts, and the next request is served.
+#[test]
+fn an_id_less_error_reply_is_dropped_and_leaves_the_roots_request_open() {
+    let engine = engine();
+    engine.project_create(&json!({ "name": "alpha" })).unwrap();
+    engine.project_create(&json!({ "name": "beta" })).unwrap();
+    add_doc(&engine, "beta rule", "beta only", Some("beta"), true);
+    let beta = temp_repo("roots-idless/beta");
+    let server = McpServer::new(&engine, Scope::Write)
+        .with_workdir(Some(temp_workdir("roots-idless-launch/nowhere")));
+    let sent = initialized_with(&server, json!({ "roots": {} }));
+    let reply = server.handle_message(&json!({
+        "jsonrpc": "2.0", "error": { "code": -32700, "message": "Parse error" }
+    }));
+    assert!(
+        reply.is_none(),
+        "an id-less error reply was answered: {reply:?}"
+    );
+    let ping = server.handle_message(&json!({ "jsonrpc": "2.0", "id": 7, "method": "ping" }));
+    assert_eq!(
+        ping,
+        Some(json!({ "jsonrpc": "2.0", "id": 7, "result": {} }))
+    );
+    server.handle_message(&json!({
+        "jsonrpc": "2.0", "id": sent[0]["id"],
+        "result": { "roots": [{ "uri": file_uri(&beta) }] }
+    }));
+    assert!(session_prompt_of(&server).starts_with("Standing rulings for project beta"));
+}
+
+/// Review round 1, finding 5: a `roots/list` the client leaves unanswered
+/// expires. The session keeps serving meanwhile, the server cancels the
+/// request (lifecycle, Timeouts), and a reply that arrives after the
+/// deadline changes nothing.
+#[test]
+fn a_roots_reply_after_its_deadline_is_ignored_and_the_request_cancelled() {
+    let engine = engine();
+    engine.project_create(&json!({ "name": "alpha" })).unwrap();
+    engine.project_create(&json!({ "name": "beta" })).unwrap();
+    add_doc(&engine, "alpha rule", "alpha only", Some("alpha"), true);
+    add_doc(&engine, "beta rule", "beta only", Some("beta"), true);
+    let beta = temp_repo("roots-late/beta");
+    let server = McpServer::new(&engine, Scope::Write)
+        .with_workdir(Some(temp_workdir("roots-late-launch/nowhere")))
+        .with_roots_reply_deadline(std::time::Duration::ZERO);
+    let sent = initialized_with(&server, json!({ "roots": {} }));
+    assert_eq!(sent[0]["method"], "roots/list");
+
+    let page = call(
+        &server,
+        2,
+        "tasqx_list_tasks",
+        json!({ "filter": "@working" }),
+    );
+    assert!(!is_error(&page), "{page}");
+    let cancelled = server.take_outgoing();
+    assert_eq!(
+        cancelled,
+        vec![json!({
+            "jsonrpc": "2.0", "method": "notifications/cancelled",
+            "params": {
+                "requestId": sent[0]["id"],
+                "reason": "roots/list got no reply in time"
+            }
+        })]
+    );
+    let late = server.handle_message(&json!({
+        "jsonrpc": "2.0", "id": sent[0]["id"],
+        "result": { "roots": [{ "uri": file_uri(&beta) }] }
+    }));
+    assert!(late.is_none(), "{late:?}");
+    assert!(
+        session_prompt_of(&server).starts_with("Standing rulings for project alpha (default"),
+        "a reply past its deadline moved the session"
+    );
+}
+
+/// Review round 1, finding 6: with another connection holding the store's
+/// write lock and a doc changed on disk, `notifications/initialized` sent
+/// `roots/list` only after the sweep had waited out the lock (3.37 s on
+/// Windows). The sweep now runs on its own connection with a bounded lock
+/// wait, so the request, a ping and the `session` prompt are all prompt.
+#[test]
+fn a_held_writer_holds_back_neither_the_roots_request_nor_the_session() {
+    let dir = temp_workdir("held-writer");
+    let db = dir.join("store.db");
+    let _ = std::fs::remove_file(&db);
+    let engine = Engine::open(&db.to_string_lossy()).expect("file store");
+    import_origin_doc(&engine, &dir, "a.md", "before the edit");
+    std::fs::write(dir.join("a.md"), "after the edit, freshly reimported").expect("edit");
+    let writer = rusqlite::Connection::open(&db).expect("second connection");
+    writer
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("hold the write lock");
+
+    let server = McpServer::new(&engine, Scope::Write)
+        .with_workdir(Some(temp_workdir("held-writer-launch/nowhere")));
+    let started = std::time::Instant::now();
+    let sent = initialized_with(&server, json!({ "roots": {} }));
+    let took = started.elapsed();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["method"], "roots/list");
+    assert!(
+        took < std::time::Duration::from_millis(1000),
+        "initialized took {took:?}"
+    );
+    let started = std::time::Instant::now();
+    let ping = server.handle_message(&json!({ "jsonrpc": "2.0", "id": 7, "method": "ping" }));
+    assert!(ping.is_some());
+    let prompt = session_prompt_of(&server);
+    let took = started.elapsed();
+    assert!(
+        took < std::time::Duration::from_millis(2000),
+        "ping and prompt took {took:?}"
+    );
+    assert!(
+        !prompt.contains("refreshed from disk"),
+        "the sweep wrote under a held lock"
+    );
+    writer.execute_batch("ROLLBACK").expect("release");
 }
 
 /// D314: no `roots/list` goes to a client that did not advertise `roots`,
