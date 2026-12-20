@@ -186,7 +186,7 @@ pub(crate) fn candidates_in_pages(
         base["actor"] = json!(h);
     }
     let pages = task_list_pages(|p| be.call("task.list", p), base)?;
-    Ok(merge_pages(&pages))
+    Ok(merge_pages(pages))
 }
 
 /// Every `task.list` page for `base` (its `filter`, `sort`, `fields`, `limit`),
@@ -217,16 +217,28 @@ pub(crate) fn task_list_pages(
 
 /// `task.list` pages as one answer, each task once, in the order it first
 /// appeared: `{tasks, count}`.
-pub(crate) fn merge_pages(pages: &[Value]) -> Value {
+///
+/// The pages are consumed and their rows moved, never copied (D275): on a
+/// store read in one page this is every task the store holds, and the two
+/// copies it used to make (`cloned()`, then `json!` serialising the result)
+/// cost more than the `task.list` that produced them.
+pub(crate) fn merge_pages(pages: Vec<Value>) -> Value {
+    // `store_empty` rides along: the agenda's getting-started hint reads it.
+    let store_empty = pages
+        .first()
+        .map_or(Value::Null, |p| p["store_empty"].clone());
     let mut seen = std::collections::HashSet::new();
     let tasks: Vec<Value> = pages
-        .iter()
-        .flat_map(|p| p["tasks"].as_array().cloned().unwrap_or_default())
+        .into_iter()
+        .flat_map(|mut p| match p.get_mut("tasks").map(Value::take) {
+            Some(Value::Array(rows)) => rows,
+            _ => Vec::new(),
+        })
         .filter(|t| seen.insert(t["short_id"].as_i64()))
         .collect();
-    let count = tasks.len();
-    // `store_empty` rides along: the agenda's getting-started hint reads it.
-    json!({ "tasks": tasks, "count": count, "store_empty": pages.first().map_or(Value::Null, |p| p["store_empty"].clone()) })
+    let mut merged = json!({ "count": tasks.len(), "store_empty": store_empty });
+    merged["tasks"] = Value::Array(tasks);
+    merged
 }
 
 /// The `task.list` answer, as the rows the screen draws.
