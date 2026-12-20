@@ -475,3 +475,51 @@ fn memory_search_over_twenty_thousand_matches_on_five_thousand_tasks() {
         &|out| assert!(!out["semantic"].is_null(), "the meaning side ran: {out}"),
     );
 }
+
+/// #93: `memory.search` over a page of 2,000 docs of 32 KiB each, every one
+/// a match: what a page of large docs costs, without and with `workdir`.
+/// Prints the median of fifteen warm runs of each.
+#[test]
+#[ignore = "manual docs-heavy memory.search benchmark; run in --release"]
+fn memory_search_over_a_page_of_two_thousand_large_docs() {
+    const DOCS: usize = 2_000;
+    let s = Scratch::new("search-docs");
+    let root = s.0.join("gnuproj");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    let e = Engine::open(&s.db()).unwrap();
+    ok(&e, "project.create", json!({ "name": "gnuproj" }));
+    let filler = "padding ".repeat(4 * 1024);
+    let tx = e.conn().unchecked_transaction().unwrap();
+    for i in 0..DOCS {
+        let body = format!("# Gnu {i}\n\ngnu cites `src/gone.rs`. {filler}");
+        tx.execute(
+            "INSERT INTO docs (id, title, body, search_body, project, created, modified) \
+             VALUES (?1, ?2, ?3, ?3, 'gnuproj', 't', 't')",
+            params![format!("d{i}"), format!("Gnu {i}"), body],
+        )
+        .unwrap();
+    }
+    tx.commit().unwrap();
+    let median = |label: &str, p: &Value| {
+        let first = e.memory_search(p).unwrap();
+        assert_eq!(first["count"], json!(DOCS), "every doc on one page");
+        drop(first);
+        let mut runs: Vec<Duration> = (0..15)
+            .map(|_| {
+                let t = Instant::now();
+                e.memory_search(p).unwrap();
+                t.elapsed()
+            })
+            .collect();
+        runs.sort();
+        println!(
+            "{label}: median of 15 {:?} (min {:?}, max {:?})",
+            runs[7], runs[0], runs[14]
+        );
+    };
+    let lexical = json!({ "query": "gnu", "mode": "lexical", "limit": DOCS });
+    median("2,000 large docs, lexical", &lexical);
+    let mut with_refs = lexical.clone();
+    with_refs["workdir"] = json!(root.to_str().unwrap());
+    median("2,000 large docs, lexical, workdir", &with_refs);
+}
