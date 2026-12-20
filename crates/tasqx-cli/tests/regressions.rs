@@ -6871,3 +6871,46 @@ fn reads_answer_while_a_writer_holds_the_lock_and_a_timed_out_write_says_retry()
     );
     writer.conn().execute_batch("ROLLBACK").expect("release");
 }
+
+/// #91: a daemon or stdio MCP server that starts on an unstamped store while
+/// another connection holds the write lock gets the same retryable conflict
+/// the one-shot verbs do, and says so in its exit status: 5 with the typed
+/// code on stderr, not 1, which a supervisor reads as an internal failure.
+#[test]
+fn serving_an_unstamped_store_under_a_held_writer_exits_with_the_conflict_code() {
+    let (cfg, db) = common::scratch_store("reg-serve-busy");
+    assert!(common::bin(&cfg, &db)
+        .args(["init", "perf"])
+        .status()
+        .expect("spawn tasqx")
+        .success());
+    let writer = tasqx_core::Engine::open(&db.to_string_lossy()).expect("open the store");
+    writer
+        .conn()
+        .execute_batch("PRAGMA user_version = 0; BEGIN IMMEDIATE")
+        .expect("unstamp and hold the write lock");
+
+    let sock = if cfg!(windows) {
+        format!("tasqx-reg-serve-busy-{}", std::process::id())
+    } else {
+        cfg.join("serve-busy.sock").to_string_lossy().into_owned()
+    };
+    let db_arg = db.to_string_lossy().into_owned();
+    for args in [
+        &["daemon", "--socket", &sock, "--db", &db_arg][..],
+        &["mcp", "serve"],
+    ] {
+        let out = common::raw_bin(&cfg, &db)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("spawn tasqx");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(5), "{args:?}: {stderr}");
+        assert!(
+            stderr.contains("conflict") && stderr.contains("retry"),
+            "{args:?}: {stderr}"
+        );
+    }
+    writer.conn().execute_batch("ROLLBACK").expect("release");
+}

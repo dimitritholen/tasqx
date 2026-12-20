@@ -36,8 +36,10 @@ pub(crate) fn run_daemon(socket_flag: Option<&str>, db: Option<&str>) {
     let engine = match open_engine_at(db) {
         Ok(e) => e,
         Err(e) => {
-            eprintln!("tasqx daemon: {}", e.message);
-            exit(1);
+            // #91: the typed code and its exit status, as `run_api` does, so
+            // a supervisor tells a retryable busy store from an internal fault.
+            eprintln!("tasqx daemon: {e}");
+            exit(e.exit_code());
         }
     };
 
@@ -635,8 +637,10 @@ pub(crate) fn run_mcp_serve(scope: Scope) {
     let engine = match open_engine() {
         Ok(e) => e,
         Err(e) => {
-            eprintln!("tasqx mcp: {}", e.message);
-            exit(1);
+            // #91: the typed code and its exit status, as `run_api` does, so
+            // a supervisor tells a retryable busy store from an internal fault.
+            eprintln!("tasqx mcp: {e}");
+            exit(e.exit_code());
         }
     };
     eprintln!("tasqx mcp: serving over stdio (scope={})", scope.as_str());
