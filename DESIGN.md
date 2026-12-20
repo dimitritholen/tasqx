@@ -13623,7 +13623,8 @@ Each tool is offered only when its binary (`claude`, `codex` or `gemini`) is on 
 naming an item of one that is not is a `bad_request`; with none on PATH, a one-line hint names the
 three and how to install them.
 *(Amended by task #1149: Claude Code originally was always offered; it now follows the same PATH
-rule.)*
+rule.)* *(Amended by D310: `retro` is Claude Code's only; Codex and Gemini get `mcp` and
+`tasqx-workflow`.)*
 `--list` opens with a TOOL/CLI/UNDER table of the tools on offer and the JSON gains `tools`.
 D159's rules hold per tool: setup registers only by running the tool's own CLI (HOME set to setup's
 home, `CODEX_HOME` removed so Codex writes where setup reads), never edits its config, reads the
@@ -17503,3 +17504,28 @@ body's length has no such case.
 `crates/tasqx-core/src/engine/memory.rs` (`slice_doc_body`),
 `crates/tasqx-core/src/response_docs.rs`, `crates/tasqx-core/tests/mcp.rs`,
 `crates/tasqx-core/tests/memory.rs`, `crates/tasqx-core/tests/conformance.rs`.
+
+### D310 — `retro` is installed for Claude Code only, and the skills Codex and Gemini get name none of Claude Code's machinery (task #28; amends D224)
+
+**Decision.** `tasqx setup` installs `mcp`, `tasqx-workflow` and `retro` for
+Claude Code, and only `mcp` and `tasqx-workflow` for Codex and Gemini:
+`codex:retro` and `gemini:retro` are no longer items, so `--only` refuses them
+as unknown names. `setup::ITEMS` is seven items. The `tasqx-workflow` skill
+refers to "your host's project instructions file" instead of naming
+`CLAUDE.md`. A unit test in `crates/tasqx-cli/src/setup.rs` walks `ITEMS` and
+fails if any skill installed for a tool other than Claude Code contains the
+`Agent` tool, `subagent_type`, `/retro`, `PostToolUse` or `CLAUDE.md`, and pins
+retro to Claude Code. A copy of retro an earlier setup wrote under
+`~/.codex/skills` or `~/.gemini/skills` is left alone. Setup only installs and
+never deletes, and it no longer reports the file.
+
+**Why.** Retro's procedure is Claude Code's. It delegates to the `Agent` tool
+with `subagent_type`, drafts skills through `skill-creator`, names hookify and
+`/retro`, and explains itself by a PostToolUse hook. An agent in Codex or
+Gemini given that text follows steps it cannot take. A tool-neutral variant
+would be a second retro to keep in step with the first. It would also have to
+run the review in the main session, and a fresh agent on an evidence bundle
+was chosen to avoid exactly that cost (claude-config #675). The workflow skill
+is already neutral since D306, apart from the one file name, so it stays on
+all three tools. The test reads the item list, so a skill added to any tool
+later passes through the same check.

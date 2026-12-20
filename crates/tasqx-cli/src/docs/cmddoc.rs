@@ -1459,8 +1459,8 @@ pub const COMMAND_REF: &[CmdDoc] = &[
             ),
         ],
         notes: &[
-            "Three items per tool: `mcp` registers `tasqx mcp serve --scope write` at user level by running the tool's own `mcp add`; `tasqx-workflow` and `retro` are skills written to `~/.claude/skills`, `~/.codex/skills` or `~/.gemini/skills` (`<name>/SKILL.md`) from copies compiled into this binary, so they match the tasqx you run (D159).",
-            "Each tool is offered only when `claude`, `codex` or `gemini` is on PATH; with none, a hint says how to install one. Their items are named `codex:mcp`, `gemini:retro` and so on for --only; Claude's stay bare (`mcp`, `retro`).",
+            "Two items per tool: `mcp` registers `tasqx mcp serve --scope write` at user level by running the tool's own `mcp add`; `tasqx-workflow` is a skill written to `~/.claude/skills`, `~/.codex/skills` or `~/.gemini/skills` (`<name>/SKILL.md`) from a copy compiled into this binary, so it matches the tasqx you run (D159). Claude Code also gets the `retro` skill, which relies on Claude Code's own subagents and is not installed for Codex or Gemini (D310).",
+            "Each tool is offered only when `claude`, `codex` or `gemini` is on PATH; with none, a hint says how to install one. Their items are named `codex:mcp`, `gemini:tasqx-workflow` and so on for --only; Claude's stay bare (`mcp`, `retro`).",
             "A skill that exists and is not byte-equal to the bundled copy reads `differs` — an older copy and your own edit look the same — and is kept unless you pass --force or tick it on the screen. So is an MCP registration that runs anything else, such as the read-only `tasqx mcp serve`; replacing it runs `claude mcp remove` first.",
             "It never writes a tool's config file itself (`~/.claude.json`, `~/.codex/config.toml`, `~/.gemini/settings.json`). Piped, with no flags, it prints the list and exits 0.",
             crate::setup::RIPWIRE_INSTALL_HINT,

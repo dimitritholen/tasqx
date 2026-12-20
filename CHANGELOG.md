@@ -19,6 +19,12 @@ where the binaries, checksums and installers are.
 
 ### Changed
 
+- **`retro` is installed for Claude Code only** (D310, #28). The retro skill
+  hands its review to a Claude Code subagent and names `/retro` and hooks, none
+  of which exist in Codex or Gemini. `tasqx setup` no longer offers
+  `codex:retro` or `gemini:retro`, and the `tasqx-workflow` skill no longer
+  names `CLAUDE.md`. A copy that an earlier setup installed stays on disk; delete
+  `~/.codex/skills/retro` or `~/.gemini/skills/retro` if you have one.
 - **Sixteen MCP tools instead of forty-three** (D291, #24). Tools are grouped by
   object and by effect: a read tool never writes, and every permanent delete is
   `tasqx_remove`. A tool with several actions takes `action`. `tools/list` drops

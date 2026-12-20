@@ -1481,7 +1481,7 @@ pub(super) enum Command {
         /// With --yes, also replace a skill file that differs from the bundled one.
         #[arg(long, requires = "yes")]
         force: bool,
-        /// Only this item (mcp, tasqx-workflow, retro, codex:mcp, gemini:retro, ...); repeat for more.
+        /// Only this item (mcp, tasqx-workflow, retro, codex:mcp, gemini:tasqx-workflow, ...); repeat for more.
         #[arg(long, value_name = "NAME")]
         only: Vec<String>,
         /// Treat DIR as the home directory, the one holding `.claude`, `.codex` and `.gemini`.

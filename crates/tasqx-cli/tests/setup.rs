@@ -587,18 +587,25 @@ fn codex_and_gemini_skills_go_under_their_own_directories() {
     let (code, out, err) = run(bin(&dir).env("PATH", &path).args([
         "--yes",
         "--only",
-        "codex:retro",
+        "codex:tasqx-workflow",
         "--only",
         "gemini:tasqx-workflow",
     ]));
     assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
     assert_eq!(
-        std::fs::read(dir.join("home/.codex/skills/retro/SKILL.md")).unwrap(),
-        repo_skill("retro")
+        std::fs::read(dir.join("home/.codex/skills/tasqx-workflow/SKILL.md")).unwrap(),
+        repo_skill("tasqx-workflow")
     );
     assert_eq!(
         std::fs::read(dir.join("home/.gemini/skills/tasqx-workflow/SKILL.md")).unwrap(),
         repo_skill("tasqx-workflow")
     );
     assert!(!skill_path(&dir, "retro").exists());
+    // Retro is Claude Code's alone (D310): Codex and Gemini have no such item.
+    for name in ["codex:retro", "gemini:retro"] {
+        let (code, _, err) = run(bin(&dir).env("PATH", &path).args(["--yes", "--only", name]));
+        assert_eq!(code, 2, "{name}: {err}");
+        assert!(!dir.join("home/.codex/skills/retro").exists());
+        assert!(!dir.join("home/.gemini/skills/retro").exists());
+    }
 }

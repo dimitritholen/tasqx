@@ -33,8 +33,8 @@ start: get the server's `session` prompt (`prompts/get`), or run
 `tasqx mcp instructions` from the working directory, adding `--scope write`
 only when your tasqx tools include writes such as `tasqx_memory`. Both give
 the connect text; only the doc-freshness line can differ, because the CLI
-dry-runs the refresh the session already ran. CLAUDE.md, AGENTS.md or GEMINI.md carry the
-setup-specific rules; this file holds the rest.
+dry-runs the refresh the session already ran. Your host's project instructions
+file carries the setup-specific rules; this file holds the rest.
 
 tasqx is one JSON API behind three clients: the CLI, an MCP server
 (sixteen `tasqx_*` tools, grouped so a read-only tool never writes and every
