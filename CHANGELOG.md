@@ -85,6 +85,25 @@ where the binaries, checksums and installers are.
   budget, even with an explicit `limit`, and `next_offset` names the rest. A
   single row over the budget is refused with `response_too_large`, naming the
   `fields` or `max_body_bytes` that make it fit.
+- **The default theme is now `slate`** (D301, tasks #64 and #34). Dark slate
+  and mint, from the approved terminal study: full-screen views paint their
+  own ground, a mint band under the selected row and a dark key strip. The old
+  default is still there by name. To keep it, set `--theme nord`,
+  `TASQX_THEME=nord`, or `[theme] name = "nord"` in `config.toml`
+  (`tasqx config set theme.name nord`). A config or environment that already
+  names a theme is untouched, and so is a theme file: one without `extends`
+  still extends `nord`.
+
+### Added
+
+- **`slate-light`**, a light built-in for a light terminal (D301, task #34).
+  Every text role reads at 4.5:1 or better on its own ground and on plain
+  white, and a test holds every built-in that paints its ground to that.
+  `config edit` previews it like any other theme.
+- **A theme role can set `bg`** (D301), by hex or by palette anchor. The five
+  `surface.*` roles (`surface.canvas`, `surface.selected`, `surface.context`,
+  `surface.keys`, `surface.key`) are what a full-screen view paints with, and
+  a theme file can override them like any other role.
 
 ## 0.16.0
 

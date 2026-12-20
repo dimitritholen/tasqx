@@ -64,16 +64,23 @@ Worth knowing:
 | `tasqx theme show nord` | Preview a theme's colors and roles |
 | `tasqx theme set nord` | Persist the choice |
 
-Built-ins: `nord`, `gruvbox`, `dracula`, `solarized`, `mono` — plus any theme
-file you drop in yourself. A one-off try is
-`tasqx --theme dracula list`, and `$TASQX_THEME` sets it per environment.
+Built-ins: `slate` (the default), `slate-light`, `nord`, `gruvbox`, `dracula`,
+`solarized`, `mono` — plus any theme file you drop in yourself. A one-off try
+is `tasqx --theme dracula list`, and `$TASQX_THEME` sets it per environment.
+
+`slate` and `slate-light` paint their own ground in the full-screen views: a
+slate (or off-white) canvas, a mint band under the selected row and a key strip
+along the bottom. Pick `slate-light` on a light terminal. The others draw on
+your terminal's own background; `nord` was the default before `slate`.
 
 ### Themes
 
 ```console
 $ tasqx theme list
   THEME
-* nord
+* slate
+  slate-light
+  nord
   gruvbox
   dracula
   solarized
@@ -92,7 +99,21 @@ name = "gruvbox"
 ```
 
 Drop a `.toml` in `$TASQX_CONFIG_DIR/themes/` and it appears in `theme list`
-alongside the built-ins.
+alongside the built-ins. It `extends` a built-in (`nord` when it names none)
+and overrides only the roles it sets. A role takes `fg`, `bg`, `bold`, `dim`
+and `underline`; `fg` and `bg` take a hex or a `[palette]` name:
+
+```toml
+# themes/mine.toml
+extends = "slate"
+[roles]
+surface.selected = { fg = "#0c2424", bg = "#f4cf82" }
+```
+
+The `surface.*` roles are what the full-screen views paint: `surface.canvas`
+(the ground and body text), `surface.selected` (the band under the selected
+row), `surface.context` (the band under its facts), `surface.keys` (the key
+strip) and `surface.key` (a key on it).
 
 > **Note** Capability is detected, not assumed. Pipe tasqx into `cat` and the
 > colour goes away; on a terminal without Unicode the block glyphs degrade to

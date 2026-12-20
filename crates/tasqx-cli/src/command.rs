@@ -241,7 +241,7 @@ pub(super) struct Cli {
     #[arg(long, global = true)]
     pub(super) json: bool,
 
-    /// Theme name (built-in nord|gruvbox|dracula|solarized|mono, or a user file).
+    /// Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file).
     /// Overrides $TASQX_THEME and the config file (DESIGN.md §8).
     #[arg(long, global = true)]
     pub(super) theme: Option<String>,

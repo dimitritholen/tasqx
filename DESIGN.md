@@ -1208,8 +1208,10 @@ Themes are **named, layered, and cascading**:
 built-in theme  ←  ~/.config/tasqx/themes/*.toml  ←  [theme] in config.toml  ←  $TASQX_THEME / --theme
 ```
 
-- **Built-ins:** `nord`, `gruvbox`, `dracula`, `solarized`, `mono` (ship in-binary, zero files
-  needed).
+- **Built-ins:** `slate` (the default, **D301**), `slate-light`, `nord`, `gruvbox`, `dracula`,
+  `solarized`, `mono` (ship in-binary, zero files needed). `slate` and `slate-light` paint their
+  own ground in the full-screen views through the `surface.*` roles; the others draw on the
+  terminal's.
 - **Semantic, not literal:** you theme *roles* (`urgency.hot`, `tag`, `overdue`), never per-command
   colors.
   New commands inherit the palette automatically.
@@ -1239,6 +1241,7 @@ priority.L   = { fg = "muted" }
 overdue      = { fg = "danger", bold = true }
 timer.active = { fg = "#a3be8c" }
 urgency.ramp = ["#8a8a8a", "#ebcb8b", "#bf616a"]   # quiet → warn → danger, one band per anchor (D119)
+surface.selected = { fg = "#0c2424", bg = "#9ce7d4", bold = true }   # a role may set bg (D301)
 ```
 
 ### Graceful degradation
@@ -17289,7 +17292,6 @@ behaviour.
 `reply_deadline_for`, `reply_watchdog`), `crates/tasqx-cli/src/backend.rs` (`tasqx_db_elsewhere`),
 `crates/tasqx-cli/src/complete.rs`, `crates/tasqx-cli/Cargo.toml`, `crates/tasqx-core/src/lib.rs`
 (`test_support::set_reply_deadline`, `test_support::silent_daemon`).
-||||||| parent of 0cd9a977 (docs(design): D306 amends D141, since the handshake it kept to instructions now carries binding rulings)
 
 ### D306 — The handshake string is also the MCP `session` prompt, and the workflow skill states the loop itself (task #21; amends D141, extends D252, D253)
 
@@ -17339,3 +17341,55 @@ Tests: `crates/tasqx-core/tests/mcp.rs` (`the_session_prompt_*`),
 `crates/tasqx-cli/tests/mcp_instructions.rs`
 (`the_served_session_prompt_is_byte_identical_to_mcp_instructions`),
 `crates/tasqx-cli/tests/skill_workflow.rs` (`skill_states_the_handshake_loop_itself`).
+
+
+### D301 — `slate` is the default theme, `slate-light` ships beside it, and every colour a screen paints is a role, backgrounds included (tasks #64 and #34, the owner's TUI redesign ruling of 2026-12-20; amends D26, D76, D119 and D278's "the default theme stays unchanged")
+
+**Decision.**
+
+- *Tokens.* `theme::Style` has a `bg`. Five `surface.*` roles carry what a
+  full-screen view paints: `surface.canvas` (the whole frame, body text on the
+  ground), `surface.selected` (the band under the selected row, whose
+  foreground replaces every colour on that row), `surface.context` (the band
+  under a selected row's facts; no screen draws that line until the dashboard's
+  wave-2 layout), `surface.keys` (the key strip) and `surface.key` (a key on
+  it). Every built-in defines all five, and every screen reads them through
+  `tui::Surface`, so no screen names a colour. A user theme file may set `bg`
+  on any role, by hex or by palette anchor.
+- *Built-ins.* `slate` is the approved terminal study's palette, hex for hex
+  (`docs/maintainers/terminal-style.md`, "Dark slate and mint"), and is
+  `DEFAULT_THEME`. `slate-light` puts the same roles on an off-white ground,
+  with the mint darkened to `#0c685b`. Both paint their ground and dim nothing.
+  `nord`, `gruvbox`, `dracula`, `solarized` and `mono` keep their colours and
+  their look: their canvas, band and context are empty, and their key strip is
+  `accent` keys over `muted` words, so they draw exactly what they drew before.
+  `nord` stays selectable by name.
+- *Contrast.* A test holds every text role of every built-in that paints its
+  ground at 4.5:1 or better on the ground it is drawn on (its own `bg`, else the
+  canvas), lines and frames (`card.frame`, `chart.ideal`) at 3:1, and the
+  urgency ramp at 4.5:1. `slate-light` is also held at 4.5:1 on plain white,
+  where a printed table lands. The upstream palettes paint no ground, so the
+  reader's terminal decides their contrast and the test pins only that they
+  paint nothing. A painted theme's quiet grey is its own muted text, not D119's
+  `#8a8a8a`, which reads at 3.5:1 on white.
+- *Degradation.* A pair whose two colours the terminal's palette folds into
+  one is drawn in the terminal's own colours, bold, in `Style::paint` and
+  `rt_style` alike. At 256 colours slate's overdue, blocked and running stay
+  three colours. At 16 the shared quantiser folds coral and amber into one
+  white, so there, as under `NO_COLOR`, the words and the rail glyphs carry the
+  state (D117) and `overdue` keeps its bold.
+- *Compatibility.* The `[theme] name` key, `$TASQX_THEME` and `--theme` are
+  unchanged, and so is anyone who already names a theme. A theme file with no
+  `extends`, or one naming no built-in, extends `nord` (`theme::FILE_BASE`), the
+  default it was written against.
+- *Background detection* (an OSC 11 query for the terminal's background) is
+  out of scope: the reader picks `slate-light` by name. The query costs a round
+  trip with a timeout on every start (§2, "Keeping startup instant"), and Windows
+  consoles and some multiplexers do not answer it.
+
+**Why.** The owner approved the study as the target of the whole redesign and
+ruled slate the default, the old default selectable, and a light theme now with
+every colour a token in one place. A theme without a background could only
+recolour words: the band and strip the study is built on could not be said at
+all, and a light terminal got pastel text at 1.1 to 3:1. Keeping the upstream
+palettes byte-for-byte lets a reader who preferred them keep their screens.

@@ -39,8 +39,9 @@
 
 use crate::html::esc;
 
-/// The 16 basic ANSI colours, in nord — the default theme (`theme::builtin`)
-/// and the palette the site's `--term-bg`/`--term-fg` tokens are drawn from,
+/// The 16 basic ANSI colours, in nord — a built-in (`theme::builtin`), the
+/// default until D301, and the palette the site's `--term-bg`/`--term-fg`
+/// tokens are drawn from,
 /// so a `30`–`37` cell lands in the same family as the truecolor cells beside
 /// it rather than in a browser's idea of "red".
 ///

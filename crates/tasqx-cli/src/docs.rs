@@ -914,7 +914,7 @@ pub(crate) const GLOBAL_FLAGS: [(&str, &str); 5] = [
     ),
     (
         "<code>--theme &lt;name&gt;</code>",
-        "Override the theme (<code>nord</code>, <code>gruvbox</code>, <code>dracula</code>, <code>solarized</code>, <code>mono</code>, or a user file). Beats <code>$TASQX_THEME</code> and the config.",
+        "Override the theme (<code>slate</code>, the default, <code>slate-light</code>, <code>nord</code>, <code>gruvbox</code>, <code>dracula</code>, <code>solarized</code>, <code>mono</code>, or a user file). Beats <code>$TASQX_THEME</code> and the config.",
     ),
     (
         "<code>--socket &lt;addr&gt;</code>",

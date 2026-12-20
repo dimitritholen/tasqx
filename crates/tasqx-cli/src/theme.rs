@@ -2549,4 +2549,39 @@ surface.keys = { fg = "#ffffff", bg = "#000000" }
         };
         assert_eq!(s.paint("x", &none), "x");
     }
+
+    /// Task #64: overdue, blocked and running stay three colours, none of
+    /// them the canvas's, at 256 colours. At 16 the shared quantiser folds
+    /// slate's coral and amber into one white, so there the words and the
+    /// rail glyphs carry the state (D117) and `overdue` keeps its bold, as
+    /// under `NO_COLOR`; none of the three may land on the canvas colour.
+    #[test]
+    fn a_painted_themes_states_stay_apart_at_256_and_16_colours() {
+        for name in ["slate", "slate-light"] {
+            let t = builtin(name).unwrap();
+            let fg = |role: &str| t.role(role).fg.unwrap();
+            let canvas = t.role("surface.canvas").bg.unwrap();
+            for depth in [ColorDepth::Ansi256, ColorDepth::Ansi16] {
+                let at = |c: Rgb| c.at_depth(depth).unwrap();
+                let states = [fg("overdue"), fg("warn"), fg("timer.active")];
+                for (i, a) in states.iter().enumerate() {
+                    assert_ne!(
+                        at(*a),
+                        at(canvas),
+                        "{name} state {i} on the canvas at {depth:?}"
+                    );
+                    if depth == ColorDepth::Ansi16 {
+                        continue;
+                    }
+                    for b in &states[i + 1..] {
+                        assert_ne!(at(*a), at(*b), "{name} {a:?} and {b:?} at {depth:?}");
+                    }
+                }
+            }
+            assert!(
+                t.role("overdue").bold && !t.role("warn").bold,
+                "{name}: overdue and blocked differ by weight where colour folds"
+            );
+        }
+    }
 }

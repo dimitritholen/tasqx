@@ -37,7 +37,8 @@ tasqx report --html --out review.html
 
 One self-contained file: inline CSS and SVG, no external requests, both light and
 dark schemes. Open it in a browser, attach it to a mail, drop it in a channel.
-Five built-in themes (`--theme nord`, `gruvbox`, `dracula`, `solarized`, `mono`).
+Seven built-in themes (`--theme slate`, `slate-light`, `nord`, `gruvbox`, `dracula`,
+`solarized`, `mono`).
 It opens with what changed in the last 7 days against the 7 before, then a
 standup — done yesterday, in progress, blocked and by what, the next five — so
 it doubles as the notes for the meeting. `--since`/`--until` pick another

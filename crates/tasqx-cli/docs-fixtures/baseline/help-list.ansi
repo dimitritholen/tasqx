@@ -19,7 +19,7 @@ Options:
           Cap the number of rows returned. Maps to `task.list`'s `limit`. Defaults to 100 when omitted, and is clamped to 10,000 even when given explicitly
 
       --theme <THEME>
-          Theme name (built-in nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file (DESIGN.md §8)
+          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file (DESIGN.md §8)
 
       --offset <OFFSET>
           Skip this many matching rows before `--limit` is applied. Maps to `task.list`'s `offset`
