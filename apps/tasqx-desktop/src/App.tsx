@@ -8,7 +8,7 @@ import { shellCommands } from './shell/CommandPalette';
 import { currentLayout, setLayout } from './shell/layout';
 import { OfflineBanner, offlineKind } from './shell/OfflineBanner';
 import { formatRoute, navigate, useRoute } from './shell/router';
-import type { Query, Screen } from './shell/router';
+import type { Screen } from './shell/router';
 import { ConnectionLine, navCounts, RunningCard, savedViews, screenKeys, StripStatus, TasksSummary } from './shell/ShellParts';
 import { currentTheme, nextTheme, setTheme, useTheme } from './shell/theme';
 import { UpdateNotice } from './shell/UpdateNotice';
@@ -153,8 +153,8 @@ function ConnectedApp() {
         keys={screenKeys(route.screen)}
         stripStatus={<StripStatus state={state} version={version} />}
         readOnly={readOnly}
-        paneSubject={paneSubject(route.screen, dashboard, route.query)}
-        paneKey={paneKey(route.screen, dashboard, route.query)}
+        paneSubject={paneSubject(route.screen, dashboard)}
+        paneKey={paneKey(route.screen, dashboard)}
         banner={
           <>
             {offline !== null && (
@@ -202,8 +202,8 @@ function ConnectedApp() {
  * Whether the pane has anything to show (D307): it closes itself when nothing
  * is selected. Tasks and the dashboard open the selection in place instead.
  */
-function paneSubject(screen: Screen, state: DashboardState, query: Query): boolean {
-  const key = paneKey(screen, state, query);
+function paneSubject(screen: Screen, state: DashboardState): boolean {
+  const key = paneKey(screen, state);
   if (screen === 'tasks' || screen === 'dashboard') return state.route.sel !== null;
   return key !== null;
 }
@@ -213,7 +213,7 @@ function paneSubject(screen: Screen, state: DashboardState, query: Query): boole
  * selection is read, so choosing something opens it; on Tasks and the
  * dashboard Enter or `i` does.
  */
-function paneKey(screen: Screen, state: DashboardState, query: Query): string | null {
+function paneKey(screen: Screen, state: DashboardState): string | null {
   switch (screen) {
     case 'memory':
       return state.memorySelection?.id ?? null;
@@ -222,7 +222,8 @@ function paneKey(screen: Screen, state: DashboardState, query: Query): string | 
     case 'graph':
       return state.graphSelection?.id ?? null;
     case 'charts':
-      return query['sel'] ?? null;
+      // A chart selects through the store, so its selection is the route's.
+      return state.route.sel === null ? null : String(state.route.sel);
     default:
       return null;
   }

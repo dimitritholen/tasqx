@@ -28,14 +28,14 @@ test('with no query the explorer lists the documents', async ({ page }) => {
 
 test('a search finds a document by its words', async ({ page }) => {
   await world.app.open(page, '#/memory');
-  await page.getByLabel('Search', { exact: true }).fill('pipeline');
+  await page.getByRole('textbox', { name: 'Search', exact: true }).fill('pipeline');
   await expect(result(page, 'Deploy runbook')).toBeVisible();
   await expect(result(page, 'Commit style')).toHaveCount(0);
 });
 
 test('a search finds an annotation, which opens its task', async ({ page }) => {
   await world.app.open(page, '#/memory');
-  await page.getByLabel('Search', { exact: true }).fill('cookie');
+  await page.getByRole('textbox', { name: 'Search', exact: true }).fill('cookie');
   const hit = result(page, 'Fix the login');
   await expect(hit).toContainText('Annotation');
   await hit.click();
@@ -48,7 +48,7 @@ test('a search finds an annotation, which opens its task', async ({ page }) => {
 
 test('a search that matches nothing says so', async ({ page }) => {
   await world.app.open(page, '#/memory');
-  await page.getByLabel('Search', { exact: true }).fill('xylophone');
+  await page.getByRole('textbox', { name: 'Search', exact: true }).fill('xylophone');
   await expect(page.getByRole('status').filter({ hasText: 'No matches' })).toBeVisible();
 });
 
@@ -58,7 +58,7 @@ test('the type and standing filters narrow the results', async ({ page }) => {
   await expect(result(page, 'Commit style')).toBeVisible();
   await expect(result(page, 'Deploy runbook')).toHaveCount(0);
   await page.getByLabel('Standing', { exact: true }).selectOption('all');
-  await page.getByLabel('Search', { exact: true }).fill('cookie');
+  await page.getByRole('textbox', { name: 'Search', exact: true }).fill('cookie');
   await expect(result(page, 'Fix the login')).toBeVisible();
   await page.getByLabel('Type').selectOption('doc');
   await expect(result(page, 'Fix the login')).toHaveCount(0);

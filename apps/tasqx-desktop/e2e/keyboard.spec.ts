@@ -1,0 +1,214 @@
+import type { Page } from '@playwright/test';
+
+import { expect, inspector, test, scratchApp } from './harness';
+
+/**
+ * The keyboard contract the restyle writes down (D307): traversal order,
+ * innermost-first Esc, focus back to the opener, letters scoped away from
+ * text fields, and the layout floors the shell promises at each window size.
+ */
+
+const world = scratchApp((seed) => {
+  seed.cli('init', 'alpha');
+  seed.cli('add', 'First keyboard task', 'project:alpha', '+keys'); // #1
+  seed.cli('add', 'Second keyboard task', 'project:alpha'); // #2
+  seed.cli('add', 'Third keyboard task with a title long enough to need the whole title column and then some more'); // #3
+});
+
+function grid(page: Page) {
+  return page.getByRole('grid', { name: 'Tasks' });
+}
+
+function row(page: Page, title: string) {
+  return grid(page).getByRole('row').filter({ hasText: title });
+}
+
+/** What has focus, as a role and name a failure message can show. */
+function focused(page: Page) {
+  return page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    if (el === null || el === document.body) return 'body';
+    return `${el.getAttribute('role') ?? el.tagName.toLowerCase()}:${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40) ?? ''}`;
+  });
+}
+
+test('Tab starts at the skip link, then the sidebar; the skip link lands in the content', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await expect(row(page, 'First keyboard task')).toBeVisible();
+
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.closest('.sidebar') !== null)).toBe(true);
+
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+  // From the content, Tab reaches the screen's controls before the list.
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('combobox', { name: 'Saved view' })).toBeFocused();
+});
+
+test('the list is one Tab stop, and j/k move focus and selection together', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await expect(row(page, 'First keyboard task')).toBeVisible();
+  await page.getByLabel('Filter').focus();
+
+  // Tab out of the toolbar, past the sortable headers, reaches exactly one row.
+  for (let step = 0; step < 12 && (await focused(page)).split(':')[0] !== 'row'; step += 1) await page.keyboard.press('Tab');
+  expect((await focused(page)).startsWith('row')).toBe(true);
+  await page.keyboard.press('Tab');
+  expect((await focused(page)).startsWith('row')).toBe(false);
+  await page.keyboard.press('Shift+Tab');
+
+  const rows = grid(page).getByRole('row');
+  await page.keyboard.press('j');
+  await expect(rows.nth(2)).toBeFocused();
+  await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('k');
+  await expect(rows.nth(1)).toBeFocused();
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'false');
+  // The selection opens in place while the pane is closed.
+  await expect(rows.nth(1)).toHaveClass(/task-row-open/);
+});
+
+test('Enter opens the pane, Esc closes it and focus goes back to the row', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  const first = row(page, 'First keyboard task');
+  await first.click();
+  await first.press('Enter');
+  await expect(inspector(page).getByRole('heading', { level: 2, name: 'First keyboard task' })).toBeVisible();
+  await expect(page.getByTestId('key-strip')).toContainText('close pane');
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeHidden();
+  await expect(first).toBeFocused();
+});
+
+test('Esc is innermost first, one thing per press: palette, text field, pane, then the filter', async ({ page }) => {
+  await world.app.open(page, '#/tasks?filter=project%3Aalpha&sel=1');
+  await expect(row(page, 'First keyboard task')).toBeVisible();
+  await page.keyboard.press('i');
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
+  await page.keyboard.press('/');
+  const filter = page.getByLabel('Filter');
+  await expect(filter).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await expect(palette).toBeVisible();
+  await expect(page.getByTestId('key-strip')).toContainText('SEARCH');
+
+  await page.keyboard.press('Escape');
+  await expect(palette).toBeHidden();
+  await expect(filter).toBeFocused();
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(filter).not.toBeFocused();
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
+  await expect(page).toHaveURL(/filter=project%3Aalpha/);
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeHidden();
+  await expect(page).toHaveURL(/filter=project%3Aalpha/);
+
+  // The last press clears the filter back to the default view.
+  await page.keyboard.press('Escape');
+  await expect(page).not.toHaveURL(/project%3Aalpha/);
+  await expect(filter).toHaveValue('@working');
+});
+
+test('closing the palette and the keys sheet gives focus back to what opened them', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  const search = page.getByRole('button', { name: 'Search' });
+  await search.click();
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeFocused();
+
+  const first = row(page, 'First keyboard task');
+  await first.click();
+  await page.keyboard.press('?');
+  const sheet = page.getByRole('dialog', { name: 'Keys · Tasks' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toContainText('case-sensitive');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await expect(first).toBeFocused();
+});
+
+test('single letters are off while a text field has focus, and on again outside it', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await expect(row(page, 'First keyboard task')).toBeVisible();
+  const filter = page.getByLabel('Filter');
+  await filter.focus();
+  await page.keyboard.type('n');
+  await expect(filter).toHaveValue('@workingn');
+  await expect(page.getByRole('form', { name: 'New task' })).toHaveCount(0);
+
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('n');
+  await expect(page.getByRole('form', { name: 'New task' })).toBeVisible();
+});
+
+test('g d from Tasks goes to the dashboard; it never marks the selected task done', async ({ page }) => {
+  await world.app.open(page, '#/tasks?sel=2');
+  await expect(row(page, 'Second keyboard task')).toBeVisible();
+  await page.keyboard.press('g');
+  await page.keyboard.press('d');
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  const shown = world.app.json<{ status: string }>('show', '2');
+  expect(shown.status).not.toBe('done');
+});
+
+for (const size of [
+  { width: 1280, height: 800 },
+  { width: 1024, height: 700 },
+]) {
+  test(`at ${size.width}x${size.height} the table never scrolls sideways, pane open or not, and Due is whole`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await world.app.open(page, '#/tasks?sel=1');
+    await expect(row(page, 'First keyboard task')).toBeVisible();
+    for (const pane of ['closed', 'open'] as const) {
+      if (pane === 'open') {
+        await page.keyboard.press('i');
+        await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
+      }
+      const overflow = await page.evaluate(() => {
+        const wrap = document.querySelector('.task-table-wrap') as HTMLElement;
+        const content = document.querySelector('.app-center') as HTMLElement;
+        return {
+          table: wrap.scrollWidth - wrap.clientWidth,
+          content: content.scrollWidth - content.clientWidth,
+          page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      });
+      expect(overflow, `pane ${pane}`).toEqual({ table: 0, content: 0, page: 0 });
+      const due = grid(page).getByRole('columnheader', { name: /^Due/ });
+      const box = await due.boundingBox();
+      const wrap = await page.locator('.task-table-wrap').boundingBox();
+      expect(box !== null && wrap !== null && box.x + box.width <= wrap.x + wrap.width + 0.5, `pane ${pane}`).toBe(true);
+    }
+  });
+}
+
+test('at the 640x480 floor the sidebar is a rail, the pane overlays the list, and nothing scrolls sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await world.app.open(page, '#/tasks?sel=1');
+  await expect(row(page, 'First keyboard task')).toBeVisible();
+  await expect(page.locator('.app-shell')).toHaveAttribute('data-rail', 'true');
+  // Every rail link keeps its name.
+  await expect(page.getByRole('navigation', { name: 'Screens' }).getByRole('link', { name: /^Notes/ })).toBeVisible();
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(await sideways()).toBe(0);
+
+  await page.keyboard.press('i');
+  const pane = page.getByRole('complementary', { name: 'Inspector' });
+  await expect(pane).toHaveAttribute('data-overlay', 'true');
+  expect(await sideways()).toBe(0);
+  // The pane hint leads the key strip so the floor never cuts it.
+  await expect(page.getByTestId('key-strip').locator('.keystrip-esc')).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(pane).toBeHidden();
+});

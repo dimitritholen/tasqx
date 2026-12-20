@@ -50,9 +50,13 @@ test('a card walks into Tasks on its own filter', async ({ page }) => {
   await expect(grid.getByRole('row').filter({ hasText: 'Write the brief' })).toHaveCount(0);
 });
 
-test('a row opens the task in the inspector', async ({ page }) => {
+test('a click opens a row in place, and Enter opens it in the pane (D307)', async ({ page }) => {
   await world.app.open(page);
-  await page.getByRole('grid', { name: 'Working set' }).getByRole('row').filter({ hasText: 'Write the brief' }).click();
+  const row = page.getByRole('grid', { name: 'Working set' }).getByRole('row').filter({ hasText: 'Write the brief' });
+  await row.click();
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeHidden();
+  await row.press('Enter');
   await expect(
     page.getByRole('complementary', { name: 'Inspector' }).getByRole('heading', { name: 'Write the brief' }),
   ).toBeVisible();

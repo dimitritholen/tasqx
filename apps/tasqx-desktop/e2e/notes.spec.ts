@@ -53,10 +53,10 @@ test('a captured note is stored and listed', async ({ page }) => {
 
 test('search and links-only narrow the list', async ({ page }) => {
   await openNotes(page);
-  await page.getByLabel('Search').fill('PASSING');
+  await page.getByRole('textbox', { name: 'Search', exact: true }).fill('PASSING');
   await expect(note(page, 'a plain passing thought')).toBeVisible();
   await expect(note(page, 'example.com')).toHaveCount(0);
-  await page.getByLabel('Search').fill('');
+  await page.getByRole('textbox', { name: 'Search', exact: true }).fill('');
   await page.getByLabel('Links only').check();
   await expect(note(page, 'example.com')).toBeVisible();
   await expect(note(page, 'a plain passing thought')).toHaveCount(0);

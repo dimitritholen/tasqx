@@ -18,7 +18,9 @@ test('a daemon outage shows the offline banner, and the app comes back by itself
   await expect(grid.getByRole('row').filter({ hasText: 'Before the outage' })).toBeVisible();
 
   await world.app.stopDaemon();
-  await expect(page.getByRole('alert').filter({ hasText: 'Offline' })).toBeVisible();
+  // The list had loaded, so this is the warm notice over the last copy (D307).
+  await expect(page.getByRole('region', { name: 'Offline' })).toBeVisible();
+  await expect(page.getByTestId('key-strip')).toContainText('READ-ONLY');
   await expect(page.getByTestId('connection-status')).not.toHaveText('live');
 
   // Written while the app could not see the store.
@@ -29,23 +31,24 @@ test('a daemon outage shows the offline banner, and the app comes back by itself
   await expect(page.getByTestId('connection-status')).toHaveText('live', {
     timeout: 30_000,
   });
-  await expect(page.getByRole('alert').filter({ hasText: 'Offline' })).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Offline' })).toBeHidden();
   await expect(grid.getByRole('row').filter({ hasText: 'During the outage' })).toBeVisible();
 });
 
-test('Stop ends the retries, and Retry now reconnects once the daemon is back', async ({ page }) => {
+test('Stop ends the retries, and Try again reconnects once the daemon is back', async ({ page }) => {
   await world.app.open(page, '#/tasks');
+  await expect(page.getByRole('grid', { name: 'Tasks' }).getByRole('row').filter({ hasText: 'Before the outage' })).toBeVisible();
   await world.app.stopDaemon();
-  const banner = page.getByRole('alert').filter({ hasText: 'Offline' });
+  const banner = page.getByRole('region', { name: 'Offline' });
   // Stop first: with the retry ladder running, the app could reconnect on its
   // own before Retry now is clicked, and the test would prove nothing.
   await banner.getByRole('button', { name: 'Stop' }).click();
-  await expect(banner).toContainText('not retrying');
+  await expect(banner).toContainText('Offline, not retrying.');
 
   world.app.cli('add', 'Written while stopped');
   await world.app.restartDaemon();
   await expect(page.getByTestId('connection-status')).not.toHaveText('live');
-  await banner.getByRole('button', { name: 'Retry now' }).click();
+  await banner.getByRole('button', { name: 'Try again' }).click();
 
   await expect(page.getByTestId('connection-status')).toHaveText('live');
   await expect(banner).toBeHidden();
@@ -59,7 +62,7 @@ test('the palette Reconnect command opens a new connection, and the app is live 
   // Armed first: a Reconnect that did nothing would leave the old stream up
   // and the app just as live, so the new stream is what proves it ran.
   const reopened = page.waitForRequest((request) => request.url().includes('/__tasqx/events'));
-  await page.getByRole('button', { name: 'Command palette' }).click();
+  await page.getByRole('button', { name: 'Search' }).click();
   const box = page.getByRole('dialog', { name: 'Command palette' }).getByRole('combobox', { name: 'Command' });
   await box.fill('Reconnect');
   await box.press('Enter');

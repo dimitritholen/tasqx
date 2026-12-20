@@ -5,6 +5,7 @@ import { ApiError } from '../api/envelope';
 import { LINK_RELATIONS } from '../api/types';
 import type { GraphNodeRow } from '../api/types';
 import { navigate, updateQuery } from '../shell/router';
+import { openTask } from '../shell/pane';
 import { formatConfidence } from '../state/graph';
 import type { GraphData } from '../state/graph';
 import { relativeTime } from '../state/relative';
@@ -29,7 +30,7 @@ export async function openGraphNode(store: DashboardStore, data: GraphData, node
   const [, uuid] = splitNodeId(node.id);
   switch (node.type) {
     case 'task':
-      if (node.short_id !== null) navigate({ screen: 'tasks', query: { sel: String(node.short_id) } });
+      if (node.short_id !== null) openTask(node.short_id);
       return;
     case 'memory':
       void store.selectMemoryDoc(uuid);

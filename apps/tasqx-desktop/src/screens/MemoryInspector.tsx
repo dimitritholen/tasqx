@@ -5,7 +5,7 @@ import type { Link } from '../api/types';
 import { formatDuration, relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
 import { Button, EmptyState, ErrorState, Field, Pill, Skeleton } from '../ui/primitives';
-import { navigate } from '../shell/router';
+import { openTask } from '../shell/pane';
 
 /**
  * The Memory Explorer's inspector: a whole doc (`memory.get`) or an
@@ -194,7 +194,7 @@ function AnnotationInspector({ onChanged }: { onChanged: () => void }) {
         </div>
       </header>
 
-      <Button size="sm" onClick={() => navigate({ screen: 'tasks', query: { sel: String(task.short_id) } })}>
+      <Button size="sm" onClick={() => openTask(task.short_id)}>
         Open in Tasks
       </Button>
 
