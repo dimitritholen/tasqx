@@ -1177,11 +1177,13 @@ pub(crate) fn truncate(s: &str, max: usize, unicode: bool) -> String {
     }
     // `…` is one cell, `...` is three; reserve the room either way so the
     // ellipsis lands INSIDE the budget instead of blowing it by its own width.
-    let ellipsis = if unicode { "…" } else { "..." };
-    let (head, _) = unicode_truncate::UnicodeTruncateStr::unicode_truncate(
-        s,
-        max.saturating_sub(width(ellipsis)),
+    // Below the ellipsis's own width the mark is clipped too: `..` in two
+    // cells, `.` in one, never three dots that overflow a tiny window.
+    let (ellipsis, ell_w) = unicode_truncate::UnicodeTruncateStr::unicode_truncate(
+        if unicode { "…" } else { "..." },
+        max,
     );
+    let (head, _) = unicode_truncate::UnicodeTruncateStr::unicode_truncate(s, max - ell_w);
     format!("{head}{ellipsis}")
 }
 
@@ -1194,8 +1196,11 @@ pub(crate) fn tail_fit(text: &str, cells: usize, unicode: bool) -> String {
     if width(text) <= cells {
         return text.to_string();
     }
-    let dots = if unicode { "…" } else { "..." };
-    let keep = cells.saturating_sub(width(dots));
+    let (dots, dots_w) = unicode_truncate::UnicodeTruncateStr::unicode_truncate(
+        if unicode { "…" } else { "..." },
+        cells,
+    );
+    let keep = cells - dots_w;
     let (tail, _) = unicode_truncate::UnicodeTruncateStr::unicode_truncate_start(text, keep);
     format!("{dots}{tail}")
 }
