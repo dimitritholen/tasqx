@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import { dirname, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { preview, type PreviewServer } from 'vite';
 
@@ -84,6 +86,22 @@ export class Seeder {
 
   cli(...args: string[]): string {
     return this.daemon.cli(args);
+  }
+
+  /**
+   * Many tasks in one `tasqx import`, where one `tasqx add` each would cost
+   * half a second apiece: `template` is added the slow way and exported, and
+   * each title becomes a copy of it under a fresh id and the next short id.
+   */
+  bulk(template: string[], titles: string[]): void {
+    this.cli('add', ...template);
+    const exported = JSON.parse(this.cli('export')) as { tasks: { short_id: number }[] };
+    const last = exported.tasks.at(-1);
+    if (last === undefined) throw new Error('the template task was not exported');
+    const tasks = titles.map((title, at) => ({ ...last, id: randomUUID(), short_id: last.short_id + at + 1, title }));
+    const file = join(this.daemon.scratch, `bulk-${randomUUID()}.json`);
+    writeFileSync(file, JSON.stringify(tasks));
+    this.cli('import', file);
   }
 }
 

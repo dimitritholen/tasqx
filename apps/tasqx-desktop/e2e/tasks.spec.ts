@@ -1,0 +1,221 @@
+import type { Page } from '@playwright/test';
+
+import { expect, inspector, test, scratchApp } from './harness';
+
+/** The Tasks screen and the task inspector: every write a task takes from the app. */
+
+const world = scratchApp((seed) => {
+  seed.cli('init', 'alpha');
+  seed.cli('init', 'beta');
+  seed.cli('add', 'Alpha task', 'project:alpha'); // #1
+  seed.cli('add', 'Beta task', 'project:beta'); // #2
+  // #3 is the template; #4..#57 its copies: 55 tasks tagged +bulk, two pages.
+  seed.bulk(
+    ['Bulk 00', '+bulk'],
+    Array.from({ length: 54 }, (_, at) => `Bulk ${String(at + 1).padStart(2, '0')}`),
+  );
+});
+
+type Shown = { title: string; status: string; priority: string | null; active_since: string | null };
+
+function grid(page: Page) {
+  return page.getByRole('grid', { name: 'Tasks' });
+}
+
+function row(page: Page, title: string) {
+  return grid(page).getByRole('row').filter({ hasText: title });
+}
+
+/** Make a task through the New task form; it opens in the inspector. */
+async function create(page: Page, title: string, fields: { project?: string; priority?: string } = {}): Promise<void> {
+  await page.getByRole('button', { name: 'New task' }).click();
+  const form = page.getByRole('form', { name: 'New task' });
+  await form.getByLabel('Title').fill(title);
+  if (fields.project !== undefined) await form.getByLabel('Project').selectOption(fields.project);
+  if (fields.priority !== undefined) await form.getByLabel('Priority').selectOption(fields.priority);
+  await form.getByRole('button', { name: 'Create' }).click();
+  await expect(form).toBeHidden();
+  await expect(inspector(page).getByRole('heading', { level: 2, name: title })).toBeVisible();
+}
+
+/** The short id the inspector shows, e.g. 58. */
+async function shownId(page: Page): Promise<string> {
+  const text = await inspector(page).getByText(/^#\d+$/).first().textContent();
+  return (text ?? '').replace('#', '');
+}
+
+test('a new task is created, listed and opened', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await create(page, 'Created from the app', { project: 'beta', priority: 'H' });
+  const id = await shownId(page);
+  await expect(row(page, 'Created from the app')).toBeVisible();
+  const stored = world.app.json<Shown & { project: string }>('show', id);
+  expect(stored).toMatchObject({ title: 'Created from the app', project: 'beta', priority: 'H', status: 'pending' });
+});
+
+test('the edit form saves a new title and priority', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await create(page, 'Edit me');
+  const id = await shownId(page);
+  await inspector(page).getByRole('button', { name: 'Edit' }).click();
+  const form = inspector(page).getByRole('form', { name: `Edit #${id}` });
+  await form.getByLabel('Title').fill('Edited in the app');
+  await form.getByLabel('Priority').selectOption('L');
+  await form.getByLabel('Estimate').fill('2h');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(inspector(page).getByRole('heading', { level: 2, name: 'Edited in the app' })).toBeVisible();
+  await expect(row(page, 'Edited in the app')).toBeVisible();
+  expect(world.app.json<Shown & { estimate: string }>('show', id)).toMatchObject({
+    title: 'Edited in the app',
+    priority: 'L',
+    estimate: 'PT2H',
+  });
+});
+
+test('discarding an edit leaves the task as it was', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await create(page, 'Keep this title');
+  const id = await shownId(page);
+  await inspector(page).getByRole('button', { name: 'Edit' }).click();
+  const form = inspector(page).getByRole('form', { name: `Edit #${id}` });
+  await form.getByLabel('Title').fill('Never saved');
+  await form.getByRole('button', { name: 'Discard' }).click();
+  await expect(inspector(page).getByRole('heading', { level: 2, name: 'Keep this title' })).toBeVisible();
+  expect(world.app.json<Shown>('show', id).title).toBe('Keep this title');
+});
+
+test('a change made elsewhere mid-edit is shown, and Retry saves over it', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await create(page, 'Contested title');
+  const id = await shownId(page);
+  await inspector(page).getByRole('button', { name: 'Edit' }).click();
+  const form = inspector(page).getByRole('form', { name: `Edit #${id}` });
+  await form.getByLabel('Title').fill('Mine');
+  world.app.cli('modify', id, 'Theirs');
+  await expect(form.getByRole('alert')).toContainText('Changed elsewhere since you started editing');
+  const compare = form.getByRole('table', { name: 'Compare' });
+  await expect(compare.getByRole('row', { name: /Title/ })).toContainText('Mine');
+  await expect(compare.getByRole('row', { name: /Title/ })).toContainText('Theirs');
+  await form.getByRole('button', { name: 'Retry' }).click();
+  await expect(inspector(page).getByRole('heading', { level: 2, name: 'Mine' })).toBeVisible();
+  expect(world.app.json<Shown>('show', id).title).toBe('Mine');
+});
+
+test('start and stop run the timer', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await create(page, 'Time me');
+  const id = await shownId(page);
+  await inspector(page).getByRole('button', { name: 'Start' }).click();
+  await expect(inspector(page).getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(inspector(page).getByText('active', { exact: true })).toBeVisible();
+  expect(world.app.json<Shown>('show', id)).toMatchObject({ status: 'active', active_since: expect.any(String) });
+  await inspector(page).getByRole('button', { name: 'Stop' }).click();
+  await expect(inspector(page).getByRole('button', { name: 'Start' })).toBeVisible();
+  expect(world.app.json<Shown>('show', id).active_since).toBeNull();
+});
+
+test('done completes a task and reopen brings it back', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await create(page, 'Finish me');
+  const id = await shownId(page);
+  await inspector(page).getByRole('button', { name: 'Done' }).click();
+  await expect(inspector(page).getByRole('button', { name: 'Reopen' })).toBeVisible();
+  await expect(inspector(page).getByText('done', { exact: true })).toBeVisible();
+  expect(world.app.json<Shown>('show', id).status).toBe('done');
+  await inspector(page).getByRole('button', { name: 'Reopen' }).click();
+  await expect(inspector(page).getByRole('button', { name: 'Done' })).toBeVisible();
+  expect(world.app.json<Shown>('show', id).status).toBe('pending');
+});
+
+test('a note, a check and a blocker are added from the inspector', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await create(page, 'Gains things');
+  const id = await shownId(page);
+  const panel = inspector(page);
+
+  await panel.getByLabel('Add a note').fill('First finding');
+  await panel.getByLabel('Add a note').press('Enter');
+  await expect(panel.getByRole('heading', { name: 'Annotations (1)' })).toBeVisible();
+  await expect(panel.getByText('First finding')).toBeVisible();
+
+  await panel.getByLabel('Add a check').fill('the suite is green');
+  await panel.getByLabel('Add a check').press('Enter');
+  const check = panel.getByRole('button', { name: 'Mark passed: the suite is green' });
+  await expect(check).toBeVisible();
+  await check.click();
+  await expect(panel.getByRole('button', { name: 'Reopen check: the suite is green' })).toBeVisible();
+
+  await panel.getByLabel('Add a blocker').fill('#1');
+  await panel.getByLabel('Add a blocker').press('Enter');
+  await expect(panel.getByRole('region', { name: 'Blocked by' }).getByRole('button', { name: '#1' })).toBeVisible();
+
+  const stored = world.app.json<{
+    annotations: { body: string }[];
+    checks: { body: string; state: string }[];
+    depends_on: string[];
+  }>('show', id);
+  expect(stored.annotations.map((note) => note.body)).toEqual(['First finding']);
+  expect(stored.checks).toMatchObject([{ body: 'the suite is green', state: 'passed' }]);
+  expect(stored.depends_on).toHaveLength(1);
+});
+
+test('a blocker link opens the blocking task', async ({ page }) => {
+  const id = world.app.json<{ short_id: number }>('add', 'Blocked by alpha').short_id;
+  world.app.cli('dep', String(id), '1');
+  await world.app.open(page, `#/tasks?sel=${id}`);
+  await inspector(page).getByRole('region', { name: 'Blocked by' }).getByRole('button', { name: '#1' }).click();
+  await expect(inspector(page).getByRole('heading', { level: 2, name: 'Alpha task' })).toBeVisible();
+  await expect(page).toHaveURL(/sel=1(&|$)/);
+});
+
+test('an annotation the CLI writes shows up in the open inspector', async ({ page }) => {
+  await world.app.open(page, '#/tasks?sel=2');
+  await expect(inspector(page).getByRole('heading', { level: 2, name: 'Beta task' })).toBeVisible();
+  world.app.cli('annotate', '2', 'written from the terminal');
+  await expect(inspector(page).getByText('written from the terminal')).toBeVisible();
+});
+
+test('the filter narrows the rows, and a bad one is refused in the daemon’s words', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  const filter = page.getByLabel('Filter');
+  await filter.fill('project:beta');
+  await filter.press('Enter');
+  await expect(page).toHaveURL(/filter=project%3Abeta/);
+  await expect(row(page, 'Beta task')).toBeVisible();
+  await expect(row(page, 'Alpha task')).toHaveCount(0);
+
+  await filter.fill('due.before:');
+  await filter.press('Enter');
+  await expect(filter).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('sorting by title orders the rows', async ({ page }) => {
+  await world.app.open(page, '#/tasks?filter=%2Bbulk');
+  await page.getByLabel('Sort').selectOption('title');
+  await expect(grid(page).getByRole('row').nth(1)).toContainText('Bulk 00');
+  await page.getByLabel('Sort').selectOption('-title');
+  await expect(grid(page).getByRole('row').nth(1)).toContainText('Bulk 54');
+});
+
+test('the pager walks a 55-task result 50 rows at a time', async ({ page }) => {
+  await world.app.open(page, '#/tasks?filter=%2Bbulk&sort=title');
+  await expect(page.getByText('1–50 of 55')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Previous' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByText('51–55 of 55')).toBeVisible();
+  await expect(grid(page).getByRole('row').nth(1)).toContainText('Bulk 50');
+  await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
+  await page.keyboard.press('[');
+  await expect(page.getByText('1–50 of 55')).toBeVisible();
+});
+
+test('j, k and Enter drive the table from the keyboard', async ({ page }) => {
+  await world.app.open(page, '#/tasks?filter=%2Bbulk&sort=title');
+  await row(page, 'Bulk 00').focus();
+  await page.keyboard.press('j');
+  await page.keyboard.press('j');
+  await page.keyboard.press('k');
+  await page.keyboard.press('Enter');
+  await expect(inspector(page).getByRole('heading', { level: 2, name: 'Bulk 01' })).toBeVisible();
+  await expect(row(page, 'Bulk 01')).toHaveAttribute('aria-selected', 'true');
+});
