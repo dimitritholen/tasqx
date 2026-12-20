@@ -4411,27 +4411,12 @@ mod tests {
     /// about the guard that ARE observable.
     #[test]
     fn store_export_opens_its_snapshot_before_the_first_read() {
-        let source = include_str!("transfer.rs");
-        // Assembled, never written out literally: `dispatch`'s accepted-key
-        // guard splits this same source at every `fn NAME(`, so a marker spelled
-        // in full would register HERE as a second definition of the handler and
-        // overwrite the real one — with a body that reads no params at all.
-        let marker = format!("pub fn {}(", "store_export");
-        let marker = marker.as_str();
-        let start = source.find(marker).expect("store_export exists");
-        let rest = &source[start..];
-        let end = rest[marker.len()..]
-            .find("\n    fn ")
-            .map(|offset| marker.len() + offset)
-            .unwrap_or(rest.len());
-        // Comments out: this function's own prose names the two constructors it
-        // deliberately does NOT use, and a scanner that cannot tell code from a
-        // comment would read that as the defect it is warning about.
-        let body: String = rest[..end]
-            .lines()
-            .filter(|line| !line.trim_start().starts_with("//"))
-            .collect::<Vec<_>>()
-            .join("\n");
+        // Through the shared lexer, comments blanked: this function's own
+        // prose names the two constructors it deliberately does NOT use, and a
+        // scanner that cannot tell code from a comment would read that as the
+        // defect it is warning about.
+        let body = crate::rust_source::fn_body(include_str!("transfer.rs"), "store_export")
+            .expect("store_export exists");
         let body = body.as_str();
 
         let guard = body

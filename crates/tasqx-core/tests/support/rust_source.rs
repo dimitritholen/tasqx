@@ -1,12 +1,18 @@
-//! A small Rust source reader for the tests that check tasqx-core's own code:
-//! `fn_length.rs`, `visibility.rs`, `source_guard.rs` and the handler-event
-//! scan in `engine.rs`.
+//! The one Rust source reader for every test that checks tasqx-core's own
+//! code: `fn_length.rs`, `visibility.rs`, `source_guard.rs`, the handler and
+//! event-op scans in `engine.rs`, the roster in `src/engine_sources.rs`, and
+//! the source guards in the crate's unit tests, which include it from
+//! `lib.rs` under `cfg(test)` (task #95).
 //!
 //! It blanks comments, string literals and char literals before it looks at
-//! anything, so a `{`, a `fn` or a `pub` inside one is not code. Items under
-//! `#[cfg(test)]` or `#[cfg(feature = "test-support")]` are skipped, and no
-//! other attribute is. Each test binary includes this file with `#[path]` and
-//! uses part of it, hence the `dead_code` allowance.
+//! anything, so a `{`, a `fn` or a `pub` inside one is not code. It reads fns
+//! at any depth ([`fn_items`]) and top-level items with their attributes
+//! ([`items`]). Items under `#[cfg(test)]` or `#[cfg(feature =
+//! "test-support")]` are skipped, and no other attribute is. A scan that needs
+//! the key or op a call passes reads [`production_code`], which keeps one-word
+//! string literals. Every guard must flag the real offenders in
+//! [`GUARD_FIXTURE`] and none of its decoys. Each includer uses part of this
+//! file, hence the `dead_code` allowance.
 
 #![allow(dead_code)]
 
@@ -26,6 +32,10 @@ pub struct FnItem {
     /// The body including its braces, blanked the same way; `None` when the
     /// declaration has no body.
     pub body: Option<String>,
+    /// The body's char range in the text, braces included, so a scan can cut
+    /// the same body out of another view of it, such as
+    /// [`blank_comments_and_prose`]'s.
+    pub span: Option<std::ops::RangeInclusive<usize>>,
 }
 
 /// One item at the top level of a file that carries a visibility.
@@ -45,7 +55,7 @@ pub struct VisItem {
 pub fn fn_items(text: &str) -> Vec<FnItem> {
     let original: Vec<char> = text.chars().collect();
     let src: Vec<char> = blank_literals_and_comments(text).chars().collect();
-    let line_of = |i: usize| src[..i].iter().filter(|c| **c == '\n').count() + 1;
+    let line_of = line_index(&src);
     let mut out = Vec::new();
     let mut i = 0;
     while i < src.len() {
@@ -71,6 +81,7 @@ pub fn fn_items(text: &str) -> Vec<FnItem> {
                     lines: body.map_or(0, |(_, close)| line_of(close) - line_of(i) + 1),
                     sig: src[i..sig_end].iter().collect(),
                     body: body.map(|(open, close)| src[open..=close].iter().collect()),
+                    span: body.map(|(open, close)| open..=close),
                 });
             }
             // Continue inside the body, so a nested fn is found too.
@@ -85,25 +96,105 @@ pub fn fn_items(text: &str) -> Vec<FnItem> {
 /// The items at the top level of `text` that carry a visibility, outside
 /// test-only items.
 pub fn vis_items(text: &str) -> Vec<VisItem> {
+    items(text)
+        .into_iter()
+        .filter(|i| i.vis.starts_with("pub") && !i.attrs.iter().any(|a| is_test_only(a)))
+        .filter(|i| VIS_KINDS.contains(&i.kind.as_str()))
+        .map(|i| VisItem {
+            vis: i.vis,
+            kind: i.kind,
+            name: i.name,
+        })
+        .collect()
+}
+
+/// The item kinds [`VisItem::kind`] names.
+const VIS_KINDS: [&str; 10] = [
+    "fn", "struct", "enum", "trait", "type", "const", "static", "mod", "use", "union",
+];
+
+/// One item at the top level of a file, test-only or not, with the outer
+/// attributes written above it.
+#[derive(Debug, PartialEq)]
+pub struct Item {
+    /// Each outer attribute's inside, whitespace removed: `cfg(test)`,
+    /// `path="tests.rs"`. Read from the source, so a string in one survives.
+    pub attrs: Vec<String>,
+    /// `pub`, `pub(crate)`, ..., or empty.
+    pub vis: String,
+    /// The keyword after the visibility and any `async`, `unsafe`, `extern`
+    /// or `default` (`fn`, `mod`, `impl`, `struct`, ...), `macro_rules`, or
+    /// empty for a macro call.
+    pub kind: String,
+    /// The item's name; for `use`, the path with whitespace removed; empty
+    /// where the item has none (`impl`, a macro call).
+    pub name: String,
+    /// 1-based line the item (past its attributes) starts on.
+    pub line: usize,
+    /// Whether the item ends in a `{ ... }` block rather than a `;`:
+    /// `mod name { ... }` against `mod name;`.
+    pub block: bool,
+}
+
+/// Every item at the top level of `text`, in order, with its attributes. Inner
+/// attributes (`#![...]`) are skipped.
+pub fn items(text: &str) -> Vec<Item> {
+    let original: Vec<char> = text.chars().collect();
+    let src: Vec<char> = blank_literals_and_comments(text).chars().collect();
+    let line_of = line_index(&src);
+    let mut out = Vec::new();
+    let mut attrs = Vec::new();
+    let mut i = skip_ws(&src, 0);
+    while i < src.len() {
+        if src[i] == '#' {
+            let inner = src.get(i + 1) == Some(&'!');
+            let open = if inner { i + 2 } else { i + 1 };
+            if src.get(open) == Some(&'[') {
+                let close = matching(&src, open);
+                if !inner {
+                    attrs.push(squeezed(&original[open + 1..close]));
+                }
+                i = skip_ws(&src, close + 1);
+                continue;
+            }
+        }
+        if src[i] == ';' {
+            i = skip_ws(&src, i + 1);
+            continue;
+        }
+        let end = item_end(&src, i);
+        let (vis, kind, name) = item_head(&src, i);
+        out.push(Item {
+            attrs: std::mem::take(&mut attrs),
+            vis,
+            kind,
+            name,
+            line: line_of(i),
+            block: end > 0 && src[end - 1] == '}',
+        });
+        i = skip_ws(&src, end);
+    }
+    out
+}
+
+/// Every attribute in `text` at any depth, outer or inner, its inside with
+/// whitespace removed as in [`Item::attrs`].
+pub fn attributes(text: &str) -> Vec<String> {
     let original: Vec<char> = text.chars().collect();
     let src: Vec<char> = blank_literals_and_comments(text).chars().collect();
     let mut out = Vec::new();
-    let mut depth = 0i32;
     let mut i = 0;
     while i < src.len() {
-        if let Some(next) = skip_attribute(&src, &original, i) {
-            i = next;
-            continue;
-        }
-        match src[i] {
-            '{' => depth += 1,
-            '}' => depth -= 1,
-            _ => {}
-        }
-        if depth == 0 && is_word_at(&src, i, "pub") {
-            if let Some((item, end)) = vis_item_at(&src, i) {
-                out.push(item);
-                i = end;
+        if src[i] == '#' {
+            let open = if src.get(i + 1) == Some(&'!') {
+                i + 2
+            } else {
+                i + 1
+            };
+            if src.get(open) == Some(&'[') {
+                let close = matching(&src, open);
+                out.push(squeezed(&original[open + 1..close]));
+                i = close + 1;
                 continue;
             }
         }
@@ -112,55 +203,92 @@ pub fn vis_items(text: &str) -> Vec<VisItem> {
     out
 }
 
-/// The item whose visibility starts at `i`, and the index after its name.
-fn vis_item_at(src: &[char], i: usize) -> Option<(VisItem, usize)> {
-    let mut k = i + 3;
-    let mut vis = String::from("pub");
-    let after = skip_ws(src, k);
-    if src.get(after) == Some(&'(') {
-        let close = matching(src, after);
-        let inner: String = src[after + 1..close]
-            .iter()
-            .filter(|c| !c.is_whitespace())
-            .collect();
-        vis = format!("pub({inner})");
-        k = close + 1;
+/// The visibility, kind and name of the item whose first token is at `i`.
+fn item_head(src: &[char], i: usize) -> (String, String, String) {
+    let mut k = i;
+    let mut vis = String::new();
+    if is_word_at(src, k, "pub") {
+        vis = String::from("pub");
+        k = skip_ws(src, k + 3);
+        if src.get(k) == Some(&'(') {
+            let close = matching(src, k);
+            vis = format!("pub({})", squeezed(&src[k + 1..close]));
+            k = close + 1;
+        }
     }
     loop {
         k = skip_ws(src, k);
         let (word, end) = word_at(src, k);
         match word.as_str() {
-            "async" | "unsafe" | "extern" => k = end,
+            // `extern "C"`: the ABI string is blanked, so it reads as space.
+            "async" | "unsafe" | "extern" | "default" => k = end,
             "const" if word_at(src, skip_ws(src, end)).0 == "fn" => k = end,
             "use" => {
-                let semi = (end..src.len()).find(|&p| src[p] == ';')?;
-                let name = src[end..semi]
-                    .iter()
-                    .filter(|c| !c.is_whitespace())
-                    .collect();
-                return Some((
-                    VisItem {
-                        vis,
-                        kind: word,
-                        name,
-                    },
-                    semi,
-                ));
+                let semi = (end..src.len())
+                    .find(|&p| src[p] == ';')
+                    .unwrap_or(src.len());
+                return (vis, word, squeezed(&src[end..semi]));
             }
-            "fn" | "struct" | "enum" | "trait" | "type" | "const" | "static" | "mod" | "union" => {
-                let (name, name_end) = word_at(src, skip_ws(src, end));
-                return (!name.is_empty()).then_some((
-                    VisItem {
-                        vis,
-                        kind: word,
-                        name,
-                    },
-                    name_end,
-                ));
+            "macro_rules" => {
+                let bang = skip_ws(src, end);
+                let (name, _) = word_at(src, skip_ws(src, bang + 1));
+                return (vis, word, name);
             }
-            _ => return None,
+            "impl" => return (vis, word, String::new()),
+            _ if src.get(skip_ws(src, end)) == Some(&'!') => {
+                return (vis, String::new(), String::new())
+            }
+            _ => {
+                let (name, _) = word_at(src, skip_ws(src, end));
+                return (vis, word, name);
+            }
         }
     }
+}
+
+/// `chars` as a string with every whitespace character removed.
+fn squeezed(chars: &[char]) -> String {
+    chars.iter().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// A lookup from a char index in `src` to its 1-based line, in log time.
+fn line_index(src: &[char]) -> impl Fn(usize) -> usize {
+    let starts: Vec<usize> = src
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c == '\n')
+        .map(|(k, _)| k)
+        .collect();
+    move |i| starts.partition_point(|&nl| nl < i) + 1
+}
+
+/// The body of the first production fn named `name` in `text`, blanked as
+/// [`FnItem::body`] is.
+pub fn fn_body(text: &str, name: &str) -> Option<String> {
+    fn_items(text)
+        .into_iter()
+        .find(|f| f.name == name && f.body.is_some())
+        .and_then(|f| f.body)
+}
+
+/// Every `.rs` file under `dir`, in sorted path order.
+pub fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for entry in
+            std::fs::read_dir(&d).unwrap_or_else(|e| panic!("reading {}: {e}", d.display()))
+        {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|x| x == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    out.sort();
+    out
 }
 
 /// When an attribute opens at `i`, the index just past it, or past the item
@@ -179,21 +307,37 @@ fn skip_attribute(src: &[char], original: &[char], i: usize) -> Option<usize> {
         .filter(|c| !c.is_whitespace())
         .collect();
     let after = end + 1;
-    Some(
-        if attr == "cfg(test)" || attr == "cfg(feature=\"test-support\")" {
-            item_end(src, after)
-        } else {
-            after
-        },
-    )
+    Some(if is_test_only(&attr) {
+        item_end(src, after)
+    } else {
+        after
+    })
+}
+
+/// Whether the attribute `attr`, whitespace removed, compiles its item into
+/// test builds only.
+pub fn is_test_only(attr: &str) -> bool {
+    attr == "cfg(test)" || attr == "cfg(feature=\"test-support\")"
 }
 
 /// `text` as a production build compiles it: comments and literals blanked
 /// as in [`blank_literals_and_comments`], and every test-only item blanked
 /// whole, the rest of the file kept. Positions and newlines are unchanged.
 pub fn production_text(text: &str) -> String {
+    blank_test_items(text, blank_literals_and_comments(text))
+}
+
+/// As [`production_text`], but with word literals kept as
+/// [`blank_comments_and_prose`] keeps them, for a scan that reads the key or
+/// op a call passes.
+pub fn production_code(text: &str) -> String {
+    blank_test_items(text, blank_comments_and_prose(text))
+}
+
+/// `blanked`, a blanked copy of `text`, with every test-only item blanked whole.
+fn blank_test_items(text: &str, blanked: String) -> String {
     let original: Vec<char> = text.chars().collect();
-    let mut src: Vec<char> = blank_literals_and_comments(text).chars().collect();
+    let mut src: Vec<char> = blanked.chars().collect();
     let mut i = 0;
     while i < src.len() {
         match skip_attribute(&src, &original, i) {
@@ -396,6 +540,25 @@ fn skip_ws(src: &[char], mut i: usize) -> usize {
 /// `text` with every comment, string literal and char literal replaced by
 /// spaces, newlines kept, so brackets and keywords left are code.
 pub fn blank_literals_and_comments(text: &str) -> String {
+    blank(text, false)
+}
+
+/// As [`blank_literals_and_comments`], but a plain string literal holding one
+/// word (letters, digits, `_`, `.`, `:` or `-`: a param key, an op name) is
+/// kept, quotes and all, so a scan can read the key a call passes. Any other
+/// literal, raw strings included, is still blanked: it may hold text that
+/// reads as code.
+pub fn blank_comments_and_prose(text: &str) -> String {
+    blank(text, true)
+}
+
+/// Whether `body`, the inside of a plain string literal, is one word.
+fn is_word_literal(body: &[char]) -> bool {
+    body.iter()
+        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | ':' | '-'))
+}
+
+fn blank(text: &str, keep_words: bool) -> String {
     let s: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let blank = |out: &mut String, span: &[char]| {
@@ -433,6 +596,11 @@ pub fn blank_literals_and_comments(text: &str) -> String {
             let mut k = if s[i] == '"' { i + 1 } else { i + 2 };
             while s[k] != '"' {
                 k += if s[k] == '\\' { 2 } else { 1 };
+            }
+            if keep_words && s[i] == '"' && is_word_literal(&s[i + 1..k]) {
+                out.extend(&s[i..=k]);
+                i = k + 1;
+                continue;
             }
             k + 1
         } else if s[i] == '\'' && s.get(i + 1) == Some(&'\\') {
@@ -489,3 +657,7 @@ fn raw_string_start(s: &[char], i: usize) -> Option<(usize, usize)> {
     let hashes = s[k..].iter().take_while(|c| **c == '#').count();
     (s.get(k + hashes) == Some(&'"')).then_some((k + hashes, hashes))
 }
+
+/// The shared mutation fixture every source guard must turn red on (task
+/// #95): `tests/fixtures/source-guards.rs`.
+pub const GUARD_FIXTURE: &str = include_str!("../fixtures/source-guards.rs");

@@ -758,39 +758,41 @@ mod tests {
     /// sync). The import loop is invisible to this on purpose — it reads its
     /// keys off `tv`, the task document, not off `p`.
     fn keys_read_per_fn() -> BTreeMap<String, BTreeSet<String>> {
-        // The production roster: a test module's same-named fn would shadow
-        // the handler, since a later body wins in the map below.
-        let src = crate::engine_sources::production_of(crate::engine_sources::read())
-            .into_iter()
-            .map(|(_, text)| text)
-            .collect::<Vec<_>>()
-            .join("\n");
-        // Strip comments and collapse whitespace: a chain split across lines
-        // must read as one, and the prose quotes param names constantly.
-        let flat: String = src
-            .lines()
-            .filter(|l| !l.trim_start().starts_with("//"))
-            .collect::<Vec<_>>()
-            .join("\n")
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
+        keys_read_per_fn_in(crate::engine_sources::read())
+    }
 
-        // Split at every `fn NAME(`; each slice is that fn's body (plus the
-        // next signature, which contributes no `p` reads of its own).
-        let mut bounds: Vec<(String, usize)> = Vec::new();
-        for (i, _) in flat.match_indices("fn ").chain(flat.match_indices("fn")) {
-            let rest = &flat[i + 2..];
-            let name: String = rest
+    /// Task #95: on the shared mutation fixture the scan reads the key the
+    /// real `pub async fn offender` reads, and no decoy fn or key: not the
+    /// ones in a raw string, the nested test-only items or the
+    /// `#[cfg(test)]` module file.
+    #[test]
+    fn the_key_scan_reads_only_the_real_key_in_the_shared_fixture() {
+        let keys = keys_read_per_fn_in(crate::engine_sources::guard_fixture_roster());
+        let read: BTreeSet<&str> = keys.values().flatten().map(String::as_str).collect();
+        assert_eq!(read, BTreeSet::from(["real_key"]));
+        assert_eq!(keys["offender"], BTreeSet::from(["real_key".to_string()]));
+    }
+
+    /// [`keys_read_per_fn`] over any engine roster.
+    fn keys_read_per_fn_in(roster: Vec<(String, String)>) -> BTreeMap<String, BTreeSet<String>> {
+        // Each fn's body, read through the shared lexer: the production
+        // roster without test modules, test-only items skipped (a test fn of
+        // the same name would shadow the handler, since a later body wins in
+        // the map below), comments blanked (the prose quotes param names
+        // constantly) and every literal but a one-word key blanked. Whitespace
+        // is collapsed, so a chain split across lines reads as one.
+        let mut bodies: BTreeMap<String, String> = BTreeMap::new();
+        for (_, text) in crate::engine_sources::production_of(roster) {
+            let code: Vec<char> = crate::rust_source::blank_comments_and_prose(&text)
                 .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '_')
                 .collect();
-            if !name.is_empty() && rest[name.len()..].starts_with('(') {
-                bounds.push((name, i));
+            for f in crate::rust_source::fn_items(&text) {
+                if let Some(span) = f.span {
+                    let flat = code[span].iter().filter(|c| !c.is_whitespace()).collect();
+                    bodies.insert(f.name, flat);
+                }
             }
         }
-        bounds.sort_by_key(|(_, i)| *i);
-        bounds.dedup_by_key(|(_, i)| *i);
 
         let direct = |body: &str| -> BTreeSet<String> {
             let mut out = BTreeSet::new();
@@ -804,12 +806,6 @@ mod tests {
             }
             out
         };
-
-        let mut bodies: BTreeMap<String, String> = BTreeMap::new();
-        for (n, (name, start)) in bounds.iter().enumerate() {
-            let end = bounds.get(n + 1).map(|(_, i)| *i).unwrap_or(flat.len());
-            bodies.insert(name.clone(), flat[*start..end].to_string());
-        }
 
         let passes_p = |body: &str, helper: &str| {
             let needle = format!("{helper}(");

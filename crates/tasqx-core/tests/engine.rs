@@ -1791,41 +1791,7 @@ fn every_blocked_reader_answers_from_the_same_predicate() {
 /// disappearing entirely — the mutation that stayed green.
 #[test]
 fn every_handler_that_opens_a_mutation_also_appends_an_event() {
-    // One handler opens a mutation and deliberately appends no event, and it is
-    // named here rather than skipped by a rule, so adding a second one is a
-    // decision somebody has to write down. `otlp_ingest` grows the raw OTLP
-    // staging buffer; those rows are attributed to a task only later, by
-    // session id and time window, so at ingest there is no entity whose
-    // watchers could be told anything. Every other mutation here changes a task.
-    const EVENTLESS_BY_DESIGN: [&str; 1] = ["otlp_ingest"];
-
-    // Two handlers append their event one hop down, in the writer they share:
-    // `memory_import` and `memory_refresh` both land a doc through
-    // `upsert_doc` (#789), which is where the `memory.add` event is written.
-    // The helper is NAMED rather than the rule loosened, and the loop below
-    // this one checks that it really does append an event — so delegation
-    // cannot become the hiding place this guard exists to close.
-    // D236: `task_claim` and `task_start` both write a lease through
-    // `write_claim`, which appends the `claim`/`renew`/`takeover` event.
-    // D241: `memory_add` lands its doc through `insert_new_doc`, the write
-    // `note.promote` shares.
-    const EVENT_VIA_HELPER: [&str; 5] = [
-        "upsert_doc(",
-        "write_claim(",
-        "write_note(",
-        "insert_link(",
-        "insert_new_doc(",
-    ];
-    // The production roster, each source read through `support/rust_source.rs`:
-    // test-module files dropped, comments and literals blanked, test-only items
-    // skipped. A test module's same-named fn cannot stand in for a helper, and a
-    // raw string or a comment that looks like a method cannot move a boundary or
-    // hide a handler.
-    let sources: Vec<(String, Vec<rust_source::FnItem>)> =
-        engine_sources::production_of(engine_sources::read())
-            .into_iter()
-            .map(|(file, text)| (file, rust_source::fn_items(&text)))
-            .collect();
+    let sources = production_fns(engine_sources::read());
     for helper in EVENT_VIA_HELPER {
         // `fn NAME(` at any visibility: `insert_link` is `pub(super)` (D238).
         let name = helper.trim_end_matches('(');
@@ -1845,9 +1811,64 @@ fn every_handler_that_opens_a_mutation_also_appends_an_event() {
             "`{helper}` is named as a handler's event door and appends no event itself"
         );
     }
+    let (silent, mutating) = eventless_mutations(&sources);
+    assert!(
+        silent.is_empty(),
+        "a handler opens a mutation transaction but appends no event — the write \
+         would land while every watcher (daemon push, `tasqx watch`, the audit \
+         log) is told nothing:\n{}",
+        silent.join("\n")
+    );
+    assert!(
+        mutating >= 26,
+        "the scan found only {mutating} mutating handlers — it has stopped matching"
+    );
+}
 
+/// One handler opens a mutation and deliberately appends no event, and it is
+/// named here rather than skipped by a rule, so adding a second one is a
+/// decision somebody has to write down. `otlp_ingest` grows the raw OTLP
+/// staging buffer; those rows are attributed to a task only later, by session
+/// id and time window, so at ingest there is no entity whose watchers could be
+/// told anything. Every other mutation here changes a task.
+const EVENTLESS_BY_DESIGN: [&str; 1] = ["otlp_ingest"];
+
+/// Two handlers append their event one hop down, in the writer they share:
+/// `memory_import` and `memory_refresh` both land a doc through `upsert_doc`
+/// (#789), which is where the `memory.add` event is written. The helper is
+/// NAMED rather than the rule loosened, and the guard checks that it really
+/// does append an event — so delegation cannot become the hiding place this
+/// guard exists to close.
+/// D236: `task_claim` and `task_start` both write a lease through
+/// `write_claim`, which appends the `claim`/`renew`/`takeover` event.
+/// D241: `memory_add` lands its doc through `insert_new_doc`, the write
+/// `note.promote` shares.
+const EVENT_VIA_HELPER: [&str; 5] = [
+    "upsert_doc(",
+    "write_claim(",
+    "write_note(",
+    "insert_link(",
+    "insert_new_doc(",
+];
+
+/// The production roster, each source read through `support/rust_source.rs`:
+/// test-module files dropped, comments and literals blanked, test-only items
+/// skipped. A test module's same-named fn cannot stand in for a helper, and a
+/// raw string or a comment that looks like a method cannot move a boundary or
+/// hide a handler.
+fn production_fns(roster: Vec<(String, String)>) -> Vec<(String, Vec<rust_source::FnItem>)> {
+    engine_sources::production_of(roster)
+        .into_iter()
+        .map(|(file, text)| (file, rust_source::fn_items(&text)))
+        .collect()
+}
+
+/// The handlers in `sources` that open a mutation and append no event, as
+/// `file: name`, and how many mutating handlers there are.
+fn eventless_mutations(sources: &[(String, Vec<rust_source::FnItem>)]) -> (Vec<String>, usize) {
     let mut mutating = 0;
-    for (file, fns) in &sources {
+    let mut silent = Vec::new();
+    for (file, fns) in sources {
         // `pub(crate)` too: `otlp_ingest` is crate-private (#90) and still a
         // handler this scan has to see.
         let handlers = fns
@@ -1865,19 +1886,42 @@ fn every_handler_that_opens_a_mutation_also_appends_an_event() {
             if EVENTLESS_BY_DESIGN.contains(&name) {
                 continue;
             }
-            assert!(
-                body.contains("insert_event(") || EVENT_VIA_HELPER.iter().any(|h| body.contains(h)),
-                "{file}: `{name}` opens a mutation transaction but appends no event — \
-                 the write would land while every watcher (daemon push, `tasqx watch`, \
-                 the audit log) is told nothing"
-            );
+            if !(body.contains("insert_event(")
+                || EVENT_VIA_HELPER.iter().any(|h| body.contains(h)))
+            {
+                silent.push(format!("{file}: {name}"));
+            }
         }
     }
+    (silent, mutating)
+}
 
-    assert!(
-        mutating >= 26,
-        "the scan found only {mutating} mutating handlers — it has stopped matching"
+/// Task #95: the shared mutation fixture turns the handler scan red on its
+/// real offenders only: the `pub async fn` in the fixture itself and the
+/// method in the `tests.rs` its `#[path]` compiles. The decoys in a comment, a
+/// raw string, the nested test-only items and the `#[cfg(test)]` module file
+/// add no handler.
+#[test]
+fn the_handler_scan_flags_only_the_real_offenders_in_the_shared_fixture() {
+    let sources = production_fns(engine_sources::guard_fixture_roster());
+    assert_eq!(
+        eventless_mutations(&sources),
+        (
+            vec![
+                "engine.rs: offender".to_string(),
+                "engine/tests.rs: via_path".to_string()
+            ],
+            2
+        )
     );
+}
+
+/// Task #95: the event-op scan reads the fixture's one production op and
+/// none of the decoys' ops.
+#[test]
+fn the_event_op_scan_reads_only_the_real_op_in_the_shared_fixture() {
+    let ops = event_ops_in(engine_sources::guard_fixture_roster());
+    assert_eq!(ops, BTreeSet::from(["fixture.op".to_string()]));
 }
 
 /// The handler scan above finds method boundaries in code only: a raw string
@@ -1924,27 +1968,26 @@ fn event_ops_the_engine_writes() -> BTreeSet<String> {
 }
 
 /// [`event_ops_the_engine_writes`] over any engine roster.
-fn event_ops_written_by(sources: Vec<(String, String)>) -> BTreeSet<String> {
-    const CALL: &str = "insert_event(";
+fn event_ops_written_by(mut sources: Vec<(String, String)>) -> BTreeSet<String> {
     // storage.rs too: the D172 tag migration logs `tag.normalize` from there.
     // It also holds `insert_event`'s own definition, skipped below.
-    let storage = ("storage.rs", include_str!("../src/storage.rs"));
+    sources.push((
+        "storage.rs".into(),
+        include_str!("../src/storage.rs").into(),
+    ));
+    event_ops_in(sources)
+}
+
+/// The ops `roster`'s production code passes to `insert_event`.
+fn event_ops_in(sources: Vec<(String, String)>) -> BTreeSet<String> {
+    const CALL: &str = "insert_event(";
     let mut ops = BTreeSet::new();
-    // The cut at `#[cfg(test)]` below misses a standalone test module, which
-    // carries no attribute of its own, so the production roster drops those.
-    let sources = engine_sources::production_of(sources);
-    let engine = sources
-        .iter()
-        .map(|(name, text)| (name.as_str(), text.as_str()));
-    for (file, source) in engine.chain([storage]) {
-        // The engine's own `#[cfg(test)]` modules are not writers, and the prose
-        // above a call site quotes the helper's name constantly.
-        let production = source.split("\n#[cfg(test)]").next().unwrap_or(source);
-        let code: String = production
-            .lines()
-            .filter(|l| !l.trim_start().starts_with("//"))
-            .collect::<Vec<_>>()
-            .join("\n");
+    // A standalone test module carries no attribute of its own, so the
+    // production roster drops those files; the shared lexer then blanks the
+    // test-only items, the comments (the prose above a call site quotes the
+    // helper's name constantly) and every literal but a one-word one, the op.
+    for (file, source) in engine_sources::production_of(sources) {
+        let code = rust_source::production_code(&source);
         for (i, _) in code.match_indices(CALL) {
             if code[..i].ends_with("fn ") {
                 continue;

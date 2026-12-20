@@ -1061,19 +1061,9 @@ mod tests {
     fn dependency_responses_are_read_inside_the_transaction() {
         let source = include_str!("relationships.rs");
         for name in ["dependency_add", "dependency_remove"] {
-            // Assembled, never written out literally: `dispatch`'s
-            // accepted-key guard splits this same source at every `fn NAME(`.
-            let marker = format!("pub fn {name}(");
-            let start = source
-                .find(&marker)
+            // Through the shared lexer, comments and test-only items skipped.
+            let body = crate::rust_source::fn_body(source, name)
                 .unwrap_or_else(|| panic!("{name} exists"));
-            let rest = &source[start + marker.len()..];
-            let end = rest.find("\n    pub fn ").unwrap_or(rest.len());
-            let body: String = rest[..end]
-                .lines()
-                .filter(|line| !line.trim_start().starts_with("//"))
-                .collect::<Vec<_>>()
-                .join("\n");
 
             let commit = body
                 .find(".commit()")
