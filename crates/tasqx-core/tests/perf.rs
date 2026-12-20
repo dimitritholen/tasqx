@@ -388,3 +388,81 @@ fn task_list_clamps_an_absurdly_large_named_limit_at_ten_thousand_rows() {
     assert_eq!(out["total"].as_u64().unwrap(), MAX_TASK_LIST_LIMIT + 5);
     assert_eq!(out["next_offset"], json!(MAX_TASK_LIST_LIMIT));
 }
+
+/// #93: `memory.search` over a 5,000-task store whose 20,000 annotations all
+/// hold one word — the lexical query asked for every match at once, and the
+/// normal hybrid search beside it. Prints the median of fifteen warm runs of
+/// each; run it on both sides of a change to `search_fused`.
+#[test]
+#[ignore = "manual 20k-match memory.search benchmark; run in --release"]
+fn memory_search_over_twenty_thousand_matches_on_five_thousand_tasks() {
+    const TASKS: usize = 5_000;
+    const NOTES_PER_TASK: usize = 4;
+    let words = [
+        "release",
+        "deploy",
+        "sign-in",
+        "token",
+        "cache",
+        "schema",
+        "migration",
+        "review",
+        "budget",
+        "memory",
+        "search",
+        "index",
+        "vector",
+        "daemon",
+        "socket",
+        "timer",
+    ];
+    let s = Scratch::new("search-20k");
+    let e = Engine::open(&s.db()).unwrap();
+    let tx = e.conn().unchecked_transaction().unwrap();
+    for t in 0..TASKS {
+        tx.execute(
+            "INSERT INTO tasks (id, short_id, title, status, created, modified) \
+             VALUES (?1, ?2, ?3, 'pending', 't', 't')",
+            params![format!("t{t}"), t as i64 + 1, format!("Task {t}")],
+        )
+        .unwrap();
+        for n in 0..NOTES_PER_TASK {
+            let i = t * NOTES_PER_TASK + n;
+            let text: Vec<&str> = (0..30)
+                .map(|k| words[(i * 7 + k * 13) % words.len()])
+                .collect();
+            tx.execute(
+                "INSERT INTO annotations (id, task_id, body, created) VALUES (?1, ?2, ?3, 't')",
+                params![
+                    format!("a{i}"),
+                    format!("t{t}"),
+                    format!("Note {i} on the ledger: {}.", text.join(" "))
+                ],
+            )
+            .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    let median = |label: &str, p: &Value| {
+        let first = e.memory_search(p).unwrap();
+        let mut runs: Vec<Duration> = (0..15)
+            .map(|_| {
+                let t = Instant::now();
+                e.memory_search(p).unwrap();
+                t.elapsed()
+            })
+            .collect();
+        runs.sort();
+        println!(
+            "{label}: total {}, count {}, median of 15 {:?} (min {:?}, max {:?})",
+            first["total"], first["count"], runs[7], runs[0], runs[14]
+        );
+    };
+    let all = (TASKS * NOTES_PER_TASK) as u64;
+    let lexical = json!({ "query": "ledger", "mode": "lexical", "limit": all });
+    median("lexical, every match, limit 20000", &lexical);
+    median(
+        "hybrid, default limit",
+        &json!({ "query": "release deploy review budget" }),
+    );
+}
