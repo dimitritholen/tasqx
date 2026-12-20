@@ -14,6 +14,7 @@ use ratatui::Frame;
 use crate::render;
 use crate::setup::{Item, Status};
 use crate::theme::{Caps, Theme};
+use crate::tui::help::{self, Section};
 use crate::tui::{key_bar, rt_style, Hint, Key};
 
 pub const KEYS: &[Key] = &[
@@ -44,6 +45,7 @@ pub const KEYS: &[Key] = &[
             rank: 0,
         }),
     },
+    help::HELP_KEY,
     Key {
         keys: "q / esc",
         help: "leave without installing anything",
@@ -72,7 +74,23 @@ pub struct App {
     pub cursor: usize,
     /// Where the items go, as the header names it (`~`).
     pub at: String,
+    /// The help screen `?` opens (D302).
+    help: help::State,
 }
+
+/// What `?` shows on the setup screen (D302).
+pub(crate) const HELP: help::Help = help::Help {
+    screen: "setup",
+    sections: &[Section {
+        title: "Choosing what to install",
+        keys: KEYS,
+    }],
+    notes: &[(
+        "enter",
+        "installs every ticked item at once and then leaves; nothing is \
+         written before it. What is not installed starts ticked.",
+    )],
+};
 
 impl App {
     /// Ticked by default: whatever is not installed yet. A `differs` skill
@@ -90,6 +108,7 @@ impl App {
             rows,
             cursor: 0,
             at,
+            help: help::State::default(),
         }
     }
 
@@ -105,8 +124,13 @@ impl App {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             return Some(Action::Quit);
         }
+        // Open, the help takes every other key and acts on nothing behind it.
+        if self.help.on_key(&key) {
+            return None;
+        }
         let last = self.rows.len().saturating_sub(1);
         match key.code {
+            KeyCode::Char('?') => self.help.open(),
             KeyCode::Char('q') | KeyCode::Esc => return Some(Action::Quit),
             KeyCode::Enter => return Some(Action::Install),
             KeyCode::Char(' ') => {
@@ -132,6 +156,10 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         rt_style(theme.role("warn"), caps),
         caps.unicode,
     ) {
+        return;
+    }
+    if app.help.is_open() {
+        help::draw(frame, &HELP, &app.help, &sty, caps.unicode);
         return;
     }
     let area = frame.area();
@@ -358,5 +386,59 @@ mod tests {
             .find(|&y| (0..72).any(|x| buf[(x, y)].symbol() == "\u{25b8}"))
             .expect("a cursor row");
         crate::tui::testing::assert_slate_ground(&buf, y, 0..72, 11);
+    }
+
+    /// D302, #35: the table and `on_key` agree both ways: every key it names
+    /// does something, and every key it leaves out does nothing.
+    #[test]
+    fn the_key_table_and_the_handler_agree() {
+        let make = || {
+            let mut a = app();
+            a.on_key(press(KeyCode::Char('j')));
+            a
+        };
+        let state = |a: &App| (a.cursor, names(a), a.help.is_open());
+        crate::tui::testing::assert_table_agrees("setup", KEYS, false, &|ev| {
+            let mut a = make();
+            let before = state(&a);
+            let action = a.on_key(ev);
+            action.is_some() || state(&a) != before
+        });
+    }
+
+    /// `?` opens the help, and the key that closes it installs nothing and
+    /// leaves the ticks and the cursor as they were.
+    #[test]
+    fn closing_the_help_restores_the_screen_behind_it() {
+        let mut a = app();
+        a.on_key(press(KeyCode::Char('j')));
+        let before = (a.cursor, names(&a));
+        assert_eq!(a.on_key(press(KeyCode::Char('?'))), None);
+        let th = crate::theme::load("nord", None);
+        let mut term = Terminal::new(TestBackend::new(60, 20)).unwrap();
+        term.draw(|f| render(&a, &th, &Caps::PLAIN, f)).unwrap();
+        let buf = term.backend().buffer().clone();
+        let text: String = (0..20)
+            .map(|y| (0..60).map(|x| buf[(x, y)].symbol()).collect::<String>() + "\n")
+            .collect();
+        assert!(
+            text.contains("tasqx keys") && text.contains("install every ticked"),
+            "{text}"
+        );
+        for (i, close) in [KeyCode::Enter, KeyCode::Char(' '), KeyCode::Char('q')]
+            .into_iter()
+            .enumerate()
+        {
+            if i > 0 {
+                a.on_key(press(KeyCode::Char('?')));
+            }
+            assert!(a.help.is_open());
+            assert_eq!(
+                a.on_key(press(close)),
+                None,
+                "{close:?} acted behind the help"
+            );
+            assert_eq!((a.cursor, names(&a)), before, "{close:?}");
+        }
     }
 }

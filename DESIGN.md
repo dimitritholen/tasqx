@@ -1588,7 +1588,7 @@ None is a prerequisite for the v1 contract freeze; all are additive.
 | Deferred | Ruling | Status & why it is safe to defer |
 |---|---|---|
 | **Git-first sync** | **D3** (§12) | **Not built.** Sync is a pure *consumer* of the append-only event log, which has shipped and is written transactionally with every mutation (the load-bearing invariant). Because the log is already the record of truth, the git backend (`store.export` → commit → merge, per-field LWW) can land later without a migration, and the CRDT-per-field upgrade after that is additive on top. Deferring costs nothing structural; building it now would freeze a conflict policy against zero real-world merge evidence. The evidence is now being gathered one door down: `store.import --merge` (**D185**) applies D3's per-field LWW to a task a second live store already holds — unioning its notes, checks, tags and edges, taking each scalar field group from the side whose latest event touched it, and counting tracked time from the union of both event logs (**D189**), and applying the removals either log holds where they are the last word on a row (**D197**) — so the policy, read off the event log as D3 prescribes, is exercised over the export document before any backend is committed to. The first backend to ship is not git but a connector (**D198**), driven by `tasqx sync` (**D201**) over that same merge. |
-| **Full ratatui TUI** | §2 / D26 / **D58** | **Foundation built; `config edit`, `pick` (D55, the task browser since **D124**) and the memory browser (D121) ship on it; the dashboard is ruled (D58) and shipped, its legibility pass is ruled (D62) and its per-project board is ruled (**D80**) and shipped in part — PROJECTS, TASKS, BURNDOWN, PULSE, EFFORT and TOKENS; the board's row actions (`s`/`d`/`t`/`p`/`u`), D62's scope strip and D80's filter chips are deferred (**D260**), and so are editing and completing *in place*.** The `tui` module ships the part that is genuinely hard to get right — terminal lifecycle, capability gating, theme→ratatui style mapping, and the size floor: below 40x12 (the dashboard: 56x14) an open screen draws only `window too small` and takes no key but its way out, while the launch rules of D58 and D121 are unchanged (**D285**); and every screen grounds itself in the theme's `surface.*` roles, a canvas, a band under the selected row and a key strip, which a theme without them leaves on the terminal's own colours (**D301**) — and its screens are pure state machines (key in, intent out) so they stay testable in a repo that fails the build on a warning. The dashboard is the third such screen: an overview whose row cursor opens a task's card, and whose row actions — the write methods every other surface already sends (D80, superseding D58's read-only ruling) — are deferred (D260). Browsing shipped as `pick` (D124): navigate, search, read a task's card and start it. What remains deferred — the row actions, the scope strip, the filter chips, editing and completing in place — is more keys on these screens, not a second foundation. The daemon, socket/named-pipe transport and live `task.changed` push are exercised by `tasqx watch`, and D58's refresh reuses that same data path. Nothing in the JSON API freeze depends on any of it. |
+| **Full ratatui TUI** | §2 / D26 / **D58** | **Foundation built; `config edit`, `pick` (D55, the task browser since **D124**) and the memory browser (D121) ship on it; the dashboard is ruled (D58) and shipped, its legibility pass is ruled (D62) and its per-project board is ruled (**D80**) and shipped in part — PROJECTS, TASKS, BURNDOWN, PULSE, EFFORT and TOKENS; the board's row actions (`s`/`d`/`t`/`p`/`u`), D62's scope strip and D80's filter chips are deferred (**D260**), and so are editing and completing *in place*.** The `tui` module ships the part that is genuinely hard to get right — terminal lifecycle, capability gating, theme→ratatui style mapping, and the size floor: below 40x12 (the dashboard: 56x14) an open screen draws only `window too small` and takes no key but its way out, while the launch rules of D58 and D121 are unchanged (**D285**); and every screen grounds itself in the theme's `surface.*` roles, a canvas, a band under the selected row and a key strip, which a theme without them leaves on the terminal's own colours (**D301**); every screen's key strip and its `?` help are drawn from one key table per mode (**D302**) — and its screens are pure state machines (key in, intent out) so they stay testable in a repo that fails the build on a warning. The dashboard is the third such screen: an overview whose row cursor opens a task's card, and whose row actions — the write methods every other surface already sends (D80, superseding D58's read-only ruling) — are deferred (D260). Browsing shipped as `pick` (D124): navigate, search, read a task's card and start it. What remains deferred — the row actions, the scope strip, the filter chips, editing and completing in place — is more keys on these screens, not a second foundation. The daemon, socket/named-pipe transport and live `task.changed` push are exercised by `tasqx watch`, and D58's refresh reuses that same data path. Nothing in the JSON API freeze depends on any of it. |
 | **CLI ref grammar extras** | §5, **D260** (§12) | **Not built.** A `REF` is a `short_id` or a UUID: ranges (`40-45`), comma lists (`42,47`), `@active`/`@last` (and the bare `start`/`stop` that would resume them), ref-first dispatch (`tasqx 42 done`, `tasqx 42 +blocking`) and fuzzy verb correction are deferred. Each is client-side parsing over methods that already take one ref, so it can land later without an API change; until then a mistyped verb is refused with clap's own list of similar subcommands. |
 | **Plugins & hooks** | §6 (6a plugin API, 6b hooks + custom subcommands) | **Not built.** MCP proves read/write capability filtering but deliberately does not authenticate plugins: its scope is operator-selected configuration for a local stdio child (D7). A plugin loader therefore still needs a real trust and credential design. Shipping one now would freeze an ABI before there is a second consumer. |
 | **No-daemon OS-scheduler notification path** | **§9b** | **Not built.** §9a (the daemon min-heap path) ships and covers every user who has a daemon, TUI, or `watch` running. §9b would add per-OS scheduler integration (launchd / Task Scheduler / systemd timers) for users who want reminders with *no* long-lived process — three OS-specific integrations, each with its own failure modes, for a strictly narrower audience. `reminder.fire` is already an additive public method with an idempotent `reminded` event, so the scheduler path can call the same API later with no core change. |
@@ -17569,3 +17569,38 @@ Tests: `storage::tests::an_open_that_waited_for_another_migration_writes_nothing
 `engine::vectors::tests::concurrent_opens_of_one_store_all_succeed`.
 To re-measure the open cost, run `cargo test --release -p tasqx-core --test perf
 benchmark_engine_open -- --ignored --nocapture`.
+
+### D302 — Every full-screen view draws its key strip and its `?` help from one key table per mode, and a test holds each table to its handler both ways (tasks #67 and #35, wave 1 of the owner's TUI redesign ruling of 2026-12-20)
+
+**Decision.** Each mode of each screen (the dashboard and its task card,
+`pick` and the `work` chooser, the memory and notes browsers, `config edit`
+and `setup`) has one `tui::Key` table. The bottom strip is `tui::key_bar`
+over the table for the mode on screen, so reading a card, typing a search,
+filling a form or answering a question replaces the keys underneath. A
+narrow strip drops whole hints, lowest rank last; `?` is ranked right after
+a screen's first key, because it is the key that gets the dropped ones back.
+
+`?` opens `tui::help` on every screen, outside the modes where it types (a
+search, the sync form) or where every key answers (a confirm). The help
+takes the whole frame. It lists each of the screen's tables under a label,
+skipping a binding an earlier table already gave in the same words, then
+the notes a table cannot carry: the dashboard's panels, movement and
+refresh, and what `s` and Enter mean on the dashboard and in `pick`. Any key
+closes it and does nothing else, so focus, selection, filter, an open card
+or picker come back as they were. `ctrl-c` keeps its meaning on each screen.
+A help taller than the window scrolls with `j`/`k`, and its strip then says
+`j/k scroll   q close` with the visible range. The hint reads `? keys`.
+
+`tui::testing::assert_table_agrees` presses every key a table names and
+expects something to change; outside typing states it also presses every
+printable key, and enter, esc, tab and S-tab, the table leaves out and
+expects nothing to change. Every table of every screen runs through it.
+
+**Why.** Only the dashboard had `?`, as a box that at 56x14 dropped the top
+of its own list. The other screens dropped hints on a narrow strip with no
+way to get them back. `config edit` had a hand-written footer per mode that
+said `up/down` though `j`/`k` move and never named `q` (D62's drift, back
+again). The tests that existed checked one direction, so a handler could
+answer keys no table named. The two-way check found that the `work` chooser
+answered `g`/`G`, now named, and `s`, which launched like Enter under no name;
+the chooser now launches on Enter only.
