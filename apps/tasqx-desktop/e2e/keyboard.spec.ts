@@ -159,7 +159,7 @@ for (const modal of ['keys', 'palette'] as const) {
       await page.keyboard.press('?');
       dialog = page.getByRole('dialog', { name: 'Keys · Tasks' });
     } else {
-      await page.keyboard.press('Control+k');
+      await page.keyboard.press('ControlOrMeta+k');
       dialog = page.getByRole('dialog', { name: 'Command palette' });
     }
     await expect(dialog).toBeVisible();
@@ -180,7 +180,7 @@ for (const modal of ['keys', 'palette'] as const) {
       await page.keyboard.press('Shift+Tab');
       expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
     }
-    await page.keyboard.press(modal === 'keys' ? 'Control+k' : '?');
+    await page.keyboard.press(modal === 'keys' ? 'ControlOrMeta+k' : '?');
     await expect(page.getByRole('dialog')).toHaveCount(1);
     await expect(page.getByRole('form', { name: 'New task' })).toHaveCount(0);
     await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeHidden();
@@ -203,6 +203,79 @@ test('row actions belong to the list and the pane: d from the sidebar does nothi
   await page.waitForTimeout(500);
   expect(world.app.json<{ status: string; start?: string | null }>('show', '2')).toMatchObject({ status: 'pending' });
   await expect(second).not.toContainText('▶');
+});
+
+/** Every write the page sends: anything but the reads and the handshake. */
+function recordWrites(page: Page): string[] {
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    const body = request.postData() ?? '';
+    if (request.url().includes('/__tasqx/send') && !/"method":"(task\.(list|get)|report\.summary|project\.list|core\.capabilities|subscribe|ping)"/.test(body)) {
+      writes.push(body);
+    }
+  });
+  return writes;
+}
+
+test('a window opened on a selected task makes that row the Tab stop, and d writes only from the selected row', async ({ page }) => {
+  // Codex review round 2, finding 1: on #/tasks?sel=2, Tab from the Due
+  // header focused row 1 while row 2 stayed selected, and d marked #2 done.
+  await world.app.open(page, '#/tasks?sel=2');
+  const second = row(page, 'Second keyboard task');
+  await expect(second).toHaveAttribute('aria-selected', 'true');
+  await grid(page).getByRole('button', { name: 'Due' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(second).toBeFocused();
+
+  // Focus on a row that is not the selected one: no row command may write.
+  const writes = recordWrites(page);
+  await row(page, 'First keyboard task').focus();
+  await expect(second).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('d');
+  await page.keyboard.press('s');
+  await page.waitForTimeout(500);
+  expect(writes).toEqual([]);
+  expect(world.app.json<{ status: string }>('show', '1').status).toBe('pending');
+  expect(world.app.json<{ status: string }>('show', '2').status).toBe('pending');
+});
+
+test('s on the selected row starts and stops it, and d in the pane marks the pane\'s task done', async ({ page }) => {
+  // The positive side of the row scope: focus on the selected row, or in the
+  // pane showing it, is where row commands act. The store is restored after.
+  await world.app.open(page, '#/tasks?sel=3');
+  const third = row(page, 'Third keyboard task');
+  await third.click();
+  await expect(third).toBeFocused();
+  await page.keyboard.press('s');
+  await expect.poll(() => world.app.json<{ status: string }>('show', '3').status).toBe('active');
+  // s toggles what the row shows, so it waits for the row to show it running.
+  await expect(third).toContainText('▶');
+  await expect(third).toBeFocused();
+  await page.keyboard.press('s');
+  await expect.poll(() => world.app.json<{ status: string }>('show', '3').status).toBe('pending');
+
+  await page.keyboard.press('Enter');
+  const pane = page.getByRole('complementary', { name: 'Inspector' });
+  await expect(pane.getByRole('heading', { name: /Third keyboard task/ })).toBeVisible();
+  await pane.getByRole('button', { name: 'Edit' }).focus();
+  await page.keyboard.press('d');
+  await expect.poll(() => world.app.json<{ status: string }>('show', '3').status).toBe('done');
+  world.app.cli('reopen', '3');
+});
+
+test('on macOS Ctrl+D, Alt+D and Ctrl+S on the selected row write nothing (D307)', async ({ page }) => {
+  // Codex review round 2, finding 1: with the platform reported as MacIntel,
+  // Ctrl+D sent task.done, because only Meta counted as a modifier there.
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }));
+  await world.app.open(page, '#/tasks?sel=2');
+  const second = row(page, 'Second keyboard task');
+  await second.click();
+  await expect(second).toBeFocused();
+  const writes = recordWrites(page);
+  for (const chord of ['Control+d', 'Alt+d', 'Control+s', 'Meta+d']) await page.keyboard.press(chord);
+  await page.waitForTimeout(500);
+  expect(writes).toEqual([]);
+  expect(world.app.json<{ status: string }>('show', '2').status).toBe('pending');
 });
 
 test('single letters are off while a text field has focus, and on again outside it', async ({ page }) => {

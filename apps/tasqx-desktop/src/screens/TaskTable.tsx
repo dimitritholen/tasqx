@@ -234,22 +234,29 @@ export function TaskTable({ label, empty }: { label: string; empty?: ReactNode }
   const { error, loading } = state.tasks;
   const { sel, sort } = state.route;
   const term = sort[0] ?? '';
-  const index = rows.length === 0 ? -1 : Math.min(focused, rows.length - 1);
+  // The list's one Tab stop is the selected row when it is on this page, so
+  // Tab into the list lands where row commands act (D307); else the last row
+  // that had focus.
+  const selIndex = rows.findIndex((row) => row.short_id === sel);
+  const stop = selIndex >= 0 ? selIndex : rows.length === 0 ? -1 : Math.min(focused, rows.length - 1);
   // Before the first copy lands the table is loading, not empty: with no
   // connection yet, "no tasks" would be a claim about the store nobody read.
   const noCopy = connection.status !== 'live' && state.summary.data.report === null;
   const skeleton = error === null && (loading || noCopy) && rows.length === 0;
 
-  useListEntry(rowRefs, () => rows.findIndex((row) => row.short_id === sel));
+  useListEntry(rowRefs, () => selIndex);
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
     // A chord with Ctrl, ⌘ or Alt is the shell's (mod+k), never a list step.
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     // Only a focused row drives the table; a header's sort button keeps Enter.
-    if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'row') return;
+    if (!(event.target instanceof HTMLDivElement) || event.target.getAttribute('role') !== 'row') return;
+    // Steps start from the row that has focus, wherever the Tab stop is.
+    const at = rowRefs.current.indexOf(event.target);
+    if (at < 0) return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      const row = rows[index];
+      const row = rows[at];
       if (row === undefined) return;
       setSelection(row.short_id);
       // Enter reads the row: it opens the pane, and Esc brings focus back here.
@@ -259,7 +266,7 @@ export function TaskTable({ label, empty }: { label: string; empty?: ReactNode }
     const step = event.key === 'j' || event.key === 'ArrowDown' ? 1 : event.key === 'k' || event.key === 'ArrowUp' ? -1 : 0;
     if (step === 0) return;
     event.preventDefault();
-    const next = Math.max(0, Math.min(rows.length - 1, index + step));
+    const next = Math.max(0, Math.min(rows.length - 1, at + step));
     setFocused(next);
     // Focus and selection move together (roving tabindex, one Tab stop).
     const row = rows[next];
@@ -337,7 +344,8 @@ export function TaskTable({ label, empty }: { label: string; empty?: ReactNode }
                 }}
                 aria-rowindex={state.taskPage.offset + at + 2}
                 aria-selected={selected}
-                tabIndex={at === Math.max(index, 0) ? 0 : -1}
+                data-short-id={row.short_id}
+                tabIndex={at === Math.max(stop, 0) ? 0 : -1}
                 onClick={() => setSelection(row.short_id)}
                 onFocus={() => setFocused(at)}
               >

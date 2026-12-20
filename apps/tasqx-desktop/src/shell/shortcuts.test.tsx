@@ -122,3 +122,39 @@ test('bindings are case-sensitive, so case folding cannot merge two commands (D3
   fireEvent.keyDown(document.body, { key: 'K', ctrlKey: true });
   expect(palette).toHaveBeenCalledTimes(1);
 });
+
+for (const platform of ['MacIntel', 'Win32'] as const) {
+  test(`on ${platform} a bare letter never fires with Ctrl, ⌘ or Alt held, and the chord still does (D307)`, () => {
+    // Codex review round 2, finding 1: on macOS Ctrl+D sent task.done,
+    // because only ⌘ counted as a modifier there.
+    const spy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+    const letter = vi.fn();
+    const chord = vi.fn();
+    const { unmount } = renderHook(() =>
+      useShortcuts([
+        { keys: 'd', run: letter },
+        { keys: 'mod+k', run: chord, global: true },
+      ]),
+    );
+    for (const held of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+      fireEvent.keyDown(document.body, { key: 'd', ...held });
+    }
+    expect(letter).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: 'd', shiftKey: false });
+    expect(letter).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document.body, { key: 'k', ...(platform === 'MacIntel' ? { metaKey: true } : { ctrlKey: true }) });
+    expect(chord).toHaveBeenCalledTimes(1);
+    unmount();
+    spy.mockRestore();
+  });
+}
+
+test('a sequence never starts or finishes with a modifier held (D307)', () => {
+  const run = vi.fn();
+  renderHook(() => useShortcuts([{ keys: 'g d', run }]));
+  fireEvent.keyDown(document.body, { key: 'g', altKey: true });
+  fireEvent.keyDown(document.body, { key: 'd' });
+  fireEvent.keyDown(document.body, { key: 'g' });
+  fireEvent.keyDown(document.body, { key: 'd', ctrlKey: true });
+  expect(run).not.toHaveBeenCalled();
+});
