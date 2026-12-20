@@ -62,15 +62,31 @@ const SCHEMA_VERSION: i64 = 2;
 
 /// Pragmas, then the schema: in full below [`SCHEMA_VERSION`], otherwise
 /// only the drift repairs, each of which reads before it writes.
+///
+/// The full migration runs in one `BEGIN IMMEDIATE`, and the stamp is read
+/// again once the lock is held (D308). Openers that all found the store
+/// unstamped then wait for the lock once, and every one after the first
+/// finds the stamp and writes nothing. Before, each of them ran every step
+/// and took the lock again for each one, with its own busy timeout, so
+/// eight openers of one old store could leave one statement waiting past it.
 fn prepare(conn: &Connection) -> Result<(), ApiError> {
     configure(conn)?;
-    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if version >= SCHEMA_VERSION {
+    if schema_version(conn)? >= SCHEMA_VERSION {
         return repair_drift(conn);
     }
-    migrate(conn)?;
-    conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    let tx = Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    if schema_version(&tx)? >= SCHEMA_VERSION {
+        tx.commit()?;
+        return repair_drift(conn);
+    }
+    migrate(&tx)?;
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    tx.commit()?;
     Ok(())
+}
+
+fn schema_version(conn: &Connection) -> Result<i64, ApiError> {
+    Ok(conn.pragma_query_value(None, "user_version", |r| r.get(0))?)
 }
 
 /// The repairs a stamped store can still need, because a binary from before
@@ -574,7 +590,11 @@ const SCHEMA: &str = r#"
 /// Idempotent schema migration. Creates all MVP entity tables plus the
 /// append-only event log and the `meta` counter table, with indices sized for
 /// the §5 list filters (status, project, due, tag).
-fn migrate(conn: &Connection) -> Result<(), ApiError> {
+///
+/// `tx` is [`prepare`]'s `BEGIN IMMEDIATE`: every step runs inside it and
+/// none opens a transaction of its own (D308).
+fn migrate(tx: &Transaction) -> Result<(), ApiError> {
+    let conn: &Connection = tx;
     reconcile_task_git_refs(conn)?;
     conn.execute_batch(SCHEMA)?;
 
@@ -617,7 +637,7 @@ fn migrate(conn: &Connection) -> Result<(), ApiError> {
 
     add_dependency_foreign_keys_if_missing(conn)?;
     repair_stale_default_project(conn)?;
-    migrate_memory(conn)?;
+    migrate_memory(tx)?;
 
     // D113: `annotation.remove` tombstones a row rather than deleting it — the
     // removal event, the id and the timestamp stay, only `body` is overwritten.
@@ -635,9 +655,9 @@ fn migrate(conn: &Connection) -> Result<(), ApiError> {
         "total_tokens",
         "INTEGER NOT NULL DEFAULT 0",
     )?;
-    normalize_stored_tags(conn)?;
+    fold_stale_tags(tx)?;
     // After the `removed` ALTER above: the annotation trigger reads it.
-    migrate_vectors(conn)?;
+    migrate_vectors(tx)?;
     Ok(())
 }
 
@@ -672,10 +692,10 @@ fn migrate(conn: &Connection) -> Result<(), ApiError> {
 /// other's work on every open — only once that model has not searched this
 /// store for [`STALE_MODEL_SECS`]; a model with no record is never swept.
 ///
-/// All of it runs in one `BEGIN IMMEDIATE`, so two processes opening one
-/// store at once cannot interleave the checks and the DDL.
-fn migrate_vectors(conn: &Connection) -> Result<(), ApiError> {
-    let tx = Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+/// All of it runs inside [`prepare`]'s one `BEGIN IMMEDIATE` (D308), so two
+/// processes opening one store at once cannot interleave the checks and the
+/// DDL.
+fn migrate_vectors(tx: &Transaction) -> Result<(), ApiError> {
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS memory_vectors (
             kind     TEXT NOT NULL CHECK (kind IN ('doc', 'annotation')),
@@ -813,8 +833,7 @@ fn migrate_vectors(conn: &Connection) -> Result<(), ApiError> {
         )?;
         tx.execute_batch("DROP INDEX memory_vectors_foreign_model;")?;
     }
-    sweep_stale_models(&tx, now)?;
-    tx.commit()?;
+    sweep_stale_models(tx, now)?;
     Ok(())
 }
 
@@ -912,15 +931,15 @@ const SKEW_SECS: i64 = 24 * 3600;
 /// A store written before this existed can hold a `docs.search_body` that is
 /// stale or, on first open under this code, entirely absent; see the
 /// backfill below.
-fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
-    // One transaction around gate + DDL + rebuild (review finding): the gate
-    // below is "annotations_fts exists", and the CREATE that makes it exist
-    // used to commit separately from the rebuild it vouches for — a crash (or
-    // disk-full) between the two left every pre-upgrade annotation silently
-    // unsearchable forever, because every later open saw the table and skipped
-    // the backfill. SQLite DDL is transactional, so rolling back the CREATEs
-    // makes the next open retry from scratch.
-    let tx = conn.unchecked_transaction()?;
+fn migrate_memory(tx: &Transaction) -> Result<(), ApiError> {
+    // Inside `prepare`'s one transaction, with the gate, the DDL and the
+    // rebuild (review finding): the gate below is "annotations_fts exists",
+    // and the CREATE that makes it exist used to commit separately from the
+    // rebuild it vouches for — a crash (or disk-full) between the two left
+    // every pre-upgrade annotation silently unsearchable forever, because
+    // every later open saw the table and skipped the backfill. SQLite DDL is
+    // transactional, so rolling back the CREATEs makes the next open retry
+    // from scratch.
     let fts_existed: bool = tx
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='annotations_fts'",
@@ -1014,17 +1033,17 @@ fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
     // exact shape `task.modify`'s `expected_rev` already uses. Both are
     // additive columns, so existing rows read back as unscoped/rev-0 rather
     // than breaking.
-    add_column_if_missing(&tx, "docs", "project", "TEXT")?;
-    add_column_if_missing(&tx, "docs", "rev", "INTEGER NOT NULL DEFAULT 0")?;
+    add_column_if_missing(tx, "docs", "project", "TEXT")?;
+    add_column_if_missing(tx, "docs", "rev", "INTEGER NOT NULL DEFAULT 0")?;
     // D135: `search_body` itself — additive, default `''`, same shape as
     // `project`/`rev` above.
-    add_column_if_missing(&tx, "docs", "search_body", "TEXT NOT NULL DEFAULT ''")?;
+    add_column_if_missing(tx, "docs", "search_body", "TEXT NOT NULL DEFAULT ''")?;
     // #101/D156: `standing` — a doc that belongs in every session of its
     // project (or of every project, when it has none) until it is retracted.
     // Additive and defaulted to 0, like the three above, so every doc on a
     // store written before this reads back as ordinary memory rather than
     // being promoted by a migration nobody asked for.
-    add_column_if_missing(&tx, "docs", "standing", "INTEGER NOT NULL DEFAULT 0")?;
+    add_column_if_missing(tx, "docs", "standing", "INTEGER NOT NULL DEFAULT 0")?;
     // #788: where an imported doc came from and what that file looked like
     // when it was read — the absolute path, its mtime in unix seconds and its
     // size in bytes. Nullable with NO default, unlike the four above: "this
@@ -1032,11 +1051,11 @@ fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
     // wrote and for every row a store already holds, and the freshness check
     // this feeds (#789) has to tell an unknown origin from a stale one. Only
     // `memory.import` sets them; `source` remains the identity (D174, D180).
-    add_column_if_missing(&tx, "docs", "origin_path", "TEXT")?;
-    add_column_if_missing(&tx, "docs", "origin_mtime", "INTEGER")?;
-    add_column_if_missing(&tx, "docs", "origin_size", "INTEGER")?;
+    add_column_if_missing(tx, "docs", "origin_path", "TEXT")?;
+    add_column_if_missing(tx, "docs", "origin_mtime", "INTEGER")?;
+    add_column_if_missing(tx, "docs", "origin_size", "INTEGER")?;
 
-    backfill_search_body(&tx)?;
+    backfill_search_body(tx)?;
 
     tx.execute_batch(
         r#"
@@ -1128,7 +1147,6 @@ fn migrate_memory(conn: &Connection) -> Result<(), ApiError> {
                  WHERE source IS NOT NULL AND source <> '';",
         )?;
     }
-    tx.commit()?;
     Ok(())
 }
 
@@ -1232,12 +1250,12 @@ fn add_dependency_foreign_keys_if_missing(conn: &Connection) -> Result<(), ApiEr
     if has_fk {
         return Ok(());
     }
-    // `foreign_keys` is a no-op inside a transaction, so it must toggle outside
-    // the batch below; the batch itself is atomic.
-    conn.pragma_update(None, "foreign_keys", "OFF")?;
-    let res = conn.execute_batch(
+    // Inside `prepare`'s transaction (D308), where `PRAGMA foreign_keys` is a
+    // no-op, so the rebuild runs with the keys on. That is safe: the INSERT
+    // copies only edges whose two tasks exist, and no table references
+    // `dependencies`, so neither the copy nor the DROP can violate a key.
+    conn.execute_batch(
         r#"
-        BEGIN IMMEDIATE;
         CREATE TABLE dependencies_new (
             task_id       TEXT NOT NULL,
             depends_on_id TEXT NOT NULL,
@@ -1252,11 +1270,8 @@ fn add_dependency_foreign_keys_if_missing(conn: &Connection) -> Result<(), ApiEr
         DROP TABLE dependencies;
         ALTER TABLE dependencies_new RENAME TO dependencies;
         CREATE INDEX IF NOT EXISTS idx_deps_dependson ON dependencies(depends_on_id);
-        COMMIT;
         "#,
-    );
-    conn.pragma_update(None, "foreign_keys", "ON")?;
-    res?;
+    )?;
     Ok(())
 }
 
@@ -1713,7 +1728,16 @@ fn normalize_stored_tags(conn: &Connection) -> Result<(), ApiError> {
     // IMMEDIATE, and the list re-read under the lock: a daemon and a one-shot
     // opening the same old store at once must not both apply (and log) it.
     let tx = Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
-    let stale = stale_tags(&tx)?;
+    fold_stale_tags(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// The fold [`normalize_stored_tags`] applies, inside a transaction that
+/// already holds the write lock: its own on a stamped store, [`prepare`]'s
+/// migration otherwise (D308).
+fn fold_stale_tags(tx: &Transaction) -> Result<(), ApiError> {
+    let stale = stale_tags(tx)?;
     let mut changed: std::collections::BTreeMap<String, Vec<serde_json::Value>> =
         std::collections::BTreeMap::new();
     for (id, from, to) in &stale {
@@ -1753,14 +1777,13 @@ fn normalize_stored_tags(conn: &Connection) -> Result<(), ApiError> {
             params![task],
         )?;
         insert_event(
-            &tx,
+            tx,
             Entity::Task,
             &task,
             "tag.normalize",
             &serde_json::json!({ "tags": tags }),
         )?;
     }
-    tx.commit()?;
     Ok(())
 }
 
@@ -1857,7 +1880,7 @@ mod tests {
         conn.execute_batch(&format!("DROP TABLE task_git_refs; {ROUND1_GIT_REFS}"))
             .unwrap();
 
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
 
         let cols = git_refs_columns(&conn);
         assert!(cols.iter().any(|c| c == "modified") && cols.iter().any(|c| c == "noted"));
@@ -1876,7 +1899,7 @@ mod tests {
         ))
         .unwrap();
 
-        let err = migrate(&conn).unwrap_err().message;
+        let err = migrate_in_tx(&conn).unwrap_err().message;
 
         assert!(err.contains("task_git_refs"), "{err}");
         assert!(err.contains("modified, noted"), "{err}");
@@ -1918,7 +1941,7 @@ mod tests {
         .unwrap();
         assert_eq!(fk_count(&conn), 0, "legacy store has no constraints");
 
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
 
         assert_eq!(fk_count(&conn), 2, "both FOREIGN KEYs are now declared");
         let edges: Vec<(String, String)> = conn
@@ -1938,7 +1961,7 @@ mod tests {
         );
 
         // Idempotent: a second migrate is a no-op, not another rebuild.
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         assert_eq!(fk_count(&conn), 2);
     }
 
@@ -2130,7 +2153,7 @@ mod tests {
         )
         .unwrap();
 
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
 
         let n: i64 = conn
             .query_row(
@@ -2205,7 +2228,7 @@ mod tests {
         )
         .unwrap();
 
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
 
         let sql: String = conn
             .query_row(
@@ -2246,7 +2269,7 @@ mod tests {
 
         // Re-running the migration on an already-porter store must be a no-op
         // that does not choke on its own idempotence guard.
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         let sql_again: String = conn
             .query_row(
                 "SELECT sql FROM sqlite_master WHERE type='table' AND name='docs_fts'",
@@ -2323,7 +2346,7 @@ mod tests {
 
         // Re-running migrate() is exactly what the next `tasqx` open does on
         // this same file — the path an upgrade actually takes.
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
 
         let body: String = conn
             .query_row("SELECT body FROM docs WHERE id = 'd1'", [], |r| r.get(0))
@@ -2375,7 +2398,7 @@ mod tests {
         assert_eq!(by_column, 1, "`body:` must still name the text column");
 
         // A store already migrated must not be touched again.
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         let body_again: String = conn
             .query_row("SELECT body FROM docs WHERE id = 'd1'", [], |r| r.get(0))
             .unwrap();
@@ -2500,7 +2523,7 @@ mod tests {
         )
         .unwrap();
 
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
 
         let origin: (Option<String>, Option<i64>, Option<i64>) = conn
             .query_row(
@@ -2526,7 +2549,7 @@ mod tests {
     fn migration_resolves_duplicate_doc_sources_and_adds_the_unique_index() {
         let conn = Connection::open_in_memory().unwrap();
         configure(&conn).unwrap();
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         // The pre-D174 shape: every column, no index on `source`.
         conn.execute_batch("DROP INDEX IF EXISTS idx_docs_source;")
             .unwrap();
@@ -2550,7 +2573,7 @@ mod tests {
             .unwrap();
         }
 
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
 
         let rows: Vec<(String, Option<String>, String)> = conn
             .prepare("SELECT id, source, body FROM docs ORDER BY id")
@@ -2591,7 +2614,7 @@ mod tests {
         )
         .expect("nor is an empty source an identity");
 
-        migrate(&conn).expect("the migration is idempotent");
+        migrate_in_tx(&conn).expect("the migration is idempotent");
     }
 
     /// A YAML list item or a folded block scalar's continuation line has no
@@ -2603,7 +2626,7 @@ mod tests {
     fn migration_backfill_keeps_a_frontmatter_list_items_words_searchable() {
         let conn = Connection::open_in_memory().unwrap();
         configure(&conn).unwrap();
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         // A direct INSERT that omits `search_body`, landing it at its `''`
         // default — the same shape an old binary's write (or a hand-restored
         // row) takes against a store this code has already upgraded once.
@@ -2615,7 +2638,7 @@ mod tests {
         )
         .unwrap();
 
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
 
         let body: String = conn
             .query_row("SELECT body FROM docs WHERE id = 'd1'", [], |r| r.get(0))
@@ -2643,7 +2666,7 @@ mod tests {
     fn migration_moves_a_search_body_column_index_back_to_body() {
         let conn = Connection::open_in_memory().unwrap();
         configure(&conn).unwrap();
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         conn.execute_batch(
             r#"
             DROP TRIGGER docs_fts_ai; DROP TRIGGER docs_fts_ad; DROP TRIGGER docs_fts_au;
@@ -2666,7 +2689,7 @@ mod tests {
         )
         .unwrap();
 
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
 
         let hit: i64 = conn
             .query_row(
@@ -2782,7 +2805,7 @@ mod tests {
             .unwrap();
         }
 
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
 
         let names: Vec<String> = conn
             .prepare("SELECT name FROM tags ORDER BY name")
@@ -2818,7 +2841,7 @@ mod tests {
                 .unwrap()
         };
         let before = events(&conn);
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         assert_eq!(events(&conn), before, "a second run changes nothing");
     }
 
@@ -2846,7 +2869,7 @@ mod tests {
         )
         .unwrap();
 
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
 
         let table_count = |name: &str| -> i64 {
             conn.query_row(
@@ -2875,7 +2898,7 @@ mod tests {
         assert!(err.is_err(), "a dangling task_id must be rejected");
 
         // Idempotent, and it does not eat data: a second migrate keeps the row.
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         let rows: i64 = conn
             .query_row("SELECT COUNT(*) FROM token_usage", [], |r| r.get(0))
             .unwrap();
@@ -2891,7 +2914,7 @@ mod tests {
     fn migration_creates_the_otlp_samples_table_on_a_legacy_store() {
         let conn = Connection::open_in_memory().unwrap();
         configure(&conn).unwrap();
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
 
         let object_count = |name: &str| -> i64 {
             conn.query_row(
@@ -2912,7 +2935,7 @@ mod tests {
         );
 
         // The upgrade re-creates the table and its session index.
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         assert_eq!(object_count("otlp_samples"), 1, "the table must exist");
         assert_eq!(
             object_count("idx_otlp_samples_session"),
@@ -2929,7 +2952,7 @@ mod tests {
         .unwrap();
 
         // Idempotent, and it does not eat data: a second migrate keeps the row.
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         let rows: i64 = conn
             .query_row("SELECT COUNT(*) FROM otlp_samples", [], |r| r.get(0))
             .unwrap();
@@ -2961,7 +2984,7 @@ mod tests {
     fn fresh() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         configure(&conn).unwrap();
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         conn
     }
 
@@ -3010,12 +3033,12 @@ mod tests {
         for n in VECTOR_OBJECTS {
             assert_eq!(present(n), 0, "precondition: {n} absent");
         }
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         for n in VECTOR_OBJECTS {
             assert_eq!(present(n), 1, "{n} must exist after the upgrade");
         }
         put_vector(&conn, "doc", "d1", crate::embed::MODEL_ID, 0);
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         assert_eq!(vector_rows(&conn, "d1"), 1, "a re-run keeps the rows");
         assert_eq!(generation(&conn), 0, "and bumps nothing");
     }
@@ -3058,7 +3081,7 @@ mod tests {
                      END;",
                 )
                 .unwrap();
-                migrate(&conn).unwrap();
+                migrate_in_tx(&conn).unwrap();
             }
             conn.execute(
                 "INSERT INTO docs (id, title, body, search_body, created, modified) \
@@ -3098,10 +3121,10 @@ mod tests {
         put_vector(&conn, "doc", "d1", "retired", 0);
         record_model_at(&conn, "retired", now + 365 * 24 * 3600, 0);
         set_generation(&conn, 999);
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         assert_eq!(model_rows(&conn, "retired"), 1, "999 changes: not yet");
         set_generation(&conn, 1000);
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         assert_eq!(model_rows(&conn, "retired"), 0, "a thousand: swept");
     }
 
@@ -3114,7 +3137,7 @@ mod tests {
         put_vector(&conn, "doc", "d1", "busy", 0);
         set_generation(&conn, 5000);
         record_model_at(&conn, "busy", now - 30 * 24 * 3600, 4990);
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         assert_eq!(model_rows(&conn, "busy"), 1);
     }
 
@@ -3129,7 +3152,7 @@ mod tests {
         put_vector(&conn, "doc", "d1", "ahead", 0);
         set_generation(&conn, 3000);
         record_model_at(&conn, "ahead", ahead, 2900);
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         assert_eq!(model_rows(&conn, "ahead"), 1);
         let (last, gen): (i64, i64) = conn
             .query_row(
@@ -3160,7 +3183,7 @@ mod tests {
         )
         .unwrap();
         set_generation(&conn, 7000);
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         assert_eq!(model_rows(&conn, "old"), 1, "not swept by the upgrade");
         let gen: i64 = conn
             .query_row(
@@ -3197,7 +3220,7 @@ mod tests {
         record_model(&conn, "eight-days", now - 8 * day);
         record_model(&conn, crate::embed::MODEL_ID, now - 30 * day);
         for _ in 0..3 {
-            migrate(&conn).unwrap();
+            migrate_in_tx(&conn).unwrap();
         }
         assert_eq!(model_rows(&conn, "in-use"), 1, "a model in use is kept");
         assert_eq!(model_rows(&conn, "six-days"), 1);
@@ -3234,11 +3257,11 @@ mod tests {
              'm' AS model, 0 AS chunk, NULL AS vec;",
         )
         .unwrap();
-        migrate_vectors(&conn).expect("nothing stale: memory_vectors is not written");
+        in_tx(&conn, migrate_vectors).expect("nothing stale: memory_vectors is not written");
         set_generation(&conn, 2000);
         record_model(&conn, "stale", now - 8 * 24 * 3600);
         assert!(
-            migrate_vectors(&conn).is_err(),
+            in_tx(&conn, migrate_vectors).is_err(),
             "the guard bites: a stale model does reach the table"
         );
     }
@@ -3257,7 +3280,7 @@ mod tests {
         .unwrap();
         put_vector(&conn, "doc", "d1", "unrecorded", 0);
         put_vector(&conn, "doc", "d1", crate::embed::MODEL_ID, 0);
-        migrate(&conn).unwrap();
+        migrate_in_tx(&conn).unwrap();
         let present: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE name = 'memory_vectors_foreign_model'",
@@ -3502,6 +3525,21 @@ mod tests {
             .into_owned()
     }
 
+    /// A migration step under the `BEGIN IMMEDIATE` [`prepare`] gives it.
+    fn in_tx(
+        conn: &Connection,
+        step: fn(&Transaction) -> Result<(), ApiError>,
+    ) -> Result<(), ApiError> {
+        let tx = Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+        step(&tx)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn migrate_in_tx(conn: &Connection) -> Result<(), ApiError> {
+        in_tx(conn, migrate)
+    }
+
     fn user_version(conn: &Connection) -> i64 {
         conn.pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap()
@@ -3623,6 +3661,134 @@ mod tests {
             .unwrap();
         assert_eq!(n, 0);
         writer.execute_batch("ROLLBACK").unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// #130: an open that finds the store unstamped and then waits behind
+    /// another connection's migration re-reads the stamp under the write
+    /// lock, finds it, and commits nothing. Before, each such opener ran the
+    /// whole migration after the first had finished it, taking the write
+    /// lock once per step and committing its own stamp, so eight openers of
+    /// one old store queued behind each other's synced commits until one
+    /// step waited past the busy timeout on a slow disk.
+    ///
+    /// No sleep decides the order: the opener's profile hook reports when its
+    /// first `user_version` read has finished, which was certainly before the
+    /// migrator commits, so it read 0. The baseline `data_version` is taken
+    /// inside the migrator's transaction, before any write the opener could
+    /// make, and a connection's own commit never moves its `data_version`.
+    #[test]
+    fn an_open_that_waited_for_another_migration_writes_nothing() {
+        let path = stamped_store_with("waited", "");
+        let migrator = Connection::open(&path).unwrap();
+        migrator.pragma_update(None, "user_version", 0).unwrap();
+        migrator.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let before: i64 = migrator
+            .pragma_query_value(None, "data_version", |r| r.get(0))
+            .unwrap();
+
+        let (read_stamp, stamp_read) = std::sync::mpsc::channel();
+        let opener = {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                let once = std::sync::Mutex::new(Some(read_stamp));
+                let mut conn = Connection::open(&path).unwrap();
+                conn.trace_v2(
+                    rusqlite::trace::TraceEventCodes::SQLITE_TRACE_PROFILE,
+                    Some(move |e: rusqlite::trace::TraceEvent<'_>| {
+                        if let rusqlite::trace::TraceEvent::Profile(stmt, _) = e {
+                            if stmt.sql().to_ascii_lowercase().contains("user_version") {
+                                if let Some(tx) = once.lock().unwrap().take() {
+                                    let _ = tx.send(());
+                                }
+                            }
+                        }
+                    }),
+                )
+                .unwrap();
+                prepare(&conn)
+            })
+        };
+        stamp_read
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .expect("the opener read the stamp");
+        migrator
+            .pragma_update(None, "user_version", SCHEMA_VERSION)
+            .unwrap();
+        migrator.execute_batch("COMMIT").unwrap();
+
+        opener.join().unwrap().expect("the waiting open succeeds");
+
+        let after: i64 = migrator
+            .pragma_query_value(None, "data_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(before, after, "the waiting open committed a write");
+        drop(migrator);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// D308: a migration that fails at its last step leaves the file exactly
+    /// as it was — the stamp still 0, the schema untouched, the legacy
+    /// `dependencies` table not yet rebuilt — and the next open, with the
+    /// fault gone, finishes it. The fault is a trigger that refuses the seed
+    /// row `migrate_vectors` inserts into `memory_generation`, long after the
+    /// rebuild and the DDL batch have run. Before, each step committed on its
+    /// own, so the same fault left a half-migrated store behind.
+    #[test]
+    fn a_migration_that_fails_late_rolls_back_the_stamp_and_the_schema() {
+        let path = scratch_path("rollback");
+        let schema = |conn: &Connection| -> Vec<(String, String, Option<String>)> {
+            conn.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name")
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        let legacy = Connection::open(&path).unwrap();
+        legacy
+            .execute_batch(
+                "CREATE TABLE tasks (id TEXT PRIMARY KEY, short_id INTEGER NOT NULL UNIQUE, \
+                   title TEXT NOT NULL, status TEXT NOT NULL, priority TEXT, project TEXT, \
+                   due TEXT, scheduled TEXT, wait TEXT, estimate TEXT, recurrence TEXT, \
+                   urgency REAL NOT NULL DEFAULT 0, active_since TEXT, \
+                   tracked_seconds INTEGER NOT NULL DEFAULT 0, rev INTEGER NOT NULL DEFAULT 0, \
+                   created TEXT NOT NULL, modified TEXT NOT NULL, completed TEXT);
+                 CREATE TABLE dependencies (
+                    task_id TEXT NOT NULL, depends_on_id TEXT NOT NULL,
+                    PRIMARY KEY (task_id, depends_on_id));
+                 INSERT INTO tasks (id, short_id, title, status, created, modified)
+                    VALUES ('a',1,'blocker','pending','t','t'), ('b',2,'dependent','pending','t','t');
+                 INSERT INTO dependencies VALUES ('b','a'), ('b','gone');
+                 CREATE TABLE memory_generation (
+                    id INTEGER PRIMARY KEY CHECK (id = 1), gen INTEGER NOT NULL);
+                 CREATE TRIGGER late_fault BEFORE INSERT ON memory_generation BEGIN
+                    SELECT RAISE(ABORT, 'injected late fault');
+                 END;",
+            )
+            .unwrap();
+        let schema_before = schema(&legacy);
+        drop(legacy);
+
+        let err = open(&path).map(drop).unwrap_err();
+
+        assert!(err.message.contains("injected late fault"), "{err:?}");
+        let conn = Connection::open(&path).unwrap();
+        assert_eq!(user_version(&conn), 0, "the stamp is untouched");
+        assert_eq!(schema(&conn), schema_before, "the schema is untouched");
+        assert_eq!(fk_count(&conn), 0, "the rebuild rolled back with the rest");
+        let edges: i64 = conn
+            .query_row("SELECT COUNT(*) FROM dependencies", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(edges, 2, "the dangling edge is still there to drop");
+
+        conn.execute_batch("DROP TRIGGER late_fault").unwrap();
+        drop(conn);
+        drop(open(&path).expect("with the fault gone the next open migrates"));
+        let conn = Connection::open(&path).unwrap();
+        assert_eq!(user_version(&conn), SCHEMA_VERSION);
+        assert_eq!(fk_count(&conn), 2);
+        drop(conn);
         let _ = std::fs::remove_file(&path);
     }
 
