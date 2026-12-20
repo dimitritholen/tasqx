@@ -17218,24 +17218,32 @@ With `next_offset` on every page, a cut page loses nothing: the rest is one call
 `crates/tasqx-core/src/response_docs.rs`, `crates/tasqx-core/tests/conformance.rs`,
 `crates/tasqx-core/tests/mcp_roster.rs`.
 
-### D296 — A request through the daemon has a reply deadline: 30 s, or 10 minutes for the bulk methods, and a request that passes it fails with an error that names the wait and the `--no-daemon` remedy (task #42; extends D74, D106)
+### D296 — A request through the daemon has a reply deadline: 30 s, or 10 minutes for the bulk methods, and a request that passes it fails with an error that names the wait and the remedies (task #42; extends D74, D106)
 
 **Decision.**
-`Conn::request` bounds its send and its wait for the answer by one deadline, counted from the
-start of the send.
-The deadline is 30 seconds, and 10 minutes for `store.import`, `store.export`, `memory.import` and
-`memory.refresh` (`BULK_METHODS` in `crates/tasqx-core/src/daemon.rs`).
+`Conn::request` bounds its send and its wait for the answer by one deadline, an instant fixed when
+the request starts.
+The deadline is 30 seconds. `store.import`, `store.export`, `memory.import`, `memory.refresh`,
+`report.outcomes` and `report.summary` get 10 minutes (`BULK_METHODS` in
+`crates/tasqx-core/src/daemon.rs`).
 A request that passes it fails with `TimedOut` and the message "daemon did not answer in Ns". The
-message says that a write it carried may still land, and names `--no-daemon` and a daemon restart
-as the ways on.
-The connection is spent after that, and every later request on it fails with the same error.
+message says that a write it carried may still land. As ways on, it names `--no-daemon` with
+`$TASQX_DB` naming the daemon's store, and a daemon restart for `watch` and `board`, which need a
+daemon.
+The connection is spent after that. Every later call on it, `next_frame` included, fails with the
+same error and sends or reads nothing.
 The deadline covers one request only. `Conn::next_frame`, the wait for the next push, stays
 unbounded.
-On Unix each blocking step is bounded with the socket's own receive and send timeouts, set to what
-is left of the deadline and lifted again before `request` returns.
+Both halves of the transport check the deadline before every underlying read and write
+(`Bounded`), so a reply dripped a byte at a time cannot hold the client past it. On Unix each call
+also sets the socket's timeout to what is left.
 Named pipes have no timeouts, so on Windows one process-wide thread, started by the first request,
-cancels the pipe's pending I/O with `CancelIoEx` when an armed deadline passes.
-Arming, disarming and cancelling share one lock, so a cancel never reaches a later request's I/O.
+cancels the pipe's pending I/O with `CancelIoEx` once the deadline has passed. The cancel is sticky:
+it repeats every 20 ms until the request drops its ticket.
+Arming, dropping a ticket and cancelling share one lock, so a cancel never reaches a later request's
+I/O. A request whose watchdog thread cannot start fails before it sends.
+The CLI's store probe (`core.capabilities`, D204) passes a timeout through as an error. A silent
+daemon is not counted as a daemon on another store.
 `try_connect` keeps its unbounded wait. On Windows it waits for as long as every pipe instance is
 busy, and it gives up once the pipe is gone. That wait needs a stuck accept loop, and the daemon's
 accept loop never takes the engine mutex. A wedged engine therefore leaves the connect working and
@@ -17245,12 +17253,26 @@ engine mutex through a long tick, hung every routed command and every TUI and bo
 D74 and D106 already require that a daemon's leaving is said, and a daemon that stops answering is
 said too now.
 An ordinary answer takes milliseconds, so 30 seconds only ever fires on a daemon that is stuck or
-very busy. The bulk methods move a whole store or docs folder in one request, so on them a short
-deadline would report a failure for a write that then lands.
-The Windows thread is shared and started once because arming it then costs a lock and a notify.
-A request that gets its answer at once pays nothing measurable for a deadline it never reaches.
+very busy. The bulk methods move a whole store or docs folder in one request. The two reports
+replay events or tracked intervals across the whole store even for a short window. On any of these
+a short deadline would report a failure for a write that then lands, or for a report that would
+have arrived.
+The deadline is one instant because `read_line` and `write_all` make as many calls as the bytes
+need. A bound set once per frame gave each call the whole remaining time again.
+The cancel is sticky because `CancelIoEx` reaches only I/O pending when it runs. A deadline that
+passed between two calls was cancelled once, found nothing, and the next read waited for ever.
+The probe had dropped the timeout, so with `$TASQX_DB` set an explicit `--socket` was refused as a
+store mismatch, and the default socket fell back to the file in-process.
 `a_request_to_a_daemon_that_never_answers_fails_at_its_deadline` hangs on the code before this
-ruling. `the_reply_deadline_does_not_outlive_its_request` fails when the Windows ticket is never
-disarmed. `try_connect_waits_while_every_pipe_instance_is_busy` records the connect behaviour.
-**Where:** `crates/tasqx-core/src/daemon.rs` (`Conn::request_as`, `Conn::exchange`,
-`reply_deadline_for`, `reply_watchdog`).
+ruling. `a_reply_dripped_a_byte_at_a_time_still_ends_at_the_deadline` fails on Unix with a bound
+per frame. `a_deadline_that_passes_between_two_io_calls_still_ends_the_next_one` hangs on Windows
+with a one-shot cancel and no check between calls, and
+`an_expired_ticket_cancels_io_that_starts_after_its_first_cancel` hangs with a one-shot cancel
+alone. `a_timed_out_connection_neither_sends_again_nor_reads_the_late_answer` fails without the
+spent connection, `the_reply_deadline_does_not_outlive_its_request` fails when a ticket is never
+dropped, and `a_silent_daemon_on_the_store_probe_is_a_timeout_not_another_store` fails when the
+probe drops the error. `try_connect_waits_while_every_pipe_instance_is_busy` records the connect
+behaviour.
+**Where:** `crates/tasqx-core/src/daemon.rs` (`Conn::request_as`, `Conn::exchange`, `Bounded`,
+`reply_deadline_for`, `reply_watchdog`), `crates/tasqx-cli/src/backend.rs` (`tasqx_db_elsewhere`),
+`crates/tasqx-cli/src/complete.rs`, `crates/tasqx-cli/Cargo.toml`.
