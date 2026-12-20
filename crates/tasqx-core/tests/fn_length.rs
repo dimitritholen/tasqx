@@ -223,7 +223,10 @@ fn outer() {
 fn the_gate_flags_only_the_real_long_fn_in_the_shared_fixture() {
     let text = rust_source::GUARD_FIXTURE;
     let names: Vec<String> = fn_spans(text).into_iter().map(|f| f.name).collect();
-    assert_eq!(names, ["doc", "offender", "writes_event", "exported"]);
+    assert_eq!(
+        names,
+        ["doc", "with_test_param", "offender", "writes_event", "exported"]
+    );
     let first = text
         .lines()
         .position(|l| l.contains("pub async fn offender"))
