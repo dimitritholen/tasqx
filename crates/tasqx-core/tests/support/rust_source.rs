@@ -1,8 +1,11 @@
-//! The one Rust source reader for every test that checks tasqx-core's own
-//! code: `fn_length.rs`, `visibility.rs`, `source_guard.rs`, the handler and
-//! event-op scans in `engine.rs`, the roster in `src/engine_sources.rs`, and
-//! the source guards in the crate's unit tests, which include it from
-//! `lib.rs` under `cfg(test)` (task #95).
+//! The shared Rust source reader for these guards over tasqx-core's own code
+//! (task #95): `fn_length.rs`, `visibility.rs`, `source_guard.rs`, the
+//! handler and event-op scans in `engine.rs`, the roster in
+//! `src/engine_sources.rs`, and the key, raw-accessor, lock and snapshot
+//! guards in the `dispatch`, `params`, `engine`, `task`, `tokens`,
+//! `transfer` and `relationships` unit tests, which include it from `lib.rs`
+//! under `cfg(test)`. Other source scans in the workspace read text their
+//! own way.
 //!
 //! It blanks comments, string literals and char literals before it looks at
 //! anything, so a `{`, a `fn` or a `pub` inside one is not code. It reads fns
@@ -137,6 +140,9 @@ pub struct Item {
     /// Whether the item ends in a `{ ... }` block rather than a `;`:
     /// `mod name { ... }` against `mod name;`.
     pub block: bool,
+    /// For a block item, the char range of the text inside its braces, so a
+    /// scan can read an inline module's items.
+    pub inner: Option<std::ops::Range<usize>>,
 }
 
 /// Every item at the top level of `text`, in order, with its attributes. Inner
@@ -174,6 +180,7 @@ pub fn items(text: &str) -> Vec<Item> {
             name,
             line: line_of(i),
             block: end > 0 && src[end - 1] == '}',
+            inner: block_open(&src, i, end).map(|open| open + 1..end - 1),
         });
         i = skip_ws(&src, end);
     }
@@ -204,6 +211,24 @@ pub fn attributes(text: &str) -> Vec<String> {
         i += 1;
     }
     out
+}
+
+/// The `{` opening the block that closes the item spanning `start..end`,
+/// when the item ends in one.
+fn block_open(src: &[char], start: usize, end: usize) -> Option<usize> {
+    if end == 0 || src[end - 1] != '}' {
+        return None;
+    }
+    let mut depth = 0i32;
+    for k in start..end {
+        match src[k] {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '{' if depth == 0 => return (matching(src, k) == end - 1).then_some(k),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The visibility, kind and name of the item whose first token is at `i`.
