@@ -35,7 +35,7 @@ way `tasqx-remote-dir` answers it:
 {
   "protocol": 1,
   "name": "dir",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "fields": [
     {
       "key": "path",
