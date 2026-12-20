@@ -3043,3 +3043,71 @@ fn the_sort_and_refresh_cues_sit_on_the_lists_rule() {
         "and the refresh state: {row}"
     );
 }
+
+/// Five projects of three tasks each: more groups than a small frame shows.
+fn five_groups() -> Dashboard {
+    let mut rows = Vec::new();
+    let mut groups = Vec::new();
+    let mut projects = Vec::new();
+    for (p, name) in ["alpha", "bravo", "charlie", "delta", "echo"]
+        .iter()
+        .enumerate()
+    {
+        for i in 0..3 {
+            let id = (p * 3 + i + 1) as i64;
+            rows.push(json!({
+                "_rev": 1, "active_since": null, "blocked": false, "completed": null,
+                "created": "2026-08-01T09:00:00Z", "due": null, "estimate": null,
+                "id": format!("019fd213-0000-7000-8000-{id:012}"),
+                "modified": "2026-08-01T09:00:00Z", "priority": "M", "project": name,
+                "recurrence": null, "remind": null, "scheduled": null, "short_id": id,
+                "status": "pending", "tags": [], "title": format!("{name} task {i}"),
+                "tracked": "PT0S", "urgency": 50.0 - id as f64, "wait": null
+            }));
+        }
+        groups.push(json!({ "count": 3, "project": name, "est_total": "PT0S",
+            "tracked_total": "PT0S", "tokens_cache_read": 0, "tokens_cache_creation": 0,
+            "tokens_in": 0, "tokens_out": 0 }));
+        projects.push(
+            json!({ "archived": false, "default": p == 0, "description": null,
+            "id": format!("019fd213-0001-7000-8000-{p:012}"), "name": name }),
+        );
+    }
+    model::build(
+        Sources {
+            tasks: &json!({ "count": rows.len(), "tasks": rows }),
+            summary: &json!({ "groups": groups }),
+            projects: &json!({ "count": projects.len(), "projects": projects }),
+            events: &json!({ "count": 0, "events": [] }),
+            event_limit: 100,
+            days: 7,
+        },
+        "2026-08-05T12:00:00Z".parse().unwrap(),
+        date(2026, 8, 5),
+    )
+}
+
+/// A list with more below the fold spends every row it has. It used to set a
+/// heading row aside for every group, on screen or not, so at 56x16 three
+/// rows under `…N more` stayed blank while the tasks they could hold did not
+/// show.
+#[test]
+fn a_list_with_more_below_the_fold_leaves_no_blank_rows() {
+    for (w, h) in [(56u16, 16u16), (60, 20), (80, 14)] {
+        let mut a = App::new(five_groups(), all_panels(), 7, true);
+        for presses in [0usize, 4, 9] {
+            settle(&mut a, w, h);
+            let buf = draw_at(&a, w, h, &caps());
+            let rows = rows_of(&buf);
+            let body = &rows[2..(h - 2) as usize];
+            let blank = body
+                .iter()
+                .filter(|r| r.trim_matches(['│', ' ']).is_empty())
+                .count();
+            assert_eq!(blank, 0, "{w}x{h} after {presses} j:\n{}", rows.join("\n"));
+            for _ in 0..5 {
+                a.on_key(key(KeyCode::Char('j')));
+            }
+        }
+    }
+}
