@@ -2195,9 +2195,9 @@ size and timestamp are a fast filter, and the bytes are what decides. A
 document whose file can no longer be read is <em>named and kept</em>, never
 deleted — the file may be on another machine or a volume that is not
 mounted — and the command still exits 0, so a refresh in a script does not
-fail over a file somebody moved. An MCP session runs this same sweep once
-its handshake is done, when its scope allows writes, so an agent's session
-opens on the working tree without a watcher or a daemon job.</li>
+fail over a file somebody moved. An MCP session runs this same sweep at
+its first tool or prompt call, when its scope allows writes, so an agent's
+session works on the working tree without a watcher or a daemon job.</li>
 <li>The same sweep re-keys a document imported before the repo name led its
 <code>source</code> (<code>README.md</code>) to the key the file gets now (<code>repo/README.md</code>),
 whether or not the file changed. It does so only when the old source is the
@@ -2538,10 +2538,12 @@ It is packed again on each call, so a ruling stored mid-session is in it,
 and it is what <code>tasqx mcp instructions</code> prints. The one difference is the
 doc-freshness line, which only the prompt carries, and which the CLI only
 dry-runs. In Claude Code it is <code>/mcp__tasqx__session</code>.</li>
-<li><strong>A write-scoped session also refreshes imported docs from disk</strong> right
-after <code>initialize</code> has answered, so it opens on the working tree with no
+<li><strong>A write-scoped session also refreshes imported docs from disk</strong> at its
+first tool or prompt call, so it works on the working tree with no
 watcher and no daemon job needed, and the handshake writes nothing and
-never waits on another writer. A read-only session skips the sweep. The
+never waits on another writer. While another process holds the store's
+write lock the refresh is skipped after a quarter second and tried again
+at the next call. A read-only session skips the sweep. The
 <code>session</code> prompt names how many docs were refreshed or went missing only
 when that count is not zero.</li>
 </ul>
