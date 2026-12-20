@@ -1561,6 +1561,9 @@ pub struct McpServer<'e> {
     /// D309: the revision `initialize` settled on, [`PROTOCOL_VERSION`] until
     /// then. It decides what a batch gets and how an unread `id` is spelt.
     protocol: std::cell::Cell<&'static str>,
+    /// Whether `initialize` has been answered. It is answered once: a repeat
+    /// would rewrite `protocol`, and with it the framing, mid-session.
+    initialized: std::cell::Cell<bool>,
 }
 
 impl<'e> McpServer<'e> {
@@ -1581,6 +1584,7 @@ impl<'e> McpServer<'e> {
             profile: Profile::Full,
             refresh_line: std::cell::RefCell::new(None),
             protocol: std::cell::Cell::new(PROTOCOL_VERSION),
+            initialized: std::cell::Cell::new(false),
         }
     }
 
@@ -1723,15 +1727,22 @@ impl<'e> McpServer<'e> {
         // Request, answered at its `id` when that `id` can be read.
         let id = readable_id(msg);
         let method = msg.get("method").and_then(Value::as_str);
+        // MCP's base messages narrow JSON-RPC: a request `id` is a string or
+        // an integer, and `params`, when present, an object.
+        let valid_id = msg
+            .get("id")
+            .is_none_or(|i| i.is_string() || i.is_i64() || i.is_u64());
         let well_formed = msg.get("jsonrpc") == Some(&json!("2.0"))
             && method.is_some()
-            && (msg.get("id").is_none() || id.is_some());
+            && valid_id
+            && msg.get("params").is_none_or(Value::is_object);
         let method = match (method, well_formed) {
             (Some(m), true) => m,
             _ => {
-                let msg = "Invalid Request: a message carries \"jsonrpc\": \"2.0\" and a \
-                           string `method`, and an `id` that is a string or a number \
-                           unless it is a notification";
+                let msg = "Invalid Request: a message carries \"jsonrpc\": \"2.0\", a \
+                           string `method`, an `id` that is a string or an integer \
+                           unless it is a notification, and `params`, if any, as an \
+                           object";
                 return Some(match id {
                     Some(id) => rpc_error(id, -32600, msg),
                     None => self.unaddressed_error(-32600, msg),
@@ -1747,6 +1758,19 @@ impl<'e> McpServer<'e> {
                 id,
                 -32600,
                 "Invalid Request: initialize must not be part of a batch",
+            ));
+        }
+        // Refused before any session state changes: the revision, the
+        // client's identity and the refresh line all stay the first one's.
+        if method == "initialize" && self.initialized.get() {
+            return Some(rpc_error(
+                id,
+                -32600,
+                format!(
+                    "Invalid Request: this session is already initialized at \
+                     protocol revision {}; initialize is sent once per connection",
+                    self.protocol.get()
+                ),
             ));
         }
 
@@ -1791,6 +1815,7 @@ impl<'e> McpServer<'e> {
             .copied()
             .unwrap_or(PROTOCOL_VERSION);
         self.protocol.set(version);
+        self.initialized.set(true);
         // D252: the standing rulings (D157) first and the whole string
         // bounded; the freshness line (D180) and D141's scope-aware text
         // follow. A packing failure falls back to D141's text alone: the
@@ -1978,12 +2003,9 @@ impl<'e> McpServer<'e> {
             None => return Err("Invalid params: tools/call is missing the tool `name`".into()),
         };
         // The CallToolRequest schema takes `arguments` as an object or not at
-        // all, for roster and legacy names alike; a JSON `null` is read as
-        // absent.
-        if !matches!(
-            params.get("arguments"),
-            None | Some(Value::Null) | Some(Value::Object(_))
-        ) {
+        // all, for roster and legacy names alike; an explicit `null` is
+        // neither.
+        if !matches!(params.get("arguments"), None | Some(Value::Object(_))) {
             return Err("Invalid params: tools/call `arguments` must be an object".into());
         }
 

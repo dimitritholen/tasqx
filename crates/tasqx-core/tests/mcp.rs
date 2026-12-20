@@ -360,6 +360,7 @@ fn initialize_negotiates_supported_protocol_version() {
     assert_eq!(older["result"]["protocolVersion"], "2025-03-26");
 
     // An unknown requested version falls back to the server's own default.
+    let server = McpServer::new(&engine, Scope::Read);
     let unknown = server
         .handle_message(&json!({
             "jsonrpc": "2.0", "id": 2, "method": "initialize",
@@ -367,6 +368,45 @@ fn initialize_negotiates_supported_protocol_version() {
         }))
         .expect("initialize is a request");
     assert_eq!(unknown["result"]["protocolVersion"], "2025-11-25");
+}
+
+/// Round 2: a second `initialize` overwrote the session's revision, so a
+/// session that settled on 2025-11-25 could switch itself to 2025-03-26 and
+/// start taking batches. Initialization happens once per connection (the
+/// lifecycle's first phase); a repeat is refused and changes nothing.
+#[test]
+fn a_second_initialize_is_refused_and_keeps_the_negotiated_framing() {
+    let engine = engine();
+    let server = McpServer::new(&engine, Scope::Read);
+    let first = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": { "protocolVersion": "2025-11-25", "capabilities": {},
+                        "clientInfo": { "name": "first", "version": "1" } }
+        }))
+        .expect("initialize is a request");
+    assert_eq!(first["result"]["protocolVersion"], "2025-11-25");
+
+    let again = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0", "id": 2, "method": "initialize",
+            "params": { "protocolVersion": "2025-03-26", "capabilities": {} }
+        }))
+        .expect("a repeat is answered");
+    assert_eq!(again["id"], 2);
+    assert_eq!(again["error"]["code"], -32600, "{again}");
+    assert!(again.get("result").is_none(), "{again}");
+
+    // The framing is still 2025-11-25's: no batching, no `id` on an unread one.
+    let batch = server
+        .handle_message(&json!([{ "jsonrpc": "2.0", "id": 3, "method": "ping" }]))
+        .expect("answered");
+    assert!(
+        batch.is_object(),
+        "a batch was served after a repeat: {batch}"
+    );
+    assert_eq!(batch["error"]["code"], -32600);
+    assert!(batch.get("id").is_none(), "{batch}");
 }
 
 /// D309: 2025-11-25 is the newest revision that opens with `initialize`, so a
@@ -553,6 +593,25 @@ fn an_object_that_is_not_a_well_formed_message_is_an_invalid_request() {
             json!({ "jsonrpc": "2.0", "id": null, "method": "ping" }),
             Value::Null,
         ),
+        // Round 2: a request's `id` is a string or an integer (MCP base
+        // messages), and its `params`, when present, an object. Both are
+        // still echoed: a number is an `id` an error can carry.
+        (
+            json!({ "jsonrpc": "2.0", "id": 1.25, "method": "ping" }),
+            json!(1.25),
+        ),
+        (
+            json!({ "jsonrpc": "2.0", "id": 5, "method": "ping", "params": [] }),
+            json!(5),
+        ),
+        (
+            json!({ "jsonrpc": "2.0", "id": 6, "method": "ping", "params": "x" }),
+            json!(6),
+        ),
+        (
+            json!({ "jsonrpc": "2.0", "method": "notifications/initialized", "params": [] }),
+            Value::Null,
+        ),
     ] {
         let reply = server
             .handle_message(&msg)
@@ -647,6 +706,15 @@ fn an_unknown_tool_or_a_malformed_call_is_a_protocol_error_and_a_bad_action_is_n
         ),
         (
             json!({ "name": "tasqx_summary", "arguments": "x" }),
+            "arguments",
+        ),
+        // Round 2: an explicit `null` is neither an object nor an omission.
+        (
+            json!({ "name": "tasqx_next", "arguments": null }),
+            "arguments",
+        ),
+        (
+            json!({ "name": "tasqx_summary", "arguments": null }),
             "arguments",
         ),
     ] {
@@ -3655,26 +3723,36 @@ fn a_null_fields_gets_the_default_row() {
     assert_eq!(body["tasks"][0]["title"], json!("t"));
 }
 
-/// A whole `arguments: null` is "no arguments" too — the reading `check_params`
-/// gives a null `params` — so it gets the same default row and the same
-/// transport page as `{}`. Left unnormalized, the null skipped the whole
-/// `task.list` seam: the engine answered it (null is no params to it), but
-/// with the full row and no page, past every default this transport supplies
-/// (PR #38 review).
+/// A whole `arguments: null` once skipped the whole `task.list` seam: the
+/// engine answered it (null is no params to it), but with the full row and no
+/// page, past every default this transport supplies (PR #38 review). It was
+/// then read as `{}`. Since D309 the CallToolRequest schema decides instead: an
+/// explicit `null` is neither an object nor an omission, so it is `-32602` and
+/// never reaches the engine. Omitting `arguments` is the "no arguments" call,
+/// and it gets the same default row and transport page as `{}`.
 #[test]
-fn null_arguments_get_the_default_row_and_the_transport_page() {
+fn null_arguments_are_refused_and_omitted_ones_get_the_default_row_and_page() {
     let engine = engine();
     engine.task_add(&json!({ "title": "t" })).expect("add");
     let server = McpServer::new(&engine, Scope::Write);
-    let body = tool_json(&call(&server, 1, "tasqx_list_tasks", Value::Null));
+    let null = call(&server, 1, "tasqx_list_tasks", Value::Null);
+    assert_eq!(null["error"]["code"], -32602, "{null}");
+
+    let omitted = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": { "name": "tasqx_list_tasks" }
+        }))
+        .expect("a request");
+    let body = tool_json(&omitted);
     assert!(
         body["tasks"][0].get("created").is_none(),
-        "null arguments must not be answered with the whole row: {}",
+        "omitted arguments must not be answered with the whole row: {}",
         body["tasks"][0]
     );
     assert_eq!(body["tasks"][0]["short_id"], json!(1));
-    let with_empty = tool_json(&call(&server, 2, "tasqx_list_tasks", json!({})));
-    assert_eq!(body, with_empty, "null and {{}} must be the same call");
+    let with_empty = tool_json(&call(&server, 3, "tasqx_list_tasks", json!({})));
+    assert_eq!(body, with_empty, "omitted and {{}} must be the same call");
 }
 
 // ---- D72: the bytes the caller already holds --------------------------------

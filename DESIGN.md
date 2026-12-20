@@ -17612,6 +17612,8 @@ the chooser now launches on Enter only.
 
 ### D309 — `tasqx mcp serve` answers every JSON-RPC message it can read, as the negotiated revision spells it: batches, malformed messages, unreadable and over-long lines, unknown tools; it negotiates 2025-11-25, the newest revision with a handshake (task #25; extends D7, D44)
 **Decision:** The server keeps the revision `initialize` settled on, 2025-11-25 until then.
+`initialize` is answered once per connection. A repeat gets `-32600` and changes nothing: not the
+revision, the framing it decides, the client's identity or the refresh line.
 
 - **Batches.** Under 2025-03-26, which defines batching, and 2024-11-05, which is plain JSON-RPC 2.0,
   a batch array is answered with an array of its requests' responses, and with nothing when it holds
@@ -17621,9 +17623,11 @@ the chooser now launches on Enter only.
   it keep their answers. Under 2025-06-18 and later, and before any handshake, a batch is one
   `-32600` and none of its members runs.
 - **Malformed messages.** A message that is not an object, an object without `"jsonrpc": "2.0"` or
-  a string `method`, and an `id` that is neither a string nor a number each get `-32600`. That
-  includes `{}`, which used to be taken for a notification. A notification is a well-formed message
-  that only lacks an `id`, and it stays silent.
+  a string `method`, an `id` that is neither a string nor an integer, and `params` that are present
+  and not an object each get `-32600`. That is MCP's base-message shape, narrower than JSON-RPC's.
+  The error carries the `id` when it is a string or a number. `{}` is one of them; it used to be
+  taken for a notification. A notification is a well-formed message that only lacks an `id`, and it
+  stays silent.
 - **Unread ids.** An error whose `id` cannot be read leaves `id` out under 2025-11-25, whose
   JSONRPCErrorResponse makes it optional and never `null`. Earlier revisions keep JSON-RPC 2.0's
   `"id": null`. `McpServer::unaddressed_error` spells it, for core and for the stdio loop alike.
@@ -17632,7 +17636,8 @@ the chooser now launches on Enter only.
   A line past the cap gets `-32600`, and its bytes are skipped without being buffered. Either way the
   next line is served.
 - **`tools/call`.** A call that names no tool, names a tool the server does not have, or carries
-  `arguments` that are present and not an object fails the CallToolRequest schema. It is the protocol
+  `arguments` that are present and not an object (`null` included; omitting them is the call with no
+  arguments) fails the CallToolRequest schema. It is the protocol
   error `-32602`, for roster and legacy names alike. An arguments object the tool rejects (an unknown
   roster `action`, a bad value), a scope denial and every core error stay `isError` results.
 - **Versions.** `SUPPORTED_PROTOCOL_VERSIONS` gains `2025-11-25`. It becomes `PROTOCOL_VERSION`, the
