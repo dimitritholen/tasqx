@@ -1,8 +1,8 @@
-[38;2;138;138;138m#17[0m  [1mFix crash on rotate[0m
+[38;2;167;186;197m#17[0m  [1mFix crash on rotate[0m
 
-[38;2;138;138;138mWHEN          OP      CHANGE                                 ACTOR[0m
-[2;38;2;76;86;106mtoday 09:00[0m   [1mimport[0m  short_id 17                            [2;38;2;76;86;106muser[0m
-[2;38;2;76;86;106m22 Jul 16:30[0m  [1mdone[0m    model claude-opus-5, tool claude-code  [2;38;2;76;86;106muser[0m
-[2;38;2;76;86;106m21 Jul 17:30[0m  [1mreopen[0m  from done                              [2;38;2;76;86;106muser[0m
-[2;38;2;76;86;106m21 Jul 14:30[0m  [1mdone[0m                                           [2;38;2;76;86;106muser[0m
-[2;38;2;76;86;106m12 Jul 16:30[0m  [1madd[0m     Fix crash on rotate                    [2;38;2;76;86;106muser[0m
+[38;2;167;186;197mWHEN          OP      CHANGE                                 ACTOR[0m
+[38;2;167;186;197mtoday 09:00[0m   [1mimport[0m  short_id 17                            [38;2;167;186;197muser[0m
+[38;2;167;186;197m22 Jul 16:30[0m  [1mdone[0m    model claude-opus-5, tool claude-code  [38;2;167;186;197muser[0m
+[38;2;167;186;197m21 Jul 17:30[0m  [1mreopen[0m  from done                              [38;2;167;186;197muser[0m
+[38;2;167;186;197m21 Jul 14:30[0m  [1mdone[0m                                           [38;2;167;186;197muser[0m
+[38;2;167;186;197m12 Jul 16:30[0m  [1madd[0m     Fix crash on rotate                    [38;2;167;186;197muser[0m

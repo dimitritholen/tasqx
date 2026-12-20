@@ -1,6 +1,8 @@
 {
-  "active": "nord",
+  "active": "slate",
   "builtin": [
+    "slate",
+    "slate-light",
     "nord",
     "gruvbox",
     "dracula",

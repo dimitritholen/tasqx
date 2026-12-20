@@ -1,10 +1,12 @@
 //! Semantic, role-based theming + graceful terminal degradation (DESIGN.md §8).
 //!
 //! Styles attach to *roles* (`header`, `project`, `overdue`, `urgency.ramp`…),
-//! never to per-command literal colors. Five themes ship compiled into the
-//! binary (`nord`, `gruvbox`, `dracula`, `solarized`, `mono`); a user file
-//! `~/.config/tasqx/themes/NAME.toml` may `extends` a built-in and partially
-//! override it.
+//! never to per-command literal colors. Seven themes ship compiled into the
+//! binary ([`BUILTINS`]: `slate`, the default, and `slate-light` paint their
+//! own ground; `nord`, `gruvbox`, `dracula`, `solarized` and `mono` draw on the
+//! terminal's); a user file `~/.config/tasqx/themes/NAME.toml` may `extends` a
+//! built-in and partially override it. Every colour a screen draws is a role
+//! here: the `surface.*` roles ([`SURFACE_ROLES`]) carry the backgrounds.
 //!
 //! The *same* render pipeline adapts to the terminal's capability: truecolor →
 //! 24-bit, 256-color → nearest xterm-256, basic → ANSI 16, `NO_COLOR` → emphasis
@@ -60,6 +62,36 @@ impl Rgb {
             ColorDepth::Truecolor => Some(format!("38;2;{};{};{}", self.r, self.g, self.b)),
             ColorDepth::Ansi256 => Some(format!("38;5;{}", self.to_xterm256())),
             ColorDepth::Ansi16 => Some(self.to_ansi16_fg()),
+            ColorDepth::None => None,
+        }
+    }
+
+    /// SGR background parameter for a given depth: [`Rgb::sgr_fg`]'s
+    /// quantisation with the background codes.
+    fn sgr_bg(&self, depth: ColorDepth) -> Option<String> {
+        match depth {
+            ColorDepth::Truecolor => Some(format!("48;2;{};{};{}", self.r, self.g, self.b)),
+            ColorDepth::Ansi256 => Some(format!("48;5;{}", self.to_xterm256())),
+            ColorDepth::Ansi16 => {
+                let i = self.to_ansi16();
+                Some(if i < 8 {
+                    format!("4{i}")
+                } else {
+                    format!("10{}", i - 8)
+                })
+            }
+            ColorDepth::None => None,
+        }
+    }
+
+    /// The colour this anchor becomes at `depth`, as one comparable value:
+    /// what [`Style::collapses`] compares, so a pair is judged by the colours
+    /// the terminal will really show and not by the hexes asked for.
+    fn at_depth(self, depth: ColorDepth) -> Option<(u8, u8, u8)> {
+        match depth {
+            ColorDepth::Truecolor => Some((self.r, self.g, self.b)),
+            ColorDepth::Ansi256 => Some((self.to_xterm256(), 0, 0)),
+            ColorDepth::Ansi16 => Some((self.to_ansi16(), 0, 0)),
             ColorDepth::None => None,
         }
     }
@@ -436,6 +468,10 @@ mod winvt {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Style {
     pub fg: Option<Rgb>,
+    /// The cell background. Only the `surface.*` roles of a theme that paints
+    /// its own ground carry one (D301); every other role leaves it `None`, so
+    /// its words sit on whatever the screen or the terminal put under them.
+    pub bg: Option<Rgb>,
     pub bold: bool,
     pub dim: bool,
     pub underline: bool,
@@ -453,6 +489,21 @@ impl Style {
         self
     }
 
+    /// Whether this style's foreground and background become ONE colour at
+    /// `depth`: a 16-colour terminal folds the slate canvas and a dark key
+    /// strip into the same black, and mint text on a mint band into the same
+    /// cyan. Such a pair is drawn in the terminal's own colours, bold, rather
+    /// than as words the reader cannot see (terminal-style.md, "Dark slate and
+    /// mint": check each pair together).
+    pub fn collapses(&self, depth: ColorDepth) -> bool {
+        match (self.fg, self.bg) {
+            (Some(fg), Some(bg)) => {
+                fg.at_depth(depth).is_some() && fg.at_depth(depth) == bg.at_depth(depth)
+            }
+            _ => false,
+        }
+    }
+
     /// Wrap `text` in the SGR escapes this style + capability level imply.
     /// - `ansi=false` → returns `text` untouched (zero escapes).
     /// - `depth=None` → color dropped, bold/underline kept (NO_COLOR).
@@ -467,8 +518,9 @@ impl Style {
         if !caps.ansi {
             return text.to_string();
         }
+        let collapsed = self.collapses(caps.depth);
         let mut codes: Vec<String> = Vec::new();
-        if self.bold {
+        if self.bold || collapsed {
             codes.push("1".into());
         }
         if self.dim && caps.depth != ColorDepth::None {
@@ -477,8 +529,11 @@ impl Style {
         if self.underline {
             codes.push("4".into());
         }
-        if let Some(rgb) = self.fg {
-            if let Some(code) = rgb.sgr_fg(caps.depth) {
+        if !collapsed {
+            if let Some(code) = self.fg.and_then(|rgb| rgb.sgr_fg(caps.depth)) {
+                codes.push(code);
+            }
+            if let Some(code) = self.bg.and_then(|rgb| rgb.sgr_bg(caps.depth)) {
                 codes.push(code);
             }
         }
@@ -498,6 +553,7 @@ impl Style {
 #[derive(Clone, Debug, Default)]
 struct StyleSpec {
     fg: Option<String>,
+    bg: Option<String>,
     bold: Option<bool>,
     dim: Option<bool>,
     underline: Option<bool>,
@@ -615,6 +671,7 @@ fn build(
                 k.to_string(),
                 Style {
                     fg: resolve(spec.fg.as_deref()),
+                    bg: resolve(spec.bg.as_deref()),
                     bold: spec.bold.unwrap_or(false),
                     dim: spec.dim.unwrap_or(false),
                     underline: spec.underline.unwrap_or(false),
@@ -640,15 +697,20 @@ enum Em {
     BoldUnderline,
 }
 
-/// Where a role's hue comes from in its palette row: an anchor name or a
-/// literal hex (both resolved by [`build`]), one of the row's three per-theme
-/// hexes, or nothing at all.
+/// Where a role's hue comes from in its palette row: an anchor name (resolved
+/// by [`build`]), one of the row's three per-theme hexes, one of its two
+/// greys, or nothing at all.
 #[derive(Clone, Copy)]
 enum Hue {
     Named(&'static str),
     Project,
     Tag,
     Timer,
+    /// Labels and the quiet end of the ramp: `#8a8a8a` in the themes that
+    /// paint no ground (D76, D119), the row's own quiet text in those that do.
+    Quiet,
+    /// The card's frame: `#585858`, or the painted row's frame grey.
+    Frame,
     Plain,
 }
 
@@ -669,17 +731,54 @@ const TEMPLATE: [(&str, Hue, Em, Em); 17] = [
     ("danger", Hue::Named("danger"), Em::Bold, Em::Bold),
     ("warn", Hue::Named("warn"), Em::No, Em::No),
     ("accent", Hue::Named("accent"), Em::No, Em::Bold),
-    ("table.label", Hue::Named("#8a8a8a"), Em::No, Em::Dim),
-    ("chart.ideal", Hue::Named("#8a8a8a"), Em::Dim, Em::Dim),
-    ("card.frame", Hue::Named("#585858"), Em::No, Em::Dim),
-    ("card.label", Hue::Named("#8a8a8a"), Em::No, Em::Dim),
+    ("table.label", Hue::Quiet, Em::No, Em::Dim),
+    ("chart.ideal", Hue::Quiet, Em::Dim, Em::Dim),
+    ("card.frame", Hue::Frame, Em::No, Em::Dim),
+    ("card.label", Hue::Quiet, Em::No, Em::Dim),
     ("card.strong", Hue::Plain, Em::Bold, Em::Bold),
 ];
+
+/// The roles a full-screen view paints its ground with (D301). Every built-in
+/// defines all five, so a screen reads them without asking whether the theme
+/// has them:
+///
+/// - `surface.canvas`: the whole frame, body text on the theme's ground.
+/// - `surface.selected`: the band under the selected row; its foreground
+///   replaces every colour on that row, so a state word stays readable on it.
+/// - `surface.context`: the quieter band under the selected row's facts.
+/// - `surface.keys`: the key strip, and its descriptions.
+/// - `surface.key`: a key in the strip.
+///
+/// A theme that paints no ground (`nord` and the other upstream palettes)
+/// leaves the first three empty, so they draw nothing, and sets the strip to
+/// its `muted` and `accent` roles: exactly what those screens drew before.
+pub const SURFACE_ROLES: [&str; 5] = [
+    "surface.canvas",
+    "surface.selected",
+    "surface.context",
+    "surface.keys",
+    "surface.key",
+];
+
+/// The ground a painted theme draws on, as (foreground, background) pairs,
+/// plus the two greys that replace the upstream themes' shared ones.
+struct Surfaces {
+    canvas: (&'static str, &'static str),
+    selected: (&'static str, &'static str),
+    context: (&'static str, &'static str),
+    keys: (&'static str, &'static str),
+    /// A key's foreground; it sits on `keys`' background.
+    key: &'static str,
+    quiet: &'static str,
+    frame: &'static str,
+}
 
 /// One built-in's palette row: the six anchors every built-in sets, then the
 /// three hexes the coloured built-ins differ in beyond them (`project`, `tag`,
 /// `timer.active`). `hues: None` is a colourless row: roles take no colour,
-/// the template's colourless emphasis, and no ramp.
+/// the template's colourless emphasis, and no ramp. `surfaces: Some` is a
+/// theme that paints its own ground; it dims nothing, because a dimmed colour
+/// is one the terminal picks and the contrast test cannot measure.
 struct Palette {
     bg: &'static str,
     fg: &'static str,
@@ -688,10 +787,57 @@ struct Palette {
     danger: &'static str,
     muted: &'static str,
     hues: Option<[&'static str; 3]>,
+    surfaces: Option<Surfaces>,
 }
 
-/// The five palette rows, in [`BUILTINS`] order.
-const PALETTES: [(&str, Palette); 5] = [
+/// The palette rows, in [`BUILTINS`] order.
+const PALETTES: [(&str, Palette); 7] = [
+    (
+        // The approved terminal study (terminal-style.md, "Dark slate and
+        // mint"), hex for hex.
+        "slate",
+        Palette {
+            bg: "#101b22",
+            fg: "#ebeff0",
+            accent: "#80e3ce",
+            warn: "#f4cf82",
+            danger: "#ffb49a",
+            muted: "#a7bac5",
+            hues: Some(["#a7bac5", "#a7bac5", "#80e3ce"]),
+            surfaces: Some(Surfaces {
+                canvas: ("#ebeff0", "#101b22"),
+                selected: ("#0c2424", "#9ce7d4"),
+                context: ("#c1e8e3", "#1a353d"),
+                keys: ("#d8e2e7", "#1d2c37"),
+                key: "#80e3ce",
+                quiet: "#a7bac5",
+                frame: "#5d7380",
+            }),
+        },
+    ),
+    (
+        // Slate's roles on an off-white ground (task #34): the mint darkened
+        // to read on white, the selected band kept as slate's.
+        "slate-light",
+        Palette {
+            bg: "#f8f9f7",
+            fg: "#172321",
+            accent: "#0c685b",
+            warn: "#8a5a00",
+            danger: "#b23a1e",
+            muted: "#53635f",
+            hues: Some(["#53635f", "#53635f", "#0c685b"]),
+            surfaces: Some(Surfaces {
+                canvas: ("#172321", "#f8f9f7"),
+                selected: ("#0c2424", "#9ce7d4"),
+                context: ("#1f3d3a", "#dcefe9"),
+                keys: ("#26343a", "#e3e9ec"),
+                key: "#0c685b",
+                quiet: "#53635f",
+                frame: "#7d8c88",
+            }),
+        },
+    ),
     (
         "nord",
         Palette {
@@ -702,6 +848,7 @@ const PALETTES: [(&str, Palette); 5] = [
             danger: "#bf616a",
             muted: "#4c566a",
             hues: Some(["#81a1c1", "#b48ead", "#a3be8c"]),
+            surfaces: None,
         },
     ),
     (
@@ -714,6 +861,7 @@ const PALETTES: [(&str, Palette); 5] = [
             danger: "#fb4934",
             muted: "#928374",
             hues: Some(["#83a598", "#d3869b", "#b8bb26"]),
+            surfaces: None,
         },
     ),
     (
@@ -726,6 +874,7 @@ const PALETTES: [(&str, Palette); 5] = [
             danger: "#ff5555",
             muted: "#6272a4",
             hues: Some(["#bd93f9", "#ff79c6", "#50fa7b"]),
+            surfaces: None,
         },
     ),
     (
@@ -738,6 +887,7 @@ const PALETTES: [(&str, Palette); 5] = [
             danger: "#dc322f",
             muted: "#586e75",
             hues: Some(["#268bd2", "#6c71c4", "#859900"]),
+            surfaces: None,
         },
     ),
     (
@@ -750,15 +900,25 @@ const PALETTES: [(&str, Palette); 5] = [
             danger: "#ffffff",
             muted: "#808080",
             hues: None,
+            surfaces: None,
         },
     ),
 ];
 
-/// A palette row run through [`TEMPLATE`]. A coloured row's ramp is always
-/// the shared grey, then its own `warn` and `danger` (D119); a colourless
-/// row has none.
+/// The two greys of the themes that paint no ground (D76, D119).
+const QUIET_GREY: &str = "#8a8a8a";
+const FRAME_GREY: &str = "#585858";
+
+/// A palette row run through [`TEMPLATE`], then [`SURFACE_ROLES`]. A coloured
+/// row's ramp is always its quiet grey, then its own `warn` and `danger`
+/// (D119); a colourless row has none.
 fn from_template(name: &str, p: &Palette) -> Theme {
-    let roles: Vec<(&str, StyleSpec)> = TEMPLATE
+    let (quiet, frame) = match &p.surfaces {
+        Some(s) => (s.quiet, s.frame),
+        None => (QUIET_GREY, FRAME_GREY),
+    };
+    let painted = p.surfaces.is_some();
+    let mut roles: Vec<(&str, StyleSpec)> = TEMPLATE
         .iter()
         .map(|&(role, hue, coloured, colourless)| {
             let (fg, em) = match p.hues {
@@ -768,6 +928,8 @@ fn from_template(name: &str, p: &Palette) -> Theme {
                         Hue::Project => Some(project),
                         Hue::Tag => Some(tag),
                         Hue::Timer => Some(timer),
+                        Hue::Quiet => Some(quiet),
+                        Hue::Frame => Some(frame),
                         Hue::Plain => None,
                     };
                     (fg, coloured)
@@ -777,15 +939,48 @@ fn from_template(name: &str, p: &Palette) -> Theme {
             let on = |b: bool| b.then_some(true);
             let spec = StyleSpec {
                 fg: fg.map(str::to_string),
+                bg: None,
                 bold: on(matches!(em, Em::Bold | Em::BoldUnderline)),
-                dim: on(matches!(em, Em::Dim)),
+                dim: on(matches!(em, Em::Dim) && !painted),
                 underline: on(matches!(em, Em::BoldUnderline)),
             };
             (role, spec)
         })
         .collect();
+    let pair = |(fg, bg): (&str, &str), bold: bool| StyleSpec {
+        fg: Some(fg.to_string()),
+        bg: Some(bg.to_string()),
+        bold: bold.then_some(true),
+        ..Default::default()
+    };
+    let surfaces: [StyleSpec; 5] = match &p.surfaces {
+        Some(s) => [
+            pair(s.canvas, false),
+            pair(s.selected, true),
+            pair(s.context, false),
+            pair(s.keys, false),
+            pair((s.key, s.keys.1), true),
+        ],
+        None => {
+            let copy = |role: &str| {
+                roles
+                    .iter()
+                    .find(|(r, _)| *r == role)
+                    .map(|(_, spec)| spec.clone())
+                    .unwrap_or_default()
+            };
+            [
+                StyleSpec::default(),
+                StyleSpec::default(),
+                StyleSpec::default(),
+                copy("muted"),
+                copy("accent"),
+            ]
+        }
+    };
+    roles.extend(SURFACE_ROLES.into_iter().zip(surfaces));
     let ramp: &[&str] = match p.hues {
-        Some(_) => &["#8a8a8a", p.warn, p.danger],
+        Some(_) => &[quiet, p.warn, p.danger],
         None => &[],
     };
     build(
@@ -812,17 +1007,32 @@ pub fn builtin(name: &str) -> Option<Theme> {
 }
 
 /// Every built-in theme name, in a stable order (for `theme list`).
-pub const BUILTINS: [&str; 5] = ["nord", "gruvbox", "dracula", "solarized", "mono"];
+pub const BUILTINS: [&str; 7] = [
+    "slate",
+    "slate-light",
+    "nord",
+    "gruvbox",
+    "dracula",
+    "solarized",
+    "mono",
+];
 
-/// The default when nothing selects a theme.
-pub const DEFAULT_THEME: &str = "nord";
+/// The default when nothing selects a theme: slate (D301; nord until then).
+pub const DEFAULT_THEME: &str = "slate";
+
+/// What a user theme file extends when it names no `extends`, or names one
+/// that is not a built-in: nord, the default those files were written
+/// against. A file tuned on nord's colours keeps them when the default moves
+/// (D301).
+pub const FILE_BASE: &str = "nord";
 
 // ============================================================================
 // Resolution + user-file loading
 // ============================================================================
 
 /// Resolve which theme *name* wins, by DESIGN.md §8 precedence:
-/// `--theme` flag → `$TASQX_THEME` → `[theme] name` in config → default (nord).
+/// `--theme` flag → `$TASQX_THEME` → `[theme] name` in config → default
+/// ([`DEFAULT_THEME`]).
 pub fn resolve_name(flag: Option<&str>, env: Option<&str>, config: Option<&str>) -> String {
     fn pick(v: Option<&str>) -> Option<&str> {
         v.map(str::trim).filter(|s| !s.is_empty())
@@ -950,7 +1160,7 @@ fn is_style_table(t: &dyn toml_edit::TableLike) -> bool {
     t.iter()
         .all(|(_, v)| v.is_str() || v.as_bool().is_some() || v.is_integer())
         && t.iter()
-            .any(|(k, _)| matches!(k, "fg" | "bold" | "dim" | "underline"))
+            .any(|(k, _)| matches!(k, "fg" | "bg" | "bold" | "dim" | "underline"))
 }
 
 fn style_from_table(t: &dyn toml_edit::TableLike) -> StyleSpec {
@@ -958,6 +1168,7 @@ fn style_from_table(t: &dyn toml_edit::TableLike) -> StyleSpec {
     // role; only keys the user actually wrote override.
     StyleSpec {
         fg: t.get("fg").and_then(|v| v.as_str()).map(str::to_string),
+        bg: t.get("bg").and_then(|v| v.as_str()).map(str::to_string),
         bold: t.get("bold").and_then(|v| v.as_bool()),
         dim: t.get("dim").and_then(|v| v.as_bool()),
         underline: t.get("underline").and_then(|v| v.as_bool()),
@@ -991,6 +1202,9 @@ pub fn merge(base: &Theme, user: &UserTheme) -> Theme {
         let mut style = roles.get(k).copied().unwrap_or_default();
         if spec.fg.is_some() {
             style.fg = resolve(spec.fg.as_deref());
+        }
+        if spec.bg.is_some() {
+            style.bg = resolve(spec.bg.as_deref());
         }
         if let Some(b) = spec.bold {
             style.bold = b;
@@ -1156,7 +1370,7 @@ pub(crate) fn load_file(name: &str, file: Option<&ThemeFile>) -> Loaded {
     let base_name = user
         .extends
         .clone()
-        .unwrap_or_else(|| DEFAULT_THEME.to_string());
+        .unwrap_or_else(|| FILE_BASE.to_string());
     let base = match builtin(&base_name) {
         Some(base) => base,
         None => {
@@ -1165,10 +1379,10 @@ pub(crate) fn load_file(name: &str, file: Option<&ThemeFile>) -> Loaded {
             // dropped exactly the same way, and a message that merely listed the
             // known names would leave that user re-reading their own file.
             dropped.push(format!(
-                "{at}: extends {base_name:?}, which is not a built-in theme (extends must name one of: {}); extended {DEFAULT_THEME} instead",
+                "{at}: extends {base_name:?}, which is not a built-in theme (extends must name one of: {}); extended {FILE_BASE} instead",
                 BUILTINS.join(", ")
             ));
-            default_theme()
+            builtin(FILE_BASE).expect("the file base is a built-in")
         }
     };
     let mut merged = merge(&base, &user);
@@ -1186,16 +1400,19 @@ pub(crate) fn load_file(name: &str, file: Option<&ThemeFile>) -> Loaded {
         }
     }
     for (role, spec) in &user.roles {
-        let Some(fg) = spec.fg.as_deref() else {
-            continue;
-        };
-        if Rgb::parse_hex(fg).is_none() && !merged.palette.contains_key(fg) {
-            // Note this is worse than "ignored": `merge` writes the unresolved
-            // `None` over the base role's color, so the role ends up with no
-            // color at all rather than the one it inherited.
-            dropped.push(format!(
-                "{at}: roles.{role} fg {fg:?} is neither #rrggbb nor a [palette] key; {role} rendered without color"
-            ));
+        for (key, value) in [("fg", &spec.fg), ("bg", &spec.bg)] {
+            let Some(value) = value.as_deref() else {
+                continue;
+            };
+            if Rgb::parse_hex(value).is_none() && !merged.palette.contains_key(value) {
+                // Note this is worse than "ignored": `merge` writes the
+                // unresolved `None` over the base role's color, so the role
+                // ends up with no color at all rather than the one it
+                // inherited.
+                dropped.push(format!(
+                    "{at}: roles.{role} {key} {value:?} is neither #rrggbb nor a [palette] key; {role} rendered without that color"
+                ));
+            }
         }
     }
 
@@ -1217,9 +1434,10 @@ pub fn load(name: &str, themes_dir: Option<&std::path::Path>) -> Theme {
     load_reporting(name, themes_dir).theme
 }
 
-/// The compiled-in default theme (nord), always available with zero files.
+/// The compiled-in default theme ([`DEFAULT_THEME`]), always available with
+/// zero files.
 pub fn default_theme() -> Theme {
-    builtin(DEFAULT_THEME).expect("nord is a built-in")
+    builtin(DEFAULT_THEME).expect("the default is a built-in")
 }
 
 // ============================================================================
@@ -1538,7 +1756,7 @@ mod tests {
     #[test]
     fn precedence_empty_falls_to_default() {
         let n = resolve_name(Some(""), Some(""), None);
-        assert_eq!(n, "nord");
+        assert_eq!(n, DEFAULT_THEME);
     }
 
     #[test]
@@ -1711,8 +1929,12 @@ urgency.ramp = ["#000000", "#ffffff"]
                 ],
                 "{name}'s ramp is not quiet → warn → danger"
             );
+            // A theme on the reader's own ground keeps D119's achromatic
+            // grey. A painted one uses its quiet text, which is tuned to its
+            // canvas and measured by the contrast test (D301).
+            let painted = t.role("surface.canvas").bg.is_some();
             assert!(
-                quiet.r == quiet.g && quiet.g == quiet.b,
+                painted || (quiet.r == quiet.g && quiet.g == quiet.b),
                 "{name}'s quiet end has a hue: {quiet:?}"
             );
         }
@@ -1733,14 +1955,16 @@ urgency.ramp = ["#000000", "#ffffff"]
         }
     }
 
-    /// All five built-ins are palette rows of the one role template: each
-    /// defines exactly the template's roles with the emphasis column its row
-    /// selects (coloured or colourless), and only a colourless row drops hue.
+    /// Every built-in is a palette row of the one role template: each defines
+    /// exactly the template's roles plus the surface roles, with the emphasis
+    /// column its row selects (coloured or colourless; a painted row dims
+    /// nothing), and only a colourless row drops hue.
     #[test]
     fn every_builtin_is_a_palette_row_of_the_one_template() {
         let names: Vec<&str> = PALETTES.iter().map(|(n, _)| *n).collect();
         assert_eq!(names, BUILTINS);
         let mut template: Vec<&str> = TEMPLATE.iter().map(|r| r.0).collect();
+        template.extend(SURFACE_ROLES);
         template.sort_unstable();
         for (name, p) in &PALETTES {
             let t = builtin(name).unwrap();
@@ -1754,7 +1978,7 @@ urgency.ramp = ["#000000", "#ffffff"]
                 };
                 let want = (
                     matches!(em, Em::Bold | Em::BoldUnderline),
-                    matches!(em, Em::Dim),
+                    matches!(em, Em::Dim) && p.surfaces.is_none(),
                     matches!(em, Em::BoldUnderline),
                 );
                 assert_eq!((s.bold, s.dim, s.underline), want, "{name} {role}");
@@ -1903,11 +2127,12 @@ bold = false
         );
         assert_eq!(
             format!("{:?}", user.roles),
-            "{\"header\": StyleSpec { fg: Some(\"#abcdef\"), bold: Some(false), dim: None, \
-             underline: None }, \"priority.H\": StyleSpec { fg: Some(\"#123456\"), \
-             bold: Some(true), dim: None, underline: None }, \"status.done\": StyleSpec { \
-             fg: None, bold: None, dim: Some(true), underline: None }, \"tag\": StyleSpec { \
-             fg: Some(\"danger\"), bold: None, dim: None, underline: Some(true) }}"
+            "{\"header\": StyleSpec { fg: Some(\"#abcdef\"), bg: None, bold: Some(false), \
+             dim: None, underline: None }, \"priority.H\": StyleSpec { fg: Some(\"#123456\"), \
+             bg: None, bold: Some(true), dim: None, underline: None }, \"status.done\": \
+             StyleSpec { fg: None, bg: None, bold: None, dim: Some(true), underline: None }, \
+             \"tag\": StyleSpec { fg: Some(\"danger\"), bg: None, bold: None, dim: None, \
+             underline: Some(true) }}"
         );
         assert_eq!(
             user.ramp,
@@ -2059,5 +2284,269 @@ urgency.ramp = ["#000000", "#ffffff"]
             load("mine", Some(&dir)).role("tag").fg,
             load_reporting("mine", Some(&dir)).theme.role("tag").fg
         );
+    }
+
+    // ---- painted themes: slate, slate-light (D301) ---------------------------
+
+    /// WCAG 2 contrast ratio: the one the HTML report already clears its
+    /// palette with.
+    fn contrast(a: Rgb, b: Rgb) -> f64 {
+        crate::html::contrast_ratio(a, b)
+    }
+
+    fn hex(s: &str) -> Rgb {
+        Rgb::parse_hex(s).unwrap()
+    }
+
+    /// Roles that draw a line or a frame, not words: WCAG's non-text floor
+    /// (3:1) applies to them, not the 4.5:1 text floor.
+    const GRAPHIC_ROLES: [&str; 2] = ["card.frame", "chart.ideal"];
+
+    #[test]
+    fn the_contrast_ratio_matches_the_wcag_reference_values() {
+        assert!((contrast(hex("#000000"), hex("#ffffff")) - 21.0).abs() < 1e-9);
+        assert!((contrast(hex("#777777"), hex("#ffffff")) - 4.48).abs() < 0.01);
+        assert_eq!(contrast(hex("#123456"), hex("#123456")), 1.0);
+    }
+
+    /// The owner's ruling of 2026-12-20: slate/mint is the default, and the
+    /// old default stays selectable by name.
+    #[test]
+    fn slate_is_the_default_and_nord_stays_selectable() {
+        assert_eq!(DEFAULT_THEME, "slate");
+        assert_eq!(resolve_name(None, None, None), "slate");
+        assert_eq!(default_theme().name, "slate");
+        for name in [
+            "slate",
+            "slate-light",
+            "nord",
+            "gruvbox",
+            "dracula",
+            "solarized",
+            "mono",
+        ] {
+            assert!(BUILTINS.contains(&name), "{name} is not a built-in");
+            assert_eq!(builtin(name).unwrap().name, name);
+        }
+    }
+
+    /// Task #64's acceptance, hex for hex: the palette of the approved
+    /// terminal study (docs/maintainers/terminal-style.md, "Dark slate and
+    /// mint").
+    #[test]
+    fn slate_is_the_approved_slate_and_mint_palette() {
+        let t = builtin("slate").unwrap();
+        let pair = |role: &str| {
+            let s = t.role(role);
+            (s.fg.map(|c| c.hex()), s.bg.map(|c| c.hex()))
+        };
+        let both = |fg: &str, bg: &str| (Some(fg.to_string()), Some(bg.to_string()));
+        assert_eq!(pair("surface.canvas"), both("#ebeff0", "#101b22"));
+        assert_eq!(pair("surface.selected"), both("#0c2424", "#9ce7d4"));
+        assert!(t.role("surface.selected").bold, "the selected band is bold");
+        assert_eq!(pair("surface.context"), both("#c1e8e3", "#1a353d"));
+        assert_eq!(pair("surface.keys"), both("#d8e2e7", "#1d2c37"));
+        assert_eq!(pair("surface.key"), both("#80e3ce", "#1d2c37"));
+        assert!(t.role("surface.key").bold, "keys in the strip are bold");
+        let fg = |role: &str| t.role(role).fg.map(|c| c.hex());
+        let some = |h: &str| Some(h.to_string());
+        assert_eq!(fg("muted"), some("#a7bac5"));
+        for role in ["accent", "header", "timer.active"] {
+            assert_eq!(fg(role), some("#80e3ce"), "{role}");
+        }
+        for role in ["overdue", "danger", "priority.H"] {
+            assert_eq!(fg(role), some("#ffb49a"), "{role}");
+        }
+        for role in ["warn", "priority.M"] {
+            assert_eq!(fg(role), some("#f4cf82"), "{role}");
+        }
+        // Dimming is a colour the terminal picks, so it would undo the
+        // measured contrast: a painted theme dims nothing.
+        for role in t.role_names() {
+            assert!(!t.role(&role).dim, "slate dims {role}");
+        }
+    }
+
+    /// The background a role's words land on: its own, or the canvas.
+    fn ground(t: &Theme, role: &str) -> Option<Rgb> {
+        t.role(role).bg.or(t.role("surface.canvas").bg)
+    }
+
+    /// Every text token of every built-in that paints its own background
+    /// reads at 4.5:1 or better on the background it is drawn on, and every
+    /// line or frame at 3:1 (WCAG 2 AA). A built-in that paints no background
+    /// draws on the reader's own terminal colours, which no test can know;
+    /// `the_legacy_builtins_paint_no_surface` pins that those paint nothing.
+    #[test]
+    fn every_painted_builtin_reads_at_4_5_to_1() {
+        let mut painted = 0;
+        for name in BUILTINS {
+            let t = builtin(name).unwrap();
+            if t.role("surface.canvas").bg.is_none() {
+                continue;
+            }
+            painted += 1;
+            for role in t.role_names() {
+                let (Some(fg), Some(bg)) = (t.role(&role).fg, ground(&t, &role)) else {
+                    continue;
+                };
+                let floor = if GRAPHIC_ROLES.contains(&role.as_str()) {
+                    3.0
+                } else {
+                    4.5
+                };
+                let got = contrast(fg, bg);
+                assert!(
+                    got >= floor,
+                    "{name} {role}: {} on {} is {got:.2}:1, under {floor}:1",
+                    fg.hex(),
+                    bg.hex()
+                );
+            }
+            let canvas = t.role("surface.canvas").bg.unwrap();
+            for c in t.ramp() {
+                let got = contrast(*c, canvas);
+                assert!(got >= 4.5, "{name} ramp {}: {got:.2}:1", c.hex());
+            }
+        }
+        assert_eq!(painted, 2, "slate and slate-light paint their background");
+    }
+
+    /// Task #34: the light theme reads on a plain white terminal too, not only
+    /// on its own off-white canvas, so a printed table, which paints no
+    /// canvas, still gets 4.5:1.
+    #[test]
+    fn slate_light_reads_on_white() {
+        let t = builtin("slate-light").unwrap();
+        let white = hex("#ffffff");
+        for role in t.role_names() {
+            let s = t.role(&role);
+            let Some(fg) = s.fg else { continue };
+            if s.bg.is_some() || GRAPHIC_ROLES.contains(&role.as_str()) {
+                continue;
+            }
+            let got = contrast(fg, white);
+            assert!(
+                got >= 4.5,
+                "slate-light {role}: {} on white is {got:.2}:1",
+                fg.hex()
+            );
+        }
+        for c in t.ramp() {
+            assert!(contrast(*c, white) >= 4.5, "ramp {}", c.hex());
+        }
+    }
+
+    /// The old built-ins draw exactly as before: no surface is painted, the
+    /// selected row keeps only its marker, and the key strip is `accent` keys
+    /// over `muted` words.
+    #[test]
+    fn the_legacy_builtins_paint_no_surface() {
+        for name in ["nord", "gruvbox", "dracula", "solarized", "mono"] {
+            let t = builtin(name).unwrap();
+            for role in t.role_names() {
+                assert_eq!(t.role(&role).bg, None, "{name} {role} paints a background");
+            }
+            assert_eq!(t.role("surface.canvas"), Style::default(), "{name}");
+            assert_eq!(t.role("surface.selected"), Style::default(), "{name}");
+            assert_eq!(t.role("surface.context"), Style::default(), "{name}");
+            assert_eq!(t.role("surface.key"), t.role("accent"), "{name}");
+            assert_eq!(t.role("surface.keys"), t.role("muted"), "{name}");
+        }
+    }
+
+    /// A theme file written before slate, with no `extends`, inherited nord,
+    /// and still does: the default moving must not repaint a file its owner
+    /// tuned against nord.
+    #[test]
+    fn a_user_file_without_extends_still_extends_nord() {
+        let dir = scratch_themes_dir("implicit-base");
+        write_theme(&dir, "mine", "[roles]\ntag = { fg = \"#123456\" }\n");
+        let t = load("mine", Some(&dir));
+        let nord = builtin("nord").unwrap();
+        assert_eq!(t.role("tag").fg, Some(hex("#123456")));
+        assert_eq!(t.role("header"), nord.role("header"));
+        assert_eq!(t.role("surface.canvas"), Style::default());
+    }
+
+    /// A user file can set a role's background, by hex or by palette anchor,
+    /// and a bg-only override keeps the base role's foreground.
+    #[test]
+    fn a_user_role_can_set_a_background() {
+        let src = r##"
+extends = "slate"
+[palette]
+band = "#336699"
+[roles]
+surface.selected = { bg = "band" }
+surface.keys = { fg = "#ffffff", bg = "#000000" }
+"##;
+        let user = parse_user_theme(src).unwrap();
+        let base = builtin("slate").unwrap();
+        let t = merge(&base, &user);
+        assert_eq!(t.role("surface.selected").bg, Some(hex("#336699")));
+        assert_eq!(
+            t.role("surface.selected").fg,
+            base.role("surface.selected").fg
+        );
+        assert!(t.role("surface.selected").bold);
+        assert_eq!(t.role("surface.keys").bg, Some(hex("#000000")));
+        assert_eq!(t.role("surface.keys").fg, Some(hex("#ffffff")));
+    }
+
+    #[test]
+    fn a_role_bg_naming_nothing_is_reported() {
+        let dir = scratch_themes_dir("bad-bg");
+        write_theme(
+            &dir,
+            "mine",
+            "extends = \"slate\"\n[roles]\nsurface.keys = { bg = \"nope\" }\n",
+        );
+        let got = load_reporting("mine", Some(&dir));
+        let FileOutcome::Merged(notes) = got.file else {
+            panic!("{:?}", got.file)
+        };
+        assert!(
+            notes.iter().any(|n| n.contains("surface.keys bg \"nope\"")),
+            "{notes:?}"
+        );
+    }
+
+    /// `paint` draws the background too, and a pair that the terminal's
+    /// palette folds into one colour drops both colours and keeps the words
+    /// readable in the terminal's own colours, bold.
+    #[test]
+    fn paint_draws_the_background_and_drops_a_pair_that_collapses() {
+        let s = Style {
+            fg: Some(hex("#0c2424")),
+            bg: Some(hex("#9ce7d4")),
+            ..Default::default()
+        };
+        let tc = Caps {
+            depth: ColorDepth::Truecolor,
+            ansi: true,
+            unicode: true,
+        };
+        assert_eq!(
+            s.paint("x", &tc),
+            "\x1b[38;2;12;36;36;48;2;156;231;212mx\x1b[0m"
+        );
+        // Two greys one step apart are one colour on a 16-colour terminal.
+        let close = Style {
+            fg: Some(hex("#101010")),
+            bg: Some(hex("#141414")),
+            ..Default::default()
+        };
+        assert!(close.collapses(ColorDepth::Ansi16));
+        let c16 = Caps {
+            depth: ColorDepth::Ansi16,
+            ..tc
+        };
+        assert_eq!(close.paint("x", &c16), "\x1b[1mx\x1b[0m");
+        let none = Caps {
+            depth: ColorDepth::None,
+            ..tc
+        };
+        assert_eq!(s.paint("x", &none), "x");
     }
 }

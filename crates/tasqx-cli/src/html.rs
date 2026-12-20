@@ -1849,6 +1849,15 @@ pub(crate) fn palette(theme: &Theme) -> String {
         .unwrap_or(Rgb::new(0xa3, 0xbe, 0x8c));
     let bg = color("bg", Rgb::new(0x2e, 0x34, 0x40));
     let fg = color("fg", Rgb::new(0xd8, 0xde, 0xe9));
+    // The dark scheme is built on the theme's dark end. For a theme that
+    // paints a light ground (`slate-light`) that is its text colour, not its
+    // `bg`: built on the off-white, the "dark" page was a light one whose
+    // grounds were then pushed darker under text tuned to the light one.
+    let (bg, fg) = if relative_luminance(bg) > relative_luminance(fg) {
+        (fg, bg)
+    } else {
+        (bg, fg)
+    };
     let muted = color("muted", Rgb::new(0x4c, 0x56, 0x6a));
     let white = Rgb::new(0xff, 0xff, 0xff);
     let light = format!(

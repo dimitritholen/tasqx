@@ -19,8 +19,8 @@
 │ Notes       │ 3 annotations, newest 2026-09-04 (12 days ago)         │
 └─────────────┴────────────────────────────────────────────────────────┘
 
-  [38;2;138;138;138mpriority  [0m M           3.9
-  [38;2;138;138;138mdeadline  [0m due Mon     8.0
-  [38;2;138;138;138mage       [0m 30 days     0.3
-  [38;2;138;138;138murgency   [0m          [1m  12.2[0m
-  [1;38;2;191;97;106mblocked by[0m #50 Rate-limit the /search endpoint — `next` skips this task
+  [38;2;167;186;197mpriority  [0m M           3.9
+  [38;2;167;186;197mdeadline  [0m due Mon     8.0
+  [38;2;167;186;197mage       [0m 30 days     0.3
+  [38;2;167;186;197murgency   [0m          [1m  12.2[0m
+  [1;38;2;255;180;154mblocked by[0m #50 Rate-limit the /search endpoint — `next` skips this task

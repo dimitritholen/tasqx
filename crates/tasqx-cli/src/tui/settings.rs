@@ -1265,7 +1265,7 @@ mod tests {
             "otlp.port must be the no-picker, no-toggle case this test means to cover"
         );
 
-        let th = theme::load("nord", None);
+        let th = theme::load(a.preview_theme().unwrap(), None);
         let buf = draw(&a);
         let y = row_of(&buf, "otlp.port");
         let line = line_at(&buf, y);
@@ -1324,7 +1324,7 @@ mod tests {
     #[test]
     fn moving_the_picker_previews_the_candidate_without_saving_it() {
         let mut a = app();
-        assert_eq!(a.preview_theme(), Some("nord"));
+        assert_eq!(a.preview_theme(), Some(theme::DEFAULT_THEME));
 
         a.on_key(press(KeyCode::Enter));
         a.on_key(press(KeyCode::Down));
@@ -1334,7 +1334,8 @@ mod tests {
             "preview must follow the cursor"
         );
         assert_eq!(
-            a.rows[0].value, "nord",
+            a.rows[0].value,
+            theme::DEFAULT_THEME,
             "previewing must not change the stored value"
         );
 
@@ -1345,7 +1346,7 @@ mod tests {
         assert_eq!(a.mode, Mode::Browse);
         assert_eq!(
             a.preview_theme(),
-            Some("nord"),
+            Some(theme::DEFAULT_THEME),
             "cancelling must restore the preview"
         );
     }
@@ -1694,7 +1695,7 @@ mod tests {
         for name in theme::BUILTINS {
             assert!(text.contains(name), "candidate {name} missing:\n{text}");
             assert!(
-                row_of(&buf, name) > owner || name == "nord",
+                row_of(&buf, name) > owner || name == theme::DEFAULT_THEME,
                 "{name} drawn above its row"
             );
         }
@@ -1712,38 +1713,39 @@ mod tests {
     #[test]
     fn moving_the_picker_repaints_the_screen_in_the_previewed_theme() {
         let mut a = app();
-        a.on_key(press(KeyCode::Enter)); // picker opens on nord
-        let on_nord = draw(&a);
-        a.on_key(press(KeyCode::Down)); // -> gruvbox
-        let on_gruvbox = draw(&a);
-
-        assert_eq!(a.preview_theme(), Some("gruvbox"));
+        a.on_key(press(KeyCode::Enter)); // picker opens on the default
+        let on_first = draw(&a);
+        a.on_key(press(KeyCode::Down)); // -> the next built-in
+        let on_next = draw(&a);
+        let (first, next) = (theme::BUILTINS[0], theme::BUILTINS[1]);
+        assert_eq!(first, theme::DEFAULT_THEME);
+        assert_eq!(a.preview_theme(), Some(next));
         // The title carries the `header` role, which differs between the two.
-        let y = row_of(&on_nord, "tasqx settings");
-        let nord_fg = on_nord[(0, y)].fg;
-        let gruvbox_fg = on_gruvbox[(0, y)].fg;
+        let y = row_of(&on_first, "tasqx settings");
+        let first_fg = on_first[(0, y)].fg;
+        let next_fg = on_next[(0, y)].fg;
         assert_eq!(
-            nord_fg,
-            rt_style(theme::load("nord", None).role("header"), &caps())
+            first_fg,
+            rt_style(theme::load(first, None).role("header"), &caps())
                 .fg
                 .unwrap(),
             "the screen is not painted in the previewed theme"
         );
         assert_eq!(
-            gruvbox_fg,
-            rt_style(theme::load("gruvbox", None).role("header"), &caps())
+            next_fg,
+            rt_style(theme::load(next, None).role("header"), &caps())
                 .fg
                 .unwrap(),
         );
         assert_ne!(
-            nord_fg, gruvbox_fg,
+            first_fg, next_fg,
             "moving the picker changed nothing on screen"
         );
         // The header also names the theme being previewed, in words.
         assert!(
-            all_text(&on_gruvbox).contains("theme: gruvbox"),
+            all_text(&on_next).contains(&format!("theme: {next}")),
             "{}",
-            all_text(&on_gruvbox)
+            all_text(&on_next)
         );
     }
 

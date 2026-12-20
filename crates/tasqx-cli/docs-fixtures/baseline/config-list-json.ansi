@@ -1,12 +1,12 @@
 {
   "settings": [
     {
-      "default": "nord",
+      "default": "slate",
       "home": "config.toml",
       "key": "theme.name",
       "source": "default",
-      "summary": "Terminal theme: a built-in (nord, gruvbox, dracula, solarized, mono) or a user file.",
-      "value": "nord"
+      "summary": "Terminal theme: a built-in (slate, slate-light, nord, gruvbox, dracula, solarized, mono) or a user file.",
+      "value": "slate"
     },
     {
       "default": "true",
