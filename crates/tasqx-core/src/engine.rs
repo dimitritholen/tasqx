@@ -2224,7 +2224,10 @@ mod tests {
                 &["offender", "via_path", "delegating"],
                 &[("delegating", "delegating_within")]
             ),
-            ["offender: self.resolve_ref(", "delegating: self.resolve_ref("]
+            [
+                "offender: self.resolve_ref(",
+                "delegating: self.resolve_ref("
+            ]
         );
     }
 

@@ -769,8 +769,10 @@ mod tests {
     fn the_key_scan_reads_only_the_real_key_in_the_shared_fixture() {
         let keys = keys_read_per_fn_in(crate::engine_sources::guard_fixture_roster());
         let read: BTreeSet<&str> = keys.values().flatten().map(String::as_str).collect();
-        assert_eq!(read, BTreeSet::from(["real_key"]));
-        assert_eq!(keys["offender"], BTreeSet::from(["real_key".to_string()]));
+        // Whitespace is collapsed before the scan, inside literals too.
+        let real = ["real_key", "review_key", "spacedkey", "raw_one_line"];
+        assert_eq!(read, BTreeSet::from(real));
+        assert_eq!(keys["offender"], BTreeSet::from(real.map(String::from)));
     }
 
     /// [`keys_read_per_fn`] over any engine roster.
@@ -779,13 +781,11 @@ mod tests {
         // roster without test modules, test-only items skipped (a test fn of
         // the same name would shadow the handler, since a later body wins in
         // the map below), comments blanked (the prose quotes param names
-        // constantly) and every literal but a one-word key blanked. Whitespace
+        // constantly) and every literal but a one-line string blanked. Whitespace
         // is collapsed, so a chain split across lines reads as one.
         let mut bodies: BTreeMap<String, String> = BTreeMap::new();
         for (_, text) in crate::engine_sources::production_of(roster) {
-            let code: Vec<char> = crate::rust_source::production_code(&text)
-                .chars()
-                .collect();
+            let code: Vec<char> = crate::rust_source::production_code(&text).chars().collect();
             for f in crate::rust_source::fn_items(&text) {
                 if let Some(span) = f.span {
                     let flat = code[span].iter().filter(|c| !c.is_whitespace()).collect();

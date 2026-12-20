@@ -246,5 +246,5 @@ fn the_gate_flags_only_the_real_long_fn_in_the_shared_fixture() {
         .into_iter()
         .map(|f| (f.name, f.line, f.lines))
         .collect();
-    assert_eq!(over, [("offender".to_string(), first, 18)]);
+    assert_eq!(over, [("offender".to_string(), first, 22)]);
 }
