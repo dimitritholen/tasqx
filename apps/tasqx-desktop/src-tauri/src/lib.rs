@@ -887,6 +887,29 @@ mod tests {
         assert!(line.contains(r#""id":"t38-queued""#), "{line}");
     }
 
+    /// Task 100: with no daemon on the address the open fails at once with the
+    /// OS's "file not found", which the app only ever showed as an attempt
+    /// count. The host names the case and the address, so the app can say
+    /// what is wrong and what to run.
+    #[test]
+    fn no_daemon_on_the_address_is_named_with_the_address() {
+        let name = format!("tqd-none-{}", std::process::id());
+        let socket = if cfg!(windows) {
+            name
+        } else {
+            std::env::temp_dir()
+                .join(format!("{name}.sock"))
+                .to_string_lossy()
+                .into_owned()
+        };
+        let (sink, _lines, _closed) = caught();
+        let daemon = Arc::new(Daemon::default());
+        let generation = reserve(&daemon);
+        let err = connect(&daemon, sink, generation, &socket).unwrap_err();
+        assert_eq!(err, format!("daemon_not_running: {socket}"));
+        assert!(daemon.live.lock().unwrap().is_none());
+    }
+
     #[test]
     fn env_socket_wins_only_when_non_empty() {
         assert_eq!(

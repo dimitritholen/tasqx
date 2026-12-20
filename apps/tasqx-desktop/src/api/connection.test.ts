@@ -6,7 +6,7 @@ import {
   retryDelay,
   type ConnectionStatus,
 } from './connection';
-import type { EventFrame, TaskChangedEvent } from './envelope';
+import { ApiError, type EventFrame, type TaskChangedEvent } from './envelope';
 
 /** Let every pending microtask and every due timer run. */
 async function flush(): Promise<void> {
@@ -228,6 +228,27 @@ describe('ConnectionController', () => {
     transport.failConnect = null;
     await controller.start();
     expect(controller.getState().status).toBe('live');
+  });
+
+  it('names the address when the host finds no daemon there, and forgets it once live (task 100)', async () => {
+    const { transport, controller } = make();
+    transport.failConnectWith = new ApiError('daemon_not_running', 'no tasqx daemon at tasqx-default', {
+      socket: 'tasqx-default',
+    });
+
+    await controller.start();
+    expect(controller.getState()).toMatchObject({
+      noDaemonAt: 'tasqx-default',
+      diagnostic: 'connect failed: no tasqx daemon at tasqx-default',
+    });
+
+    transport.failConnectWith = new Error('Access is denied. (os error 5)');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(controller.getState().noDaemonAt).toBeNull();
+
+    transport.failConnectWith = null;
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(controller.getState()).toMatchObject({ status: 'live', noDaemonAt: null });
   });
 
   it('reports offline after a second without a live connection and clears it on live', async () => {

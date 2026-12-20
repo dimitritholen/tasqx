@@ -220,4 +220,19 @@ describe('TauriTransport', () => {
     invoked.mockRejectedValue('No such file or directory (os error 2)');
     await expect(transport.send('{}')).rejects.toThrow('No such file or directory (os error 2)');
   });
+
+  it('turns the host finding no daemon into a typed error that carries the address (task 100)', async () => {
+    const host = scriptHost();
+    host.hold();
+    const transport = new TauriTransport();
+
+    const connecting = transport.connect();
+    await settle();
+    host.connects[0]?.reject('daemon_not_running: tasqx-default');
+    await expect(connecting).rejects.toMatchObject({
+      code: 'daemon_not_running',
+      message: 'no tasqx daemon at tasqx-default',
+      data: { socket: 'tasqx-default' },
+    });
+  });
 });
