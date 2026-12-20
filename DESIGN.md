@@ -17429,20 +17429,30 @@ palettes byte-for-byte lets a reader who preferred them keep their screens.
 **Decision.** `apps/tasqx-desktop/e2e` runs the production build in Chromium
 through `vite preview`, whose `daemonBridge` (now given the socket as a
 parameter) reaches one scratch `tasqx daemon` per spec file, on its own
-`TASQX_DB` and socket. Files run in parallel; tests in a file share its daemon
-and make their own data. Tests select by role, accessible name, label and
-`data-testid`, never by class or layout. A test that fails on a real bug is
-`test.fail` with the bug's task named beside it; there are no retries.
-`e2e/tauri` launches the release binary through tauri-driver against a
-scratch daemon and waits for `live` and the daemon's task. It runs on Windows
-and Linux only: tauri-driver has no macOS backend. Both run in the
-`desktop (<os>)` jobs of `desktop.yml`, the smoke after the bundle.
+`TASQX_DB`, socket and `TASQX_CONFIG_DIR`, with no inherited `TASQX_NOW`.
+Teardown closes the preview and disposes the daemon independently and
+bounded, so a stalled close still removes the store. Files run in parallel;
+tests in a file share its daemon and make their own data. Tests select by
+role, accessible name, label and `data-testid`, never by class or layout. A
+test that fails on a real bug proves a healthy setup first, then marks only
+the failing assertion `test.fail` with the bug's task; there are no retries.
+`e2e/tauri` launches the release binary through tauri-driver, on ports of its
+own, against a scratch daemon and waits for `live` and the daemon's task. It
+runs on Windows and Linux only: tauri-driver has no macOS backend. Linux runs
+it under the headless WebKitGTK setup of the release check; Windows sets the
+HKLM WebView2 policy for the app's debugging port for the smoke alone, since
+an elevated host on WebView2 150+ ignores the variable msedgedriver uses. Both
+run in the `desktop (<os>)` jobs of `desktop.yml`, the smoke after the bundle,
+on pull requests that touch a desktop path (D280); on the rest those steps
+are skipped.
 
 **Why.** Every other desktop test either scripts the daemon or drives the
 store with no screen on it, so a screen could lose its wiring with every
 suite green. The browser build is the same React code the Tauri window runs,
-and Chromium under Playwright is fast and stable enough to cover every screen
-and flow on every pull request. What it cannot reach, the Rust host, its pipe
+and Chromium under Playwright is fast and stable enough to run on every pull
+request that touches the desktop. It covers the shell, the dashboard, the task
+writes the inspector offers, projects, the Memory Explorer, notes, the graph,
+charts, reports, settings, and a daemon outage and reconnect. What it cannot reach, the Rust host, its pipe
 or socket and the webview, is what the tauri-driver smoke is for, and one
 launch per platform is enough to prove the host dials the daemon. Roles and
 labels rather than classes keep the suite stable through a visual restyle.
