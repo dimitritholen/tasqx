@@ -354,6 +354,38 @@ describe('new task', () => {
     expect(await within(inspector()).findByRole('heading', { name: 'Write the release notes' })).toBeInTheDocument();
   });
 
+  it('from a filter that matches nothing, offers a task in its project and tags, and only those (D307)', async () => {
+    const { script, server } = daemon({
+      'task.list': (params: Record<string, unknown>) =>
+        params['filter'] === '@working project:other +a11y due.before:today'
+          ? taskList([], { total: 0, store_empty: false })
+          : PAGE,
+      'task.add': () => {
+        server.task = taskDetail({ short_id: 62, title: 'Label the buttons', project: 'other', tags: ['a11y'] });
+        return { short_id: 62, id: 'uuid-62', title: 'Label the buttons', status: 'pending' };
+      },
+      'task.get': () => server.task,
+    });
+    const it = await live(script, '#/tasks?filter=%40working%20project%3Aother%20%2Ba11y%20due.before%3Atoday');
+
+    const nomatch = (await screen.findByText('No task matches this filter')).closest('.empty-state') as HTMLElement;
+    await it.user.click(within(nomatch).getByRole('button', { name: 'New task in other, +a11y' }));
+    expect(nomatch).toHaveTextContent('New task prefills only project and tags from the filter; never dates, status or priority.');
+    const create = screen.getByRole('form', { name: 'New task' });
+    expect(within(create).getByLabelText('Project')).toHaveValue('other');
+    expect(within(create).getByLabelText('Tags')).toHaveValue('+a11y');
+    expect(within(create).getByLabelText('Due')).toHaveValue('');
+    await it.user.type(within(create).getByLabelText('Title'), 'Label the buttons');
+    await it.user.click(within(create).getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => expect(it.transport.countOf('task.add')).toBe(1));
+    expect(it.transport.calls.find((call) => call.method === 'task.add')?.params).toEqual({
+      title: 'Label the buttons',
+      project: 'other',
+      tags: ['a11y'],
+    });
+  });
+
   it('keeps what was typed when the daemon refuses it', async () => {
     const { script } = daemon({ 'task.add': fails('bad_request', 'unrecognised date expression "soon"') });
     const it = await live(script, '#/tasks');

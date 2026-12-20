@@ -85,6 +85,23 @@ export function screenRouteState(route: Route): RouteState | null {
   return null;
 }
 
+/** What a new task may take from the filter in view (D307). */
+export type Prefill = { project: string | undefined; tags: string[] };
+
+export const NO_PREFILL: Prefill = { project: undefined, tags: [] };
+
+/**
+ * The filter's explicit project and plus-tags, the only things a new task
+ * made from it is given: never dates, status or priority, which a filter
+ * narrows by but a new task does not inherit. Two projects name none.
+ */
+export function prefillOf(filter: string): Prefill {
+  const tokens = filter.split(/\s+/).filter((token) => token !== '');
+  const projects = tokens.filter((token) => token.startsWith('project:')).map((token) => token.slice('project:'.length));
+  const tags = tokens.filter((token) => /^\+[^+\s]+$/.test(token)).map((token) => token.slice(1));
+  return { project: projects.length === 1 && projects[0] !== '' ? projects[0] : undefined, tags };
+}
+
 /** Writing the query is how anything changes; changing the filter starts over at page 0. */
 export function setFilter(filter: string): void {
   updateQuery({ filter, page: null });

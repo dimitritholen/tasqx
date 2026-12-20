@@ -416,7 +416,7 @@ export class DashboardStore {
   }
 
   /** `task.add`; the caller selects the new task, events bring it onto the page. */
-  createTask(fields: Record<string, string>): Promise<{ short_id: number }> {
+  createTask(fields: Record<string, unknown>): Promise<{ short_id: number }> {
     return this.requireClient().request<{ short_id: number }>('task.add', fields);
   }
 

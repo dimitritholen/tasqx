@@ -9,7 +9,8 @@ import type { Binding } from '../shell/shortcuts';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
-import { screenRouteState, setFilter, setPage, setSelection, setSort, SORT_KEYS, useRouteSync } from './route';
+import { NO_PREFILL, prefillOf, screenRouteState, setFilter, setPage, setSelection, setSort, SORT_KEYS, useRouteSync } from './route';
+import type { Prefill } from './route';
 import { NewTaskForm, useSupports } from './TaskEditing';
 import { TaskTable } from './TaskTable';
 import { SAVED_VIEWS, viewOf } from './views';
@@ -116,7 +117,9 @@ function FilterField({ filter, error }: { filter: string; error?: string }) {
   );
 }
 
-function NoMatch({ filter }: { filter: string }) {
+function NoMatch({ filter, onNew }: { filter: string; onNew?: (prefill: Prefill) => void }) {
+  const prefill = prefillOf(filter);
+  const named = [...(prefill.project === undefined ? [] : [prefill.project]), ...prefill.tags.map((tag) => `+${tag}`)];
   return (
     <div className="empty-state" role="status">
       <div className="empty-mark" aria-hidden="true">
@@ -133,7 +136,16 @@ function NoMatch({ filter }: { filter: string }) {
         <Button variant="ghost" aria-keyshortcuts="/" onClick={() => document.getElementById(FILTER_INPUT_ID)?.focus()}>
           Edit filter <Kbd keys="/" />
         </Button>
+        {onNew && (
+          <Button variant="primary" onClick={() => onNew(prefill)}>
+            <Icon name="plus" />
+            {named.length === 0 ? 'New task' : `New task in ${named.join(', ')}`}
+          </Button>
+        )}
       </div>
+      {onNew && (
+        <p className="empty-note">New task prefills only project and tags from the filter; never dates, status or priority.</p>
+      )}
     </div>
   );
 }
@@ -228,6 +240,11 @@ export function TasksScreen() {
   const supports = useSupports();
   const pane = usePane();
   const [creating, setCreating] = useState(false);
+  const [prefill, setPrefill] = useState<Prefill>(NO_PREFILL);
+  const newTask = useCallback((from: Prefill = NO_PREFILL) => {
+    setPrefill(from);
+    setCreating(true);
+  }, []);
   const writable = connection.status === 'live';
   const canCreate = supports('task.add');
 
@@ -246,7 +263,7 @@ export function TasksScreen() {
           document.getElementById(FILTER_INPUT_ID)?.focus();
         },
       },
-      { keys: 'n', run: () => writable && canCreate && setCreating(true) },
+      { keys: 'n', run: () => writable && canCreate && newTask() },
       {
         keys: 's',
         run: () => {
@@ -265,7 +282,7 @@ export function TasksScreen() {
         },
       },
     ],
-    [atEnd, atStart, canCreate, page, sel, state.tasks.data, store, writable],
+    [atEnd, atStart, canCreate, newTask, page, sel, state.tasks.data, store, writable],
   );
   useShortcuts(bindings);
 
@@ -280,9 +297,12 @@ export function TasksScreen() {
   const blockedShown = tasks.data.filter((row) => row.blocked).length;
   const badFilter = tasks.error?.code === 'bad_request' ? tasks.error.message : undefined;
   const empty = taskPage.store_empty ? (
-    <StoreEmpty onNew={() => setCreating(true)} canWrite={writable && canCreate} />
+    <StoreEmpty onNew={() => newTask()} canWrite={writable && canCreate} />
   ) : tasks.loading || badFilter !== undefined ? null : (
-    <NoMatch filter={target.filter} />
+    <NoMatch
+      filter={target.filter}
+      onNew={writable && canCreate ? newTask : undefined}
+    />
   );
 
   return (
@@ -300,14 +320,21 @@ export function TasksScreen() {
           </select>
         </label>
         {canCreate && !creating && (
-          <Button variant="primary" disabled={!writable} aria-keyshortcuts="n" onClick={() => setCreating(true)}>
+          <Button
+            variant="primary"
+            disabled={!writable}
+            aria-label="New task"
+            aria-keyshortcuts="n"
+            onClick={() => newTask()}
+          >
             <Icon name="plus" />
-            New task <Kbd keys="n" />
+            New <Kbd keys="n" />
           </Button>
         )}
       </div>
       {creating && (
         <NewTaskForm
+          prefill={prefill}
           onClose={() => setCreating(false)}
           // A new task opens where it can be read and edited.
           onCreated={() => pane.open(null)}
