@@ -3059,6 +3059,8 @@ name = "tasqx-desktop"
 version = "0.16.0"
 dependencies = [
  "directories",
+ "ico",
+ "png 0.18.1",
  "serde",
  "tauri",
  "tauri-build",
