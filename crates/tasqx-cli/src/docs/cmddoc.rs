@@ -347,7 +347,7 @@ pub const COMMAND_REF: &[CmdDoc] = &[
         ],
         notes: &[
             "tasqx runs the official `claude` or `codex` found on your PATH, on this terminal, and waits for it (D245). It holds no AI and no credentials of its own: the agent is logged in your way.",
-            "Before the agent starts, the task is claimed for 24 hours and its timer started. The agent gets the task's brief, its acceptance checks and the project's standing rulings as start context, and `TASQX_WORK_TASK`, `TASQX_WORK_SESSION` and `TASQX_WORK_CONTEXT` in its environment. A task without checks tells the agent to ask you what \"done\" means first and to record it with `tasqx_add_check`.",
+            "Before the agent starts, the task is claimed for 24 hours and its timer started. The agent gets the task's brief, its acceptance checks and the project's standing rulings as start context, and `TASQX_WORK_TASK`, `TASQX_WORK_SESSION` and `TASQX_WORK_CONTEXT` in its environment. A task without checks tells the agent to ask you what \"done\" means first and to record it with `tasqx_modify_task` `add_check`.",
             "When the agent exits, the timer stops and the claim is released, also when it failed to start; if the store cannot be reached then, a warning names the `tasqx stop` and `tasqx release` to run. Its exit code is this command's. The agent is pointed at the same store: `TASQX_DB`, plus `TASQX_SOCK` when this command went through a daemon. The agent owns stdout, so `--json` does not apply.",
             "Without a ref, the `pick` browser opens over the working set, less tasks someone has claimed or that are running, with the cursor on what `tasqx next` would answer; enter launches. Without `--agent`, the remembered `work.agent` is used, else the one agent on your PATH, else one question among them, with the default under Enter. The answer is remembered; `tasqx config set work.agent codex` changes it.",
             "Leaving the browser or the question writes nothing. Off a terminal nothing is asked: a missing ref or agent is refused with exit 2, naming what to pass.",
@@ -1340,14 +1340,16 @@ pub const COMMAND_REF: &[CmdDoc] = &[
         aliases: &[],
         method: "(subset)",
         summary: "Serve MCP over stdio with an operator-selected scope.",
-        usage: "tasqx mcp serve [--scope read|write] | tasqx mcp instructions [--scope read|write]",
+        usage: "tasqx mcp serve [--scope read|write] [--tools full|core] [--legacy-tools] | tasqx mcp instructions [--scope read|write]",
         examples: &[
             ex_norun("tasqx mcp serve", "serve read-only over stdio JSON-RPC"),
             ex_norun("tasqx mcp serve --scope write", "serve with explicit write access"),
+            ex_norun("tasqx mcp serve --scope write --tools core", "list only the ten work-session tools"),
             ex_norun("tasqx mcp instructions", "the instructions string initialize sends from here, with its counts"),
         ],
         notes: &[
             "Scope configures the local process; it is not authentication. Omitted scope is read-only.",
+            "Sixteen tools, grouped by effect (D291): reads never share a tool with writes, and every permanent delete is `tasqx_remove`. `--tools core` lists only the ten a work session uses; `--legacy-tools` also lists the one-verb tools of earlier releases, each description naming its replacement. Every tool, alias or not, answers either way.",
             "`instructions` prints exactly what `initialize` would send from the current directory, then one line: rulings, shown, with gist, omitted, and bytes against the cap. `--json` gives instructions, project, inference, shown, gist, omitted, bytes and cap. Under `--scope write` it reports the freshness line from a dry sweep (\"would be refreshed\"), refreshing no docs and changing no data (opening the store migrates it, like any tasqx command); the docs are shown as stored, before that pending refresh, so a changed imported ruling can differ from a real `initialize`.",
         ],
         see_also: &["api", "daemon"],

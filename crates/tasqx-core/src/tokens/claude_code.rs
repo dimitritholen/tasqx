@@ -128,7 +128,7 @@ const LOCATE_SLACK_SECS: i64 = 10 * 60;
 /// or completed `task_ref` inside its task's window — the evidence D188 uses
 /// to locate the session that measured a task, rather than guessing from
 /// time-window overlap alone. A match is either an MCP `tool_use` named
-/// `*tasqx_start_timer` / `*tasqx_complete_task` whose `input.ref` equals
+/// `*tasqx_start_task` (or the legacy `*tasqx_start_timer`) / `*tasqx_complete_task` whose `input.ref` equals
 /// `short_id` or `uuid`, or a `Bash` `tool_use` running `tasqx start <id>` /
 /// `tasqx done <id>` against either spelling — in both cases only when the
 /// call's own line `timestamp` falls within `LOCATE_SLACK_SECS` of the
@@ -205,7 +205,9 @@ fn block_targets_task(
     }
     let name = block.get("name").and_then(|n| n.as_str()).unwrap_or("");
     let input = block.get("input");
-    if name.ends_with("tasqx_start_timer") || name.ends_with("tasqx_complete_task") {
+    // D291: `tasqx_start_task` is the roster's start; the legacy name still answers.
+    let starts = name.ends_with("tasqx_start_timer") || name.ends_with("tasqx_start_task");
+    if starts || name.ends_with("tasqx_complete_task") {
         let Some(r) = input.and_then(|i| i.get("ref")) else {
             return false;
         };
@@ -215,11 +217,7 @@ fn block_targets_task(
         if !matches_ref {
             return false;
         }
-        let anchor = if name.ends_with("tasqx_start_timer") {
-            window_start
-        } else {
-            window_end
-        };
+        let anchor = if starts { window_start } else { window_end };
         return near(ts, anchor);
     }
     if name == "Bash" {
@@ -620,6 +618,32 @@ mod tests {
         let (start, end) = ("2026-07-24T10:00:05Z", "2026-07-24T11:00:00Z");
         assert!(contains_task_call(&path, "42", "uuid-x", start, end));
         assert!(!contains_task_call(&path, "7", "uuid-x", start, end));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D291: the roster's `tasqx_start_task` starts the timer, so it anchors
+    /// the window start exactly as the legacy `tasqx_start_timer` does.
+    #[test]
+    fn contains_task_call_matches_the_roster_start_task_tool() {
+        let dir = std::env::temp_dir().join(format!("tasqx-cc-start-{}", crate::clock::uuid_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sess.jsonl");
+        std::fs::write(
+            &path,
+            r#"{"type":"assistant","timestamp":"2026-07-24T10:00:00Z","message":{"id":"m","content":[{"type":"tool_use","name":"mcp__tasqx__tasqx_start_task","input":{"ref":"42","claim":true}}]}}"#,
+        )
+        .unwrap();
+
+        let (start, end) = ("2026-07-24T10:00:05Z", "2026-07-24T11:00:00Z");
+        assert!(contains_task_call(&path, "42", "uuid-x", start, end));
+        // Near the window END instead, a start is not evidence.
+        assert!(!contains_task_call(
+            &path,
+            "42",
+            "uuid-x",
+            "2026-07-24T06:00:00Z",
+            "2026-07-24T10:00:05Z"
+        ));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -78,7 +78,7 @@ The tool surface is designed around one loop — work the backlog one task at a 
    tasks marked. The default row is compact — `short_id, title, status, priority,
    urgency, blocked, due, project, tags` — so pass `fields` for any other column,
    or `fields: []` for the whole row.
-2. `tasqx_brief_task` — everything needed before starting, in one call: the task
+2. `tasqx_get_task` with `brief: true` — everything needed before starting, in one call: the task
    and its annotations, each prerequisite with **what that task concluded**, what
    this one blocks, and relevant memory under a query tasqx derives from the
    task's own title, tags and project. The answer is one content block:
@@ -89,10 +89,11 @@ The tool surface is designed around one loop — work the backlog one task at a 
    JSON beside it; it is the same result again, so the agent that reads the
    markdown is paying twice for it.
 
-   `tasqx_get_task` is still the right call when you only want the task itself.
-3. `tasqx_start_timer`, do the work, `tasqx_complete_task` — the completion result
+   Leave `brief` out when you only want the task itself.
+3. `tasqx_start_task` (`claim: true` beside other agents), do the work,
+   `tasqx_complete_task` with the delivery note in `annotation` — the completion result
    names any tasks it unblocked, which is the agent's cue for what to pick up next.
-   Pass the turn's token counts on completion (`input_tokens`, `output_tokens`,
+   Pass the turn's token counts on completion in `tokens` (`input_tokens`, `output_tokens`,
    `cache_read_tokens`, `cache_creation_tokens`): the agent is the only party
    that knows which task the spend served, so self-report is the primary
    measurement channel — completing without counts earns a `tokens_hint` in the
@@ -100,23 +101,23 @@ The tool surface is designed around one loop — work the backlog one task at a 
    Pass `view: "card"` when a person will read the outcome: the completion then
    leads with the box card of the task as completed (Delivered row, checks), so
    no `tasqx_get_task` re-read is needed.
-4. `tasqx_annotate_task` — write back what was done, decisions made, anything the
+4. `tasqx_annotate_task` as the work happens — decisions made, blockers, anything the
    next session needs.
 
-`tasqx_add_check` puts acceptance criteria somewhere a completion can be held to
+`checks` on `tasqx_add_task` (or `tasqx_modify_task` `add_check`) puts acceptance criteria somewhere a completion can be held to
 them: an annotation is prose and nothing can ask whether it was met, while a
 check has a state. tasqx never runs one — the criterion is a claim and the
 evidence a citation, both stored verbatim — so the agent marks them itself, or
 names them in `checks_passed` on completion. Completing with a criterion still
-open is not refused; it is counted, and `tasqx_outcomes` reports the count.
+open is not refused; it is counted, and `tasqx_report` `outcomes` reports the count.
 
-`tasqx_add_dependency` lets the agent decompose a feature itself: capture subtasks
+`depends_on` on `tasqx_add_task` (or `tasqx_modify_task` `depend`) lets the agent decompose a feature itself: capture subtasks
 with `tasqx_add_task`, wire the order, then work the chain.
 
 ## Several agents, proposals and notes
 
-- **Claims.** With more than one agent on a store, `tasqx_claim_task` first and
-  `tasqx_release_task` when done: a claimed task leaves the other agents'
+- **Claims.** With more than one agent on a store, `tasqx_start_task` with `claim: true` and
+  `tasqx_work` `release` when done: a claimed task leaves the other agents'
   `next` and `@working`, and `@claimed` lists what is held. See
   [Working on Tasks](../wiki/Working-on-Tasks.md#tasqx-claim).
 - **Proposals.** `tasqx config set mcp.add_status triage` makes a task an
@@ -124,7 +125,7 @@ with `tasqx_add_task`, wire the order, then work the chain.
   `tasqx triage`, `accept`, `decline` or `duplicate`. See [Working on Tasks](../wiki/Working-on-Tasks.md#tasqx-triage).
 - **Duplicates.** `tasqx_add_task` returns `similar`, the open tasks in the same
   project that read like the new one; look before adding another.
-- **Notes.** `tasqx_add_note` and its siblings capture a thought that is not yet
+- **Notes.** `tasqx_note` captures a thought that is not yet
   a task or a memory doc. See [Notes](../wiki/Notes.md).
 - **Pull requests.** A CI step, hook or script that calls `tasqx git event`
   starts or completes the task a PR names; tasqx does not watch GitHub itself.
@@ -137,7 +138,7 @@ with `tasqx_add_task`, wire the order, then work the chain.
 ## Give the agent memory
 
 `tasqx memory import docs/` turns a directory of markdown docs — ADRs, runbooks,
-company patterns — into a searchable knowledge store. `tasqx_brief_task` consults
+company patterns — into a searchable knowledge store. A brief (`tasqx_get_task`, `brief: true`) consults
 it for you at the moment you pick a task up; `tasqx_search_memory` is for
 consulting it mid-task (both work read-only, deliberately). Imported docs carry
 no project, which makes them *global*: a brief scoped to one project still
@@ -147,7 +148,7 @@ per folder that holds docs rather than pointing it at the root of a tree. Task
 annotations are searchable through the same tool, so decisions written down
 during one task resurface during the next:
 
-1. `tasqx_brief_task` before touching payment code — the query is derived from the
+1. A brief before touching payment code — the query is derived from the
    task, so nothing is guessed.
 2. Hits come back ranked by words and by meaning, with snippets — docs and past
    annotations alike, each saying which of the two found it.
@@ -156,17 +157,17 @@ during one task resurface during the next:
    The brief's page defaults to five hits; a caller-named `memory_limit` widens it.
 3. `tasqx_search_memory` with `"payment idempotency"` for anything the brief's
    scope did not reach.
-4. After the work, `tasqx_add_memory` stores what the next session should know.
+4. After the work, `tasqx_memory` (`action: add`) stores what the next session should know.
 
 ## Read how the last run went
 
-`tasqx_outcomes` is the other half of measurement: `tasqx_summary` answers what
+`tasqx_report` `outcomes` is the other half of measurement: `summary` answers what
 the work cost, this answers whether it worked. Over the tasks that **closed**,
 it reports rework (completions that were later reopened), estimate calibration,
 token cost, silent completions (no annotation written), abandoned work, token
 overruns, unproven completions, forced completions (completions that
 overrode open blockers) and unbriefed completions (a task closed without a
-`tasqx_brief_task`, or a `tasqx_start_timer` that carried memory, ever having
+brief, or a `tasqx_start_task` that carried memory, ever having
 read the project's rulings) — each rate beside the `n` it was computed over,
 because a rework rate over three completions is not evidence.
 
@@ -184,12 +185,12 @@ of the session.
 
 ## Safety properties you get for free
 
-- `tasqx_modify_task` is optimistic-concurrency-checked: the server pins the
+- `tasqx_modify_task` `set` is optimistic-concurrency-checked: the server pins the
   task's revision before writing, so if you edited the task in another shell
   mid-flight the agent gets a `conflict` and re-reads instead of clobbering.
   The other writes — complete, tag, annotate, timers, dependencies — take an
   optional `expected_rev` but the server does not pin one for you, so without it
-  they are last-write-wins, which is why field edits belong on modify.
+  they are last-write-wins, which is why field edits belong on `set`.
 - There is deliberately no bulk-delete tool. Cancelling goes through the same
   reversible, logged path as everything else.
 - Every agent action lands in the append-only event log, so `tasqx chart` and the

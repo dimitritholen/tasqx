@@ -974,6 +974,8 @@ struct AddParams<'p> {
     triage: bool,
     discovered_from: Option<&'p Value>,
     client: Option<String>,
+    /// D291: the task's first note, written in the adding transaction.
+    annotation: Option<String>,
 }
 
 /// Parse `task.add`'s params into [`AddParams`].
@@ -1054,6 +1056,7 @@ fn parse_add_params(p: &Value, now_ts: jiff::Timestamp) -> Result<AddParams<'_>,
     };
     let discovered_from = p.get("discovered_from").filter(|v| !v.is_null());
     let client = opt_str_nonempty(p, "client")?;
+    let annotation = opt_str_nonempty(p, "annotation")?;
     Ok(AddParams {
         title,
         explicit_project,
@@ -1071,6 +1074,81 @@ fn parse_add_params(p: &Value, now_ts: jiff::Timestamp) -> Result<AddParams<'_>,
         triage,
         discovered_from,
         client,
+        annotation,
+    })
+}
+
+/// D291: `task.done`'s delivery note. Its own event and rev come first, as
+/// a separate `annotation.add` would have written them; answers how many
+/// revs it took.
+fn delivery_note(
+    tx: &Transaction,
+    task: &Task,
+    body: Option<&str>,
+    ts: &str,
+) -> Result<i64, ApiError> {
+    let Some(body) = body else {
+        return Ok(0);
+    };
+    let aid = crate::clock::uuid_v7().to_string();
+    super::write_note(tx, task, &aid, body, ts)?;
+    Ok(1)
+}
+
+/// What `task.add` answers before the optional keys, from the row it wrote.
+struct Added<'a> {
+    id: &'a str,
+    short_id: i64,
+    status: &'a str,
+    project: Option<String>,
+    urgency: f64,
+    recurrence: Option<String>,
+    title: &'a str,
+    due: Option<String>,
+    tags: Vec<String>,
+    scheduled: Option<String>,
+}
+
+fn add_answer(a: Added<'_>) -> Value {
+    let Added {
+        id,
+        short_id,
+        status,
+        project,
+        urgency,
+        recurrence,
+        title,
+        due,
+        tags,
+        scheduled,
+    } = a;
+    let status_text = status;
+    let urg = urgency;
+    json!({
+        "id": id,
+        "short_id": short_id,
+        "status": status_text,
+        // D21: the project this task actually landed in. When it was
+        // inherited from the default rather than named on the command, this
+        // is the ONLY place the caller learns where it went — "silently
+        // lands in prive.klussen" was this field not existing.
+        "project": project,
+        "urgency": urg,
+        "recurrence": recurrence,
+        // #191: the CLI's inline sugar scanner can silently rewrite `title`
+        // (eating a `key:value`-shaped interior word) and fabricate `due`
+        // out of nothing the caller stated as a date — and `--json` echoed
+        // none of it, so the one caller most likely to hit this (an agent
+        // writing an English title) could not detect it. Additive per D56.
+        "title": title,
+        "due": due,
+        "tags": tags,
+        // tasqx audit #174 (D69 gap): `status` alone tells a caller its
+        // task landed in `backlog`, not WHY — an ambiguous `scheduled`
+        // value like `in 3 days` is exactly the thing the caller cannot
+        // predict the parse of, and it is precisely what flips this bit.
+        // Additive per D56, the same move D85 already made for `due`.
+        "scheduled": scheduled,
     })
 }
 
@@ -1172,6 +1250,7 @@ impl Engine {
             triage,
             discovered_from,
             client,
+            annotation,
         } = parse_add_params(p, now_ts)?;
 
         // add -> pending, or backlog if wait/scheduled is in the future. Asking
@@ -1290,6 +1369,7 @@ impl Engine {
             }
             insert_event(tx, Entity::Task, &id, "add", &add_payload)?;
             let added_checks = add_children(tx, &id, &ts, &checks, &targets)?;
+            let noted = self.first_note(tx, short_id, annotation.as_deref(), &ts)?;
             let blocked = if targets.is_empty() {
                 false
             } else {
@@ -1302,36 +1382,30 @@ impl Engine {
             if let Some(own) = own {
                 own.commit()?;
             }
-            Ok::<_, ApiError>((short_id, project, added_checks, targets, blocked, origin))
+            Ok::<_, ApiError>((
+                short_id,
+                project,
+                added_checks,
+                targets,
+                blocked,
+                origin,
+                noted,
+            ))
         });
-        let (short_id, project, added_checks, targets, blocked, origin) = written?;
-
-        let mut out = json!({
-            "id": id,
-            "short_id": short_id,
-            "status": status_text,
-            // D21: the project this task actually landed in. When it was
-            // inherited from the default rather than named on the command, this
-            // is the ONLY place the caller learns where it went — "silently
-            // lands in prive.klussen" was this field not existing.
-            "project": project,
-            "urgency": urg,
-            "recurrence": recurrence,
-            // #191: the CLI's inline sugar scanner can silently rewrite `title`
-            // (eating a `key:value`-shaped interior word) and fabricate `due`
-            // out of nothing the caller stated as a date — and `--json` echoed
-            // none of it, so the one caller most likely to hit this (an agent
-            // writing an English title) could not detect it. Additive per D56.
-            "title": title,
-            "due": due,
-            "tags": tags,
-            // tasqx audit #174 (D69 gap): `status` alone tells a caller its
-            // task landed in `backlog`, not WHY — an ambiguous `scheduled`
-            // value like `in 3 days` is exactly the thing the caller cannot
-            // predict the parse of, and it is precisely what flips this bit.
-            // Additive per D56, the same move D85 already made for `due`.
-            "scheduled": scheduled,
-        });
+        let (short_id, project, added_checks, targets, blocked, origin, noted) = written?;
+        let added = Added {
+            id: &id,
+            short_id,
+            status: status_text,
+            project,
+            urgency: urg,
+            recurrence,
+            title: &title,
+            due,
+            tags,
+            scheduled,
+        };
+        let mut out = add_answer(added);
         // Additive per D56, and present only when asked for: the ids a caller
         // needs for `check.set`, and the edges that now hold the task back.
         if !added_checks.is_empty() {
@@ -1344,10 +1418,32 @@ impl Engine {
         if let Some(o) = &origin {
             out["discovered_from"] = json!(o.short_id);
         }
+        // D291: additive per D56, present only when a note was written.
+        if let Some(n) = noted {
+            out["annotation"] = n;
+        }
         with_title_warning(&mut out, &title);
         out["similar"] = similar;
         out["similar_skipped"] = json!(skipped);
         Ok(out)
+    }
+
+    /// D291: the new task's first note, written after its checks and edges
+    /// so its event comes last and its rev bump follows theirs.
+    fn first_note(
+        &self,
+        tx: &Transaction,
+        short_id: i64,
+        body: Option<&str>,
+        ts: &str,
+    ) -> Result<Option<Value>, ApiError> {
+        let Some(body) = body else {
+            return Ok(None);
+        };
+        let held = self.task_by_short_on(tx, short_id)?;
+        let aid = crate::clock::uuid_v7().to_string();
+        super::write_note(tx, &held, &aid, body, ts)?;
+        Ok(Some(json!({ "id": aid, "body": body, "created": ts })))
     }
 
     /// `task.add`'s refusals and similar-task read before the write lock:
@@ -1971,6 +2067,9 @@ impl Engine {
         // covering them. Parsed here with the rest, before the lock.
         let checks_passed = opt_str_array(p, "checks_passed")?;
         let evidence = opt_str_nonempty(p, "evidence")?;
+        // D291: a delivery note written in this transaction, before the
+        // UPDATE, so the D165 pin below picks it as the newest live note.
+        let annotation = opt_str_nonempty(p, "annotation")?;
         // D150: the override for a task whose dependencies are still open.
         // Absent is false, and false is the same thing as absent — there is no
         // "force: false" that means anything different from not asking.
@@ -2044,6 +2143,7 @@ impl Engine {
         // A recurring template spawns its next instance on completion (D2).
         // Tags belong to the same locked snapshot as the template row.
         let template_tags = task_tags(&tx, &task.id)?;
+        let noted = delivery_note(&tx, &task, annotation.as_deref(), &ts)?;
         // D165: the newest live note at this instant is the delivery note,
         // pinned so a note written after completion cannot displace it on the
         // card. Ordered by id, the order `annotations_page` pages in.
@@ -2053,7 +2153,7 @@ impl Engine {
                  SELECT id FROM annotations WHERE task_id=?5 AND removed IS NULL \
                  ORDER BY id DESC LIMIT 1)) \
              WHERE id=?5",
-            params![ts, total, task.rev + 1, ts, task.id, pin],
+            params![ts, total, task.rev + 1 + noted, ts, task.id, pin],
         )?;
         // #12: the done event carries the correlation record for this
         // completion — see `commands::Correlation` for why it lives in the
@@ -2209,7 +2309,18 @@ impl Engine {
         // completion with it.
         // D215: what each proven criterion held before, for `undo`.
         let mut checks_before: Vec<Value> = Vec::new();
-        for id in checks_passed {
+        for named in checks_passed {
+            // D291: a 1-based position, as `check.set` takes it, names the
+            // check without its id; anything else is an id.
+            let resolved;
+            let id = match named.parse::<i64>() {
+                Ok(n) if n >= 1 && named.bytes().all(|c| c.is_ascii_digit()) => {
+                    resolved =
+                        relationships::check_id_on(tx, task, relationships::CheckRef::Position(n))?;
+                    &resolved
+                }
+                _ => named,
+            };
             let prior: Option<(String, Option<String>)> = tx
                 .query_row(
                     "SELECT state, evidence FROM checks WHERE id = ?1 AND task_id = ?2",
@@ -2642,7 +2753,7 @@ impl Engine {
     /// here but the match arm for it is renamed or removed — it cannot see
     /// the reverse (a new arm added without adding its name here), because
     /// nothing short of re-typing the match can enumerate its arms.
-    const MODIFIABLE_FIELDS: &[&str] = &[
+    pub(crate) const MODIFIABLE_FIELDS: &[&str] = &[
         "title",
         "priority",
         "project",

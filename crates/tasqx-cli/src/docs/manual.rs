@@ -1253,7 +1253,9 @@ mod tests {
                     .iter()
                     .map(|l| l.trim())
                     .fold(String::new(), |acc, l| {
-                        if acc.is_empty() || l.starts_with('|') {
+                        // `|write]` continues a group; `| tasqx …` is the
+                        // spaced separator between two usages and keeps its space.
+                        if acc.is_empty() || (l.starts_with('|') && !l.starts_with("| ")) {
                             acc + l
                         } else {
                             acc + " " + l

@@ -4,6 +4,48 @@ What changed in each tasqx release, newest first. Every release also lists its
 commits on the [releases page](https://github.com/dimitritholen/tasqx/releases),
 where the binaries, checksums and installers are.
 
+## Unreleased
+
+### Changed
+
+- **Sixteen MCP tools instead of forty-three** (D291, #24). Tools are grouped by
+  object and by effect: a read tool never writes, and every permanent delete is
+  `tasqx_remove`. A tool with several actions takes `action`. `tools/list` drops
+  from 46,202 to 24,048 bytes. `tasqx_start_task` claims and starts in one call,
+  and `tasqx_add_task` and `tasqx_complete_task` take an `annotation`, written in
+  the same transaction. `tasqx mcp serve --tools core` lists ten tools.
+- **The old tool names still answer** with the same results, byte for byte. They are listed only under
+  `tasqx mcp serve --legacy-tools`. Each description names its replacement:
+
+  | Old tool | Now |
+  |---|---|
+  | `brief_task` | `get_task` with `brief: true` |
+  | `start_timer` | `start_task` |
+  | `claim_task` + `start_timer` | `start_task` with `claim: true` |
+  | `stop_timer`, `claim_task`, `release_task`, `adjust_tracked`, `add_tokens` | `work` with `action` `stop`, `claim`, `release`, `adjust_tracked`, `add_tokens` |
+  | `summary`, `outcomes` | `report` with `action` |
+  | `list_memory`, `get_memory`, `list_notes`, `get_note`, `list_projects` | `browse` with `action` |
+  | `modify_task` | `modify_task` with `action: "set"` (the default) |
+  | `cancel_task`, `reopen_task`, `tag_task`, `add_check`, `set_check`, `add_dependency` | `modify_task` with `action` `cancel`, `reopen`, `tag`, `add_check`, `set_check`, `depend` |
+  | `triage_task` | `modify_task` with `action` `accept`, `decline` or `duplicate` |
+  | `annotate_task`, `update_annotation`, `move_annotation` | `annotate_task` with `action` `add`, `update`, `move` |
+  | `add_memory`, `update_memory` | `memory` with `action` |
+  | `add_note`, `update_note`, `promote_note` | `note` with `action` |
+  | `create_project` | `project` |
+  | `remove_memory`, `remove_note`, `remove_annotation`, `remove_check`, `remove_dependency`, `untag_task` | `remove` with `object` `memory`, `note`, `annotation`, `check`, `dependency`, `tag` |
+
+  All names carry the `tasqx_` prefix. In the roster, `set_check` takes `check`
+  (an id or a 1-based position) for `check_id`. `add_task`'s rarer fields go in
+  `set`. Token counts go in `tokens`.
+- **Strict-client schemas** (D292, #23). No tool schema uses a type array, a
+  `null` type, `oneOf` or a property-less object. A `ref` is a string, and
+  `tasqx_memory` `update` clears `project` with `""`.
+- **One pagination contract** (D292, #26). Paged reads take `limit` and `offset`
+  and answer `count`, `total` and `next_offset`. `memory.search` gains `offset`
+  and `next_offset` (additive). Over MCP, an explicit `limit` on
+  `tasqx_list_tasks` or `tasqx_search_memory` is now cut to the response
+  budget, with `next_offset` naming the rest.
+
 ## 0.16.0
 
 Quick-capture notes: an idea or a URL to read later, kept apart from tasks and

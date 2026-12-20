@@ -818,7 +818,7 @@ pub(super) fn scrub_annotation(
 pub const CHECK_STATES: [&str; 3] = ["open", "passed", "failed"];
 
 /// Which check a `check.set` / `check.remove` call names (#624).
-enum CheckRef {
+pub(super) enum CheckRef {
     Id(String),
     /// 1-based, in the order `task.get` and the card list the checks — NOT the
     /// stored `position` column, which keeps its gaps after a removal.
@@ -843,7 +843,11 @@ fn check_ref(p: &Value) -> Result<CheckRef, ApiError> {
 /// The id of the check `named` on `task`, or a `not_found` listing the checks
 /// the task really has. The `task_id` scope is the D113 shape: naming another
 /// task's check answers `not_found` rather than reaching across tasks.
-fn check_id_on(conn: &Connection, task: &Task, named: CheckRef) -> Result<String, ApiError> {
+pub(super) fn check_id_on(
+    conn: &Connection,
+    task: &Task,
+    named: CheckRef,
+) -> Result<String, ApiError> {
     let (found, what) = match named {
         CheckRef::Id(id) => (
             conn.query_row(

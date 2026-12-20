@@ -1,0 +1,973 @@
+//! The consolidated MCP roster (D291, D292): sixteen tools grouped by object
+//! and by effect, the 43 earlier tools kept callable as aliases, strict-client
+//! schemas and one pagination contract.
+//!
+//! The load-bearing test is the parity walk: every action of every new tool
+//! is run beside the old tool it replaces, on twin stores with the clock
+//! pinned, and the two must leave the same events and answer the same bytes
+//! (ids aside). That is what "the audit and events are identical" means.
+
+mod common;
+
+use common::{engine, is_error, mcp_call as call, ok, pin_clock};
+use serde_json::{json, Value};
+use tasqx_core::mcp::{tool_docs, Profile};
+use tasqx_core::{Engine, McpServer, Scope};
+
+const PIN: &str = "2026-12-20T09:00:00Z";
+
+const READS: &[&str] = &[
+    "tasqx_next",
+    "tasqx_list_tasks",
+    "tasqx_get_task",
+    "tasqx_search_memory",
+    "tasqx_report",
+    "tasqx_browse",
+];
+const WRITES: &[&str] = &[
+    "tasqx_add_task",
+    "tasqx_start_task",
+    "tasqx_complete_task",
+    "tasqx_modify_task",
+    "tasqx_annotate_task",
+    "tasqx_work",
+    "tasqx_memory",
+    "tasqx_note",
+    "tasqx_project",
+    "tasqx_remove",
+];
+
+fn listed(server: &McpServer) -> Vec<Value> {
+    server
+        .handle_message(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
+        .expect("tools/list answers")["result"]["tools"]
+        .as_array()
+        .expect("a tools array")
+        .clone()
+}
+
+fn names(tools: &[Value]) -> Vec<String> {
+    tools
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn compact_bytes(tools: &[Value]) -> usize {
+    serde_json::to_string(tools).unwrap().len()
+}
+
+fn text_of(result: &Value) -> String {
+    result["result"]["content"]
+        .as_array()
+        .map(|blocks| {
+            blocks
+                .iter()
+                .filter_map(|b| b["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n---\n")
+        })
+        .unwrap_or_default()
+}
+
+fn json_of(result: &Value) -> Value {
+    let text = result["result"]["content"]
+        .as_array()
+        .and_then(|c| c.last())
+        .and_then(|b| b["text"].as_str())
+        .expect("a text block");
+    serde_json::from_str(text).unwrap_or(Value::String(text.to_string()))
+}
+
+#[test]
+fn the_roster_is_sixteen_tools_six_of_them_reads() {
+    let e = engine();
+    let all: Vec<String> = READS.iter().chain(WRITES).map(|s| s.to_string()).collect();
+    assert_eq!(names(&listed(&McpServer::new(&e, Scope::Write))), all);
+    assert_eq!(
+        names(&listed(&McpServer::new(&e, Scope::Read))),
+        READS.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        "read scope lists the read tools and nothing else"
+    );
+}
+
+/// D291: MCP hints and host permissions are per TOOL, so a tool may not mix a
+/// read action with a write one, and its hints are derived from its actions
+/// rather than typed beside them.
+#[test]
+fn no_tool_mixes_reads_and_writes_and_every_hint_is_derived_from_its_actions() {
+    let e = engine();
+    let tools = listed(&McpServer::new(&e, Scope::Write));
+    for doc in tool_docs() {
+        let writes: Vec<bool> = doc.actions.iter().map(|a| a.write).collect();
+        assert!(
+            writes.iter().all(|w| *w == doc.write),
+            "{} mixes read and write actions: {writes:?}",
+            doc.name
+        );
+        let destructive = doc.actions.iter().any(|a| a.destructive);
+        let idempotent = doc.actions.iter().all(|a| a.idempotent);
+        assert_eq!(doc.destructive, destructive, "{} destructive", doc.name);
+        assert_eq!(doc.idempotent, idempotent, "{} idempotent", doc.name);
+        let t = tools.iter().find(|t| t["name"] == doc.name).unwrap();
+        assert_eq!(t["annotations"]["readOnlyHint"], json!(!doc.write));
+        assert_eq!(t["annotations"]["destructiveHint"], json!(destructive));
+        assert_eq!(t["annotations"]["idempotentHint"], json!(idempotent));
+    }
+    // The permanent deletes sit behind their own gate, and nothing else does.
+    let destructive_ones: Vec<&str> = tool_docs()
+        .iter()
+        .filter(|d| d.actions.iter().any(|a| a.method.ends_with(".remove")))
+        .map(|d| d.name)
+        .collect();
+    assert_eq!(destructive_ones, ["tasqx_remove"]);
+}
+
+/// Every one of the 43 earlier tools is reached by exactly one action, so the
+/// consolidation dropped nothing and duplicated nothing.
+#[test]
+fn every_earlier_tool_is_reached_by_exactly_one_action() {
+    let mut reached: Vec<&str> = tool_docs()
+        .iter()
+        .flat_map(|d| d.actions.iter().map(|a| a.legacy))
+        .collect();
+    reached.sort_unstable();
+    let mut twice: Vec<&str> = reached
+        .windows(2)
+        .filter(|w| w[0] == w[1])
+        .map(|w| w[0])
+        .collect();
+    twice.dedup();
+    // Triage's own three `action` values became three actions; nothing else
+    // is reached twice.
+    assert_eq!(
+        twice,
+        ["tasqx_triage_task"],
+        "an earlier tool is reached twice"
+    );
+    reached.dedup();
+    let mut legacy: Vec<&str> = tasqx_core::mcp::legacy_tool_names();
+    legacy.sort_unstable();
+    assert_eq!(reached, legacy);
+    assert_eq!(legacy.len(), 43);
+}
+
+/// Task 23: strict clients (Gemini's OpenAPI subset, OpenAI strict mode)
+/// reject a `type` array, a `null` type, an object with no `properties`, an
+/// array with no typed `items`, and the combinators. Walked on every listing
+/// the server can send.
+#[test]
+fn every_schema_the_server_can_list_is_strict_client_safe() {
+    fn walk(tool: &str, path: &str, v: &Value, faults: &mut Vec<String>) {
+        let Some(obj) = v.as_object() else { return };
+        for bad in ["oneOf", "anyOf", "allOf", "$ref", "not"] {
+            if obj.contains_key(bad) {
+                faults.push(format!("{tool}{path}: `{bad}`"));
+            }
+        }
+        match obj.get("type") {
+            Some(Value::String(t)) if t == "null" => {
+                faults.push(format!("{tool}{path}: null type"))
+            }
+            Some(Value::String(t)) if t == "object" => {
+                match obj.get("properties").and_then(Value::as_object) {
+                    Some(p) if !p.is_empty() => {
+                        for (k, sub) in p {
+                            walk(tool, &format!("{path}.{k}"), sub, faults);
+                        }
+                    }
+                    _ => faults.push(format!("{tool}{path}: object without properties")),
+                }
+            }
+            Some(Value::String(t)) if t == "array" => match obj.get("items") {
+                Some(items) if items.get("type").is_some_and(Value::is_string) => {
+                    walk(tool, &format!("{path}[]"), items, faults)
+                }
+                _ => faults.push(format!("{tool}{path}: array without typed items")),
+            },
+            Some(Value::String(_)) => {}
+            Some(other) => faults.push(format!("{tool}{path}: type {other}")),
+            None => faults.push(format!("{tool}{path}: no type")),
+        }
+    }
+    let e = engine();
+    let servers = [
+        McpServer::new(&e, Scope::Write),
+        McpServer::new(&e, Scope::Read),
+        McpServer::new(&e, Scope::Write).with_legacy_tools(true),
+        McpServer::new(&e, Scope::Write).with_profile(Profile::Core),
+    ];
+    let mut faults = Vec::new();
+    for server in &servers {
+        for t in listed(server) {
+            walk(
+                t["name"].as_str().unwrap(),
+                "",
+                &t["inputSchema"],
+                &mut faults,
+            );
+        }
+    }
+    assert!(
+        faults.is_empty(),
+        "strict-client faults:\n{}",
+        faults.join("\n")
+    );
+}
+
+#[test]
+fn a_ref_sent_as_a_numeric_string_or_a_number_resolves() {
+    let e = engine();
+    let id = common::add(&e, "find me");
+    let server = McpServer::new(&e, Scope::Write);
+    for r in [json!(id.to_string()), json!(id)] {
+        let got = call(
+            &server,
+            1,
+            "tasqx_get_task",
+            json!({ "ref": r, "include_json": true }),
+        );
+        assert!(!is_error(&got), "{got}");
+        assert_eq!(json_of(&got)["short_id"], id);
+    }
+}
+
+#[test]
+fn the_full_roster_and_the_core_profile_stay_inside_their_byte_budgets() {
+    let e = engine();
+    let tools = listed(&McpServer::new(&e, Scope::Write));
+    let per_tool = |tools: &[Value]| -> String {
+        tools
+            .iter()
+            .map(|t| format!("{} {}", t["name"], compact_bytes(std::slice::from_ref(t))))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let full = compact_bytes(&tools);
+    assert!(
+        full <= 26 * 1024,
+        "full roster is {full} B, over 26 KiB: {}",
+        per_tool(&tools)
+    );
+    let core_tools = listed(&McpServer::new(&e, Scope::Write).with_profile(Profile::Core));
+    let core = compact_bytes(&core_tools);
+    assert!(
+        core < 15_000,
+        "core profile is {core} B, at or over 15 KB: {}",
+        per_tool(&core_tools)
+    );
+    assert!(core_tools.len() < 16 && !core_tools.is_empty());
+    for t in &core_tools {
+        let d = t["description"].as_str().unwrap();
+        assert!(d.len() <= 800, "{} description is {} B", t["name"], d.len());
+    }
+}
+
+/// A tool the core profile does not list is still callable: the profile is a
+/// listing, not a fence.
+#[test]
+fn the_core_profile_lists_fewer_tools_and_still_answers_the_rest() {
+    let e = engine();
+    let server = McpServer::new(&e, Scope::Write).with_profile(Profile::Core);
+    let core = names(&listed(&server));
+    assert!(!core.contains(&"tasqx_report".to_string()));
+    let got = call(
+        &server,
+        1,
+        "tasqx_report",
+        json!({ "action": "summary", "group_by": "status" }),
+    );
+    assert!(!is_error(&got), "{got}");
+}
+
+#[test]
+fn the_earlier_names_are_hidden_by_default_listed_on_request_and_always_callable() {
+    let e = engine();
+    let id = common::add(&e, "legacy");
+    let plain = McpServer::new(&e, Scope::Write);
+    assert!(!names(&listed(&plain)).contains(&"tasqx_set_check".to_string()));
+    let got = call(
+        &plain,
+        1,
+        "tasqx_tag_task",
+        json!({ "ref": id, "tags": ["x"] }),
+    );
+    assert!(!is_error(&got), "an earlier name still answers: {got}");
+
+    let legacy = McpServer::new(&e, Scope::Write).with_legacy_tools(true);
+    let tools = listed(&legacy);
+    let tag = tools
+        .iter()
+        .find(|t| t["name"] == "tasqx_tag_task")
+        .expect("listed");
+    let d = tag["description"].as_str().unwrap();
+    assert!(
+        d.starts_with("Deprecated: use `tasqx_modify_task` with `action: \"tag\"`."),
+        "{d}"
+    );
+    // A name the new roster keeps is listed once, as the new tool.
+    let count = tools
+        .iter()
+        .filter(|t| t["name"] == "tasqx_modify_task")
+        .count();
+    assert_eq!(count, 1);
+    assert_eq!(
+        tools.len(),
+        16 + 43 - 8,
+        "the 8 kept names are not listed twice"
+    );
+}
+
+#[test]
+fn an_action_is_checked_against_the_scope_before_anything_runs() {
+    let e = engine();
+    let id = common::add(&e, "read me");
+    let server = McpServer::new(&e, Scope::Read);
+    let got = call(
+        &server,
+        1,
+        "tasqx_note",
+        json!({ "action": "add", "body": "nope" }),
+    );
+    assert!(is_error(&got));
+    assert!(
+        text_of(&got).contains("requires write scope"),
+        "{}",
+        text_of(&got)
+    );
+    assert_eq!(common::count(&e, "SELECT COUNT(*) FROM notes"), 0);
+    let got = call(
+        &server,
+        2,
+        "tasqx_browse",
+        json!({ "action": "list_projects" }),
+    );
+    assert!(!is_error(&got), "{got}");
+    let got = call(
+        &server,
+        3,
+        "tasqx_get_task",
+        json!({ "ref": id, "brief": true }),
+    );
+    assert!(!is_error(&got), "{got}");
+}
+
+/// D292: `project` is typed `string`, so a strict client clears it with "".
+#[test]
+fn an_empty_project_clears_a_doc_s_project() {
+    let e = engine();
+    ok(&e, "project.create", json!({ "name": "p" }));
+    let id = ok(
+        &e,
+        "memory.add",
+        json!({ "title": "t", "body": "b", "project": "p" }),
+    )["id"]
+        .clone();
+    let server = McpServer::new(&e, Scope::Write);
+    let got = call(
+        &server,
+        1,
+        "tasqx_memory",
+        json!({ "action": "update", "id": id, "project": "" }),
+    );
+    assert!(!is_error(&got), "{got}");
+    assert_eq!(
+        ok(&e, "memory.get", json!({ "id": id }))["project"],
+        Value::Null
+    );
+}
+
+#[test]
+fn an_unknown_or_missing_action_is_refused_naming_the_actions() {
+    let e = engine();
+    let server = McpServer::new(&e, Scope::Write);
+    let got = call(&server, 1, "tasqx_note", json!({ "action": "frobnicate" }));
+    assert!(is_error(&got));
+    let t = text_of(&got);
+    assert!(
+        t.contains("add") && t.contains("promote") && t.contains("frobnicate"),
+        "{t}"
+    );
+    let got = call(&server, 2, "tasqx_note", json!({ "body": "x" }));
+    assert!(is_error(&got));
+    assert!(text_of(&got).contains("`action`"), "{}", text_of(&got));
+    let got = call(
+        &server,
+        3,
+        "tasqx_remove",
+        json!({ "object": "everything", "id": "x" }),
+    );
+    assert!(is_error(&got));
+    assert!(text_of(&got).contains("memory"), "{}", text_of(&got));
+}
+
+// ---- outcome tools -----------------------------------------------------------
+
+#[test]
+fn start_task_with_claim_claims_and_starts_in_one_call() {
+    let e = engine();
+    let id = common::add(&e, "pick me");
+    let server = McpServer::new(&e, Scope::Write);
+    let got = call(
+        &server,
+        1,
+        "tasqx_start_task",
+        json!({ "ref": id, "claim": true }),
+    );
+    assert!(!is_error(&got), "{got}");
+    let task = ok(&e, "task.get", json!({ "ref": id }));
+    assert_eq!(task["status"], "active");
+    assert!(task["claimed_by"].is_string(), "{task}");
+    let ops: Vec<String> = e
+        .conn()
+        .prepare("SELECT op FROM events ORDER BY rowid")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let at = |op: &str| {
+        ops.iter()
+            .position(|o| o == op)
+            .unwrap_or_else(|| panic!("no {op}: {ops:?}"))
+    };
+    assert!(at("claim") < at("start"), "{ops:?}");
+}
+
+#[test]
+fn add_task_with_an_annotation_writes_both_in_one_transaction() {
+    let e = engine();
+    let server = McpServer::new(&e, Scope::Write);
+    let got = call(
+        &server,
+        1,
+        "tasqx_add_task",
+        json!({ "title": "with context", "annotation": "why: src/x.rs", "checks": ["it works"] }),
+    );
+    assert!(!is_error(&got), "{got}");
+    let out = json_of(&got);
+    assert_eq!(out["annotation"]["body"], "why: src/x.rs");
+    let task = ok(&e, "task.get", json!({ "ref": out["short_id"] }));
+    assert_eq!(task["annotations"][0]["body"], "why: src/x.rs");
+    // A refused add writes no annotation either.
+    let before = common::count(&e, "SELECT COUNT(*) FROM annotations");
+    let got = call(
+        &server,
+        2,
+        "tasqx_add_task",
+        json!({ "title": "bad", "project": "no-such-project", "annotation": "orphan" }),
+    );
+    assert!(is_error(&got));
+    assert_eq!(
+        common::count(&e, "SELECT COUNT(*) FROM annotations"),
+        before
+    );
+}
+
+#[test]
+fn add_task_takes_the_rare_fields_in_set() {
+    let e = engine();
+    let server = McpServer::new(&e, Scope::Write);
+    let got = call(
+        &server,
+        1,
+        "tasqx_add_task",
+        json!({ "title": "later", "set": { "estimate": "2h", "status": "triage" } }),
+    );
+    assert!(!is_error(&got), "{got}");
+    let task = ok(&e, "task.get", json!({ "ref": json_of(&got)["short_id"] }));
+    assert_eq!(task["estimate"], "PT2H");
+    assert_eq!(task["status"], "triage");
+}
+
+#[test]
+fn complete_task_takes_positions_and_an_annotation_that_becomes_the_delivery_note() {
+    let e = engine();
+    let id = common::add_with(&e, "finish me", json!({ "checks": ["a", "b"] }));
+    let server = McpServer::new(&e, Scope::Write);
+    let got = call(
+        &server,
+        1,
+        "tasqx_complete_task",
+        json!({
+            "ref": id, "checks_passed": ["1", "2"], "evidence": "cargo test",
+            "annotation": "delivered: src/y.rs", "tokens": { "total_tokens": 1200, "model": "m", "tool": "t" },
+            "include_retro": false
+        }),
+    );
+    assert!(!is_error(&got), "{got}");
+    let task = ok(&e, "task.get", json!({ "ref": id }));
+    assert_eq!(task["status"], "done");
+    assert!(task["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|c| c["state"] == "passed"));
+    assert_eq!(
+        task["delivered_annotation"]["body"], "delivered: src/y.rs",
+        "{task}"
+    );
+    // A refused completion keeps no annotation.
+    let other = common::add_with(&e, "held", json!({ "checks": ["a"] }));
+    let before = common::count(&e, "SELECT COUNT(*) FROM annotations");
+    let got = call(
+        &server,
+        2,
+        "tasqx_complete_task",
+        json!({ "ref": other, "checks_passed": ["7"], "annotation": "never" }),
+    );
+    assert!(is_error(&got));
+    assert_eq!(
+        common::count(&e, "SELECT COUNT(*) FROM annotations"),
+        before
+    );
+}
+
+// ---- pagination (task 26, D292) --------------------------------------------
+
+#[test]
+fn search_memory_pages_with_offset_and_next_offset() {
+    let e = engine();
+    for i in 0..5 {
+        ok(
+            &e,
+            "memory.add",
+            json!({ "title": format!("paging doc {i}"), "body": "pagination ruling text" }),
+        );
+    }
+    let server = McpServer::new(&e, Scope::Write);
+    let args = |offset: u64| json!({ "query": "pagination ruling", "mode": "lexical", "limit": 2, "offset": offset });
+    let first = json_of(&call(&server, 1, "tasqx_search_memory", args(0)));
+    assert_eq!(first["count"], 2);
+    assert_eq!(first["next_offset"], 2);
+    let last = json_of(&call(&server, 2, "tasqx_search_memory", args(4)));
+    assert_eq!(last["count"], 1);
+    assert_eq!(last["next_offset"], Value::Null);
+    let ids = |v: &Value| -> Vec<String> {
+        v["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let second = json_of(&call(&server, 3, "tasqx_search_memory", args(2)));
+    assert!(ids(&first).iter().all(|i| !ids(&second).contains(i)));
+}
+
+#[test]
+fn an_explicit_list_limit_still_answers_inside_the_byte_budget() {
+    let e = engine();
+    let long = "x".repeat(400);
+    for i in 0..200 {
+        common::add(&e, &format!("row {i} {long}"));
+    }
+    let server = McpServer::new(&e, Scope::Write);
+    let got = call(
+        &server,
+        1,
+        "tasqx_list_tasks",
+        json!({ "limit": 10000, "fields": ["short_id", "title"] }),
+    );
+    assert!(!is_error(&got), "{got}");
+    let size = text_of(&got).len();
+    assert!(size <= 24_576, "an explicit limit answered {size} B");
+    let out = json_of(&got);
+    let count = out["count"].as_u64().unwrap();
+    assert!(count < 200);
+    assert_eq!(
+        out["next_offset"], count,
+        "next_offset names the first row not sent"
+    );
+    assert_eq!(out["total"], 200);
+}
+
+// ---- parity: every action against the earlier tool it replaces -------------
+
+/// Replace every UUID-shaped run in `s` with `<id>`, so two stores that wrote
+/// the same things under different ids compare equal.
+fn normalize(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    let is_hex = |c: u8| c.is_ascii_hexdigit();
+    while i < b.len() {
+        if i + 36 <= b.len()
+            && b[i..i + 36].iter().enumerate().all(|(k, c)| match k {
+                8 | 13 | 18 | 23 => *c == b'-',
+                _ => is_hex(*c),
+            })
+        {
+            out.push_str("<id>");
+            i += 36;
+        } else {
+            out.push(b[i] as char);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn events(e: &Engine) -> Vec<(String, String, String)> {
+    e.conn()
+        .prepare("SELECT entity, op, COALESCE(payload, '') FROM events ORDER BY rowid")
+        .unwrap()
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, normalize(&r.get::<_, String>(2)?)))
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+fn seed(e: &Engine) {
+    ok(e, "project.create", json!({ "name": "p" }));
+    for i in 1..=4 {
+        common::add_with(
+            e,
+            &format!("task {i}"),
+            json!({ "project": "p", "checks": ["c1", "c2"] }),
+        );
+    }
+    ok(
+        e,
+        "task.add",
+        json!({ "title": "proposal", "status": "triage" }),
+    );
+    ok(
+        e,
+        "task.add",
+        json!({ "title": "proposal two", "status": "triage" }),
+    );
+    ok(
+        e,
+        "task.add",
+        json!({ "title": "proposal three", "status": "triage" }),
+    );
+    ok(
+        e,
+        "annotation.add",
+        json!({ "ref": 1, "body": "first note" }),
+    );
+    ok(
+        e,
+        "memory.add",
+        json!({ "title": "ruling", "body": "the ruling body" }),
+    );
+    ok(e, "note.add", json!({ "body": "a quick note" }));
+    ok(
+        e,
+        "note.add",
+        json!({ "body": "another quick note\nwith more" }),
+    );
+}
+
+fn newest_id(e: &Engine, sql: &str) -> String {
+    e.conn().query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+/// One step: the earlier tool on store A, the new tool and action on store B.
+/// `args` is called with each side's engine, so ids that differ per store are
+/// read from that store.
+struct Step {
+    legacy: &'static str,
+    new: &'static str,
+    legacy_args: fn(&Engine) -> Value,
+    new_args: fn(&Engine) -> Value,
+}
+
+fn ann(e: &Engine) -> String {
+    newest_id(
+        e,
+        "SELECT id FROM annotations WHERE removed IS NULL ORDER BY id DESC LIMIT 1",
+    )
+}
+fn doc(e: &Engine) -> String {
+    newest_id(e, "SELECT id FROM docs ORDER BY id DESC LIMIT 1")
+}
+fn note(e: &Engine) -> String {
+    newest_id(
+        e,
+        "SELECT id FROM notes WHERE promoted_to IS NULL ORDER BY id DESC LIMIT 1",
+    )
+}
+
+#[test]
+fn every_action_leaves_the_same_events_and_answer_as_the_tool_it_replaces() {
+    pin_clock(PIN);
+    let (a, b) = (engine(), engine());
+    seed(&a);
+    seed(&b);
+    let (sa, sb) = (
+        McpServer::new(&a, Scope::Write),
+        McpServer::new(&b, Scope::Write),
+    );
+    let steps: Vec<Step> = vec![
+        // reads
+        Step {
+            legacy: "tasqx_brief_task",
+            new: "tasqx_get_task",
+            legacy_args: |_| json!({ "ref": 1 }),
+            new_args: |_| json!({ "ref": 1, "brief": true }),
+        },
+        Step {
+            legacy: "tasqx_summary",
+            new: "tasqx_report",
+            legacy_args: |_| json!({ "group_by": "status" }),
+            new_args: |_| json!({ "action": "summary", "group_by": "status" }),
+        },
+        Step {
+            legacy: "tasqx_outcomes",
+            new: "tasqx_report",
+            legacy_args: |_| json!({}),
+            new_args: |_| json!({ "action": "outcomes" }),
+        },
+        Step {
+            legacy: "tasqx_list_projects",
+            new: "tasqx_browse",
+            legacy_args: |_| json!({}),
+            new_args: |_| json!({ "action": "list_projects" }),
+        },
+        Step {
+            legacy: "tasqx_list_memory",
+            new: "tasqx_browse",
+            legacy_args: |_| json!({}),
+            new_args: |_| json!({ "action": "list_memory" }),
+        },
+        Step {
+            legacy: "tasqx_get_memory",
+            new: "tasqx_browse",
+            legacy_args: |e| json!({ "id": doc(e) }),
+            new_args: |e| json!({ "action": "get_memory", "id": doc(e) }),
+        },
+        Step {
+            legacy: "tasqx_list_notes",
+            new: "tasqx_browse",
+            legacy_args: |_| json!({}),
+            new_args: |_| json!({ "action": "list_notes" }),
+        },
+        Step {
+            legacy: "tasqx_get_note",
+            new: "tasqx_browse",
+            legacy_args: |e| json!({ "id": note(e) }),
+            new_args: |e| json!({ "action": "get_note", "id": note(e) }),
+        },
+        // task writes
+        Step {
+            legacy: "tasqx_modify_task",
+            new: "tasqx_modify_task",
+            legacy_args: |_| json!({ "ref": 1, "set": { "priority": "H" } }),
+            new_args: |_| json!({ "action": "set", "ref": 1, "set": { "priority": "H" } }),
+        },
+        Step {
+            legacy: "tasqx_tag_task",
+            new: "tasqx_modify_task",
+            legacy_args: |_| json!({ "ref": 1, "tags": ["a", "b"] }),
+            new_args: |_| json!({ "action": "tag", "ref": 1, "tags": ["a", "b"] }),
+        },
+        Step {
+            legacy: "tasqx_untag_task",
+            new: "tasqx_remove",
+            legacy_args: |_| json!({ "ref": 1, "tags": ["b"] }),
+            new_args: |_| json!({ "object": "tag", "ref": 1, "tags": ["b"] }),
+        },
+        Step {
+            legacy: "tasqx_add_check",
+            new: "tasqx_modify_task",
+            legacy_args: |_| json!({ "ref": 1, "body": "c3" }),
+            new_args: |_| json!({ "action": "add_check", "ref": 1, "body": "c3" }),
+        },
+        Step {
+            legacy: "tasqx_set_check",
+            new: "tasqx_modify_task",
+            legacy_args: |_| json!({ "ref": 1, "position": 1, "state": "passed", "evidence": "t" }),
+            new_args: |_| json!({ "action": "set_check", "ref": 1, "check": "1", "state": "passed", "evidence": "t" }),
+        },
+        Step {
+            legacy: "tasqx_remove_check",
+            new: "tasqx_remove",
+            legacy_args: |_| json!({ "ref": 1, "position": 3 }),
+            new_args: |_| json!({ "object": "check", "ref": 1, "id": "3" }),
+        },
+        Step {
+            legacy: "tasqx_add_dependency",
+            new: "tasqx_modify_task",
+            legacy_args: |_| json!({ "ref": 2, "depends_on": 3 }),
+            new_args: |_| json!({ "action": "depend", "ref": 2, "depends_on": "3" }),
+        },
+        Step {
+            legacy: "tasqx_remove_dependency",
+            new: "tasqx_remove",
+            legacy_args: |_| json!({ "ref": 2, "depends_on": 3 }),
+            new_args: |_| json!({ "object": "dependency", "ref": 2, "id": "3" }),
+        },
+        Step {
+            legacy: "tasqx_triage_task",
+            new: "tasqx_modify_task",
+            legacy_args: |_| json!({ "ref": 5, "action": "accept" }),
+            new_args: |_| json!({ "action": "accept", "ref": 5 }),
+        },
+        Step {
+            legacy: "tasqx_triage_task",
+            new: "tasqx_modify_task",
+            legacy_args: |_| json!({ "ref": 6, "action": "decline", "reason": "no" }),
+            new_args: |_| json!({ "action": "decline", "ref": 6, "reason": "no" }),
+        },
+        Step {
+            legacy: "tasqx_triage_task",
+            new: "tasqx_modify_task",
+            legacy_args: |_| json!({ "ref": 7, "action": "duplicate", "of": 1 }),
+            new_args: |_| json!({ "action": "duplicate", "ref": 7, "of": "1" }),
+        },
+        Step {
+            legacy: "tasqx_cancel_task",
+            new: "tasqx_modify_task",
+            legacy_args: |_| json!({ "ref": 4 }),
+            new_args: |_| json!({ "action": "cancel", "ref": 4 }),
+        },
+        Step {
+            legacy: "tasqx_reopen_task",
+            new: "tasqx_modify_task",
+            legacy_args: |_| json!({ "ref": 4 }),
+            new_args: |_| json!({ "action": "reopen", "ref": 4 }),
+        },
+        // annotations
+        Step {
+            legacy: "tasqx_annotate_task",
+            new: "tasqx_annotate_task",
+            legacy_args: |_| json!({ "ref": 1, "body": "second note" }),
+            new_args: |_| json!({ "action": "add", "ref": 1, "body": "second note" }),
+        },
+        Step {
+            legacy: "tasqx_update_annotation",
+            new: "tasqx_annotate_task",
+            legacy_args: |e| json!({ "ref": 1, "annotation_id": ann(e), "body": "edited" }),
+            new_args: |e| json!({ "action": "update", "ref": 1, "annotation_id": ann(e), "body": "edited" }),
+        },
+        Step {
+            legacy: "tasqx_move_annotation",
+            new: "tasqx_annotate_task",
+            legacy_args: |e| json!({ "ref": 1, "annotation_id": ann(e), "to": 2 }),
+            new_args: |e| json!({ "action": "move", "ref": 1, "annotation_id": ann(e), "to": "2" }),
+        },
+        Step {
+            legacy: "tasqx_remove_annotation",
+            new: "tasqx_remove",
+            legacy_args: |e| json!({ "ref": 2, "annotation_id": ann(e) }),
+            new_args: |e| json!({ "object": "annotation", "ref": 2, "id": ann(e) }),
+        },
+        // time and claims
+        Step {
+            legacy: "tasqx_claim_task",
+            new: "tasqx_work",
+            legacy_args: |_| json!({ "ref": 2, "actor": "me" }),
+            new_args: |_| json!({ "action": "claim", "ref": 2, "actor": "me" }),
+        },
+        Step {
+            legacy: "tasqx_release_task",
+            new: "tasqx_work",
+            legacy_args: |_| json!({ "ref": 2, "actor": "me" }),
+            new_args: |_| json!({ "action": "release", "ref": 2, "actor": "me" }),
+        },
+        Step {
+            legacy: "tasqx_start_timer",
+            new: "tasqx_start_task",
+            legacy_args: |_| json!({ "ref": 2, "actor": "me" }),
+            new_args: |_| json!({ "ref": 2, "actor": "me" }),
+        },
+        Step {
+            legacy: "tasqx_stop_timer",
+            new: "tasqx_work",
+            legacy_args: |_| json!({ "ref": 2, "actor": "me" }),
+            new_args: |_| json!({ "action": "stop", "ref": 2, "actor": "me" }),
+        },
+        Step {
+            legacy: "tasqx_adjust_tracked",
+            new: "tasqx_work",
+            legacy_args: |_| json!({ "ref": 2, "delta": "+10m", "reason": "forgot" }),
+            new_args: |_| json!({ "action": "adjust_tracked", "ref": 2, "delta": "+10m", "reason": "forgot" }),
+        },
+        Step {
+            legacy: "tasqx_add_tokens",
+            new: "tasqx_work",
+            legacy_args: |_| json!({ "ref": 2, "input_tokens": 10, "output_tokens": 5, "model": "m", "tool": "t" }),
+            new_args: |_| json!({ "action": "add_tokens", "ref": 2, "tokens": { "input_tokens": 10, "output_tokens": 5, "model": "m", "tool": "t" } }),
+        },
+        Step {
+            legacy: "tasqx_complete_task",
+            new: "tasqx_complete_task",
+            legacy_args: |_| json!({ "ref": 3, "total_tokens": 99, "tool": "t" }),
+            new_args: |_| json!({ "ref": 3, "tokens": { "total_tokens": 99, "tool": "t" } }),
+        },
+        Step {
+            legacy: "tasqx_add_task",
+            new: "tasqx_add_task",
+            legacy_args: |_| json!({ "title": "later", "estimate": "1h", "wait": "2027-01-01" }),
+            new_args: |_| json!({ "title": "later", "set": { "estimate": "1h", "wait": "2027-01-01" } }),
+        },
+        // memory, notes, projects
+        Step {
+            legacy: "tasqx_add_memory",
+            new: "tasqx_memory",
+            legacy_args: |_| json!({ "title": "t2", "body": "b2" }),
+            new_args: |_| json!({ "action": "add", "title": "t2", "body": "b2" }),
+        },
+        Step {
+            legacy: "tasqx_update_memory",
+            new: "tasqx_memory",
+            legacy_args: |e| json!({ "id": doc(e), "body": "b3" }),
+            new_args: |e| json!({ "action": "update", "id": doc(e), "body": "b3" }),
+        },
+        Step {
+            legacy: "tasqx_remove_memory",
+            new: "tasqx_remove",
+            legacy_args: |e| json!({ "id": doc(e) }),
+            new_args: |e| json!({ "object": "memory", "id": doc(e) }),
+        },
+        Step {
+            legacy: "tasqx_add_note",
+            new: "tasqx_note",
+            legacy_args: |_| json!({ "body": "third" }),
+            new_args: |_| json!({ "action": "add", "body": "third" }),
+        },
+        Step {
+            legacy: "tasqx_update_note",
+            new: "tasqx_note",
+            legacy_args: |e| json!({ "id": note(e), "body": "third, edited" }),
+            new_args: |e| json!({ "action": "update", "id": note(e), "body": "third, edited" }),
+        },
+        Step {
+            legacy: "tasqx_promote_note",
+            new: "tasqx_note",
+            legacy_args: |e| json!({ "id": note(e), "to": "task" }),
+            new_args: |e| json!({ "action": "promote", "id": note(e), "to": "task" }),
+        },
+        Step {
+            legacy: "tasqx_remove_note",
+            new: "tasqx_remove",
+            legacy_args: |e| json!({ "id": note(e) }),
+            new_args: |e| json!({ "object": "note", "id": note(e) }),
+        },
+        Step {
+            legacy: "tasqx_create_project",
+            new: "tasqx_project",
+            legacy_args: |_| json!({ "name": "q" }),
+            new_args: |_| json!({ "action": "create", "name": "q" }),
+        },
+    ];
+    for (i, s) in steps.iter().enumerate() {
+        let id = i as i64 + 10;
+        let ra = call(&sa, id, s.legacy, (s.legacy_args)(&a));
+        let rb = call(&sb, id, s.new, (s.new_args)(&b));
+        assert!(!is_error(&ra), "{} failed: {ra}", s.legacy);
+        let (ta, tb) = (normalize(&text_of(&ra)), normalize(&text_of(&rb)));
+        assert_eq!(ta, tb, "{} vs {}: answers differ", s.legacy, s.new);
+        assert_eq!(
+            events(&a),
+            events(&b),
+            "{} vs {}: events differ",
+            s.legacy,
+            s.new
+        );
+    }
+}

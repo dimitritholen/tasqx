@@ -31,7 +31,7 @@ a full-screen dashboard and hangs a tool call). Use it instead of in-conversatio
 lists and instead of any other memory file.
 
 Reading and writing are equally mandatory — an agent that only searches leaves the
-store as empty as it found it. If `tasqx_add_memory` and `tasqx_annotate_task` are
+store as empty as it found it. If `tasqx_memory` and `tasqx_annotate_task` are
 missing from your tool list the server is read-only: say so once, keep searching, and
 put what you would have stored into your reply. Never silently drop the write. If no
 `tasqx_*` tool responds and the CLI is missing too, say so and track the work in the
@@ -60,7 +60,7 @@ ran, `matched_any` the any-word one. For an exact name, id or error string, pass
 `mode: lexical` to match its characters and nothing else.
 Run two searches with different wording before concluding nothing is there; no tool
 lists the store, so searching is the only way in. A hit is a snippet, not the document:
-read a doc whole with `tasqx_get_memory` on its `id`, and a hit whose `source` reads
+read a doc whole with `tasqx_browse` (`action: get_memory`) on its `id`, and a hit whose `source` reads
 `task:#<id>` is an annotation — read that task with `tasqx_get_task` before acting on it.
 
 ### Track multi-step work as tasks
@@ -69,23 +69,24 @@ A real unit of work — a feature, anything multi-step, anything that could outl
 session or block something else — goes in the backlog. A question, a single command or
 a one-line fix does not; do it and move on.
 
-- One project per repo or initiative. Check `tasqx_list_projects` before
-  `tasqx_create_project`; name it after the repo so every session finds the same one.
+- One project per repo or initiative. Check `tasqx_browse` `list_projects` before
+  `tasqx_project`; name it after the repo so every session finds the same one.
 - Decompose with `tasqx_add_task` (title, project, priority H/M/L, estimate) and order
-  the pieces with `tasqx_add_dependency`. Acceptance criteria go in `tasqx_add_check`,
-  where something can ask at completion time whether they were met; other context goes
+  the pieces with `tasqx_modify_task` (`action: depend`). Acceptance criteria go in the add's
+  `checks`, where something can ask at completion time whether they were met; other context goes
   in an annotation, not the title.
 - Pick work from `tasqx_list_tasks` with filter `project:<name> @working`. Blocked and
   waiting tasks are hidden there by design: an empty working set with open tasks means
   everything is blocked, not that the work is gone. The default row is compact — short_id,
   title, status, priority, urgency, blocked, due, project, tags — so pass `fields` for
   any other column, or `fields: []` for the whole row.
-- Per task: `tasqx_brief_task` for everything you need before starting — the task, what
+- Per task: `tasqx_get_task` with `brief: true` for everything you need before starting — the task, what
   each prerequisite concluded, and relevant memory under a query tasqx derives, so you
-  supply no search terms. Then `tasqx_start_timer`, do the work, annotate the outcome,
-  and `tasqx_complete_task` naming in `checks_passed` what you actually proved. Its
+  supply no search terms. Then `tasqx_start_task`, do the work, annotate as it lands,
+  and `tasqx_complete_task` naming in `checks_passed` what you actually proved and in
+  `annotation` what was delivered. Its
   `unblocked` result names what to pick up next; pass token counts when you know them.
-- Work that became obsolete is cancelled (`tasqx_cancel_task`, or `tasqx cancel <id>`),
+- Work that became obsolete is cancelled (`tasqx_modify_task` with `action: cancel`, or `tasqx cancel <id>`),
   never left open. Nothing in the backlog is hard-deleted.
 
 ### Day one: import what already exists
@@ -104,7 +105,7 @@ two repos' files never replace each other.
 
 ### Store what the next session needs
 
-Call `tasqx_add_memory` (`title`, `body`, `source`) when a decision is made and we stop
+Call `tasqx_memory` (`action: add`, `title`, `body`, `source`) when a decision is made and we stop
 arguing about it, when you learn a convention written down nowhere, when a session ends
 with work in flight, and when you get something wrong and find out why. Record the
 ruling *and* the why; a ruling without its reason gets reopened. Write for retrieval:
@@ -115,7 +116,7 @@ progress narration; the backlog and its annotations already hold those.
 
 When an entry turns out to be wrong, retract it rather than filing a correction beside
 it: search ranks both with nothing to say which is true. Read it with
-`tasqx_get_memory`, then remove it with `tasqx_remove_memory` on that id and add the
+`tasqx_browse` `get_memory`, then remove it with `tasqx_remove` (`object: memory`) on that id and add the
 corrected entry. Removal is permanent — `tasqx undo` does not cover memory — so remove
 only what you have read, and ask first if you did not write it.
 
@@ -141,7 +142,7 @@ Running the server read-only on purpose? Cut the tracking, storing and annotatin
 sections and keep the search half, which works read-only by design. A store the agent
 only reads is thinner than one it maintains, and still worth the paste.
 
-Import is the bulk load; `tasqx_add_memory` in a loop is not.
+Import is the bulk load; `tasqx_memory` in a loop is not.
 
 ## The one way re-importing bites
 
@@ -155,7 +156,7 @@ on the same document:
 
 What makes a second document is a key written under another root or by an older
 build. Import tells you when it sees one: `is an older key of the same file as`,
-with the `tasqx memory rm <id>` that removes the old copy. `tasqx_remove_memory`
+with the `tasqx memory rm <id>` that removes the old copy. `tasqx_remove`
 does the same over MCP, and `tasqx memory search` prints the source path with
 each hit, which is how you spot one the note did not catch.
 

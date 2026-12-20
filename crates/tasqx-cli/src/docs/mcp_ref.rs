@@ -149,6 +149,16 @@ pub(super) fn page() -> String {
          is not a credential.",
     ));
 
+    s.push_str(&h3("Listing fewer tools, or the old ones"));
+    s.push_str(&p(
+        "Tools are grouped by object and effect (D291): a read tool never writes, and every \
+         permanent delete is <code>tasqx_remove</code>. <code>tasqx mcp serve --tools core</code> \
+         lists only the tools a work session uses, for a client that pays for every listed byte; \
+         the rest still answer. <code>tasqx mcp serve --legacy-tools</code> also lists the \
+         one-verb tools of earlier releases, each description naming the tool and action that \
+         replaces it. Those old names answer either way, byte for byte.",
+    ));
+
     s.push_str(&h3("Every tool"));
     let reads = tools().iter().filter(|t| !t.write).count();
     s.push_str(&p(&format!(
@@ -193,7 +203,26 @@ fn tools() -> &'static [tasqx_core::mcp::ToolDoc] {
     &TOOLS
 }
 
-/// A jump table: every tool, its scope, the method it routes to.
+/// The methods a tool routes to, each linked, with the action that picks it.
+fn method_links(tool: &tasqx_core::mcp::ToolDoc) -> String {
+    tool.actions
+        .iter()
+        .map(|a| {
+            let link = format!(
+                "<a href=\"#api-{method}\"><code>{method}</code></a>",
+                method = a.method
+            );
+            if a.action.is_empty() {
+                link
+            } else {
+                format!("<code>{}</code> → {link}", a.action)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("<br>")
+}
+
+/// A jump table: every tool, its scope, the methods it routes to.
 fn index_table() -> String {
     let rows: Vec<Vec<String>> = tools()
         .iter()
@@ -204,29 +233,59 @@ fn index_table() -> String {
                     name = t.name
                 ),
                 if t.write { "write" } else { "read" }.to_string(),
-                format!(
-                    "<a href=\"#api-{method}\"><code>{method}</code></a>",
-                    method = t.method
-                ),
+                method_links(t),
                 first_sentence(t.description),
             ]
         })
         .collect();
-    super::table_owned(&["Tool", "Scope", "Method", "Does"], &rows)
+    super::table_owned(&["Tool", "Scope", "Methods", "Does"], &rows)
 }
 
-/// One tool: the description a model reads, its arguments, and the call.
+/// One tool: the description a model reads, its actions, its arguments, and
+/// the call.
 fn tool_section(tool: &'static tasqx_core::mcp::ToolDoc) -> String {
     let id = format!("mcp-{}", tool.name);
 
     let mut left = String::new();
     left.push_str(&pills(tool));
     left.push_str(&p(&super::api_ref::describe(tool.description)));
-    left.push_str(&p(&format!(
-        "Routes to <a href=\"#api-{method}\"><code>{method}</code></a>, and hands back that \
-         method's result — the shape is documented there, once.",
-        method = tool.method,
-    )));
+    if tool.actions.len() == 1 {
+        let a = &tool.actions[0];
+        left.push_str(&p(&format!(
+            "Routes to <a href=\"#api-{method}\"><code>{method}</code></a>, and hands back that \
+             method's result — the shape is documented there, once.",
+            method = a.method,
+        )));
+    } else {
+        let key = tool.selector.unwrap_or("action");
+        left.push_str(&p(&format!(
+            "<code>{key}</code> picks the method; each hands back that method's result, \
+             documented there once (D291):",
+        )));
+        let rows: Vec<Vec<String>> = tool
+            .actions
+            .iter()
+            .map(|a| {
+                vec![
+                    if a.action.is_empty() {
+                        "(default)".to_string()
+                    } else {
+                        format!("<code>{}</code>", a.action)
+                    },
+                    format!(
+                        "<a href=\"#api-{method}\"><code>{method}</code></a>",
+                        method = a.method
+                    ),
+                    if a.write { "write" } else { "read" }.to_string(),
+                    format!("<code>{}</code>", a.legacy),
+                ]
+            })
+            .collect();
+        left.push_str(&super::table_owned(
+            &["Action", "Method", "Scope", "Earlier tool"],
+            &rows,
+        ));
+    }
 
     left.push_str("<h4>Arguments</h4>");
     let rows = arguments(tool);
@@ -236,6 +295,7 @@ fn tool_section(tool: &'static tasqx_core::mcp::ToolDoc) -> String {
         left.push_str(&param_table(&id, &rows));
     }
 
+    let first = &tool.actions[0];
     ref_section(
         &id,
         tool.name,
@@ -245,10 +305,11 @@ fn tool_section(tool: &'static tasqx_core::mcp::ToolDoc) -> String {
             (
                 "JSON API",
                 &p(&format!(
-                    "The same call as an envelope — arguments are the method's params, one for \
-                     one — is under <a href=\"#api-{method}\"><code>{method}</code></a>, with a \
-                     real request and the response it produced.",
-                    method = tool.method,
+                    "The same call as an envelope — arguments are the method's params, renamed \
+                     where the table above says so — is under \
+                     <a href=\"#api-{method}\"><code>{method}</code></a>, with a real request and \
+                     the response it produced.",
+                    method = first.method,
                 )),
             ),
         ]),
@@ -275,21 +336,25 @@ fn pills(tool: &tasqx_core::mcp::ToolDoc) -> String {
     format!("<div class=\"pills\">{scope}{destructive}{idempotent}</div>")
 }
 
+/// The method param `name` feeds on some action of `tool`, with that
+/// action's method: the first action that forwards it.
+fn forwarded(
+    tool: &'static tasqx_core::mcp::ToolDoc,
+    name: &str,
+) -> Option<(&'static str, &'static str)> {
+    tool.actions
+        .iter()
+        .find_map(|a| tool.feeds(a.action, name).map(|param| (a.method, param)))
+}
+
 /// A tool's arguments, from its own `inputSchema`.
 ///
-/// An argument the method does not accept is one this server reads and consumes
-/// rather than forwarding (`include_json`, `view`, `annotations_limit` on the
-/// tools that page), and it is labelled so: it exists on this transport and
-/// nowhere else, which is precisely what a reader moving between the two
-/// surfaces needs to know. Derived from the accepted key set rather than a
-/// second list of transport arguments — the params gate would refuse them, so
-/// the engine's own table already says which they are.
+/// An argument no action forwards is one this server reads and consumes
+/// (`include_json`, `view`, the action selector, `claim`), and it is labelled
+/// so: it exists on this transport and nowhere else, which is precisely what a
+/// reader moving between the two surfaces needs to know. A group (`set`,
+/// `tokens`) is the method's params under one key, and says so.
 fn arguments(tool: &'static tasqx_core::mcp::ToolDoc) -> Vec<Param<'static>> {
-    let accepted: Vec<&str> = tasqx_core::PARAMS
-        .iter()
-        .find(|(m, _, _)| *m == tool.method)
-        .map(|(_, keys, _)| keys.to_vec())
-        .unwrap_or_default();
     let required: Vec<&str> = tool.schema["required"]
         .as_array()
         .map(|r| r.iter().filter_map(Value::as_str).collect())
@@ -300,27 +365,35 @@ fn arguments(tool: &'static tasqx_core::mcp::ToolDoc) -> Vec<Param<'static>> {
     props
         .iter()
         .map(|(name, prop)| {
-            let forwarded = accepted.contains(&name.as_str());
-            // A forwarded argument IS a method param, so it is described by the
-            // JSON API reference's own lookup — schema first, fallback table
-            // for the keys no schema describes. Reading the schema directly
-            // here would leave those arguments blank on this page while
-            // the other page describes them.
-            let (ty, desc) = if forwarded {
-                let (ty, _, desc) = super::api_ref::param_doc(tool.method, name);
-                (ty, desc.to_string())
-            } else {
-                (
+            let own = super::api_ref::describe(prop["description"].as_str().unwrap_or_default());
+            let (ty, desc) = match forwarded(tool, name) {
+                // A forwarded argument IS a method param, so it is described by
+                // the JSON API reference's own lookup — schema first, fallback
+                // table for the keys no schema describes.
+                Some((method, param)) => {
+                    let (ty, _, desc) = super::api_ref::param_doc(method, param);
+                    let renamed = if param == name.as_str() {
+                        String::new()
+                    } else {
+                        format!(" Sent to <code>{method}</code> as <code>{param}</code>.")
+                    };
+                    (ty, format!("{desc}{renamed}"))
+                }
+                None if tool.is_group(name) => (
                     super::api_ref::schema_badge(prop),
                     format!(
-                        "<span class=\"pill opt\">MCP only</span> {} This argument is read by the \
-                         server and never forwarded: it describes the response envelope, which is \
-                         the transport's own business and not something <code>{}</code> has an \
-                         opinion about.",
-                        super::api_ref::describe(prop["description"].as_str().unwrap_or_default()),
-                        tool.method,
+                        "{own} Its keys are the method's own params, spread back out before \
+                         dispatch."
                     ),
-                )
+                ),
+                None => (
+                    super::api_ref::schema_badge(prop),
+                    format!(
+                        "<span class=\"pill opt\">MCP only</span> {own} This argument is read by \
+                         the server and never forwarded: it picks the action or describes the \
+                         response envelope, which is the transport's own business."
+                    ),
+                ),
             };
             Param {
                 name: Box::leak(name.clone().into_boxed_str()),
@@ -333,10 +406,12 @@ fn arguments(tool: &'static tasqx_core::mcp::ToolDoc) -> Vec<Param<'static>> {
         .collect()
 }
 
-/// A `tools/call` for this tool, with the arguments the JSON API reference's
-/// example for the same method sends — so the two pages show one call.
+/// A `tools/call` for this tool's first action, with the arguments the JSON
+/// API reference's example for the same method sends — so the two pages show
+/// one call.
 fn call_example(tool: &tasqx_core::mcp::ToolDoc) -> String {
-    let args = super::api_ref::example_params(tool.method);
+    let first = &tool.actions[0];
+    let args = tool.call_args(first.action, &super::api_ref::example_params(first.method));
     let call = serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
@@ -415,21 +490,22 @@ mod tests {
     #[test]
     fn every_tool_links_to_a_real_method() {
         let served: Vec<&str> = tasqx_core::PARAMS.iter().map(|(m, _, _)| *m).collect();
-        for tool in tools() {
-            assert!(
-                served.contains(&tool.method),
-                "`{}` routes to `{}`, which this build does not serve",
-                tool.name,
-                tool.method
-            );
-        }
         let page = page();
         for tool in tools() {
-            assert!(
-                page.contains(&format!("href=\"#api-{}\"", tool.method)),
-                "`{}`'s section does not link to its method",
-                tool.name
-            );
+            for a in &tool.actions {
+                assert!(
+                    served.contains(&a.method),
+                    "`{}` routes to `{}`, which this build does not serve",
+                    tool.name,
+                    a.method
+                );
+                assert!(
+                    page.contains(&format!("href=\"#api-{}\"", a.method)),
+                    "`{}`'s section does not link to `{}`",
+                    tool.name,
+                    a.method
+                );
+            }
         }
     }
 
@@ -464,19 +540,13 @@ mod tests {
     #[test]
     fn transport_only_arguments_are_labelled_and_no_others_are() {
         for tool in tools() {
-            let accepted: Vec<&str> = tasqx_core::PARAMS
-                .iter()
-                .find(|(m, _, _)| *m == tool.method)
-                .map(|(_, keys, _)| keys.to_vec())
-                .unwrap_or_default();
             for row in arguments(tool) {
                 let labelled = row.html_desc.contains("MCP only");
+                let reaches = forwarded(tool, row.name).is_some() || tool.is_group(row.name);
                 assert_eq!(
-                    labelled,
-                    !accepted.contains(&row.name),
-                    "`{}.{}`: the transport-only label and the accepted key set disagree",
-                    tool.name,
-                    row.name
+                    labelled, !reaches,
+                    "`{}.{}`: the transport-only label and the forwarded set disagree",
+                    tool.name, row.name
                 );
             }
         }

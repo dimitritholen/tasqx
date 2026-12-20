@@ -10,15 +10,15 @@ use std::sync::LazyLock;
 use serde_json::json;
 
 use super::{
-    enum_of, lifecycle_rev_schema, max_body_bytes_schema, ref_schema, when_schema,
-    with_correlation, ListPage, Prep, Present, Render, RevPin, ToolSpec, ANNOTATION_BODY_CAP,
-    ANNOTATION_PAGE, LIST_DEFAULT_FIELDS, LIST_PAGE, MEMORY_LIST_PAGE, NOTE_LIST_BODY_CAP,
-    START_MEMORY_LIMIT,
+    enum_of, lifecycle_rev_schema, max_body_bytes_schema, modifiable_fields_schema, ref_schema,
+    when_schema, with_correlation, ListPage, Prep, Present, Render, RevPin, ToolSpec,
+    ANNOTATION_BODY_CAP, ANNOTATION_PAGE, LIST_DEFAULT_FIELDS, LIST_PAGE, MEMORY_LIST_PAGE,
+    NOTE_LIST_BODY_CAP, START_MEMORY_LIMIT,
 };
 use crate::engine::{
-    Engine, MEMORY_MIN_SIMILARITY, MEMORY_SCOPES, MEMORY_SEARCH_MODES, NOTE_LIST_STATUSES,
-    NOTE_PROMOTE_TARGETS, NOTE_STATUSES, OUTCOME_METRICS, SORT_KEYS, SUMMARY_GROUP_BY,
-    SUMMARY_METRICS, TASK_FIELDS,
+    Engine, MEMORY_MIN_SIMILARITY, MEMORY_SCOPES, MEMORY_SEARCH_MAX_LIMIT, MEMORY_SEARCH_MODES,
+    NOTE_LIST_STATUSES, NOTE_PROMOTE_TARGETS, NOTE_STATUSES, OUTCOME_METRICS, SORT_KEYS,
+    SUMMARY_GROUP_BY, SUMMARY_METRICS, TASK_FIELDS,
 };
 use crate::types::Priority;
 
@@ -202,7 +202,7 @@ pub(super) const fn brief_task() -> ToolSpec {
             json!({
                 "type": "object",
                 "properties": {
-                    "ref": { "type": ["integer", "string"], "description": "Task short_id or UUID." },
+                    "ref": { "type": "string", "description": "Task short_id or UUID." },
                     "memory_limit": {
                         "type": "integer",
                         "description": format!(
@@ -462,7 +462,17 @@ pub(super) const fn search_memory() -> ToolSpec {
                     },
                     // No `minimum` bound: `query` is required, so the one-key
                     // boundary probe in the minimum guard could never test it.
-                    "limit": { "type": "integer", "description": "Max hits (0 or more); default 10. The response's `total`/`has_more` say what this left out." },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": MEMORY_SEARCH_MAX_LIMIT,
+                        "description": "Max hits; default 10. `total`/`has_more` say what this left out."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Hits to skip; pass the previous `next_offset` (D292)."
+                    },
                     "scope": {
                         "type": "string",
                         "enum": enum_of(MEMORY_SCOPES),
@@ -660,7 +670,7 @@ pub(super) const fn add_task() -> ToolSpec {
                     },
                     "depends_on": {
                         "type": "array",
-                        "items": { "type": ["integer", "string"] },
+                        "items": { "type": "string" },
                         "description": "Short_ids or UUIDs this task waits on (D213). An \
                             unknown one refuses the whole add."
                     },
@@ -685,7 +695,8 @@ pub(super) const fn add_task() -> ToolSpec {
                         "enum": ["pending", "triage"],
                         "description": "triage: a proposal, outside @working (D238)."
                     },
-                    "discovered_from": { "type": ["integer", "string"] },
+                    "discovered_from": { "type": "string" },
+                    "annotation": { "type": "string", "description": "The task's first note, in the same transaction (D291)." },
                     "client": { "type": "string" }
                 },
                 "required": ["title"]
@@ -719,7 +730,8 @@ pub(super) const fn modify_task() -> ToolSpec {
                     "ref": ref_schema(),
                     "set": {
                         "type": "object",
-                        "description": "Field → new value, e.g. {\"priority\":\"M\",\"due\":\"2026-07-22T17:00:00+02:00\"}."
+                        "description": "Field → new value, e.g. {\"priority\":\"M\",\"due\":\"2026-07-22T17:00:00+02:00\"}; null clears a field.",
+                        "properties": modifiable_fields_schema()
                     },
                     "expected_rev": { "type": "integer", "description": "Optimistic-concurrency guard. Supplied by the server from the task's current `_rev` when omitted; pass it to pin a rev you read earlier. There is no last-writer-wins mode." },
                     "actor": { "type": "string", "description": "Holder (D236)." },
@@ -801,6 +813,7 @@ pub(super) const fn complete_task() -> ToolSpec {
                     "description": "One citation covering `checks_passed`: a test name, an \
                         excerpt of output, a commit sha."
                 },
+                "annotation": { "type": "string", "description": "A delivery note, in the same transaction (D291)." },
                 "force": {
                     "type": "boolean",
                     "description": "Past open dependencies (D150)."
@@ -881,7 +894,7 @@ pub(super) const fn triage_task() -> ToolSpec {
                     },
                     "reason": { "type": "string", "description": "Why it was declined." },
                     "of": {
-                        "type": ["integer", "string"],
+                        "type": "string",
                         "description": "The task it duplicates (action `duplicate`)."
                     },
                     "expected_rev": lifecycle_rev_schema(),
@@ -1380,7 +1393,7 @@ pub(super) const fn move_annotation() -> ToolSpec {
                             position on `ref`."
                     },
                     "to": {
-                        "type": ["integer", "string"],
+                        "type": "string",
                         "description": "The task to move it to: short_id (integer) or full UUID."
                     }
                 },
@@ -1408,7 +1421,7 @@ pub(super) const fn add_dependency() -> ToolSpec {
                 "properties": {
                     "ref": ref_schema(),
                     "depends_on": {
-                        "type": ["integer", "string"],
+                        "type": "string",
                         "description": "The task `ref` must wait for: short_id or UUID."
                     },
                     "expected_rev": lifecycle_rev_schema()
@@ -1436,7 +1449,7 @@ pub(super) const fn remove_dependency() -> ToolSpec {
                 "properties": {
                     "ref": ref_schema(),
                     "depends_on": {
-                        "type": ["integer", "string"],
+                        "type": "string",
                         "description": "The blocker to stop waiting for: short_id or UUID."
                     },
                     "expected_rev": lifecycle_rev_schema()
@@ -1489,6 +1502,7 @@ pub(super) const fn update_memory() -> ToolSpec {
         idempotent: false,
         prep: Prep {
             pin_rev: Some(RevPin::Doc("memory.get")),
+            empty_project_clears: true,
             ..Prep::NONE
         },
         present: Present::NONE,
@@ -1509,7 +1523,7 @@ pub(super) const fn update_memory() -> ToolSpec {
                     "title": { "type": "string", "description": "New title. Omit to leave unchanged." },
                     "body": { "type": "string", "description": "New body, stored verbatim. Omit to leave unchanged." },
                     "source": { "type": "string", "description": "New source. Omit to leave unchanged. One another doc holds is a `conflict` naming it (D174)." },
-                    "project": { "type": ["string", "null"], "description": "Project scope; null clears it. Omit: unchanged." },
+                    "project": { "type": "string", "description": "Project scope; \"\" (or null) clears it. Omit: unchanged." },
                     "standing": {
                         "type": "boolean",
                         "description": "Set or clear the standing flag; omit to leave \

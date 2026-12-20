@@ -86,19 +86,35 @@ writes from `tasqx watch` or the desktop app: a running daemon notices changes
 made by other processes on its store, so they show up live, within about half
 a second.
 
-Forty-three tools, one verb each. Twelve reads: `list_tasks`, `get_task`,
-`brief_task`, `next`, `summary`, `outcomes`, `list_projects`, `search_memory`,
-`get_memory`, `list_memory`, `list_notes`, `get_note`.
-Thirty-one writes: `add_task`, `modify_task`, `complete_task`, `reopen_task`,
-`cancel_task`, `triage_task`, `start_timer`, `stop_timer`, `claim_task`, `release_task`, `adjust_tracked`, `tag_task`, `untag_task`,
-`annotate_task`, `update_annotation`, `move_annotation`, `remove_annotation`, `add_tokens`, `add_check`, `set_check`,
-`remove_check`, `add_dependency`, `remove_dependency`, `add_memory`,
-`update_memory`, `remove_memory`, `add_note`, `update_note`, `remove_note`,
-`promote_note`, `create_project` (all prefixed `tasqx_`).
+Sixteen tools, grouped by what they do to the store: a tool that only reads
+never shares a name with one that writes, and every permanent delete sits in
+one tool, so a host's per-tool permission prompt means what it says. Six reads:
+`next`, `list_tasks`, `get_task`, `search_memory`, `report`, `browse`.
+Ten writes: `add_task`, `start_task`, `complete_task`, `modify_task`,
+`annotate_task`, `work`, `memory`, `note`, `project`, `remove`
+(all prefixed `tasqx_`).
+
+A tool with more than one action takes an `action` argument; `remove` takes
+`object` instead. `get_task` with `brief: true` is the pre-work brief.
+`report` is `summary` and `outcomes`; `browse` is `list_memory`, `get_memory`,
+`list_notes`, `get_note` and `list_projects`. `modify_task` holds `set`,
+`cancel`, `reopen`, the triage verdicts, `tag`, the checks and `depend`;
+`work` holds the timer's `stop`, claims, tracked-time corrections and late
+token counts. `remove` is the only tool that deletes.
+
+The forty-three one-verb tools of earlier releases still answer under their old
+names, byte for byte, so a script that still calls the old `add_check` keeps working.
+They are not listed unless `tasqx mcp serve --legacy-tools` asks for them, and
+then each description names the tool and action that replaces it.
+`tasqx mcp serve --tools core` lists only the ten tools a work session uses
+(`next`, `list_tasks`, `get_task`, `search_memory`, `browse`, `add_task`,
+`start_task`, `complete_task`, `annotate_task`, `memory`), for a client that
+pays for every listed byte; the other six stay callable.
 
 What makes this more than remote CRUD:
 
-- **One call before starting, instead of five.** `brief_task` returns the task,
+- **One call before starting, instead of five.** `get_task` with `brief: true`
+  returns the task,
   each prerequisite with **what that task concluded**, what this one blocks, and
   relevant memory — under a query tasqx derives from the task's own title, tags
   and project. The agent supplies no search terms, which matters because a
@@ -115,14 +131,14 @@ What makes this more than remote CRUD:
   them with the task, all or nothing: an unknown prerequisite or a blank check
   refuses the whole add and creates nothing.
 - **Completing a task returns what it unblocked**, so an agent can decompose a
-  feature into a dependency chain with `add_dependency` and then walk it,
+  feature into a dependency chain with `modify_task` `depend` and then walk it,
   picking up each task the moment its prerequisites clear.
 - **"Done" can mean something.** Acceptance criteria are rows with a state and a
-  citation (`add_check`, `set_check`), not prose in an annotation that nothing
+  citation (`modify_task` `add_check` and `set_check`), not prose in an annotation that nothing
   can ask about. tasqx never *runs* a check — the criterion is a claim and the
   evidence is text it stores verbatim. Completing with one still open is not
   refused; it is counted.
-- **The agent can read its own record.** `outcomes` is on the read scope, so
+- **The agent can read its own record.** `report` `outcomes` is on the read scope, so
   even a read-only session can ask what its rework rate on this project is
   before deciding how carefully to work.
 - **Agents get long-term memory.** `search_memory` gives even a read-only
@@ -133,7 +149,7 @@ What makes this more than remote CRUD:
   effect.
 - **Token spend lands on the task.** `complete_task` takes token counts plus
   who spent them — or `total_tokens`, one unsplit number, when that is all
-  the harness reports — and `add_tokens` records a count that arrives after
+  the harness reports — and `work` `add_tokens` records a count that arrives after
   completion; a log-parse fallback fills gaps and refuses contested samples
   rather than guess. The table, the dashboard and the HTML report all show
   what each task cost.
@@ -146,8 +162,9 @@ Safety properties worth knowing:
 - **There's no bulk-delete tool, on purpose.** Cancelling goes through the
   same reversible, logged path as everything else, so an agent can't quietly
   destroy a week of work.
-- The permanent deletes (`remove_memory`, `remove_annotation`, `remove_note`)
-  each say so in their description, so the host's confirmation gate applies.
+- The permanent deletes all live in `remove`, which says so in its
+  description and carries `destructiveHint`, so the host's confirmation gate
+  applies to it and to nothing that only adds.
 - **`initialize` answers with `instructions`,** a scope-aware workflow the
   host may inject into the agent's system prompt; under read-only scope it
   names no write tool. It also carries the session's standing memory docs,
@@ -155,14 +172,14 @@ Safety properties worth knowing:
   parents), else the default project. The whole string stays within 2,800
   bytes, because a client cuts what it is sent: the rulings come first, titles
   before any gist, and when some do not fit the string says how many and the
-  `tasqx_list_memory` call that lists them.
+  `tasqx_browse` `list_memory` call that lists them.
 - **A write-scoped `initialize` also refreshes imported docs from disk**
   before it answers, so a session opens on the working tree with no
   watcher and no daemon job needed; a read-only session skips the sweep, and
   `instructions` names how many docs were refreshed or went missing only when
   that count is not zero.
 
-`tasqx_get_task` and `tasqx_brief_task` take a `view` argument, `"markdown"`
+`tasqx_get_task`, briefed or not, takes a `view` argument, `"markdown"`
 by default. Pass `view: "card"` when a person has to decide on the task — one
 the agent proposes adding, or one they asked about: the rendered block becomes
 a fixed-width, box-drawn card meant to be pasted whole into a chat reply or a
@@ -181,7 +198,7 @@ the agent writes from what it already read — the brief and the completion's
 A subagent handed a task runs `tasqx show <id> --card` itself instead of
 receiving the card pasted into its brief.
 
-Both tools answer the rendered view and nothing else. The machine-readable
+It answers the rendered view and nothing else. The machine-readable
 JSON block is the same result a second time, so it is sent only when you ask
 for it with `include_json: true` — worth doing when a script parses the
 answer, and a waste of the response budget when an agent is going to read it.
@@ -195,18 +212,18 @@ paying for it:
   included, returns the engine's own full row.
 - **`tasqx_complete_task`** refuses a task with open blockers and names them;
   `force: true` completes it anyway, and the override is recorded and counted
-  in `tasqx_outcomes`. Pass `view: "card"` when a person has to decide on
+  in `tasqx_report` `outcomes`. Pass `view: "card"` when a person has to decide on
   the outcome: the answer then leads with the box card of the task as
   completed, so no `tasqx_get_task` re-read is needed. A routine completion
   leaves it out and prints the one `✔` line above.
-- A long annotation body is cut in a `tasqx_get_task`/`tasqx_brief_task`
+- A long annotation body is cut in a `tasqx_get_task`
   response with a marker naming its real size; `max_body_bytes` raises the
   cap, and a removed annotation is listed as a tombstone rather than
   disappearing from the count.
-- `tasqx_brief_task` holds half its memory page for knowledge docs (from
+- A brief (`tasqx_get_task` with `brief: true`) holds half its memory page for knowledge docs (from
   `memory add` / `memory import`), so a ruling is not buried under a
   project's own, more numerous, task annotations.
-- `tasqx_brief_task` pages the task's annotations the way `tasqx_get_task`
+- A brief pages the task's annotations the way a plain `tasqx_get_task`
   does: the newest 20 by default, `annotations_limit` and
   `annotations_offset` to choose another page. A brief over the response
   budget drops memory hits first, then older annotations, and the view names
@@ -233,44 +250,44 @@ want to act on:
   interrupt one. It counts fresh tokens only — input, output and cache
   creation, never cache reads — so a task that blows its budget is a signal it
   was too large to hand over whole, not an error.
-- **`tasqx_start_timer` takes `actor` and `keep`.** Each MCP connection gets
+- **`tasqx_start_task` takes `actor` and `keep`.** Each MCP connection gets
   its own actor id, and starting a task while a *different* actor holds a
   running clock is refused rather than silently stopping their timer. Pass
   `keep: true` to run both deliberately — which is what several agents working
   in parallel need.
-- **`tasqx_claim_task` is how parallel agents stay off each other's work.** A
-  claim is a lease, 30 minutes unless `lease` names another length and at most
+- **A claim is how parallel agents stay off each other's work.**
+  `tasqx_start_task` with `claim: true` takes one before it starts, and
+  `tasqx_work` `claim` takes or renews one on its own. A claim is a lease, 30 minutes unless `lease` names another length and at most
   24 hours, held by the connection (or the `actor` you name). While it is live
   the task leaves every other connection's `@working` and `tasqx_next`, their
-  `tasqx_stop_timer`, `tasqx_complete_task` and `tasqx_cancel_task` on it need
+  `tasqx_work` `stop`, `tasqx_complete_task` and `tasqx_modify_task` `cancel` on it need
   `force_claim`, and
-  their `tasqx_start_timer` on it is refused naming the holder and the expiry.
-  Claim again to renew; `tasqx_release_task`, completing or cancelling gives it
+  their `tasqx_start_task` on it is refused naming the holder and the expiry.
+  Claim again to renew; `tasqx_work` `release`, completing or cancelling gives it
   up; an expired lease is anyone's. Claim before you start when more than one
   agent works the same store. The connection id changes when the server
   restarts, so an agent that may reconnect should pass its own stable `actor`
   (its session id) to claim, start, complete, cancel and release; a claim
   stranded by a dead session is freed by `force_claim: true` on
-  `tasqx_release_task` or by its lease running out.
-- **`tasqx_remove_annotation` redacts the event too.** It overwrites the body
+  `tasqx_work` `release` or by its lease running out.
+- **`tasqx_remove` `annotation` redacts the event too.** It overwrites the body
   in the annotation row *and* in the original write's audit event, in one
   transaction, so a secret pasted into a note is also gone from an export.
   `tasqx undo` cannot bring it back.
-- **`tasqx_update_annotation` corrects a note in place.** The id, timestamp and
+- **`tasqx_annotate_task` `update` corrects a note in place.** The id, timestamp and
   position stay, so a corrected first note is still the card's Description,
   and memory search stops finding the old sentence. `tasqx undo` puts the
   previous text back.
-- **`tasqx_move_annotation` moves a note to another task.** For a note written
+- **`tasqx_annotate_task` `move` moves a note to another task.** For a note written
   on the wrong task: the id, text and timestamp are kept, search follows, and
-  `tasqx undo` puts it back. `tasqx_update_annotation` and
-  `tasqx_remove_annotation` take the note's full id, a unique prefix of eight or
+  `tasqx undo` puts it back. `update` and `tasqx_remove` `annotation` take the note's full id, a unique prefix of eight or
   more characters, or its 1-based position on the task.
 - **Proposals can wait in triage.** `tasqx_add_task` with `status: "triage"`
   files a task outside `@working`, `next` and the urgency ranking, so work an
   agent discovers mid-task does not compete with the planned backlog;
   `discovered_from` links it to the task it was found on. Set
   `tasqx config set mcp.add_status triage` and every MCP add that names no
-  status lands there. `tasqx_triage_task` (or `tasqx accept`, `decline`,
+  status lands there. `tasqx_modify_task` `accept`, `decline` or `duplicate` (or `tasqx accept`, `decline`,
   `duplicate` at a shell) settles each one; `tasqx triage` lists the inbox
   with the tool that filed each proposal.
 
@@ -303,7 +320,7 @@ timer. The agent gets the task's brief, its acceptance checks and your
 standing rulings as start context: the rulings for this directory's project,
 ranked for the task, with the ones it pins first. When the task has no
 checks yet, the agent is told to ask you what "done" means and to record it
-with `tasqx_add_check` before it starts. When the agent exits, the timer stops
+with `tasqx_modify_task` `add_check` before it starts. When the agent exits, the timer stops
 and the claim is released. The agent's exit code is the command's.
 
 Every argument is optional:

@@ -133,7 +133,7 @@ Run commands from the worktree, one plain command per call.
 6. **Annotate, clean up by hand, then close the task through its merge
    event.** Write the detail annotation first (plain-language paragraph on
    top, then the commit hashes, the diff stat, what was deliberately skipped)
-   and mark the checks with `tasqx_set_check` (`check_id`, `state: "passed"`,
+   and mark the checks with `tasqx_modify_task` with `action: "set_check"` (`check`, `state: "passed"`,
    `evidence`) — before the merge event below, which completes the task only
    when every check has passed.
 

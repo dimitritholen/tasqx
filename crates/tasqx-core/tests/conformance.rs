@@ -1169,6 +1169,8 @@ const R_MEMORY_SEARCH: Shape = &[&[
     // comparison already done as a boolean for a caller that wants only that.
     req("total", Ty::Int),
     req("has_more", Ty::Bool),
+    // D292, additive: the offset of the next window, null on the last one.
+    nul("next_offset", Ty::Int),
     req_of("hits", Ty::Array, &[MEMORY_HIT_ROW]),
     // The FTS5 expression this search actually ran (D69), so `count: 0` can be
     // told apart from a store that holds nothing on the subject. Null only
@@ -3855,7 +3857,19 @@ fn mcp_tool_methods() -> BTreeMap<String, String> {
 /// tools.
 fn live_tool_names() -> BTreeSet<String> {
     let engine = Engine::open_in_memory().expect("in-memory store");
-    let server = McpServer::new(&engine, Scope::Write);
+    // D291: the per-method tools are listed only with the legacy aliases on;
+    // the roster tools route each action to one of them, so the legacy listing
+    // is the set that maps 1:1 onto frozen methods.
+    let server = McpServer::new(&engine, Scope::Write).with_legacy_tools(true);
+    let names: BTreeSet<String> = list_names(&server);
+    let legacy: BTreeSet<String> = tasqx_core::mcp::legacy_tool_names()
+        .iter()
+        .map(|n| n.to_string())
+        .collect();
+    names.intersection(&legacy).cloned().collect()
+}
+
+fn list_names(server: &McpServer<'_>) -> BTreeSet<String> {
     let listed = server
         .handle_message(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
         .expect("tools/list is a request and yields a response");
@@ -4004,7 +4018,7 @@ fn every_mcp_tool_hands_back_the_frozen_result_of_its_method() {
 
         for c in matching {
             let engine = Engine::open_in_memory().expect("in-memory store");
-            let server = McpServer::new(&engine, Scope::Write);
+            let server = McpServer::new(&engine, Scope::Write).with_legacy_tools(true);
             let mut params = (c.setup)(&engine);
             // D151: the two rendered tools answer the view ALONE unless asked
             // for the machine block, so the block this suite checks has to be

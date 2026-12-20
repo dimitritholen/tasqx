@@ -69,46 +69,30 @@ fn full_protocol_sequence() {
     }));
     assert!(note.is_none(), "notifications must not produce a response");
 
-    // 3. tools/list — all 43 tools present, each with an inputSchema.
+    // 3. tools/list — the sixteen roster tools (D291), each with an inputSchema.
     let listed = server
         .handle_message(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
         .expect("tools/list is a request");
     let tools = listed["result"]["tools"].as_array().expect("tools array");
-    assert_eq!(tools.len(), 43, "expected 43 tools");
+    assert_eq!(tools.len(), 16, "expected 16 tools");
     assert!(tools.iter().any(|t| t["name"] == "tasqx_next"));
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     for expected in [
         "tasqx_list_tasks",
         "tasqx_get_task",
-        "tasqx_summary",
-        "tasqx_outcomes",
-        "tasqx_brief_task",
-        "tasqx_list_projects",
         "tasqx_search_memory",
+        "tasqx_report",
+        "tasqx_browse",
         "tasqx_add_task",
-        "tasqx_modify_task",
+        "tasqx_start_task",
         "tasqx_complete_task",
-        "tasqx_reopen_task",
-        "tasqx_cancel_task",
-        "tasqx_start_timer",
-        "tasqx_stop_timer",
-        "tasqx_claim_task",
-        "tasqx_release_task",
-        "tasqx_adjust_tracked",
-        "tasqx_tag_task",
-        "tasqx_untag_task",
+        "tasqx_modify_task",
         "tasqx_annotate_task",
-        "tasqx_remove_annotation",
-        "tasqx_update_annotation",
-        "tasqx_move_annotation",
-        "tasqx_triage_task",
-        "tasqx_add_tokens",
-        "tasqx_add_dependency",
-        "tasqx_remove_dependency",
-        "tasqx_add_memory",
-        "tasqx_remove_memory",
-        "tasqx_create_project",
-        "tasqx_get_memory",
+        "tasqx_work",
+        "tasqx_memory",
+        "tasqx_note",
+        "tasqx_project",
+        "tasqx_remove",
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
@@ -128,7 +112,7 @@ fn full_protocol_sequence() {
         "creating a task is additive: labelling it destructive is what made the hint          indistinguishable from `readOnlyHint` and cost the host its gate"
     );
     assert_eq!(
-        get_add("tasqx_remove_memory")["annotations"]["destructiveHint"],
+        get_add("tasqx_remove")["annotations"]["destructiveHint"],
         true
     );
     assert_eq!(
@@ -261,12 +245,8 @@ fn read_scope_tools_list_hides_write_tools() {
     // them for the same reason: an agent that cannot write should still be able
     // to see its own record, and D136's `tasqx_brief_task` for the reason
     // beside it — orienting is a read. D241's `tasqx_list_notes` and
-    // `tasqx_get_note` are reads.
-    assert_eq!(
-        tools.len(),
-        12,
-        "read scope should list only the read tools"
-    );
+    // `tasqx_get_note` are reads. D291 folds them into six read tools.
+    assert_eq!(tools.len(), 6, "read scope should list only the read tools");
     for t in tools {
         assert_eq!(
             t["annotations"]["readOnlyHint"], true,
@@ -444,9 +424,9 @@ fn initialize_instructions_carry_the_write_scope_workflow() {
     assert!(!text.is_empty(), "instructions must not be an empty string");
     for phrase in [
         "tasqx_search_memory",
-        "tasqx_annotate_task",
+        "tasqx_start_task",
         "tasqx_complete_task",
-        "tasqx_add_memory",
+        "tasqx_memory",
         "@working",
     ] {
         assert!(
@@ -2371,10 +2351,11 @@ fn the_removal_tool_says_the_removal_cannot_be_undone() {
     assert!(
         roster
             .iter()
-            .any(|(n, write)| *n == "tasqx_remove_memory" && *write),
+            .any(|(n, write)| *n == "tasqx_remove" && *write),
         "the removal tool must ship as a write tool"
     );
     let listed = McpServer::new(&engine(), Scope::Write)
+        .with_legacy_tools(true)
         .handle_message(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
         .expect("tools/list is a request");
     let tool = listed["result"]["tools"]
@@ -2772,7 +2753,7 @@ fn untag_removes_what_tag_added() {
 #[test]
 fn untag_task_description_matches_d52_rather_than_contradicting_it() {
     let engine = engine();
-    let server = McpServer::new(&engine, Scope::Write);
+    let server = McpServer::new(&engine, Scope::Write).with_legacy_tools(true);
     let listed = server
         .handle_message(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
         .expect("tools/list is a request");
@@ -2901,8 +2882,20 @@ fn cancel_is_no_longer_excused_as_unexposed() {
         .map(|t| t["name"].as_str().unwrap())
         .collect();
     assert!(
-        names.contains(&"tasqx_cancel_task"),
+        names.contains(&"tasqx_modify_task"),
         "task.cancel must be exposed, not excused: {names:?}"
+    );
+    // D291: as `tasqx_modify_task` action `cancel`.
+    let modify = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "tasqx_modify_task")
+        .unwrap();
+    let actions = &modify["inputSchema"]["properties"]["action"]["enum"];
+    assert!(
+        actions.as_array().unwrap().contains(&json!("cancel")),
+        "{actions}"
     );
 }
 
@@ -2934,7 +2927,9 @@ fn the_corrective_tools_are_write_scoped() {
 /// Every tool the running server advertises, name -> annotations.
 fn listed_annotations() -> Vec<(String, Value)> {
     let engine = engine();
-    let server = McpServer::new(&engine, Scope::Write);
+    // The earlier tools carry the per-action hints the roster derives its
+    // own from (D291), so they are what this reads.
+    let server = McpServer::new(&engine, Scope::Write).with_legacy_tools(true);
     let listed = server
         .handle_message(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
         .expect("tools/list is a request");
@@ -2989,7 +2984,9 @@ fn the_behaviour_hints_are_not_the_write_flag_under_another_name() {
     // Append-only writes are additive; the correctives are not.
     for additive in [
         "tasqx_add_task",
-        "tasqx_annotate_task",
+        // D291: `tasqx_annotate_task` now also updates a note in place, so
+        // its derived hint is destructive; adding a note is still additive.
+        "tasqx_add_note",
         "tasqx_add_memory",
         "tasqx_add_dependency",
         "tasqx_tag_task",
@@ -3086,10 +3083,12 @@ fn an_unbounded_task_list_is_bounded_by_the_transport() {
     );
 }
 
-/// A caller that names its own `limit` is answered exactly, however large —
-/// the rule `fit_to_budget` already keeps for `annotations_limit`.
+/// A caller that names its own `limit` is answered within the byte budget
+/// all the same (D292, narrowing D110): the limit is a ceiling, and
+/// `next_offset` names the first row it did not send, so a big page is still
+/// reachable, in pages.
 #[test]
-fn a_named_limit_on_task_list_is_answered_as_asked() {
+fn a_named_limit_on_task_list_is_a_ceiling_inside_the_budget() {
     let engine = engine();
     let long = "y".repeat(400);
     for i in 0..300 {
@@ -3104,12 +3103,14 @@ fn a_named_limit_on_task_list_is_answered_as_asked() {
         "tasqx_list_tasks",
         json!({ "limit": 300 }),
     ));
+    let count = body["count"].as_u64().expect("count");
+    assert!(count < 300, "an over-budget page is cut, got {count}");
     assert_eq!(
-        body["count"],
-        json!(300),
-        "a request second-guessed is a caller who can never page big on purpose"
+        body["next_offset"],
+        json!(count),
+        "and says where the rest starts"
     );
-    assert_eq!(body["next_offset"], Value::Null);
+    assert_eq!(body["total"], json!(300));
 }
 
 /// A small store never notices the transport page exists.
@@ -3876,8 +3877,8 @@ fn an_mcp_transition_refusal_names_mcp_tools_not_api_methods() {
         "the refusal still names JSON-API method names an MCP agent cannot call: {text}"
     );
     assert!(
-        text.contains("tasqx_start_timer")
-            && text.contains("tasqx_stop_timer")
+        text.contains("tasqx_start_task")
+            && text.contains("tasqx_work stop")
             && text.contains("tasqx_complete_task"),
         "the refusal should name the real MCP tools: {text}"
     );
@@ -3976,7 +3977,7 @@ fn a_stale_memory_rev_is_rendered_per_transport() {
     assert!(is_error(&resp));
     let text = resp["result"]["content"][0]["text"].as_str().unwrap();
     assert!(
-        text.contains("tasqx_get_memory") && text.contains("expected_rev 1"),
+        text.contains("tasqx_browse get_memory") && text.contains("expected_rev 1"),
         "the MCP remedy names the tool: {text}"
     );
     assert!(!text.contains("--expected-rev"), "{text}");
@@ -4190,7 +4191,7 @@ fn the_whole_tool_roster_stays_inside_its_per_prompt_budget() {
 #[test]
 fn summary_metrics_schema_names_its_own_default() {
     let engine = engine();
-    let server = McpServer::new(&engine, Scope::Write);
+    let server = McpServer::new(&engine, Scope::Write).with_legacy_tools(true);
     let listed = server
         .handle_message(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
         .expect("tools/list is a request");
@@ -4236,7 +4237,7 @@ fn search_memory_description_names_the_rank_direction() {
 #[test]
 fn memory_tools_document_the_standing_flag() {
     let engine = engine();
-    let server = McpServer::new(&engine, Scope::Write);
+    let server = McpServer::new(&engine, Scope::Write).with_legacy_tools(true);
     let listed = server
         .handle_message(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
         .expect("tools/list is a request");
@@ -4305,7 +4306,7 @@ fn annotations_limit_description_names_include_json_as_the_other_spend() {
 #[test]
 fn create_project_description_says_it_is_never_the_default() {
     let engine = engine();
-    let server = McpServer::new(&engine, Scope::Write);
+    let server = McpServer::new(&engine, Scope::Write).with_legacy_tools(true);
     let listed = server
         .handle_message(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
         .expect("tools/list is a request");
@@ -4752,7 +4753,7 @@ fn the_memory_transport_arguments_are_stripped_before_the_params_gate() {
 #[test]
 fn brief_include_rank_description_names_include_json_as_where_it_shows() {
     let engine = engine();
-    let server = McpServer::new(&engine, Scope::Write);
+    let server = McpServer::new(&engine, Scope::Write).with_legacy_tools(true);
     let listed = server
         .handle_message(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
         .expect("tools/list is a request");
@@ -5061,7 +5062,8 @@ fn complete_task_carries_the_retro_block_on_write_scope() {
         "straight through, nothing to record",
         "skill candidate:",
         "hook candidate",
-        "tasqx_remove_memory",
+        "tasqx_remove it (permanent)",
+        "tasqx_memory add",
     ] {
         assert!(retro.contains(needle), "retro lacks `{needle}`: {retro}");
     }
@@ -5625,7 +5627,7 @@ fn update_memory_passes_a_null_project_through_to_clear_it() {
     )
     .expect("add")["id"]
         .clone();
-    let server = McpServer::new(&engine, Scope::Write);
+    let server = McpServer::new(&engine, Scope::Write).with_legacy_tools(true);
     let resp = call(
         &server,
         1,
@@ -5645,10 +5647,27 @@ fn update_memory_passes_a_null_project_through_to_clear_it() {
         .iter()
         .find(|t| t["name"] == "tasqx_update_memory")
         .unwrap();
+    // D292: one type, for strict clients; `""` clears it as `null` does.
     assert_eq!(
         tool["inputSchema"]["properties"]["project"]["type"],
-        json!(["string", "null"])
+        json!("string")
     );
+    let resp = call(
+        &server,
+        3,
+        "tasqx_update_memory",
+        json!({ "id": id, "project": "ledger" }),
+    );
+    assert!(!is_error(&resp), "{resp}");
+    let resp = call(
+        &server,
+        4,
+        "tasqx_update_memory",
+        json!({ "id": id, "project": "" }),
+    );
+    assert!(!is_error(&resp), "{resp}");
+    let doc = tasqx_core::dispatch(&engine, "memory.get", &json!({ "id": id })).expect("get");
+    assert!(doc["project"].is_null(), "{doc}");
 }
 
 // ---- D252: the whole handshake is bounded -------------------------------
@@ -5816,9 +5835,9 @@ fn the_footer_counts_exactly_what_was_left_out_and_names_the_call() {
     assert!(
         got.text.contains(&format!(
             "\n{} more standing rulings do not fit this handshake. List them with \
-             tasqx_list_memory {{\"project\":\"alpha\",\"standing\":true,\
+             tasqx_browse list_memory {{\"project\":\"alpha\",\"standing\":true,\
              \"include_unscoped\":true,\"include_preview\":true}} (page with next_offset), \
-             then tasqx_get_memory for a body.",
+             then get_memory for a body.",
             got.omitted
         )),
         "{}",
@@ -5843,7 +5862,7 @@ fn without_a_project_the_footer_asks_for_the_unscoped_ones() {
     assert!(got.omitted > 0, "{got:?}");
     assert!(
         got.text.contains(
-            "tasqx_list_memory {\"standing\":true,\"unscoped_only\":true,\
+            "tasqx_browse list_memory {\"standing\":true,\"unscoped_only\":true,\
              \"include_preview\":true} (page with next_offset)"
         ),
         "{}",
@@ -5912,7 +5931,7 @@ fn topical_notes_fill_only_what_the_standing_rulings_leave() {
 /// `tasqx_list_memory` a page at a time: the titles it returns.
 fn footer_call_titles(server: &McpServer, text: &str) -> std::collections::BTreeSet<String> {
     let rest = text
-        .split("tasqx_list_memory ")
+        .split("tasqx_browse list_memory ")
         .nth(1)
         .unwrap_or_else(|| panic!("no recovery call in the footer:\n{text}"));
     let mut filter = serde_json::Deserializer::from_str(rest)

@@ -30,7 +30,7 @@ annotation on the task. Each correction from the user becomes a `standing:
 true` memory doc; the write-scope instructions tell the agent to store it the
 moment it lands. Before adding a ruling, the agent searches memory for a doc
 on the same subject and, if the new one supersedes it, removes the old one with
-`tasqx_remove_memory`, so two contradictory docs never stand side by side.
+`tasqx_remove` with `object: "memory"`, so two contradictory docs never stand side by side.
 
 Pass `include_retro: false` to leave the block out, for a batch of completions
 that already ran one retro. A read-scope connection cannot complete tasks and
@@ -52,7 +52,7 @@ For each task that qualifies, the session assembles a small evidence bundle:
    still cut to the response budget; a non-null `annotations_next_offset`
    means there is more, so page until it is null.
 2. The executor's final report for that task, verbatim.
-3. `tasqx_outcomes` for the task's project.
+3. `tasqx_report` with `action: "outcomes"` for the task's project.
 4. Two or three lines on anything the planning session itself reworked.
 
 It hands the bundles to a fresh `general-purpose` agent, not a fork, so the

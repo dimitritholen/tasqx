@@ -1931,7 +1931,7 @@ pub(super) enum MemoryAction {
     },
     /// Show one doc whole, by id (maps to memory.get).
     // #229 item 7: `get` is the name a reader already knows — it is
-    // `memory.get` on the API and `tasqx_get_memory` on MCP — so `memory get`
+    // `memory.get` on the API and `tasqx_browse` `get_memory` on MCP — so `memory get`
     // is an alias here rather than an unrecognised-subcommand error with no
     // did-you-mean.
     #[command(alias = "get")]
@@ -2051,6 +2051,14 @@ pub(super) enum McpAction {
         /// Operator-selected capability scope for this stdio process.
         #[arg(long, default_value = "read", value_parser = ["read", "write"])]
         scope: String,
+        /// Also list the one-verb tools of earlier releases (D291). They answer
+        /// either way; listed, each description names its replacement.
+        #[arg(long)]
+        legacy_tools: bool,
+        /// Which tools `tools/list` names: `full`, or `core`, the ten a work
+        /// session uses. Every tool stays callable under either (D291).
+        #[arg(long, default_value = "full", value_parser = ["full", "core"])]
+        tools: String,
     },
     /// Print the `instructions` string `mcp serve` would send on `initialize` from
     /// this directory, then one counts line (D253). Refreshes no docs and changes no data:

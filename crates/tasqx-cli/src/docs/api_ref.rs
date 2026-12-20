@@ -398,8 +398,8 @@ pub(super) fn param_doc(
 /// guard asks whether a schema DESCRIBES a key rather than whether it lists
 /// one.
 pub(super) fn described_property(method: &str, name: &str) -> Option<&'static Value> {
-    let tool = tool_for(method)?;
-    let prop = tool.schema.get("properties")?.get(name)?;
+    let (_, action) = tool_for(method)?;
+    let prop = action.legacy_schema.get("properties")?.get(name)?;
     let desc = prop.get("description")?.as_str()?;
     (!desc.trim().is_empty()).then_some(prop)
 }
@@ -433,9 +433,17 @@ pub(super) fn schema_badge(prop: &Value) -> &'static str {
     }
 }
 
-/// The tool that routes to `method`, or `None` for a method that has none.
-pub(super) fn tool_for(method: &str) -> Option<&'static tasqx_core::mcp::ToolDoc> {
-    TOOLS.iter().find(|t| t.method == method)
+/// The tool and action that route to `method`, or `None` for a method that
+/// has none (D291: one tool can carry several methods, one per action).
+pub(super) fn tool_for(
+    method: &str,
+) -> Option<(
+    &'static tasqx_core::mcp::ToolDoc,
+    &'static tasqx_core::mcp::ActionDoc,
+)> {
+    TOOLS
+        .iter()
+        .find_map(|t| t.action_for(method).map(|a| (t, a)))
 }
 
 /// Built once: `tool_docs()` allocates a `Vec`, and every parameter row of
@@ -532,7 +540,7 @@ fn json_tab(method: &str) -> String {
 
 /// The tool that reaches this method, or the reason none does.
 fn mcp_tab(method: &str) -> String {
-    let Some(tool) = tool_for(method) else {
+    let Some((tool, action)) = tool_for(method) else {
         let why = tasqx_core::mcp::unexposed_methods()
             .iter()
             .find(|(m, _)| *m == method)
@@ -552,7 +560,7 @@ fn mcp_tab(method: &str) -> String {
             note(&describe(why)),
         );
     };
-    let args = example_params(method);
+    let args = tool.call_args(action.action, &example_params(method));
     let call = serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
@@ -562,8 +570,9 @@ fn mcp_tab(method: &str) -> String {
     format!(
         "{}{}{}",
         p(&format!(
-            "<a href=\"#mcp-{name}\"><code>{name}</code></a> — {scope} scope.",
+            "<a href=\"#mcp-{name}\"><code>{name}</code></a>{how} — {scope} scope.",
             name = tool.name,
+            how = action_phrase(tool, action),
             scope = if tool.write { "write" } else { "read" },
         )),
         term_block(&esc(&serde_json::to_string(&call).unwrap_or_default())),
@@ -574,6 +583,22 @@ fn mcp_tab(method: &str) -> String {
            <a href=\"#mcp\">documented with the tool</a>."
         ),
     )
+}
+
+/// How a call picks `action` on `tool`: ` with action "x"`, or nothing.
+pub(super) fn action_phrase(
+    tool: &tasqx_core::mcp::ToolDoc,
+    action: &tasqx_core::mcp::ActionDoc,
+) -> String {
+    match tool.selector {
+        Some(key) if !action.action.is_empty() && key == action.action => {
+            format!(" with <code>{key}: true</code>")
+        }
+        Some(key) if !action.action.is_empty() => {
+            format!(" with <code>{key}: \"{}\"</code>", action.action)
+        }
+        _ => String::new(),
+    }
 }
 
 /// The verbs that reach this method, each linked to its own section in the CLI
@@ -1793,7 +1818,7 @@ const EXAMPLES: &[Example] = &[
         method: "memory.search",
         request: r#"{"tasqx":"1","id":"ms1","method":"memory.search","params":{"query":"release canary","limit":2}}"#,
         fixture: "",
-        response: r#"{"id":"ms1","ok":true,"result":{"count":2,"has_more":false,"hits":[{"id":"eb864f1e-e68a-4d96-af89-597bd0d2d52e","kind":"doc","modified":"2026-09-18T09:30:12.481Z","partial":false,"project":"api","rank":-0.12543290043290042,"score":0.12543290043290042,"similarity":0.538,"snippet":"…Cut the release branch on Monday, tag after the canary has run…","source":"docs/release.md","stale":null,"stale_refs":null,"standing":false,"title":"release-process","via":"both"},{"id":"17dd6621-7db4-43b5-9f36-ddf89018081e","kind":"annotation","modified":"2026-09-18T09:30:12.481Z","partial":true,"project":"api","rank":-0.016666666666666666,"score":0.016666666666666666,"similarity":0.233,"snippet":"…the guide ships WITH the 3.0 release, not after it. A…","source":"task:#51","stale":null,"stale_refs":null,"standing":null,"title":"Write the migration guide for SDK 3.0","via":"lexical"}],"matched":"\"release\" \"canary\"","matched_any":"\"release\" OR \"canary\"","relaxed":false,"semantic":{"min_similarity":0.3,"model":"potion-base-8M@bf8b056651a2c21b8d2565580b8569da283cab23/int8/tok2/chunk4"},"semantic_skipped":null,"total":1},"tasqx":"1"}"#,
+        response: r#"{"id":"ms1","ok":true,"result":{"count":2,"has_more":false,"next_offset":null,"hits":[{"id":"eb864f1e-e68a-4d96-af89-597bd0d2d52e","kind":"doc","modified":"2026-09-18T09:30:12.481Z","partial":false,"project":"api","rank":-0.12543290043290042,"score":0.12543290043290042,"similarity":0.538,"snippet":"…Cut the release branch on Monday, tag after the canary has run…","source":"docs/release.md","stale":null,"stale_refs":null,"standing":false,"title":"release-process","via":"both"},{"id":"17dd6621-7db4-43b5-9f36-ddf89018081e","kind":"annotation","modified":"2026-09-18T09:30:12.481Z","partial":true,"project":"api","rank":-0.016666666666666666,"score":0.016666666666666666,"similarity":0.233,"snippet":"…the guide ships WITH the 3.0 release, not after it. A…","source":"task:#51","stale":null,"stale_refs":null,"standing":null,"title":"Write the migration guide for SDK 3.0","via":"lexical"}],"matched":"\"release\" \"canary\"","matched_any":"\"release\" OR \"canary\"","relaxed":false,"semantic":{"min_similarity":0.3,"model":"potion-base-8M@bf8b056651a2c21b8d2565580b8569da283cab23/int8/tok2/chunk4"},"semantic_skipped":null,"total":1},"tasqx":"1"}"#,
         why: "every hit carries a `rank`. Since D196 it is the negated fused reciprocal rank, not bm25, but the words list is still in bm25 order, computed through the platform's `log()`, so two near-equal hits can trade places between machines and a capture is reproducible only on the one that took it. The `tasqx memory search` screen is captured instead — it prints the snippet, and a similarity only on a hit found by meaning alone.",
     },
     Example {
