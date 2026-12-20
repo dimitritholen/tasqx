@@ -369,7 +369,9 @@ pub fn is_test_only(attr: &str) -> bool {
 /// as in [`blank_literals_and_comments`], and every test-only item blanked
 /// whole, the rest of the file kept. Positions and newlines are unchanged.
 pub fn production_text(text: &str) -> String {
-    blank_test_items(text, blank_literals_and_comments(text))
+    let blanked = blank_literals_and_comments(text);
+    let ranges = test_item_ranges(text, &blanked);
+    blank_ranges(blanked, ranges)
 }
 
 /// As [`production_text`], but with one-line string literals kept as
@@ -379,10 +381,34 @@ pub fn production_code(text: &str) -> String {
     blank_test_items(text, blank_comments_and_prose(text))
 }
 
-/// `blanked`, a blanked copy of `text`, with every test-only item blanked whole.
+/// `blanked`, a view of `text` at the same char positions, with every
+/// test-only item blanked whole. Where those items start and end is read from
+/// the fully blanked view only ([`test_item_ranges`]), so no literal kept in
+/// `blanked` can move a boundary.
 fn blank_test_items(text: &str, blanked: String) -> String {
+    let ranges = test_item_ranges(text, &blank_literals_and_comments(text));
+    blank_ranges(blanked, ranges)
+}
+
+/// `view` with every char in `ranges` but newlines turned to spaces.
+fn blank_ranges(view: String, ranges: Vec<std::ops::Range<usize>>) -> String {
+    let mut out: Vec<char> = view.chars().collect();
+    for range in ranges {
+        for c in &mut out[range] {
+            if *c != '\n' {
+                *c = ' ';
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// The char ranges of `text`'s test-only items, attribute included, read
+/// from `blanked`, its [`blank_literals_and_comments`] view.
+fn test_item_ranges(text: &str, blanked: &str) -> Vec<std::ops::Range<usize>> {
     let original: Vec<char> = text.chars().collect();
-    let mut src: Vec<char> = blanked.chars().collect();
+    let src: Vec<char> = blanked.chars().collect();
+    let mut ranges = Vec::new();
     // Whether a `,` ends an item at each open bracket: inside `(` and `[`,
     // and inside the `{` of a struct, enum, union or match; not in a block,
     // an impl, a module or at the top level.
@@ -394,11 +420,7 @@ fn blank_test_items(text: &str, blanked: String) -> String {
             Some(next) => {
                 let attr_end = matching(&src, i + 1) + 1;
                 if next > attr_end {
-                    for c in &mut src[i..next] {
-                        if *c != '\n' {
-                            *c = ' ';
-                        }
-                    }
+                    ranges.push(i..next);
                 }
                 i = next.max(i + 1);
             }
@@ -415,7 +437,7 @@ fn blank_test_items(text: &str, blanked: String) -> String {
             }
         }
     }
-    src.into_iter().collect()
+    ranges
 }
 
 /// The lines of `text` where `needle` appears in code a production build

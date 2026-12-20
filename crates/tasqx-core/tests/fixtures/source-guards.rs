@@ -71,6 +71,11 @@ impl Engine {
         n
     }
 
+    // REAL: a raw read after a literal that spells an attribute.
+    fn after_attr_literal(&self, p: &Value) -> usize {
+        "#[cfg(test)]".len() + p.get("after_literal").and_then(Value::as_u64).unwrap_or_default() as usize
+    }
+
     // REAL, production: writes an op the undo tables do not name.
     fn writes_event(&self, tx: &Transaction, id: &str, p: &Value) {
         insert_event(tx, Entity::Task, id, "fixture.op", p);
@@ -117,6 +122,10 @@ impl Engine {
 // DECOY: a test-only const ends at its `;`, not at its first brace.
 #[cfg(test)]
 const CALL: fn() = if false { || () } else { || eprintln!("test const") };
+
+// DECOY: a test-only const whose literal holds a brace.
+#[cfg(test)]
+const BRACE: &str = "{";
 
 // REAL: a where clause whose comma once stalled the top-level scan.
 pub fn bounded<T>()

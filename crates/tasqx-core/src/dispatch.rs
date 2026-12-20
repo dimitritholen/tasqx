@@ -771,7 +771,9 @@ mod tests {
         let read: BTreeSet<&str> = keys.values().flatten().map(String::as_str).collect();
         // Whitespace is collapsed before the scan, inside literals too.
         let real = ["real_key", "review_key", "spacedkey", "raw_one_line"];
-        assert_eq!(read, BTreeSet::from(real));
+        let mut all = BTreeSet::from(real);
+        all.insert("after_literal");
+        assert_eq!(read, all);
         assert_eq!(keys["offender"], BTreeSet::from(real.map(String::from)));
     }
 
