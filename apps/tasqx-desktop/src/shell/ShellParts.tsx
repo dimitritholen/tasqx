@@ -186,6 +186,21 @@ export function TasksSummary({
   );
 }
 
+/** The dashboard's line in the top bar (D307): what is open, overdue and running. */
+export function DashboardSummary({ cards }: { cards: Cards }) {
+  return (
+    <>
+      <span>{cards.open} open</span>
+      {cards.overdue > 0 && (
+        <span className="summary-drop">
+          <b>{cards.overdue} overdue</b>
+        </span>
+      )}
+      {cards.active > 0 && <span className="summary-run summary-drop">▶ {cards.active} running</span>}
+    </>
+  );
+}
+
 /** Each screen's keys as the strip and the ? sheet show them. Write keys leave the strip while offline. */
 export function screenKeys(screen: Screen): KeyHint[] {
   if (screen === 'tasks') {
