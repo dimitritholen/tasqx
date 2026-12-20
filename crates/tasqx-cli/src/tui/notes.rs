@@ -1453,10 +1453,14 @@ mod tests {
             ("detail", DETAIL_KEYS),
             ("confirm", CONFIRM_KEYS),
         ] {
-            // Confirming answers every key (any but y keeps the note), and
-            // the search types them, so neither has keys it leaves out.
-            let typing = matches!(name, "search" | "confirm");
-            tui::testing::assert_table_agrees(name, table, typing, &|ev| {
+            // Confirming answers every key (any but y keeps the note); the
+            // search types the printable ones, and only those.
+            let input = match name {
+                "search" => tui::testing::Input::Text,
+                "confirm" => tui::testing::Input::Any,
+                _ => tui::testing::Input::Keys,
+            };
+            tui::testing::assert_table_agrees(name, table, input, &|ev| {
                 let mut a = setup(name);
                 let before = state(&a);
                 let out = a.on_key(ev);

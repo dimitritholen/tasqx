@@ -2494,17 +2494,18 @@ mod tests {
 
     /// D302, #35: each mode's strip is drawn from a key table, and each table
     /// agrees with the handler both ways — every key it names does something,
-    /// and (outside the form and the question, which answer every key) every
-    /// key it leaves out does nothing.
+    /// and every key it leaves out does nothing: outside the form, which types
+    /// printable keys, and the question, which answers every key.
     #[test]
     fn every_mode_s_key_table_and_its_handler_agree() {
         let state = |a: &App| format!("{}|{:?}|{}|{}", a.selected, a.mode, a.status, a.help_open());
-        for (mode, table, typing) in [
-            ("browse", BROWSE_KEYS, false),
-            ("pick", PICK_KEYS, false),
-            ("sync pick", SYNC_PICK_KEYS, false),
-            ("form", FORM_KEYS, true),
-            ("confirm", CONFIRM_KEYS, true),
+        use crate::tui::testing::Input;
+        for (mode, table, input) in [
+            ("browse", BROWSE_KEYS, Input::Keys),
+            ("pick", PICK_KEYS, Input::Keys),
+            ("sync pick", SYNC_PICK_KEYS, Input::Keys),
+            ("form", FORM_KEYS, Input::Text),
+            ("confirm", CONFIRM_KEYS, Input::Any),
         ] {
             let a = in_mode(mode);
             let names = |t: &[Key]| t.iter().map(|k| k.keys).collect::<Vec<_>>();
@@ -2513,7 +2514,7 @@ mod tests {
                 names(table),
                 "{mode}: the fixture is not in the mode this table is for"
             );
-            crate::tui::testing::assert_table_agrees(mode, table, typing, &|ev| {
+            crate::tui::testing::assert_table_agrees(mode, table, input, &|ev| {
                 let mut a = in_mode(mode);
                 let before = state(&a);
                 let action = a.on_key(ev);

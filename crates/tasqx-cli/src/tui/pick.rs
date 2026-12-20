@@ -846,6 +846,21 @@ pub const SEARCH_KEYS: &[Key] = &[
             rank: 2,
         }),
     },
+    Key {
+        keys: "backspace",
+        help: "delete the last character",
+        footer: None,
+    },
+    Key {
+        keys: "ctrl-w",
+        help: "delete the word behind the cursor",
+        footer: None,
+    },
+    Key {
+        keys: "ctrl-c",
+        help: "leave, starting nothing (back to the dashboard, when opened from it)",
+        footer: None,
+    },
 ];
 
 /// The search line's keys when the query matches nothing: there is nothing
@@ -868,6 +883,21 @@ pub const SEARCH_EMPTY_KEYS: &[Key] = &[
             word: "clear",
             rank: 1,
         }),
+    },
+    Key {
+        keys: "backspace",
+        help: "delete the last character",
+        footer: None,
+    },
+    Key {
+        keys: "ctrl-w",
+        help: "delete the word behind the cursor",
+        footer: None,
+    },
+    Key {
+        keys: "ctrl-c",
+        help: "leave, starting nothing (back to the dashboard, when opened from it)",
+        footer: None,
     },
 ];
 

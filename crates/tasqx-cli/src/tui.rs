@@ -1449,17 +1449,30 @@ pub(crate) mod testing {
         out
     }
 
+    /// What a state answers besides the keys its table names.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub(crate) enum Input {
+        /// Nothing: every other key must do nothing.
+        Keys,
+        /// Typed text: a printable key may type, but a special key or a
+        /// ctrl-letter the table leaves out must still do nothing.
+        Text,
+        /// Every key: a question that any key answers.
+        Any,
+    }
+
     /// A key table and its screen's handler agree (D62, D302): every key the
-    /// table names does something, and, unless the state types (a search, a
-    /// form), every key it leaves out does nothing: every printable key, every
-    /// ctrl-letter, and enter, esc, tab, S-tab, backspace, delete, the arrows,
-    /// home, end and the page keys. `moved` presses one key on a freshly
-    /// prepared screen and says whether anything a reader could notice
-    /// changed: an action, the state, the status line, the help.
+    /// table names does something, and every key it leaves out does nothing:
+    /// every printable key (unless the state types text), every ctrl-letter,
+    /// and enter, esc, tab, S-tab, backspace, delete, the arrows, home, end and
+    /// the page keys. A state that any key answers (`Input::Any`) is checked
+    /// one way only. `moved` presses one key on a freshly prepared screen and
+    /// says whether anything a reader could notice changed: an action, the
+    /// state, the status line, the help.
     pub(crate) fn assert_table_agrees(
         state: &str,
         table: &[super::Key],
-        typing: bool,
+        input: Input,
         moved: &dyn Fn(KeyEvent) -> bool,
     ) {
         let named = presses(table);
@@ -1470,7 +1483,7 @@ pub(crate) mod testing {
                 "{state}: the table names `{tok}`, which does nothing"
             );
         }
-        if typing {
+        if input == Input::Any {
             return;
         }
         let named: Vec<KeyEvent> = named.into_iter().map(|(_, ev)| ev).collect();
@@ -1490,7 +1503,10 @@ pub(crate) mod testing {
             KeyCode::PageUp,
             KeyCode::PageDown,
         ]);
+        // Typed text is the one thing a search or a form may answer unnamed.
+        let typed = |code: &KeyCode| input == Input::Text && matches!(code, KeyCode::Char(_));
         let others = plain
+            .filter(|code| !typed(code))
             .map(|code| KeyEvent::new(code, KeyModifiers::NONE))
             .chain(('a'..='z').map(|c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)));
         // A handler that ignores ctrl on a letter gives ctrl-x the meaning of
