@@ -17886,10 +17886,13 @@ draw one task row, `tui::task_row`.
   grapheme with ratatui's own `CellWidth`, the way the buffer draws it, and
   the title is wrapped, cut and padded in those cells. Measured as a whole
   string, `unicode-width` reads lam–alef (لا) as one ligature cell where the
-  buffer draws two, and such a title ran over the edge. The wrap walks the
-  title once and stops at the last line it may show.
-- **A page is the tasks the screen fits** beside the selection, not the
-  list's lines, so a long selected title does not make PageDown skip rows.
+  buffer draws two, and such a title ran over the edge. Words break only at
+  clusters that are nothing but white space, so a space carrying a combining
+  mark stays with its mark. The wrap walks the title once and stops at the
+  last line it may show.
+- **A page starts from the screen's bounds.** PageDown selects the first task
+  past the last one shown and PageUp the first before the first shown, so
+  adjacent screens meet however tall the selected rows on either are.
 - **The clock is this run's**: the screen's `now` less `active_since`, read
   with the snapshot. It is not `tracked`, which since D166 already holds every
   earlier run, so it answers how long the task has taken, not how long the
@@ -17901,8 +17904,9 @@ draw one task row, `tui::task_row`.
   clock, moving the cursor, a refresh and a return from `pick` only read: none
   of them writes an event.
 - On the dashboard, a panel that loses focus keeps its selection open, so Tab
-  does not reflow it; the marker and the band follow focus. The panel's height
-  demand adds three lines for the selection.
+  does not reflow it; the marker and the band follow focus. The list's height
+  demand adds three lines for the selection, and the narrow rung's `1–8 of
+  14` (D313) counts the rows the selection's room leaves.
 
 **Why.** At 120x36 the dashboard cut the selected ferry task to `Keep the …`
 and its `today 17:00` to `today 17`, because the gauge, the figure, the tags

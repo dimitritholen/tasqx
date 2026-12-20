@@ -1889,7 +1889,7 @@ fn a_page_moves_by_the_tasks_that_fit_beside_a_long_selected_title() {
     a.on_key(press(KeyCode::PageUp));
     let back = drawn_ids(&draw(&a, 80, 24));
     assert!(
-        back.contains(&11),
+        back.first().is_some_and(|&f| f <= 5),
         "two pages up did not come back: {back:?}"
     );
 }
@@ -1933,4 +1933,52 @@ fn the_heading_says_by_match_while_a_query_ranks_the_list() {
     assert!(heading(&a).ends_with("by match"), "{}", heading(&a));
     a.on_key(press(KeyCode::Esc));
     assert!(heading(&a).ends_with("by urgency"), "{}", heading(&a));
+}
+
+/// Review round 2: the page was the current selection's fitted count, but the
+/// next screen is centred on a selection of a different height. From a short
+/// title at task 40 a page landed on a long one whose screen started past the
+/// rows the first screen ended on. A page now starts from the viewport's own
+/// bounds: PageDown selects the first task past the last one fully shown, and
+/// PageUp the first task before the first shown, so adjacent screens meet.
+#[test]
+fn a_page_from_a_short_title_to_a_long_one_leaves_no_task_unseen() {
+    let long = "harbor timetable ".repeat(40);
+    let tasks = (1..=100)
+        .map(|i| {
+            let title = if i >= 49 {
+                format!("Task {i} {long}")
+            } else {
+                format!("Task {i}")
+            };
+            task(i, &title, "harbor", "M", 200.0 - i as f64, &[])
+        })
+        .collect();
+    let mut a = app_of(tasks);
+    a.observe(80, 24);
+    for _ in 0..39 {
+        a.on_key(press(KeyCode::Char('j')));
+    }
+    let short = drawn_ids(&draw(&a, 80, 24));
+    assert_eq!(a.selected().map(|r| r.short_id), Some(40));
+    a.on_key(press(KeyCode::PageDown));
+    let long_page = drawn_ids(&draw(&a, 80, 24));
+    let last = *short.last().unwrap();
+    assert_eq!(
+        a.selected().map(|r| r.short_id),
+        Some(last + 1),
+        "PageDown selects the first task past the screen: {short:?}"
+    );
+    assert!(
+        long_page.first().is_some_and(|&f| f <= last + 1),
+        "a gap between {short:?} and {long_page:?}"
+    );
+    a.on_key(press(KeyCode::PageUp));
+    let back = drawn_ids(&draw(&a, 80, 24));
+    let first = *long_page.first().unwrap();
+    assert_eq!(a.selected().map(|r| r.short_id), Some(first - 1));
+    assert!(
+        back.last().is_some_and(|&l| l >= first - 1),
+        "a gap between {back:?} and {long_page:?}"
+    );
 }

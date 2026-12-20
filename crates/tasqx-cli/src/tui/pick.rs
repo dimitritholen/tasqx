@@ -379,6 +379,23 @@ impl App {
         if self.choose && key.code == KeyCode::Enter {
             return self.start();
         }
+        // A page starts from the screen's own bounds, not from a stride: the
+        // next screen is centred on a selection whose height can differ, and
+        // a stride measured on this one let the two screens miss each other.
+        // PageDown selects the first task past the last one shown, PageUp the
+        // first before the first one shown, so adjacent screens always meet.
+        if !ctrl && matches!(key.code, KeyCode::PageDown | KeyCode::PageUp) {
+            let len = self.ls.matches.len();
+            if len > 0 {
+                let (first, shown) = self.viewport();
+                self.ls.cursor = if key.code == KeyCode::PageDown {
+                    (first + shown).min(len - 1)
+                } else {
+                    first.saturating_sub(1)
+                };
+            }
+            return None;
+        }
         let rows = &self.rows;
         let score = |i: usize, terms: &[&str]| rows[i].score(terms);
         if self.ls.list_key(key, ctrl, self.page(), rows.len(), score) {
@@ -437,13 +454,21 @@ impl App {
     }
 
     /// The tasks the list shows beside the selection: its lines less the
-    /// selected row's extra ones. What a page moves by, so a long selected
-    /// title does not make PageDown jump past rows nobody saw.
+    /// selected row's extra ones. Half of it is what ctrl-d and ctrl-u move.
     fn page(&self) -> usize {
         let extra = self.ls.matches.get(self.ls.cursor).map_or(0, |&i| {
             tui::task_row::height(&self.facts[i], true, &self.fit()) - 1
         });
         self.list_rows().saturating_sub(extra).max(1)
+    }
+
+    /// The list's viewport: the first task shown and how many are shown, all
+    /// of them whole. What [`draw_list`] lays out and the page keys move from.
+    fn viewport(&self) -> (usize, usize) {
+        let len = self.ls.matches.len();
+        let page = self.page();
+        let first = first_visible(self.ls.cursor, len, page);
+        (first, page.min(len - first))
     }
 
     /// Rows the card gets: the frame less the blank line and the key bar.
@@ -1273,7 +1298,7 @@ fn draw_list(
     let look = tui::task_row::Look::of(&app.theme, &app.caps);
     let top = area.y + 3;
     let bottom = top + rows as u16;
-    let first = first_visible(app.ls.cursor, app.ls.matches.len(), app.page());
+    let (first, _) = app.viewport();
     let mut y = top;
     for (n, &i) in app.ls.matches.iter().enumerate().skip(first) {
         if y >= bottom {
