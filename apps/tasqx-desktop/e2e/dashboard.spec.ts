@@ -53,7 +53,9 @@ test('a card walks into Tasks on its own filter', async ({ page }) => {
 test('a row opens the task in the inspector', async ({ page }) => {
   await world.app.open(page);
   await page.getByRole('grid', { name: 'Working set' }).getByRole('row').filter({ hasText: 'Write the brief' }).click();
-  await expect(page.getByRole('complementary', { name: 'Inspector' }).getByRole('heading', { name: 'Write the brief' })).toBeVisible();
+  await expect(
+    page.getByRole('complementary', { name: 'Inspector' }).getByRole('heading', { name: 'Write the brief' }),
+  ).toBeVisible();
 });
 
 test('recent activity shows the event tail, newest first', async ({ page }) => {
@@ -67,10 +69,15 @@ test('recent activity shows the event tail, newest first', async ({ page }) => {
 
 // Task #104: a task not on the loaded page is named by the first 8 characters
 // of its UUIDv7, which are its timestamp, so every such row reads the same.
-test.fail('recent activity names every task by its short id', async ({ page }) => {
+// #6 is done, so the working set never loads its row.
+test('recent activity names every task by its short id', async ({ page }) => {
   await world.app.open(page);
-  const items = page.getByRole('region', { name: 'Recent activity' }).getByRole('listitem');
-  await expect(items.first()).toContainText(/done\s*#6/, { timeout: 5_000 });
+  const done = page.getByRole('region', { name: 'Recent activity' }).getByRole('listitem').filter({ hasText: /done/ });
+  // Healthy setup: the tail has loaded, and the seed's `done 6` is on it.
+  await expect(done).toHaveCount(1);
+
+  test.fail(true, 'task #104: an off-page task is named by its uuid prefix');
+  await expect(done).toContainText(/done\s*#6/);
 });
 
 test('a task the CLI adds behind the app arrives without a refresh', async ({ page }) => {
