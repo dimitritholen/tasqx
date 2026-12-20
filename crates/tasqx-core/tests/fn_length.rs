@@ -7,9 +7,12 @@
 //! and an item under `#[cfg(feature = "test-support")]` are skipped.
 //!
 //! The scan reads the source text itself, so it needs no tool beyond `cargo
-//! test`. It blanks comments, string and char literals first, so a `{` or `fn`
+//! test`. `support/rust_source.rs` blanks comments, string and char literals first, so a `{` or `fn`
 //! inside one cannot move a count. The self-tests at the bottom pin that, and
 //! that the gate flags a fn one line over the cap.
+
+#[path = "support/rust_source.rs"]
+mod rust_source;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -144,222 +147,15 @@ fn rust_files(dir: &Path) -> Vec<PathBuf> {
 
 /// The fns in `text` that production builds compile, with their lengths.
 fn fn_spans(text: &str) -> Vec<FnSpan> {
-    let src: Vec<char> = blank_literals_and_comments(text).chars().collect();
-    let line_of = |i: usize| src[..i].iter().filter(|c| **c == '\n').count() + 1;
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < src.len() {
-        if src[i] == '#' && src.get(i + 1) == Some(&'[') {
-            let end = matching(&src, i + 1);
-            let attr: String = src[i + 2..end]
-                .iter()
-                .filter(|c| !c.is_whitespace())
-                .collect();
-            i = end + 1;
-            if attr == "cfg(test)" || attr == "cfg(feature=\"test-support\")" {
-                i = item_end(&src, i);
-            }
-            continue;
-        }
-        if is_word_at(&src, i, "fn") {
-            let mut j = skip_ws(&src, i + 2);
-            let name_start = j;
-            while j < src.len() && is_ident(src[j]) {
-                j += 1;
-            }
-            if j > name_start {
-                if let Some(open) = body_open(&src, j) {
-                    let close = matching(&src, open);
-                    let (first, last) = (line_of(i), line_of(close));
-                    out.push(FnSpan {
-                        name: src[name_start..j].iter().collect(),
-                        line: first,
-                        lines: last - first + 1,
-                    });
-                }
-            }
-            // Continue inside the body, so a nested fn is measured too.
-            i = j;
-            continue;
-        }
-        i += 1;
-    }
-    out
-}
-
-/// The index of the `{` opening the body of the fn whose signature starts at
-/// `from`, or `None` for a bodiless declaration ending in `;`.
-fn body_open(src: &[char], from: usize) -> Option<usize> {
-    let mut depth = 0i32;
-    for (k, c) in src.iter().enumerate().skip(from) {
-        match c {
-            '(' | '[' => depth += 1,
-            ')' | ']' => depth -= 1,
-            '{' if depth == 0 => return Some(k),
-            ';' if depth == 0 => return None,
-            _ => {}
-        }
-    }
-    None
-}
-
-/// The index just past the item that starts at or after `from`: its first
-/// top-level `;`, or the brace closing its first top-level `{`. Further
-/// attributes in front of it are part of the item.
-fn item_end(src: &[char], from: usize) -> usize {
-    let mut k = from;
-    let mut depth = 0i32;
-    while k < src.len() {
-        match src[k] {
-            '#' if depth == 0 && src.get(k + 1) == Some(&'[') => {
-                k = matching(src, k + 1);
-            }
-            '(' | '[' => depth += 1,
-            ')' | ']' => depth -= 1,
-            '{' if depth == 0 => return matching(src, k) + 1,
-            ';' if depth == 0 => return k + 1,
-            _ => {}
-        }
-        k += 1;
-    }
-    src.len()
-}
-
-/// The index of the bracket closing the one at `open` (`{`, `[` or `(`).
-fn matching(src: &[char], open: usize) -> usize {
-    let (o, c) = match src[open] {
-        '{' => ('{', '}'),
-        '[' => ('[', ']'),
-        '(' => ('(', ')'),
-        other => panic!("matching called on {other:?}"),
-    };
-    let mut depth = 0;
-    for (k, ch) in src.iter().enumerate().skip(open) {
-        if *ch == o {
-            depth += 1;
-        } else if *ch == c {
-            depth -= 1;
-            if depth == 0 {
-                return k;
-            }
-        }
-    }
-    panic!("unbalanced {o} at char {open}")
-}
-
-fn is_ident(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-fn is_word_at(src: &[char], i: usize, word: &str) -> bool {
-    let w: Vec<char> = word.chars().collect();
-    src.get(i..i + w.len()) == Some(&w[..])
-        && (i == 0 || !is_ident(src[i - 1]))
-        && src.get(i + w.len()).is_none_or(|c| !is_ident(*c))
-}
-
-fn skip_ws(src: &[char], mut i: usize) -> usize {
-    while i < src.len() && src[i].is_whitespace() {
-        i += 1;
-    }
-    i
-}
-
-/// `text` with every comment, string literal and char literal replaced by
-/// spaces, newlines kept, so brackets and keywords left are code.
-fn blank_literals_and_comments(text: &str) -> String {
-    let s: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len());
-    let blank = |out: &mut String, span: &[char]| {
-        out.extend(span.iter().map(|c| if *c == '\n' { '\n' } else { ' ' }));
-    };
-    let mut i = 0;
-    while i < s.len() {
-        let prev_ident = i > 0 && is_ident(s[i - 1]);
-        let end = if s[i] == '/' && s.get(i + 1) == Some(&'/') {
-            s[i..]
-                .iter()
-                .position(|c| *c == '\n')
-                .map_or(s.len(), |p| i + p)
-        } else if s[i] == '/' && s.get(i + 1) == Some(&'*') {
-            block_comment_end(&s, i)
-        } else if !prev_ident && raw_string_start(&s, i).is_some() {
-            let (quote, hashes) = raw_string_start(&s, i).unwrap();
-            let mut k = quote + 1;
-            loop {
-                if s[k] == '"'
-                    && s[k + 1..]
-                        .iter()
-                        .take(hashes)
-                        .filter(|c| **c == '#')
-                        .count()
-                        == hashes
-                {
-                    break k + 1 + hashes;
-                }
-                k += 1;
-            }
-        } else if s[i] == '"'
-            || (!prev_ident && matches!(s[i], 'b' | 'c') && s.get(i + 1) == Some(&'"'))
-        {
-            let mut k = if s[i] == '"' { i + 1 } else { i + 2 };
-            while s[k] != '"' {
-                k += if s[k] == '\\' { 2 } else { 1 };
-            }
-            k + 1
-        } else if s[i] == '\'' && s.get(i + 1) == Some(&'\\') {
-            let mut k = i + 2;
-            while s[k] != '\'' {
-                k += 1;
-            }
-            k + 1
-        } else if s[i] == '\'' && s.get(i + 2) == Some(&'\'') {
-            i + 3
-        } else {
-            out.push(s[i]);
-            i += 1;
-            continue;
-        };
-        blank(&mut out, &s[i..end]);
-        i = end;
-    }
-    out
-}
-
-/// The index just past the (possibly nested) block comment opening at `i`.
-fn block_comment_end(s: &[char], i: usize) -> usize {
-    let mut depth = 0;
-    let mut k = i;
-    while k + 1 < s.len() {
-        if s[k] == '/' && s[k + 1] == '*' {
-            depth += 1;
-            k += 2;
-        } else if s[k] == '*' && s[k + 1] == '/' {
-            depth -= 1;
-            k += 2;
-            if depth == 0 {
-                return k;
-            }
-        } else {
-            k += 1;
-        }
-    }
-    s.len()
-}
-
-/// For a raw string literal (`r"`, `r#"`, `br"`, `cr#"`, …) opening at `i`,
-/// the index of its opening quote and its count of `#`.
-fn raw_string_start(s: &[char], i: usize) -> Option<(usize, usize)> {
-    let mut k = i;
-    if matches!(s[k], 'b' | 'c') {
-        k += 1;
-    }
-    if s.get(k) != Some(&'r') {
-        return None;
-    }
-    k += 1;
-    let hashes = s[k..].iter().take_while(|c| **c == '#').count();
-    (s.get(k + hashes) == Some(&'"')).then_some((k + hashes, hashes))
+    rust_source::fn_items(text)
+        .into_iter()
+        .filter(|f| f.body.is_some())
+        .map(|f| FnSpan {
+            name: f.name,
+            line: f.line,
+            lines: f.lines,
+        })
+        .collect()
 }
 
 // ---- self-tests ------------------------------------------------------------
