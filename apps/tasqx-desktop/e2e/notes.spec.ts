@@ -17,6 +17,17 @@ function note(page: Page, text: string) {
   return list(page).getByRole('row').filter({ hasText: text });
 }
 
+/**
+ * Open Notes and wait for its first read to land. The screen sends that read
+ * 250 ms after the connection goes live, and until it lands a write's own
+ * reload has no filter to repeat (`reloadNotes`), so a capture made sooner
+ * sends one `note.list`, not the two `capture` waits for (task #135).
+ */
+async function openNotes(page: Page): Promise<void> {
+  await world.app.open(page, '#/notes');
+  await expect(note(page, 'a plain passing thought')).toBeVisible();
+}
+
 /** Capture through the form, and wait out both reloads it causes (see `sent`). */
 async function capture(page: Page, body: string): Promise<void> {
   const settled = sent(page, 'note.list', 2);
@@ -28,20 +39,20 @@ async function capture(page: Page, body: string): Promise<void> {
 }
 
 test('the open notes are listed, a link marked as one', async ({ page }) => {
-  await world.app.open(page, '#/notes');
+  await openNotes(page);
   await expect(note(page, 'read https://example.com/post later')).toContainText('link');
   await expect(note(page, 'a plain passing thought')).toBeVisible();
 });
 
 test('a captured note is stored and listed', async ({ page }) => {
-  await world.app.open(page, '#/notes');
+  await openNotes(page);
   await capture(page, 'captured from the app');
   const stored = world.app.json<{ notes: { body: string }[] }>('notes');
   expect(stored.notes.map((n) => n.body)).toContain('captured from the app');
 });
 
 test('search and links-only narrow the list', async ({ page }) => {
-  await world.app.open(page, '#/notes');
+  await openNotes(page);
   await page.getByLabel('Search').fill('PASSING');
   await expect(note(page, 'a plain passing thought')).toBeVisible();
   await expect(note(page, 'example.com')).toHaveCount(0);
@@ -52,7 +63,7 @@ test('search and links-only narrow the list', async ({ page }) => {
 });
 
 test('archive hides a note from Open, and unarchive brings it back', async ({ page }) => {
-  await world.app.open(page, '#/notes');
+  await openNotes(page);
   await capture(page, 'archive me please');
   await note(page, 'archive me please').click();
   // The archive's own reload, then the one its pushed event schedules (#105).
@@ -81,7 +92,7 @@ test('archive hides a note from Open, and unarchive brings it back', async ({ pa
 test('a note event never undoes a newer filter', async ({ page }) => {
   await recordFrames(page);
   await page.clock.install();
-  await world.app.open(page, '#/notes');
+  await openNotes(page);
   await capture(page, 'archived in the window');
   await note(page, 'archived in the window').click();
   await page.clock.pauseAt(new Date(Date.now() + 60_000));
@@ -100,7 +111,9 @@ test('a note event never undoes a newer filter', async ({ page }) => {
   const held = new Promise<void>((done) => (release = done));
   const isNoteList = (body: string, status: string): boolean =>
     body.includes('"method":"note.list"') && body.includes(`"status":"${status}"`);
-  await page.route('**/__tasqx/send', async (route) => {
+  // A predicate, not a glob: the bridge URL carries `?session=`, which
+  // `**/__tasqx/send` never matches, so the hold would never apply.
+  await page.route((url) => url.pathname === '/__tasqx/send', async (route) => {
     if (isNoteList(route.request().postData() ?? '', 'archived')) await held;
     await route.continue();
   });
@@ -121,7 +134,7 @@ test('a note event never undoes a newer filter', async ({ page }) => {
 });
 
 test('promote to task files a task and links back to it', async ({ page }) => {
-  await world.app.open(page, '#/notes');
+  await openNotes(page);
   await capture(page, 'promote me to a task');
   await note(page, 'promote me to a task').click();
   await inspector(page).getByRole('button', { name: 'Promote to task' }).click();
@@ -133,7 +146,7 @@ test('promote to task files a task and links back to it', async ({ page }) => {
 });
 
 test('promote to memory files a document', async ({ page }) => {
-  await world.app.open(page, '#/notes');
+  await openNotes(page);
   await capture(page, 'promote me to memory');
   await note(page, 'promote me to memory').click();
   await inspector(page).getByRole('button', { name: 'Promote to memory' }).click();
@@ -143,7 +156,7 @@ test('promote to memory files a document', async ({ page }) => {
 });
 
 test('remove deletes a note after a confirm', async ({ page }) => {
-  await world.app.open(page, '#/notes');
+  await openNotes(page);
   await capture(page, 'remove me for good');
   await note(page, 'remove me for good').click();
   await inspector(page).getByRole('button', { name: 'Remove note' }).click();
@@ -154,8 +167,7 @@ test('remove deletes a note after a confirm', async ({ page }) => {
 });
 
 test('a note the CLI captures appears without a refresh', async ({ page }) => {
-  await world.app.open(page, '#/notes');
-  await expect(note(page, 'a plain passing thought')).toBeVisible();
+  await openNotes(page);
   world.app.cli('note', 'noted from the terminal');
   await expect(note(page, 'noted from the terminal')).toBeVisible();
 });
