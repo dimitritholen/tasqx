@@ -294,7 +294,7 @@ fn the_build_job_runs_the_e2e_suite_and_the_tauri_smoke_in_order() {
     let linux = at(
         "run: xvfb-run --auto-servernum --server-args='-screen 0 1280x1024x24 -nolisten tcp' dbus-run-session -- npm run e2e:tauri",
     );
-    let windows = at("run: npm run e2e:tauri");
+    let windows = at("- name: tauri-driver smoke (Windows)");
     assert!(
         cli < e2e,
         "the e2e daemons run the tasqx-cli debug build, so it comes first"
@@ -315,11 +315,32 @@ fn the_build_job_runs_the_e2e_suite_and_the_tauri_smoke_in_order() {
         "the Linux smoke runs on ubuntu only: {}",
         step_of(linux)
     );
+    // An elevated host on WebView2 150+ drops the --remote-debugging-port
+    // msedgedriver passes through WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, and
+    // the runners run elevated; only the HKLM policy still reaches the runtime.
+    // It is lifted afterwards, so the release check launches the app as shipped.
+    let windows_step = job[windows..]
+        .iter()
+        .take_while(|l| !l.trim_start().starts_with("- name: Release checks"))
+        .copied()
+        .collect::<Vec<_>>()
+        .join("\n");
     assert!(
-        step_of(windows).contains("matrix.os == 'windows-latest'"),
-        "the Windows smoke runs on windows only: {}",
-        step_of(windows)
+        windows_step.contains("matrix.os == 'windows-latest'"),
+        "the Windows smoke runs on windows only: {windows_step}"
     );
+    for needle in [
+        "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments",
+        "'tasqx-desktop.exe'",
+        "--remote-debugging-port=0",
+        "npm run e2e:tauri",
+        "Remove-ItemProperty",
+    ] {
+        assert!(
+            windows_step.contains(needle),
+            "the Windows smoke step has `{needle}`: {windows_step}"
+        );
+    }
     // The headless WebKitGTK setup scripts/desktop-release-check.sh launches
     // the app under: without it the runner's WebKitGTK may never render, or
     // never load the page behind its bubblewrap sandbox.
