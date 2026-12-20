@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useConnection } from '../api';
+import { pageKey } from '../api/baseline';
 import { setLayout } from '../shell/layout';
 import { usePane, useEscapeFallback } from '../shell/pane';
 import { useRoute } from '../shell/router';
@@ -227,13 +228,14 @@ function rowActionsFocused(sel: number | null): boolean {
  */
 function useCloseOnEmpty(target: { filter: string; sort: string[]; page: number; sel: number | null }): void {
   const { state, store } = useStore();
-  const key = `${target.filter}|${target.sort.join(',')}|${target.page}`;
+  const key = pageKey(target);
   const settled = useRef(key);
   useEffect(() => {
     if (key === settled.current) return;
+    // Only a successful answer to this very query decides: rows for an older
+    // one, a read still out, or a failure leave the pane as it is.
     const now = store.getState();
-    const read = `${now.route.filter}|${now.route.sort.join(',')}|${now.route.page}`;
-    if (read !== key || now.tasks.loading || now.tasks.error !== null) return;
+    if (now.taskPage.query !== key || now.tasks.loading || now.tasks.error !== null) return;
     settled.current = key;
     if (now.tasks.data.length > 0) return;
     setLayout({ inspectorOpen: false });
