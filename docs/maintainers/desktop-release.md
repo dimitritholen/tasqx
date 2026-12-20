@@ -206,8 +206,10 @@ the test skips there. To run it locally, build the binary with
 
 - **Windows**: put an `msedgedriver.exe` that matches the installed WebView2 on
   `PATH` (`msedgedriver-tool` downloads one), then `npm run e2e:tauri`.
-- **Linux**: install `webkit2gtk-driver`, then
-  `xvfb-run --auto-servernum npm run e2e:tauri`.
+- **Linux**: install `webkitgtk-webdriver` (`webkit2gtk-driver` before
+  Ubuntu 26.04), then run it the way CI does, under the headless WebKitGTK
+  setup of the release check:
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 xvfb-run --auto-servernum --server-args='-screen 0 1280x1024x24 -nolisten tcp' dbus-run-session -- npm run e2e:tauri`.
 
 `TASQX_DESKTOP_APP`, `TAURI_DRIVER` and `NATIVE_DRIVER` override the paths of the app,
 tauri-driver and the native driver.

@@ -200,7 +200,7 @@ jobs:
             xvfb \
             lsof \
             dbus \
-            webkit2gtk-driver
+            webkitgtk-webdriver
 
       - if: env.DESKTOP == 'true'
         run: npm ci
