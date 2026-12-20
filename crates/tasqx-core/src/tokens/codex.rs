@@ -215,8 +215,11 @@ pub(crate) fn samples_from_file(path: &Path) -> Result<Vec<UsageSample>, ApiErro
                     _ if dropped_pending => delta,
                     Some(last) if last == delta => last,
                     Some(last) => {
+                        // The empty component: this line's stderr bytes
+                        // predate the `tasqx <component>: ` prefix, and a
+                        // consumer matching its start must keep matching.
                         crate::log::line(
-                            "tokens",
+                            "",
                             &format!(
                                 "codex token-count drift in {}: Δtotal {:?} != last_token_usage {:?}; \
                                  using the authoritative delta",
