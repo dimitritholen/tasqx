@@ -174,7 +174,7 @@ fn choose_task(be: &mut Backend, ctx: &Ctx) -> Result<Option<i64>, ApiError> {
     }
     let next = be.call("task.next", &json!({}))?["task"]["short_id"].as_i64();
     let mut app = tui::pick::App::new(rows, ctx, filter, crate::clock::now()).choosing(next);
-    tui::with_terminal(|term| pick_loop(term, be, &mut app))
+    tui::with_terminal(|term| pick_loop(term, &mut tui::Crossterm, be, &mut app))
         .map_err(|e| ApiError::internal(format!("terminal error: {e}")))
 }
 
