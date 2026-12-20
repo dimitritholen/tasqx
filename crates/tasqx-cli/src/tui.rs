@@ -217,10 +217,9 @@ fn panic_restore(w: &mut impl Write, disable_raw: impl FnOnce()) -> bool {
 /// tmux user actually hits from *outside* the app: `timeout 30 tasqx
 /// dashboard` in a hotkey wrapper, `pkill tasqx` after an agent run, a
 /// systemd/supervisor stop, `kill %1` from the shell. Installed once per
-/// process the first time `with_terminal` runs, not once per call: the
-/// dashboard's outer loop re-enters `with_terminal` on every return from
-/// `pick` (`dashboard_screen.rs`), and a fresh listener thread on every
-/// iteration would leak.
+/// process the first time `with_terminal` runs, not once per call: nothing
+/// stops a process from calling it more than once, and a fresh listener
+/// thread per call would leak.
 ///
 /// This closes the gap D26's "On terminal safety" note left open on purpose:
 /// the panic hook and the `Restore` guard cover a panic and the three
