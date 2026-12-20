@@ -836,6 +836,7 @@ fn draw_too_small(theme: &Theme, caps: &Caps, frame: &mut Frame) {
 /// Draw the whole screen.
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let area = frame.area();
+    crate::tui::Surface::of(theme, caps).paint_canvas(frame);
     let Some(screen) = app.screen(area.width, area.height) else {
         // NOT unreachable (#201): the caller only refuses a terminal this
         // small on the FIRST frame. A SIGWINCH below the floor after the
@@ -908,8 +909,9 @@ fn draw_status(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
 
 fn draw_footer(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let width = screen.status.w;
-    let muted = rt_style(theme.role("muted"), caps);
-    let accent = rt_style(theme.role("accent"), caps);
+    let surface = crate::tui::Surface::of(theme, caps);
+    surface.paint_strip(frame, Rect::new(0, screen.footer_y, width, 1));
+    let (muted, accent) = (surface.keys, surface.key);
     let text = if app.status.is_empty() {
         None
     } else {
@@ -1086,6 +1088,9 @@ fn draw_overlay(lines: Vec<Line>, area: Rect, theme: &Theme, caps: &Caps, frame:
     let y = (area.height.saturating_sub(h)) / 2;
     let rect = Rect::new(x, y, w, h);
     frame.render_widget(ratatui::widgets::Clear, rect);
+    // `Clear` resets the cells to the terminal's own ground; the box is
+    // drawn on the theme's (D301).
+    crate::tui::Surface::of(theme, caps).paint_canvas_at(frame, rect);
     // A BORDER, not just a cleared rectangle. Without one the overlay reads as
     // the dashboard having come apart: the panels around it keep their rules,
     // and the blank region in the middle looks like damage rather than like

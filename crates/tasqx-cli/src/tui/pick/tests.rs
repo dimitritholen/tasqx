@@ -1580,3 +1580,20 @@ fn the_list_layout_is_fitted_once_per_width() {
     );
     assert_eq!(all_text(&draw(&a, 100, 24)), before);
 }
+
+/// D301: under slate the list sits on the canvas, the cursor row on the mint
+/// band from edge to edge, and the key bar on its strip; under nord nothing
+/// is painted, as before.
+#[test]
+fn under_slate_the_cursor_row_is_the_band_and_the_keys_a_strip() {
+    let mut a = app();
+    a.theme = theme::load("slate", None);
+    let buf = draw(&a, 80, 24);
+    let y = (0..24)
+        .find(|&y| line_at(&buf, y).contains('\u{25b8}'))
+        .expect("a cursor row");
+    crate::tui::testing::assert_slate_ground(&buf, y, 0..80, 23);
+    let nord = draw(&app(), 80, 24);
+    assert_eq!(nord[(0, y)].bg, Color::Reset);
+    assert_eq!(nord[(0, 23)].bg, Color::Reset);
+}

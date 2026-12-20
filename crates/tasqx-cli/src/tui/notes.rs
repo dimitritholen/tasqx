@@ -659,6 +659,8 @@ pub const CONFIRM_KEYS: &[Key] = &[
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let sty = |role: &str| rt_style(theme.role(role), caps);
     let area = frame.area();
+    let surface = tui::Surface::of(theme, caps);
+    surface.paint_canvas(frame);
     if tui::too_small(
         frame,
         tui::FLOOR,
@@ -672,7 +674,7 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     }
     match app.ls.mode {
         Mode::Detail => draw_detail(app, &sty, frame, area),
-        Mode::List | Mode::Search => draw_list(app, &sty, frame, area),
+        Mode::List | Mode::Search => draw_list(app, &sty, &surface, frame, area),
     }
 
     // The echo: a question waiting on y/n, what a write did, or why not.
@@ -730,12 +732,13 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
             }),
         })
         .collect();
+    surface.paint_strip(frame, foot);
     let spans = tui::key_bar(
         &keys,
         area.width,
         position,
-        sty("accent"),
-        sty("muted"),
+        surface.key,
+        surface.keys,
         app.unicode,
     );
     frame.render_widget(Paragraph::new(Line::from(spans)), foot);
@@ -764,7 +767,13 @@ fn question(app: &App) -> String {
     parts.join(mid)
 }
 
-fn draw_list(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: Rect) {
+fn draw_list(
+    app: &App,
+    sty: &dyn Fn(&str) -> RtStyle,
+    surface: &tui::Surface,
+    frame: &mut Frame,
+    area: Rect,
+) {
     let (w, x0, y0) = (area.width as usize, area.x, area.y);
     let mut head = vec![
         Span::raw(" "),
@@ -873,7 +882,18 @@ fn draw_list(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: 
         );
         cell(&note.project, cw[3], sty("project"));
         cell(&note.added, cw[4], sty("table.label"));
-        line_at(frame, area, top + (n - first) as u16, x0, spans);
+        let y = top + (n - first) as u16;
+        line_at(frame, area, y, x0, spans);
+        if on {
+            surface.paint_selected(
+                frame,
+                Rect {
+                    y,
+                    height: 1,
+                    ..area
+                },
+            );
+        }
     }
 }
 
@@ -1401,5 +1421,29 @@ mod tests {
         let n = note(7, "before\x1b]0;owned\x07after", "open", None);
         assert!(!n.body.contains('\x1b') && !n.body.contains('\x07'));
         assert!(n.body.contains("before") && n.body.contains("after"));
+    }
+
+    /// The row the cursor glyph is on.
+    fn marked(buf: &Buffer) -> u16 {
+        (0..buf.area().height)
+            .find(|&y| (0..buf.area().width).any(|x| buf[(x, y)].symbol() == "\u{25b8}"))
+            .expect("a cursor row")
+    }
+
+    /// D301: under slate the list sits on the canvas, the cursor row on the
+    /// mint band, and the key bar on its strip.
+    #[test]
+    fn under_slate_the_cursor_row_is_the_band_and_the_keys_a_strip() {
+        let a = app();
+        let th = crate::theme::load("slate", None);
+        let caps = crate::theme::Caps {
+            depth: crate::theme::ColorDepth::Truecolor,
+            ansi: true,
+            unicode: true,
+        };
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 24)).unwrap();
+        term.draw(|f| render(&a, &th, &caps, f)).unwrap();
+        let buf = term.backend().buffer().clone();
+        crate::tui::testing::assert_slate_ground(&buf, marked(&buf), 0..40, 23);
     }
 }

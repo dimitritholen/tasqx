@@ -665,6 +665,8 @@ fn wrap(
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let sty = |role: &str| rt_style(theme.role(role), caps);
     let area = frame.area();
+    let surface = tui::Surface::of(theme, caps);
+    surface.paint_canvas(frame);
     if tui::too_small(
         frame,
         tui::FLOOR,
@@ -678,7 +680,7 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     }
     match app.ls.mode {
         Mode::Detail => draw_detail(app, &sty, frame, area),
-        Mode::List | Mode::Search => draw_list(app, &sty, frame, area),
+        Mode::List | Mode::Search => draw_list(app, &sty, &surface, frame, area),
     }
 
     // The key bar: always the bottom row, always the table for the mode on
@@ -695,12 +697,13 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         let total = app.body_lines(app.detail_width()).len();
         (app.ls.scroll, app.detail_rows(), total)
     });
+    surface.paint_strip(frame, foot);
     let spans = tui::key_bar(
         keys_for(app.ls.mode),
         area.width,
         position,
-        sty("accent"),
-        sty("muted"),
+        surface.key,
+        surface.keys,
         app.unicode,
     );
     frame.render_widget(Paragraph::new(Line::from(spans)), foot);
@@ -742,7 +745,13 @@ fn facts(doc: &Doc, created: bool, mid: &str, sty: &dyn Fn(&str) -> RtStyle) -> 
     spans
 }
 
-fn draw_list(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: Rect) {
+fn draw_list(
+    app: &App,
+    sty: &dyn Fn(&str) -> RtStyle,
+    surface: &tui::Surface,
+    frame: &mut Frame,
+    area: Rect,
+) {
     let mid = if app.unicode { "·" } else { "-" };
     let (w, x0, y0) = (area.width as usize, area.x, area.y);
 
@@ -892,7 +901,12 @@ fn draw_list(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: 
         }
         spans.push(Span::raw("  "));
         spans.push(Span::styled(d.updated.clone(), sty("table.label")));
-        line_at(frame, area, top + (n - first) as u16, x0, spans);
+        let y = top + (n - first) as u16;
+        line_at(frame, area, y, x0, spans);
+        if on {
+            let row = Rect::new(x0, y, (left as u16).min(area.width), 1);
+            surface.paint_selected(frame, row);
+        }
     }
 
     if !preview {
@@ -1571,5 +1585,29 @@ Next para.",
             kept.contains("before") && kept.contains("after"),
             "{kept:?}"
         );
+    }
+
+    /// The row the cursor glyph is on.
+    fn marked(buf: &Buffer) -> u16 {
+        (0..buf.area().height)
+            .find(|&y| (0..buf.area().width).any(|x| buf[(x, y)].symbol() == "\u{25b8}"))
+            .expect("a cursor row")
+    }
+
+    /// D301: under slate the list sits on the canvas, the cursor row on the
+    /// mint band, and the key bar on its strip.
+    #[test]
+    fn under_slate_the_cursor_row_is_the_band_and_the_keys_a_strip() {
+        let a = app();
+        let th = crate::theme::load("slate", None);
+        let caps = crate::theme::Caps {
+            depth: crate::theme::ColorDepth::Truecolor,
+            ansi: true,
+            unicode: true,
+        };
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 24)).unwrap();
+        term.draw(|f| render(&a, &th, &caps, f)).unwrap();
+        let buf = term.backend().buffer().clone();
+        crate::tui::testing::assert_slate_ground(&buf, marked(&buf), 0..40, 23);
     }
 }

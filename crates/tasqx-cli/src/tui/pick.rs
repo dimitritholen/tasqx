@@ -862,12 +862,14 @@ pub fn render(app: &App, frame: &mut Frame) {
         return;
     }
     let sty = |role: &str| rt_style(app.theme.role(role), &app.caps);
+    let surface = tui::Surface::of(&app.theme, &app.caps);
+    surface.paint_canvas(frame);
     if tui::too_small(frame, tui::FLOOR, sty("warn"), app.caps.unicode) {
         return;
     }
     match app.ls.mode {
         Mode::Detail => draw_detail(app, frame, area),
-        Mode::List | Mode::Search => draw_list(app, &sty, frame, area),
+        Mode::List | Mode::Search => draw_list(app, &sty, &surface, frame, area),
     }
 
     // The key bar: always the bottom row, always the table for the mode on
@@ -898,12 +900,13 @@ pub fn render(app: &App, frame: &mut Frame) {
         let card = app.card().len();
         (app.ls.scroll, app.detail_rows(), card)
     });
+    surface.paint_strip(frame, foot);
     let spans = tui::key_bar(
         keys_for(app),
         area.width,
         position,
-        sty("accent"),
-        sty("muted"),
+        surface.key,
+        surface.keys,
         app.caps.unicode,
     );
     frame.render_widget(Paragraph::new(Line::from(spans)), foot);
@@ -912,6 +915,7 @@ pub fn render(app: &App, frame: &mut Frame) {
 fn draw_list(
     app: &App,
     sty: &dyn Fn(&str) -> ratatui::style::Style,
+    surface: &tui::Surface,
     frame: &mut Frame,
     area: Rect,
 ) {
@@ -1017,7 +1021,18 @@ fn draw_list(
         // Past `list`'s floors a row overflows; cut it with an ellipsis rather
         // than let the frame stop it mid-word (rule 2).
         let spans = tui::fit_spans(spans, w, unicode);
-        tui::line_at(frame, area, top + (n - first) as u16, area.x, spans);
+        let y = top + (n - first) as u16;
+        tui::line_at(frame, area, y, area.x, spans);
+        if on {
+            surface.paint_selected(
+                frame,
+                Rect {
+                    y,
+                    height: 1,
+                    ..area
+                },
+            );
+        }
     }
 }
 

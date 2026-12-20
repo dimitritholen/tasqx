@@ -2596,3 +2596,26 @@ fn the_header_counts_the_proposals_in_triage() {
         .collect();
     assert!(text.contains("1 triage"), "{text}");
 }
+
+/// D301: under slate the dashboard sits on the canvas, the TASKS cursor row
+/// on the mint band across its panel, and the key legend on its strip — the
+/// selection and the warnings beside it read together, as task #64 asks.
+#[test]
+fn under_slate_the_cursor_row_is_the_band_and_the_legend_a_strip() {
+    let a = app();
+    let th = theme::load("slate", None);
+    let mut term = Terminal::new(TestBackend::new(120, 36)).unwrap();
+    term.draw(|f| render(&a, &th, &caps(), f)).unwrap();
+    let buf = term.backend().buffer().clone();
+    // The cursor glyph, not the focus mark in the TASKS rule: the one
+    // followed by a task id.
+    let row = |y: u16| (0..120).map(|x| buf[(x, y)].symbol()).collect::<String>();
+    let y = (0..36)
+        .find(|&y| row(y).contains("\u{25b8}   #"))
+        .expect("a cursor row");
+    let x = (0..120)
+        .find(|&x| buf[(x, y)].symbol() == "\u{25b8}")
+        .unwrap();
+    let footer = a.screen(120, 36).unwrap().footer_y;
+    crate::tui::testing::assert_slate_ground(&buf, y, x..x + 30, footer);
+}

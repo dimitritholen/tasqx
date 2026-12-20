@@ -47,9 +47,10 @@ pub struct Cursor {
 
 /// The reserved cursor cell for one row: the glyph, or the space it would take.
 ///
-/// A glyph and not a colour. `theme::Style` has no `bg` field so `rt_style` can
-/// never produce one, and a cursor drawn in colour alone is invisible under
-/// `NO_COLOR` — the reasoning `rule_label` already records for panel focus.
+/// A glyph, and a colour only on top of it: a theme that paints its ground
+/// lays the selected band over the row (D301), but a cursor drawn in colour
+/// alone is invisible under `NO_COLOR` — the reasoning `rule_label` already
+/// records for panel focus.
 fn cursor_cell(at: bool, s: &Styles, unicode: bool) -> Span<'static> {
     let glyph = if !at {
         "  "
@@ -85,6 +86,9 @@ struct Styles {
     /// repainting every dim label on the screen.
     chart_ideal: RtStyle,
     plain: RtStyle,
+    /// The selected row's band (`surface.selected`, D301): empty under a
+    /// theme that paints no ground, so the glyph stays the whole cursor.
+    selected: RtStyle,
 }
 
 fn styles(theme: &Theme, caps: &Caps) -> Styles {
@@ -98,6 +102,7 @@ fn styles(theme: &Theme, caps: &Caps) -> Styles {
         project: rt_style(theme.role("project"), caps),
         chart_ideal: rt_style(theme.role("chart.ideal"), caps),
         plain: RtStyle::default(),
+        selected: rt_style(theme.role("surface.selected"), caps),
     }
 }
 
@@ -459,6 +464,9 @@ fn task_line(
             if overdue { s.overdue } else { s.muted },
         ));
     }
+    if on_cursor {
+        spans = crate::tui::band(spans, s.selected, w);
+    }
     Line::from(spans)
 }
 
@@ -496,8 +504,9 @@ fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'
                     tail.push_str(&extra);
                 }
             }
-            Line::from(vec![
-                cursor_cell(cursor.shown && n == cursor.row, s, unicode),
+            let on = cursor.shown && n == cursor.row;
+            let spans = vec![
+                cursor_cell(on, s, unicode),
                 Span::styled(star.to_string(), s.accent),
                 Span::styled(
                     render::truncate(name, w.saturating_sub(render::width(&tail) + 4), unicode),
@@ -507,7 +516,12 @@ fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'
                     format!(" {tail}"),
                     if r.overdue > 0 { s.overdue } else { s.muted },
                 ),
-            ])
+            ];
+            Line::from(if on {
+                crate::tui::band(spans, s.selected, w)
+            } else {
+                spans
+            })
         })
         .collect();
 
