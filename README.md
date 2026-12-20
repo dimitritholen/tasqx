@@ -114,7 +114,8 @@ and what the scripts promise are in the
 ### 2. Connect your agent
 
 One command registers the MCP server with each of Claude Code, Codex CLI and
-Gemini CLI that it finds, and installs the `tasqx-workflow` and `retro` skills:
+Gemini CLI that it finds, and installs the `tasqx-workflow` skill (and, for
+Claude Code, the `retro` skill):
 
 ```console
 tasqx setup

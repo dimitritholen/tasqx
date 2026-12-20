@@ -74,9 +74,9 @@ The skill text is compiled into tasqx, so each release installs the version
 that matches it; the source is
 [`.claude/skills/retro/SKILL.md`](../../.claude/skills/retro/SKILL.md) in the
 repository. With Claude Code
-on your PATH it installs `~/.claude/skills/retro`; with Codex or Gemini it also
-installs `~/.codex/skills/retro` and `~/.gemini/skills/retro` (`--only
-codex:retro`, `--only gemini:retro`). A `SKILL.md` that differs from the
+on your PATH it installs `~/.claude/skills/retro`. It is for Claude Code only:
+it hands the review to a Claude Code subagent, which Codex and Gemini do not
+have, so setup does not install it for them. A `SKILL.md` that differs from the
 bundled one, your own edit or an older copy, is kept;
 `tasqx setup --yes --only retro --force` replaces it.
 

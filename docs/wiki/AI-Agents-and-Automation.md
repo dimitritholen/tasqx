@@ -23,7 +23,7 @@ Without a terminal it prints that list and exits.
 
 - `tasqx setup --list`: what is installed, per item
 - `tasqx setup --yes`: install everything not yet present, no screen
-- `tasqx setup --only retro`: limit to one item (`mcp`, `tasqx-workflow`, `retro`); repeatable. Codex and Gemini items carry the tool's name: `codex:mcp`, `gemini:retro`
+- `tasqx setup --only retro`: limit to one item (`mcp`, `tasqx-workflow`, `retro`); repeatable. Codex and Gemini items carry the tool's name: `codex:mcp`, `gemini:tasqx-workflow`. `retro` is for Claude Code only
 - `tasqx setup --yes --force`: also overwrite a skill file that differs from the one tasqx carries
 
 Each tool is registered through its own command (`claude mcp add`,

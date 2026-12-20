@@ -2,10 +2,10 @@
 //! Claude Code, Codex CLI and Gemini CLI integrations, installed from what
 //! this binary carries.
 //!
-//! Three items per tool. `mcp` is the user-level MCP registration, read out of
+//! Two items per tool, three for Claude Code (D310). `mcp` is the user-level MCP registration, read out of
 //! the tool's own config file and written only through that tool's
 //! `mcp add` — each tool rewrites its config while it runs, so a second writer
-//! would race it. The two skills are the repository's own `SKILL.md` files,
+//! would race it. The skills are the repository's own `SKILL.md` files,
 //! compiled in, so the skills a user installs are the ones that match the
 //! tasqx they run. A tool is listed only when its binary (`claude`, `codex`,
 //! `gemini`) is on `PATH`.
@@ -150,18 +150,51 @@ pub struct Item {
 const WORKFLOW: &str = include_str!("../../../.claude/skills/tasqx-workflow/SKILL.md");
 const RETRO: &str = include_str!("../../../.claude/skills/retro/SKILL.md");
 
-macro_rules! items {
-    ($(($tool:expr, $p:literal)),*) => {[$(
-        Item { name: concat!($p, "mcp"), base: "mcp", tool: &$tool,
-               what: "MCP server, write access", skill: None },
-        Item { name: concat!($p, "tasqx-workflow"), base: "tasqx-workflow", tool: &$tool,
-               what: "search, track, annotate", skill: Some(WORKFLOW) },
-        Item { name: concat!($p, "retro"), base: "retro", tool: &$tool,
-               what: "end-of-session lessons", skill: Some(RETRO) },
-    )*]};
+/// The two items every tool gets: the MCP registration and the workflow skill.
+macro_rules! common {
+    ($tool:expr, $p:literal) => {
+        [
+            Item {
+                name: concat!($p, "mcp"),
+                base: "mcp",
+                tool: &$tool,
+                what: "MCP server, write access",
+                skill: None,
+            },
+            Item {
+                name: concat!($p, "tasqx-workflow"),
+                base: "tasqx-workflow",
+                tool: &$tool,
+                what: "search, track, annotate",
+                skill: Some(WORKFLOW),
+            },
+        ]
+    };
 }
 
-pub const ITEMS: [Item; 9] = items!((CLAUDE, ""), (CODEX, "codex:"), (GEMINI, "gemini:"));
+/// Retro is installed for Claude Code only (D310): it delegates to the `Agent`
+/// tool, drafts with `skill-creator` and names hookify, none of which Codex or
+/// Gemini has, so a copy there would be instructions its agent cannot follow.
+pub const ITEMS: [Item; 7] = {
+    let [cm, cw] = common!(CLAUDE, "");
+    let [xm, xw] = common!(CODEX, "codex:");
+    let [gm, gw] = common!(GEMINI, "gemini:");
+    [
+        cm,
+        cw,
+        Item {
+            name: "retro",
+            base: "retro",
+            tool: &CLAUDE,
+            what: "end-of-session lessons",
+            skill: Some(RETRO),
+        },
+        xm,
+        xw,
+        gm,
+        gw,
+    ]
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
@@ -611,6 +644,45 @@ mod tests {
     use crate::tui::testing::{Recording, Script};
     use ratatui::crossterm::event::KeyCode;
     use std::time::Duration;
+
+    /// Task #28 (D310): a skill installed for Codex or Gemini must be one an
+    /// agent there can follow, so it names none of Claude Code's own
+    /// machinery, and retro, which needs that machinery, is Claude Code's alone.
+    #[test]
+    fn codex_and_gemini_skills_name_no_claude_code_machinery() {
+        const CLAUDE_ONLY: [&str; 5] = [
+            "`Agent`",
+            "subagent_type",
+            "/retro",
+            "PostToolUse",
+            "CLAUDE.md",
+        ];
+        for item in ITEMS.iter().filter(|i| i.tool.id != "claude") {
+            let Some(text) = item.skill else { continue };
+            for word in CLAUDE_ONLY {
+                assert!(!text.contains(word), "{} names {word}", item.name);
+            }
+        }
+        let retro: Vec<&str> = ITEMS
+            .iter()
+            .filter(|i| i.base == "retro")
+            .map(|i| i.tool.id)
+            .collect();
+        assert_eq!(retro, ["claude"]);
+        for tool in ["claude", "codex", "gemini"] {
+            let bases: Vec<&str> = ITEMS
+                .iter()
+                .filter(|i| i.tool.id == tool)
+                .map(|i| i.base)
+                .collect();
+            let want: &[&str] = if tool == "claude" {
+                &["mcp", "tasqx-workflow", "retro"]
+            } else {
+                &["mcp", "tasqx-workflow"]
+            };
+            assert_eq!(bases, want, "{tool}");
+        }
+    }
 
     /// Review round 1: under the floor the checklist shows only the warning,
     /// and Enter there installed the rows nobody could see. Every key but the
