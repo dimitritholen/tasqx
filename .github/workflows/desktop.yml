@@ -341,9 +341,24 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
           WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: '1'
         run: xvfb-run --auto-servernum --server-args='-screen 0 1280x1024x24 -nolisten tcp' dbus-run-session -- npm run e2e:tauri
+      # msedgedriver opens the WebView's DevTools port by passing
+      # --remote-debugging-port through WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS,
+      # which WebView2 150+ ignores in an elevated host, and the runners run
+      # elevated: the session then fails with "DevToolsActivePort file doesn't
+      # exist" (tauri-apps/wry#1782). The HKLM policy still reaches the runtime.
+      # It replaces the app's own browser arguments, so it is set for the smoke
+      # alone and lifted before the release check launches the app as shipped.
       - name: tauri-driver smoke (Windows)
         if: env.DESKTOP == 'true' && matrix.os == 'windows-latest'
-        run: npm run e2e:tauri
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name 'tasqx-desktop.exe' -Value '--remote-debugging-port=0' -PropertyType String -Force | Out-Null
+          npm run e2e:tauri
+          $code = $LASTEXITCODE
+          Remove-ItemProperty -Path $key -Name 'tasqx-desktop.exe'
+          exit $code
 
       # The release checks (scripts/desktop-release-check.sh): one version
       # across the workspace, the app and a tag; the bundles exist; then the
