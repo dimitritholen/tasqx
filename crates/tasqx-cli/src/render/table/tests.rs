@@ -1042,7 +1042,7 @@ fn tail_fit_keeps_the_end_within_the_budget() {
     // A two-cell character that straddles the budget is dropped whole.
     assert_eq!(tail_fit("a中文b", 4, true), "…文b");
     assert_eq!(tail_fit("a中文b", 3, true), "…b");
-    assert_eq!(tail_fit("abc", 0, true), "…");
+    assert_eq!(tail_fit("abc", 0, true), "");
 }
 
 /// One phrasing per op in the core's closed set, selected by the reverted op
@@ -1328,4 +1328,15 @@ fn the_triage_inbox_names_what_it_did_not_show() {
     assert!(text.contains("2 more not shown"), "{text}");
     let one = triage_inbox(&ctx, &json!({ "tasks": [row], "total": 1 }), now);
     assert!(!one.contains("more not shown"), "{one}");
+}
+
+/// Both cuts clip their own mark to the cells there are: three ASCII dots in a
+/// one- or two-cell window overflowed it (#36).
+#[test]
+fn a_cut_below_the_marks_width_clips_the_mark() {
+    assert_eq!(truncate("window too small", 2, false), "..");
+    assert_eq!(truncate("window too small", 0, false), "");
+    assert_eq!(tail_fit("/a/b/c", 2, false), "..");
+    assert_eq!(tail_fit("/a/b/c", 1, false), ".");
+    assert_eq!(tail_fit("/a/b/c", 0, true), "");
 }

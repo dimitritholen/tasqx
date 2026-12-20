@@ -665,31 +665,25 @@ pub(crate) fn fit_spans(
     if total <= width {
         return spans;
     }
+    use unicode_truncate::UnicodeTruncateStr;
+    // The mark is reserved across the whole line, not inside the span the
+    // edge falls in, and is itself clipped to the cells there are: an ASCII
+    // `...` in a four-cell row left one cell, and a one-cell window none.
+    // Everything is measured in cells (#36), never characters.
+    let dots = if unicode { "…" } else { "..." };
+    let (mark, mark_w) = dots.unicode_truncate(width);
+    let room = width - mark_w;
     let mut out = Vec::new();
     let mut used = 0;
     for s in spans {
         let w = crate::render::width(&s.content);
-        if used + w < width {
+        if used + w <= room {
             used += w;
             out.push(s);
             continue;
         }
-        // The span the edge falls in: keep what fits, less a cell for the mark.
-        let cut = crate::render::truncate(s.content.trim_end(), width - used, unicode);
-        let cut = if cut == s.content.trim_end() {
-            // Only padding crossed the edge; the mark still says the row went on.
-            let dots = if unicode { "…" } else { "..." };
-            // Measured in cells, never characters (#36): a CJK glyph or an
-            // emoji is two cells, a combining mark none, and counting chars
-            // overflowed the budget and lost the mark to the frame's clip.
-            let room = (width - used).saturating_sub(crate::render::width(dots));
-            let (keep, _) =
-                unicode_truncate::UnicodeTruncateStr::unicode_truncate(cut.as_str(), room);
-            format!("{keep}{dots}")
-        } else {
-            cut
-        };
-        out.push(Span::styled(cut, s.style));
+        let (keep, _) = s.content.trim_end().unicode_truncate(room - used);
+        out.push(Span::styled(format!("{keep}{mark}"), s.style));
         break;
     }
     out
@@ -1538,6 +1532,72 @@ mod tests {
                 crate::render::width(&out)
             );
         }
+    }
+
+    fn fitted_spans(spans: &[&str], width: usize, unicode: bool) -> String {
+        fit_spans(
+            spans
+                .iter()
+                .map(|t| ratatui::text::Span::raw(t.to_string()))
+                .collect(),
+            width,
+            unicode,
+        )
+        .iter()
+        .map(|s| s.content.to_string())
+        .collect()
+    }
+
+    /// Review round 1: the ASCII mark is three cells, and it was reserved
+    /// only inside the span the edge fell in, so `"abc"` + `"  "` fitted to
+    /// four came out `"abc..."`, six. The mark is reserved across the whole
+    /// line and clipped to the width when even it does not fit.
+    #[test]
+    fn the_ascii_mark_is_reserved_across_the_line_and_clipped_to_tiny_widths() {
+        assert_eq!(fitted_spans(&["abc", "  "], 4, false), "a...");
+        assert_eq!(fitted_spans(&["ab", "cdef"], 5, false), "ab...");
+        assert_eq!(fitted_spans(&["abcdef"], 2, false), "..");
+        assert_eq!(fitted_spans(&["abcdef"], 1, false), ".");
+        assert_eq!(fitted_spans(&["abcdef"], 0, false), "");
+        assert_eq!(fitted_spans(&["abcdef"], 1, true), "…");
+    }
+
+    /// Exact output across span boundaries for marks that take no cell and
+    /// clusters that take two: a combining accent stays on its letter, a ZWJ
+    /// family is kept or dropped whole, and the mark lands inside the width.
+    #[test]
+    fn a_cut_across_spans_keeps_clusters_whole() {
+        let e = "e\u{301}";
+        assert_eq!(
+            fitted_spans(&[&format!("{e}{e}"), &format!("{e}{e}{e}")], 4, true),
+            format!("{e}{e}{e}…")
+        );
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        let fam_w = crate::render::width(family);
+        let out = fitted_spans(&["ab", &format!("{family}{family}")], 2 + fam_w + 1, true);
+        assert_eq!(out, format!("ab{family}…"));
+        // One cell short of the family and its mark: the family is dropped
+        // whole, never split at a joiner.
+        let out = fitted_spans(&["ab", &format!("{family}{family}")], 2 + fam_w, true);
+        assert_eq!(out, "ab…");
+    }
+
+    /// The warning at one and two columns: the size line is cut to the width
+    /// rather than to a mark wider than it, and nothing underflows.
+    #[test]
+    fn the_warning_draws_in_a_one_or_two_column_window() {
+        use ratatui::backend::TestBackend;
+        for w in 1..=3u16 {
+            for unicode in [false, true] {
+                let mut term = ratatui::Terminal::new(TestBackend::new(w, 5)).unwrap();
+                term.draw(|f| {
+                    draw_too_small(f, FLOOR, ratatui::style::Style::default(), unicode);
+                })
+                .unwrap();
+            }
+        }
+        assert_eq!(crate::render::truncate("window too small", 2, false), "..");
+        assert_eq!(crate::render::truncate("window too small", 1, false), ".");
     }
 
     /// The zero-width case the other way round: four letters with a combining
