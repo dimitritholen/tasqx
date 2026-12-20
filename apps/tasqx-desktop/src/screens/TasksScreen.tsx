@@ -200,9 +200,22 @@ function Legend() {
  * pane (D307): keys belong to the focused mode, so a d pressed on the sidebar
  * or a toolbar button completes nothing.
  */
-function rowActionsFocused(): boolean {
+/**
+ * Row commands (`d`, `s`) act on the selected task only where focus is on it
+ * (D307): on its own row in the list, or in the pane while the pane shows that
+ * task. Focus on another row, a header, the sidebar or a pane still loading
+ * another task acts on nothing.
+ */
+function rowActionsFocused(sel: number | null): boolean {
   const active = document.activeElement;
-  return active instanceof HTMLElement && active.closest('[data-row-actions]') !== null;
+  if (sel === null || !(active instanceof HTMLElement)) return false;
+  const scope = active.closest('[data-row-actions]');
+  if (scope === null) return false;
+  const subject =
+    scope.getAttribute('role') === 'grid'
+      ? active.closest('[role="row"][data-short-id]')?.getAttribute('data-short-id')
+      : scope.querySelector('[data-task-subject]')?.getAttribute('data-task-subject');
+  return subject === String(sel);
 }
 
 /**
@@ -267,7 +280,7 @@ export function TasksScreen() {
       {
         keys: 's',
         run: () => {
-          if (!rowActionsFocused()) return;
+          if (!rowActionsFocused(sel)) return;
           const row = state.tasks.data.find((candidate) => candidate.short_id === sel);
           if (row === undefined || !writable) return;
           void store.taskAction(row.short_id, row.status === 'active' ? 'task.stop' : 'task.start').catch(() => undefined);
@@ -276,7 +289,7 @@ export function TasksScreen() {
       {
         keys: 'd',
         run: () => {
-          if (!rowActionsFocused()) return;
+          if (!rowActionsFocused(sel)) return;
           if (sel === null || !writable) return;
           void store.taskAction(sel, 'task.done').catch(() => undefined);
         },

@@ -53,6 +53,9 @@ function onKeyDown(event: KeyboardEvent): void {
     return;
   }
   const mod = isMac() ? event.metaKey : event.ctrlKey;
+  // Any of Ctrl, ⌘ or Alt makes this a chord, never a bare letter or a step of
+  // a sequence: on macOS Ctrl+D is not D (D307). Shift is part of the key.
+  const held = event.ctrlKey || event.metaKey || event.altKey;
   const key = normalize(event.key, mod);
   const typing = isTyping(event.target);
   const usable = (binding: Binding) => !typing || binding.global;
@@ -64,8 +67,8 @@ function onKeyDown(event: KeyboardEvent): void {
   // `g d` from Tasks goes to the dashboard, it does not mark a task done,
   // whichever of the two registered first.
   const passes: ((parsed: Parsed) => boolean)[] = [
-    (parsed) => parsed.first !== undefined && !mod && previous?.key === parsed.first && parsed.key === key,
-    (parsed) => parsed.first === undefined && parsed.mod === mod && parsed.key === key,
+    (parsed) => parsed.first !== undefined && !held && previous?.key === parsed.first && parsed.key === key,
+    (parsed) => parsed.first === undefined && (parsed.mod ? mod : !held) && parsed.key === key,
   ];
   for (const matches of passes) {
     for (const { bindings } of registered) {
@@ -78,7 +81,7 @@ function onKeyDown(event: KeyboardEvent): void {
     }
   }
 
-  if (mod) return;
+  if (held) return;
   for (const { bindings } of registered) {
     for (const binding of bindings) {
       if (!usable(binding)) continue;

@@ -177,7 +177,7 @@ export function TaskInspector() {
   if (task === null || task.short_id !== sel) return <LoadingInspector />;
 
   return (
-    <div className="inspector-panel" aria-busy={loading || undefined}>
+    <div className="inspector-panel" data-task-subject={task.short_id} aria-busy={loading || undefined}>
       <header className="inspector-header">
         <h2 className="inspector-title">{task.title}</h2>
         <div className="inspector-badges">
