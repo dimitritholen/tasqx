@@ -2383,19 +2383,22 @@ mod tests {
     /// between them; a task is kept once, where it first appeared.
     #[test]
     fn pages_that_overlap_keep_each_task_once() {
-        let pages = [
-            json!({ "tasks": [{ "short_id": 1 }, { "short_id": 2 }] }),
-            json!({ "tasks": [{ "short_id": 2 }, { "short_id": 3 }] }),
+        let pages = vec![
+            json!({ "store_empty": false,
+                    "tasks": [{ "short_id": 1 }, { "short_id": 2, "copy": "first" }] }),
+            json!({ "store_empty": true,
+                    "tasks": [{ "short_id": 2, "copy": "second" }, { "short_id": 3 }] }),
         ];
-        let merged = merge_pages(&pages);
-        let ids: Vec<i64> = merged["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["short_id"].as_i64().unwrap())
-            .collect();
-        assert_eq!(ids, vec![1, 2, 3]);
-        assert_eq!(merged["count"], json!(3));
+        assert_eq!(
+            merge_pages(pages),
+            json!({
+                "count": 3,
+                "store_empty": false,
+                "tasks": [{ "short_id": 1 }, { "short_id": 2, "copy": "first" },
+                          { "short_id": 3 }],
+            }),
+            "the first copy of a task and the first page's `store_empty` survive"
+        );
     }
 
     /// `--json` must carry the identity of the task that was picked. The method
