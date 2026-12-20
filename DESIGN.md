@@ -17090,6 +17090,7 @@ channels a stale tasqx until someone notices.
 **Where:** `.github/workflows/release.yml`, `scripts/package-token-check.sh`,
 `crates/tasqx-cli/tests/release_workflow.rs`, `docs/maintainers/homebrew-tap.md`, the Releasing
 section of `CONTRIBUTING.md`.
+
 ### D291 — The MCP roster is sixteen tools grouped by object and effect; the forty-three one-verb tools stay callable as hidden aliases (tasks #24, #23; amends §7's one verb = one tool and D155's roster budget)
 
 **Decision.**
