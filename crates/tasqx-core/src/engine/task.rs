@@ -3529,6 +3529,12 @@ impl Engine {
         // resolve against this one instant.
         let now_ts = crate::clock::now();
         let mut filter = Filter::parse(&filter_str, now_ts).map_err(ApiError::bad_request)?;
+        // D272: every read below shares one snapshot, because the lean path
+        // reads the returned rows in a second pass. The project check and the
+        // archive lookup are reads too (#92): taken before the scope, a
+        // project archived between them and the scan put its tasks beside
+        // rows written after the archive.
+        let _snapshot = ReadScope::open(&self.conn)?;
         validate_filter_projects(self.conn(), &filter)?;
         // D236: a list chooses work — and leaves out what someone ELSE holds
         // a live claim on — only when it names its `actor` AND asks for
@@ -3582,9 +3588,6 @@ impl Engine {
             choosing_for: caller.as_deref().filter(|_| choosing),
             now: now_ts,
         };
-        // D272: every read below shares one snapshot, because the lean path
-        // reads the returned rows in a second pass.
-        let _snapshot = ReadScope::open(&self.conn)?;
         let lean = !want_deps
             && !want_tokens
             && sort_keys
@@ -7249,5 +7252,59 @@ mod tests {
         r.task_brief(&json!({ "ref": 1 }))
             .expect("the brief answers");
         assert_eq!(r.unrecorded_briefs(), 1);
+    }
+
+    /// Task #92: `@working`'s archive lookup and its scan read one snapshot.
+    /// A second connection archives a project and adds a task the moment the
+    /// lookup finishes. One snapshot shows either the project's task and not
+    /// the new one (before both writes) or the new one and not the project's
+    /// (after both). A lookup outside the read scope saw the first state and
+    /// the scan the second, so the list carried both.
+    #[test]
+    fn working_reads_its_archive_lookup_and_its_scan_from_one_snapshot() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let s = BusyStore::new("list-scope");
+        let mut e = Engine::open(&s.db()).unwrap();
+        e.project_create(&json!({ "name": "home" })).unwrap();
+        e.project_create(&json!({ "name": "shelf" })).unwrap();
+        e.task_add(&json!({ "title": "on the shelf", "project": "shelf" }))
+            .unwrap();
+        let fired = Arc::new(AtomicBool::new(false));
+        let hook = Arc::clone(&fired);
+        let db = s.db();
+        e.conn_mut()
+            .trace_v2(
+                rusqlite::trace::TraceEventCodes::SQLITE_TRACE_PROFILE,
+                Some(move |ev: rusqlite::trace::TraceEvent<'_>| {
+                    let rusqlite::trace::TraceEvent::Profile(stmt, _) = ev else {
+                        return;
+                    };
+                    if !stmt.sql().contains("FROM projects WHERE archived = 1")
+                        || hook.swap(true, Ordering::SeqCst)
+                    {
+                        return;
+                    }
+                    let other = Engine::open(&db).unwrap();
+                    other.project_archive(&json!({ "name": "shelf" })).unwrap();
+                    other
+                        .task_add(&json!({ "title": "added later", "project": "home" }))
+                        .unwrap();
+                }),
+            )
+            .unwrap();
+
+        let out = e.task_list(&json!({ "filter": "@working" })).unwrap();
+        assert!(fired.load(Ordering::SeqCst), "the hook never ran");
+        let titles: Vec<&str> = out["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["title"].as_str().unwrap())
+            .collect();
+        assert!(
+            titles == ["on the shelf"] || titles == ["added later"],
+            "no single commit shows {titles:?}"
+        );
     }
 }
