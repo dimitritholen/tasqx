@@ -535,7 +535,8 @@ task a second time behind a card.
 Show one short strip of available actions, with emphasis on the keys.
 Leave three spaces between hints, as in `j/k move   Enter read   p pick   ? keys`.
 Replace it when focus changes. Drop whole hints as space tightens and
-keep the way back. Dashboard `?` takes the whole screen for help.
+keep the way back. On every screen `?` takes the whole screen for help,
+drawn from the same key table as the strip.
 Closing help must consume the key, even if it is also a command.
 
 - **Search.** In `/ ferry▏`, typing edits the query. The highlighted row
@@ -573,10 +574,9 @@ Closing help must consume the key, even if it is also a command.
 - **Sync.** Replace setting help with the connector's purpose, then the
   required fields and focused field's help. Mask secrets. Explain before
   disconnecting that local sync state and any saved passphrase are cleared
-  and remote data stays untouched. Show `y/Y disconnect   Esc cancel`.
-  The current prompt says `y disconnect   any other key cancels`, but both
-  lowercase `y` and uppercase `Y` confirm. Ctrl+C quits settings. All other
-  keys cancel the disconnect and return to browsing.
+  and remote data stays untouched. Show `y/Y disconnect   Esc cancel`:
+  both lowercase `y` and uppercase `Y` confirm. Ctrl+C quits settings. All
+  other keys cancel the disconnect and return to browsing.
 - **Setup.** Keep the cursor separate from the checkboxes. Show the target,
   installation status, checked count and access granted, including MCP
   write access when applicable. Space toggles. Enter installs the selection.

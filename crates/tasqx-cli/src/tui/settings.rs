@@ -23,7 +23,8 @@ use ratatui::Frame;
 use crate::config::{self, Choices, Home, Kind, Setting};
 use crate::render;
 use crate::theme::{Caps, Theme};
-use crate::tui::{first_visible, rt_style};
+use crate::tui::help::{self, Section};
+use crate::tui::{first_visible, key_bar, rt_style, Hint, Key};
 use tasqx_core::remote;
 
 /// One editable line: a registry entry plus what it currently resolves to.
@@ -215,6 +216,8 @@ pub struct App {
     /// setting, has no `config.toml` home, and its own three keys (`c`/`s`/
     /// `d`) act outside the row picker's Enter/toggle vocabulary.
     pub sync: SyncInfo,
+    /// The help screen `?` opens (D302).
+    help: help::State,
 }
 
 impl App {
@@ -239,7 +242,13 @@ impl App {
             status: String::new(),
             theme_row,
             sync,
+            help: help::State::default(),
         }
+    }
+
+    #[cfg(test)]
+    fn help_open(&self) -> bool {
+        self.help.is_open()
     }
 
     fn row(&self) -> &Row {
@@ -283,6 +292,21 @@ impl App {
         // Ctrl-C is an unconditional exit at every level, including mid-edit.
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             return Some(Action::Quit);
+        }
+        // Open, the help takes every other key and acts on nothing behind it.
+        if self.help.on_key(&key) {
+            return None;
+        }
+        // Not in the form, where `?` is a character of a value, nor in the
+        // disconnect confirm, where every key but `y` cancels.
+        if key.code == KeyCode::Char('?')
+            && matches!(
+                self.mode,
+                Mode::Browse | Mode::Pick { .. } | Mode::SyncPick { .. }
+            )
+        {
+            self.help.open();
+            return None;
         }
         match &self.mode {
             Mode::Browse => self.on_key_browse(key.code),
@@ -648,6 +672,10 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     ) {
         return;
     }
+    if app.help.is_open() {
+        help::draw(frame, &HELP, &app.help, &sty, caps.unicode);
+        return;
+    }
     let area = frame.area();
     // The footer gets five lines, not two: `store_home_message` is ~130
     // characters and the summaries are not much shorter, so a single-line
@@ -814,13 +842,6 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     }
 
     // --- footer --------------------------------------------------------------
-    let help = match &app.mode {
-        Mode::Browse => "up/down move   enter edit   c/s/d sync   esc quit",
-        Mode::Pick { .. } => "up/down preview   enter save   esc cancel",
-        Mode::SyncPick { .. } => "up/down move   enter choose   esc cancel",
-        Mode::SyncForm(_) => "tab/down next field   up previous   enter next / submit   esc cancel",
-        Mode::SyncConfirmDisconnect => "y disconnect   any other key cancels",
-    };
     let detail = match &app.mode {
         Mode::SyncForm(form) if app.status.is_empty() => Line::styled(
             form.error.clone().unwrap_or_else(|| sync_field_help(form)),
@@ -843,9 +864,264 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         Paragraph::new(Line::styled(sync_status_line(&app.sync), sty("muted"))),
         sync_area,
     );
+    // The strip: the table for the mode on screen, as every other screen
+    // draws it (D62, D302). It was a hand-written line per mode that said
+    // `up/down` though j/k move, never named `q`, and was cut mid-word on a
+    // narrow terminal.
     surface.paint_strip(frame, help_area);
-    frame.render_widget(Paragraph::new(Line::styled(help, surface.keys)), help_area);
+    frame.render_widget(
+        Paragraph::new(Line::from(key_bar(
+            keys_for(&app.mode),
+            area.width,
+            None,
+            surface.key,
+            surface.keys,
+            caps.unicode,
+        ))),
+        help_area,
+    );
 }
+
+/// The keys of the mode on screen.
+fn keys_for(mode: &Mode) -> &'static [Key] {
+    match mode {
+        Mode::Browse => BROWSE_KEYS,
+        Mode::Pick { .. } => PICK_KEYS,
+        Mode::SyncPick { .. } => SYNC_PICK_KEYS,
+        Mode::SyncForm(_) => FORM_KEYS,
+        Mode::SyncConfirmDisconnect => CONFIRM_KEYS,
+    }
+}
+
+/// The settings list's keys.
+pub const BROWSE_KEYS: &[Key] = &[
+    Key {
+        keys: "j / k",
+        help: "move down / up (the arrows too)",
+        footer: Some(Hint {
+            keys: "j/k",
+            word: "move",
+            rank: 2,
+        }),
+    },
+    Key {
+        keys: "enter",
+        help: "change the setting under the cursor: flip a yes/no, or open its values",
+        footer: Some(Hint {
+            keys: "enter",
+            word: "edit",
+            rank: 0,
+        }),
+    },
+    Key {
+        keys: "c",
+        help: "connect sync: choose a connector found on PATH",
+        footer: Some(Hint {
+            keys: "c",
+            word: "connect",
+            rank: 3,
+        }),
+    },
+    Key {
+        keys: "s",
+        help: "sync now, the same as `tasqx sync`",
+        footer: Some(Hint {
+            keys: "s",
+            word: "sync",
+            rank: 4,
+        }),
+    },
+    Key {
+        keys: "d",
+        help: "disconnect sync, after asking",
+        footer: Some(Hint {
+            keys: "d",
+            word: "disconnect",
+            rank: 5,
+        }),
+    },
+    help::HELP_KEY,
+    Key {
+        keys: "q / esc",
+        help: "leave",
+        footer: Some(Hint {
+            keys: "q",
+            word: "quit",
+            rank: 0,
+        }),
+    },
+];
+
+/// The keys of a setting's open list of values.
+pub const PICK_KEYS: &[Key] = &[
+    Key {
+        keys: "j / k",
+        help: "move through the values; a theme previews as you move",
+        footer: Some(Hint {
+            keys: "j/k",
+            word: "preview",
+            rank: 1,
+        }),
+    },
+    Key {
+        keys: "enter",
+        help: "save the value under the cursor",
+        footer: Some(Hint {
+            keys: "enter",
+            word: "save",
+            rank: 0,
+        }),
+    },
+    help::HELP_KEY,
+    Key {
+        keys: "q / esc",
+        help: "close the list, saving nothing",
+        footer: Some(Hint {
+            keys: "esc",
+            word: "cancel",
+            rank: 0,
+        }),
+    },
+];
+
+/// The keys of the connector list `c` opens.
+pub const SYNC_PICK_KEYS: &[Key] = &[
+    Key {
+        keys: "j / k",
+        help: "move through the connectors",
+        footer: Some(Hint {
+            keys: "j/k",
+            word: "move",
+            rank: 1,
+        }),
+    },
+    Key {
+        keys: "enter",
+        help: "choose the connector under the cursor and open its form",
+        footer: Some(Hint {
+            keys: "enter",
+            word: "choose",
+            rank: 0,
+        }),
+    },
+    help::HELP_KEY,
+    Key {
+        keys: "q / esc",
+        help: "close the list, connecting nothing",
+        footer: Some(Hint {
+            keys: "esc",
+            word: "cancel",
+            rank: 0,
+        }),
+    },
+];
+
+/// The connector form's keys: every other character types into the field.
+pub const FORM_KEYS: &[Key] = &[
+    Key {
+        keys: "tab / down",
+        help: "the next field",
+        footer: Some(Hint {
+            keys: "tab",
+            word: "next",
+            rank: 1,
+        }),
+    },
+    Key {
+        keys: "S-tab / up",
+        help: "the previous field",
+        footer: Some(Hint {
+            keys: "S-tab",
+            word: "back",
+            rank: 3,
+        }),
+    },
+    Key {
+        keys: "enter",
+        help: "the next field; on the last one, connect",
+        footer: Some(Hint {
+            keys: "enter",
+            word: "next",
+            rank: 0,
+        }),
+    },
+    Key {
+        keys: "backspace",
+        help: "delete the last character of the field",
+        footer: None,
+    },
+    Key {
+        keys: "esc",
+        help: "close the form, connecting nothing",
+        footer: Some(Hint {
+            keys: "esc",
+            word: "cancel",
+            rank: 0,
+        }),
+    },
+];
+
+/// The disconnect question's keys: `y` disconnects, any other key keeps sync.
+pub const CONFIRM_KEYS: &[Key] = &[
+    Key {
+        keys: "y / Y",
+        help: "disconnect: remove this store's sync state and saved passphrase",
+        footer: Some(Hint {
+            keys: "y/Y",
+            word: "disconnect",
+            rank: 0,
+        }),
+    },
+    Key {
+        keys: "esc / n",
+        help: "cancel and keep sync as it is (any key but y or Y does)",
+        footer: Some(Hint {
+            keys: "esc",
+            word: "cancel",
+            rank: 0,
+        }),
+    },
+];
+
+/// What `?` shows on the settings screen (D302).
+pub(crate) const HELP: help::Help = help::Help {
+    screen: "settings",
+    sections: &[
+        Section {
+            title: "In the list",
+            keys: BROWSE_KEYS,
+        },
+        Section {
+            title: "In a list of values",
+            keys: PICK_KEYS,
+        },
+        Section {
+            title: "Choosing a connector",
+            keys: SYNC_PICK_KEYS,
+        },
+        Section {
+            title: "In the connector form",
+            keys: FORM_KEYS,
+        },
+        Section {
+            title: "Disconnecting",
+            keys: CONFIRM_KEYS,
+        },
+    ],
+    notes: &[
+        (
+            "enter",
+            "flips a yes/no setting and saves it; on a setting with a fixed set \
+             of values it opens the list, where enter saves. A dimmed row has no \
+             editor here: set it with `tasqx config set`.",
+        ),
+        (
+            "sync",
+            "the line above the strip says how sync stands. c connects, s syncs \
+             now, d disconnects; the remote itself is never touched.",
+        ),
+    ],
+};
 
 /// The Sync section's one line: the connector, its short version, when this
 /// store last synced through it, and whether it is encrypted — the same
@@ -994,7 +1270,10 @@ fn render_sync_confirm(
             sty("muted"),
         ),
         Line::raw(""),
-        Line::styled("y disconnect   any other key cancels", sty("accent")),
+        Line::styled(
+            "y or Y disconnects. Any other key cancels and goes back to the settings.",
+            sty("accent"),
+        ),
     ];
     frame.render_widget(
         Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: true }),
@@ -1481,7 +1760,7 @@ mod tests {
             "the store-homed row must name its home:\n{text}"
         );
         assert!(
-            text.contains("esc quit"),
+            text.contains("q quit"),
             "the key hints must be on screen:\n{text}"
         );
     }
@@ -1811,7 +2090,7 @@ mod tests {
             );
         }
         assert!(
-            flat.contains("esc quit"),
+            flat.contains("q quit"),
             "wrapping pushed the key hints off screen:\n{flat}"
         );
     }
@@ -2155,5 +2434,152 @@ mod tests {
             line_at(&open, y)
         );
         crate::tui::testing::assert_slate_ground(&open, y, 0..w, h - 1);
+    }
+
+    /// One screen in each mode, prepared so every key has somewhere to go:
+    /// off both ends of the list, a picker one value in, a connector list one
+    /// name in, a form, and the disconnect question.
+    fn in_mode(mode: &str) -> App {
+        let mut a = app();
+        a.sync = SyncInfo {
+            connector: Some("dir".into()),
+            ..SyncInfo::default()
+        };
+        match mode {
+            "browse" => {
+                a.on_key(press(KeyCode::Char('j')));
+                a.on_key(press(KeyCode::Char('j')));
+                a.on_key(press(KeyCode::Char('k')));
+            }
+            "pick" => {
+                a.selected = a.theme_row.unwrap();
+                a.on_key(press(KeyCode::Enter));
+                a.mode = Mode::Pick { cursor: 1 };
+            }
+            "sync pick" => {
+                a.on_key(press(KeyCode::Char('c')));
+                a.sync_names_found(vec!["dir".into(), "r2".into(), "x".into()]);
+                a.on_key(press(KeyCode::Char('j')));
+            }
+            "form" => {
+                a.on_key(press(KeyCode::Char('c')));
+                a.sync_names_found(vec!["dir".into()]);
+                a.sync_form_ready("dir".into(), vec![field("path", false)]);
+                a.on_key(press(KeyCode::Tab));
+                a.on_key(press(KeyCode::Char('x')));
+            }
+            "confirm" => {
+                a.on_key(press(KeyCode::Char('d')));
+            }
+            m => panic!("no mode {m}"),
+        }
+        a
+    }
+
+    /// D302, #35: each mode's strip is drawn from a key table, and each table
+    /// agrees with the handler both ways — every key it names does something,
+    /// and (outside the form and the question, which answer every key) every
+    /// key it leaves out does nothing.
+    #[test]
+    fn every_mode_s_key_table_and_its_handler_agree() {
+        let state = |a: &App| format!("{}|{:?}|{}|{}", a.selected, a.mode, a.status, a.help_open());
+        for (mode, table, typing) in [
+            ("browse", BROWSE_KEYS, false),
+            ("pick", PICK_KEYS, false),
+            ("sync pick", SYNC_PICK_KEYS, false),
+            ("form", FORM_KEYS, true),
+            ("confirm", CONFIRM_KEYS, true),
+        ] {
+            let a = in_mode(mode);
+            let names = |t: &[Key]| t.iter().map(|k| k.keys).collect::<Vec<_>>();
+            assert_eq!(
+                names(keys_for(&a.mode)),
+                names(table),
+                "{mode}: the fixture is not in the mode this table is for"
+            );
+            crate::tui::testing::assert_table_agrees(mode, table, typing, &|ev| {
+                let mut a = in_mode(mode);
+                let before = state(&a);
+                let action = a.on_key(ev);
+                action.is_some() || state(&a) != before
+            });
+        }
+    }
+
+    /// #35: the strip names j/k and q, from the table, and a narrow window
+    /// drops whole hints, never half a word.
+    #[test]
+    fn the_strip_is_the_browse_table_and_drops_whole_hints() {
+        let a = app();
+        let strip = |w: u16| {
+            let mut term = Terminal::new(TestBackend::new(w, 20)).unwrap();
+            let th = theme::load("nord", None);
+            term.draw(|f| render(&a, &th, &caps(), f)).unwrap();
+            line_at(term.backend().buffer(), 19)
+        };
+        let wide = strip(120);
+        for hint in [
+            "j/k move",
+            "enter edit",
+            "c connect",
+            "s sync",
+            "d disconnect",
+            "? keys",
+            "q quit",
+        ] {
+            assert!(wide.contains(hint), "{hint:?} missing from {wide:?}");
+        }
+        for w in [40u16, 56, 60, 80] {
+            let narrow = strip(w);
+            assert!(
+                narrow.contains("q quit") && narrow.contains("enter edit"),
+                "{w}: {narrow:?}"
+            );
+            let words: Vec<&str> = narrow.split_whitespace().collect();
+            for pair in words.chunks(2) {
+                let hint = pair.join(" ");
+                assert!(
+                    wide.contains(&hint),
+                    "{w}: {hint:?} is not a whole hint: {narrow:?}"
+                );
+            }
+        }
+    }
+
+    /// D302: `?` opens the help in the list and the pickers, not in the form
+    /// (where it types) or the question; closing it leaves the cursor, the
+    /// open picker and the preview as they were, and saves nothing.
+    #[test]
+    fn closing_the_help_restores_the_screen_behind_it() {
+        for mode in ["browse", "pick", "sync pick"] {
+            let mut a = in_mode(mode);
+            let before = (
+                a.selected,
+                a.mode.clone(),
+                a.preview_theme().map(str::to_string),
+            );
+            assert_eq!(a.on_key(press(KeyCode::Char('?'))), None);
+            assert!(a.help_open(), "{mode}");
+            let text = all_text(&draw_at(&a, 80, 24));
+            assert!(
+                text.contains("tasqx keys") && text.contains("settings"),
+                "{text}"
+            );
+            assert_eq!(
+                a.on_key(press(KeyCode::Enter)),
+                None,
+                "{mode}: enter saved behind the help"
+            );
+            assert!(!a.help_open());
+            let after = (
+                a.selected,
+                a.mode.clone(),
+                a.preview_theme().map(str::to_string),
+            );
+            assert_eq!(after, before, "{mode}");
+        }
+        let mut f = in_mode("form");
+        f.on_key(press(KeyCode::Char('?')));
+        assert!(!f.help_open(), "in the form ? is a character");
     }
 }

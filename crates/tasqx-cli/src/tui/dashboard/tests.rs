@@ -2734,3 +2734,22 @@ fn under_slate_the_cursor_row_is_the_band_and_the_legend_a_strip() {
     let footer = a.screen(120, 36).unwrap().footer_y;
     crate::tui::testing::assert_slate_ground(&buf, y, x..x + 30, footer);
 }
+
+/// D302: the card's table, which the strip shows while a card is open,
+/// agrees with what the card answers, both ways.
+#[test]
+fn the_card_s_key_table_and_its_handler_agree() {
+    let make = || {
+        let mut a = app();
+        a.show_detail(blocked_card());
+        a.on_key(key(KeyCode::Char('j')));
+        a
+    };
+    let state = |a: &App| (a.detail_open(), a.detail_scroll, a.help_open());
+    crate::tui::testing::assert_table_agrees("card", DETAIL_KEYS, false, &|ev| {
+        let mut a = make();
+        let before = state(&a);
+        let action = a.on_key(ev);
+        action.is_some() || state(&a) != before
+    });
+}
