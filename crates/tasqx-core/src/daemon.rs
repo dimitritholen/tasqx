@@ -10,7 +10,9 @@
 //! Concurrency model (deliberately runtime-free — no tokio):
 //!  * One shared [`Engine`] behind a `Mutex`. The lock is held **only** around
 //!    `handle_envelope` (the dispatch), never across socket I/O, so slow or
-//!    idle clients never serialize each other.
+//!    idle clients never serialize each other. Reads share it too: a read
+//!    beside a slow read waits for it, and a second engine for reads was
+//!    measured and declined (D276).
 //!  * Per connection: a reader thread pulls request lines; a dedicated writer
 //!    thread owns the send half and drains a single `mpsc` channel. Every
 //!    outbound line — responses *and* event pushes — funnels through that one
@@ -716,6 +718,26 @@ fn max_event_rowid(engine: &Engine) -> Result<i64, ApiError> {
         .query_row("SELECT COALESCE(MAX(rowid), 0) FROM events", [], |r| {
             r.get(0)
         })
+        .map_err(ApiError::from)
+}
+
+/// Whether any row past `rowid` can change the attribution pending set: a
+/// `done`, or an `import`. A committed `store.import` with tasks appends one
+/// `import` row per task, and it is the only write that rewrites history in
+/// place: it can bring in the task row an already-logged `done` names, and
+/// its recurrence fold (D191) moves a dropped copy's events under the kept
+/// one, which can give a logged `done` a session start (D247). Reads only the
+/// rows after `rowid`, so its cost follows what was appended, not the size of
+/// the log. The unary `+` keeps the planner off `idx_events_op`, which would
+/// walk every such row the store holds rather than the rowid range.
+fn rebuild_due_after(engine: &Engine, rowid: i64) -> Result<bool, ApiError> {
+    engine
+        .conn()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM events WHERE rowid > ?1 AND +op IN ('done', 'import'))",
+            [rowid],
+            |r| r.get(0),
+        )
         .map_err(ApiError::from)
 }
 
@@ -1580,7 +1602,7 @@ fn attribution_summary_line(count: usize, tokens: u64, any_low_confidence: bool)
     ))
 }
 
-/// One tick of [`attribution_loop`]: if the event log moved, rebuild the pending
+/// One tick of [`attribution_loop`]: if a `done` landed, rebuild the pending
 /// set from the store, parse each task's transcript OFF the engine lock, and
 /// write the result through the idempotent [`Engine::token_attribute`] under a
 /// short lock. Returns the watermark to carry into the next tick.
@@ -1591,12 +1613,19 @@ fn attribution_summary_line(count: usize, tokens: u64, any_low_confidence: bool)
 /// timestamps.
 ///
 /// The returned watermark obeys the same invariant as [`reminder_tick`]: it may
-/// only be a rowid the pending set was actually built from. A transient per-task
-/// failure (a not-yet-flushed transcript, a failed write) leaves no
+/// only be a rowid the pending set was actually built from, or one past which
+/// no `done` or `import` row has landed since such a build (D276). A transient
+/// per-task failure (a not-yet-flushed transcript, a failed write) leaves no
 /// `tokens.attributed` row, so the task stays pending; `retries` holds, per
-/// task and completion, when to try it again and the wait after that. A tick
-/// rebuilds when the log moved or a retry is due, and parses only the pending
-/// tasks that are not waiting out a retry.
+/// task and completion, when to try it again and the wait after that. After a
+/// build every pending task is banked or waiting in `retries`. A new candidate
+/// comes from a new `done` row (`correlated_done_scan` reads candidates from
+/// `done` rows alone, and an import copies them in under the same op) or from
+/// a committed import, which can add the task row a logged `done` names or
+/// fold a recurrence's copies into one ([`rebuild_due_after`]). So a tick
+/// rebuilds when either landed past the watermark or a retry is due, and
+/// otherwise reads only the new rows; it parses only the pending tasks
+/// that are not waiting out a retry.
 fn attribution_tick(
     sh: &Shared,
     seen_rowid: i64,
@@ -1605,12 +1634,19 @@ fn attribution_tick(
     errors: &mut ErrorTransition,
     retries: &mut HashMap<(String, String), (jiff::Timestamp, i64)>,
 ) -> Result<i64, ApiError> {
-    let cur = {
+    let retry_due = retries.values().any(|(due, _)| *due <= now);
+    let (cur, rebuild) = {
         let g = lock_recover(&sh.engine);
-        max_event_rowid(&g)?
+        let cur = max_event_rowid(&g)?;
+        // D276: only a `done` or an `import` row changes who is a candidate,
+        // so when none landed past the watermark the last build still holds —
+        // a range read over the new rows instead of the full scan under this
+        // lock.
+        let rebuild = seen_rowid < 0 || (cur != seen_rowid && rebuild_due_after(&g, seen_rowid)?);
+        (cur, rebuild)
     };
-    if cur == seen_rowid && retries.values().all(|(due, _)| *due > now) {
-        return Ok(seen_rowid);
+    if !rebuild && !retry_due {
+        return Ok(cur);
     }
 
     // Build the pending set under a SHORT lock, then release it: transcripts can
@@ -4410,6 +4446,241 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Run one tick from `seen` at the wall clock, returning the new watermark.
+    fn tick(
+        sh: &Shared,
+        seen: i64,
+        retries: &mut HashMap<(String, String), (jiff::Timestamp, i64)>,
+    ) -> i64 {
+        attribution_tick(
+            sh,
+            seen,
+            crate::clock::now(),
+            &attribution::attribute_one,
+            &mut ErrorTransition::default(),
+            retries,
+        )
+        .unwrap()
+    }
+
+    /// D276: a task-only import can make a `done` the log already held
+    /// eligible, by bringing in the task row it names. The import appends
+    /// `import` rows and no `done`, and the next tick must still rebuild.
+    #[test]
+    fn a_task_only_import_makes_an_already_logged_done_attributable() {
+        let src = Engine::open_in_memory().unwrap();
+        src.task_add(&json!({ "title": "elsewhere" })).unwrap();
+        src.task_done(&json!({ "ref": 1, "client": "cursor" }))
+            .unwrap();
+        let doc = src.store_export(&json!({})).unwrap();
+
+        let sh = shared(Engine::open_in_memory().unwrap());
+        let mut events_only = doc.clone();
+        events_only["tasks"] = json!([]);
+        {
+            let g = lock_recover(&sh.engine);
+            g.store_import(&events_only).unwrap();
+        }
+        let mut retries = HashMap::new();
+        let seen = tick(&sh, -1, &mut retries);
+        assert_eq!(count(&sh, N_ATTRIBUTED), 0, "no task row, no candidate yet");
+
+        let mut tasks_only = doc;
+        tasks_only["events"] = json!([]);
+        {
+            let g = lock_recover(&sh.engine);
+            g.store_import(&tasks_only).unwrap();
+        }
+        tick(&sh, seen, &mut retries);
+        assert_eq!(
+            count(&sh, N_ATTRIBUTED),
+            1,
+            "the imported task's logged done is attributed without a restart"
+        );
+    }
+
+    /// D276: a recurrence fold (D191) moves the dropped copy's events under the
+    /// kept one, which can give a `done` already in the log a session start to
+    /// fall back on (D247). It rewrites rows in place, inside an import, so the
+    /// next tick must still rebuild.
+    #[test]
+    fn a_recurrence_fold_that_gives_a_logged_done_a_session_is_attributed() {
+        let sh = shared(Engine::open_in_memory().unwrap());
+        let (kept, twin) = {
+            let g = lock_recover(&sh.engine);
+            let r = g
+                .task_add(&json!({ "title": "R", "recurrence": "every 3 days", "due": "2026-09-25T00:00:00Z" }))
+                .unwrap();
+            let r_id = r["id"].as_str().unwrap().to_string();
+            g.task_done(&json!({ "ref": r_id })).unwrap();
+            let kept: String = g
+                .conn()
+                .query_row(
+                    "SELECT id FROM tasks WHERE spawned_from = ?1",
+                    [&r_id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            // A legacy same-slot twin, the pair the next import folds.
+            let twin = crate::clock::uuid_v7().to_string();
+            g.conn()
+                .execute_batch(&format!(
+                    "CREATE TEMP TABLE twin AS SELECT * FROM tasks WHERE id = '{kept}'; \
+                     UPDATE twin SET id = '{twin}', short_id = 1000; \
+                     INSERT INTO tasks SELECT * FROM twin; DROP TABLE twin;"
+                ))
+                .unwrap();
+            (kept, twin)
+        };
+        {
+            let g = lock_recover(&sh.engine);
+            // The session lands on the twin; the plain `done` on the kept copy.
+            g.task_start(&json!({ "ref": twin, "session_id": "s-fold", "client": "cursor" }))
+                .unwrap();
+            g.task_stop(&json!({ "ref": twin })).unwrap();
+            g.task_done(&json!({ "ref": kept })).unwrap();
+        }
+        let mut retries = HashMap::new();
+        let seen = tick(&sh, -1, &mut retries);
+        let banked_for_kept = |sh: &Shared| {
+            let g = lock_recover(&sh.engine);
+            g.conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM events WHERE op = 'tokens.attributed' AND entity_id = ?1",
+                    [&kept],
+                    |r| r.get::<_, i64>(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(banked_for_kept(&sh), 0, "a plain done with no session");
+
+        let other = Engine::open_in_memory().unwrap();
+        other.task_add(&json!({ "title": "unrelated" })).unwrap();
+        let folded = {
+            let g = lock_recover(&sh.engine);
+            g.store_import(&other.store_export(&json!({})).unwrap())
+                .unwrap()
+        };
+        assert_eq!(
+            folded["deduplicated"].as_array().map(Vec::len),
+            Some(1),
+            "{folded}"
+        );
+        tick(&sh, seen, &mut retries);
+        assert_eq!(
+            banked_for_kept(&sh),
+            1,
+            "the fold's session is attributed without a restart"
+        );
+    }
+
+    /// D276: a write that appends no `done` or `import` cannot create a
+    /// candidate, so the tick after it adopts the new watermark without
+    /// rebuilding the pending set. A rebuild would prune `retries` down to what
+    /// is still pending; the entry for the task another writer just banked
+    /// surviving is the proof that none ran. The next `done` still rebuilds,
+    /// and the waiting entry is pruned then.
+    #[test]
+    fn a_write_that_appends_no_done_does_not_rebuild_the_pending_set() {
+        let sh = shared(Engine::open_in_memory().unwrap());
+        let dir = attr_test_dir("no-done");
+        let late = dir.join("late.jsonl");
+        let a = add_task(&sh, "waiting");
+        complete(
+            &sh,
+            json!({ "ref": a, "client": "claude-code", "transcript_path": late.to_string_lossy() }),
+        );
+
+        let mut errors = ErrorTransition::default();
+        let mut retries = HashMap::new();
+        let t0 = crate::clock::now();
+        let seen = attribution_tick(
+            &sh,
+            -1,
+            t0,
+            &attribution::attribute_one,
+            &mut errors,
+            &mut retries,
+        )
+        .unwrap();
+        assert_eq!(retries.len(), 1, "the transcript is not there yet");
+
+        // Another writer banks the waiting task: no `done` in it.
+        {
+            let g = lock_recover(&sh.engine);
+            g.token_attribute(&json!({ "ref": a, "source": "log-parse", "tool": "claude-code", "confidence": "low" }))
+                .unwrap();
+        }
+        let cur = {
+            let g = lock_recover(&sh.engine);
+            max_event_rowid(&g).unwrap()
+        };
+        assert_ne!(cur, seen, "the log moved");
+
+        let soon = t0 + jiff::SignedDuration::from_millis(500);
+        let seen = attribution_tick(
+            &sh,
+            seen,
+            soon,
+            &attribution::attribute_one,
+            &mut errors,
+            &mut retries,
+        )
+        .unwrap();
+        assert_eq!(seen, cur, "the watermark moves past rows with no done");
+        assert_eq!(
+            retries.len(),
+            1,
+            "no rebuild ran: one would have pruned the banked task's retry"
+        );
+
+        // A `done` after the skip is still seen.
+        let b = add_task(&sh, "cursor work");
+        complete(&sh, json!({ "ref": b, "client": "cursor" }));
+        attribution_tick(
+            &sh,
+            seen,
+            soon,
+            &attribution::attribute_one,
+            &mut errors,
+            &mut retries,
+        )
+        .unwrap();
+        assert_eq!(count(&sh, N_ATTRIBUTED), 2, "the new completion is banked");
+        assert!(retries.is_empty(), "the rebuild pruned the banked task");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D276: the gate's cost must follow the appended rows. Planned through
+    /// `idx_events_op` it walks every `done` and `import` in the store instead.
+    #[test]
+    fn the_rebuild_gate_reads_the_rowid_range_not_the_op_index() {
+        let sh = shared(Engine::open_in_memory().unwrap());
+        let g = lock_recover(&sh.engine);
+        let sql =
+            "SELECT EXISTS(SELECT 1 FROM events WHERE rowid > ?1 AND +op IN ('done', 'import'))";
+        let src = include_str!("daemon.rs");
+        assert!(src.contains(&format!("\"{sql}\"")), "the gate's SQL moved");
+        let plan: Vec<String> = g
+            .conn()
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map([0], |r| r.get::<_, String>(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert!(
+            plan.iter()
+                .any(|d| d.contains("INTEGER PRIMARY KEY (rowid>?)")),
+            "{plan:?}"
+        );
+        assert!(
+            rebuild_due_after(&g, 0).is_ok_and(|b| !b),
+            "an empty log has nothing to rebuild for"
+        );
     }
 
     #[test]
