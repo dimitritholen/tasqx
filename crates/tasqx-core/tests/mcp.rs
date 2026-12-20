@@ -5224,6 +5224,53 @@ fn list_tasks_at_working_carries_the_rulings_block_a_plain_filter_does_not() {
     );
 }
 
+/// #20: an `@working` page over the budget is cut, and the cut keeps the
+/// D186 addendum. The re-cut once rebuilt the page from a hand-picked five
+/// keys, so `rulings` reached only the clients whose page happened to fit,
+/// and this addendum is the one channel to clients that ignore
+/// `initialize.instructions`. Every key the cut does not recompute rides
+/// through (D305).
+#[test]
+fn an_over_budget_working_page_keeps_its_rulings() {
+    let engine = engine();
+    engine.project_create(&json!({ "name": "beta" })).unwrap();
+    add_doc(&engine, "beta rule", "beta only", Some("beta"), true);
+    let long = "w".repeat(400);
+    for i in 0..200 {
+        engine
+            .task_add(&json!({ "title": format!("{long} #{i}"), "project": "beta" }))
+            .expect("task");
+    }
+    let server =
+        McpServer::new(&engine, Scope::Write).with_workdir(Some(temp_repo("beta-20/beta")));
+
+    let result = call(
+        &server,
+        1,
+        "tasqx_list_tasks",
+        json!({ "filter": "@working" }),
+    );
+    let text = result["result"]["content"][0]["text"]
+        .as_str()
+        .expect("text");
+    assert!(
+        text.len() <= 24_576,
+        "{} bytes is over the budget",
+        text.len()
+    );
+    let page = tool_json(&result);
+    assert!(
+        page["count"].as_u64().expect("count") < 200,
+        "the page must have been cut for this test to mean anything: {}",
+        page["count"]
+    );
+    assert_eq!(
+        page["rulings"],
+        json!(["beta rule"]),
+        "a cut @working page still names the project's rulings"
+    );
+}
+
 // ---- tasqx_next and add_task's checks and dependencies (D213, #1120) ---------
 
 /// The text of block zero of a tools/call result (the rendered view).
