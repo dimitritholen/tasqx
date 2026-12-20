@@ -134,6 +134,28 @@ export function scratchApp(seed?: (app: Seeder) => void): { readonly app: Scratc
   };
 }
 
+/**
+ * Resolves once the page has sent `count` more requests for `method` through
+ * the bridge. A write's own reload and the reload its pushed event schedules
+ * are two; waiting for both is how a test lets the app settle without a sleep.
+ */
+export function sent(page: Page, method: string, count: number): Promise<void> {
+  let seen = 0;
+  return new Promise((done) => {
+    const watch = (request: import('@playwright/test').Request): void => {
+      if (!request.url().includes('/__tasqx/send')) return;
+      const body = request.postData() ?? '';
+      if (!body.includes(`"method":"${method}"`)) return;
+      seen += 1;
+      if (seen >= count) {
+        page.off('request', watch);
+        done();
+      }
+    };
+    page.on('request', watch);
+  });
+}
+
 /** The shell's inspector column. */
 export function inspector(page: Page) {
   return page.getByRole('complementary', { name: 'Inspector' });
