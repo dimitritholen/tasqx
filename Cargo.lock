@@ -2308,6 +2308,7 @@ dependencies = [
  "tasqx-core",
  "tempfile",
  "toml_edit",
+ "unicode-segmentation",
  "unicode-truncate",
  "unicode-width",
  "zeroize",

@@ -13,15 +13,18 @@
 //! printed tables keep their gauge and rail (terminal-style.md §4); a screen
 //! with a cursor has a selection to spend the room on instead.
 //!
-//! Everything here is cut in cells (`render::width`, `render::truncate`), on
-//! grapheme boundaries, so a wide or combining character never straddles the
-//! edge.
+//! Everything here is measured, wrapped, cut and padded in the cells the
+//! ratatui buffer draws ([`cells`]), on grapheme boundaries, so a wide or
+//! combining character never straddles the edge and the edge is never pushed
+//! off the row.
 
 use jiff::Timestamp;
+use ratatui::buffer::CellWidth;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use serde_json::Value;
 use tasqx_core::markdown::dur_compact;
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::render;
 use crate::theme::{Caps, Theme};
@@ -71,7 +74,7 @@ impl Edge {
     fn width(&self) -> usize {
         // The running glyph is one cell either way, so the width does not
         // depend on the terminal.
-        render::width(&self.text(false))
+        cells(&self.text(false))
     }
 }
 
@@ -93,6 +96,8 @@ pub(crate) struct Facts {
     blocked: bool,
     /// When this run started, in UTC, `11:48`.
     since: Option<String>,
+    /// When this run began, kept so a redraw can measure it again.
+    started: Option<Timestamp>,
     edge: Edge,
 }
 
@@ -121,7 +126,7 @@ impl Facts {
             // up to the read (D166), so it answers a different question —
             // and a task started for the first time at 11:48 has tracked
             // nothing before it, yet reads 12m at 12:00.
-            (Some(s), ..) => Edge::Running((now.as_second() - s.as_second()).max(0)),
+            (Some(s), ..) => Edge::Running(run_secs(s, now)),
             (None, true, ..) => Edge::Blocked,
             (None, false, true, _) => Edge::Overdue,
             (None, false, false, Some(d)) => Edge::Due(d.clone()),
@@ -148,6 +153,7 @@ impl Facts {
             project: text("project").map(render::san),
             due: due_words,
             blocked,
+            started: since,
             since: since.map(|s| {
                 let t = s.to_zoned(jiff::tz::TimeZone::UTC).time();
                 format!("{:02}:{:02}", t.hour(), t.minute())
@@ -156,10 +162,26 @@ impl Facts {
         }
     }
 
+    /// The running clock measured again at `now`, from the run's persisted
+    /// start: what a screen that redraws without re-reading the store calls
+    /// once per frame, so the clock moves while the rows stay as they were
+    /// read.
+    pub(crate) fn retime(&mut self, now: Timestamp) {
+        if let Some(s) = self.started {
+            self.edge = Edge::Running(run_secs(s, now));
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn edge(&self) -> &Edge {
         &self.edge
     }
+}
+
+/// Seconds from `start` to `now`: none, rather than a negative span, when a
+/// pinned or skewed clock reads earlier than the start.
+fn run_secs(start: Timestamp, now: Timestamp) -> i64 {
+    (now.as_second() - start.as_second()).max(0)
 }
 
 /// The columns every row of one list shares, measured over the WHOLE list
@@ -175,10 +197,17 @@ impl Columns {
     pub(crate) fn of<'a>(rows: impl IntoIterator<Item = &'a Facts>) -> Self {
         let mut c = Columns { id_w: 0, edge_w: 0 };
         for f in rows {
-            c.id_w = c.id_w.max(render::width(&format!("#{}", f.short_id)));
+            c.id_w = c.id_w.max(cells(&format!("#{}", f.short_id)));
             c.edge_w = c.edge_w.max(f.edge.width());
         }
         c
+    }
+
+    /// Room for `f`'s edge as it reads now: a clock that has grown a digit
+    /// since the list was measured (`59m` to `1h`) widens the column rather
+    /// than spilling past the row.
+    pub(crate) fn widen(&mut self, f: &Facts) {
+        self.edge_w = self.edge_w.max(f.edge.width());
     }
 }
 
@@ -269,59 +298,121 @@ pub(crate) fn height(f: &Facts, selected: bool, fit: &Fit) -> usize {
     title_lines(&f.title, title_w, fit.title_lines, false).len() + usize::from(fit.context)
 }
 
+/// One grapheme's cells, as the buffer draws it: ratatui's own measure
+/// (`CellWidth`), and none for a cluster holding a control character, which
+/// `Buffer::set_stringn` drops.
+///
+/// Every width on this row comes from here rather than from measuring a
+/// whole string, because the two disagree: `unicode-width` reads lam–alef
+/// (لا) as one ligature cell across the pair, while the buffer draws its two
+/// clusters in two. A row padded by the whole-string answer ran past its edge
+/// and lost the end of its title.
+fn grapheme_cells(g: &str) -> usize {
+    if g.contains(char::is_control) {
+        0
+    } else {
+        usize::from(g.cell_width())
+    }
+}
+
+/// `s`'s cells, as the buffer draws it.
+fn cells(s: &str) -> usize {
+    s.graphemes(true).map(grapheme_cells).sum()
+}
+
+/// The longest head of `s` within `w` cells, and the cells it takes. Walks
+/// no further than the first cluster that does not fit.
+fn head(s: &str, w: usize) -> (&str, usize) {
+    let mut used = 0;
+    for (i, g) in s.grapheme_indices(true) {
+        let gw = grapheme_cells(g);
+        if used + gw > w {
+            return (&s[..i], used);
+        }
+        used += gw;
+    }
+    (s, used)
+}
+
+/// `s` in at most `w` cells, an ellipsis standing for what was cut: `…`, or
+/// `...` in ASCII, itself cut below its own width.
+fn cut(s: &str, w: usize, unicode: bool) -> String {
+    let (whole, _) = head(s, w);
+    if whole.len() == s.len() {
+        return s.to_string();
+    }
+    let (mark, mark_w) = head(if unicode { "…" } else { "..." }, w);
+    let (kept, _) = head(s, w - mark_w);
+    format!("{kept}{mark}")
+}
+
+/// `s` cut to `w` cells and padded out to exactly `w`.
+fn fill(s: &str, w: usize, unicode: bool) -> String {
+    let mut out = cut(s, w, unicode);
+    out.push_str(&" ".repeat(w.saturating_sub(cells(&out))));
+    out
+}
+
 /// The title cut into at most `max` lines of `w` cells: words where they fit,
 /// a word wider than the line broken on a grapheme boundary (a title in a
 /// script without spaces is one "word"), and the last line ellipsized when
 /// text is left over.
+///
+/// One walk, which stops at the last line it may show: a word is measured
+/// only as far as a line can hold, and a 200,000-character title costs what
+/// its first few lines cost.
 fn title_lines(title: &str, w: usize, max: usize, unicode: bool) -> Vec<String> {
     let w = w.max(1);
     let max = max.max(1);
     let mut lines: Vec<String> = Vec::new();
     let mut line = String::new();
-    for word in title.split_whitespace() {
-        let joined = if line.is_empty() {
-            render::width(word)
-        } else {
-            render::width(&line) + 1 + render::width(word)
-        };
-        if joined <= w {
-            if !line.is_empty() {
-                line.push(' ');
-            }
+    let mut used = 0;
+    let mut more = false;
+    'words: for word in title.split_whitespace() {
+        let (fits, word_w) = head(word, w);
+        let whole = fits.len() == word.len();
+        if whole && !line.is_empty() && used + 1 + word_w <= w {
+            line.push(' ');
             line.push_str(word);
+            used += 1 + word_w;
             continue;
         }
         if !line.is_empty() {
+            if lines.len() + 1 == max {
+                more = true;
+                break;
+            }
             lines.push(std::mem::take(&mut line));
+            used = 0;
+        }
+        if whole {
+            line.push_str(word);
+            used = word_w;
+            continue;
         }
         // A word wider than the line is broken on grapheme boundaries, and
-        // what is left of it starts the next line for the words after it.
-        let mut rest = word;
-        while render::width(rest) > w {
-            let (head, _) = unicode_truncate::UnicodeTruncateStr::unicode_truncate(rest, w);
-            // One grapheme wider than the whole line: give it the line
-            // anyway rather than loop forever on an empty head.
-            let take = if head.is_empty() {
-                rest.chars().next().map_or(rest.len(), char::len_utf8)
-            } else {
-                head.len()
-            };
-            lines.push(rest[..take].to_string());
-            rest = &rest[take..];
+        // what is left of it goes on filling the next line, words and all.
+        for g in word.graphemes(true) {
+            let gw = grapheme_cells(g);
+            if used > 0 && used + gw > w {
+                if lines.len() + 1 == max {
+                    more = true;
+                    break 'words;
+                }
+                lines.push(std::mem::take(&mut line));
+                used = 0;
+            }
+            line.push_str(g);
+            used += gw;
         }
-        line = rest.to_string();
+    }
+    if more {
+        // The last line carries the ellipsis, after a space when it fits.
+        let mark = if unicode { "…" } else { "..." };
+        line = cut(&format!("{line} {mark}"), w, unicode);
     }
     if !line.is_empty() || lines.is_empty() {
         lines.push(line);
-    }
-    if lines.len() > max {
-        let kept = lines[max - 1].clone();
-        lines.truncate(max - 1);
-        // The last kept line carries the ellipsis: `truncate` against one
-        // cell less than the line forces the mark onto it.
-        let mark = if unicode { "…" } else { "..." };
-        let cut = render::truncate(&format!("{kept} {mark}"), w, unicode);
-        lines.push(cut);
     }
     lines
 }
@@ -357,7 +448,7 @@ pub(crate) fn lines(
     let titles = if selected {
         title_lines(&f.title, title_w, fit.title_lines, unicode)
     } else {
-        vec![render::truncate(&f.title, title_w, unicode)]
+        vec![cut(&f.title, title_w, unicode)]
     };
     let mut out = Vec::with_capacity(titles.len() + 1);
     let ground = if marked {
@@ -378,11 +469,11 @@ pub(crate) fn lines(
             vec![Span::raw(" ".repeat(CURSOR + id_w + ID_GAP))]
         };
         spans.push(Span::styled(
-            render::pad(text, title_w),
+            fill(text, title_w, unicode),
             if marked { look.chosen } else { look.plain },
         ));
         if i == 0 && edge_on && !edge_text.is_empty() {
-            let pad = fit.cols.edge_w - render::width(&edge_text);
+            let pad = fit.cols.edge_w.saturating_sub(cells(&edge_text));
             spans.push(Span::raw(" ".repeat(EDGE_GAP + pad)));
             spans.push(Span::styled(edge_text.clone(), edge_style));
         }
@@ -480,10 +571,10 @@ pub(crate) fn context(f: &Facts, room: usize, project: bool, unicode: bool) -> S
             .join(sep)
     };
     let mut line = join(&units, false);
-    if render::width(&line) > room {
+    if cells(&line) > room {
         line = join(&units, true);
     }
-    while render::width(&line) > room && units.len() > 1 {
+    while cells(&line) > room && units.len() > 1 {
         let worst = units
             .iter()
             .enumerate()
@@ -493,7 +584,7 @@ pub(crate) fn context(f: &Facts, room: usize, project: bool, unicode: bool) -> S
         units.remove(worst);
         line = join(&units, true);
     }
-    render::truncate(&line, room, unicode)
+    cut(&line, room, unicode)
 }
 
 #[cfg(test)]
@@ -593,7 +684,7 @@ mod tests {
         let fit = fit(76, cols);
         let plain = text(&lines(&f, false, false, &fit, &look(), true));
         assert_eq!(plain.len(), 1);
-        assert_eq!(render::width(&plain[0]), 76);
+        assert_eq!(cells(&plain[0]), 76);
         assert!(plain[0].ends_with("  today 17:00"), "{plain:?}");
         assert!(
             plain[0].starts_with("  #42   Keep the last ferry"),
@@ -640,7 +731,7 @@ mod tests {
             assert!(drawn[1].ends_with("  ! overdue"), "{drawn:?}");
             assert!(drawn[2].ends_with("    blocked"), "{drawn:?}");
             for d in &drawn {
-                assert_eq!(render::width(d), width, "{d:?}");
+                assert_eq!(cells(d), width, "{d:?}");
                 assert_eq!(d.find("Keep"), drawn[0].find("Keep"), "{drawn:?}");
             }
         }
@@ -661,7 +752,7 @@ mod tests {
             let fit = fit(width, cols);
             let sel = text(&lines(&f, true, true, &fit, &look(), true));
             for line in &sel {
-                assert!(render::width(line) <= width, "{width}: {line:?}");
+                assert!(cells(line) <= width, "{width}: {line:?}");
             }
             let (title_w, _) = fit.title_w();
             let joined: String = title_lines(title, title_w, 9, true).concat();
@@ -671,8 +762,101 @@ mod tests {
                 "a grapheme was lost or split at {width}"
             );
             let plain = text(&lines(&f, false, false, &fit, &look(), true));
-            assert_eq!(render::width(&plain[0]), width);
+            assert_eq!(cells(&plain[0]), width);
         }
+    }
+
+    /// The row's lines drawn into a buffer wider than the row, as the screens
+    /// draw them, so a line that overflows shows up past `width`.
+    fn painted(drawn: &[(Line<'static>, Ground)], width: usize) -> ratatui::buffer::Buffer {
+        let area = ratatui::layout::Rect::new(0, 0, width as u16 + 12, drawn.len() as u16);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        for (y, (line, _)) in drawn.iter().enumerate() {
+            buf.set_line(0, y as u16, line, area.width);
+        }
+        buf
+    }
+
+    fn cells_of(buf: &ratatui::buffer::Buffer, y: u16, from: u16, to: u16) -> String {
+        (from..to).map(|x| buf[(x, y)].symbol()).collect()
+    }
+
+    /// Review round 1 (blocker): the row measured whole strings, where
+    /// `unicode-width` reads lam–alef as one ligature cell, but the buffer
+    /// draws grapheme by grapheme, two cells. A title of them was padded as
+    /// if it were half its width, so it ran over the edge and lost half its
+    /// text. Every row is measured, wrapped, cut and padded the way the
+    /// buffer draws it, and the edge sits whole in the row's last cells.
+    #[test]
+    fn a_mixed_width_lam_alef_title_keeps_its_edge_whole_in_the_buffer() {
+        let now = at("2026-09-16T12:00:00Z");
+        let title = format!("{} 東京港 ferry {} café", "لا".repeat(30), "لا لا ".repeat(8));
+        let mut v = ferry();
+        v["title"] = json!(title);
+        let f = Facts::from_json(&v, now);
+        let cols = Columns::of([&f]);
+        for width in [40usize, 60, 76, 116] {
+            let fit = fit(width, cols);
+            for selected in [false, true] {
+                let drawn = lines(&f, selected, selected, &fit, &look(), true);
+                let buf = painted(&drawn, width);
+                let w = width as u16;
+                let edge = cells_of(&buf, 0, w - 11, w);
+                assert_eq!(edge, "today 17:00", "{width} selected={selected}");
+                for y in 0..drawn.len() as u16 {
+                    let past = cells_of(&buf, y, w, w + 12);
+                    assert_eq!(past.trim(), "", "{width}: line {y} ran past its row");
+                }
+            }
+            let (title_w, _) = fit.title_w();
+            let joined: String = title_lines(&title, title_w, 99, true).concat();
+            assert_eq!(
+                joined.replace(' ', ""),
+                title.replace(' ', ""),
+                "a grapheme was lost at {width}"
+            );
+            for l in title_lines(&title, title_w, 99, true) {
+                assert!(cells(&l) <= title_w, "{width}: {l:?}");
+            }
+        }
+    }
+
+    /// Review round 1: a title with no spaces was measured whole once per
+    /// line it made, and every line was built before the budget cut them,
+    /// 113 ms for 50,000 CJK characters in a release build. The wrap walks
+    /// the graphemes once and stops at the last line it may show.
+    #[test]
+    fn a_long_unbroken_title_is_walked_once_and_only_as_far_as_it_shows() {
+        let title = "港".repeat(200_000);
+        let started = std::time::Instant::now();
+        let got = title_lines(&title, 40, 4, true);
+        let spent = started.elapsed();
+        assert_eq!(got.len(), 4);
+        assert!(got[3].ends_with('…'), "{got:?}");
+        assert!(got.iter().all(|l| cells(l) <= 40), "{got:?}");
+        assert!(
+            spent < std::time::Duration::from_millis(50),
+            "wrapping took {spent:?}"
+        );
+    }
+
+    /// A redraw measures the clock again from `active_since`, and a clock
+    /// that has grown past the edge column it was measured into (`59m` to
+    /// `1h01`) widens the column rather than pushing the row past its width.
+    #[test]
+    fn a_retimed_clock_moves_and_widens_its_column() {
+        let mut v = ferry();
+        v.as_object_mut().unwrap().remove("due");
+        v["active_since"] = json!("2026-09-16T11:00:00Z");
+        let mut f = Facts::from_json(&v, at("2026-09-16T11:59:00Z"));
+        let mut cols = Columns::of([&f]);
+        assert_eq!(cols.edge_w, cells("▶ 59m"));
+        f.retime(at("2026-09-16T12:01:00Z"));
+        assert_eq!(f.edge(), &Edge::Running(61 * 60));
+        cols.widen(&f);
+        let row = text(&lines(&f, false, false, &fit(60, cols), &look(), true)).remove(0);
+        assert!(row.ends_with("  ▶ 1h01"), "{row:?}");
+        assert_eq!(cells(&row), 60, "{row:?}");
     }
 
     /// The rest of a word broken at the edge keeps filling its line: the
@@ -685,7 +869,7 @@ mod tests {
             ["東京港の最終", "フェリー時刻", "表 — café", "naïve"]
         );
         for l in &lines {
-            assert!(render::width(l) <= 12, "{l:?}");
+            assert!(cells(l) <= 12, "{l:?}");
         }
     }
 
@@ -696,7 +880,7 @@ mod tests {
         let lines = title_lines("one two three four five six seven", 9, 2, true);
         assert_eq!(lines.len(), 2);
         assert!(lines[1].ends_with('…'), "{lines:?}");
-        assert!(render::width(&lines[1]) <= 9);
+        assert!(cells(&lines[1]) <= 9);
     }
 
     /// The context line drops whole units before cutting, the tags first,

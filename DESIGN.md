@@ -17881,14 +17881,25 @@ draw one task row, `tui::task_row`.
   column, and no left rail.** `list` and `agenda` keep them
   (`docs/maintainers/terminal-style.md` §4). A screen with a cursor spends
   those cells on the selection, where they are read. `pick`'s column-label
-  line becomes `TASKS … by urgency`.
+  line becomes `TASKS … by urgency`, or `by match` while a query ranks it.
+- **Cells are the buffer's.** Every width on the row is measured grapheme by
+  grapheme with ratatui's own `CellWidth`, the way the buffer draws it, and
+  the title is wrapped, cut and padded in those cells. Measured as a whole
+  string, `unicode-width` reads lam–alef (لا) as one ligature cell where the
+  buffer draws two, and such a title ran over the edge. The wrap walks the
+  title once and stops at the last line it may show.
+- **A page is the tasks the screen fits** beside the selection, not the
+  list's lines, so a long selected title does not make PageDown skip rows.
 - **The clock is this run's**: the screen's `now` less `active_since`, read
   with the snapshot. It is not `tracked`, which since D166 already holds every
   earlier run, so it answers how long the task has taken, not how long the
   reader has been at it. The dashboard's `now` moves with each read, and with
-  auto-refresh on a read is never more than `STALE_AFTER` old (D286); `pick`'s
-  is the moment it opened. Drawing the clock, moving the cursor, a refresh and
-  a return from `pick` only read: none of them writes an event.
+  auto-refresh on a read is never more than `STALE_AFTER` old (D286). `pick`
+  and the `work` chooser read the store once, but measure the clock again from
+  the persisted `active_since` at one instant per frame, so it moves while the
+  reader does; a clock that outgrows the edge column widens it. Drawing the
+  clock, moving the cursor, a refresh and a return from `pick` only read: none
+  of them writes an event.
 - On the dashboard, a panel that loses focus keeps its selection open, so Tab
   does not reflow it; the marker and the band follow focus. The panel's height
   demand adds three lines for the selection.

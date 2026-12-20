@@ -47,7 +47,7 @@ pub(crate) fn run_pick(
     filter: &[String],
     holder: Option<String>,
 ) -> CmdOutcome {
-    let mut app = open_pick(be, ctx, filter, holder.as_deref())?;
+    let mut app = open_pick(be, ctx, filter, holder.as_deref(), crate::clock::now())?;
     let chosen = tui::with_terminal(|term| pick_loop(term, &mut tui::Crossterm, be, &mut app))
         .map_err(|e| ApiError::internal(format!("terminal error: {e}")))?;
     finish_pick(be, ctx, holder.as_deref(), &app, chosen)
@@ -64,7 +64,7 @@ pub(crate) fn pick_on<T: tui::Term>(
     ctx: &Ctx,
     filter: &[String],
 ) -> std::io::Result<CmdOutcome> {
-    let mut app = match open_pick(be, ctx, filter, None) {
+    let mut app = match open_pick(be, ctx, filter, None, crate::clock::now()) {
         Ok(app) => app,
         Err(e) => return Ok(Err(e)),
     };
@@ -72,13 +72,15 @@ pub(crate) fn pick_on<T: tui::Term>(
     Ok(finish_pick(be, ctx, None, &app, chosen))
 }
 
-/// The screen's state over `filter`'s candidates, or the refusal an empty set
-/// gives (`no_candidates`, exit 4), read before any terminal is touched.
+/// The screen's state over `filter`'s candidates at `now`, or the refusal an
+/// empty set gives (`no_candidates`, exit 4), read before any terminal is
+/// touched.
 fn open_pick(
     be: &mut Backend,
     ctx: &Ctx,
     filter: &[String],
     holder: Option<&str>,
+    now: jiff::Timestamp,
 ) -> Result<tui::pick::App, ApiError> {
     // The same default and the same argv-preserving parse as `list`: `pick` is
     // a chooser over the working set, so the set it offers must be the set
@@ -95,12 +97,7 @@ fn open_pick(
     if rows.is_empty() {
         return Err(no_candidates(&filter_str));
     }
-    Ok(tui::pick::App::new(
-        rows,
-        ctx,
-        &filter_str,
-        crate::clock::now(),
-    ))
+    Ok(tui::pick::App::new(rows, ctx, &filter_str, now))
 }
 
 /// What the screen's choice comes to: nothing, or the start and its card.
@@ -312,6 +309,17 @@ pub(crate) fn pick_loop<T: tui::Term>(
     be: &mut Backend,
     app: &mut tui::pick::App,
 ) -> std::io::Result<Option<i64>> {
+    pick_loop_at(term, input, be, app, &mut crate::clock::now)
+}
+
+/// [`pick_loop`] on the clock `clock`.
+fn pick_loop_at<T: tui::Term>(
+    term: &mut ratatui::Terminal<T>,
+    input: &mut dyn tui::Input,
+    be: &mut Backend,
+    app: &mut tui::pick::App,
+    clock: &mut dyn FnMut() -> jiff::Timestamp,
+) -> std::io::Result<Option<i64>> {
     use ratatui::crossterm::event::Event;
 
     loop {
@@ -328,6 +336,10 @@ pub(crate) fn pick_loop<T: tui::Term>(
                 .map_err(|e| format!("#{id} could not be read: {}", e.message));
             app.set_detail(id, got);
         }
+        // One instant per frame: the running clock is measured from the
+        // run's persisted start, so it moves while the reader does, without
+        // reading the store again (D312).
+        app.retime(clock());
         let warned = tui::drew_warning(term.draw(|f| tui::pick::render(app, f))?.area);
         // Resize and paste events just redraw; only keys are decisions.
         let Some(Event::Key(key)) = input.next(None)? else {
@@ -456,6 +468,64 @@ mod tests {
             task["status"], "pending",
             "a key under the warning started the task"
         );
+    }
+
+    /// Review round 1: pick and the work chooser read the clock once, as
+    /// they opened, so a run's clock stood still while the reader moved. The
+    /// run here was started by an earlier process: the store is closed and
+    /// opened again, and the screen reads only what it persisted. Each
+    /// redraw measures `now - active_since` at the instant it is drawn.
+    #[test]
+    fn a_running_clock_read_from_a_reopened_store_moves_at_every_redraw() {
+        use crate::tui::testing::{Recording, Script};
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("tasks.db");
+        let db = db.to_str().unwrap();
+        let since = {
+            let mut be = Backend::Local(tasqx_core::Engine::open(db).expect("store"));
+            be.call("task.add", &json!({ "title": "ferry timetable" }))
+                .unwrap();
+            be.call("task.start", &json!({ "ref": "1" })).unwrap();
+            let t = be.call("task.get", &json!({ "ref": "1" })).unwrap();
+            t["active_since"]
+                .as_str()
+                .unwrap()
+                .parse::<jiff::Timestamp>()
+                .unwrap()
+        };
+        let mut be = Backend::Local(tasqx_core::Engine::open(db).expect("reopened"));
+        let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        let at = |mins: i64| since + jiff::SignedDuration::from_mins(mins);
+        let shown = |app: &tui::pick::App| {
+            let mut term =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+            term.draw(|f| tui::pick::render(app, f)).unwrap();
+            let buf = term.backend().buffer().clone();
+            (0..buf.area().height)
+                .map(|y| (0..80).map(|x| buf[(x, y)].symbol()).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let mut app = open_pick(&mut be, &ctx, &[], None, at(12)).expect("candidates");
+        assert!(shown(&app).contains("* 12m"), "{}", shown(&app));
+
+        // Two frames: one before `j`, one before `q`, each a minute apart.
+        let mut ticks = vec![at(16), at(17)].into_iter();
+        let mut read = 0;
+        let mut clock = || {
+            read += 1;
+            ticks.next().expect("a frame read the clock twice")
+        };
+        let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
+        let mut input = Script::new().ch('j').ch('q');
+        let chosen =
+            pick_loop_at(&mut term, &mut input, &mut be, &mut app, &mut clock).expect("terminal");
+        assert_eq!(chosen, None);
+        assert_eq!(read, 2, "the clock is read once per frame");
+        let text = shown(&app);
+        assert!(text.contains("* 17m"), "{text}");
+        let task = be.call("task.get", &json!({ "ref": "1" })).unwrap();
+        assert_eq!(task["active_since"], json!(since.to_string()), "{task}");
     }
 
     #[test]

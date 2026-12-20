@@ -86,6 +86,11 @@ ratatui = { version = "0.30.2", default-features = false, features = ["crossterm
 # never sliced in half (its own algorithm, rather than a fourth hand-rolled copy
 # of the grapheme walk this project would then have to maintain).
 unicode-truncate = "2.0.1"
+# The task row (`tui::task_row`, D312) walks a title's grapheme clusters itself,
+# so it can wrap a long one in a single pass and measure each cluster exactly
+# as the ratatui buffer draws it (`ratatui::buffer::CellWidth`). Also already
+# built for `ratatui-core`.
+unicode-segmentation = "1.13"
 # tests/regressions.rs also names this one directly: the end-to-end alignment
 # guard measures the REAL binary's output in cells, and `render::width` is
 # private besides — reusing it would make the guard agree with the

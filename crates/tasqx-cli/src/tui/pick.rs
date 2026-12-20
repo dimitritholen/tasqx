@@ -144,7 +144,8 @@ pub struct App {
     rows: Vec<Row>,
     /// `render::task_row` of each row, measured once: `list`'s cells.
     table: Vec<TaskRow>,
-    /// What each candidate's row draws, read once at `now` (D312).
+    /// What each candidate's row draws, read at `now`; a running clock is
+    /// measured again on every frame by [`App::retime`] (D312).
     facts: Vec<tui::task_row::Facts>,
     /// The ID and right-edge widths, measured over every candidate rather
     /// than the matches, so a search does not move the titles sideways.
@@ -166,9 +167,9 @@ pub struct App {
     time_format: TimeFormat,
     /// The filter the candidates were read with, echoed on the header (rule 8).
     filter: String,
-    /// The one instant every date on this screen is measured against: the
-    /// screen has no clock of its own, so a redraw cannot disagree with the
-    /// rows the caller read.
+    /// The instant every date on this screen is measured against: the rows
+    /// the caller read. Only a running clock moves past it, frame by frame
+    /// through [`App::retime`].
     now: Timestamp,
     /// `tasqx work`'s chooser (D245): Enter picks the task under the cursor
     /// rather than opening its card.
@@ -239,6 +240,16 @@ impl App {
             self.ls.cursor = i;
         }
         self
+    }
+
+    /// Measure every running clock again at `now`, once per frame. The rows
+    /// stay as they were read, and so does every date on the screen; only
+    /// the clock moves, from the run's persisted `active_since` (D312).
+    pub fn retime(&mut self, now: Timestamp) {
+        for f in &mut self.facts {
+            f.retime(now);
+            self.cols.widen(f);
+        }
     }
 
     /// The terminal's size, re-read before every frame so paging and the
@@ -370,10 +381,7 @@ impl App {
         }
         let rows = &self.rows;
         let score = |i: usize, terms: &[&str]| rows[i].score(terms);
-        if self
-            .ls
-            .list_key(key, ctrl, self.list_rows(), rows.len(), score)
-        {
+        if self.ls.list_key(key, ctrl, self.page(), rows.len(), score) {
             return None;
         }
         match key.code {
@@ -413,6 +421,29 @@ impl App {
     /// it, the column labels, the blank line above the key bar, and the bar.
     fn list_rows(&self) -> usize {
         (self.ls.size.1 as usize).saturating_sub(5).max(1)
+    }
+
+    /// How the rows are laid out at this size: one margin cell at each side,
+    /// and a selected title that may take at most half the list.
+    fn fit(&self) -> tui::task_row::Fit {
+        let rows = self.list_rows();
+        tui::task_row::Fit {
+            width: (self.ls.size.0 as usize).saturating_sub(2),
+            cols: self.cols,
+            title_lines: (rows / 2).max(1),
+            context: rows >= 3,
+            project: self.projects > 1,
+        }
+    }
+
+    /// The tasks the list shows beside the selection: its lines less the
+    /// selected row's extra ones. What a page moves by, so a long selected
+    /// title does not make PageDown jump past rows nobody saw.
+    fn page(&self) -> usize {
+        let extra = self.ls.matches.get(self.ls.cursor).map_or(0, |&i| {
+            tui::task_row::height(&self.facts[i], true, &self.fit()) - 1
+        });
+        self.list_rows().saturating_sub(extra).max(1)
     }
 
     /// Rows the card gets: the frame less the blank line and the key bar.
@@ -1217,7 +1248,12 @@ fn draw_list(
     // columns to name any more (D312), and the order is the one thing about
     // them the header does not already say.
     let label = render::truncate("TASKS", w.saturating_sub(2), unicode);
-    let order = "by urgency";
+    // A query ranks by how well each task matches, not by urgency.
+    let order = if app.ls.query.is_empty() {
+        "by urgency"
+    } else {
+        "by match"
+    };
     let gap = w.saturating_sub(2 + render::width(&label) + render::width(order));
     let mut spans = vec![Span::raw(" "), Span::styled(label, sty("table.label"))];
     if gap >= 3 {
@@ -1228,29 +1264,16 @@ fn draw_list(
 
     // One margin cell at each side, then the shared row. The selected row's
     // extra lines come out of the viewport before it is placed, so a
-    // selection at the bottom scrolls far enough to show all of itself; its
-    // title may take at most half the list.
+    // selection at the bottom scrolls far enough to show all of itself.
     let rows = app.list_rows();
     let fit = tui::task_row::Fit {
         width: w.saturating_sub(2),
-        cols: app.cols,
-        title_lines: (rows / 2).max(1),
-        context: rows >= 3,
-        project: app.projects > 1,
+        ..app.fit()
     };
     let look = tui::task_row::Look::of(&app.theme, &app.caps);
-    let extra = app
-        .ls
-        .matches
-        .get(app.ls.cursor)
-        .map_or(0, |&i| tui::task_row::height(&app.facts[i], true, &fit) - 1);
     let top = area.y + 3;
     let bottom = top + rows as u16;
-    let first = first_visible(
-        app.ls.cursor,
-        app.ls.matches.len(),
-        rows.saturating_sub(extra).max(1),
-    );
+    let first = first_visible(app.ls.cursor, app.ls.matches.len(), app.page());
     let mut y = top;
     for (n, &i) in app.ls.matches.iter().enumerate().skip(first) {
         if y >= bottom {
