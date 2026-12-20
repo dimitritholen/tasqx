@@ -4,14 +4,16 @@ import { Button } from '../ui/primitives';
 /**
  * What is wrong and what to do about it, under the retry line (D303). No
  * daemon on the address is the common case and gets the command that starts
- * one; anything else shows its reason and where the app's address is shown.
+ * one on exactly that address (a bare `tasqx daemon` follows the terminal's
+ * TASQX_SOCK); anything else shows its reason and where the app's address is
+ * shown.
  */
 function Explanation({ noDaemonAt, diagnostic }: { noDaemonAt: string | null; diagnostic: string | null }) {
   if (noDaemonAt !== null) {
     return (
       <p className="offline-banner-detail">
-        No tasqx daemon is running at <span className="mono">{noDaemonAt}</span>. Start one in a terminal
-        with <code>tasqx daemon</code>; the app connects as soon as it is up.
+        No tasqx daemon is running at <span className="mono">{noDaemonAt}</span>. Start one on that address in a
+        terminal with <code>{`tasqx daemon --socket ${noDaemonAt}`}</code>; the app connects as soon as it is up.
       </p>
     );
   }

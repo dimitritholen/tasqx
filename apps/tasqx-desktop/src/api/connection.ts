@@ -14,7 +14,10 @@ export interface ConnectionState {
   offline: boolean;
   offlineSince: number | null;
   diagnostic: string | null;
-  /** The address the last connect found no daemon on; null once anything else happens (D303). */
+  /**
+   * The address the last connect found no daemon on. Only the open can set it,
+   * and the next open, or a failure of another kind, clears it (D303).
+   */
   noDaemonAt: string | null;
   stopped: boolean;
   /** The last 20 resync reasons, newest last, for the diagnostics panel. */
@@ -210,16 +213,20 @@ export class ConnectionController {
     const generation = ++this.generation;
     this.set({ status: 'connecting', stale: true, nextRetryAt: null });
     this.armOfflineTimer();
+    let opened = false;
     try {
       const { socket } = await this.client.connect();
       if (generation !== this.generation) return;
-      this.set({ socket });
+      // Something answered on the address, so whatever fails from here on
+      // is not a missing daemon, whatever a reply says.
+      opened = true;
+      this.set({ socket, noDaemonAt: null });
       await this.client.subscribe();
       if (generation !== this.generation) return;
       await this.synchronize(generation);
     } catch (err) {
       if (generation !== this.generation) return;
-      this.set({ noDaemonAt: noDaemonAt(err) });
+      this.set({ noDaemonAt: opened ? null : noDaemonAt(err) });
       this.fail(`connect failed: ${reason(err)}`);
     }
   }
@@ -242,7 +249,6 @@ export class ConnectionController {
       nextRetryAt: null,
       offline: false,
       offlineSince: null,
-      noDaemonAt: null,
     });
     this.armHeartbeat(generation);
     const buffered = this.buffer;
