@@ -442,6 +442,11 @@ it with a package manager, an installer script, or build it from source.</p><h3 
 switches Tab completion on by itself. macOS and x86-64 Linux, with Homebrew
 (there is no prebuilt ARM Linux binary yet, so ARM Linux builds from source):</p>
 <div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>brew install dimitritholen/tasqx/tasqx</code></pre></div>
+<p>Naming the formula in full taps the repository and trusts that one formula,
+which Homebrew 6 requires of every third-party tap. If you tapped it with
+<code>brew tap dimitritholen/tasqx</code> and want to install by the short name, trust it
+first:</p>
+<div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>brew trust --formula dimitritholen/tasqx/tasqx</code></pre></div>
 <p>Windows, with Scoop:</p>
 <div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>scoop bucket add tasqx https://github.com/dimitritholen/scoop-tasqx
 scoop install tasqx</code></pre></div><h3 id="h-with-the-installer-script">With the installer script</h3>
@@ -627,6 +632,11 @@ offline.</p>
 <code>scoop update tasqx</code>, and brew switches Tab completion on by itself.</p>
 <p>macOS and Linux, with Homebrew:</p>
 <div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>brew install dimitritholen/tasqx/tasqx</code></pre></div>
+<p>Naming the formula in full taps the repository and trusts that one formula,
+which Homebrew 6 requires of every third-party tap. If you tapped it with
+<code>brew tap dimitritholen/tasqx</code> and want to install by the short name, trust it
+first:</p>
+<div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>brew trust --formula dimitritholen/tasqx/tasqx</code></pre></div>
 <p>Windows, with Scoop:</p>
 <div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>scoop bucket add tasqx https://github.com/dimitritholen/scoop-tasqx
 scoop install tasqx</code></pre></div>
