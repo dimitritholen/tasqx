@@ -2954,8 +2954,9 @@ impl<'e> McpServer<'e> {
             page["count"] = json!(k);
             if k < rows.len() {
                 page["next_offset"] = json!(offset + k as u64);
-                if page.get("has_more").is_some() {
-                    page["has_more"] = json!(true);
+                if let Some(was) = first.get("has_more").and_then(Value::as_bool) {
+                    let cut_counted = rows[k..].iter().any(|h| counted_hit(h, &first, &rows));
+                    page["has_more"] = json!(was || cut_counted);
                 }
             }
             page
@@ -3324,6 +3325,18 @@ fn row_too_large(rows_key: &str, offset: u64, bytes: usize, row: &Value) -> Valu
             "budget": RESPONSE_BUDGET_BYTES,
         })),
     )
+}
+
+/// Whether a search hit counts toward `total` (#132), read from the page:
+/// a hit that holds every word, or that meaning found too. In D193's
+/// fallback (`relaxed`) with no meaning hit on the page, the any-word hits
+/// ARE the answer and every one counts, which can only overstate `has_more`.
+fn counted_hit(hit: &Value, result: &Value, page: &[Value]) -> bool {
+    let by_meaning = |h: &Value| h["via"].as_str().is_some_and(|v| v != "lexical");
+    if hit["partial"] != json!(true) || by_meaning(hit) {
+        return true;
+    }
+    result["relaxed"] == json!(true) && !page.iter().any(by_meaning)
 }
 
 /// The lever for a task whose own fields are over the budget.
