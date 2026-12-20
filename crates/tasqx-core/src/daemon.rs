@@ -2396,6 +2396,157 @@ pub struct Conn {
     pending_events: VecDeque<Value>,
     /// Response envelopes for request IDs other than the active request.
     pending_responses: VecDeque<Value>,
+    /// Overrides [`reply_deadline_for`] for every request on this connection;
+    /// `None` in production. Tests set it so a deadline is not 30 seconds long.
+    reply_deadline: Option<Duration>,
+    /// Set once a request ran past its deadline. The abandoned read may have
+    /// consumed part of a frame, so the connection cannot find the next frame
+    /// boundary and every later request on it fails with the same error.
+    timed_out: Option<Duration>,
+}
+
+/// How long [`Conn::request`] waits for a daemon's answer, from the moment it
+/// starts sending (D296).
+///
+/// Before it there was no limit at all: a daemon that accepted the connection
+/// and then stopped answering (a deadlock, a long tick under the engine mutex)
+/// hung every routed command, and every TUI and board client, for ever. A
+/// daemon that stops answering is now said, the way D74/D106 say a daemon that
+/// leaves. Thirty seconds is far past any ordinary answer, which takes
+/// milliseconds even on a 5k-task store, and short enough that a person at a
+/// prompt is not left wondering.
+const REPLY_DEADLINE: Duration = Duration::from_secs(30);
+
+/// The deadline for [`BULK_METHODS`]: a whole store or a whole docs folder
+/// moved in one request, which a daemon can honestly spend minutes on. Cutting
+/// the client off there would report a failure for a write that then lands.
+const BULK_REPLY_DEADLINE: Duration = Duration::from_secs(10 * 60);
+
+/// Methods whose single request can legitimately outlast [`REPLY_DEADLINE`].
+const BULK_METHODS: &[&str] = &[
+    "store.import",
+    "store.export",
+    "memory.import",
+    "memory.refresh",
+];
+
+fn reply_deadline_for(method: &str) -> Duration {
+    if BULK_METHODS.contains(&method) {
+        BULK_REPLY_DEADLINE
+    } else {
+        REPLY_DEADLINE
+    }
+}
+
+/// The error a request that ran past its deadline answers with. It does not
+/// claim the request failed: the daemon may be busy rather than stuck, and a
+/// write it is still holding may yet land.
+fn reply_timeout(after: Duration) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::TimedOut,
+        format!(
+            "daemon did not answer in {}s; it may be wedged or still busy, and a write \
+             it was sent may still land. Check the store before retrying, and run with \
+             --no-daemon to use the store in-process, or restart the daemon",
+            after.as_secs_f64()
+        ),
+    )
+}
+
+/// The Windows half of the reply deadline. Named pipes have no I/O timeouts
+/// (interprocess answers `Unsupported`), so one process-wide thread waits for
+/// the earliest armed deadline and cancels the connection's pending I/O with
+/// `CancelIoEx`, which completes the blocked read or write with
+/// `ERROR_OPERATION_ABORTED` (Rust's [`io::ErrorKind::TimedOut`]).
+///
+/// One thread for the process, started by the first request, rather than one
+/// per request: arming then costs a lock and a notify, so a request that is
+/// answered in a millisecond pays nothing measurable for the deadline it never
+/// reaches. Arming, disarming and cancelling all happen under the one lock, so
+/// once [`disarm`] returns the watchdog can no longer touch that handle, and a
+/// cancel can never land on the next request's I/O.
+#[cfg(windows)]
+mod reply_watchdog {
+    use std::collections::HashMap;
+    use std::sync::{Condvar, Mutex, OnceLock};
+    use std::time::Instant;
+
+    #[derive(Default)]
+    struct Armed {
+        next: u64,
+        entries: HashMap<u64, (Instant, usize)>,
+    }
+
+    struct Watchdog {
+        armed: Mutex<Armed>,
+        wake: Condvar,
+    }
+
+    static WATCHDOG: OnceLock<Option<&'static Watchdog>> = OnceLock::new();
+
+    fn watchdog() -> Option<&'static Watchdog> {
+        *WATCHDOG.get_or_init(|| {
+            let dog: &'static Watchdog = Box::leak(Box::new(Watchdog {
+                armed: Mutex::new(Armed::default()),
+                wake: Condvar::new(),
+            }));
+            std::thread::Builder::new()
+                .name("tasqx-reply-deadline".into())
+                .spawn(move || run(dog))
+                .ok()
+                .map(|_| dog)
+        })
+    }
+
+    fn run(dog: &'static Watchdog) {
+        let mut armed = super::lock_recover(&dog.armed);
+        loop {
+            let now = Instant::now();
+            armed.entries.retain(|_, &mut (deadline, handle)| {
+                if deadline <= now {
+                    super::cancel_io(handle);
+                    false
+                } else {
+                    true
+                }
+            });
+            armed = match armed.entries.values().map(|&(d, _)| d).min() {
+                Some(first) => {
+                    dog.wake
+                        .wait_timeout(armed, first.saturating_duration_since(now))
+                        .unwrap_or_else(|p| p.into_inner())
+                        .0
+                }
+                None => dog.wake.wait(armed).unwrap_or_else(|p| p.into_inner()),
+            };
+        }
+    }
+
+    /// Cancel `handle`'s pending I/O at `deadline` unless disarmed first.
+    /// `None` when the watchdog thread could not start: the request then waits
+    /// unbounded, as every request did before D296, rather than failing.
+    pub(super) fn arm(handle: usize, deadline: Instant) -> Option<Ticket> {
+        let dog = watchdog()?;
+        let mut armed = super::lock_recover(&dog.armed);
+        armed.next += 1;
+        let id = armed.next;
+        armed.entries.insert(id, (deadline, handle));
+        drop(armed);
+        dog.wake.notify_one();
+        Some(Ticket(id))
+    }
+
+    /// Disarms on drop, so no return path out of a request leaves its handle
+    /// armed for a later operation on the same pipe.
+    pub(super) struct Ticket(u64);
+
+    impl Drop for Ticket {
+        fn drop(&mut self) {
+            if let Some(dog) = watchdog() {
+                super::lock_recover(&dog.armed).entries.remove(&self.0);
+            }
+        }
+    }
 }
 
 /// Try to connect to a daemon at `socket`. Returns `None` immediately (no
@@ -2410,6 +2561,8 @@ pub fn try_connect(socket: &str) -> Option<Conn> {
         id: 0,
         pending_events: VecDeque::new(),
         pending_responses: VecDeque::new(),
+        reply_deadline: None,
+        timed_out: None,
     })
 }
 
@@ -2494,6 +2647,10 @@ impl Conn {
     /// Send a request envelope and return the correlated response envelope,
     /// retaining event pushes and responses for other IDs that arrive while
     /// waiting. Safe to call on a subscribed connection.
+    ///
+    /// Bounded by a reply deadline (D296): 30 s, or longer for the bulk methods
+    /// (`store.import`, `memory.import` and their kin). Past it the call fails with
+    /// [`io::ErrorKind::TimedOut`] and the connection is spent.
     pub fn request(&mut self, method: &str, params: &Value) -> io::Result<Value> {
         self.request_as(None, method, params)
     }
@@ -2506,6 +2663,73 @@ impl Conn {
         method: &str,
         params: &Value,
     ) -> io::Result<Value> {
+        if let Some(after) = self.timed_out {
+            return Err(reply_timeout(after));
+        }
+        let limit = self
+            .reply_deadline
+            .unwrap_or_else(|| reply_deadline_for(method));
+        let deadline = Instant::now() + limit;
+        #[cfg(windows)]
+        let ticket = {
+            use std::os::windows::io::{AsHandle, AsRawHandle};
+            let RecvHalf::NamedPipe(recv) = self.reader.get_ref();
+            reply_watchdog::arm(recv.as_handle().as_raw_handle() as usize, deadline)
+        };
+        let outcome = self.exchange(actor, method, params, deadline);
+        #[cfg(windows)]
+        drop(ticket);
+        #[cfg(unix)]
+        self.unbounded();
+        match outcome {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                ) && Instant::now() >= deadline =>
+            {
+                self.timed_out = Some(limit);
+                Err(reply_timeout(limit))
+            }
+            other => other,
+        }
+    }
+
+    /// Bound this connection's next blocking read or write by what is left of
+    /// `deadline`. Unix only: Windows bounds the whole request through
+    /// [`reply_watchdog`] instead.
+    #[cfg(unix)]
+    fn bounded_by(&self, deadline: Instant) -> io::Result<()> {
+        use interprocess::local_socket::traits::{RecvHalf as _, SendHalf as _};
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::from(io::ErrorKind::TimedOut));
+        }
+        self.reader.get_ref().set_timeout(Some(left))?;
+        self.writer.set_timeout(Some(left))
+    }
+
+    /// Lift the request's bound again, so a subscriber's wait for the next
+    /// push ([`Conn::next_frame`]) stays unbounded.
+    #[cfg(unix)]
+    fn unbounded(&self) {
+        use interprocess::local_socket::traits::{RecvHalf as _, SendHalf as _};
+        let _ = self.reader.get_ref().set_timeout(None);
+        let _ = self.writer.set_timeout(None);
+    }
+
+    /// One request's send and its wait for the correlated answer, each
+    /// blocking step bounded by `deadline` (on Unix here, on Windows by the
+    /// watchdog [`Conn::request_as`] armed around this call).
+    fn exchange(
+        &mut self,
+        actor: Option<&str>,
+        method: &str,
+        params: &Value,
+        deadline: Instant,
+    ) -> io::Result<Value> {
+        #[cfg(windows)]
+        let _ = deadline;
         self.id += 1;
         let request_id = json!(self.id);
         let mut env = json!({
@@ -2517,6 +2741,8 @@ impl Conn {
         if let Some(a) = actor {
             env["actor"] = json!(a);
         }
+        #[cfg(unix)]
+        self.bounded_by(deadline)?;
         self.send_line(&env.to_string())?;
 
         if let Some(i) = self
@@ -2531,6 +2757,8 @@ impl Conn {
         }
 
         loop {
+            #[cfg(unix)]
+            self.bounded_by(deadline)?;
             match self.read_wire_frame()? {
                 None => {
                     return Err(io::Error::new(
@@ -3035,6 +3263,142 @@ mod tests {
             eof,
             Ok(Ok(0)),
             "the dropped client's pipe must close at drop, not wait in the linger pool"
+        );
+    }
+
+    /// A daemon that accepts and then never answers must not hang the client:
+    /// before the reply deadline, `request` blocked in `read_line` for ever, so
+    /// a wedged daemon (a deadlock, a long tick under the engine mutex) hung
+    /// every routed command with it (#42, D296).
+    #[test]
+    fn a_request_to_a_daemon_that_never_answers_fails_at_its_deadline() {
+        let socket = client_test_socket("never-answers");
+        let listener = bind(&socket).expect("bind");
+        let client = thread::spawn({
+            let socket = socket.clone();
+            move || {
+                let mut conn = try_connect(&socket).expect("connect");
+                conn.reply_deadline = Some(Duration::from_millis(300));
+                let started = Instant::now();
+                let first = conn.request("task.list", &json!({}));
+                let waited = started.elapsed();
+                let second = conn.request("task.list", &json!({}));
+                (first, waited, second)
+            }
+        });
+        // Held, never read from or written to: a daemon that took the
+        // connection and then stopped.
+        let _server = listener.accept().expect("accept");
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = tx.send(client.join().expect("client thread"));
+        });
+        let (first, waited, second) = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the request must give up at its deadline, not hang");
+
+        let err = first.expect_err("a daemon that never answers is an error");
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        let message = err.to_string();
+        assert!(
+            message.contains("did not answer in 0.3s") && message.contains("--no-daemon"),
+            "the error names the wait and the remedy: {message}"
+        );
+        assert!(
+            waited >= Duration::from_millis(300) && waited < Duration::from_secs(3),
+            "gave up after {waited:?}"
+        );
+        // The connection lost a frame boundary to the abandoned read, so it is
+        // not used again: a late answer must not be read as the next reply.
+        let err = second.expect_err("a timed-out connection is spent");
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+    }
+
+    /// The deadline belongs to a request, not to the connection: a subscriber
+    /// that made a request and then waits for pushes waits as long as it takes.
+    /// A recv timeout left armed on Unix, or a watchdog entry left behind on
+    /// Windows, would end `watch` one deadline after its `subscribe`.
+    #[test]
+    fn the_reply_deadline_does_not_outlive_its_request() {
+        let socket = client_test_socket("deadline-scope");
+        let listener = bind(&socket).expect("bind");
+        let client = thread::spawn({
+            let socket = socket.clone();
+            move || {
+                let mut conn = try_connect(&socket).expect("connect");
+                conn.reply_deadline = Some(Duration::from_millis(200));
+                conn.request("subscribe", &json!({})).expect("answered");
+                let event = conn.next_frame();
+                matches!(event, Ok(Some(Frame::Event(_))))
+            }
+        });
+        let mut server = BufReader::new(listener.accept().expect("accept"));
+        let mut line = String::new();
+        server.read_line(&mut line).expect("the request");
+        let id = serde_json::from_str::<Value>(&line).expect("json")["id"].clone();
+        writeln!(server.get_mut(), "{}", json!({ "id": id, "ok": true })).expect("answer");
+        thread::sleep(Duration::from_millis(700));
+        writeln!(server.get_mut(), "{}", json!({ "event": "task.changed" })).expect("push");
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = tx.send(client.join().expect("client thread"));
+        });
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(true),
+            "a push arriving after the request's deadline is still read"
+        );
+    }
+
+    /// Bulk methods carry a longer deadline than ordinary ones, because the
+    /// daemon really can take minutes over them and cutting the client off
+    /// would report a failure for a write that then lands.
+    #[test]
+    fn bulk_methods_get_the_long_reply_deadline() {
+        for method in [
+            "store.import",
+            "store.export",
+            "memory.import",
+            "memory.refresh",
+        ] {
+            assert_eq!(reply_deadline_for(method), BULK_REPLY_DEADLINE, "{method}");
+        }
+        for method in ["task.list", "core.capabilities", "task.add", "subscribe"] {
+            assert_eq!(reply_deadline_for(method), REPLY_DEADLINE, "{method}");
+        }
+        assert!(BULK_REPLY_DEADLINE > REPLY_DEADLINE);
+    }
+
+    /// #42's third check, recorded as a test: on Windows `try_connect` WAITS
+    /// while every pipe instance is taken (interprocess 2.4.2's local-socket
+    /// connect is `ConnectWaitMode::Unbounded`, a `WaitNamedPipeW(FOREVER)` on
+    /// `ERROR_PIPE_BUSY`), and returns once the instance goes away. The daemon's
+    /// accept loop never takes the engine mutex, so a wedged engine does not
+    /// starve it of instances; this pins why that loop must stay lock-free.
+    #[cfg(windows)]
+    #[test]
+    fn try_connect_waits_while_every_pipe_instance_is_busy() {
+        let socket = client_test_socket("busy-instances");
+        let listener = bind(&socket).expect("bind");
+        // Takes the one instance the listener has; nothing ever accepts it.
+        let first = connect_stream(&socket).expect("first client");
+        let (tx, rx) = mpsc::channel();
+        thread::spawn({
+            let socket = socket.clone();
+            move || {
+                let _ = tx.send(try_connect(&socket).is_some());
+            }
+        });
+        assert!(
+            rx.recv_timeout(Duration::from_millis(1000)).is_err(),
+            "a connect with every instance busy waits rather than failing fast"
+        );
+        drop(listener);
+        drop(first);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(false),
+            "the wait ends, unconnected, once the pipe is gone"
         );
     }
 
