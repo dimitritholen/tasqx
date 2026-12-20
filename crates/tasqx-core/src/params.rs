@@ -342,8 +342,9 @@ mod tests {
             [
                 "engine.rs: .get(\"real_key\").and_then(Value::as_str)",
                 "engine.rs: .get(\"review_key\").and_then(Value::as_str)",
-                "engine.rs: .get(\"spacedkey\").and_then(Value::as_str)",
+                "engine.rs: .get(\"spaced\u{fffd}key\").and_then(Value::as_str)",
                 "engine.rs: .get(\"raw_one_line\").and_then(Value::as_str)",
+                "engine.rs: .get(\"paren\u{fffd}key\").and_then(Value::as_str)",
                 "engine.rs: .get(\"after_literal\").and_then(Value::as_u64)",
             ]
         );

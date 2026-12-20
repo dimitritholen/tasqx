@@ -20,6 +20,9 @@ pub(crate) mod checks;
 // REAL: a `#[path]` spelled with a comment, a raw string and a space.
 #[path = /* the file */ r"with space.rs"]
 pub(crate) mod spaced;
+// REAL: a Windows `#[path]`, its backslash escaped.
+#[path = "sub\\module.rs"]
+pub(crate) mod backslashed;
 // REAL: an inline crate-private module, whose type `offender` names.
 pub(crate) mod inline_types {
     pub struct InlineType;
@@ -73,6 +76,8 @@ impl Engine {
 
     // REAL: a raw read after a literal that spells an attribute.
     fn after_attr_literal(&self, p: &Value) -> usize {
+        // REAL: a key whose decoded text holds the call's own delimiter.
+        let _ = p.get("paren\u{29}key").and_then(Value::as_str);
         "#[cfg(test)]".len() + p.get("after_literal").and_then(Value::as_u64).unwrap_or_default() as usize
     }
 
