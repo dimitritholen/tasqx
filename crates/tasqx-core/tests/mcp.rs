@@ -5248,7 +5248,7 @@ fn an_over_budget_working_page_keeps_its_rulings() {
         &server,
         1,
         "tasqx_list_tasks",
-        json!({ "filter": "@working" }),
+        json!({ "filter": "@working", "limit": 200 }),
     );
     let text = result["result"]["content"][0]["text"]
         .as_str()
@@ -5261,7 +5261,7 @@ fn an_over_budget_working_page_keeps_its_rulings() {
     let page = tool_json(&result);
     assert!(
         page["count"].as_u64().expect("count") < 200,
-        "the page must have been cut for this test to mean anything: {}",
+        "an explicit limit of 200 was cut by bytes, not by a row ceiling: {}",
         page["count"]
     );
     assert_eq!(
@@ -5733,6 +5733,129 @@ fn a_raised_cap_reads_a_huge_doc_whole() {
     assert!(whole.get("next_body_offset").is_none());
 }
 
+/// D305, review round 1: a prefix check misses a doc's final slice and an
+/// edited first slice, and either written back drops the rest of the doc.
+/// So a body shorter than the stored one, for a doc a default read cuts, is
+/// refused unless the caller says `replace_body: true`; a short doc that a
+/// default read answers whole still takes a shorter edit as before.
+#[test]
+fn a_shorter_body_for_a_doc_a_default_read_cuts_needs_replace_body() {
+    let engine = engine();
+    let body = "keep every word of this doc. ".repeat(600);
+    assert!(body.len() > 16_384);
+    let id = engine
+        .memory_add(&json!({ "title": "keep", "body": body }))
+        .expect("memory.add")["id"]
+        .clone();
+    let server = McpServer::new(&engine, Scope::Write);
+    let first = tool_text(&call(&server, 1, "tasqx_get_memory", json!({ "id": id })));
+    let next = first["next_body_offset"].clone();
+    let last = tool_text(&call(
+        &server,
+        2,
+        "tasqx_get_memory",
+        json!({ "id": id, "body_offset": next }),
+    ));
+    let mut edited = first["body"].as_str().expect("body").to_string();
+    edited.replace_range(0..1, "K");
+    for (n, sent) in [last["body"].clone(), json!(edited)]
+        .into_iter()
+        .enumerate()
+    {
+        let out = call(
+            &server,
+            10 + n as i64,
+            "tasqx_update_memory",
+            json!({ "id": id, "body": sent }),
+        );
+        assert!(is_error(&out), "case {n}: {out}");
+        assert_eq!(
+            out["result"]["structuredContent"]["error"]["code"],
+            json!("conflict"),
+            "case {n}"
+        );
+        let held = tasqx_core::dispatch(&engine, "memory.get", &json!({ "id": id })).expect("get");
+        assert!(held["body"] == json!(body), "case {n}: the doc is intact");
+    }
+
+    let out = call(
+        &server,
+        20,
+        "tasqx_memory",
+        json!({ "action": "update", "id": id, "body": "short now", "replace_body": true }),
+    );
+    assert!(!is_error(&out), "{out}");
+    let held = tasqx_core::dispatch(&engine, "memory.get", &json!({ "id": id })).expect("get");
+    assert_eq!(held["body"], json!("short now"));
+
+    let small = engine
+        .memory_add(&json!({ "title": "small", "body": "a b c d" }))
+        .expect("memory.add")["id"]
+        .clone();
+    let out = call(
+        &server,
+        21,
+        "tasqx_update_memory",
+        json!({ "id": small, "body": "a b" }),
+    );
+    assert!(!is_error(&out), "{out}");
+}
+
+/// D305, review round 1: the fit measures what it sends. A body whose first
+/// part escapes six-fold and whose rest is plain fooled an estimate from the
+/// average ratio; the answer must still fit, and the walk must still be whole.
+#[test]
+fn a_mixed_escape_doc_fits_the_budget_by_its_real_size() {
+    let engine = engine();
+    let body = format!("{}{}", "\u{1}".repeat(3_000), "a".repeat(200_000));
+    let id = engine
+        .memory_add(&json!({ "title": "mixed", "body": body }))
+        .expect("memory.add")["id"]
+        .clone();
+    let server = McpServer::new(&engine, Scope::Read);
+    let mut got = String::new();
+    let mut next = json!(0);
+    let mut n = 1;
+    while let Some(at) = next.as_u64() {
+        let out = call(
+            &server,
+            n,
+            "tasqx_get_memory",
+            json!({ "id": id, "body_offset": at }),
+        );
+        let sent = out["result"]["content"][0]["text"]
+            .as_str()
+            .expect("text")
+            .len();
+        assert!(sent <= 24_576, "read {n} answered {sent} bytes");
+        let part = tool_text(&out);
+        got.push_str(part["body"].as_str().expect("body"));
+        next = part["next_body_offset"].clone();
+        n += 1;
+        assert!(n < 100, "the walk does not end");
+    }
+    assert!(got == body, "the walk lost or added bytes");
+}
+
+/// D305, review round 1: a doc whose own fields are over the budget has no
+/// slice that fits, so the read is refused with `response_too_large` rather
+/// than sent oversized.
+#[test]
+fn a_doc_whose_title_alone_is_over_the_budget_is_refused() {
+    let engine = engine();
+    let id = engine
+        .memory_add(&json!({ "title": "t".repeat(25_000), "body": "body" }))
+        .expect("memory.add")["id"]
+        .clone();
+    let server = McpServer::new(&engine, Scope::Read);
+    let out = call(&server, 1, "tasqx_get_memory", json!({ "id": id }));
+    assert!(is_error(&out), "{out}");
+    assert_eq!(
+        out["result"]["structuredContent"]["error"]["code"],
+        json!("response_too_large")
+    );
+}
+
 /// A cut doc written back would destroy its tail: `tasqx_update_memory`
 /// refuses a body that is a strict prefix of the stored one, as
 /// `tasqx_update_note` does (D241 addendum, D305).
@@ -5765,7 +5888,7 @@ fn a_cut_doc_body_written_back_is_refused() {
         &server,
         3,
         "tasqx_update_memory",
-        json!({ "id": id, "body": "a real edit" }),
+        json!({ "id": id, "body": "a real edit", "replace_body": true }),
     );
     assert!(!is_error(&out), "{out}");
 }

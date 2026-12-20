@@ -869,6 +869,11 @@ const TRANSPORT_ONLY_ARGS: &[(&str, &str, &str)] = &[
         "whether the response carries the same memory half `task.brief` computes for this task, reused through `task_start_memory` so the two tools agree, at a smaller three-hit page than the brief's five (D186). Default TRUE: transcript evidence is that starting a task and reading its brief are two separate calls an agent often skips the second of, so the rulings that govern the task have to reach it from the call it does make. `false` answers exactly `task.start`'s own frozen result, byte for byte, for a caller that already briefed the task and would otherwise pay for the same memory search twice.",
     ),
     (
+        "tasqx_update_memory",
+        "replace_body",
+        "the caller's word that a body shorter than the stored doc is meant to replace all of it (D305). This transport cuts doc bodies, so a slice read back and written back would drop the rest of the doc, and only the caller knows whether it read the whole; `memory.update` stores what it is sent and has no notion of a cut read.",
+    ),
+    (
         "tasqx_complete_task",
         "include_retro",
         "whether the response carries the `retro` block: the retrospective questions, routing and retraction step (D222). Default TRUE: the procedure has to reach every MCP client from the call it makes anyway, with no hook or skill installed. `false` answers `task.done`'s own frozen result, for a batch of completions that already ran one retro. `task.done` has no opinion on what its transport appends.",
@@ -2083,7 +2088,6 @@ impl<'e> McpServer<'e> {
         // undo, so a cut read written back would lose the tail for good. A
         // body that is a strict prefix of the stored one is refused here;
         // `note.update` itself stays unguarded for a deliberate shortening.
-        // D305: doc bodies are cut too, and a doc's tail is gone as surely.
         let Some(read) = spec.prep.refuse_cut_body else {
             return Ok(());
         };
@@ -2091,23 +2095,63 @@ impl<'e> McpServer<'e> {
         let Some(obj) = args.as_object() else {
             return Ok(());
         };
-        if let (Some(id), Some(body)) = (obj.get("id"), obj.get("body").and_then(Value::as_str)) {
-            let held = dispatch(self.engine, method, &json!({ "id": id })).ok();
-            if let Some(stored) = held.as_ref().and_then(|n| n["body"].as_str()) {
-                if stored.len() > body.len() && stored.starts_with(body) {
-                    return Err(tool_error(
-                        "conflict",
-                        format!(
-                            "this body is a prefix of the stored {noun} — probably a cut \
-                             read; read it whole with tasqx_browse {action} (max_body_bytes = \
-                             {}) and resend",
-                            stored.len()
-                        ),
-                    ));
-                }
+        let (Some(id), Some(body)) = (obj.get("id"), obj.get("body").and_then(Value::as_str))
+        else {
+            return Ok(());
+        };
+        let held = dispatch(self.engine, method, &json!({ "id": id })).ok();
+        let Some(stored) = held.as_ref().and_then(|n| n["body"].as_str()) else {
+            return Ok(());
+        };
+        if stored.len() <= body.len() {
+            return Ok(());
+        }
+        let prefix = stored.starts_with(body);
+        // D305: for a doc a prefix check is not enough. Its final slice, or a
+        // first slice with one character edited, is no prefix and drops the
+        // rest of the doc all the same. So for a doc a default read cuts, ANY
+        // shorter body needs the caller's `replace_body: true`; a doc a
+        // default read answers whole was seen whole, and its edit stands.
+        let refuse = match read {
+            CutBodyRead::Note => prefix,
+            CutBodyRead::Doc => {
+                obj.get("replace_body").and_then(Value::as_bool) != Some(true)
+                    && self.default_doc_read_cuts(id)
             }
+        };
+        if refuse {
+            let why = if prefix {
+                format!("this body is a prefix of the stored {noun} — probably a cut read")
+            } else {
+                format!("this body is shorter than the stored {noun}, which a default read cuts")
+            };
+            let escape = if matches!(read, CutBodyRead::Doc) {
+                "; pass `replace_body: true` if replacing the whole body is meant"
+            } else {
+                ""
+            };
+            return Err(tool_error(
+                "conflict",
+                format!(
+                    "{why}; read it whole with tasqx_browse {action} (max_body_bytes = {}) and \
+                     resend{escape}",
+                    stored.len()
+                ),
+            ));
         }
         Ok(())
+    }
+
+    /// Whether `tasqx_get_memory` with no cap of the caller's would answer
+    /// doc `id` cut, or not at all (D305).
+    fn default_doc_read_cuts(&self, id: &Value) -> bool {
+        let args = json!({ "id": id, "max_body_bytes": ANNOTATION_BODY_CAP });
+        match dispatch(self.engine, "memory.get", &args) {
+            Ok(first) => {
+                fit_doc(&args, first).map_or(true, |doc| doc.get("body_truncated").is_some())
+            }
+            Err(_) => false,
+        }
     }
 
     /// Supply the transport's page (and, for tasks, the default row) to a
@@ -2400,7 +2444,7 @@ impl<'e> McpServer<'e> {
             return self.fit_list_to_budget(result, &prepared.args, rows_key);
         }
         if spec.present.fit_body {
-            return self.fit_body_to_budget(spec.method, &prepared.args, result);
+            return Self::fit_body_to_budget(&prepared.args, result);
         }
         // D186: the same addendum on the task a caller just created,
         // scoped to the project it actually landed in (`task.add`'s
@@ -3059,42 +3103,11 @@ impl<'e> McpServer<'e> {
     }
 
     /// Fit a `memory.get` answer to [`RESPONSE_BUDGET_BYTES`] (D305).
-    ///
-    /// The default cap is [`ANNOTATION_BODY_CAP`] BYTES of body, and the
-    /// budget is bytes of escaped JSON: a doc dense in quotes, backslashes or
-    /// control characters can double on the wire. So an answer still over is
-    /// re-read at a cap shrunk by the overshoot, until it fits. Any cut is
-    /// a correct answer here, because it names `next_body_offset`, the read
-    /// that continues where it stopped.
-    ///
-    /// A caller who raised `max_body_bytes` past the default asked for the
-    /// bytes on purpose, D148's escape, and is answered as asked.
-    fn fit_body_to_budget(&self, method: &str, args: &Value, first: Value) -> Value {
-        let size = |r: &Value| serde_json::to_string(r).map_or(0, |s| s.len());
-        let cap = args.get("max_body_bytes").and_then(Value::as_u64);
-        if cap.is_some_and(|c| c > ANNOTATION_BODY_CAP) {
-            return tool_ok(&first);
+    fn fit_body_to_budget(args: &Value, first: Value) -> Value {
+        match fit_doc(args, first) {
+            Ok(doc) => tool_ok(&doc),
+            Err(refusal) => refusal,
         }
-        let mut result = first;
-        // Each pass drops the overshoot divided by the body's own escape
-        // ratio, so one pass usually lands; the bound only guards a doc
-        // whose own fields, not its body, are what is over.
-        for _ in 0..4 {
-            let len = size(&result);
-            let body = result["body"].as_str().unwrap_or_default();
-            if len <= RESPONSE_BUDGET_BYTES || body.is_empty() {
-                break;
-            }
-            let escaped = size(&result["body"]).max(1);
-            let over = (len - RESPONSE_BUDGET_BYTES) * body.len() / escaped + 1;
-            let mut retry = args.clone();
-            retry["max_body_bytes"] = json!(body.len().saturating_sub(over).max(1));
-            match dispatch(self.engine, method, &retry) {
-                Ok(r) => result = r,
-                Err(_) => break,
-            }
-        }
-        tool_ok(&result)
     }
 
     /// The captured clientInfo as one display string, `"<name> <version>"`
@@ -3458,6 +3471,72 @@ const TASK_FIELDS_LEVER: &str = "read the columns you need with `tasqx_list_task
 
 /// D292: an answer with nothing left to cut under [`RESPONSE_BUDGET_BYTES`],
 /// refused naming `what` is over and the `lever` that makes it fit.
+/// `memory.get`'s answer cut to [`RESPONSE_BUDGET_BYTES`] by its real
+/// serialized size (D305), or the `response_too_large` refusal when not even
+/// one character of body fits beside the doc's own fields.
+///
+/// The default cap is [`ANNOTATION_BODY_CAP`] BYTES of body, and the budget is
+/// bytes of escaped JSON: quotes, backslashes and control characters grow on
+/// the wire, and unevenly, so a ratio taken over the whole slice misjudges a
+/// body whose escapes cluster at one end. The cut is a bisection over the
+/// slice's character boundaries instead, each candidate measured, and it never
+/// re-reads the store: a shorter cut of this slice is the slice the engine
+/// would answer for that cap. Any cut is a correct answer, because it names
+/// `next_body_offset`, the read that continues where it stopped.
+///
+/// A caller who raised `max_body_bytes` past the default asked for the bytes
+/// on purpose, D148's escape, and is answered as asked.
+fn fit_doc(args: &Value, first: Value) -> Result<Value, Value> {
+    let size = |r: &Value| serde_json::to_string(r).map_or(0, |s| s.len());
+    let raised = args
+        .get("max_body_bytes")
+        .and_then(Value::as_u64)
+        .is_some_and(|c| c > ANNOTATION_BODY_CAP);
+    if raised || size(&first) <= RESPONSE_BUDGET_BYTES {
+        return Ok(first);
+    }
+    let body = first["body"].as_str().unwrap_or_default().to_string();
+    let start = first["body_offset"].as_u64().unwrap_or(0);
+    let total = first["body_bytes"]
+        .as_u64()
+        .unwrap_or(start + body.len() as u64);
+    let cut = |k: usize| -> Value {
+        let mut doc = first.clone();
+        doc["body"] = json!(&body[..k]);
+        doc["body_truncated"] = json!(true);
+        doc["next_body_offset"] = json!(start + k as u64);
+        doc["body_bytes"] = json!(total);
+        doc
+    };
+    // Every character end but the last: the whole slice is already over.
+    let ends: Vec<usize> = body
+        .char_indices()
+        .map(|(i, c)| i + c.len_utf8())
+        .filter(|&e| e < body.len())
+        .collect();
+    let floor = ends.first().map(|&k| cut(k));
+    if floor
+        .as_ref()
+        .is_none_or(|f| size(f) > RESPONSE_BUDGET_BYTES)
+    {
+        return Err(too_large(
+            floor.as_ref().map_or_else(|| size(&first), size),
+            "this doc's own fields, such as its title,",
+            "read it with `tasqx memory show`, which has no payload limit",
+        ));
+    }
+    let (mut lo, mut hi) = (0usize, ends.len() - 1);
+    while lo < hi {
+        let mid = lo + (hi - lo).div_ceil(2);
+        if size(&cut(ends[mid])) <= RESPONSE_BUDGET_BYTES {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    Ok(cut(ends[lo]))
+}
+
 fn too_large(bytes: usize, what: &str, lever: &str) -> Value {
     tool_error_with_data(
         "response_too_large",

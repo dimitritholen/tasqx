@@ -448,8 +448,8 @@ pub(super) const fn search_memory() -> ToolSpec {
             a hit with only some of them says `partial: true` and makes `relaxed: true` \
             (D193). `matched` is the all-words expression, `matched_any` the any-word one. \
             `mode: lexical` forces exact words; an id like `D41` is matched by words alone. \
-            A hit is an excerpt: `tasqx_get_memory` reads a doc whole, `tasqx_get_task` an \
-            annotation. `hits` is sorted best-first (LOWER `rank` is better); `total` and \
+            A hit is an excerpt: `tasqx_get_memory` reads a doc (a long one in slices), \
+            `tasqx_get_task` an annotation. `hits` is sorted best-first (LOWER `rank` is better); `total` and \
             `has_more` say what `limit` cut. A doc hit adds `stale` (D180) and \
             `stale_refs` (D235).",
         schema: LazyLock::new(|| {
@@ -532,7 +532,7 @@ pub(super) const fn list_memory() -> ToolSpec {
         description: "Browse memory docs without a query, which `tasqx_search_memory` \
             needs. Newest-modified first, paged like `tasqx_list_tasks`. A row is `id`, `title`, `source` and `modified`, \
             enough to RECOGNISE a doc; `include_preview: true` adds the rest, and \
-            `tasqx_get_memory` reads one whole (D154).",
+            `tasqx_get_memory` reads one (D154).",
         schema: LazyLock::new(|| json!({
             "type": "object",
             "properties": {
@@ -602,8 +602,8 @@ pub(super) const fn get_memory() -> ToolSpec {
                         "type": "string",
                         "description": "The doc UUID, as a search hit or `tasqx_add_memory` prints it."
                     },
-                    "max_body_bytes": { "type": "integer", "minimum": 0, "description": format!("Default {ANNOTATION_BODY_CAP}, cut further to the budget.") },
-                    "body_offset": { "type": "integer", "minimum": 0, "description": "Start at this body byte: a cut's `next_body_offset`." }
+                    "max_body_bytes": { "type": "integer", "minimum": 0, "description": format!("Cap the body at this many bytes. Over MCP the default is {ANNOTATION_BODY_CAP}, cut further to the response budget; the JSON API answers whole without it (D305).") },
+                    "body_offset": { "type": "integer", "minimum": 0, "description": "Start the body at this byte, stepped back to a character boundary: a cut's `next_body_offset` (D305)." }
                 },
                 "required": ["id"]
             })
@@ -1548,7 +1548,8 @@ pub(super) const fn update_memory() -> ToolSpec {
                         "description": "Set or clear the standing flag; omit to leave \
                             unchanged (D156)."
                     },
-                    "expected_rev": { "type": "integer", "description": "Optimistic-concurrency guard. Supplied by the server from the doc's current `rev` when omitted; pass it to pin a rev you read earlier." }
+                    "expected_rev": { "type": "integer", "description": "Optimistic-concurrency guard. Supplied by the server from the doc's current `rev` when omitted; pass it to pin a rev you read earlier." },
+                    "replace_body": { "type": "boolean", "description": "Replace a doc a default read cuts with a shorter body (D305)." }
                 },
                 "required": ["id"]
             })

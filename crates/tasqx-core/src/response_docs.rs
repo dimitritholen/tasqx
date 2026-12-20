@@ -1390,12 +1390,12 @@ pub const MEMORY_HIT_ROW: &[FieldDoc] = &[
     f("partial", "boolean", "true when the only words that found it are D193's any-word list: it lacks some of the query's words. `relaxed` is true when any hit on the page is."),
 ];
 
-/// One knowledge doc, whole. The same row `memory.get` and `store.export` both answer with.
+/// One knowledge doc. The same row `memory.get` and `store.export` both answer with.
 pub const DOC_EXPORT_ROW: &[FieldDoc] = &[
     f("id", "string", "The doc's uuid."),
     n("source", "string", "Where it came from — the path `memory.import` keyed on, or null."),
     f("title", "string", "The doc's title."),
-    f("body", "string", "The whole body, stored and returned verbatim (D41)."),
+    f("body", "string", "The body, stored verbatim (D41): whole, unless `memory.get` was given `max_body_bytes` or `body_offset`, which slice it (D305)."),
     f("created", "string", "When it was first stored."),
     f("modified", "string", "When it last changed."),
     n("project", "string", "The project it is scoped to, or null."),
