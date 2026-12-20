@@ -14336,6 +14336,9 @@ rule, the CLI's report and board included), `storage.rs` triggers on update and 
 
 ### D237 — `task.add` and `memory.add` name up to three near-duplicates in an always-present `similar`; task text is embedded on the fly for this check only and stays out of search (task #2341; extends D196, D213, D174)
 
+**Amended by D277:** a task add still reads the open tasks before its write lock, and embeds and
+scores them on a thread of its own while its write runs.
+
 **Decision.**
 Both adds answer `similar`, always present and empty when nothing qualifies: at most three
 candidates, best first, each with its `similarity` rounded to three decimals.
@@ -16486,6 +16489,53 @@ every tick a retry comes due, and that build grows with the waiting count; this 
 change that.
 
 **Where:** `crates/tasqx-core/src/daemon.rs` (`attribution_tick`, `rebuild_due_after`).
+
+### D277 — A task add reads its comparison before the write lock and embeds and scores it while the write runs; the vocabulary map hashes with FNV-1a (task #82; amends D237)
+
+**Decision.**
+`task.add` splits D237's comparison in two.
+The open tasks of the landing project are read on the engine's connection before the write lock, as
+before, so the task being added is never among them and the answer is the one the old order gave.
+The rest is arithmetic: the embedding model's first parse, the opening summaries, the embeddings of
+the tasks the cache does not hold, and the scoring.
+It runs on a scoped thread of its own (`Engine::similar_tasks_during`) while the add's transaction
+runs on the calling thread, and the add answers when both are done.
+The engine's `SimilarCache` goes to that thread and comes back with what it embedded.
+D237's advisory rule holds on the thread: an error or a panic in the comparison answers an empty
+`similar` and `similar_skipped: true`, and the add lands.
+A thread the OS will not start skips the comparison, not the add: the write goes ahead and the add
+answers an empty `similar` with `similar_skipped: true`.
+A read that failed is answered on the thread, and only once the new title gives a query vector, as
+in the old order: a title with nothing to embed answers an empty list that was not skipped.
+A refusal under the lock still refuses the add; the comparison it ran beside is thrown away.
+`memory.add` is unchanged: its new doc is embedded before the lock because the transaction stores
+those vectors.
+The embedding vocabulary (`embed::model`) is a map sized to the vocabulary up front and hashed with
+FNV-1a in place of SipHash.
+The keys are the compiled-in vocabulary, so a guard against chosen keys buys nothing, and building
+the map was most of a process's first embedding.
+Lookups answer the same ids, so no vector changes.
+**Why:** a CLI `add` paid for the comparison and for the write one after the other.
+The comparison is CPU work, mostly the model's first parse in a fresh process, and the write is
+mostly the commit waiting for the disk to confirm the WAL (`synchronous` FULL, D273), so the two
+overlap with almost nothing to share.
+Still unchanged, and the rest of an `add`'s time: process start, clap's parse, opening the store,
+the commit's flush, and the checkpoint and `-wal`/`-shm` deletion the last connection runs at close.
+Skipping that close-time checkpoint (`SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE`) is rejected by owner
+ruling: the checkpoint on close stays, so that no `-wal` or `-shm` file is left beside `tasks.db`.
+`synchronous = NORMAL` with the close-time checkpoint kept does not help on its own, because that
+checkpoint then pays the flush the commit skipped.
+To re-measure, alternate release builds with and without this change on copies of the same store,
+`tasqx --no-daemon add <title>` with `TASQX_DB` pointing at the copy, and compare medians of
+interleaved runs; time the stages with an `Instant` per stage, printed to stderr.
+Task #82's annotations hold the split and the numbers.
+**Where:** `crates/tasqx-core/src/engine/similar.rs` (`SimilarRead`, `Engine::similar_tasks_read`,
+`Engine::similar_tasks_during`, `compare_tasks`), `crates/tasqx-core/src/engine/task.rs`
+(`task_add_within`, `add_precheck`), `crates/tasqx-core/src/embed/model.rs` (`Fnv`, `Vocab`); tests
+`a_task_add_compares_beside_its_write_and_never_names_itself` (a two-way rendezvous, bounded by a
+timeout, between the comparison and the write holding its lock),
+`a_title_with_nothing_to_embed_is_not_skipped_when_the_candidates_cannot_be_read` and
+`a_comparison_thread_that_cannot_start_skips_the_comparison_not_the_add`.
 
 ### D278 — Give the selected task the full width of the queue
 
