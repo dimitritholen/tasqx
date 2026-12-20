@@ -365,7 +365,11 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
         ],
         false,
     ),
-    ("memory.get", &["id", "workdir"], false),
+    (
+        "memory.get",
+        &["id", "workdir", "max_body_bytes", "body_offset"],
+        false,
+    ),
     ("memory.remove", &["id"], false),
     // #657: `project` scopes the whole batch, the same additive shape
     // `memory.add`'s own `project` already has.

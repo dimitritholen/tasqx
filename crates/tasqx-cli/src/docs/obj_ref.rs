@@ -178,6 +178,7 @@ pub(super) const OBJECTS: [Object; 12] = [
         groups: &[
             ("", "", d::DOC_EXPORT_ROW),
             ("", "", d::MEMORY_GET_REFS),
+            ("", "", d::MEMORY_GET_SLICE),
             ("", "", d::MEMORY_LIST_ROW),
         ],
         example: ("memory.get", "", &[]),

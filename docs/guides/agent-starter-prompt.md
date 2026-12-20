@@ -60,7 +60,8 @@ ran, `matched_any` the any-word one. For an exact name, id or error string, pass
 `mode: lexical` to match its characters and nothing else.
 Run two searches with different wording before concluding nothing is there; no tool
 lists the store, so searching is the only way in. A hit is a snippet, not the document:
-read a doc whole with `tasqx_browse` (`action: get_memory`) on its `id`, and a hit whose `source` reads
+read the doc with `tasqx_browse` (`action: get_memory`) on its `id` (a long body comes in slices: pass
+`next_body_offset` back as `body_offset` for the next), and a hit whose `source` reads
 `task:#<id>` is an annotation — read that task with `tasqx_get_task` before acting on it.
 
 ### Track multi-step work as tasks

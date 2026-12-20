@@ -5623,6 +5623,153 @@ fn a_page_of_huge_notes_fits_the_budget_and_one_is_read_whole_by_get_note() {
     assert_eq!(whole["body"].as_str().expect("body").len() as u64, full);
 }
 
+// ---- #22 (D305): a memory doc's body is bounded per response -----------------
+
+/// A body the size of an imported DESIGN.md, in two shapes: plain prose, and
+/// prose whose quotes and backslashes double on the wire, so the byte cap
+/// alone does not hold the budget and the fit behind it has to.
+fn huge_doc_bodies() -> [String; 2] {
+    [
+        "## A heading — café, naïve\nOrdinary prose that runs on for a while.\n".repeat(16_000),
+        "\"\\\"q\"\\\n".repeat(150_000),
+    ]
+}
+
+/// #22: `tasqx_get_memory` answered a 1.1 MB doc whole. It now cuts the body
+/// at D148's default cap, inside the 24 KB budget, marks the cut with the
+/// real `body_bytes`, and names the `body_offset` that reads on; walking
+/// those offsets returns every byte, multibyte characters included (D305).
+#[test]
+fn a_one_megabyte_doc_answers_inside_the_budget_and_its_offsets_walk_every_byte() {
+    let engine = engine();
+    for (n, body) in huge_doc_bodies().into_iter().enumerate() {
+        assert!(body.len() > 1_000_000, "{}", body.len());
+        let id = engine
+            .memory_add(&json!({ "title": format!("big {n}"), "body": body }))
+            .expect("memory.add")["id"]
+            .clone();
+        let server = McpServer::new(&engine, Scope::Read);
+
+        let first = call(
+            &server,
+            1,
+            "tasqx_browse",
+            json!({ "action": "get_memory", "id": id }),
+        );
+        assert!(!is_error(&first), "{first}");
+        let sent = first["result"]["content"][0]["text"]
+            .as_str()
+            .expect("text")
+            .len();
+        assert!(
+            sent <= 24_576,
+            "shape {n}: a default read answered {sent} bytes"
+        );
+        let doc = tool_text(&first);
+        assert_eq!(doc["body_truncated"], json!(true), "shape {n}");
+        assert_eq!(doc["body_bytes"], json!(body.len()), "shape {n}");
+        assert_eq!(
+            doc["title"],
+            json!(format!("big {n}")),
+            "the doc's fields stay"
+        );
+
+        let mut got = doc["body"].as_str().expect("body").to_string();
+        let mut next = doc["next_body_offset"].clone();
+        let mut id_n = 2;
+        while let Some(at) = next.as_u64() {
+            assert_eq!(
+                at,
+                got.len() as u64,
+                "shape {n}: the offset is where the cut stopped"
+            );
+            let part = call(
+                &server,
+                id_n,
+                "tasqx_browse",
+                json!({ "action": "get_memory", "id": id, "body_offset": at }),
+            );
+            let sent = part["result"]["content"][0]["text"]
+                .as_str()
+                .expect("text")
+                .len();
+            assert!(
+                sent <= 24_576,
+                "shape {n}: a walked read answered {sent} bytes"
+            );
+            let part = tool_text(&part);
+            got.push_str(part["body"].as_str().expect("body"));
+            next = part["next_body_offset"].clone();
+            id_n += 1;
+            assert!(id_n < 500, "shape {n}: the walk does not end");
+        }
+        assert!(got == body, "shape {n}: the walk lost or added bytes");
+    }
+}
+
+/// D148's escape, one read over: a caller who raises `max_body_bytes` to the
+/// `body_bytes` a cut reported reads the doc whole, oversized on purpose.
+#[test]
+fn a_raised_cap_reads_a_huge_doc_whole() {
+    let engine = engine();
+    let body = huge_doc_bodies()[0].clone();
+    let id = engine
+        .memory_add(&json!({ "title": "big", "body": body }))
+        .expect("memory.add")["id"]
+        .clone();
+    let server = McpServer::new(&engine, Scope::Read);
+    let whole = tool_text(&call(
+        &server,
+        1,
+        "tasqx_get_memory",
+        json!({ "id": id, "max_body_bytes": body.len() }),
+    ));
+    assert!(
+        whole.get("body_truncated").is_none(),
+        "{}",
+        whole["body_bytes"]
+    );
+    assert!(whole["body"] == json!(body));
+    assert!(whole.get("next_body_offset").is_none());
+}
+
+/// A cut doc written back would destroy its tail: `tasqx_update_memory`
+/// refuses a body that is a strict prefix of the stored one, as
+/// `tasqx_update_note` does (D241 addendum, D305).
+#[test]
+fn a_cut_doc_body_written_back_is_refused() {
+    let engine = engine();
+    let body = "keep every word of this doc. ".repeat(1_000);
+    let id = engine
+        .memory_add(&json!({ "title": "keep", "body": body }))
+        .expect("memory.add")["id"]
+        .clone();
+    let server = McpServer::new(&engine, Scope::Write);
+    let cut = tool_text(&call(&server, 1, "tasqx_get_memory", json!({ "id": id })));
+    assert_eq!(cut["body_truncated"], json!(true), "{cut}");
+    let out = call(
+        &server,
+        2,
+        "tasqx_update_memory",
+        json!({ "id": id, "body": cut["body"] }),
+    );
+    assert!(is_error(&out), "{out}");
+    assert_eq!(
+        out["result"]["structuredContent"]["error"]["code"],
+        json!("conflict")
+    );
+    let held = tasqx_core::dispatch(&engine, "memory.get", &json!({ "id": id })).expect("get");
+    assert_eq!(held["body"], json!(body), "the doc is intact");
+
+    let out = call(
+        &server,
+        3,
+        "tasqx_update_memory",
+        json!({ "id": id, "body": "a real edit" }),
+    );
+    assert!(!is_error(&out), "{out}");
+}
+
 /// Promotion is final and archives the note, so a host gating on
 /// `destructiveHint` must gate it (D241 addendum).
 #[test]

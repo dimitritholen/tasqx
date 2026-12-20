@@ -1412,6 +1412,15 @@ pub const MEMORY_GET_REFS: &[FieldDoc] = &[
     n("stale_refs", "array", "The paths and `path::symbol` refs the doc cites that are gone from the git toplevel of the caller's `workdir`; empty when none are, or none can be checked; null when no `workdir` was given (D235)."),
 ];
 
+/// `memory.get`'s slice markers (D305), present only when `max_body_bytes` or
+/// `body_offset` was given and the answer is not the whole body.
+pub const MEMORY_GET_SLICE: &[FieldDoc] = &[
+    o("body_offset", "integer", "Where this body starts in the doc, in bytes: the `body_offset` asked for, stepped back to a character boundary. Present only when one was given (D305)."),
+    o("body_bytes", "integer", "The whole body's size in bytes. Present only when this answer is not the whole body (D305)."),
+    o("body_truncated", "boolean", "Present and true only when the body was cut before its end (D305)."),
+    o("next_body_offset", "integer", "The `body_offset` that reads on from the cut. Present exactly when `body_truncated` is (D305)."),
+];
+
 /// `memory.remove`'s result.
 pub const R_MEMORY_REMOVE: &[FieldDoc] = &[
     f("id", "string", "The doc that is gone."),
@@ -2253,7 +2262,11 @@ pub fn result_shape(method: &str) -> &'static [(&'static str, &'static [FieldDoc
             ("result.semantic", R_MEMORY_SEARCH_SEMANTIC),
             ("result.semantic_skipped", R_MEMORY_SEARCH_SEMANTIC_SKIPPED),
         ],
-        "memory.get" => &[("result", DOC_EXPORT_ROW), ("result", MEMORY_GET_REFS)],
+        "memory.get" => &[
+            ("result", DOC_EXPORT_ROW),
+            ("result", MEMORY_GET_REFS),
+            ("result", MEMORY_GET_SLICE),
+        ],
         "memory.remove" => &[("result", R_MEMORY_REMOVE)],
         "memory.import" => &[
             ("result", R_MEMORY_IMPORT),

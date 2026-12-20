@@ -274,7 +274,7 @@ pub(super) static FACADES: &[Facade] = &[
     Facade {
         name: "tasqx_search_memory",
         description: "Search memory, docs and task annotations, by meaning and words \
-            fused (D196); `via` says which matched (D193). A hit is an excerpt: `tasqx_browse` `get_memory` reads a doc whole. \
+            fused (D196); `via` says which matched (D193). A hit is an excerpt: `tasqx_browse` `get_memory` reads the doc. \
             Best-first, LOWER `rank` is better; `next_offset` pages the rest (D292).",
         select: Select::One,
         routes: &[one("tasqx_search_memory", &[])],
@@ -305,8 +305,8 @@ pub(super) static FACADES: &[Facade] = &[
     },
     Facade {
         name: "tasqx_browse",
-        description: "Browse without a query: `list_memory`, `get_memory` (one doc \
-            whole), `list_notes`, `get_note`, `list_projects`. Pages carry `total` and \
+        description: "Browse without a query: `list_memory`, `get_memory` (one doc), \
+            `list_notes`, `get_note`, `list_projects`. Pages carry `total` and \
             `next_offset` (D292).",
         select: action(None),
         routes: &[
@@ -321,7 +321,7 @@ pub(super) static FACADES: &[Facade] = &[
             ("limit", "Rows per page."),
             ("offset", "Rows to skip; pass the previous `next_offset`."),
             ("project", "Only rows of this project."),
-            ("max_body_bytes", "Cap each note body; default 640 on a list."),
+            ("max_body_bytes", "Cap each body; 640 on a note list."),
             ("include_preview", "The whole doc row, not four fields (D154)."),
             ("standing", "true: only standing docs; false: the rest (D156)."),
             ("unscoped_only", "Only docs with no project (D250)."),
