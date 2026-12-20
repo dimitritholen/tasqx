@@ -16332,8 +16332,8 @@ To re-measure, copy a store with stored vectors, run `memory search --mode seman
 
 ### D274 — A command reads `config.toml` once, and clap's command tree is constructed once (task #19)
 
-**Amended by D289:** the `codex` hook hint reads its setting fresh after the agent exits, and the
-read count runs in a process of its own.
+**Amended by D289:** the `codex` hook hint reads its setting fresh after the agent exits, under a
+lock, and the read count runs in a process of its own.
 
 **Decision.**
 `config::ConfigFile` is one `config.toml`, read and parsed at most once.
@@ -16727,12 +16727,23 @@ It selects exactly the rows `status NOT IN (...)` did.
 The column is `NOT NULL`, the names are bare lowercase words, and any other value, of any type,
 sorts below the first name, between two or above the last under `BINARY`.
 A stored status no variant spells is therefore still read, as D268 requires.
-Rows now arrive in index order rather than table order, and every reader that takes the pre-filter
-sorts its rows (`compare_by`, a total order) or keys them by id.
+These reads have no `ORDER BY`, and their rows are unordered: the ranges hand them over in index
+order, where the scan handed them over in table order.
+No answer depends on that order, because `task.list` sorts its candidates with `compare_by`, a total
+order, the tag join has its own `ORDER BY`, and the blocked set is looked up by id.
 `tasqx work`'s `codex` hook hint (D256) reads `work.codex_hook_hint` from the file as it is when the
 agent exits, through `toml_value(Some(dir), ..)`, not through the process's one parse.
-The read-count test and the hint's test each re-run themselves as a child of the test binary with a
-scratch `TASQX_CONFIG_DIR` (`in_config_child`), because the user's file is one parse per process.
+The read, the hint and the write of `false` hold an exclusive OS lock on `.codex-hook-hint.lock`
+beside `config.toml`, so two sessions that end together say it once.
+The OS drops the lock with the process; a lock that cannot be taken leaves the hint unserialised.
+The read-count test re-runs itself as a child of the test binary (`in_config_child`), because the
+user's file is one parse per process.
+Its parent makes a fresh scratch root, and the child takes only that root's `config` directory,
+which it creates itself.
+A `TASQX_CONFIG_CHILD` naming anything else, or a `TASQX_CONFIG_DIR` that already exists, makes the
+child refuse before it reads or writes, so a marker inherited from a shell cannot touch a real
+config.
+The parent fails unless the child passed and reached its last line.
 D274 credited part of its saving to building the pre-pass's tree without the root `help`
 subcommand; the root never declared one, so the call that left it out is removed.
 **Why:** SQLite plans `NOT IN` as `SCAN tasks`, so `next` stepped over a store's whole closed history
@@ -16742,7 +16753,8 @@ row.
 On the 5,000-task store of task #13, which keeps about half its rows, the index read costs no more
 than the scan did.
 The hint's setting was read from the parse taken before the agent started, so a hint another
-`tasqx work` said while this one ran was said again.
+`tasqx work` said while this one ran was said again, and two sessions that ended together both read
+it as due before either wrote `false`.
 `a_closed_heavy_store_reads_its_open_rows_through_the_status_index` (`engine/task.rs`) fails when any
 of the three reads plans `SCAN tasks` on that store, or drops a stored status sorting before,
 between or after the names.
@@ -16750,6 +16762,7 @@ To re-measure, import task #13's store and a store of one task plus 100,000 clos
 in SQL, and time warm MCP `tasqx_next` and `tasqx --no-daemon next` on both binaries, interleaved;
 task #94's annotations hold the numbers.
 **Where:** `crates/tasqx-core/src/engine/task.rs` (`not_skipped`, `lean_scan_sql`,
-`snapshot_rows_sql`, `tag_join_sql`), `crates/tasqx-cli/src/work.rs` (`hint_due`),
-`crates/tasqx-cli/src/config.rs` (`reads`), `crates/tasqx-cli/src/lib.rs` (`in_config_child`),
+`snapshot_rows_sql`, `tag_join_sql`), `crates/tasqx-cli/src/work.rs` (`hint_once_in`, `HINT_LOCK`),
+`crates/tasqx-cli/src/config.rs` (`reads`), `crates/tasqx-cli/src/lib.rs` (`in_config_child`,
+`config_child_dir`),
 `crates/tasqx-cli/src/argv.rs` (`prepass_with`).
