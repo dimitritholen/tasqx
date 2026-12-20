@@ -77,6 +77,46 @@ test('with nothing loaded yet, offline is the cold state alone, and the connecti
   }
 });
 
+test('Stop on a cold launch stays cold: no screen of zeros, no claim of a copy, and the strip stays READ-ONLY (D307)', async () => {
+  // Codex review round 1, finding 3.
+  vi.useFakeTimers();
+  try {
+    const transport = new FakeTransport();
+    transport.failConnect = 'no daemon';
+    const controller = new ConnectionController({ transport, loadBaseline: async () => {} });
+    render(<App controller={controller} />);
+    await act(async () => {
+      await controller.start();
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    const cold = screen.getByRole('region', { name: 'Offline' });
+    expect(within(screen.getByTestId('key-strip')).getByText('READ-ONLY')).toBeInTheDocument();
+
+    await act(async () => {
+      within(cold).getByRole('button', { name: 'Stop' }).click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const stopped = screen.getByRole('region', { name: 'Offline' });
+    expect(within(stopped).getByRole('heading', { name: 'Can’t reach the daemon yet' })).toBeInTheDocument();
+    expect(stopped).toHaveTextContent('not retrying');
+    expect(stopped).not.toHaveTextContent(/last copy/i);
+    expect(within(stopped).queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(within(stopped).getByRole('button', { name: /Try again/ })).toBeInTheDocument();
+    expect(screen.queryByRole('grid')).toBeNull();
+    expect(screen.queryByText(/^0$/)).toBeNull();
+    expect(within(screen.getByTestId('key-strip')).getByText('READ-ONLY')).toBeInTheDocument();
+
+    transport.failConnect = null;
+    await act(async () => {
+      within(stopped).getByRole('button', { name: /Try again/ }).click();
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(screen.getByTestId('connection-status')).toHaveTextContent('live');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe('the command palette and the refresh key', () => {
   const PAGE = taskList([taskRow({ short_id: 1 })], { total: 1 });
 

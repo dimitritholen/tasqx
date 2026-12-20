@@ -11,17 +11,20 @@ import { Button, Kbd } from '../ui/primitives';
  * - `warm`: the window loaded before the daemon went away; its copy stays on
  *   screen at full contrast, reads work, writes are paused.
  * - `cold`: nothing loaded since the window opened, so there is no copy:
- *   no data and no zeros, only what to do.
+ *   no data and no zeros, only what to do. Stopping its retries leaves it
+ *   cold: there is still no copy to show.
  * - `reconnecting`: the daemon answered and the app is catching up; still
  *   read-only.
- * - `stopped`: the retries were stopped; nothing retries until asked.
+ * - `stopped`: the retries were stopped over a copy; nothing retries until
+ *   asked.
  */
 export type OfflineKind = 'warm' | 'cold' | 'reconnecting' | 'stopped';
 
 export function offlineKind(state: { offline: boolean; stopped: boolean; status: string }, hasCopy: boolean): OfflineKind | null {
   if (!state.offline) return null;
-  if (state.stopped) return 'stopped';
+  // Whether there is a copy does not depend on retrying (D307).
   if (!hasCopy) return 'cold';
+  if (state.stopped) return 'stopped';
   return state.status === 'synchronizing' ? 'reconnecting' : 'warm';
 }
 
@@ -78,6 +81,8 @@ type Props = {
   attempt: number;
   noDaemonAt: string | null;
   diagnostic: string | null;
+  /** The retries were stopped; only the cold state words it differently. */
+  stopped: boolean;
   onStop: () => void;
   onRetryNow: () => void;
   /** Where the cold state sends a user who wants to check the address. */
@@ -91,7 +96,7 @@ type Props = {
  * made up.
  */
 export function OfflineBanner(props: Props) {
-  const { kind, offlineSince, nextRetryAt, attempt, noDaemonAt, diagnostic, onStop, onRetryNow, connectionHref } = props;
+  const { kind, offlineSince, nextRetryAt, attempt, noDaemonAt, diagnostic, stopped, onStop, onRetryNow, connectionHref } = props;
   const since = offlineSince === null ? 'Offline.' : `Offline since ${clock(offlineSince)}.`;
 
   const retry = (label: string) => (
@@ -105,7 +110,9 @@ export function OfflineBanner(props: Props) {
   // One polite message per state, never the countdown.
   const spoken: Record<OfflineKind, string> = {
     warm: `${since} Showing the last copy this window loaded. Changes are paused. Retrying automatically.`,
-    cold: 'Offline. Nothing loaded in this window yet. Retrying automatically.',
+    cold: stopped
+      ? 'Offline, not retrying. Nothing loaded in this window yet. Press r to try again.'
+      : 'Offline. Nothing loaded in this window yet. Retrying automatically.',
     reconnecting: 'Reconnected. Synchronising.',
     stopped: 'Offline, not retrying. Press r to try again.',
   };
@@ -123,21 +130,30 @@ export function OfflineBanner(props: Props) {
         </div>
         <h2>Can’t reach the daemon yet</h2>
         <p>
-          This window has not loaded anything since it opened, so there is no earlier copy to show. It fills in the
-          moment the daemon answers; nothing here is a zero.
+          This window has not loaded anything since it opened, so there is no earlier copy to show.{' '}
+          {stopped
+            ? 'Offline, not retrying: nothing retries until you ask.'
+            : 'It fills in the moment the daemon answers; nothing here is a zero.'}
         </p>
         <Explanation noDaemonAt={noDaemonAt} diagnostic={diagnostic} />
         <div className="cold-actions">
-          {retry('Retry now')}
+          {retry(stopped ? 'Try again' : 'Retry now')}
           <a className="btn btn-secondary btn-md" href={connectionHref}>
             Connection settings
           </a>
-          <Button size="sm" variant="ghost" onClick={onStop}>
-            Stop
-          </Button>
+          {!stopped && (
+            <Button size="sm" variant="ghost" onClick={onStop}>
+              Stop
+            </Button>
+          )}
         </div>
         <p className="cold-meta mono">
-          <Countdown at={nextRetryAt} /> attempt {attempt} · Appearance and Updates in Settings work offline
+          {!stopped && (
+            <>
+              <Countdown at={nextRetryAt} /> attempt {attempt} ·{' '}
+            </>
+          )}
+          Appearance and Updates in Settings work offline
         </p>
       </section>
     );
