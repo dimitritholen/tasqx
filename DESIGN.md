@@ -18088,7 +18088,9 @@ A filter, sort or page change whose read comes back empty closes the pane and
 clears the selection; a link that opens on a task outside its page keeps it.
 Only the newest `task.list` read's answer lands, so an empty page for an
 older query never closes the pane under a newer one, and a failed read
-closes nothing. The no-match state offers a new task carrying the filter's
+closes nothing. Every task event re-reads the status counts, once per
+burst, because the top bar and the running card show them and a start
+stops whatever was running; the newest of those reads wins as well. The no-match state offers a new task carrying the filter's
 one plain `project:` and its plain `+tags`, and nothing else, and only from
 a filter whose every term applies: one with a quote, a group or an `or`
 offers a blank task and says so.
