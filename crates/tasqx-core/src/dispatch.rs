@@ -758,7 +758,9 @@ mod tests {
     /// sync). The import loop is invisible to this on purpose — it reads its
     /// keys off `tv`, the task document, not off `p`.
     fn keys_read_per_fn() -> BTreeMap<String, BTreeSet<String>> {
-        let src = crate::engine_sources::read()
+        // The production roster: a test module's same-named fn would shadow
+        // the handler, since a later body wins in the map below.
+        let src = crate::engine_sources::production_of(crate::engine_sources::read())
             .into_iter()
             .map(|(_, text)| text)
             .collect::<Vec<_>>()

@@ -2007,7 +2007,9 @@ mod tests {
 
     #[test]
     fn every_mutation_locks_before_authoritative_reads() {
-        let source = crate::engine_sources::read()
+        // The production roster: a test module's same-named fn found first
+        // would stand in for the handler.
+        let source = crate::engine_sources::production_of(crate::engine_sources::read())
             .into_iter()
             .map(|(_, text)| text)
             .collect::<Vec<_>>()

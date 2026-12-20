@@ -104,6 +104,46 @@ fn production_sources_drop_standalone_test_modules_and_nothing_else() {
     );
 }
 
+/// A `#[cfg(test)] mod tests;` that does not name `dir/tests.rs` must not drop
+/// it: one nested in an inline module names `dir/inner/tests.rs`, and one
+/// redirected by `#[path]` names the path's file. Where the parent's
+/// declarations leave a file ambiguous it stays in, so a guard scans more
+/// rather than less.
+#[test]
+fn production_sources_keep_a_file_a_nested_or_redirected_test_module_does_not_name() {
+    let root = engine_sources::fixture(
+        "ambiguous",
+        &[
+            ("engine.rs", "mod gamma;\nmod delta;\n"),
+            (
+                "engine/gamma.rs",
+                "mod tests;\n\nmod inner {\n    #[cfg(test)]\n    mod tests;\n}\n",
+            ),
+            ("engine/gamma/tests.rs", "production"),
+            (
+                "engine/delta.rs",
+                "#[path = \"tests.rs\"]\nmod checks;\n\n#[path = \"unit.rs\"]\n#[cfg(test)]\nmod tests;\n",
+            ),
+            ("engine/delta/tests.rs", "production through #[path]"),
+            ("engine/delta/unit.rs", "test only, kept as ambiguous"),
+        ],
+    );
+    let production = engine_sources::production_of(engine_sources::read_from(&root));
+    let _ = std::fs::remove_dir_all(&root);
+    let names: Vec<_> = production.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "engine.rs",
+            "engine/delta.rs",
+            "engine/delta/tests.rs",
+            "engine/delta/unit.rs",
+            "engine/gamma.rs",
+            "engine/gamma/tests.rs",
+        ]
+    );
+}
+
 // ---- storage round-trip -----------------------------------------------------
 
 #[test]
@@ -1774,7 +1814,9 @@ fn every_handler_that_opens_a_mutation_also_appends_an_event() {
         "insert_link(",
         "insert_new_doc(",
     ];
-    let sources = engine_sources::read();
+    // The production roster: a test module's same-named fn found first would
+    // stand in for the helper.
+    let sources = engine_sources::production_of(engine_sources::read());
     for helper in EVENT_VIA_HELPER {
         // `fn NAME(` at any visibility: `insert_link` is `pub(super)` (D238).
         let decl = format!("fn {}(", helper.trim_end_matches('('));
@@ -1888,17 +1930,6 @@ fn event_ops_written_by(sources: Vec<(String, String)>) -> BTreeSet<String> {
     ops
 }
 
-/// Rule 2, enforced structurally: every operation the engine can write is either
-/// undoable or refused BY NAME with a reason, and neither table names an op
-/// nothing writes.
-///
-/// Without this, a mutation added tomorrow falls through to `undo`'s generic
-/// "this build has never seen that op" message — which is the right answer for a
-/// store written by a NEWER tasqx and the wrong one for an op this very binary
-/// writes, because it tells the operator nothing about what would take it back.
-/// The reverse direction matters just as much: an entry left behind after its
-/// writer is deleted is a refusal message describing an operation that can no
-/// longer happen.
 /// A standalone test module that seeds a fixture with `insert_event` writes no
 /// production operation, so its op must stay out of the undo vocabulary.
 #[test]
@@ -1921,6 +1952,17 @@ fn a_test_module_insert_event_is_not_an_op_the_engine_writes() {
     );
 }
 
+/// Rule 2, enforced structurally: every operation the engine can write is either
+/// undoable or refused BY NAME with a reason, and neither table names an op
+/// nothing writes.
+///
+/// Without this, a mutation added tomorrow falls through to `undo`'s generic
+/// "this build has never seen that op" message — which is the right answer for a
+/// store written by a NEWER tasqx and the wrong one for an op this very binary
+/// writes, because it tells the operator nothing about what would take it back.
+/// The reverse direction matters just as much: an entry left behind after its
+/// writer is deleted is a refusal message describing an operation that can no
+/// longer happen.
 #[test]
 fn every_event_op_the_engine_writes_is_either_undoable_or_refused_by_name() {
     let written = event_ops_the_engine_writes();
