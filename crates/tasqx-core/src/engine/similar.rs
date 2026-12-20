@@ -3,9 +3,10 @@
 //! `task.add` and `memory.add` answer `similar`, always present: up to
 //! [`MAX`] open tasks or live docs whose similarity to what is being written
 //! is at or above [`TASK_THRESHOLD`] or [`DOC_THRESHOLD`], best first. Advice,
-//! never a refusal: it is computed before the add takes its write lock, and
-//! anything that goes wrong in it — an error, a panic — answers an empty
-//! list and `similar_skipped: true` while the add goes ahead.
+//! never a refusal: what it compares is read before the add takes its write
+//! lock, and anything that goes wrong in it — an error, a panic — answers an
+//! empty list and `similar_skipped: true` while the add goes ahead. A task
+//! add embeds and scores on a thread of its own while its write runs (D277).
 //!
 //! Tasks keep no stored vectors (D237): the open tasks of the project are
 //! embedded on demand and kept in this process only ([`SimilarCache`]), so a
@@ -75,6 +76,28 @@ struct TaskVector {
 pub(super) enum Failure {
     Panic,
     Error,
+    /// The OS refuses the comparison's thread.
+    Spawn,
+}
+
+/// The comparison's half of a test's two-way rendezvous with the write.
+#[cfg(test)]
+pub(super) struct CompareSide {
+    from_write: std::sync::mpsc::Receiver<()>,
+    to_write: std::sync::mpsc::Sender<()>,
+    timeout: std::time::Duration,
+    /// Whether the write began while the comparison was running.
+    saw: Option<bool>,
+}
+
+/// The write's half of the rendezvous.
+#[cfg(test)]
+pub(crate) struct WriteSide {
+    to_compare: std::sync::mpsc::Sender<()>,
+    from_compare: std::sync::mpsc::Receiver<()>,
+    timeout: std::time::Duration,
+    /// Whether the comparison answered while the write held its lock.
+    saw: Option<bool>,
 }
 
 /// This process's embedded open tasks, by task id.
@@ -89,6 +112,12 @@ pub(super) struct SimilarCache {
     /// A smaller [`CACHE_BOUND`], for a test.
     #[cfg(test)]
     pub(super) bound: Option<usize>,
+    /// The thread the last task comparison ran on.
+    #[cfg(test)]
+    pub(super) ran_on: Option<std::thread::ThreadId>,
+    /// A test's rendezvous with the add's write.
+    #[cfg(test)]
+    pub(super) rendezvous: Option<CompareSide>,
 }
 
 pub(super) type SimilarCell = RefCell<SimilarCache>;
@@ -103,13 +132,21 @@ impl SimilarCache {
         CACHE_BOUND
     }
 
+    /// Whether a test made the comparison's thread fail to start.
+    fn spawn_refused(&self) -> bool {
+        #[cfg(test)]
+        return matches!(self.fail, Some(Failure::Spawn));
+        #[cfg(not(test))]
+        false
+    }
+
     /// The failure a test injected, if any.
     fn injected(&self) -> Result<(), ApiError> {
         #[cfg(test)]
         match self.fail {
             Some(Failure::Panic) => panic!("injected failure (D237 test)"),
             Some(Failure::Error) => return Err(ApiError::internal("injected failure (D237 test)")),
-            None => {}
+            Some(Failure::Spawn) | None => {}
         }
         Ok(())
     }
@@ -176,33 +213,282 @@ fn advisory(f: impl FnOnce() -> Result<Value, ApiError>) -> (Value, bool) {
     }
 }
 
+/// The open tasks in `read` whose similarity to `title` is at or above
+/// `floor`, best first then by short id, at most [`MAX`]. A task is
+/// compared as its title then its description, the opening summary of its
+/// oldest live note; one whose title is `title` (see [`same_title`]) scores
+/// 1.0 and comes first, whatever its note says. The vectors come from
+/// `cache`, and the ones embedded here stay in it.
+fn compare_tasks(
+    cache: &mut SimilarCache,
+    title: &str,
+    project: Option<&str>,
+    floor: f64,
+    read: Result<OpenRows, ApiError>,
+) -> Result<Value, ApiError> {
+    cache.injected()?;
+    #[cfg(test)]
+    {
+        cache.ran_on = Some(std::thread::current().id());
+        if let Some(c) = cache.rendezvous.as_mut() {
+            let saw = c.from_write.recv_timeout(c.timeout).is_ok();
+            if saw {
+                let _ = c.to_write.send(());
+            }
+            c.saw = Some(saw);
+        }
+    }
+    let Some(q) = embed::embed_query(title) else {
+        return Ok(json!([]));
+    };
+    // A title with nothing to embed has no candidates, so a read that
+    // failed counts only from here on.
+    let read = read?;
+    cache.embedded += 1;
+    let summaries = par_map(&read, |(_, _, _, note)| {
+        note.as_deref().map(opening_summary).unwrap_or_default()
+    });
+    let rows: Vec<(String, i64, String, String)> = read
+        .into_iter()
+        .zip(summaries)
+        .map(|((id, short_id, title, _), summary)| (id, short_id, title, summary))
+        .collect();
+    let stale =
+        |c: Option<&TaskVector>, t: &str, s: &str| c.is_none_or(|c| c.title != t || c.summary != s);
+    let todo: Vec<(&str, &str)> = rows
+        .iter()
+        .filter(|(id, _, t, s)| stale(cache.tasks.get(id), t, s))
+        .map(|(_, _, t, s)| (t.as_str(), s.as_str()))
+        .collect();
+    let mut fresh = par_map(&todo, |(t, s)| embed_task(t, s)).into_iter();
+    drop(todo);
+    // The rows move into the cache, so a cold add copies no text.
+    let mut open: Vec<(String, i64)> = Vec::with_capacity(rows.len());
+    for (id, short_id, title, summary) in rows {
+        match cache.tasks.get_mut(&id) {
+            Some(c) if !stale(Some(c), &title, &summary) => {
+                cache.stamp += 1;
+                c.stamp = cache.stamp;
+                c.project = project.map(str::to_string);
+            }
+            _ => {
+                cache.stamp += 1;
+                cache.embedded += 1;
+                let vector = fresh.next().expect("one vector per task to embed");
+                cache.tasks.insert(
+                    id.clone(),
+                    TaskVector {
+                        project: project.map(str::to_string),
+                        title,
+                        summary,
+                        vector,
+                        stamp: cache.stamp,
+                    },
+                );
+            }
+        }
+        open.push((id, short_id));
+    }
+    // This project's tasks that are no longer open leave; every other
+    // project's stay, until the bound pushes the least recently used out.
+    // This project's are never pushed out: they are what is compared.
+    // ponytail: a project with more open tasks than the bound is kept and
+    // compared whole, so the bound is exceeded by that much; fine until a
+    // real store does it.
+    let keep: HashSet<&str> = open.iter().map(|(id, _)| id.as_str()).collect();
+    cache
+        .tasks
+        .retain(|id, c| c.project.as_deref() != project || keep.contains(id.as_str()));
+    let bound = cache.bound();
+    if cache.tasks.len() > bound {
+        let mut others: Vec<u64> = cache
+            .tasks
+            .values()
+            .filter(|c| c.project.as_deref() != project)
+            .map(|c| c.stamp)
+            .collect();
+        others.sort_unstable();
+        let over = (cache.tasks.len() - bound).min(others.len());
+        if over > 0 {
+            let cut = others[over - 1];
+            cache
+                .tasks
+                .retain(|_, c| c.project.as_deref() == project || c.stamp > cut);
+        }
+    }
+    // A task with the very same title is named at 1.0 and first, whatever
+    // its note says (#2350).
+    let mut hits: Vec<(bool, f64, i64, String, String)> = open
+        .into_iter()
+        .filter_map(|(id, short_id)| {
+            let c = cache.tasks.get(&id)?;
+            let exact = same_title(&c.title, title);
+            let s = if exact {
+                1.0
+            } else {
+                c.vector.as_ref().map_or(f64::NEG_INFINITY, |v| {
+                    embed::round_similarity(embed::cosine(&q, v))
+                })
+            };
+            (s >= floor).then(|| (exact, s, short_id, c.title.clone(), id))
+        })
+        .collect();
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)));
+    hits.truncate(MAX);
+    Ok(hits
+        .into_iter()
+        .map(|(_, s, short_id, t, id)| {
+            json!({ "id": id, "short_id": short_id, "title": t, "similarity": s })
+        })
+        .collect())
+}
+
+/// The open tasks one comparison reads, as `(id, short_id, title, note)`:
+/// the note cut to what its summary can use.
+type OpenRows = Vec<(String, i64, String, Option<String>)>;
+
+/// What a task comparison read before the add took its write lock: the open
+/// tasks to compare, or the error the read met, which [`compare_tasks`]
+/// answers; or the answer already, when there is nothing to compare.
+pub(crate) enum SimilarRead {
+    Answered((Value, bool)),
+    Read {
+        title: String,
+        project: Option<String>,
+        floor: f64,
+        rows: Result<OpenRows, ApiError>,
+    },
+}
+
 impl Engine {
-    /// The open tasks of `project` whose similarity to `title` is at or
-    /// above `floor`, best first then by short id, at most [`MAX`]. A task
-    /// is compared as its title then its description, the opening summary
-    /// of its oldest live note; one whose title is `title` (see
-    /// [`same_title`]) scores 1.0 and comes first, whatever its note says.
+    /// [`compare_tasks`] over the open tasks of `project`, read and compared
+    /// in one go, for a test.
+    #[cfg(test)]
     pub(crate) fn similar_tasks(
         &self,
         title: &str,
         project: Option<&str>,
         floor: f64,
     ) -> (Value, bool) {
-        advisory(|| self.try_similar_tasks(title, project, floor))
+        let read = self.similar_tasks_read(title, project, floor);
+        self.similar_tasks_during(read, || ()).1
     }
 
-    fn try_similar_tasks(
+    /// The first half of a task comparison, on this engine's connection:
+    /// the open tasks of `project`, read before the add takes its write lock
+    /// (D237), so the task being added is never among them.
+    pub(crate) fn similar_tasks_read(
         &self,
         title: &str,
         project: Option<&str>,
         floor: f64,
-    ) -> Result<Value, ApiError> {
-        let mut cache = self.similar.borrow_mut();
-        cache.injected()?;
-        let Some(q) = embed::embed_query(title) else {
-            return Ok(json!([]));
+    ) -> SimilarRead {
+        let rows =
+            catch_unwind(AssertUnwindSafe(|| self.open_rows(project))).unwrap_or_else(|_| {
+                Err(ApiError::internal(
+                    "reading the open tasks to compare panicked",
+                ))
+            });
+        SimilarRead::Read {
+            title: title.to_string(),
+            project: project.map(str::to_string),
+            floor,
+            rows,
+        }
+    }
+
+    /// `during`'s result, and the second half of a task comparison on what
+    /// `read` holds ([`compare_tasks`]): the embedding and the scoring, on a
+    /// thread of their own while `during` (the add's write) runs on this one
+    /// (D277).
+    /// The write spends most of its time waiting on the disk, and the
+    /// comparison is all arithmetic, so the add takes the longer of the two
+    /// rather than their sum. The cache goes to that thread and comes back.
+    pub(crate) fn similar_tasks_during<R>(
+        &self,
+        read: SimilarRead,
+        during: impl FnOnce() -> R,
+    ) -> (R, (Value, bool)) {
+        let (title, project, floor, rows) = match read {
+            SimilarRead::Answered(answer) => return (during(), answer),
+            SimilarRead::Read {
+                title,
+                project,
+                floor,
+                rows,
+            } => (title, project, floor, rows),
         };
-        cache.embedded += 1;
+        let mut cache = std::mem::take(&mut *self.similar.borrow_mut());
+        let refused = cache.spawn_refused();
+        let done = std::thread::scope(|s| {
+            let held = &mut cache;
+            let job =
+                move || advisory(|| compare_tasks(held, &title, project.as_deref(), floor, rows));
+            // A thread the OS will not start costs the warning, not the add.
+            let compare = if refused {
+                Err(std::io::Error::other("injected spawn failure (D277 test)"))
+            } else {
+                std::thread::Builder::new().spawn_scoped(s, job)
+            };
+            let out = during();
+            // `advisory` catches the comparison's panics; one that escaped it
+            // would leave the cache half updated, which is only ever a saving.
+            let answer = match compare {
+                Ok(h) => h.join().unwrap_or_else(|_| (json!([]), true)),
+                Err(_) => (json!([]), true),
+            };
+            (out, answer)
+        });
+        *self.similar.borrow_mut() = cache;
+        done
+    }
+
+    /// Arm a two-way rendezvous between the next task comparison and the
+    /// next add's write, each side waiting at most `timeout` for the other.
+    #[cfg(test)]
+    pub(super) fn arm_rendezvous(&self, timeout: std::time::Duration) {
+        let (to_compare, from_write) = std::sync::mpsc::channel();
+        let (to_write, from_compare) = std::sync::mpsc::channel();
+        self.similar.borrow_mut().rendezvous = Some(CompareSide {
+            from_write,
+            to_write,
+            timeout,
+            saw: None,
+        });
+        *self.rendezvous.borrow_mut() = Some(WriteSide {
+            to_compare,
+            from_compare,
+            timeout,
+            saw: None,
+        });
+    }
+
+    /// The write's half: called by the add once it holds its lock.
+    #[cfg(test)]
+    pub(super) fn rendezvous_write(&self) {
+        if let Some(w) = self.rendezvous.borrow_mut().as_mut() {
+            let _ = w.to_compare.send(());
+            w.saw = Some(w.from_compare.recv_timeout(w.timeout).is_ok());
+        }
+    }
+
+    /// Whether the comparison saw the write begin, and whether the write saw
+    /// the comparison answer.
+    #[cfg(test)]
+    pub(super) fn rendezvous_outcome(&self) -> (bool, bool) {
+        let compare = self
+            .similar
+            .borrow()
+            .rendezvous
+            .as_ref()
+            .and_then(|c| c.saw);
+        let write = self.rendezvous.borrow().as_ref().and_then(|w| w.saw);
+        (compare == Some(true), write == Some(true))
+    }
+
+    /// The open tasks of `project`, each with the start of its oldest live
+    /// note.
+    fn open_rows(&self, project: Option<&str>) -> Result<OpenRows, ApiError> {
         // The note is cut in SQL to more than its summary can use, after its
         // leading whitespace, so a long note costs no more than a short one;
         // `opening_summary` cuts the rest.
@@ -213,109 +499,12 @@ impl Engine {
              FROM tasks t WHERE t.project IS ?1 AND t.status NOT IN ({})",
             Status::sql_in_list(Status::is_terminal)
         ))?;
-        let read: Vec<(String, i64, String, Option<String>)> = stmt
+        let rows = stmt
             .query_map(params![project], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })?
             .collect::<rusqlite::Result<_>>()?;
-        let summaries = par_map(&read, |(_, _, _, note)| {
-            note.as_deref().map(opening_summary).unwrap_or_default()
-        });
-        let rows: Vec<(String, i64, String, String)> = read
-            .into_iter()
-            .zip(summaries)
-            .map(|((id, short_id, title, _), summary)| (id, short_id, title, summary))
-            .collect();
-        let cache = &mut *cache;
-        let stale = |c: Option<&TaskVector>, t: &str, s: &str| {
-            c.is_none_or(|c| c.title != t || c.summary != s)
-        };
-        let todo: Vec<(&str, &str)> = rows
-            .iter()
-            .filter(|(id, _, t, s)| stale(cache.tasks.get(id), t, s))
-            .map(|(_, _, t, s)| (t.as_str(), s.as_str()))
-            .collect();
-        let mut fresh = par_map(&todo, |(t, s)| embed_task(t, s)).into_iter();
-        drop(todo);
-        // The rows move into the cache, so a cold add copies no text.
-        let mut open: Vec<(String, i64)> = Vec::with_capacity(rows.len());
-        for (id, short_id, title, summary) in rows {
-            match cache.tasks.get_mut(&id) {
-                Some(c) if !stale(Some(c), &title, &summary) => {
-                    cache.stamp += 1;
-                    c.stamp = cache.stamp;
-                    c.project = project.map(str::to_string);
-                }
-                _ => {
-                    cache.stamp += 1;
-                    cache.embedded += 1;
-                    let vector = fresh.next().expect("one vector per task to embed");
-                    cache.tasks.insert(
-                        id.clone(),
-                        TaskVector {
-                            project: project.map(str::to_string),
-                            title,
-                            summary,
-                            vector,
-                            stamp: cache.stamp,
-                        },
-                    );
-                }
-            }
-            open.push((id, short_id));
-        }
-        // This project's tasks that are no longer open leave; every other
-        // project's stay, until the bound pushes the least recently used out.
-        // This project's are never pushed out: they are what is compared.
-        // ponytail: a project with more open tasks than the bound is kept and
-        // compared whole, so the bound is exceeded by that much; fine until a
-        // real store does it.
-        let keep: HashSet<&str> = open.iter().map(|(id, _)| id.as_str()).collect();
-        cache
-            .tasks
-            .retain(|id, c| c.project.as_deref() != project || keep.contains(id.as_str()));
-        let bound = cache.bound();
-        if cache.tasks.len() > bound {
-            let mut others: Vec<u64> = cache
-                .tasks
-                .values()
-                .filter(|c| c.project.as_deref() != project)
-                .map(|c| c.stamp)
-                .collect();
-            others.sort_unstable();
-            let over = (cache.tasks.len() - bound).min(others.len());
-            if over > 0 {
-                let cut = others[over - 1];
-                cache
-                    .tasks
-                    .retain(|_, c| c.project.as_deref() == project || c.stamp > cut);
-            }
-        }
-        // A task with the very same title is named at 1.0 and first, whatever
-        // its note says (#2350).
-        let mut hits: Vec<(bool, f64, i64, String, String)> = open
-            .into_iter()
-            .filter_map(|(id, short_id)| {
-                let c = cache.tasks.get(&id)?;
-                let exact = same_title(&c.title, title);
-                let s = if exact {
-                    1.0
-                } else {
-                    c.vector.as_ref().map_or(f64::NEG_INFINITY, |v| {
-                        embed::round_similarity(embed::cosine(&q, v))
-                    })
-                };
-                (s >= floor).then(|| (exact, s, short_id, c.title.clone(), id))
-            })
-            .collect();
-        hits.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)));
-        hits.truncate(MAX);
-        Ok(hits
-            .into_iter()
-            .map(|(_, s, short_id, t, id)| {
-                json!({ "id": id, "short_id": short_id, "title": t, "similarity": s })
-            })
-            .collect())
+        Ok(rows)
     }
 
     /// The docs — every doc for an unscoped one, else those of `project` and

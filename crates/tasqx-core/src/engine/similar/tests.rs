@@ -437,3 +437,80 @@ fn an_open_task_with_the_same_title_is_named_whatever_its_note_says() {
         "{r}"
     );
 }
+
+/// The comparison's embedding and scoring run beside the add's write, not
+/// before it (D277): off the calling thread, while the write holds its
+/// lock. The open tasks are still read before the write lock, so an add
+/// never names itself, however exactly its title matches. The rendezvous
+/// is two-way and bounded: run one after the other, in either order, one
+/// side waits out its timeout and the test fails.
+#[test]
+fn a_task_add_compares_beside_its_write_and_never_names_itself() {
+    let e = Engine::open_in_memory().unwrap();
+    let first = ok(&e, "task.add", json!({ "title": "rotate the signing key" }));
+    assert_eq!(first["similar"], json!([]), "{first}");
+    let second = ok(&e, "task.add", json!({ "title": "rotate the signing key" }));
+    let named: Vec<&Value> = second["similar"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| &s["id"])
+        .collect();
+    assert_eq!(named, [&first["id"]], "{second}");
+    let ran_on = e.similar.borrow().ran_on;
+    assert!(ran_on.is_some(), "the comparison ran");
+    assert_ne!(ran_on, Some(std::thread::current().id()));
+    e.arm_rendezvous(std::time::Duration::from_secs(10));
+    ok(
+        &e,
+        "task.add",
+        json!({ "title": "rotate the signing key again" }),
+    );
+    let (compare_saw_write, write_saw_compare) = e.rendezvous_outcome();
+    assert!(
+        compare_saw_write,
+        "the comparison ended before the write began"
+    );
+    assert!(
+        write_saw_compare,
+        "the write ended before the comparison began"
+    );
+}
+
+/// A title with nothing to embed has no candidates, so the comparison
+/// answers an empty list without saying it was skipped, even when the open
+/// tasks could not be read: the read's error counts only once there is a
+/// query vector to compare against them.
+#[test]
+fn a_title_with_nothing_to_embed_is_not_skipped_when_the_candidates_cannot_be_read() {
+    let e = Engine::open_in_memory().unwrap();
+    ok(&e, "task.add", json!({ "title": "a readable task" }));
+    e.conn
+        .execute_batch("ALTER TABLE annotations RENAME TO annotations_gone")
+        .unwrap();
+    let t = ok(&e, "task.add", json!({ "title": "!!!" }));
+    assert!(t["short_id"].is_i64());
+    assert_eq!(t["similar"], json!([]), "{t}");
+    assert_eq!(t["similar_skipped"], false, "{t}");
+}
+
+/// When the OS will not start the comparison's thread, the add still lands,
+/// says the comparison was skipped, and keeps what the cache held.
+#[test]
+fn a_comparison_thread_that_cannot_start_skips_the_comparison_not_the_add() {
+    let e = Engine::open_in_memory().unwrap();
+    ok(&e, "task.add", json!({ "title": "the same task" }));
+    ok(&e, "task.add", json!({ "title": "another task" }));
+    let kept = e.similar.borrow().tasks.len();
+    e.similar.borrow_mut().fail = Some(Failure::Spawn);
+    let t = ok(&e, "task.add", json!({ "title": "the same task" }));
+    assert!(t["short_id"].is_i64());
+    assert_eq!(t["similar"], json!([]), "{t}");
+    assert_eq!(t["similar_skipped"], true, "{t}");
+    assert_eq!(e.similar.borrow().tasks.len(), kept);
+    e.similar.borrow_mut().fail = None;
+    // The two tasks before, and the one the skipped comparison let land.
+    let t = ok(&e, "task.add", json!({ "title": "the same task" }));
+    assert_eq!(t["similar_skipped"], false, "{t}");
+    assert_eq!(t["similar"].as_array().unwrap().len(), 3, "{t}");
+}

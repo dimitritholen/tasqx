@@ -1121,105 +1121,113 @@ impl Engine {
         let ts = now_ts.to_string();
         let urg = urgency::score_at(priority, due.as_deref(), &ts, now_ts);
 
-        let (similar, skipped) = self.add_precheck(
+        let read = self.add_precheck(
             explicit_project.as_deref(),
             dep_refs,
             &title,
             outer.is_some(),
         )?;
 
-        let own = match outer {
-            Some(_) => None,
-            None => Some(self.begin_mutation()?),
-        };
-        let tx: &Transaction = outer
-            .or(own.as_deref())
-            .expect("a write transaction: the caller's, or one opened here");
-        // Resolve both explicit and inherited routing inside the IMMEDIATE
-        // transaction. Otherwise an archive can clear/retire the default after
-        // this command reads it but before this write obtains its lock.
-        let project = match &explicit_project {
-            Some(name) => Some(name.clone()),
-            None => get_config(tx, DEFAULT_PROJECT_KEY)?,
-        };
-        if let Some(name) = &project {
-            require_live_project(tx, name)?;
-        }
-        // D213: resolved before anything is written, so a missing prerequisite
-        // refuses the add without consuming a short_id. A new task has no
-        // dependents, so these edges cannot close a cycle; a repeated ref is
-        // one edge.
-        let mut targets: Vec<Task> = Vec::new();
-        for r in dep_refs {
-            let t = self.resolve_ref_value_on(tx, r)?;
-            if !targets.iter().any(|x| x.id == t.id) {
-                targets.push(t);
+        // D277: the comparison embeds and scores beside the write, which
+        // waits on the disk; what it compares was read above, before the lock.
+        let (written, (similar, skipped)) = self.similar_tasks_during(read, || {
+            let own = match outer {
+                Some(_) => None,
+                None => Some(self.begin_mutation()?),
+            };
+            #[cfg(test)]
+            self.rendezvous_write();
+            let tx: &Transaction = outer
+                .or(own.as_deref())
+                .expect("a write transaction: the caller's, or one opened here");
+            // Resolve both explicit and inherited routing inside the IMMEDIATE
+            // transaction. Otherwise an archive can clear/retire the default after
+            // this command reads it but before this write obtains its lock.
+            let project = match &explicit_project {
+                Some(name) => Some(name.clone()),
+                None => get_config(tx, DEFAULT_PROJECT_KEY)?,
+            };
+            if let Some(name) = &project {
+                require_live_project(tx, name)?;
             }
-        }
-        let origin = match discovered_from {
-            Some(r) => Some(self.resolve_ref_value_on(tx, r)?),
-            None => None,
-        };
-        let short_id = alloc_short_id(tx)?;
-        tx.execute(
-            &format!(
-                "INSERT INTO tasks ({TASK_COLS}) VALUES \
+            // D213: resolved before anything is written, so a missing prerequisite
+            // refuses the add without consuming a short_id. A new task has no
+            // dependents, so these edges cannot close a cycle; a repeated ref is
+            // one edge.
+            let mut targets: Vec<Task> = Vec::new();
+            for r in dep_refs {
+                let t = self.resolve_ref_value_on(tx, r)?;
+                if !targets.iter().any(|x| x.id == t.id) {
+                    targets.push(t);
+                }
+            }
+            let origin = match discovered_from {
+                Some(r) => Some(self.resolve_ref_value_on(tx, r)?),
+                None => None,
+            };
+            let short_id = alloc_short_id(tx)?;
+            tx.execute(
+                &format!(
+                    "INSERT INTO tasks ({TASK_COLS}) VALUES \
                  (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)"
-            ),
-            params![
-                id,
-                short_id,
-                title,
-                status_text,
-                priority.map(|x| x.as_str()),
-                project,
-                due,
-                scheduled,
-                wait,
-                estimate,
-                recurrence,
-                urg,
-                Option::<String>::None, // active_since
-                0i64,                   // tracked_seconds
-                1i64,                   // rev starts at 1 (this add is event #1)
-                ts,
-                ts,
-                Option::<String>::None, // completed
-                remind,
-                budget_tokens,
-                Option::<String>::None, // delivered_annotation_id
-                0i64,                   // tracked_adjustment_seconds
-            ],
-        )?;
-        for tag in &tags {
-            ensure_tag_link(tx, &id, tag)?;
-        }
-        let mut add_payload = json!({
-            "title": title,
-            "status": status_text,
-            "project": project,
-            "priority": priority.map(|x| x.as_str()),
-            "tags": tags,
-            "recurrence": recurrence.clone(),
+                ),
+                params![
+                    id,
+                    short_id,
+                    title,
+                    status_text,
+                    priority.map(|x| x.as_str()),
+                    project,
+                    due,
+                    scheduled,
+                    wait,
+                    estimate,
+                    recurrence,
+                    urg,
+                    Option::<String>::None, // active_since
+                    0i64,                   // tracked_seconds
+                    1i64,                   // rev starts at 1 (this add is event #1)
+                    ts,
+                    ts,
+                    Option::<String>::None, // completed
+                    remind,
+                    budget_tokens,
+                    Option::<String>::None, // delivered_annotation_id
+                    0i64,                   // tracked_adjustment_seconds
+                ],
+            )?;
+            for tag in &tags {
+                ensure_tag_link(tx, &id, tag)?;
+            }
+            let mut add_payload = json!({
+                "title": title,
+                "status": status_text,
+                "project": project,
+                "priority": priority.map(|x| x.as_str()),
+                "tags": tags,
+                "recurrence": recurrence.clone(),
+            });
+            // D238: who proposed it, for `tasqx triage`; absent when nobody said.
+            if let Some(c) = &client {
+                add_payload["client"] = json!(c);
+            }
+            insert_event(tx, Entity::Task, &id, "add", &add_payload)?;
+            let added_checks = add_children(tx, &id, &ts, &checks, &targets)?;
+            let blocked = if targets.is_empty() {
+                false
+            } else {
+                self.is_blocked(&id)?
+            };
+            // D238: the task this one was found while working on.
+            if let Some(o) = &origin {
+                super::graph::link_tasks(tx, &id, &o.id, "derived_from", &ts)?;
+            }
+            if let Some(own) = own {
+                own.commit()?;
+            }
+            Ok::<_, ApiError>((short_id, project, added_checks, targets, blocked, origin))
         });
-        // D238: who proposed it, for `tasqx triage`; absent when nobody said.
-        if let Some(c) = &client {
-            add_payload["client"] = json!(c);
-        }
-        insert_event(tx, Entity::Task, &id, "add", &add_payload)?;
-        let added_checks = add_children(tx, &id, &ts, &checks, &targets)?;
-        let blocked = if targets.is_empty() {
-            false
-        } else {
-            self.is_blocked(&id)?
-        };
-        // D238: the task this one was found while working on.
-        if let Some(o) = &origin {
-            super::graph::link_tasks(tx, &id, &o.id, "derived_from", &ts)?;
-        }
-        if let Some(own) = own {
-            own.commit()?;
-        }
+        let (short_id, project, added_checks, targets, blocked, origin) = written?;
 
         let mut out = json!({
             "id": id,
@@ -1265,7 +1273,7 @@ impl Engine {
         Ok(out)
     }
 
-    /// `task.add`'s refusals and similar-task warning before the write lock:
+    /// `task.add`'s refusals and similar-task read before the write lock:
     /// the landing project and every prerequisite must resolve, and the
     /// comparison (D237) is skipped inside a caller's transaction.
     fn add_precheck(
@@ -1274,8 +1282,8 @@ impl Engine {
         dep_refs: &[Value],
         title: &str,
         in_outer: bool,
-    ) -> Result<(Value, bool), ApiError> {
-        // D237: compared before the write lock is taken, in the project the
+    ) -> Result<super::similar::SimilarRead, ApiError> {
+        // D237: read before the write lock is taken, in the project the
         // transaction below resolves; a race between the two moves only the
         // warning.
         let landing = match explicit_project {
@@ -1294,9 +1302,9 @@ impl Engine {
         // the comparison would run under it; `note.promote` drops the warning
         // from its answer anyway, so it is not computed there at all.
         Ok(if in_outer {
-            (json!([]), false)
+            super::similar::SimilarRead::Answered((json!([]), false))
         } else {
-            self.similar_tasks(title, landing.as_deref(), super::similar::TASK_THRESHOLD)
+            self.similar_tasks_read(title, landing.as_deref(), super::similar::TASK_THRESHOLD)
         })
     }
 
