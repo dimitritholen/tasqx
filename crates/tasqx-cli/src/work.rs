@@ -164,18 +164,23 @@ fn ask_agent(options: &[&'static str]) -> Option<&'static str> {
     }
 }
 
-/// The pick browser over `@working`, as a chooser with the cursor on
-/// `task.next`'s answer. `None` when the reader left.
+/// The pick browser over `@working`, as a chooser. `None` when the reader left.
 fn choose_task(be: &mut Backend, ctx: &Ctx) -> Result<Option<i64>, ApiError> {
+    let mut app = chooser(be, ctx)?;
+    tui::with_terminal(|term| pick_loop(term, &mut tui::Crossterm, be, &mut app))
+        .map_err(|e| ApiError::internal(format!("terminal error: {e}")))
+}
+
+/// The chooser's state, the cursor on `task.next`'s answer, or the refusal an
+/// empty set gives, read before any terminal is touched.
+fn chooser(be: &mut Backend, ctx: &Ctx) -> Result<tui::pick::App, ApiError> {
     let filter = "@working";
     let rows = pick_rows(&work_candidates(be)?);
     if rows.is_empty() {
         return Err(no_candidates(filter));
     }
     let next = be.call("task.next", &json!({}))?["task"]["short_id"].as_i64();
-    let mut app = tui::pick::App::new(rows, ctx, filter, crate::clock::now()).choosing(next);
-    tui::with_terminal(|term| pick_loop(term, &mut tui::Crossterm, be, &mut app))
-        .map_err(|e| ApiError::internal(format!("terminal error: {e}")))
+    Ok(tui::pick::App::new(rows, ctx, filter, crate::clock::now()).choosing(next))
 }
 
 /// The tasks the chooser offers: `@working` less what the launch could not
@@ -216,6 +221,18 @@ pub(crate) fn run_work(
         |be| choose_task(be, ctx),
         ask_agent,
     )?;
+    launch_decided(be, decided, |be, task_ref, agent| {
+        launch(be, ctx, task_ref, agent)
+    })
+}
+
+/// Hand what [`decide`] settled to `launch`, once, or to nothing at all when
+/// the reader left a question.
+fn launch_decided(
+    be: &mut Backend,
+    decided: Option<(String, &'static str, bool)>,
+    launch: impl FnOnce(&mut Backend, &str, &'static str) -> CmdOutcome,
+) -> CmdOutcome {
     let Some((task_ref, agent, remember)) = decided else {
         return cancelled();
     };
@@ -224,7 +241,7 @@ pub(crate) fn run_work(
             note_after_output(format!("note: could not remember the agent: {}", e.message));
         }
     }
-    launch(be, ctx, &task_ref, agent)
+    launch(be, &task_ref, agent)
 }
 
 /// What settles the agent [`decide`] launches: the `--agent` flag, the
@@ -1190,6 +1207,96 @@ mod tests {
             t["claimed_by"].is_null() && t["active_since"].is_null(),
             "{t}"
         );
+    }
+
+    /// Task #72: from the key presses to the launch, with a stub where the
+    /// agent would start. The ID on the marked row is the one handed over,
+    /// once; Enter in the search, a query that matches nothing and leaving
+    /// hand over nothing.
+    #[test]
+    fn the_chooser_launches_the_id_it_shows_exactly_once_or_nothing() {
+        use crate::tui::testing::{Recording, Script};
+        use ratatui::crossterm::event::KeyCode::{Down, Enter, Esc};
+        let mut be = Backend::Local(Engine::open_in_memory().unwrap());
+        for t in ["ferry fares", "tide tables", "ferry deck", "boarding ramp"] {
+            be.call("task.add", &json!({ "title": t })).unwrap();
+        }
+        let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        // The keys, and whether a launch is due at the end of them.
+        let scripts = [
+            (vec![Enter], true),
+            (vec![Down, Down, Enter], true),
+            (vec![Down, Enter, Enter], true),
+            (vec![Enter, Enter], true),
+            (vec![Enter, Esc, Esc], false),
+            (vec![Esc], false),
+        ];
+        for (search, scripts) in [
+            ("", [&scripts[0], &scripts[1], &scripts[5]]),
+            ("/ferry", [&scripts[2], &scripts[3], &scripts[4]]),
+        ] {
+            for (keys, due) in scripts {
+                let mut app = chooser(&mut be, &ctx).unwrap();
+                let mut script = search.chars().fold(Script::new(), Script::ch);
+                for k in keys {
+                    script = script.key(std::time::Duration::ZERO, *k);
+                }
+                let (got, shown) = drive(&mut be, &mut app, script);
+                assert_eq!(got.len(), usize::from(*due), "{search} {keys:?}: {got:?}");
+                if *due {
+                    assert_eq!(got[0], shown, "{search} {keys:?}");
+                }
+            }
+        }
+        // Nothing matches: Enter, however often, reaches no launch.
+        let mut app = chooser(&mut be, &ctx).unwrap();
+        let mut script = "/zzqx".chars().fold(Script::new(), Script::ch);
+        for k in [Enter, Enter, Enter] {
+            script = script.key(std::time::Duration::ZERO, k);
+        }
+        let (got, _) = drive(&mut be, &mut app, script.ch('q'));
+        assert_eq!(got, Vec::<String>::new());
+
+        /// The refs the stub was launched with, and the ID on the marked row
+        /// of the screen as it was left.
+        fn drive(
+            be: &mut Backend,
+            app: &mut tui::pick::App,
+            mut keys: Script,
+        ) -> (Vec<String>, String) {
+            let mut term = ratatui::Terminal::new(Recording::new(56, 16)).unwrap();
+            let question = AgentQuestion {
+                flag: Some("claude"),
+                remembered: None,
+                installed: &["claude"],
+                interactive: true,
+            };
+            let decided = decide(
+                be,
+                None,
+                question,
+                |be| Ok(pick_loop(&mut term, &mut keys, be, app).unwrap()),
+                |_| panic!("the flag settles the agent"),
+            )
+            .unwrap();
+            assert_eq!(keys.remaining(), 0, "the chooser closed early");
+            let mut launched = Vec::new();
+            launch_decided(be, decided, |_, r, _| {
+                launched.push(r.to_string());
+                Ok((Value::Null, String::new()))
+            })
+            .unwrap();
+            let mut term =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(56, 16)).unwrap();
+            term.draw(|f| tui::pick::render(app, f)).unwrap();
+            let buf = term.backend().buffer().clone();
+            let shown = (0..16)
+                .map(|y| (0..56).map(|x| buf[(x, y)].symbol()).collect::<String>())
+                .find_map(|l| l.trim_start().strip_prefix("> #").map(str::to_string))
+                .and_then(|l| l.split_whitespace().next().map(str::to_string))
+                .unwrap_or_default();
+            (launched, shown)
+        }
     }
 
     /// The chooser offers only what the launch can claim and start: no task

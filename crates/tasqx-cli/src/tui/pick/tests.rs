@@ -2138,3 +2138,62 @@ fn a_zero_match_query_is_quoted_with_the_keys_that_recover() {
     assert!(text.contains("/     edit the search"), "{text}");
     assert!(text.contains("esc   show all 4 tasks"), "{text}");
 }
+
+/// Two screens, one layout, two meanings of Enter: the chooser names the
+/// launch above its rows and on its strip, the picker reads (task #72).
+#[test]
+fn the_chooser_says_launch_before_the_key_and_the_picker_says_read() {
+    for w in [56, 80, 120] {
+        let screen = |a: &App| {
+            let buf = draw(a, w, 16);
+            (line_at(&buf, 0), line_at(&buf, 2), line_at(&buf, 15))
+        };
+        let mut pick = app();
+        let mut work = app().choosing(Some(47));
+        for kept in [false, true] {
+            if kept {
+                for a in [&mut pick, &mut work] {
+                    search(a, "api");
+                    a.on_key(press(KeyCode::Enter));
+                }
+            }
+            let (name, label, strip) = screen(&pick);
+            assert!(name.starts_with(" pick"), "{name}");
+            assert!(label.starts_with(" TASKS"), "{label}");
+            assert!(strip.contains("enter read"), "{w}: {strip}");
+            assert!(!strip.contains("launch"), "{strip}");
+            let (name, label, strip) = screen(&work);
+            assert!(name.starts_with(" work"), "{name}");
+            assert!(label.starts_with(" CHOOSE A TASK TO LAUNCH"), "{label}");
+            assert!(strip.contains("enter launch"), "{w}: {strip}");
+            if kept {
+                for s in [screen(&pick).2, strip] {
+                    assert!(s.contains("esc clear"), "{w}: {s}");
+                }
+            }
+        }
+        // Typing, Enter does neither yet, and the strip says so.
+        work.on_key(press(KeyCode::Char('/')));
+        let (_, label, strip) = screen(&work);
+        assert!(label.starts_with(" CHOOSE A TASK TO LAUNCH"), "{label}");
+        assert!(strip.contains("enter done"), "{strip}");
+        assert!(!strip.contains("launch"), "{strip}");
+    }
+}
+
+/// In the chooser Enter ends the search first; only the next one launches,
+/// and it launches the task on the marked row.
+#[test]
+fn enter_in_the_choosers_search_launches_nothing_yet() {
+    let mut a = app().choosing(Some(47));
+    search(&mut a, "api");
+    a.on_key(press(KeyCode::Up));
+    let id = a.selected().unwrap().short_id;
+    assert_eq!(a.on_key(press(KeyCode::Enter)), None);
+    let text = all_text(&draw(&a, 56, 16));
+    assert!(text.contains(&format!("▸ #{id}")), "{text}");
+    assert_eq!(
+        a.on_key(press(KeyCode::Enter)),
+        Some(Action::Start { short_id: id })
+    );
+}
