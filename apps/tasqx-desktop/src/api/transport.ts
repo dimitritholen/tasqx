@@ -5,7 +5,7 @@ import { ApiError } from './envelope';
 
 /**
  * The line pipe. Everything above it speaks frames; everything below it is the
- * Tauri host's socket (apps/tasqx-desktop/src-tauri/src/lib.rs). Tests use
+ * Tauri host's socket (apps/tasqx-desktop/src-tauri/src/connection.rs). Tests use
  * FakeTransport, so no unit test ever opens a socket.
  */
 export interface Transport {
