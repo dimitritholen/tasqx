@@ -875,8 +875,11 @@ pub(crate) fn setting_flag_value<'a>(
 /// three, so the `config edit` list drew the fallback and saved the name as if
 /// it had worked (D323). `None` for a file that only had parts of it dropped,
 /// which D46 reports and still uses.
-pub(crate) fn theme_problem(name: &str, dir: Option<&std::path::Path>) -> Option<String> {
-    let loaded = theme::load_reporting(name, dir);
+fn theme_problem(
+    name: &str,
+    loaded: &theme::Loaded,
+    dir: Option<&std::path::Path>,
+) -> Option<String> {
     let Some(why) = loaded.file.rejection() else {
         let gone = loaded.file == theme::FileOutcome::Untouched && !theme::BUILTINS.contains(&name);
         return gone.then(|| "its file is gone".to_string());
@@ -918,7 +921,9 @@ pub(crate) fn validate_setting(key: &str, value: &str) -> Result<(), ApiError> {
                 "unknown theme {value:?} (try `tasqx theme list`)"
             )));
         }
-        if let Some(why) = theme_problem(value, themes_dir().as_deref()) {
+        let dir = themes_dir();
+        let loaded = theme::load_reporting(value, dir.as_deref());
+        if let Some(why) = theme_problem(value, &loaded, dir.as_deref()) {
             return Err(ApiError::bad_request(format!(
                 "theme {value:?} cannot be used: {why}"
             )));
@@ -1179,9 +1184,12 @@ pub(crate) fn frame_theme_name(app: &tui::settings::App, theme_flag: Option<&str
         .to_string()
 }
 
-/// A theme as loaded for a frame: its name, the text of the user file that
-/// shaped it (`None` when there was none), and the theme itself.
-pub(crate) type FrameTheme = (String, Option<String>, theme::Theme);
+/// What reading a user's theme file gave: its text, or why there is none.
+type ThemeText = Result<String, std::io::ErrorKind>;
+
+/// A theme as loaded for a frame: its name, what its user file read as (`None`
+/// without a themes directory), and the theme with what loading it had to say.
+pub(crate) type FrameTheme = (String, Option<ThemeText>, theme::Loaded);
 
 /// The theme a frame is painted in, resolved again only when the name or the
 /// user's `<name>.toml` changes (#36): `theme::load` reads and parses that
@@ -1200,10 +1208,12 @@ pub(crate) fn frame_theme<'a>(
     loaded: &'a mut Option<FrameTheme>,
     name: &str,
     dir: Option<&std::path::Path>,
-    load: impl FnOnce(&str, Option<&theme::ThemeFile>) -> theme::Theme,
-) -> &'a theme::Theme {
+    load: impl FnOnce(&str, Option<&theme::ThemeFile>) -> theme::Loaded,
+) -> &'a theme::Loaded {
     let file = theme::read_theme_file(name, dir);
-    let text = file.as_ref().and_then(|f| f.read.as_ref().ok().cloned());
+    let text = file
+        .as_ref()
+        .map(|f| f.read.as_ref().cloned().map_err(|e| e.kind()));
     if loaded
         .as_ref()
         .is_none_or(|(have, seen, _)| have != name || *seen != text)
@@ -1258,26 +1268,63 @@ const QUIET: std::time::Duration = std::time::Duration::from_millis(20);
 /// arrives as keys. Nobody types a character and Enter within it.
 const PASTE_GAP: std::time::Duration = std::time::Duration::from_millis(10);
 
-/// The keys that are down, as far as the terminal tells. The Windows console
-/// reports a held key as one press after another and its release once, so a
-/// press of a key that never came up is the same press, repeated. Other
-/// terminals report no release, and there nothing here is a repeat.
-#[derive(Default)]
-struct Held {
+/// The key that answers the disconnect question.
+const YES: ratatui::crossterm::event::KeyCode = ratatui::crossterm::event::KeyCode::Char('y');
+
+/// The screen's events, each with whether it only repeats a key that is still
+/// down. Everything the terminal sends is read through here, or a release would
+/// be missed.
+struct Keys<'a> {
+    input: &'a mut dyn tui::Input,
+    /// The keys that are down. The Windows console reports a held key as one
+    /// press after another and its release once, so a press of a key that
+    /// never came up is the same press, repeated.
     down: std::collections::HashSet<ratatui::crossterm::event::KeyCode>,
+    /// Whether this terminal reports releases. Without them `down` says nothing.
     releases: bool,
+    /// The `y` that disconnects, where no release is reported or one is made
+    /// up behind every press: there a pause has to tell them apart (D320).
+    yes: tui::list::KeyGate,
+    /// How long was waited since the last key.
+    waited: std::time::Duration,
 }
 
-impl Held {
+impl<'a> Keys<'a> {
+    fn new(input: &'a mut dyn tui::Input) -> Self {
+        Keys {
+            releases: input.windows_console(),
+            input,
+            down: std::collections::HashSet::new(),
+            yes: tui::list::KeyGate::new(YES),
+            waited: std::time::Duration::ZERO,
+        }
+    }
+
+    fn next(
+        &mut self,
+        timeout: Option<std::time::Duration>,
+    ) -> std::io::Result<Option<(ratatui::crossterm::event::Event, bool)>> {
+        use ratatui::crossterm::event::Event;
+        let asked = self.input.now();
+        let event = self.input.next(timeout)?;
+        self.waited += self.input.now().saturating_duration_since(asked);
+        Ok(event.map(|event| {
+            let again = matches!(&event, Event::Key(key) if self.repeats(key));
+            (event, again)
+        }))
+    }
+
     /// Take note of `key`; whether it only repeats a press seen before.
     fn repeats(&mut self, key: &ratatui::crossterm::event::KeyEvent) -> bool {
-        use ratatui::crossterm::event::{KeyCode, KeyEventKind};
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
         // Shift can change while a letter is down; it is the same key.
         let code = match key.code {
             KeyCode::Char(c) => KeyCode::Char(c.to_ascii_lowercase()),
             code => code,
         };
-        match key.kind {
+        let waited = std::mem::take(&mut self.waited);
+        self.yes.hear(&KeyEvent { code, ..*key }, waited);
+        let held = match key.kind {
             KeyEventKind::Release => {
                 self.releases = true;
                 self.down.remove(&code);
@@ -1285,19 +1332,19 @@ impl Held {
             }
             KeyEventKind::Repeat => true,
             KeyEventKind::Press => !self.down.insert(code) && self.releases,
-        }
+        };
+        held || (code == YES && self.yes.repeated())
     }
 }
 
 /// Drop everything typed before now: keys pressed at a screen that has since
 /// changed are no answer to what it says. Whether a Ctrl-C was among them,
 /// which leaves whatever it was pressed at.
-fn drop_typed(input: &mut dyn tui::Input, held: &mut Held) -> std::io::Result<bool> {
+fn drop_typed(keys: &mut Keys) -> std::io::Result<bool> {
     use ratatui::crossterm::event::Event;
     let mut leave = false;
-    while let Some(event) = input.next(Some(QUIET))? {
+    while let Some((event, _)) = keys.next(Some(QUIET))? {
         if let Event::Key(key) = event {
-            held.repeats(&key);
             leave |= tui::settings::interrupts(&key);
         }
     }
@@ -1307,14 +1354,14 @@ fn drop_typed(input: &mut dyn tui::Input, held: &mut Held) -> std::io::Result<bo
 /// The next event, however long it takes. `since` moves to its arrival when it
 /// was waited for, and stays when it was already there.
 fn next_event(
-    input: &mut dyn tui::Input,
+    keys: &mut Keys,
     since: &mut std::time::Instant,
-) -> std::io::Result<Option<ratatui::crossterm::event::Event>> {
-    if let Some(event) = input.next(Some(std::time::Duration::ZERO))? {
+) -> std::io::Result<Option<(ratatui::crossterm::event::Event, bool)>> {
+    if let Some(event) = keys.next(Some(std::time::Duration::ZERO))? {
         return Ok(Some(event));
     }
-    let event = input.next(None)?;
-    *since = input.now();
+    let event = keys.next(None)?;
+    *since = keys.input.now();
     Ok(event)
 }
 
@@ -1323,14 +1370,12 @@ fn next_event(
 /// characters, which types the same either way, and for one with a key no
 /// text holds.
 fn pasted_text(run: &[ratatui::crossterm::event::KeyEvent]) -> Option<String> {
-    use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+    use ratatui::crossterm::event::KeyCode;
     let mut text = String::new();
     let (mut words, mut commands) = (false, false);
     for key in run {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL)
-            && !key.modifiers.contains(KeyModifiers::ALT);
         let c = match key.code {
-            KeyCode::Char(c) if !ctrl => {
+            KeyCode::Char(c) if !tui::ctrl_chord(key) => {
                 words = true;
                 text.push(c);
                 continue;
@@ -1373,32 +1418,40 @@ pub(crate) fn settings_loop<T: tui::Term>(
     let dir = themes_dir();
     let mut saved: Vec<(String, String)> = Vec::new();
     let mut loaded: Option<FrameTheme> = None;
-    let mut held = Held::default();
+    let mut candidate: Option<FrameTheme> = None;
+    let mut keys = Keys::new(input);
     // Keys read ahead while looking for a paste, still to be answered.
     let mut ahead = std::collections::VecDeque::new();
     // The earliest the next key can have come: when nothing was left to read.
-    let mut since = input.now();
+    let mut since = keys.input.now();
     // Whether what is typed so far was typed at an earlier screen, and whether
     // the last frame already held the question.
     let (mut stale, mut asked) = (false, false);
     loop {
         // The candidate is checked before the frame, not after Enter: one that
         // cannot be drawn says so and leaves the screen in the saved theme.
-        let problem = app
-            .candidate_theme()
-            .and_then(|name| theme_problem(name, dir.as_deref()));
-        app.candidate_problem(problem);
-        let name = frame_theme_name(app, theme_flag);
-        let active = frame_theme(&mut loaded, &name, dir.as_deref(), |n, file| {
-            theme::load_file(n, file).theme
+        // Its one read serves the reason and the preview.
+        let tried = app.candidate_theme().map(str::to_string);
+        let tried = tried.as_deref().map(|name| {
+            let theme = frame_theme(&mut candidate, name, dir.as_deref(), theme::load_file);
+            (name, theme)
         });
+        app.candidate_problem(
+            tried.and_then(|(name, theme)| theme_problem(name, theme, dir.as_deref())),
+        );
+        let name = frame_theme_name(app, theme_flag);
+        let active = match tried {
+            Some((tried, theme)) if tried == name => theme,
+            _ => frame_theme(&mut loaded, &name, dir.as_deref(), theme::load_file),
+        };
+        let active = &active.theme;
         let drawn = term.draw(|f| tui::settings::render(app, active, &caps, f))?;
         let warned = tui::drew_warning(drawn.area);
 
         let asking = app.is_asking();
         if stale || (asking && !asked) {
             ahead.clear();
-            if drop_typed(input, &mut held)? {
+            if drop_typed(&mut keys)? {
                 return Ok(saved);
             }
         }
@@ -1406,14 +1459,15 @@ pub(crate) fn settings_loop<T: tui::Term>(
 
         let key = match ahead.pop_front() {
             Some(key) => key,
-            None => match next_event(input, &mut since)? {
-                Some(Event::Key(key)) => {
-                    if held.repeats(&key) && app.acts_once(&key) {
+            None => match next_event(&mut keys, &mut since)? {
+                Some((Event::Key(key), again)) => {
+                    if again && app.acts_once(&key) {
+                        app.still_held(&key);
                         continue;
                     }
                     key
                 }
-                Some(Event::Paste(text)) => {
+                Some((Event::Paste(text), _)) => {
                     if !warned {
                         app.paste(&text);
                     }
@@ -1434,19 +1488,19 @@ pub(crate) fn settings_loop<T: tui::Term>(
             continue;
         }
         if app.is_typing()
-            && input.pastes_as_keys()
+            && keys.input.windows_console()
             && ahead.is_empty()
             && !tui::settings::interrupts(&key)
             && key.kind == KeyEventKind::Press
         {
             let mut run = vec![key];
             let mut last = since;
-            while let Some(event) = input.next(Some(PASTE_GAP))? {
+            while let Some((event, again)) = keys.next(Some(PASTE_GAP))? {
                 if let Event::Key(key) = event {
-                    let again = held.repeats(&key) && app.acts_once(&key);
+                    let again = again && app.acts_once(&key);
                     if key.kind == KeyEventKind::Press && !again {
                         run.push(key);
-                        last = input.now();
+                        last = keys.input.now();
                     }
                 }
             }
@@ -1455,7 +1509,7 @@ pub(crate) fn settings_loop<T: tui::Term>(
             // time they can have come in, not the gaps between reading them.
             let gaps = u32::try_from(run.len() - 1).unwrap_or(u32::MAX);
             let fast = last.duration_since(since) < PASTE_GAP.saturating_mul(gaps);
-            since = input.now();
+            since = keys.input.now();
             if let Some(text) = pasted_text(&run).filter(|_| fast) {
                 app.paste(&text);
                 continue;
@@ -1498,8 +1552,9 @@ pub(crate) fn settings_loop<T: tui::Term>(
             Some(tui::settings::Action::SyncSubmit {
                 name,
                 values,
+                secret,
                 passphrase,
-            }) => match submit_sync_setup(be, ctx, &name, values, passphrase) {
+            }) => match submit_sync_setup(be, &name, values, &secret, passphrase) {
                 Ok(info) => app.sync_setup_ok(info),
                 // Only the connector's own refusal is `bad_request` here
                 // (`sync::apply_setup`), and only it can be about a field.
@@ -1509,6 +1564,7 @@ pub(crate) fn settings_loop<T: tui::Term>(
                 Ok(one_line) => app.sync_now_done(sync_info(be), one_line),
                 Err(e) => app.sync_now_failed(e.message),
             },
+            Some(tui::settings::Action::SyncAsk) => app.ask_disconnect(sync_info(be)),
             Some(tui::settings::Action::SyncDisconnect) => match disconnect_sync(be) {
                 Ok(()) => app.sync_disconnected(),
                 Err(e) => app.sync_disconnect_failed(sync_info(be), e.message),
@@ -1527,26 +1583,20 @@ pub(crate) fn settings_loop<T: tui::Term>(
 /// in-memory store, or a pre-D74 daemon): there is no file to have set up, and
 /// `c` says so when it is pressed. A file that is there and cannot be read is
 /// reported as that, never as "not set up" (D323).
-pub(crate) fn sync_info(be: &mut Backend) -> tui::settings::SyncInfo {
+fn sync_info(be: &mut Backend) -> tui::settings::SyncInfo {
     let Ok(store) = sync::store_path(be) else {
         return tui::settings::SyncInfo::default();
     };
+    let key_file = std::fs::symlink_metadata(sync::key_path(&store)).is_ok();
+    let without_state = |problem| tui::settings::SyncInfo {
+        problem,
+        key_file,
+        ..Default::default()
+    };
     let state = match sync::read_state(&sync::state_path(&store)) {
         Ok(Some(state)) => state,
-        // A passphrase with no connection is a disconnect, or a connect, that
-        // stopped halfway: it is said, and `d` can still remove it.
-        Ok(None) => {
-            return tui::settings::SyncInfo {
-                key_left: std::fs::symlink_metadata(sync::key_path(&store)).is_ok(),
-                ..Default::default()
-            }
-        }
-        Err(e) => {
-            return tui::settings::SyncInfo {
-                problem: Some(e.message),
-                ..Default::default()
-            }
-        }
+        Ok(None) => return without_state(None),
+        Err(e) => return without_state(Some(e.message)),
     };
     let (encrypted, problem) = match sync::read_key(&sync::key_path(&store)) {
         Ok(key) => (key.is_some(), None),
@@ -1565,7 +1615,7 @@ pub(crate) fn sync_info(be: &mut Backend) -> tui::settings::SyncInfo {
         synced_relative,
         encrypted,
         problem,
-        key_left: false,
+        key_file,
     }
 }
 
@@ -1598,10 +1648,7 @@ fn sync_target(store: &std::path::Path, name: &str) -> Option<String> {
 
 /// `c` (connect), once a name is chosen: the connector's own fields, the same
 /// `describe` reply `tasqx sync setup` reads before it asks for them.
-pub(crate) fn describe_connector(
-    be: &mut Backend,
-    name: &str,
-) -> Result<Vec<remote::Field>, ApiError> {
+fn describe_connector(be: &mut Backend, name: &str) -> Result<Vec<remote::Field>, ApiError> {
     let store = sync::store_path(be)?;
     let connector = sync::connector_at(&store, name)?;
     Ok(sync::describe(&connector)?.fields)
@@ -1610,39 +1657,26 @@ pub(crate) fn describe_connector(
 /// `s` (sync now): the first line `tasqx sync` prints, rendered without
 /// color. The line lands in a ratatui span, which draws an SGR escape as
 /// literal text (`[1msynced[0m`), so the terminal's caps must not reach it.
-pub(crate) fn sync_now_line(be: &mut Backend, ctx: &Ctx) -> Result<String, ApiError> {
+fn sync_now_line(be: &mut Backend, ctx: &Ctx) -> Result<String, ApiError> {
     let plain = Ctx::new(ctx.theme.clone(), Caps::PLAIN).with_cols(ctx.cols);
     let (_json, text) = sync::run(be, &plain)?;
     Ok(text.lines().next().unwrap_or("synced").to_string())
 }
 
 /// The form's submit: the SAME write `tasqx sync setup` performs
-/// (`sync::apply_setup`), never a second implementation of it. Re-resolves
-/// the connector and its `describe` rather than carrying either across
-/// frames, exactly as cheap as the first call — `describe_connector` above
-/// runs one more connector round trip than reusing a cached reply would, in
-/// exchange for not having to keep a `Connector` (which borrows nothing but
-/// still carries a live process contract) alive inside `tui::settings::App`,
-/// which does no I/O by design.
-pub(crate) fn submit_sync_setup(
+/// (`sync::apply_setup`), never a second implementation of it. Which fields are
+/// `secret` comes with the form, as the connector described them when it was
+/// filled in; it is not asked to describe itself again.
+fn submit_sync_setup(
     be: &mut Backend,
-    ctx: &Ctx,
     name: &str,
     values: remote::Values,
+    secret: &[String],
     passphrase: String,
 ) -> Result<tui::settings::SyncInfo, ApiError> {
     let store = sync::store_path(be)?;
     let connector = sync::connector_at(&store, name)?;
-    let description = sync::describe(&connector)?;
-    sync::apply_setup(
-        ctx,
-        &store,
-        name,
-        &connector,
-        &description,
-        values,
-        passphrase,
-    )?;
+    sync::apply_setup(&store, name, &connector, secret, values, passphrase)?;
     Ok(sync_info(be))
 }
 
@@ -1654,7 +1688,7 @@ pub(crate) fn submit_sync_setup(
 /// The passphrase goes first and a failure stops it there, so the record that
 /// names the connection is the last thing left: what was not finished is still
 /// on the SYNC line, and `d` finishes it.
-pub(crate) fn disconnect_sync(be: &mut Backend) -> Result<(), ApiError> {
+fn disconnect_sync(be: &mut Backend) -> Result<(), ApiError> {
     let store = sync::store_path(be)?;
     for path in [sync::key_path(&store), sync::state_path(&store)] {
         if let Err(e) = std::fs::remove_file(&path) {

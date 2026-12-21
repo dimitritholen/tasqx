@@ -78,6 +78,7 @@ read.
   field you are in), then the passphrase twice. Tab and Shift+Tab move between
   the fields; Esc closes the form and drops what you typed. Pasted text goes
   into the field you are in, and is refused if it holds a line break or a tab.
+  On Windows a paste of only a line break, a tab or an escape acts as that key.
   If the connector refuses your settings, the message stands at the field it is
   about; the secret fields are cleared and the others kept. This is the same
   write `tasqx sync setup` makes — there's exactly one way "set up" happens
@@ -85,7 +86,8 @@ read.
 - `s` — sync now: runs the same sync `tasqx sync` runs and reports one line.
 - `d` — disconnect: names the connector, the last sync and the folder or
   bucket, says what goes and what stays, and waits for `y` or `Y`; any other
-  key keeps sync. In a window too small for the whole question, `j` and `k`
+  key keeps sync. A `y` you were already holding has to be let go and pressed
+  again. In a window too small for the whole question, `j` and `k`
   scroll it, and `y` answers once you have seen the end. It removes
   this store's sync setup (the connector record and the passphrase file). The
   remote itself is untouched — another machine still synced to it keeps

@@ -37,8 +37,6 @@ where the binaries, checksums and installers are.
   `/ferry` and an Enter held a moment too long applied the search and then
   launched on the best match. Now the key has to be let go and pressed again. On
   a terminal that does not report when a key is let go, wait a second in between.
-### Changed
-
 - **`tasqx config edit` says things where you act on them** (D323). The help
   of a setting stands under it instead of in the footer. While you try a theme
   only the candidate has the cursor, and the saved one is marked `current`.
@@ -64,16 +62,17 @@ where the binaries, checksums and installers are.
   failed (D323). A sync file that cannot be read is now reported as that, not
   as "not set up", and characters typed with AltGr reach the connect form.
 - **`config edit` could disconnect sync without a fresh answer** (D323): `dY`
-  typed ahead or during a sync counted, and so did Ctrl+Y. The question is now
-  answered only by `y` or `Y` pressed after all of it was on screen. A
-  disconnect that cannot remove the passphrase file no longer hides it: the
-  SYNC line says what is left, and `d` finishes it.
+  typed ahead or during a sync counted, and so did Ctrl+Y and a `y` held down
+  since before the question. It is now answered only by `y` or `Y` pressed after
+  all of it was on screen. A disconnect that cannot remove one of its files
+  says which is left, and `d` finishes it.
 - **A theme file that does not parse could be chosen** and was saved while
   another theme was drawn (D323). `config edit`, `config set` and `theme set`
   now refuse it with the reason.
 - **Pasting into the connect form ran its line breaks and tabs as keys**
-  (D323). A paste goes into the field you are in; one with a line break, a tab
-  or another control character is refused.
+  (D323). Pasted text goes into the field you are in, and is refused when it
+  has a line break, a tab or another control character in it. On Windows a
+  paste of nothing but one of those still acts as the key.
 - **An error from a sync connector could repeat a secret you typed** or send
   control characters to the terminal, in `config edit`, `sync setup` and
   `--json` (D323). Both are removed.

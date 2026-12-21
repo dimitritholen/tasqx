@@ -48,6 +48,12 @@ pub(super) fn press(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
 }
 
+/// `d`, answered with the sync state the screen already shows.
+pub(super) fn ask(app: &mut App) {
+    assert_eq!(app.on_key(press(KeyCode::Char('d'))), Some(Action::SyncAsk));
+    app.ask_disconnect(app.sync.clone());
+}
+
 pub(super) fn draw(app: &App) -> Buffer {
     let name = app.preview_theme().unwrap_or("nord");
     // `None` for the themes dir: the built-ins need no files, and reading
@@ -144,13 +150,13 @@ pub(super) fn in_mode(mode: &str) -> App {
             a.on_key(press(KeyCode::Char('x')));
         }
         "confirm" => {
-            a.on_key(press(KeyCode::Char('d')));
+            ask(&mut a);
             draw(&a);
         }
         // The same question where it does not fit, with its first lines
         // read and one below the first at the top.
         "confirm unread" => {
-            a.on_key(press(KeyCode::Char('d')));
+            ask(&mut a);
             draw_at(&a, 40, 12);
             a.on_key(press(KeyCode::Char('j')));
             draw_at(&a, 40, 12);
@@ -181,6 +187,7 @@ pub(super) fn connected(name: &str) -> SyncInfo {
     SyncInfo {
         connector: Some(name.into()),
         encrypted: true,
+        key_file: true,
         ..SyncInfo::default()
     }
 }

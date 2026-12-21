@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use tasqx_core::remote;
 
 use super::{chorded, Action, App, Mode};
@@ -204,9 +204,9 @@ pub struct SyncInfo {
     /// there and unreadable is not "not set up": saying so would send the
     /// reader to connect again over a setup that may only need its file fixed.
     pub problem: Option<String>,
-    /// A saved passphrase with no connection beside it: a disconnect or a
-    /// connect stopped halfway. `d` removes it.
-    pub key_left: bool,
+    /// Whether there is a passphrase file, readable or not. One with no
+    /// connection beside it is a disconnect or a connect that stopped halfway.
+    pub key_file: bool,
 }
 
 /// How much of the disconnect question has been on screen. The frame fills it
@@ -249,12 +249,6 @@ impl Question {
     pub(super) fn is_read(&self) -> bool {
         self.total.get() > 0 && self.read.get() >= self.total.get()
     }
-}
-
-/// Whether there is a passphrase to remove: one that is there and cannot be
-/// read is one.
-pub(super) fn has_key(sync: &SyncInfo) -> bool {
-    sync.encrypted || sync.problem.is_some() || sync.key_left
 }
 
 impl App {
@@ -335,10 +329,7 @@ impl App {
             }
             // Windows reports AltGr as ctrl+alt, and on a German or Belgian
             // keyboard that is how the backslash of a path is typed.
-            KeyCode::Char(c)
-                if !key.modifiers.contains(KeyModifiers::CONTROL)
-                    || key.modifiers.contains(KeyModifiers::ALT) =>
-            {
+            KeyCode::Char(c) if !crate::tui::ctrl_chord(&key) => {
                 form.enter(c.encode_utf8(&mut [0; 4]));
                 None
             }
@@ -368,11 +359,18 @@ impl App {
                     .iter()
                     .map(|f| (f.key.clone(), f.value.clone()))
                     .collect();
+                let secret = form
+                    .fields
+                    .iter()
+                    .filter(|f| f.secret)
+                    .map(|f| f.key.clone())
+                    .collect();
                 let (name, passphrase) = (form.connector.clone(), form.passphrase.clone());
                 self.say(format!("connecting to {name}…"));
                 Some(Action::SyncSubmit {
                     name,
                     values,
+                    secret,
                     passphrase,
                 })
             }
@@ -483,6 +481,31 @@ impl App {
         self.warn(format!("sync failed: {message}"));
     }
 
+    /// `d`: ask, about what is there now. `info` is read for this question,
+    /// because a file that was locked at the last look may not be any more.
+    pub fn ask_disconnect(&mut self, info: SyncInfo) {
+        self.sync = info;
+        match (&self.sync.connector, &self.sync.problem) {
+            (None, Some(why)) => self.warn(why.clone()),
+            (None, None) if !self.sync.key_file => self.warn("sync is not set up"),
+            _ => {
+                // The question owns the screen: a result left over from
+                // before it is not part of it.
+                self.status.clear();
+                self.question = Question::default();
+                self.mode = Mode::SyncConfirmDisconnect;
+            }
+        }
+    }
+
+    /// `key` was not taken because it was never let go. Said of the answer
+    /// only: any other held key has already done what it does.
+    pub fn still_held(&mut self, key: &KeyEvent) {
+        if self.is_asking() && matches!(key.code, KeyCode::Char('y' | 'Y')) {
+            self.warn("let go of y for a moment, then press it");
+        }
+    }
+
     /// Both files are gone (or never existed) and the Sync section reports
     /// "not set up" again, the same as a store that was never connected.
     pub fn sync_disconnected(&mut self) {
@@ -494,10 +517,12 @@ impl App {
     /// The disconnect could not remove a file. `info` is what the store says
     /// now: the first file may be gone while the second is not.
     pub fn sync_disconnect_failed(&mut self, info: SyncInfo, message: String) {
-        let left = match (&info.connector, info.key_left) {
-            (Some(_), _) if has_key(&info) => "nothing was removed",
-            (Some(_), _) => "this store's sync record is still there",
-            (None, _) => "the saved passphrase is still there",
+        // A record that cannot be read is there all the same.
+        let record = info.connector.is_some() || info.problem.is_some();
+        let left = match (record, info.key_file) {
+            (true, true) => "nothing was removed",
+            (true, false) => "this store's sync record is still there",
+            (false, _) => "the saved passphrase is still there",
         };
         self.warn(format!(
             "not disconnected: {left}, d tries again. {message}"

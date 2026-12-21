@@ -91,10 +91,15 @@ pub enum Action {
     SyncSubmit {
         name: String,
         values: BTreeMap<String, String>,
+        /// The keys of the fields the form took as secrets.
+        secret: Vec<String>,
         passphrase: String,
     },
     /// `s`: run the same `tasqx sync` the command runs.
     SyncNow,
+    /// `d`: read what is there to remove, then ask
+    /// ([`App::ask_disconnect`]).
+    SyncAsk,
     /// The disconnect confirm's `y`: remove `<store>.sync.json` and
     /// `<store>.sync.key`. The remote is untouched.
     SyncDisconnect,
@@ -121,6 +126,7 @@ impl std::fmt::Debug for Action {
                 .field("passphrase", &TYPED)
                 .finish(),
             Action::SyncNow => f.write_str("SyncNow"),
+            Action::SyncAsk => f.write_str("SyncAsk"),
             Action::SyncDisconnect => f.write_str("SyncDisconnect"),
         }
     }
@@ -361,20 +367,7 @@ impl App {
                     Some(Action::SyncNow)
                 }
             }
-            KeyCode::Char('d') => {
-                match (&self.sync.connector, &self.sync.problem) {
-                    (None, Some(why)) => self.warn(why.clone()),
-                    (None, None) if !self.sync.key_left => self.warn("sync is not set up"),
-                    _ => {
-                        // The question owns the screen: a result left over
-                        // from before it is not part of it.
-                        self.status.clear();
-                        self.question = Question::default();
-                        self.mode = Mode::SyncConfirmDisconnect;
-                    }
-                }
-                None
-            }
+            KeyCode::Char('d') => Some(Action::SyncAsk),
             _ => None,
         }
     }

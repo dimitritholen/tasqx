@@ -3550,9 +3550,9 @@ mod tests {
         for name in ["nord", "nord", "nord", "gruvbox", "gruvbox", "nord"] {
             let th = frame_theme(&mut loaded, name, None, |n, file| {
                 loads.push(n.to_string());
-                crate::theme::load_file(n, file).theme
+                crate::theme::load_file(n, file)
             });
-            assert_eq!(th.name, name);
+            assert_eq!(th.theme.name, name);
         }
         assert_eq!(loads, ["nord", "gruvbox", "nord"]);
     }
@@ -3581,8 +3581,9 @@ mod tests {
                     std::fs::read_to_string(dir.join("nord.toml")).ok().as_ref(),
                     "the loader was not handed the file as read"
                 );
-                crate::theme::load_file(n, Some(file)).theme
+                crate::theme::load_file(n, Some(file))
             })
+            .theme
             .role("tag")
         };
         let builtin = tag(&mut loaded);

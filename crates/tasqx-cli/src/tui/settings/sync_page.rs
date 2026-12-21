@@ -5,7 +5,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::screen::{words, Listing, Look};
-use super::sync::{has_key, SyncField, SyncForm, SyncInfo};
+use super::sync::{SyncField, SyncForm, SyncInfo};
 use crate::columns;
 use crate::render;
 use crate::tui::notes::wrap_body;
@@ -21,7 +21,7 @@ pub(super) const SYNC_LABEL: &str = "SYNC  ";
 pub(super) fn sync_facts(sync: &SyncInfo, room: usize, mid: &str, unicode: bool) -> String {
     let mut facts: Vec<String> = Vec::new();
     match (&sync.connector, &sync.problem) {
-        (None, None) if sync.key_left => facts.extend([
+        (None, None) if sync.key_file => facts.extend([
             "saved passphrase left".to_string(),
             "d removes it".to_string(),
         ]),
@@ -250,7 +250,7 @@ fn confirm_body(sync: &SyncInfo) -> Vec<(&'static str, String)> {
         (None, "dir" | "r2") => format!("not known: the settings of {name} cannot be read"),
         (None, _) => format!("not known: the {name} connector does not tell tasqx"),
     };
-    let removes = if has_key(sync) {
+    let removes = if sync.key_file {
         "this store's sync record and its saved passphrase"
     } else {
         "this store's sync record; no passphrase is saved"
@@ -305,7 +305,7 @@ pub(super) fn question_list(sync: &SyncInfo, width: u16, height: usize, look: &L
             ]));
         }
     }
-    if has_key(sync) {
+    if sync.key_file {
         lines.push(Line::raw(""));
         lines.extend(words(
             wrap_body(

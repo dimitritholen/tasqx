@@ -76,7 +76,7 @@ pub(crate) const BINARY_PREFIX: &str = "tasqx-remote-";
 pub type Values = BTreeMap<String, String>;
 
 /// One request, minus the protocol number [`Envelope`] adds.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "verb", rename_all = "snake_case")]
 pub enum Request {
     /// Say who you are and which settings you need.
@@ -98,6 +98,25 @@ pub enum Request {
         /// The version the caller last pulled; `None` means "only if empty".
         expected_version: Option<String>,
     },
+}
+
+/// The settings by name only: among them are the user's credentials (D323).
+impl std::fmt::Debug for Request {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut f = f.debug_struct(self.verb());
+        match self {
+            Self::Describe => &mut f,
+            Self::Configure { values } => f.field("keys", &values.keys()),
+            Self::Pull { out_dir } => f.field("out_dir", out_dir),
+            Self::Push {
+                in_path,
+                expected_version,
+            } => f
+                .field("in_path", in_path)
+                .field("expected_version", expected_version),
+        }
+        .finish()
+    }
 }
 
 impl Request {
@@ -761,6 +780,21 @@ mod tests {
             serde_json::to_value(&configure).unwrap(),
             json!({"protocol": 1, "verb": "configure", "values": {"path": "/r"}})
         );
+    }
+
+    /// The settings hold the user's credentials, and a panic message or a
+    /// stray debug print must not carry them (D323).
+    #[test]
+    fn a_request_s_debug_output_names_its_settings_and_hides_their_values() {
+        let configure = Envelope {
+            protocol: PROTOCOL,
+            request: Request::Configure {
+                values: Values::from([("token".into(), "hunter2".into())]),
+            },
+        };
+        let said = format!("{configure:?}");
+        assert!(said.contains("token"), "{said}");
+        assert!(!said.contains("hunter2"), "{said}");
     }
 
     #[test]
