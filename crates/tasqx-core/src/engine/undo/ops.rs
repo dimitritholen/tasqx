@@ -56,8 +56,8 @@
 ///
 /// A sixth entry needs the same proof, in writing, before it joins them: the
 /// guard `every_event_op_the_engine_writes_is_either_undoable_or_refused_by_name`
-/// (tests/engine.rs) forces every op the engine can write into this list or into
-/// [`NOT_UNDOABLE`], so the choice is always made deliberately — but it cannot
+/// (tests/engine/source_scans.rs) forces every op the engine can write into this
+/// list or into [`NOT_UNDOABLE`], so the choice is always made deliberately — but it cannot
 /// check that a listed inverse is *correct*.
 pub const UNDOABLE_OPS: [&str; 12] = [
     "stop",

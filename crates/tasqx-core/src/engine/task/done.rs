@@ -214,7 +214,7 @@ impl Engine {
         // #13: a self-report is one measurement row in the SAME transaction,
         // echoed in this done event's payload — NOT a second `token.add`
         // event, because one mutation writes exactly one event (the invariant
-        // tests/engine.rs pins), and the completion is the occurrence the
+        // tests/engine/event_log.rs pins), and the completion is the occurrence the
         // measurement belongs to.
         if let Some(u) = &usage {
             done_payload["tokens"] = tokens::record_token_usage(&tx, &task.id, u)?;

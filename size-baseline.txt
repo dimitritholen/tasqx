@@ -938,19 +938,18 @@ crates/tasqx-core/tests/daemon.rs	lines	50	two_clients_concurrent_no_deadlock_an
 crates/tasqx-core/tests/daemon.rs	nesting	4	subscribe_events
 crates/tasqx-core/tests/daemon.rs	nesting	4	subscriber_receives_push_after_in_daemon_mutation
 crates/tasqx-core/tests/daemon.rs	nesting	4	subscriber_receives_push_from_external_write
-crates/tasqx-core/tests/engine.rs	file	3591
-crates/tasqx-core/tests/engine.rs	lines	50	a_wrong_typed_param_is_a_bad_request_naming_it
-crates/tasqx-core/tests/engine.rs	lines	71	an_unknown_params_key_is_refused_and_names_itself
-crates/tasqx-core/tests/engine.rs	lines	49	annotation_remove_redacts_the_original_add_event_so_event_list_and_export_stop_leaking_it
-crates/tasqx-core/tests/engine.rs	lines	73	annotation_remove_scrubs_the_body_from_storage_not_merely_from_the_read_surface
-crates/tasqx-core/tests/engine.rs	lines	50	envelope_end_to_end
-crates/tasqx-core/tests/engine.rs	lines	72	every_blocked_reader_answers_from_the_same_predicate
-crates/tasqx-core/tests/engine.rs	lines	55	invalid_transition_returns_conflict
-crates/tasqx-core/tests/engine.rs	lines	41	production_sources_drop_standalone_test_modules_and_nothing_else
-crates/tasqx-core/tests/engine.rs	lines	43	the_panel_writes_honour_expected_rev
-crates/tasqx-core/tests/engine.rs	lines	46	undo_puts_a_removed_tag_back_and_says_what_it_undid
-crates/tasqx-core/tests/engine.rs	lines	46	undo_refuses_an_operation_outside_the_closed_set_and_names_the_way_back
-crates/tasqx-core/tests/engine.rs	lines	51	undo_refuses_to_restore_a_dependency_edge_that_would_close_a_cycle
+crates/tasqx-core/tests/engine/annotation_remove.rs	lines	49	annotation_remove_redacts_the_original_add_event_so_event_list_and_export_stop_leaking_it
+crates/tasqx-core/tests/engine/annotation_remove.rs	lines	73	annotation_remove_scrubs_the_body_from_storage_not_merely_from_the_read_surface
+crates/tasqx-core/tests/engine/dependencies.rs	lines	72	every_blocked_reader_answers_from_the_same_predicate
+crates/tasqx-core/tests/engine/envelope.rs	lines	50	envelope_end_to_end
+crates/tasqx-core/tests/engine/expected_rev.rs	lines	43	the_panel_writes_honour_expected_rev
+crates/tasqx-core/tests/engine/lifecycle.rs	lines	55	invalid_transition_returns_conflict
+crates/tasqx-core/tests/engine/params.rs	lines	50	a_wrong_typed_param_is_a_bad_request_naming_it
+crates/tasqx-core/tests/engine/params.rs	lines	71	an_unknown_params_key_is_refused_and_names_itself
+crates/tasqx-core/tests/engine/source_scans.rs	lines	41	production_sources_drop_standalone_test_modules_and_nothing_else
+crates/tasqx-core/tests/engine/undo.rs	lines	46	undo_puts_a_removed_tag_back_and_says_what_it_undid
+crates/tasqx-core/tests/engine/undo_refusals.rs	lines	46	undo_refuses_an_operation_outside_the_closed_set_and_names_the_way_back
+crates/tasqx-core/tests/engine/undo_refusals.rs	lines	51	undo_refuses_to_restore_a_dependency_edge_that_would_close_a_cycle
 crates/tasqx-core/tests/git_event.rs	file	894
 crates/tasqx-core/tests/git_event.rs	nesting	4	concurrent_merge_reports_from_two_processes_write_one_note
 crates/tasqx-core/tests/graph.rs	file	1493

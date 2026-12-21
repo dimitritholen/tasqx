@@ -4,7 +4,7 @@
 //! These scans read the source through `support/rust_source.rs`, so a comment
 //! or a string literal is never mistaken for code.
 
-// This binary uses `read` and `production_of`, not the fixtures engine.rs uses.
+// This binary uses `read` and `production_of`, not the fixtures `engine/source_scans.rs` uses.
 #[allow(dead_code)]
 #[path = "../src/engine_sources.rs"]
 mod engine_sources;

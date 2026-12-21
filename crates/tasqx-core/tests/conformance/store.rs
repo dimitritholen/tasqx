@@ -31,8 +31,8 @@ const EVENT_ROW: &[Field] = &[
     // Every writer in this engine passes an object; `event.list` hands back
     // `null` for a row whose payload will not parse, which is a corrupt store
     // rather than a shape. Not descended into: the payload keys are per-op and
-    // belong to the event-vocabulary guard in tests/engine.rs, not to the
-    // envelope freeze.
+    // belong to the event-vocabulary guard in tests/engine/source_scans.rs, not
+    // to the envelope freeze.
     nul("payload", Ty::Object),
     req("ts", Ty::Str),
     nul("actor", Ty::Str),
