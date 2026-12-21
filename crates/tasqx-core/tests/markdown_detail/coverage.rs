@@ -308,8 +308,8 @@ fn every_field_task_get_returns_is_accounted_for_in_the_view() {
     // could have produced (D28), so a fixture that only drives the state
     // machine can never carry it — and a mapping that can never fire is a
     // mapping nobody is checking. A store written by a newer build is what
-    // produces it in the field; `crates/tasqx-core/tests/increment.rs` reaches
-    // that state the same way, by writing the status through the connection
+    // produces it in the field; `crates/tasqx-core/tests/increment/support.rs`
+    // reaches that state the same way, by writing the status through the connection
     // rather than through the API that refuses it.
     engine
         .conn()

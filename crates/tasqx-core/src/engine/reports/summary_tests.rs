@@ -48,7 +48,7 @@ fn report_names_cancelled_spend_it_left_out_of_the_default_totals() {
     assert_eq!(all["tokens_excluded_cancelled_tasks"], json!(0));
 }
 
-/// The same fixture `increment.rs` uses for the B1 cluster: a row whose
+/// The same fixture `tests/increment/` uses for the B1 cluster: a row whose
 /// `status` column holds text `Status::parse` rejects. `store.import`
 /// accepted such a value until that cluster closed the hole, so this is a
 /// real store shape an upgrade has to keep readable, not a hypothetical.
