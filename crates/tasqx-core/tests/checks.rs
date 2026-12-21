@@ -131,6 +131,41 @@ fn a_check_is_removed_by_id() {
     assert!(checks_of(&e, a).is_empty());
 }
 
+/// A client that asked its reader about a check it had read must not drop one
+/// that says something else by now (#113). The rev is the task's, compared in
+/// the transaction that deletes.
+#[test]
+fn a_check_removed_at_a_stale_rev_is_a_conflict_and_stays() {
+    let e = engine();
+    let a = add(&e, "ship it");
+    let id = check(&e, a, "the page loads");
+    let read = call(&e, "task.get", json!({ "ref": a })).expect("task.get")["_rev"].clone();
+    call(
+        &e,
+        "check.set",
+        json!({ "ref": a, "check_id": id, "state": "failed", "evidence": "it does not" }),
+    )
+    .expect("check.set");
+
+    let err = call(
+        &e,
+        "check.remove",
+        json!({ "ref": a, "check_id": id, "expected_rev": read }),
+    )
+    .expect_err("the check moved on after the read");
+    assert_eq!(err.code, ErrorCode::Conflict);
+    assert_eq!(checks_of(&e, a)[0]["evidence"], "it does not");
+
+    let now = call(&e, "task.get", json!({ "ref": a })).expect("task.get")["_rev"].clone();
+    call(
+        &e,
+        "check.remove",
+        json!({ "ref": a, "check_id": id, "expected_rev": now }),
+    )
+    .expect("the rev it is at");
+    assert!(checks_of(&e, a).is_empty());
+}
+
 // ---- a mistyped id, and `position` (#624) -----------------------------------
 
 /// A one-character typo in a 36-char uuid answered `not_found` naming only the

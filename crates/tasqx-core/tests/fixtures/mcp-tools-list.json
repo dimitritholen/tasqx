@@ -1572,7 +1572,7 @@
         "inputSchema": {
           "properties": {
             "expected_rev": {
-              "description": "Remove only at this `_rev`. (note, dependency)",
+              "description": "Remove only at this `_rev`. (note, annotation, check, dependency)",
               "type": "integer"
             },
             "id": {

@@ -144,7 +144,7 @@ pub(super) const CASES: &[Case] = &[
             let added = e
                 .annotation_add(&json!({ "ref": 1, "body": "a secret pasted by mistake" }))
                 .expect("add");
-            json!({ "ref": 1, "annotation_id": added["annotation"]["id"] })
+            json!({ "ref": 1, "annotation_id": added["annotation"]["id"], "expected_rev": 2 })
         },
         R_ANNOTATION_REMOVE,
     ),
@@ -264,7 +264,7 @@ pub(super) const CASES: &[Case] = &[
             let added = e
                 .check_add(&json!({ "ref": 1, "body": "wrong criterion" }))
                 .expect("check");
-            json!({ "ref": 1, "check_id": added["check"]["id"] })
+            json!({ "ref": 1, "check_id": added["check"]["id"], "expected_rev": 2 })
         },
         R_CHECK_REMOVE,
     ),
