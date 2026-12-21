@@ -1463,6 +1463,7 @@ pub const COMMAND_REF: &[CmdDoc] = &[
             "Each tool is offered only when `claude`, `codex` or `gemini` is on PATH; with none, a hint says how to install one. Their items are named `codex:mcp`, `gemini:tasqx-workflow` and so on for --only; Claude's stay bare (`mcp`, `retro`).",
             "A skill that exists and is not byte-equal to the bundled copy reads `differs` — an older copy and your own edit look the same — and is kept unless you pass --force or tick it on the screen. So is an MCP registration that runs anything else, such as the read-only `tasqx mcp serve`; replacing it runs `claude mcp remove` first.",
             "It never writes a tool's config file itself (`~/.claude.json`, `~/.codex/config.toml`, `~/.gemini/settings.json`). Piped, with no flags, it prints the list and exits 0.",
+            "With --home DIR, everything setup and the tools it runs write stays under DIR: each tool is pointed there, past any `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GEMINI_CLI_HOME` you have set (D316).",
             crate::setup::RIPWIRE_INSTALL_HINT,
         ],
         see_also: &["mcp"],

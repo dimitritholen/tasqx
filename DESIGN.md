@@ -13637,7 +13637,7 @@ rule.)* *(Amended by D310: `retro` is Claude Code's only; Codex and Gemini get `
 `tasqx-workflow`.)*
 `--list` opens with a TOOL/CLI/UNDER table of the tools on offer and the JSON gains `tools`.
 D159's rules hold per tool: setup registers only by running the tool's own CLI (HOME set to setup's
-home, `CODEX_HOME` removed so Codex writes where setup reads), never edits its config, reads the
+home, `CODEX_HOME` removed so Codex writes where setup reads; with `--home`, see D316), never edits its config, reads the
 registration from the tool's config, treats anything but `tasqx mcp serve --scope write` as
 `differs`, and replaces it only with `--force` (remove, then add).
 Skills are the same compiled-in files, kept unless `--force` or a tick.
@@ -17918,3 +17918,37 @@ The study's rows (`docs/maintainers/terminal-style.md`, Approved TUI design)
 keep the neighbours short enough to scan and give the selection what it needs
 to be decided on. `dashboard::tests` and `pick::tests` hold the reference
 sizes, the clock at a fixed instant, and the session that writes nothing.
+
+### D316 — With `--home`, every CLI setup runs is pointed inside that home by the variable that outranks `HOME` for it, so setup writes nothing outside it on any platform (task #141; amends D224)
+
+**Decision.** When `--home DIR` is given, setup starts each tool's `mcp add` and `mcp remove` with
+`HOME` (and, on Windows, `USERPROFILE`) set to `DIR` as before, and also handles the variable that
+moves that tool's home past `HOME`:
+
+| Tool | Variable | On Windows | On Linux and macOS |
+|---|---|---|---|
+| Claude Code | `CLAUDE_CONFIG_DIR` | set to `DIR` | removed |
+| Codex | `CODEX_HOME` | set to `DIR/.codex`, created first | removed |
+| Gemini | `GEMINI_CLI_HOME` | set to `DIR` | removed |
+
+On Windows the path is made absolute against setup's working directory. Without `--home`
+nothing changes: `CODEX_HOME` is removed, and the other two are inherited.
+
+**Why.** Claude Code's `.claude.json` is `$CLAUDE_CONFIG_DIR/.claude.json` when the variable is set,
+and Gemini's `settings.json` is `$GEMINI_CLI_HOME/.gemini/settings.json`. Setting the variable to
+`DIR` names the same files a tool started with `HOME=DIR` uses, which are the files setup reads. An
+inherited value, which agent hosts set for their own sessions, overrode `HOME`, so setup read the
+scratch home while the tool wrote the user's real config. Codex on Windows also ignores
+`USERPROFILE` and finds its home through the known-folder API. So removing `CODEX_HOME` sent
+`codex mcp add` to the real `~/.codex/config.toml` even when nothing was inherited. Codex refuses a
+`CODEX_HOME` that does not exist, so setup creates the directory, but only on Windows. On Linux and
+macOS `HOME` already moves all three tools, and removing the override keeps their layout unchanged.
+
+**Rejected:** setting the variables on every platform. That would create `DIR/.codex` on Linux and
+macOS, where nothing needs it. **Rejected:** setting them without `--home`. Setup would then
+write to the default home while the tool's own sessions follow the override. That mismatch is a
+separate question, not a leak out of a home the user named.
+
+**Where:** `crates/tasqx-cli/src/setup.rs` (`Tool::home_var`, `Home`, `command`),
+`crates/tasqx-cli/tests/setup.rs` (`home_keeps_every_registration_inside_it_on_windows`, which
+runs fake CLIs that resolve their homes by each tool's own rule).

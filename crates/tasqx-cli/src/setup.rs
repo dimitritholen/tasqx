@@ -63,6 +63,9 @@ pub struct Tool {
     /// The tool's directory under the home; its skills go in `<dir>/skills`.
     pub dir: &'static str,
     pub config: Config,
+    /// The variable that moves the tool's home past `HOME`, and the directory
+    /// under setup's home it names when `--home` is given (D316).
+    pub home_var: (&'static str, &'static str),
     pub mcp_add: &'static [&'static str],
     pub mcp_remove: &'static [&'static str],
 }
@@ -73,6 +76,7 @@ const CLAUDE: Tool = Tool {
     bin: "claude",
     dir: ".claude",
     config: Config::Json(".claude.json"),
+    home_var: ("CLAUDE_CONFIG_DIR", ""),
     mcp_add: &[
         "mcp", "add", "--scope", "user", "tasqx", "--", "tasqx", "mcp", "serve", "--scope", "write",
     ],
@@ -85,6 +89,7 @@ const CODEX: Tool = Tool {
     bin: "codex",
     dir: ".codex",
     config: Config::Toml(".codex/config.toml"),
+    home_var: ("CODEX_HOME", ".codex"),
     mcp_add: &[
         "mcp", "add", "tasqx", "--", "tasqx", "mcp", "serve", "--scope", "write",
     ],
@@ -97,6 +102,7 @@ const GEMINI: Tool = Tool {
     bin: "gemini",
     dir: ".gemini",
     config: Config::Json(".gemini/settings.json"),
+    home_var: ("GEMINI_CLI_HOME", ""),
     mcp_add: &[
         "mcp", "add", "--scope", "user", "tasqx", "tasqx", "--", "mcp", "serve", "--scope", "write",
     ],
@@ -302,16 +308,45 @@ fn is_ours(entry: &Value) -> bool {
             .is_some_and(|s| s == "tasqx")
 }
 
-/// Runs `<tool> <argv>` with its home set to setup's, so `--home` reaches the
-/// profile the tool writes as well as the one setup reads.
-fn cli(tool: &Tool, home: &Path, argv: &[&str]) -> Result<(), String> {
+/// The home setup reads and writes, and whether `--home` named it.
+pub struct Home {
+    pub dir: PathBuf,
+    /// `--home` was given: nothing setup runs may write outside `dir` (D316).
+    pub given: bool,
+}
+
+/// `<tool>`, with its home set to setup's, so `--home` reaches the profile
+/// the tool writes as well as the one setup reads (D316).
+fn command(tool: &Tool, home: &Home) -> Result<std::process::Command, String> {
     let mut c = std::process::Command::new(tool.bin);
-    c.env("HOME", home);
+    c.env("HOME", &home.dir);
+    #[cfg(windows)]
+    c.env("USERPROFILE", &home.dir);
     // Codex puts its config under $CODEX_HOME when set, which would split what
     // setup reads (`<home>/.codex`) from where `codex mcp add` writes.
     c.env_remove("CODEX_HOME");
-    #[cfg(windows)]
-    c.env("USERPROFILE", home);
+    if home.given {
+        let (var, sub) = tool.home_var;
+        // `HOME` moves all three on Linux and macOS, so only an inherited
+        // override can lead one out. On Windows Codex asks the known-folder
+        // API and ignores `USERPROFILE`, so each tool is told its directory.
+        if cfg!(windows) {
+            let at = std::path::absolute(home.dir.join(sub))
+                .map_err(|e| format!("failed: {}: {e}", home.dir.display()))?;
+            // Codex refuses a `CODEX_HOME` that does not exist.
+            std::fs::create_dir_all(&at)
+                .map_err(|e| format!("failed: cannot create {}: {e}", at.display()))?;
+            c.env(var, at);
+        } else {
+            c.env_remove(var);
+        }
+    }
+    Ok(c)
+}
+
+/// Runs `<tool> <argv>` under setup's home.
+fn cli(tool: &Tool, home: &Home, argv: &[&str]) -> Result<(), String> {
+    let mut c = command(tool, home)?;
     match c.args(argv).output() {
         Ok(out) if out.status.success() => Ok(()),
         Ok(out) => Err(format!(
@@ -334,12 +369,12 @@ struct Outcome {
     failed: bool,
 }
 
-fn install(item: &Item, home: &Path, force: bool) -> Outcome {
+fn install(item: &Item, home: &Home, force: bool) -> Outcome {
     let ok = |s: &str| Outcome {
         said: s.to_string(),
         failed: false,
     };
-    let st = status(item, home);
+    let st = status(item, &home.dir);
     match (item.skill, st) {
         (_, Status::Current) => ok("already current"),
         (None, Status::Installed) => ok("already installed"),
@@ -350,7 +385,7 @@ fn install(item: &Item, home: &Path, force: bool) -> Outcome {
             "kept, does not run `tasqx mcp serve --scope write` — rerun with --force to replace it",
         ),
         (Some(body), _) => {
-            let path = skill_path(home, item);
+            let path = skill_path(&home.dir, item);
             match crate::verbs::write_atomically(&path, body) {
                 Ok(()) if st == Status::Differs => ok("updated"),
                 Ok(()) => ok("installed"),
@@ -366,7 +401,7 @@ fn install(item: &Item, home: &Path, force: bool) -> Outcome {
 
 /// `<tool> mcp add`, after `<tool> mcp remove` when `replace`; a failed remove
 /// adds nothing.
-fn register_mcp(tool: &Tool, home: &Path, replace: bool) -> Outcome {
+fn register_mcp(tool: &Tool, home: &Home, replace: bool) -> Outcome {
     let steps: &[&[&str]] = if replace {
         &[tool.mcp_remove, tool.mcp_add]
     } else {
@@ -414,11 +449,17 @@ fn select(only: &[String]) -> Result<Vec<&'static Item>, ApiError> {
         .collect())
 }
 
-fn home_dir(flag: Option<&Path>) -> Result<PathBuf, ApiError> {
+fn home_dir(flag: Option<&Path>) -> Result<Home, ApiError> {
     match flag {
-        Some(p) => Ok(p.to_path_buf()),
+        Some(p) => Ok(Home {
+            dir: p.to_path_buf(),
+            given: true,
+        }),
         None => directories::BaseDirs::new()
-            .map(|d| d.home_dir().to_path_buf())
+            .map(|d| Home {
+                dir: d.home_dir().to_path_buf(),
+                given: false,
+            })
             .ok_or_else(|| {
                 ApiError::bad_request("cannot determine your home directory; pass --home <DIR>")
             }),
@@ -530,7 +571,7 @@ fn list(ctx: &Ctx, home: &Path, items: &[&Item]) -> (Value, String) {
     (json, if items.is_empty() { String::new() } else { out })
 }
 
-fn apply(ctx: &Ctx, home: &Path, chosen: &[(&Item, bool)]) -> crate::CmdOutcome {
+fn apply(ctx: &Ctx, home: &Home, chosen: &[(&Item, bool)]) -> crate::CmdOutcome {
     let mut cells = Vec::new();
     let mut doc = Vec::new();
     let mut failed = false;
@@ -538,7 +579,7 @@ fn apply(ctx: &Ctx, home: &Path, chosen: &[(&Item, bool)]) -> crate::CmdOutcome 
         let o = install(item, home, *force);
         failed |= o.failed;
         doc.push(
-            json!({ "name": item.name, "outcome": o.said, "status": status(item, home).label() }),
+            json!({ "name": item.name, "outcome": o.said, "status": status(item, &home.dir).label() }),
         );
         cells.push((item.name, o.said, o.failed));
     }
@@ -547,7 +588,7 @@ fn apply(ctx: &Ctx, home: &Path, chosen: &[(&Item, bool)]) -> crate::CmdOutcome 
         return Err(ApiError::internal(format!("setup did not finish:\n{text}")));
     }
     Ok((
-        json!({ "home": home.display().to_string(), "items": doc }),
+        json!({ "home": home.dir.display().to_string(), "items": doc }),
         text,
     ))
 }
@@ -569,7 +610,7 @@ pub fn run(ctx: &Ctx, a: Args) -> crate::CmdOutcome {
         let chosen: Vec<(&Item, bool)> = items.iter().map(|i| (*i, a.force)).collect();
         apply(ctx, &home, &chosen)?
     } else if a.list || a.json || items.is_empty() || !tui::is_interactive(&ctx.caps) {
-        list(ctx, &home, &items)
+        list(ctx, &home.dir, &items)
     } else {
         screen(ctx, &home, &items)?
     };
@@ -619,14 +660,14 @@ fn setup_loop<T: tui::Term>(
     }
 }
 
-fn screen(ctx: &Ctx, home: &Path, items: &[&'static Item]) -> crate::CmdOutcome {
+fn screen(ctx: &Ctx, home: &Home, items: &[&'static Item]) -> crate::CmdOutcome {
     let real_home = directories::BaseDirs::new().map(|d| d.home_dir().to_path_buf());
-    let at = if real_home.as_deref() == Some(home) {
+    let at = if real_home.as_deref() == Some(home.dir.as_path()) {
         "~".to_string()
     } else {
-        home.display().to_string()
+        home.dir.display().to_string()
     };
-    let rows = items.iter().map(|i| (*i, status(i, home))).collect();
+    let rows = items.iter().map(|i| (*i, status(i, &home.dir))).collect();
     let mut app = tui::setup::App::new(rows, at);
     let go = tui::with_terminal(|term| setup_loop(term, &mut tui::Crossterm, &mut app, ctx))
         .map_err(|e| ApiError::internal(format!("terminal error: {e}")))?;
@@ -682,6 +723,54 @@ mod tests {
             };
             assert_eq!(bases, want, "{tool}");
         }
+    }
+
+    /// Task #141 (D316): the variables each tool is started with. Without
+    /// `--home`, setup leaves an inherited override alone, as before; with it,
+    /// each tool is pointed inside the home on Windows and its override is
+    /// cleared elsewhere, where `HOME` already moves it.
+    #[test]
+    fn each_tool_is_given_its_home_only_when_home_is_named() {
+        let tmp = std::env::temp_dir().join(format!("tasqx-setup-env-{}", std::process::id()));
+        let envs = |tool: &Tool, given: bool| -> Vec<(String, Option<String>)> {
+            let home = Home {
+                dir: tmp.clone(),
+                given,
+            };
+            let mut v: Vec<_> = command(tool, &home)
+                .unwrap()
+                .get_envs()
+                .map(|(k, v)| {
+                    let v = v.map(|v| v.to_string_lossy().into_owned());
+                    (k.to_string_lossy().into_owned(), v)
+                })
+                .collect();
+            v.sort();
+            v
+        };
+        let dir = |p: &Path| Some(p.display().to_string());
+        let home = dir(&tmp);
+        for tool in [&CLAUDE, &CODEX, &GEMINI] {
+            let mut base = vec![
+                ("CODEX_HOME".to_string(), None),
+                ("HOME".into(), home.clone()),
+            ];
+            if cfg!(windows) {
+                base.push(("USERPROFILE".into(), home.clone()));
+            }
+            assert_eq!(envs(tool, false), base, "{} without --home", tool.id);
+            let (var, sub) = tool.home_var;
+            let own = if cfg!(windows) {
+                dir(&tmp.join(sub))
+            } else {
+                None
+            };
+            base.retain(|(k, _)| k != var);
+            base.push((var.to_string(), own));
+            base.sort();
+            assert_eq!(envs(tool, true), base, "{} with --home", tool.id);
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     /// Review round 1: under the floor the checklist shows only the warning,

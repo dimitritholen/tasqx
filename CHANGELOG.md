@@ -4,6 +4,16 @@ What changed in each tasqx release, newest first. Every release also lists its
 commits on the [releases page](https://github.com/dimitritholen/tasqx/releases),
 where the binaries, checksums and installers are.
 
+## Unreleased
+
+### Fixed
+
+- **`tasqx setup --home DIR` writes nothing outside `DIR`** (D316). On Windows,
+  `codex mcp add` wrote the registration to your real `~/.codex/config.toml`.
+  On every platform, an inherited `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or
+  `GEMINI_CLI_HOME` sent the tool to the config it named. Each tool is now
+  pointed inside `DIR`. Setup without `--home` behaves as before.
+
 ## 0.17.0
 
 Sixteen MCP tools grouped by effect in place of forty-three one-verb tools,
