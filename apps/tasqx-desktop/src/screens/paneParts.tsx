@@ -1,5 +1,6 @@
 import type { MouseEventHandler, ReactNode, RefObject } from 'react';
 
+import { maybeSaved } from '../api/envelope';
 import type { ApiError } from '../api/envelope';
 import { paneKey } from '../state/paneFields';
 import type { PaneWrite } from '../state/paneFields';
@@ -12,18 +13,19 @@ import { useWrites } from './paneWrites';
 
 /** What the sections of the task pane are built of (D329). */
 
-/** `code message`, as ErrorState spells it. */
+/** `code message`, as ErrorState spells it; of a write without an answer what that means, once. */
 export function Refusal({ error, children }: { error: ApiError | null; children?: ReactNode }) {
   if (error === null && children === undefined) return null;
+  const open = maybeSaved(error);
   return (
     <div className="edit-notice" role="alert">
       {children}
-      {error !== null && (
+      {error !== null && !open && (
         <p>
           <span className="mono">{error.code}</span> {error.message}
         </p>
       )}
-      {error?.code === 'transport_unavailable' && <p>{outcome({ open: true })}</p>}
+      {open && children === undefined && <p>{outcome({ open })}</p>}
     </div>
   );
 }
