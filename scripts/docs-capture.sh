@@ -104,7 +104,9 @@ esac
 # arrived in tmux 3.2, and it is the only quoting path here: a `printf %q`
 # fallback for older tmux was carried by the retired snap-tui.sh, and this
 # script runs on CI and on maintainer machines, both of which have 3.2 or
-# newer. One quoting path is one place to get it wrong.
+# newer. One quoting path is one place to get it wrong. Git Bash on Windows has
+# no tmux of its own; psmux answers the same commands there, and `plain_cells`
+# below is what makes its capture the same bytes as tmux's.
 command -v tmux >/dev/null || {
     echo "docs-capture.sh: tmux is not on PATH (the full-screen rows need a pty)" >&2
     exit 1
@@ -116,6 +118,33 @@ tmux_minor=${tmux_minor%%.*}
 if [ "${tmux_major:-0}" -lt 3 ] ||
     { [ "${tmux_major:-0}" -eq 3 ] && [ "${tmux_minor:-0}" -lt 2 ]; }; then
     echo "docs-capture.sh: tmux $tmux_ver is too old; 3.2+ is needed for \`-e\`" >&2
+    exit 1
+fi
+
+# On Windows `python3` is often the Microsoft Store's stub, which is on PATH and
+# runs nothing, so the name is tried rather than looked up.
+python=
+for candidate in python3 python; do
+    if "$candidate" -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then
+        python=$candidate
+        break
+    fi
+done
+if [ -z "$python" ]; then
+    echo "docs-capture.sh: no working Python 3 on PATH (the demo store needs it)" >&2
+    exit 1
+fi
+
+# The guide's markdown is compiled into the binary, and a CRLF inside a code
+# span renders as two spaces: a page no LF checkout prints. .gitattributes asks
+# for LF, but git applies that only when it next writes the file, so a checkout
+# older than the rule still has the old endings.
+crlf=$(git -C "$root" ls-files --eol -- docs crates/tasqx-cli/docs-fixtures |
+    awk '$2 ~ /crlf|mixed/ { sub(/^[^\t]*\t/, ""); print }')
+if [ -n "$crlf" ]; then
+    echo "docs-capture.sh: these files have CRLF line endings, so the capture would" >&2
+    echo "differ from CI's. Convert them to LF, rebuild, and run this again:" >&2
+    printf '%s\n' "$crlf" | sed 's/^/  /' >&2
     exit 1
 fi
 
@@ -164,7 +193,7 @@ fi
 # to be reproducible from the repository alone, and a store left over from an
 # earlier run has whatever the mutating rows of that run did to it.
 echo "docs-capture: rebuilding the demo store at $PIN" >&2
-TASQX="$TASQX" TASQX_NOW="$PIN" python3 "$root/scripts/demo-store.py" >/dev/null
+TASQX="$TASQX" TASQX_NOW="$PIN" "$python" "$root/scripts/demo-store.py" >/dev/null
 
 # A copy of the store for one mutating row. `add`, `done`, `start` and
 # `annotate` write, and a row that wrote into the shared store would change
@@ -183,6 +212,67 @@ copy_store() {
             cp "$demo_db$suffix" "$dest$suffix"
         fi
     done
+}
+
+# One spelling for a captured pane, whichever terminal held it.
+#
+# `capture-pane -e` is cells turned back into escape sequences, and there is
+# more than one way to write the same cells: tmux emits what changed, psmux
+# restates the whole style. The Windows console also drops the foreground of a
+# blank cell before psmux sees it, because nobody can see it either. So the pane
+# is read into cells and written out once, the same way everywhere: a blank with
+# no underline, reverse or strikethrough takes the foreground of the cell before
+# it and keeps only its own background, each change of style restates the whole
+# style, and each line ends reset, without trailing blanks. An escape this does
+# not know is an error, not a byte passed through.
+plain_cells() {
+    perl -CSD -ne '
+        BEGIN { @codes = (1 .. 5, 7, 8, 9); %style = () }
+        chomp; s/\r$//;
+        my @cells;
+        while (length) {
+            if (s/^\e\[([0-9;:]*)m//) {
+                my @p = split /[;:]/, $1; @p = (0) unless @p;
+                while (@p) {
+                    my $c = shift @p; $c = 0 if $c eq "";
+                    if ($c == 0) { %style = () }
+                    elsif (grep { $_ == $c } @codes) { $style{$c} = 1 }
+                    elsif ($c == 22) { delete @style{1, 2} }
+                    elsif ($c == 25) { delete $style{5} }
+                    elsif ($c >= 23 && $c <= 29) { delete $style{$c - 20} }
+                    elsif ($c == 39) { delete $style{fg} }
+                    elsif ($c == 49) { delete $style{bg} }
+                    elsif ($c == 38 || $c == 48) {
+                        my $n = $p[0] == 2 ? 4 : 2;
+                        $style{$c == 38 ? "fg" : "bg"} = join ";", $c, splice @p, 0, $n;
+                    }
+                    elsif (($c >= 30 && $c <= 37) || ($c >= 90 && $c <= 97)) { $style{fg} = $c }
+                    elsif (($c >= 40 && $c <= 47) || ($c >= 100 && $c <= 107)) { $style{bg} = $c }
+                    else { die "docs-capture: SGR $c on a captured pane is not one plain_cells knows\n" }
+                }
+            }
+            elsif (s/^([^\e])//) { push @cells, [$1, {%style}] }
+            else { die "docs-capture: a captured pane holds an escape that is not a style\n" }
+        }
+        pop @cells while @cells && $cells[-1][0] eq " ";
+        my ($out, $now, $before) = ("", "", {});
+        for (@cells) {
+            my ($ch, $s) = @$_;
+            if ($ch eq " " && !grep { $s->{$_} } 4, 7, 9) {
+                my %blank = %$before; delete @blank{4, 7, 9, "bg"};
+                $blank{bg} = $s->{bg} if defined $s->{bg};
+                $s = \%blank;
+            }
+            my $sgr = join ";", (grep { $s->{$_} } @codes), grep { defined } @$s{qw(fg bg)};
+            if ($sgr ne $now) {
+                $out .= $sgr eq "" ? "\e[0m" : "\e[0;${sgr}m";
+                $now = $sgr;
+            }
+            $out .= $ch;
+            $before = $s;
+        }
+        print $out, ($now eq "" ? "" : "\e[0m"), "\n";
+    ' "$1"
 }
 
 # A full-screen row: tmux holds a real pty, `capture-pane -e` gives back the
@@ -205,10 +295,14 @@ capture_tui() {
     local status_file="$work/$name.status"
     rm -f "$status_file"
     local pane_cmd
-    pane_cmd=$(printf '%q ' "$TASQX" --no-daemon "$@")
+    # The binary goes in through a variable, never as the first word: psmux cuts
+    # a leading `/path/to/tasqx` down to `tasqx` and runs the one on PATH, so a
+    # Windows capture was a picture of the INSTALLED build and nothing said so.
+    pane_cmd="\"\$DOCS_CAPTURE_TASQX\" $(printf '%q ' --no-daemon "$@")"
     # `\$?` is the PANE's shell reading its own exit status, not this one's.
     pane_cmd="$pane_cmd; echo \$? >$(printf '%q' "$status_file"); sleep 300"
     clean_env tmux -f /dev/null -L "$tmux_sock" new-session -d -s "$session" -x "$cols" -y "$rows" \
+        -e "DOCS_CAPTURE_TASQX=$TASQX" \
         -e "TASQX_DB=$db" \
         -e "TASQX_CONFIG_DIR=$config" \
         -e "TASQX_NOW=$PIN" \
@@ -239,10 +333,11 @@ capture_tui() {
     # Trailing blank rows belong to the PANE, not to the screen: a `pick` list
     # of twelve rows in a forty-row pane would otherwise carry twenty-eight
     # empty lines into the page.
+    plain_cells "$work/pane" >"$work/cells" || return 1
     awk '{ buf[NR] = $0 }
          END { last = 0
                for (i = 1; i <= NR; i++) if (buf[i] ~ /[^[:space:]]/) last = i
-               for (i = 1; i <= last; i++) print buf[i] }' "$work/pane" >"$dest"
+               for (i = 1; i <= last; i++) print buf[i] }' "$work/cells" >"$dest"
 }
 
 # A piped row: stdout AND stderr, because a warning line is part of the screen
@@ -353,7 +448,9 @@ capture_pipe_isolated() {
 #
 # - the store and config paths the row ran with, which are this machine's
 #   (`config path`, `config store`, and `config set`/`theme set`'s echo of the
-#   file they wrote), become `$TASQX_DB` and `$TASQX_CONFIG_DIR`;
+#   file they wrote), become `$TASQX_DB` and `$TASQX_CONFIG_DIR`. Git Bash
+#   hands a Windows program `C:/...` for its own `/c/...`, and the program
+#   joins with a backslash, so both spellings go and the joint becomes `/`;
 # - an id minted live at the pin. The engine's v7 ids take their first 48
 #   bits from the clock, so under TASQX_NOW those are fixed and only the
 #   random tail differs run to run: demo-store.py's live `start` event, which
@@ -362,14 +459,23 @@ capture_pipe_isolated() {
 #   its file, so a dump that quotes the same id twice still says so. An id
 #   seeded by demo-store.py is stamped with its own, earlier time and never
 #   matches.
-pin_id=$(python3 -c 'import datetime, sys
+pin_id=$("$python" -c 'import datetime, sys
 t = datetime.datetime.strptime(sys.argv[1], "%Y-%m-%dT%H:%M:%SZ")
 h = "%012x" % (int(t.replace(tzinfo=datetime.timezone.utc).timestamp()) * 1000)
-print(h[:8] + "-" + h[8:])' "$PIN")
+sys.stdout.write(h[:8] + "-" + h[8:])' "$PIN")
+native_path() {
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -m "$1"
+    else
+        printf '%s\n' "$1"
+    fi
+}
 scrub() {
-    SCRUB_DB=$db SCRUB_CONFIG=$config SCRUB_PIN=$pin_id perl -pi -e '
-        s/\Q$ENV{SCRUB_CONFIG}\E/\$TASQX_CONFIG_DIR/g;
-        s/\Q$ENV{SCRUB_DB}\E/\$TASQX_DB/g;
+    SCRUB_PIN=$pin_id \
+        SCRUB_DB=$db SCRUB_DB_NATIVE=$(native_path "$db") \
+        SCRUB_CONFIG=$config SCRUB_CONFIG_NATIVE=$(native_path "$config") perl -pi -e '
+        s/(?:\Q$ENV{SCRUB_CONFIG}\E|\Q$ENV{SCRUB_CONFIG_NATIVE}\E)(\\?)/"\$TASQX_CONFIG_DIR" . ($1 ? "\/" : "")/ge;
+        s/\Q$ENV{SCRUB_DB}\E|\Q$ENV{SCRUB_DB_NATIVE}\E/\$TASQX_DB/g;
         s/\b(\Q$ENV{SCRUB_PIN}\E-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12})\b/$seen{$1} ||= sprintf("%s-7000-8000-%012x", $ENV{SCRUB_PIN}, ++$n)/ge;
     ' "$1"
 }
@@ -445,7 +551,8 @@ fi
 # the drift job would go red on a runner for a capture that was perfectly
 # correct here. `about` was dropped from the manifest for exactly this (it
 # prints the store path and the build's commit); this catches the next one.
-leaks=$(grep -l -F -e "$root" -e "$HOME" "$out"/*.ansi 2>/dev/null || true)
+leaks=$(grep -l -F -e "$root" -e "$HOME" -e "$(native_path "$root")" -e "$(native_path "$HOME")" \
+    "$out"/*.ansi 2>/dev/null || true)
 if [ -n "$leaks" ]; then
     echo "docs-capture: these fixtures carry a path from this machine, so no" >&2
     echo "other machine can reproduce them. Drop the row or narrow the screen:" >&2

@@ -105,6 +105,9 @@ where the binaries, checksums and installers are.
   what is checked and how much of it replaces something of yours. Enter with
   nothing checked now stays on the screen. If a checked item changed on disk in
   the meantime, Enter writes nothing, shows the new state and asks again.
+- **`--help` and usage errors say `tasqx` on Windows too**, not `tasqx.exe`, as
+  the guide and the wiki do. The Windows build's `tasqx docs` no longer shows a
+  doubled space where a command wraps in the source of a page.
 
 ## 0.17.0
 

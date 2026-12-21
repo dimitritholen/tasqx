@@ -264,7 +264,8 @@ pub(super) struct Cli {
 }
 
 /// [`Cli::command()`] with every subcommand's `-V` display name flattened
-/// back to `tasqx` (#228.7).
+/// back to `tasqx` (#228.7), and `tasqx` as the name in every usage line, which
+/// clap otherwise reads off `argv[0]`: `tasqx.exe` on Windows.
 ///
 /// clap's `propagate_version` gives every subcommand its own `-V`/`--version`
 /// flag, which is what lets `tasqx list -V` work at all — but the string it
@@ -280,7 +281,7 @@ pub(super) struct Cli {
 /// after.
 pub(super) fn cli_command() -> clap::Command {
     use clap::CommandFactory;
-    let mut cmd = Cli::command();
+    let mut cmd = Cli::command().bin_name("tasqx");
     flatten_display_names(&mut cmd, "tasqx");
     cmd
 }
@@ -2136,6 +2137,28 @@ mod tests {
                 sub.get_name(),
                 sub.render_version()
             );
+        }
+    }
+
+    /// clap names the program in a usage line after `argv[0]`, so on Windows
+    /// every `--help` and every parse error said `Usage: tasqx.exe list`,
+    /// where the guide, the wiki and the captured screens all say `tasqx`.
+    #[test]
+    fn a_usage_line_names_tasqx_whatever_the_executable_file_is_called() {
+        for (argv, usage) in [
+            (vec!["tasqx.exe", "--help"], "Usage: tasqx [OPTIONS]"),
+            (vec!["tasqx.exe", "list", "--help"], "Usage: tasqx list "),
+            (
+                vec!["tasqx.exe", "memory", "add", "--help"],
+                "Usage: tasqx memory add ",
+            ),
+            (vec!["tasqx.exe", "show"], "Usage: tasqx show "),
+        ] {
+            let said = cli_command()
+                .try_get_matches_from(&argv)
+                .expect_err("help and a missing argument both stop the parse")
+                .to_string();
+            assert!(said.contains(usage), "{argv:?} must say {usage:?}: {said}");
         }
     }
 
