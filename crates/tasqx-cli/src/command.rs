@@ -5,6 +5,7 @@
 
 mod actions;
 mod annotate;
+mod lifecycle;
 mod links;
 mod machine;
 mod memory;
@@ -21,6 +22,7 @@ use crate::VERSION;
 
 pub(crate) use actions::{ChartKind, CheckAction, GitAction, NoteAction, TokensAction};
 pub(crate) use annotate::{Annotate, Unannotate};
+pub(crate) use lifecycle::{Adjust, Cancel, Claim, Done, Release, Reopen, Start, Stop, Undo};
 pub(crate) use links::{Dep, Tag, Undep, Untag};
 pub(crate) use machine::{ConfigAction, McpAction, SyncAction, ThemeAction};
 pub(crate) use memory::MemoryAction;
@@ -209,101 +211,12 @@ pub(super) enum Command {
         #[arg(long, allow_hyphen_values = true, value_parser = window_parser(MAX_AGENDA_DAYS))]
         days: Option<usize>,
     },
-    /// Start a task timer (maps to task.start).
-    #[command(alias = "s", after_help = crate::docs::cmddoc::after_help("start"))]
-    Start {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// Keep other active tasks running (opt out of single-active).
-        #[arg(long)]
-        keep: bool,
-        /// Start as this claim holder, to start a task claimed with `claim --holder`.
-        /// The clock itself stays anonymous, as a shell's always was (D236).
-        #[arg(long, value_name = "ID")]
-        holder: Option<String>,
-        #[command(flatten)]
-        correlation: CorrelationArgs,
-    },
-    /// Stop the task timer (maps to task.stop).
-    #[command(alias = "st", after_help = crate::docs::cmddoc::after_help("stop"))]
-    Stop {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// Act as this claim holder, for a task claimed with `claim --holder` (D236).
-        #[arg(long, value_name = "ID")]
-        holder: Option<String>,
-        /// Override another holder's live claim; the event records whose (D236).
-        #[arg(long)]
-        force_claim: bool,
-    },
-    /// Claim a task so other agents skip it (maps to task.claim).
-    ///
-    /// D236: a lease, default 30m and at most 24h. Claiming again renews it;
-    /// an expired lease is anyone's. While it is live, another holder's
-    /// `start` is refused and the task leaves their `next` and `@working`.
-    #[command(after_help = crate::docs::cmddoc::after_help("claim"))]
-    Claim {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// How long the lease runs: 30m, 2h (estimate's grammar). Default 30m, at most 24h.
-        #[arg(long, value_name = "DURATION")]
-        lease: Option<String>,
-        /// Who holds it. Default `user`, the shell; an agent's own id otherwise.
-        #[arg(long, value_name = "ID")]
-        holder: Option<String>,
-    },
-    /// Give a claim up (maps to task.release).
-    ///
-    /// D236: only the holder releases. `done` and `cancel` release it too.
-    #[command(after_help = crate::docs::cmddoc::after_help("release"))]
-    Release {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// The holder giving it up. Default `user`, the shell.
-        #[arg(long, value_name = "ID")]
-        holder: Option<String>,
-        /// Release a claim someone else holds, e.g. one a dead session left behind.
-        #[arg(long)]
-        force_claim: bool,
-    },
-    /// Correct a task's tracked time by a signed duration (maps to task.adjust_tracked).
-    #[command(after_help = crate::docs::cmddoc::after_help("adjust"))]
-    Adjust {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// Signed duration: -2h25m takes time off, +30m (or 30m) adds it.
-        #[arg(allow_hyphen_values = true)]
-        delta: String,
-        /// Why the time is being corrected (required; kept in the event log).
-        #[arg(long)]
-        reason: String,
-    },
-    /// Complete a task (maps to task.done).
-    #[command(alias = "d", alias = "x", alias = "complete", after_help = crate::docs::cmddoc::after_help("done"))]
-    Done {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// Complete the task even though some of its dependencies are still
-        /// open (recorded; `report --outcomes` counts it under FORCED).
-        #[arg(long)]
-        force: bool,
-        /// The claim holder completing it, for a task claimed with `claim --holder` (D236).
-        #[arg(long, value_name = "ID")]
-        holder: Option<String>,
-        /// Override another holder's live claim; the event records whose (D236).
-        #[arg(long)]
-        force_claim: bool,
-        #[command(flatten)]
-        correlation: CorrelationArgs,
-        #[command(flatten)]
-        self_report: SelfReportArgs,
-    },
+    Start(Start),
+    Stop(Stop),
+    Claim(Claim),
+    Release(Release),
+    Adjust(Adjust),
+    Done(Done),
     /// Show a task's full detail incl. tags/annotations/deps (maps to task.get).
     #[command(alias = "get", after_help = crate::docs::cmddoc::after_help("show"))]
     Show {
@@ -345,24 +258,7 @@ pub(super) enum Command {
         #[command(subcommand)]
         action: GitAction,
     },
-    /// Cancel a task (maps to task.cancel).
-    #[command(
-        alias = "delete",
-        alias = "del",
-        alias = "rm",
-        after_help = crate::docs::cmddoc::after_help("cancel")
-    )]
-    Cancel {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// The claim holder cancelling it, for a task claimed with `claim --holder` (D236).
-        #[arg(long, value_name = "ID")]
-        holder: Option<String>,
-        /// Cancel it although another holder has a live claim on it (D236).
-        #[arg(long)]
-        force_claim: bool,
-    },
+    Cancel(Cancel),
     /// The triage inbox, oldest first: proposals waiting to be accepted,
     /// declined or marked a duplicate, with the tool that filed each and the
     /// task it was found on (D238).
@@ -409,23 +305,8 @@ pub(super) enum Command {
         #[arg(long)]
         force_claim: bool,
     },
-    /// Reopen a done/cancelled task (maps to task.reopen).
-    #[command(after_help = crate::docs::cmddoc::after_help("reopen"))]
-    Reopen {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-    },
-    /// Undo the last thing this store recorded (maps to event.revert).
-    ///
-    /// Deliberately argument-free. The core undoes the NEWEST event and nothing
-    /// else, because that is the only position from which its inverses are exact
-    /// rather than plausible (see `engine/undo.rs`); a `<ref>` here would look
-    /// like a courtesy and would silently reach past whatever happened
-    /// elsewhere. Twelve operations are undoable and every other one refuses by
-    /// name, saying what does take it back.
-    #[command(alias = "u", after_help = crate::docs::cmddoc::after_help("undo"))]
-    Undo,
+    Reopen(Reopen),
+    Undo(Undo),
     /// Show one task's recorded events, newest first (maps to event.list).
     #[command(after_help = crate::docs::cmddoc::after_help("history"))]
     History {
