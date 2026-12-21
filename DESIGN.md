@@ -19243,6 +19243,7 @@ to whoever does not count.
 `.github/workflows/release.yml`, `scripts/desktop-installers.sh`,
 `scripts/desktop-release-notes.sh`, `scripts/desktop-setup-check.sh`,
 `crates/tasqx-cli/tests/desktop_installers.rs`.
+
 ### D328 — The desktop dashboard and Charts draw the owner's chart set from what the store holds, follow daemon events, and say so where the store keeps no history (tasks #162, #104, part of #159; builds on D307)
 
 **Decision.** The desktop draws the owner's six styles as hand-rolled SVG in
@@ -19256,7 +19257,8 @@ and is late once that UTC day has ended; a deadline with a time is late when it 
 `due.before:now (due.before:0d or due.after:0d)`, which says the same in the filter
 language: `0d` is today's midnight, and only a deadline exactly there is not late yet.
 Time makes a task late without an event, so the app sets one timer for the next
-deadline, the UTC day's end or the local day's end, and reads the counts again. A late
+deadline, the next completion dated ahead, the UTC day's end or the local day's end,
+whichever is first, and reads the counts again. A late
 row says so first, also when it is blocked, running or waiting, and its age counts from
 the deadline.
 
@@ -19264,7 +19266,13 @@ the deadline.
 screen adds only the time since that answer, and only while the answer is the daemon's
 last word. After a failed read or a lost or stopped connection every clock stands: a
 set at its own time, a row of the task page at the time that page was read, or offline
-at the last moment the daemon was heard.
+at the moment the connection was lost, which it says at once and not after the second
+the offline banner waits.
+
+**The running card shows the dashboard's set on the dashboard, and elsewhere the running
+rows of the page.** The summary is read apart from the page and only adds to its count:
+an older or failed one never hides a running row. A card that says "Last seen" offers no
+Stop.
 
 **Blocked is what `@blocked` lists.** A proposal that waits for a task is in triage and
 in no blocked figure (D238): not in the tile, the task it names, the sidebar or a project
@@ -19309,7 +19317,11 @@ marked with its time until the new one lands. On Charts another range keeps the 
 never the events: it shows that it is loading, or why it failed. A screen holds one set,
 one read is in flight for it and at most one waits (`src/state/liveReads.ts`), so a burst
 of events costs two reads. That holds when the question changes too: the running read is
-finished, lands nowhere, and only the last question follows it. A failure names the
+finished, lands nowhere, and only the last question follows it. A
+request that gets no answer fails after 30 s, or 10 minutes for `report.summary`, the
+limits of D296, set once in `src/api/client.ts` for all of them; so a lost answer is an
+ordinary failed read and holds up nothing after it. The connection stays, since the next
+request may well be answered, and a late answer is dropped. A failure names the
 request it is of, since a set asks more than one. `STALE_AFTER` gains two kinds: `charts`, for what changes a
 task's status, project, dates or existence, and `activity`, for every event.
 
