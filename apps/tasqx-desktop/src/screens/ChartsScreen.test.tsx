@@ -18,10 +18,13 @@ const ROWS = [
 
 const ev = (id: string, entity_id: string, op: string, days: number, payload = {}) => ({ id, entity: 'task', entity_id, op, payload, ts: ago(days), actor: null });
 const EVENTS = [
+  ev('e0', 'u1', 'add', 6, { status: 'pending' }),
+  ev('e0b', 'u2', 'add', 6, { status: 'pending' }),
+  ev('e0c', 'u3', 'add', 6, { status: 'pending' }),
   ev('e4', 'u4', 'add', 1, { status: 'pending' }),
   ev('e3', 'u1', 'done', 2, { from: 'pending' }),
   ev('e2', 'u2', 'start', 3),
-];
+].reverse().sort((a, b) => b.ts.localeCompare(a.ts));
 
 function script() {
   return baselineScript(taskList([]), {
@@ -42,7 +45,7 @@ describe('ChartsScreen', () => {
     const call = it.transport.calls.find((c) => c.method === 'task.list' && Array.isArray(c.params['fields']) && c.params['fields'].includes('depends_on'));
     expect(call?.params['fields']).toEqual(expect.arrayContaining(['id', 'short_id', 'depends_on']));
 
-    await it.user.click(screen.getByLabelText('Include done'));
+    await it.user.click(screen.getByLabelText('Include closed and proposed'));
     await screen.findByRole('group', { name: /Dependency graph: 3 tasks/ });
     expect(screen.getByRole('table', { name: 'Dependencies', hidden: true })).toBeInTheDocument();
   });
@@ -76,7 +79,7 @@ describe('ChartsScreen', () => {
     const table = screen.getByRole('table', { name: 'Tasks by project and tag', hidden: true });
     expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(5);
 
-    await it.user.selectOptions(screen.getByLabelText('Project'), 'beta');
+    await it.user.selectOptions(screen.getByLabelText('Project'), screen.getByRole('option', { name: 'beta' }));
     expect(await screen.findByRole('img', { name: /Treemap: 1 tasks/ })).toBeInTheDocument();
   });
 
@@ -92,6 +95,8 @@ describe('ChartsScreen', () => {
     expect(chart).toHaveAttribute('aria-valuetext', expect.stringMatching(/, scope 3, done 0, active 1, waiting 2$/));
     const table = screen.getByRole('table', { name: 'Burn-up by day', hidden: true });
     expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(8 * 7 + 1);
+    expect(within(table).getByRole('columnheader', { name: 'Open', hidden: true })).toBeInTheDocument();
+    expect(screen.queryByText(/does not explain/)).toBeNull();
   });
 
   it('the old address of the flow still opens it', async () => {
@@ -133,20 +138,77 @@ describe('ChartsScreen', () => {
   });
 
   it('a history that will not load says what was asked and why, and the rest of the screen stays', async () => {
+    // Its figures too: they come from the tasks.
     await live({ ...script(), 'event.list': fails('internal', 'disk full') }, '#/charts');
     expect(await screen.findByRole('alert')).toHaveTextContent(/event\.list entity=task from=.* → internal: disk full/);
     expect(screen.getByRole('region', { name: 'Time against estimate' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Active now' })).toHaveTextContent('1');
   });
 
-  it('one day of history is not a flow: it offers the quarter, then says why not', async () => {
+  it('one day of history has figures and no chart: it says so and offers the quarter', async () => {
     const it = await live(
-      { ...script(), 'task.list': taskList([taskRow({ short_id: 1, created: new Date().toISOString() })]), 'event.list': { count: 0, events: [] } },
+      { ...script(), 'task.list': taskList([taskRow({ short_id: 1, status: 'active', created: new Date().toISOString() })]), 'event.list': { count: 0, events: [] } },
       '#/charts',
     );
-    expect(await screen.findByText('Not enough history to draw a flow')).toBeInTheDocument();
+    expect(await screen.findByText(/One day of history in these 8 weeks/)).toBeInTheDocument();
+    expect(screen.queryByRole('slider', { name: /^Burn-up/ })).toBeNull();
+    expect(screen.getByText(/open 1: 1 active, 0 waiting/)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Active now' })).toHaveTextContent('1');
     await it.user.click(screen.getByRole('button', { name: 'Show the quarter' }));
     await waitFor(() => expect(window.location.hash).toBe('#/charts?weeks=13'));
     expect(screen.queryByRole('button', { name: 'Show the quarter' })).toBeNull();
+  });
+
+  it('a history that was cut is not drawn at all, and says why', async () => {
+    const full = Array.from({ length: 10_000 }, () => EVENTS[0]);
+    await live({ ...script(), 'event.list': { count: full.length, events: full } }, '#/charts');
+    expect(await screen.findByText(/No burn-up: these 8 weeks hold more than the 10,000 changes/)).toBeInTheDocument();
+    expect(screen.queryByRole('slider', { name: /^Burn-up/ })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Done per week' })).toBeInTheDocument();
+  });
+
+  it('a project’s flow says it is the tasks now in it, and a project named like the absence of one is its own', async () => {
+    const rows = [
+      taskRow({ short_id: 1, id: 'u1', title: 'Nowhere', project: null, created: ago(6) }),
+      taskRow({ short_id: 2, id: 'u2', title: 'Somewhere', project: 'no project', created: ago(6) }),
+      taskRow({ short_id: 3, id: 'u3', title: 'All', project: 'all', created: ago(6) }),
+    ];
+    const it = await live({ ...script(), 'task.list': taskList(rows) }, '#/charts');
+    const pick = screen.getByLabelText('Project');
+    await waitFor(() => expect(within(pick).getAllByRole('option')).toHaveLength(4));
+    for (const option of within(pick).getAllByRole('option', { name: /^(no project|all)$/ })) {
+      await it.user.selectOptions(pick, option);
+      await waitFor(() => expect(screen.getByRole('slider', { name: /^Burn-up/ })).toHaveAccessibleName(/0 done, 1 open$/));
+    }
+    expect(screen.getByRole('region', { name: 'Burn-up' })).toHaveTextContent(/the tasks now in/);
+  });
+
+  it('gives every trend its values in a table, by day and by week', async () => {
+    await live(script(), '#/charts');
+    await screen.findByRole('slider', { name: /^Burn-up/ });
+    const weeks = screen.getByRole('table', { name: 'Done and lead time by week', hidden: true });
+    expect(within(weeks).getAllByRole('row', { hidden: true })).toHaveLength(9);
+    expect(within(weeks).getAllByRole('row', { hidden: true })[1]).toHaveTextContent(/14d 0h$/);
+    const days = screen.getByRole('table', { name: 'Done per day, a week a row', hidden: true });
+    const heads = within(days).getAllByRole('columnheader', { hidden: true }).map((head) => head.textContent);
+    expect(heads).toEqual(['Week from', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su', 'Week']);
+    const shapes = [...document.querySelectorAll('.figure-tile .spark')].map((spark) => spark.getAttribute('data-shape'));
+    expect(shapes).toEqual(['columns', 'points', 'steps']);
+  });
+
+  it('the charts are tabs: one Tab stop, the arrows walk them, and the panel is the chosen one’s', async () => {
+    const it = await live(script(), '#/charts');
+    await screen.findByRole('slider', { name: /^Burn-up/ });
+    const tab = (name: RegExp) => screen.getByRole('tab', { name });
+    expect(tab(/^Flow/)).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('tab').filter((one) => one.tabIndex === 0)).toEqual([tab(/^Flow/)]);
+    act(() => tab(/^Flow/).focus());
+    await it.user.keyboard('{ArrowLeft}');
+    await waitFor(() => expect(tab(/^Shape/)).toHaveAttribute('aria-selected', 'true'));
+    expect(tab(/^Shape/)).toHaveFocus();
+    expect(screen.getByRole('tabpanel')).toHaveAccessibleName(/^Shape/);
+    await it.user.keyboard('{Home}');
+    await waitFor(() => expect(tab(/^Dependencies/)).toHaveAttribute('aria-selected', 'true'));
   });
 
   it('says what is missing instead of drawing an empty chart', async () => {
@@ -162,7 +224,7 @@ describe('ChartsScreen', () => {
     expect(screen.getAllByRole('status').some((n) => n.textContent?.includes('Not connected'))).toBe(true);
   });
 
-  it('the strip offers the day keys only where a chart has days', () => {
+  it('the strip offers the day keys only while a chart takes them', () => {
     const labels = (flow: boolean) => screenKeys('charts', flow).map((key) => key.label);
     expect(labels(true)).toContain('day');
     expect(labels(false)).not.toContain('day');

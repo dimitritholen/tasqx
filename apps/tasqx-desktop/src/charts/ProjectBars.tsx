@@ -8,7 +8,7 @@ export type ProjectLoad = { project: string | null; open: number; blocked: numbe
 /** A project's name as the filter language takes it. */
 const quoted = (name: string) => (/^[\w./-]+$/.test(name) ? name : `"${name}"`);
 
-/** Style D2 of the owner's ruling: open work per project, split into ready and blocked, with late tasks marked. */
+/** Style D2 of the owner's ruling: open work per project, split into unblocked and blocked, with late tasks marked. */
 export function ProjectBars({ rows }: { rows: ProjectLoad[] }) {
   const most = Math.max(1, ...rows.map((row) => row.open));
   return (
@@ -20,7 +20,7 @@ export function ProjectBars({ rows }: { rows: ProjectLoad[] }) {
       </ul>
       <p className="viz-legend">
         <span>
-          <i className="swatch swatch-sky" aria-hidden="true" /> ready
+          <i className="swatch swatch-sky" aria-hidden="true" /> unblocked
         </span>
         <span>
           <i className="swatch swatch-amber" aria-hidden="true" /> ⊘ blocked
@@ -37,17 +37,17 @@ const SPACE = 2;
 
 function Load({ row, most }: { row: ProjectLoad; most: number }) {
   const [measure, width] = useWidth(160);
-  const ready = row.open - row.blocked;
-  const readyWide = (ready / most) * width;
+  const free = row.open - row.blocked;
+  const freeWide = (free / most) * width;
   const blockedWide = (row.blocked / most) * width;
-  const split = ready > 0 && row.blocked > 0 ? SPACE : 0;
+  const split = free > 0 && row.blocked > 0 ? SPACE : 0;
   const body = (
     <>
       <span className="load-name">{row.project ?? 'no project'}</span>
       <span className="load-bar" ref={measure} aria-hidden="true">
         <svg width={width} height={16} viewBox={`0 0 ${width} 16`}>
-          {ready > 0 && <rect width={Math.max(2, readyWide - split)} height={16} rx={2} className="load-ready" />}
-          {row.blocked > 0 && <rect x={readyWide} width={Math.max(2, blockedWide)} height={16} rx={2} className="load-blocked" />}
+          {free > 0 && <rect width={Math.max(2, freeWide - split)} height={16} rx={2} className="load-free" />}
+          {row.blocked > 0 && <rect x={freeWide} width={Math.max(2, blockedWide)} height={16} rx={2} className="load-blocked" />}
         </svg>
       </span>
       <span className="load-figures" aria-hidden="true">

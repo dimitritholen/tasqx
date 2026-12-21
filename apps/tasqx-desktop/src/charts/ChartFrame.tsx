@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 
 import { cx } from '../ui/primitives';
+import { setChartKeys } from './chartKeys';
 
 /** An element's own width, so a chart draws its text at the size the tokens give it, never scaled. */
 export function useWidth(fallback: number): [(node: HTMLElement | null) => void, number] {
@@ -17,6 +18,24 @@ export function useWidth(fallback: number): [(node: HTMLElement | null) => void,
     return () => watch.disconnect();
   }, [node]);
   return [setNode, width];
+}
+
+/** The room a chart draws in: its width, and the size its labels have right now, so its margins and ticks follow the text. */
+export interface Frame {
+  width: number;
+  /** How wide one character of a label is. */
+  ch: number;
+  /** The labels' font size. */
+  em: number;
+}
+
+/** The width of the plot and of ten characters in its own font, both kept while either changes. */
+function useFrame(): [plot: (node: HTMLElement | null) => void, probe: (node: HTMLElement | null) => void, frame: Frame] {
+  const [plot, width] = useWidth(640);
+  const [probe, ten] = useWidth(72);
+  const ch = ten / 10;
+  // Plex Mono is 0.6 em wide.
+  return [plot, probe, { width, ch, em: ch / 0.6 }];
 }
 
 /** What one point of a chart says: its name, then each value with its word. */
@@ -41,20 +60,21 @@ export function ChartFrame({
   children,
 }: {
   label: string;
-  height: number;
+  height: (frame: Frame) => number;
   count: number;
   /** How many points ←/→ move; ↑/↓ always move one. A calendar's columns are weeks. */
   column?: number;
   /** The point under the pointer, or null for none. */
-  indexAt: (x: number, y: number, width: number) => number | null;
+  indexAt: (x: number, y: number, frame: Frame) => number | null;
   /** Where a point's readout hangs. */
-  anchor: (index: number, width: number) => { x: number; y: number };
+  anchor: (index: number, frame: Frame) => { x: number; y: number };
   readout: (index: number) => Readout;
   table?: ReactNode;
   tableLabel?: string;
-  children: (width: number, index: number | null) => ReactNode;
+  children: (frame: Frame, index: number | null) => ReactNode;
 }) {
-  const [setPlot, width] = useWidth(640);
+  const [setPlot, setProbe, frame] = useFrame();
+  const { width } = frame;
   const [picked, setPicked] = useState<number | null>(null);
   const plot = useRef<HTMLDivElement | null>(null);
   // Fewer days after a range change: a pick past the end is no pick.
@@ -81,11 +101,15 @@ export function ChartFrame({
 
   function onPointerMove(event: PointerEvent): void {
     const box = plot.current?.getBoundingClientRect();
-    if (box !== undefined) setPicked(indexAt(event.clientX - box.left, event.clientY - box.top, width));
+    if (box !== undefined) setPicked(indexAt(event.clientX - box.left, event.clientY - box.top, frame));
   }
 
+  // A chart that leaves the screen with the focus in it blurs nothing.
+  useEffect(() => () => setChartKeys(false), []);
+
+  const tall = height(frame);
   const spoken = readout(index ?? count - 1);
-  const at = index === null ? null : anchor(index, width);
+  const at = index === null ? null : anchor(index, frame);
   return (
     <div className="viz">
       <div
@@ -103,13 +127,22 @@ export function ChartFrame({
         aria-valuenow={(index ?? count - 1) + 1}
         aria-valuetext={[spoken.title, ...spoken.values].join(', ')}
         onKeyDown={onKeyDown}
-        onFocus={(event) => event.target.matches(':focus-visible') && index === null && setPicked(count - 1)}
-        onBlur={() => setPicked(null)}
+        onFocus={(event) => {
+          setChartKeys(true);
+          if (event.target.matches(':focus-visible') && index === null) setPicked(count - 1);
+        }}
+        onBlur={() => {
+          setChartKeys(false);
+          setPicked(null);
+        }}
         onPointerMove={onPointerMove}
         onPointerLeave={() => setPicked(null)}
       >
-        <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-          {children(width, index)}
+        <i className="viz-probe" ref={setProbe} aria-hidden="true">
+          0000000000
+        </i>
+        <svg width={width} height={tall} viewBox={`0 0 ${width} ${tall}`} aria-hidden="true">
+          {children(frame, index)}
         </svg>
         {at !== null && (
           <div

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { UserEvent } from '@testing-library/user-event';
 
 import { App } from '../App';
-import { BLOCKED_FILTER, COMPLETED_FILTER, loadBaseline } from '../api/baseline';
+import { BLOCKED_FILTER, loadBaseline, WORKING_FILTER } from '../api/baseline';
 import { ConnectionController } from '../api/connection';
 import type { Summary, TaskListResult } from '../api/types';
 import { reloadLayout, setLayout } from '../shell/layout';
@@ -44,14 +44,18 @@ export const SUMMARY: Summary = {
 export const BLOCKED_TOTAL = 2;
 /** More completions in the window than the one row the read carries back. */
 export const COMPLETED_TOTAL = 918;
+/** What `@working` lists, which leaves out the blocked and the backlog tasks. */
+export const WORKING_TOTAL = 6;
 
-/** The five baseline reads, answered from one page. Override any of them. */
+/** The baseline's reads, answered from one page. Override any of them. */
 export function baselineScript(page: TaskListResult, overrides: Script = {}): Script {
   return {
     'project.list': { count: 0, store_empty: false, projects: [] },
     'task.list': (params: Record<string, unknown>) => {
       if (params['filter'] === BLOCKED_FILTER) return taskList([], { total: BLOCKED_TOTAL });
-      if (params['filter'] === COMPLETED_FILTER) return taskList([taskRow({ short_id: 99, status: 'done' })], { total: COMPLETED_TOTAL });
+      if (params['limit'] === 1 && params['filter'] === WORKING_FILTER) return taskList([], { total: WORKING_TOTAL });
+      if (String(params['filter']).startsWith('due.after:now')) return taskList([]);
+      if (String(params['filter']).startsWith('completed.after:')) return taskList([taskRow({ short_id: 99, status: 'done' })], { total: COMPLETED_TOTAL });
       return page;
     },
     'report.summary': SUMMARY,

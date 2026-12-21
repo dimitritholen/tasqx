@@ -1,8 +1,9 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 
 import type { EventRow } from '../api/types';
-import { baselineScript, COMPLETED_TOTAL, harness, live, mount, SUMMARY } from '../test/harness';
+import { baselineScript, COMPLETED_TOTAL, harness, live, mount, SUMMARY, WORKING_TOTAL } from '../test/harness';
 import { REFRESH_DEBOUNCE_MS } from '../state/events';
+import { doneFilter } from '../state/history';
 import type { Script } from '../test/scripted';
 import { fails, project, taskList, taskRow } from '../test/scripted';
 
@@ -13,7 +14,7 @@ const NOON = new Date().setHours(12, 0, 0, 0);
 const ago = (days: number) => new Date(NOON - days * 86_400_000).toISOString();
 const OPEN_ROWS = [
   taskRow({ short_id: 1, project: 'api', due: ago(3), title: 'Renew the certificate', created: ago(30) }),
-  taskRow({ short_id: 2, project: 'api', blocked: true, title: 'Write the guide', created: ago(30) }),
+  taskRow({ short_id: 2, project: 'api', blocked: true, urgency: 3, title: 'Write the guide', created: ago(30) }),
   taskRow({ short_id: 3, project: 'web', status: 'active', active_since: ago(1), title: 'Ship the page', created: ago(30) }),
 ];
 const FINISHED = [
@@ -22,6 +23,10 @@ const FINISHED = [
   taskRow({ short_id: 7, status: 'done', completed: ago(9), created: ago(30) }),
 ];
 
+const DONE = 'Done, last 7 days';
+/** The events that made FINISHED what it is. */
+const HISTORY = FINISHED.map((row, at) => ({ ...event(`h${at}`, 'done', { from: 'pending' }), entity_id: row.id, ts: row.completed! }));
+
 function event(id: string, op: string, payload: Record<string, unknown> | null): EventRow {
   return { id, entity: 'task', entity_id: `uuid-${id}`, op, payload, ts: '2026-09-19T08:00:00.000Z', actor: null };
 }
@@ -29,17 +34,17 @@ function event(id: string, op: string, payload: Record<string, unknown> | null):
 /** `event.list` answers the panel's tail and the tiles' history apart. */
 const isTail = (params: Record<string, unknown>) => params['limit'] === 20;
 const tail = (events: EventRow[]) => (params: Record<string, unknown>) =>
-  isTail(params) ? { count: events.length, events } : { count: 0, events: [] };
+  isTail(params) ? { count: events.length, events } : { count: HISTORY.length, events: HISTORY };
 
-/** The baseline, with the panels' two task reads answered from the rows above. */
-function panelled(overrides: Script = {}): Script {
-  const base = baselineScript(PAGE, overrides);
+/** The baseline, with the dashboard's own set answered from the rows above. */
+function panelled(overrides: Script = {}, rows = [...OPEN_ROWS, ...FINISHED]): Script {
+  const base = baselineScript(PAGE, { 'event.list': tail([]), ...overrides });
   const list = base['task.list'] as (params: Record<string, unknown>) => unknown;
   return {
     ...base,
     'task.list': (params: Record<string, unknown>) => {
       if (params['limit'] !== 10_000) return list(params);
-      return taskList(String(params['filter']).startsWith('completed') ? FINISHED : OPEN_ROWS);
+      return taskList(rows);
     },
   };
 }
@@ -51,27 +56,48 @@ function card(name: string): HTMLElement {
 const panel = (name: string) => screen.getByRole('region', { name });
 
 describe('DashboardScreen', () => {
-  it('counts the six cards from the summary and the two card reads', async () => {
-    await live(baselineScript(PAGE));
+  it('counts the six cards from the summary until its own set is in, and past the read limit', async () => {
+    await live(panelled({}, []));
+    cleanup();
+    const cut = panelled();
+    await live({
+      ...cut,
+      'task.list': (params: Record<string, unknown>) =>
+        params['limit'] === 10_000
+          ? taskList(OPEN_ROWS, { next_offset: 10_000, total: 12_000 })
+          : (cut['task.list'] as (params: Record<string, unknown>) => unknown)(params),
+    });
 
-    // pending 7 + backlog 3 + active 1 (D328); overdue 2 + 0 + 1; blocked and the
-    // recently completed page are reads of their own.
+    // pending 7 + backlog 3 + active 1 (D328); overdue 2 + 0 + 1.
+    await waitFor(() => expect(card('Open')).toHaveTextContent('too many tasks for a trend'));
     expect(card('Open')).toHaveTextContent('11');
     expect(card('Running')).toHaveTextContent('1');
     expect(card('Overdue')).toHaveTextContent('3');
     expect(card('Blocked')).toHaveTextContent('2');
     // D238: proposals are counted apart from open work, off the same summary.
     expect(card('Triage')).toHaveTextContent('4');
-    // The tile is the window's count (task.list `total`), not the rows read.
-    expect(card('Done this week')).toHaveTextContent(String(COMPLETED_TOTAL));
+    expect(card(DONE)).toHaveTextContent(String(COMPLETED_TOTAL));
+    // Nothing is counted from the part of the tasks that fitted.
+    expect(document.querySelector('.spark')).toBeNull();
+    expect(panel('Projects')).toHaveTextContent('too many to count here');
+    expect(panel('Done per day')).toHaveTextContent('too many to count here');
+  });
+
+  it('draws no trend from a history that was cut, and says so', async () => {
+    const full = Array.from({ length: 10_000 }, () => HISTORY[0]);
+    await live(panelled({ 'event.list': (params: Record<string, unknown>) => (isTail(params) ? { count: 0, events: [] } : { count: full.length, events: full }) }));
+    await waitFor(() => expect(card('Open')).toHaveTextContent('too many changes for a trend'));
+    expect(card('Open').querySelector('.spark')).toBeNull();
+    expect(card(DONE).querySelector('.spark')).not.toBeNull();
   });
 
   it('opens the completed tile on the same window it counted', async () => {
     const it = await live(baselineScript(PAGE));
 
-    await it.user.click(card('Done this week'));
+    await it.user.click(card(DONE));
 
-    await waitFor(() => expect(it.store.getRoute().filter).toBe('completed.after:-7d'));
+    await waitFor(() => expect(it.store.getRoute().filter).toBe(doneFilter()));
+    expect(screen.getByRole('combobox', { name: 'Saved view' })).toHaveDisplayValue(DONE);
   });
 
   it('walks from a card into Tasks on that filter', async () => {
@@ -102,20 +128,136 @@ describe('DashboardScreen', () => {
     expect(card('Overdue')).toHaveAccessibleDescription(/#1 · 3d.*Renew the certificate/);
     expect(card('Blocked')).toHaveAccessibleDescription(/#2.*Write the guide/);
     // Two in the last seven days, one in the seven before.
-    expect(card('Done this week')).toHaveAccessibleDescription('+1 vs last');
+    expect(card(DONE)).toHaveAccessibleDescription(/^\+1 vs 7 days before/);
     // Three are open now; the three finished since were open too, 14 days back.
-    expect(card('Open')).toHaveAccessibleDescription('−3 in 14 days');
+    expect(card('Open')).toHaveAccessibleDescription(/^−3 in 14 days.*from 3 to 6 a day$/);
   });
 
-  it('draws a trend only where the store has the history, and says so where it has not', async () => {
+  it('draws open work as steps and finished work as columns, and nothing where no history is kept', async () => {
     await live(panelled());
 
-    await waitFor(() => expect(card('Open').querySelector('.spark')).not.toBeNull());
-    expect(card('Done this week').querySelector('.spark')).not.toBeNull();
-    for (const name of ['Overdue', 'Blocked']) {
-      expect(card(name).querySelector('.spark')).toBeNull();
-      expect(card(name)).toHaveTextContent('no daily history kept');
-    }
+    await waitFor(() => expect(card('Open').querySelector('.spark')).toHaveAttribute('data-shape', 'steps'));
+    expect(card(DONE).querySelector('.spark')).toHaveAttribute('data-shape', 'columns');
+    for (const name of ['Overdue', 'Blocked']) expect(card(name).querySelector('.spark')).toBeNull();
+    expect(document.body).not.toHaveTextContent('no daily history');
+  });
+
+  it('a date due today is late nowhere: not in the count, the caption or the project bar', async () => {
+    const today = `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
+    await live(panelled({}, [taskRow({ short_id: 1, project: 'api', due: today, created: ago(30) })]));
+
+    expect(await within(panel('Projects')).findByRole('link', { name: 'api: 1 open task, 0 blocked, 0 late' })).toBeInTheDocument();
+    expect(card('Overdue')).toHaveTextContent(/^0Overduenone$/);
+  });
+
+  it('names the blocked task that matters most, not the oldest number', async () => {
+    const waiting = [taskRow({ short_id: 4, blocked: true, urgency: 2 }), taskRow({ short_id: 9, blocked: true, urgency: 11, title: 'Move the store' })];
+    await live(panelled({}, waiting));
+    await waitFor(() => expect(card('Blocked')).toHaveAccessibleDescription(/#9.*Move the store/));
+  });
+
+  it('the header, the sidebar and the tiles are counted from the set the panels are drawn from', async () => {
+    const it = await live(panelled());
+    await within(panel('Projects')).findByRole('link', { name: /^api/ });
+    expect(card('Open')).toHaveTextContent('3');
+    expect(document.querySelector('header')).toHaveTextContent('3 open');
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    expect(within(nav).getByRole('link', { name: 'Dashboard, 1 overdue' })).toBeInTheDocument();
+    // The Tasks link opens the working set, so that is what stands beside it.
+    expect(within(nav).getByRole('link', { name: `Tasks, ${WORKING_TOTAL} to work on` })).toBeInTheDocument();
+    expect(it.store.getState().summary.data.report).not.toBeNull();
+  });
+
+  it('keeps the whole set it had while a newer one is on its way, and marks it when that one fails', async () => {
+    let answer: ((rows: unknown) => void) | null = null;
+    let down = false;
+    let rows = [...OPEN_ROWS, ...FINISHED];
+    const base = panelled();
+    const list = base['task.list'] as (params: Record<string, unknown>) => unknown;
+    const it = await live({
+      ...base,
+      'task.list': (params: Record<string, unknown>) =>
+        params['limit'] !== 10_000 ? list(params) : answer === null ? taskList(rows) : new Promise((done) => (answer = () => done(taskList(rows)))),
+      'event.list': (params: Record<string, unknown>) => (!isTail(params) && down ? fails('internal', 'disk full') : tail([])(params)),
+    });
+    await within(panel('Projects')).findByRole('link', { name: /^api: 2/ });
+    const push = async () => {
+      await act(async () => {
+        it.transport.pushEvent({ entity: 'task', op: 'done', short_id: 2, _rev: 9 });
+        await new Promise((done) => setTimeout(done, REFRESH_DEBOUNCE_MS + 100));
+      });
+    };
+
+    answer = () => undefined;
+    rows = OPEN_ROWS.slice(0, 1);
+    await push();
+    // The event read has answered; the tasks have not, so nothing moved.
+    expect(card('Open')).toHaveTextContent('3');
+    expect(within(panel('Projects')).getByRole('link', { name: /^api: 2/ })).toBeInTheDocument();
+    await act(async () => answer!(null));
+    await waitFor(() => expect(card('Open')).toHaveTextContent('1'));
+    expect(within(panel('Projects')).getByRole('link', { name: /^api: 1/ })).toBeInTheDocument();
+
+    answer = null;
+    down = true;
+    rows = OPEN_ROWS;
+    await push();
+    expect(card('Open')).toHaveTextContent('1');
+    expect(screen.getByText(/Could not refresh: internal\. Shown as it was at \d\d:\d\d/)).toBeInTheDocument();
+  });
+
+  it('a set from an earlier visit does not count against a newer summary, online or off', async () => {
+    let answer: (() => void) | null = null;
+    const base = panelled();
+    const list = base['task.list'] as (params: Record<string, unknown>) => unknown;
+    const it = await live({
+      ...base,
+      'task.list': (params: Record<string, unknown>) =>
+        params['limit'] !== 10_000 || answer === null ? list(params) : new Promise((done) => (answer = () => done(list(params)))),
+    });
+    await waitFor(() => expect(card('Open')).toHaveTextContent('3'));
+    answer = () => undefined;
+    await it.user.click(screen.getByRole('link', { name: /^Tasks, / }));
+    await it.user.click(screen.getByRole('link', { name: /^Dashboard/ }));
+
+    // The summary says 11 by now; the set still says 3.
+    expect(card('Open')).toHaveTextContent(/^11Open/);
+    expect(document.querySelector('header')).toHaveTextContent('11 open');
+    expect(within(panel('Projects')).getByRole('link', { name: /^api: 2/ })).toBeInTheDocument();
+    expect(screen.queryByText(/are as they were/)).toBeNull();
+
+    await act(async () => {
+      await it.controller.stop();
+    });
+    expect(card('Open')).toHaveTextContent(/^11Open/);
+    expect(screen.getByText(/^Projects and done per day are as they were at \d\d:\d\d\.$/)).toBeInTheDocument();
+  });
+
+  it('says how many tasks the log cannot account for', async () => {
+    // #3 runs without a start in the log, and #20 was made without an add.
+    await live(panelled({}, [...OPEN_ROWS, ...FINISHED, taskRow({ short_id: 20, created: ago(2) })]));
+    expect(await screen.findByText(/^Open, last 14 days: The log does not explain 2 tasks in these days/)).toBeInTheDocument();
+  });
+
+  it('shows eight rows of the queue and a link to the rest', async () => {
+    const rows = Array.from({ length: 20 }, (_, at) => taskRow({ short_id: at + 1 }));
+    const it = await live(baselineScript(taskList(rows, { total: 49 })));
+    const grid = screen.getByRole('grid', { name: 'Working set' });
+    expect(grid.querySelectorAll('[data-short-id]')).toHaveLength(8);
+    expect(screen.getByText('by urgency')).toBeInTheDocument();
+    await it.user.click(screen.getByRole('link', { name: 'All 49 tasks →' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/tasks'));
+  });
+
+  it('a chart that has focus puts its arrows in the key strip, and takes them away again', async () => {
+    const it = await live(panelled());
+    const chart = await within(panel('Done per day')).findByRole('slider');
+    const strip = screen.getByTestId('key-strip');
+    expect(strip).not.toHaveTextContent('day');
+    act(() => chart.focus());
+    expect(strip).toHaveTextContent('←/→day');
+    await it.user.tab();
+    expect(strip).not.toHaveTextContent('←/→day');
   });
 
   it('opens the Open tile on every open task it counted, running and blocked ones included', async () => {
@@ -124,7 +266,7 @@ describe('DashboardScreen', () => {
     await waitFor(() => expect(it.store.getRoute().filter).toBe('status:pending or status:active or status:backlog'));
   });
 
-  it('splits each project into ready and blocked, and marks its late tasks', async () => {
+  it('splits each project into unblocked and blocked, and marks its late tasks', async () => {
     await live(panelled());
     const row = await within(panel('Projects')).findByRole('link', { name: /^api/ });
     expect(row).toHaveAccessibleName('api: 2 open tasks, 1 blocked, 1 late');
@@ -134,12 +276,13 @@ describe('DashboardScreen', () => {
   it('draws what was done per day, with an average over the finished days only', async () => {
     const it = await live(panelled());
     const chart = await within(panel('Done per day')).findByRole('slider');
-    expect(chart).toHaveAccessibleName('Done per day over 14 days, average 0.2, 0 today');
+    expect(chart).toHaveAccessibleName('Done per day over 14 days, average 0.2 before today, 0 today');
     chart.focus();
     await it.user.keyboard('{ArrowLeft}{ArrowLeft}');
     expect(chart).toHaveAttribute('aria-valuetext', expect.stringMatching(/^\w{3} \d+ \w{3}.*, done 2$/));
     const table = within(panel('Done per day')).getByRole('table', { name: 'Done per day', hidden: true });
     expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(15);
+    expect(panel('Done per day')).toHaveTextContent('The average is of the 13 days before today.');
   });
 
   it('reads the last twenty events once it is live, as sentences', async () => {
@@ -180,6 +323,25 @@ describe('DashboardScreen', () => {
     expect(it.transport.countOf('task.get')).toBe(2);
   });
 
+  it('says so when a task could not be named, and asks again next time', async () => {
+    const it = await live(baselineScript(PAGE, { 'event.list': tail([event('e7', 'done', null)]), 'task.get': fails('internal', 'busy') }));
+    await waitFor(() => expect(panel('Activity')).toHaveTextContent('Done a task (its number could not be read)'));
+    await act(async () => {
+      it.transport.pushEvent({ entity: 'task', op: 'annotation.add', short_id: 1, _rev: 9 });
+      await new Promise((done) => setTimeout(done, REFRESH_DEBOUNCE_MS + 100));
+    });
+    expect(it.transport.countOf('task.get')).toBe(2);
+  });
+
+  it('an import is one line that opens on what came in', async () => {
+    const imports = Array.from({ length: 19 }, (_, at) => event(`i${at}`, 'import', { short_id: 530 - at }));
+    const it = await live(baselineScript(PAGE, { 'event.list': tail([event('e8', 'done', { short_id: 4 }), ...imports]) }));
+    const group = await within(panel('Activity')).findByText('Imported at least 19 tasks');
+    expect(within(panel('Activity')).getAllByRole('listitem')).toHaveLength(2);
+    await it.user.click(group);
+    expect(panel('Activity')).toHaveTextContent('#530, #529');
+  });
+
   it('says so rather than showing an empty activity list', async () => {
     await live(baselineScript(PAGE));
     await waitFor(() => expect(panel('Activity')).toHaveTextContent('Nothing yet.'));
@@ -188,7 +350,7 @@ describe('DashboardScreen', () => {
   it('a panel that fails says what was asked and why, and leaves the others standing', async () => {
     let broken = true;
     const it = await live(
-      panelled({ 'event.list': (params: Record<string, unknown>) => (isTail(params) && broken ? fails('internal', 'disk full') : { count: 0, events: [] }) }),
+      panelled({ 'event.list': (params: Record<string, unknown>) => (isTail(params) && broken ? fails('internal', 'disk full') : tail([])(params)) }),
     );
 
     const alert = await within(panel('Activity')).findByRole('alert');
@@ -216,7 +378,7 @@ describe('DashboardScreen', () => {
       await new Promise((done) => setTimeout(done, REFRESH_DEBOUNCE_MS + 100));
     });
     const lists = it.transport.calls.filter((call) => call.method === 'task.list' && call.params['limit'] === 10_000);
-    expect(lists).toHaveLength(2);
+    expect(lists).toHaveLength(1);
     expect(it.transport.calls.filter((call) => call.method === 'event.list' && isTail(call.params))).toHaveLength(1);
   });
 

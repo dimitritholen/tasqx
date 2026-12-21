@@ -1,7 +1,8 @@
-import { buildDag, buildSky, SKY_STAR_CAP, buildTreemap, criticalPath, estimateMinutes, layoutDag, layoutTreemap, loadHistory, EVENT_LIMIT, trackedAgainstEstimate } from './charts';
-import { addDays, startOfDay } from './history';
+import { buildDag, buildSky, SKY_STAR_CAP, buildTreemap, criticalPath, estimateMinutes, isOpen, layoutDag, layoutTreemap, loadCharts, trackedAgainstEstimate } from './charts';
 import type { TreeNode } from './charts';
 import type { ApiClient } from '../api/client';
+import { ApiError } from '../api/envelope';
+import { READ_LIMIT } from './panels';
 import { taskRow } from '../test/scripted';
 
 const t = (short_id: number, status: string, depends_on: number[] = [], extra = {}) =>
@@ -64,13 +65,25 @@ describe('treemap', () => {
 
   test('groups project then first tag then task, with the estimate as value', () => {
     const root = buildTreemap(tasks);
-    expect(root.children?.map((c) => c.name).sort()).toEqual(['(none)', 'a']);
+    expect(root.children?.map((c) => c.name).sort()).toEqual(['a', 'no project']);
     const a = root.children!.find((c) => c.name === 'a')!;
     expect(a.children!.map((c) => c.name).sort()).toEqual(['untagged', 'x']);
     const x = a.children!.find((c) => c.name === 'x')!;
     expect(x.children!.map((c) => c.value)).toEqual([60, 30]);
     expect(a.value).toBe(120);
     expect(root.value).toBe(240);
+  });
+
+  test('a project that is named like the absence of one stays its own', () => {
+    const named = [t(1, 'pending', [], { project: 'no project' }), t(2, 'pending', [], { project: null })];
+    expect(buildTreemap(named).children).toHaveLength(2);
+    expect(buildSky(named).nodes.filter((node) => node.task === undefined)).toHaveLength(2);
+  });
+
+  test('a proposal is not open work, but still holds up what depends on it', () => {
+    const tasks = [t(1, 'triage'), t(2, 'pending', [1])];
+    expect(tasks.map(isOpen)).toEqual([false, true]);
+    expect(layoutDag(buildDag(tasks)).edges[0]).toMatchObject({ blockerOpen: true });
   });
 
   test('layout tiles children inside their parent and area follows value', () => {
@@ -96,35 +109,38 @@ describe('treemap', () => {
 });
 
 describe('the flow chart reads', () => {
-  const day = startOfDay(new Date(2026, 11, 1).getTime());
-  const client = (count: number, oldest: string) =>
+  const day = new Date(2026, 11, 1).getTime();
+  const client = (events: () => unknown) =>
     ({
-      request: async () => ({ count, events: Array.from({ length: count }, (_, at) => ({ id: String(at), ts: at === count - 1 ? oldest : new Date(2026, 11, 20).toISOString() })) }),
+      request: async (method: string) => (method === 'event.list' ? events() : { tasks: [t(1, 'pending')], next_offset: null }),
     }) as unknown as ApiClient;
+  const rows = (count: number) => ({ events: Array.from({ length: count }, (_, at) => ({ id: String(at) })) });
 
-  test('a read with room to spare holds the whole window', async () => {
-    expect(await loadHistory(client(3, new Date(2026, 11, 2).toISOString()), day)).toMatchObject({ from: day, cut: false });
+  test('tasks and events land as one set, and a full event read is one that was cut', async () => {
+    expect(await loadCharts(client(() => rows(3)), day, false)).toMatchObject({ tasks: [{ short_id: 1 }], events: { cut: false } });
+    expect(await loadCharts(client(() => rows(READ_LIMIT)), day, false)).toMatchObject({ events: { cut: true } });
   });
 
-  test('a full read starts at the first day a replay can be sure of, never at a day it holds half of', async () => {
-    const oldest = new Date(2026, 11, 9, 14);
-    expect(await loadHistory(client(EVENT_LIMIT, oldest.toISOString()), day)).toMatchObject({
-      from: addDays(startOfDay(oldest.getTime()), 2),
-      cut: true,
+  test('without its events the first set still has its tasks; a later one is refused, so the whole one before it stays', async () => {
+    const down = client(() => {
+      throw new ApiError('internal', 'disk full');
     });
+    expect(await loadCharts(down, day, false)).toMatchObject({ tasks: [{ short_id: 1 }], events: { code: 'internal' } });
+    await expect(loadCharts(down, day, true)).rejects.toMatchObject({ code: 'internal' });
   });
 });
 
-test('time against the estimate counts a running timer, and leaves out what has no limit or no time on it', () => {
-  const now = Date.parse('2026-12-21T12:00:00Z');
+test('time against the estimate takes the figure the daemon gave, adds only what ran since it answered, and leaves out what has no limit or no time on it', () => {
+  const answered = Date.parse('2026-12-21T12:00:00Z');
+  const now = Date.parse('2026-12-21T12:30:00Z');
   const rows = [
-    t(1, 'active', [], { estimate: 'PT1H', tracked: 'PT30M', active_since: '2026-12-21T11:00:00Z' }),
+    t(1, 'active', [], { estimate: 'PT1H', tracked: 'PT1H', active_since: '2026-12-21T11:00:00Z' }),
     t(2, 'pending', [], { estimate: 'P1D', tracked: 'PT6H' }),
     t(3, 'pending', [], { tracked: 'PT6H' }),
     t(4, 'pending', [], { estimate: 'PT6H' }),
     t(5, 'done', [], { estimate: 'PT1H', tracked: 'PT6H' }),
   ];
-  expect(trackedAgainstEstimate(rows, now).map(({ task, tracked, estimate }) => [task.short_id, tracked / 3600, estimate / 3600])).toEqual([
+  expect(trackedAgainstEstimate(rows, answered, now).map(({ task, tracked, estimate }) => [task.short_id, tracked / 3600, estimate / 3600])).toEqual([
     [1, 1.5, 1],
     [2, 6, 24],
   ]);

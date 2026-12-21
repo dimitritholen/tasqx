@@ -4,7 +4,8 @@ import { ApiError } from '../api/envelope';
 import { applyTheme } from '../shell/theme';
 import { baselineScript, harness, live, mount } from '../test/harness';
 import { taskDetail, taskList, taskRow } from '../test/scripted';
-import { isOverdue, urgencySteps } from './TaskTable';
+import { isOverdue } from '../state/due';
+import { urgencySteps } from './TaskTable';
 
 const ROWS = Array.from({ length: 50 }, (_, at) => taskRow({ short_id: at + 1, urgency: 6 }));
 const PAGE = taskList(ROWS, { total: 312, next_offset: 50 });
@@ -77,9 +78,9 @@ describe('TaskTable', () => {
   });
 
   it('renders one page of rows as a grid that counts the whole result', async () => {
-    await live(baselineScript(PAGE));
+    await live(baselineScript(PAGE), '#/tasks');
 
-    const grid = screen.getByRole('grid', { name: 'Working set' });
+    const grid = screen.getByRole('grid', { name: 'Tasks' });
     expect(grid).toHaveAttribute('aria-rowcount', '313');
     expect(rowCount()).toBe(51);
     // The TUI queue's columns (D307): the rail's header is for screen readers only.
@@ -248,22 +249,22 @@ describe('TaskTable', () => {
   });
 
   it('keeps stale rows on screen, marked busy, while the connection says it is not live', () => {
-    const it = harness(baselineScript(PAGE));
+    const it = harness(baselineScript(PAGE), '#/tasks');
     it.store.setTasks(PAGE, 0);
     mount(it);
 
     expect(rowCount()).toBe(51);
-    expect(screen.getByRole('grid', { name: 'Working set' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('grid', { name: 'Tasks' })).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByTestId('connection-status')).not.toHaveTextContent('live');
   });
 
   it('renders in both themes', async () => {
-    await live(baselineScript(PAGE));
+    await live(baselineScript(PAGE), '#/tasks');
 
     for (const theme of ['dark', 'light'] as const) {
       act(() => applyTheme(theme));
       expect(document.documentElement.dataset.theme).toBe(theme);
-      expect(screen.getByRole('grid', { name: 'Working set' })).toBeInTheDocument();
+      expect(screen.getByRole('grid', { name: 'Tasks' })).toBeInTheDocument();
       expect(rowCount()).toBe(51);
     }
   });

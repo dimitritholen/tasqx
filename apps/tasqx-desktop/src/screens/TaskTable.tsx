@@ -1,11 +1,11 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 
 import { useConnection, useRefresh } from '../api';
 import { isRefusedQuery } from '../api/baseline';
 import type { TaskDetail, TaskRow } from '../api/types';
 import { usePane } from '../shell/pane';
-import { calendarDay, dueCell, elapsed, URGENCY_FULL, urgencyBand, urgencyCells } from '../state/due';
+import { dueCell, dueDay, elapsed, URGENCY_FULL, urgencyBand, urgencyCells } from '../state/due';
 import { relativeTime } from '../state/relative';
 import { useNow } from '../state/useNow';
 import { useStore } from '../state/store';
@@ -60,17 +60,6 @@ const STATUS_PILL: Record<string, Status> = {
 
 export function urgencySteps(urgency: number): number {
   return Math.max(0, Math.min(4, Math.ceil((urgency / URGENCY_MAX) * 4)));
-}
-
-/**
- * Due in the past, on a task something can still be done about. `now` defaults
- * like `relativeTime`'s does, so a row reads the clock without the component
- * that renders it calling an impure function mid-render.
- */
-export function isOverdue(row: { due: string | null; status: string }, now: number = Date.now()): boolean {
-  if (row.due === null || row.status === 'done' || row.status === 'cancelled') return false;
-  const at = Date.parse(row.due);
-  return !Number.isNaN(at) && at < now;
 }
 
 /**
@@ -177,7 +166,7 @@ function latestNote(detail: TaskDetail | null, shortId: number): { body: string;
 function ContextLine({ row, detail, now }: { row: TaskRow; detail: TaskDetail | null; now: number }) {
   const facts: string[] = [];
   if (row.status === 'active' && row.active_since !== null) facts.push(`Running ${elapsed(now - Date.parse(row.active_since))}`);
-  if (row.due !== null) facts.push(`due ${calendarDay(Date.parse(row.due), now)}`);
+  if (row.due !== null) facts.push(`due ${dueDay(row.due, now)}`);
   if (row.estimate !== null) facts.push(`${isoDuration(row.estimate)} estimate`);
   facts.push(`${row.priority ?? '–'} · ${row.urgency.toFixed(1)}`);
   if (row.tags.length > 0) facts.push(row.tags.map((tag) => `+${tag}`).join(' '));
@@ -220,9 +209,10 @@ function SkeletonRows() {
 /**
  * The table and its in-table states. `empty` is what the screen shows when the
  * page came back with nothing, because only the screen knows whether that is
- * an empty store or a filter that excludes everything.
+ * an empty store or a filter that excludes everything. `limit` shows the first
+ * rows of the page only, as the dashboard's preview does.
  */
-export function TaskTable({ label, empty }: { label: string; empty?: ReactNode }) {
+export function TaskTable({ label, empty, limit }: { label: string; empty?: ReactNode; limit?: number }) {
   const { state } = useStore();
   const { state: connection } = useConnection();
   const refresh = useRefresh();
@@ -231,7 +221,8 @@ export function TaskTable({ label, empty }: { label: string; empty?: ReactNode }
   const [focused, setFocused] = useState(0);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
-  const rows = state.tasks.data;
+  const page = state.tasks.data;
+  const rows = useMemo(() => (limit === undefined ? page : page.slice(0, limit)), [limit, page]);
   const { error, loading } = state.tasks;
   const { sel, sort } = state.route;
   const term = sort[0] ?? '';

@@ -2,7 +2,9 @@ import { refreshCounts, refreshPage, refreshProjects } from '../api/baseline';
 import { staleAfter } from '../api/changes';
 import { applyEvent, type ConnectionController, type TimerHandle } from '../api/connection';
 import { isTaskChangedEvent, type EventFrame } from '../api/envelope';
+import { addDays, startOfDay } from './history';
 import type { DashboardStore } from './store';
+import { tickClocks } from './useNow';
 
 /**
  * The daemon's pushes, turned into re-reads. A `task.changed` frame carries no
@@ -16,6 +18,20 @@ import type { DashboardStore } from './store';
 export const REFRESH_DEBOUNCE_MS = 300;
 /** Events that never pause may not hold a refresh off for longer than this. */
 export const REFRESH_MAX_WAIT_MS = 2000;
+
+const DAY = 86_400_000;
+
+/**
+ * The next moment that changes a figure without any event (D328): an open
+ * deadline passes, the UTC day ends and its dates are late, or the day here
+ * ends and "the last 7 days" are seven others.
+ */
+export function nextTurn(now: number, nextDue: string | null): number {
+  const due = nextDue === null ? Number.POSITIVE_INFINITY : Date.parse(nextDue);
+  return Math.min(due > now ? due : Number.POSITIVE_INFINITY, (Math.floor(now / DAY) + 1) * DAY, addDays(startOfDay(now), 1));
+}
+/** Just past the moment, so the daemon's clock has passed it too. */
+const TURN_SLACK_MS = 100;
 
 export interface EventDeps {
   setTimeout?: (fn: () => void, ms: number) => TimerHandle;
@@ -101,9 +117,41 @@ export function attachEvents(
     return applyEvent({ rev }, event) !== 'ignore';
   }
 
+  // Armed again by every answer to the counts, which brings the next deadline.
+  let turn: TimerHandle | null = null;
+  let spent: string | null = null;
+  let armedFor = store.getState().summary.data;
+  function arm(): void {
+    if (turn !== null) clearTimer(turn);
+    const now = Date.now();
+    // One that passed while the counts were on their way is due at once, but only the first time.
+    const passed = armedFor.nextDue !== null && armedFor.nextDue !== spent && Date.parse(armedFor.nextDue) <= now;
+    if (passed) spent = armedFor.nextDue;
+    turn = setTimer(
+      () => {
+        tickClocks();
+        spent = armedFor.nextDue;
+        arm();
+        if (controller.getState().status !== 'live') return;
+        void refreshPage(controller.client, store);
+        void refreshCounts(controller.client, store);
+        store.reads.stale('charts');
+      },
+      (passed ? 0 : nextTurn(now, armedFor.nextDue) - now) + TURN_SLACK_MS,
+    );
+  }
+  const unsubscribe = store.subscribe(() => {
+    const { data } = store.getState().summary;
+    if (data === armedFor) return;
+    armedFor = data;
+    arm();
+  });
+
   const off = controller.onEvent(handle);
   return () => {
     off();
+    unsubscribe();
+    if (turn !== null) clearTimer(turn);
     for (const cancel of cancels) cancel();
   };
 }

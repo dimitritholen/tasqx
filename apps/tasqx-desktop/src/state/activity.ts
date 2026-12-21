@@ -7,9 +7,11 @@ import type { IconName } from '../ui/icons';
  * is named by its short id or not at all.
  */
 
+export type TaskName = number | null | 'unread';
+
 export interface Names {
-  /** Task uuid to short id; null when the daemon no longer has the task. */
-  tasks: ReadonlyMap<string, number | null>;
+  /** Task uuid to short id; null when the daemon no longer has the task, `unread` when it did not say. */
+  tasks: ReadonlyMap<string, TaskName>;
   projects: ReadonlyMap<string, string>;
 }
 
@@ -82,7 +84,7 @@ const word = (payload: EventRow['payload'], key: string): string | undefined => 
 };
 
 /** The short id an event or the names give its task; undefined while it is still being read. */
-function shortId(event: EventRow, names: Names): number | null | undefined {
+function shortId(event: EventRow, names: Names): TaskName | undefined {
   const own = event.payload?.['short_id'];
   return typeof own === 'number' ? own : names.tasks.get(event.entity_id);
 }
@@ -98,6 +100,7 @@ function subject(event: EventRow, names: Names): string {
   if (entity === 'note') return typeof id === 'number' ? `note #${id}` : 'a note';
   if (entity !== 'task') return `a ${entity}`;
   if (id === null) return 'a removed task';
+  if (id === 'unread') return 'a task (its number could not be read)';
   return id === undefined ? 'a task' : `#${id}`;
 }
 
@@ -117,4 +120,20 @@ export function activityLine(event: EventRow, names: Names): { text: string; ico
 export function unnamedTasks(events: EventRow[], tasks: Names['tasks']): string[] {
   const unknown = events.filter((event) => event.entity === 'task' && shortId(event, { tasks, projects: new Map() }) === undefined);
   return [...new Set(unknown.map((event) => event.entity_id))];
+}
+
+/** One line of the panel: an event, or several imports in a row. `more`: the run may go on before the oldest event read. */
+export type ActivityItem = { events: EventRow[]; more: boolean };
+
+/** The tail with every run of imports as one item: an import is one thing the user did (D328). */
+export function activityItems(events: EventRow[], limit: number): ActivityItem[] {
+  const items: ActivityItem[] = [];
+  for (const event of events) {
+    const last = items.at(-1)?.events;
+    if (event.op === 'import' && last?.[0]!.op === 'import' && last[0]!.entity === event.entity) last.push(event);
+    else items.push({ events: [event], more: false });
+  }
+  const oldest = items.at(-1);
+  if (oldest !== undefined && oldest.events.length > 1 && events.length >= limit) oldest.more = true;
+  return items;
 }

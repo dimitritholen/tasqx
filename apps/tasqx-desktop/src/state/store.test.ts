@@ -224,6 +224,8 @@ describe('DashboardStore', () => {
       },
       blocked: 6,
       completed: 918,
+      working: 5,
+      nextDue: null,
     });
 
     expect(selectCards(store.getState())).toMatchObject({
@@ -234,6 +236,7 @@ describe('DashboardStore', () => {
       blocked: 6,
       triage: 4,
       completed: 918,
+      working: 5,
     });
   });
 
@@ -245,6 +248,7 @@ describe('DashboardStore', () => {
       blocked: 0,
       triage: 0,
       completed: 0,
+      working: 0,
     });
   });
 });

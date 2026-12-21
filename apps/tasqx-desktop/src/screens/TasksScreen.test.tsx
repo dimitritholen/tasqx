@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 
+import { doneFilter } from '../state/history';
 import { PAGE_SIZE } from '../api/baseline';
 import { ApiError } from '../api/envelope';
 import { baselineScript, live } from '../test/harness';
@@ -165,7 +166,7 @@ describe('TasksScreen', () => {
       baselineScript(PAGE, {
         'task.list': (params: Record<string, unknown>) => {
           if (params['filter'] === 'project:beta') return beta();
-          if (hold && params['filter'] === '@working') return new Promise((resolve) => (release = resolve));
+          if (hold && params['filter'] === '@working' && params['limit'] !== 1) return new Promise((resolve) => (release = resolve));
           return base(params);
         },
       }),
@@ -422,4 +423,20 @@ describe('prefillOf', () => {
     expect(prefillOf('(project:web +a) or +b')).toEqual(NO_PREFILL);
     expect(prefillOf('-urgent project:web')).toEqual({ project: 'web', tags: [] });
   });
+});
+
+it('an open "Done, last 7 days" list moves on when the day does (D328)', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  try {
+    vi.setSystemTime(new Date(2026, 11, 21, 23, 59, 30));
+    const it = await live(baselineScript(taskList([taskRow({ short_id: 1 })])), `#/tasks?filter=${encodeURIComponent(doneFilter())}`);
+    const before = doneFilter();
+    await act(async () => void vi.advanceTimersByTime(61_000));
+    await act(async () => undefined);
+    expect(doneFilter()).not.toBe(before);
+    expect(it.store.getRoute().filter).toBe(doneFilter());
+    expect(screen.getByRole('combobox', { name: 'Saved view' })).toHaveDisplayValue('Done, last 7 days');
+  } finally {
+    vi.useRealTimers();
+  }
 });

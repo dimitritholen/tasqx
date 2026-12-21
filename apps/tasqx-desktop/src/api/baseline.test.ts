@@ -1,5 +1,6 @@
 import { ConnectionController } from './connection';
-import { loadBaseline, PAGE_SIZE, refreshCounts } from './baseline';
+import { loadBaseline, OPEN_FILTER, PAGE_SIZE, refreshCounts } from './baseline';
+import { doneFilter } from '../state/history';
 import { DashboardStore, selectCards } from '../state/store';
 import {
   fails,
@@ -28,7 +29,9 @@ const PAGE = [taskRow({ short_id: 1 }), taskRow({ short_id: 2 })];
 /** One `task.list` script that answers the page and both card totals. */
 function listByFilter(params: Record<string, unknown>): unknown {
   if (params['filter'] === '@blocked') return taskList([], { total: 4 });
-  if (params['filter'] === 'completed.after:-7d') {
+  if (String(params['filter']).startsWith('due.after:now')) return taskList([taskRow({ short_id: 1, due: '2026-12-24T09:00:00Z' })]);
+  if (params['filter'] === '@working' && params['limit'] === 1) return taskList([], { total: 6 });
+  if (params['filter'] === doneFilter()) {
     return taskList([taskRow({ short_id: 9, status: 'done' })], { total: 918 });
   }
   return taskList(PAGE, { total: 312, next_offset: 50 });
@@ -66,7 +69,7 @@ afterEach(() => {
 });
 
 describe('loadBaseline', () => {
-  it('makes the six reads in order and only then goes live', async () => {
+  it('makes the eight reads in order and only then goes live', async () => {
     const { transport, store, controller } = make(happyScript());
 
     await controller.start();
@@ -75,28 +78,33 @@ describe('loadBaseline', () => {
       'core.capabilities',
       'project.list',
       'task.list',
+      'task.list',
       'report.summary',
+      'task.list',
       'task.list',
       'task.list',
     ]);
     expect(controller.getState().status).toBe('live');
 
-    const [, , page, report, blocked, completed] = transport.calls;
+    const [, , page, next, report, blocked, completed, working] = transport.calls;
     expect(page?.params).toEqual({ filter: '@working', sort: ['-urgency'], limit: PAGE_SIZE, offset: 0 });
+    expect(next?.params).toEqual({ filter: `due.after:now (${OPEN_FILTER})`, sort: ['due'], limit: 1, fields: ['due'] });
+    expect(working?.params).toEqual({ filter: '@working', limit: 1, fields: ['short_id'] });
     expect(report?.params).toEqual({ group_by: 'status', metrics: ['count', 'overdue'] });
     expect(blocked?.params).toEqual({ filter: '@blocked', limit: 1, fields: ['short_id'] });
-    expect(completed?.params).toEqual({ filter: 'completed.after:-7d', limit: 1, fields: ['short_id'] });
+    expect(completed?.params).toEqual({ filter: doneFilter(), limit: 1, fields: ['short_id'] });
 
     const state = store.getState();
     expect(state.tasks.data.map((row) => row.short_id)).toEqual([1, 2]);
     expect(state.taskPage).toEqual({ total: 312, offset: 0, next_offset: 50, store_empty: false, query: '@working|-urgency|0' });
     expect(state.projects.data.map((row) => row.name)).toEqual(['tasqx']);
-    expect(selectCards(state)).toMatchObject({ open: 11, active: 1, overdue: 3, blocked: 4 });
+    expect(selectCards(state)).toMatchObject({ open: 11, active: 1, overdue: 3, blocked: 4, completed: 918, working: 6 });
+    expect(state.summary.data.nextDue).toBe('2026-12-24T09:00:00Z');
     expect(state.tasks.loading).toBe(false);
     expect(state.summary.error).toBeNull();
   });
 
-  it('reads the page the route asks for and loads the selection after the six', async () => {
+  it('reads the page the route asks for and loads the selection after the eight', async () => {
     const { transport, store, controller } = make(
       happyScript({ 'task.get': taskDetail({ short_id: 2, title: 'Selected' }) }),
     );
@@ -125,7 +133,7 @@ describe('loadBaseline', () => {
     const { transport, store, controller } = make(
       happyScript({
         'task.list': (params: Record<string, unknown>) =>
-          params['filter'] === '@working' ? fails(code, message) : listByFilter(params),
+          params['limit'] === PAGE_SIZE ? fails(code, message) : listByFilter(params),
       }),
     );
     store.setTasks(taskList([taskRow({ short_id: 41, title: 'Still here' })]), 0);
@@ -151,11 +159,11 @@ describe('loadBaseline', () => {
     await controller.stop();
   });
 
-  it('stays out of live when the sixth read fails, and says which one', async () => {
+  it('stays out of live when one of the counts fails, and says which one', async () => {
     const { transport, store, controller } = make(
       happyScript({
         'task.list': (params: Record<string, unknown>) =>
-          params['filter'] === 'completed.after:-7d'
+          params['filter'] === doneFilter()
             ? fails('internal', 'sqlite: database is locked')
             : listByFilter(params),
       }),
@@ -163,10 +171,10 @@ describe('loadBaseline', () => {
 
     await controller.start();
 
-    expect(transport.methods).toHaveLength(6);
+    expect(transport.methods).toHaveLength(8);
     expect(controller.getState().status).not.toBe('live');
     expect(store.getState().summary.error?.message).toBe('sqlite: database is locked');
-    // The five that did answer are still on screen; only the cards are unknown.
+    // What did answer are still on screen; only the cards are unknown.
     expect(store.getState().tasks.data).toHaveLength(2);
     expect(store.getState().summary.data.report).toBeNull();
 
