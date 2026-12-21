@@ -636,7 +636,7 @@ pub(crate) fn filter_words() -> ArgValueCompleter {
 /// `report`'s tail: [`filter_words`] plus the `group_by` axis its FIRST word may
 /// be.
 ///
-/// `report_params` (`lib.rs`) reads `args[0]` as a `group_by` when it names one
+/// `report_params` (`verbs/report.rs`) reads `args[0]` as a `group_by` when it names one
 /// and treats the whole tail as a filter otherwise, so at the first word BOTH
 /// vocabularies are legal — `tasqx report project` and `tasqx report +api` are
 /// each valid and mean different things. At every later word only filter grammar

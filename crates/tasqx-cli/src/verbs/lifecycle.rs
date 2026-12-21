@@ -1,0 +1,220 @@
+//! The verbs that move a task through its life: start, stop, claim, release,
+//! adjust, done, cancel and reopen.
+
+use serde_json::{json, Value};
+
+use crate::backend::Backend;
+use crate::theme::Ctx;
+use crate::verbs::echo::{echo_write, ids_in, titles_of};
+use crate::{command, render, CmdOutcome};
+
+/// Widen a `task.start` / `task.done` params object with whichever correlation
+/// facts were given on the command line (#12, #72).
+///
+/// Mirrors `Correlation::apply` on the engine side deliberately: present keys
+/// only, so a flagless `tasqx done 4` sends byte-for-byte the object it sent
+/// before these flags existed, and the engine's `opt_str_nonempty` never has to
+/// distinguish "absent" from "explicitly null".
+pub(crate) fn apply_correlation(params: &mut Value, c: &command::CorrelationArgs) {
+    for (key, value) in [
+        ("client", &c.client),
+        ("session_id", &c.session_id),
+        ("transcript_path", &c.transcript_path),
+    ] {
+        if let Some(v) = value {
+            params[key] = json!(v);
+        }
+    }
+}
+
+pub(crate) fn run_start(
+    be: &mut Backend,
+    ctx: &Ctx,
+    r#ref: String,
+    keep: bool,
+    holder: Option<String>,
+    correlation: &command::CorrelationArgs,
+) -> CmdOutcome {
+    let mut params = json!({ "ref": r#ref, "keep": keep });
+    // D236: `--holder` sends `holder`, not `actor`: the start acts as that
+    // claim holder and the clock is that holder's (its claims, its own
+    // auto-stop), while D140's `actor` stays absent.
+    if let Some(h) = holder {
+        params["holder"] = json!(h);
+    }
+    apply_correlation(&mut params, correlation);
+    echo_write(be, "task.start", &params, |be, result, task, now| {
+        let titles = titles_of(be, &ids_in(result, "auto_stopped", Some("short_id")));
+        render::started(ctx, result, task, &titles, now)
+    })
+}
+
+/// D236: `--holder` as the call's `actor` and `--force-claim` as
+/// `force_claim`, for the verbs that stop or close a task.
+pub(crate) fn claim_params(params: &mut Value, holder: Option<String>, force_claim: bool) {
+    if let Some(h) = holder {
+        params["actor"] = json!(h);
+    }
+    if force_claim {
+        params["force_claim"] = json!(true);
+    }
+}
+
+pub(crate) fn run_claimed_ref(
+    be: &mut Backend,
+    ctx: &Ctx,
+    method: &str,
+    r#ref: String,
+    holder: Option<String>,
+    force_claim: bool,
+    render: fn(&Ctx, &Value, &Value, jiff::Timestamp) -> String,
+) -> CmdOutcome {
+    let mut params = json!({ "ref": r#ref });
+    claim_params(&mut params, holder, force_claim);
+    echo_write(be, method, &params, |_, r, t, now| render(ctx, r, t, now))
+}
+
+/// D236: take, renew or take over a lease. With no `--holder` the core holds
+/// it as `user`, the shell.
+pub(crate) fn run_claim(
+    be: &mut Backend,
+    ctx: &Ctx,
+    r#ref: String,
+    lease: Option<String>,
+    holder: Option<String>,
+) -> CmdOutcome {
+    let mut params = json!({ "ref": r#ref, "lease": lease });
+    claim_params(&mut params, holder, false);
+    echo_write(be, "task.claim", &params, |_, r, t, now| {
+        render::claimed(ctx, r, t, now)
+    })
+}
+
+pub(crate) fn run_adjust(
+    be: &mut Backend,
+    ctx: &Ctx,
+    r#ref: String,
+    delta: String,
+    reason: String,
+) -> CmdOutcome {
+    let params = json!({ "ref": r#ref, "delta": delta, "reason": reason });
+    echo_write(be, "task.adjust_tracked", &params, |_, r, t, now| {
+        render::adjusted(ctx, r, t, now)
+    })
+}
+
+/// Widen a `task.done` params object with whichever self-report facts were
+/// given on the command line (#13, D50/D65).
+///
+/// Present keys only, same discipline as [`apply_correlation`]: a flagless
+/// `tasqx done 4` sends byte-for-byte the object it sent before these flags
+/// existed. Token counts are sent as JSON numbers, not strings — clap already
+/// parsed and typed them as `i64`.
+pub(crate) fn apply_self_report(params: &mut Value, r: &command::SelfReportArgs) {
+    for (key, value) in [("tool", &r.tool), ("model", &r.model)] {
+        if let Some(v) = value {
+            params[key] = json!(v);
+        }
+    }
+    for (key, value) in [
+        ("input_tokens", r.input_tokens),
+        ("output_tokens", r.output_tokens),
+        ("cache_read_tokens", r.cache_read_tokens),
+        ("cache_creation_tokens", r.cache_creation_tokens),
+        ("total_tokens", r.total_tokens),
+    ] {
+        if let Some(v) = value {
+            params[key] = json!(v);
+        }
+    }
+}
+
+pub(crate) fn run_done(
+    be: &mut Backend,
+    ctx: &Ctx,
+    r#ref: String,
+    (force, force_claim): (bool, bool),
+    holder: Option<String>,
+    correlation: &command::CorrelationArgs,
+    self_report: &command::SelfReportArgs,
+) -> CmdOutcome {
+    let mut params = json!({ "ref": r#ref });
+    if force {
+        params["force"] = json!(true);
+    }
+    claim_params(&mut params, holder, force_claim);
+    apply_correlation(&mut params, correlation);
+    crate::work::codex_done_correlation(be, &mut params);
+    apply_self_report(&mut params, self_report);
+    let (result, text) = echo_write(be, "task.done", &params, |be, result, task, now| {
+        let titles = titles_of(be, &ids_in(result, "unblocked", None));
+        render::done(ctx, result, task, &titles, now)
+    })?;
+    // The hint about the write goes to stderr, after the card (D126): the
+    // card is the first thing under the prompt, and core's paragraph was 190
+    // cells of stdout under every completion. `--json` keeps it whole.
+    // D139's overrun goes out FIRST, on the same stderr channel and by the
+    // same rule: it is the one thing on this response that might change what
+    // the reader does next, and unlike the tokens hint it appears precisely
+    // when the spend IS known.
+    // D138's unproven completion, on the same stderr channel as the other two
+    // and first of the three: an open criterion is the one that says the work
+    // may not actually be finished.
+    // D150's forced completion goes out first of all, on the same stderr
+    // channel: `--force` overrode an edge the store held the caller to, and
+    // naming which blockers were overridden is the one fact that says this
+    // "done" did not take the normal path.
+    if result.get("forced").and_then(Value::as_bool) == Some(true) {
+        let blocked_by = ids_in(&result, "blocked_by", Some("short_id"));
+        let unicode = crate::theme::Caps::detect_stderr().unicode;
+        if let Some(note) =
+            render::forced_note(&blocked_by, crate::theme::detect_stderr_cols(), unicode)
+        {
+            crate::note_after_output(note);
+        }
+    }
+    if let Some(hint) = result.get("checks_hint").and_then(Value::as_str) {
+        let unicode = crate::theme::Caps::detect_stderr().unicode;
+        if let Some(note) = render::checks_note(hint, crate::theme::detect_stderr_cols(), unicode) {
+            crate::note_after_output(note);
+        }
+    }
+    if let Some(hint) = result.get("budget_hint").and_then(Value::as_str) {
+        let unicode = crate::theme::Caps::detect_stderr().unicode;
+        if let Some(note) = render::budget_note(hint, crate::theme::detect_stderr_cols(), unicode) {
+            crate::note_after_output(note);
+        }
+    }
+    if let Some(note) = result
+        .get("tokens_hint")
+        .and_then(Value::as_str)
+        .and_then(|h| {
+            let unicode = crate::theme::Caps::detect_stderr().unicode;
+            render::tokens_note(h, crate::theme::detect_stderr_cols(), unicode)
+        })
+    {
+        crate::note_after_output(note);
+    }
+    Ok((result, text))
+}
+
+/// A method taking only `{ref}` and returning `{short_id, status}`:
+/// `task.cancel` and `task.reopen`, and the dependents each moved.
+pub(crate) fn run_simple_ref(
+    be: &mut Backend,
+    ctx: &Ctx,
+    method: &str,
+    params: Value,
+) -> CmdOutcome {
+    echo_write(be, method, &params, |be, result, task, now| {
+        let mut moved = ids_in(result, "unblocked", None);
+        moved.extend(ids_in(result, "blocked", None));
+        let titles = titles_of(be, &moved);
+        let verb = match method {
+            "task.cancel" => "cancelled",
+            "task.reopen" => "reopened",
+            other => other,
+        };
+        render::status_changed(ctx, verb, result, task, &titles, now)
+    })
+}

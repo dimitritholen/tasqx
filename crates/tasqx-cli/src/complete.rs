@@ -527,7 +527,7 @@ where
 /// multi-value positional the word sits.
 ///
 /// One caller: `report`, whose tail is not pure filter grammar — its first word
-/// may be a `group_by` axis (`lib.rs::report_params`), and offering `project` or
+/// may be a `group_by` axis (`verbs::report_params`), and offering `project` or
 /// `status` where only a filter token is legal is a menu entry whose only
 /// outcome is `unknown filter token`, exit 2.
 ///
@@ -750,7 +750,7 @@ where
 /// answers, else the file, opened so it cannot be created or written.
 ///
 /// **The daemon is preferred for the same reason `open_backend` prefers it**
-/// (`lib.rs`), and the reuse is deliberate rather than incidental: a running
+/// (`backend.rs`), and the reuse is deliberate rather than incidental: a running
 /// daemon is the single writer, so asking it is both the freshest answer and the
 /// one that leaves the file completely untouched — no second connection, no
 /// `-shm`/`-wal` sidecars, nothing. `resolve_socket(None)` is the same
