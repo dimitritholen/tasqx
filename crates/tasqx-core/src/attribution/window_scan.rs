@@ -159,13 +159,6 @@ impl WindowScan {
         self.correlated.get(task_id)?.client.as_deref()
     }
 
-    /// Whether a correlated task's `done` carried an EXPLICIT
-    /// `transcript_path` (non-empty). `classify_task`'s D188 parity guard
-    /// (#817) needs this to tell a `locate`d row — HIGH confidence, no
-    /// explicit path, the call itself is the only anchor — apart from a HIGH
-    /// row `recompute_measurement` could still re-verify against a named
-    /// file (an explicit path whose file later vanished must still downgrade,
-    /// not be left alone).
     /// Whether the task's `done` fell back to its starts' session ids (D247):
     /// those ids are its sample source, so `tokens.recompute` never locates it.
     pub(crate) fn falls_back_to_sessions(&self, task_id: &str) -> bool {
@@ -196,6 +189,13 @@ impl WindowScan {
             .collect()
     }
 
+    /// Whether a correlated task's `done` carried an EXPLICIT
+    /// `transcript_path` (non-empty). `classify_task`'s D188 parity guard
+    /// (#817) needs this to tell a `locate`d row — HIGH confidence, no
+    /// explicit path, the call itself is the only anchor — apart from a HIGH
+    /// row `recompute_measurement` could still re-verify against a named
+    /// file (an explicit path whose file later vanished must still downgrade,
+    /// not be left alone).
     pub(crate) fn has_explicit_transcript_path(&self, task_id: &str) -> bool {
         self.correlated
             .get(task_id)
