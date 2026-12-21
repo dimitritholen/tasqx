@@ -1288,10 +1288,37 @@ fn stale(db: &std::path::Path) -> usize {
 /// now runs no sweep, and the first tool call gives it a short lock wait: it
 /// skips the sweep while the writer holds on, answers within the budget, and
 /// the next call after the writer is gone runs it.
+///
+/// No wall-clock limit (#158). SQLite's busy handler counts the sleeps it asks
+/// for, not the time they take, so a 250 ms wait is a dozen sleeps that a
+/// loaded macOS runner stretched past a second. The handshake is held to
+/// taking no write lock at all, and the call has to beat a second waiter on
+/// the same lock, which sleeps the same way on the same machine but gives up
+/// only after half the store's full wait.
 #[test]
 fn a_held_writer_delays_neither_roots_nor_a_tool_call_beyond_the_budget() {
     let (_dir, db) = changed_file_store("held-writer");
-    let engine = Engine::open(&db.to_string_lossy()).expect("file store");
+    let mut engine = Engine::open(&db.to_string_lossy()).expect("file store");
+    let full_wait: u32 = engine
+        .conn()
+        .pragma_query_value(None, "busy_timeout", |r| r.get(0))
+        .expect("the store's lock wait");
+    let lock_requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = std::sync::Arc::clone(&lock_requests);
+    engine
+        .conn_mut()
+        .trace_v2(
+            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(move |e: rusqlite::trace::TraceEvent<'_>| {
+                if let rusqlite::trace::TraceEvent::Stmt(_, sql) = e {
+                    if sql.to_ascii_uppercase().starts_with("BEGIN IMMEDIATE") {
+                        counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+            }),
+        )
+        .expect("trace");
+    let lock_requests = || lock_requests.load(std::sync::atomic::Ordering::Relaxed);
     let writer = rusqlite::Connection::open(&db).expect("second connection");
     writer
         .execute_batch("BEGIN IMMEDIATE")
@@ -1299,30 +1326,36 @@ fn a_held_writer_delays_neither_roots_nor_a_tool_call_beyond_the_budget() {
 
     let server = McpServer::new(&engine, Scope::Write)
         .with_workdir(Some(temp_workdir("held-writer-launch/nowhere")));
-    let started = std::time::Instant::now();
+    let patient = rusqlite::Connection::open(&db).expect("third connection");
+    patient
+        .busy_timeout(std::time::Duration::from_millis(u64::from(full_wait) / 2))
+        .expect("the reference wait");
+    let (waiting, started) = std::sync::mpsc::channel();
+    let patient = std::thread::spawn(move || {
+        waiting.send(()).expect("the test is listening");
+        // Gives up busy, or gets the lock once the writer lets go; dropping
+        // the connection rolls that back.
+        let _ = patient.execute_batch("BEGIN IMMEDIATE");
+    });
+    started.recv().expect("the reference waiter started");
+
     let sent = initialized_with(&server, json!({ "roots": {} }));
-    let took = started.elapsed();
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!(sent[0]["method"], "roots/list");
-    assert!(
-        took < std::time::Duration::from_millis(200),
-        "initialized took {took:?}"
-    );
+    assert_eq!(lock_requests(), 0, "the handshake asked for the write lock");
     // A plain list, not a search: a first search also loads and runs the
-    // embedding model, which is no part of the sweep's budget (it took a
-    // macOS runner past a second). The sweep waits once, in its one
-    // `BEGIN IMMEDIATE`; SQLite's busy handler rounds 250 ms up to its next
-    // sleep step, about 360 ms on Windows, so a second leaves honest headroom
-    // and still catches the store's full 3 s wait.
-    let started = std::time::Instant::now();
+    // embedding model, which is no part of the sweep's budget.
     let found = call(&server, 2, "tasqx_list_tasks", json!({}));
-    let took = started.elapsed();
+    let in_time = !patient.is_finished();
     assert!(!is_error(&found), "{found}");
     assert!(
-        took < std::time::Duration::from_millis(1000),
-        "a tool call under a held writer took {took:?}"
+        in_time,
+        "roots and a tool call under a held writer outlasted a {} ms lock wait",
+        full_wait / 2
     );
+    assert_eq!(lock_requests(), 1, "the call waits for the lock once");
     writer.execute_batch("ROLLBACK").expect("release");
+    patient.join().expect("the reference waiter");
     assert_eq!(stale(&db), 1, "the sweep wrote under a held lock");
 
     let prompt = session_prompt_of(&server);
