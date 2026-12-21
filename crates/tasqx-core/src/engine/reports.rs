@@ -194,7 +194,7 @@ impl Engine {
             // #234 item 12: how many cancelled tasks the D24 default just
             // excluded that had non-zero token spend — always 0 under `all`
             // or a filter that already names a status. Additive to the v1
-            // shape (see `tests/conformance.rs`'s `R_REPORT_SUMMARY`).
+            // shape (see `R_REPORT_SUMMARY` in `tests/conformance/reports.rs`).
             "tokens_excluded_cancelled_tasks": tokens_excluded_cancelled_tasks,
             // D97: echoed for the same reason `filter` is (D69) — a report
             // whose `tracked_total`/token buckets are window-scoped must say

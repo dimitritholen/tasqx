@@ -104,7 +104,7 @@ const R_REPORT_SUMMARY: Shape = &[&[
     req("all", Ty::Bool),
     // #234 item 12: how many cancelled tasks the D24 default just excluded
     // that carried non-zero token spend — additive, JOINing the frozen shape
-    // per this file's own rule for a genuine addition.
+    // per this suite's own rule for a genuine addition.
     req("tokens_excluded_cancelled_tasks", Ty::Int),
     // D97: null unless the caller passed `since`/`until` — the axis that
     // windows `tracked_total`/the token buckets by WHEN the work or the

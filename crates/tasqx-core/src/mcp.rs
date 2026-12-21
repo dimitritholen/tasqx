@@ -332,7 +332,7 @@ const WHEN_GRAMMAR: &str = "Date grammar: \"tomorrow\", \"friday\", \"2026-07-20
 /// Sized against the failure it exists to prevent rather than by taste: a task
 /// whose annotations had accumulated over five days of real work returned tens
 /// of kilobytes and exceeded an MCP client's tool-output limit. The regression
-/// test in `tests/mcp.rs` builds a history of that shape and asserts the whole
+/// test in `tests/mcp/history.rs` builds a history of that shape and asserts the whole
 /// response against a byte budget, so this number is answerable rather than
 /// merely chosen — re-run it before changing the value.
 ///

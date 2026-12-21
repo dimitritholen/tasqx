@@ -74,10 +74,10 @@ fn list_names(server: &McpServer<'_>) -> BTreeSet<String> {
         .collect()
 }
 
-/// Half the exclusion: every tool *names* a method this file freezes.
+/// Half the exclusion: every tool *names* a method this suite freezes.
 ///
 /// This suite freezes the JSON API (§4) and not the MCP tool layer (§7). That is
-/// sound only while every MCP tool bottoms out in a method this file freezes:
+/// sound only while every MCP tool bottoms out in a method this suite freezes:
 /// the tool wrapper may be renamed by a protocol revision, but the *data* an MCP
 /// host receives is `dispatch`'s result, and `dispatch`'s results are pinned
 /// above.
@@ -142,7 +142,7 @@ fn tool_call_json(call: &Value, label: &str) -> Value {
     // The JSON block is the LAST one, and `tasqx_get_task` is allowed to omit
     // it: it is sent only when the caller asks (D151, which is why the loop
     // below asks), and over the response budget the transport spends it before
-    // it spends annotations (D66). Every case in this file is small enough to
+    // it spends annotations (D66). Every case in this suite is small enough to
     // stay under that budget and therefore still carries both blocks — which
     // is what keeps this guard live rather than quietly checking a view. D56
     // pre-committed to saying so if that ever changed:
@@ -199,7 +199,7 @@ fn every_mcp_tool_hands_back_the_frozen_result_of_its_method() {
         let matching: Vec<&Case> = all_cases.iter().filter(|c| c.method == method).collect();
         assert!(
             !matching.is_empty(),
-            "the MCP tool `{tool}` routes to `{method}`, which no case in this file covers — \
+            "the MCP tool `{tool}` routes to `{method}`, which no case in this suite covers — \
              every_frozen_method_is_covered should already be red, and if it is not then \
              `{method}` is not in PARAMS and this tool reaches something unfrozen"
         );
