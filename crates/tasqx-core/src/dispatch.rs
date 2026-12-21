@@ -30,7 +30,7 @@ const REV: &str = "expected_rev";
 /// **This table is not hand-maintained in the sense that has cost this project
 /// before.** It is data at runtime (the gate and `core.capabilities` both read
 /// it) but it is *checked against the code that does the reading*: the
-/// dispatch-table drift guard below extracts, from `engine.rs` source, the
+/// dispatch-table drift guard below extracts, from the engine's source, the
 /// literal keys each handler pulls out of its params, and fails the build if
 /// the two disagree. A param added tomorrow joins this table the day it is
 /// written or the suite goes red (D30's rule: derive it).

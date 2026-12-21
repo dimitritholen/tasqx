@@ -37,7 +37,7 @@ use crate::tokens::BUCKETS;
 
 /// A task's lifecycle status.
 ///
-/// `Other` is not defensive padding: `engine.rs` passes an unrecognised stored
+/// `Other` is not defensive padding: the engine passes an unrecognised stored
 /// status through verbatim beside a `status_unrecognized` flag rather than
 /// refusing to list the row, so a closed enum here would panic or silently drop
 /// a task the store is showing everyone else.

@@ -5,7 +5,7 @@ use super::*;
 /// #229 item 3: `project.use` and `project.archive`'s not_found on an unknown
 /// name used to say only "no project named X", while the same class of error
 /// on `task.add --project`/`task.modify --project` (`require_live_project`,
-/// `engine.rs`) names the fix inline. This is that hint, plus the pointer
+/// `project_lookup.rs`) names the fix inline. This is that hint, plus the pointer
 /// `require_live_project` does not need but these two verbs do: the likeliest
 /// reason `archive X` (and, less often, `use X`) comes back not_found is that
 /// X is already archived — out of the default `projects` listing — and

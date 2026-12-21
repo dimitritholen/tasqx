@@ -3334,7 +3334,7 @@ fn task_list_offset_walks_to_the_end_and_then_says_so() {
 ///
 /// The end-to-end half of the ordering contract. The half that can actually
 /// go red — that `compare_by` never calls two distinct tasks equal — is pinned
-/// on the comparator itself in `engine.rs`, because Rust's sort is stable and
+/// on the comparator itself in `engine/tests/list_sort.rs`, because Rust's sort is stable and
 /// the load order is fixed within a session, so a missing tiebreak is not
 /// observable from out here. Both halves are the point: this one would keep
 /// passing against a comparator that cannot support paging at all.

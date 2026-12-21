@@ -658,16 +658,7 @@ crates/tasqx-core/src/dispatch.rs	lines	70	dispatch
 crates/tasqx-core/src/dispatch.rs	lines	51	tests::keys_read_per_fn_in
 crates/tasqx-core/src/dispatch.rs	nesting	4	tests::keys_read_per_fn_in
 crates/tasqx-core/src/embed/chunk.rs	file	724
-crates/tasqx-core/src/engine.rs	file	2868
-crates/tasqx-core/src/engine.rs	lines	82	impl Engine::event_list
-crates/tasqx-core/src/engine.rs	lines	59	tests::compare_by_created_and_modified_strip_terminator_before_comparing
-crates/tasqx-core/src/engine.rs	lines	55	tests::compare_by_never_calls_two_distinct_tasks_equal
-crates/tasqx-core/src/engine.rs	lines	46	tests::compare_by_places_a_missing_value_last_in_both_directions
-crates/tasqx-core/src/engine.rs	lines	44	tests::event_list_from_bounds_the_page_in_every_scoping_arm
-crates/tasqx-core/src/engine.rs	lines	43	tests::every_mutation_locks_before_authoritative_reads
-crates/tasqx-core/src/engine.rs	lines	43	tests::reads_before_lock
-crates/tasqx-core/src/engine.rs	lines	46	upsert_project
-crates/tasqx-core/src/engine.rs	args	6	upsert_project
+crates/tasqx-core/src/engine/event_log.rs	lines	82	impl Engine::event_list
 crates/tasqx-core/src/engine/field_merge.rs	file	471
 crates/tasqx-core/src/engine/field_merge.rs	lines	123	count
 crates/tasqx-core/src/engine/field_merge.rs	nesting	4	count
@@ -714,6 +705,8 @@ crates/tasqx-core/src/engine/notes.rs	lines	93	impl Engine::note_promote
 crates/tasqx-core/src/engine/notes.rs	lines	59	impl Engine::note_update
 crates/tasqx-core/src/engine/notes.rs	lines	205	import_notes
 crates/tasqx-core/src/engine/notes.rs	nesting	4	import_notes
+crates/tasqx-core/src/engine/project_upsert.rs	lines	46	upsert_project
+crates/tasqx-core/src/engine/project_upsert.rs	args	6	upsert_project
 crates/tasqx-core/src/engine/projects.rs	file	478
 crates/tasqx-core/src/engine/projects.rs	lines	72	impl Engine::project_archive
 crates/tasqx-core/src/engine/projects.rs	lines	46	impl Engine::project_create
@@ -776,6 +769,12 @@ crates/tasqx-core/src/engine/task/stop.rs	lines	48	impl Engine::task_stop
 crates/tasqx-core/src/engine/task/triage.rs	lines	48	impl Engine::task_triage
 crates/tasqx-core/src/engine/task/triage_list.rs	lines	53	impl Engine::task_triage_list
 crates/tasqx-core/src/engine/task/unblock.rs	lines	42	impl Engine::compute_unblocked
+crates/tasqx-core/src/engine/tests/event_log.rs	lines	44	event_list_from_bounds_the_page_in_every_scoping_arm
+crates/tasqx-core/src/engine/tests/list_sort.rs	lines	59	compare_by_created_and_modified_strip_terminator_before_comparing
+crates/tasqx-core/src/engine/tests/list_sort.rs	lines	55	compare_by_never_calls_two_distinct_tasks_equal
+crates/tasqx-core/src/engine/tests/list_sort.rs	lines	46	compare_by_places_a_missing_value_last_in_both_directions
+crates/tasqx-core/src/engine/tests/lock_order.rs	lines	43	every_mutation_locks_before_authoritative_reads
+crates/tasqx-core/src/engine/tests/lock_order.rs	lines	43	reads_before_lock
 crates/tasqx-core/src/engine/tokens/add.rs	lines	88	impl Engine::token_add
 crates/tasqx-core/src/engine/tokens/attribute.rs	lines	76	impl Engine::token_attribute
 crates/tasqx-core/src/engine/tokens/otlp_buffer.rs	lines	53	impl Engine::otlp_ingest
