@@ -6,6 +6,22 @@ where the binaries, checksums and installers are.
 
 ## Unreleased
 
+### Added
+
+- **The dashboard has an ACTIVITY panel** (D318): tasks done per day as a
+  calendar heatmap, beside PROJECTS on a wide window and on `7` on a narrow
+  one. If you set `dashboard.panels` yourself, add `activity` to see it.
+
+### Changed
+
+- **The dashboard's charts are redrawn** (D318). The burndown is a line over a
+  round axis with dates, and shows scope beside open work. PULSE is three
+  figures, each with its days as a small chart. PROJECTS and EFFORT compare
+  projects with a bar each. EFFORT's bar and value are now the estimate left;
+  they were the larger of that and the time tracked. The charts keep readable
+  rows on a wide window, which the task list gives up when it is long.
+  `chart.*` and `heat.*` are new theme roles.
+
 ### Fixed
 
 - **`tasqx setup --home DIR` writes user config under `DIR` only** (D316). On

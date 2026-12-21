@@ -1592,7 +1592,7 @@ None is a prerequisite for the v1 contract freeze; all are additive.
 | Deferred | Ruling | Status & why it is safe to defer |
 |---|---|---|
 | **Git-first sync** | **D3** (§12) | **Not built.** Sync is a pure *consumer* of the append-only event log, which has shipped and is written transactionally with every mutation (the load-bearing invariant). Because the log is already the record of truth, the git backend (`store.export` → commit → merge, per-field LWW) can land later without a migration, and the CRDT-per-field upgrade after that is additive on top. Deferring costs nothing structural; building it now would freeze a conflict policy against zero real-world merge evidence. The evidence is now being gathered one door down: `store.import --merge` (**D185**) applies D3's per-field LWW to a task a second live store already holds — unioning its notes, checks, tags and edges, taking each scalar field group from the side whose latest event touched it, and counting tracked time from the union of both event logs (**D189**), and applying the removals either log holds where they are the last word on a row (**D197**) — so the policy, read off the event log as D3 prescribes, is exercised over the export document before any backend is committed to. The first backend to ship is not git but a connector (**D198**), driven by `tasqx sync` (**D201**) over that same merge. |
-| **Full ratatui TUI** | §2 / D26 / **D58** | **Foundation built; `config edit`, `pick` (D55, the task browser since **D124**) and the memory browser (D121) ship on it; the dashboard is ruled (D58) and shipped, its legibility pass is ruled (D62) and its per-project board is ruled (**D80**) and shipped in part — PROJECTS, TASKS, BURNDOWN, PULSE, EFFORT and TOKENS; the board's row actions (`s`/`d`/`t`/`p`/`u`), D62's scope strip and D80's filter chips are deferred (**D260**), and so are editing and completing *in place*.** The `tui` module ships the part that is genuinely hard to get right — terminal lifecycle, capability gating, theme→ratatui style mapping, and the size floor: below 40x12 (the dashboard: 56x14) an open screen draws only `window too small` and takes no key but its way out, while the launch rules of D58 and D121 are unchanged (**D285**); and every screen grounds itself in the theme's `surface.*` roles, a canvas, a band under the selected row and a key strip, which a theme without them leaves on the terminal's own colours (**D301**); every screen's key strip and its `?` help are drawn from one key table per mode (**D302**); the dashboard's task list keeps the full width, with PROJECTS and the metrics under it on a wide screen and taking turns in its space on a narrow one (**D313**) — and its screens are pure state machines (key in, intent out) so they stay testable in a repo that fails the build on a warning. The dashboard is the third such screen: an overview whose row cursor opens a task's card, and whose row actions — the write methods every other surface already sends (D80, superseding D58's read-only ruling) — are deferred (D260). Browsing shipped as `pick` (D124): navigate, search, read a task's card and start it. What remains deferred — the row actions, the scope strip, the filter chips, editing and completing in place — is more keys on these screens, not a second foundation. The daemon, socket/named-pipe transport and live `task.changed` push are exercised by `tasqx watch`, and D58's refresh reuses that same data path. Nothing in the JSON API freeze depends on any of it. |
+| **Full ratatui TUI** | §2 / D26 / **D58** | **Foundation built; `config edit`, `pick` (D55, the task browser since **D124**) and the memory browser (D121) ship on it; the dashboard is ruled (D58) and shipped, its legibility pass is ruled (D62) and its per-project board is ruled (**D80**) and shipped in part — PROJECTS, TASKS, BURNDOWN, PULSE, EFFORT, TOKENS and, since **D318**, ACTIVITY; the board's row actions (`s`/`d`/`t`/`p`/`u`), D62's scope strip and D80's filter chips are deferred (**D260**), and so are editing and completing *in place*.** The `tui` module ships the part that is genuinely hard to get right — terminal lifecycle, capability gating, theme→ratatui style mapping, and the size floor: below 40x12 (the dashboard: 56x14) an open screen draws only `window too small` and takes no key but its way out, while the launch rules of D58 and D121 are unchanged (**D285**); and every screen grounds itself in the theme's `surface.*` roles, a canvas, a band under the selected row and a key strip, which a theme without them leaves on the terminal's own colours (**D301**); every screen's key strip and its `?` help are drawn from one key table per mode (**D302**); the dashboard's task list keeps the full width, with PROJECTS and the metrics under it on a wide screen and taking turns in its space on a narrow one (**D313**), and its charts drawn to whatever rectangle they get (**D318**) — and its screens are pure state machines (key in, intent out) so they stay testable in a repo that fails the build on a warning. The dashboard is the third such screen: an overview whose row cursor opens a task's card, and whose row actions — the write methods every other surface already sends (D80, superseding D58's read-only ruling) — are deferred (D260). Browsing shipped as `pick` (D124): navigate, search, read a task's card and start it. What remains deferred — the row actions, the scope strip, the filter chips, editing and completing in place — is more keys on these screens, not a second foundation. The daemon, socket/named-pipe transport and live `task.changed` push are exercised by `tasqx watch`, and D58's refresh reuses that same data path. Nothing in the JSON API freeze depends on any of it. |
 | **CLI ref grammar extras** | §5, **D260** (§12) | **Not built.** A `REF` is a `short_id` or a UUID: ranges (`40-45`), comma lists (`42,47`), `@active`/`@last` (and the bare `start`/`stop` that would resume them), ref-first dispatch (`tasqx 42 done`, `tasqx 42 +blocking`) and fuzzy verb correction are deferred. Each is client-side parsing over methods that already take one ref, so it can land later without an API change; until then a mistyped verb is refused with clap's own list of similar subcommands. |
 | **Plugins & hooks** | §6 (6a plugin API, 6b hooks + custom subcommands) | **Not built.** MCP proves read/write capability filtering but deliberately does not authenticate plugins: its scope is operator-selected configuration for a local stdio child (D7). A plugin loader therefore still needs a real trust and credential design. Shipping one now would freeze an ABI before there is a second consumer. |
 | **No-daemon OS-scheduler notification path** | **§9b** | **Not built.** §9a (the daemon min-heap path) ships and covers every user who has a daemon, TUI, or `watch` running. §9b would add per-OS scheduler integration (launchd / Task Scheduler / systemd timers) for users who want reminders with *no* long-lived process — three OS-specific integrations, each with its own failure modes, for a strictly narrower audience. `reminder.fire` is already an additive public method with an idempotent `reminded` event, so the scheduler path can call the same API later with no core change. |
@@ -18257,3 +18257,68 @@ Losing a refusal nobody read for 5 seconds is better than keeping its pipe: the 
 limit that exists to bound what the daemon holds.
 **Where:** `crates/tasqx-core/src/daemon.rs` (`RefusedClients`, `discard_input`, `Bounded`,
 `closed_by_peer`, `Conn::refusal_behind`, `refusal`), and the tests beside them.
+### D318 — The dashboard's charts: a braille burndown with scope, stat tiles, bars, and an activity heatmap, with rows of their own (task #154; amends D313's division of the rows, D80's panel list and its burndown, and D317's palette)
+
+**Decision.** The owner picked the styles from a gallery of nine on 2026-12-21,
+for the terminal dashboard only.
+
+- *Burndown.* A braille line for open work and a dotted one for its scope,
+  over a y axis from zero with round labels (steps of 1, 2, 2.5 or 5 times a
+  power of ten) and a time axis from the window's first day to today. Scope on
+  a day is the work open that day plus everything finished since the window
+  began, so the gap between the lines is what got done. The figures under the
+  plot are the key too: each stands beside the mark its line is drawn with. The
+  ideal line leaves the panel; `tasqx chart burndown` keeps it. Without braille
+  the open work is a solid half-block area, in ASCII one of `#`. No terminal
+  says which glyphs its font has, so `theme::draws_braille` names the two known
+  to lack them: the Linux console, and a Windows console with no `TERM`,
+  `WT_SESSION` or `TERM_PROGRAM`.
+- *Pulse.* Three tiles: done in 7 days, open, and median cycle time over 14.
+  Each has the figure, how it moved, and one row of eighth blocks over the
+  window `w` picks. Under them, the facts that are no series: the oldest task,
+  the backlog's change, done in 14 and 30 days. Too low or narrow for tiles,
+  each metric is one line.
+- *Projects and effort.* A name column, a bar to an eighth of a cell, a
+  right-aligned value. The columns are measured over every row, on screen or
+  not, so neither scrolling nor a new count shifts them. EFFORT's bar and value
+  are the estimate left and nothing else. They were the larger of that and the
+  time tracked, so a row did not say which it was; a project with no estimate
+  now says `no est`.
+- *Activity.* A new panel on `7`: tasks done per day, a week per column and a
+  weekday per row, up to 53 weeks. Under seven rows each row is a run of whole
+  weeks instead, led by its date. The top step is the 90th percentile of the
+  busy days on screen and at least four, so one import of a hundred tasks does
+  not flatten the rest. `dashboard.panels` gets it by default; a list set by
+  hand is left alone.
+- *Missing is not zero.* A day before the store's first task is blank on every
+  chart, and the burndown says why. PULSE compares with last week, or with the
+  history before the fortnight, only where there is one.
+- *Colour.* `chart.open`, `chart.scope`, `chart.done` and `chart.time` follow
+  `project`, `tag`, `timer.active` and `tag` until a theme file names them, so
+  an existing file keeps its colours. `heat.1` to `heat.4` are new hexes in
+  every coloured built-in: one hue, 3.15:1 on the theme's background and up in
+  equal ratios of at least 1.4. They fill cells and carry no words, so they are
+  held to the 3:1 of a line (D317). An empty day is a dot in `muted`: a fifth
+  square quiet enough to mean nothing would have had to fall under 3:1. Where
+  the terminal shows two steps less than 1.2 apart (16 colours, `NO_COLOR`,
+  `mono`, slate at 256) the squares become `░▒▓█`, or `:+*#` in ASCII.
+- *Rows.* ACTIVITY stands beside PROJECTS on a wide window, two fifths of the
+  width. The metrics then get seven rows, ACTIVITY nine, and the metrics twelve
+  on a tall frame, in that order and only out of what is left once the list has
+  45% of the rows. After that D313's order holds. The task list keeps its rows'
+  look and its full width, but a long one is shorter than it was.
+
+**Why.** Under D313 the list grew first, so on a store with 60 open tasks every
+chart sat on its floor of three rows at any height: 120x36 showed the burndown
+as two rows of steps and cut its figures off. New marks in three rows would
+have changed nothing. A chart is a function of a size (`dashboard::charts`
+takes cells and returns characters), so a later layout for very wide windows
+moves rectangles and no chart.
+
+Nothing new is read from the store: scope, sparklines and heatmap come from the
+task list and events the burndown already loads, once per refresh.
+`dashboard::tests::every_chart_fills_the_rectangle_it_is_given_and_no_more`
+draws all of them over an empty, a one-day, an idle, a busy and an absurdly
+large store at every size, and
+`theme::tests::the_heatmaps_steps_are_told_apart_in_every_builtin` holds the
+ramp.

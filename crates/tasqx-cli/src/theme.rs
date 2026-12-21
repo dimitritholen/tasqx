@@ -353,6 +353,29 @@ impl Caps {
     }
 }
 
+/// Whether the terminal can be expected to have braille glyphs (D318). No
+/// terminal answers that question, so two that are known not to are named:
+/// the Linux console, whose font holds 512 glyphs, and a Windows console
+/// window that is not Windows Terminal or another terminal that says who it
+/// is, because Consolas has none and the window draws a box in their place.
+pub fn draws_braille() -> bool {
+    let set = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
+    braille_for(
+        &std::env::var("TERM").unwrap_or_default(),
+        cfg!(windows),
+        set("WT_SESSION") || set("TERM_PROGRAM"),
+    )
+}
+
+/// [`draws_braille`] over explicit facts.
+fn braille_for(term: &str, windows: bool, named: bool) -> bool {
+    match term {
+        "linux" => false,
+        "" => !windows || named,
+        _ => true,
+    }
+}
+
 /// `(windows_console, wt_session)` for [`EnvCaps`]: what the stream is,
 /// beyond what `TERM` and `COLORTERM` say (task #153). Both speak only for a
 /// stream that is a terminal, so a pipe, forced or not, keeps the profile
@@ -829,7 +852,11 @@ impl Theme {
         let canvas = self.role("surface.canvas").bg;
         let strip = self.role("surface.keys").bg.or(canvas);
         for (name, style) in self.roles.iter_mut() {
-            style.ground = if name == "surface.key" { strip } else { canvas };
+            style.ground = match name.as_str() {
+                "surface.key" => strip,
+                n if HEAT_ROLES.contains(&n) => None,
+                _ => canvas,
+            };
         }
         self
     }
@@ -863,6 +890,33 @@ impl Theme {
         s.bg = Some(bg);
         s.ground = Some(bg);
         s
+    }
+
+    /// The heatmap's four steps of work, when this theme and `depth` keep them
+    /// apart: as the terminal shows them, each at least 1.2 times lighter than
+    /// the last, or each that much darker, so the order survives without
+    /// telling hues apart. `None` (no colour, 16 colours, `mono`, slate at 256, or a theme
+    /// file whose steps are too close or out of order) means the caller must tell them apart
+    /// by glyph.
+    pub fn heat(&self, depth: ColorDepth) -> Option<[Style; 4]> {
+        let steps = HEAT_ROLES.map(|r| self.role(r));
+        let mut light: Vec<f64> = Vec::new();
+        for s in &steps {
+            let fg = s.fg?;
+            let shown = match depth {
+                ColorDepth::Truecolor => fg,
+                ColorDepth::Ansi256 => Rgb::reference(fg.to_xterm256()),
+                ColorDepth::Ansi16 | ColorDepth::None => return None,
+            };
+            // Contrast with black is luminance, whichever way the ramp runs.
+            light.push(crate::html::contrast_ratio(shown, Rgb::new(0, 0, 0)));
+        }
+        let apart = |up: bool| {
+            light
+                .windows(2)
+                .all(|w| if up { w[1] / w[0] } else { w[0] / w[1] } >= 1.2)
+        };
+        (apart(true) || apart(false)).then_some(steps)
     }
 
     /// Paint `text` with the named role at the given capability.
@@ -1061,6 +1115,24 @@ pub const SURFACE_ROLES: [&str; 5] = [
     "surface.key",
 ];
 
+/// The colours of the dashboard's charts, each read from an older role until a
+/// theme file names it (D318), so a file that moves `project` or `tag` moves
+/// the line drawn in it too. `chart.open` is the open tasks wherever they are
+/// drawn, `chart.scope` the burndown's scope line, `chart.done` finished work
+/// and `chart.time` a length of time.
+pub const CHART_ROLES: [(&str, &str); 4] = [
+    ("chart.open", "project"),
+    ("chart.scope", "tag"),
+    ("chart.done", "timer.active"),
+    ("chart.time", "tag"),
+];
+
+/// The activity heatmap's steps, a quiet day to the busiest (D318); a day with
+/// nothing done is a dot in `muted`, told apart by its shape. They fill cells
+/// and never carry words, so the floor for words does not move them: a step
+/// nudged to 4.5:1 would land on its neighbour.
+pub const HEAT_ROLES: [&str; 4] = ["heat.1", "heat.2", "heat.3", "heat.4"];
+
 /// The ground a painted theme draws on, as (foreground, background) pairs,
 /// plus the two greys that replace the upstream themes' shared ones.
 struct Surfaces {
@@ -1090,6 +1162,10 @@ struct Palette {
     danger: &'static str,
     muted: &'static str,
     hues: Option<[&'static str; 3]>,
+    /// The activity heatmap's four steps of work ([`HEAT_ROLES`]). One hue,
+    /// the running timer's, solved for contrast on `bg`: 3.15:1, then up in
+    /// equal ratios.
+    heat: Option<[&'static str; 4]>,
     surfaces: Option<Surfaces>,
 }
 
@@ -1109,6 +1185,7 @@ const PALETTES: [(&str, Palette); 7] = [
             // Projects in sky, tags in lilac (task #153): with both in the
             // muted grey, a dashboard row's facts read as one grey line.
             hues: Some(["#8cc8f0", "#c4b2f5", "#80e3ce"]),
+            heat: Some(["#077665", "#2f9986", "#5cbfab", "#89ecd6"]),
             surfaces: Some(Surfaces {
                 canvas: ("#ebeff0", "#101b22"),
                 selected: ("#0c2424", "#9ce7d4"),
@@ -1132,6 +1209,7 @@ const PALETTES: [(&str, Palette); 7] = [
             danger: "#b23a1e",
             muted: "#53635f",
             hues: Some(["#1d5d92", "#6b44a8", "#0c685b"]),
+            heat: Some(["#4c9b8c", "#277a6c", "#055a4f", "#003b32"]),
             surfaces: Some(Surfaces {
                 canvas: ("#172321", "#f8f9f7"),
                 selected: ("#0c2424", "#9ce7d4"),
@@ -1153,6 +1231,7 @@ const PALETTES: [(&str, Palette); 7] = [
             danger: "#c5656c",
             muted: "#9aa5bb",
             hues: Some(["#81a1c1", "#b48ead", "#a3be8c"]),
+            heat: Some(["#6e8758", "#8aa474", "#aac593", "#ceebb7"]),
             surfaces: None,
         },
     ),
@@ -1166,6 +1245,7 @@ const PALETTES: [(&str, Palette); 7] = [
             danger: "#fb4934",
             muted: "#a89984",
             hues: Some(["#83a598", "#d3869b", "#b8bb26"]),
+            heat: Some(["#77780a", "#94970f", "#b7b923", "#dce157"]),
             surfaces: None,
         },
     ),
@@ -1179,6 +1259,7 @@ const PALETTES: [(&str, Palette); 7] = [
             danger: "#ff5555",
             muted: "#8c9cce",
             hues: Some(["#bd93f9", "#ff79c6", "#50fa7b"]),
+            heat: Some(["#048936", "#05ac45", "#1fd15a", "#52fc7c"]),
             surfaces: None,
         },
     ),
@@ -1192,6 +1273,7 @@ const PALETTES: [(&str, Palette); 7] = [
             danger: "#e8504c",
             muted: "#839496",
             hues: Some(["#268bd2", "#8a8ed8", "#859900"]),
+            heat: Some(["#6a7a01", "#849800", "#a3b93a", "#c6de62"]),
             surfaces: None,
         },
     ),
@@ -1205,6 +1287,7 @@ const PALETTES: [(&str, Palette); 7] = [
             danger: "#ffffff",
             muted: "#808080",
             hues: None,
+            heat: None,
             surfaces: None,
         },
     ),
@@ -1264,7 +1347,20 @@ fn from_template(name: &str, p: &Palette) -> Theme {
         bold: Some(true),
         ..Default::default()
     };
-    let mut derived = BTreeMap::new();
+    roles.extend(HEAT_ROLES.iter().enumerate().map(|(i, &r)| {
+        let fg = p.heat.map(|h| h[i].to_string());
+        (
+            r,
+            StyleSpec {
+                fg,
+                ..Default::default()
+            },
+        )
+    }));
+    let mut derived: BTreeMap<String, String> = CHART_ROLES
+        .iter()
+        .map(|&(role, from)| (role.to_string(), from.to_string()))
+        .collect();
     match &p.surfaces {
         Some(s) => roles.extend(SURFACE_ROLES.into_iter().zip([
             pair(s.canvas, false),
@@ -2382,6 +2478,8 @@ urgency.ramp = ["#000000", "#ffffff"]
         assert_eq!(names, BUILTINS);
         let mut template: Vec<&str> = TEMPLATE.iter().map(|r| r.0).collect();
         template.extend(SURFACE_ROLES);
+        template.extend(CHART_ROLES.map(|(role, _)| role));
+        template.extend(HEAT_ROLES);
         template.sort_unstable();
         for (name, p) in &PALETTES {
             let t = builtin(name).unwrap();
@@ -2719,6 +2817,16 @@ urgency.ramp = ["#000000", "#ffffff"]
     /// (3:1) applies to them, not the 4.5:1 text floor.
     const GRAPHIC_ROLES: [&str; 2] = ["card.frame", "chart.ideal"];
 
+    /// The contrast floor a role is held to: WCAG's for non-text where it
+    /// draws a line or fills a cell, the one for text everywhere else.
+    fn floor(role: &str) -> f64 {
+        if GRAPHIC_ROLES.contains(&role) || HEAT_ROLES.contains(&role) {
+            3.0
+        } else {
+            4.5
+        }
+    }
+
     #[test]
     fn the_contrast_ratio_matches_the_wcag_reference_values() {
         assert!((contrast(hex("#000000"), hex("#ffffff")) - 21.0).abs() < 1e-9);
@@ -2821,11 +2929,7 @@ urgency.ramp = ["#000000", "#ffffff"]
                 // A role with no colour of its own is read in the canvas's.
                 let fg = t.role(&role).fg.unwrap_or(body);
                 let bg = ground(&t, &role).expect("a painted theme grounds every role");
-                let floor = if GRAPHIC_ROLES.contains(&role.as_str()) {
-                    3.0
-                } else {
-                    4.5
-                };
+                let floor = floor(&role);
                 let got = contrast(fg, bg);
                 assert!(
                     got >= floor,
@@ -2870,12 +2974,11 @@ urgency.ramp = ["#000000", "#ffffff"]
         for name in ["slate", "slate-light"] {
             let t = builtin(name).unwrap();
             for depth in [ColorDepth::Ansi256, ColorDepth::Ansi16] {
-                for role in t.role_names() {
-                    let floor = if GRAPHIC_ROLES.contains(&role.as_str()) {
-                        3.0
-                    } else {
-                        4.5
-                    };
+                // The heatmap's steps are not nudged and have a test of their
+                // own, `the_heatmaps_steps_are_told_apart_in_every_builtin`.
+                let heat = |role: &String| HEAT_ROLES.contains(&role.as_str());
+                for role in t.role_names().into_iter().filter(|r| !heat(r)) {
+                    let floor = floor(&role);
                     let (fg, bg) = shown(&t, &role, depth);
                     let got = contrast(fg, bg);
                     assert!(
@@ -3026,7 +3129,7 @@ urgency.ramp = ["#000000", "#ffffff"]
                     None => hex(DARK_PROFILE),
                 };
                 for role in t.role_names() {
-                    if !GRAPHIC_ROLES.contains(&role.as_str()) {
+                    if floor(&role) == 4.5 {
                         reads(&role, &t.role(&role), on(&role));
                     }
                 }
@@ -3039,6 +3142,78 @@ urgency.ramp = ["#000000", "#ffffff"]
                 }
             }
         }
+    }
+
+    /// The activity heatmap's steps (D318) clear the floor of a line, 3:1, on
+    /// every ground they can land on, and each is clearly stronger than the
+    /// one before it: by 1.4 times at truecolor, and by 1.2 where 256 colours
+    /// round them. Where a depth or a theme cannot keep them
+    /// apart, `heat` says so and the panel draws a glyph per step instead.
+    #[test]
+    fn the_heatmaps_steps_are_told_apart_in_every_builtin() {
+        for name in BUILTINS {
+            let t = builtin(name).unwrap();
+            for depth in [ColorDepth::Ansi16, ColorDepth::None] {
+                assert!(t.heat(depth).is_none(), "{name} at {depth:?}");
+            }
+            if name == "mono" {
+                assert!(t.heat(ColorDepth::Truecolor).is_none());
+                continue;
+            }
+            let own = t.palette_color("bg").unwrap();
+            let mut grounds = vec![t.role("surface.canvas").bg.unwrap_or(own)];
+            if t.role("surface.canvas").bg.is_none() {
+                grounds.push(hex(DARK_PROFILE));
+            }
+            for (depth, apart) in [(ColorDepth::Truecolor, 1.4), (ColorDepth::Ansi256, 1.2)] {
+                let steps = match t.heat(depth) {
+                    Some(steps) => steps,
+                    // Rounded onto a neighbour: the glyphs take over.
+                    None if depth == ColorDepth::Ansi256 => continue,
+                    None => panic!("{name} has no ramp at {depth:?}"),
+                };
+                for on in &grounds {
+                    let mut last = 0.0;
+                    for (i, s) in steps.iter().enumerate() {
+                        let c = displayed(s, depth, hex("#cccccc"));
+                        let got = contrast(c, *on);
+                        assert!(
+                            got >= 3.0 && got >= last * apart,
+                            "{name} heat.{} at {depth:?}: {} on {} is {got:.2}:1 after {last:.2}:1",
+                            i + 1,
+                            c.hex(),
+                            on.hex()
+                        );
+                        last = got;
+                    }
+                }
+            }
+        }
+    }
+
+    /// A chart takes the colour of the thing it draws until a file names its
+    /// own role, and a file that makes two heat steps one loses the ramp, not
+    /// the difference between the steps.
+    #[test]
+    fn a_theme_file_moves_the_charts_through_the_roles_they_follow() {
+        let load = |src: &str| merge(&builtin("slate").unwrap(), &parse_user_theme(src).unwrap());
+        let t = load("extends = \"slate\"\n[roles]\nproject = { fg = \"#ffffff\" }\n");
+        assert_eq!(t.role("chart.open").fg, Some(hex("#ffffff")));
+        let t = load(
+            "extends = \"slate\"\n[roles]\nproject = { fg = \"#ffffff\" }\n\
+             chart.open = { fg = \"#eeeeee\" }\nheat.1 = { fg = \"#89ecd6\" }\n",
+        );
+        assert_eq!(t.role("chart.open").fg, Some(hex("#eeeeee")));
+        assert!(t.heat(ColorDepth::Truecolor).is_none());
+    }
+
+    #[test]
+    fn braille_is_drawn_everywhere_but_where_it_is_known_to_be_missing() {
+        assert!(!braille_for("linux", false, false), "the Linux console");
+        assert!(!braille_for("", true, false), "a bare Windows console");
+        assert!(braille_for("", true, true), "Windows Terminal");
+        assert!(braille_for("xterm-256color", true, false));
+        assert!(braille_for("xterm-256color", false, false));
     }
 
     /// Faint is a colour the terminal picks, so it is never laid over one the
@@ -3070,7 +3245,7 @@ urgency.ramp = ["#000000", "#ffffff"]
             }
             let got = contrast(fg, white);
             assert!(
-                got >= 4.5,
+                got >= floor(&role),
                 "slate-light {role}: {} on white is {got:.2}:1",
                 fg.hex()
             );

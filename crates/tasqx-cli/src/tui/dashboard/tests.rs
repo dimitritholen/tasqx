@@ -150,6 +150,7 @@ fn all_panels() -> Vec<PanelId> {
         PanelId::Pulse,
         PanelId::Effort,
         PanelId::Tokens,
+        PanelId::Activity,
     ]
 }
 
@@ -770,6 +771,7 @@ fn the_due_cursor_steps_through_tasks_and_never_onto_a_bucket_name() {
             panels::Cursor { row, shown: true },
             &theme::load("nord", None),
             &caps(),
+            true,
         );
         let text = body
             .iter()
@@ -853,6 +855,7 @@ fn the_viewport_follows_the_cursor_to_a_row_below_the_fold() {
         },
         &theme::load("nord", None),
         &caps(),
+        true,
     );
     let text = body
         .iter()
@@ -895,6 +898,7 @@ fn an_unfocused_panel_reserves_the_cursor_column_without_drawing_it() {
             panels::Cursor { row: 0, shown },
             &th,
             &caps(),
+            true,
         )
         .iter()
         .map(|l| l.to_string())
@@ -950,6 +954,7 @@ fn the_cursor_is_a_glyph_so_it_survives_ascii_and_no_color() {
         },
         &theme::load("nord", None),
         &ascii_caps(),
+        true,
     );
     let text = body
         .iter()
@@ -1133,7 +1138,7 @@ fn a_refresh_keeps_the_cursor_on_the_same_task_not_the_same_row_index() {
 fn every_binding_is_documented_in_the_help_overlay() {
     let documented: String = KEYS.iter().map(|k| k.keys).collect::<Vec<_>>().join(" ");
     for probe in [
-        "1-6", "tab", "j / k", "g / G", "r", "R", "w", "p", "N", "l", "?", "q", "ctrl-c",
+        "1-7", "tab", "j / k", "g / G", "r", "R", "w", "p", "N", "l", "?", "q", "ctrl-c",
     ] {
         assert!(
             documented.contains(probe),
@@ -1623,6 +1628,7 @@ fn a_panel_whose_rows_all_fit_does_not_scroll() {
         },
         &theme::load("nord", None),
         &caps(),
+        true,
     );
     let text = tall
         .iter()
@@ -1657,6 +1663,7 @@ fn scrolling_to_the_end_leaves_no_blank_rows() {
         },
         &theme::load("nord", None),
         &caps(),
+        true,
     );
     let drawn = body
         .iter()
@@ -1883,6 +1890,7 @@ fn a_single_row_panel_spends_its_row_on_data() {
             },
             &theme::load("nord", None),
             &caps(),
+            true,
         );
         let text = body
             .iter()
@@ -2318,8 +2326,8 @@ fn a_project_name_is_measured_against_its_summary_in_cells_not_bytes() {
     let gap = inner.len() - inner.trim_end().len();
     assert_eq!(
         gap,
-        0,
-        "PROJECTS left {gap} cell(s) empty at the end of the row: the summary \
+        1,
+        "PROJECTS leaves one cell before its rule (D318), not {gap}: the summary \
          ({tail:?}) is {} cells but was measured as {} bytes, so the name was \
          cut that much shorter than it had room for:\n[{inner}]",
         render::width(&tail),
@@ -2890,7 +2898,7 @@ fn at_80_by_24_the_closing_rule_names_the_busiest_project_and_the_metrics() {
     assert!(rule.contains("[2] harbor"), "the project summary: {rule}");
     assert!(rule.contains("14 open"), "with its totals: {rule}");
     assert!(
-        rule.contains("[3–6] metrics"),
+        rule.contains("[3–7] metrics"),
         "and the way to the metrics: {rule}"
     );
 }
@@ -2999,14 +3007,14 @@ fn every_panel_number_and_tab_reach_every_configured_panel_at_every_size() {
         }
         a.on_key(key(KeyCode::Char('1')));
         let mut seen = vec![a.focus()];
-        for _ in 0..5 {
+        for _ in 1..all_panels().len() {
             a.on_key(key(KeyCode::Tab));
             settle(&mut a, w, h);
             seen.push(a.focus());
         }
         assert_eq!(seen, all_panels(), "tab at {w}x{h}");
         a.on_key(key(KeyCode::BackTab));
-        assert_eq!(a.focus(), PanelId::Effort, "shift-tab at {w}x{h}");
+        assert_eq!(a.focus(), PanelId::Tokens, "shift-tab at {w}x{h}");
     }
     // A resize between the keys: focus survives and stays reachable.
     let mut a = harbor_app();
@@ -3132,6 +3140,7 @@ fn body_lines(id: PanelId, d: &Dashboard, w: u16, h: u16, cursor: panels::Cursor
         cursor,
         &theme::load("nord", None),
         &caps(),
+        true,
     )
     .iter()
     .map(|l| l.to_string())
@@ -3234,7 +3243,7 @@ fn a_long_project_name_falls_back_to_the_short_cue_and_keeps_the_metrics() {
     let buf = draw_at(&a, 80, 24, &caps());
     let rule = &rows_of(&buf)[22];
     assert!(rule.contains("[2] projects"), "the short cue: {rule}");
-    assert!(rule.contains("[3–6] metrics"), "the metrics stay: {rule}");
+    assert!(rule.contains("[3–7] metrics"), "the metrics stay: {rule}");
 }
 
 /// Metrics that are not a run of digits are listed, never spanned: a range
@@ -3259,7 +3268,7 @@ fn the_closing_rule_is_ascii_on_an_ascii_terminal() {
     let buf = draw_at(&a, 80, 24, &ascii_caps());
     let rule = &rows_of(&buf)[22];
     assert!(rule.is_ascii(), "{rule}");
-    assert!(rule.contains("[3-6] metrics"), "{rule}");
+    assert!(rule.contains("[3-7] metrics"), "{rule}");
     assert!(rule.contains(" of 15"), "{rule}");
 }
 
@@ -3275,26 +3284,36 @@ fn pulse_keeps_its_figures_and_trend_at_every_width() {
         oldest: Some((58, 38)),
         untouched: 8,
         churn: -1,
+        done_before: Some(5),
+        done_days: vec![Some(0), Some(3)],
+        open_days: vec![Some(4), Some(3)],
+        cycle_by_day: vec![None, Some(15.5)],
     };
+    d.activity.done = vec![1; 13];
     for w in 20..=60u16 {
         let lines = body_lines(
             PanelId::Pulse,
             &d,
             w,
-            6,
+            7,
             panels::Cursor {
                 row: 0,
                 shown: false,
             },
         );
         let text = lines.join("\n");
+        // The trend is a word where there is room and an arrow where not.
+        assert!(
+            text.contains("slower") || text.contains("16d ↑"),
+            "at {w}:\n{text}"
+        );
         for l in &lines {
             assert!(
                 render::width(l) <= w as usize,
                 "at {w} a line runs past the panel: {l:?}"
             );
         }
-        for want in ["13", "10.0d", "15.5d", "slower", "#58", "38d"] {
+        for want in ["DONE", "OPEN", "CYCLE", "6", "13", "16d", "#58", "38d"] {
             assert!(text.contains(want), "at {w} PULSE lost {want:?}:\n{text}");
         }
     }
@@ -3307,7 +3326,7 @@ fn the_footer_does_not_advertise_a_fixed_digit_range() {
     let a = App::new(harbor(), vec![PanelId::Tasks, PanelId::Pulse], 7, true);
     for (w, h) in [(120u16, 36u16), (80, 24), (56, 16)] {
         let text = footer_text(&a, w, h);
-        assert!(!text.contains("1-6"), "at {w}x{h}: {text}");
+        assert!(!text.contains("1-7"), "at {w}x{h}: {text}");
     }
 }
 
@@ -3762,9 +3781,11 @@ fn pulse_colours_the_trend_by_what_it_means() {
         (5.0, "faster", "timer.active"),
     ] {
         let mut d = harbor();
+        // Work finished before the fortnight, or there is no trend to colour.
+        d.activity.done[20] = 9;
         d.pulse.cycle_days = Some(10.0);
         d.pulse.cycle_days_recent = Some(recent);
-        let buf = slate_at(d, 0, 120, 36, &caps());
+        let buf = slate_at(d, 0, 200, 36, &caps());
         let (x, y) = find_cell(&buf, word);
         assert_eq!(buf[(x, y)].fg, rgb(th.role(role).fg.unwrap()), "{word}");
     }
@@ -3813,4 +3834,478 @@ fn no_word_on_a_rule_takes_the_rules_own_colour() {
             }
         }
     }
+}
+
+// ============================================================================
+// D318: the charts
+// ============================================================================
+
+/// A store at noon on Wednesday 2026-08-05 with `ages` of finished tasks (days
+/// since each was done, a day's work each), `open` open ones created
+/// `open_age` days ago, and an estimate on every other one.
+fn chart_store(ages: &[i64], open: usize, open_age: i64, days: usize) -> Dashboard {
+    let now: jiff::Timestamp = "2026-08-05T12:00:00Z".parse().unwrap();
+    let ago = |d: i64| (now - jiff::SignedDuration::from_hours(24 * d)).to_string();
+    let mut tasks = Vec::new();
+    let mut events = Vec::new();
+    let mut add = |created: i64, done: Option<i64>| {
+        let n = tasks.len() + 1;
+        let id = format!("019fd213-0000-7000-8000-{n:012}");
+        events.push(json!({
+            "op": "add", "entity": "task", "entity_id": id, "ts": ago(created),
+            "payload": { "status": "pending" }
+        }));
+        if let Some(d) = done {
+            events.push(json!({
+                "op": "done", "entity": "task", "entity_id": id, "ts": ago(d),
+                "payload": { "status": "done" }
+            }));
+        }
+        tasks.push(json!({
+            "_rev": 1, "active_since": null, "blocked": false,
+            "completed": done.map(ago), "created": ago(created), "due": null,
+            "estimate": (n % 2 == 0).then_some("PT3H"), "id": id, "modified": ago(created),
+            "priority": "M", "project": (["harbor", "a-project-with-a-long-name"][n % 2]),
+            "recurrence": null, "remind": null, "scheduled": null, "short_id": n,
+            "status": if done.is_some() { "done" } else { "pending" }, "tags": [],
+            "title": format!("t{n}"), "tracked": "PT0S", "urgency": 1.0, "wait": null
+        }));
+    };
+    for a in ages {
+        add(a + 1, Some(*a));
+    }
+    for _ in 0..open {
+        add(open_age, None);
+    }
+    let group = |name: &str| {
+        json!({ "count": 1, "project": name, "est_total": "PT900H", "tracked_total": "PT12H34M",
+                "tokens_cache_read": 1_234_567, "tokens_cache_creation": 98_765,
+                "tokens_in": 4_321, "tokens_out": 9 })
+    };
+    let project = |i: u8, name: &str| {
+        json!({ "archived": false, "default": i == 1, "description": null,
+                "id": format!("019fd213-0001-7000-8000-00000000000{i}"), "name": name })
+    };
+    let some = !tasks.is_empty();
+    model::build(
+        Sources {
+            tasks: &json!({ "count": tasks.len(), "tasks": tasks }),
+            summary: &json!({ "groups": if some {
+                vec![group("harbor"), group("a-project-with-a-long-name")]
+            } else { vec![] } }),
+            projects: &json!({ "count": 2, "projects": if some {
+                vec![project(1, "harbor"), project(2, "a-project-with-a-long-name")]
+            } else { vec![] } }),
+            events: &json!({ "count": events.len(), "events": events }),
+            event_limit: 100_000,
+            days,
+        },
+        now,
+        date(2026, 8, 5),
+    )
+}
+
+/// The panels D318 draws.
+const CHARTS: [PanelId; 6] = [
+    PanelId::Projects,
+    PanelId::Burndown,
+    PanelId::Pulse,
+    PanelId::Effort,
+    PanelId::Tokens,
+    PanelId::Activity,
+];
+
+/// A chart's body with no cursor on it, in `theme`.
+fn chart_body(
+    id: PanelId,
+    d: &Dashboard,
+    (w, h): (u16, u16),
+    theme: &str,
+    caps: &Caps,
+    braille: bool,
+) -> Vec<ratatui::text::Line<'static>> {
+    let cursor = panels::Cursor {
+        row: 0,
+        shown: false,
+    };
+    let theme = theme::builtin(theme).unwrap();
+    let size = ratatui::layout::Size::new(w, h);
+    panels::body(id, d, size, cursor, &theme, caps, braille)
+}
+
+fn strings(lines: &[ratatui::text::Line<'static>]) -> Vec<String> {
+    lines.iter().map(|l| l.to_string()).collect()
+}
+
+/// The stores a chart has to survive: nothing, one day, zeroes, a busy half
+/// year, and counts in the tens of thousands.
+fn chart_stores() -> Vec<(&'static str, Dashboard)> {
+    let busy: Vec<i64> = (0..180).flat_map(|d| vec![d; (d % 5) as usize]).collect();
+    let mut huge = chart_store(&busy, 60, 40, 30);
+    huge.pulse.done = [1_234_567, 2_345_678, 3_456_789];
+    huge.pulse.done_before = Some(1);
+    huge.pulse.churn = -9_876_543;
+    huge.pulse.cycle_days = Some(98_765.4);
+    huge.pulse.cycle_days_recent = Some(12_345.6);
+    huge.status.open = 7_654_321;
+    huge.projects.rows[0].open = 7_654_321;
+    huge.projects.rows[1].overdue = 123_456;
+    huge.effort.by_project[0].1 = 999_999_999;
+    huge.effort.est_open_secs = 999_999_999;
+    huge.activity.done[3] = u32::MAX;
+    for (p, s) in huge
+        .burndown
+        .series
+        .iter_mut()
+        .zip(&mut huge.burndown.scope)
+    {
+        p.remaining = 7_654_321;
+        *s = u32::MAX;
+    }
+    vec![
+        ("empty", chart_store(&[], 0, 0, 7)),
+        ("one day", chart_store(&[], 2, 0, 7)),
+        ("nothing done", chart_store(&[], 9, 60, 14)),
+        ("busy", chart_store(&busy, 60, 40, 30)),
+        ("huge", huge),
+    ]
+}
+
+/// A chart draws to whatever rectangle it is given: no line is wider or taller
+/// than the panel at any size from a sliver to a full screen, none is blank
+/// from top to bottom, and an ASCII terminal is sent nothing but ASCII.
+#[test]
+fn every_chart_fills_the_rectangle_it_is_given_and_no_more() {
+    for (store, d) in chart_stores() {
+        for id in CHARTS {
+            for w in (18..=60u16).chain([72, 97, 118, 130, 200, 320]) {
+                for h in [1u16, 2, 3, 4, 5, 6, 7, 8, 9, 12, 30] {
+                    for (caps, braille) in [(caps(), true), (caps(), false), (ascii_caps(), true)] {
+                        let lines = strings(&chart_body(id, &d, (w, h), "slate", &caps, braille));
+                        let at = format!("{store} {id:?} {w}x{h}:\n{}", lines.join("\n"));
+                        assert!(lines.len() <= h as usize, "{at}");
+                        assert!(lines.iter().any(|l| !l.trim().is_empty()), "{at}");
+                        for l in &lines {
+                            assert!(render::width(l) <= w as usize, "{at}");
+                            assert!(caps.unicode || l.is_ascii(), "{at}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The figure a panel is read for is whole at the narrowest a panel gets,
+/// however large it is: the name beside it gives way first.
+#[test]
+fn a_charts_value_is_never_cut() {
+    let stores = chart_stores();
+    let huge = &stores[4].1;
+    for w in 24..=130u16 {
+        for h in [3u16, 7, 12] {
+            let text =
+                |id| strings(&chart_body(id, huge, (w, h), "slate", &caps(), true)).join("\n");
+            for (id, want) in [
+                (PanelId::Projects, "7654321 open"),
+                (PanelId::Burndown, "open 7.6M"),
+                (PanelId::Pulse, "1.2M"),
+                (PanelId::Effort, "277777h46"),
+            ] {
+                let t = text(id);
+                assert!(t.contains(want), "{id:?} at {w}x{h} lost {want}:\n{t}");
+            }
+        }
+    }
+}
+
+/// Every row of PROJECTS and EFFORT starts its bar and ends its value at the
+/// same cell, whatever the names and the counts are.
+#[test]
+fn the_bars_and_the_values_stand_in_columns() {
+    let mut d = chart_store(&[], 60, 40, 7);
+    d.projects.rows[0].open = 26;
+    d.projects.rows[1].open = 5;
+    for w in 40..=130u16 {
+        let rows = strings(&chart_body(
+            PanelId::Projects,
+            &d,
+            (w, 9),
+            "slate",
+            &caps(),
+            true,
+        ));
+        let col = |r: &str, needle: &str| r.find(needle).map(|i| render::width(&r[..i]));
+        assert_eq!(col(&rows[0], " open"), col(&rows[1], " open"), "{rows:#?}");
+        assert_eq!(col(&rows[0], "█"), col(&rows[1], "█"), "{rows:#?}");
+        // A count that changes on a refresh moves nothing but its own bar.
+        let mut later = chart_store(&[], 60, 40, 7);
+        later.projects.rows[0].open = 27;
+        later.projects.rows[1].open = 5;
+        let after = strings(&chart_body(
+            PanelId::Projects,
+            &later,
+            (w, 9),
+            "slate",
+            &caps(),
+            true,
+        ));
+        assert_eq!(col(&rows[0], " open"), col(&after[0], " open"));
+        assert_eq!(col(&rows[1], "█"), col(&after[1], "█"));
+    }
+}
+
+/// Scope is what is open plus what got done in the window, on every day of
+/// it, and the figures under the plot are the last day's.
+#[test]
+fn the_burndown_shows_scope_above_open_by_what_got_done() {
+    // Three done: today, two days ago, and before the window opened.
+    let d = chart_store(&[0, 2, 9], 4, 20, 7);
+    let open: Vec<u32> = d.burndown.series.iter().map(|p| p.remaining).collect();
+    assert_eq!(open, [4, 4, 4, 5, 4, 5, 4]);
+    assert_eq!(d.burndown.scope, [4, 4, 4, 5, 5, 6, 6]);
+    let lines = strings(&chart_body(
+        PanelId::Burndown,
+        &d,
+        (60, 9),
+        "slate",
+        &caps(),
+        true,
+    ));
+    let foot = lines.last().unwrap();
+    assert!(foot.contains("⠒⠒ open 4  ⠂⠂ scope 6 +2 · done 2"), "{foot}");
+    assert!(
+        lines[7].contains("└30 Jul ─") && lines[7].ends_with("─ today"),
+        "{lines:#?}"
+    );
+}
+
+/// A store's first day: the days before it are blank and say so, and nothing
+/// is compared with a week that was never recorded.
+#[test]
+fn days_nobody_recorded_are_missing_and_never_zero() {
+    let d = chart_store(&[], 2, 0, 7);
+    assert_eq!(d.burndown.known_from, Some(6));
+    assert_eq!(
+        d.pulse.done_days,
+        [None, None, None, None, None, None, Some(0)]
+    );
+    assert_eq!(d.pulse.done_before, None);
+    let text = |id, w| strings(&chart_body(id, &d, (w, 9), "slate", &caps(), true)).join("\n");
+    let burn = text(PanelId::Burndown, 60);
+    assert!(burn.contains("no tasks before 5 Aug"), "{burn}");
+    // The one recorded day's mark, and no line along the zero before it.
+    let drawn = burn.lines().take(7).collect::<String>();
+    let marks = drawn
+        .chars()
+        .filter(|c| ('\u{2800}'..='\u{28ff}').contains(c));
+    assert_eq!(marks.count(), 1, "{burn}");
+    let pulse = text(PanelId::Pulse, 60);
+    assert!(
+        pulse.contains("first weeks") && !pulse.contains('%'),
+        "{pulse}"
+    );
+    // One dot for today, and the rest of the calendar blank.
+    let act = text(PanelId::Activity, 60);
+    let grid: String = act.lines().skip(1).take(7).collect();
+    assert_eq!(grid.matches('·').count(), 1, "{act}");
+    assert!(act.contains("0 done since 5 Aug"), "{act}");
+
+    // An empty store draws no chart at all.
+    let none = chart_store(&[], 0, 0, 7);
+    for id in [PanelId::Burndown, PanelId::Activity, PanelId::Effort] {
+        let t = strings(&chart_body(id, &none, (60, 9), "slate", &caps(), true)).join("\n");
+        assert_eq!(t.lines().count(), 1, "{id:?}: {t}");
+    }
+}
+
+/// The day a square stands for: the newest week on the right, Monday on top,
+/// today in its own weekday's row and nothing after it.
+#[test]
+fn the_heatmap_puts_a_day_in_its_week_and_weekday() {
+    // Today is a Wednesday. Done: yesterday, and Monday of last week.
+    let d = chart_store(&[1, 9], 1, 200, 7);
+    let rows = strings(&chart_body(
+        PanelId::Activity,
+        &d,
+        (60, 9),
+        "slate",
+        &caps(),
+        true,
+    ));
+    let at = |r: usize| -> Vec<char> { rows[r].chars().skip(4).step_by(2).collect() };
+    let weeks = at(1).len();
+    assert_eq!(
+        at(1)[weeks - 2],
+        '■',
+        "Monday of last week:\n{}",
+        rows.join("\n")
+    );
+    assert_eq!(
+        at(2)[weeks - 1],
+        '■',
+        "yesterday, a Tuesday:\n{}",
+        rows.join("\n")
+    );
+    assert_eq!(at(3)[weeks - 1], '·', "today, nothing done yet");
+    assert_eq!(at(4).get(weeks - 1), Some(&' '), "tomorrow is blank");
+    assert_eq!(
+        rows.join("").matches('■').count(),
+        2 + 4,
+        "two days and the key"
+    );
+    assert!(
+        rows[0].contains("Jun") && rows[0].contains("Jul"),
+        "{}",
+        rows[0]
+    );
+}
+
+/// The five steps are five different cells on every kind of terminal: by
+/// glyph where there is no ramp, by colour where there is, and an empty day
+/// by its shape on both.
+#[test]
+fn the_heatmaps_steps_never_rest_on_a_colour_nobody_sees() {
+    let d = chart_stores().remove(3).1;
+    let key = |theme: &str, caps: &Caps| -> Vec<(String, ratatui::style::Style)> {
+        let lines = chart_body(PanelId::Activity, &d, (60, 9), theme, caps, true);
+        let legend = lines.last().unwrap();
+        legend.spans[1..]
+            .iter()
+            .step_by(2)
+            .take(5)
+            .map(|s| (s.content.to_string(), s.style))
+            .collect()
+    };
+    let depth = |depth, unicode| Caps {
+        depth,
+        ansi: true,
+        unicode,
+    };
+    for theme in theme::BUILTINS {
+        for caps in [
+            depth(ColorDepth::Truecolor, true),
+            depth(ColorDepth::Ansi256, true),
+            depth(ColorDepth::Ansi16, true),
+            depth(ColorDepth::None, true),
+            depth(ColorDepth::Ansi16, false),
+        ] {
+            let steps = key(theme, &caps);
+            for (i, a) in steps.iter().enumerate() {
+                for b in &steps[i + 1..] {
+                    assert_ne!(a, b, "{theme} at {caps:?}: {steps:?}");
+                }
+            }
+            let glyphs: std::collections::HashSet<&String> = steps.iter().map(|s| &s.0).collect();
+            let ramp = theme::builtin(theme).unwrap().heat(caps.depth).is_some() && caps.unicode;
+            assert_eq!(
+                glyphs.len(),
+                if ramp { 2 } else { 5 },
+                "{theme} at {caps:?}"
+            );
+        }
+    }
+}
+
+/// EFFORT's bar and value are the estimate left and nothing else: a project
+/// with hours tracked and no estimate has no bar, and says why.
+#[test]
+fn effort_never_draws_tracked_time_as_an_estimate() {
+    let mut d = chart_store(&[], 4, 3, 7);
+    d.effort.by_project = vec![
+        (Some("harbor".into()), 7200, 0),
+        (Some("work".into()), 0, 360_000),
+    ];
+    let rows = strings(&chart_body(
+        PanelId::Effort,
+        &d,
+        (40, 7),
+        "slate",
+        &caps(),
+        true,
+    ));
+    assert!(
+        rows[1].contains('█') && rows[1].ends_with(" 2h"),
+        "{rows:#?}"
+    );
+    assert!(
+        !rows[2].contains('█') && rows[2].ends_with("no est"),
+        "{rows:#?}"
+    );
+}
+
+/// Without braille the open work is a solid area, and the figures' key shows
+/// the marks the plot is made of.
+#[test]
+fn a_terminal_without_braille_gets_the_solid_area() {
+    let d = chart_stores().remove(3).1;
+    let text = |caps: &Caps, braille| {
+        strings(&chart_body(
+            PanelId::Burndown,
+            &d,
+            (60, 9),
+            "slate",
+            caps,
+            braille,
+        ))
+        .join("\n")
+    };
+    let braille = |t: &str| t.chars().any(|c| ('\u{2800}'..='\u{28ff}').contains(&c));
+    assert!(braille(&text(&caps(), true)));
+    let half = text(&caps(), false);
+    assert!(
+        !braille(&half) && half.contains("█ open") && half.contains("▀ scope"),
+        "{half}"
+    );
+    let ascii = text(&ascii_caps(), true);
+    assert!(
+        ascii.contains("# open") && ascii.contains("- scope"),
+        "{ascii}"
+    );
+}
+
+/// The selected project's bar is drawn as every other row's is, not in the
+/// band's text colour, where it read as a gap in the band.
+#[test]
+fn the_selected_projects_bar_keeps_its_colour() {
+    let mut a = App::new(chart_store(&[], 9, 3, 7), all_panels(), 7, true);
+    a.observe(&all_panels(), false);
+    a.on_key(key(KeyCode::Char('2')));
+    let th = theme::builtin("slate").unwrap();
+    let mut term = Terminal::new(TestBackend::new(120, 36)).unwrap();
+    term.draw(|f| render(&a, &th, &caps(), f)).unwrap();
+    let buf = term.backend().buffer().clone();
+    let placed = a.screen(120, 36).unwrap();
+    let at = interior(placed.placement(PanelId::Projects).unwrap());
+    let (x, y, bw) = (at.x, at.y, at.width);
+    assert_eq!(buf[(x, y)].symbol(), "▸", "{}", all_text(&buf));
+    let bar = (x..120).find(|x| buf[(*x, y)].symbol() == "█").unwrap();
+    assert_eq!(buf[(bar, y)].fg, rgb(th.role("chart.open").fg.unwrap()));
+    assert_eq!(buf[(bar, y)].bg, rgb(th.role("surface.canvas").bg.unwrap()));
+    let band = rgb(th.role("surface.selected").bg.unwrap());
+    for (cell, what) in [(x, "the cursor"), (x + 4, "the name")] {
+        assert_eq!(buf[(cell, y)].bg, band, "{what}");
+    }
+    assert_eq!(buf[(x + bw - 1, y)].bg, band, "the band ends at the rule");
+}
+
+/// `mono` underlines what is overdue, and only that: not the separator before
+/// it nor the empty column of a project with nothing overdue.
+#[test]
+fn only_the_words_of_an_overdue_count_are_styled() {
+    let mut d = chart_store(&[], 9, 3, 7);
+    d.projects.rows[0].overdue = 2;
+    let rows = chart_body(PanelId::Projects, &d, (90, 9), "mono", &caps(), true);
+    let underlined: Vec<String> = rows
+        .iter()
+        .flat_map(|l| &l.spans)
+        .filter(|s| {
+            s.style
+                .add_modifier
+                .contains(ratatui::style::Modifier::UNDERLINED)
+        })
+        .map(|s| s.content.to_string())
+        .filter(|t| !t.is_empty())
+        .collect();
+    assert_eq!(underlined, ["2 overdue"]);
 }

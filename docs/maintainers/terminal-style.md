@@ -606,6 +606,7 @@ words on that band. Reserve warning colors for individual signals elsewhere.
 | Blocked, priority M | `#f4cf82` | `#101b22` |
 | Project names | `#8cc8f0` | `#101b22` |
 | Tags | `#c4b2f5` | `#101b22` |
+| Activity steps, quiet to busy (`heat.1`–`heat.4`; squares, no words) | `#077665`, `#2f9986`, `#5cbfab`, `#89ecd6` | `#101b22` |
 | Selected title, ID and marker, bold | `#0c2424` | `#9ce7d4` |
 | Selected task context | `#c1e8e3`; its priority, urgency and tags in their own colours | `#1a353d` |
 | Key strip descriptions | `#d8e2e7` | `#1d2c37` |

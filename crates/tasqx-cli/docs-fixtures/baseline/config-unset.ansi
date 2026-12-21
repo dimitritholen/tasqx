@@ -1,1 +1,1 @@
-dashboard.panels unset; now tasks,projects,burndown,pulse,effort,tokens (default)
+dashboard.panels unset; now tasks,projects,burndown,pulse,effort,tokens,activity (default)

@@ -42,9 +42,9 @@ Worth knowing:
 |---|---|---|
 | `theme.name` | `nord` | The terminal theme ([below](#tasqx-theme)). Also `--theme` and `$TASQX_THEME` |
 | `dashboard.enabled` | `true` | A bare `tasqx` on a terminal opens the dashboard; `false` prints the list instead. `$TASQX_DASHBOARD` overrides it |
-| `dashboard.panels` | `tasks,projects,burndown,pulse,effort,tokens` | Which panels the dashboard draws, in tab order |
+| `dashboard.panels` | `tasks,projects,burndown,pulse,effort,tokens,activity` | Which panels the dashboard draws, in tab order |
 | `dashboard.refresh` | `auto` | `auto` re-reads on a timer, `manual` only on `r` |
-| `dashboard.window` | `week` | The burndown window it opens on (`week`, `14d`, `30d`); `w` cycles it |
+| `dashboard.window` | `week` | The days the burndown and pulse cover when it opens (`week`, `14d`, `30d`); `w` cycles it |
 | `tokens.enabled` | `false` | Lets the daemon attribute AI token use from local tool transcripts |
 | `otlp.enabled` | `false` | Runs a local OTLP/HTTP receiver in the daemon for token telemetry |
 | `otlp.port` | `4318` | The port it binds on 127.0.0.1 |
@@ -116,6 +116,13 @@ row), `surface.context` (the band under its facts), `surface.keys` (the key
 strip) and `surface.key` (a key on it, read on the strip's background unless
 it sets its own). Under a theme that paints no background the key strip is
 `accent` keys over `muted` words, so recolouring those two recolours it.
+
+The dashboard's charts have roles too. `chart.open` (open tasks), `chart.scope`
+(the burndown's scope), `chart.done` (finished work) and `chart.time` (a length
+of time) follow `project`, `tag`, `timer.active` and `tag` until a theme names
+them. `heat.1` to `heat.4` are the activity steps, a quiet day to a busy one:
+keep each clearly brighter than the last (or darker, on a light background),
+because steps too close together are drawn as `░▒▓█` instead.
 
 > **Note** Capability is detected, not assumed. Windows Terminal gets the full
 > palette from PowerShell, `cmd.exe` and the Anaconda prompt without any setup.
