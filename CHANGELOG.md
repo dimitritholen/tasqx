@@ -84,7 +84,7 @@ where the binaries, checksums and installers are.
   installs `claude`, `codex` and `gemini` as `.cmd` files, and setup looked only
   for an `.exe`, so it said no agent tool was found. An `.exe` on `PATH` still
   comes first. Setup refuses such a file when its path has two or more percent
-  signs, or when `--home` is on a network share.
+  signs, or when the `--home` path has no drive letter, such as a network share.
 - **`tasqx setup` no longer calls a config it cannot read "not installed"**
   (D326). Such an item is `unreadable`, and setup leaves it alone, also with
   `--force`. Comments in Gemini's `settings.json` are accepted, and
@@ -92,7 +92,8 @@ where the binaries, checksums and installers are.
   `--home`.
 - **`tasqx setup` reports a registration that did not arrive** (D326). It reads
   the client's config back after `mcp add` and fails when the server is not
-  there. If a replacement fails, it says whether your old registration is gone.
+  there within 2 seconds. If a replacement fails, it says whether your old
+  registration is gone.
 - **An empty `PATH` entry no longer offers a client from the current directory**
   (D326).
 
