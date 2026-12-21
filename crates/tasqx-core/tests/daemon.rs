@@ -326,6 +326,21 @@ fn excess_clients_are_refused_without_disrupting_admitted_clients() {
         );
     }
 
+    // The daemon never answers a refused request, but a client reads nothing
+    // until its whole request is sent. One larger than the transport's buffer
+    // (512 bytes on a Windows pipe, 8 KiB on a macOS socket) needs the daemon
+    // to take it off the wire, or both sides wait (D327).
+    let title = "t".repeat(256 * 1024);
+    let error = daemon::try_connect(&sock)
+        .expect("overload is an accepted-then-refused stream")
+        .request("task.add", &json!({ "title": title }))
+        .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::ConnectionRefused);
+    assert!(
+        error.to_string().contains("client limit"),
+        "observable overload on a large request: {error}"
+    );
+
     let response = clients[0].request("core.capabilities", &json!({})).unwrap();
     assert_eq!(
         response["ok"], true,

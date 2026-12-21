@@ -125,6 +125,13 @@ pub const MAX_CONCURRENT_CLIENTS: usize = 64;
 #[cfg(unix)]
 const CLIENT_IO_POLL_TIMEOUT: Duration = Duration::from_secs(30);
 const CLIENT_SEND_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a refused connection is kept open for its client to finish sending
+/// and read the refusal (D327). A client that hangs up ends it sooner on Unix.
+const REFUSED_HOLD: Duration = Duration::from_secs(5);
+/// How many refused connections are kept at once; the oldest makes room.
+const MAX_REFUSED_HELD: usize = 64;
+/// How long a client looks for a refusal after its send failed (D327).
+const REFUSAL_READ_LIMIT: Duration = Duration::from_secs(1);
 /// How long ONE connection may hold its admission slot without sending a byte.
 ///
 /// A per-connection deadline, and deliberately not the server-level one D5 asks
@@ -1054,8 +1061,10 @@ fn serve_scoped(
     // process exit that kills them mid-flush. Reaped as connections end, so a
     // long-lived daemon holds handles for its live clients, not its history.
     let mut conns: Vec<thread::JoinHandle<()>> = Vec::new();
+    let mut refused = RefusedClients::default();
     let result = loop {
         reap_finished(&mut conns);
+        refused.drain(Instant::now());
         // #248: a congested subscriber's gap marker must not wait for the next
         // mutation — this attempts delivery on every accept tick.
         shared.hub.flush_gaps();
@@ -1120,7 +1129,7 @@ fn serve_scoped(
                     conns.push(crate::log::spawn(move || handle_conn(stream, sh, permit)));
                 } else {
                     admission.note_rejection("client", &*shared.logger);
-                    reject_overloaded(stream);
+                    refused.refuse(stream, Instant::now());
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -2236,20 +2245,71 @@ fn unavailable_envelope(message: &str) -> Value {
     })
 }
 
-/// Reject overload before allocating worker threads or a per-client queue.
-/// The id-less response is transport-level: the accept loop deliberately does
-/// not read a request while overloaded because that would let one peer stall
-/// admission for everyone else.
-fn reject_overloaded(mut stream: Stream) {
-    #[cfg(unix)]
-    let _ = stream.set_send_timeout(Some(Duration::from_millis(100)));
-    #[cfg(windows)]
-    let _ = stream.set_nonblocking(true);
-    let response = unavailable_envelope(&format!(
-        "daemon client limit ({MAX_CONCURRENT_CLIENTS}) reached; retry after a client disconnects"
-    ));
-    let _ = writeln!(stream, "{response}");
-    let _ = stream.flush();
+/// The connections refused over the client limit, kept open until each client
+/// has had time to read why (D327).
+///
+/// Closing one right after the refusal was written lost the refusal: a client
+/// sends its request before it reads, and a send to a closed socket fails. So
+/// the bytes a refused client sends are read and thrown away; none of them is
+/// ever run.
+///
+/// The accept loop owns this and never blocks on it: every stream is
+/// nonblocking, and there is no thread or queue per refused client. `held` is
+/// all there is: a connection that leaves it is closed, read or not.
+#[derive(Default)]
+struct RefusedClients {
+    held: VecDeque<(Stream, Instant)>,
+}
+
+impl RefusedClients {
+    /// Tell the client why it is refused, and keep the connection. The id-less
+    /// response is transport-level: it does not answer any one request.
+    fn refuse(&mut self, mut stream: Stream, now: Instant) {
+        let response = unavailable_envelope(&format!(
+            "daemon client limit ({MAX_CONCURRENT_CLIENTS}) reached; retry after a client disconnects"
+        ));
+        let told = stream
+            .set_nonblocking(true)
+            .and_then(|()| stream.write_all(format!("{response}\n").as_bytes()));
+        // Without this, dropping the stream hands an unread pipe to
+        // interprocess's linger pool, which waits for the client without a
+        // limit (see `Drop for Conn`).
+        #[cfg(windows)]
+        {
+            let Stream::NamedPipe(pipe) = &stream;
+            pipe.inner().assume_flushed();
+        }
+        if told.is_err() {
+            return;
+        }
+        if self.held.len() >= MAX_REFUSED_HELD {
+            self.held.pop_front();
+        }
+        self.held.push_back((stream, now + REFUSED_HOLD));
+    }
+
+    /// Discard what the refused clients have sent, and close the connections
+    /// that are done or out of time.
+    fn drain(&mut self, now: Instant) {
+        self.held
+            .retain_mut(|(stream, until)| now < *until && !discard_input(stream));
+    }
+}
+
+/// Read and drop one buffer of what `stream` holds: a pass over every held
+/// client has to stay short, because no one is admitted meanwhile. Answers
+/// whether the client is known to be gone.
+fn discard_input(stream: &mut impl Read) -> bool {
+    match stream.read(&mut [0u8; 16 * 1024]) {
+        // Interprocess answers a nonblocking read of an empty pipe with the
+        // same 0 as a closed one, so on Windows only the hold ends it.
+        Ok(0) => cfg!(unix),
+        Ok(_) => false,
+        Err(e) => !matches!(
+            e.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+        ),
+    }
 }
 
 /// Read one newline-terminated frame into `buf`, but refuse to buffer more than
@@ -2403,10 +2463,11 @@ pub struct Conn {
     /// Overrides [`reply_deadline_for`] for every request on this connection;
     /// `None` in production. Tests set it so a deadline is not 30 seconds long.
     reply_deadline: Option<Duration>,
-    /// Set once a request ran past its deadline. The abandoned read may have
-    /// consumed part of a frame, so the connection cannot find the next frame
-    /// boundary and every later request on it fails with the same error.
-    timed_out: Option<Duration>,
+    /// The error of the request that ended this connection: one that ran past
+    /// its deadline, or whose send failed. Part of a frame may have been read
+    /// or written, so neither side can find the next frame boundary and every
+    /// later call fails with the same error.
+    ended: Option<(io::ErrorKind, String)>,
     #[cfg(test)]
     pause_after_send: Option<Duration>,
 }
@@ -2610,16 +2671,29 @@ impl<T: SocketTimeout> Bounded<T> {
                 if left.is_zero() {
                     return Err(io::Error::from(io::ErrorKind::TimedOut));
                 }
-                self.timeout_set = self.io.set_socket_timeout(Some(left))?;
+                match self.io.set_socket_timeout(Some(left)) {
+                    Ok(set) => self.timeout_set = set,
+                    Err(e) if closed_by_peer(&e) => {}
+                    Err(e) => return Err(e),
+                }
             }
-            None if self.timeout_set => {
-                self.io.set_socket_timeout(None)?;
-                self.timeout_set = false;
-            }
+            None if self.timeout_set => match self.io.set_socket_timeout(None) {
+                Ok(_) => self.timeout_set = false,
+                Err(e) if closed_by_peer(&e) => {}
+                Err(e) => return Err(e),
+            },
             None => {}
         }
         Ok(())
     }
+}
+
+/// Whether a failure to set a socket timeout only says that the peer closed:
+/// macOS answers `EINVAL` for that. No timeout is needed then, because a call
+/// on a closed socket cannot block: a read returns what the peer left and then
+/// EOF, and a write fails.
+fn closed_by_peer(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::InvalidInput
 }
 
 impl<T: Read + SocketTimeout> Read for Bounded<T> {
@@ -2700,7 +2774,7 @@ pub fn try_connect(socket: &str) -> Option<Conn> {
         pending_events: VecDeque::new(),
         pending_responses: VecDeque::new(),
         reply_deadline: None,
-        timed_out: None,
+        ended: None,
         #[cfg(test)]
         pause_after_send: None,
     })
@@ -2737,13 +2811,29 @@ impl Conn {
         self.reply_deadline = Some(deadline);
     }
 
-    /// The error every call on a connection answers once a request on it ran
-    /// past its deadline.
+    /// The error every call on a connection answers once a request ended it.
     fn spent(&self) -> io::Result<()> {
-        match self.timed_out {
-            Some(after) => Err(reply_timeout(after)),
+        match &self.ended {
+            Some((kind, message)) => Err(io::Error::new(*kind, message.clone())),
             None => Ok(()),
         }
+    }
+
+    /// End the connection with `error`, and hand it back.
+    fn end(&mut self, error: io::Error) -> io::Error {
+        self.ended = Some((error.kind(), error.to_string()));
+        error
+    }
+
+    /// Have the watchdog cancel this connection's I/O from `deadline` on.
+    #[cfg(windows)]
+    fn arm(&self, deadline: Instant) -> io::Result<reply_watchdog::Ticket> {
+        use std::os::windows::io::{AsHandle, AsRawHandle};
+        let RecvHalf::NamedPipe(recv) = &self.reader.get_ref().io;
+        let handle = recv.as_handle().as_raw_handle() as usize;
+        reply_watchdog::arm(handle, deadline).ok_or_else(|| {
+            io::Error::other("could not start the thread that bounds daemon replies")
+        })
     }
 
     /// Write one framed line (appends the newline if absent).
@@ -2831,17 +2921,7 @@ impl Conn {
         // rather than a panic in the addition.
         let deadline = Instant::now().checked_add(limit);
         #[cfg(windows)]
-        let _ticket = match deadline {
-            Some(deadline) => {
-                use std::os::windows::io::{AsHandle, AsRawHandle};
-                let RecvHalf::NamedPipe(recv) = &self.reader.get_ref().io;
-                let handle = recv.as_handle().as_raw_handle() as usize;
-                Some(reply_watchdog::arm(handle, deadline).ok_or_else(|| {
-                    io::Error::other("could not start the thread that bounds daemon replies")
-                })?)
-            }
-            None => None,
-        };
+        let _ticket = deadline.map(|deadline| self.arm(deadline)).transpose()?;
         self.set_deadline(deadline);
         // An answer that arrives in time can still be handed back late: parsing
         // a large frame takes time no transport check sees. So the deadline is
@@ -2861,8 +2941,7 @@ impl Conn {
                     io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
                 ) =>
             {
-                self.timed_out = Some(limit);
-                Err(reply_timeout(limit))
+                Err(self.end(reply_timeout(limit)))
             }
             other => other,
         }
@@ -2901,7 +2980,10 @@ impl Conn {
         if let Some(a) = actor {
             env["actor"] = json!(a);
         }
-        self.send_line(&env.to_string())?;
+        if let Err(e) = self.send_line(&env.to_string()) {
+            let e = self.refusal_behind(e);
+            return Err(self.end(e));
+        }
         #[cfg(test)]
         if let Some(pause) = self.pause_after_send {
             thread::sleep(pause);
@@ -2930,25 +3012,61 @@ impl Conn {
                 }
                 Some(Frame::Event(v)) => self.pending_events.push_back(v),
                 Some(Frame::Response(v)) if v.get("id") == Some(&request_id) => return Ok(v),
-                Some(Frame::Response(v))
-                    if v.get("id").is_none() && v.get("ok") == Some(&Value::Bool(false)) =>
-                {
-                    let message = v
-                        .pointer("/error/message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("daemon refused the connection")
-                        .to_string();
-                    return Err(io::Error::new(io::ErrorKind::ConnectionRefused, message));
-                }
-                Some(Frame::Response(v)) => self.pending_responses.push_back(v),
+                Some(Frame::Response(v)) => match refusal(&v) {
+                    Some(refused) => return Err(refused),
+                    None => self.pending_responses.push_back(v),
+                },
             }
         }
+    }
+
+    /// What a failed send answers: the refusal the daemon wrote before it
+    /// closed, if there is one, and otherwise the send's own error (D327).
+    /// A send that ran out of time says nothing about a closed daemon, so it
+    /// is not followed by a read. The read gets [`REFUSAL_READ_LIMIT`], because
+    /// a failed send does not prove that the daemon stopped writing.
+    fn refusal_behind(&mut self, sent: io::Error) -> io::Error {
+        if matches!(
+            sent.kind(),
+            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+        ) {
+            return sent;
+        }
+        let limit = Instant::now() + REFUSAL_READ_LIMIT;
+        let limit = self.writer.deadline.map_or(limit, |d| d.min(limit));
+        self.set_deadline(Some(limit));
+        #[cfg(windows)]
+        let Ok(_ticket) = self.arm(limit) else {
+            return sent;
+        };
+        while let Ok(Some(frame)) = self.read_wire_frame() {
+            if let Frame::Response(v) = frame {
+                if let Some(refused) = refusal(&v) {
+                    return refused;
+                }
+            }
+        }
+        sent
     }
 
     /// Subscribe to live `task.changed` pushes on this connection.
     pub fn subscribe(&mut self) -> io::Result<()> {
         self.request("subscribe", &json!({})).map(|_| ())
     }
+}
+
+/// The error an [`unavailable_envelope`] stands for, or `None` for any other
+/// response, an id-less `bad_request` included.
+fn refusal(v: &Value) -> Option<io::Error> {
+    let error = v.get("error")?;
+    if v.get("id").is_some() || error.get("code")?.as_str() != Some("unavailable") {
+        return None;
+    }
+    let message = error
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("daemon refused the connection");
+    Some(io::Error::new(io::ErrorKind::ConnectionRefused, message))
 }
 
 /// A line read from the daemon: either an unsolicited event or a response.
@@ -3672,6 +3790,180 @@ mod tests {
             second_reply_after_its_deadline("buffered", [1, 2]),
             Some(io::ErrorKind::TimedOut)
         );
+    }
+
+    /// #163, the daemon's half, with a client that has none of [`Conn`]'s
+    /// care: it sends a long request after it was refused, and only then reads.
+    #[test]
+    fn a_refused_client_can_finish_sending_and_then_read_why() {
+        let socket = client_test_socket("refused-hold");
+        let listener = bind(&socket).expect("bind");
+        let mut client = connect_stream(&socket).expect("connect");
+        let mut refused = RefusedClients::default();
+        let start = Instant::now();
+        refused.refuse(listener.accept().expect("accept"), start);
+        refused.drain(start);
+
+        let script = thread::spawn(move || -> io::Result<String> {
+            client.write_all(&vec![b'x'; 256 * 1024])?;
+            client.write_all(b"\n")?;
+            let mut line = String::new();
+            BufReader::new(client).read_line(&mut line)?;
+            Ok(line)
+        });
+        while !script.is_finished() && start.elapsed() < Duration::from_secs(20) {
+            refused.drain(start);
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(script.is_finished(), "the refused client is still sending");
+        let line = script.join().unwrap().expect("send, then read");
+        assert!(line.contains("client limit"), "{line}");
+
+        refused.drain(start + REFUSED_HOLD);
+        assert!(refused.held.is_empty(), "the hold ends at its deadline");
+        cleanup(&socket);
+    }
+
+    /// Whether the other end of `client` is closed, asked without reading: a
+    /// pipe waiting in interprocess's linger pool still takes the byte.
+    fn peer_closed(client: &mut Stream) -> bool {
+        client.write_all(b"x").is_err()
+    }
+
+    /// A refusal nobody reads still ends with the hold, and the daemon's own
+    /// end does too. On Windows a plain drop hands an unread pipe to a pool
+    /// that waits for the client without a limit.
+    #[test]
+    fn an_unread_refusal_does_not_outlive_its_hold_or_the_daemon() {
+        let socket = client_test_socket("refused-unread");
+        let listener = bind(&socket).expect("bind");
+        let mut refused = RefusedClients::default();
+        let now = Instant::now();
+        let refuse = |refused: &mut RefusedClients| {
+            let client = connect_stream(&socket).expect("connect");
+            refused.refuse(listener.accept().expect("accept"), now);
+            client
+        };
+
+        let mut expired = refuse(&mut refused);
+        refused.drain(now + REFUSED_HOLD);
+        assert!(peer_closed(&mut expired), "expired, but still open");
+
+        let mut left = refuse(&mut refused);
+        drop(refused);
+        assert!(peer_closed(&mut left), "the daemon left, but it is open");
+        cleanup(&socket);
+    }
+
+    #[test]
+    fn one_pass_discards_a_bounded_amount_from_a_client() {
+        let mut endless = io::repeat(b'x').take(1 << 30);
+        assert!(!discard_input(&mut endless), "it is still sending");
+        let taken = (1 << 30) - endless.limit();
+        assert!(taken <= 16 * 1024, "one pass took {taken} bytes");
+    }
+
+    #[test]
+    fn refused_connections_are_held_up_to_a_bound() {
+        let socket = client_test_socket("refused-bound");
+        let listener = bind(&socket).expect("bind");
+        let mut refused = RefusedClients::default();
+        let now = Instant::now();
+        let mut clients = Vec::new();
+        for _ in 0..=MAX_REFUSED_HELD {
+            clients.push(connect_stream(&socket).expect("connect"));
+            refused.refuse(listener.accept().expect("accept"), now);
+        }
+        assert_eq!(refused.held.len(), MAX_REFUSED_HELD);
+        assert!(peer_closed(&mut clients[0]), "evicted, but still open");
+        assert!(!peer_closed(&mut clients[1]), "the rest are kept");
+        cleanup(&socket);
+    }
+
+    /// A half whose peer has closed, as macOS shows it: `setsockopt` answers
+    /// `EINVAL`, while the bytes the peer sent first are still there to read.
+    struct Closed<R>(R);
+
+    impl<R> SocketTimeout for Closed<R> {
+        fn set_socket_timeout(&self, _: Option<Duration>) -> io::Result<bool> {
+            Err(io::Error::from(io::ErrorKind::InvalidInput))
+        }
+    }
+
+    impl<R: Read> Read for Closed<R> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.0.read(buf)
+        }
+    }
+
+    /// #163: with the refusal in its socket, the client on macOS answered
+    /// `InvalidInput`, because it could not set a timeout on the closed socket.
+    #[test]
+    fn bytes_a_closed_peer_left_are_read_though_no_timeout_can_be_set() {
+        let mut half = Bounded::new(Closed(&b"refusal"[..]));
+        half.deadline = Some(Instant::now() + Duration::from_secs(60));
+        let mut got = String::new();
+        half.read_to_string(&mut got)
+            .expect("the bytes are there to read");
+        assert_eq!(got, "refusal");
+    }
+
+    /// #163: a refusal that is already in the socket is the answer, even when
+    /// the daemon has closed and the request can no longer be sent.
+    #[test]
+    fn a_refusal_from_a_daemon_that_already_closed_is_read_past_the_failed_send() {
+        let socket = client_test_socket("closed-refusal");
+        let listener = bind(&socket).expect("bind");
+        let mut conn = try_connect(&socket).expect("connect");
+        let mut server = listener.accept().expect("accept");
+        writeln!(server, "{}", unavailable_envelope("go away")).expect("refuse");
+        drop(server);
+
+        let (first, second) = with_deadline("the refusal", move || {
+            let mut ask = || conn.request("core.capabilities", &json!({})).unwrap_err();
+            (ask(), ask())
+        });
+        assert_eq!(first.kind(), io::ErrorKind::ConnectionRefused, "{first}");
+        assert_eq!(first.to_string(), "go away");
+        // On Windows the plain drop above leaves the pipe open until the
+        // refusal is read, so there the first send did not fail.
+        if cfg!(unix) {
+            assert_eq!(
+                (second.kind(), second.to_string()),
+                (first.kind(), first.to_string()),
+                "a connection whose send failed is not used again"
+            );
+        }
+        cleanup(&socket);
+    }
+
+    /// A failed send does not prove that the daemon stopped writing, so the
+    /// read after it has a limit of its own.
+    #[test]
+    fn the_read_after_a_failed_send_is_short() {
+        let socket = client_test_socket("refusal-wait");
+        let listener = bind(&socket).expect("bind");
+        let mut conn = try_connect(&socket).expect("connect");
+        let _silent = listener.accept().expect("accept");
+        conn.set_deadline(Some(Instant::now() + Duration::from_secs(60)));
+        let error = with_deadline("the read after a failed send", move || {
+            conn.refusal_behind(io::Error::from(io::ErrorKind::BrokenPipe))
+        });
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        cleanup(&socket);
+    }
+
+    /// Only the transport's own refusal is one. An id-less `bad_request` is
+    /// the answer to an earlier malformed line.
+    #[test]
+    fn an_id_less_error_that_is_not_unavailable_is_no_refusal() {
+        assert!(refusal(&unavailable_envelope("full")).is_some());
+        let malformed = crate::dispatch::error_envelope(
+            Value::Null,
+            &ApiError::bad_request("malformed request envelope"),
+        );
+        assert!(malformed.get("id").is_none());
+        assert!(refusal(&malformed).is_none());
     }
 
     /// A deadline too far off for `Instant` to hold means no deadline, not a
