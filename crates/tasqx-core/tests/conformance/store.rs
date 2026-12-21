@@ -296,7 +296,7 @@ pub(super) const CASES: &[Case] = &[
         |_| {
             // Built from an export rather than by hand: the import gate is
             // closed (`IMPORT_TASK_KEYS`), so a hand-written payload would
-            // freeze this file's idea of a task document instead of the
+            // freeze this suite's idea of a task document instead of the
             // engine's.
             let source = Engine::open_in_memory().expect("source store");
             rich_task(&source);

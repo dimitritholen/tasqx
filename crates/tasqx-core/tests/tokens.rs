@@ -398,7 +398,7 @@ fn a_self_report_after_a_high_confidence_attribution_is_allowed_and_counted_once
 // ---- token.remove (#210) --------------------------------------------------------
 
 /// #210's only coverage before this was the response-shape case in
-/// `conformance.rs`, which freezes the JSON's SHAPE and nothing about its
+/// `conformance/`, which freezes the JSON's SHAPE and nothing about its
 /// truth: changing `DELETE FROM token_usage WHERE id = ?1` to `... AND 0` — a
 /// delete that matches nothing — still answers the identical `removed` object
 /// and passes conformance untouched. The row must actually leave the table,

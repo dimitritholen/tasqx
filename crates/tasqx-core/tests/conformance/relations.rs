@@ -26,7 +26,7 @@ const R_DEPENDENCY_ADD: Shape = &[&[
 /// One explicit link (D160), as `link.list` pages it.
 ///
 /// `metadata` is nullable and never absent, for the reason every nullable key
-/// in this file is: a key that appears and disappears makes a client branch on
+/// in this suite is: a key that appears and disappears makes a client branch on
 /// presence to ask an ordinary question, and most links carry none.
 pub(super) const LINK_ROW: &[Field] = &[
     req("id", Ty::Str),

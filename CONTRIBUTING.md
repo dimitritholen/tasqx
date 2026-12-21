@@ -222,9 +222,10 @@ These checks are advisory, not blocking:
   buttons ignore `union`, so a PR they call conflicting still needs a local
   rebase.
 - **The conformance suite freezes the JSON API's shape**
-  (`crates/tasqx-core/tests/conformance.rs`). New methods and new fields are
-  fine; renaming or removing a response field is not. MCP tool names,
-  descriptions and input schemas may change; MCP tool *results* may not.
+  (`crates/tasqx-core/tests/conformance.rs` and the modules in the folder of
+  that name). New methods and new fields are fine; renaming or removing a
+  response field is not. MCP tool names, descriptions and input schemas may
+  change; MCP tool *results* may not.
 - **An internal item written `pub` is a warning, so a CI failure.** tasqx-core
   sets `#![warn(unreachable_pub)]`: an item no other crate calls is
   `pub(crate)`, which is what lets the dead-code lint see it (D265). The lint
