@@ -28,7 +28,7 @@ clap = { version = "4.6.1", features = ["derive"] }
 # rules protect nothing here — a `cargo update` could swap the surface out from
 # under `src/complete.rs` with no version bump anyone would notice. The pin turns
 # that from a silently shipped regression into a deliberate act: moving this
-# number is a change with tests attached (`tests/completion.rs` drives real
+# number is a change with tests attached (`tests/completion/registration.rs` drives real
 # registration output through the real binary, which is what fails when upstream
 # changes the template or the engine).
 #

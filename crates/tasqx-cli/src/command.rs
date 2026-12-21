@@ -227,7 +227,7 @@ pub(super) struct SelfReportArgs {
     // HIDDEN from clap — `visible_alias` was tried and reverted, because
     // hidden is what lets `tasqx mod<TAB>` complete to the canonical `modify`
     // rather than to `mod` itself (`aliases_complete_when_no_canonical_name_claims_the_prefix`
-    // in `tests/completion.rs` pins that behaviour, and it is a real feature:
+    // in `tests/completion/command_tree.rs` pins that behaviour, and it is a real feature:
     // a bare `tasqx <TAB>` stays a readable list of ~20 verbs instead of the
     // ~35 the alias set would add). The one place they ARE all listed is
     // `tasqx manual`'s COMMANDS table, which this line now says outright
@@ -2097,7 +2097,7 @@ mod tests {
     /// misspelling a command. `visible_alias` would have been the one-word
     /// fix, but it changes clap's OWN completion-fallback behaviour along
     /// with `--help` (`aliases_complete_when_no_canonical_name_claims_the_prefix`
-    /// in `tests/completion.rs` pins the hidden-alias fallback as a real,
+    /// in `tests/completion/command_tree.rs` pins the hidden-alias fallback as a real,
     /// deliberate feature), so the fix here is narrower: the top-level
     /// `--help`'s `after_help` now says outright that `tasqx manual` lists
     /// every alias, rather than leaving a reader to discover the gap the way

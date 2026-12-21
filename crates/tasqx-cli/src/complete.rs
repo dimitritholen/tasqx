@@ -52,7 +52,7 @@
 //! `completions` verb, which a human runs deliberately, is an ordinary command
 //! and reports its errors loudly with a non-zero exit like every other verb.
 //! Everything reached through [`crate::run`]'s normal route keeps D33 intact —
-//! `tests/completion.rs` asserts that an unknown flag is still a stderr message
+//! `tests/completion/activation.rs` asserts that an unknown flag is still a stderr message
 //! and a non-zero exit, so the silence cannot leak sideways unnoticed.
 //!
 //! # How a value ever reaches a candidate
@@ -684,7 +684,7 @@ const LOOKUP_BUDGET: std::time::Duration = std::time::Duration::from_millis(150)
 /// Overrides [`LOOKUP_BUDGET`], in whole milliseconds. Test scaffolding, not a
 /// switch, and named in `docs.rs`'s exception list as such.
 ///
-/// `tests/completion.rs` drives the shipped binary as a subprocess and asks it
+/// `tests/completion/` drives the shipped binary as a subprocess and asks it
 /// WHAT it offers. The budget answers a different question and has its own
 /// guard, [`tests::a_lookup_that_blows_the_budget_yields_nothing_promptly`],
 /// which measures the clock directly. Without this seam every content test also
@@ -970,7 +970,7 @@ mod tests {
     /// The assertion that caught that demanded the positional carry NOTHING, and
     /// it did its job: it fired the moment `candidates::filter_words` was
     /// attached, and sent the author to write the proof that was missing —
-    /// `tests/completion.rs::a_filter_position_completes_the_shipped_grammar`,
+    /// `tests/completion/filter_candidates.rs::a_filter_position_completes_the_shipped_grammar`,
     /// which drives the SHIPPED provider against a seeded store through the real
     /// binary. It cannot stay in that form, because the shipped completer is now
     /// permanent; deleting it outright would leave the next fixture free to
@@ -1037,7 +1037,7 @@ mod tests {
     ///
     /// The SHIPPED provider is proven against a seeded store, through the real
     /// binary and the real callback protocol, by
-    /// `tests/completion.rs::a_filter_position_completes_the_shipped_grammar`.
+    /// `tests/completion/filter_candidates.rs::a_filter_position_completes_the_shipped_grammar`.
     /// This one owns the seam; that one owns the surface.
     #[test]
     fn the_escape_seam_hands_a_provider_the_dash_at_every_length() {
@@ -1311,7 +1311,7 @@ mod tests {
     /// `$TASQX_DB` is process-global and this test binary runs its tests in
     /// parallel threads — setting it here would change the store under whatever
     /// else is running. The end-to-end version, through the real binary with its
-    /// own environment, is `tests/completion.rs`.
+    /// own environment, is `tests/completion/store_untouched.rs`.
     #[test]
     fn an_absent_store_yields_no_backend_and_creates_nothing() {
         let dir = std::env::temp_dir().join(format!(

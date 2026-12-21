@@ -63,8 +63,8 @@ fn version_names_the_commit_it_was_built_from() {
 /// `db_path` adds over `db_path_read_only` is `create_dir_all(parent)`, so a
 /// fixture whose parent already exists cannot tell the two apart, and a guard
 /// written against that shape passes while the binary authors a directory.
-/// `tests/completion.rs` documents the same trap, measured: the mutation was
-/// applied, confirmed on disk, and the test stayed green.
+/// `tests/completion/store_untouched.rs` documents the same trap, measured: the
+/// mutation was applied, confirmed on disk, and the test stayed green.
 ///
 /// `HOME` and `TASQX_CONFIG_DIR` are redirected into the fixture as well, so a
 /// resolution that ignored `$TASQX_DB` entirely would land inside the watched
