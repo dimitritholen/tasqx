@@ -564,13 +564,12 @@ crates/tasqx-cli/tests/tokens_recompute.rs	lines	53	seed_locate_candidate
 crates/tasqx-cli/tests/tokens_recompute.rs	lines	54	seed_overlap
 crates/tasqx-cli/tests/watch_reconnect.rs	lines	84	watch_reconnects_after_its_daemon_dies_instead_of_exiting
 crates/tasqx-cli/tests/watch_reconnect.rs	nesting	4	watch_reconnects_after_its_daemon_dies_instead_of_exiting
-crates/tasqx-cli/tests/wiki.rs	file	1143
-crates/tasqx-cli/tests/wiki.rs	lines	54	doc_commands
-crates/tasqx-cli/tests/wiki.rs	lines	71	shell_split
-crates/tasqx-cli/tests/wiki.rs	nesting	4	doc_commands
-crates/tasqx-cli/tests/wiki.rs	nesting	5	doc_names
-crates/tasqx-cli/tests/wiki.rs	nesting	4	no_wiki_chunk_presents_a_retired_panel_as_current
-crates/tasqx-cli/tests/wiki.rs	nesting	4	shell_split
+crates/tasqx-cli/tests/wiki/dashboard_page.rs	nesting	4	no_wiki_chunk_presents_a_retired_panel_as_current
+crates/tasqx-cli/tests/wiki/doc_commands.rs	lines	54	doc_commands
+crates/tasqx-cli/tests/wiki/doc_commands.rs	lines	71	shell_split
+crates/tasqx-cli/tests/wiki/doc_commands.rs	nesting	4	doc_commands
+crates/tasqx-cli/tests/wiki/doc_commands.rs	nesting	4	shell_split
+crates/tasqx-cli/tests/wiki/doc_names.rs	nesting	5	doc_names
 crates/tasqx-cli/tests/work/codex_hook.rs	lines	62	the_codex_hook_appends_its_session_and_never_breaks_the_agent
 crates/tasqx-cli/tests/work/launch.rs	lines	72	work_claims_times_spawns_claude_with_its_context_and_cleans_up_after
 crates/tasqx-cli/tests/write_echoes.rs	file	959

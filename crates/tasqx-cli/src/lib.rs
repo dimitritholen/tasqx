@@ -305,7 +305,7 @@ pub fn memory_subcommand_names() -> Vec<String> {
 }
 
 /// Parse `argv` (program name first) exactly as [`run`] does, and execute
-/// nothing: the docs drift gate (`tests/wiki.rs`, #705) runs every `tasqx …`
+/// nothing: the docs drift gate (`tests/wiki/doc_commands.rs`, #705) runs every `tasqx …`
 /// line in the wiki and the guides through it.
 ///
 /// The same `argv::prepass` and `cli_command` the binary uses, so a renamed
