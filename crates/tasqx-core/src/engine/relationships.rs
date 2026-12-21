@@ -253,8 +253,7 @@ impl Engine {
         Ok(json!({ "short_id": task.short_id, "check_id": check_id, "state": state }))
     }
 
-    /// `check.remove` — drop one criterion. Params: `ref`, `check_id`,
-    /// `expected_rev?` (the task's, compared in the transaction that deletes).
+    /// `check.remove` — drop one criterion. Params: `ref`, `check_id`, `expected_rev?`.
     ///
     /// A criterion that turned out to be wrong is deleted rather than marked,
     /// because the states say whether the work met it and none of them says
@@ -265,11 +264,9 @@ impl Engine {
     pub fn check_remove(&self, p: &Value) -> Result<Value, ApiError> {
         let _ = ref_param(p)?;
         let named = check_ref(p)?;
-        let expected_rev = opt_i64(p, "expected_rev")?;
         let ts = now();
         let tx = self.begin_mutation()?;
-        let task = self.resolve_ref_on(&tx, p)?;
-        super::task::guard_rev(expected_rev, &task)?;
+        let task = self.task_to_remove_from(&tx, p)?;
         let check_id = check_id_on(&tx, &task, named)?;
         tx.execute("DELETE FROM checks WHERE id = ?1", params![check_id])?;
         tx.execute(
@@ -350,18 +347,12 @@ impl Engine {
     /// scrubbed" would make a caller unable to tell a typo from a job already
     /// done — the same reasoning `tag.remove` applies to a tag the task never
     /// had.
-    ///
-    /// `expected_rev` is the task's, as on `annotation.update`, and is compared
-    /// in the transaction that scrubs: a client that showed its reader the note
-    /// cannot erase a body written since.
     pub fn annotation_remove(&self, p: &Value) -> Result<Value, ApiError> {
         let _ = ref_param(p)?;
-        let expected_rev = opt_i64(p, "expected_rev")?;
 
         let ts = now();
         let tx = self.begin_mutation()?;
-        let task = self.resolve_ref_on(&tx, p)?;
-        super::task::guard_rev(expected_rev, &task)?;
+        let task = self.task_to_remove_from(&tx, p)?;
         let annotation_id = annotation_id_on(&tx, &task, p)?;
 
         let existing: Option<Option<String>> = tx
