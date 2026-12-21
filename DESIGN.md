@@ -18560,7 +18560,7 @@ for the same reason.
 **Rejected: give them a page.** The documentation site already shows these
 screens as text from fixtures CI checks byte for byte (D149). A GIF beside
 that text would be the one screen no check can see going stale.
-### D321 — `watch` on a terminal is laid out for the window at every frame and writes each frame over the last one, without clearing it and without a ratatui screen (task #32; amends D102)
+
 ### D321 — `watch` on a terminal is laid out for the window at every frame and writes each frame over the last one, without clearing it and without a ratatui screen; what it draws is a read-only queue of the shared task row (tasks #32 and #73; amends D102)
 
 **Decision.**
@@ -18582,9 +18582,11 @@ that text would be the one screen no check can see going stale.
   the size reads the same again. Windows sends no such signal without reading
   the keyboard, so a window that shrinks and comes back within a tenth of a
   second is put right by the next frame that differs, and at the latest after
-  a minute, when a frame is written again whatever it says. Pushes that arrive
-  together are one frame, of the last answer; a count of dropped events is
-  carried along until a frame has shown it.
+  5 seconds, when a frame is written again whatever it says (after a minute
+  elsewhere). That writes the same cells over themselves and reads nothing
+  from the daemon. Pushes that arrive together are one frame, of the last
+  answer; a count of dropped events is carried along until a frame has shown
+  it, which a pane too narrow for the notice does not.
 - *The way out.* One owner (`serve::watch::terminal`) writes every byte and
   gives the screen back. It is armed before the alternate screen opens, and
   each end goes through it once: a return, a failed or partial write, Ctrl-C, a
@@ -18602,7 +18604,9 @@ that text would be the one screen no check can see going stale.
 - *Reconnecting.* The failed connection is closed first. One backoff (0.2 s
   doubling to 10 s) covers connecting, subscribing and reading the list, and
   starts over only once all three have worked. A connection lost during the
-  very first read takes the same path, through a pipe too. A `subscribe`
+  very first read takes the same path, through a pipe too. So does a push that
+  starts and is not whole within the reply deadline (30 s, D296): the wait for
+  one to start has no limit, the rest of it does. A `subscribe`
   answered with anything but `ok: true` is a failure, for every client of
   `Conn::subscribe`: nobody was registered, and the view must not read `live`.
 - *A lost daemon* is said in the frame, with the time the tasks were read, not
