@@ -2,7 +2,7 @@
 //! and notes.
 
 use crate::backend::Backend;
-use crate::command::{Add, Command, Modify};
+use crate::command::{Add, Command, Dep, Modify, Tag, Undep, Untag};
 use crate::theme::Ctx;
 use crate::verbs::{
     self, run_add, run_annotate, run_dep, run_modify, run_tag, run_unannotate, ModifyArgs,
@@ -113,10 +113,12 @@ fn modify_flags(command: &mut Command) -> sugar::AddFlags {
 
 pub(super) fn link(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     match command {
-        Command::Tag { r#ref, tags } => run_tag(be, ctx, "tag.add", r#ref, &tags),
-        Command::Untag { r#ref, tags } => run_tag(be, ctx, "tag.remove", r#ref, &tags),
-        Command::Dep { r#ref, depends_on } => run_dep(be, ctx, "dependency.add", r#ref, depends_on),
-        Command::Undep { r#ref, depends_on } => {
+        Command::Tag(Tag { r#ref, tags }) => run_tag(be, ctx, "tag.add", r#ref, &tags),
+        Command::Untag(Untag { r#ref, tags }) => run_tag(be, ctx, "tag.remove", r#ref, &tags),
+        Command::Dep(Dep { r#ref, depends_on }) => {
+            run_dep(be, ctx, "dependency.add", r#ref, depends_on)
+        }
+        Command::Undep(Undep { r#ref, depends_on }) => {
             run_dep(be, ctx, "dependency.remove", r#ref, depends_on)
         }
         _ => unreachable!("not routed here"),

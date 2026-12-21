@@ -4,6 +4,7 @@
 //! rendering remain in the parent orchestration module.
 
 mod actions;
+mod links;
 mod machine;
 mod memory;
 mod parsers;
@@ -18,6 +19,7 @@ use crate::command::parsers::{window_parser, MAX_AGENDA_DAYS};
 use crate::VERSION;
 
 pub(crate) use actions::{ChartKind, CheckAction, GitAction, NoteAction, TokensAction};
+pub(crate) use links::{Dep, Tag, Undep, Untag};
 pub(crate) use machine::{ConfigAction, McpAction, SyncAction, ThemeAction};
 pub(crate) use memory::MemoryAction;
 pub(crate) use projects::{Archive, Init, Projects, Unarchive, Use};
@@ -479,69 +481,10 @@ pub(super) enum Command {
         /// `[n]` position `tasqx show <ref>` prints.
         annotation_id: String,
     },
-    /// Attach one or more tags to a task (maps to tag.add).
-    ///
-    /// The same operation `tasqx modify <ref> +tag` performs, spelled as its own
-    /// verb so the sugar is not the only way in — and so `untag` has a sibling
-    /// with the same argument shape.
-    #[command(after_help = crate::docs::cmddoc::after_help("tag"))]
-    Tag {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// Tag names, with or without the leading `+`.
-        //
-        // `value_name = "TAG"` is load-bearing, not cosmetic: it is what puts
-        // this positional inside `every_tag_valued_arg_offers_tag_names`. The
-        // derive would otherwise render `<TAGS>` off the plural field name and
-        // the guard would silently not cover it.
-        #[arg(
-            value_name = "TAG",
-            required = true,
-            add = crate::complete::candidates::tags()
-        )]
-        tags: Vec<String>,
-    },
-    /// Remove one or more tags from a task (maps to tag.remove).
-    ///
-    /// A tag the task does not carry is exit 4, not a quiet success — see the
-    /// `tag.remove` docs in the engine for why this differs from `undep`.
-    #[command(after_help = crate::docs::cmddoc::after_help("untag"))]
-    Untag {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// Tag names, with or without the leading `+`.
-        //
-        // See `Tag::tags`: the `value_name` is what the tag-completion guard
-        // keys on.
-        #[arg(
-            value_name = "TAG",
-            required = true,
-            add = crate::complete::candidates::tags()
-        )]
-        tags: Vec<String>,
-    },
-    /// Add a dependency: <ref> depends on <depends_on> (maps to dependency.add).
-    #[command(after_help = crate::docs::cmddoc::after_help("dep"))]
-    Dep {
-        /// The dependent task (short_id or UUID).
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// The task it depends on (short_id or UUID).
-        #[arg(add = crate::complete::candidates::task_ids())]
-        depends_on: String,
-    },
-    /// Remove a dependency (maps to dependency.remove).
-    #[command(after_help = crate::docs::cmddoc::after_help("undep"))]
-    Undep {
-        /// The dependent task (short_id or UUID).
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// The task it depended on (short_id or UUID).
-        #[arg(add = crate::complete::candidates::task_ids())]
-        depends_on: String,
-    },
+    Tag(Tag),
+    Untag(Untag),
+    Dep(Dep),
+    Undep(Undep),
     Use(Use),
     Archive(Archive),
     Unarchive(Unarchive),
