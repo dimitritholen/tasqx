@@ -50,7 +50,7 @@ function panelled(overrides: Script = {}, rows = [...OPEN_ROWS, ...FINISHED]): S
 }
 
 function card(name: string): HTMLElement {
-  return screen.getByRole('button', { name: new RegExp(`${name}$`) });
+  return screen.getByRole('button', { name: new RegExp(`${name}(, trend approximate)?$`) });
 }
 
 const panel = (name: string) => screen.getByRole('region', { name });
@@ -309,10 +309,13 @@ describe('DashboardScreen', () => {
     expect(asked).toEqual(['event.list', 'task.list']);
   });
 
-  it('says how many tasks the log cannot account for', async () => {
+  it('says that a trend is approximate in the name and the tooltip of its tile, and nowhere on the page', async () => {
     // #3 runs without a start in the log, and #20 was made without an add.
     await live(panelled({}, [...OPEN_ROWS, ...FINISHED, taskRow({ short_id: 20, created: ago(2) })]));
-    expect(await screen.findByText(/^Open, last 14 days: The log does not explain 2 tasks in these days/)).toBeInTheDocument();
+    await waitFor(() => expect(card('Open')).toHaveAccessibleName('4 Open, trend approximate'));
+    expect(card('Open')).toHaveAttribute('title', 'Approximate trend: 2 tasks without a usable log count from their created and completed dates');
+    expect(card('Open').querySelector('.spark')).not.toBeNull();
+    expect(document.body).not.toHaveTextContent(/log/);
   });
 
   it('shows eight rows of the queue and a link to the rest', async () => {

@@ -4,9 +4,7 @@
  */
 export const OPEN_STATUSES: readonly string[] = ['pending', 'active', 'backlog'];
 
-export const isOpenStatus = (status: string): boolean => OPEN_STATUSES.includes(status);
-
-export const isOpen = (task: { status: string }): boolean => isOpenStatus(task.status);
+export const isOpen = (task: { status: string }): boolean => OPEN_STATUSES.includes(task.status);
 
 /** What a task still waits for: a proposal holds up what depends on it too. */
 export const isUnfinished = (task: { status: string }): boolean => task.status !== 'done' && task.status !== 'cancelled';

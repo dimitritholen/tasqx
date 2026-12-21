@@ -92,11 +92,24 @@ describe('ChartsScreen', () => {
     chart.focus();
     await it.user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}');
     // Three days ago: nothing done since the first day, #2 just started, #1 and #3 waiting.
-    expect(chart).toHaveAttribute('aria-valuetext', expect.stringMatching(/, scope 3, done 0, active 1, waiting 2$/));
+    expect(chart).toHaveAttribute('aria-valuetext', expect.stringMatching(/, scope 3, done 0, active 1, not started 2$/));
     const table = screen.getByRole('table', { name: 'Burn-up by day', hidden: true });
     expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(8 * 7 + 1);
     expect(within(table).getByRole('columnheader', { name: 'Open', hidden: true })).toBeInTheDocument();
-    expect(screen.queryByText(/does not explain/)).toBeNull();
+    expect(screen.queryByText(/usable log|left out/)).toBeNull();
+  });
+
+  it('draws what it knows and says in one line how many tasks have no log to go by, or are gone', async () => {
+    await live({ ...script(), 'event.list': { count: 0, events: [] } }, '#/charts');
+    expect(await screen.findByRole('slider', { name: /^Burn-up .* 1 done, 3 open$/ })).toBeInTheDocument();
+    expect(screen.getByText('4 tasks without a usable log count from their created and completed dates.')).toBeInTheDocument();
+  });
+
+  it('says that removed tasks are left out, also when nothing else is there to draw', async () => {
+    const gone = [ev('g1', 'gone', 'add', 3, { status: 'pending' })];
+    await live({ ...script(), 'task.list': taskList([]), 'event.list': { count: 1, events: gone } }, '#/charts');
+    expect(await screen.findByText('No open or finished work in the last 8 weeks.')).toBeInTheDocument();
+    expect(screen.getByText('1 removed task is left out.')).toBeInTheDocument();
   });
 
   it('the old address of the flow still opens it', async () => {
@@ -205,7 +218,7 @@ describe('ChartsScreen', () => {
     );
     expect(await screen.findByText(/One day of history in these 8 weeks/)).toBeInTheDocument();
     expect(screen.queryByRole('slider', { name: /^Burn-up/ })).toBeNull();
-    expect(screen.getByText(/open 1: 1 active, 0 waiting/)).toBeInTheDocument();
+    expect(screen.getByText(/open 1: 1 active, 0 not started/)).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Active now' })).toHaveTextContent('1');
     await it.user.click(screen.getByRole('button', { name: 'Show the quarter' }));
     await waitFor(() => expect(window.location.hash).toBe('#/charts?weeks=13'));
