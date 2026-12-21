@@ -242,3 +242,15 @@ fn the_codex_hook_appends_its_session_and_never_breaks_the_agent() {
     assert!(!file.exists(), "the hook created the file");
     assert_eq!(s.events(), before);
 }
+
+/// Outside a work session the hook exits without reading its input, by
+/// design, so a write to it can find the pipe already closed. That is no
+/// fault of the hook's: more input than a pipe holds makes it certain.
+#[test]
+fn a_hook_that_reads_no_input_is_silent_however_much_is_sent() {
+    let s = Store::new("hook-unread");
+    s.seed();
+    let before = s.events();
+    let input = "x".repeat(1 << 20);
+    assert_silent(&s, &hook_as(&s, "codex", &[], &input), before);
+}

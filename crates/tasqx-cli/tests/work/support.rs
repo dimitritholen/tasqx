@@ -153,12 +153,13 @@ pub(super) fn hook_as(s: &Store, agent: &str, env: &[(&str, &str)], stdin: &str)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
     let mut child = c.spawn().expect("spawn tasqx hook");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(stdin.as_bytes())
-        .unwrap();
+    // Outside a work session the hook exits without reading its input, so the
+    // pipe may be closed before this is written. Any other failure is the
+    // test's; how the hook ended is for the caller to judge.
+    let written = child.stdin.take().unwrap().write_all(stdin.as_bytes());
+    if let Err(e) = written {
+        assert_eq!(e.kind(), std::io::ErrorKind::BrokenPipe, "{e}");
+    }
     child.wait_with_output().unwrap()
 }
 
