@@ -6,14 +6,14 @@ import { fails, graphNode, graphResult, memoryHit, taskDetail, taskList, taskRow
 import type { Script } from '../test/scripted';
 
 const ROOT = `task:${DETAIL.id}`;
-const edge = (id: string, from: string, to: string, relation: string, source = 'links'): GraphEdgeRow => ({
+const edge = (id: string, from: string, to: string, relation: string): GraphEdgeRow => ({
   id,
   from,
   to,
   relation,
   kind: 'structural',
   confidence: null,
-  source,
+  source: 'links',
 });
 const NODES = [
   graphNode(ROOT, { short_id: 2, label: DETAIL.title }),

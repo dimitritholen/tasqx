@@ -238,3 +238,21 @@ export function inspector(page: Page) {
 }
 
 export { expect, test };
+
+/** Make a task through the New task form; it opens in the inspector. */
+export async function create(page: Page, title: string, fields: { project?: string; priority?: string } = {}): Promise<void> {
+  await page.getByRole('button', { name: 'New task' }).click();
+  const form = page.getByRole('form', { name: 'New task' });
+  await form.getByLabel('Title').fill(title);
+  if (fields.project !== undefined) await form.getByLabel('Project').selectOption(fields.project);
+  if (fields.priority !== undefined) await form.getByLabel('Priority').selectOption(fields.priority);
+  await form.getByRole('button', { name: 'Create' }).click();
+  await expect(form).toBeHidden();
+  await expect(inspector(page).getByRole('heading', { level: 2, name: title })).toBeVisible();
+}
+
+/** The short id the inspector shows, e.g. 58. */
+export async function shownId(page: Page): Promise<string> {
+  const text = await inspector(page).getByText(/^#\d+$/).first().textContent();
+  return (text ?? '').replace('#', '');
+}
