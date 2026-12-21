@@ -1,0 +1,228 @@
+/* A drawn chart (D328): its lines, areas, readout and numbers. Drawing sizes live in the
+   components; every colour here is a token. */
+
+/* --- A drawn chart ------------------------------------------------------ */
+.viz {
+  min-width: 0;
+}
+
+.viz-plot {
+  position: relative;
+  min-width: 0;
+  border-radius: var(--radius-control);
+}
+
+.viz-plot svg {
+  display: block;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.viz-plot text {
+  fill: var(--text-muted);
+  font: var(--fs-label) var(--font-mono);
+  pointer-events: none;
+}
+
+/* Ten characters of a label, measured so margins and ticks follow the text size. */
+.viz-probe {
+  position: absolute;
+  visibility: hidden;
+  font: var(--fs-label) var(--font-mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.viz-plot .viz-value {
+  fill: var(--text-primary);
+  font-weight: 600;
+}
+
+.viz-grid {
+  stroke: var(--border-subtle);
+}
+
+.viz-axis {
+  stroke: var(--border-strong);
+}
+
+.viz-cross {
+  stroke: var(--text-muted);
+  stroke-dasharray: 2 3;
+}
+
+.viz-band {
+  fill: var(--bg-hover);
+}
+
+.viz-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.viz-scope {
+  stroke: var(--viz-edge);
+}
+
+.viz-mint {
+  stroke: var(--viz-mint);
+}
+
+.viz-scope-area {
+  fill: var(--viz-track);
+  opacity: 0.7;
+}
+
+.viz-ground {
+  fill: var(--bg-panel);
+}
+
+.viz-done-area {
+  fill: var(--viz-mint);
+  opacity: 0.5;
+}
+
+.viz-dot {
+  stroke: var(--bg-panel);
+  stroke-width: 2;
+}
+
+.viz-dot-scope {
+  fill: var(--viz-edge);
+}
+
+.viz-dot-mint {
+  fill: var(--viz-mint);
+}
+
+.viz-column {
+  fill: var(--viz-mint);
+}
+
+/* Today is still running: lighter, and its edge is what is read. */
+.viz-column-today {
+  fill-opacity: 0.35;
+  stroke: var(--viz-mint);
+  stroke-width: 1.5;
+}
+
+.viz-average {
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.viz-tip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg-raised);
+  font: var(--fs-label) var(--font-mono);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(var(--space-3));
+}
+
+.viz-tip-left {
+  transform: translateX(calc(-100% - var(--space-3)));
+}
+
+.viz-tip span {
+  color: var(--text-muted);
+}
+
+.viz-says {
+  max-width: 88ch;
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+}
+
+.viz-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  color: var(--text-muted);
+  font: var(--fs-label) var(--font-mono);
+}
+
+.swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.swatch-mint {
+  background: var(--viz-mint);
+}
+
+.swatch-sky {
+  background: var(--viz-sky);
+}
+
+.swatch-amber {
+  background: var(--viz-amber);
+}
+
+.swatch-scope {
+  background: var(--viz-edge);
+}
+
+/* --- The numbers behind a chart ------------------------------------------ */
+.viz-data {
+  margin-top: var(--space-2);
+}
+
+.viz-data summary {
+  width: fit-content;
+  border-radius: var(--radius-chip);
+  color: var(--text-muted);
+  font: var(--fs-label) var(--font-mono);
+  cursor: pointer;
+}
+
+.viz-data summary:hover {
+  color: var(--text-primary);
+}
+
+.viz-data-scroll {
+  max-height: 260px;
+  margin-top: var(--space-2);
+  overflow: auto;
+}
+
+.viz-data table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-meta);
+}
+
+.viz-data th,
+.viz-data td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: var(--border-width) solid var(--border-subtle);
+  text-align: left;
+}
+
+.viz-data thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font: var(--fs-label) var(--font-mono);
+}
+
+.viz-table th[scope='row'] {
+  font: var(--fs-meta) var(--font-mono);
+}
+
+.viz-table td,
+.viz-table thead th + th {
+  font-family: var(--font-mono);
+  text-align: right;
+}

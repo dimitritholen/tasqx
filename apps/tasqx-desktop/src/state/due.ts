@@ -3,6 +3,9 @@
  * house style: calendar days, not "in 4h"). Pure, so the clock is passed in.
  */
 
+import { startOfDay } from './days';
+import { isOpen } from './open';
+
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -12,12 +15,6 @@ const DAY = 24 * HOUR;
 
 /** Statuses outside the working set, which the Due cell names instead of a date. */
 const WORDED = new Set(['done', 'cancelled', 'triage', 'backlog']);
-
-function startOfDay(ms: number): number {
-  const day = new Date(ms);
-  day.setHours(0, 0, 0, 0);
-  return day.getTime();
-}
 
 /** A wall-clock time the way the TUI and the design write it: 24-hour, `16:42`. */
 export function clock(at: Date | number): string {
@@ -50,11 +47,9 @@ export function overdueAt(due: string | null, now: number): boolean {
   return isDateOnly(at) ? at + DAY <= now : at < now;
 }
 
-const OPEN = new Set(['pending', 'active', 'backlog']);
-
 /** Overdue is said of open work only, never of a proposal or a closed task. */
 export function isOverdue(row: { due: string | null; status: string }, now: number = Date.now()): boolean {
-  return OPEN.has(row.status) && overdueAt(row.due, now);
+  return isOpen(row) && overdueAt(row.due, now);
 }
 
 /** A deadline as a calendar day; a date without a time is that date wherever the window is. */

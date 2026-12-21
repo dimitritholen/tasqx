@@ -1,6 +1,6 @@
 import { OPEN_FILTER } from '../api/baseline';
 import { formatRoute } from '../shell/router';
-import { useWidth } from './ChartFrame';
+import { useWidth } from './useFrame';
 import { count } from './scale';
 
 export type ProjectLoad = { project: string | null; open: number; blocked: number; late: number };

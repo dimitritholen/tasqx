@@ -3,7 +3,7 @@ import { cut } from './ChartViews';
 import { act, screen, waitFor, within } from '@testing-library/react';
 
 import { baselineScript, live, mount, harness } from '../test/harness';
-import { REFRESH_DEBOUNCE_MS } from '../state/events';
+import { REFRESH_DEBOUNCE_MS } from '../state/debounce';
 import { fails, taskDetail, taskList, taskRow } from '../test/scripted';
 
 const NOON = new Date().setHours(12, 0, 0, 0);

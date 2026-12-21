@@ -1,7 +1,8 @@
 import type { ApiClient } from './client';
 import { ApiError } from './envelope';
 import type { ProjectListResult, Summary, TaskListResult } from './types';
-import { doneFilter } from '../state/history';
+import { doneFilter } from '../state/days';
+import { OPEN_STATUSES } from '../state/open';
 import type { DashboardStore, RouteState, SliceKey } from '../state/store';
 
 /**
@@ -28,7 +29,7 @@ export const BLOCKED_FILTER = '@blocked';
 export const WORKING_FILTER = '@working';
 
 /** Every open task, running and blocked ones too: what the Open tile counts and opens (D328). */
-export const OPEN_FILTER = 'status:pending or status:active or status:backlog';
+export const OPEN_FILTER = OPEN_STATUSES.map((status) => `status:${status}`).join(' or ');
 
 /**
  * What `report.summary` counts as overdue, as a list: a time that has passed,

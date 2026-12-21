@@ -1,4 +1,7 @@
-import { buildDag, buildSky, SKY_STAR_CAP, buildTreemap, criticalPath, estimateMinutes, isOpen, layoutDag, layoutTreemap, loadCharts, trackedAgainstEstimate } from './charts';
+import { buildDag, buildTreemap, criticalPath, estimateMinutes, layoutDag, layoutTreemap } from './charts';
+import { loadCharts, trackedAgainstEstimate } from './chartSet';
+import { isOpen } from './open';
+import { buildSky, SKY_STAR_CAP } from './sky';
 import type { TreeNode } from './charts';
 import type { ApiClient } from '../api/client';
 import { ApiError } from '../api/envelope';
