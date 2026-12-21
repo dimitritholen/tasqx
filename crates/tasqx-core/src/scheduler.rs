@@ -301,7 +301,7 @@ mod tests {
         // predates the guard: an older store, or `store.import`, which does
         // not run the same cross-field check `task.add` does. A direct
         // column write stands in for that here, the same way
-        // `store_with_an_unrecognized_status` (engine/reports.rs) stands in
+        // `store_with_an_unrecognized_status` (reports/summary_tests.rs) stands in
         // for a status value no current writer can produce either.
         add(&e, "no due", Some("2026-07-20T17:00:00Z"), "-1h");
         e.conn()

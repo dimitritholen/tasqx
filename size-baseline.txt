@@ -663,16 +663,15 @@ crates/tasqx-core/src/engine/relationships.rs	lines	68	impl Engine::annotation_r
 crates/tasqx-core/src/engine/relationships.rs	lines	65	impl Engine::annotation_update
 crates/tasqx-core/src/engine/relationships.rs	lines	43	impl Engine::dependency_add
 crates/tasqx-core/src/engine/relationships.rs	lines	59	impl Engine::tag_remove
-crates/tasqx-core/src/engine/reports.rs	file	1641
-crates/tasqx-core/src/engine/reports.rs	lines	60	impl Engine::report_outcomes
-crates/tasqx-core/src/engine/reports.rs	lines	75	impl Engine::report_summary
-crates/tasqx-core/src/engine/reports.rs	lines	58	impl Engine::task_closing_history
-crates/tasqx-core/src/engine/reports.rs	lines	82	impl OutcomeAgg::add_close
-crates/tasqx-core/src/engine/reports.rs	lines	116	impl OutcomeAgg::row
-crates/tasqx-core/src/engine/reports.rs	lines	45	impl SummaryAgg::row
-crates/tasqx-core/src/engine/reports.rs	lines	77	tests::since_until_window_tracked_seconds_by_interval_not_by_completion_month
-crates/tasqx-core/src/engine/reports.rs	lines	57	tests::since_until_windows_token_buckets_by_measurement_date_not_completion_date
-crates/tasqx-core/src/engine/reports.rs	args	6	impl OutcomeAgg::add_close
+crates/tasqx-core/src/engine/reports/closing_history.rs	lines	58	impl Engine::task_closing_history
+crates/tasqx-core/src/engine/reports/outcome_agg.rs	lines	82	impl OutcomeAgg::add_close
+crates/tasqx-core/src/engine/reports/outcome_agg.rs	args	6	impl OutcomeAgg::add_close
+crates/tasqx-core/src/engine/reports/outcome_row.rs	lines	116	impl OutcomeAgg::row
+crates/tasqx-core/src/engine/reports/outcomes.rs	lines	60	impl Engine::report_outcomes
+crates/tasqx-core/src/engine/reports/summary.rs	lines	75	impl Engine::report_summary
+crates/tasqx-core/src/engine/reports/summary_agg.rs	lines	45	impl SummaryAgg::row
+crates/tasqx-core/src/engine/reports/summary_tests.rs	lines	77	since_until_window_tracked_seconds_by_interval_not_by_completion_month
+crates/tasqx-core/src/engine/reports/summary_tests.rs	lines	57	since_until_windows_token_buckets_by_measurement_date_not_completion_date
 crates/tasqx-core/src/engine/similar.rs	file	579
 crates/tasqx-core/src/engine/similar.rs	lines	104	compare_tasks
 crates/tasqx-core/src/engine/similar.rs	nesting	5	par_map

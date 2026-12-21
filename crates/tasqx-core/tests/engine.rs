@@ -797,7 +797,7 @@ fn a_spawned_instance_is_parked_or_released_by_its_shifted_wait() {
         // it hides a task past its own deadline). This fixture is not
         // exercising that refusal; it is exercising what the SPAWN carries
         // forward once the offset already exists on a task, the same way
-        // `store_with_an_unrecognized_status` (engine/reports.rs) reaches a
+        // `store_with_an_unrecognized_status` (reports/summary_tests.rs) reaches a
         // shape no current writer can produce — so it is written directly,
         // bypassing the guard, rather than through `task.add`.
         e.conn()
