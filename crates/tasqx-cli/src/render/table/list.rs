@@ -63,7 +63,7 @@ pub fn cut_footer(ctx: &Ctx, result: &Value, filter: Option<&str>, sort: &[Strin
 /// Render a `task.list` result as an aligned, themed table.
 ///
 /// `now` is a parameter and never the system clock — the rule this module
-/// already states at [`agenda_select`], adopted here late: an internal read
+/// already states at `agenda_select`, adopted here late: an internal read
 /// made the overdue highlight untestable at the day boundary.
 pub fn task_table(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
     task_table_filtered(ctx, result, now, None)

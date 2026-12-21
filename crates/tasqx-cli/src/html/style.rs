@@ -1,6 +1,6 @@
 //! The page's stylesheet.
 
-/// The page's static styles; the colour tokens come from [`palette`]. Soft
+/// The page's static styles; the colour tokens come from `palette`. Soft
 /// tints are mixed from the role colours here, so they follow the scheme.
 pub(super) const CSS: &str = r#":root{--accent-soft:color-mix(in srgb,var(--accent) 16%,var(--surface));--good-soft:color-mix(in srgb,var(--good) 14%,var(--surface));
 --warn-soft:color-mix(in srgb,var(--warn) 14%,var(--surface));--danger-soft:color-mix(in srgb,var(--danger) 14%,var(--surface));

@@ -47,8 +47,8 @@ fn a_closed_task_draws_no_urgency_and_no_zero() {
     assert!(!out.contains("17.2"), "{out}");
 }
 
-/// D126 (b), review round 3: the case the every-echo guard above could not
-/// see. Its fixture is neither overdue nor in the top urgency band, so the two
+/// D126 (b), review round 3: the case the every-echo guard (`echo/tests.rs`)
+/// could not see. Its fixture is neither overdue nor in the top urgency band, so the two
 /// roles that are bold by default and paint facts a write never touched —
 /// `overdue` on a late deadline, the ramp's top band on the figure — were
 /// never exercised. Under `NO_COLOR` a `tag` on an overdue, 18.1-urgency task

@@ -20,7 +20,7 @@ use crate::theme::Ctx;
 // built in `echo`, D126). Gated on
 // `caps.unicode` — true exactly when stdout is a VT-capable terminal — so
 // every piped, dumb-terminal and legacy-console caller keeps the byte-stable
-// plain rendering above, and a script diffing two runs sees what it always
+// plain rendering (`plain.rs`), and a script diffing two runs sees what it always
 // saw. Output-only formatting, so stdout alone decides; the dashboard demands
 // stdin too because it reads keys, and that stricter gate must not be copied
 // here. Tones come from the `card.*` roles — see `theme::builtin` for why

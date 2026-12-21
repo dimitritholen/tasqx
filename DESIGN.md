@@ -18066,10 +18066,10 @@ brought back the ground, but projects, tags, priority, urgency and the
 unfocused titles still shared one grey, so the detector alone was half the
 fix. Windows' own console has drawn 24-bit colour since Windows 10 1703, so
 the inference is about the console engine, not one terminal's name.
-`theme::tests::a_windows_console_without_term_or_colorterm_is_truecolor` pins
+`theme::caps::tests::a_windows_console_without_term_or_colorterm_is_truecolor` pins
 the detection, and
 `dashboard::tests::the_default_theme_puts_each_signal_in_its_own_colour` the
-screen. `theme::tests::every_builtins_words_read_as_the_terminal_shows_them`
+screen. `theme::builtin::tests::contrast::every_builtins_words_read_as_the_terminal_shows_them`
 holds every built-in to 4.5:1 with faint counted in.
 
 ### D307 — The desktop shell, sidebar, top bar and task table wear the slate/mint design: named tokens in both themes, the pane starts closed, three widths, and a table that never scrolls sideways (task #133, wave 1; amends D160's layout, palette and offline banner, keeps D303)
@@ -18381,7 +18381,7 @@ task list and events the burndown already loads, once per refresh.
 `dashboard::tests::every_chart_fills_the_rectangle_it_is_given_and_no_more`
 draws all of them over an empty, a one-day, an idle, a busy and an absurdly
 large store at every size, and
-`theme::tests::the_heatmaps_steps_are_told_apart_in_every_builtin` holds the
+`theme::builtin::tests::contrast::the_heatmaps_steps_are_told_apart_in_every_builtin` holds the
 ramp.
 
 ### D320 — A search is typed or applied and says which, a query that matches nothing can be taken back whole, and `work`'s chooser names the launch before Enter (tasks #70 and #72; amends D124's search line and key bar, D245's chooser)

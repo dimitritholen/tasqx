@@ -76,7 +76,7 @@ pub fn members_of(tasks: &Value) -> Vec<Member> {
 }
 
 /// Each member's close/reopen events, ascending — the replay [`open_on`]
-/// reads. Split out of [`burndown`] so the HTML report asks the same question
+/// reads. Split out of `burndown` so the HTML report asks the same question
 /// per task and per day (D212) rather than keeping a second replay.
 pub(crate) fn lifecycle_moves<'a>(
     result: &Value,

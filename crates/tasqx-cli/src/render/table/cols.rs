@@ -24,10 +24,10 @@ pub(crate) struct TaskRow {
     pub(crate) overdue: bool,
     pub(super) tags: String,
     /// The role/glyph pair for the left rail (`None` on an ordinary row —
-    /// see [`rail_marker`]).
+    /// see `rail_marker`).
     pub(super) rail: Option<(&'static str, &'static str)>,
     /// The role/text pair for the STATUS marker column (`None` when the row's
-    /// status is ordinary open work — see [`status_marker`]).
+    /// status is ordinary open work — see `status_marker`).
     pub(super) marker: Option<(&'static str, String)>,
 }
 
@@ -55,7 +55,7 @@ impl TaskCols {
     const MIN_TITLE: usize = 20;
     const MIN_PROJECT: usize = 8;
     const MIN_TAGS: usize = 8;
-    /// A cut date must still read as a date. [`due_cell`] spells the longest
+    /// A cut date must still read as a date. `due_cell` spells the longest
     /// one `tomorrow 23:59`; `tomorrow` alone is the shortest prefix of that
     /// which is still an answer.
     const MIN_DUE: usize = 8;
@@ -66,7 +66,7 @@ impl TaskCols {
     /// `P` used to be a column of its own, which cost a cell of gap on either
     /// side to say something about the number two columns over.
     pub(super) const PRIO: usize = 2;
-    /// [`urgency_meter`]'s four cells plus the space after them. Zero without
+    /// `urgency_meter`'s four cells plus the space after them. Zero without
     /// Unicode, where the gauge is not drawn at all.
     pub(super) const METER: usize = 5;
     /// `cancelled` is the longest word this column ever holds; a cut STATUS
@@ -100,7 +100,7 @@ impl TaskCols {
     /// table falling apart between `PROJECT` and `TAGS`.
     ///
     /// `when_label` is the header the date column will be printed under — `DUE`
-    /// for [`task_table`], `WHEN` for [`agenda_text`], whose column holds
+    /// for `task_table`, `WHEN` for `agenda_text`, whose column holds
     /// whichever of `due`/`scheduled` put the row on the calendar. It is a
     /// PARAMETER rather than a constant because a column is sized to its own
     /// header as well as to its content (the `sized` closure below), so a label
