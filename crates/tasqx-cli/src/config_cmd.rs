@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tasqx_core::markdown::TimeFormat;
-use tasqx_core::{remote, ApiError};
+use tasqx_core::{remote, ApiError, ErrorCode};
 
 use crate::backend::{db_path, store_location, Backend, BYPASSED};
 use crate::command::{ConfigAction, ThemeAction};
@@ -870,6 +870,39 @@ pub(crate) fn setting_flag_value<'a>(
     }
 }
 
+/// Why `name` would not be drawn as itself: its file cannot be read or is not
+/// valid TOML, or is gone. `theme::load` falls back to another theme for all
+/// three, so the `config edit` list drew the fallback and saved the name as if
+/// it had worked (D323). `None` for a file that only had parts of it dropped,
+/// which D46 reports and still uses.
+pub(crate) fn theme_problem(name: &str, dir: Option<&std::path::Path>) -> Option<String> {
+    let loaded = theme::load_reporting(name, dir);
+    let Some(why) = loaded.file.rejection() else {
+        let gone = loaded.file == theme::FileOutcome::Untouched && !theme::BUILTINS.contains(&name);
+        return gone.then(|| "its file is gone".to_string());
+    };
+    // The path is known from the name, and toml's drawing of the line needs
+    // columns this has not got; its first line and its reason say enough.
+    let file = dir
+        .unwrap_or(std::path::Path::new(""))
+        .join(format!("{name}.toml"));
+    let why = why
+        .strip_prefix(&format!("theme file {}: ", file.display()))
+        .unwrap_or(why);
+    let why = why.strip_prefix("invalid theme TOML: ").unwrap_or(why);
+    let said: Vec<&str> = why
+        .lines()
+        .map(str::trim)
+        .filter(|l| {
+            !l.is_empty()
+                && !l
+                    .trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ')
+                    .starts_with('|')
+        })
+        .collect();
+    Some(render::san(&said.join(": ")))
+}
+
 pub(crate) fn validate_setting(key: &str, value: &str) -> Result<(), ApiError> {
     // Dispatch on the registry's declared vocabulary, never the key string —
     // config.rs declares `choices: Choices::Themes` precisely so callers do
@@ -883,6 +916,11 @@ pub(crate) fn validate_setting(key: &str, value: &str) -> Result<(), ApiError> {
         if !known {
             return Err(ApiError::bad_request(format!(
                 "unknown theme {value:?} (try `tasqx theme list`)"
+            )));
+        }
+        if let Some(why) = theme_problem(value, themes_dir().as_deref()) {
+            return Err(ApiError::bad_request(format!(
+                "theme {value:?} cannot be used: {why}"
             )));
         }
     }
@@ -1031,6 +1069,15 @@ pub(crate) fn run_config_edit(be: &mut Backend, ctx: &Ctx, theme_flag: Option<&s
     let mut app = tui::settings::App::new(rows, sync);
     let caps = ctx.caps;
     let saved = tui::with_terminal(|term| {
+        // A paste as one event, so its line breaks and tabs are never keys.
+        // Not on Windows, whose console has no such event to give; there
+        // `settings_loop` tells a paste by its speed. Left with the screen
+        // (`tui::write_restore`).
+        #[cfg(not(windows))]
+        ratatui::crossterm::execute!(
+            std::io::stdout(),
+            ratatui::crossterm::event::EnableBracketedPaste
+        )?;
         settings_loop(
             term,
             &mut tui::Crossterm,
@@ -1202,7 +1249,111 @@ pub(crate) fn apply_save(
     }
 }
 
+/// How long the input must be silent before what came earlier counts as over.
+/// Not zero: the Windows console answers a zero wait with "nothing" while a
+/// record that is no event (a bare Shift) stands before the next key.
+const QUIET: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// Keys that come faster than one in this time are pasted text, where a paste
+/// arrives as keys. Nobody types a character and Enter within it.
+const PASTE_GAP: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// The keys that are down, as far as the terminal tells. The Windows console
+/// reports a held key as one press after another and its release once, so a
+/// press of a key that never came up is the same press, repeated. Other
+/// terminals report no release, and there nothing here is a repeat.
+#[derive(Default)]
+struct Held {
+    down: std::collections::HashSet<ratatui::crossterm::event::KeyCode>,
+    releases: bool,
+}
+
+impl Held {
+    /// Take note of `key`; whether it only repeats a press seen before.
+    fn repeats(&mut self, key: &ratatui::crossterm::event::KeyEvent) -> bool {
+        use ratatui::crossterm::event::{KeyCode, KeyEventKind};
+        // Shift can change while a letter is down; it is the same key.
+        let code = match key.code {
+            KeyCode::Char(c) => KeyCode::Char(c.to_ascii_lowercase()),
+            code => code,
+        };
+        match key.kind {
+            KeyEventKind::Release => {
+                self.releases = true;
+                self.down.remove(&code);
+                false
+            }
+            KeyEventKind::Repeat => true,
+            KeyEventKind::Press => !self.down.insert(code) && self.releases,
+        }
+    }
+}
+
+/// Drop everything typed before now: keys pressed at a screen that has since
+/// changed are no answer to what it says. Whether a Ctrl-C was among them,
+/// which leaves whatever it was pressed at.
+fn drop_typed(input: &mut dyn tui::Input, held: &mut Held) -> std::io::Result<bool> {
+    use ratatui::crossterm::event::Event;
+    let mut leave = false;
+    while let Some(event) = input.next(Some(QUIET))? {
+        if let Event::Key(key) = event {
+            held.repeats(&key);
+            leave |= tui::settings::interrupts(&key);
+        }
+    }
+    Ok(leave)
+}
+
+/// The next event, however long it takes. `since` moves to its arrival when it
+/// was waited for, and stays when it was already there.
+fn next_event(
+    input: &mut dyn tui::Input,
+    since: &mut std::time::Instant,
+) -> std::io::Result<Option<ratatui::crossterm::event::Event>> {
+    if let Some(event) = input.next(Some(std::time::Duration::ZERO))? {
+        return Ok(Some(event));
+    }
+    let event = input.next(None)?;
+    *since = input.now();
+    Ok(event)
+}
+
+/// The text a run of key presses spells when it was pasted: characters with a
+/// key among them that is a command when typed. `None` for a run that is only
+/// characters, which types the same either way, and for one with a key no
+/// text holds.
+fn pasted_text(run: &[ratatui::crossterm::event::KeyEvent]) -> Option<String> {
+    use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+    let mut text = String::new();
+    let (mut words, mut commands) = (false, false);
+    for key in run {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT);
+        let c = match key.code {
+            KeyCode::Char(c) if !ctrl => {
+                words = true;
+                text.push(c);
+                continue;
+            }
+            KeyCode::Char(c) if c.is_ascii() => char::from(c as u8 & 0x1f),
+            KeyCode::Enter => '\n',
+            KeyCode::Tab => '\t',
+            KeyCode::Esc => '\x1b',
+            // Backspace too: a terminal takes it out of a paste, and a person
+            // correcting themselves types it right before the next letter.
+            _ => return None,
+        };
+        commands = true;
+        text.push(c);
+    }
+    (words && commands).then_some(text)
+}
+
 /// Draw, read one key, fold it in, perform whatever the state machine asked for.
+///
+/// A key counts only at the screen it was pressed at. What was typed before the
+/// disconnect question was drawn, or while another program was being waited
+/// for, is dropped; so is a held key's repeat where the key acts (D323).
 ///
 /// The theme is reloaded from `app.preview_theme()` on EVERY frame, which is
 /// what makes the preview live: moving the picker changes what that returns, so
@@ -1217,12 +1368,26 @@ pub(crate) fn settings_loop<T: tui::Term>(
     be: &mut Backend,
     ctx: &Ctx,
 ) -> std::io::Result<Vec<(String, String)>> {
-    use ratatui::crossterm::event::Event;
+    use ratatui::crossterm::event::{Event, KeyEventKind};
 
     let dir = themes_dir();
     let mut saved: Vec<(String, String)> = Vec::new();
     let mut loaded: Option<FrameTheme> = None;
+    let mut held = Held::default();
+    // Keys read ahead while looking for a paste, still to be answered.
+    let mut ahead = std::collections::VecDeque::new();
+    // The earliest the next key can have come: when nothing was left to read.
+    let mut since = input.now();
+    // Whether what is typed so far was typed at an earlier screen, and whether
+    // the last frame already held the question.
+    let (mut stale, mut asked) = (false, false);
     loop {
+        // The candidate is checked before the frame, not after Enter: one that
+        // cannot be drawn says so and leaves the screen in the saved theme.
+        let problem = app
+            .candidate_theme()
+            .and_then(|name| theme_problem(name, dir.as_deref()));
+        app.candidate_problem(problem);
         let name = frame_theme_name(app, theme_flag);
         let active = frame_theme(&mut loaded, &name, dir.as_deref(), |n, file| {
             theme::load_file(n, file).theme
@@ -1230,9 +1395,33 @@ pub(crate) fn settings_loop<T: tui::Term>(
         let drawn = term.draw(|f| tui::settings::render(app, active, &caps, f))?;
         let warned = tui::drew_warning(drawn.area);
 
-        // Resize and paste events just redraw; only keys are decisions.
-        let Some(Event::Key(key)) = input.next(None)? else {
-            continue;
+        let asking = app.is_asking();
+        if stale || (asking && !asked) {
+            ahead.clear();
+            if drop_typed(input, &mut held)? {
+                return Ok(saved);
+            }
+        }
+        (stale, asked) = (false, asking);
+
+        let key = match ahead.pop_front() {
+            Some(key) => key,
+            None => match next_event(input, &mut since)? {
+                Some(Event::Key(key)) => {
+                    if held.repeats(&key) && app.acts_once(&key) {
+                        continue;
+                    }
+                    key
+                }
+                Some(Event::Paste(text)) => {
+                    if !warned {
+                        app.paste(&text);
+                    }
+                    continue;
+                }
+                // A resize just redraws.
+                _ => continue,
+            },
         };
         // Under the floor only the warning is drawn, so only the way out is
         // answered: any other key would act on rows nobody can see. Decided
@@ -1244,17 +1433,49 @@ pub(crate) fn settings_loop<T: tui::Term>(
             }
             continue;
         }
+        if app.is_typing()
+            && input.pastes_as_keys()
+            && ahead.is_empty()
+            && !tui::settings::interrupts(&key)
+            && key.kind == KeyEventKind::Press
+        {
+            let mut run = vec![key];
+            let mut last = since;
+            while let Some(event) = input.next(Some(PASTE_GAP))? {
+                if let Event::Key(key) = event {
+                    let again = held.repeats(&key) && app.acts_once(&key);
+                    if key.kind == KeyEventKind::Press && !again {
+                        run.push(key);
+                        last = input.now();
+                    }
+                }
+            }
+            // Keys that waited while this was busy are read all at once, however
+            // slowly they were typed. So what counts is how many came in all the
+            // time they can have come in, not the gaps between reading them.
+            let gaps = u32::try_from(run.len() - 1).unwrap_or(u32::MAX);
+            let fast = last.duration_since(since) < PASTE_GAP.saturating_mul(gaps);
+            since = input.now();
+            if let Some(text) = pasted_text(&run).filter(|_| fast) {
+                app.paste(&text);
+                continue;
+            }
+            ahead.extend(run.drain(1..));
+        }
         let action = app.on_key(key);
         // These three wait on another program, and a sync on the remote: say
-        // so before the wait, or the screen reads as frozen.
-        if matches!(
+        // so before the wait, or the screen reads as frozen. What is typed
+        // meanwhile is typed at a screen that cannot answer.
+        stale = matches!(
             action,
             Some(
                 tui::settings::Action::SyncNow
                     | tui::settings::Action::SyncDescribe { .. }
                     | tui::settings::Action::SyncSubmit { .. }
+                    | tui::settings::Action::SyncDisconnect
             )
-        ) {
+        );
+        if stale {
             term.draw(|f| tui::settings::render(app, active, &caps, f))?;
         }
         match action {
@@ -1280,7 +1501,9 @@ pub(crate) fn settings_loop<T: tui::Term>(
                 passphrase,
             }) => match submit_sync_setup(be, ctx, &name, values, passphrase) {
                 Ok(info) => app.sync_setup_ok(info),
-                Err(e) => app.sync_setup_failed(e.message),
+                // Only the connector's own refusal is `bad_request` here
+                // (`sync::apply_setup`), and only it can be about a field.
+                Err(e) => app.sync_setup_failed(e.message, e.code == ErrorCode::BadRequest),
             },
             Some(tui::settings::Action::SyncNow) => match sync_now_line(be, ctx) {
                 Ok(one_line) => app.sync_now_done(sync_info(be), one_line),
@@ -1310,7 +1533,14 @@ pub(crate) fn sync_info(be: &mut Backend) -> tui::settings::SyncInfo {
     };
     let state = match sync::read_state(&sync::state_path(&store)) {
         Ok(Some(state)) => state,
-        Ok(None) => return tui::settings::SyncInfo::default(),
+        // A passphrase with no connection is a disconnect, or a connect, that
+        // stopped halfway: it is said, and `d` can still remove it.
+        Ok(None) => {
+            return tui::settings::SyncInfo {
+                key_left: std::fs::symlink_metadata(sync::key_path(&store)).is_ok(),
+                ..Default::default()
+            }
+        }
         Err(e) => {
             return tui::settings::SyncInfo {
                 problem: Some(e.message),
@@ -1329,11 +1559,40 @@ pub(crate) fn sync_info(be: &mut Backend) -> tui::settings::SyncInfo {
         .and_then(|t| t.parse::<jiff::Timestamp>().ok())
         .map(|at| render::day_ago(at, now));
     tui::settings::SyncInfo {
+        target: sync_target(&store, &state.connector),
         connector: Some(state.connector),
         version: state.version.as_deref().map(sync::short_version),
         synced_relative,
         encrypted,
         problem,
+        key_left: false,
+    }
+}
+
+/// Where the connector keeps this store's snapshots, for the two whose
+/// settings file tasqx knows: the folder of `dir`, the bucket and the object
+/// key of `r2`. Read from `remotes/<name>/config.json`, which holds no secret,
+/// and only these fields of it. The protocol (D198) has no verb that asks, so
+/// any other connector's is `None`, as is a file that does not say.
+fn sync_target(store: &std::path::Path, name: &str) -> Option<String> {
+    let file = remote::state_dir(store, name).ok()?.join("config.json");
+    let read = || -> Option<Value> { serde_json::from_slice(&std::fs::read(&file).ok()?).ok() };
+    let said = |config: &Value, key: &str| {
+        let text = render::san(config.get(key)?.as_str()?);
+        (!text.is_empty()).then_some(text)
+    };
+    match name {
+        "dir" => said(&read()?, "path"),
+        "r2" => {
+            let config = read()?;
+            Some(format!(
+                "bucket {}, object key {}, account {}",
+                said(&config, "bucket")?,
+                said(&config, "object_key")?,
+                said(&config, "account_id")?
+            ))
+        }
+        _ => None,
     }
 }
 
@@ -1345,10 +1604,7 @@ pub(crate) fn describe_connector(
 ) -> Result<Vec<remote::Field>, ApiError> {
     let store = sync::store_path(be)?;
     let connector = sync::connector_at(&store, name)?;
-    let description = connector
-        .describe()
-        .map_err(|e| ApiError::internal(format!("sync: {e}")))?;
-    Ok(description.fields)
+    Ok(sync::describe(&connector)?.fields)
 }
 
 /// `s` (sync now): the first line `tasqx sync` prints, rendered without
@@ -1377,9 +1633,7 @@ pub(crate) fn submit_sync_setup(
 ) -> Result<tui::settings::SyncInfo, ApiError> {
     let store = sync::store_path(be)?;
     let connector = sync::connector_at(&store, name)?;
-    let description = connector
-        .describe()
-        .map_err(|e| ApiError::internal(format!("sync: {e}")))?;
+    let description = sync::describe(&connector)?;
     sync::apply_setup(
         ctx,
         &store,
@@ -1396,9 +1650,13 @@ pub(crate) fn submit_sync_setup(
 /// `<store>.sync.key`. The remote itself is never touched — the confirm text
 /// says so, and there is nothing here that could reach it: no connector is
 /// even resolved.
+///
+/// The passphrase goes first and a failure stops it there, so the record that
+/// names the connection is the last thing left: what was not finished is still
+/// on the SYNC line, and `d` finishes it.
 pub(crate) fn disconnect_sync(be: &mut Backend) -> Result<(), ApiError> {
     let store = sync::store_path(be)?;
-    for path in [sync::state_path(&store), sync::key_path(&store)] {
+    for path in [sync::key_path(&store), sync::state_path(&store)] {
         if let Err(e) = std::fs::remove_file(&path) {
             if e.kind() != std::io::ErrorKind::NotFound {
                 return Err(ApiError::internal(format!(

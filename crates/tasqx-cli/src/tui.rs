@@ -96,8 +96,10 @@ pub fn is_interactive_with(caps: &Caps, stdout_tty: bool, stdin_tty: bool) -> bo
 pub fn write_restore(w: &mut impl Write) -> io::Result<()> {
     // Written literally rather than through `execute!` so the test can name the
     // exact sequences. These are the standard xterm codes crossterm emits for
-    // `LeaveAlternateScreen` and `cursor::Show`.
-    w.write_all(b"\x1b[?1049l\x1b[?25h")?;
+    // `LeaveAlternateScreen` and `cursor::Show`, after `DisableBracketedPaste`
+    // for the screen that asked for it (`config edit`, D323); off is what a
+    // terminal starts with, so it changes nothing after the others.
+    w.write_all(b"\x1b[?2004l\x1b[?1049l\x1b[?25h")?;
     w.flush()
 }
 
@@ -651,6 +653,12 @@ pub(crate) trait Input {
 
     /// The instant now, on this input's clock.
     fn now(&self) -> std::time::Instant;
+
+    /// Whether pasted text arrives as key presses, one after another with no
+    /// time between them, rather than as one `Event::Paste`.
+    fn pastes_as_keys(&self) -> bool {
+        false
+    }
 }
 
 /// The real terminal's events, on the real clock.
@@ -670,6 +678,11 @@ impl Input for Crossterm {
 
     fn now(&self) -> std::time::Instant {
         std::time::Instant::now()
+    }
+
+    /// The Windows console has no paste event.
+    fn pastes_as_keys(&self) -> bool {
+        cfg!(windows)
     }
 }
 
@@ -1372,6 +1385,8 @@ pub(crate) mod testing {
         events: VecDeque<(Duration, Event)>,
         start: Instant,
         at: Duration,
+        /// What [`super::Input::pastes_as_keys`] answers.
+        pub(crate) pastes_as_keys: bool,
     }
 
     impl Script {
@@ -1380,7 +1395,14 @@ pub(crate) mod testing {
                 events: VecDeque::new(),
                 start: Instant::now(),
                 at: Duration::ZERO,
+                pastes_as_keys: false,
             }
+        }
+
+        /// `event` arriving `after` the previous one.
+        pub(crate) fn event(mut self, after: Duration, event: Event) -> Self {
+            self.events.push_back((after, event));
+            self
         }
 
         /// `key` pressed `after` the previous event.
@@ -1439,6 +1461,10 @@ pub(crate) mod testing {
 
         fn now(&self) -> Instant {
             self.start + self.at
+        }
+
+        fn pastes_as_keys(&self) -> bool {
+            self.pastes_as_keys
         }
     }
 

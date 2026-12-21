@@ -43,8 +43,11 @@ where the binaries, checksums and installers are.
   of a setting stands under it instead of in the footer. While you try a theme
   only the candidate has the cursor, and the saved one is marked `current`.
   Choosing a connector says what it is for, the connect form explains the field
-  you are in, and the disconnect question says what is removed, what stays on
-  this machine and that the remote is not touched.
+  you are in, and the disconnect question names the folder or bucket and says
+  what is removed, what stays on this machine and that the remote is not
+  touched. The key strip offers only the sync keys that can do something.
+- **A refused connect in `config edit` clears the secret fields** and keeps the
+  others (D323). The message and the cursor go to the field it is about.
 
 ### Fixed
 
@@ -60,6 +63,22 @@ where the binaries, checksums and installers are.
   (`effortconfig.toml`), and showed a new value for a setting whose write had
   failed (D323). A sync file that cannot be read is now reported as that, not
   as "not set up", and characters typed with AltGr reach the connect form.
+- **`config edit` could disconnect sync without a fresh answer** (D323): `dY`
+  typed ahead or during a sync counted, and so did Ctrl+Y. The question is now
+  answered only by `y` or `Y` pressed after all of it was on screen. A
+  disconnect that cannot remove the passphrase file no longer hides it: the
+  SYNC line says what is left, and `d` finishes it.
+- **A theme file that does not parse could be chosen** and was saved while
+  another theme was drawn (D323). `config edit`, `config set` and `theme set`
+  now refuse it with the reason.
+- **Pasting into the connect form ran its line breaks and tabs as keys**
+  (D323). A paste goes into the field you are in; one with a line break, a tab
+  or another control character is refused.
+- **An error from a sync connector could repeat a secret you typed** or send
+  control characters to the terminal, in `config edit`, `sync setup` and
+  `--json` (D323). Both are removed.
+- **The connector list offered files that cannot be run**: on Windows a
+  `tasqx-remote-*` file without `.exe`, and anywhere one with an invalid name.
 - **`tasqx setup --home DIR` writes user config under `DIR` only** (D316). On
   Windows, `codex mcp add` wrote the registration to your real
   `~/.codex/config.toml`, because Codex there does not take its home from the
