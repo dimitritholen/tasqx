@@ -2301,6 +2301,7 @@ dependencies = [
  "directories",
  "getrandom 0.4.3",
  "jiff",
+ "libc",
  "pulldown-cmark",
  "ratatui",
  "serde_json",

@@ -1,7 +1,6 @@
 //! Which agent CLI a launch uses: the flag, the remembered one, the ones on
 //! PATH, or the answer to one question.
 
-use std::io::Write;
 use std::path::PathBuf;
 
 use tasqx_core::ApiError;
@@ -73,39 +72,6 @@ pub(super) fn setting() -> &'static config::Setting {
     config::find("work.agent").expect("work.agent is a setting")
 }
 
-/// The answer to the one agent question: Enter is the first option, a name
-/// or its number picks it, anything else (`q`, EOF) cancels.
-pub(super) fn parse_answer(line: &str, options: &[&'static str]) -> Option<&'static str> {
-    let a = line.trim();
-    if a.is_empty() {
-        return options.first().copied();
-    }
-    if let Ok(n) = a.parse::<usize>() {
-        return n.checked_sub(1).and_then(|i| options.get(i).copied());
-    }
-    options.iter().copied().find(|o| *o == a)
-}
-
-/// One line on stderr, one line read: the single pre-launch question.
-pub(super) fn ask_agent(options: &[&'static str]) -> Option<&'static str> {
-    let listed: Vec<String> = options
-        .iter()
-        .enumerate()
-        .map(|(i, o)| format!("{}) {o}", i + 1))
-        .collect();
-    eprint!(
-        "Launch which agent? {}  [Enter: {}, q: cancel] ",
-        listed.join("  "),
-        options[0]
-    );
-    let _ = std::io::stderr().flush();
-    let mut line = String::new();
-    match std::io::stdin().read_line(&mut line) {
-        Ok(0) | Err(_) => None,
-        Ok(_) => parse_answer(&line, options),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,16 +106,5 @@ mod tests {
         );
         let none = choose_agent(None, None, &[]).unwrap_err().message;
         assert!(none.contains("claude") && none.contains("codex"), "{none}");
-    }
-
-    #[test]
-    fn enter_takes_the_default_and_anything_unknown_cancels() {
-        let o = &["claude", "codex"][..];
-        assert_eq!(parse_answer("\n", o), Some("claude"));
-        assert_eq!(parse_answer(" codex \n", o), Some("codex"));
-        assert_eq!(parse_answer("2", o), Some("codex"));
-        assert_eq!(parse_answer("0", o), None);
-        assert_eq!(parse_answer("3", o), None);
-        assert_eq!(parse_answer("q", o), None);
     }
 }

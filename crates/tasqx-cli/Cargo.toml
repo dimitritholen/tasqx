@@ -126,6 +126,10 @@ zeroize = "1.9"
 # rationale as `unicode-width`/`unicode-truncate` above. Unix-only because
 # these are POSIX signals with no Windows equivalent.
 signal-hook = "0.3"
+# `tcflush`, so `work`'s agent question drops what a held Enter typed before
+# it was shown (D344). Already in `Cargo.lock` through tasqx-core, so it adds
+# no package.
+libc = "0.2"
 
 [dev-dependencies]
 # A per-test scratch directory that no other process can share. A fixed path

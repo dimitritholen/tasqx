@@ -14,6 +14,7 @@ use crate::{config, note_after_output, tui, CmdOutcome};
 
 mod agent_args;
 mod agent_choice;
+mod agent_question;
 mod codex_done;
 mod codex_sessions;
 mod env;
@@ -29,7 +30,8 @@ pub(crate) use codex_done::codex_done_correlation;
 pub(crate) use hook::run_hook;
 pub(crate) use questions::refusal;
 
-use agent_choice::{ask_agent, installed, setting};
+use agent_choice::{installed, setting};
+use agent_question::ask_agent;
 use launch::launch;
 use questions::{decide, AgentQuestion, Target};
 use task_choice::choose_task;

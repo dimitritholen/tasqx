@@ -78,9 +78,9 @@ struct SincePress {
 
 impl KeyGate {
     /// Longer than the longest delay Windows offers before a repeat (1 s).
-    const FIRST_REPEAT: Duration = Duration::from_millis(1200);
+    pub(crate) const FIRST_REPEAT: Duration = Duration::from_millis(1200);
     /// Longer than the slowest repeat Windows offers (2 a second).
-    const NEXT_REPEAT: Duration = Duration::from_millis(600);
+    pub(crate) const NEXT_REPEAT: Duration = Duration::from_millis(600);
     const LET_GO: Duration = Duration::from_millis(20);
 
     /// A gate for `key`, which is not down.
