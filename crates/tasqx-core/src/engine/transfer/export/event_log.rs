@@ -34,7 +34,7 @@ impl Engine {
     /// produce two DIFFERENT `events` arrays — each restore permanently
     /// growing the next one. Nothing downstream reads an `import` event:
     /// `chart throughput` keys on `add`/`done`, `chart heatmap` on `done`
-    /// (see `tasqx-cli/src/chart.rs`) — so leaving the markers out costs
+    /// (see `tasqx-cli/src/chart/`) — so leaving the markers out costs
     /// nothing real history depends on. A genuine `memory.add`, including one
     /// written by the UNRELATED `memory.import` CLI command, is real history
     /// and stays.

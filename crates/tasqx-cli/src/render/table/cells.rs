@@ -89,7 +89,7 @@ pub(crate) fn num_line(
 }
 
 /// Truncate `s` to at most `max` cells, with a trailing ellipsis when it had to
-/// cut. The other half of the pair [`pad`] completes — see [`cell`], which
+/// cut. The other half of the pair `pad` completes — see [`cell`], which
 /// applies both to a column whose budget the table's layout depends on.
 ///
 /// The ellipsis degrades to ASCII `...` when the terminal can't render Unicode

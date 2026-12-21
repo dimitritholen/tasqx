@@ -135,7 +135,7 @@ fn store_export_neither_takes_the_write_lock_nor_leaks_its_transaction() {
 
 /// #176: `store.export` carried no event log at all, so a store restored
 /// from a backup answered `chart heatmap`/`chart throughput` (both of
-/// which read `event.list`, see `tasqx-cli/src/chart.rs`) as if no task
+/// which read `event.list`, see `tasqx-cli/src/chart/`) as if no task
 /// had ever been completed — while `task.list status:done` still counted
 /// every one of them, because task rows round-tripped fine. This pins
 /// that the `done` event survives an export/import cycle into a FRESH

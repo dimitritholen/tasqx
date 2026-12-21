@@ -121,7 +121,7 @@ pub(crate) fn row_line(ctx: &Ctx, c: &TaskCols, r: &TaskRow) -> String {
 /// column holding it outright. A rail cannot be dropped and cannot be scrolled
 /// past.
 ///
-/// Blocked outranks `active`, the same priority [`rail_role`] gives the `show`
+/// Blocked outranks `active`, the same priority `rail_role` gives the `show`
 /// card's rail (D78): it is the fact that stops the reader working, and a task
 /// can be blocked while its own timer runs.
 ///
@@ -210,7 +210,7 @@ pub(crate) fn urgency_meter(ramp: f64) -> (String, String) {
 
 /// Measure one `task.list` row into the cells the layout will be computed from.
 ///
-/// Shared with [`agenda_text`], which then overwrites `due`/`overdue` with what
+/// Shared with `agenda_text`, which then overwrites `due`/`overdue` with what
 /// its own `WHEN` column holds. Everything else — the urgency ramp, the
 /// sanitizing, the `-` for an unset priority — is identical by construction
 /// rather than by two functions agreeing, which is how the two views cannot come

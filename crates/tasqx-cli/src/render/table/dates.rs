@@ -15,7 +15,7 @@ pub(crate) fn month_abbrev(m: i8) -> String {
 /// The `DUE` cell: the deadline as a reader dates it, not as the store spells
 /// it.
 ///
-/// [`task_row`] used to hand `s(t, "due")` — an RFC-3339 instant — straight to
+/// `task_row` used to hand `s(t, "due")` — an RFC-3339 instant — straight to
 /// the cell, so a dated row spent twenty cells on `2026-09-11T00:00:00Z` while
 /// `TASK`, the column the row is actually read for, truncated at eighteen
 /// characters on an 80-cell terminal. The `show` card has humanized the same
@@ -26,7 +26,7 @@ pub(crate) fn month_abbrev(m: i8) -> String {
 /// CALENDAR days, not elapsed hours, and that is the difference from
 /// `fmt_instant`: a deadline at 09:00 tomorrow is "tomorrow" to the person
 /// reading it, and "in 14 hours" hands them the arithmetic this cell exists to
-/// do. A date is spelled by [`calendar_date`], which [`day_heading`] shares, so
+/// do. A date is spelled by [`calendar_date`], which `day_heading` shares, so
 /// `list` and `agenda` name the same day the same way (D133).
 ///
 /// Inside the next week the weekday alone identifies the day — there is
@@ -35,7 +35,7 @@ pub(crate) fn month_abbrev(m: i8) -> String {
 /// tomorrow only, the two days on which "when today" is still a live question,
 /// and only when the store holds one: a date typed without a time resolves to
 /// 00:00 UTC (`datetime.rs`), so midnight is precisely the store's spelling of
-/// "no time given", which is how [`when_cell`] already reads it.
+/// "no time given", which is how `when_cell` already reads it.
 pub(crate) fn due_cell(due: Timestamp, now: Timestamp) -> String {
     let z = due.to_zoned(TimeZone::UTC);
     let day = z.date();
@@ -68,7 +68,7 @@ pub(crate) fn due_cell(due: Timestamp, now: Timestamp) -> String {
 /// ONE function because two spellings drifted: `list` said `2d ago` and
 /// `22 Sep` while `agenda`, over the same rows, printed `due 2026-09-11`,
 /// `Wed 2026-09-16` and `through 2026-09-27`. [`due_cell`], [`day_ago`],
-/// [`day_heading`], the agenda horizon and its overdue footer all call this,
+/// `day_heading`, the agenda horizon and its overdue footer all call this,
 /// so the views cannot come to name one day two ways again (D133). The
 /// `--json` objects stay ISO: those are a machine contract, not a screen.
 pub(crate) fn calendar_date(day: Date, today: Date) -> String {

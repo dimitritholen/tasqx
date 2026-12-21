@@ -6,7 +6,7 @@
 //! own ground; `nord`, `gruvbox`, `dracula`, `solarized` and `mono` draw on the
 //! terminal's); a user file `~/.config/tasqx/themes/NAME.toml` may `extends` a
 //! built-in and partially override it. Every colour a screen draws is a role
-//! here: the `surface.*` roles ([`SURFACE_ROLES`]) carry the backgrounds.
+//! here: the `surface.*` roles (`SURFACE_ROLES`) carry the backgrounds.
 //!
 //! The *same* render pipeline adapts to the terminal's capability: truecolor →
 //! 24-bit, 256-color → nearest xterm-256, basic → ANSI 16, `NO_COLOR` → emphasis

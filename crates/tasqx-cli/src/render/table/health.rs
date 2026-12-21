@@ -11,10 +11,10 @@ use crate::render::{s, status_is_unrecognized};
 /// Empty for a healthy store, so their presence always means something.
 ///
 /// Shared rather than written per view, and that is the whole point of it
-/// being a function. Both [`task_table`] and [`agenda_text`] now draw a
-/// STATUS marker for an unrecognized status ([`status_marker`], D86) — but
+/// being a function. Both `task_table` and `agenda_text` now draw a
+/// STATUS marker for an unrecognized status (`status_marker`, D86) — but
 /// that column is droppable exactly like `DUE` under a narrow terminal or the
-/// piped fixed width ([`TaskCols::fit`]), so the one row that most needs the
+/// piped fixed width (`TaskCols::fit`), so the one row that most needs the
 /// warning can be exactly the one the width squeeze takes it from. A title cell can
 /// still come out empty with no column of its own at any width. `agenda`
 /// shipped as a second table over the same rows and did not carry these notes
