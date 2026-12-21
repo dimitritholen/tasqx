@@ -239,17 +239,16 @@ crates/tasqx-cli/src/tests/command_line.rs	lines	71	modify_flags_accept_leading_
 crates/tasqx-cli/src/tests/command_line.rs	nesting	4	every_documented_example_parses
 crates/tasqx-cli/src/tests/settings_screen.rs	lines	42	a_rewritten_theme_file_under_the_same_name_reloads
 crates/tasqx-cli/src/tests/store_location.rs	lines	41	ambient_socket_note_is_silent_without_a_live_divergent_store
-crates/tasqx-cli/src/theme.rs	file	3536
-crates/tasqx-cli/src/theme.rs	lines	95	from_template
-crates/tasqx-cli/src/theme.rs	lines	73	load_file
-crates/tasqx-cli/src/theme.rs	lines	46	merge
-crates/tasqx-cli/src/theme.rs	lines	59	tests::a_theme_file_parses_to_the_same_overlay_on_one_parser
-crates/tasqx-cli/src/theme.rs	args	6	sqdist
-crates/tasqx-cli/src/theme.rs	nesting	4	tests::a_painted_themes_signals_each_have_a_hue_of_their_own
-crates/tasqx-cli/src/theme.rs	nesting	4	tests::a_painted_themes_states_stay_apart_at_256_and_16_colours
-crates/tasqx-cli/src/theme.rs	nesting	4	tests::every_builtins_words_read_as_the_terminal_shows_them
-crates/tasqx-cli/src/theme.rs	nesting	5	tests::every_painted_builtin_reads_at_4_5_to_1_at_256_and_16_colours
-crates/tasqx-cli/src/theme.rs	nesting	4	tests::the_heatmaps_steps_are_told_apart_in_every_builtin
+crates/tasqx-cli/src/theme/builtin/tests/contrast.rs	nesting	4	a_painted_themes_signals_each_have_a_hue_of_their_own
+crates/tasqx-cli/src/theme/builtin/tests/contrast.rs	nesting	4	a_painted_themes_states_stay_apart_at_256_and_16_colours
+crates/tasqx-cli/src/theme/builtin/tests/contrast.rs	nesting	4	every_builtins_words_read_as_the_terminal_shows_them
+crates/tasqx-cli/src/theme/builtin/tests/contrast.rs	nesting	5	every_painted_builtin_reads_at_4_5_to_1_at_256_and_16_colours
+crates/tasqx-cli/src/theme/builtin/tests/contrast.rs	nesting	4	the_heatmaps_steps_are_told_apart_in_every_builtin
+crates/tasqx-cli/src/theme/load.rs	lines	73	load_file
+crates/tasqx-cli/src/theme/rgb.rs	args	6	sqdist
+crates/tasqx-cli/src/theme/template.rs	lines	95	from_template
+crates/tasqx-cli/src/theme/user_file.rs	lines	46	merge
+crates/tasqx-cli/src/theme/user_file/tests.rs	lines	59	a_theme_file_parses_to_the_same_overlay_on_one_parser
 crates/tasqx-cli/src/tui.rs	file	2400
 crates/tasqx-cli/src/tui.rs	lines	85	painted_line
 crates/tasqx-cli/src/tui.rs	lines	42	search_spans
