@@ -24,6 +24,7 @@
 
 mod code;
 mod links;
+mod picture;
 mod render;
 mod sources;
 #[cfg(test)]

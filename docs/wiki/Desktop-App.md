@@ -9,7 +9,77 @@ talks to a running [daemon](The-Daemon.md).
 tasqx daemon
 ```
 
-Without a daemon the app shows Offline, and the address it tried.
+The app looks for the daemon at the same address as the CLI. If you set
+`TASQX_SOCK` for the daemon, set it for the app too.
+
+![The dashboard of Tasqx Desktop](img/desktop-dashboard-light.webp)
+
+## The screens
+
+The bar on the left has the screens:
+
+| Screen | What it shows |
+|---|---|
+| Dashboard | Counts, the tasks to do now, your projects, tasks done per day, and what changed last |
+| Tasks | A list you can filter and sort, with the task pane beside it |
+| Projects | Each project with its open and done tasks |
+| Memory | Your documents and the notes written on tasks. You can search and add them |
+| Notes | Quick notes, which are not tasks yet |
+| Graph | Tasks, documents and projects, and the links between them |
+| Charts | Four charts of your work |
+| Reports | Counts, estimates and tracked time, by project, status or priority |
+| Settings | The theme, the update check, and the connection to the daemon |
+
+Under Tasks are four saved lists: Today, Blocked, Triage, and Done, last 7 days.
+
+## The task pane
+
+Select a task and press `i`, or press Enter. The pane opens on the right.
+
+![A task open in the task pane](img/desktop-task-pane-light.webp)
+
+At the top are Start or Stop, Done and Edit. Below them are the fields of the
+task, its checks, the tasks it is linked to, and its annotations. You can add a
+tag, a check, a link or an annotation in the pane. Every change goes to the daemon at once, so
+the CLI and other windows see it.
+
+## Charts
+
+![The burn-up chart](img/desktop-charts-light.webp)
+
+| Chart | What it shows |
+|---|---|
+| Dependencies | Which task waits for which |
+| Shape | Your open tasks as blocks, by project and tag |
+| Flow | A burn-up: all tasks and the done tasks over time. The gap is the open work |
+| Sky | Your tasks in 3D |
+
+Dependencies, Shape and Flow have a Data table below them, with the same facts as
+text. Above the charts you choose a project and a period of 4 weeks, 8 weeks or a
+quarter.
+
+## Keys
+
+Press `?` to see the keys of the screen you are on. These work everywhere:
+
+| Key | What it does |
+|---|---|
+| `Ctrl K` | Search, and run a command |
+| `g`, then a letter | Go to a screen, for example `g t` for Tasks |
+| `i` | Open or close the task pane |
+| `r` | Load again. When offline, try to connect now |
+| `Esc` | Close the dialog, leave the text field, close the pane, then clear the filter. One at a time |
+
+In a list, `j` and `k` move, `n` makes a new task, `s` starts or stops it, and
+`d` marks it done. A letter does nothing while you type in a text field.
+
+## When the daemon stops
+
+The app shows Offline, the address it tried, and the copy of your tasks it
+loaded last. You can still read and filter. Changes wait until the daemon
+answers again. The app tries again every few seconds, or press `r`.
+
+**Settings**, Connection, shows the address the app uses.
 
 ## Get the installer
 

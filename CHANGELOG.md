@@ -32,6 +32,9 @@ where the binaries, checksums and installers are.
   sentences. Every command, option and sample in it was run against this
   version. [First tasks](docs/wiki/First-Tasks.md) is new to follow from top to
   bottom, and `tasqx -h` no longer shows internal decision numbers.
+- **The Desktop app page shows the app** (D335): pictures of the dashboard, the
+  charts and the task pane, light or dark with your system, and what each
+  screen and key does.
 - **The dashboard's charts are redrawn** (D318). The burndown is a line over a
   round axis with dates, and shows scope beside open work. PULSE is three
   figures, each with its days as a small chart. PULSE and the header count what

@@ -19665,6 +19665,19 @@ screen in place of its text (D330 stands).
 **Accepted cost.** A screen is in the file twice.
 Without the script there is no search and no copy button.
 
+**Pictures of the desktop app** (amends D330 for the desktop app alone). The
+Desktop app page shows the dashboard, the charts and the task pane as pictures:
+a window has no text to capture the way a terminal does. They are WebP files in
+`docs/wiki/img`, one light and one dark per screen, put into the guide as
+`data:` addresses so it still asks no server for anything; a dark page shows
+the dark one. `npm run captures` in `apps/tasqx-desktop` takes them on the e2e
+harness, from a scratch daemon and store with invented tasks. A picture is
+listed in `docs/markdown/picture.rs`; a page that names another one, or one
+without its dark twin, stops the build, and a file nobody lists fails a test.
+The terminal screens stay text (D330). **Accepted cost:** about 280 KB in the
+file, and no check sees a picture go stale; take them again after a change to
+those three screens.
+
 **Where:** `crates/tasqx-cli/src/docs.rs` and `crates/tasqx-cli/src/docs/`
 (`pages.rs` the order, `chrome.rs` the frame, `cli_ref`, `api_ref`, `mcp_ref`,
 `obj_ref`, `markdown`, `ids`, `refs.rs`, `style/`),
