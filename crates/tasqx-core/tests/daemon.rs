@@ -893,6 +893,22 @@ fn a_daemon_without_the_setting_stays_up_through_the_same_silence() {
     let _ = std::fs::remove_file(&db);
 }
 
+/// Connects a client that says nothing, on the daemon's own thread, between its
+/// bind and the start of its idle clock. A client connected from the test
+/// thread had to win a race against the idle timeout.
+struct ConnectsOnceBound {
+    sock: String,
+    conn: Mutex<Option<daemon::Conn>>,
+}
+
+impl Logger for ConnectsOnceBound {
+    fn log(&self, _component: &str, message: &str) {
+        if message.starts_with("listening on") {
+            *self.conn.lock().unwrap() = daemon::try_connect(&self.sock);
+        }
+    }
+}
+
 /// The clock is the SERVER's, not the connection's: a client that connects and
 /// says nothing for many times the idle timeout keeps the daemon alive, and the
 /// countdown only starts when it goes away.
@@ -903,21 +919,30 @@ fn a_daemon_without_the_setting_stays_up_through_the_same_silence() {
 #[test]
 fn a_connected_client_holds_the_daemon_open_and_leaving_starts_the_countdown() {
     let (db, sock) = unique_target();
+    let early = Arc::new(ConnectsOnceBound {
+        sock: sock.clone(),
+        conn: Mutex::new(None),
+    });
     let (shutdown, result_rx, server) = start_daemon_observing_result(
         &db,
         &sock,
         daemon::DaemonOptions {
             idle_timeout: Some(Duration::from_millis(400)),
             retired_marker: None,
+            logger: early.clone(),
             ..Default::default()
         },
     );
 
-    let conn = daemon::try_connect(&sock).expect("connect before the deadline");
+    let mut conn = early.conn.lock().unwrap().take().expect("connected");
     assert!(
         serve_result(&result_rx, Duration::from_millis(1500)).is_none(),
         "a connected client — even a silent one — is a reason to stay"
     );
+    // A daemon that decided to leave waits for open connections before `serve`
+    // returns, but it refuses what they ask.
+    conn.request("core.capabilities", &json!({}))
+        .expect("the daemon is still serving, not winding down");
 
     drop(conn);
     let outcome = serve_result(&result_rx, Duration::from_secs(20));
