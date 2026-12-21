@@ -1,82 +1,88 @@
-# Adding and Editing Tasks
+# Add and edit tasks
 
-Capture fast, refine later. `add` and `modify` share the same tricks: inline
-shortcuts in the title, natural-language dates, and flags for everything if you
-prefer being explicit.
+Write a task down in one line, and change it later. You can put the details in the
+title or use options. Both do the same.
 
 ## tasqx add
 
-*Aliases: `a`, `new`*
+Short names: `a`, `new`.
 
-Create a task. The simplest form is just a title:
+Makes a task. A title is enough:
 
 ```console
 tasqx add Buy milk
 ```
 
-The title can carry inline shortcuts ("sugar"), so one line captures
-everything:
+Details can go in the same line:
 
 ```console
-tasqx add Ship the release due:friday +api !high est:4h
+tasqx add 'Ship the release due:friday +api !high est:4h'
 ```
 
-| Shortcut | Meaning |
+| Write | To set |
 |---|---|
-| `+api` | add the tag `api` |
-| `project:work` (or `proj:work`) | file it under `work` |
-| `!high` / `!med` / `!low` | priority |
-| `due:friday` | due date — natural language is fine |
-| `scheduled:friday` (or `sched:`) | when you can start — parks the task in backlog until then |
-| `wait:monday` | hide it until then — also parks it in backlog |
-| `est:4h` (or `estimate:4h`) | effort estimate (`90m`, `1h30m`, `2d` also work) |
-| `repeat:"every monday"` (or `every:` / `recur:`) | recurrence rule |
-| `remind:-1h` | remind me one hour before it's due, or at a time you name |
+| `+api` | The tag `api` |
+| `project:work` or `proj:work` | The project. It must exist |
+| `!high`, `!medium`, `!low` | The priority. `!H`, `!M` and `!L` work too |
+| `due:friday` | The day it must be done |
+| `scheduled:friday` or `sched:friday` | The day you can start. It stays out of the way until then |
+| `wait:monday` | Hides the task until that day |
+| `est:4h` or `estimate:4h` | How long you think it takes: `90m`, `1h30m`, `2d` |
+| `repeat:"every 2 weeks"`, `every:` or `recur:` | How often it comes back |
+| `remind:-1h` | A reminder, here one hour before the due time |
 
-Every shortcut also exists as a flag (`--due friday`, `--tag api`,
-`--priority H`, …) — same result, pick whichever reads better in your scripts.
+Put single quotes around the line. Without quotes your shell may change `!` or split
+`"every 2 weeks"` into three words.
 
-More on dates, recurrence and reminders:
-[Dates, Reminders and Recurrence](Dates-Reminders-and-Recurrence.md).
+Every detail has an option too, such as `--due friday`, `--tag api` and
+`--priority H`. Options go outside the quotes.
+[Dates and reminders](Dates-Reminders-and-Recurrence.md) lists the dates you can
+write.
 
-A task without a project lands in your default project
-([`tasqx use`](Projects.md#tasqx-use) changes which one that is).
+A task without a project goes to your default project.
+[`tasqx use`](Projects.md#tasqx-use) changes the default.
 
-When an open task in the same project already reads like the new one, `add`
-still adds it and prints a `note:` line naming that task, up to three of
-them. `--json` carries them as `similar`, an empty list when there are none.
+If the project already has an open task that looks like the new one, `add` adds the
+new one anyway and names the other:
+
+```text
+note: looks like open task #4 "Buy milk" (similarity 0.924)
+```
+
+With `--json` those tasks are in `similar`, three at most.
 
 ## tasqx modify
 
-*Aliases: `mod`, `m`, `edit`*
+Short names: `mod`, `m`, `edit`.
 
-Change an existing task. Takes the same inline sugar and dates as `add`:
+Changes a task. It takes the same details as `add`:
 
 | Command | What it does |
 |---|---|
-| `tasqx modify 42 due:friday !high` | Set fields |
-| `tasqx modify 42 Fix the login bug` | Bare words replace the title |
+| `tasqx modify 42 due:friday '!high'` | Sets the due date and the priority |
+| `tasqx modify 42 Fix the login bug` | Replaces the title |
+| `tasqx modify 42 --clear due` | Removes the due date |
 
-**Setting and clearing are different moves.** Setting is `due:friday`;
-removing is `--clear due`. There is no magic empty value:
+To remove a value, use `--clear`. You can repeat it:
 
 ```console
 tasqx modify 42 --clear due --clear remind
 ```
 
 `--clear` works for: `project`, `priority`, `due`, `scheduled`, `wait`,
-`remind`, `recurrence`, `estimate`, `tracked`, `budget_tokens`. Tags are the
-exception — a tag comes off by name, with [`tasqx untag`](#tasqx-untag).
+`remind`, `recurrence`, `estimate`, `tracked`, `budget_tokens`. To remove a tag,
+use [`tasqx untag`](#tasqx-untag).
 
-A task's status is not a field you set: it moves through `start`, `stop`,
-`done`, `cancel` and `reopen` — see [Working on Tasks](Working-on-Tasks.md).
+You cannot set the status with `modify`. Use `start`, `stop`, `done`, `cancel` and
+`reopen` from [Work on tasks](Working-on-Tasks.md).
+
+**In a script,** `--expected-rev` stops you from writing over someone else's change.
+Give the `_rev` you read with `tasqx show 42 --json`. If the task changed since
+then, `modify` changes nothing and exits with 5.
 
 ## What a write prints
 
-Every write answers with the same card: the task it named, then the outcome
-and what changed, then the rest of that row. Bold is the write's own mark — it
-says THIS is what changed, and nothing else wears it, because bold is the one
-emphasis that survives `NO_COLOR`.
+Every command that changes a task prints the task, and what changed in bold:
 
 <!-- fixture: start-echo -->
 ```console
@@ -85,9 +91,10 @@ $ tasqx start 49
 ▶ started   H ▄▄▄▄ 17.0   mobile   due tomorrow 17:00 UTC   +bug   est 4h
 ```
 
-The rail at the left carries the state: `▶` while the task runs, `⊘` while it
-is blocked, `▌` otherwise. Another task the write moved gets a line of its own
-under the card:
+The mark at the left is the state of the task: `▶` is running, `⊘` is blocked, and
+`▌` is anything else.
+
+If the change also affects another task, that task gets its own line:
 
 <!-- fixture: done-unblock-echo -->
 ```console
@@ -97,174 +104,121 @@ $ tasqx done 50
   #51  unblocked · Write the migration guide for SDK 3.0
 ```
 
-Through a pipe the same words print, unfitted: the rail spells itself `*` for
-running and `B` for blocked, and the gauge and the `▌` go. `--json` is
-unchanged.
+In a pipe the marks are plain letters: `*` for running and `B` for blocked. With
+`--json` you get the data instead.
 
 ## tasqx check
 
-Acceptance criteria: the things that have to be true for a task to count as
-done.
-
-```console
-tasqx check add 42 the notes name every breaking change
-tasqx check set 42 <id> passed --evidence "cargo test: 0 failed"
-tasqx check rm 42 <id>
-```
-
-`tasqx show` numbers each check (`2 [ ] the notes name every breaking
-change`). `<id>` is that position, counting from 1 — `tasqx check set 42 2
-failed` marks the second one — or the check's full id. A mistyped id is
-refused with the task's real checks listed.
-
-`check add`, `check set` and `check rm` answer with the one check they
-touched and how many have passed, not the whole task; `tasqx show` has the
-rest. A criterion may begin with `--` (`tasqx check add 42 --since 2026-01 is
-honoured`): after the task, a dash-led word that is not one of `check add`'s
-own flags (`--json`, `--no-daemon`, …) is part of the criterion.
-
-**tasqx never runs a check.** The criterion is a claim and the evidence is a
-citation — both are stored exactly as you typed them and neither is
-interpreted. If you want something run, a hook you installed runs it and calls
-`tasqx check set` with the result, like any other client would.
-
-Criteria in an annotation look the same and are not: an annotation is prose,
-so nothing can ask at completion time whether it was met. A check has a state.
-
-Completing a task with a criterion still open or marked failed is **not
-refused** — tasqx is a file on your disk, not a supervisor, and a refusal is
-something a script routes around. `tasqx done` says so in one line, naming how
-many failed and how many are still open, and it is counted: a completion is
-proven only when every check passed, and `tasqx report --outcomes` has an
-UNPROVEN column for the rest, adding `N failed` when any had a failed check.
-That column is where the pattern shows up.
-
-`failed` is a normal outcome and worth recording. Remove a check only when the
-criterion was the wrong thing to ask — deleting one the work failed hides the
-finding.
-
-## Token budgets
-
-`--budget-tokens` sets a size gauge on a task:
-
-```console
-tasqx add Port the payment adapter --budget-tokens 200000
-```
-
-It counts **fresh** tokens — input, output and cache creation — and ignores
-cache reads, because a budget dominated by re-reads measures how often an agent
-re-read its own context rather than how big the work was. `tasqx show` prints
-the pair once a budget is set.
-
-**It stops nothing.** tasqx is a file on your disk that an agent talks to
-between turns; it never sees the turn and could not interrupt one. An overrun
-is a signal, and usually one signal in particular: the task was too big to hand
-over whole. `tasqx report --outcomes` counts overruns so you can see which kinds
-of work keep being cut too large.
-
-For scripts that must not clobber a concurrent edit: `--expected-rev` makes
-the modify fail (exit 5) if the task changed since you last read it.
-
-## tasqx tag
-
-Attach one or more tags.
+A check is something that must be true before the task is really done.
 
 | Command | What it does |
 |---|---|
-| `tasqx tag 42 api release` | Two tags, one command |
-| `tasqx tag 42 +api` | The leading + is optional |
+| `tasqx check add 42 the notes name every breaking change` | Adds a check to task 42 |
+| `tasqx check set 42 2 passed --evidence "cargo test: 0 failed"` | Marks the second check as passed, and says why |
+| `tasqx check set 42 2 failed` | Marks it as failed |
+| `tasqx check rm 42 2` | Removes it |
 
-Re-adding a tag the task already has is fine — the answer is simply the
-resulting tag set.
+`tasqx show 42` numbers the checks. You can also use a check's full id.
 
-Tags are stored lowercase, so `+API` and `+api` are the same tag, and a tag
-cannot contain a space — `tasqx tag 42 "needs paint"` is refused; write
-`needs-paint`. A filter's `+API` matches it too. A store written by an older
-tasqx is folded into this form the first time it is opened (spaces become
-hyphens, duplicates merge), and each task it touched gets a `tag.normalize`
-event naming every `from` → `to` it applied — `event.list` with that task's
-`ref` shows them (see [`tasqx api`](Connect-Your-Agent.md#tasqx-api)).
+**You or your agent decide whether a check passed.** tasqx does not run anything. It
+stores the check and the evidence as you typed them.
+
+You can finish a task that still has an open or failed check. `tasqx done` then
+says so, and `tasqx report --outcomes` counts the task as unproven.
+
+If the work failed a check, mark it `failed` and keep it. Remove a check only when it
+was the wrong thing to ask.
+
+## Token budgets
+
+If an agent does the work, you can say how many tokens you expect a task to take:
+
+```console
+tasqx add 'Port the payment adapter' --budget-tokens 200000
+```
+
+The budget counts new tokens: input, output and cache writes. Cache reads do not
+count. `tasqx show` prints the budget and what is used.
+
+A budget does not stop the agent. A task that goes over it was probably too big, and
+`tasqx report --outcomes` counts how often that happens.
+[Token accounting](../guides/token-accounting.md) explains how tokens are measured.
+
+## tasqx tag
+
+Adds one or more tags.
+
+```console
+tasqx tag 42 api release
+```
+
+The `+` is optional here. Adding a tag the task already has changes nothing.
+
+A tag is stored in lower case, so `+API` and `+api` are the same tag. It cannot
+contain a space: write `needs-paint`.
 
 ## tasqx untag
 
-Remove one or more tags.
+Removes one or more tags.
 
 ```console
 tasqx untag 42 api
 ```
 
-All or nothing: if any named tag isn't on the task, *none* are removed and the
-command tells you which tags the task does have. A typo never quietly
-succeeds.
+If the task does not have one of the tags you name, nothing is removed. The command
+then lists the tags the task does have.
 
 ## tasqx annotate
 
-Attach a timestamped note to a task. The text is stored exactly as you typed
-it — multi-line, markdown, links, all preserved.
+Adds a note to a task, with the time.
 
 ```console
 tasqx annotate 42 Called the plumber, waiting on a quote
 ```
 
-Annotations show up in `tasqx show`, and they're searchable: the
-[memory system](Memory.md) indexes them alongside your knowledge documents, so
-"what did we decide about the plumber" is one `tasqx memory search` away.
+The text is stored exactly as you typed it. `tasqx show 42` prints it, and
+[`tasqx memory search`](Memory.md#tasqx-memory-search) finds it.
 
-For a long or multi-line note, give the text on stdin. `-` reads all of stdin,
-as does a bare `annotate` when stdin is a pipe:
+**A longer note.** Send a file:
 
 ```console
 tasqx annotate 42 - < decision.md
 ```
 
-On a terminal, a bare `tasqx annotate 42` opens `$VISUAL` or `$EDITOR` (else
-`vi`) on a temporary file. Saving an empty or unchanged file stores nothing, and
-so does empty stdin. A note that is only `-` can't be written as an argument.
+Or type only `tasqx annotate 42`. Your editor opens (`$VISUAL`, then `$EDITOR`, then
+`vi`). An empty file stores nothing.
 
-`tasqx show` numbers the notes, oldest first, with a dim `[n]` in front of
-each. That number, a unique prefix of at least eight characters of the note's
-id, or the full id names a note anywhere a note is named. Notes written within
-about a minute share their first eight characters, so a prefix is often
-ambiguous (exit 5, listing the candidates); the number is the short way.
-
-To correct a note instead of adding another, name it with `--edit`:
+**Correct a note.** `tasqx show` puts a number before each note. Name that number:
 
 ```console
 tasqx annotate 42 --edit 2 Plumber quoted 400, booked for Friday
 ```
 
-The text is replaced in place: the note keeps its id, its timestamp and its
-place in the history, so the first note is still the box card's Description,
-and search finds the new text rather than the old. `tasqx undo` puts the old
-text back. `--edit` takes the same stdin and editor forms; the editor opens on
-the note's current text.
+The note keeps its place and its time. Leave the text out to change it in your
+editor.
 
-Put a note on the wrong task? Move it instead of retyping it:
+**Move a note** to another task:
 
 ```console
 tasqx annotate 42 --move 2 --to 57
 ```
 
-The note keeps its id, text and timestamp and lands on #57 in its place by
-age; search finds it there. `tasqx undo` puts it back on #42.
+`tasqx undo` takes back an edit or a move.
+
+You can also name a note by its full id, or by the first eight or more characters of
+it. If two notes start with the same characters, the command lists them and exits
+with 5.
 
 ## tasqx unannotate
 
-Permanently scrub one annotation's text:
+Removes the text of a note for good.
 
 ```console
 tasqx unannotate 42 2
 ```
 
-This is a **hard delete**, not a hide: the text is overwritten in the store,
-not merely removed from what tasqx shows you — use it to take back a secret, a
-customer name, or a wrong root cause pasted into a note by mistake. What stays
-behind is a tombstone (the id and when it was removed), for audit, with no
-text in it. The tombstone is not hidden away: `tasqx show` and `task.get` both
-list it, and the box card's Notes row counts it.
+Use it for a password or a name that should not be there. The text is gone from your
+task file, from the history and from later exports. `tasqx undo` cannot bring it
+back.
 
-Name the note by the `[n]` position `tasqx show` prints, a unique id prefix of
-eight or more characters, or its full id (`annotations[].id` in `--json`).
-`tasqx undo` does **not** cover this: by the time the
-removal is recorded, there is nothing left in the log to restore. An unknown
-id, or one already removed, exits 4 rather than silently doing nothing.
+`tasqx show` still says that a note was removed, and when.

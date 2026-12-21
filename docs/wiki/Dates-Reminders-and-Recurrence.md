@@ -1,294 +1,171 @@
-# Dates, Reminders and Recurrence
+# Dates, reminders and recurrence
 
-tasqx reads dates the way you'd say them, and four different date fields let
-you say four different things about *when*.
-
-Every date field — `due`, `scheduled`, `wait` — takes the same natural-language
-grammar, through the flag or through the sugar. It resolves to RFC3339 at the
-moment you type it.
+Write a date the way you say it: `friday`, `tomorrow 17:00`, `in 3 days`. This page
+lists what tasqx understands, and how to get a reminder or a task that comes back.
 
 ## Writing a date
 
-Anywhere a date is expected — `due:`, `--scheduled`, `wait:`, `remind:` — you
-can write:
-
-```text
-tomorrow            friday              friday 17:00
-in 3 days           eom                 at 6pm
--1d                 2026-09-15          2026-09-15T17:00
-```
-
-`eom` is end of month. `-1d` is yesterday. A bare weekday is the next one
-after today, so on a Wednesday `friday` is in two days. `next friday` is that
-weekday in the following Monday-to-Sunday week (nine days out), and
-`next week` is that week's Monday; `this friday` and `last friday` are
-refused rather than guessed. A bare time that has already passed
-today rolls to tomorrow. Full RFC3339 works when you want to be exact.
-
-Everything is UTC. A bare date is midnight UTC, and a clock time is a UTC
-clock — `due:17:00` is 17:00 UTC wherever you type it, whatever zone the
-machine is set to, and every screen prints it back as 17:00. An offset you
-write yourself (`+02:00`, or a trailing `Z`) is honoured as written:
-`2026-07-20T17:00:00+02:00` means another zone's clock, and is converted to UTC
-on the way in.
+You can write a date in the title (`due:friday`) or as an option (`--due friday`). The
+same words work for `due`, `scheduled`, `wait` and `remind`, and in
+[filters](Finding-Tasks.md#the-filter-language). Put quotes around a date with a space:
+`due:"friday 17:00"`.
 
 ### What you can write
 
-| Form | What you can write |
+| Kind | Examples |
 |---|---|
-| Absolute | `2026-07-20`, `2026-07-20T17:00`, `"2026-07-20 17:00"`, any RFC3339 |
-| Relative days | `today`, `tomorrow`, `yesterday`, `now` |
-| Boundaries | `eom` / `"end of month"`, `eow` / `"end of week"` (ISO week ends Sunday) |
-| Weekday names | `monday`..`sunday` or `mon`..`sun` — the next one after today. `"next friday"` is that day in the following Monday-to-Sunday week, `"next week"` that week's Monday; `this`/`last` are refused rather than guessed |
-| Counted spans | `in 1 day`, `"in 3 days"`, `"in 2 weeks"`, `"in 1 month"`, `in 3 months` — days, weeks and months only; `in 2 hours` is rejected |
-| Signed offsets | `-1d`, `+3d`, `3d` (no sign means the future); the units are `d`, `w`, `mo`, `y`, so `3d`, `2w`, `1mo` and `1y` all work |
-| Times | `17:00`, `5pm`, attached to a day with a space — `"tomorrow 17:00"`, `"friday 9am"`, `"tomorrow 9am"`, `"monday 5pm"` — or a full instant — `"2026-09-09 17:00"`, `2026-09-09T17:00:00+02:00` (an explicit offset is converted to UTC on the way in) |
-| Leading filler | `"at 6pm"`, `"on friday"`, `"by monday 5pm"` — `at`/`on`/`by`/`@` are ignored |
+| A day | `today`, `tomorrow`, `yesterday`, `2026-07-20` |
+| A weekday | `friday` or `fri`: the first one after today. `next friday`: the one in the week after this one |
+| A week or month | `next week`: Monday of next week. `eow` or `end of week`: Sunday. `eom` or `end of month` |
+| From today | `in 3 days`, `in 2 weeks`, `in 1 month`, `in 1 year` |
+| The same, short | `3d`, `2w`, `1mo`, `1y`. `-1d` is yesterday |
+| A time | `17:00`, `5pm`: today, or tomorrow if that time has passed |
+| A day and a time | `friday 9am`, `tomorrow 17:00`, `2026-07-20T17:00` |
+| This moment | `now` |
 
-### The rules that resolve ambiguity
+`at`, `on` and `by` are ignored, so `by friday 17:00` works too.
 
-| Situation | Resolution |
-|---|---|
-| A date with no time | 00:00:00 UTC — the start of that day, whatever your zone. |
-| A bare time (`9am`) | 09:00 UTC today, or tomorrow if that UTC time already passed. |
-| A weekday that *is* today | The next one — seven days out, not zero. |
-| A naive date *with* a time | A UTC clock, whatever your zone. An explicit offset (`+02:00`) is honoured and converted to UTC instead. |
-| The literal `now` | This exact instant — not midnight, unlike every other keyword here. It is what `due.before:now` means, so it can find a task due earlier today. |
-
-> **Careful** Short offsets carry **day**-and-larger units only: `d`, `w`,
-> `mo`, `y`. `-2h` is not a date — it is a reminder offset, and a different
-> grammar. Feeding it to `--due` is a clean error, not a guess:
+tasqx refuses `this friday`, `last friday`, `next month`, `noon` and `in 2 hours`. It
+does not guess. The error shows dates that work:
 
 ```console
 $ tasqx add "Overdue ping" --due -2h
 error [bad_request]: could not parse date: "-2h" (try e.g. tomorrow, friday, 2026-07-20, "in 3 days" (day/week/month/year offsets only, no hours/minutes), eom, or 2026-07-20T17:00)
 ```
 
-### A leading hyphen needs no escaping
+### All times are UTC
 
-`--due -1d` works. It looks like it should trip the argument parser into reading
-`-1d` as a flag — every date-taking flag opts out of that explicitly, so a
-signed offset is always a value:
+`due:17:00` is 17:00 UTC, wherever you are. tasqx also shows it as 17:00 UTC. To
+use your own time, add the difference with UTC:
 
 ```console
-$ tasqx add "Renew the TLS cert" project:work.tasqx +ops --due -1d
-▌ #3  Renew the TLS cert
-▌ added   - ▄▄▄▄ 12.0   work.tasqx   due yesterday   +ops
+tasqx add "Call the bank" --due 2026-07-20T17:00:00+02:00
 ```
+
+A date without a time means the whole day. The task is late when that day is over in
+UTC.
 
 ## The four date fields
 
-| Field | What it says | Effect |
+| Field | Use it for | What it does |
 |---|---|---|
-| `due` | When it must be finished | The deadline. Drives urgency up as it approaches, and is the anchor for relative reminders; overdue tasks stay loudly visible. A deadline with a time is overdue once it passes; a date without a time is due by the end of that day (UTC) |
-| `scheduled` | When you plan to start | A future value parks the task in the backlog, out of the `@working` set, until it passes |
-| `wait` | Hide it until this moment | Same parking, different intent: "not my problem yet" |
-| `remind` | When to nudge you | Fires a reminder; see below |
+| `due` | The day it must be finished | The task becomes more urgent as the day comes closer |
+| `scheduled` | The day you want to start | The task is out of the working set until then |
+| `wait` | The day you want to see it again | The same, but the [agenda](Finding-Tasks.md#tasqx-agenda) does not use this date |
+| `remind` | When you want a message | See [Reminders](#reminders) |
 
-`scheduled` and `wait` both keep a task out of your working set until their
-moment arrives — the difference is what you *mean*, and
-[`tasqx agenda`](Finding-Tasks.md#tasqx-agenda) places tasks on `scheduled`
-(or `due`), never on `wait`.
+```console
+tasqx add "Book the campsite" --wait 2026-08-01
+tasqx add "Prepare the demo" --scheduled monday --due "friday 9am"
+```
 
 ### Estimates
 
-Human durations, parsed at the edge and stored as ISO-8601 so `report` can total
-them. `4h`, `90m`, `1h30m`, `2d`, `1w`, or ISO `PT4H` directly.
-
-```console
-$ tasqx add "Nail down the schema" est:soon
-error [bad_request]: could not parse duration: "soon" (try e.g. 4h, 90m, 1h30m, 2d, 1w, or ISO PT4H)
-```
+`est:` is how long you think a task takes: `90m`, `4h`, `1h30m`, `2d` or `1w`.
+[`tasqx report`](Reports-and-Charts.md#tasqx-report) adds them up.
 
 ## Reminders
 
-`remind:` takes an offset from the due date, or an absolute time:
+A task has a reminder only if you ask for one:
 
-| Command | What it does |
+| Write | You get a message |
 |---|---|
-| `tasqx add Call the bank due:"friday 9am" remind:-30m` | 30 minutes before |
-| `tasqx add Water plants remind:"friday 8am"` | At an exact time |
-
-The offset stays *symbolic*: move the due date and the reminder moves with it.
-
-Reminders fire only while [`tasqx daemon`](The-Daemon.md#tasqx-daemon)
-is running. A task notifies you only if you gave it a `remind`; nothing else
-ever puts a task on the reminder heap.
-
-### The two forms
-
-| Form | Example | Behaviour |
-|---|---|---|
-| Offset from `due` | `-1h`, `-30m`, `-2d`, `+15m` | Stays symbolic in the store. Move `due` and the reminder moves with it. |
-| Absolute instant | `"friday 9am"`, `2026-07-20T17:00` | Resolved once, at set time, through the same date grammar. |
-
-The **sign** is what disambiguates them: a leading `-` or `+` means offset,
-anything else goes to the date parser. Without that rule `3d` would be ambiguous
-— "3 days before due" or "in 3 days"?
-
-Offsets take `s`, `m`, `h`, `d`, `w`. Negative is before due, which is what you
-almost always want.
+| `remind:-1h` | One hour before the due time |
+| `remind:-2d` | Two days before |
+| `remind:"friday 9am"` | At that moment |
 
 ```console
-$ tasqx modify 1 --remind -1h
-$ tasqx show 1
-▌ #1  Ship the v1 JSON API freeze
-▌ modified   remind -1h   H ▄▄▄▄ 15.7   work.tasqx   due Fri   +api +release   est 4h   rev 2
-▌ #1  Ship the v1 JSON API freeze
-▌
-▌ status      pending           urgency     H ▄▄▄▄ 15.7
-▌ project     work.tasqx        due         Fri (in 3 days)
-▌ remind      -1h               estimate    4h
-▌ tags        +api +release     created     today 07:51 (just now)
-▌ modified    today 07:51 (just now)
-▌ rev         2
+tasqx add "Call the bank" --due "friday 9am" --remind -30m
 ```
 
-> **Note** Notice `remind` shows as `-1h`, not as a resolved timestamp. That
-> is the point: it is still an offset. Push `due` back a week and the reminder
-> follows, with no second edit.
+A `-` means before the due time and a `+` means after it, for example `+15m`. The
+units are `s`, `m`, `h`, `d` and `w`, one number and one unit. A reminder with a sign
+follows the due date: if you move the due date, the reminder moves too. It needs a due date, and is refused
+without one.
 
 ### Who delivers them
 
-The [daemon](The-Daemon.md#running-it). It keeps an
-in-memory min-heap of upcoming reminder instants, rebuilt from the store on
-start and whenever a task changes. A one-shot `tasqx` command never fires
-anything — there would be nobody to fire it.
+The [daemon](The-Daemon.md#running-it) does. Without a running `tasqx daemon` you get
+no reminders.
 
-```console
-$ tasqx add "Deploy the release" --due "2026-07-16T09:00" --remind -1h
-$ tasqx daemon --socket tasqx-remdemo
-▌ #1  Deploy the release
-▌ added   no project · set a default with tasqx use <project>   - ▄▄▄▂ 10.3   due Thu
-tasqx daemon: listening on tasqx-remdemo (Ctrl-C to stop)
-tasqx daemon: store ~/.local/share/tasqx/tasks.db
-tasqx reminder: [#1] Deploy the release (due 2026-07-16T09:00:00Z)
+The daemon prints one line in the terminal where it runs:
+
+```text
+tasqx reminder: [#1] Call the bank (due 2026-09-18T09:00:00Z)
 ```
 
-That reminder had already ripened (due 09:00, minus 1h, and it was past 08:00) —
-so it fired on the next daemon start. **A reminder that ripened while the daemon
-was down still fires, once, on the next start.** Sleeping your laptop does not
-lose it.
+That line is all. tasqx shows no pop-up on your desktop.
 
 ### It fires exactly once
 
-Firing writes a `reminded` event, and that event row *is* the dedupe record.
-Restart the daemon and the same reminder does not come back:
-
-```console
-$ tasqx daemon --socket tasqx-remdemo   # second start, same store
-tasqx daemon: listening on tasqx-remdemo (Ctrl-C to stop)
-tasqx daemon: store ~/.local/share/tasqx/tasks.db
-```
-
-Silence — correct. The key is the (task, *instant*) pair, not just the task:
-moving `due` moves a relative reminder to a genuinely new instant, which
-*should* fire again.
-
-### Delivery never fails
-
-A reminder is delivered as one line on the daemon's stderr, and that is the
-whole delivery: tasqx raises no desktop notification. It works the same on a
-headless box or in CI, and it never fails — exit 0, never an error.
+If the daemon was not running at the time of a reminder, you get it when the daemon
+starts again. You do not get the same reminder twice. If you move the due date, the
+reminder has a new time, so you get a new message.
 
 ### Firing one by hand
 
-`reminder.fire` takes a `ref` and an `at` instant, and it is idempotent — the
-second call reports `fired: false` rather than notifying twice:
+A script can send a reminder through the [JSON API](../site/api.md) with
+`reminder.fire`. The answer has `"fired":false` when that reminder was already sent.
 
 ```console
-$ echo '{"tasqx":"1","id":"r1","method":"reminder.fire","params":{"ref":"1","at":"2026-07-16T00:00:00Z"}}' | tasqx api
-$ echo '{"tasqx":"1","id":"r2","method":"reminder.fire","params":{"ref":"1","at":"2026-07-16T00:00:00Z"}}' | tasqx api
-{"id":"r1","ok":true,"result":{"at":"2026-07-16T00:00:00Z","fired":true,"short_id":1},"tasqx":"1"}
-{"id":"r2","ok":true,"result":{"at":"2026-07-16T00:00:00Z","fired":false,"short_id":1},"tasqx":"1"}
-```
-
-And the event is in the log, where the dedupe check reads it:
-
-```
-{
-  "actor": "user",
-  "entity": "task",
-  "op": "reminded",
-  "payload": {
-    "at": "2026-07-16T00:00:00Z",
-    "due": "2026-07-17T00:00:00Z",
-    "remind": "-1h",
-    "short_id": 1,
-    "title": "Deploy the release"
-  },
-  "ts": "2026-07-16T08:52:35.4429051Z"
-}
+echo '{"tasqx":"1","method":"reminder.fire","params":{"ref":"1","at":"2026-09-18T08:30:00Z"}}' | tasqx api
 ```
 
 ## Recurrence
 
-`repeat:` makes a task come back. A recurring task is a **template**:
-completing an instance spawns the next one with its date advanced by the rule.
-Set it with `repeat:` / `every:` / `--repeat`, and stop it with
-`tasqx modify <ref> --clear recurrence`.
+`repeat:` makes a task come back. When you finish it, tasqx makes the next one with a
+new date.
 
-| Rule | Example |
+| Write | It comes back |
 |---|---|
-| `every N days\|weeks\|months` | `"every 3 days"`, `"every week"` |
-| `weekly on <days>` | `"weekly on mon,wed,fri"` |
-| `monthly on day <D>` | `"monthly on day 15"` |
-| `monthly on the <Nth> <weekday>` | `"monthly on the 2nd tuesday"`, `"monthly on the last friday"` |
-
-This is a deliberate subset — not full RRULE. Anything outside it is a clean
-error.
+| `daily`, `weekly`, `monthly` | Every day, week or month |
+| `every 3 days`, `every 2 weeks`, `every 1 month` | After that many days, weeks or months |
+| `weekly on mon` | Every Monday |
+| `weekly on mon,wed,fri` | On these days |
+| `monthly on day 15` | On the 15th |
+| `monthly on the 2nd tuesday`, `monthly on the last friday` | On that weekday of the month |
 
 ```console
-tasqx add Water plants repeat:"every 3 days"
-tasqx add Standup repeat:"weekly on mon,wed,fri"
-tasqx add Pay rent due:"2026-09-01" repeat:"monthly on day 1"
-tasqx add Team retro repeat:"monthly on the 2nd tuesday"
+tasqx add "Water the plants" --due today --repeat "every 3 days"
+tasqx add "Standup" --due monday --repeat "weekly on mon,wed,fri"
+tasqx add "Pay the rent" --due 2026-09-01 --repeat "monthly on day 1"
 ```
 
-- Completing a recurring task spawns the next occurrence; the answer shows it.
-  The occurrence keeps the task's first note (its description) and its checks,
-  reset to open, and its Repeats row names the one it came from
-  (`every week from #604`). `tasqx brief` on it adds a "Last time" section
-  quoting what the previous occurrence delivered.
-- Missed occurrences don't pile up — they collapse into a single next one.
-- `every N months` can drift across short months; anchor with
-  `monthly on day 15` when the day of month matters.
-- Stop a recurrence with `tasqx modify <ref> --clear recurrence`.
+Anything else is refused, such as `every monday`, `yearly` or `monthly on 15`. The
+error lists the rules.
+
+`tasqx done` shows the next task it made:
+
+<!-- fixture: first-repeat -->
+```console
+$ tasqx done 1
+▌ #1  Water the plants
+▌ done today   work   due today 23:59 UTC
+  #2  next, due Sat
+note: no token counts were self-reported
+```
+
+The new task gets the first note of the old one, and its checks, all open again.
+`tasqx brief` on the new task shows how the last one ended.
+
+Stop it like this:
 
 ```console
-$ tasqx add "Water the plants project:home repeat:\"every 3 days\" due:today"
-$ tasqx done 4
-$ tasqx show 5
-▌ #4  Water the plants
-▌ added   - ▄▄▄▃ 11.4   home   due today 23:59   ↻ every 3 days
-▌ #4  Water the plants
-▌ done today   home   due today 23:59
-  #5  next, due Fri
-▌ #5  Water the plants
-▌
-▌ status      pending           urgency     - ▄▄▃▁ 8.9
-▌ project     home              due         Fri (in 4 days)
-▌ repeats     every 3 days      created     today 07:51 (just now)
-▌ modified    today 07:51 (just now)
-▌ rev         1
+tasqx modify 42 --clear recurrence
 ```
 
 ### Missed occurrences collapse
 
-If the computer was off for a week, a daily task does *not* hand you seven
-instances. The rule advances at least once and then skips every slot at or
-before now, so you get exactly one future instance. A backfill storm is never
-useful.
+If you do not finish a daily task for a week, you still have one task and not seven.
+When you finish it, the next one gets the first date after now.
 
 ### Month-end, precisely
 
-The two monthly forms differ on purpose, and the difference matters at month
-boundaries:
+Not every month has a day 31. Two rules treat that differently:
 
-| Rule | From Jan 31 | Why |
-|---|---|---|
-| `monthly on day 31` | Jan 31 → Feb 28 → **Mar 31** | Re-clamps against the stored target day every step, so month-end recovers. |
-| `every 1 month` | Jan 31 → Feb 28 → **Mar 28** | Advances from the previous (already clamped) date, so it drifts and stays there. |
+| Rule | From January 31 it goes to |
+|---|---|
+| `monthly on day 31` | February 28, then March 31 |
+| `every 1 month` | February 28, then March 28 |
 
-> **Note** Pick `monthly on day 31` when you mean "the last-ish day of every
-> month". Pick `every 1 month` when you mean "same slot, one month on".
+Use `monthly on day 31` for the last day of each month.

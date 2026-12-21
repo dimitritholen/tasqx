@@ -40,8 +40,8 @@ fn after(id: &str) -> &'static str {
 #[test]
 fn the_old_id_of_a_column_leads_to_its_table() {
     for (id, header) in [
-        ("wiki-dates-reminders-and-recurrence-tbl0-h0", "Form"),
-        ("wiki-dates-reminders-and-recurrence-tbl4-h2", "Form"),
+        ("wiki-dates-reminders-and-recurrence-tbl0-h0", "Kind"),
+        ("wiki-dates-reminders-and-recurrence-tbl4-h2", "Write"),
         ("tbl-6-h1", "Key"),
         ("tbl-10-h2", "Code"),
         ("settings-h3", "Setting"),

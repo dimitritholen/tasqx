@@ -24,7 +24,7 @@ Options:
           [possible values: H, M, L]
 
       --theme <THEME>
-          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file (DESIGN.md §8)
+          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file
 
       --due <DUE>
           Due date — natural language ok (friday, "in 3 days", eom, -1d)

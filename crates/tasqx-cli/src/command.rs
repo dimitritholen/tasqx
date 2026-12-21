@@ -79,7 +79,7 @@ pub(super) struct Cli {
     pub(super) json: bool,
 
     /// Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file).
-    /// Overrides $TASQX_THEME and the config file (DESIGN.md §8).
+    /// Overrides $TASQX_THEME and the config file.
     #[arg(long, global = true)]
     pub(super) theme: Option<String>,
 

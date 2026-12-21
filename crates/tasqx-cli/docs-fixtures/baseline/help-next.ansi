@@ -19,7 +19,7 @@ Options:
           With --card: draw the borders with + - | instead of box-drawing characters
 
       --theme <THEME>
-          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file (DESIGN.md §8)
+          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file
 
       --holder <ID>
           Choose as this holder: a task anyone else has claimed is never picked (D236). Default `user`, the shell

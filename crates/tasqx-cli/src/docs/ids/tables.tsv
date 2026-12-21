@@ -46,4 +46,23 @@ wiki-dashboard-and-live-view-tbl5	wiki-the-daemon--one-shot-or-daemon- 0
 wiki-dashboard-and-live-view-tbl6	wiki-the-daemon--socket-addresses 0
 wiki-getting-started-tbl0	wiki-first-tasks--tasqx-manual 0
 wiki-getting-started-tbl1	wiki-first-tasks--tasqx-docs 0
-wiki-shell-completion-tbl0	wiki-settings-and-themes--tasqx-completions 0
+wiki-shell-completion-tbl0	wiki-settings-and-themes--tasqx-completions
+guide-token-accounting-tbl0	guide-token-accounting--how-much-to-trust-a-figure 0
+guide-token-accounting-tbl1	guide-token-accounting--tasqx-tokens 0
+guide-writing-a-connector-tbl0	guide-writing-a-connector--the-protocol 1
+wiki-adding-and-editing-tasks-tbl2	wiki-adding-and-editing-tasks--tasqx-tag
+wiki-dashboard-and-live-view-tbl2	wiki-dashboard-and-live-view--tasqx-watch
+wiki-dashboard-and-live-view-tbl3	wiki-dashboard-and-live-view--tasqx-board 0
+wiki-dashboard-and-live-view-tbl4	wiki-dashboard-and-live-view--move-a-card 0
+wiki-dates-reminders-and-recurrence-tbl1	wiki-dates-reminders-and-recurrence--what-you-can-write 0
+wiki-dates-reminders-and-recurrence-tbl2	wiki-dates-reminders-and-recurrence--the-four-date-fields 0
+wiki-dates-reminders-and-recurrence-tbl3	wiki-dates-reminders-and-recurrence--reminders 0
+wiki-dates-reminders-and-recurrence-tbl4	wiki-dates-reminders-and-recurrence--reminders 0
+wiki-dates-reminders-and-recurrence-tbl5	wiki-dates-reminders-and-recurrence--recurrence 0
+wiki-dates-reminders-and-recurrence-tbl6	wiki-dates-reminders-and-recurrence--month-end--precisely 0
+wiki-import-and-export-tbl0	wiki-import-and-export--good-habits
+wiki-notes-tbl0	wiki-notes--the-notes-browser 0
+wiki-notes-tbl1	wiki-notes--notes--tasks--memory-and-triage 0
+wiki-reports-and-charts-tbl3	wiki-reports-and-charts--tasqx-chart
+wiki-reports-and-charts-tbl4	wiki-reports-and-charts--options 0
+wiki-settings-and-themes-tbl3	wiki-settings-and-themes--colour-and-width 0

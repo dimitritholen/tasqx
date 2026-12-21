@@ -6,7 +6,7 @@ use clap::{Args, Subcommand, ValueHint};
 use crate::command::parsers::{window_parser, MAX_CHART_DAYS, MAX_CHART_WEEKS};
 
 /// Grouped summary report (maps to report.summary), or a self-contained
-/// HTML review with `--html` (DESIGN.md §8).
+/// HTML review with `--html`.
 #[derive(Args)]
 #[command(after_help = crate::docs::cmddoc::after_help("report"))]
 pub(crate) struct Report {
@@ -109,7 +109,7 @@ pub(crate) struct Report {
     pub(crate) with_notes: bool,
 }
 
-/// Native terminal charts from the event log (DESIGN.md §8).
+/// Native terminal charts from the event log.
 #[derive(Args)]
 #[command(after_help = crate::docs::cmddoc::after_help("chart"))]
 pub(crate) struct Chart {
@@ -182,7 +182,7 @@ pub(crate) enum ChartKind {
 }
 
 /// Open the dashboard: an overview screen over the working set, deadlines,
-/// blocked work, projects, burndown and token spend (DESIGN.md §12-D58).
+/// blocked work, projects, burndown and token spend.
 ///
 /// The same screen a bare `tasqx` opens on a terminal, spelled explicitly —
 /// so it works when the bare invocation is switched off, and so scripts can

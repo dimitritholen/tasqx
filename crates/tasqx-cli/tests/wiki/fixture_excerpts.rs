@@ -9,9 +9,10 @@ use std::fs;
 /// Whether the typed `excerpt` is a piece of `capture`. A Windows checkout
 /// (`core.autocrlf`) turns the `.ansi` capture into CRLF while the excerpt is
 /// joined with `\n` from `str::lines`, so the capture's line endings are
-/// normalised first.
+/// normalised first. Blanks at the end of a line are no part of the text.
 fn excerpt_in_capture(excerpt: &str, capture: &str) -> bool {
-    !excerpt.is_empty() && capture.replace("\r\n", "\n").contains(excerpt)
+    let trimmed = |s: &str| s.lines().map(str::trim_end).collect::<Vec<_>>().join("\n");
+    !excerpt.is_empty() && trimmed(capture).contains(&trimmed(excerpt))
 }
 
 #[test]

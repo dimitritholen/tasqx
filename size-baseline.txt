@@ -59,14 +59,14 @@ crates/tasqx-cli/src/docs/cmddoc.rs	file	2197
 crates/tasqx-cli/src/docs/cmddoc.rs	lines	44	tests::every_nested_subcommand_flag_is_documented_in_its_verbs_usage
 crates/tasqx-cli/src/docs/cmddoc.rs	nesting	4	tests::every_clap_flag_is_documented_in_its_verbs_usage
 crates/tasqx-cli/src/docs/cmddoc.rs	nesting	4	tests::every_nested_subcommand_flag_is_documented_in_its_verbs_usage
-crates/tasqx-cli/src/docs/manual.rs	file	2146
+crates/tasqx-cli/src/docs/manual.rs	file	2144
 crates/tasqx-cli/src/docs/manual.rs	lines	93	command_section_after
 crates/tasqx-cli/src/docs/manual.rs	lines	106	shapes
 crates/tasqx-cli/src/docs/manual.rs	lines	53	table
 crates/tasqx-cli/src/docs/manual.rs	lines	75	tests::section_headings_sit_one_step_under_the_page_title
 crates/tasqx-cli/src/docs/manual.rs	lines	50	tests::usage_breaks_between_arguments_and_keeps_every_one
 crates/tasqx-cli/src/docs/manual.rs	lines	47	toc
-crates/tasqx-cli/src/docs/manual.rs	lines	56	topic_source
+crates/tasqx-cli/src/docs/manual.rs	lines	53	topic_source
 crates/tasqx-cli/src/docs/manual.rs	nesting	5	shapes
 crates/tasqx-cli/src/docs/manual.rs	nesting	4	tests::a_toc_description_is_cut_only_where_the_terminal_cannot_hold_it
 crates/tasqx-cli/src/docs/manual.rs	nesting	4	tests::every_page_fits_the_terminal_except_what_is_copied

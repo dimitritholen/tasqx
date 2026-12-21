@@ -1,193 +1,203 @@
 # First tasks
 
-Create a project, add a few tasks, see how they are ranked, and finish one. Every
-block below shows what the command prints.
+Make a project, add a few tasks, see what to do first, and finish one. You need
+`tasqx` [installed](Getting-Started.md) and a terminal. Type each command yourself:
+your screen shows the same thing, with your own dates.
 
-## Sixty seconds with tasqx
+## The whole loop is four commands
 
-Create a project, capture some work, and look at it.
+1. `tasqx init work` makes a project.
+2. `tasqx add Buy milk` adds a task.
+3. `tasqx next` shows the one task to do now.
+4. `tasqx done 1` finishes task 1.
 
+The rest of this page goes through them one by one.
+
+## Make a project
+
+A project is a name that keeps tasks together. It makes no folder.
+
+<!-- fixture: first-init -->
 ```console
-$ tasqx init work.tasqx --desc "The tasqx project itself"
-work.tasqx
+$ tasqx init work
+work
 created   now your default project
 ```
 
-Now capture a task. Everything after `add` is the title — except the bits tasqx
-recognises as structure. That is the *inline sugar*: `+tag`, `project:`,
-`!priority`, `due:`, `est:`, `repeat:`, `remind:`. Whatever is left over is the
-title.
+Your first project becomes the default. New tasks go there unless you say
+otherwise.
 
+## Add a task
+
+Write the task after `add`. You can put the due date, the priority and a tag in the
+same line:
+
+<!-- fixture: first-add -->
 ```console
-$ tasqx add "Ship the v1 JSON API freeze +api +release project:work.tasqx !high due:friday est:4h"
-▌ #1  Ship the v1 JSON API freeze
-▌ added   H ▄▄▄▄ 15.7   work.tasqx   due Fri   +api +release   est 4h
+$ tasqx add 'Ship the pricing page due:friday !high +web'
+▌ #1  Ship the pricing page
+▌ added   H ▄▄▄▄ 16.6   work   due Fri   +web
 ```
 
-The sugar was consumed; only the real title remains. Tags and a due date, no
-project — `init` made `work.tasqx` the default, so it is filled in for you:
+tasqx took three things out of the title:
 
+- `due:friday` is the day it must be done.
+- `!high` is the priority. You can use `!high`, `!medium` and `!low`.
+- `+web` is a tag, a label you can search for.
+
+What is left is the title. `#1` is the task's number. You use that number in every
+other command.
+
+Keep the single quotes around the line. Without them, or with double quotes, your
+shell can change characters such as `!` before tasqx sees them.
+
+Add two more:
+
+<!-- fixture: first-add-plain -->
 ```console
-$ tasqx add "Write the user guide +docs due:friday"
-▌ #2  Write the user guide
-▌ added   - ▄▄▄▁ 9.7   work.tasqx   due Fri   +docs
+$ tasqx add "Buy milk due:tomorrow"
+▌ #2  Buy milk
+▌ added   - ▄▄▄▃ 11.5   work   due tomorrow
 ```
 
-Every field is also available as a flag, which is what you want when a value
-contains spaces or comes from a variable:
-
+<!-- fixture: first-add-flag -->
 ```console
-$ tasqx add "Renew the TLS cert" project:work.tasqx +ops --due -1d
-▌ #3  Renew the TLS cert
-▌ added   - ▄▄▄▄ 12.0   work.tasqx   due yesterday   +ops
+$ tasqx add "Renew the TLS certificate +ops" --due -1d
+▌ #3  Renew the TLS certificate
+▌ added   - ▄▄▄▄ 12.0   work   due yesterday   +ops
 ```
 
-> **Careful** Flags go *outside* the quoted title.
-> `tasqx add "Renew the cert --due -1d"` puts the text `--due -1d` in your
-> title, because the shell hands tasqx one argument. Quote the title, leave the
-> flags bare.
+The last one uses an option, `--due`, instead of `due:` in the title. Both do the
+same. An option goes **outside** the quotes, or it becomes part of the title. `-1d`
+means one day ago, so this task is late.
+
+[Add and edit tasks](Adding-and-Editing-Tasks.md) has everything a task can hold.
 
 ## Look at the working set
 
-`tasqx list` shows the `@working` filter: everything pending or active that is
-not blocked, hottest first. A bare `tasqx` prints the same table wherever it is
-not talking to a person — piped, redirected, or under `--json` — and opens the
-[dashboard](Dashboard-and-Live-View.md) when it is.
+`tasqx list` shows the tasks you can work on now, the most urgent first:
 
+<!-- fixture: first-list -->
 ```console
 $ tasqx list
 @working   3 tasks · 1 overdue
 
-  ID          URG  TASK                         PROJECT     DUE        TAGS
-   1  H ▄▄▄▄ 15.7  Ship the v1 JSON API freeze  work.tasqx  Fri        +api +release
-   3  - ▄▄▄▄ 12.0  Renew the TLS cert           work.tasqx  yesterday  +ops
-   2  - ▄▄▄▁  9.7  Write the user guide         work.tasqx  Fri        +docs
+  ID          URG  TASK                       PROJECT  DUE        TAGS
+   1  H ▄▄▄▄ 16.6  Ship the pricing page      work     Fri        +web
+   3  - ▄▄▄▄ 12.0  Renew the TLS certificate  work     yesterday  +ops
+   2  - ▄▄▄▃ 11.5  Buy milk                   work     tomorrow
 ```
 
-The line above the table says which filter answered and what the answer holds
-beyond its own size — how much of it is late, due before the day is out,
-running, or blocked. In the `DUE` cells a deadline inside the coming week is named by its weekday,
-one further out by its date, and today and tomorrow carry a clock when the
-store holds one.
+The first line says how many tasks there are, and how many are late. The number
+under `URG` is the urgency. tasqx works it out from the priority, the due date and
+the age of the task. The letter before it is the priority you gave.
 
-That `URG` column is urgency — a computed score, not something you set. The
-letter in front of it is the priority you did set. `tasqx next` is the "what
-now" button: the single hottest unblocked task.
+Ask why a task has its place:
 
-```console
-$ tasqx next
-next    #1  Ship the v1 JSON API freeze
-        H ▄▄▄▄ 15.7   work.tasqx   due Fri   +api +release
-        tasqx start 1  ·  tasqx why 1
-```
-
-And `tasqx why` shows its arithmetic, so the ranking is never a mystery:
-
+<!-- fixture: first-why -->
 ```console
 $ tasqx why 1
-#1  Ship the v1 JSON API freeze
+#1  Ship the pricing page
 
   priority   H                 6.0
-  deadline   due Fri           9.7
+  deadline   due Fri          10.6
   age        created today     0.0
-  urgency                     15.7
+  urgency                     16.6
+```
+
+And ask for only the first one:
+
+<!-- fixture: first-next-three -->
+```console
+$ tasqx next
+next    #1  Ship the pricing page
+        H ▄▄▄▄ 16.6   work   due Fri   +web
+        tasqx start 1  ·  tasqx why 1
 ```
 
 ## Work it, finish it
 
+`start` marks a task as active and starts a clock. You can skip it.
+
+<!-- fixture: first-start -->
 ```console
 $ tasqx start 1
-$ tasqx stop 1
-$ tasqx done 1
-▌ #1  Ship the v1 JSON API freeze
-▶ started   H ▄▄▄▄ 15.7   work.tasqx   due Fri   +api +release   est 4h
-▌ #1  Ship the v1 JSON API freeze
-▌ stopped   H ▄▄▄▄ 15.7   work.tasqx   due Fri   +api +release   est 4h
-▌ #1  Ship the v1 JSON API freeze
-▌ done today   work.tasqx   due Fri   +api +release   est 4h
+▌ #1  Ship the pricing page
+▶ started   H ▄▄▄▄ 16.6   work   due Fri   +web
 ```
 
-## The whole loop is four commands
+`done` finishes the task and stops the clock:
 
-- `tasqx init work`: create a project — just a name, no folder
-- `tasqx add Buy milk`: capture a task (lands in the default project)
-- `tasqx next`: the one thing to do now
-- `tasqx done 1`: complete it
-
+<!-- fixture: first-done-three -->
 ```console
-tasqx init work
-tasqx add Buy milk
-tasqx next
-tasqx done 1
+$ tasqx done 1
+▌ #1  Ship the pricing page
+▌ done today   work   due Fri   +web
+note: no token counts were self-reported
 ```
 
-That's a working task manager. Everything else on this wiki is optional depth.
+The line about tokens is for AI agents. You can ignore it.
 
-A few things worth knowing on day one:
+Finished by mistake? `tasqx undo` puts the task back.
 
-- **A project is just a name.** `init` creates no folder and touches nothing on
-  disk except the task store. The first project you create becomes the default,
-  so bare `tasqx add` knows where to file things.
-- **Every task gets a short id** (`#1`, `#42`). That id is how you refer to it
-  in every other command: `tasqx done 42`, `tasqx show 42`.
-- **Capture takes shortcuts inline.** `tasqx add Ship it due:friday +api !high`
-  sets a due date, a tag and a priority in one line. See
-  [Adding and Editing Tasks](Adding-and-Editing-Tasks.md).
-- **A bare `tasqx` in a terminal opens the dashboard** — a full-screen overview.
-  In a script or pipe it prints the task table instead. See
-  [Dashboard and Live View](Dashboard-and-Live-View.md).
+## What to read next
+
+- Type `tasqx` with nothing after it. It opens the
+  [dashboard](Dashboard-and-Live-View.md), a full screen with all your tasks. Press
+  `q` to leave.
+- [Dates and reminders](Dates-Reminders-and-Recurrence.md): "friday", "in 3 days",
+  "every 2 weeks".
+- [Find tasks](Finding-Tasks.md): lists for one project, one tag or one week.
+- [Connect your agent](Connect-Your-Agent.md): let Claude Code, Codex CLI or
+  Gemini CLI work on the same tasks.
 
 ## Getting help
 
-tasqx ships its own documentation — no internet needed.
+The full documentation is inside the program. You can read it without a network
+connection.
+
+### Per-command help
+
+Put `-h` after any command for its options and examples:
+
+```console
+tasqx add -h
+```
 
 ### tasqx manual
 
-*Alias: `man`*
+Short name: `man`.
 
-The complete guide, in your terminal. `tasqx manual` shows the table of
-contents; `tasqx manual <command>` or `tasqx manual <topic>` opens one section.
-`projects` and `daemon` are both a command and a topic, and open both pages.
+The guide in your terminal.
 
 | Command | What it does |
 |---|---|
-| `tasqx manual` | Table of contents |
-| `tasqx manual add` | Everything about `add` |
-| `tasqx manual filters` | The filter language |
+| `tasqx manual` | Lists the topics and commands |
+| `tasqx manual add` | Opens the page about `add` |
+| `tasqx manual filters` | Opens the topic about filters |
+
+`projects` and `daemon` are both a command and a topic. You get both pages.
 
 ### tasqx docs
 
-The same guide as one self-contained HTML page, opened in your browser. No
-external requests, nothing tracked — it's generated from the binary itself.
+This site as one HTML file, opened in your browser. It loads nothing from the
+internet.
 
 | Command | What it does |
 |---|---|
-| `tasqx docs` | Open in the browser |
-| `tasqx docs --out guide.html` | Write the file instead |
+| `tasqx docs` | Opens it in the browser |
+| `tasqx docs --out guide.html` | Writes the file and opens nothing |
 
 ### tasqx about
 
-Who made tasqx, where to find it, and what build you are on. Five labelled
-rows: the author, his LinkedIn, the project on GitHub, the build this binary
-was made from, and the store it would open. It opens no store and no network —
-the store line is the path a command *would* use, resolved without creating
-anything.
+Who made tasqx, links to the author and to the project, the build you have, and
+the file your tasks are in. It opens no file and no connection.
 
 ```console
 tasqx about
 ```
 
-The build line is the same string `tasqx --version` prints: the crate version
-plus the commit it was built from, or `unknown` for a build from a source
-tarball, which has no git to ask. Quote it when you report a bug.
+Name the `build` line when you report a bug. `tasqx --version` prints the same.
 
-`tasqx about --notices` prints the third-party notices: the attribution and
-licence texts of the embedding model built into the binary for memory search.
-
-### Per-command help
-
-Every command answers `-h` with usage, flags and copy-pasteable examples:
-
-```console
-tasqx add -h
-```
+`tasqx about --notices` prints the licences of the language model that is built in
+for [memory search](Memory.md#tasqx-memory-search).

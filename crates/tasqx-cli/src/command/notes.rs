@@ -2,8 +2,8 @@
 
 use clap::{Args, Subcommand};
 
-/// Capture a quick note: an idea, a URL to read later (maps to note.add,
-/// D241). Not a task: no urgency, no `@working`, no report.
+/// Capture a quick note: an idea, a URL to read later (maps to note.add).
+/// Not a task: no urgency, no `@working`, no report.
 ///
 /// `tasqx note <ID>` prints one note whole; `tasqx note <ID> <SUBVERB>`
 /// changes it. The subverb follows the id, so a note may open with any
@@ -71,7 +71,7 @@ pub(crate) enum NoteAction {
     },
 }
 
-/// List notes, newest first (maps to note.list, D241).
+/// List notes, newest first (maps to note.list).
 #[derive(Args)]
 #[command(after_help = crate::docs::cmddoc::after_help("notes"))]
 pub(crate) struct Notes {

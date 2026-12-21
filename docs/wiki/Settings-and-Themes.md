@@ -1,80 +1,69 @@
-# Settings and Themes
+# Settings and themes
 
-Settings live in a TOML file, but you never have to hand-edit it — every read
-and write goes through a command, and there's a full-screen editor with live
-theme preview.
-
-Default output should be something you want to look at. Themes drive the
-terminal and the HTML report from the same palette, and degrade honestly when
-the terminal cannot keep up.
+Change how tasqx looks and works. You can do it on a screen, or with a command.
 
 ## tasqx config
 
+The easiest way is the screen:
+
+```console
+tasqx config edit
+```
+
+Use the arrows to move and `enter` to change a setting. When you move through the
+themes, the screen shows each one before you choose it. `esc` leaves. The keys for
+[sync](Syncing-Between-Machines.md#config-edit-s-sync-section) are on this screen too.
+
+With commands:
+
 | Command | What it does |
 |---|---|
-| `tasqx config list` | Every setting: value, source, default |
-| `tasqx config get theme.name` | One resolved value |
-| `tasqx config set theme.name gruvbox` | Write it (your file comments survive) |
-| `tasqx config unset theme.name` | Back to the default |
-| `tasqx config path` | Where config.toml lives |
-| `tasqx config store` | Which task store you'd be writing to |
-| `tasqx config edit` | Interactive full-screen editor |
+| `tasqx config list` | Shows every setting, its value and where it comes from |
+| `tasqx config describe theme.name` | Explains one setting |
+| `tasqx config get theme.name` | Prints one value |
+| `tasqx config set theme.name gruvbox` | Changes one |
+| `tasqx config unset theme.name` | Goes back to the default |
+| `tasqx config path` | Prints where `config.toml` is |
+| `tasqx config store` | Prints which task file is used, and why |
 
-Worth knowing:
+`config set` keeps the comments in your file.
 
-- **Resolution order** is: command-line flag, then `$TASQX_*` environment
-  variable, then `config.toml`, then the built-in default. `config list`'s
-  SOURCE column names the layer that won, so "why is this setting on?" has a
-  lookup, not a hunt.
-- **`config edit`** opens an interactive screen — arrow through themes and
-  watch the whole screen repaint in each one before anything is written. It
-  needs a real terminal; scripts use `set`/`unset`.
-- **`config store`** answers which SQLite file a command would actually write
-  to, and why: through a running daemon, or in-process — including the case
-  where your `$TASQX_DB` names a different file than the daemon serves, so
-  the daemon was passed over.
+A setting can come from more than one place. An option on the command line wins. Then
+comes an environment variable, then `config.toml`, then the default. The SOURCE column
+of `config list` says which one it was.
 
 ### Every setting
 
-`tasqx config list` prints these with their live value and source.
-
 | Setting | Default | What it does |
 |---|---|---|
-| `theme.name` | `slate` | The terminal theme ([below](#tasqx-theme)). Also `--theme` and `$TASQX_THEME` |
-| `dashboard.enabled` | `true` | A bare `tasqx` on a terminal opens the dashboard; `false` prints the list instead. `$TASQX_DASHBOARD` overrides it |
-| `dashboard.panels` | `tasks,projects,burndown,pulse,effort,tokens,activity` | Which panels the dashboard draws, in tab order |
-| `dashboard.refresh` | `auto` | `auto` re-reads on a timer, `manual` only on `r` |
-| `dashboard.window` | `week` | The days the burndown and pulse cover when it opens (`week`, `14d`, `30d`); `w` cycles it |
-| `tokens.enabled` | `false` | Lets the daemon attribute AI token use from local tool transcripts |
-| `otlp.enabled` | `false` | Runs a local OTLP/HTTP receiver in the daemon for token telemetry |
-| `otlp.port` | `4318` | The port it binds on 127.0.0.1 |
-| `board.port` | `0` | The port `tasqx board` binds; `0` takes a free one each run, a fixed one keeps the board's token so a bookmark survives |
-| `daemon.idle_timeout` | `0` | Minutes of idleness after which `tasqx daemon` exits; `0` stays up |
-| `default_project` | none | Where a bare `tasqx add` files; kept in the store, set with `tasqx use` |
-| `mcp.add_status` | `pending` | Status of a task added over MCP when the call names none; `triage` holds agent proposals until `tasqx accept` |
-| `detail.time_format` | `both` | How `show` and the MCP task view write timestamps: `iso`, `relative` or `both` |
-| `work.agent` | unset | The agent `tasqx work` launches without `--agent`: `claude` or `codex`. Unset, it asks once and remembers |
-| `work.codex_hook_hint` | `true` | Whether `tasqx work` tells you how to trust its codex hook the next time codex skips it; set to `false` once it has |
+| `theme.name` | `slate` | The [theme](#tasqx-theme). `--theme` and `TASQX_THEME` do the same |
+| `default_project` | none | Where `tasqx add` puts a task. Set it with [`tasqx use`](Projects.md#tasqx-use) |
+| `dashboard.enabled` | `true` | With `false`, `tasqx` alone prints the list and does not open the dashboard. `TASQX_DASHBOARD` does the same |
+| `dashboard.panels` | all seven | Which panels the dashboard has, and their order. The default is `tasks,projects,burndown,pulse,effort,tokens,activity` |
+| `dashboard.refresh` | `auto` | With `manual`, the dashboard refreshes only when you press `r` |
+| `dashboard.window` | `week` | How many days the charts show at first: `week`, `14d` or `30d` |
+| `detail.time_format` | `both` | How a time is written: `iso`, `relative` ("2 hours ago") or `both` |
+| `work.agent` | not set | The agent [`tasqx work`](Several-Agents.md#tasqx-work) starts: `claude` or `codex` |
+| `work.codex_hook_hint` | `true` | Whether `tasqx work` still has to tell you how to trust its Codex hook |
+| `mcp.add_status` | `pending` | With `triage`, a task from an agent waits for [your answer](Working-on-Tasks.md#tasqx-triage) |
+| `tokens.enabled` | `false` | Lets the daemon [count tokens](../guides/token-accounting.md) from agent logs |
+| `otlp.enabled` | `false` | Lets the daemon receive token counts from an agent |
+| `otlp.port` | `4318` | The port for that |
+| `board.port` | `0` | The port of [`tasqx board`](Dashboard-and-Live-View.md#tasqx-board). `0` takes a free one each time |
+| `daemon.idle_timeout` | `0` | After how many quiet minutes the [daemon](The-Daemon.md) stops. `0` is never |
 
 ## tasqx theme
 
 | Command | What it does |
 |---|---|
-| `tasqx theme list` | Built-ins + your own theme files |
-| `tasqx theme show nord` | Preview a theme's colors and roles |
-| `tasqx theme set nord` | Persist the choice |
-
-Built-ins: `slate` (the default), `slate-light`, `nord`, `gruvbox`, `dracula`,
-`solarized`, `mono` — plus any theme file you drop in yourself. A one-off try
-is `tasqx --theme dracula list`, and `$TASQX_THEME` sets it per environment.
-
-`slate` and `slate-light` paint their own ground in the full-screen views: a
-slate (or off-white) canvas, a mint band under the selected row and a key strip
-along the bottom. Pick `slate-light` on a light terminal. The others draw on
-your terminal's own background and are made for a dark one; `nord` was the default before `slate`.
+| `tasqx theme list` | Lists the themes. `*` marks yours |
+| `tasqx theme show nord` | Shows the colours of a theme |
+| `tasqx theme set nord` | Chooses a theme |
+| `tasqx --theme dracula list` | Uses a theme for one command |
 
 ### Themes
 
+<!-- fixture: theme-list -->
 ```console
 $ tasqx theme list
   THEME
@@ -87,21 +76,18 @@ $ tasqx theme list
   mono
 ```
 
-The `*` marks the theme in effect. `tasqx theme show [name]` previews every
-role, a sample drawn in it beside its colour and emphasis, plus the urgency
-ramp's bands, rendered at your terminal's *real* capability. Set one
-permanently:
+- **`slate`** is the default. It paints its own dark background on full screens.
+- **`slate-light`** does the same with a light background. Use it in a light terminal.
+- **`nord`, `gruvbox`, `dracula` and `solarized`** use the background of your terminal.
+  They are made for a dark one.
+- **`mono`** has no colours.
 
-```
-# config.toml
-[theme]
-name = "gruvbox"
-```
+The HTML report uses your theme too.
 
-Drop a `.toml` in `$TASQX_CONFIG_DIR/themes/` and it appears in `theme list`
-alongside the built-ins. It `extends` a built-in (`nord` when it names none)
-and overrides only the roles it sets. A role takes `fg`, `bg`, `bold`, `dim`
-and `underline`; `fg` and `bg` take a hex or a `[palette]` name:
+### Your own theme
+
+Make a file in the folder `themes`, next to `config.toml`. Its name is the name of the
+theme. It starts from a theme you name, and changes only what you write down:
 
 ```toml
 # themes/mine.toml
@@ -110,67 +96,46 @@ extends = "slate"
 surface.selected = { fg = "#0c2424", bg = "#f4cf82" }
 ```
 
-The `surface.*` roles are what the full-screen views paint: `surface.canvas`
-(the ground and body text), `surface.selected` (the band under the selected
-row), `surface.context` (the band under its facts), `surface.keys` (the key
-strip) and `surface.key` (a key on it, read on the strip's background unless
-it sets its own). Under a theme that paints no background the key strip is
-`accent` keys over `muted` words, so recolouring those two recolours it.
+Each line changes one role. You can set `fg`, `bg`, `bold`, `dim` and `underline`.
+`tasqx theme show mine` lists every role, drawn in its own colours.
 
-The dashboard's charts have roles too. `chart.open` (open tasks), `chart.scope`
-(the burndown's scope), `chart.done` (finished work) and `chart.time` (a length
-of time) follow `project`, `tag`, `timer.active` and `tag` until a theme names
-them. `heat.1` to `heat.4` are the activity steps, a quiet day to a busy one:
-keep each clearly brighter than the last (or darker, on a light background),
-and clear of the `surface.canvas` background, because steps too close together or
-lost in it are drawn as `░▒▓█` instead.
-
-> **Note** Capability is detected, not assumed. Windows Terminal gets the full
-> palette from PowerShell, `cmd.exe` and the Anaconda prompt without any setup.
-> Pipe tasqx into `cat` and the colour goes away; on a terminal without Unicode the block glyphs degrade to
-> ASCII rather than emitting mojibake. `mono` is there for when you want that
-> unconditionally.
-
-> **Note** Width is detected too. `tasqx list` sizes its columns to what is
-> actually in them and to the terminal it is printing into: a column no task
-> fills — `DUE` on a store with no due dates — is not drawn at all, and the
-> space goes to the titles. Through a pipe there is no width to detect, so the
-> table lays out for a fixed 100 columns and two runs of the same store stay
-> diffable.
-
-Four environment variables override the detection:
-
-| Variable | Effect |
+| Roles | What they colour |
 |---|---|
-| `NO_COLOR` | Set to anything: drop all colour, keep bold/underline. Wins over everything below. |
-| `CLICOLOR_FORCE` | Set to anything but `0`: force colour even through a pipe — for `less -R` and CI logs. |
-| `TASQX_FORCE_COLOR` | Set to anything: same as `CLICOLOR_FORCE`, scoped to tasqx. |
-| `COLUMNS` | How many columns wide to lay tables out. Beats both the terminal's own answer and the piped default — for a multiplexer that misreports its size, or to pin the width of captured output. Clamped to 40–160. |
+| `surface.canvas` | The background and the normal text of a full screen |
+| `surface.selected`, `surface.context` | The line under the cursor, and the details below it |
+| `surface.keys`, `surface.key` | The bar with keys at the bottom, and a key in it |
+| `chart.open`, `chart.scope`, `chart.done`, `chart.time` | The lines and bars in the charts |
+| `heat.1` to `heat.4` | The activity squares, from a quiet day to a busy one |
+
+### Colour and width
+
+tasqx looks at what your terminal can do. In a pipe it uses no colour. You can change
+that with an environment variable:
+
+| Variable | What it does |
+|---|---|
+| `NO_COLOR` | Never uses colour. This one wins |
+| `CLICOLOR_FORCE` | Uses colour in a pipe too, for example with `less -R` |
+| `TASQX_FORCE_COLOR` | The same, only for tasqx |
+| `COLUMNS` | How wide a table is, from 40 to 160. In a pipe the default is 100 |
+
+A table leaves out a column that is empty for every task.
 
 ## Shell completion
 
-Tab completion for bash, zsh, fish, elvish and PowerShell — the same five
-shells on Linux, macOS and Windows. It completes more than most tools: verbs,
-flags, value sets, file paths, *your actual task ids*, project and tag names,
-the capture sugar (`+tag`, `project:x`, `!high`) and the whole filter grammar.
+Press `tab` to finish a command, an option, a task number, a project, a tag or a filter.
+It works in bash, zsh, fish, elvish and PowerShell.
 
 ### tasqx completions
 
-Completion isn't on after install unless Homebrew installed tasqx. Turn it
-on by adding one line to your shell's startup file. `tasqx completions <shell>`
-prints that line, so for bash this is the whole setup:
+Homebrew turns completion on for you. Otherwise you add one line to the file your shell
+reads when it starts. tasqx prints the line. It does not change the file.
 
 ```console
-tasqx completions bash >> ~/.bashrc
+tasqx completions bash
 ```
 
-| Command | What it does |
-|---|---|
-| `tasqx completions <shell>` | print the line for your startup file |
-| `tasqx completions bash >> ~/.bashrc` | add it, for bash |
-
-tasqx never edits the file itself. With no shell named, it reads `$SHELL`.
-This is where each line belongs.
+Add the line for your shell, and open a new terminal.
 
 bash, in `~/.bashrc`:
 
@@ -178,7 +143,7 @@ bash, in `~/.bashrc`:
 source <(TASQX_COMPLETE=bash tasqx)
 ```
 
-zsh, in `~/.zshrc`, after your `compinit` line:
+zsh, in `~/.zshrc`, after the line with `compinit`:
 
 ```console
 source <(TASQX_COMPLETE=zsh tasqx)
@@ -196,61 +161,43 @@ elvish, in `~/.elvish/rc.elv`:
 eval (E:TASQX_COMPLETE=elvish tasqx | slurp)
 ```
 
-PowerShell, in `$PROFILE`:
+PowerShell, in the file that `$PROFILE` names:
 
 ```console
 $env:TASQX_COMPLETE = "powershell"; tasqx | Out-String | Invoke-Expression; Remove-Item Env:\TASQX_COMPLETE
 ```
 
-### Platform notes
-
-**zsh:** the line must come *after* `compinit` runs. Earlier, zsh prints
-`command not found: compdef`, registers nothing, and carries on at exit 0.
-oh-my-zsh and prezto run `compinit` for you; a hand-written `.zshrc` may not.
-
-**Windows:** no Windows shell sets `$SHELL`, so name the shell, and let
-PowerShell expand its own profile path — `$PROFILE` is a PowerShell variable,
-not an environment variable, and it differs between Windows PowerShell 5.1,
-PowerShell 7 and the ISE:
+You can let PowerShell add it for you:
 
 ```console
 tasqx completions powershell >> $PROFILE
 ```
 
-And PowerShell must be *allowed* to run your profile at all: a stock Windows
-client ships with execution policy `Restricted`, which silently never runs it.
-`Get-ExecutionPolicy` tells you; `Set-ExecutionPolicy -Scope CurrentUser
-RemoteSigned` is the minimum that does.
+### Platform notes
 
-**cmd.exe** can't be completed by any program (that's cmd, not tasqx), and
-**nushell** completes external commands through its own mechanism that tasqx
-can't activate yet. Any other shell is refused, naming the five above.
+**zsh says `command not found: compdef`.** The line stands before `compinit`. Move it
+down.
+
+**PowerShell does nothing.** Windows may not allow your profile to run. This allows it
+for you:
+
+```console
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+**cmd.exe and nushell** are not supported.
 
 ### How it behaves
 
-- **Task ids come with their titles** in zsh, fish and PowerShell (bash and
-  elvish can only show bare ids — their completion protocol has nowhere to
-  put a title; that is upstream's protocol, not a tasqx setting).
-- The id menu shows *every* task by urgency, not just open ones — `reopen` and
-  `why` need the closed ones.
-- An alias only surfaces when no canonical name claims the prefix: `ls<TAB>`
-  gives `ls`, `mod<TAB>` gives `modify`.
+zsh, fish and PowerShell show the title of a task next to its number. bash and elvish
+show only the number.
+
+Pressing `tab` reads your task file and never changes it. If that takes too long, you
+get no suggestions. To leave your tasks out of the suggestions, set
+`TASQX_NO_COMPLETE_LOOKUP=1`.
 
 ### Before you switch it on
 
-The activation variable is `TASQX_COMPLETE`, deliberately not the generic
-`COMPLETE` that clap tools usually take. The protocol cannot tell a callback
-from a real command: with a recognised shell name in that variable,
-`tasqx add -- "a real task"` writes nothing, exits 0, and does not add the
-task. A tasqx-specific name makes that state improbable rather than
-impossible, so do not export it by hand. `COMPLETE` on its own does nothing to
-tasqx.
-
-A Tab press READS your store — through a running daemon if there is one,
-otherwise the SQLite file opened read-only — inside a 150 ms budget. If
-anything fails, you get no candidates rather than an error smeared across the
-line you're typing. That read leaves `tasks.db-shm` and `tasks.db-wal` beside
-your store: SQLite's doing, and an ordinary `tasqx list` creates the same two
-and removes them again. Your database is never altered by a Tab press — no
-migration, not a byte. `TASQX_NO_COMPLETE_LOOKUP=1` turns the store lookups
-off; verbs, flags and value sets still complete.
+Do not set `TASQX_COMPLETE` for your whole shell, for example with `export`. While it
+is set, tasqx thinks that every command is a question from your shell. `tasqx add` then
+adds nothing.

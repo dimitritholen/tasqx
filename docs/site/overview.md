@@ -21,7 +21,7 @@ clients work on the same list. No account, no cloud.
 
    <!-- fixture: first-add -->
    ```console
-   $ tasqx add "Ship the pricing page due:friday !high +web"
+   $ tasqx add 'Ship the pricing page due:friday !high +web'
    ```
 
 3. Ask what to do now.
@@ -90,9 +90,9 @@ signed, so [your system asks before it opens them](../wiki/Desktop-App.md#the-fi
 tasqx setup
 ```
 
-Finds Claude Code, Codex CLI and Gemini CLI on your PATH, registers the MCP server
-and installs the skills. [Any other client](../wiki/Connect-Your-Agent.md#tasqx-mcp)
-takes one block of JSON.
+This connects Claude Code, Codex CLI and Gemini CLI, if they are on your computer.
+[For any other tool](../wiki/Connect-Your-Agent.md#connect-a-tool-by-hand) you add one
+block of JSON to its settings.
 
 <!-- close -->
 
@@ -105,6 +105,6 @@ takes one block of JSON.
 | Give your agent access | [Connect your agent](../wiki/Connect-Your-Agent.md) |
 | Use a window instead of the terminal | [Desktop app](../wiki/Desktop-App.md) |
 | Know every command and option | [Commands](commands.md) |
-| Ask precise questions of your list | [Filter grammar](filters.md) |
-| Say "friday" or "every 3 days" | [Dates and reminders](../wiki/Dates-Reminders-and-Recurrence.md) |
+| List only some of your tasks | [Filters](filters.md) |
+| Write "friday" or "every 3 days" | [Dates and reminders](../wiki/Dates-Reminders-and-Recurrence.md) |
 | Use the same tasks on two machines | [Sync between machines](../wiki/Syncing-Between-Machines.md) |

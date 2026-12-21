@@ -1,97 +1,93 @@
 # The filter grammar
 
-One small grammar, used everywhere a query is taken: `list`, `report`, `export`,
-`watch`, `task.list`, and the MCP tools. Learn it once.
+The exact rules of the filter language. [Find tasks](../wiki/Finding-Tasks.md#the-filter-language)
+is the short version. Commands, the JSON API and the MCP tools all use the same
+filters.
+
+## Predicates
+
+| Filter | Shows tasks that |
+|---|---|
+| `+api` | Have the tag `api`. Upper and lower case are the same |
+| `-api` | Do not have the tag `api` |
+| `project:work` | Are in the project `work`. `proj:work` is the same |
+| `priority:high` | Have this priority: `H`, `M`, `L`, or `high`, `medium`, `low` |
+| `status:pending` | Have this status: `triage`, `backlog`, `pending`, `active`, `done` or `cancelled` |
+| `status:any` | Have any status. `status:all` is the same |
+| `weekly review` | Have each of these words in the title, in upper or lower case |
+| `"memory explorer"` | Have this text in the title |
+| `title:review` | Have this text in part of the title, so `review` also finds `Reviewing`. Use it for a word that is also a filter |
+| `@working` | Are pending or active, and not blocked |
+| `@blocked` | Are open and wait for a task that is not finished. `+blocked` and `status:blocked` are the same |
+| `@claimed` | Are claimed by someone now |
+| `due.before:<date>` | Are due before this moment |
+| `due.after:<date>` | Are due after this moment |
+| `completed.before:<date>` | Were finished before this moment |
+| `completed.after:<date>` | Were finished after this moment |
+
+`<date>` is anything `due:` takes: `tomorrow`, `friday`, `2026-07-25`, `eom`,
+`"in 3 days"` or `2026-07-20T17:00`. See
+[Dates and reminders](../wiki/Dates-Reminders-and-Recurrence.md#writing-a-date).
+
+`@working` leaves out one more group when you choose work with it: `next`, `pick` and
+`list --holder` skip tasks that someone else has claimed. Archived projects are left
+out too, unless you name the project.
+
+## Combining
+
+A space means "and". You can also write `and` and `or`, in upper or lower case, and
+use brackets:
+
+<!-- fixture: list-or -->
+```console
+$ tasqx list "(+docs or +ops) and status:pending"
+```
+
+## Values with spaces
+
+Put double quotes around a value with a space. Your shell removes double quotes, so
+put single quotes around the whole filter:
+
+```console
+tasqx list 'project:"Home Renovation" and +paint'
+```
+
+- Between double quotes, spaces, brackets and the words `and` and `or` have no
+  special meaning.
+- Write `\"` for a double quote and `\\` for a backslash.
+- A tag has no spaces, so it needs no quotes.
+
+Without the quotes, `project:Home Renovation` means the project `Home` and the word
+`Renovation` in the title. If there is no project `Home`, tasqx stops and says so.
+
+The same rule holds when you add a task. The project must exist:
+
+```console
+tasqx init "Home Renovation"
+tasqx add 'Paint the hall project:"Home Renovation"'
+```
+
+## What is refused
+
+- **A word that looks like a filter and is not one**, such as `colour:red`. The error
+  names it. tasqx never ignores part of a filter, because you would see the wrong
+  tasks.
+- **An unknown status, priority or date.** The error lists what you can write.
+- **An unknown project.** The command exits with 4.
+- **A bracket that is not closed**, or an `or` with nothing after it.
+
+An unknown tag is not refused. It matches no task.
+
+## Dates are moments
+
+`due.before:` compares moments, not text. `2026-07-17T00:00:00Z` and
+`2026-07-17T02:00:00+02:00` are the same moment.
 
 ## The grammar
 
 <!-- generated: filter-grammar -->
 
-## Predicates
-
-| Predicate | Matches |
-|---|---|
-| `+api` | Tasks tagged `api`. |
-| `-api` | Tasks *not* tagged `api`. |
-| `project:work.tasqx` | Exact project match. |
-| `proj:work` | The same as `project:`. |
-| `priority:high` | Exact priority: `H`, `M`, `L`, or `high`, `medium`, `low`. |
-| `status:pending` | Exact status: `triage`, `backlog`, `pending`, `active`, `done`, `cancelled`. `backlog` is the date-held backlog; a proposal in `triage` is never in it. |
-| `status:any` | Every status, `done` and `cancelled` included; also spelled `status:all`. Overrides a default that hides closed tasks. |
-| `weekly review` | Free text: a bare word is a case-insensitive substring of the title, and several words must all appear. Quote a phrase to match it as one — `"memory explorer"`. `title:review` and `title:"weekly planning"` are the explicit spelling; `%` and `_` are ordinary characters. |
-| `@working` | Status pending or active, *and* not blocked. The default filter. |
-| `@blocked` | Open, with at least one dependency that is not yet done or cancelled. Also spelled `+blocked` or `status:blocked`. |
-| `due.before:<date>` | Due strictly before that instant. Takes any date `due:` takes — `tomorrow`, `friday`, `2026-07-25`, `eom`, `"in 3 days"`, or a full RFC3339 instant. |
-| `due.after:<date>` | Due strictly after that instant. Same date grammar. |
-| `completed.before:<date>` | Finished strictly before that instant. Same date grammar; pair with `status:done`. |
-| `completed.after:<date>` | Finished strictly after that instant. Same date grammar. |
-| `@claimed` | Under a live claim, whoever holds it. |
-
-## Values with spaces
-
-A space separates predicates, so a project whose name contains one must be
-double-quoted: `project:"Home Renovation"`. A tag never contains one — tags are
-stored lowercased and a spaced tag is refused, so `+API` matches `api`.
-
-- Inside quotes, spaces and parentheses are ordinary characters and `and`/`or`
-  are ordinary words, so a project named `a (b)` does not break the grouping.
-- Write `\"` for a literal quote and `\\` for a literal backslash.
-- Quoting changes where a predicate *ends*, not what it means: `"project:x"` is
-  still a project match.
-- The quotes must reach tasqx, so protect them from your shell:
-  `'project:"Home Renovation"'`.
-
-`tasqx add` and `tasqx modify` split their inline sugar with the same scanner,
-but the two sides differ on purpose. The write side also honours the argument
-boundary your shell drew, so `tasqx add "paint" project:Home Renovation` files
-the task. The read side refuses the same words: `project:Home Renovation` could
-equally be a project match plus a stray token, and guessing would answer with
-the wrong rows at exit 0. A refused read costs a retype; a wrong one cannot be
-noticed. The quoted spelling works on both sides, so learn that one. A name
-containing a quote needs the escaped form on both sides:
-`project:"My \"Big\" Project"`.
-
-```console
-tasqx list project:"Home Renovation" +paint
-```
-
-## Combining
-
-A space is an implicit `and`. `or` and parentheses are explicit, and both
-keywords are case-insensitive.
-
-```console
-$ tasqx list "(+api or +ops) and status:pending"
-(+api or +ops) and status:pending   2 tasks · 1 overdue
-
-  ID          URG  TASK                         PROJECT     DUE        TAGS
-   1  H ▄▄▄▄ 15.7  Ship the v1 JSON API freeze  work.tasqx  Fri        +api +release
-   3  - ▄▄▄▄ 12.0  Renew the TLS cert           work.tasqx  yesterday  +ops
-```
-
-## Two behaviours worth knowing
-
-**Dates compare as instants, not strings.** `due.before:` and `due.after:` parse
-both sides to timestamps and compare those. `2026-07-17T00:00:00Z` and
-`2026-07-17T02:00:00+02:00` are the same instant, and the filter knows it — a
-lexicographic comparison would not. A relative bound resolves once, when the
-filter is parsed, so every row in one query is compared against the same
-`tomorrow`. A date the parser cannot read is refused by name rather than quietly
-matching nothing.
-
-> **Careful** **Unknown tokens are rejected.** A token the grammar does not
-> recognise is an error naming the token, not a term that matches everything.
-> So `tasqx list "colour:red"` fails — `colour:` is not a predicate —
-> instead of silently listing every task. The same goes for a dangling `or` or
-> an unclosed `(`. Values follow the same rule when the set of them is
-> *closed*: `status:` and a date bound have a fixed list of accepted values,
-> so `status:pendign` is an error naming the value and the six statuses, not
-> an empty table. A `project:` or a tag is different on purpose — those names
-> are made at runtime, so an unknown one simply matches no row.
-
 ## Where the grammar stops
 
-On purpose, and permanently: no arithmetic, no computed expressions, no
-subqueries. A filter language that grows those becomes a query language nobody
-can predict. For anything beyond this, [export](../wiki/Import-and-Export.md) to JSON and use a real
-tool — `jq`, a script, whatever you like. The store is yours.
+A filter chooses tasks. It does not calculate. For more,
+[export your tasks as JSON](../wiki/Import-and-Export.md) and use a tool such as `jq`.

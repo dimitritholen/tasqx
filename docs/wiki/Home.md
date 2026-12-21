@@ -1,143 +1,125 @@
 # tasqx wiki
 
-tasqx is the organiser for your AI: a backlog, a memory and a brief for your
-coding agent, and a task manager that lives in your terminal. Every tasqx
-command, explained in plain language. Each page covers a group of
-commands that belong together; every command has its own heading, with its
-aliases next to it.
+tasqx keeps your tasks, and those of your AI agent, on your own computer. These pages
+explain every command.
 
-New here? [Install tasqx](Getting-Started.md), then do your
-**[first tasks](First-Tasks.md)**.
+New here? [Install tasqx](Getting-Started.md), and then do your
+[first tasks](First-Tasks.md).
 
 ## The commands, by what you're trying to do
 
-**Set up and organize**
+### Projects
 
 | Command | What it does | Page |
 |---|---|---|
-| `init` | Create a project | [Projects](Projects.md#tasqx-init) |
-| `use` | Choose your default project | [Projects](Projects.md#tasqx-use) |
-| `projects` | List your projects | [Projects](Projects.md#tasqx-projects) |
-| `archive` | Retire a project | [Projects](Projects.md#tasqx-archive) |
-| `unarchive` | Bring a retired project back | [Projects](Projects.md#tasqx-unarchive) |
+| `init` | Makes a project | [Projects](Projects.md#tasqx-init) |
+| `use` | Chooses your default project | [Projects](Projects.md#tasqx-use) |
+| `projects` | Lists your projects | [Projects](Projects.md#tasqx-projects) |
+| `archive` | Puts a project away | [Projects](Projects.md#tasqx-archive) |
+| `unarchive` | Brings it back | [Projects](Projects.md#tasqx-unarchive) |
 
-**Write things down**
-
-| Command | What it does | Page |
-|---|---|---|
-| `add` | Capture a task | [Adding and Editing Tasks](Adding-and-Editing-Tasks.md#tasqx-add) |
-| `modify` | Change a task | [Adding and Editing Tasks](Adding-and-Editing-Tasks.md#tasqx-modify) |
-| `tag` / `untag` | Label a task, or unlabel it | [Adding and Editing Tasks](Adding-and-Editing-Tasks.md#tasqx-tag) |
-| `annotate` | Attach a note to a task | [Adding and Editing Tasks](Adding-and-Editing-Tasks.md#tasqx-annotate) |
-| `unannotate` | Scrub one annotation's text, for good | [Adding and Editing Tasks](Adding-and-Editing-Tasks.md#tasqx-unannotate) |
-| `note` / `notes` | Jot down an idea or a link, outside the backlog | [Notes](Notes.md) |
-
-**Decide what to do**
+### Write things down
 
 | Command | What it does | Page |
 |---|---|---|
-| `list` | See tasks, filtered any way you like | [Finding Tasks](Finding-Tasks.md#tasqx-list) |
-| `next` | The one task to do now | [Finding Tasks](Finding-Tasks.md#tasqx-next) |
-| `agenda` | What's coming up, day by day | [Finding Tasks](Finding-Tasks.md#tasqx-agenda) |
-| `show` | One task, in full detail | [Finding Tasks](Finding-Tasks.md#tasqx-show) |
-| `why` | Why a task ranks where it does | [Finding Tasks](Finding-Tasks.md#tasqx-why) |
+| `add` | Adds a task | [Adding and editing tasks](Adding-and-Editing-Tasks.md#tasqx-add) |
+| `modify` | Changes a task | [Adding and editing tasks](Adding-and-Editing-Tasks.md#tasqx-modify) |
+| `tag`, `untag` | Puts a tag on a task, or takes it off | [Adding and editing tasks](Adding-and-Editing-Tasks.md#tasqx-tag) |
+| `check` | Says when a task is done | [Adding and editing tasks](Adding-and-Editing-Tasks.md#tasqx-check) |
+| `annotate` | Writes a note on a task | [Adding and editing tasks](Adding-and-Editing-Tasks.md#tasqx-annotate) |
+| `unannotate` | Removes the text of such a note, for good | [Adding and editing tasks](Adding-and-Editing-Tasks.md#tasqx-unannotate) |
+| `note`, `notes` | Keeps an idea or a link that is not a task | [Notes](Notes.md) |
 
-**Do the work**
-
-| Command | What it does | Page |
-|---|---|---|
-| `brief` | Everything needed before starting a task, in one read | [Working on Tasks](Working-on-Tasks.md#tasqx-brief) |
-| `check` | Acceptance criteria: add, mark, drop | [Adding and Editing Tasks](Adding-and-Editing-Tasks.md#tasqx-check) |
-| `start` / `stop` | Track time on a task | [Working on Tasks](Working-on-Tasks.md#tasqx-start) |
-| `claim` | Hold a task so other agents skip it | [Working on Tasks](Working-on-Tasks.md#tasqx-claim) |
-| `release` | Give a claim up | [Working on Tasks](Working-on-Tasks.md#tasqx-release) |
-| `adjust` | Correct the time tracked on a task | [Working on Tasks](Working-on-Tasks.md#tasqx-adjust) |
-| `done` | Complete a task | [Working on Tasks](Working-on-Tasks.md#tasqx-done) |
-| `cancel` | Cancel a task (reversibly) | [Working on Tasks](Working-on-Tasks.md#tasqx-cancel) |
-| `reopen` | Bring a finished task back | [Working on Tasks](Working-on-Tasks.md#tasqx-reopen) |
-| `triage` / `accept` / `decline` / `duplicate` | Review proposed tasks before they join the backlog | [Working on Tasks](Working-on-Tasks.md#tasqx-triage) |
-| `pick` | Browse tasks on a full screen, read one, and start it | [Working on Tasks](Working-on-Tasks.md#tasqx-pick) |
-| `undo` | Take back the last change | [Working on Tasks](Working-on-Tasks.md#tasqx-undo) |
-| `history` | See what happened to a task | [Working on Tasks](Working-on-Tasks.md#tasqx-history) |
-| `git` | Let a pull request start or complete its task | [Working on Tasks](Working-on-Tasks.md#tasqx-git) |
-| `dep` / `undep` | Say "this waits on that" | [Working on Tasks](Working-on-Tasks.md#dependencies) |
-
-**See the bigger picture**
+### Decide what to do
 
 | Command | What it does | Page |
 |---|---|---|
-| `dashboard` | Full-screen overview of everything | [Dashboard and Live View](Dashboard-and-Live-View.md#tasqx-dashboard) |
-| `watch` | A task list that updates itself | [Dashboard and Live View](Dashboard-and-Live-View.md#tasqx-watch) |
-| `board` | The live view as a browser kanban you drag cards on | [Dashboard and Live View](Dashboard-and-Live-View.md#tasqx-board) |
-| `report` | Summary counts, in the terminal or as HTML | [Reports and Charts](Reports-and-Charts.md#tasqx-report) |
-| `chart` | Throughput, heatmap and burndown charts | [Reports and Charts](Reports-and-Charts.md#tasqx-chart) |
+| `list` | Lists tasks | [Finding tasks](Finding-Tasks.md#tasqx-list) |
+| `next` | Shows the task to do now | [Finding tasks](Finding-Tasks.md#tasqx-next) |
+| `agenda` | Shows what comes up, day by day | [Finding tasks](Finding-Tasks.md#tasqx-agenda) |
+| `show` | Shows everything about one task | [Finding tasks](Finding-Tasks.md#tasqx-show) |
+| `why` | Explains the urgency of a task | [Finding tasks](Finding-Tasks.md#tasqx-why) |
 
-**Remember and automate**
-
-| Command | What it does | Page |
-|---|---|---|
-| `memory` | Store and search knowledge | [Memory](Memory.md) |
-| `setup` | Connect tasqx to Claude Code: MCP server and skills | [Connect your agent](Connect-Your-Agent.md#tasqx-setup) |
-| `mcp` | The built-in server for AI agents | [Connect your agent](Connect-Your-Agent.md#tasqx-mcp) |
-| `api` | Call the JSON API directly | [Connect your agent](Connect-Your-Agent.md#tasqx-api) |
-| `hook` | The hook command `tasqx work` registers with the agent | [Several agents](Several-Agents.md#tasqx-hook) |
-| `daemon` | A long-running server for live updates | [The daemon](The-Daemon.md#tasqx-daemon) |
-| `tokens` | Repair AI token accounting | [Token accounting](../guides/token-accounting.md#tasqx-tokens) |
-
-**Housekeeping**
+### Do the work
 
 | Command | What it does | Page |
 |---|---|---|
-| `export` / `import` | Back up and restore as JSON | [Import and Export](Import-and-Export.md) |
-| `sync` | Merge this store with another machine's, over a shared remote | [Syncing Between Machines](Syncing-Between-Machines.md#tasqx-sync) |
-| `config` | Read and change settings | [Settings and Themes](Settings-and-Themes.md#tasqx-config) |
-| `theme` | Browse and pick a color theme | [Settings and Themes](Settings-and-Themes.md#tasqx-theme) |
-| `completions` | Turn on Tab completion | [Settings and Themes](Settings-and-Themes.md#shell-completion) |
-| `manual` / `docs` | The built-in guides | [First tasks](First-Tasks.md#getting-help) |
-| `about` | Who made it, and which build this is | [First tasks](First-Tasks.md#tasqx-about) |
+| `brief` | Shows what to read before you start | [Working on tasks](Working-on-Tasks.md#tasqx-brief) |
+| `pick` | Lets you look through tasks on a screen, and start one | [Working on tasks](Working-on-Tasks.md#tasqx-pick) |
+| `start`, `stop` | Starts and stops the timer | [Working on tasks](Working-on-Tasks.md#tasqx-start) |
+| `adjust` | Corrects the time on a task | [Working on tasks](Working-on-Tasks.md#tasqx-adjust) |
+| `done` | Finishes a task | [Working on tasks](Working-on-Tasks.md#tasqx-done) |
+| `cancel` | Cancels a task | [Working on tasks](Working-on-Tasks.md#tasqx-cancel) |
+| `reopen` | Opens a finished or cancelled task again | [Working on tasks](Working-on-Tasks.md#tasqx-reopen) |
+| `undo` | Takes back the last change | [Working on tasks](Working-on-Tasks.md#tasqx-undo) |
+| `history` | Shows what happened to a task | [Working on tasks](Working-on-Tasks.md#tasqx-history) |
+| `dep`, `undep` | Lets a task wait for another one | [Working on tasks](Working-on-Tasks.md#dependencies) |
+| `triage`, `accept`, `decline`, `duplicate` | Answers proposed tasks | [Working on tasks](Working-on-Tasks.md#tasqx-triage) |
+| `git` | Lets a pull request start or finish its task | [Working on tasks](Working-on-Tasks.md#tasqx-git) |
+
+### See the bigger picture
+
+| Command | What it does | Page |
+|---|---|---|
+| `dashboard` | Shows tasks, projects and charts on one screen | [Dashboard and live view](Dashboard-and-Live-View.md#tasqx-dashboard) |
+| `watch` | Shows a list that updates itself | [Dashboard and live view](Dashboard-and-Live-View.md#tasqx-watch) |
+| `board` | Opens a board in your browser | [Dashboard and live view](Dashboard-and-Live-View.md#tasqx-board) |
+| `report` | Counts tasks, time and tokens | [Reports and charts](Reports-and-Charts.md#tasqx-report) |
+| `chart` | Draws a chart | [Reports and charts](Reports-and-Charts.md#tasqx-chart) |
+
+### Work with AI agents
+
+| Command | What it does | Page |
+|---|---|---|
+| `setup` | Connects Claude Code, Codex and Gemini | [Connect your agent](Connect-Your-Agent.md#tasqx-setup) |
+| `mcp` | The server that an AI tool talks to | [Connect your agent](Connect-Your-Agent.md#tasqx-mcp) |
+| `work` | Starts an agent on a task | [Several agents](Several-Agents.md#tasqx-work) |
+| `claim`, `release` | Holds a task for one agent, and lets it go | [Working on tasks](Working-on-Tasks.md#tasqx-claim) |
+| `memory` | Keeps and searches documents | [Memory](Memory.md) |
+| `tokens` | Repairs token counts | [Token accounting](../guides/token-accounting.md#tasqx-tokens) |
+| `hook` | Used by `work`. You do not run it yourself | [Several agents](Several-Agents.md#tasqx-hook) |
+
+### Settings and data
+
+| Command | What it does | Page |
+|---|---|---|
+| `config` | Shows and changes settings | [Settings and themes](Settings-and-Themes.md#tasqx-config) |
+| `theme` | Chooses the colours | [Settings and themes](Settings-and-Themes.md#tasqx-theme) |
+| `completions` | Turns on completion with `tab` | [Settings and themes](Settings-and-Themes.md#shell-completion) |
+| `export`, `import` | Makes a copy, and puts it back | [Import and export](Import-and-Export.md) |
+| `sync` | Shares your tasks between computers | [Syncing between machines](Syncing-Between-Machines.md#tasqx-sync) |
+| `daemon` | Runs in the background for live screens and reminders | [The daemon](The-Daemon.md#tasqx-daemon) |
+| `api` | Sends one JSON request | [Connect your agent](Connect-Your-Agent.md#tasqx-api) |
+| `manual`, `docs` | Opens the built-in guides | [First tasks](First-Tasks.md#getting-help) |
+| `about` | Shows the version and where your tasks are | [First tasks](First-Tasks.md#tasqx-about) |
 
 ## Topic pages
 
 - [Desktop app](Desktop-App.md): the same tasks in a window.
-- [Connect your agent](Connect-Your-Agent.md): the MCP server, per client.
-- [Several agents](Several-Agents.md): claims, proposals and `tasqx work`.
-- [The daemon](The-Daemon.md): what needs it, and where it listens.
-- [Exit codes and files](Exit-Codes-and-Files.md): what a script can rely on.
-- [Dates, Reminders and Recurrence](Dates-Reminders-and-Recurrence.md) — how
-  `due:friday`, `repeat:"every monday"` and `remind:-1h` work.
-- [Finding Tasks](Finding-Tasks.md#the-filter-language) — the filter language
-  that every listing command understands.
-- [Syncing Between Machines](Syncing-Between-Machines.md) — no-account start
-  with a shared folder, Cloudflare R2 step by step, what merges and wins.
+- [Dates, reminders and recurrence](Dates-Reminders-and-Recurrence.md): how to write
+  `due:friday`, `remind:-1h` and `repeat:"every 3 days"`.
+- [The filter language](Finding-Tasks.md#the-filter-language): how to list only some
+  tasks.
+- [Several agents](Several-Agents.md): how agents stay out of each other's work.
+- [Exit codes and files](Exit-Codes-and-Files.md): what a script needs to know.
 
 ## A few things that are true everywhere
 
-- **Task references.** Wherever a command wants `<ref>`, give it the short id
-  you see in every list (`tasqx done 42`). The full UUID works too.
-- **`--json` everywhere.** Every command that produces a result accepts
-  `--json` and prints the raw API answer instead of the human table. Great for
-  scripts.
-- **Exit codes mean something.** `0` ok, `1` failed before or beneath the
-  request (the store could not be opened, a write failed, `watch` had no daemon
-  to follow, or the engine returned `internal`), `2` bad request, `4` not found,
-  `5` conflict (including a store another writer kept locked past the busy
-  timeout: retry once it finishes), `6` unsupported API version. They don't
-  change between releases.
-- **Nothing is silently destroyed.** There is no command that deletes a task:
-  `cancel` is reversible with `reopen`, and every change lands in an
-  append-only event log. The one exception is an import or sync that folds a
-  duplicated recurring occurrence into its survivor; it reports each fold.
-  Only a note, an annotation or a memory doc can be removed for good;
-  `unannotate` and `note rm` say they are permanent and outside `undo`.
+- **A task has a number.** Where a command wants `<ref>`, use the number from the list:
+  `tasqx done 42`.
+- **`--json` gives JSON.** Use it for scripts, with any command that prints a result.
+- **Exit codes** are the same for every command: `0` it worked, `1` something failed
+  inside tasqx, `2` the command was wrong, `4` not found, `5` conflict, `6` this API
+  version is not supported.
+- **You cannot delete a task.** `cancel` takes it out of your list, and `reopen` brings
+  it back. You can remove the text of a note or a document for good. Those commands say
+  so.
 
 ## Honest edges
 
-`tasqx undo` is narrow on purpose: it reverses the newest event only, over
-twelve operations, and refuses everything else by name along with the verb that
-does take it back. `tasqx agenda` is a day-grouped list, not the week grid the
-spec sketched. The full-screen views (`tasqx dashboard`, `tasqx pick`, the memory
-browser, `tasqx config edit`, `tasqx setup`) let you browse and start work, but
-not edit or complete a task in place. Plugins are specified in
-`DESIGN.md` and don't exist yet; they were designed alongside sync, which has
-shipped, so adding them later doesn't touch the data model, but "designed" is
-doing a lot of work in that sentence.
+- `tasqx undo` takes back only the last change. If it cannot, it names the command that
+  can.
+- On the full screens you can start a task, but not edit or finish one. Use a command,
+  the [board](Dashboard-and-Live-View.md#tasqx-board) or the
+  [desktop app](Desktop-App.md) for that.
+- There are no plugins.

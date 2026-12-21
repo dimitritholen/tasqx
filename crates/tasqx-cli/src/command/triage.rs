@@ -5,7 +5,7 @@ use clap::Args;
 
 /// The triage inbox, oldest first: proposals waiting to be accepted,
 /// declined or marked a duplicate, with the tool that filed each and the
-/// task it was found on (D238).
+/// task it was found on.
 #[derive(Args)]
 #[command(after_help = crate::docs::cmddoc::after_help("triage"))]
 pub(crate) struct Triage;

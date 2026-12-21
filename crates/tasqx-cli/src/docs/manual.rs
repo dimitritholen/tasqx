@@ -566,6 +566,17 @@ fn unknown(name: &str) -> String {
     )
 }
 
+/// The sections of the first page that a terminal reader needs.
+const FIRST_TASKS: &[&str] = &[
+    "",
+    "Make a project",
+    "Add a task",
+    "Look at the working set",
+    "Work it, finish it",
+    "The whole loop is four commands",
+    "Getting help",
+];
+
 /// Where each topic's text lives: `(wiki page, sections)`, a section named by
 /// its `## ` heading and `""` standing for the page's opening above the first
 /// one. No sections named means the whole page.
@@ -575,10 +586,7 @@ fn unknown(name: &str) -> String {
 fn topic_source(t: Topic) -> &'static [(&'static str, &'static [&'static str])] {
     match t {
         Topic::GettingStarted => &[
-            (
-                "First-Tasks.md",
-                &["", "The whole loop is four commands", "Getting help"],
-            ),
+            ("First-Tasks.md", FIRST_TASKS),
             ("Exit-Codes-and-Files.md", &["Where your data lives"]),
         ],
         Topic::Projects => &[("Projects.md", &[])],
@@ -1510,19 +1518,17 @@ mod tests {
         }
     }
 
-    /// A date a reader types is code, quotes and all where main quoted it
-    /// (`"friday 9am"`: a value with a space must reach tasqx quoted, which
-    /// the capturing examples spell `due:"friday 9am"`), and is never split
-    /// across lines at any width.
+    /// A date a reader types is code, with its quotes where a value has a
+    /// space, and is never split across lines at any width.
     #[test]
     fn typed_date_literals_are_never_split() {
         for cols in Ctx::MIN_COLS..=Ctx::MAX_COLS {
             let page = topic_section(&at(cols), Topic::Dates);
             for literal in [
-                "`\"in 3 days\"`",
-                "`\"tomorrow 17:00\"`",
-                "`\"friday 9am\"`",
-                "`\"2026-09-09 17:00\"`",
+                "`in 3 days`",
+                "`tomorrow 17:00`",
+                "`friday 9am`",
+                "`due:\"friday 17:00\"`",
             ] {
                 assert!(
                     page.lines().any(|l| l.contains(literal)),
@@ -1584,16 +1590,14 @@ mod tests {
         }
     }
 
-    /// A definition is not wrapped into a column too narrow to read: at 60
-    /// columns the completion topic's (since removed) `--install` row broke
-    /// "edit the startup" from "file". Too narrow for two columns, a table
-    /// stacks each definition under its term instead.
+    /// A definition is not wrapped into a column too narrow to read. Too
+    /// narrow for two columns, a table stacks each definition under its term.
     #[test]
     fn a_narrow_table_stacks_rather_than_orphaning_a_word() {
-        let page = topic_section(&at(60), Topic::Completion);
+        let page = topic_section(&at(60), Topic::Capturing);
         assert!(
             page.lines()
-                .any(|l| l.contains("print the line for your startup file")),
+                .any(|l| l.trim() == "The project. It must exist"),
             "the definition was split into a column too narrow for it:\n{page}"
         );
     }
@@ -1685,25 +1689,20 @@ mod tests {
         }
     }
 
-    /// The `pick` block is a capture of a real screen, not a replay: it needs
-    /// a terminal on both ends, which the sample path cannot give it. The page
-    /// says so, as the daemon page does for `watch`, and shows the key bar,
-    /// which is the thing the topic exists to teach.
+    /// The keys of `pick` are what the topic exists to teach, so each one is
+    /// a row of the page.
     #[test]
-    fn the_pick_sample_shows_its_key_bar_and_says_it_was_captured() {
-        let page = render(&plain(), Some("screens")).unwrap();
-        for key in ["j/k move", "/ search", "enter read", "s start", "q leave"] {
-            // `g/G ends` is not asserted: D124 ranks the bar by what a key
-            // does, so a narrow terminal drops it and keeps the way out.
+    fn the_screens_topic_lists_the_keys_of_pick() {
+        let body = topic_body(Topic::Screens);
+        let pick = body.split_once("TASQX PICK").expect("a part on pick").1;
+        for key in ["`j`, `k`", "/", "enter", "s", "?", "q"] {
             assert!(
-                page.contains(key),
-                "the key bar is missing {key:?}:\n{page}"
+                pick.lines()
+                    .filter_map(|l| l.split_once('\t'))
+                    .any(|(term, _)| term.trim().starts_with(key)),
+                "no row for the key {key:?}:\n{pick}"
             );
         }
-        assert!(
-            page.to_lowercase().contains("captured"),
-            "the page must say the screen was captured, not replayed:\n{page}"
-        );
     }
 
     /// D128: the page has to say that closing the browser is an ordinary end
@@ -1726,7 +1725,7 @@ mod tests {
             "the page still states D55's rule:\n{page}"
         );
         assert!(
-            flat.contains("still exits 4"),
+            flat.contains("`pick` exits with 4"),
             "the page must keep the refusal non-zero:\n{page}"
         );
     }
@@ -1756,11 +1755,10 @@ mod tests {
             page.contains("started") && page.contains("#49"),
             "no write echo is shown:\n{page}"
         );
-        // The SENTENCE, not the word: "bold" survives later in the
-        // paragraph, so a guard on the word alone stayed green when the
-        // sentence that defines it was reworded away.
+        // The SENTENCE, not the word, and flattened, since it may wrap.
+        let flat = page.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(
-            page.contains("Bold is the write's"),
+            flat.contains("what changed in bold"),
             "the page must say, in its own sentence, what bold means on a \
              write echo:\n{page}"
         );

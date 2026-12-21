@@ -49,7 +49,7 @@ pub(crate) struct Import {
     pub(crate) merge: bool,
 }
 
-/// Sync this store with its remote: pull, merge, push (D201).
+/// Sync this store with its remote: pull, merge, push.
 ///
 /// Pulls every snapshot the remote holds, merges each into this store the
 /// way `import --merge` does, and pushes the result back, retrying from

@@ -9,8 +9,8 @@ use clap::{Args, Subcommand, ValueHint};
 pub(crate) struct Api;
 
 /// Run the long-lived daemon: bind a local socket / named pipe and serve the
-/// JSON API to many concurrent clients, pushing live change notifications
-/// (DESIGN.md §2). Ctrl-C stops it cleanly.
+/// JSON API to many concurrent clients, pushing live change notifications.
+/// Ctrl-C stops it cleanly.
 #[derive(Args)]
 #[command(after_help = crate::docs::cmddoc::after_help("daemon"))]
 pub(crate) struct Daemon {
@@ -22,7 +22,7 @@ pub(crate) struct Daemon {
 }
 
 /// Live view: connect to a daemon, subscribe, and re-render the working set
-/// on every `task.changed` push (DESIGN.md §6a). Needs a running daemon.
+/// on every `task.changed` push. Needs a running daemon.
 #[derive(Args)]
 #[command(after_help = crate::docs::cmddoc::after_help("watch"))]
 pub(crate) struct Watch {
@@ -54,7 +54,7 @@ pub(crate) struct Board {
     pub(crate) scope: String,
 }
 
-/// Bundled MCP server (DESIGN.md §7, §12-D7).
+/// Bundled MCP server.
 #[derive(Args)]
 #[command(after_help = crate::docs::cmddoc::after_help("mcp"))]
 pub(crate) struct Mcp {

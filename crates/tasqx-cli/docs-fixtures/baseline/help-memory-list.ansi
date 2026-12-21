@@ -17,7 +17,7 @@ Options:
           [default: 0]
 
       --theme <THEME>
-          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file (DESIGN.md §8)
+          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file
 
       --project <PROJECT>
           Restrict to docs stored with this project
