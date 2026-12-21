@@ -661,7 +661,7 @@ crates/tasqx-core/src/daemon/watchdog/tests.rs	lines	68	both_platform_teardown_p
 crates/tasqx-core/src/datetime.rs	file	1349
 crates/tasqx-core/src/datetime.rs	lines	104	duration_if_positive
 crates/tasqx-core/src/datetime.rs	lines	64	parse_when
-crates/tasqx-core/src/dispatch.rs	file	1003
+crates/tasqx-core/src/dispatch.rs	file	958
 crates/tasqx-core/src/dispatch.rs	lines	44	check_params
 crates/tasqx-core/src/dispatch.rs	lines	70	dispatch
 crates/tasqx-core/src/dispatch.rs	lines	51	tests::keys_read_per_fn_in
@@ -919,7 +919,7 @@ crates/tasqx-core/src/mcp/roster.rs	lines	88	impl Facade::build_schema
 crates/tasqx-core/src/mcp/roster.rs	lines	92	impl Facade::map_arg
 crates/tasqx-core/src/mcp/roster.rs	lines	41	impl Facade::resolve
 crates/tasqx-core/src/mcp/roster.rs	nesting	4	impl Facade::build_schema
-crates/tasqx-core/src/mcp/tools.rs	file	1818
+crates/tasqx-core/src/mcp/tools.rs	file	1817
 crates/tasqx-core/src/mcp/tools.rs	lines	90	add_task
 crates/tasqx-core/src/mcp/tools.rs	lines	74	brief_task
 crates/tasqx-core/src/mcp/tools.rs	lines	87	complete_task

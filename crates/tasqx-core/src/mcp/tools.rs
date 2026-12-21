@@ -1360,11 +1360,8 @@ pub(super) const fn remove_annotation() -> ToolSpec {
             "type": "object",
             "properties": {
                 "ref": ref_schema(),
-                "annotation_id": {
-                    "type": "string",
-                    "description": "Full id, unique prefix of 8+ characters, or the 1-based \
-                        position `tasqx show` prints (D211)."
-                },
+                "annotation_id": { "type": "string", "description": "Full id, unique prefix of 8+ \
+                    characters, or the 1-based position `tasqx show` prints (D211)." },
                 "expected_rev": { "type": "integer", "description": "Remove only at this `_rev`." }
             },
             "required": ["ref", "annotation_id"]
