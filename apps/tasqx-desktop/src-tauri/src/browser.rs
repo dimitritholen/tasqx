@@ -1,6 +1,5 @@
 //! Opening a tasqx release page or a note's link in the default browser.
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 /// The pages the newer-release notice links (D230), and the only URLs the host
 /// opens. A fixed prefix and a plain character set, so the string handed to
 /// the OS opener can only ever be one of those pages.
