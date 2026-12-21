@@ -31,7 +31,7 @@ describe('a destination typed by its number', () => {
     await it.user.keyboard('#3');
     expect(await inPane().findByRole('button', { name: '#3 Task 3' })).toBeInTheDocument();
     await it.user.keyboard('{Enter}');
-    expect(await inPane().findByRole('alert')).toHaveTextContent('may or may not have landed');
+    expect(await inPane().findByRole('alert')).toHaveTextContent('may already be saved');
     reused(it);
     it.transport.script['annotation.move'] = { to: { short_id: 4, title: 'Task 3' } };
     await it.user.click(button('Move'));

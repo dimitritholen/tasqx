@@ -3,7 +3,7 @@ import type { RefObject } from 'react';
 import type { GitRef, TaskDetail } from '../api/types';
 import type { MenuItem } from './MoreActions';
 import { usePaneKeys } from './paneFocus';
-import { PaneSection } from './paneParts';
+import { OpenOutcome, PaneSection } from './paneParts';
 import { useWrites } from './paneWrites';
 import { CancelAsk, isClosed, useCancelAsk } from './TaskCancel';
 import { TaskChecks } from './TaskChecks';
@@ -62,6 +62,7 @@ export function TaskView({ task, loading, root }: { task: TaskDetail; loading: b
             {cancel.said}
           </p>
         </div>
+        <OpenOutcome task={task.id} />
         <LeftForGoneTask sel={task.short_id} task={task.id} />
         <TaskFacts task={task} />
         <TaskChecks task={task} />

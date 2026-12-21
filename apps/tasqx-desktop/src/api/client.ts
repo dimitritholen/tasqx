@@ -171,7 +171,7 @@ export class ApiClient {
     const limit = method === 'report.summary' ? REPORT_DEADLINE_MS : REPLY_DEADLINE_MS;
     const pending = new Promise<T>((resolve, reject) => {
       const deadline = setTimeout(() => {
-        this.take(id)?.reject(new ApiError('internal', unanswered(method, limit)));
+        this.take(id)?.reject(new ApiError('internal', unanswered(method, limit), { unanswered: !READS.test(method) }));
       }, limit);
       this.inflight.set(id, { resolve: (value) => resolve(value as T), reject, deadline });
     });

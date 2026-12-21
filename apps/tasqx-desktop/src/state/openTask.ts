@@ -1,5 +1,5 @@
 import type { ApiClient } from '../api/client';
-import { ApiError, toApiError } from '../api/envelope';
+import { ApiError, maybeSaved, toApiError } from '../api/envelope';
 import type { Annotation, TaskDetail } from '../api/types';
 import { oldest } from './annotations';
 import type { EditDrafts } from './editDrafts';
@@ -216,6 +216,11 @@ export class OpenTask {
         await this.reread(id);
         return result;
       } catch (err) {
+        // No answer is said now: the read may get none either.
+        if (maybeSaved(toApiError(err))) {
+          void this.reread(guard?.id ?? id);
+          throw err;
+        }
         // After a refusal too: `not_found` and `conflict` mean the pane is behind.
         const now = await this.reread(guard?.id ?? id);
         if (guard !== undefined && guard.id !== id) await this.reread(id);

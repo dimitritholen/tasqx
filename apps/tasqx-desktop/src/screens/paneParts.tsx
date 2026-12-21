@@ -1,9 +1,12 @@
 import type { MouseEventHandler, ReactNode, RefObject } from 'react';
 
 import type { ApiError } from '../api/envelope';
+import { paneKey } from '../state/paneFields';
+import type { PaneWrite } from '../state/paneFields';
+import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
-import { cx } from '../ui/primitives';
+import { Button, cx } from '../ui/primitives';
 import type { Disclosure } from './paneFocus';
 import { useWrites } from './paneWrites';
 
@@ -20,9 +23,28 @@ export function Refusal({ error, children }: { error: ApiError | null; children?
           <span className="mono">{error.code}</span> {error.message}
         </p>
       )}
-      {error?.code === 'transport_unavailable' && (
-        <p>The connection dropped during this write, so it may or may not have landed. Check once it is back.</p>
-      )}
+      {error?.code === 'transport_unavailable' && <p>{outcome({ open: true })}</p>}
+    </div>
+  );
+}
+
+/** What became of the reader's own change, said where theirs and somebody else's meet. */
+export const outcome = ({ open }: Pick<PaneWrite, 'open'>): string =>
+  open === true
+    ? 'A change you made got no answer, so it may already be saved. Check before you try again.'
+    : 'What you typed is not saved.';
+
+/** Writes of a task that may be saved, once the place they were made in no longer says it. */
+export function OpenOutcome({ task }: { task: string }) {
+  const { state, store } = useStore();
+  const writes = Object.entries(state.paneWrites).filter(([key]) => key.startsWith(paneKey(task, '')));
+  if (!writes.some(([, write]) => write.open === true && !write.busy && write.error === null)) return null;
+  return (
+    <div className="edit-notice" role="alert">
+      <p>{outcome({ open: true })}</p>
+      <Button size="sm" onClick={() => store.fields.read(task)}>
+        I have checked
+      </Button>
     </div>
   );
 }
