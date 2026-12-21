@@ -277,6 +277,15 @@ describe('ApiClient', () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
+    it('says of a change that it may already be saved, and of a read that it may still come', async () => {
+      const { client } = await connected({ ...CAPS, methods: ['task.get', 'note.list', 'task.add', 'annotation.move', 'project.use'] });
+      const said = ['task.get', 'note.list', 'task.add', 'annotation.move', 'project.use'].map((method) => outcome(client.request(method)));
+      await vi.advanceTimersByTimeAsync(30_000);
+      const read = expect.stringMatching(/did not answer in 30 s; it may still be working on it$/);
+      const change = expect.stringMatching(/did not answer in 30 s; the change may already be saved, so check before you try again$/);
+      expect(said.map(({ is }) => is)).toEqual([read, read, change, change, change]);
+    });
+
     it('gives a report ten minutes: it replays the whole store', async () => {
       const { client } = await connected({ ...CAPS, methods: [...CAPS.methods, 'report.summary'] });
       const report = outcome(client.request('report.summary'));

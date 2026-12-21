@@ -20,6 +20,12 @@ interface Pending {
 const REPLY_DEADLINE_MS = 30_000;
 const REPORT_DEADLINE_MS = 600_000;
 
+/** What only reads. Any other method, a new one too, is taken for a change: that text asks for the check. */
+const READS = /^subscribe$|\.(capabilities|get|list|query|search|summary)$/;
+
+const unanswered = (method: string, limit: number): string =>
+  `the daemon did not answer in ${limit / 1000} s; ${READS.test(method) ? 'it may still be working on it' : 'the change may already be saved, so check before you try again'}`;
+
 /** Ids only have to be unique per connection; a counter per connection is. */
 let connectionSeq = 0;
 
@@ -161,10 +167,11 @@ export class ApiClient {
 
   /** The one writer. The pending entry exists before the line leaves. */
   private send<T>(id: string, frame: Record<string, unknown>): Promise<T> {
-    const limit = frame['method'] === 'report.summary' ? REPORT_DEADLINE_MS : REPLY_DEADLINE_MS;
+    const method = String(frame['method']);
+    const limit = method === 'report.summary' ? REPORT_DEADLINE_MS : REPLY_DEADLINE_MS;
     const pending = new Promise<T>((resolve, reject) => {
       const deadline = setTimeout(() => {
-        this.take(id)?.reject(new ApiError('internal', `the daemon did not answer in ${limit / 1000} s; it may still be working on it`));
+        this.take(id)?.reject(new ApiError('internal', unanswered(method, limit)));
       }, limit);
       this.inflight.set(id, { resolve: (value) => resolve(value as T), reject, deadline });
     });
