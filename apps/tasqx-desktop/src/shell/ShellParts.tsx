@@ -9,7 +9,7 @@ import type { NavCount, SavedView } from './AppShell';
 import type { KeyHint } from './KeyStrip';
 import { formatRoute } from './router';
 import type { Screen } from './router';
-import { SAVED_VIEWS, viewOf } from '../screens/views';
+import { filterQuery, SAVED_VIEWS, viewOf } from '../screens/views';
 
 /**
  * What the shell shows around a screen, derived from the store and the
@@ -33,7 +33,7 @@ export function savedViews(cards: Cards, screen: Screen, filter: string | undefi
   return SAVED_VIEWS.filter((view) => view.id !== 'working').map((view) => ({
     id: view.id,
     label: view.label,
-    href: formatRoute({ screen: 'tasks', query: { filter: view.filter } }),
+    href: formatRoute({ screen: 'tasks', query: filterQuery(view.filter) }),
     count: view.count === undefined || !counted ? undefined : cards[view.count],
     current: current === view.id,
   }));

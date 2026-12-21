@@ -1,6 +1,6 @@
 import { updateQuery } from '../shell/router';
 import type { Query } from '../shell/router';
-import { NO_PROJECT } from '../state/charts';
+import { NO_PROJECT } from '../state/open';
 
 /**
  * What the Charts address says (D328): the tab, the project, the weeks and the

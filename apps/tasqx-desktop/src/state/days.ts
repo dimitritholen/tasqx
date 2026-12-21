@@ -12,20 +12,35 @@ export function addDays(day: number, days: number): number {
 
 /** The last `count` local days, oldest first, today last. */
 export function lastDays(now: number, count: number): number[] {
-  const today = startOfDay(now);
-  return Array.from({ length: count }, (_, at) => addDays(today, at - count + 1));
+  const { from } = lastSpan(now, count);
+  return Array.from({ length: count }, (_, at) => addDays(from, at));
 }
 
 /** A week here is the last seven local days, today included (D328). */
 export const WEEK_DAYS = 7;
 
-/** The first moment of the last seven days: the one boundary the tile, its list and the charts share. */
-export function weekStart(now: number): number {
-  return addDays(startOfDay(now), 1 - WEEK_DAYS);
+/** From the start of a day up to, and not with, the start of another. */
+export interface Span {
+  from: number;
+  to: number;
+}
+
+/** The last `count` local days: every "last N days" on every screen is this span, today whole and nothing after it (D328). */
+export function lastSpan(now: number, count: number): Span {
+  const today = startOfDay(now);
+  return { from: addDays(today, 1 - count), to: addDays(today, 1) };
+}
+
+export function isIn(instant: string | null, { from, to }: Span): boolean {
+  const at = instant === null ? Number.NaN : Date.parse(instant);
+  return at >= from && at < to;
 }
 
 /** `completed.after` takes only later instants, so it asks from the last one before `from`. */
 export const completedSince = (from: number): string => `completed.after:${new Date(from - 1000).toISOString().replace('.000Z', '.999999999Z')}`;
 
 /** What was finished in the last seven days, as the filter the tile counts and opens. */
-export const doneFilter = (now: number = Date.now()): string => completedSince(weekStart(now));
+export function doneFilter(now: number = Date.now()): string {
+  const { from, to } = lastSpan(now, WEEK_DAYS);
+  return `${completedSince(from)} completed.before:${new Date(to).toISOString()}`;
+}

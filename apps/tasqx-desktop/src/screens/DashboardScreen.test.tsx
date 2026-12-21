@@ -150,6 +150,29 @@ describe('DashboardScreen', () => {
     expect(card('Overdue')).toHaveTextContent(/^0Overduenone$/);
   });
 
+  it('a completion dated ahead of this clock is in no window: not in the tile, not in the days', async () => {
+    await live(panelled({}, [...OPEN_ROWS, ...FINISHED, taskRow({ short_id: 30, status: 'done', created: ago(30), completed: ago(-2) })]));
+    await within(panel('Projects')).findByRole('link', { name: /^api/ });
+    expect(card(DONE)).toHaveTextContent(/^2Done/);
+    expect(panel('Done per day')).toHaveTextContent('2 in the last 7 days');
+  });
+
+  it('says how late a date is from the end of its day, like the row does', async () => {
+    const due = `${new Date(NOON - 2 * 86_400_000).toISOString().slice(0, 10)}T00:00:00Z`;
+    const over = Date.now() - Date.parse(due) - 86_400_000;
+    await live(panelled({}, [taskRow({ short_id: 1, due, created: ago(30) })]));
+    const said = over >= 86_400_000 ? `${Math.floor(over / 86_400_000)}d` : `${Math.floor(over / 3_600_000)}h`;
+    await waitFor(() => expect(card('Overdue')).toHaveAccessibleDescription(new RegExp(`#1 · ${said}`)));
+  });
+
+  it('a project with quotes in its name opens on a filter the daemon reads', async () => {
+    const name = 'ops "west" \\ eu';
+    await live(panelled({}, [taskRow({ short_id: 1, project: name, created: ago(30) })]));
+    const link = await within(panel('Projects')).findByRole('link', { name: /^ops/ });
+    const filter = new URLSearchParams(link.getAttribute('href')!.split('?')[1]).get('filter');
+    expect(filter).toBe('project:"ops \\"west\\" \\\\ eu" (status:pending or status:active or status:backlog)');
+  });
+
   it('names the blocked task that matters most, not the oldest number', async () => {
     const waiting = [taskRow({ short_id: 4, blocked: true, urgency: 2 }), taskRow({ short_id: 9, blocked: true, urgency: 11, title: 'Move the store' })];
     await live(panelled({}, waiting));

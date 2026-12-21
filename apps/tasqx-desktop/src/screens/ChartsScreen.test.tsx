@@ -176,7 +176,9 @@ describe('ChartsScreen', () => {
     const it = await live({ ...script(), 'task.list': taskList(rows) }, '#/charts');
     const pick = screen.getByLabelText('Project');
     await waitFor(() => expect(within(pick).getAllByRole('option')).toHaveLength(4));
-    for (const option of within(pick).getAllByRole('option', { name: /^(no project|all)$/ })) {
+    const names = within(pick).getAllByRole('option').map((option) => option.textContent);
+    expect(new Set(names).size).toBe(4);
+    for (const option of within(pick).getAllByRole('option', { name: /no project|^all$/ })) {
       await it.user.selectOptions(pick, option);
       await waitFor(() => expect(screen.getByRole('slider', { name: /^Burn-up/ })).toHaveAccessibleName(/0 done, 1 open$/));
     }

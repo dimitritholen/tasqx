@@ -1,7 +1,7 @@
 import { OPEN_FILTER, OVERDUE_FILTER } from '../api/baseline';
 import { navigate } from '../shell/router';
 import { doneFilter } from '../state/days';
-import { DONE_LABEL } from './views';
+import { DONE_LABEL, filterQuery } from './views';
 
 export type CardId = 'open' | 'active' | 'overdue' | 'blocked' | 'triage' | 'completed';
 
@@ -23,5 +23,5 @@ export const CARDS: { id: CardId; label: string; filter: string }[] = [
 ];
 
 export function openFilter(filter: string): void {
-  navigate({ screen: 'tasks', query: { filter } });
+  navigate({ screen: 'tasks', query: filterQuery(filter) });
 }

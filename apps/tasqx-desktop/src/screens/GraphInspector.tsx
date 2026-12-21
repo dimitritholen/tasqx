@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { useConnection } from '../api';
 import { ApiError } from '../api/envelope';
+import { projectFilter } from '../api/filter';
 import { LINK_RELATIONS } from '../api/types';
 import type { GraphNodeRow } from '../api/types';
 import { navigate, updateQuery } from '../shell/router';
@@ -46,7 +47,7 @@ export async function openGraphNode(store: DashboardStore, data: GraphData, node
       return;
     }
     case 'project':
-      navigate({ screen: 'tasks', query: { filter: `project:${node.label}` } });
+      navigate({ screen: 'tasks', query: { filter: projectFilter(node.label) } });
       return;
   }
 }

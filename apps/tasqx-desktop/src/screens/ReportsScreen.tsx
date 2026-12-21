@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { useConnection } from '../api';
 import type { ApiError } from '../api/envelope';
+import { projectFilter } from '../api/filter';
 import type { Summary, SummaryGroup } from '../api/types';
 import { navigate } from '../shell/router';
 import { EmptyState, ErrorState, Field, Skeleton } from '../ui/primitives';
@@ -69,7 +70,7 @@ function ReportTable({ groupBy, groups }: { groupBy: GroupBy; groups: SummaryGro
                     onClick={() =>
                       navigate({
                         screen: 'tasks',
-                        query: { filter: `project:${key}` },
+                        query: { filter: projectFilter(key) },
                       })
                     }
                   >

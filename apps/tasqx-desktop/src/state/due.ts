@@ -44,7 +44,13 @@ const isDateOnly = (ms: number): boolean => ms % DAY === 0;
  */
 export function overdueAt(due: string | null, now: number): boolean {
   const at = due === null ? Number.NaN : Date.parse(due);
-  return isDateOnly(at) ? at + DAY <= now : at < now;
+  return isDateOnly(at) ? deadline(due) <= now : at < now;
+}
+
+/** The moment a due date is missed, which is what "late by" counts from; NaN for none. */
+export function deadline(due: string | null): number {
+  const at = due === null ? Number.NaN : Date.parse(due);
+  return isDateOnly(at) ? at + DAY : at;
 }
 
 /** Overdue is said of open work only, never of a proposal or a closed task. */
@@ -70,7 +76,7 @@ export function elapsed(ms: number): string {
 }
 
 /** How long ago, in the largest whole unit: `2d`, `3h`, `12m`. */
-function ago(ms: number): string {
+export function ago(ms: number): string {
   if (ms >= DAY) return `${Math.floor(ms / DAY)}d`;
   if (ms >= HOUR) return `${Math.floor(ms / HOUR)}h`;
   return `${Math.max(1, Math.floor(ms / MINUTE))}m`;
@@ -87,11 +93,17 @@ export type DueRow = {
 };
 
 /**
- * The Due cell: a running task's run time, then the row's own blocked flag,
- * then the day a waiting task comes back, then the deadline. Nothing is a
- * dash or a zero; a row with no date has an empty cell.
+ * The Due cell: how late the task is, whatever else holds it (D328); then a
+ * running task's run time, the row's own blocked flag, the day a waiting task
+ * comes back, and the deadline. The state rail marks a running, blocked or
+ * waiting row as well; the backlog has no mark there, so it keeps its word.
+ * Nothing is a dash or a zero; a row with no date has an empty cell.
  */
 export function dueCell(row: DueRow, now: number): { text: string; tone: DueTone } {
+  if (isOverdue(row, now)) {
+    const late = `! ${ago(now - deadline(row.due))}`;
+    return { text: row.status === 'backlog' ? `${late} · backlog` : `${late} ago`, tone: 'late' };
+  }
   if (WORDED.has(row.status)) return { text: row.status, tone: 'plain' };
   if (row.status === 'active' && row.active_since !== null) {
     const since = Date.parse(row.active_since);
@@ -102,10 +114,7 @@ export function dueCell(row: DueRow, now: number): { text: string; tone: DueTone
     const until = Date.parse(row.wait);
     if (!Number.isNaN(until) && until > now) return { text: `waits ${calendarDay(until, now).replace(/ \d\d:\d\d$/, '')}`, tone: 'wait' };
   }
-  if (row.due === null) return { text: '', tone: 'plain' };
-  const due = Date.parse(row.due);
-  if (Number.isNaN(due)) return { text: '', tone: 'plain' };
-  if (overdueAt(row.due, now)) return { text: `! ${ago(now - due)} ago`, tone: 'late' };
+  if (row.due === null || Number.isNaN(Date.parse(row.due))) return { text: '', tone: 'plain' };
   const text = dueDay(row.due, now);
   return { text, tone: text.startsWith('today') ? 'today' : 'plain' };
 }

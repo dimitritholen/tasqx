@@ -1,6 +1,6 @@
 import type { EventRow, TaskRow } from '../api/types';
 import { taskRow } from '../test/scripted';
-import { addDays, doneFilter, startOfDay, weekStart } from './days';
+import { addDays, doneFilter, lastSpan, startOfDay } from './days';
 import { accountFor, burnUp, dailyCounts, medianLead, replay } from './history';
 
 /** Local noon, `days` days before 21 Dec 2026: far from midnight in any zone. */
@@ -179,14 +179,15 @@ describe('accountFor', () => {
 });
 
 describe('the last 7 days', () => {
-  it('start at local midnight six days before today', () => {
-    expect(weekStart(NOW)).toBe(new Date(2026, 11, 15).getTime());
+  it('run from local midnight six days before today to the end of today', () => {
+    expect(lastSpan(NOW, 7)).toEqual({ from: new Date(2026, 11, 15).getTime(), to: new Date(2026, 11, 22).getTime() });
   });
 
-  it('are what the filter asks the daemon for: later than the last instant before that midnight', () => {
-    const [, instant] = /^completed\.after:(.+)$/.exec(doneFilter(NOW))!;
-    expect(instant).toMatch(/\.999999999Z$/);
-    expect(Date.parse(instant!) + 1).toBe(weekStart(NOW));
+  it('are what the filter asks the daemon for: strictly between the instants just outside them', () => {
+    const [, after, before] = /^completed\.after:(\S+) completed\.before:(\S+)$/.exec(doneFilter(NOW))!;
+    expect(after).toMatch(/\.999999999Z$/);
+    expect(Date.parse(after!) + 1).toBe(lastSpan(NOW, 7).from);
+    expect(Date.parse(before!)).toBe(lastSpan(NOW, 7).to);
   });
 });
 
@@ -197,9 +198,11 @@ describe('dailyCounts and medianLead', () => {
 
   it('takes the middle lead time of what was finished, and none when nothing was', () => {
     const DAY = 86_400_000;
-    expect(medianLead([row('a', 'done', 9, 8), row('b', 'done', 9, 6), row('c', 'done', 9, 1)], DAYS(20)[0]!)).toBe(3 * DAY);
-    expect(medianLead([row('a', 'done', 9, 8), row('b', 'done', 9, 6)], DAYS(20)[0]!)).toBe(2 * DAY);
-    expect(medianLead([row('a', 'pending', 9)], DAYS(20)[0]!)).toBeNull();
+    expect(medianLead([row('a', 'done', 9, 8), row('b', 'done', 9, 6), row('c', 'done', 9, 1)], lastSpan(NOW, 20))).toBe(3 * DAY);
+    expect(medianLead([row('a', 'done', 9, 8), row('b', 'done', 9, 6)], lastSpan(NOW, 20))).toBe(2 * DAY);
+    // Dated ahead of this clock: in no window.
+    expect(medianLead([row('a', 'done', 9, -2)], lastSpan(NOW, 20))).toBeNull();
+    expect(medianLead([row('a', 'pending', 9)], lastSpan(NOW, 20))).toBeNull();
   });
 });
 

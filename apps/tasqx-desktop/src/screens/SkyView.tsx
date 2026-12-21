@@ -2,7 +2,7 @@ import { lazy, Suspense, useMemo, useState } from 'react';
 
 import type { TaskRow } from '../api/types';
 import { useTheme } from '../shell/theme';
-import { NO_PROJECT } from '../state/charts';
+import { NO_PROJECT } from '../state/open';
 import { buildSky } from '../state/sky';
 import { EmptyState, Skeleton } from '../ui/primitives';
 import { Figure, SelectButton } from './ChartViews';

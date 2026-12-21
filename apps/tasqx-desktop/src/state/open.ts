@@ -10,3 +10,6 @@ export const isOpen = (task: { status: string }): boolean => isOpenStatus(task.s
 
 /** What a task still waits for: a proposal holds up what depends on it too. */
 export const isUnfinished = (task: { status: string }): boolean => task.status !== 'done' && task.status !== 'cancelled';
+
+/** What the tasks without a project are called. A project may have any name, so this is never a key. */
+export const NO_PROJECT = '(no project)';

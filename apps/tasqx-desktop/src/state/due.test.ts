@@ -57,8 +57,23 @@ describe('dueCell', () => {
     expect(dueCell(row(), NOW)).toEqual({ text: '', tone: 'plain' });
   });
 
+  test.each([
+    ['blocked', { blocked: true }, '! 2d ago'],
+    ['running', { status: 'active', active_since: at(11, 16, 16, 44) }, '! 2d ago'],
+    ['waiting', { wait: at(11, 21) }, '! 2d ago'],
+    ['in the backlog', { status: 'backlog' }, '! 2d · backlog'],
+  ])('a task that is %s and overdue says how late it is', (_, over, text) => {
+    expect(dueCell(row({ ...over, due: at(11, 14, 16, 0) }), NOW)).toEqual({ text, tone: 'late' });
+  });
+
+  test('a date is late from the end of its day, so its age counts from there', () => {
+    const due = '2026-12-14T00:00:00Z';
+    expect(dueCell(row({ due }), Date.parse('2026-12-15T03:00:00Z')).text).toBe('! 3h ago');
+    expect(dueCell(row({ due }), Date.parse('2026-12-17T00:00:00Z')).text).toBe('! 2d ago');
+  });
+
   test.each(['done', 'cancelled', 'triage', 'backlog'])('a %s task shows its word', (status) => {
-    expect(dueCell(row({ status, due: at(11, 14) }), NOW)).toEqual({ text: status, tone: 'plain' });
+    expect(dueCell(row({ status, due: status === 'backlog' ? at(11, 29) : at(11, 14) }), NOW)).toEqual({ text: status, tone: 'plain' });
   });
 });
 

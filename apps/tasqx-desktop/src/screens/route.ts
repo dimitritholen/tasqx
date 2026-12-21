@@ -2,10 +2,12 @@ import { useEffect } from 'react';
 
 import { useConnection } from '../api';
 import { pageKey, refreshPage } from '../api/baseline';
-import { updateQuery } from '../shell/router';
+import { updateQuery, useRoute } from '../shell/router';
 import type { Query, Route } from '../shell/router';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
 import type { RouteState } from '../state/store';
+import { useNow } from '../state/useNow';
+import { filterOf, filterQuery } from './views';
 
 /**
  * The hash query is the only place filter, sort, page and selection live: the
@@ -65,7 +67,7 @@ function parseIndex(value: string | undefined): number | null {
  */
 export function routeStateOf(query: Query, fixed: Partial<RouteState> = {}): RouteState {
   return {
-    filter: query['filter'] ?? DEFAULT_ROUTE.filter,
+    filter: filterOf(query) ?? DEFAULT_ROUTE.filter,
     sort: parseSort(query['sort']),
     page: parseIndex(query['page']) ?? 0,
     sel: parseIndex(query['sel']),
@@ -118,7 +120,7 @@ export function isPlainConjunction(filter: string): boolean {
 
 /** Writing the query is how anything changes; changing the filter starts over at page 0. */
 export function setFilter(filter: string): void {
-  updateQuery({ filter, page: null });
+  updateQuery({ filter: null, view: null, page: null, ...filterQuery(filter) });
 }
 
 export function setSort(sort: string): void {
@@ -141,7 +143,7 @@ export function setSelection(shortId: number | null): void {
  * belongs. The baseline reads the route it finds; what moved after that is
  * read here on return to live, once, whether or not the daemon accepts it.
  */
-export function useRouteSync(route: RouteState): void {
+function useRouteSync(route: RouteState): void {
   const { store } = useStore();
   const { state, client } = useConnection();
   const live = state.status === 'live';
@@ -158,4 +160,12 @@ export function useRouteSync(route: RouteState): void {
     if (store.asked.page !== pageKey(next)) void refreshPage(client, store);
     if (store.asked.sel !== sel) void store.selectTask(sel);
   }, [client, filter, live, page, sel, sort, store]);
+}
+
+/** What a screen with rows asks for, kept in step with the store. The clock, because a view may be named by its days. */
+export function useScreenRoute(): RouteState {
+  useNow(60_000);
+  const target = screenRouteState(useRoute())!;
+  useRouteSync(target);
+  return target;
 }

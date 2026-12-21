@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { useConnection, useRefresh } from '../api';
 import type { ApiClient } from '../api';
+import { projectFilter } from '../api/filter';
 import type { Summary } from '../api/types';
 import { navigate } from '../shell/router';
 import { useStore } from '../state/store';
@@ -82,7 +83,7 @@ export function ProjectsScreen() {
             <button
               type="button"
               className="project-row"
-              onClick={() => navigate({ screen: 'tasks', query: { filter: `project:${item.name}` } })}
+              onClick={() => navigate({ screen: 'tasks', query: { filter: projectFilter(item.name) } })}
             >
               <span className="project-name">{item.name}</span>
               {item.description !== null && <span className="project-description muted">{item.description}</span>}

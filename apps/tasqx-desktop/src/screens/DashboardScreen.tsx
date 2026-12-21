@@ -2,7 +2,7 @@ import { useConnection } from '../api';
 import { ApiError } from '../api/envelope';
 import { StaleNote } from '../charts/PanelError';
 import { count as counted } from '../charts/scale';
-import { formatRoute, useRoute } from '../shell/router';
+import { formatRoute } from '../shell/router';
 import { clock } from '../state/due';
 import { countCards, loadDash } from '../state/panels';
 import type { DashSet } from '../state/panels';
@@ -15,7 +15,7 @@ import { DonePerDay, Projects } from './DashFigures';
 import { DashPanel } from './DashPanel';
 import { Tiles } from './DashTiles';
 import { FirstRun } from './FirstRun';
-import { screenRouteState, sortKeyOf, useRouteSync } from './route';
+import { sortKeyOf, useScreenRoute } from './route';
 import { TaskTable } from './TaskTable';
 
 /**
@@ -36,8 +36,7 @@ const orderOf = (sort: string[]): string => {
 };
 
 export function DashboardScreen() {
-  const route = useRoute();
-  useRouteSync(screenRouteState(route)!);
+  useScreenRoute();
   const { state, store } = useStore();
   const now = useNow(30_000);
   const read = useLiveRead<DashSet>(DASH, 'charts', (client) => {
