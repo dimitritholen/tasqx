@@ -37,7 +37,8 @@ pub struct RemainingPoint {
 /// if `created > D`; otherwise the first close-or-reopen strictly after D says
 /// what it was just before that event (a task that closed was open; a task that
 /// reopened was closed); and if nothing has happened since D, it is whatever it
-/// is now. The inversion is total because the engine's preconditions are:
+/// is now, unless it was completed after D by a close that was never logged
+/// (D337). The inversion is total because the engine's preconditions are:
 /// `done` only from pending/active, `cancel` only from backlog/pending/active,
 /// `reopen` only from done/cancelled.
 ///
@@ -62,7 +63,7 @@ pub fn burndown(
     days_n: usize,
     anchor: Date,
 ) -> Vec<RemainingPoint> {
-    burndown_with_scope(result, members, &Default::default(), days_n, anchor).0
+    burndown_with_scope(result, members, days_n, anchor).0
 }
 
 /// [`burndown`], and the scope beside it: on each day, the tasks open that day
@@ -70,13 +71,11 @@ pub fn burndown(
 /// the work done in the window, on every day of it, and a cancelled or deleted
 /// task leaves the scope the day it is closed, also when it was reopened since.
 ///
-/// `done_on` is the day each done task was completed, by id, from the same
-/// `task.list` the members come from. The event log cannot answer it alone: an
-/// imported done task has no `done` event.
+/// The day a task was finished is [`Member::done_on`]. The event log cannot
+/// answer it alone: an imported done task has no `done` event.
 pub fn burndown_with_scope(
     result: &Value,
     members: &[Member],
-    done_on: &std::collections::HashMap<&str, Date>,
     days_n: usize,
     anchor: Date,
 ) -> (Vec<RemainingPoint>, Vec<u32>) {
@@ -106,9 +105,7 @@ pub fn burndown_with_scope(
                     .find(|(at, _)| day_of(at) <= d)
                     .is_some_and(|(at, to)| *to == Lifecycle::Done && day_of(at) >= start)
             } else {
-                done_on
-                    .get(m.id.as_str())
-                    .is_some_and(|on| (start..=d).contains(on))
+                m.done_on.is_some_and(|on| (start..=d).contains(&on))
             };
             finished += u32::from(counts);
         }

@@ -1,7 +1,5 @@
 //! The mappers: the JSON answers in, a [`Dashboard`] out.
 
-use std::collections::HashMap;
-
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::Timestamp;
@@ -10,7 +8,7 @@ use serde_json::Value;
 use super::groups::{group_tasks, Sort};
 use super::project_rows::build_projects_and_tokens;
 use super::sections::{Activity, Burndown, Dashboard, Effort, Pulse, StatusBar, ACTIVITY_DAYS};
-use super::task::{Status, Task};
+use super::task::Task;
 use crate::{chart, render};
 
 pub(super) fn rows_of<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
@@ -190,21 +188,10 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
     // counts, which is what stops the two from disagreeing about a task.
     let members: Vec<chart::Member> = all
         .iter()
-        .map(|t| chart::Member {
-            id: t.id.clone(),
-            created: t.created.to_zoned(TimeZone::UTC).date(),
-            open_now: t.status.is_open(),
-            status: t.status.as_str().to_string(),
-        })
+        .map(|t| chart::Member::new(&t.id, t.status.as_str(), t.created, t.completed, today))
         .collect();
     let event_count = events.get("count").and_then(Value::as_u64).unwrap_or(0) as usize;
-    let done_on: HashMap<&str, Date> = all
-        .iter()
-        .filter(|t| t.status == Status::Done)
-        .filter_map(|t| Some((t.id.as_str(), utc(t.completed?))))
-        .collect();
-    let (series, scope) =
-        chart::burndown_with_scope(events, &members, &done_on, burndown_days, today);
+    let (series, scope) = chart::burndown_with_scope(events, &members, burndown_days, today);
     let known_from = since_day.map(|s| {
         series
             .iter()

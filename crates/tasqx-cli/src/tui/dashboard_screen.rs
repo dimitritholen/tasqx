@@ -11,6 +11,8 @@ mod json;
 mod options;
 mod session;
 
+#[cfg(test)]
+pub(crate) use data::dashboard_data;
 pub(crate) use data::{burndown_members, events_since};
 pub(crate) use gate::{dashboard_active, dashboard_enabled, dashboard_refusal, terminal_size};
 #[cfg(test)]

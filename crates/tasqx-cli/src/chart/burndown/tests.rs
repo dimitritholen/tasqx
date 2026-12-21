@@ -95,13 +95,8 @@ fn scope_leaves_cancelled_work_out_even_after_a_reopen() {
                     "payload": {} }),
         ];
         let members = [member("a", (2026, 7, 14), true)];
-        let (open, scope) = burndown_with_scope(
-            &result(evs),
-            &members,
-            &Default::default(),
-            5,
-            Date::constant(2026, 7, 18),
-        );
+        let (open, scope) =
+            burndown_with_scope(&result(evs), &members, 5, Date::constant(2026, 7, 18));
         let open: Vec<u32> = open.iter().map(|p| p.remaining).collect();
         assert_eq!(open, [1, 0, 0, 1, 1], "14 to 18 July, closed on the 15th");
         scope
@@ -133,13 +128,7 @@ fn events_at_one_instant_replay_in_the_order_of_their_ids() {
         ev(1, "done", 15),
     ];
     let members = [member("a", (2026, 7, 14), true)];
-    let (open, scope) = burndown_with_scope(
-        &result(evs),
-        &members,
-        &Default::default(),
-        5,
-        Date::constant(2026, 7, 18),
-    );
+    let (open, scope) = burndown_with_scope(&result(evs), &members, 5, Date::constant(2026, 7, 18));
     let open: Vec<u32> = open.iter().map(|p| p.remaining).collect();
     assert_eq!(open, [1, 0, 0, 1, 1]);
     assert_eq!(scope, [1, 0, 0, 1, 1]);
@@ -360,4 +349,88 @@ fn burndown_scopes_to_members() {
     let members = [member("a", (2026, 7, 11), true)];
     let series = burndown(&result(evs), &members, 3, anchor());
     assert_eq!(series.last().unwrap().remaining, 1);
+}
+
+/// The open series over 14 to 20 December 2026, and the scope beside it.
+fn december(evs: Vec<Value>, member: Member) -> [Vec<u32>; 2] {
+    let (open, scope) =
+        burndown_with_scope(&result(evs), &[member], 7, Date::constant(2026, 12, 20));
+    [open.iter().map(|p| p.remaining).collect(), scope]
+}
+
+/// Created on 15 December and, when `status` is done, completed on the 19th.
+fn imported(status: &str) -> Member {
+    let at = |s: &str| s.parse::<Timestamp>().unwrap();
+    let completed = (status == "done").then(|| at("2026-12-19T10:00:00Z"));
+    let today = Date::constant(2026, 12, 20);
+    Member::new("a", status, at("2026-12-15T09:00:00Z"), completed, today)
+}
+
+/// #170: an import writes a birth and nothing else, so the day the task was
+/// completed has to say how long it was open.
+#[test]
+fn an_imported_done_task_is_open_until_the_day_it_was_completed() {
+    let import = ev("import", "2026-12-20T08:00:00Z", "a");
+    let [open, scope] = december(vec![import], imported("done"));
+    assert_eq!(open, [0, 1, 1, 1, 1, 0, 0], "14 to 20 December");
+    assert_eq!(scope, [0, 1, 1, 1, 1, 1, 1]);
+}
+
+/// The log has the reopen and not the second completion: the date fills in
+/// what is missing, and the days before the reopen stay what the log says.
+#[test]
+fn a_completion_date_fills_in_the_end_of_a_partial_history() {
+    let reopen = ev("reopen", "2026-12-17T09:00:00Z", "a");
+    let done = ev("done", "2026-12-16T09:00:00Z", "a");
+    let [open, scope] = december(vec![done, reopen], imported("done"));
+    assert_eq!(open, [0, 1, 0, 1, 1, 0, 0]);
+    assert_eq!(scope, [0, 1, 1, 1, 1, 1, 1]);
+}
+
+/// Where the log ends in a close, the log decides and the date does not:
+/// this is what every store with its full history reads.
+#[test]
+fn a_logged_close_wins_over_the_completion_date() {
+    for op in ["done", "cancel"] {
+        let close = ev(op, "2026-12-17T09:00:00Z", "a");
+        let [open, _] = december(vec![close], imported("done"));
+        assert_eq!(open, [0, 1, 1, 0, 0, 0, 0], "closed by `{op}` on the 17th");
+    }
+    let done = ev("done", "2026-12-19T10:00:00Z", "a");
+    let with_log = december(vec![done], imported("done"));
+    assert_eq!(with_log, [[0, 1, 1, 1, 1, 0, 0], [0, 1, 1, 1, 1, 1, 1]]);
+}
+
+/// A cancelled task has no date of its close, and a reopen erased the one a
+/// done task had: neither is guessed at.
+#[test]
+fn a_close_without_a_date_is_not_guessed() {
+    let [open, scope] = december(vec![], imported("cancelled"));
+    assert_eq!([open, scope], [[0; 7], [0; 7]]);
+    let reopen = ev("reopen", "2026-12-20T09:00:00Z", "a");
+    let [open, _] = december(vec![reopen], imported("pending"));
+    assert_eq!(open, [0, 0, 0, 0, 0, 0, 1]);
+}
+
+/// Finished before the window: closed on all of it, and never in its scope.
+#[test]
+fn an_import_completed_before_the_window_stays_out_of_it() {
+    let members = [imported("done")];
+    let january = Date::constant(2027, 1, 20);
+    let (open, scope) = burndown_with_scope(&result(vec![]), &members, 7, january);
+    assert!(open.iter().all(|p| p.remaining == 0));
+    assert_eq!(scope, [0; 7]);
+}
+
+/// A clock that ran ahead dated the completion later than today. The task is
+/// done now, so the last point still equals what the status bar counts.
+#[test]
+fn a_completion_dated_in_the_future_still_ends_closed_today() {
+    let at = |s: &str| s.parse::<Timestamp>().unwrap();
+    let (created, completed) = (at("2026-12-15T09:00:00Z"), at("2026-12-25T09:00:00Z"));
+    let today = Date::constant(2026, 12, 20);
+    let ahead = Member::new("a", "done", created, Some(completed), today);
+    let [open, scope] = december(vec![], ahead);
+    assert_eq!(open, [0, 1, 1, 1, 1, 1, 0]);
+    assert_eq!(scope, [0, 1, 1, 1, 1, 1, 1]);
 }

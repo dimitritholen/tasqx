@@ -18,7 +18,7 @@ pub(crate) enum Lifecycle {
 
 /// One task the burndown counts, as the caller already knows it.
 ///
-/// The three facts the reconstruction needs, and all three come from the same
+/// The facts the reconstruction needs, and all of them come from the same
 /// `task.list` snapshot the rest of the screen is built from — which is the
 /// point: the burndown and the header can no longer disagree about a task,
 /// because they are reading one answer.
@@ -41,6 +41,31 @@ pub struct Member {
     /// the same reason — tasqx has no closed enum for a status a *different*
     /// build of core might have written.
     pub status: String,
+    /// The day a done task was completed, never later than today: a date a
+    /// fast clock put in the future is work that is finished now.
+    pub done_on: Option<Date>,
+}
+
+impl Member {
+    /// A task as the snapshot of `today` has it.
+    pub fn new(
+        id: &str,
+        status: &str,
+        created: Timestamp,
+        completed: Option<Timestamp>,
+        today: Date,
+    ) -> Member {
+        let utc_day = |at: Timestamp| at.to_zoned(TimeZone::UTC).date();
+        Member {
+            id: id.to_string(),
+            created: utc_day(created),
+            open_now: crate::render::status_is_open(status),
+            status: status.to_string(),
+            done_on: completed
+                .filter(|_| status == "done")
+                .map(|at| utc_day(at).min(today)),
+        }
+    }
 }
 
 /// Project `task.list` rows into burndown members.
@@ -49,29 +74,22 @@ pub struct Member {
 /// burndown` and the HTML report — and three copies of "which tasks, and were
 /// they open" is three chances to answer one question differently. A row
 /// missing `id` or `created` is skipped rather than guessed at.
-pub fn members_of(tasks: &Value) -> Vec<Member> {
+pub fn members_of(tasks: &Value, today: Date) -> Vec<Member> {
+    let member = |row: &Value| {
+        let text = |key: &str| row.get(key).and_then(Value::as_str);
+        let instant = |key: &str| text(key)?.parse::<Timestamp>().ok();
+        Some(Member::new(
+            text("id")?,
+            text("status").unwrap_or(""),
+            instant("created")?,
+            instant("completed"),
+            today,
+        ))
+    };
     tasks
         .get("tasks")
         .and_then(Value::as_array)
-        .map(|rows| {
-            rows.iter()
-                .filter_map(|t| {
-                    let status = t.get("status").and_then(Value::as_str).unwrap_or("");
-                    Some(Member {
-                        id: t.get("id").and_then(Value::as_str)?.to_string(),
-                        created: t
-                            .get("created")
-                            .and_then(Value::as_str)?
-                            .parse::<Timestamp>()
-                            .ok()?
-                            .to_zoned(TimeZone::UTC)
-                            .date(),
-                        open_now: crate::render::status_is_open(status),
-                        status: status.to_string(),
-                    })
-                })
-                .collect()
-        })
+        .map(|rows| rows.iter().filter_map(member).collect())
         .unwrap_or_default()
 }
 
@@ -136,14 +154,21 @@ pub(crate) fn open_on(m: &Member, d: Date, moves: Option<&[(Timestamp, Lifecycle
     // The first change strictly AFTER day d tells us what it was just before:
     // something that closed had been open, something that reopened had been
     // closed.
-    let next = moves.and_then(|v| {
-        v.iter()
-            .find(|(at, _)| at.to_zoned(TimeZone::UTC).date() > d)
-            .map(|(_, state)| *state)
-    });
+    let moves = moves.unwrap_or_default();
+    let next = moves
+        .iter()
+        .find(|(at, _)| at.to_zoned(TimeZone::UTC).date() > d);
     match next {
-        Some(Lifecycle::Done | Lifecycle::Cancelled) => true,
-        Some(Lifecycle::Open) => false,
-        None => m.open_now,
+        Some((_, Lifecycle::Done | Lifecycle::Cancelled)) => true,
+        Some((_, Lifecycle::Open)) => false,
+        None => m.open_now || finished_unlogged_after(m, d, moves),
     }
+}
+
+/// Whether `m` was completed after day `d` by a close the log does not have:
+/// an import carries the date and not the event (D337). A log that ends in a
+/// close already says when the task closed, and is believed over the date.
+fn finished_unlogged_after(m: &Member, d: Date, moves: &[(Timestamp, Lifecycle)]) -> bool {
+    let logged_close = moves.last().is_some_and(|(_, to)| *to != Lifecycle::Open);
+    !logged_close && m.done_on.is_some_and(|on| on > d)
 }

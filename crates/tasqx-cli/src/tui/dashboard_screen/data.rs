@@ -172,7 +172,7 @@ pub(crate) fn burndown_members(
     // its completion vanished from every chart. `next_offset` walks to the end
     // however large the store grows past `MAX_TASK_LIST_LIMIT`.
     let mut params = json!({
-        "fields": ["id", "status", "created"],
+        "fields": ["id", "status", "created", "completed"],
         "limit": tasqx_core::engine::task::MAX_TASK_LIST_LIMIT,
     });
     if let Some(f) = filter {
@@ -180,6 +180,10 @@ pub(crate) fn burndown_members(
     }
     let pages =
         crate::tui::pick_screen::task_list_pages(|p| dispatch(engine, "task.list", p), params)?;
-    let members = pages.iter().flat_map(chart::members_of).collect();
+    let today = chart::today();
+    let members = pages
+        .iter()
+        .flat_map(|page| chart::members_of(page, today))
+        .collect();
     Ok((members, label))
 }
