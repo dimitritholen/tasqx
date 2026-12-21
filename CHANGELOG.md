@@ -98,6 +98,10 @@ where the binaries, checksums and installers are.
   looked like work that arrived and was done on one. The dashboard,
   `tasqx chart burndown` and the HTML report now use its completion date, and
   read an `undo` that reopened or closed a task as such.
+- **`memory list` with a filter that keeps nothing says so.** `--standing`,
+  `--project`, `--include-unscoped` and `--unscoped-only` printed "No memory
+  docs yet" over a store that had documents. The line now names what is missing
+  and how to make one, also in the memory browser with `--project`.
 - **`pick` and `tasqx work` act on the task they showed, or on none** (D320).
   They went by its number, which can pass to another task while the screen is
   open. A task that is gone is now reported, and nothing is started. The

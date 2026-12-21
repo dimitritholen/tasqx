@@ -8,6 +8,8 @@ use crate::tui::browser::SEARCH_KEYS;
 use ratatui::buffer::Buffer;
 use ratatui::style::Modifier;
 
+mod scope;
+
 fn doc(id: &str, title: &str, project: Option<&str>, preview: &str) -> Doc {
     Doc::new(
         id,
@@ -604,17 +606,6 @@ fn the_facts_about_a_doc_follow_its_body() {
         assert!(joined.contains(id), "{}", all(&end));
         assert!(joined.contains(source), "{}", all(&end));
         assert!(joined.contains("9 Sep"), "{}", all(&end));
-    }
-}
-
-/// A list of one project says which: the rows do not.
-#[test]
-fn a_scoped_list_names_its_project() {
-    for (w, h) in [(56, 16), (120, 36)] {
-        let mut a = app().scoped(Some("infra"));
-        a.observe(w, h);
-        let head = row(&draw(&a, w, h), 0);
-        assert!(head.contains("4 docs · project infra"), "{head}");
     }
 }
 

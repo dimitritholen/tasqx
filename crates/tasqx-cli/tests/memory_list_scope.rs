@@ -120,3 +120,97 @@ fn contradictory_flag_combinations_exit_non_zero() {
         assert!(err.contains(wording), "{flags:?}: {err}");
     }
 }
+
+const ADD: &str = "`tasqx memory add <title> <body>";
+const MARK: &str = "`tasqx memory update <id> --standing true` makes a stored one standing.";
+
+/// `memory list <flags>` on a store holding one doc of project P, none standing.
+fn listed_with_one_doc_of_p(tag: &str, cases: &[(&[&str], String)]) {
+    let s = Store::new(tag);
+    s.ok(&["memory", "add", "a doc", "body", "--project", "P"]);
+    for (flags, want) in cases {
+        let mut args = vec!["memory", "list"];
+        args.extend_from_slice(flags);
+        assert_eq!(&s.ok(&args), want, "{flags:?}");
+    }
+}
+
+/// Task #217: a filter that keeps nothing is not an empty store. The line names
+/// the filter, and says how to get a doc under it.
+#[test]
+fn a_scope_that_keeps_nothing_names_the_scope() {
+    listed_with_one_doc_of_p(
+        "empty-scope",
+        &[
+            (
+                &["--project", "Q"],
+                format!("No memory docs in project Q. {ADD} --project <name>` stores one.\n"),
+            ),
+            (
+                &["--project", "Q", "--include-unscoped"],
+                format!(
+                    "No memory docs in project Q or without a project. \
+                     {ADD} --project <name>` stores one.\n"
+                ),
+            ),
+            (
+                &["--unscoped-only"],
+                format!("No memory docs without a project. {ADD}` stores one.\n"),
+            ),
+        ],
+    );
+}
+
+/// Task #217: with `--standing`, in every scope, the line says that no doc is
+/// standing and how to make one so.
+#[test]
+fn a_standing_filter_that_keeps_nothing_says_no_doc_is_standing() {
+    let standing = |within: &str, project: &str| {
+        format!(
+            "No memory doc{within} is standing. {ADD}{project} --standing` stores one, \
+             and {MARK}\n"
+        )
+    };
+    listed_with_one_doc_of_p(
+        "empty-standing",
+        &[
+            (&["--standing"], standing("", "")),
+            (
+                &["--standing", "--unscoped-only"],
+                standing(" without a project", ""),
+            ),
+            (
+                &["--standing", "--project", "Q", "--include-unscoped"],
+                standing(" in project Q or without a project", " --project <name>"),
+            ),
+            (
+                &["--project", "P", "--standing"],
+                standing(" in project P", " --project <name>"),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn an_empty_store_still_says_there_are_no_memory_docs() {
+    let s = Store::new("empty-store");
+    assert_eq!(
+        s.ok(&["memory", "list"]),
+        "No memory docs yet. `tasqx memory add <title> <body>` stores one.\n"
+    );
+}
+
+/// The count on a page past the end is of the docs the filter kept, so only an
+/// unfiltered list may call it what the store holds.
+#[test]
+fn a_page_past_the_end_counts_what_the_filter_kept() {
+    let s = seeded("past-end");
+    assert_eq!(
+        s.ok(&["memory", "list", "--offset", "9"]),
+        "No docs on this page; the store holds 3.\n"
+    );
+    assert_eq!(
+        s.ok(&["memory", "list", "--project", "P", "--offset", "9"]),
+        "No docs on this page; the filter keeps 1.\n"
+    );
+}

@@ -7,6 +7,10 @@ use serde_json::Value;
 use crate::columns::{self, Column};
 use crate::theme::Ctx;
 
+mod no_docs;
+pub use no_docs::memory_list;
+pub(crate) use no_docs::DocFilter;
+
 /// One line that says what a memory doc is about, out of the start of its body.
 ///
 /// The frontmatter's `description`, when the doc has one: imported agent
@@ -57,7 +61,8 @@ pub(crate) fn lead_floor(asked: usize, cols: usize, fixed: usize) -> usize {
 /// with (D121), kept as the lower bound of [`lead_floor`].
 pub(crate) const MIN_TITLE_CELLS: usize = 12;
 
-/// `tasqx memory list` off a terminal: one line per doc under a header (D121).
+/// The rows of `tasqx memory list` off a terminal: one line per doc under a
+/// header (D121). [`memory_list`] answers when there are none.
 ///
 /// It used to print three lines per doc, the title with its source in
 /// parentheses, a snippet with frontmatter leaking into it, and a whole line
@@ -65,20 +70,13 @@ pub(crate) const MIN_TITLE_CELLS: usize = 12;
 /// a grep for a title found a line without the id `memory show` needs. Now
 /// the title carries the row, the id sits on it (dim, last, never dropped:
 /// it is the handle), and the summary says what the reader cannot count.
-pub fn memory_table(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
+fn memory_table(ctx: &Ctx, result: &Value, now: Timestamp) -> String {
     let empty = Vec::new();
     let docs = result
         .get("docs")
         .and_then(Value::as_array)
         .unwrap_or(&empty);
     let total = result.get("total").and_then(Value::as_u64).unwrap_or(0);
-    if docs.is_empty() {
-        return if total == 0 {
-            "No memory docs yet. `tasqx memory add <title> <body>` stores one.\n".to_string()
-        } else {
-            format!("No docs on this page; the store holds {total}.\n")
-        };
-    }
     struct Row {
         title: String,
         project: String,
