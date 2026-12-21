@@ -139,6 +139,12 @@ where the binaries, checksums and installers are.
   through an empty entry in `PATH`, such as a project's own `claude.cmd`. On
   Windows it refuses, as `tasqx setup` does, an agent npm installed in a folder
   with percent signs that `cmd.exe` may expand.
+- **A sync, a setup and a disconnect of one store no longer run at once**
+  (D337). A disconnect during a sync in another window could leave the store
+  looking connected without its passphrase; now the second one waits up to 5
+  seconds and then stops with nothing changed. A setup that fails leaves the
+  connection you had working, and setting up on another folder or bucket no
+  longer keeps the old one's last sync.
 - **`pick` and `tasqx work` act on the task they showed, or on none** (D320).
   They went by its number, which can pass to another task while the screen is
   open. A task that is gone is now reported, and nothing is started. The

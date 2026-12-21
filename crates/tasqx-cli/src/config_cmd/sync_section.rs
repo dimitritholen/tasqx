@@ -122,11 +122,16 @@ pub(super) fn submit_sync_setup(
 /// says so, and there is nothing here that could reach it: no connector is
 /// even resolved.
 ///
+/// It holds the store's `sync::SyncLock`, so it waits up to `sync::lock::WAIT`
+/// for a sync or a setup of this store to end and is refused after that (D337):
+/// removed while a sync ran, the state file came back when it ended.
+///
 /// The passphrase goes first and a failure stops it there, so the record that
 /// names the connection is the last thing left: what was not finished is still
 /// on the SYNC line, and `d` finishes it.
 pub(super) fn disconnect_sync(be: &mut Backend) -> Result<(), ApiError> {
     let store = sync::store_path(be)?;
+    let _lock = sync::SyncLock::take(&store, "nothing was disconnected")?;
     for path in [sync::key_path(&store), sync::state_path(&store)] {
         if let Err(e) = std::fs::remove_file(&path) {
             if e.kind() != std::io::ErrorKind::NotFound {

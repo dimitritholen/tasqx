@@ -585,7 +585,7 @@ Fuzzy verb *correction* — a prompt on ambiguity, auto-correct on a unique pref
 | `tasqx adjust <ref> <delta> --reason <text>` | `task.adjust_tracked` | Signed correction (`-2h25m`, `+30m`) to tracked time, any status; below zero or an empty reason is exit 2. Undoable (D166). |
 | `tasqx undo` | `event.revert` | No params. Appends the inverse of the **newest** event, over the closed set of twelve ops in `UNDOABLE_OPS` — `stop`, `done`, `cancel`, `modify`, `tag.add`, `tag.remove`, `dependency.remove`, `annotation.add`, `annotation.update`, `annotation.move`, `adjust_tracked`, `accept` (D54, D165, D166, D211, D215, D238); anything else is `conflict` (exit 5) naming the way back, and an empty log is exit 4 (D54). |
 | `tasqx export` / `import` | `store.export` / `store.import` | Canonical JSON round-trip. |
-| `tasqx sync` / `sync --status` / `sync setup <connector>` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. |
+| `tasqx sync` / `sync --status` / `sync setup <connector>` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock` (D337). |
 | `tasqx api < req.json` | *(raw)* | Passthrough: one envelope in, one out. |
 
 > **Color legend for the mockups below:** headers **bold cyan**, urgency-hot values **red/orange**,
@@ -20012,3 +20012,64 @@ agent using the CLI gets the hint from `--json`; a pipe is not an agent.
 **Where:** `crates/tasqx-cli/src/render/echo/project.rs` (`record`, `clause`),
 `crates/tasqx-cli/src/verbs/lifecycle.rs`, `crates/tasqx-cli/src/render/echo/notes.rs`,
 `crates/tasqx-cli/src/docs/style/terminal.css`, `docs/style/print.css`.
+### D337 — A store's sync, setup and disconnect hold one lock and run one at a time; a setup that fails puts back what was there, and one to another folder or bucket starts with no last sync (task #178; amends D201 and D323)
+
+**Ruling.**
+
+- **One lock per store.** `tasqx sync`, `sync setup` (and the connect form of
+  `config edit`, which runs the same write) and `config edit`'s disconnect each
+  hold the operating system's exclusive lock on `<store>.sync.lock` from before
+  they read `<store>.sync.json` until they are done with it. A sync holds it
+  through its pull, merge and push. The lock goes with the process, however it
+  ends, so no lock is ever stale. The file stays, empty, after a disconnect: one
+  removed while another process waits on it would let two processes hold locks
+  on two different files.
+- **How long a disconnect waits, and what it says.** Each of the three waits up
+  to 5 seconds (`sync::lock::WAIT`) for another one of the same store to end,
+  then is refused with a retryable `conflict` (exit 5, `data.retryable`, as
+  D269's busy store) that changes nothing: "sync: another tasqx is syncing,
+  setting up or disconnecting this store's sync and did not finish within 5
+  seconds, so nothing was disconnected; try again once it has". A sync says
+  "nothing was synced", a setup "nothing was set up". The settings screen shows
+  the disconnect's refusal on its SYNC line, as it shows any other.
+- **A setup that fails puts back what was there.** Setup reads the state file,
+  the key file and the connector's own files (those directly in
+  `remotes/<name>/`) before it changes anything, so a state file or key file
+  that cannot be read stops it with nothing changed. When `configure`, the key
+  write or the state write fails after that, the connector's files go back as
+  they were, and the key too when it had already been replaced. When putting
+  back fails as well, the error says so and to run `tasqx sync setup <name>`
+  again with the settings and passphrase that were there.
+- **Another folder or bucket starts fresh.** Setup keeps the last synced version
+  and time only when the connector has the same name and its files are
+  byte for byte what they were before `configure`, which is what the same folder
+  or bucket set up again leaves. Otherwise the new state has neither.
+
+**Why.** Disconnect removed the key and the state while a sync in another
+process was in its push, and that sync then wrote the state back: a store that
+looked connected with no passphrase. Setup told the connector its new settings
+before it read the old state or wrote the key, so a corrupt state or a key file
+held by another program left the connector pointing at the new folder under the
+old state. And because only the connector's name was compared, a store moved to
+another folder kept the old folder's version and date.
+
+**Rejected:** SQLite's own lock, which the store already has. A sync merges
+through `store.import`, through the daemon when one runs, and that needs the
+write lock itself; held across a sync it would block the sync's own merge and
+every other writer for the length of a transfer. **Rejected:** a lock file made
+with `create_new`, like `tasqx-remote-dir`'s push lock. A crashed process leaves
+it behind, and telling a stale one from a slow one takes a timeout. **Rejected:**
+waiting as long as a sync can take. A transfer may run for minutes, and the
+settings screen waits in the foreground.
+
+**Accepted cost.** A secret a connector keeps outside its folder (`r2`'s Secret
+Access Key in the OS keyring) is not put back by a failed setup. On a file
+system whose locks do not reach other machines (some network shares), two
+machines that share one store file are not kept apart; a store is meant to be
+opened from one machine.
+
+**Where:** `crates/tasqx-cli/src/sync/lock.rs`, `sync/previous.rs`,
+`sync/setup.rs` (`apply_setup`), `sync.rs` (`run`),
+`crates/tasqx-cli/src/config_cmd/sync_section.rs` (`disconnect_sync`); tests in
+`crates/tasqx-cli/tests/sync/held.rs` and
+`crates/tasqx-cli/src/config_cmd/tests/during_sync.rs`.

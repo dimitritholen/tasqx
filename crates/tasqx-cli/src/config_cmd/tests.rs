@@ -1,6 +1,7 @@
 //! `config edit`'s Sync section (#884) over a real store and the real `dir`
 //! connector, through the screen's own loop.
 
+mod during_sync;
 mod keys;
 
 use std::path::PathBuf;
