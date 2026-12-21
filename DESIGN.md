@@ -16137,6 +16137,9 @@ To re-derive the file's size, run `wc -c -l DESIGN.md`.
 
 ### D267 — No production fn in tasqx-core runs past 200 lines outside a reasoned exception list, and the MCP tool table is one `const fn` per tool (task #43)
 
+**Amended by D333:** `fn_length.rs`, its 200 lines and its `EXCEPTIONS` are gone. A limit of 40 on
+every crate's fns, test code included, replaced them. The MCP tool table and its snapshot stand.
+
 **Decision.**
 `crates/tasqx-core/tests/fn_length.rs` measures every production fn in tasqx-core from its `fn`
 line to its closing brace and fails the build on one over 200 lines that its `EXCEPTIONS` table
@@ -19156,3 +19159,79 @@ to whoever does not count.
 `.github/workflows/release.yml`, `scripts/desktop-installers.sh`,
 `scripts/desktop-release-notes.sh`, `scripts/desktop-setup-check.sh`,
 `crates/tasqx-cli/tests/desktop_installers.rs`.
+### D333 — Code size is limited and enforced, and what was over a limit sits on a baseline that only shrinks (task #186; replaces D267's fn limit)
+
+**Decision.** Ruled by the owner on 2026-12-21. A Rust fn has at most 40 lines
+of code, 5 parameters besides `self`, and three levels of nesting. A production
+`.rs` file has at most 300 lines and a test file 600, where a test file is one
+under `tests/`, a `tests.rs` or a `*_tests.rs`; an inline test module counts
+toward its file. This holds for every crate, `src-tauri` included, and for test
+code. The desktop app has the same kind of limits, below.
+
+- *The baseline.* `size-baseline.txt` holds one row per fn or file over a limit:
+  its path, the kind, the size now and the item's name. The first one is what
+  `main` held when this landed, which the owner approved. The check fails when a
+  row grows, when something new is over a limit, and when a row shrank or went
+  away and its number still says otherwise. `TASQX_SIZE_LOWER=1` writes the
+  numbers down, and writes nothing while anything grew or is new.
+- *The baseline against the base commit.* The check above would pass a pull
+  request that grew the code and its row together. So
+  `scripts/size-baseline-delta.sh` compares both baselines with those of the
+  pull request's base commit, and a new row or a higher number fails. The label
+  `size-approved` lets it pass; it is set only after the owner agreed, and never
+  by an agent. The step runs in the required `rustfmt` job. A fn that moves to
+  another file is a new row there. The step runs the pull request's own copy of
+  the gate, so a change to the gate, its scripts or its step needs the owner's
+  agreement too, and the reader of the diff is who catches it.
+- *What is counted.* Lines are those of the body that carry a token, without the
+  lines of its braces; blank lines and comments, doc comments included, do not
+  count, and every line of a multi-line string does. Parameters leave out `self`, and those of a trait impl are not counted,
+  because the trait decided them. A level is a block inside the body: of an
+  `if`, a loop, a match arm or a closure. A closure counts inside its fn for
+  lines and nesting and has its own parameter count. In a `const` or `static`,
+  where no fn holds it, it is measured as an item. A nested fn is measured on its
+  own, and its lines are its parent's too.
+- *Macros are not measured*: neither a `macro_rules!` body nor the arguments of a
+  macro call. They are tokens until they expand, and a pattern is not code. The
+  lines a call takes up count for the fn it stands in.
+- *Names* are the module path, the impl header with its generics, and the fn, as
+  in `tests::name` or `impl<T> From<T> for B<T>::from`. The second item of one
+  name in a file, such as the `cfg(windows)` version of a `cfg(unix)` fn, is
+  `name #2`, so neither grows on the other's row. No row has a line number, so
+  code may move within its file.
+- *`syn`, not Clippy.* Clippy has lints for all three, and compiles for one
+  platform: it never sees the `cfg(unix)` fns on Windows or the `cfg(windows)`
+  ones on Linux, so one baseline could not hold on both. It honours `#[allow]`,
+  its output names no fn, and it needs a run of its own. The count differs in two
+  places: Clippy's `too_many_arguments` counts `self`, and its
+  `excessive_nesting` counts the `impl`, the module and the body around the
+  blocks. `crates/tasqx-core/tests/size_limits.rs` parses the source with `syn`,
+  a dev-dependency that was in the lockfile through serde's derive, so nothing
+  the build ships changes. It runs with `cargo test`, and the required
+  `test (<os>)` checks carry it.
+- *D267's 200 physical lines are gone, not kept beside the 40.* They ran from
+  `fn` to the closing brace, blank lines and comments included, so a fn could
+  fail for being explained. The code is now held at a fifth of that, and the
+  comments by the file's limit.
+- *Generated files* that are checked in are named in `GENERATED` in the check
+  and not measured.
+- *Cognitive complexity* over 15 is counted in the weekly pedantic report and
+  fails nothing.
+
+*The desktop's TypeScript and CSS.* `npm run lint` ends with
+`scripts/size-limits.mjs`. It runs ESLint's own `max-lines-per-function`,
+`max-params`, `max-depth` and `max-lines`, with inline disable comments ignored,
+and holds the sizes they measure to a baseline of its own. ESLint's bulk
+suppressions count violations per file, so a listed function could still grow. A
+function gets 40 lines in a `.ts` file and 60 in a `.tsx` one: JSX is markup with
+a line per element or prop, so a component that does one thing is longer than a
+function that does one thing. The 60 is the file's, so a helper in a `.tsx` file
+has it too. Parameters stop at 4, because a component takes its props as one.
+Files stop at 300 lines, tests and stylesheets at 400. In a test file the
+callback of a `describe` has no line limit: it groups tests as `mod tests` does,
+and each test in it is measured.
+
+**Why.** D267 stopped at 200 lines, in one crate, for production code. Nothing
+stopped a new fn of 190 lines or a file of thousands. An `#[expect]` on every
+existing violation was the other way to start: it lets a long fn keep growing,
+where a baseline with sizes does not.
