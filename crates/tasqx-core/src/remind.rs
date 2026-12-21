@@ -137,7 +137,7 @@ fn parse_offset(tok: &str) -> Option<i64> {
 mod tests {
     use super::*;
 
-    /// Fixed reference: Wednesday, 2026-07-15T12:00:00Z (same anchor datetime.rs uses).
+    /// Fixed reference: Wednesday, 2026-07-15T12:00:00Z (same anchor datetime/tests.rs uses).
     fn now() -> Timestamp {
         "2026-07-15T12:00:00Z".parse().unwrap()
     }
