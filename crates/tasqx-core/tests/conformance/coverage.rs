@@ -26,8 +26,8 @@ fn every_frozen_method_is_covered() {
     assert!(
         missing.is_empty(),
         "these methods are served by this build and frozen by no conformance case: {missing:?}. \
-         A method that ships without a case ships without a contract — add one to `cases()` in \
-         tests/conformance.rs pinning the keys its result carries."
+         A method that ships without a case ships without a contract — add one to the `CASES` of its \
+         module in tests/conformance/ pinning the keys its result carries."
     );
 
     let stale: Vec<&&str> = covered.difference(&declared).collect();

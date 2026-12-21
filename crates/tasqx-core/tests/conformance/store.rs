@@ -1,6 +1,7 @@
 //! The store as a whole, its export, import, events, reminders, telemetry buffer
 //! and capabilities: the frozen answers.
 
+use crate::case::{case, plain_task, pr_on, rich_task, self_report, Case};
 use crate::memory::DOC_EXPORT_ROW;
 use crate::notes::NOTE_EXPORT_ROW;
 use crate::relations::LINK_ROW;
@@ -10,6 +11,8 @@ use crate::task_rows::{
     TASK_STATUS_FLAG,
 };
 use crate::vocabulary::{nul, req, req_of, Field, Shape, Ty};
+use serde_json::json;
+use tasqx_core::Engine;
 
 /// The exported project record (D37) — the list row minus `default` (the
 /// document carries the default once, at the top level) plus `created`.
@@ -34,7 +37,7 @@ const EVENT_ROW: &[Field] = &[
     req("ts", Ty::Str),
     nul("actor", Ty::Str),
 ];
-pub(super) const R_STORE_EXPORT: Shape = &[&[
+const R_STORE_EXPORT: Shape = &[&[
     req_of(
         "tasks",
         Ty::Array,
@@ -80,7 +83,7 @@ pub(super) const R_STORE_EXPORT: Shape = &[&[
     req("dropped_events", Ty::Int),
     nul("default_project", Ty::Str),
 ]];
-pub(super) const R_STORE_IMPORT: Shape = &[&[
+const R_STORE_IMPORT: Shape = &[&[
     req("imported", Ty::Int),
     req("projects_imported", Ty::Int),
     // The NAMES of the projects the import had to mint because a task named one
@@ -133,11 +136,11 @@ pub(super) const R_STORE_IMPORT: Shape = &[&[
     // present, empty when nothing was folded — `renumbered`'s rule.
     req("deduplicated", Ty::Array),
 ]];
-pub(super) const R_EVENT_LIST: Shape = &[&[
+const R_EVENT_LIST: Shape = &[&[
     req("count", Ty::Int),
     req_of("events", Ty::Array, &[EVENT_ROW]),
 ]];
-pub(super) const R_EVENT_REVERT: Shape = &[&[
+const R_EVENT_REVERT: Shape = &[&[
     req_of(
         "reverted",
         Ty::Object,
@@ -154,12 +157,12 @@ pub(super) const R_EVENT_REVERT: Shape = &[&[
     req("restored", Ty::Object),
     req("_rev", Ty::Int),
 ]];
-pub(super) const R_REMINDER_FIRE: Shape = &[&[
+const R_REMINDER_FIRE: Shape = &[&[
     req("fired", Ty::Bool),
     req("short_id", Ty::Int),
     req("at", Ty::Str),
 ]];
-pub(super) const R_CORE_CAPABILITIES: Shape = &[&[
+const R_CORE_CAPABILITIES: Shape = &[&[
     req("api", Ty::Str),
     req("methods", Ty::Array),
     req("params", Ty::Object),
@@ -170,7 +173,7 @@ pub(super) const R_CORE_CAPABILITIES: Shape = &[&[
     // which is why the conformance engine (in-memory) exercises the null arm.
     nul("store", Ty::Str),
 ]];
-pub(super) const R_OTLP_STATUS: Shape = &[&[
+const R_OTLP_STATUS: Shape = &[&[
     req("received", Ty::Int),
     req("attributed", Ty::Int),
     req("orphaned", Ty::Int),
@@ -178,3 +181,200 @@ pub(super) const R_OTLP_STATUS: Shape = &[&[
     // the buffer empty rather than seeding a sample.
     nul("last_seen", Ty::Str),
 ]];
+
+/// Gives task #2 the two export keys no call in one test run can produce.
+fn bank_time_and_mark_a_spawn(e: &Engine) {
+    // A start/stop inside one test run banks zero seconds — both
+    // timestamps land in the same second — and `tracked_seconds` is
+    // omitted when it is zero, so the export would carry the
+    // key on no task at all. It is set here the way a restore sets
+    // it: through `store.import`, which is the only door that
+    // writes banked time directly and is exactly the path D42's key
+    // exists for.
+    let mut doc = e.store_export(&json!({})).expect("export to edit");
+    let task = doc["tasks"]
+        .as_array_mut()
+        .expect("the export carries tasks")
+        .iter_mut()
+        .find(|t| t["short_id"] == 2)
+        .expect("the completed task is in the export");
+    task["tracked_seconds"] = json!(3600);
+    // D170's conditional key, set the same way: #2 recorded as a
+    // spawn of #1, so `spawned_from` appears on an exported row.
+    let predecessor = doc["tasks"]
+        .as_array()
+        .expect("tasks")
+        .iter()
+        .find(|t| t["short_id"] == 1)
+        .expect("#1")["id"]
+        .clone();
+    let task = doc["tasks"]
+        .as_array_mut()
+        .expect("tasks")
+        .iter_mut()
+        .find(|t| t["short_id"] == 2)
+        .expect("#2");
+    task["spawned_from"] = predecessor;
+    e.store_import(&doc).expect("re-import with banked time");
+}
+
+pub(super) const CASES: &[Case] = &[
+    case(
+        "store.export",
+        "a document carrying a done task, an active task, a project, a doc and a check",
+        |e| {
+            rich_task(e);
+            e.check_add(&json!({ "ref": 1, "body": "the criterion" }))
+                .expect("check");
+            plain_task(e);
+            e.task_start(&json!({ "ref": 2 })).expect("start");
+            e.task_stop(&json!({ "ref": 2 })).expect("stop");
+            // Both tasks are annotated, not just one: the row shape below
+            // `annotations` is checked per row, so a task without one would
+            // leave that row's nested keys unexamined. Task 2's note lands
+            // BEFORE its completion, so the completion pins it (D165) and
+            // the optional `delivered_annotation_id` is observed present.
+            e.annotation_add(&json!({ "ref": 2, "body": "and another" }))
+                .expect("annotate");
+            e.task_done(&json!({ "ref": 2 })).expect("done");
+            e.task_start(&json!({ "ref": 1 })).expect("start");
+            e.annotation_add(&json!({ "ref": 1, "body": "a note" }))
+                .expect("annotate");
+            // D138, and for the annotations' reason one relation over: the
+            // row shape under `checks` is checked PER ROW, so a task
+            // without one leaves that row's nested keys unexamined.
+            e.check_add(&json!({ "ref": 2, "body": "a second criterion" }))
+                .expect("check");
+            pr_on(e, 1);
+            pr_on(e, 2);
+            let doc = e
+                .memory_add(&json!({ "title": "kept", "body": "knowledge", "source": "x.md" }))
+                .expect("doc");
+            // D181: `links` is an array like `tasks` and `docs`, so its row
+            // shape below is checked PER ROW — a document carrying none
+            // would leave every key under it unexamined, which is how the
+            // conditional `tokens` key went unfrozen for so long.
+            e.link_add(&json!({
+                "from": 1,
+                "to": format!("memory:{}", doc["id"].as_str().expect("doc id")),
+                "relation": "references",
+            }))
+            .expect("link");
+            bank_time_and_mark_a_spawn(e);
+            // D166's `tracked_adjustment_seconds` is conditional on the
+            // same rule; a correction on the done task makes it appear.
+            e.task_adjust_tracked(&json!({ "ref": 2, "delta": "-10m", "reason": "idle gap" }))
+                .expect("adjust");
+            // A measurement, because `tokens` is a THIRD conditional export
+            // key beside `tracked_seconds` and `active_since`, and this
+            // fixture seeded no measurement at all — so the key appeared on
+            // no exported row, and its absence from the frozen shape above
+            // was invisible: renaming `out["tokens"]` in export/task_rows.rs left
+            // this entire suite green (review finding).
+            //
+            // AFTER the re-import above, not before, and the order is the
+            // point. Seeded earlier, the measurement rides along in the
+            // document that gets edited and fed back through `store.import`
+            // — and `IMPORT_TASK_KEYS` is a closed gate, so a renamed export
+            // key would blow up in that helper with a message about an
+            // unknown import field, several steps before the shape check
+            // ever ran. Red either way, but a red run that names the wrong
+            // thing sends the next reader to the wrong file.
+            e.token_add(&self_report(1)).expect("measure");
+            // D236's conditional pair: a claimed open task — by the shell,
+            // whose anonymous clock #1 runs on.
+            e.task_claim(&json!({ "ref": 1 })).expect("claim");
+            // D241: a note, so the `notes` row shape is checked.
+            e.note_add(&json!({ "body": "an idea" })).expect("note");
+            json!({})
+        },
+        R_STORE_EXPORT,
+    ),
+    case(
+        "store.import",
+        "a real export document, round-tripped into a fresh store",
+        |_| {
+            // Built from an export rather than by hand: the import gate is
+            // closed (`IMPORT_TASK_KEYS`), so a hand-written payload would
+            // freeze this file's idea of a task document instead of the
+            // engine's.
+            let source = Engine::open_in_memory().expect("source store");
+            rich_task(&source);
+            let doc = source
+                .memory_add(&json!({ "title": "kept", "body": "knowledge" }))
+                .expect("doc");
+            // D181: so the document carries a `links` section and
+            // `links_imported` counts something rather than freezing the
+            // key over a path nothing walked.
+            source
+                .link_add(&json!({
+                    "from": 1,
+                    "to": format!("memory:{}", doc["id"].as_str().expect("doc id")),
+                    "relation": "references",
+                }))
+                .expect("link");
+            source.store_export(&json!({})).expect("export")
+        },
+        R_STORE_IMPORT,
+    ),
+    case(
+        "event.list",
+        "the audit log, newest first",
+        |e| {
+            plain_task(e);
+            json!({ "limit": 50 })
+        },
+        R_EVENT_LIST,
+    ),
+    case(
+        "event.list",
+        "in append order (`order: \"append\"`, D256)",
+        |e| {
+            plain_task(e);
+            json!({ "ref": 1, "order": "append" })
+        },
+        R_EVENT_LIST,
+    ),
+    case(
+        "event.revert",
+        "undoing the newest event, a `tag.remove` (D54)",
+        |e| {
+            e.task_add(&json!({ "title": "tagged", "tags": ["a"] }))
+                .expect("add");
+            e.tag_remove(&json!({ "ref": 1, "tags": ["a"] }))
+                .expect("untag");
+            json!({})
+        },
+        R_EVENT_REVERT,
+    ),
+    case(
+        "reminder.fire",
+        "a first fire, so `fired` is true",
+        |e| {
+            e.task_add(&json!({
+                "title": "ripe",
+                "due": "2026-07-20T17:00:00Z",
+                "remind": "-1h",
+            }))
+            .expect("add");
+            json!({ "ref": 1, "at": "2026-07-20T16:00:00Z" })
+        },
+        R_REMINDER_FIRE,
+    ),
+    case(
+        "core.capabilities",
+        "the feature-detection read every client starts with",
+        |e| {
+            e.project_create(&json!({ "name": "work" }))
+                .expect("create");
+            json!({})
+        },
+        R_CORE_CAPABILITIES,
+    ),
+    case(
+        "otlp.status",
+        "an empty buffer, so `last_seen` exercises its null arm (#222)",
+        |_| json!({}),
+        R_OTLP_STATUS,
+    ),
+];
