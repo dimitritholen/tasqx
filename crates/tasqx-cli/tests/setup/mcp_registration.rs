@@ -146,7 +146,7 @@ fn a_failed_remove_reports_failure_and_adds_nothing() {
     );
 }
 
-/// The argv the real CLIs accepted (see `setup::Tool`), received by fakes,
+/// The argv the real CLIs accepted (see `setup::agent_tools::Tool`), received by fakes,
 /// each under the `--home` it was given.
 #[cfg(unix)]
 #[test]

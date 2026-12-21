@@ -172,8 +172,7 @@ crates/tasqx-cli/src/serve/watch/tests.rs	file	881
 crates/tasqx-cli/src/serve/watch/tests.rs	lines	44	a_dropped_count_is_kept_until_a_frame_has_said_it
 crates/tasqx-cli/src/serve/watch/tests.rs	lines	63	between_two_frames_only_half_a_wide_glyph_is_ever_blanked
 crates/tasqx-cli/src/serve/watch/tests.rs	nesting	5	between_two_frames_only_half_a_wide_glyph_is_ever_blanked
-crates/tasqx-cli/src/setup.rs	file	1084
-crates/tasqx-cli/src/setup.rs	lines	47	register_mcp
+crates/tasqx-cli/src/setup/register.rs	lines	47	register_mcp
 crates/tasqx-cli/src/setup/tests.rs	lines	49	a_shim_passes_every_argument_on_unchanged
 crates/tasqx-cli/src/setup/tests.rs	lines	56	each_tool_is_given_its_home_only_when_home_is_named
 crates/tasqx-cli/src/sugar.rs	lines	71	parse_add
