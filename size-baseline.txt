@@ -82,24 +82,23 @@ crates/tasqx-cli/src/docs/manual.rs	nesting	5	tests::usage_lines_are_filled_befo
 crates/tasqx-cli/src/docs/open.rs	file	398
 crates/tasqx-cli/src/docs/open.rs	lines	41	run_docs
 crates/tasqx-cli/src/entry.rs	lines	54	run
-crates/tasqx-cli/src/html.rs	file	2467
-crates/tasqx-cli/src/html.rs	lines	63	guard::parse_tag
-crates/tasqx-cli/src/html.rs	lines	62	guard::violations
-crates/tasqx-cli/src/html.rs	lines	126	impl<'a> Model<'a>::new
-crates/tasqx-cli/src/html.rs	lines	61	impl<'a> Page<'a>::band
-crates/tasqx-cli/src/html.rs	lines	62	impl<'a> Page<'a>::grid
-crates/tasqx-cli/src/html.rs	lines	97	impl<'a> Page<'a>::index
-crates/tasqx-cli/src/html.rs	lines	66	impl<'a> Page<'a>::lede
-crates/tasqx-cli/src/html.rs	lines	118	impl<'a> Page<'a>::outcomes
-crates/tasqx-cli/src/html.rs	lines	71	impl<'a> Page<'a>::render
-crates/tasqx-cli/src/html.rs	lines	168	impl<'a> Page<'a>::standup
-crates/tasqx-cli/src/html.rs	lines	161	net_flow
-crates/tasqx-cli/src/html.rs	lines	42	palette
-crates/tasqx-cli/src/html.rs	args	6	impl<'a> Model<'a>::new
-crates/tasqx-cli/src/html.rs	nesting	4	guard::parse_tag
-crates/tasqx-cli/src/html.rs	nesting	4	guard::violations
+crates/tasqx-cli/src/html/band.rs	lines	61	impl<'a> Page<'a>::band
+crates/tasqx-cli/src/html/band.rs	lines	66	impl<'a> Page<'a>::lede
 crates/tasqx-cli/src/html/board.rs	file	819
 crates/tasqx-cli/src/html/board.rs	nesting	4	tests::every_text_pair_the_board_uses_clears_aa_in_both_schemes
+crates/tasqx-cli/src/html/guard.rs	lines	62	parse_tag
+crates/tasqx-cli/src/html/guard.rs	lines	62	violations
+crates/tasqx-cli/src/html/guard.rs	nesting	4	parse_tag
+crates/tasqx-cli/src/html/guard.rs	nesting	4	violations
+crates/tasqx-cli/src/html/model.rs	lines	126	impl<'a> Model<'a>::new
+crates/tasqx-cli/src/html/model.rs	args	6	impl<'a> Model<'a>::new
+crates/tasqx-cli/src/html/net_flow.rs	lines	161	net_flow
+crates/tasqx-cli/src/html/outcomes.rs	lines	118	impl<'a> Page<'a>::outcomes
+crates/tasqx-cli/src/html/page.rs	lines	71	impl<'a> Page<'a>::render
+crates/tasqx-cli/src/html/palette.rs	lines	42	palette
+crates/tasqx-cli/src/html/projects.rs	lines	62	impl<'a> Page<'a>::grid
+crates/tasqx-cli/src/html/search.rs	lines	97	impl<'a> Page<'a>::index
+crates/tasqx-cli/src/html/standup.rs	lines	168	impl<'a> Page<'a>::standup
 crates/tasqx-cli/src/html/tests.rs	file	809
 crates/tasqx-cli/src/html/tests.rs	lines	109	fixture
 crates/tasqx-cli/src/html/tests.rs	lines	41	next_ranks_by_the_exported_urgency_and_keeps_the_reason
