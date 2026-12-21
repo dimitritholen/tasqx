@@ -360,8 +360,9 @@ describe('DashboardScreen', () => {
     await it.user.keyboard('{ArrowLeft}{ArrowLeft}');
     expect(chart).toHaveAttribute('aria-valuetext', expect.stringMatching(/^\w{3} \d+ \w{3}.*, done 2$/));
     const table = within(panel('Done per day')).getByRole('table', { name: 'Done per day', hidden: true });
-    expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(15);
-    expect(panel('Done per day')).toHaveTextContent('The average is of the 13 days before today.');
+    const rows = within(table).getAllByRole('row', { hidden: true });
+    expect(rows).toHaveLength(16);
+    expect(rows.at(-1)).toHaveTextContent('Average before today0.2');
   });
 
   it('reads the last twenty events once it is live, as sentences', async () => {

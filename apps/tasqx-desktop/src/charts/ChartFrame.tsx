@@ -21,7 +21,6 @@ export interface ChartFrameProps {
   anchor: (index: number, frame: Frame) => { x: number; y: number };
   readout: (index: number) => Readout;
   table?: ReactNode;
-  tableLabel?: string;
   children: (frame: Frame, index: number | null) => ReactNode;
 }
 
@@ -91,7 +90,7 @@ function usePick({ count, weekly = false, indexAt }: ChartFrameProps, frame: Fra
  * every number in it.
  */
 export function ChartFrame(props: ChartFrameProps) {
-  const { label, height, count, anchor, readout, table, tableLabel = 'Data table', children } = props;
+  const { label, height, count, anchor, readout, table, children } = props;
   const [plot, probe, frame] = useFrame();
   const { index, shown, handlers } = usePick(props, frame);
   const tall = height(frame);
@@ -121,7 +120,7 @@ export function ChartFrame(props: ChartFrameProps) {
       </div>
       {table !== undefined && (
         <details className="viz-data">
-          <summary>{tableLabel}</summary>
+          <summary>Data table</summary>
           <div className="viz-data-scroll">{table}</div>
         </details>
       )}

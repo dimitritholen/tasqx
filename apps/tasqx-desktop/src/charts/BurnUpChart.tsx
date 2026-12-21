@@ -60,7 +60,6 @@ export function BurnUpChart({ days, now }: { days: BurnDay[]; now: number }) {
         const day = days[at]!;
         return { title: dayName(day.day, now), values: [`scope ${day.scope}`, `done ${day.done}`, `active ${day.active}`, `not started ${day.notStarted}`] };
       }}
-      tableLabel="Data table · ←/→ moves the day"
       table={
         <DataTable
           label="Burn-up by day"

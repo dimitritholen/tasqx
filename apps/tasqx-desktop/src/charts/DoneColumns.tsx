@@ -5,7 +5,7 @@ import { dayName, round, ticks, weekday } from './scale';
 import type { Frame } from './useFrame';
 
 const TOP = 18;
-const BOTTOM = 166;
+const BOTTOM = 132;
 
 function plotOf(counts: number[]) {
   // Today is not over, so it is outlined and does not pull the average down.
@@ -45,7 +45,13 @@ export function DoneColumns({ days, counts, now }: { days: number[]; counts: num
       }}
       anchor={(at, frame) => ({ x: plot.middle(at, frame), y: TOP })}
       readout={(at) => ({ title: dayName(days[at]!, now), values: [`done ${counts[at]}`] })}
-      table={<DataTable label="Done per day" head={['Day', 'Done']} rows={days.map((day, at) => [dayName(day, now), counts[at]!]).reverse()} />}
+      table={
+        <DataTable
+          label="Done per day"
+          head={['Day', 'Done']}
+          rows={[...days.map((day, at) => [dayName(day, now), counts[at]!]).reverse(), ['Average before today', plot.average.toFixed(1)]]}
+        />
+      }
     >
       {(frame, index) => (
         <>

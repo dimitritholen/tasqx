@@ -71,7 +71,7 @@ test('the flow replays each day from the events', async ({ page }) => {
   await expect(chart).toHaveAccessibleName(/to today: 1 done, 2 open$/);
   await chart.focus();
   // #3 was added three days ago, started a day later and done yesterday.
-  const said = [/today, scope 3, done 1, active 0, waiting 2$/, /scope 1, done 1, active 0, waiting 0$/, /scope 1, done 0, active 1, waiting 0$/, /scope 1, done 0, active 0, waiting 1$/, /scope 0,/];
+  const said = [/today, scope 3, done 1, active 0, not started 2$/, /scope 1, done 1, active 0, not started 0$/, /scope 1, done 0, active 1, not started 0$/, /scope 1, done 0, active 0, not started 1$/, /scope 0,/];
   for (const words of said) {
     await expect(chart).toHaveAttribute('aria-valuetext', words);
     await page.keyboard.press('ArrowLeft');

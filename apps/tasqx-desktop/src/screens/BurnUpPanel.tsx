@@ -4,7 +4,6 @@ import { BurnUpChart } from '../charts/BurnUpChart';
 import { PanelError } from '../charts/PanelError';
 import type { ChartSet } from '../state/chartSet';
 import { lastSpan, WEEK_DAYS } from '../state/days';
-import { calendarDay } from '../state/due';
 import type { Burn, BurnDay } from '../state/history';
 import type { LiveRead } from '../state/useLiveRead';
 import { Button, Panel, Skeleton } from '../ui/primitives';
@@ -79,7 +78,7 @@ function BurnUp({ days, at, weeks }: { days: BurnDay[]; at: number; weeks: numbe
     <>
       <p className="viz-says">
         {drawn
-          ? `Scope is every task there was to finish; the gap down to done is open work. A task counts as done on each day that ends with it done, from its last completion on, starting ${calendarDay(days[0]!.day, at)}.`
+          ? 'The gap between scope and done is the open work.'
           : `One day of history in these ${weeks} weeks: today’s figures are here, and the chart starts tomorrow.`}
       </p>
       <p className="viz-legend">
