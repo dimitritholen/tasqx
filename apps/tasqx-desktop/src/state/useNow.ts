@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 
+import { useConnection } from '../api';
+
 const clocks = new Set<() => void>();
 
 /** Every clock on screen reads the time now: a moment has passed that changes what is late (D328). */
@@ -20,4 +22,11 @@ export function useNow(everyMs: number): number {
     };
   }, [everyMs]);
   return now;
+}
+
+/** The clock for what runs while the daemon does: offline it stands at the last moment the daemon was heard (D328). */
+export function useLiveNow(everyMs: number): number {
+  const now = useNow(everyMs);
+  const { status, offlineSince } = useConnection().state;
+  return status === 'live' ? now : (offlineSince ?? now);
 }

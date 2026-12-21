@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 
 import type { EventRow } from '../api/types';
+import { StaleNote } from '../charts/PanelError';
 import { count as counted } from '../charts/scale';
 import { activityItems, activityLine } from '../state/activity';
 import type { ActivityItem, Names } from '../state/activity';
@@ -23,25 +24,27 @@ function when(ts: string, now: number): string {
 
 export function Activity({ now }: { now: number }) {
   const { state, store } = useStore();
-  const read = useLiveRead('activity', 'activity', (client) => {
+  const read = useLiveRead('activity', '', 'activity', (client) => {
     const held = store.reads.get<ActivityData>('activity').data?.tasks;
     // A short id never changes, so a row on the page or the tail before this one names it for good.
     return loadActivity(client, new Map([...(held ?? []), ...store.getState().tasks.data.map((row) => [row.id, row.short_id] as const)]));
   });
   const projects = useMemo(() => new Map(state.projects.data.map((project) => [project.id, project.name])), [state.projects.data]);
+  const { data: shown, fresh } = read;
+  const side = shown === undefined || fresh ? 'newest first' : `newest first, as of ${clock(shown.at)}`;
   return (
-    <DashPanel title="Activity" side="newest first" read={read} asked={`event.list limit=${ACTIVITY_LIMIT}`} failed="Could not load the activity" skeleton={6} stale>
-      {(data) =>
-        data.events.length === 0 ? (
-          <p className="panel-none">Nothing yet. Changes to tasks, notes and projects show up here.</p>
-        ) : (
+    <DashPanel title="Activity" side={side} read={read} asked={`event.list limit=${ACTIVITY_LIMIT}`} failed="Could not load the activity" skeleton={6}>
+      {({ at, events, tasks }) => (
+        <>
+          <StaleNote error={read.error} at={at} onRetry={read.retry} />
+          {events.length === 0 && <p className="panel-none">Nothing yet. Changes to tasks, notes and projects show up here.</p>}
           <ul className="activity-list">
-            {activityItems(data.events, ACTIVITY_LIMIT).map((item) => (
-              <ActivityRow key={item.events[0]!.id} item={item} names={{ tasks: data.tasks, projects }} now={now} />
+            {activityItems(events, ACTIVITY_LIMIT).map((item) => (
+              <ActivityRow key={item.events[0]!.id} item={item} names={{ tasks, projects }} now={now} />
             ))}
           </ul>
-        )
-      }
+        </>
+      )}
     </DashPanel>
   );
 }

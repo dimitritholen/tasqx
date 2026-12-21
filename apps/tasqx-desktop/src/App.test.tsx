@@ -165,11 +165,11 @@ describe('the command palette and the refresh key', () => {
     it.transport.clearCalls();
 
     await it.user.keyboard('r');
-    await waitFor(() => expect(it.transport.countOf('project.list')).toBe(1));
+    await waitFor(() => expect(it.transport.countOf('report.summary')).toBe(1));
     expect(it.controller.getState().resyncReasons.at(-1)).toBe('manual refresh');
 
     await it.user.click(screen.getByRole('button', { name: 'Refresh' }));
-    await waitFor(() => expect(it.transport.countOf('project.list')).toBe(2));
+    await waitFor(() => expect(it.transport.countOf('report.summary')).toBe(2));
   });
 });
 

@@ -29,6 +29,7 @@ const METERS_SHOWN = 6;
 
 interface FlowProps {
   set: ChartSet;
+  events: ChartSet['events'];
   /** The set's tasks in the chosen scope. */
   tasks: TaskRow[];
   /** What the scope is called, or null for every project. */
@@ -39,8 +40,8 @@ interface FlowProps {
   onSelect: (shortId: number) => void;
 }
 
-export function FlowView({ set, tasks, scope, weeks, now, read, onSelect }: FlowProps) {
-  const { at, events } = set;
+export function FlowView({ set, events, tasks, scope, weeks, now, read, onSelect }: FlowProps) {
+  const { at } = set;
   const first = lastDays(at, weeks * WEEK_DAYS)[0]!;
   const whole = events === undefined || events instanceof ApiError || events.cut ? null : events.rows;
   const days = useMemo(() => (whole === null ? null : burnUp(tasks, whole, lastDays(at, weeks * WEEK_DAYS))), [at, tasks, weeks, whole]);
@@ -51,7 +52,7 @@ export function FlowView({ set, tasks, scope, weeks, now, read, onSelect }: Flow
   );
   return (
     <div className="flow">
-      <BurnUpPanel days={days} set={set} read={read} first={first} weeks={weeks} scope={scope} note={note} />
+      <BurnUpPanel days={days} events={events} at={at} read={read} first={first} weeks={weeks} scope={scope} note={note} />
       <FlowFigures tasks={tasks} days={days} weeks={weeks} at={at} />
       <Finished tasks={tasks} at={at} />
       <Limits tasks={tasks} at={at} now={now} onSelect={onSelect} />

@@ -298,6 +298,8 @@ describe('release smoke: the app against a real daemon on a disposable store', {
     await userEvent.setup().click(within(banner).getByRole('button', { name: 'Retry now' }));
     await waitFor(() => expect(controller.getState().status).toBe('live'), { timeout: 15_000 });
     await waitFor(() => expect(screen.queryByRole('region', { name: /^(Offline|Reconnecting)$/ })).toBeNull());
+    // The last visit's set shows until the new one lands.
+    await waitFor(() => expect(screen.queryByText(/^as of/)).toBeNull());
     expect(screen.getByRole('button', { name: /Open$/ })).toHaveTextContent('3');
   });
 

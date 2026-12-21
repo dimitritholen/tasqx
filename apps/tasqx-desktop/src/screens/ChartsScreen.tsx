@@ -2,18 +2,17 @@ import { useMemo } from 'react';
 
 import { useConnection } from '../api';
 import { ApiError } from '../api/envelope';
-import { PanelError, StaleNote } from '../charts/PanelError';
+import { PanelError, SetAge } from '../charts/PanelError';
 import { useRoute } from '../shell/router';
 import type { Query } from '../shell/router';
 import { useShortcuts } from '../shell/shortcuts';
 import { loadCharts } from '../state/chartSet';
 import type { ChartSet } from '../state/chartSet';
-import { lastDays, WEEK_DAYS } from '../state/days';
-import { clock } from '../state/due';
-import type { Read } from '../state/liveReads';
+import { lastSpan, WEEK_DAYS } from '../state/days';
 import { isOpen } from '../state/open';
 import { useStore } from '../state/store';
-import { useHeld, useLiveRead } from '../state/useLiveRead';
+import { drawnAt, useHeld, useLiveRead } from '../state/useLiveRead';
+import type { LiveRead } from '../state/useLiveRead';
 import { useNow } from '../state/useNow';
 import { EmptyState, Skeleton } from '../ui/primitives';
 import { ChartControls } from './ChartControls';
@@ -39,21 +38,22 @@ export function ChartsSummary({ query }: { query: Query }) {
   );
 }
 
-const TASKS_KEY = 'charts';
-
-/** The chosen tab's set, kept whole: with the flow, the tasks and the events of its days (D328). */
-function useChartSet(first: number | null) {
+/**
+ * What every tab draws from (D328). The tasks are all tabs' and ranges', so
+ * the last ones read show while others are on their way; the events are only
+ * their own range's, which `first` says.
+ */
+function useChartSet(weeks: number | null, now: number) {
   const { store } = useStore();
-  const key = first === null ? TASKS_KEY : `${TASKS_KEY}:${first}`;
-  const read = useLiveRead<ChartSet>(key, 'charts', async (client) => {
-    const held = store.reads.get<ChartSet>(key).data;
-    const set = await loadCharts(client, first, held?.events !== undefined && !(held.events instanceof ApiError));
-    // The tasks are every tab's, so another tab or range has something to show while its own set is read.
-    if (first !== null) store.reads.keep(TASKS_KEY, set);
-    return set;
+  const live = useConnection().state.status === 'live';
+  const shown = useHeld<ChartSet>('charts').data;
+  // Offline the range stays the one that was read, past midnight too.
+  const first = weeks === null ? null : lastSpan(live ? now : (shown?.at ?? now), weeks * WEEK_DAYS).from;
+  const read = useLiveRead<ChartSet>('charts', String(first), 'charts', (client) => {
+    const { data: held } = store.reads.get<ChartSet>('charts');
+    return loadCharts(client, first, held?.events !== undefined && held.first === first && !(held.events instanceof ApiError));
   });
-  const tasks = useHeld<ChartSet>(TASKS_KEY).data;
-  return { read, set: read.data, tasksOnly: tasks };
+  return { read, events: read.data?.first === first ? read.data?.events : undefined };
 }
 
 export function ChartsScreen() {
@@ -61,28 +61,43 @@ export function ChartsScreen() {
   const now = useNow(60_000);
   const mode = modeOf(query);
   const weeks = weeksOf(query);
-  const { read, set, tasksOnly } = useChartSet(mode === 'flow' ? lastDays(now, weeks * WEEK_DAYS)[0]! : null);
-  const shown = set ?? tasksOnly;
+  const { read, events } = useChartSet(mode === 'flow' ? weeks : null, now);
+  const { data: set } = read;
+  const option = optionOf(scopeOf(query));
   useShortcuts(useMemo(() => CHART_MODES.map(({ id }, at) => ({ keys: String(at + 1), run: () => openMode(id) })), []));
   return (
     <div className="screen screen-wide charts">
       <ChartTabs mode={mode} />
       <div role="tabpanel" id="chart-panel" aria-labelledby={`chart-tab-${mode}`} className="chart-panel">
-        <ChartControls tasks={shown?.tasks ?? NONE} option={optionOf(scopeOf(query))} weeks={mode === 'flow' ? weeks : null} includeDone={query['done'] === '1'} />
-        {set !== undefined && <StaleNote error={read.error} from={clock(set.at)} onRetry={read.retry} />}
-        {shown === undefined ? <NoSet read={read} /> : <Picture set={shown} read={read} query={query} option={optionOf(scopeOf(query))} now={now} />}
+        <ChartControls tasks={set?.tasks ?? NONE} option={option} weeks={mode === 'flow' ? weeks : null} includeDone={query['done'] === '1'} />
+        {set === undefined ? (
+          <NoSet read={read} />
+        ) : (
+          <>
+            <SetAge read={read} at={set.at} />
+            <Picture set={set} events={events} read={read} query={query} option={option} now={drawnAt(read, now)} />
+          </>
+        )}
       </div>
     </div>
   );
 }
 
 const NONE: never[] = [];
-type ChartRead = Read<ChartSet> & { retry: () => void };
+
+interface PictureProps {
+  set: ChartSet;
+  events: ChartSet['events'];
+  read: LiveRead<ChartSet>;
+  query: Query;
+  option: string;
+  now: number;
+}
 
 /** Nothing read yet: why, or that it is on its way. */
-function NoSet({ read }: { read: ChartRead }) {
+function NoSet({ read }: { read: LiveRead<ChartSet> }) {
   const { state } = useConnection();
-  if (read.error !== null && !read.loading) return <PanelError title="Could not load the charts" asked="task.list" error={read.error} onRetry={read.retry} />;
+  if (read.error !== null) return <PanelError title="Could not load the charts" asked="task.list" error={read.error} onRetry={read.retry} />;
   if (state.status === 'disconnected') return <EmptyState title="Not connected" message="Connect to the tasqx daemon to draw the charts." />;
   return (
     <div className="viz-loading" aria-busy="true">
@@ -92,8 +107,8 @@ function NoSet({ read }: { read: ChartRead }) {
   );
 }
 
-/** The chosen tab, of the chosen project's tasks. */
-function Picture({ set, read, query, option, now }: { set: ChartSet; read: ChartRead; query: Query; option: string; now: number }) {
+/** The chosen tab, of the chosen project's tasks. `events` are those of the range on screen, or none yet. */
+function Picture({ set, events, read, query, option, now }: PictureProps) {
   const { store } = useStore();
   const select = (shortId: number) => void store.selectTask(shortId);
   const includeDone = query['done'] === '1';
@@ -104,5 +119,5 @@ function Picture({ set, read, query, option, now }: { set: ChartSet; read: Chart
   if (mode === 'dag') return <Dag tasks={shown} onSelect={select} />;
   if (mode === 'treemap') return <Treemap tasks={shown} onSelect={select} />;
   if (mode === 'sky') return <SkyView tasks={shown} onSelect={select} />;
-  return <FlowView set={set} tasks={scoped} scope={option === 'all' ? null : nameOf(scopeFrom(option))} weeks={weeksOf(query)} now={now} read={read} onSelect={select} />;
+  return <FlowView set={set} events={events} tasks={scoped} scope={option === 'all' ? null : nameOf(scopeFrom(option))} weeks={weeksOf(query)} now={now} read={read} onSelect={select} />;
 }

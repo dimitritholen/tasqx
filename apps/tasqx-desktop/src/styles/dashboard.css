@@ -229,3 +229,17 @@
   margin-top: var(--space-1);
   overflow-wrap: anywhere;
 }
+
+/* In the screen's own margin, so it comes and goes without moving anything. */
+.dash,
+.charts {
+  position: relative;
+}
+
+.as-of {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  color: var(--text-muted);
+  font: var(--fs-label) var(--font-mono);
+}

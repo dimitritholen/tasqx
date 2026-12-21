@@ -30,16 +30,17 @@ export interface ChartSet {
   /** When the daemon had answered; `tracked` counts a running timer up to about here. */
   at: number;
   tasks: TaskRow[];
+  /** The first day `events` are of; another range must not be drawn from them. */
+  first: number | null;
   events?: Events | ApiError;
 }
 
 /** Every task, and with `first` the events a replay from that day needs. */
 export async function loadCharts(client: ApiClient, first: number | null, replacesWhole: boolean): Promise<ChartSet> {
-  const [tasks, events] = await Promise.all([
-    loadChartTasks(client),
-    first === null ? undefined : eventsOrError(client, addDays(first, -1), replacesWhole),
-  ]);
-  return { at: Date.now(), tasks, events };
+  // Events first and tasks last, for the reason `loadDash` gives.
+  const events = first === null ? undefined : await eventsOrError(client, addDays(first, -1), replacesWhole);
+  const tasks = await loadChartTasks(client);
+  return { at: Date.now(), tasks, first, events };
 }
 
 /**

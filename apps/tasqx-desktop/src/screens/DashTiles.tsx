@@ -21,7 +21,7 @@ export function Tiles({ cards, set, now }: { cards: Cards; set: DashSet | undefi
   const { error, data: summary } = state.summary;
   const loading = set === undefined && (state.summary.loading || summary.report === null);
 
-  if (error !== null && summary.report === null && set === undefined) return <ErrorState title="Could not load the summary" error={error} onRetry={refresh} />;
+  if (loading && error !== null) return <ErrorState title="Could not load the summary" error={error} onRetry={refresh} />;
   const tiles = (
     <div className="card-row">
       {CARDS.map((card) => (

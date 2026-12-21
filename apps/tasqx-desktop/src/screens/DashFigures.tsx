@@ -32,7 +32,7 @@ const TOO_MANY = <p className="panel-none">More than 10,000 tasks: too many to c
 
 export function Projects({ set }: { set: DashSet }) {
   const loads = useMemo(() => projectLoads(set.tasks, set.at), [set]);
-  if (set.cut) return TOO_MANY;
+  if (set.cards === null) return TOO_MANY;
   if (loads.length === 0) return <p className="panel-none">No open work in any project.</p>;
   const more = loads.length - PROJECTS_SHOWN;
   return (
@@ -50,7 +50,7 @@ export function Projects({ set }: { set: DashSet }) {
 export function DonePerDay({ set }: { set: DashSet }) {
   const days = useMemo(() => lastDays(set.at, PANEL_DAYS), [set]);
   const counts = useMemo(() => dailyCounts(set.tasks.map((row) => row.completed), days), [set, days]);
-  if (set.cut) return TOO_MANY;
+  if (set.cards === null) return TOO_MANY;
   if (counts.every((n) => n === 0)) return <p className="panel-none">Nothing was finished in the last {PANEL_DAYS} days.</p>;
   return (
     <>

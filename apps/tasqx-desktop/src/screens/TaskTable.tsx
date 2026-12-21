@@ -7,7 +7,7 @@ import type { TaskDetail, TaskRow } from '../api/types';
 import { usePane } from '../shell/pane';
 import { dueCell, dueDay, elapsed, URGENCY_FULL, urgencyBand, urgencyCells } from '../state/due';
 import { relativeTime } from '../state/relative';
-import { useNow } from '../state/useNow';
+import { useLiveNow } from '../state/useNow';
 import { useStore } from '../state/store';
 import { cx, EmptyState, ErrorState, Pill, Skeleton } from '../ui/primitives';
 import type { Status } from '../ui/primitives';
@@ -206,24 +206,28 @@ function SkeletonRows() {
   );
 }
 
+/** Rows a screen read itself, with the time to read them by. */
+export type OwnRows = { rows: TaskRow[]; now: number };
+
 /**
  * The table and its in-table states. `empty` is what the screen shows when the
  * page came back with nothing, because only the screen knows whether that is
- * an empty store or a filter that excludes everything. `limit` shows the first
- * rows of the page only, as the dashboard's preview does.
+ * an empty store or a filter that excludes everything. `preview` shows the
+ * first `limit` rows only, of `own` where the dashboard's set is in.
  */
-export function TaskTable({ label, empty, limit }: { label: string; empty?: ReactNode; limit?: number }) {
+export function TaskTable({ label, empty, preview }: { label: string; empty?: ReactNode; preview?: { limit: number; own?: OwnRows } }) {
   const { state } = useStore();
   const { state: connection } = useConnection();
   const refresh = useRefresh();
   const pane = usePane();
-  const now = useNow(30_000);
   const [focused, setFocused] = useState(0);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
-  const page = state.tasks.data;
-  const rows = useMemo(() => (limit === undefined ? page : page.slice(0, limit)), [limit, page]);
-  const { error, loading } = state.tasks;
+  const { limit, own } = preview ?? {};
+  const clock = useLiveNow(30_000);
+  const now = own?.now ?? clock;
+  const { data, error, loading } = own === undefined ? state.tasks : { data: own.rows, error: null, loading: false };
+  const rows = useMemo(() => data.slice(0, limit), [data, limit]);
   const { sel, sort } = state.route;
   const term = sort[0] ?? '';
   // The list's one Tab stop is the selected row when it is on this page, so
@@ -299,7 +303,7 @@ export function TaskTable({ label, empty, limit }: { label: string; empty?: Reac
         role="grid"
         aria-label={label}
         data-row-actions
-        aria-rowcount={state.taskPage.total + 1}
+        aria-rowcount={(own?.rows.length ?? state.taskPage.total) + 1}
         aria-busy={loading || connection.stale || undefined}
         onKeyDown={onKeyDown}
       >

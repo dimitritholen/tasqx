@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 
 import type { EventRow } from '../api/types';
-import { baselineScript, COMPLETED_TOTAL, harness, live, mount, SUMMARY, WORKING_TOTAL } from '../test/harness';
+import { baselineScript, COMPLETED_TOTAL, harness, live, mount, SUMMARY } from '../test/harness';
 import { REFRESH_DEBOUNCE_MS } from '../state/debounce';
 import { doneFilter } from '../state/days';
 import type { Script } from '../test/scripted';
@@ -186,8 +186,8 @@ describe('DashboardScreen', () => {
     expect(document.querySelector('header')).toHaveTextContent('3 open');
     const nav = screen.getByRole('navigation', { name: 'Screens' });
     expect(within(nav).getByRole('link', { name: 'Dashboard, 1 overdue' })).toBeInTheDocument();
-    // The Tasks link opens the working set, so that is what stands beside it.
-    expect(within(nav).getByRole('link', { name: `Tasks, ${WORKING_TOTAL} to work on` })).toBeInTheDocument();
+    // The Tasks link opens the working set, so that is what stands beside it: #2 is blocked.
+    expect(within(nav).getByRole('link', { name: 'Tasks, 2 to work on' })).toBeInTheDocument();
     expect(it.store.getState().summary.data.report).not.toBeNull();
   });
 
@@ -229,31 +229,84 @@ describe('DashboardScreen', () => {
     expect(screen.getByText(/Could not refresh: internal\. Shown as it was at \d\d:\d\d/)).toBeInTheDocument();
   });
 
-  it('a set from an earlier visit does not count against a newer summary, online or off', async () => {
-    let answer: (() => void) | null = null;
+  /** The dashboard with its next set held back until `release`, answered from `rows` as they are then. */
+  async function heldBack() {
+    const world = { rows: [...OPEN_ROWS, ...FINISHED], hold: false, release: () => {} };
     const base = panelled();
     const list = base['task.list'] as (params: Record<string, unknown>) => unknown;
     const it = await live({
       ...base,
-      'task.list': (params: Record<string, unknown>) =>
-        params['limit'] !== 10_000 || answer === null ? list(params) : new Promise((done) => (answer = () => done(list(params)))),
+      'task.list': (params: Record<string, unknown>) => {
+        if (params['limit'] !== 10_000) return list(params);
+        return world.hold ? new Promise((done) => (world.release = () => done(taskList(world.rows)))) : taskList(world.rows);
+      },
     });
     await waitFor(() => expect(card('Open')).toHaveTextContent('3'));
-    answer = () => undefined;
+    return { it, world };
+  }
+
+  it('on return the set of the last visit shows whole, marked with its age until the new one lands', async () => {
+    const { it, world } = await heldBack();
+    expect(screen.queryByText(/^as of/)).toBeNull();
+    // Only the project of #1 changes: every total stays what it was.
+    world.hold = true;
+    world.rows = world.rows.map((row) => (row.short_id === 1 ? { ...row, project: 'web', title: 'Moved' } : row));
     await it.user.click(screen.getByRole('link', { name: /^Tasks, / }));
     await it.user.click(screen.getByRole('link', { name: /^Dashboard/ }));
 
-    // The summary says 11 by now; the set still says 3.
-    expect(card('Open')).toHaveTextContent(/^11Open/);
-    expect(document.querySelector('header')).toHaveTextContent('11 open');
+    expect(screen.getByText(/^as of \d\d:\d\d · reading again$/)).toBeInTheDocument();
+    expect(card('Open')).toHaveTextContent(/^3Open/);
+    expect(document.querySelector('header')).toHaveTextContent('3 open');
     expect(within(panel('Projects')).getByRole('link', { name: /^api: 2/ })).toBeInTheDocument();
-    expect(screen.queryByText(/are as they were/)).toBeNull();
+    expect(screen.getByRole('grid', { name: 'Working set' })).toHaveTextContent('Renew the certificate');
 
+    await act(async () => world.release());
+    expect(screen.queryByText(/^as of/)).toBeNull();
+    expect(within(panel('Projects')).getByRole('link', { name: /^web: 2/ })).toBeInTheDocument();
+    expect(screen.getByRole('grid', { name: 'Working set' })).toHaveTextContent('Moved');
+  });
+
+  it('offline the set stays, and says from when it is', async () => {
+    const { it } = await heldBack();
     await act(async () => {
       await it.controller.stop();
     });
-    expect(card('Open')).toHaveTextContent(/^11Open/);
-    expect(screen.getByText(/^Projects and done per day are as they were at \d\d:\d\d\.$/)).toBeInTheDocument();
+    expect(card('Open')).toHaveTextContent(/^3Open/);
+    expect(screen.getByText(/^as of \d\d:\d\d$/)).toBeInTheDocument();
+  });
+
+  it('the queue and the counts beside the links move with the tiles, not before them', async () => {
+    const { it, world } = await heldBack();
+    const queue = () => [...screen.getByRole('grid', { name: 'Working set' }).querySelectorAll('[data-short-id]')].map((row) => row.getAttribute('data-short-id'));
+    const nav = screen.getByRole('navigation', { name: 'Screens' });
+    expect(queue()).toEqual(['1', '3']);
+    expect(within(nav).getByRole('link', { name: 'Tasks, 2 to work on' })).toBeInTheDocument();
+    world.hold = true;
+    world.rows = world.rows.filter((row) => row.short_id !== 1);
+    await act(async () => {
+      it.transport.pushEvent({ entity: 'task', op: 'done', short_id: 1, _rev: 9 });
+      await new Promise((done) => setTimeout(done, REFRESH_DEBOUNCE_MS + 100));
+    });
+    expect(queue()).toEqual(['1', '3']);
+    expect(card('Open')).toHaveTextContent(/^3Open/);
+    await act(async () => world.release());
+    expect(queue()).toEqual(['3']);
+    expect(card('Open')).toHaveTextContent(/^2Open/);
+    expect(within(nav).getByRole('link', { name: 'Tasks, 1 to work on' })).toBeInTheDocument();
+  });
+
+  it('reads the events first and the tasks last, and leaves an archived project out of the queue as the daemon does', async () => {
+    const rows = [taskRow({ short_id: 1, project: 'old' }), taskRow({ short_id: 2, project: 'new' })];
+    const projects = (params: Record<string, unknown>) => {
+      const all = [project('new'), ...(params['include_archived'] === true ? [project('old', { archived: true })] : [])];
+      return { count: all.length, store_empty: false, projects: all };
+    };
+    const it = await live(panelled({ 'project.list': projects }, rows));
+    await within(panel('Projects')).findByRole('link', { name: /^old: 1/ });
+    const grid = screen.getByRole('grid', { name: 'Working set' });
+    expect([...grid.querySelectorAll('[data-short-id]')].map((row) => row.getAttribute('data-short-id'))).toEqual(['2']);
+    const asked = it.transport.calls.filter((call) => call.params['limit'] === 10_000).map((call) => call.method);
+    expect(asked).toEqual(['event.list', 'task.list']);
   });
 
   it('says how many tasks the log cannot account for', async () => {
@@ -263,8 +316,8 @@ describe('DashboardScreen', () => {
   });
 
   it('shows eight rows of the queue and a link to the rest', async () => {
-    const rows = Array.from({ length: 20 }, (_, at) => taskRow({ short_id: at + 1 }));
-    const it = await live(baselineScript(taskList(rows, { total: 49 })));
+    const rows = Array.from({ length: 49 }, (_, at) => taskRow({ short_id: at + 1 }));
+    const it = await live(baselineScript(taskList(rows)));
     const grid = screen.getByRole('grid', { name: 'Working set' });
     expect(grid.querySelectorAll('[data-short-id]')).toHaveLength(8);
     expect(screen.getByText('by urgency')).toBeInTheDocument();
