@@ -38,7 +38,7 @@ describe('isStale', () => {
     const draft = newDraft(TASK);
     expect(isStale(draft, TASK)).toBe(false);
     expect(isStale(draft, { ...TASK, _rev: 8 })).toBe(true);
-    expect(isStale(draft, { ...TASK, short_id: 5, _rev: 9 })).toBe(false);
+    expect(isStale(draft, { ...TASK, id: 'another', _rev: 9 })).toBe(false);
     expect(isStale(draft, null)).toBe(false);
   });
 });

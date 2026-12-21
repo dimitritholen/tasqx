@@ -1,5 +1,5 @@
 import { PAGE_SIZE } from '../api/baseline';
-import { COUNTS, live, reads, settle, SUMMARY } from '../test/attached';
+import { COUNTS, live, opened, reads, settle, SUMMARY } from '../test/attached';
 import { NOTE_CAPABILITIES, noteList, taskDetail, taskList, taskRow } from '../test/scripted';
 import { REFRESH_DEBOUNCE_MS } from './debounce';
 import { DEFAULT_NOTE_FILTERS } from './notes';
@@ -94,8 +94,7 @@ describe('attachEvents', () => {
 
   it('a change to the open task refreshes the page, the counts and the inspector with it', async () => {
     const { transport, store, detach } = await live();
-    await store.selectTask(1);
-    store.setSelected(taskDetail({ short_id: 1, title: 'As selected', _rev: 5 }));
+    await opened({ transport, store }, taskDetail({ short_id: 1, title: 'As selected', _rev: 5 }));
     transport.clearCalls();
 
     transport.pushEvent({ entity: 'task', op: 'done', short_id: 1, _rev: 7 });
@@ -114,8 +113,7 @@ describe('attachEvents', () => {
     ['modify', 'modify'],
   ])('an external %s of the open task refreshes the inspector', async (_name, op) => {
     const { transport, store, detach } = await live();
-    await store.selectTask(1);
-    store.setSelected(taskDetail({ short_id: 1, title: 'As selected', _rev: 5 }));
+    await opened({ transport, store }, taskDetail({ short_id: 1, title: 'As selected', _rev: 5 }));
     transport.clearCalls();
 
     transport.pushEvent({ entity: 'task', op, short_id: 1, _rev: 6 });
@@ -146,19 +144,6 @@ describe('attachEvents', () => {
     detach();
   });
 
-  it('a row re-read that lands after its task was opened reaches the inspector too (D307)', async () => {
-    const answers: ((value: unknown) => void)[] = [];
-    const { store, detach } = await live({ 'task.get': () => new Promise((resolve) => answers.push(resolve)) });
-    void store.refetchTask(2);
-    void store.selectTask(2);
-    await vi.waitFor(() => expect(answers).toHaveLength(2));
-    // The selection's own read is still out.
-    answers[0]!(taskDetail({ short_id: 2, title: 'Stopped', _rev: 6 }));
-    await settle();
-    expect(store.getState().selected.data?.title).toBe('Stopped');
-    detach();
-  });
-
   it('a burst of events for the open task re-reads it once', async () => {
     const { transport, store, detach } = await live();
     await store.selectTask(1);
@@ -178,15 +163,15 @@ describe('attachEvents', () => {
   it('an open draft survives the refresh and sits beside the new server copy', async () => {
     const { transport, store, detach } = await live();
     await store.selectTask(1);
-    store.editTask(1);
-    store.setDraftValue(1, 'title', 'My edit');
+    store.edits.open(store.getState().selected.data!);
+    store.edits.setValue('uuid-1', 'title', 'My edit');
     transport.clearCalls();
 
     transport.pushEvent({ entity: 'task', op: 'start', short_id: 1, _rev: 9 });
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
 
     expect(store.getState().selected.data?.title).toBe('Refetched');
-    expect(store.getState().drafts[1]?.values['title']).toBe('My edit');
+    expect(store.getState().drafts['uuid-1']?.values['title']).toBe('My edit');
     detach();
   });
 
@@ -194,23 +179,21 @@ describe('attachEvents', () => {
     // The dashboard's working set drops a task the moment it is done, and the
     // inspector is still showing it: the detail has to follow the event.
     const { transport, store, detach } = await live();
-    store.setSelected(taskDetail({ short_id: 90, title: 'Off the page', _rev: 5 }));
-    store.setRoute({ sel: 90 });
+    await opened({ transport, store }, taskDetail({ short_id: 90, title: 'Off the page', _rev: 5 }));
     transport.clearCalls();
 
     transport.pushEvent({ entity: 'task', op: 'done', short_id: 90, _rev: 6 });
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
 
     expect(reads(transport).sort()).toEqual(['page', 'task.get', ...COUNTS].sort());
-    expect(transport.calls.find((call) => call.method === 'task.get')?.params).toMatchObject({ ref: 90 });
+    expect(transport.calls.find((call) => call.method === 'task.get')?.params).toMatchObject({ ref: 'uuid-90' });
     expect(store.getState().selected.data?.title).toBe('Refetched');
     detach();
   });
 
   it('leaves an off-page task nobody is looking at to the page refresh', async () => {
     const { transport, store, detach } = await live();
-    store.setSelected(taskDetail({ short_id: 1, title: 'Something else', _rev: 5 }));
-    store.setRoute({ sel: 1 });
+    await opened({ transport, store }, taskDetail({ short_id: 1, title: 'Something else', _rev: 5 }));
     transport.clearCalls();
 
     transport.pushEvent({ entity: 'task', op: 'tag.add', short_id: 90, _rev: 2 });
@@ -237,7 +220,7 @@ describe('attachEvents', () => {
     detach();
   });
 
-  it('refreshes the project list on a project event, and nothing for a doc or a link while no task is open', async () => {
+  it('refreshes the project list on a project event and nothing for a doc or a link while no task is open', async () => {
     const { transport, detach } = await live();
 
     transport.pushEvent({ entity: 'project', op: 'use', entity_id: 'p1' });

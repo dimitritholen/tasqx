@@ -65,14 +65,16 @@ describe('TaskInspector', () => {
     expect(screen.queryByRole('complementary', { name: 'Inspector' })).not.toBeInTheDocument();
   });
 
-  it('shows the fields, the revision and both dependency directions', async () => {
+  it('shows the fields and both dependency directions', async () => {
     const it = await live(baselineScript(PAGE, { 'task.get': DETAIL }), '#/tasks?sel=2');
 
     const panel = inspector();
     expect(within(panel).getByRole('heading', { name: 'Build the dashboard' })).toBeInTheDocument();
-    expect(within(panel).getByText('#2')).toBeInTheDocument();
-    expect(within(panel).getByText('tasqx')).toBeInTheDocument();
-    expect(within(panel).getByText(/rev 7/)).toHaveClass('mono');
+    expect(within(panel).getAllByText('#2')).not.toHaveLength(0);
+    expect(within(panel).getByText('Project').nextElementSibling).toHaveTextContent('tasqx');
+    // Neither says anything about the work; the conflict panel names the revision where it matters.
+    expect(within(panel).queryByText('Modified')).toBeNull();
+    expect(within(panel).queryByText(/rev 7/)).toBeNull();
 
     const linked = within(panel).getByRole('region', { name: 'Linked' });
     expect(within(linked).getByRole('button', { name: /#1 Wire the client blocked by/ })).toBeInTheDocument();
@@ -156,13 +158,12 @@ describe('TaskInspector', () => {
   it('appends the older page when asked for it', async () => {
     const older = taskDetail({
       ...DETAIL,
-      annotations: [note('a0', 'an older note', '2026-08-01T09:00:00.000Z')],
-      annotations_offset: 2,
+      annotations: [note('a0', 'an older note', '2026-08-01T09:00:00.000Z'), ...DETAIL.annotations],
       annotations_next_offset: null,
     });
     const it = await live(
       baselineScript(PAGE, {
-        'task.get': (params: Record<string, unknown>) => (params['annotations_offset'] === 2 ? older : DETAIL),
+        'task.get': (params: Record<string, unknown>) => (Number(params['annotations_limit']) > 20 ? older : DETAIL),
       }),
       '#/tasks?sel=2',
     );
@@ -177,7 +178,7 @@ describe('TaskInspector', () => {
         .map((item) => item.textContent ?? ''),
     ).toHaveLength(4);
     expect(within(notes).queryByRole('button', { name: 'Show older' })).toBeNull();
-    expect(it.transport.calls.at(-1)?.params).toMatchObject({ ref: 2, annotations_offset: 2 });
+    expect(it.transport.calls.at(-1)?.params).toMatchObject({ ref: 'uuid-2', annotations_limit: 22 });
   });
 
   it('skeletons while the detail is in flight and never shows the last task as this one', () => {

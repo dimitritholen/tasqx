@@ -33,7 +33,7 @@ describe('checks in the task pane (#113)', () => {
     expect(await within(pane()).findByText('failed')).toBeInTheDocument();
     expect(within(pane()).getByText('blank at 640px')).toHaveClass('pane-evidence');
     expect(it.transport.calls.find((call) => call.method === 'check.set')?.params).toEqual({
-      ref: 2,
+      ref: 'uuid-2',
       check_id: 'c1',
       state: 'failed',
       evidence: 'blank at 640px',
@@ -112,7 +112,7 @@ describe('checks in the task pane (#113)', () => {
 
     await it.user.click(button('Remove check: docs updated'));
     await it.user.click(button('Remove check'));
-    await waitFor(() => expect(it.transport.calls.find((call) => call.method === 'check.remove')?.params).toEqual({ ref: 2, check_id: 'c2' }));
+    await waitFor(() => expect(it.transport.calls.find((call) => call.method === 'check.remove')?.params).toEqual({ ref: 'uuid-2', check_id: 'c2', expected_rev: 8 }));
   });
 
   it('offline keeps the form and its text and marks nothing', async () => {

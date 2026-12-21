@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import { useRef, useState } from 'react';
 
 import type { Annotation, TaskDetail } from '../api/types';
 import { calendarDay } from '../state/due';
+import { guardOn, noteGone, paneKey } from '../state/openTask';
+import type { PaneText } from '../state/openTask';
 import { relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
+import { taskRef } from '../state/taskRef';
 import { useNow } from '../state/useNow';
 import { Button } from '../ui/primitives';
 import { PaneAsk, useAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';
-import { AddField, excerpt, ItemButton, PaneSection, Refusal, usePaneText, useWrite, useWrites } from './paneWrites';
-import { taskRef } from './TaskLinkForm';
+import { AddField, LeftText, PaneInput, typedFor, useFieldFocus, usePaneText } from './PaneField';
+import { excerpt, inlineKeys, ItemButton, NotTaken, PaneSection, Refusal, tellApart, useWrite, useWrites } from './paneWrites';
 
 /**
  * The task's annotations, newest first: each edited, moved to another task or
@@ -20,14 +22,17 @@ import { taskRef } from './TaskLinkForm';
 /**
  * Newest first. The daemon answers one page counted back from the newest but
  * spells it oldest-first inside the page (D142, ordered by the UUIDv7 `id`),
- * and "Show older" appends the page below it — so the whole list is ordered by
- * that same id rather than by the page it arrived in.
+ * so the list is ordered by that same id.
  */
 function newestFirst(annotations: Annotation[]): Annotation[] {
   return [...annotations].sort((a, b) => b.id.localeCompare(a.id));
 }
 
-const editKey = (task: number, note: string) => `${task}:edit-note:${note}`;
+const EDIT = 'edit-note:';
+const MOVE = 'move-note:';
+
+/** What the reader sees of an annotation: changing or erasing it is decided on this. */
+const seen = (id: string) => (task: TaskDetail) => task.annotations.find((note) => note.id === id)?.body;
 
 function NoteWhen({ iso, now, said = '' }: { iso: string; now: number; said?: string }) {
   const at = Date.parse(iso);
@@ -42,88 +47,98 @@ function NoteWhen({ iso, now, said = '' }: { iso: string; now: number; said?: st
 /**
  * Editing in place. The text lives in the store with the body it started from,
  * so a note changed elsewhere meanwhile is shown beside it instead of written
- * over, and nothing typed goes unless the reader lets it go.
+ * over. Esc puts the form away and keeps the text; only Discard drops it.
  */
-function NoteEditor({ task, note, focus }: { task: TaskDetail; note: Annotation; focus: boolean }) {
+function NoteEditor({
+  task,
+  note,
+  name,
+  focus,
+  onClose,
+}: {
+  task: TaskDetail;
+  note: Annotation;
+  name: string;
+  focus: boolean;
+  onClose: () => void;
+}) {
   const { state, store } = useStore();
-  const { writable } = useWrites();
-  const { busy, error, run } = useWrite();
-  const field = useRef<HTMLTextAreaElement>(null);
-  const key = editKey(task.short_id, note.id);
-  const { text = note.body, base = note.body } = state.paneText[key] ?? {};
+  const { can } = useWrites();
+  const enabled = can('annotation.update');
+  const kind = EDIT + note.id;
+  const { busy, error, run } = useWrite(task.id, kind);
+  const field = useFieldFocus(focus);
+  const { text = note.body, base = note.body } = state.paneText[paneKey(task.id, kind)] ?? {};
   // Nothing typed yet: the field follows the note.
   const untouched = text === base;
   const shown = untouched ? note.body : text;
   const changed = note.body !== base && note.body !== shown;
-  const close = () => store.setPaneText(key, null);
 
-  useEffect(() => {
-    if (!focus || field.current === null) return;
-    field.current.focus();
-    field.current.setSelectionRange(field.current.value.length, field.current.value.length);
-  }, [focus]);
-
-  /** `over` is the body the reader last saw: only that one is written over. */
-  async function save(over: string): Promise<void> {
-    if (!writable) return;
-    if (shown === note.body) return close();
-    const same = (now: TaskDetail) => now.annotations.some((other) => other.id === note.id && other.body === over);
-    const sent = await run(async () => {
-      await store.guardedAction(task, 'annotation.update', { annotation_id: note.id, body: shown }, same);
-    });
-    if (sent && store.getState().paneText[key]?.text === shown) close();
+  function type(value: string): void {
+    const from = untouched ? note.body : base;
+    const name = { id: task.id, shortId: task.short_id, title: task.title };
+    store.task.setText(task.id, kind, value === from ? null : { task: name, kind, text: value, base: from, about: from });
   }
 
-  function onKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !changed) {
-      event.preventDefault();
-      event.stopPropagation();
-      void save(note.body);
-    } else if (event.key === 'Escape' && shown === note.body) {
-      // Nothing was typed, so there is nothing to leave behind: it closes.
-      event.stopPropagation();
-      close();
-    }
+  function discard(): void {
+    store.task.setText(task.id, kind, null);
+    onClose();
+  }
+
+  /** Over the body now shown, and no other: the reader has seen that one. */
+  async function save(): Promise<void> {
+    if (!enabled) return;
+    if (shown === note.body) return discard();
+    await run(async () => {
+      await store.task.write(
+        task.id,
+        'annotation.update',
+        { ref: task.id, annotation_id: note.id, body: shown },
+        guardOn(task, seen(note.id)),
+      );
+      if (store.task.sent(task.id, kind, shown)) onClose();
+    });
   }
 
   return (
     <form
       className="pane-edit"
-      aria-label={`Edit annotation: ${excerpt(note.body)}`}
+      aria-label={`Edit annotation: ${name}`}
+      onKeyDown={inlineKeys(onClose)}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!changed) void save(note.body);
+        if (!changed) void save();
       }}
     >
-      <div className="pane-field" data-off={writable ? undefined : 'true'}>
-        <textarea
-          ref={field}
-          aria-label="Annotation"
-          rows={3}
-          value={shown}
-          readOnly={!writable}
-          onChange={(event) => store.setPaneText(key, { text: event.target.value, base: untouched ? note.body : base })}
-          onKeyDown={onKeyDown}
-        />
-      </div>
+      <PaneInput
+        field={field}
+        label="Annotation"
+        value={shown}
+        enabled={enabled}
+        block
+        onChange={type}
+        onSend={() => void (changed || save())}
+      />
+      <NotTaken method="annotation.update" />
       {changed && (
         <div className="edit-notice" role="alert">
           <p>It was changed elsewhere while you were editing. Nothing of yours was saved. It now says:</p>
           <p className="pane-ask-quote">{note.body}</p>
         </div>
       )}
-      <Refusal error={error} />
+      <Refusal error={changed && error?.code === 'conflict' ? null : error} />
       <div className="edit-buttons">
-        {changed ? (
-          <Button size="sm" variant="primary" disabled={!writable} aria-busy={busy || undefined} onClick={() => void save(note.body)}>
-            Save mine over it
-          </Button>
-        ) : (
-          <Button size="sm" variant="primary" type="submit" disabled={!writable} aria-busy={busy || undefined}>
-            Save
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" onClick={close}>
+        <Button
+          size="sm"
+          variant="primary"
+          type={changed ? 'button' : 'submit'}
+          disabled={!enabled}
+          aria-busy={busy || undefined}
+          onClick={changed ? () => void save() : undefined}
+        >
+          {changed ? 'Save mine over it' : 'Save'}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={discard}>
           {changed ? 'Use theirs' : 'Discard'}
         </Button>
       </div>
@@ -131,20 +146,21 @@ function NoteEditor({ task, note, focus }: { task: TaskDetail; note: Annotation;
   );
 }
 
-function NoteRow({ task, note, now, ask }: { task: TaskDetail; note: Annotation; now: number; ask: Ask }) {
-  const id = task.short_id;
-  const { state, store } = useStore();
+function NoteRow({ task, note, extra, now, ask }: { task: TaskDetail; note: Annotation; extra: string; now: number; ask: Ask }) {
+  const { store } = useStore();
   const { offers, writable } = useWrites();
-  const [target, setTarget] = usePaneText(`${id}:move-note:${note.id}`);
-  const [opened, setOpened] = useState<'edit' | 'move' | null>(null);
+  const [edited] = usePaneText(task, EDIT + note.id);
+  const [target] = usePaneText(task, MOVE + note.id);
+  const [{ form, byHand }, setOpen] = useState<{ form: 'edit' | 'move' | null; byHand: boolean }>({
+    form: edited !== '' ? 'edit' : target !== '' ? 'move' : null,
+    byHand: false,
+  });
   const mover = useRef<HTMLButtonElement>(null);
-  const editing = state.paneText[editKey(id, note.id)] !== undefined;
-  const moving = !editing && (opened === 'move' || target !== '');
-  const name = excerpt(note.body);
+  const name = excerpt(note.body) + extra;
+  const close = () => setOpen({ form: null, byHand: false });
 
   function closeMove(): void {
-    setTarget(null);
-    setOpened(null);
+    close();
     mover.current?.focus();
   }
 
@@ -152,7 +168,7 @@ function NoteRow({ task, note, now, ask }: { task: TaskDetail; note: Annotation;
     <li className="pane-note" data-item>
       <div className="pane-item-head">
         <NoteWhen iso={note.created} now={now} />
-        {!editing && (
+        {form !== 'edit' && (
           <>
             {/* Saving a body the daemon cut short would cut the note short. */}
             {offers('annotation.update') && note.body_truncated !== true && (
@@ -160,10 +176,7 @@ function NoteRow({ task, note, now, ask }: { task: TaskDetail; note: Annotation;
                 icon="edit"
                 label={`Edit annotation: ${name}`}
                 disabled={!writable}
-                onClick={() => {
-                  setOpened('edit');
-                  store.setPaneText(editKey(id, note.id), { text: note.body, base: note.body });
-                }}
+                onClick={() => setOpen({ form: 'edit', byHand: true })}
               />
             )}
             {offers('annotation.move') && (
@@ -171,9 +184,9 @@ function NoteRow({ task, note, now, ask }: { task: TaskDetail; note: Annotation;
                 icon="move"
                 label={`Move annotation: ${name}`}
                 buttonRef={mover}
-                expanded={moving}
+                expanded={form === 'move'}
                 disabled={!writable}
-                onClick={() => (moving ? closeMove() : setOpened('move'))}
+                onClick={() => (form === 'move' ? closeMove() : setOpen({ form: 'move', byHand: true }))}
               />
             )}
             {offers('annotation.remove') && (
@@ -189,18 +202,26 @@ function NoteRow({ task, note, now, ask }: { task: TaskDetail; note: Annotation;
         )}
       </div>
       {/* Plain text, always: an annotation body is never HTML. */}
-      {editing ? <NoteEditor task={task} note={note} focus={opened === 'edit'} /> : <p className="note-body">{note.body}</p>}
-      {moving && (
+      {form === 'edit' ? (
+        <NoteEditor task={task} note={note} name={name} focus={byHand} onClose={close} />
+      ) : (
+        <p className="note-body">{note.body}</p>
+      )}
+      {form !== 'edit' && edited !== '' && <p className="pane-hint">Your unsaved edit of this is kept; Edit opens it.</p>}
+      {form === 'move' && (
         <AddField
-          task={id}
-          kind={`move-note:${note.id}`}
+          task={task}
+          kind={MOVE + note.id}
+          about={note.body}
+          method="annotation.move"
           label="Move to task"
           placeholder="#12"
           verb="Move"
-          autoFocus={opened === 'move'}
+          autoFocus={byHand}
           onEscape={closeMove}
           send={async (text) => {
-            const { to } = await store.taskAction<{ to: { short_id: number; title: string } }>(id, 'annotation.move', {
+            const { to } = await store.task.write<{ to: { short_id: number; title: string } }>(task.id, 'annotation.move', {
+              ref: task.id,
               annotation_id: note.id,
               to: taskRef(text),
             });
@@ -213,11 +234,15 @@ function NoteRow({ task, note, now, ask }: { task: TaskDetail; note: Annotation;
           ask={ask}
           label={`Remove annotation: ${name}`}
           subject={note.body}
+          method="annotation.remove"
           verb="Remove annotation"
           done="Removed the annotation."
-          send={async () => void (await store.taskAction(id, 'annotation.remove', { annotation_id: note.id }))}
+          send={async () => {
+            const params = { ref: task.id, annotation_id: note.id };
+            await store.task.write(task.id, 'annotation.remove', params, guardOn(task, seen(note.id)));
+          }}
         >
-          <p>Remove this annotation from #{id}? Its text is erased for good; undo does not bring it back.</p>
+          <p>Remove this annotation from #{task.short_id}? Its text is erased for good; undo does not bring it back.</p>
           <p className="pane-ask-quote">{note.body}</p>
         </PaneAsk>
       )}
@@ -225,32 +250,32 @@ function NoteRow({ task, note, now, ask }: { task: TaskDetail; note: Annotation;
   );
 }
 
-/** Text typed over a note that is no longer in the list: nothing to save it to, and still the reader's. */
-function OrphanEdit({ task, note, text }: { task: TaskDetail; note: string; text: string }) {
+/** Text typed over, or about, an annotation that is no longer on this task. */
+function LeftNote({ task, left }: { task: TaskDetail; left: PaneText }) {
   const { store } = useStore();
-  const { offers, writable } = useWrites();
-  const { busy, error, run } = useWrite();
-  const drop = () => store.setPaneText(editKey(task.short_id, note), null);
-  const removed = task.annotations_removed.some((tombstone) => tombstone.id === note);
-  const older = !removed && task.annotations_next_offset !== null;
+  const { offers, can } = useWrites();
+  const { busy, error, run } = useWrite(task.id, `re-add:${left.kind}`);
+  const drop = () => store.task.setText(task.id, left.kind, null);
+  const about = excerpt(left.about ?? '');
+  if (left.kind.startsWith(MOVE)) {
+    return <LeftText said={`This was where to move an annotation that is gone: “${about}”.`} text={left.text} onDiscard={drop} />;
+  }
+  const removed = task.annotations_removed.some(({ id }) => EDIT + id === left.kind);
   return (
-    <div className="edit-notice" role="group" aria-label="Unsaved annotation" data-item>
-      <p>
-        {older
-          ? 'The annotation you were editing is further down; Show older brings it back. You typed:'
-          : `The annotation you were editing was ${removed ? 'removed' : 'moved or removed'} elsewhere. You typed:`}
-      </p>
-      <p className="pane-ask-quote">{text}</p>
-      <Refusal error={error} />
-      <div className="edit-buttons">
-        {!older && offers('annotation.add') && (
+    <>
+      <LeftText
+        said={`The annotation you were editing was ${removed ? 'removed' : 'moved or removed'} elsewhere.`}
+        text={left.text}
+        onDiscard={drop}
+      >
+        {offers('annotation.add') && (
           <Button
             size="sm"
-            disabled={!writable}
+            disabled={!can('annotation.add')}
             aria-busy={busy || undefined}
             onClick={() =>
               void run(async () => {
-                await store.taskAction(task.short_id, 'annotation.add', { body: text });
+                await store.task.write(task.id, 'annotation.add', { ref: task.id, body: left.text });
                 drop();
               })
             }
@@ -258,11 +283,9 @@ function OrphanEdit({ task, note, text }: { task: TaskDetail; note: string; text
             Add as a new annotation
           </Button>
         )}
-        <Button size="sm" variant="ghost" onClick={drop}>
-          Discard
-        </Button>
-      </div>
-    </div>
+      </LeftText>
+      <Refusal error={error} />
+    </>
   );
 }
 
@@ -270,25 +293,27 @@ export function TaskNotes({ task, busy }: { task: TaskDetail; busy: boolean }) {
   const { state, store } = useStore();
   const { writable } = useWrites();
   const now = useNow(60_000);
-  const ask = useAsk((id) => task.annotations.some((note) => note.id === id));
-  const prefix = editKey(task.short_id, '');
-  const orphans = Object.entries(state.paneText)
-    .filter(([key, { text, base }]) => key.startsWith(prefix) && text !== base)
-    .map(([key, { text }]) => ({ note: key.slice(prefix.length), text }))
-    .filter(({ note }) => !task.annotations.some((other) => other.id === note));
-  const some = task.annotations_total > 0 || task.annotations_removed.length > 0 || orphans.length > 0;
+  const ask = useAsk(task.id, 'note', (id) => noteGone(task, id));
+  const left = typedFor(
+    state.paneText,
+    ({ task: { id }, kind }) =>
+      id === task.id && (kind.startsWith(EDIT) || kind.startsWith(MOVE)) && noteGone(task, kind.slice(kind.indexOf(':') + 1)),
+  );
+  const some = task.annotations_total > 0 || task.annotations_removed.length > 0 || left.length > 0;
   // Once shown it stays: moving the last one away is said in this section.
   const [shown, setShown] = useState(some);
   if (some && !shown) setShown(true);
   if (!some && !shown) return null;
+  const notes = newestFirst(task.annotations);
+  const extras = tellApart(notes.map(({ body, created }) => ({ body, detail: relativeTime(created, now).absolute })));
   return (
     <PaneSection name="notes" label="Annotations" count={task.annotations_total} said={ask.said}>
-      {orphans.map(({ note, text }) => (
-        <OrphanEdit key={note} task={task} note={note} text={text} />
+      {left.map((each) => (
+        <LeftNote key={each.kind} task={task} left={each} />
       ))}
       <ul className="pane-list">
-        {newestFirst(task.annotations).map((note) => (
-          <NoteRow key={note.id} task={task} note={note} now={now} ask={ask} />
+        {notes.map((note, at) => (
+          <NoteRow key={note.id} task={task} note={note} extra={extras[at]!} now={now} ask={ask} />
         ))}
         {task.annotations_removed.map((tombstone) => (
           <li className="pane-note" key={tombstone.id}>
@@ -297,7 +322,7 @@ export function TaskNotes({ task, busy }: { task: TaskDetail; busy: boolean }) {
         ))}
       </ul>
       {task.annotations_next_offset !== null && (
-        <Button size="sm" disabled={!writable} aria-busy={busy || undefined} onClick={() => void store.loadOlderAnnotations()}>
+        <Button size="sm" disabled={!writable} aria-busy={busy || undefined} onClick={() => void store.task.loadOlder()}>
           Show older
         </Button>
       )}
@@ -306,19 +331,21 @@ export function TaskNotes({ task, busy }: { task: TaskDetail; busy: boolean }) {
 }
 
 /** At the pane's end; `a` reaches it from anywhere in the pane. */
-export function NoteComposer({ task }: { task: number }) {
+export function NoteComposer({ task }: { task: TaskDetail }) {
   const { store } = useStore();
   const { offers } = useWrites();
-  if (!offers('annotation.add')) return null;
+  const [typed] = usePaneText(task, 'note');
+  if (!offers('annotation.add') && typed === '') return null;
   return (
     <div className="pane-compose" data-focus-group="compose">
       <AddField
         task={task}
         kind="note"
-        label={`Add an annotation to #${task}`}
+        method="annotation.add"
+        label={`Add an annotation to #${task.short_id}`}
         placeholder="Add an annotation…"
         paneKey="a"
-        send={async (body) => void (await store.taskAction(task, 'annotation.add', { body }))}
+        send={async (body) => void (await store.task.write(task.id, 'annotation.add', { ref: task.id, body }))}
       />
     </div>
   );

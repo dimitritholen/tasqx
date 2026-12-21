@@ -84,9 +84,9 @@ describe('editing a task', () => {
     await it.user.click(within(form()).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(within(inspector()).queryByRole('form')).toBeNull());
-    expect(modifies(it)).toEqual([{ ref: 2, set: { title: 'Build it', priority: 'H' }, expected_rev: 7 }]);
+    expect(modifies(it)).toEqual([{ ref: 'uuid-2', set: { title: 'Build it', priority: 'H' }, expected_rev: 7 }]);
     expect(within(inspector()).getByRole('heading', { name: 'Build it' })).toBeInTheDocument();
-    expect(it.transport.calls.at(-1)).toMatchObject({ method: 'task.get', params: { ref: 2 } });
+    expect(it.transport.calls.at(-1)).toMatchObject({ method: 'task.get', params: { ref: 'uuid-2' } });
   });
 
   it('a stale revision keeps the draft, shows the server’s value, and Retry overwrites only when asked', async () => {
@@ -272,12 +272,12 @@ describe('task actions', () => {
 
     const writes = it.transport.calls.filter((call) => call.method !== 'task.get');
     expect(writes.slice(-4)).toEqual([
-      { method: 'task.start', params: { ref: 2 } },
-      { method: 'task.stop', params: { ref: 2 } },
-      { method: 'task.done', params: { ref: 2 } },
-      { method: 'task.reopen', params: { ref: 2 } },
+      { method: 'task.start', params: { ref: 'uuid-2' } },
+      { method: 'task.stop', params: { ref: 'uuid-2' } },
+      { method: 'task.done', params: { ref: 'uuid-2' } },
+      { method: 'task.reopen', params: { ref: 'uuid-2' } },
     ]);
-    expect(within(inspector()).getByText(/rev 11/)).toHaveClass('mono');
+    expect(it.store.getState().selected.data?._rev).toBe(11);
   });
 
   it('shows a refused action verbatim', async () => {
@@ -312,10 +312,10 @@ describe('task actions', () => {
     await waitFor(() => expect(it.transport.countOf('dependency.add')).toBe(1));
     const writes = it.transport.calls.filter((call) => call.method !== 'task.get');
     expect(writes.slice(-4)).toEqual([
-      { method: 'check.set', params: { ref: 2, check_id: 'c1', state: 'passed', expected_rev: 7 } },
-      { method: 'annotation.add', params: { ref: 2, body: 'looked at it' } },
-      { method: 'check.add', params: { ref: 2, body: 'it renders 50 rows' } },
-      { method: 'dependency.add', params: { ref: 2, depends_on: 1 } },
+      { method: 'check.set', params: { ref: 'uuid-2', check_id: 'c1', state: 'passed', expected_rev: 7 } },
+      { method: 'annotation.add', params: { ref: 'uuid-2', body: 'looked at it' } },
+      { method: 'check.add', params: { ref: 'uuid-2', body: 'it renders 50 rows' } },
+      { method: 'dependency.add', params: { ref: 'uuid-2', depends_on: 1 } },
     ]);
     await waitFor(() => expect(within(panel).getByLabelText('Task')).toHaveValue(''));
   });

@@ -77,7 +77,8 @@ function FieldInput({
 /** What a refused or overtaken save offers: the two versions side by side, Reload and Retry. */
 function ConflictPanel({ draft, server }: { draft: TaskDraft; server: TaskDetail | null }) {
   const { store } = useStore();
-  const { writable } = useWrites();
+  const { can } = useWrites();
+  const enabled = can('task.modify');
   const [comparing, setComparing] = useState(true);
   const rows = compareRows(draft, server);
   const current = server?._rev;
@@ -111,16 +112,16 @@ function ConflictPanel({ draft, server }: { draft: TaskDraft; server: TaskDetail
         <Button size="sm" aria-pressed={comparing} onClick={() => setComparing(!comparing)}>
           Compare
         </Button>
-        <Button size="sm" disabled={!writable} onClick={() => void store.reloadDraft(draft.shortId)}>
+        <Button size="sm" disabled={!enabled} onClick={() => void store.task.reloadDraft(draft.id)}>
           Reload
         </Button>
         <Button
           size="sm"
           variant="primary"
           aria-busy={draft.saving || undefined}
-          disabled={!writable || current === undefined}
+          disabled={!enabled || current === undefined}
           title="Save your changes over the server's current version"
-          onClick={() => void store.saveDraft(draft.shortId, current)}
+          onClick={() => void store.task.saveDraft(draft.id, current)}
         >
           Retry
         </Button>
@@ -136,13 +137,14 @@ function ConflictPanel({ draft, server }: { draft: TaskDraft; server: TaskDetail
  */
 export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDetail | null }) {
   const { store } = useStore();
-  const { writable } = useWrites();
+  const { can, paused } = useWrites();
+  const enabled = can('task.modify');
   const id = draft.shortId;
   const conflicted = !draft.gone && (draft.conflict || (!draft.saving && isStale(draft, server)));
 
   function onSubmit(event: FormEvent): void {
     event.preventDefault();
-    if (writable && !conflicted && !draft.gone) void store.saveDraft(id);
+    if (enabled && !conflicted && !draft.gone) void store.task.saveDraft(draft.id);
   }
 
   return (
@@ -152,7 +154,7 @@ export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDe
         <h2 data-focus="title" tabIndex={-1}>
           Edit #{id}
         </h2>
-        {!writable && <p className="pane-paused">Paused while offline · what you typed is kept</p>}
+        {!enabled && <p className="pane-paused">{paused} · what you typed is kept</p>}
       </header>
       <div className="pane-b pane-fields">
       {draft.gone ? (
@@ -170,18 +172,18 @@ export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDe
           key={field}
           field={field}
           value={draft.values[field]}
-          readOnly={!writable}
-          onChange={(value) => store.setDraftValue(id, field, value)}
+          readOnly={!enabled}
+          onChange={(value) => store.task.setDraftValue(draft.id, field, value)}
         />
       ))}
 
       <div className="edit-buttons">
         {!conflicted && !draft.gone && (
-          <Button type="submit" variant="primary" size="sm" disabled={!writable} aria-busy={draft.saving || undefined}>
+          <Button type="submit" variant="primary" size="sm" disabled={!enabled} aria-busy={draft.saving || undefined}>
             Save
           </Button>
         )}
-        <Button size="sm" variant="ghost" onClick={() => store.discardDraft(id)}>
+        <Button size="sm" variant="ghost" onClick={() => store.task.discardDraft(draft.id)}>
           {draft.gone ? 'Discard draft' : 'Discard'}
         </Button>
       </div>
@@ -209,7 +211,7 @@ export function NewTaskForm({
     due: '',
     tags: prefill.tags.map((tag) => `+${tag}`).join(' '),
   });
-  const { busy, error, run } = useWrite();
+  const { busy, error, run } = useWrite('new', 'task');
   const projects = useProjectNames(values.project);
 
   async function onSubmit(event: FormEvent): Promise<void> {
@@ -222,7 +224,7 @@ export function NewTaskForm({
     const tags = splitTags(values.tags);
     if (tags.length > 0) fields['tags'] = tags;
     let created = 0;
-    if (await run(async () => void (created = (await store.createTask(fields)).short_id))) {
+    if (await run(async () => void (created = (await store.task.create(fields)).short_id))) {
       onClose();
       setSelection(created);
       onCreated?.(created);

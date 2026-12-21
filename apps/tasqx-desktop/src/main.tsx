@@ -12,6 +12,7 @@ import './styles/viz.css';
 import './styles/marks.css';
 import './styles/dashboard.css';
 import './styles/charts.css';
+import './styles/pane.css';
 import './styles/inspector.css';
 
 const root = document.getElementById('root');

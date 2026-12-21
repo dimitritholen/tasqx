@@ -8,7 +8,7 @@ import type { GraphNodeRow, GraphQueryResult, TaskDetail } from '../api/types';
  */
 
 export interface Neighbour {
-  /** The row's identity: the edge, not its place in the list. */
+  /** The row's identity: the edge, by its uuids, not its place in the list. */
   key: string;
   kind: 'blocked-by' | 'blocks' | 'link';
   /** How the row reads from this task: "blocked by", "references", "superseded by". */
@@ -18,6 +18,8 @@ export interface Neighbour {
   title: string | null;
   /** What the graph knows of the other end; null for a dependency it did not answer. */
   node: GraphNodeRow | null;
+  /** The other end's own uuid; null while only its number is known. */
+  id: string | null;
   /** The stored link's own id. */
   linkId: string | null;
 }
@@ -44,13 +46,20 @@ export function neighbourQuery(task: TaskDetail): Record<string, unknown> {
   return { root: `task:${task.id}`, depth: 1, relation_types: ['depends_on', ...LINK_RELATIONS] };
 }
 
+/** `task:<uuid>` → `<uuid>`. */
+function uuidOf(node: GraphNodeRow | null): string | null {
+  return node === null ? null : node.id.slice(node.id.indexOf(':') + 1);
+}
+
 export function neighbours(task: TaskDetail, graph: GraphQueryResult | null): Neighbour[] {
   const nodes = new Map((graph?.nodes ?? []).map((node) => [node.id, node]));
   const tasks = new Map((graph?.nodes ?? []).filter((node) => node.type === 'task').map((node) => [node.short_id, node]));
   const unmet = new Map(task.unmet_blockers.map((blocker) => [blocker.short_id, blocker.title]));
   const dependency = (kind: 'blocked-by' | 'blocks', says: string, shortId: number): Neighbour => {
     const node = tasks.get(shortId) ?? null;
-    return { key: `${kind}:${shortId}`, kind, says, shortId, title: node?.label ?? unmet.get(shortId) ?? null, node, linkId: null };
+    const id = uuidOf(node);
+    const title = node?.label ?? unmet.get(shortId) ?? null;
+    return { key: `${kind}:${id ?? `#${shortId}`}`, kind, says, shortId, title, node, id, linkId: null };
   };
 
   const root = `task:${task.id}`;
@@ -68,6 +77,7 @@ export function neighbours(task: TaskDetail, graph: GraphQueryResult | null): Ne
         shortId: node?.short_id ?? null,
         title: node?.label ?? other,
         node,
+        id: uuidOf(node),
         linkId: edge.id.replace(/^link:/, ''),
       };
     });

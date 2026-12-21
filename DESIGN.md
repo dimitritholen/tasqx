@@ -19381,11 +19381,45 @@ in `e2e/{dashboard,dashboard-layout,charts,contrast}.spec.ts`.
 
 **Decision.** The pane's head says which task this is, how it stands and what
 can be done, and stays put while the sections under it scroll: facts, checks,
-linked, Git, annotations, and a field for the next annotation. Under 560 px of
-window height there is no room for a fixed head, so the whole pane scrolls and
-only its close button stays. A fact the task does not have is left out, not
-drawn as a dash. The styles are `src/styles/inspector.css`; the Memory, Notes
-and Graph inspectors keep the shared `.inspector-*` rules.
+linked, Git, annotations, and a field for the next annotation. A pane shorter
+than 43 em of its own text (560 px, or more when the text is larger) has no room
+for a fixed head: the whole pane scrolls, under one opaque row with the id, the
+title cut to a line, and Close. Close alone was not enough there: it said nothing
+about which task the controls under it belonged to. A fact the task does not
+have is left out, not drawn as a dash, and the revision and the time of the last
+change are not facts a reader asks for. A row's own actions show on hover and
+on focus, and always where the pointer is a finger; the `+` of a section and
+the × of a tag always show. The pane's frame is `src/styles/inspector.css`, its
+sections `src/styles/pane.css`; the Memory, Notes and Graph inspectors keep the
+shared `.inspector-*` rules.
+
+**A task is its UUID; the number is only shown and typed.** A number can come to
+mean another task: undo takes back the successor of a recurring task, and an
+import may bring a task with the number that freed. So the target of every
+write, the draft, the typed text, the question, the other end of a link and the
+detail an answer carries are all held and compared by UUID. A removal of a
+dependency is offered only once the other end's UUID is known. What was typed
+for a task that is gone is shown where its number was, named as that task's,
+to copy or to discard, and never in the fields of the task there now.
+
+**A removal removes what the reader saw, or nothing.** `annotation.remove` and
+`check.remove` take an optional `expected_rev`, compared inside the write's
+transaction like `annotation.update`'s; without it both do what they did (D56).
+A refusal is read again: while the item still reads the same the removal is sent
+again on the new revision, and otherwise the question is asked again. A
+dependency is guarded by the revision of the task it is stored on. A daemon from
+before the parameter gets a read just before the write. That leaves a small gap,
+between that read and the write, which only a newer daemon closes.
+
+**One submit at a time for a task and a field.** What is out, and how it ended,
+is kept in the store by UUID and field, so closing and reopening the pane cannot
+send the same text twice.
+
+**Only the newest read counts.** Reads of a task are numbered as they are sent; an
+answer or a failure of an older one is dropped. All of the pane's reads and
+writes go through `src/state/openTask.ts`, one path for each. "Show older"
+asks for a longer list, not for the next page, because an annotation added in
+between would move the pages.
 
 **Linked is one list.** A dependency and a stored link are both "what this task
 is tied to", so each is a row with its title and, in words, how it reads from
@@ -19406,7 +19440,9 @@ outage cannot lose it or send it to another task. A refresh also reads as many
 annotations as were loaded.
 
 **Offline the pane keeps its shape.** The controls the daemon offered when last
-seen stay, disabled; text fields keep their text and take no more. A run time
+seen stay, disabled; text fields keep their text and take no more. The same
+holds for an open form or question when the daemon that comes back no longer
+has its method. A run time
 stops at the moment the daemon was last heard, `Ran 12m by 16:42`.
 
 **Keys and focus.** `e` presses Edit and `a` goes to the annotation field, with
@@ -19417,14 +19453,18 @@ When the focused control goes away (its item was removed here or elsewhere, a
 link opened another task, the daemon went), focus goes to the item now in its
 place, else to its section, else to the title. Opening the edit form focuses
 its first field, and leaving it gives focus back to Edit. Something opened in
-place closes on its own Esc and gives focus to what opened it.
+place closes on its own Esc, from any control in it, and gives focus to what
+opened it. Esc closes and never erases: the text is there when it is opened
+again.
 
 **Anything that destroys asks in place, and names what goes.** One control,
 `src/screens/PaneAsk.tsx`, does it for every removal: the question stands by
-the item, focus starts on the harmless answer, Esc answers it alone and gives
+the item, in the part that scrolls, so its answers can be reached with the text
+at 200%. Focus starts on the harmless answer, Esc answers it alone and gives
 focus back, and no letter typed at it is a command. It holds the item by id,
-never by its place. If the item goes first, the question goes with it and says
-so; if the item changes under it, the yes is taken away until the reader says
+never by its place. If the item goes first, the question goes for good and says
+so, and an undo that brings the item back does not bring the question back; an
+item that is only not loaded is not gone. If the item changes under it, the yes is taken away until the reader says
 they have read it again. A refusal re-reads the task as well, because
 `not_found` and `conflict` mean the pane was behind.
 
@@ -19459,7 +19499,9 @@ second link to the same document stays. One form adds both kinds, read from
 this task: blocked by, blocks, or any relation from either end. The other end
 is an id, or picked from the tasks, documents and projects that match the words
 typed; words alone never send anything. One end is always the open task. A link
-event re-reads the open task, whose own revision does not move.
+event re-reads the open task, whose own revision does not move. The matches say
+how many there are beyond those shown, and one search that fails does not hide
+what the others found.
 
 **Why.** The pane was the last part of the shell in the old look, with three
 input fields always open and a column of dashes. Two of its faults were

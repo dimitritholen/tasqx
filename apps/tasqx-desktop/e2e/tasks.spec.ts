@@ -143,7 +143,8 @@ test('cancel asks first, frees what the task blocked, and reopen brings it back 
   await panel.getByRole('button', { name: `More actions for #${id}` }).click();
   await panel.getByRole('menuitem', { name: 'Cancel task…' }).click();
   const ask = panel.getByRole('group', { name: `Cancel #${id}` });
-  await expect(ask).toContainText(`Cancel #${id} Not worth doing?`);
+  await expect(ask).toContainText(`Cancel #${id}?`);
+  await expect(ask).toContainText('Not worth doing');
   await expect(ask).toContainText(`It stops blocking #${waiting}.`);
   await expect(ask.getByRole('button', { name: 'Keep it open' })).toBeFocused();
   await page.keyboard.press('Escape');
@@ -335,6 +336,8 @@ test('a check is failed and passed with evidence, and removed, from the inspecto
   await expect(panel.getByLabel('Evidence', { exact: true })).toBeFocused();
   await page.keyboard.type('blank at 640px');
   await panel.getByRole('button', { name: 'Failed', exact: true }).click();
+  // The row's own mark: the evidence's words are also in the field they were typed in.
+  await expect(panel.getByText('failed', { exact: true })).toBeVisible();
   await expect(panel.getByText('blank at 640px')).toBeVisible();
   expect(stored()).toEqual([['failed', 'blank at 640px']]);
 

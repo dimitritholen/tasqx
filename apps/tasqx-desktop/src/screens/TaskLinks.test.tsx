@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 
 import type { GraphEdgeRow } from '../api/types';
 import { button, daemon, DETAIL, goOffline, open, pane } from '../test/pane';
-import { fails, graphNode, graphResult, memoryHit, taskList, taskRow } from '../test/scripted';
+import { fails, graphNode, graphResult, memoryHit, taskDetail, taskList, taskRow } from '../test/scripted';
 import type { Script } from '../test/scripted';
 
 const ROOT = `task:${DETAIL.id}`;
@@ -28,6 +28,10 @@ function tied(overrides: Script = {}) {
   const it = daemon({ 'graph.query': () => graph.now, ...overrides });
   const graph = { now: GRAPH };
   it.server.task = TIED;
+  const read = it.script['task.get'] as (params: Record<string, unknown>) => unknown;
+  // #6 is the task that waits for this one.
+  it.script['task.get'] = (params: Record<string, unknown>) =>
+    String(params['ref']).endsWith('6') ? taskDetail({ short_id: 6, title: 'Announce it', depends_on: [2], _rev: 3 }) : read(params);
   return { ...it, graph };
 }
 
@@ -37,7 +41,7 @@ describe('what a task is tied to (#114)', () => {
   it('removes a dependency from the task it is stored on, whichever end is open', async () => {
     const { script, server } = tied({
       'dependency.remove': (params: Record<string, unknown>) => {
-        server.task = params['ref'] === 2 ? { ...server.task, depends_on: [], unmet_blockers: [] } : { ...server.task, blocks: [] };
+        server.task = params['ref'] === 'uuid-2' ? { ...server.task, depends_on: [], unmet_blockers: [] } : { ...server.task, blocks: [] };
         return { short_id: params['ref'] };
       },
     });
@@ -51,8 +55,8 @@ describe('what a task is tied to (#114)', () => {
     await it.user.click(button('Remove dependency'));
     await waitFor(() => expect(within(linked()).queryByText(/Announce it/)).toBeNull());
     expect(it.transport.calls.filter((call) => call.method === 'dependency.remove').map((call) => call.params)).toEqual([
-      { ref: 2, depends_on: 5 },
-      { ref: 6, depends_on: 2 },
+      { ref: 'uuid-2', depends_on: 'u5', expected_rev: 7 },
+      { ref: 'uuid-6', depends_on: 'uuid-2', expected_rev: 3 },
     ]);
   });
 
@@ -90,7 +94,7 @@ describe('what a task is tied to (#114)', () => {
     await it.user.selectOptions(within(linked()).getByRole('combobox'), 'blocks');
     await it.user.type(within(linked()).getByRole('textbox', { name: 'Task' }), '#9{Enter}');
     await waitFor(() =>
-      expect(it.transport.calls.find((call) => call.method === 'dependency.add')?.params).toEqual({ ref: 9, depends_on: 2 }),
+      expect(it.transport.calls.find((call) => call.method === 'dependency.add')?.params).toEqual({ ref: 9, depends_on: 'uuid-2' }),
     );
   });
 
@@ -122,7 +126,7 @@ describe('what a task is tied to (#114)', () => {
     expect(it.transport.countOf('task.done')).toBe(0);
     await it.user.keyboard('{Tab}{Enter}');
     expect(await within(linked()).findByText('That link was there already.')).toBeInTheDocument();
-    expect(it.transport.calls.find((call) => call.method === 'link.add')?.params).toEqual({ from: 'memory:d1', to: 2, relation: 'contradicts' });
+    expect(it.transport.calls.find((call) => call.method === 'link.add')?.params).toEqual({ from: 'memory:d1', to: ROOT, relation: 'contradicts' });
     expect(within(linked()).getByRole('textbox')).toHaveFocus();
   });
 

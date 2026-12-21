@@ -200,8 +200,8 @@ describe('losing the daemon mid-edit (D160 reconnect)', () => {
       });
       await tick(0);
       act(() => {
-        it.store.editTask(2);
-        it.store.setDraftValue(2, 'title', 'Typed while connected');
+        it.store.task.edit(it.store.getState().selected.data!);
+        it.store.task.setDraftValue('uuid-2', 'title', 'Typed while connected');
       });
       const hash = window.location.hash;
 

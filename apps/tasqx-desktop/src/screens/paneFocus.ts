@@ -98,7 +98,7 @@ export function pressPaneKey(key: string): boolean {
  * `e` and `a` with focus in the pane or on the row of the task it shows; `s`
  * and `d` in the pane too, except on Tasks, whose list answers them already.
  */
-export function usePaneKeys(root: RefObject<HTMLElement | null>, task: number): void {
+export function usePaneKeys(root: RefObject<HTMLElement | null>, task: string): void {
   const { screen } = useRoute();
   const bindings = useMemo(() => {
     const bind = (keys: string, fromRow: boolean) => ({
@@ -108,7 +108,7 @@ export function usePaneKeys(root: RefObject<HTMLElement | null>, task: number): 
         const active = document.activeElement;
         if (pane === null || active === null) return;
         const here = pane.closest('[data-row-actions]')?.contains(active) === true;
-        if (here || (fromRow && active.matches(`[role="row"][data-short-id="${task}"]`))) press(pane, keys);
+        if (here || (fromRow && active.matches(`[role="row"][data-task-id="${task}"]`))) press(pane, keys);
       },
     });
     return [bind('e', true), bind('a', true), ...(screen === 'tasks' ? [] : [bind('s', false), bind('d', false)])];

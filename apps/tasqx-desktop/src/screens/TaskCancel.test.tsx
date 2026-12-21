@@ -21,14 +21,14 @@ describe('cancelling from the task pane (#109)', () => {
     server.task = { ...DETAIL, status: 'active', active_since: EPOCH, blocks: [9, 11, 12, 13], recurrence: 'every 3 days' };
     const it = await open(script);
     const ask = await askToCancel(it);
-    expect(ask).toHaveTextContent('Cancel #2 Ship the pricing page?');
+    expect(ask).toHaveTextContent('Cancel #2?');
     expect(ask).toHaveTextContent('the clock stops and its time is kept');
     expect(ask).toHaveTextContent('It stops blocking #9, #11, #12 and 1 more.');
     expect(ask).toHaveTextContent('no next one is made');
 
     await it.user.click(button('Cancel task'));
     expect(await within(pane()).findByText('Cancelled #2. No longer blocked: #9 and #11.')).toBeInTheDocument();
-    expect(it.transport.calls.find((call) => call.method === 'task.cancel')?.params).toEqual({ ref: 2, expected_rev: 7 });
+    expect(it.transport.calls.find((call) => call.method === 'task.cancel')?.params).toEqual({ ref: 'uuid-2', expected_rev: 7 });
     await waitFor(() => expect(button('Reopen')).toHaveFocus());
     expect(within(pane()).getByText('cancelled')).toHaveClass('chip');
     await it.user.click(button('More actions for #2'));
@@ -47,7 +47,7 @@ describe('cancelling from the task pane (#109)', () => {
     await it.user.click(within(ask).getByRole('button', { name: 'I have read it' }));
     expect(within(ask).getByRole('button', { name: 'Keep it open' })).toHaveFocus();
     await it.user.click(within(ask).getByRole('button', { name: 'Cancel task' }));
-    await waitFor(() => expect(it.transport.calls.find((call) => call.method === 'task.cancel')?.params).toEqual({ ref: 2, expected_rev: 8 }));
+    await waitFor(() => expect(it.transport.calls.find((call) => call.method === 'task.cancel')?.params).toEqual({ ref: 'uuid-2', expected_rev: 8 }));
   });
 
   it('shows a lost race and a held claim in the daemon’s words, and cancels nothing', async () => {

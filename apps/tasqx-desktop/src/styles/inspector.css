@@ -6,10 +6,12 @@
   padding: 0;
   /* clip, not hidden: focus must not be able to scroll the pane sideways. */
   overflow: clip;
+  /* Asked for its height in em, so text at 200% counts as a short window too. */
+  container: pane / size;
+  font-size: var(--fs-body);
 }
 
 .inspector > .task-pane {
-  container-type: inline-size;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -34,6 +36,11 @@
 }
 
 /* --- Head --------------------------------------------------------------- */
+/* The one line that stays where the head cannot: only on a short pane, below. */
+.pane-bar {
+  display: none;
+}
+
 .pane-h {
   position: relative;
   flex: none;
@@ -48,11 +55,15 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: 26px;
+  min-height: 26px;
   padding-right: var(--space-8);
   color: var(--text-muted);
   font: var(--fs-meta) var(--font-mono);
   white-space: nowrap;
+}
+
+.pane-id + .pane-project::before {
+  content: '· ';
 }
 
 .pane-project {
@@ -99,7 +110,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  height: 20px;
+  min-height: 20px;
   padding: 0 7px;
   border-radius: 10px;
   background: var(--bg-hover);
@@ -208,7 +219,17 @@
   color: var(--text-warn);
 }
 
-/* --- Body and sections --------------------------------------------------- */
+/* Larger text makes a button larger, not its room for the text smaller. */
+.task-pane .btn {
+  height: auto;
+  min-height: var(--control-height);
+}
+
+.task-pane .btn-sm {
+  min-height: 28px;
+}
+
+/* --- Body --------------------------------------------------- */
 .pane-b {
   flex: 1;
   min-height: 0;
@@ -229,459 +250,13 @@
   width: 100%;
 }
 
-.pane-s {
-  padding: 14px var(--space-4);
-  border-bottom: var(--border-width) solid var(--border-subtle);
-}
-
-.pane-s:last-child {
-  border-bottom: 0;
-}
-
-.pane-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 24px;
-  margin: calc(-1 * var(--space-1)) 0 var(--space-1);
-}
-
-.pane-label h3 {
-  color: var(--text-accent);
-  font: 600 var(--fs-label) / 1.3 var(--font-mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.pane-count {
-  margin-left: var(--space-1);
-  color: var(--text-muted);
-}
-
-.pane-said:empty {
-  display: none;
-}
-
-.pane-said,
-.pane-hint {
-  margin-top: var(--space-2);
-  color: var(--text-muted);
-  font-size: var(--fs-meta);
-}
-
-.pane-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.item-btn {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: var(--border-width) solid transparent;
-  border-radius: var(--radius-chip);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.item-btn:hover,
-.item-btn[aria-expanded='true'] {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.item-btn:active {
-  background: var(--bg-selected-context);
-}
-
-.item-btn:disabled {
-  border-color: var(--border-subtle);
-  border-style: dashed;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: not-allowed;
-}
-
-.item-btn-danger:hover {
-  color: var(--text-warn);
-}
-
-.pane-facts {
-  display: grid;
-  grid-template-columns: 92px minmax(0, 1fr);
-  gap: 7px var(--space-3);
-  align-items: baseline;
-  margin: 0;
-}
-
-.pane-facts dt {
-  color: var(--text-muted);
-  font: var(--fs-label) / 1.6 var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.pane-facts dd {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.pane-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-.tag-remove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  margin-right: calc(-1 * var(--space-2));
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-panel);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-.tag-remove:hover {
-  color: var(--text-warn);
-}
-
-.tag-remove:active {
-  background: var(--bg-selected-context);
-}
-
-.tag-remove:disabled {
-  color: var(--text-muted);
-  cursor: not-allowed;
-}
-
-/* --- A question before something is destroyed ----------------------------- */
-.pane-ask {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: var(--space-2) 0;
-  padding: 10px var(--space-3);
-  border: var(--border-width) solid var(--text-warn);
-  border-radius: var(--radius-control);
-  background: var(--bg-warn-soft);
-  overflow-wrap: anywhere;
-}
-
-.pane-ask-changed {
-  color: var(--text-warn);
-  font-weight: 600;
-}
-
-.pane-ask-quote {
-  max-height: 120px;
-  padding-left: var(--space-2);
-  border-left: 2px solid var(--text-warn);
-  overflow: auto;
-  white-space: pre-wrap;
-}
-
-/* --- Checks --------------------------------------------------------------- */
-.pane-check {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: var(--space-1) 0;
-}
-
-.check-box {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  margin-top: var(--space-half);
-  padding: 0;
-  border: var(--border-width) solid var(--border-control);
-  border-radius: var(--radius-chip);
-  background: var(--bg-input);
-  color: var(--text-warn);
-  font: 700 var(--fs-label) / 1 var(--font-mono);
-}
-
-button.check-box:enabled {
-  cursor: pointer;
-}
-
-/* The mark is 16px as designed; the target around it is 24px. */
-button.check-box {
-  position: relative;
-}
-
-button.check-box::after {
-  position: absolute;
-  inset: calc(-1 * var(--space-1));
-  content: '';
-}
-
-.check-box:hover:enabled {
-  border-color: var(--border-control-hover);
-}
-
-.check-box:active:enabled {
-  background: var(--bg-selected-context);
-}
-
-.check-box[data-state='passed'] {
-  border-color: var(--bg-accent);
-  background: var(--bg-accent);
-  color: var(--text-on-accent);
-}
-
-.check-box[data-state='failed'] {
-  border-color: var(--text-warn);
-  background: var(--bg-warn-soft);
-}
-
-.check-box:disabled {
-  border-style: dashed;
-  cursor: not-allowed;
-}
-
-.pane-check-text {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.pane-check[data-state='passed'] .pane-check-body {
-  color: var(--text-muted);
-  text-decoration: line-through;
-}
-
-.pane-check-failed {
-  color: var(--text-warn);
-  font: var(--fs-label) / 1.6 var(--font-mono);
-}
-
-.pane-evidence {
-  color: var(--text-muted);
-  font-size: var(--fs-meta);
-  white-space: pre-wrap;
-}
-
-.pane-check-line {
-  display: flex;
-  align-items: flex-start;
-}
-
-.pane-check-line .pane-check-body {
-  flex: 1;
-  min-width: 0;
-}
-
-/* The buttons are taller than a line of text; the row keeps the line's height. */
-.pane-check-line .item-btn {
-  margin: -2px 0;
-}
-
-/* --- Linked --------------------------------------------------------------- */
-.pane-link {
-  display: flex;
-  align-items: center;
-  margin: 0 calc(-1 * var(--space-2));
-  border-radius: var(--radius-control);
-}
-
-.pane-link:hover {
-  background: var(--bg-hover);
-}
-
-.pane-link-open {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: 6px var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--text-primary);
-  text-align: left;
-  cursor: pointer;
-}
-
-.pane-link-open:active {
-  background: var(--bg-selected-context);
-}
-
-.pane-link-open:focus-visible {
-  outline-offset: calc(-1 * var(--focus-width));
-}
-
-.pane-link-open svg {
-  flex: none;
-  color: var(--text-muted);
-}
-
-.pane-link-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pane-kind {
-  flex: none;
-  color: var(--text-muted);
-  font: var(--fs-label) var(--font-mono);
-}
-
-.pane-git {
-  color: var(--text-muted);
-  font: var(--fs-meta) / 1.6 var(--font-mono);
-  overflow-wrap: anywhere;
-}
-
-/* The question takes the row's whole width, under the link it is about. */
-.pane-link:has(.pane-ask) {
-  flex-wrap: wrap;
-  background: transparent;
-}
-
-.pane-link .pane-ask {
-  flex: 1 0 calc(100% - 2 * var(--space-2));
-  margin: var(--space-1) var(--space-2) var(--space-2);
-}
-
-.pane-link .item-btn {
-  margin-right: var(--space-2);
-}
-
-.pane-link-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.pane-link-form .field select {
-  width: 100%;
-  max-width: none;
-}
-
-.pane-edit .pane-hint,
-.pane-link-form .pane-hint {
-  margin: 0;
-}
-
-/* --- Annotations ----------------------------------------------------------- */
-.pane-note {
-  padding: var(--space-2) 0;
-  border-top: var(--border-width) solid var(--border-subtle);
-}
-
-.pane-note:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-.pane-when {
-  display: block;
-  margin-bottom: 3px;
-  color: var(--text-muted);
-  font: var(--fs-label) / 1.6 var(--font-mono);
-}
-
-.pane-item-head {
-  display: flex;
-  align-items: center;
-  min-height: 24px;
-}
-
-.pane-item-head .pane-when {
-  flex: 1;
-  margin: 0;
-}
-
-.pane-edit {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
-}
-
-/* --- Fields that add a thing ------------------------------------------------ */
-.pane-compose {
-  padding: var(--space-3) var(--space-4) var(--space-4);
-}
-
-.pane-s .pane-add {
-  margin-top: var(--space-2);
-}
-
-.pane-field {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--field-height);
-  padding: 0 6px 0 10px;
-  border: var(--border-width) solid var(--border-control);
-  border-radius: var(--radius-control);
-  background: var(--bg-input);
-}
-
-.pane-field:hover {
-  border-color: var(--border-control-hover);
-}
-
-.pane-field:focus-within {
-  outline: var(--focus-width) solid var(--focus-ring);
-  outline-offset: calc(-1 * var(--border-width));
-}
-
-.pane-field[data-off] {
-  border-style: dashed;
-  background: transparent;
-}
-
-.pane-field textarea {
-  flex: 1;
-  field-sizing: content;
-  min-width: 0;
-  max-height: 160px;
-  padding: 6px 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text-primary);
-  font: var(--fs-body) / 1.5 var(--font-ui);
-  resize: none;
-}
-
-.pane-field textarea::placeholder {
-  color: var(--text-muted);
-}
-
-.pane-add .edit-notice {
-  margin-top: var(--space-2);
-}
-
-/* A short window has no room for a fixed head: the whole pane scrolls. */
-@media (max-height: 560px) {
-  .inspector > .task-pane {
+/* No room for a fixed head: the whole pane scrolls under one line that says
+   which task it is. 43em is 560px at the normal text size. */
+@container pane (max-height: 43em) {
+  .task-pane {
     overflow: auto;
-    /* A control the focus scrolls to does not stop under the close button. */
-    scroll-padding-top: 44px;
+    /* A control the focus scrolls to does not stop under the line. */
+    scroll-padding-top: calc(40px + var(--space-2));
   }
 
   .task-pane > .task-editor,
@@ -690,8 +265,49 @@ button.check-box::after {
     overflow: visible;
   }
 
-  /* The close button stays while the text runs under it. */
-  .inspector:has(> .task-pane) > .pane-close {
+  .pane-bar {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    height: 40px;
+    padding: 0 44px 0 var(--space-4);
+    border-bottom: var(--border-width) solid var(--border-subtle);
     background: var(--bg-panel);
+  }
+
+  .pane-bar .pane-id {
+    color: var(--text-muted);
+    font: var(--fs-meta) var(--font-mono);
+  }
+
+  .pane-bar-title {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The line above has said it. */
+  .pane-crumbs .pane-id,
+  .pane-id + .pane-project::before {
+    display: none;
+  }
+
+  .pane-h {
+    padding-top: var(--space-2);
+  }
+
+  .pane-crumbs {
+    padding-right: 0;
+  }
+
+  /* On the line, in the middle of it. */
+  .inspector:has(> .task-pane) > .pane-close {
+    top: 7px;
+    z-index: 5;
   }
 }
