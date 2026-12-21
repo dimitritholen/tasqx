@@ -3,7 +3,7 @@
 //! `now`, so every number below is the same on any calendar day.
 
 use super::*;
-use crate::theme;
+use crate::theme::{self, Rgb};
 
 /// A Wednesday afternoon. The default period is 1–7 Oct, the prior one
 /// 24–30 Sep.
