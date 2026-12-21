@@ -949,3 +949,23 @@ fn a_relative_home_and_path_resolve_where_setup_was_started() {
     );
     ran_in_home(&dir, "codex", 1);
 }
+
+/// A client that starts another program, as Gemini's launcher starts `node`,
+/// still finds it through a relative `PATH` entry and through an empty one,
+/// which both name directories where setup was started.
+#[cfg(unix)]
+#[test]
+fn a_client_finds_its_own_programs_through_relative_path_entries() {
+    let dir = scratch("childpath");
+    let (_, calls, _) = fake_cli(&dir, "codex", "in_runtime && in_start_dir");
+    std::fs::create_dir_all(dir.join("runtime")).unwrap();
+    for f in ["runtime/in_runtime", "in_start_dir"] {
+        write_script(&dir.join(f), "#!/bin/sh\nexit 0\n");
+    }
+    let (code, out, err) = run(setup_bin(&dir)
+        .current_dir(&dir)
+        .env("PATH", "bin:runtime:")
+        .args(["--home", "home", "--yes", "--only", "codex:mcp"]));
+    assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
+    assert!(calls.is_file());
+}

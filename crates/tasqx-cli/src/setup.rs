@@ -377,6 +377,15 @@ fn command(tool: &Tool, home: &Home, program: &Path) -> Result<std::process::Com
         } else {
             c.env_remove(var);
         }
+        // A launcher finds its interpreter on PATH, so a relative or empty
+        // entry must go on naming what it does where setup was started.
+        if let Some(path) = std::env::var_os("PATH") {
+            let from = std::env::current_dir().map_err(|e| format!("failed: {e}"))?;
+            let path =
+                std::env::join_paths(std::env::split_paths(&path).map(|entry| from.join(entry)))
+                    .map_err(|e| format!("failed: PATH: {e}"))?;
+            c.env("PATH", path);
+        }
         // Gemini migrates the settings of the directory it starts in, and
         // Codex loads a project config from there.
         c.current_dir(&dir);
@@ -794,6 +803,11 @@ mod tests {
                 })
                 .collect();
             v.sort();
+            // The developer's own PATH: only that no entry is left relative.
+            if let Some(i) = v.iter().position(|(k, _)| k == "PATH") {
+                let path = v.remove(i).1.unwrap();
+                assert!(given && std::env::split_paths(&path).all(|d| d.is_absolute()));
+            }
             v
         };
         let dir = |p: &Path| Some(p.display().to_string());
