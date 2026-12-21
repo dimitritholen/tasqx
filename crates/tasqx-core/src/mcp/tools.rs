@@ -1251,7 +1251,7 @@ pub(super) const fn remove_check() -> ToolSpec {
                     "ref": ref_schema(),
                     "check_id": { "type": "string", "description": "The check's id." },
                     "position": { "type": "integer", "description": "Or its 1-based place in tasqx_get_task's list." },
-                    "expected_rev": { "type": "integer", "description": "Remove only at this `_rev`; else a `conflict`." }
+                    "expected_rev": { "type": "integer", "description": "Remove only at this `_rev`." }
                 },
                 "required": ["ref"]
             })
@@ -1365,7 +1365,7 @@ pub(super) const fn remove_annotation() -> ToolSpec {
                     "description": "Full id, unique prefix of 8+ characters, or the 1-based \
                         position `tasqx show` prints (D211)."
                 },
-                "expected_rev": { "type": "integer", "description": "Remove only at this `_rev`; else a `conflict`." }
+                "expected_rev": { "type": "integer", "description": "Remove only at this `_rev`." }
             },
             "required": ["ref", "annotation_id"]
         })),
