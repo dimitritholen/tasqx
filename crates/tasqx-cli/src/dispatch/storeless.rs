@@ -2,7 +2,7 @@
 //! guide, and the screens of static text.
 
 use crate::backend::open_backend;
-use crate::command::{Cli, Command, McpAction};
+use crate::command::{Board, Cli, Command, Daemon, Mcp, McpAction, Watch};
 use crate::config_cmd::run_theme;
 use crate::docs::open::{run_docs, run_manual};
 use crate::exit::Exit;
@@ -18,13 +18,13 @@ pub(super) fn unthemed(cli: &Cli) -> Option<Exit> {
     // envelopes / JSON-RPC / the socket server) and do not go through the normal
     // render path. `daemon` opens its own Engine and blocks.
     match cli.command.as_ref()? {
-        Command::Api => {
+        Command::Api(_) => {
             let exit = Exit::self_framed("api", cli.json);
             run_api();
             Some(exit)
         }
-        Command::Mcp { action } => Some(mcp(cli, action)),
-        Command::Daemon { db } => {
+        Command::Mcp(Mcp { action }) => Some(mcp(cli, action)),
+        Command::Daemon(Daemon { db }) => {
             let exit = Exit::self_framed("daemon", cli.json);
             run_daemon(cli.socket.as_deref(), db.as_deref());
             Some(exit)
@@ -98,17 +98,17 @@ pub(super) fn themed(cli: &Cli, ctx: &Ctx) -> Option<Exit> {
         }
         command @ Command::Setup { .. } => Some(setup(cli.json, ctx, command)),
         // `watch` is socket-only: it subscribes to a daemon and re-renders on push.
-        Command::Watch { filter } => {
+        Command::Watch(Watch { filter }) => {
             let exit = Exit::self_framed("watch", cli.json);
             run_watch(cli.socket.as_deref(), cli.no_daemon, filter, ctx);
             Some(exit)
         }
         // `board` is socket-only like `watch`: it serves a page until interrupted.
-        Command::Board {
+        Command::Board(Board {
             port,
             no_open,
             scope,
-        } => {
+        }) => {
             let exit = Exit::self_framed("board", cli.json);
             let (socket, write) = (cli.socket.as_deref(), scope == "write");
             run_board(socket, cli.no_daemon, *port, *no_open, write, ctx);
