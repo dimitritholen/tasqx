@@ -64,7 +64,7 @@
 //! whole-surface guard in tests/engine.rs enforces — so a command that answered
 //! ok while doing nothing is invisible to undo, which then reverses the change
 //! BEFORE it. Two verbs reach that state deliberately: `dependency.remove` on an
-//! edge that is not there (a documented no-op, relationships.rs) and `task.start`
+//! edge that is not there (a documented no-op, relationships/dependencies.rs) and `task.start`
 //! on a task already running (idempotent, task/start.rs). Type `undep 1 2` against an
 //! edge that never existed and then `undo`, and undo takes back the annotation
 //! you wrote before it.

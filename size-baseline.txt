@@ -655,13 +655,12 @@ crates/tasqx-core/src/engine/recur_dedupe/fold.rs	lines	133	fold
 crates/tasqx-core/src/engine/recur_dedupe/moved_rows.rs	args	6	rekey_row
 crates/tasqx-core/src/engine/recur_dedupe/tests.rs	lines	60	every_fold_path_through_three_stores_ends_the_same
 crates/tasqx-core/src/engine/recur_dedupe/tests.rs	lines	41	the_dropped_copy_s_notes_tags_and_edges_move_to_the_survivor
-crates/tasqx-core/src/engine/relationships.rs	file	1087
-crates/tasqx-core/src/engine/relationships.rs	lines	68	annotation_id_on
-crates/tasqx-core/src/engine/relationships.rs	lines	65	impl Engine::annotation_move
-crates/tasqx-core/src/engine/relationships.rs	lines	68	impl Engine::annotation_remove
-crates/tasqx-core/src/engine/relationships.rs	lines	65	impl Engine::annotation_update
-crates/tasqx-core/src/engine/relationships.rs	lines	43	impl Engine::dependency_add
-crates/tasqx-core/src/engine/relationships.rs	lines	59	impl Engine::tag_remove
+crates/tasqx-core/src/engine/relationships/annotation_ref.rs	lines	68	annotation_id_on
+crates/tasqx-core/src/engine/relationships/annotation_removal.rs	lines	68	impl Engine::annotation_remove
+crates/tasqx-core/src/engine/relationships/annotations.rs	lines	65	impl Engine::annotation_move
+crates/tasqx-core/src/engine/relationships/annotations.rs	lines	65	impl Engine::annotation_update
+crates/tasqx-core/src/engine/relationships/dependencies.rs	lines	43	impl Engine::dependency_add
+crates/tasqx-core/src/engine/relationships/tags.rs	lines	59	impl Engine::tag_remove
 crates/tasqx-core/src/engine/reports/closing_history.rs	lines	58	impl Engine::task_closing_history
 crates/tasqx-core/src/engine/reports/outcome_agg.rs	lines	82	impl OutcomeAgg::add_close
 crates/tasqx-core/src/engine/reports/outcome_agg.rs	args	6	impl OutcomeAgg::add_close

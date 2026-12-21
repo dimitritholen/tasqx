@@ -1650,7 +1650,7 @@ fn unmet_blockers_names_exactly_the_open_blockers_with_short_id_and_title() {
 /// resurrect a `blocked` state on a task that finished before the edge did.
 ///
 /// Covers both answers to that question: the one `dependency.add` computes for
-/// itself inside its write transaction (`relationships.rs`, which asks
+/// itself inside its write transaction (`relationships/dependencies.rs`, which asks
 /// `is_blocked` before the commit) and the one `task.get` reads afterwards off
 /// `unmet_blockers`. They are two readers of one predicate (D145) and a fix
 /// that reached only the read path would leave the write path's response
