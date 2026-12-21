@@ -71,7 +71,7 @@ pub struct App {
     /// cursor nobody moved. The `short_id` recorded alongside the index is
     /// what `cursor_of` checks first: unchanged, the index is trusted as-is;
     /// moved, the same task is re-found by id; gone, the index is the
-    /// fallback `pick.rs`'s query-narrowing already established the pattern
+    /// fallback `pick`'s query-narrowing already established the pattern
     /// for (keep the same task selected when it can be found at all).
     pub(super) cursor: HashMap<PanelId, (usize, Option<i64>)>,
     /// What the last draw actually placed, fed back by the event loop.

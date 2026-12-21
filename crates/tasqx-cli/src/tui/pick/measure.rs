@@ -40,7 +40,7 @@ impl App {
     }
 
     /// The list's viewport: the first task shown and how many are shown, all
-    /// of them whole. What [`draw_list`] lays out and the page keys move from.
+    /// of them whole. What [`draw_list`](super::draw) lays out and the page keys move from.
     pub(super) fn viewport(&self) -> (usize, usize) {
         let len = self.ls.matches.len();
         let page = self.page();

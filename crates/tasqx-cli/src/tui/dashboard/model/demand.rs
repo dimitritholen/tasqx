@@ -5,16 +5,6 @@ use super::layout::{ACTIVITY_ROWS, METRIC_ROWS_TALL};
 use super::panel_id::PanelId;
 use super::sections::Dashboard;
 
-/// How many body rows `id` could actually fill, given this data.
-///
-/// The ceiling [`layout`] grows a band to. It counts the lines the matching
-/// builder in `panels` would produce at its richest — headers included, because
-/// a heading row a ceiling forgot stops the panel one row short of its last
-/// task. An over-estimate where it cannot be exact: a row too many is a blank
-/// line, a row too few hides a task behind a `…1 more` the space was there for.
-///
-/// `focused` matters only to PROJECTS: focused, it also lists the most urgent
-/// tasks of the project under its cursor, and asks for the rows that takes.
 /// The lines a selected task row may add to its one: the context line and
 /// two more of title (D312).
 pub(crate) const SELECTED_ROOM: usize = 3;
@@ -27,6 +17,16 @@ const EMPTY_ROWS: u16 = 2;
 /// is on, at most.
 pub const URGENT_ROWS: usize = 5;
 
+/// How many body rows `id` could actually fill, given this data.
+///
+/// The ceiling [`layout`](fn@super::layout) grows a band to. It counts the lines the matching
+/// builder in `panels` would produce at its richest — headers included, because
+/// a heading row a ceiling forgot stops the panel one row short of its last
+/// task. An over-estimate where it cannot be exact: a row too many is a blank
+/// line, a row too few hides a task behind a `…1 more` the space was there for.
+///
+/// `focused` matters only to PROJECTS: focused, it also lists the most urgent
+/// tasks of the project under its cursor, and asks for the rows that takes.
 pub fn demand(dash: &Dashboard, id: PanelId, focused: bool) -> u16 {
     let n = |len: usize| -> u16 { u16::try_from(len).unwrap_or(u16::MAX).max(1) };
     match id {

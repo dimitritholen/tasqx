@@ -6,10 +6,10 @@
 //! store. The key bar on the bottom row is generated from the table for the
 //! mode the screen is in, so it cannot advertise a key the screen ignores.
 //!
-//! Every row is the dashboard's task row ([`tui::task_row`], D312): ID, title
+//! Every row is the dashboard's task row ([`tui::task_row`](super::task_row), D312): ID, title
 //! and a right edge for the running clock, a blocker or the deadline, with the
 //! selected task's whole title and a context line under it. The card is
-//! `show`'s: the printed renderer paints, and [`tui::painted_line`] carries
+//! `show`'s: the printed renderer paints, and [`tui::painted_line`](super::painted_line) carries
 //! what it painted into the frame. There is no second layout of a task here
 //! to drift from the first.
 //!

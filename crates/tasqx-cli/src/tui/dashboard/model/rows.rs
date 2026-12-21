@@ -28,7 +28,7 @@ pub fn urgent_in<'a>(dash: &'a Dashboard, project: Option<&str>) -> Vec<&'a Task
 
 /// How many SELECTABLE rows `id` has — what the cursor counts.
 ///
-/// A sibling of [`demand`] and not a use of it: `demand` counts body LINES,
+/// A sibling of [`demand`](fn@super::demand) and not a use of it: `demand` counts body LINES,
 /// and a cursor clamped to the line count walks onto a heading, where `Enter`
 /// has nothing to open. The panels absent from the match have no selectable
 /// row at all.
