@@ -126,9 +126,8 @@ pub(super) fn draw_answer(app: &App, ink: &RowInk, frame: &mut Frame, area: Rect
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::notes::tests::{
-        all, app, at, ch, draw, inbox, note, press, y_of, J, N, PACKING, X,
-    };
+    use crate::tui::browser::testing::{all, press};
+    use crate::tui::notes::tests::{app, at, ch, draw, inbox, note, y_of, J, N, PACKING, X};
     use crate::tui::notes::{Filter, Op, Outcome};
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 

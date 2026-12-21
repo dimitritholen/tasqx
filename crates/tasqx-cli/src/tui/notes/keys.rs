@@ -2,7 +2,7 @@
 
 use super::removal::CONFIRM_KEYS;
 use super::App;
-use crate::tui::browser::SEARCH_KEYS;
+use crate::tui::browser::{moves_only, SEARCH_KEYS};
 use crate::tui::list::Mode;
 use crate::tui::{self, Hint, Key};
 
@@ -265,10 +265,7 @@ impl App {
         table
             .iter()
             .filter(|k| match k.keys {
-                "j / k / down / up"
-                | "space / b / pgdn / pgup"
-                | "g / G / home / end"
-                | "up / down" => moves,
+                keys if moves_only(keys) => moves,
                 "a" | "t" | "m" => some && !promoted,
                 "x" => some,
                 "enter" => some,

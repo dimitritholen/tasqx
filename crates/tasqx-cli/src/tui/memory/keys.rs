@@ -2,7 +2,7 @@
 //! the same ones.
 
 use super::App;
-use crate::tui::browser::SEARCH_KEYS;
+use crate::tui::browser::{moves_only, SEARCH_KEYS};
 use crate::tui::list::Mode;
 use crate::tui::{self, Hint, Key};
 
@@ -169,10 +169,7 @@ pub(super) fn keys_for(app: &App) -> Vec<Key> {
     table
         .iter()
         .filter(|k| match k.keys {
-            "j / k / down / up"
-            | "space / b / pgdn / pgup"
-            | "g / G / home / end"
-            | "up / down" => moves,
+            keys if moves_only(keys) => moves,
             "esc" => !app.ls.query.is_empty(),
             "enter" => app.selected().is_some(),
             _ => true,
