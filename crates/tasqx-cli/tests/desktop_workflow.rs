@@ -11,7 +11,7 @@
 //! `changes` job decides whether a desktop path changed, and the build job
 //! skips its *steps*, never itself.
 //!
-//! Parsing is line-based like the other workflow guards (`readme.rs`): no YAML
+//! Parsing is line-based like the other workflow guards (`readme/release_targets.rs`): no YAML
 //! model, and every scan pins a floor so an empty one cannot pass.
 
 use std::fs;

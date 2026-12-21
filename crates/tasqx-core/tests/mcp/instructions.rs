@@ -27,7 +27,7 @@ fn instructions_of(scope: Scope) -> String {
 
 /// Every `tasqx_…` run in a piece of prose, however it is punctuated around.
 ///
-/// The same scan the guides' drift guard uses (`readme.rs`), kept regex-free
+/// The same scan the guides' drift guard uses (`readme/links.rs`), kept regex-free
 /// for the same reason: a tool name is an identifier run, and stopping at the
 /// first character that cannot be in one is the whole parser.
 pub(super) fn tool_names_in(text: &str) -> Vec<String> {
