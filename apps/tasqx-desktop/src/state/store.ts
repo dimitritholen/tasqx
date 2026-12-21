@@ -482,9 +482,13 @@ export class DashboardStore {
    * re-read is not a failed write: said as one, it would be sent again (D329).
    */
   async taskAction<T = unknown>(shortId: number, method: string, params: Record<string, unknown> = {}): Promise<T> {
-    const result = await this.requireClient().request<T>(method, { ref: shortId, ...params });
-    await this.revalidateOpen(shortId);
-    return result;
+    const client = this.requireClient();
+    try {
+      return await client.request<T>(method, { ref: shortId, ...params });
+    } finally {
+      // After a refusal too: `not_found` and `conflict` mean the pane is behind.
+      await this.revalidateOpen(shortId);
+    }
   }
 
   /** `task.add`; the caller selects the new task, events bring it onto the page. */

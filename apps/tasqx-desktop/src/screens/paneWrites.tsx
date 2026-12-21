@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
 
 import { useConnection } from '../api';
@@ -99,30 +99,26 @@ export function useWrite(): {
   return { busy, error, clear: () => setError(null), run };
 }
 
-const SayContext = createContext<(said: ReactNode) => void>(() => {});
-
-/** Say in the section what a write did, where a row that would have said it is gone. */
-export function useSay(): (said: ReactNode) => void {
-  return useContext(SayContext);
-}
-
-/** One block of the pane: its label, an optional count and action, and a polite line for results. */
+/**
+ * One block of the pane: its label, an optional count and action, and a line
+ * that says what a write did where the row that would have said it is gone.
+ */
 export function PaneSection({
   name,
   label,
   count,
   action,
+  said,
   children,
 }: {
   name: string;
   label: string;
   count?: string | number;
   action?: ReactNode;
+  said?: ReactNode;
   children: ReactNode;
 }) {
-  const [said, setSaid] = useState<ReactNode>(null);
   return (
-    <SayContext.Provider value={setSaid}>
       <section className="pane-s" aria-labelledby={`pane-${name}`} data-focus-group={name}>
         <div className="pane-label">
           <h3>
@@ -136,7 +132,6 @@ export function PaneSection({
           {said}
         </p>
       </section>
-    </SayContext.Provider>
   );
 }
 

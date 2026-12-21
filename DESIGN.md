@@ -19419,6 +19419,18 @@ place, else to its section, else to the title. Opening the edit form focuses
 its first field, and leaving it gives focus back to Edit. Something opened in
 place closes on its own Esc and gives focus to what opened it.
 
+**Anything that destroys asks in place, and names what goes.** One control,
+`src/screens/PaneAsk.tsx`, does it for every removal: the question stands by
+the item, focus starts on the harmless answer, Esc answers it alone and gives
+focus back, and no letter typed at it is a command. It holds the item by id,
+never by its place. If the item goes first, the question goes with it and says
+so; if the item changes under it, the yes is taken away until the reader says
+they have read it again. A refusal re-reads the task as well, because
+`not_found` and `conflict` mean the pane was behind.
+
+**Tags (#107)** are added in the facts, several in one go with or without the
+plus, and removed one at a time.
+
 **Why.** The pane was the last part of the shell in the old look, with three
 input fields always open and a column of dashes. Two of its faults were
 measured on the old code: a note that had been written was shown as failed

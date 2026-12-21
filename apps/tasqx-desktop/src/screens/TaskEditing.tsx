@@ -9,6 +9,7 @@ import { Button, Field } from '../ui/primitives';
 import { Refusal, useWrite, useWrites } from './paneWrites';
 import { NO_PREFILL, setSelection } from './route';
 import type { Prefill } from './route';
+import { splitTags } from './TaskTags';
 
 /**
  * The two forms that write a task's fields (#694, D160): editing one, which
@@ -218,10 +219,7 @@ export function NewTaskForm({
     for (const [key, value] of Object.entries(values)) {
       if (key !== 'tags' && value.trim() !== '') fields[key] = value.trim();
     }
-    const tags = values.tags
-      .split(/\s+/)
-      .map((tag) => tag.replace(/^\+/, ''))
-      .filter((tag) => tag !== '');
+    const tags = splitTags(values.tags);
     if (tags.length > 0) fields['tags'] = tags;
     let created = 0;
     if (await run(async () => void (created = (await store.createTask(fields)).short_id))) {

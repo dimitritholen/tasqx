@@ -12,6 +12,7 @@ import type { IconName } from '../ui/icons';
 import { Button, cx, IconButton } from '../ui/primitives';
 import { Refusal, useDisclosure, useWrite, useWrites } from './paneWrites';
 import { isOverdue, UrgencyMeter, When } from './TaskTable';
+import { TaskTags } from './TaskTags';
 
 /** The top of the task pane: which task, how it stands, what can be done, and its facts (D329). */
 
@@ -310,6 +311,7 @@ function Tracked({ task, now }: { task: TaskDetail; now: number }) {
 /** Only what the task has: a date nobody set is left out, not drawn as a dash. */
 export function TaskFacts({ task }: { task: TaskDetail }) {
   const { now } = usePaneClock();
+  const { offers } = useWrites();
   return (
     <div className="pane-s">
       <dl className="pane-facts">
@@ -331,15 +333,9 @@ export function TaskFacts({ task }: { task: TaskDetail }) {
         <Fact label="Tracked">
           <Tracked task={task} now={now} />
         </Fact>
-        {task.tags.length > 0 && (
+        {(task.tags.length > 0 || offers('tag.add')) && (
           <Fact label="Tags">
-            <span className="pane-tags">
-              {task.tags.map((tag) => (
-                <span className="tag" key={tag}>
-                  +{tag}
-                </span>
-              ))}
-            </span>
+            <TaskTags task={task} />
           </Fact>
         )}
         <DateFact label="Created" iso={task.created} now={now} past />
