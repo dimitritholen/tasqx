@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 
 import { useConnection } from '../api';
-import { refreshPage } from '../api/baseline';
+import { pageKey, refreshPage } from '../api/baseline';
 import { updateQuery } from '../shell/router';
 import type { Query, Route } from '../shell/router';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
@@ -134,11 +134,12 @@ export function setSelection(shortId: number | null): void {
 }
 
 /**
- * Push the route into the store and re-read what it invalidated: the page when
- * filter, sort or page moved, the detail when the selection did. Nothing is
- * read while the connection is not live — the baseline reads the same route
- * when it comes back, and a read on a dead socket would only put a transport
- * error where the "Not connected" state belongs.
+ * Push the route into the store and read what it asks for that was not asked
+ * yet: the page when filter, sort or page moved, the detail when the selection
+ * did. Nothing is read while the connection is not live, because a read on a
+ * dead socket would only put a transport error where the "Not connected" state
+ * belongs. The baseline reads the route it finds; what moved after that is
+ * read here on return to live, once, whether or not the daemon accepts it.
  */
 export function useRouteSync(route: RouteState): void {
   const { store } = useStore();
@@ -148,13 +149,13 @@ export function useRouteSync(route: RouteState): void {
   const sort = route.sort.join(',');
 
   useEffect(() => {
+    const next = { filter, sort: sort.split(','), page, sel };
     const current = store.getRoute();
-    const pageMoved = current.filter !== filter || current.page !== page || current.sort.join(',') !== sort;
-    const selMoved = current.sel !== sel;
-    if (!pageMoved && !selMoved) return;
-    store.setRoute({ filter, sort: sort.split(','), page, sel });
+    if (pageKey(current) !== pageKey(next) || current.sel !== sel) store.setRoute(next);
     if (!live) return;
-    if (pageMoved) void refreshPage(client, store);
-    if (selMoved) void store.selectTask(sel);
+    // Against what was asked, not against the route: a route that moved during
+    // a sync has nothing left to move on return to live, only to read (D307).
+    if (store.asked.page !== pageKey(next)) void refreshPage(client, store);
+    if (store.asked.sel !== sel) void store.selectTask(sel);
   }, [client, filter, live, page, sel, sort, store]);
 }

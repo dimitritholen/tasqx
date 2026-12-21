@@ -151,6 +151,74 @@ describe('TasksScreen', () => {
     expect(it.store.getRoute().sel).toBeNull();
   });
 
+  it.each([
+    ['answers', () => taskList([taskRow({ short_id: 8, title: 'Beta row' })], { total: 1 })],
+    ['fails', () => fails('bad_request', 'unknown filter token')],
+  ])('a filter changed during a sync is read once on return to live, when that read %s (D307)', async (how, beta) => {
+    // Codex review round 3, finding 4: the filter reached the store while the
+    // baseline read @working, so on live nothing had moved and nothing read it.
+    const base = baselineScript(PAGE)['task.list'] as (params: Record<string, unknown>) => unknown;
+    let hold = false;
+    let release: (value: unknown) => void = () => undefined;
+    const it = await live(
+      baselineScript(PAGE, {
+        'task.list': (params: Record<string, unknown>) => {
+          if (params['filter'] === 'project:beta') return beta();
+          if (hold && params['filter'] === '@working') return new Promise((resolve) => (release = resolve));
+          return base(params);
+        },
+      }),
+      '#/tasks',
+    );
+    const betaReads = () => pageCalls(it.transport).filter((call) => call.params['filter'] === 'project:beta').length;
+    hold = true;
+    it.transport.clearCalls();
+    await act(async () => it.controller.resync('refresh'));
+    await waitFor(() => expect(pageCalls(it.transport)).toHaveLength(1));
+    await act(async () => {
+      window.location.hash = '#/tasks?filter=project%3Abeta';
+    });
+    await waitFor(() => expect(it.store.getRoute().filter).toBe('project:beta'));
+    expect(betaReads()).toBe(0);
+    await act(async () => release(PAGE));
+    await waitFor(() => expect(it.controller.getState().status).toBe('live'));
+
+    await waitFor(() => expect(it.store.getState().tasks.loading).toBe(false));
+    if (how === 'answers') await screen.findByText('Beta row');
+    else await waitFor(() => expect(it.store.getState().tasks.error?.code).toBe('bad_request'));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(betaReads()).toBe(1);
+    expect(it.controller.getState().status).toBe('live');
+  });
+
+  it('a task selected during a sync is loaded on return to live (D307)', async () => {
+    let hold = false;
+    let release: (value: unknown) => void = () => undefined;
+    const it = await live(
+      baselineScript(PAGE, {
+        'task.get': (params: Record<string, unknown>) => {
+          const ref = Number(params['ref']);
+          if (hold && ref === 1) return new Promise((resolve) => (release = resolve));
+          return taskDetail({ short_id: ref, title: `Detail ${ref}` });
+        },
+      }),
+      '#/tasks?sel=1',
+      { pane: 'open' },
+    );
+    hold = true;
+    it.transport.clearCalls();
+    await act(async () => it.controller.resync('refresh'));
+    await waitFor(() => expect(it.transport.countOf('task.get')).toBe(1));
+    await act(async () => {
+      window.location.hash = '#/tasks?sel=2';
+    });
+    await waitFor(() => expect(it.store.getRoute().sel).toBe(2));
+    await act(async () => release(taskDetail({ short_id: 1, title: 'Detail 1' })));
+
+    await waitFor(() => expect(screen.getByRole('complementary', { name: 'Inspector' })).toHaveTextContent('Detail 2'));
+    expect(it.transport.countOf('task.get')).toBe(2);
+  });
+
   it('applies the filter on Enter and starts again at the first page', async () => {
     const it = await live(baselineScript(PAGE), '#/tasks?page=2');
     it.transport.clearCalls();

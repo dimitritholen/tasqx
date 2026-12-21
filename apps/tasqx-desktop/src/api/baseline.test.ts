@@ -160,6 +160,37 @@ describe('loadBaseline', () => {
 });
 
 describe('refreshReport and refreshPage', () => {
+  it('a baseline never puts its older report over a newer one, and still lands its two totals (D307)', async () => {
+    // Codex review round 3, finding 3: the baseline's report was read first
+    // and applied last, after its totals, over a refresh that landed between.
+    let generated = 'first';
+    let hold = false;
+    let releaseBlocked: ((value: unknown) => void) | null = null;
+    const { store, controller } = make(
+      happyScript({
+        'report.summary': () => ({ ...SUMMARY, generated }),
+        'task.list': (params: Record<string, unknown>) =>
+          hold && params['filter'] === '@blocked'
+            ? new Promise((resolve) => (releaseBlocked = resolve))
+            : listByFilter(params),
+      }),
+    );
+    await controller.start();
+    hold = true;
+    generated = 'older';
+    controller.resync('refresh');
+    await vi.waitFor(() => expect(releaseBlocked).not.toBeNull());
+    generated = 'newer';
+    await refreshReport(controller.client, store);
+    releaseBlocked!(taskList([], { total: 6 }));
+    await vi.waitFor(() => expect(controller.getState().status).toBe('live'));
+
+    expect(store.getState().summary.data.report?.generated).toBe('newer');
+    expect(store.getState().summary.data.blocked).toBe(6);
+    expect(store.getState().summary.loading).toBe(false);
+    await controller.stop();
+  });
+
   it('drop an answer a newer read has superseded, rows or counts (D307)', async () => {
     // Two refreshes in flight answer out of order: the older answer must not
     // overwrite the newer one, or the counts and rows go back in time.

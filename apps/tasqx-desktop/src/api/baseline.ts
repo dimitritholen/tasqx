@@ -59,6 +59,7 @@ export async function loadBaseline(client: ApiClient, store: DashboardStore): Pr
   const route = store.getRoute();
   await step(store, 'tasks', () => readPage(client, store, route));
   await step(store, 'summary', async () => {
+    const seq = store.beginRead('summary');
     const report = await readReport(client);
     const blocked = await client.request<TaskListResult>('task.list', {
       filter: BLOCKED_FILTER,
@@ -70,9 +71,15 @@ export async function loadBaseline(client: ApiClient, store: DashboardStore): Pr
       limit: 1,
       fields: ['short_id'],
     });
-    store.setSummary({ report, blocked: blocked.total, completed: completed.total });
+    const totals = { blocked: blocked.total, completed: completed.total };
+    // An event's refresh may have asked for the counts after this report was
+    // read; the newer read keeps them, and only the totals land here (D307).
+    if (store.isLatestRead('summary', seq)) store.setSummary({ report, ...totals });
+    else store.setTotals(totals);
   });
-  if (route.sel !== null) await store.selectTask(route.sel);
+  // The selection as it is now: it may have moved while the six were read.
+  const { sel } = store.getRoute();
+  if (sel !== null) await store.selectTask(sel);
 }
 
 /** Re-read the page on screen — the same request the baseline made. */
@@ -117,6 +124,7 @@ export function pageKey(route: Pick<RouteState, 'filter' | 'sort' | 'page'>): st
  */
 async function readPage(client: ApiClient, store: DashboardStore, route: RouteState): Promise<void> {
   const seq = store.beginRead('tasks');
+  store.asked.page = pageKey(route);
   try {
     const result = await client.request<TaskListResult>('task.list', pageParams(route));
     if (store.isLatestRead('tasks', seq)) store.setTasks(result, route.page * PAGE_SIZE, pageKey(route));
