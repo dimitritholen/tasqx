@@ -1,7 +1,9 @@
 //! The flags of the verbs that only read tasks.
 
 use crate::backend::Backend;
-use crate::command::{Agenda, Brief, Command, History, List, Next, Pick, Show, Why};
+use crate::command::{
+    Agenda, Brief, Command, Dashboard, History, List, Next, Pick, Report, Show, Why,
+};
 use crate::theme::Ctx;
 use crate::tui::dashboard_screen::run_dashboard_json;
 use crate::tui::pick_screen::run_pick;
@@ -61,7 +63,7 @@ pub(super) fn one_task(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutc
 
 pub(super) fn overview(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     match command {
-        Command::Report {
+        Command::Report(Report {
             args,
             all,
             since,
@@ -69,7 +71,7 @@ pub(super) fn overview(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutc
             metrics,
             outcomes,
             ..
-        } => run_report(
+        }) => run_report(
             be,
             ctx,
             ReportArgs {
@@ -84,7 +86,7 @@ pub(super) fn overview(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutc
         // Only the `--json` spelling reaches here: the screen leaves as
         // `SelfFramed` above, for the same D57-hint reason the bare invocation
         // does.
-        Command::Dashboard { panels } => run_dashboard_json(be, ctx, panels.as_deref()),
+        Command::Dashboard(Dashboard { panels }) => run_dashboard_json(be, ctx, panels.as_deref()),
         _ => unreachable!("not routed here"),
     }
 }

@@ -17,7 +17,7 @@ use tasqx_core::ApiError;
 
 use crate::backend::open_backend;
 use crate::code_str;
-use crate::command::{Cli, Command, McpAction};
+use crate::command::{Cli, Command, McpAction, Report};
 use crate::context::build_ctx;
 use crate::exit::Exit;
 
@@ -102,7 +102,7 @@ fn inert_socket(cli: &Cli) -> Option<ApiError> {
             "`mcp selftest` starts servers of its own on temporary stores, \
              never through a daemon"
         }
-        Some(Command::Chart { .. }) | Some(Command::Report { html: true, .. }) => {
+        Some(Command::Chart { .. }) | Some(Command::Report(Report { html: true, .. })) => {
             "charts and the HTML report render from a direct local read \
              of the store, never through a daemon"
         }

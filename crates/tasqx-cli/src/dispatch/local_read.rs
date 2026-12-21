@@ -4,7 +4,7 @@
 use std::process::exit;
 
 use crate::backend::open_engine;
-use crate::command::{Cli, Command};
+use crate::command::{Chart, Cli, Command, Report};
 use crate::theme::Ctx;
 use crate::verbs::{run_chart, run_html_report};
 use crate::{html, CmdOutcome};
@@ -12,7 +12,7 @@ use crate::{html, CmdOutcome};
 pub(super) fn takes(cli: &Cli) -> bool {
     matches!(
         &cli.command,
-        Some(Command::Chart { .. }) | Some(Command::Report { html: true, .. })
+        Some(Command::Chart { .. }) | Some(Command::Report(Report { html: true, .. }))
     )
 }
 
@@ -25,7 +25,7 @@ pub(super) fn run(command: Option<Command>, ctx: &Ctx) -> CmdOutcome {
         }
     };
     match command {
-        Some(Command::Chart { kind }) => run_chart(&engine, ctx, kind),
+        Some(Command::Chart(Chart { kind })) => run_chart(&engine, ctx, kind),
         // `args` carries the optional group_by AND the filter DSL. It used
         // to be dropped here with `..`, which is the whole of F1a: clap
         // parsed the filter, `report_params` knew how to read it, and this
@@ -33,7 +33,7 @@ pub(super) fn run(command: Option<Command>, ctx: &Ctx) -> CmdOutcome {
         // D212: the window, `--all` and `--with-notes` reach the page;
         // `--outcomes` is a section it always carries and `--metrics` is
         // refused by clap, so neither is read here.
-        Some(Command::Report {
+        Some(Command::Report(Report {
             html: true,
             args,
             out,
@@ -42,7 +42,7 @@ pub(super) fn run(command: Option<Command>, ctx: &Ctx) -> CmdOutcome {
             until,
             with_notes,
             ..
-        }) => run_html_report(
+        })) => run_html_report(
             &engine,
             ctx,
             args,

@@ -4,7 +4,7 @@ use clap::Parser;
 use serde_json::json;
 
 use crate::backend::Backend;
-use crate::command::{Cli, Command};
+use crate::command::{Cli, Command, Report};
 use crate::tests::add_of;
 use crate::theme::Ctx;
 use crate::verbs::{report_params, run_report, ReportArgs};
@@ -136,11 +136,11 @@ fn report_all_composes_with_group_by_and_filter() {
 #[test]
 fn report_all_flag_parses() {
     match add_of(&["tasqx", "report", "--all"]) {
-        Command::Report { all, .. } => assert!(all),
+        Command::Report(Report { all, .. }) => assert!(all),
         _ => panic!("expected a report command"),
     }
     match add_of(&["tasqx", "report"]) {
-        Command::Report { all, .. } => assert!(!all, "default is the D24 exclusion"),
+        Command::Report(Report { all, .. }) => assert!(!all, "default is the D24 exclusion"),
         _ => panic!("expected a report command"),
     }
 }
