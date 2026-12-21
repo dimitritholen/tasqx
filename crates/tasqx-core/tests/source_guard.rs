@@ -4,9 +4,9 @@
 //! - No production code calls `eprintln!`: diagnostics go through
 //!   `tasqx_core::log`, so a host can collect them (task #56).
 //! - The daemon (`src/daemon.rs` and every file under `src/daemon/`) and its
-//!   OTLP receiver spawn no bare `thread::spawn`: each of their threads goes
-//!   through `log::spawn`, which carries the daemon's sink into the thread for
-//!   `log::line` (task #88).
+//!   OTLP receiver (`src/otlp.rs` and `src/otlp/`, likewise) spawn no bare
+//!   `thread::spawn`: each of their threads goes through `log::spawn`, which
+//!   carries the daemon's sink into the thread for `log::line` (task #88).
 
 use std::path::Path;
 
@@ -87,12 +87,15 @@ fn is_test_source(path: &Path) -> bool {
 
 #[test]
 fn every_daemon_and_otlp_thread_carries_the_daemon_sink() {
-    let mut files: Vec<_> = rust_files(&src().join("daemon"))
-        .into_iter()
-        .filter(|p| !is_test_source(p))
-        .collect();
-    assert!(!files.is_empty(), "no sources found under src/daemon");
-    files.extend([src().join("daemon.rs"), src().join("otlp.rs")]);
+    let mut files = Vec::new();
+    for module in ["daemon", "otlp"] {
+        let found = rust_files(&src().join(module));
+        let production = found.into_iter().filter(|p| !is_test_source(p));
+        let before = files.len();
+        files.extend(production);
+        assert!(files.len() > before, "no sources found under src/{module}");
+        files.push(src().join(format!("{module}.rs")));
+    }
     let found = spawn_offenders(&files);
     assert!(
         found.is_empty(),

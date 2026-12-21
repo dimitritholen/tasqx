@@ -944,12 +944,11 @@ crates/tasqx-core/src/memory_doc.rs	lines	111	tests::extract_refs_reads_source_a
 crates/tasqx-core/src/memory_doc.rs	lines	98	tests::verify_refs_flags_renamed_files_and_removed_symbols
 crates/tasqx-core/src/memory_doc.rs	lines	46	verify_doc_refs
 crates/tasqx-core/src/memory_doc.rs	nesting	4	code_spans
-crates/tasqx-core/src/otlp.rs	file	1176
-crates/tasqx-core/src/otlp.rs	lines	46	dispatch
-crates/tasqx-core/src/otlp.rs	lines	68	sample_from_record
-crates/tasqx-core/src/otlp.rs	lines	75	tests::a_posted_export_is_parsed_and_buffered_then_answered_200
-crates/tasqx-core/src/otlp.rs	nesting	4	accept_loop
-crates/tasqx-core/src/otlp.rs	nesting	4	samples_from_otlp_logs
+crates/tasqx-core/src/otlp/logs.rs	lines	68	sample_from_record
+crates/tasqx-core/src/otlp/logs.rs	nesting	4	samples_from_otlp_logs
+crates/tasqx-core/src/otlp/receiver.rs	nesting	4	accept_loop
+crates/tasqx-core/src/otlp/receiver/tests.rs	lines	75	a_posted_export_is_parsed_and_buffered_then_answered_200
+crates/tasqx-core/src/otlp/request.rs	lines	46	dispatch
 crates/tasqx-core/src/params.rs	file	451
 crates/tasqx-core/src/recur.rs	file	622
 crates/tasqx-core/src/recur.rs	lines	64	parse_rule

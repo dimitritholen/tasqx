@@ -11,7 +11,7 @@ mod engine_sources;
 #[path = "support/rust_source.rs"]
 mod rust_source;
 
-use rust_source::{fn_items, is_test_only, items, names, vis_items};
+use rust_source::{fn_items, is_test_only, items, names, rust_files, vis_items};
 use std::path::Path;
 
 const LIB: &str = include_str!("../src/lib.rs");
@@ -20,9 +20,33 @@ const LOG: &str = include_str!("../src/log.rs");
 /// `(module, type)` for every type declared in a `pub(crate)` module.
 fn crate_private_types() -> Vec<(String, String)> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    crate_private_types_in(LIB, |file| {
-        std::fs::read_to_string(src.join(file)).unwrap_or_else(|e| panic!("reading {file}: {e}"))
-    })
+    crate_private_types_in(LIB, |file| module_source(&src, file))
+}
+
+/// The text of the module in `file`, relative to `src`, and of every file in
+/// the folder of its name: a type may be declared in a submodule and
+/// re-exported (task #194). Its test files are left out.
+fn module_source(src: &Path, file: &str) -> String {
+    let path = src.join(file);
+    let folder = path.with_extension("");
+    let mut files = vec![path];
+    if folder.is_dir() {
+        files.extend(rust_files(&folder));
+    }
+    let is_test = |p: &Path| {
+        let below = p.strip_prefix(src).unwrap_or(p);
+        below
+            .components()
+            .any(|c| c.as_os_str() == "tests" || c.as_os_str() == "tests.rs")
+    };
+    files
+        .iter()
+        .filter(|p| !is_test(p))
+        .map(|p| {
+            std::fs::read_to_string(p).unwrap_or_else(|e| panic!("reading {}: {e}", p.display()))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// [`crate_private_types`] for the crate root `lib`, reading each module's
@@ -86,12 +110,15 @@ fn public_fns_naming(sources: &[(String, String)], types: &[(String, String)]) -
 #[test]
 fn no_public_engine_method_names_a_crate_private_type() {
     let types = crate_private_types();
-    assert!(
-        types
-            .iter()
-            .any(|(m, ty)| m == "otlp" && ty == "OtlpSample"),
-        "the scan must find the types it guards; it found {types:?}"
-    );
+    for (module, ty) in [
+        ("otlp", "OtlpSample"),
+        ("attribution", "PendingAttribution"),
+    ] {
+        assert!(
+            types.contains(&(module.to_string(), ty.to_string())),
+            "the scan must find the types it guards, {module}::{ty} too; it found {types:?}"
+        );
+    }
     let offenders = public_fns_naming(
         &engine_sources::production_of(engine_sources::read()),
         &types,
