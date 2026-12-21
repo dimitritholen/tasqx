@@ -83,6 +83,11 @@ where the binaries, checksums and installers are.
   `--json` (D323). Both are removed.
 - **The connector list offered files that cannot be run**: on Windows a
   `tasqx-remote-*` file without `.exe`, and anywhere one with an invalid name.
+- **`tasqx_report` stays inside the response budget** (D332). Grouped by
+  project on a store with many projects, it could answer several times the
+  limit an MCP client accepts. It now keeps the groups that fit, names the ones
+  it left out in `omitted_groups`, and says how to read them. `tasqx report`
+  and the JSON API still answer every group.
 - **`tasqx setup --home DIR` writes user config under `DIR` only** (D316). On
   Windows, `codex mcp add` wrote the registration to your real
   `~/.codex/config.toml`, because Codex there does not take its home from the

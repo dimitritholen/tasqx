@@ -22,6 +22,7 @@ use serde_json::{json, Map, Value};
 use crate::dispatch::dispatch;
 use crate::engine::{shell_quote, Engine};
 
+mod budget;
 mod roster;
 mod tools;
 
@@ -2536,6 +2537,9 @@ impl<'e> McpServer<'e> {
         // names the first row it did not send.
         if let Some(rows_key) = paged_rows(spec.method) {
             return self.fit_list_to_budget(result, &prepared.args, rows_key);
+        }
+        if matches!(spec.method, "report.summary" | "report.outcomes") {
+            return budget::fit_report(&prepared.args, result);
         }
         if spec.present.fit_body {
             return Self::fit_body_to_budget(&prepared.args, result);

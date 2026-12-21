@@ -279,6 +279,10 @@ want to act on:
   `tasqx_get_task` response is fitted to a byte budget, and the machine-readable
   JSON block is charged first. A big annotation page together with
   `include_json: true` therefore buys less history than the page you asked for.
+- **A report with too many groups names the ones it leaves out.**
+  `tasqx_report` keeps the groups that fit the byte budget, lists the rest in
+  `omitted_groups`, and `groups_hint` says how to read them: name them in
+  `filter`, or ask for fewer `metrics`. `tasqx report` prints every group.
 - **`budget_tokens` stops nothing.** tasqx is called between turns and cannot
   interrupt one. It counts fresh tokens only — input, output and cache
   creation, never cache reads — so a task that blows its budget is a signal it
