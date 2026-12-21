@@ -14,7 +14,7 @@ export function LeftNote({ task, left, name }: { task: TaskDetail; left: PaneTex
   const { store } = useStore();
   const { offers, can } = useWrites();
   const { busy, error, run } = useWrite(task.id, left.kind);
-  const drop = () => store.fields.setText(task.id, left.kind, null);
+  const drop = () => store.fields.discard(task.id, left.kind);
   const about = excerpt(left.about ?? '');
   if (left.kind.startsWith(MOVE)) {
     return <LeftText name={name} said={`This was where to move an annotation that is gone: “${about}”.`} text={left.text} onDiscard={drop} />;

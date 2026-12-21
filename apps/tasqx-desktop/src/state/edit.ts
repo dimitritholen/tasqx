@@ -1,4 +1,3 @@
-import type { ApiError } from '../api/envelope';
 import type { TaskDetail } from '../api/types';
 
 /**
@@ -30,15 +29,14 @@ export interface TaskDraft {
   id: string;
   /** What to call the task; it is not what a save writes to. */
   shortId: number;
-  /** The revision `base` was read at — what the save sends as `expected_rev`. */
+  /** The revision `base` was read at. */
   baseRev: number;
+  /** That one, or a later one a save of theirs made: what the next save sends as `expected_rev`. */
+  known: number;
   base: EditValues;
   values: EditValues;
-  /** The last edit of each field that was typed in, by `nextEdit`. */
+  /** The last edit of each field that is still to be saved, by `nextEdit`. */
   edits: Partial<Record<EditField, number>>;
-  saving: boolean;
-  /** The last save's failure, verbatim. */
-  error: ApiError | null;
   /** The server refused `baseRev`: someone else wrote first. */
   conflict: boolean;
   /** The task no longer exists; the draft is kept so nothing typed is lost. */
@@ -53,40 +51,27 @@ export function editValues(task: TaskDetail): EditValues {
 
 export function newDraft(task: TaskDetail): TaskDraft {
   const base = editValues(task);
-  return { id: task.id, shortId: task.short_id, baseRev: task._rev, base, values: base, edits: {}, saving: false, error: null, conflict: false, gone: false };
+  return { id: task.id, shortId: task.short_id, baseRev: task._rev, known: task._rev, base, values: base, edits: {}, conflict: false, gone: false };
 }
 
-/** The `set` a save sends: only the fields the user moved, `''` as a clear. */
+/**
+ * The `set` a save sends: the fields the user typed in, `''` as a clear. Also
+ * one that reads as it did: what it would be compared with may be out of date.
+ */
 export function draftChanges(draft: TaskDraft): Record<string, string | null> {
   const set: Record<string, string | null> = {};
   for (const field of EDIT_FIELDS) {
-    const value = draft.values[field].trim();
-    if (value !== draft.base[field]) set[field] = value === '' ? null : value;
+    if (draft.edits[field] !== undefined) set[field] = draft.values[field].trim() || null;
   }
   return set;
 }
 
-/** What `task.modify` answers: the revision it wrote and each field as it stored it. */
-export interface Saved {
-  _rev: number;
-  set?: Partial<Record<EditField, string | null>>;
-}
-
-/**
- * The draft on top of what was just saved: a field typed in after `sent` went
- * out is still to be saved, the rest is as the daemon stored it. Null when
- * nothing is left to save.
- */
-export function rebase(now: TaskDraft, sent: TaskDraft, saved: Saved): TaskDraft | null {
-  const base = { ...sent.base };
-  const values = { ...now.values };
-  for (const field of EDIT_FIELDS) {
-    const stored = saved.set?.[field];
-    if (stored !== undefined) base[field] = stored ?? '';
-    if (now.edits[field] === undefined || now.edits[field] === sent.edits[field]) values[field] = base[field];
-  }
-  const next = { ...now, baseRev: saved._rev, base, values, saving: false, error: null, conflict: false };
-  return Object.keys(draftChanges(next)).length === 0 ? null : next;
+/** The draft on a copy of the task that holds no more than its own saves: what is still to be saved, on that. */
+export function onTop(draft: TaskDraft, task: TaskDetail): TaskDraft {
+  const base = editValues(task);
+  const values = { ...base };
+  for (const field of EDIT_FIELDS) if (draft.edits[field] !== undefined) values[field] = draft.values[field];
+  return { ...draft, baseRev: task._rev, base, values };
 }
 
 /** The server already holds a newer revision than the draft was read at. */
@@ -110,7 +95,7 @@ export function compareRows(draft: TaskDraft, server: TaskDetail | null): Compar
   const rows: CompareRow[] = [];
   for (const field of EDIT_FIELDS) {
     const yours = draft.values[field].trim();
-    const mine = yours !== draft.base[field];
+    const mine = draft.edits[field] !== undefined;
     const there = theirs !== null && theirs[field] !== draft.base[field];
     if (!mine && !there) continue;
     rows.push({ field, label: EDIT_LABELS[field], yours, server: theirs?.[field] ?? null, clash: mine && there && yours !== theirs?.[field] });

@@ -1,6 +1,6 @@
 import type { Annotation, TaskDetail } from '../api/types';
 import { guardOn } from '../state/openTask';
-import { paneKey } from '../state/paneFields';
+import { movedOn, paneKey } from '../state/paneFields';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
 import { PaneInput } from './PaneField';
@@ -31,26 +31,29 @@ function useNoteEdit({ task, note, onClose }: NoteEditorProps) {
   const kind = EDIT + note.id;
   const { busy, error, run } = useWrite(task.id, kind);
   // Nothing typed yet: the field follows the note.
-  const { text: shown = note.body, base = note.body } = state.paneText[paneKey(task.id, kind)] ?? {};
+  const { text: shown = note.body, base = note.body, saved } = state.paneText[paneKey(task.id, kind)] ?? {};
   // While our own save is out, a new body may well be that one.
-  const changed = !busy && note.body !== base && note.body !== shown;
+  const changed = !busy && note.body !== shown && movedOn({ base, saved }, note.body);
 
   function type(value: string): void {
     const name = { id: task.id, shortId: task.short_id, title: task.title };
-    store.fields.setText(task.id, kind, { task: name, kind, text: value, base, about: base });
+    store.fields.setText(task.id, kind, { task: name, kind, text: value, base, saved, about: base });
   }
 
   function discard(): void {
-    store.fields.setText(task.id, kind, null);
+    store.fields.discard(task.id, kind);
     onClose();
   }
 
   /** Over the body now shown, and no other: the reader has seen that one. */
   async function save(): Promise<void> {
     if (!enabled || busy) return;
-    if (shown === note.body) return discard();
+    if (!store.fields.has(task.id, kind)) return onClose();
     const params = { ref: task.id, annotation_id: note.id, body: shown };
-    const sent = await run(async () => void (await store.task.write(task.id, 'annotation.update', params, guardOn(task, noteSeen(note.id)))));
+    const sent = await run(async () => {
+      await store.task.write(task.id, 'annotation.update', params, guardOn(task, noteSeen(note.id)));
+      return noteSeen(note.id)(store.task.newest(task.id) ?? task);
+    });
     if (sent && !store.fields.has(task.id, kind)) onClose();
   }
   return { enabled, busy, error, shown, changed, type, discard, save };

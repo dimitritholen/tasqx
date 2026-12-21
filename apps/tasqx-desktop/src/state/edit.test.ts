@@ -1,5 +1,6 @@
 import { taskDetail } from '../test/scripted';
 import { compareRows, draftChanges, isStale, newDraft } from './edit';
+import type { EditValues, TaskDraft } from './edit';
 
 const TASK = taskDetail({
   short_id: 4,
@@ -10,10 +11,17 @@ const TASK = taskDetail({
   due: '2026-10-09T00:00:00Z',
 });
 
+/** The task's draft with these fields typed in. */
+function typed(values: Partial<EditValues>): TaskDraft {
+  const draft = newDraft(TASK);
+  const edits = Object.fromEntries(Object.keys(values).map((field, at) => [field, at]));
+  return { ...draft, values: { ...draft.values, ...values }, edits };
+}
+
 describe('newDraft', () => {
   it('starts from the task as read, with that read revision as its base', () => {
     const draft = newDraft(TASK);
-    expect(draft).toMatchObject({ shortId: 4, baseRev: 7, conflict: false, gone: false, saving: false, error: null });
+    expect(draft).toMatchObject({ shortId: 4, baseRev: 7, known: 7, conflict: false, gone: false });
     expect(draft.values).toEqual(draft.base);
     expect(draft.base).toMatchObject({ title: 'Ship it', project: 'tasqx', priority: 'M', due: '2026-10-09T00:00:00Z', wait: '' });
   });
@@ -21,15 +29,13 @@ describe('newDraft', () => {
 
 describe('draftChanges', () => {
   it('sends only what the user changed, trimmed, with an emptied field as null', () => {
-    const draft = newDraft(TASK);
-    draft.values = { ...draft.values, title: '  Ship it today ', due: '', estimate: '2h' };
+    const draft = typed({ title: '  Ship it today ', due: '', estimate: '2h' });
     expect(draftChanges(draft)).toEqual({ title: 'Ship it today', due: null, estimate: '2h' });
   });
 
-  it('is empty when the edits came back round to the base', () => {
-    const draft = newDraft(TASK);
-    draft.values = { ...draft.values, title: 'Ship it ' };
-    expect(draftChanges(draft)).toEqual({});
+  it('sends a field that was typed back to what it said: the text decides nothing', () => {
+    const draft = typed({ title: 'Ship it ' });
+    expect(draftChanges(draft)).toEqual({ title: 'Ship it' });
   });
 });
 
@@ -45,8 +51,7 @@ describe('isStale', () => {
 
 describe('compareRows', () => {
   it('lists every field changed on either side, and flags the ones changed on both', () => {
-    const draft = newDraft(TASK);
-    draft.values = { ...draft.values, title: 'Mine', priority: 'H' };
+    const draft = typed({ title: 'Mine', priority: 'H' });
     const server = { ...TASK, _rev: 9, title: 'Theirs', project: 'other' };
 
     expect(compareRows(draft, server)).toEqual([
@@ -57,8 +62,7 @@ describe('compareRows', () => {
   });
 
   it('shows what the user changed against an unknown server value when the task is gone', () => {
-    const draft = newDraft(TASK);
-    draft.values = { ...draft.values, title: 'Mine' };
+    const draft = typed({ title: 'Mine' });
     expect(compareRows(draft, null)).toEqual([{ field: 'title', label: 'Title', yours: 'Mine', server: null, clash: false }]);
   });
 });

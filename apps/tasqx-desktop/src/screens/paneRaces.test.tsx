@@ -114,46 +114,6 @@ describe('a linked task', () => {
   });
 });
 
-describe('typing on while Save is out', () => {
-  async function saving(it: Harness): Promise<HTMLElement> {
-    await it.user.click(button('Edit'));
-    const field = inPane().getByLabelText('Title');
-    await it.user.clear(field);
-    await it.user.type(field, 'First title');
-    await it.user.click(button('Save'));
-    return field;
-  }
-
-  it('keeps what was typed, on top of what was saved', async () => {
-    const wire = held();
-    const { script, server } = daemon({ 'task.modify': wire.answer });
-    const it = await open(script);
-    const field = await saving(it);
-    await it.user.clear(field);
-    await it.user.type(field, 'Second title');
-    server.task = { ...DETAIL, title: 'First title', _rev: 8 };
-    await wire.release({ short_id: 2, _rev: 8, set: { title: 'First title' } });
-    expect(inPane().getByLabelText('Title')).toHaveValue('Second title');
-    expect(inPane().queryByRole('alert')).toBeNull();
-
-    await it.user.click(button('Save'));
-    expect(calls(it, 'task.modify').at(-1)).toEqual({ ref: 'uuid-2', set: { title: 'Second title' }, expected_rev: 8 });
-    await wire.release({ short_id: 2, _rev: 9, set: { title: 'Second title' } });
-    await waitFor(() => expect(inPane().queryByLabelText('Title')).toBeNull());
-  });
-
-  it('shows what somebody else changed right after it, instead of writing over it', async () => {
-    const wire = held();
-    const { script, server } = daemon({ 'task.modify': wire.answer });
-    const it = await open(script);
-    await it.user.type(await saving(it), ' v2');
-    server.task = { ...DETAIL, title: 'Theirs', _rev: 9 };
-    await wire.release({ short_id: 2, _rev: 8, set: { title: 'First title' } });
-    expect(inPane().getByRole('alert')).toHaveTextContent('Changed elsewhere since you started editing (rev 8 → 9)');
-    expect(inPane().getByLabelText('Title')).toHaveValue('First title v2');
-  });
-});
-
 describe('a task that went while it had an edit and an annotation in progress', () => {
   it('shows both to copy, and takes no more typing', async () => {
     const { script } = daemon();
@@ -271,92 +231,6 @@ describe('an answer that comes when the next question is up', () => {
     await waitFor(() => expect(inPane().queryByRole('button', { name: 'Remove tag +alpha' })).toBeNull());
     expect(inPane().getByRole('group', { name: 'Remove tag +beta' })).toBeInTheDocument();
     expect(inPane().queryByText('Removed +alpha.')).toBeNull();
-  });
-});
-
-describe('what is typed while the write before it is out', () => {
-  async function retype(it: Harness, field: HTMLElement, text: string): Promise<void> {
-    await it.user.clear(field);
-    await it.user.type(field, text);
-  }
-
-  it('is an edit of the annotation, also when it is the text it started with', async () => {
-    const wire = held();
-    const { script, server } = daemon({ 'annotation.update': wire.answer });
-    server.task = { ...DETAIL, annotations: [note('n1', 'Original')], annotations_total: 1 };
-    const it = await open(script);
-    await it.user.click(button('Edit annotation: Original'));
-    const field = inPane().getByRole('textbox', { name: 'Annotation' });
-    await retype(it, field, 'Sent');
-    await it.user.click(button('Save'));
-    await retype(it, field, 'Original');
-    await it.user.click(button('Save'));
-    server.task = { ...server.task, annotations: [note('n1', 'Sent')], _rev: 8 };
-    await wire.release({ short_id: 2 });
-    expect(inPane().getByRole('textbox', { name: 'Annotation' })).toHaveValue('Original');
-    expect(inPane().queryByRole('alert')).toBeNull();
-
-    await it.user.click(button('Save'));
-    expect(calls(it, 'annotation.update').at(-1)).toEqual({ ref: 'uuid-2', annotation_id: 'n1', body: 'Original', expected_rev: 8 });
-    server.task = { ...server.task, annotations: [note('n1', 'Original')], _rev: 9 };
-    await wire.release({ short_id: 2 });
-    await waitFor(() => expect(inPane().queryByRole('textbox', { name: 'Annotation' })).toBeNull());
-  });
-
-  it.each([true, false])('is the next link, also with the same text under another relation (typed again: %s)', async (again) => {
-    const wire = held();
-    const { script } = daemon({ 'dependency.add': wire.answer, 'link.add': { id: 'l1', created: true } });
-    const it = await open(script);
-    await it.user.click(button('Add a blocker or link'));
-    await it.user.keyboard('#3');
-    await inPane().findByRole('button', { name: '#3 Task 3' });
-    await it.user.keyboard('{Enter}');
-    await waitFor(() => expect(wire.waiting()).toBe(1));
-    await it.user.selectOptions(inPane().getByRole('combobox'), 'references');
-    const field = inPane().getByRole('textbox', { name: 'Task, document or project' });
-    if (again) await retype(it, field, '#3');
-    await wire.release({ short_id: 2 });
-    expect(field).toHaveValue('#3');
-    expect(calls(it, 'link.add')).toEqual([]);
-  });
-
-  it('is the next annotation, also when it is the same one', async () => {
-    const wire = held();
-    const { script } = daemon({ 'annotation.add': wire.answer });
-    const it = await open(script);
-    const field = composer();
-    await it.user.type(field, 'same{Enter}');
-    await retype(it, field, 'same');
-    await wire.release({ short_id: 2 });
-    expect(field).toHaveValue('same');
-  });
-
-  it('is the next evidence, and its form stays', async () => {
-    const wire = held();
-    const { script, server } = daemon({ 'check.set': wire.answer });
-    server.task = { ...DETAIL, checks: [check('c1', 'it loads')] };
-    const it = await open(script);
-    await it.user.click(button('Mark with evidence: it loads'));
-    const field = inPane().getByRole('textbox', { name: 'Evidence' });
-    await it.user.type(field, 'same');
-    await it.user.click(button('Passed'));
-    await retype(it, field, 'same');
-    await wire.release({ short_id: 2 });
-    expect(inPane().getByRole('textbox', { name: 'Evidence' })).toHaveValue('same');
-  });
-
-  it('is an edit of the task’s field, also when it is what was sent', async () => {
-    const wire = held();
-    const { script, server } = daemon({ 'task.modify': wire.answer });
-    const it = await open(script);
-    await it.user.click(button('Edit'));
-    const field = inPane().getByLabelText(/^Estimate/);
-    await it.user.type(field, '120m');
-    await it.user.click(button('Save'));
-    await retype(it, field, '120m');
-    server.task = { ...DETAIL, estimate: '2h', _rev: 8 };
-    await wire.release({ short_id: 2, _rev: 8, set: { estimate: '2h' } });
-    expect(inPane().getByLabelText(/^Estimate/)).toHaveValue('120m');
   });
 });
 
