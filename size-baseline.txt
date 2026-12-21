@@ -900,14 +900,13 @@ crates/tasqx-core/src/tokens/copilot.rs	lines	45	samples_from_file
 crates/tasqx-core/src/tokens/gemini.rs	file	473
 crates/tasqx-core/src/types.rs	file	872
 crates/tasqx-core/src/urgency.rs	file	326
-crates/tasqx-core/tests/board.rs	file	1205
-crates/tasqx-core/tests/board.rs	lines	42	a_foreign_origin_or_host_is_refused_even_with_the_token
-crates/tasqx-core/tests/board.rs	lines	48	a_param_outside_the_allowlist_is_refused
-crates/tasqx-core/tests/board.rs	lines	75	each_drop_lands_and_is_attributed_to_the_board
-crates/tasqx-core/tests/board.rs	lines	56	each_panel_edit_lands_attributed_and_a_note_is_searchable
-crates/tasqx-core/tests/board.rs	lines	46	panel_writes_bump_the_rev_by_one_and_undo_at_that_rev
-crates/tasqx-core/tests/board.rs	lines	47	start_daemon
-crates/tasqx-core/tests/board.rs	nesting	4	open_stream
+crates/tasqx-core/tests/board/drag_writes.rs	lines	75	each_drop_lands_and_is_attributed_to_the_board
+crates/tasqx-core/tests/board/panel_writes.rs	lines	56	each_panel_edit_lands_attributed_and_a_note_is_searchable
+crates/tasqx-core/tests/board/panel_writes.rs	lines	46	panel_writes_bump_the_rev_by_one_and_undo_at_that_rev
+crates/tasqx-core/tests/board/reads.rs	nesting	4	open_stream
+crates/tasqx-core/tests/board/security.rs	lines	42	a_foreign_origin_or_host_is_refused_even_with_the_token
+crates/tasqx-core/tests/board/security.rs	lines	48	a_param_outside_the_allowlist_is_refused
+crates/tasqx-core/tests/board/support.rs	lines	47	start_daemon
 crates/tasqx-core/tests/brief/page.rs	lines	43	a_derived_doc_hit_carries_stale_after_an_on_disk_edit
 crates/tasqx-core/tests/brief/page.rs	lines	69	a_ruling_survives_a_hundred_sibling_notes_that_share_the_tasks_words
 crates/tasqx-core/tests/brief/query.rs	lines	68	the_brief_finds_by_meaning_and_still_excludes_the_tasks_own_notes
