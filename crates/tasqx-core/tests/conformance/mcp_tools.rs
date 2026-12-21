@@ -8,8 +8,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use tasqx_core::{Engine, McpServer, Scope, PARAMS};
 
-/// Every MCP tool, as `(tool name, core method)`, read out of `src/mcp/tools.rs`'s own
-/// `ToolSpec` literals.
+/// Every MCP tool, as `(tool name, core method)`, read out of the `ToolSpec`
+/// literals in `src/mcp/tools/`.
 ///
 /// `tool_specs()` is private to the `mcp` module, so this scans the source — the
 /// same technique the dispatch-table drift guard uses, and for the same reason:
@@ -17,7 +17,7 @@ use tasqx_core::{Engine, McpServer, Scope, PARAMS};
 /// paying for. The scan is proved complete against the live `tools/list` output
 /// below, so it cannot quietly miss a spec.
 fn mcp_tool_methods() -> BTreeMap<String, String> {
-    let flat: String = include_str!("../../src/mcp/tools.rs")
+    let flat: String = tool_sources()
         .chars()
         .filter(|c| !c.is_whitespace())
         .collect();
@@ -35,6 +35,19 @@ fn mcp_tool_methods() -> BTreeMap<String, String> {
         out.insert(name.to_string(), after[..mend].to_string());
     }
     out
+}
+
+/// The sources of the tool table, joined: every file in `src/mcp/tools/`.
+fn tool_sources() -> String {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/mcp/tools");
+    let sources: Vec<String> = std::fs::read_dir(dir)
+        .expect("read src/mcp/tools/")
+        .map(|entry| entry.expect("read an entry of src/mcp/tools/").path())
+        .filter(|path| path.extension().is_some_and(|x| x == "rs"))
+        .map(|path| std::fs::read_to_string(path).expect("read a source of src/mcp/tools/"))
+        .collect();
+    assert!(!sources.is_empty(), "no source found in src/mcp/tools/");
+    sources.join("\n")
 }
 
 /// The tools a live server actually advertises.
@@ -100,7 +113,7 @@ fn every_mcp_tool_routes_through_a_frozen_json_api_method() {
     let scanned_names: BTreeSet<String> = scanned.keys().cloned().collect();
     assert_eq!(
         scanned_names, live,
-        "the source scan of src/mcp/tools.rs and the live tools/list disagree about which tools exist \
+        "the source scan of src/mcp/tools/ and the live tools/list disagree about which tools exist \
          — the scan has stopped reading the registry, and every conclusion below it is void"
     );
 
@@ -190,7 +203,7 @@ fn every_mcp_tool_hands_back_the_frozen_result_of_its_method() {
 
     for tool in &live {
         let method = methods.get(tool).unwrap_or_else(|| {
-            panic!("the source scan of src/mcp/tools.rs has no method for the live tool `{tool}`")
+            panic!("the source scan of src/mcp/tools/ has no method for the live tool `{tool}`")
         });
         // EVERY case for the method, not the first: `task.get` and `task.done`
         // each have two, and the second one is where the conditional keys live

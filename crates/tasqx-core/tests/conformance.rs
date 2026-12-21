@@ -33,7 +33,7 @@
 //! months because their list was hand-maintained and had quietly shrunk.
 //!
 //! The error-code set is read out of `src/error.rs`'s own `as_str` arms for the
-//! same reason, and the MCP tool→method map is read out of `src/mcp/tools.rs` and
+//! same reason, and the MCP tool→method map is read out of `src/mcp/tools/` and
 //! cross-checked against the live `tools/list`.
 //!
 //! # Scope: the JSON API only, and why that is a decision and not an oversight
