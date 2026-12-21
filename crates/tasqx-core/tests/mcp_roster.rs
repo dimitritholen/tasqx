@@ -2167,7 +2167,11 @@ fn a_report_stays_in_the_budget_with_huge_names_many_groups_and_a_huge_filter() 
         );
         assert!(named[0].as_str().unwrap().ends_with('…'), "{}", named[0]);
         let hint = out["groups_hint"].as_str().unwrap();
-        assert!(hint.contains("list_projects"), "{hint}");
+        assert!(hint.contains("1 of the names are shortened"), "{hint}");
+        let more = format!("{} more are not named", omitted - named.len());
+        assert!(hint.contains(&more), "{hint}");
+        let whole = recovered(&e, hint);
+        assert_eq!(whole["groups"].as_array().unwrap().len(), 701);
     }
     let filter = "status:done or ".repeat(2_000) + "status:done";
     let got = call(
@@ -2181,9 +2185,69 @@ fn a_report_stays_in_the_budget_with_huge_names_many_groups_and_a_huge_filter() 
     assert!(text_of(&got).len() < 1_000);
 }
 
+/// The answer of the `tasqx api` call that `text` names: it runs as printed.
+fn recovered(e: &Engine, text: &str) -> Value {
+    let (_, rest) = text.split_once("send `{").expect(text);
+    let (envelope, _) = rest.split_once("` to `tasqx api`").expect(text);
+    let envelope = &format!("{{{envelope}");
+    let answer = tasqx_core::handle_envelope(e, envelope);
+    assert_eq!(answer["ok"], true, "{envelope}: {answer}");
+    answer["result"].clone()
+}
+
+/// D332: a group that fits the budget alone and not beside the report's own
+/// fields hides neither of the small ones after it. No tool reads that group,
+/// so the hint names the call that does.
+#[test]
+fn a_group_just_under_the_budget_hides_no_smaller_one() {
+    let names = [format!("a{}", "q".repeat(23_920)), "b".into(), "c".into()];
+    let e = reported(&names);
+    let server = McpServer::new(&e, Scope::Read);
+    let args = json!({ "action": "outcomes", "group_by": "project" });
+    let got = call(&server, 1, "tasqx_report", args);
+    assert!(text_of(&got).len() <= 24_576);
+    let out = json_of(&got);
+    let shown: Vec<_> = out["groups"].as_array().unwrap().iter().collect();
+    assert_eq!(shown.len(), 2, "{} groups", shown.len());
+    assert_eq!(shown[0]["project"], "b");
+    assert_eq!(shown[1]["project"], "c");
+    let whole = recovered(&e, out["groups_hint"].as_str().unwrap());
+    assert_eq!(whole["groups"][0]["project"], names[0].as_str());
+}
+
+/// D332: the hint's example keeps the caller's own filter, whole and grouped,
+/// or the call it names would answer other tasks than the report did.
+#[test]
+fn the_report_hint_keeps_the_callers_own_filter() {
+    let names: Vec<String> = (0..150).map(|i| format!("p \"{i:03}\" \\ é")).collect();
+    let e = reported(&names);
+    common::add_with(&e, "open", json!({ "project": names[149] }));
+    let server = McpServer::new(&e, Scope::Read);
+    let own = "status:done or status:cancelled";
+    let args = json!({ "action": "outcomes", "group_by": "project", "filter": own });
+    let out = json_of(&call(&server, 1, "tasqx_report", args));
+    let hint = out["groups_hint"].as_str().unwrap();
+    let (_, rest) = hint.split_once("e.g. `").expect(hint);
+    let (filter, _) = rest.split_once("`, or send").expect(hint);
+    assert!(
+        filter.starts_with(&format!("({own}) and project:")),
+        "{filter}"
+    );
+    let args = json!({ "action": "outcomes", "group_by": "project", "filter": filter });
+    let one = json_of(&call(&server, 1, "tasqx_report", args));
+    assert_eq!(one["groups"].as_array().unwrap().len(), 1, "{one}");
+    assert_eq!(one["groups"][0]["project"], out["omitted_groups"][0]);
+    let whole = recovered(&e, hint);
+    assert_eq!(whole["groups"].as_array().unwrap().len(), 150);
+}
+
+/// Bytes that grow on the wire and characters of several bytes, so a cut by
+/// serialized size and a cut by body bytes land in different places.
+const ESCAPED: &str = "\"\\\u{1}😺";
+
 /// Task #177: a write that echoes what it stored, and a refusal that quotes
-/// what it was sent, both passed the budget. Each is cut in the answer only,
-/// says so, and keeps the ids and the words an agent acts on (D332).
+/// what it was sent, both passed the budget, which counts an answer's decoded
+/// text blocks (D332).
 #[test]
 fn an_echo_or_a_refusal_never_passes_the_budget() {
     let e = engine();
@@ -2191,11 +2255,7 @@ fn an_echo_or_a_refusal_never_passes_the_budget() {
     let server = McpServer::new(&e, Scope::Write);
     let answer = |tool: &str, args: Value| {
         let got = call(&server, 1, tool, args);
-        let size = match is_error(&got) {
-            // A refusal is said twice, in the text and in `structuredContent`.
-            true => serde_json::to_string(&got["result"]).unwrap().len(),
-            false => text_of(&got).len(),
-        };
+        let size = text_of(&got).len();
         assert!(size <= 24_576, "{tool} answered {size} B");
         got
     };
@@ -2203,12 +2263,14 @@ fn an_echo_or_a_refusal_never_passes_the_budget() {
     let name = format!("x{}", "é".repeat(13_000));
     let got = answer("tasqx_project", json!({ "name": name }));
     assert_eq!(got["result"]["isError"], false, "{got}");
-    let out = json_of(&got);
-    assert!(out["name"].as_str().unwrap().starts_with("xé"), "{out}");
-    let note = out["response_cut"].as_str().unwrap();
+    let note = json_of(&got)["response_cut"].as_str().unwrap().to_string();
     assert!(note.contains("succeeded"), "{note}");
-    let stored = ok(&e, "project.list", json!({}));
-    assert_eq!(stored["projects"][0]["name"], name.as_str());
+    assert!(note.contains("`name` (26001 bytes)"), "{note}");
+    assert_eq!(recovered(&e, &note)["projects"][0]["name"], name.as_str());
+    let got = answer("tasqx_browse", json!({ "action": "list_projects" }));
+    assert!(is_error(&got), "{got}");
+    let row = recovered(&e, &text_of(&got));
+    assert_eq!(row["projects"][0]["name"], name.as_str());
 
     let got = answer(
         "tasqx_modify_task",
@@ -2222,41 +2284,27 @@ fn an_echo_or_a_refusal_never_passes_the_budget() {
         assert!(text.contains("set_check"), "the accepted actions: {text}");
     }
 
-    // A body whose bytes double on the wire, in a list, in a view and in a
-    // refusal of the engine's own.
-    let quotes = "\"\n".repeat(20_000);
     let long = "w".repeat(30_000);
-    let checks: Vec<String> = (0..2_000).map(|i| format!("criterion {i}")).collect();
-    let got = answer(
-        "tasqx_add_task",
-        json!({ "title": "many", "checks": checks }),
-    );
-    assert_eq!(json_of(&got)["short_id"], 2, "{got}");
-    let got = answer("tasqx_annotate_task", json!({ "ref": "1", "body": quotes }));
-    let id = json_of(&got)["annotation"]["id"].as_str().map(str::len);
-    assert_eq!(id, Some(36), "the note's id survives the cut: {got}");
-    let read = ok(&e, "task.get", json!({ "ref": 1 }));
-    assert_eq!(read["annotations"][0]["body"], quotes.as_str());
-    let got = answer("tasqx_note", json!({ "action": "add", "body": quotes }));
-    let note_id = json_of(&got)["short_id"].to_string();
-    answer(
-        "tasqx_browse",
-        json!({ "action": "get_note", "id": note_id }),
-    );
     answer("tasqx_add_task", json!({ "title": long, "priority": "H" }));
-    answer("tasqx_next", json!({}));
+    let got = answer("tasqx_next", json!({}));
+    assert!(
+        is_error(&got),
+        "a cut view would hide what is missing: {got}"
+    );
+    assert_eq!(
+        recovered(&e, &text_of(&got))["task"]["title"],
+        long.as_str()
+    );
     answer("tasqx_next", json!({ "include_json": true }));
-    answer("tasqx_start_task", json!({ "ref": "3" }));
-    answer("tasqx_complete_task", json!({ "ref": "3", "view": "card" }));
-    assert!(is_error(&answer(
-        "tasqx_list_tasks",
-        json!({ "filter": long })
-    )));
-    assert!(is_error(&answer("tasqx_get_task", json!({ "ref": long }))));
-    assert!(is_error(&answer(
-        "tasqx_add_task",
-        json!({ (long.clone()): 1 })
-    )));
+    answer("tasqx_start_task", json!({ "ref": "2" }));
+    answer("tasqx_complete_task", json!({ "ref": "2", "view": "card" }));
+    for (tool, args) in [
+        ("tasqx_list_tasks", json!({ "filter": long })),
+        ("tasqx_get_task", json!({ "ref": long })),
+        ("tasqx_add_task", json!({ (long.clone()): 1 })),
+    ] {
+        assert!(is_error(&answer(tool, args)), "{tool}");
+    }
 
     // A protocol error quotes the name it does not know.
     for msg in [
@@ -2268,6 +2316,139 @@ fn an_echo_or_a_refusal_never_passes_the_budget() {
         assert!(got["error"]["code"].is_i64(), "{got}");
         assert!(got.to_string().len() < 3_000, "{}", got.to_string().len());
     }
+}
+
+/// D332: an echo that leaves a list out names it, how many entries it held and
+/// a call that returns them, and a task too large to read says that a check
+/// failed. Nothing is shortened to a list that looks whole.
+#[test]
+fn a_list_left_out_of_an_echo_is_named_with_a_call_that_returns_it() {
+    let e = engine();
+    let server = McpServer::new(&e, Scope::Write);
+    let checks: Vec<String> = (0..2_000).map(|i| format!("criterion {i}")).collect();
+    let args = json!({ "title": "many", "checks": checks });
+    let out = json_of(&call(&server, 1, "tasqx_add_task", args));
+    assert_eq!(out["short_id"], 1, "{out}");
+    assert!(out.get("checks").is_none(), "{out}");
+    let note = out["response_cut"].as_str().unwrap();
+    assert!(note.contains("`checks` (2000 entries)"), "{note}");
+    let held = recovered(&e, note)["checks"].clone();
+    assert_eq!(held.as_array().unwrap().len(), 2_000);
+
+    let last = json!({ "ref": 1, "check_id": held[1_999]["id"], "state": "failed" });
+    ok(&e, "check.set", last);
+    for brief in [false, true] {
+        let args = json!({ "ref": "1", "brief": brief });
+        let got = call(&server, 1, "tasqx_get_task", args);
+        assert!(is_error(&got), "{got}");
+        let text = text_of(&got);
+        assert!(text.contains("2000 checks, 1 of them failed"), "{text}");
+        assert_eq!(recovered(&e, &text)["checks"][1_999]["state"], "failed");
+    }
+    let done = json_of(&call(
+        &server,
+        1,
+        "tasqx_complete_task",
+        json!({ "ref": "1" }),
+    ));
+    if let Some(note) = done["response_cut"].as_str() {
+        assert!(note.contains("1 of them failed"), "{note}");
+    }
+}
+
+/// D332: a body that a tool answered shorter than it is stored is refused when
+/// it is written back unchanged, whatever its bytes cost on the wire, and the
+/// refusal names a read that answers it whole.
+#[test]
+fn a_cut_body_written_back_never_replaces_the_stored_one() {
+    // Over the default cap, and under it with an answer that is over the budget.
+    for body in [ESCAPED.repeat(5_000), "\"\n".repeat(8_000)] {
+        let e = engine();
+        ok(&e, "task.add", json!({ "title": "one" }));
+        let server = McpServer::new(&e, Scope::Write);
+        let answer = |tool: &str, args: Value| call(&server, 1, tool, args);
+
+        let added = answer("tasqx_note", json!({ "action": "add", "body": body }));
+        let added = json_of(&added);
+        assert!(added.get("body").is_none(), "never shortened: {added}");
+        let id = added["short_id"].to_string();
+        let whole = recovered(&e, added["response_cut"].as_str().unwrap());
+        assert_eq!(whole["body"], body.as_str());
+        let doc = ok(&e, "memory.add", json!({ "title": "t", "body": body }))["id"].clone();
+        for (read, write, id, method) in [
+            ("get_note", "tasqx_note", json!(id), "note.get"),
+            ("get_memory", "tasqx_memory", doc, "memory.get"),
+        ] {
+            let got = answer("tasqx_browse", json!({ "action": read, "id": id }));
+            assert!(text_of(&got).len() <= 24_576, "{read}");
+            let cut = json_of(&got);
+            assert_eq!(cut["body_truncated"], true, "{read}");
+            assert_eq!(cut["body_bytes"], body.len(), "{read}");
+            let sent = cut["body"].as_str().unwrap();
+            assert!(
+                body.starts_with(sent) && sent.len() > 5_000,
+                "{read}: a prefix"
+            );
+            let update = json!({ "action": "update", "id": id, "body": sent });
+            let refused = answer(write, update);
+            assert!(is_error(&refused), "{write}: {refused}");
+            let held = ok(&e, method, json!({ "id": id }));
+            assert_eq!(held["body"], body.as_str(), "{write} lost the tail");
+
+            let text = text_of(&refused);
+            let (_, cap) = text.split_once("max_body_bytes = ").expect(&text);
+            let cap: u64 = cap.split(')').next().unwrap().parse().expect(cap);
+            let args = json!({ "action": read, "id": id, "max_body_bytes": cap });
+            let got = json_of(&answer("tasqx_browse", args));
+            assert_eq!(got["body"], body.as_str(), "{read} with the named cap");
+        }
+    }
+}
+
+/// D332: the same hole for an annotation. A default read cuts one past the cap;
+/// that prefix written back is refused, by id and by prefix of it, while an
+/// ordinary note still takes a shorter text.
+#[test]
+fn a_cut_annotation_written_back_is_refused_and_a_short_one_is_trimmed() {
+    let e = engine();
+    ok(&e, "task.add", json!({ "title": "one" }));
+    let server = McpServer::new(&e, Scope::Write);
+    let body = ESCAPED.repeat(5_000);
+    let add = |body: &str| {
+        let args = json!({ "ref": "1", "body": body });
+        json_of(&call(&server, 1, "tasqx_annotate_task", args))
+    };
+    let out = add(&body);
+    assert!(
+        out["annotation"].get("body").is_none(),
+        "never shortened: {out}"
+    );
+    let note = out["response_cut"].as_str().unwrap();
+    assert!(note.contains("`annotation.body` (35000 bytes)"), "{note}");
+    let held = |i: usize| {
+        let task = ok(&e, "task.get", json!({ "ref": 1 }));
+        task["annotations"][i]["body"].as_str().unwrap().to_string()
+    };
+    let id = out["annotation"]["id"].as_str().unwrap().to_string();
+    let view = text_of(&call(&server, 1, "tasqx_get_task", json!({ "ref": "1" })));
+    let cut = &body[..16_380];
+    assert!(view.contains(cut) && view.contains("truncated: 35000 bytes"));
+    let update = |id: &str, body: &str| {
+        let args = json!({ "action": "update", "ref": "1", "annotation_id": id, "body": body });
+        call(&server, 1, "tasqx_annotate_task", args)
+    };
+    for name in [id.as_str(), &id[..id.len() - 1]] {
+        let refused = update(name, cut);
+        assert!(is_error(&refused), "{refused}");
+        assert!(text_of(&refused).contains("max_body_bytes = 35000"));
+        assert_eq!(held(0), body);
+    }
+    assert!(!is_error(&update(&id, &format!("{body} and more"))));
+
+    let short = add("a note with a tail");
+    let id = short["annotation"]["id"].as_str().unwrap();
+    assert!(!is_error(&update(id, "a note")));
+    assert_eq!(held(1), "a note");
 }
 
 /// From PR #443: which field makes a project row too large is decided on

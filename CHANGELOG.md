@@ -89,9 +89,12 @@ where the binaries, checksums and installers are.
   it left out in `omitted_groups`, and says how to read them. `tasqx report`
   and the JSON API still answer every group.
 - **An MCP tool's echo or refusal stays inside the budget too** (D332). A
-  write that echoes a very long name or note, and an error that quotes a very
-  long argument, are cut in the answer only, and say so. What is stored is
-  whole.
+  write that echoes a very long name, note or checklist leaves that field out
+  of its answer, names it and gives the call that returns it. An error that
+  quotes a very long argument is cut in the middle. What is stored is whole.
+- **A long annotation that was read cut can no longer be written back over the
+  whole one** (D332). Over MCP it is refused, as it already was for notes and
+  docs.
 - **`tasqx setup --home DIR` writes user config under `DIR` only** (D316). On
   Windows, `codex mcp add` wrote the registration to your real
   `~/.codex/config.toml`, because Codex there does not take its home from the

@@ -912,3 +912,51 @@ fn mcp_instructions_works_with_a_daemon_that_does_not_know_the_method() {
         }
     }
 }
+
+/// D332: the fallback only ever reads the store an old daemon names. A missing
+/// file is an error and stays missing, and one of an earlier schema is not
+/// migrated: that store is the daemon's.
+#[test]
+fn the_old_daemon_fallback_never_creates_or_migrates_a_store() {
+    let run = |tag: &str, prepare: &dyn Fn(&World)| {
+        let w = world(tag);
+        prepare(&w);
+        let store = w.daemon_db.to_string_lossy().into_owned();
+        let old =
+            tasqx_core::test_support::answering_daemon(&w.sock, move |method, _| match method {
+                "core.capabilities" => Ok(serde_json::json!({ "store": store })),
+                other => Err(tasqx_core::ApiError::bad_request(format!(
+                    "unknown method: {other}"
+                ))),
+            })
+            .expect("bind");
+        let out = via_daemon(&w)
+            .current_dir(&w.config_dir)
+            .args(["mcp", "instructions"])
+            .output()
+            .expect("run");
+        old.join().expect("the stand-in daemon");
+        (w, out)
+    };
+
+    let (w, out) = run("oldgone", &|_| {});
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("cannot open store"), "{stderr}");
+    assert!(!w.daemon_db.exists(), "the fallback created the store");
+
+    // SQLite keeps `user_version` in bytes 60 to 63 of the file.
+    let header = |w: &World| std::fs::read(&w.daemon_db).expect("read the store");
+    let (w, _) = run("oldschema", &|w| {
+        let path = w.daemon_db.to_string_lossy();
+        drop(tasqx_core::Engine::open(&path).expect("open"));
+        let mut bytes = header(w);
+        bytes[60..64].copy_from_slice(&1u32.to_be_bytes());
+        std::fs::write(&w.daemon_db, bytes).expect("stamp");
+    });
+    assert_eq!(
+        header(&w)[60..64],
+        1u32.to_be_bytes(),
+        "the fallback migrated the daemon's store"
+    );
+}

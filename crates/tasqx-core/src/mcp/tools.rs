@@ -1377,7 +1377,11 @@ pub(super) const fn update_annotation() -> ToolSpec {
         write: true,
         destructive: true,
         idempotent: true,
-        prep: Prep { pin_rev: Some(RevPin::Task), ..Prep::NONE },
+        prep: Prep {
+            pin_rev: Some(RevPin::Task),
+            refuse_cut_body: Some(CutBodyRead::Annotation),
+            ..Prep::NONE
+        },
         present: Present::NONE,
         description: "Correct one annotation's body in place, by id, id prefix or position (D165, D211): id, timestamp \
             and position are kept, and search stops finding the old text. `tasqx undo` \
@@ -1679,7 +1683,10 @@ pub(super) const fn get_note() -> ToolSpec {
             body_cap: Some(ANNOTATION_BODY_CAP),
             ..Prep::NONE
         },
-        present: Present::NONE,
+        present: Present {
+            fit_body: true,
+            ..Present::NONE
+        },
         description: "Read one note. A body over `max_body_bytes` is cut and marked \
             `body_truncated` with its real `body_bytes`; raise the cap to that to read \
             every byte (D148, D241).",

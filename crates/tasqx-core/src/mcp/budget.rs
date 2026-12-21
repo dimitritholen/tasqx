@@ -1,6 +1,10 @@
 //! Fitting the answers that have no page of their own to
-//! [`RESPONSE_BUDGET_BYTES`] (D332): the two reports, and whatever a write or
-//! a refusal echoes back. The paged and rendered reads are cut in `mcp.rs`.
+//! [`RESPONSE_BUDGET_BYTES`] (D332): the two reports, what a write echoes back
+//! and what a refusal quotes. The paged and rendered reads are cut in
+//! `mcp.rs`.
+//!
+//! The budget is about what the model reads, so it counts the decoded text
+//! blocks of an answer, a success and a refusal alike.
 
 use super::*;
 
@@ -12,7 +16,11 @@ const OMITTED_NAMES_BYTES: usize = 4_096;
 /// A name longer than this is cut in `omitted_groups`.
 const OMITTED_NAME_BYTES: usize = 120;
 
-/// The serialized size of `v`, the unit the budget counts.
+/// Kept free in an echo for what is added after it is fitted, such as the
+/// `nulls_hint` (D325).
+const ECHO_SLACK: usize = 512;
+
+/// The bytes of `v` as the JSON text block that carries it.
 pub(super) fn json_size(v: &Value) -> usize {
     serde_json::to_string(v).map_or(0, |s| s.len())
 }
@@ -26,119 +34,146 @@ fn prefix(s: &str, max: usize) -> &str {
     &s[..end]
 }
 
+/// The JSON API call that answers whole what this transport could not, as an
+/// instruction: the envelope `tasqx api` reads on stdin. Params too long to
+/// repeat are described instead.
+pub(super) fn api_call(method: &str, params: &Value) -> String {
+    let envelope = json!({ "tasqx": "1", "method": method, "params": params }).to_string();
+    if envelope.len() > 1_024 {
+        return format!("call `tasqx api` with method `{method}` and these same arguments");
+    }
+    format!("send `{envelope}` to `tasqx api` on stdin")
+}
+
 /// Fit a report to the budget. A report has no pages, so the groups that do
 /// not fit are left out and named: `groups_omitted` counts them,
 /// `omitted_groups` names them as far as [`OMITTED_NAMES_BYTES`] reaches, and
-/// `groups_hint` says how to read them. The groups kept are the first in the
-/// report's own order, past any that is over the budget by itself.
-pub(super) fn fit_report(args: &Value, first: Value) -> Value {
-    if json_size(&first) <= RESPONSE_BUDGET_BYTES {
-        return tool_ok(&first);
+/// `groups_hint` says how to read them. Each group is tried on its own in the
+/// report's order, so one that does not fit never hides the ones after it.
+pub(super) fn fit_report(method: &str, args: &Value, mut report: Value) -> Value {
+    if json_size(&report) <= RESPONSE_BUDGET_BYTES {
+        return tool_ok(&report);
     }
-    let mut base = first;
-    let groups = match base["groups"].take() {
+    let groups = match report["groups"].take() {
         Value::Array(groups) => groups,
         _ => Vec::new(),
     };
+    let page = |kept: &[bool]| report_page(method, args, &report, &groups, kept);
+    let mut kept = vec![false; groups.len()];
+    let frame = json_size(&page(&kept));
+    let Some(mut room) = RESPONSE_BUDGET_BYTES.checked_sub(frame) else {
+        let lever = format!("send a shorter `filter`, or {}", api_call(method, args));
+        return too_large(
+            frame,
+            "the report's own fields, such as the echoed filter,",
+            &lever,
+        );
+    };
+    for (group, kept) in groups.iter().zip(&mut kept) {
+        // A comma goes with every group.
+        let size = json_size(group) + 1;
+        if size <= room {
+            room -= size;
+            *kept = true;
+        }
+    }
+    let mut fitted = page(&kept);
+    // Other groups are named once some are kept, and their names may be longer.
+    while json_size(&fitted) > RESPONSE_BUDGET_BYTES {
+        let Some(last) = kept.iter().rposition(|k| *k) else {
+            break;
+        };
+        kept[last] = false;
+        fitted = page(&kept);
+    }
+    tool_ok(&fitted)
+}
+
+/// `report` with the `kept` groups, the others named.
+fn report_page(
+    method: &str,
+    args: &Value,
+    report: &Value,
+    groups: &[Value],
+    kept: &[bool],
+) -> Value {
     // Read off the request: `report.summary` does not echo it.
     let axis = args["group_by"]
         .as_str()
         .unwrap_or(crate::engine::SUMMARY_GROUP_BY[0]);
-    let small: Vec<bool> = groups
-        .iter()
-        .map(|g| json_size(g) <= RESPONSE_BUDGET_BYTES)
-        .collect();
-    let cut = |keep: usize| -> Value {
-        let (mut shown, mut left) = (Vec::new(), Vec::new());
-        for (g, small) in groups.iter().zip(&small) {
-            if *small && shown.len() < keep {
-                shown.push(g);
-            } else {
-                left.push(g[axis].as_str().unwrap_or_default());
-            }
-        }
-        let mut page = base.clone();
-        page["groups"] = json!(shown);
-        page["groups_omitted"] = json!(left.len());
-        let mut room = OMITTED_NAMES_BYTES;
-        let names: Vec<String> = left
+    let of = |wanted: bool| {
+        groups
             .iter()
-            .map(|name| match prefix(name, OMITTED_NAME_BYTES) {
-                whole if whole.len() == name.len() => whole.to_string(),
-                cut => format!("{cut}…"),
-            })
-            .take_while(|name| {
-                let size = json!(name).to_string().len() + 1;
-                let fits = size <= room;
-                room = room.saturating_sub(size);
-                fits
-            })
-            .collect();
-        page["groups_hint"] = json!(report_hint(axis, &left, names.len()));
-        page["omitted_groups"] = json!(names);
-        page
+            .zip(kept)
+            .filter(move |(_, kept)| **kept == wanted)
+            .map(|(group, _)| group)
     };
-    let floor = cut(0);
-    if json_size(&floor) > RESPONSE_BUDGET_BYTES {
-        return too_large(
-            json_size(&floor),
-            "the answer's own fields, such as the echoed filter,",
-            "send a shorter `filter`",
-        );
-    }
-    // The most groups that fit, by bisection: a group's row is longer than its
-    // entry among the left-out names, so an answer only grows with each one.
-    let (mut best, mut lo, mut hi) = (floor, 1, small.iter().filter(|s| **s).count());
-    while lo <= hi {
-        let mid = lo + (hi - lo) / 2;
-        let candidate = cut(mid);
-        if json_size(&candidate) <= RESPONSE_BUDGET_BYTES {
-            best = candidate;
-            lo = mid + 1;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    tool_ok(&best)
+    let left: Vec<&str> = of(false)
+        .map(|g| g[axis].as_str().unwrap_or_default())
+        .collect();
+    let named = omitted_names(&left);
+    let mut page = report.clone();
+    page["groups"] = of(true).cloned().collect();
+    page["groups_omitted"] = json!(left.len());
+    page["groups_hint"] = json!(report_hint(method, args, axis, &left, named.len()));
+    page["omitted_groups"] = json!(named);
+    page
+}
+
+/// The first of the names in `left` that fit [`OMITTED_NAMES_BYTES`], a long
+/// one shortened and ending in `…`.
+fn omitted_names(left: &[&str]) -> Vec<String> {
+    let mut room = OMITTED_NAMES_BYTES;
+    left.iter()
+        .map(|name| match prefix(name, OMITTED_NAME_BYTES) {
+            whole if whole.len() == name.len() => whole.to_string(),
+            cut => format!("{cut}…"),
+        })
+        .take_while(|name| {
+            let size = json!(name).to_string().len() + 1;
+            let fits = size <= room;
+            room = room.saturating_sub(size);
+            fits
+        })
+        .collect()
 }
 
 /// How to read the groups `left` out of a report by `axis`, of which the first
-/// `named` are named. The example is the first one a filter can name.
-fn report_hint(axis: &str, left: &[&str], named: usize) -> String {
+/// `named` are named. The example is the first one a filter can name, inside
+/// the caller's own filter.
+fn report_hint(method: &str, args: &Value, axis: &str, left: &[&str], named: usize) -> String {
+    let own = match args["filter"].as_str().map(str::trim) {
+        None | Some("") => String::new(),
+        Some(own) if own.len() > 512 => "(<your filter>) and ".to_string(),
+        Some(own) => format!("({own}) and "),
+    };
+    let short = |name: &&&str| name.len() <= OMITTED_NAME_BYTES;
     let example = left
         .iter()
-        .find(|name| name.len() <= OMITTED_NAME_BYTES && **name != "(none)")
+        .find(|name| short(name) && **name != "(none)")
         .map(|name| {
             let quoted = name.replace('\\', "\\\\").replace('"', "\\\"");
-            format!(", e.g. `{axis}:\"{quoted}\"`")
+            format!(", e.g. `{own}{axis}:\"{quoted}\"`")
         })
         .unwrap_or_default();
-    let unnamed = match left.len() - named {
+    let shortened = match left[..named].iter().filter(|name| !short(name)).count() {
         0 => String::new(),
         n => format!(
-            " {n} more are not named here; `tasqx_browse` `list_projects` lists every project."
+            " {n} of the names are shortened, ending in `…`; a filter takes the whole name."
         ),
     };
+    let unnamed = match left.len() - named {
+        0 => String::new(),
+        n => format!(" {n} more are not named here."),
+    };
     format!(
-        "{} groups did not fit the {RESPONSE_BUDGET_BYTES}-byte response budget. Read them by \
-         naming them in `filter`{example}, joined with `or`, or send fewer `metrics` so more \
-         groups fit.{unnamed}",
-        left.len()
+        "{} groups did not fit the {RESPONSE_BUDGET_BYTES}-byte response budget.{shortened}{unnamed} \
+         Read them here by naming some in `filter`{example}, or send fewer `metrics`. For every \
+         group whole, one too large for this tool included, {}.",
+        left.len(),
+        api_call(method, args)
     )
 }
-
-/// How long a string and a list may be in an echo that has to shrink, tried in
-/// order until the answer fits. Strings go first: one huge value is what an
-/// echo is over by, and a list that stays whole keeps every id in it.
-const ECHO_CAPS: &[(usize, usize)] = &[
-    (8_192, usize::MAX),
-    (2_048, usize::MAX),
-    (512, usize::MAX),
-    (128, usize::MAX),
-    (128, 64),
-    (128, 8),
-    (80, 0),
-];
 
 /// `s` within about `cap` bytes: its start and its end around how much was
 /// left out. Both ends, because a refusal quotes the argument in the middle
@@ -156,128 +191,92 @@ pub(super) fn cut_middle(s: &str, cap: usize) -> String {
     format!("{head}…[{left_out} bytes left out]…{}", &s[from..])
 }
 
-/// `v` with each string within `string` bytes and each list within `list`
-/// entries, at any depth.
-fn shrink(v: &Value, string: usize, list: usize) -> Value {
-    match v {
-        Value::String(s) => json!(cut_middle(s, string)),
-        Value::Array(rows) => rows
-            .iter()
-            .take(list)
-            .map(|r| shrink(r, string, list))
-            .collect(),
-        Value::Object(o) => Value::Object(
-            o.iter()
-                .map(|(k, v)| (k.clone(), shrink(v, string, list)))
-                .collect(),
-        ),
-        other => other.clone(),
+/// A write's answer within `room` bytes. What does not fit is left out whole,
+/// the largest field first, and never shortened: a shortened body reads like
+/// the stored one, and written back it would replace it. `response_cut` names
+/// each field left out and the call that returns it, and says that the write
+/// landed, or an agent repeats it.
+pub(super) fn fit_echo(method: &str, mut echo: Value, room: usize) -> Value {
+    let room = room.saturating_sub(ECHO_SLACK);
+    if json_size(&echo) <= room {
+        return echo;
     }
-}
-
-/// The last check on every tool answer (D332): whatever its own path did not
-/// fit is cut here, so no answer passes the budget. An answer that fits, which
-/// is every ordinary one, is returned as it is.
-///
-/// What reaches this is an echo: a write that answers with the name or body it
-/// stored, or a refusal that quotes an argument. A caller who raised
-/// `max_body_bytes` past the default asked for the bytes on purpose (D148) and
-/// is answered as asked.
-pub(super) fn fit_answer(args: &Value, answer: Value) -> Value {
-    if answer["isError"] == json!(true) {
-        return fit_refusal(answer);
-    }
-    let raised = args["max_body_bytes"]
-        .as_u64()
-        .is_some_and(|n| n > ANNOTATION_BODY_CAP);
-    let texts: Vec<&str> = answer["content"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|block| block["text"].as_str())
-        .collect();
-    if raised || texts.iter().map(|t| t.len()).sum::<usize>() <= RESPONSE_BUDGET_BYTES {
-        return answer;
-    }
-    // The JSON block, when there is one, is the last; a view may lead it.
-    let echo = texts
-        .last()
-        .and_then(|t| serde_json::from_str::<Value>(t).ok())
-        .filter(Value::is_object);
-    let views = &texts[..texts.len() - usize::from(echo.is_some())];
-    let room = match echo {
-        Some(_) => RESPONSE_BUDGET_BYTES / 2,
-        None => RESPONSE_BUDGET_BYTES,
-    } / views.len().max(1);
-    let mut blocks: Vec<String> = views.iter().map(|view| cut_view(view, room)).collect();
-    if let Some(echo) = echo {
-        let room = RESPONSE_BUDGET_BYTES - blocks.iter().map(String::len).sum::<usize>();
-        blocks.push(cut_echo(&echo, room));
-    }
-    // Only the text changes: `isError: false` stays, as on an answer that fits.
-    let mut answer = answer;
-    answer["content"] = blocks
-        .into_iter()
-        .map(|text| json!({ "type": "text", "text": text }))
-        .collect();
-    answer
-}
-
-/// A refusal within the budget, counted over both places it says the same
-/// thing in: the text block and `structuredContent`.
-fn fit_refusal(answer: Value) -> Value {
-    if json_size(&answer) <= RESPONSE_BUDGET_BYTES {
-        return answer;
-    }
-    ECHO_CAPS
-        .iter()
-        .map(|(string, list)| {
-            // `content` is this server's own one-block list, never cut as one.
-            let mut cut = shrink(&answer, *string, usize::MAX);
-            cut["structuredContent"] = shrink(&answer["structuredContent"], *string, *list);
-            cut
-        })
-        .find(|cut| json_size(cut) <= RESPONSE_BUDGET_BYTES)
-        .unwrap_or_else(|| {
-            let code = answer.pointer("/structuredContent/error/code");
-            tool_error(
-                code.and_then(Value::as_str).unwrap_or("bad_request"),
-                cut_middle(
-                    answer["content"][0]["text"].as_str().unwrap_or_default(),
-                    512,
-                ),
-            )
-        })
-}
-
-/// A rendered view within `room` bytes, ending on a line that says it was cut.
-fn cut_view(view: &str, room: usize) -> String {
-    const NOTE: &str = "…\n\n_Cut here to fit this tool's response budget. The store is whole: \
-                        read the rest with a narrower call, or with the CLI, which has no limit._\n";
-    if view.len() <= room {
-        return view.to_string();
-    }
-    format!("{}{NOTE}", prefix(view, room - NOTE.len()))
-}
-
-/// A write's JSON echo within `room` bytes, with `response_cut` saying what was
-/// done to it. The call itself landed whole, which the note has to say, or an
-/// agent repeats it.
-fn cut_echo(echo: &Value, room: usize) -> String {
-    let noted = |mut cut: Value, string: usize, list: usize| {
-        let lists = match list {
-            usize::MAX => String::new(),
-            n => format!(" and lists past {n} entries"),
+    let back = read_back(method, &echo);
+    let mut left_out: Vec<String> = Vec::new();
+    while json_size(&echo) > room {
+        let Some(at) = largest_field(&echo) else {
+            break;
         };
-        cut["response_cut"] = json!(format!(
-            "The call succeeded and the store holds every byte. Only this answer is cut, to fit \
-             the {RESPONSE_BUDGET_BYTES}-byte response budget: values past {string} bytes{lists}."
+        let (parent, key) = at.rsplit_once('/').unwrap_or_default();
+        let taken = echo
+            .pointer_mut(parent)
+            .and_then(Value::as_object_mut)
+            .and_then(|o| o.remove(key));
+        let Some(taken) = taken else { break };
+        left_out.push(format!(
+            "`{}` ({})",
+            at[1..].replace('/', "."),
+            described(&taken)
         ));
-        cut.to_string()
-    };
-    ECHO_CAPS
-        .iter()
-        .map(|(string, list)| noted(shrink(echo, *string, *list), *string, *list))
-        .find(|text| text.len() <= room)
-        .unwrap_or_else(|| noted(json!({}), 0, 0))
+        echo["response_cut"] = json!(format!(
+            "The call succeeded and the store is whole. Left out of this answer to fit the \
+             {RESPONSE_BUDGET_BYTES}-byte response budget: {}. To read it, {back}.",
+            left_out.join(", ")
+        ));
+    }
+    echo
+}
+
+/// The JSON pointer of the largest string or list in `v`, looking into objects
+/// and never into a list.
+fn largest_field(v: &Value) -> Option<String> {
+    fn walk(v: &Value, at: &str, best: &mut Option<(usize, String)>) {
+        for (key, field) in v.as_object().into_iter().flatten() {
+            let at = format!("{at}/{key}");
+            if field.is_object() {
+                walk(field, &at, best);
+            } else if (field.is_string() || field.is_array()) && key != "response_cut" {
+                let size = json_size(field);
+                if best.as_ref().is_none_or(|(most, _)| size > *most) {
+                    *best = Some((size, at));
+                }
+            }
+        }
+    }
+    let mut best = None;
+    walk(v, "", &mut best);
+    best.map(|(_, at)| at)
+}
+
+/// What a left-out field held: a list's length and its failed checks, or a
+/// text's bytes.
+fn described(field: &Value) -> String {
+    match field {
+        Value::Array(rows) => format!("{} entries{}", rows.len(), failed_note(field)),
+        _ => format!("{} bytes", field.as_str().map_or(0, str::len)),
+    }
+}
+
+/// `, N of them failed`, for a list of checks that holds failed ones: a failed
+/// check is never left out without a word.
+pub(super) fn failed_note(checks: &Value) -> String {
+    let rows = checks.as_array().map_or(&[][..], Vec::as_slice);
+    match rows.iter().filter(|c| c["state"] == "failed").count() {
+        0 => String::new(),
+        n => format!(", {n} of them failed"),
+    }
+}
+
+/// The call that returns whole what `method` wrote and answered with `echo`.
+fn read_back(method: &str, echo: &Value) -> String {
+    let id = || json!({ "id": echo["id"] });
+    match method.split('.').next() {
+        Some("project") => api_call("project.list", &json!({})),
+        Some("note") if method != "note.promote" => api_call("note.get", &id()),
+        Some("memory") => api_call("memory.get", &id()),
+        _ => {
+            let task = echo.pointer("/task/short_id").unwrap_or(&echo["short_id"]);
+            api_call("task.get", &json!({ "ref": task }))
+        }
+    }
 }

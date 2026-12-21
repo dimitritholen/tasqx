@@ -675,12 +675,14 @@ fn lacks_rulings(e: &ApiError) -> bool {
 }
 
 /// The daemon's own store opened here, for a method the daemon is too old to
-/// answer. One that cannot name its store is refused: any other file could
-/// hold another workspace's rulings.
+/// answer. The store is the daemon's: it is opened for reading only, so a
+/// missing one is an error and nothing is created or migrated (D332). A daemon
+/// that cannot name its store is refused: any other file could hold another
+/// workspace's rulings.
 fn daemon_store(be: &mut Backend) -> Result<tasqx_core::Engine, ApiError> {
     let named = be.call("core.capabilities", &json!({}))?;
     match named["store"].as_str() {
-        Some(store) => tasqx_core::Engine::open(store),
+        Some(store) => tasqx_core::Engine::open_read_only(store),
         None => Err(ApiError::bad_request(
             "the daemon is too old to answer memory.rulings and cannot name its store; restart \
              it, or pass --no-daemon to read the local store",
