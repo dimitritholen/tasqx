@@ -843,7 +843,7 @@ pub fn started(ctx: &Ctx, result: &Value, task: &Value, titles: &Titles, now: Ti
             a.iter()
                 .map(|x| {
                     // `tracked` on an auto-stopped entry is the interval just
-                    // closed, not the task's total (task.rs: `elapsed_iso`).
+                    // closed, not the task's total (task/start.rs: `elapsed_iso`).
                     // Not bold: bold is the card's, for what this write
                     // changed on the task it named.
                     let what =

@@ -760,39 +760,38 @@ crates/tasqx-core/src/engine/similar.rs	lines	104	compare_tasks
 crates/tasqx-core/src/engine/similar.rs	nesting	5	par_map
 crates/tasqx-core/src/engine/similar/tests.rs	lines	50	an_open_task_with_the_same_title_is_named_whatever_its_note_says
 crates/tasqx-core/src/engine/similar/tests.rs	lines	55	the_threshold_holds_its_precision_and_recall_on_the_labelled_pairs
-crates/tasqx-core/src/engine/task.rs	file	7656
-crates/tasqx-core/src/engine/task.rs	lines	42	impl Engine::compute_unblocked
-crates/tasqx-core/src/engine/task.rs	lines	66	impl Engine::derived_memory
-crates/tasqx-core/src/engine/task.rs	lines	63	impl Engine::done_hints
-crates/tasqx-core/src/engine/task.rs	lines	46	impl Engine::full_window
-crates/tasqx-core/src/engine/task.rs	lines	41	impl Engine::lean_page
-crates/tasqx-core/src/engine/task.rs	lines	103	impl Engine::load_task_snapshots_counted_for
-crates/tasqx-core/src/engine/task.rs	lines	156	impl Engine::plan_modify
-crates/tasqx-core/src/engine/task.rs	lines	51	impl Engine::resume_rows
-crates/tasqx-core/src/engine/task.rs	lines	121	impl Engine::spawn_next
-crates/tasqx-core/src/engine/task.rs	lines	168	impl Engine::task_add_within
-crates/tasqx-core/src/engine/task.rs	lines	45	impl Engine::task_adjust_tracked
-crates/tasqx-core/src/engine/task.rs	lines	51	impl Engine::task_cancel
-crates/tasqx-core/src/engine/task.rs	lines	64	impl Engine::task_detail_within_snapshot
-crates/tasqx-core/src/engine/task.rs	lines	94	impl Engine::task_done_inner
-crates/tasqx-core/src/engine/task.rs	lines	78	impl Engine::task_list
-crates/tasqx-core/src/engine/task.rs	lines	105	impl Engine::task_modify
-crates/tasqx-core/src/engine/task.rs	lines	50	impl Engine::task_release
-crates/tasqx-core/src/engine/task.rs	lines	41	impl Engine::task_reopen
-crates/tasqx-core/src/engine/task.rs	lines	148	impl Engine::task_start_via
-crates/tasqx-core/src/engine/task.rs	lines	48	impl Engine::task_stop
-crates/tasqx-core/src/engine/task.rs	lines	216	impl Engine::task_triage
-crates/tasqx-core/src/engine/task.rs	lines	53	impl Engine::task_triage_list
-crates/tasqx-core/src/engine/task.rs	lines	74	parse_add_params
-crates/tasqx-core/src/engine/task.rs	lines	59	tests::a_closed_heavy_store_reads_its_open_rows_through_the_status_index
-crates/tasqx-core/src/engine/task.rs	lines	77	tests::a_projected_row_is_the_full_row_cut_to_its_fields
-crates/tasqx-core/src/engine/task.rs	lines	70	tests::a_recurrence_spawn_carries_the_description_the_checks_and_its_predecessor
-crates/tasqx-core/src/engine/task.rs	lines	50	tests::task_list_sorts_and_projects_by_token_spend
-crates/tasqx-core/src/engine/task.rs	lines	50	tests::task_list_sorts_by_estimate_and_tracked_with_untracked_last
-crates/tasqx-core/src/engine/task.rs	lines	54	tests::working_reads_its_archive_lookup_and_its_scan_from_one_snapshot
-crates/tasqx-core/src/engine/task.rs	args	6	write_claim
-crates/tasqx-core/src/engine/task.rs	nesting	4	impl Engine::plan_modify
-crates/tasqx-core/src/engine/task.rs	nesting	4	impl Engine::task_start_via
+crates/tasqx-core/src/engine/task/add.rs	lines	168	impl Engine::task_add_within
+crates/tasqx-core/src/engine/task/add_params.rs	lines	74	parse_add_params
+crates/tasqx-core/src/engine/task/adjust_tracked.rs	lines	45	impl Engine::task_adjust_tracked
+crates/tasqx-core/src/engine/task/brief_memory.rs	lines	66	impl Engine::derived_memory
+crates/tasqx-core/src/engine/task/cancel.rs	lines	51	impl Engine::task_cancel
+crates/tasqx-core/src/engine/task/claim.rs	lines	50	impl Engine::task_release
+crates/tasqx-core/src/engine/task/claim_state.rs	args	6	write_claim
+crates/tasqx-core/src/engine/task/done.rs	lines	94	impl Engine::task_done_inner
+crates/tasqx-core/src/engine/task/done_hints.rs	lines	63	impl Engine::done_hints
+crates/tasqx-core/src/engine/task/done_tests.rs	lines	70	a_recurrence_spawn_carries_the_description_the_checks_and_its_predecessor
+crates/tasqx-core/src/engine/task/get.rs	lines	64	impl Engine::task_detail_within_snapshot
+crates/tasqx-core/src/engine/task/list.rs	lines	78	impl Engine::task_list
+crates/tasqx-core/src/engine/task/list_full.rs	lines	46	impl Engine::full_window
+crates/tasqx-core/src/engine/task/list_lean.rs	lines	41	impl Engine::lean_page
+crates/tasqx-core/src/engine/task/list_read_tests.rs	lines	59	a_closed_heavy_store_reads_its_open_rows_through_the_status_index
+crates/tasqx-core/src/engine/task/list_read_tests.rs	lines	77	a_projected_row_is_the_full_row_cut_to_its_fields
+crates/tasqx-core/src/engine/task/list_read_tests.rs	lines	54	working_reads_its_archive_lookup_and_its_scan_from_one_snapshot
+crates/tasqx-core/src/engine/task/list_tests.rs	lines	50	task_list_sorts_and_projects_by_token_spend
+crates/tasqx-core/src/engine/task/list_tests.rs	lines	50	task_list_sorts_by_estimate_and_tracked_with_untracked_last
+crates/tasqx-core/src/engine/task/modify.rs	lines	105	impl Engine::task_modify
+crates/tasqx-core/src/engine/task/modify_plan.rs	lines	156	impl Engine::plan_modify
+crates/tasqx-core/src/engine/task/modify_plan.rs	nesting	4	impl Engine::plan_modify
+crates/tasqx-core/src/engine/task/next.rs	lines	51	impl Engine::resume_rows
+crates/tasqx-core/src/engine/task/reopen.rs	lines	41	impl Engine::task_reopen
+crates/tasqx-core/src/engine/task/snapshots.rs	lines	103	impl Engine::load_task_snapshots_counted_for
+crates/tasqx-core/src/engine/task/spawn.rs	lines	121	impl Engine::spawn_next
+crates/tasqx-core/src/engine/task/start.rs	lines	148	impl Engine::task_start_via
+crates/tasqx-core/src/engine/task/start.rs	nesting	4	impl Engine::task_start_via
+crates/tasqx-core/src/engine/task/stop.rs	lines	48	impl Engine::task_stop
+crates/tasqx-core/src/engine/task/triage.rs	lines	216	impl Engine::task_triage
+crates/tasqx-core/src/engine/task/triage_list.rs	lines	53	impl Engine::task_triage_list
+crates/tasqx-core/src/engine/task/unblock.rs	lines	42	impl Engine::compute_unblocked
 crates/tasqx-core/src/engine/tokens.rs	file	1907
 crates/tasqx-core/src/engine/tokens.rs	lines	113	classify_task
 crates/tasqx-core/src/engine/tokens.rs	lines	53	impl Engine::otlp_ingest

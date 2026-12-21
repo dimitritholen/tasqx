@@ -593,7 +593,7 @@ fn operations_html(o: &Object) -> String {
 // Task: lifecycle and urgency
 // ============================================================================
 
-/// The status machine, as `engine/task.rs` enforces it. `triage` (D238) sits
+/// The status machine, as `engine/task/` enforces it. `triage` (D238) sits
 /// above the box: a proposal that `task.triage` accepts into it or cancels.
 /// `backlog` and `pending` are one box because every write that stores `pending` — stop,
 /// the D6 auto-stop, reopen — is read back through `effective_status`, so no
