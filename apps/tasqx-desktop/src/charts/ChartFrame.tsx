@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 
 import { cx } from '../ui/primitives';
-import { setChartKeys } from './chartKeys';
+import { leaveChartKeys, takeChartKeys } from './chartKeys';
 import { useFrame } from './useFrame';
 import type { Frame } from './useFrame';
 
@@ -13,8 +13,8 @@ export interface ChartFrameProps {
   label: string;
   height: (frame: Frame) => number;
   count: number;
-  /** How many points ←/→ move; ↑/↓ always move one. A calendar's columns are weeks. */
-  column?: number;
+  /** Set where a column holds a week of points: ←/→ then move a week, and ↑/↓ a day. */
+  weekly?: boolean;
   /** The point under the pointer, or null for none. */
   indexAt: (x: number, y: number, frame: Frame) => number | null;
   /** Where a point's readout hangs. */
@@ -42,48 +42,58 @@ function stepTo(key: string, from: number, count: number, column: number): numbe
   return column === 1 ? Math.max(0, Math.min(count - 1, next)) : from;
 }
 
-/** The point the arrow keys or the pointer are on, and the handlers that move it. */
-function usePick({ count, column = 1, indexAt }: ChartFrameProps, frame: Frame) {
+const DAY_KEYS = [{ keys: '←/→', label: 'day' }];
+const WEEK_KEYS = [
+  { keys: '←/→', label: 'week' },
+  { keys: '↑/↓', label: 'day' },
+];
+
+/** The point the arrow keys are on, the one under the pointer, and the handlers that move them. */
+function usePick({ count, weekly = false, indexAt }: ChartFrameProps, frame: Frame) {
+  const chart = useId();
   const [picked, setPicked] = useState<number | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
   // Fewer days after a range change: a pick past the end is no pick.
-  const index = picked !== null && picked < count ? picked : null;
+  const within = (index: number | null) => (index !== null && index < count ? index : null);
+  const index = within(picked);
   // A chart that leaves the screen with the focus in it blurs nothing.
-  useEffect(() => () => setChartKeys(false), []);
-  return {
-    index,
+  useEffect(() => () => leaveChartKeys(chart), [chart]);
+  const handlers = {
     onKeyDown(event: KeyboardEvent): void {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      const next = stepTo(event.key, index ?? count - 1, count, column);
+      const next = stepTo(event.key, index ?? count - 1, count, weekly ? 7 : 1);
       if (next === null) return;
       event.preventDefault();
       setPicked(next);
     },
     onFocus(event: { target: Element }): void {
-      setChartKeys(true);
+      takeChartKeys(chart, weekly ? WEEK_KEYS : DAY_KEYS);
       if (event.target.matches(':focus-visible') && index === null) setPicked(count - 1);
     },
     onBlur(): void {
-      setChartKeys(false);
+      leaveChartKeys(chart);
       setPicked(null);
     },
     onPointerMove(event: PointerEvent<HTMLElement>): void {
       const box = event.currentTarget.getBoundingClientRect();
-      setPicked(indexAt(event.clientX - box.left, event.clientY - box.top, frame));
+      setHover(indexAt(event.clientX - box.left, event.clientY - box.top, frame));
     },
-    onPointerLeave: () => setPicked(null),
+    onPointerLeave: () => setHover(null),
   };
+  return { index, shown: within(hover) ?? index, handlers };
 }
 
 /**
  * The part every drawn chart shares (D328): one Tab stop that the arrow keys
- * walk and the pointer follows, with the same readout for both. It is a slider
- * to a screen reader, because that is the control whose arrows speak a value;
- * the drawing itself is hidden, and `table` holds every number in it.
+ * walk, with the same readout for the pointer, which leaves the keys' point
+ * where it is. It is a slider to a screen reader, because that is the control
+ * whose arrows speak a value; the drawing itself is hidden, and `table` holds
+ * every number in it.
  */
 export function ChartFrame(props: ChartFrameProps) {
   const { label, height, count, anchor, readout, table, tableLabel = 'Data table', children } = props;
   const [plot, probe, frame] = useFrame();
-  const { index, ...handlers } = usePick(props, frame);
+  const { index, shown, handlers } = usePick(props, frame);
   const tall = height(frame);
   const spoken = readout(index ?? count - 1);
   return (
@@ -105,9 +115,9 @@ export function ChartFrame(props: ChartFrameProps) {
           0000000000
         </i>
         <svg width={frame.width} height={tall} viewBox={`0 0 ${frame.width} ${tall}`} aria-hidden="true">
-          {children(frame, index)}
+          {children(frame, shown)}
         </svg>
-        {index !== null && <Tip readout={spoken} at={anchor(index, frame)} width={frame.width} />}
+        {shown !== null && <Tip readout={readout(shown)} at={anchor(shown, frame)} width={frame.width} />}
       </div>
       {table !== undefined && (
         <details className="viz-data">

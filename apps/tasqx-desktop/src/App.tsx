@@ -9,14 +9,14 @@ import { shellCommands } from './shell/CommandPalette';
 import { currentLayout, setLayout } from './shell/layout';
 import { OfflineBanner, offlineKind } from './shell/OfflineBanner';
 import { formatRoute, navigate, useRoute } from './shell/router';
-import type { Screen } from './shell/router';
+import type { Route, Screen } from './shell/router';
 import { ConnectionLine, DashboardSummary, navCounts, RunningCard, savedViews, screenKeys, StripStatus, TasksSummary } from './shell/ShellParts';
 import { currentTheme, nextTheme, setTheme, useTheme } from './shell/theme';
 import { UpdateNotice } from './shell/UpdateNotice';
 import { useUpdateCheckOnStart } from './shell/updates';
 import { attachEvents } from './state/events';
 import { DashboardStore, StoreContext, useStore } from './state/store';
-import type { DashboardState } from './state/store';
+import type { Cards, DashboardState } from './state/store';
 import { useCards } from './state/useCards';
 import { version } from '../package.json';
 import {
@@ -146,20 +146,7 @@ function ConnectedApp() {
           />
         }
         connection={<ConnectionLine state={state} />}
-        summary={
-          route.screen === 'tasks' && !cold ? (
-            <TasksSummary
-              filter={dashboard.route.filter}
-              total={dashboard.taskPage.total}
-              loading={dashboard.tasks.loading}
-              cards={cards}
-            />
-          ) : route.screen === 'dashboard' && hasCopy ? (
-            <DashboardSummary cards={cards} />
-          ) : route.screen === 'charts' && !cold ? (
-            <ChartsSummary query={route.query} />
-          ) : undefined
-        }
+        summary={cold ? undefined : screenSummary(route, dashboard, cards)}
         keys={screenKeys(route.screen, chartKeys)}
         stripStatus={<StripStatus state={state} version={version} />}
         readOnly={readOnly}
@@ -207,6 +194,14 @@ function ConnectedApp() {
       </AppShell>
     </div>
   );
+}
+
+/** The figures of a screen that has them, for the bar over it. */
+function screenSummary({ screen, query }: Route, state: DashboardState, cards: Cards): ReactNode {
+  const { route, taskPage, tasks, summary } = state;
+  if (screen === 'tasks') return <TasksSummary filter={route.filter} total={taskPage.total} loading={tasks.loading} cards={cards} />;
+  if (screen === 'dashboard' && summary.data.report !== null) return <DashboardSummary cards={cards} />;
+  return screen === 'charts' ? <ChartsSummary query={query} /> : undefined;
 }
 
 /**

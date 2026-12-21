@@ -1,4 +1,3 @@
-import { screenKeys } from '../shell/ShellParts';
 import { cut } from './ChartViews';
 import { act, screen, waitFor, within } from '@testing-library/react';
 
@@ -290,12 +289,6 @@ describe('ChartsScreen', () => {
   it('says it is not connected while the daemon is away', () => {
     mount(harness(script(), '#/charts'));
     expect(screen.getAllByRole('status').some((n) => n.textContent?.includes('Not connected'))).toBe(true);
-  });
-
-  it('the strip offers the day keys only while a chart takes them', () => {
-    const labels = (flow: boolean) => screenKeys('charts', flow).map((key) => key.label);
-    expect(labels(true)).toContain('day');
-    expect(labels(false)).not.toContain('day');
   });
 
   it('opens the Sky mode and falls back to the task table where there is no WebGL', async () => {

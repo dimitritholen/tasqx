@@ -134,49 +134,47 @@ function* walk(n: TreeNode, depth = 0): Generator<[TreeNode, number]> {
   for (const c of n.children ?? []) yield* walk(c, depth + 1);
 }
 
-export function TreemapChart({
-  root,
-  onSelect,
-}: {
-  root: TreeNode;
-  onSelect(shortId: number): void;
-}) {
+function TreemapTable({ root, onSelect }: { root: TreeNode; onSelect(shortId: number): void }) {
+  return (
+    <table aria-label="Tasks by project and tag">
+      <thead>
+        <tr>
+          <th scope="col">Project</th>
+          <th scope="col">Tag</th>
+          <th scope="col">Task</th>
+          <th scope="col">Estimate (min)</th>
+          <th scope="col">Urgency</th>
+        </tr>
+      </thead>
+      <tbody>
+        {(root.children ?? []).flatMap((project) =>
+          (project.children ?? []).flatMap((tag) =>
+            (tag.children ?? []).map((leaf) => (
+              <tr key={(leaf.task as TaskRow).short_id}>
+                <td>{project.name}</td>
+                <td>{tag.name}</td>
+                <td>
+                  <SelectButton task={leaf.task as TaskRow} onSelect={onSelect} />
+                </td>
+                <td>{estimateMinutes((leaf.task as TaskRow).estimate)}</td>
+                <td>{(leaf.task as TaskRow).urgency.toFixed(1)}</td>
+              </tr>
+            )),
+          ),
+        )}
+      </tbody>
+    </table>
+  );
+}
+
+export function TreemapChart({ root, onSelect }: { root: TreeNode; onSelect(shortId: number): void }) {
   const nodes = [...walk(root)].filter(([, depth]) => depth > 0);
   const title = `Treemap: ${nodes.filter(([n]) => n.task).length} tasks by project and tag, area is estimate, opacity is urgency`;
   return (
     <Figure
       id="tree"
       title={title}
-      table={
-        <table aria-label="Tasks by project and tag">
-          <thead>
-            <tr>
-              <th scope="col">Project</th>
-              <th scope="col">Tag</th>
-              <th scope="col">Task</th>
-              <th scope="col">Estimate (min)</th>
-              <th scope="col">Urgency</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(root.children ?? []).flatMap((project) =>
-              (project.children ?? []).flatMap((tag) =>
-                (tag.children ?? []).map((leaf) => (
-                  <tr key={(leaf.task as TaskRow).short_id}>
-                    <td>{project.name}</td>
-                    <td>{tag.name}</td>
-                    <td>
-                      <SelectButton task={leaf.task as TaskRow} onSelect={onSelect} />
-                    </td>
-                    <td>{estimateMinutes((leaf.task as TaskRow).estimate)}</td>
-                    <td>{(leaf.task as TaskRow).urgency.toFixed(1)}</td>
-                  </tr>
-                )),
-              ),
-            )}
-          </tbody>
-        </table>
-      }
+      table={<TreemapTable root={root} onSelect={onSelect} />}
     >
       <svg viewBox={`0 0 ${TREE.width} ${TREE.height}`} role="img" aria-label={title} className="chart-svg">
         <title>{title}</title>
