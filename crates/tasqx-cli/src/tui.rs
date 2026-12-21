@@ -16,6 +16,7 @@
 //! driven from [`crate::config_cmd`] and [`crate::setup`], next to the verbs that
 //! open them. [`fuzzy`] and [`list`] are the parts the screens share.
 
+pub(crate) mod browser;
 pub mod dashboard;
 pub(crate) mod dashboard_screen;
 pub(crate) mod fuzzy;

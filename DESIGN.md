@@ -18968,7 +18968,7 @@ explained.
 
 **Decision.** The notes and memory browsers take `pick`'s layout (D312): a
 header, a label line, one line per item, the range shown when the list does
-not fit, and the key strip. Both draw their rows with one kit in `tui::notes`
+not fit, and the key strip. Both draw their rows with one kit in `tui::browser`
 (`RowInk`, `Cols`, `window`). This amends D121(a) and (e), and replaces D241's
 "there is no preview pane".
 
@@ -19045,9 +19045,9 @@ because it moves the `_rev`. It can never be another note, since the call names
 the id. How import and sync treat `_rev` is left alone on purpose: it decides
 how machines merge.
 
-`tui::notes::tests::a_refresh_under_the_question_never_removes_another_note`,
+`tui::notes::removal::tests::a_refresh_under_the_question_never_removes_another_note`,
 `tui::notes_screen::tests::any_other_answer_removes_nothing`,
 `tui::notes_screen::tests::a_burst_of_keys_answers_no_question`,
-`tui::memory::tests::steps_keep_their_numbers_their_nesting_and_their_boxes`,
-`tui::memory::tests::every_word_of_an_awkward_body_is_on_a_line_that_fits` and
-`tui::memory::tests::a_large_body_is_laid_out_in_one_pass` hold this.
+`tui::memory::body::tests::steps_keep_their_numbers_their_nesting_and_their_boxes`,
+`tui::memory::body::tests::every_word_of_an_awkward_body_is_on_a_line_that_fits` and
+`tui::memory::body::tests::a_large_body_is_laid_out_in_one_pass` hold this.

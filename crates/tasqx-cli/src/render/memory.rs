@@ -15,7 +15,7 @@ use crate::theme::Ctx;
 /// words. Otherwise the first line of prose, without its markdown markers.
 ///
 /// The fence itself is found by `tasqx_core::frontmatter::split` (task
-/// #12/D135) — the same parser `tui::memory::doc_lines` and
+/// #12/D135) — the same parser `tui::memory::body::doc_lines` and
 /// `verbs::memory_docs_from_path`'s import cut both call — rather than a
 /// second hand-rolled `---` scan reading the same bytes its own way.
 pub(crate) fn doc_summary(body: &str) -> String {

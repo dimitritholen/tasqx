@@ -7,7 +7,7 @@ use serde_json::json;
 /// exactly the body `memory.get` would hand back (the demo store's own
 /// `release-process` doc, verbatim) — a labelled `description` value,
 /// not the whole `key: value` line and not the fence. Shares
-/// `tasqx_core::frontmatter::split` with `tui::memory::doc_lines`
+/// `tasqx_core::frontmatter::split` with `tui::memory::body::doc_lines`
 /// instead of its own `---` scan (review finding).
 #[test]
 fn doc_summary_reads_the_bare_description_from_a_body_memory_get_would_return() {
