@@ -93,7 +93,7 @@ export function NoteEditor(props: NoteEditorProps) {
           <Quote text={props.note.body} />
         </div>
       )}
-      <Refusal error={changed && error?.code === 'conflict' ? null : error} />
+      <Refusal error={changed && (open || error?.code === 'conflict') ? null : error} />
       <div className="edit-buttons">
         <Button
           size="sm"
