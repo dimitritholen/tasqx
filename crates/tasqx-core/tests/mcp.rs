@@ -2760,8 +2760,8 @@ fn a_closing_card_over_the_budget_gives_way_to_a_notice_and_the_json_still_arriv
     assert_eq!(blocks.len(), 2, "notice + JSON: {done}");
     let notice = blocks[0]["text"].as_str().expect("the notice block");
     assert!(
-        notice.starts_with("Closing card omitted") && notice.contains("tasqx_get_task"),
-        "an over-budget card is replaced by a notice naming the read that draws it: {notice}"
+        notice.starts_with("Closing card omitted") && notice.contains("task.get"),
+        "an over-budget card is replaced by a notice naming a read that answers: {notice}"
     );
     let total: usize = blocks
         .iter()

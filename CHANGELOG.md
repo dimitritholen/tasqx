@@ -92,9 +92,10 @@ where the binaries, checksums and installers are.
   write that echoes a very long name, note or checklist leaves that field out
   of its answer, names it and gives the call that returns it. An error that
   quotes a very long argument is cut in the middle. What is stored is whole.
-- **A long annotation that was read cut can no longer be written back over the
-  whole one** (D332). Over MCP it is refused, as it already was for notes and
-  docs.
+- **An annotation that was read cut can no longer be written back over the
+  whole one** (D332). Over MCP a body that is only the start of the stored
+  annotation is refused, as it already was for notes and docs. Pass
+  `replace_body: true` when you mean it; notes take it now too.
 - **`tasqx setup --home DIR` writes user config under `DIR` only** (D316). On
   Windows, `codex mcp add` wrote the registration to your real
   `~/.codex/config.toml`, because Codex there does not take its home from the

@@ -1397,7 +1397,8 @@ pub(super) const fn update_annotation() -> ToolSpec {
                         position `tasqx show` prints (D211)."
                 },
                 "body": { "type": "string", "description": "The corrected text; replaces the old body whole." },
-                "expected_rev": { "type": "integer", "description": "Guard on the task's `_rev`; supplied by the server when omitted." }
+                "expected_rev": { "type": "integer", "description": "Guard on the task's `_rev`; supplied by the server when omitted." },
+                "replace_body": { "type": "boolean", "description": "true: replace the annotation with the start of itself. Without it such a body is refused, as probably a cut read (D332)." }
             },
             "required": ["ref", "annotation_id", "body"]
         })),
@@ -1728,7 +1729,8 @@ pub(super) const fn update_note() -> ToolSpec {
                     "body": { "type": "string", "description": "New body. Omit to leave unchanged." },
                     "project": { "type": "string", "description": "New project. Omit to leave unchanged." },
                     "status": { "type": "string", "enum": enum_of(NOTE_STATUSES) },
-                    "expected_rev": { "type": "integer", "description": "Optimistic-concurrency guard. Supplied by the server from the note's current `_rev` when omitted." }
+                    "expected_rev": { "type": "integer", "description": "Optimistic-concurrency guard. Supplied by the server from the note's current `_rev` when omitted." },
+                    "replace_body": { "type": "boolean", "description": "true: replace the note with the start of itself. Without it such a body is refused, as probably a cut read (D332)." }
                 },
                 "required": ["id"]
             })

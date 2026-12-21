@@ -47,7 +47,8 @@ pub(super) enum Arg {
     /// Only the names in [`CLEARABLE`]; one also set is refused.
     Clear(&'static str, &'static str),
     /// Earlier args the new tool does not list, still forwarded when sent:
-    /// `client` is filled from the handshake.
+    /// `client` is filled from the handshake, `replace_body` is named by the
+    /// refusal that asks for it.
     Unlisted(&'static [&'static str]),
 }
 
@@ -132,6 +133,8 @@ const COMMON: &[(&str, &str)] = &[
 ];
 
 const UNLISTED_CLIENT: Arg = Arg::Unlisted(&["client"]);
+/// D332: the refusal that needs it names it, so no prompt pays for listing it.
+const UNLISTED_REPLACE: Arg = Arg::Unlisted(&["replace_body"]);
 const TOKENS: &[&str] = &[
     "input_tokens",
     "output_tokens",
@@ -469,7 +472,7 @@ pub(super) static FACADES: &[Facade] = &[
         select: action(Some("add")),
         routes: &[
             act("add", "tasqx_annotate_task", &[]),
-            act("update", "tasqx_update_annotation", &[STABLE_NOTE]),
+            act("update", "tasqx_update_annotation", &[STABLE_NOTE, UNLISTED_REPLACE]),
             act("move", "tasqx_move_annotation", &[STABLE_NOTE]),
         ],
         props: &[
@@ -537,7 +540,7 @@ pub(super) static FACADES: &[Facade] = &[
         select: action(None),
         routes: &[
             act("add", "tasqx_add_note", &[]),
-            act("update", "tasqx_update_note", &[]),
+            act("update", "tasqx_update_note", &[UNLISTED_REPLACE]),
             act("promote", "tasqx_promote_note", &[]),
         ],
         props: &[

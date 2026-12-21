@@ -414,7 +414,7 @@ fn check_unix_socket_path_length(socket: &str) -> io::Result<()> {
 /// Bind a blocking listener at `socket`. On Unix a stale socket file left by a
 /// crashed daemon is removed first (DESIGN §2: no custom lockfile, but a dead
 /// path must not wedge a restart).
-pub(crate) fn bind(socket: &str) -> io::Result<Listener> {
+fn bind(socket: &str) -> io::Result<Listener> {
     #[cfg(windows)]
     {
         let s = win_pipe_name(socket);

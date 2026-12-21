@@ -180,39 +180,6 @@ pub mod test_support {
         crate::daemon::scripted_daemon(socket, conns, answer)
     }
 
-    /// A daemon of another version at `socket`, bound before this returns: on
-    /// its own thread it accepts one connection and answers each request's
-    /// method and params with what `answer` returns, until the client hangs up.
-    pub fn answering_daemon(
-        socket: &str,
-        answer: impl Fn(&str, &serde_json::Value) -> Result<serde_json::Value, crate::ApiError>
-            + Send
-            + 'static,
-    ) -> std::io::Result<std::thread::JoinHandle<()>> {
-        use interprocess::local_socket::prelude::*;
-        use std::io::{BufRead, BufReader, Write};
-        let listener = crate::daemon::bind(socket)?;
-        Ok(crate::log::spawn(move || {
-            let Ok(stream) = listener.accept() else {
-                return;
-            };
-            let (recv, mut send) = stream.split();
-            for line in BufReader::new(recv).lines().map_while(Result::ok) {
-                let req: serde_json::Value = serde_json::from_str(&line).expect("a request");
-                let id = req["id"].clone();
-                let env = match answer(req["method"].as_str().unwrap_or_default(), &req["params"]) {
-                    Ok(result) => {
-                        serde_json::json!({ "tasqx": "1", "id": id, "ok": true, "result": result })
-                    }
-                    Err(e) => crate::dispatch::error_envelope(id, &e),
-                };
-                if writeln!(send, "{env}").is_err() {
-                    return;
-                }
-            }
-        }))
-    }
-
     /// [`Engine::otlp_ingest`](crate::Engine), which is `pub(crate)` because
     /// its argument type is: a default build cannot name `OtlpSample`.
     pub fn otlp_ingest(
