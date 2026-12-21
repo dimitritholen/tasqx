@@ -342,6 +342,7 @@ impl Caps {
         (env.windows_console, env.wt_session) = console_hints(
             stream_is_terminal,
             std::env::var_os("WT_SESSION").is_some_and(|v| !v.is_empty()),
+            console_draws_rgb(),
         );
         let is_tty = stream_is_terminal || env.force;
         detect_from(
@@ -356,12 +357,21 @@ impl Caps {
 /// beyond what `TERM` and `COLORTERM` say (task #153). Both speak only for a
 /// stream that is a terminal, so a pipe, forced or not, keeps the profile
 /// those two variables give it and a capture is the same bytes in any
-/// terminal it was taken in. `wt_session` is whether `WT_SESSION` is set.
-fn console_hints(stream_is_terminal: bool, wt_session: bool) -> (bool, bool) {
+/// terminal it was taken in. `wt_session` is whether `WT_SESSION` is set,
+/// `rgb_console` is [`console_draws_rgb`].
+fn console_hints(stream_is_terminal: bool, wt_session: bool, rgb_console: bool) -> (bool, bool) {
     (
-        cfg!(windows) && stream_is_terminal,
+        stream_is_terminal && rgb_console,
         stream_is_terminal && wt_session,
     )
+}
+
+/// Whether this Windows version's console draws 24-bit colour: since Windows
+/// 10 1703. The two versions before it (1511 and 1607, and Server 2016) take
+/// VT but round every RGB to their 16 colours, without the contrast tasqx's
+/// own 16-colour profile keeps.
+fn build_draws_rgb(major: u32, build: u32) -> bool {
+    (major, build) >= (10, 15063)
 }
 
 /// The live width of the output surface, in cells.
@@ -547,6 +557,22 @@ fn enable_vt(_handle: u32) -> bool {
     true
 }
 
+/// Whether there is a Windows console here that draws 24-bit colour.
+fn console_draws_rgb() -> bool {
+    windows_version().is_some_and(|(major, build)| build_draws_rgb(major, build))
+}
+
+/// Windows' `(major, build)`, or `None` on another platform.
+#[cfg(windows)]
+fn windows_version() -> Option<(u32, u32)> {
+    winvt::version()
+}
+
+#[cfg(not(windows))]
+fn windows_version() -> Option<(u32, u32)> {
+    None
+}
+
 #[cfg(windows)]
 mod winvt {
     use core::ffi::c_void;
@@ -558,8 +584,39 @@ mod winvt {
         fn SetConsoleMode(h: *mut c_void, mode: u32) -> i32;
     }
 
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn RtlGetVersion(info: *mut OsVersionInfo) -> i32;
+    }
+
+    /// `OSVERSIONINFOW`.
+    #[repr(C)]
+    struct OsVersionInfo {
+        size: u32,
+        major: u32,
+        minor: u32,
+        build: u32,
+        platform: u32,
+        service_pack: [u16; 128],
+    }
+
     const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
     const INVALID_HANDLE: isize = -1;
+
+    /// Windows' `(major, build)`. `RtlGetVersion` rather than `GetVersionEx`,
+    /// which answers 6.2 to a program without a compatibility manifest.
+    pub fn version() -> Option<(u32, u32)> {
+        let mut info = OsVersionInfo {
+            size: core::mem::size_of::<OsVersionInfo>() as u32,
+            major: 0,
+            minor: 0,
+            build: 0,
+            platform: 0,
+            service_pack: [0; 128],
+        };
+        // SAFETY: `info` is a live OSVERSIONINFOW with its size filled in.
+        (unsafe { RtlGetVersion(&mut info) } == 0).then_some((info.major, info.build))
+    }
 
     /// Try to turn on VT processing for the stream `handle` names. Returns true
     /// if VT is (now) on, false on a legacy console that refuses it.
@@ -956,25 +1013,29 @@ enum Hue {
 
 /// The one role template every built-in is made from: role, hue, emphasis
 /// when the palette row carries hues, and emphasis when it carries none.
-/// `mono` (no hues) spends bold, dim and underline where the coloured themes
+/// `mono` (no hues) spends bold and underline where the coloured themes
 /// spend colour, so it stays correct on a NO_COLOR or 16-colour terminal.
+///
+/// Only a line without a colour is dim: the frame and the chart's ideal in
+/// `mono`. Dim is a colour the terminal picks, about half of what the theme
+/// asked for, so no contrast measured here would hold on screen (task #153).
 const TEMPLATE: [(&str, Hue, Em, Em); 17] = [
     ("header", Hue::Named("accent"), Em::Bold, Em::Bold),
-    ("project", Hue::Project, Em::Dim, Em::Dim),
+    ("project", Hue::Project, Em::No, Em::No),
     ("tag", Hue::Tag, Em::No, Em::No),
     ("priority.H", Hue::Named("danger"), Em::Bold, Em::Bold),
     ("priority.M", Hue::Named("warn"), Em::No, Em::No),
-    ("priority.L", Hue::Named("muted"), Em::Dim, Em::Dim),
+    ("priority.L", Hue::Named("muted"), Em::No, Em::No),
     ("overdue", Hue::Named("danger"), Em::Bold, Em::BoldUnderline),
     ("timer.active", Hue::Timer, Em::No, Em::Bold),
-    ("muted", Hue::Named("muted"), Em::Dim, Em::Dim),
+    ("muted", Hue::Named("muted"), Em::No, Em::No),
     ("danger", Hue::Named("danger"), Em::Bold, Em::Bold),
     ("warn", Hue::Named("warn"), Em::No, Em::No),
     ("accent", Hue::Named("accent"), Em::No, Em::Bold),
-    ("table.label", Hue::Quiet, Em::No, Em::Dim),
-    ("chart.ideal", Hue::Quiet, Em::Dim, Em::Dim),
+    ("table.label", Hue::Quiet, Em::No, Em::No),
+    ("chart.ideal", Hue::Quiet, Em::No, Em::Dim),
     ("card.frame", Hue::Frame, Em::No, Em::Dim),
-    ("card.label", Hue::Quiet, Em::No, Em::Dim),
+    ("card.label", Hue::Quiet, Em::No, Em::No),
     ("card.strong", Hue::Plain, Em::Bold, Em::Bold),
 ];
 
@@ -1017,8 +1078,10 @@ struct Surfaces {
 /// three hexes the coloured built-ins differ in beyond them (`project`, `tag`,
 /// `timer.active`). `hues: None` is a colourless row: roles take no colour,
 /// the template's colourless emphasis, and no ramp. `surfaces: Some` is a
-/// theme that paints its own ground; it dims nothing, because a dimmed colour
-/// is one the terminal picks and the contrast test cannot measure.
+/// theme that paints its own ground. One that paints none is read on a dark
+/// profile, and its `muted` on its own `bg` too, so nord's and dracula's are
+/// their upstream comment colour lifted until it reads on both, and gruvbox's
+/// and solarized's the next grey up in their own scale (task #153).
 struct Palette {
     bg: &'static str,
     fg: &'static str,
@@ -1087,8 +1150,8 @@ const PALETTES: [(&str, Palette); 7] = [
             fg: "#d8dee9",
             accent: "#88c0d0",
             warn: "#ebcb8b",
-            danger: "#bf616a",
-            muted: "#4c566a",
+            danger: "#c5656c",
+            muted: "#9aa5bb",
             hues: Some(["#81a1c1", "#b48ead", "#a3be8c"]),
             surfaces: None,
         },
@@ -1101,7 +1164,7 @@ const PALETTES: [(&str, Palette); 7] = [
             accent: "#83a598",
             warn: "#fabd2f",
             danger: "#fb4934",
-            muted: "#928374",
+            muted: "#a89984",
             hues: Some(["#83a598", "#d3869b", "#b8bb26"]),
             surfaces: None,
         },
@@ -1114,7 +1177,7 @@ const PALETTES: [(&str, Palette); 7] = [
             accent: "#8be9fd",
             warn: "#f1fa8c",
             danger: "#ff5555",
-            muted: "#6272a4",
+            muted: "#8c9cce",
             hues: Some(["#bd93f9", "#ff79c6", "#50fa7b"]),
             surfaces: None,
         },
@@ -1126,9 +1189,9 @@ const PALETTES: [(&str, Palette); 7] = [
             fg: "#839496",
             accent: "#268bd2",
             warn: "#b58900",
-            danger: "#dc322f",
-            muted: "#586e75",
-            hues: Some(["#268bd2", "#6c71c4", "#859900"]),
+            danger: "#e8504c",
+            muted: "#839496",
+            hues: Some(["#268bd2", "#8a8ed8", "#859900"]),
             surfaces: None,
         },
     ),
@@ -1159,7 +1222,6 @@ fn from_template(name: &str, p: &Palette) -> Theme {
         Some(s) => (s.quiet, s.frame),
         None => (QUIET_GREY, FRAME_GREY),
     };
-    let painted = p.surfaces.is_some();
     let mut roles: Vec<(&str, StyleSpec)> = TEMPLATE
         .iter()
         .map(|&(role, hue, coloured, colourless)| {
@@ -1183,7 +1245,7 @@ fn from_template(name: &str, p: &Palette) -> Theme {
                 fg: fg.map(str::to_string),
                 bg: None,
                 bold: on(matches!(em, Em::Bold | Em::BoldUnderline)),
-                dim: on(matches!(em, Em::Dim) && !painted),
+                dim: on(matches!(em, Em::Dim)),
                 underline: on(matches!(em, Em::BoldUnderline)),
             };
             (role, spec)
@@ -1819,7 +1881,8 @@ mod tests {
             detect_from(&conhost, true, true).depth,
             ColorDepth::Truecolor
         );
-        // Not a console (a pipe, forced or not): nothing to infer from.
+        // Not a console that draws RGB (a pipe, forced or not, or a console
+        // older than Windows 10 1703): nothing to infer from.
         assert_eq!(
             detect_from(&env(false, "", ""), true, true).depth,
             ColorDepth::Ansi16
@@ -1873,9 +1936,23 @@ mod tests {
     /// `COLORTERM` give it, so a capture is the same bytes in any terminal.
     #[test]
     fn the_windows_hints_speak_only_for_a_terminal_stream() {
-        assert_eq!(console_hints(false, true), (false, false));
-        assert_eq!(console_hints(true, false), (cfg!(windows), false));
-        assert_eq!(console_hints(true, true), (cfg!(windows), true));
+        assert_eq!(console_hints(false, true, true), (false, false));
+        assert_eq!(console_hints(true, false, true), (true, false));
+        assert_eq!(console_hints(true, true, true), (true, true));
+        // No console that draws RGB: another platform, or an old Windows.
+        assert_eq!(console_hints(true, false, false), (false, false));
+    }
+
+    /// The console draws 24-bit colour since Windows 10 1703 (build 15063).
+    /// Windows 10 1607 and Server 2016 (14393) take VT but round RGB to their
+    /// 16 colours themselves, so they keep the 16-colour profile, whose
+    /// contrast tasqx picks.
+    #[test]
+    fn a_console_older_than_1703_is_not_taken_for_an_rgb_one() {
+        assert!(!build_draws_rgb(6, 9600));
+        assert!(!build_draws_rgb(10, 14393));
+        assert!(build_draws_rgb(10, 15063));
+        assert!(build_draws_rgb(10, 26300));
     }
 
     #[test]
@@ -2298,8 +2375,7 @@ urgency.ramp = ["#000000", "#ffffff"]
 
     /// Every built-in is a palette row of the one role template: each defines
     /// exactly the template's roles plus the surface roles, with the emphasis
-    /// column its row selects (coloured or colourless; a painted row dims
-    /// nothing), and only a colourless row drops hue.
+    /// column its row selects (coloured or colourless), and only a colourless row drops hue.
     #[test]
     fn every_builtin_is_a_palette_row_of_the_one_template() {
         let names: Vec<&str> = PALETTES.iter().map(|(n, _)| *n).collect();
@@ -2319,7 +2395,7 @@ urgency.ramp = ["#000000", "#ffffff"]
                 };
                 let want = (
                     matches!(em, Em::Bold | Em::BoldUnderline),
-                    matches!(em, Em::Dim) && p.surfaces.is_none(),
+                    matches!(em, Em::Dim),
                     matches!(em, Em::BoldUnderline),
                 );
                 assert_eq!((s.bold, s.dim, s.underline), want, "{name} {role}");
@@ -2896,6 +2972,87 @@ urgency.ramp = ["#000000", "#ffffff"]
         assert_eq!(t.role("surface.key").fg, Some(hex("#111111")));
         assert_eq!(t.role("surface.key").bold, nord.role("accent").bold);
         assert_eq!(t.role("accent").fg, Some(hex("#123456")));
+    }
+
+    /// A dark terminal profile, for the built-ins that paint no ground of
+    /// their own: the background Windows Terminal showed in task #153's
+    /// captures. Campbell's own black is darker, so it reads better still.
+    const DARK_PROFILE: &str = "#141414";
+
+    /// What a terminal shows for a role's words: its colour at `depth`, or
+    /// `plain` for a role without one, and half of it when the role is
+    /// faint, which is how Windows Terminal draws SGR 2.
+    fn displayed(s: &Style, depth: ColorDepth, plain: Rgb) -> Rgb {
+        let c = match depth {
+            ColorDepth::Truecolor => s.fg,
+            _ => s.fg_index(depth).map(Rgb::reference),
+        }
+        .unwrap_or(plain);
+        if s.dim {
+            Rgb::new(c.r / 2, c.g / 2, c.b / 2)
+        } else {
+            c
+        }
+    }
+
+    /// Task #153: every word of every built-in reads at 4.5:1 as the
+    /// terminal shows it, faint included. nord's IDs, dates and key hints
+    /// were 1.3:1 on a dark profile, solarized's 1.5:1, because faint was
+    /// laid over a grey the theme had already picked. A theme that paints no
+    /// ground is judged on a dark profile, and its secondary words on its own
+    /// upstream background too, where a reader who picked it is likely to be.
+    #[test]
+    fn every_builtins_words_read_as_the_terminal_shows_them() {
+        for name in BUILTINS {
+            let t = builtin(name).unwrap();
+            let canvas = t.role("surface.canvas");
+            let painted = canvas.bg.is_some();
+            // Campbell's text colour, where the theme names none.
+            let plain = canvas.fg.unwrap_or(hex("#cccccc"));
+            for depth in [ColorDepth::Truecolor, ColorDepth::Ansi256] {
+                let reads = |what: &str, s: &Style, on: Rgb| {
+                    let c = displayed(s, depth, plain);
+                    let got = contrast(c, on);
+                    assert!(
+                        got >= 4.5,
+                        "{name} {what} at {depth:?}: {} on {} is {got:.2}:1",
+                        c.hex(),
+                        on.hex()
+                    );
+                };
+                let on = |role: &str| match ground(&t, role).filter(|_| painted) {
+                    Some(g) if depth == ColorDepth::Truecolor => g,
+                    Some(g) => Rgb::reference(g.to_xterm256()),
+                    None => hex(DARK_PROFILE),
+                };
+                for role in t.role_names() {
+                    if !GRAPHIC_ROLES.contains(&role.as_str()) {
+                        reads(&role, &t.role(&role), on(&role));
+                    }
+                }
+                for x in [0.0, 0.5, 1.0] {
+                    reads("ramp", &t.ramp_style(x), on("surface.canvas"));
+                }
+                if !painted {
+                    let own = t.palette_color("bg").unwrap();
+                    reads("muted on its own ground", &t.role("muted"), own);
+                }
+            }
+        }
+    }
+
+    /// Faint is a colour the terminal picks, so it is never laid over one the
+    /// theme picked. Only `mono`, which picks none, dims, and only the lines
+    /// of a frame or a chart (task #153).
+    #[test]
+    fn nothing_with_a_colour_or_words_is_faint() {
+        for name in BUILTINS {
+            let t = builtin(name).unwrap();
+            for role in t.role_names() {
+                let line = name == "mono" && GRAPHIC_ROLES.contains(&role.as_str());
+                assert_eq!(t.role(&role).dim, line, "{name} {role}");
+            }
+        }
     }
 
     /// Task #34: the light theme reads on a plain white terminal too, not only

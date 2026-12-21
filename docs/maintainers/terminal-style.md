@@ -474,7 +474,7 @@ separates the quiet project and count line from the queue.
     #51 H Recheck transfer times at North Quay
   > #42 H Keep the last ferry timetable available offline when     today 17:00
           the harbor connection drops
-          H  ·  13.5  ·  2h estimate  ·  +mobile +offline
+          13.5  ·  2h estimate  ·  +mobile +offline
     #37 M Add a route key to the pocket map
 ```
 
@@ -483,8 +483,9 @@ separates the quiet project and count line from the queue.
   ID. With two-digit IDs, titles start in column 11. Align continuations.
   Keep wide glyphs and combining sequences intact when fitting text.
 - Reserve the right edge for a whole deadline, timer or state. Ellipsize
-  other titles to one line. Wrap the selection and put its priority, urgency
-  figure, estimate and tags on one quieter line underneath. Drop optional
+  other titles to one line. Wrap the selection and put its urgency
+  figure, estimate and tags on one quieter line underneath. Its priority is
+  the letter beside the ID, on every row. Drop optional
   fields as units before cutting into the deadline. Skip the repeated gauges.
 - Use a blank line between groups. Reserve the last row for keys and the
   row above for a range, result or error. Avoid panel borders.
@@ -522,7 +523,7 @@ underneath it.
     #53 M Check ferry fares against the ticket office
   > #42 H Keep the last ferry timetable available offline when     today 17:00
           the harbor connection drops
-          H  ·  13.5  ·  2h estimate  ·  +mobile +offline
+          13.5  ·  2h estimate  ·  +mobile +offline
 
           Pending  /  harbor  /  due 17:00 UTC
           Latest annotation    10:00 UTC

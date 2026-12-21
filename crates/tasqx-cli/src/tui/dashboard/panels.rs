@@ -595,15 +595,15 @@ fn pulse_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     // no answer from one number.
     match (p.cycle_days, p.cycle_days_recent) {
         (Some(all), Some(recent)) => {
-            let word = if recent < all * 0.9 {
-                "faster"
+            let (word, style) = if recent < all * 0.9 {
+                ("faster", s.active)
             } else if recent > all * 1.1 {
-                "slower"
+                ("slower", s.warn)
             } else {
-                "steady"
+                ("steady", s.muted)
             };
             let (all, recent) = (days(all), days(recent));
-            let trend = |t: &str| span(t.to_string(), s.active);
+            let trend = |t: &str| span(t.to_string(), style);
             out.push(first_fit(
                 vec![
                     vec![

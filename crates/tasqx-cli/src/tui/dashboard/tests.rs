@@ -655,7 +655,7 @@ fn the_rows_skip_the_gauge_and_the_selection_says_its_urgency() {
         .position(|l| l.contains("another"))
         .unwrap_or_else(|| panic!("no row for the 5.0 task:\n{body}"));
     let context = body.lines().nth(at + 1).unwrap();
-    assert!(context.trim_start().starts_with("M  ·  5.0"), "{context}");
+    assert!(context.trim_start().starts_with("5.0"), "{context}");
 }
 
 /// Something on the screen must say WHICH row the reader is on.
@@ -3437,7 +3437,7 @@ fn the_selected_task_shows_its_whole_title_deadline_and_context() {
         for line in &body[at..] {
             let rest: String = line.chars().skip(title_col).collect();
             let rest = rest.trim();
-            if rest.starts_with("H  ") {
+            if rest.starts_with("13.5  ") {
                 break;
             }
             words.push_str(rest.trim_end_matches("today 17:00").trim());
@@ -3452,7 +3452,7 @@ fn the_selected_task_shows_its_whole_title_deadline_and_context() {
         );
         let context = &body[next];
         assert!(
-            context.trim_start().starts_with("H  ·  13.5  ·  2h"),
+            context.trim_start().starts_with("13.5  ·  2h"),
             "{w}x{h}: {context}"
         );
         // Whole where the full-width list (D313) has room, cut with an
@@ -3608,8 +3608,8 @@ fn rgb(c: theme::Rgb) -> ratatui::style::Color {
 /// Task #153: on the default theme the dashboard was one grey with a mint
 /// band. Every panel title is mint now, the rules recede behind them, a
 /// row's priority letter is in colour, and the
-/// selected task's context line keeps its priority, urgency and tag
-/// colours on its band.
+/// selected task's context line keeps its urgency and tag colours on its
+/// band.
 #[test]
 fn the_default_theme_puts_each_signal_in_its_own_colour() {
     use ratatui::style::Modifier;
@@ -3652,11 +3652,10 @@ fn the_default_theme_puts_each_signal_in_its_own_colour() {
     // The selected task's context line, on its band.
     let band = rgb(th.role("surface.context").bg.unwrap());
     let on = |role: &str| rgb(th.role_on(role, "surface.context").fg.unwrap());
-    let (x, y) = find_cell(&buf, "H  ·  13.5");
-    assert_eq!(buf[(x, y)].fg, on("priority.H"), "priority");
+    let (x, y) = find_cell(&buf, "13.5  ·  2h");
     assert_eq!(buf[(x, y)].bg, band);
     let urgency = th.ramp_on(13.5 / 12.0, "surface.context").fg.unwrap();
-    assert_eq!(buf[(x + 6, y)].fg, rgb(urgency), "urgency");
+    assert_eq!(buf[(x, y)].fg, rgb(urgency), "urgency");
     let (x, y) = find_cell(&buf, "+mobile");
     assert_eq!(buf[(x, y)].fg, on("tag"), "tags");
     assert_eq!(buf[(x, y)].bg, band);
@@ -3685,6 +3684,89 @@ fn the_selected_title_is_not_bold_on_a_16_colour_band() {
             x + dx
         );
         assert_eq!(c.fg, ratatui::style::Color::Indexed(0), "({},{y})", x + dx);
+    }
+}
+
+/// Task #153: `mono`'s rules are faint, and a word laid on one kept the
+/// faint of the cells under it, so the header, the cues and the range stayed
+/// at half brightness although no word's role is faint.
+#[test]
+fn no_word_on_a_rule_is_faint() {
+    use ratatui::style::Modifier;
+    let th = theme::builtin("mono").unwrap();
+    let panels = all_panels();
+    let mut a = App::new(harbor(), panels.clone(), 7, true);
+    a.observe(&panels, false);
+    for (w, h) in [(120, 36), (80, 24), (60, 20)] {
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| render(&a, &th, &caps(), f)).unwrap();
+        let buf = term.backend().buffer().clone();
+        for y in 0..h {
+            for x in 0..w {
+                let c = &buf[(x, y)];
+                assert!(
+                    !c.modifier.contains(Modifier::DIM)
+                        || !c.symbol().chars().any(char::is_alphanumeric),
+                    "{w}x{h}: {:?} at ({x},{y}) is faint:\n{}",
+                    c.symbol(),
+                    all_text(&buf)
+                );
+            }
+        }
+    }
+}
+
+/// Task #153: the focused panel's title took its bold after the theme had
+/// been turned into terminal colours, so at 16 colours slate-light drew it
+/// bold black, which a terminal shows as dark grey on white (4.0:1). The
+/// bold goes through the theme now: kept where it reads, dropped where it
+/// would not, and the `▸` marks the focus either way.
+#[test]
+fn the_focused_title_keeps_its_bold_only_where_it_reads() {
+    use ratatui::style::Modifier;
+    let panels = all_panels();
+    let mut a = App::new(harbor(), panels.clone(), 7, true);
+    a.observe(&panels, false);
+    let c16 = Caps {
+        depth: ColorDepth::Ansi16,
+        ..caps()
+    };
+    for (name, caps, bold) in [
+        ("slate-light", &c16, false),
+        ("slate-light", &caps(), true),
+        ("slate", &caps(), true),
+        ("mono", &caps(), true),
+    ] {
+        let th = theme::builtin(name).unwrap();
+        let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        term.draw(|f| render(&a, &th, caps, f)).unwrap();
+        let buf = term.backend().buffer().clone();
+        let (x, y) = find_cell(&buf, "▸TASKS");
+        assert_eq!(
+            buf[(x + 1, y)].modifier.contains(Modifier::BOLD),
+            bold,
+            "{name} at {:?}",
+            caps.depth
+        );
+    }
+}
+
+/// Task #153: PULSE drew `slower` in the running timer's mint. A slowdown is
+/// a warning, no change is nothing to look at, and only `faster` is good news.
+#[test]
+fn pulse_colours_the_trend_by_what_it_means() {
+    let th = theme::builtin("slate").unwrap();
+    for (recent, word, role) in [
+        (15.5, "slower", "warn"),
+        (10.0, "steady", "muted"),
+        (5.0, "faster", "timer.active"),
+    ] {
+        let mut d = harbor();
+        d.pulse.cycle_days = Some(10.0);
+        d.pulse.cycle_days_recent = Some(recent);
+        let buf = slate_at(d, 0, 120, 36, &caps());
+        let (x, y) = find_cell(&buf, word);
+        assert_eq!(buf[(x, y)].fg, rgb(th.role(role).fg.unwrap()), "{word}");
     }
 }
 

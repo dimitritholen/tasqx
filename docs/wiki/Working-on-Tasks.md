@@ -311,7 +311,7 @@ Captured on a terminal 120 columns wide, since this screen cannot be piped:
 
  TASKS                                                                                                       by urgency
  ▸ #47 H Renew the TLS certificate for api.example.dev                                                        ! overdue
-         H  ·  18.1  ·  1h estimate  ·  +ops  ·  due 2d ago  ·  infra
+         18.1  ·  1h estimate  ·  +ops  ·  due 2d ago  ·  infra
    #48 H Ship the v2 pricing page                                                                                  ▶ 0s
 ```
 

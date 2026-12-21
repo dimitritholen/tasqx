@@ -1046,7 +1046,7 @@ fn the_selected_row_names_its_project_when_the_list_spans_several() {
     ]);
     let text = all_text(&draw(&two, 80, 12));
     let context = text.lines().find(|l| l.contains("qore-arch")).unwrap();
-    assert!(context.trim_start().starts_with("H  ·  18.5"), "{text}");
+    assert!(context.trim_start().starts_with("18.5  ·  "), "{text}");
     assert!(
         !text.contains("home"),
         "an unselected row named its project:\n{text}"
@@ -1754,7 +1754,7 @@ fn the_selected_task_shows_its_whole_title_deadline_and_context() {
         let mut next = at;
         for line in &text[at..] {
             let rest: String = line.chars().skip(col).collect();
-            if rest.starts_with("H  ") {
+            if rest.starts_with("13.5  ") {
                 break;
             }
             words.push_str(rest.trim_end_matches("today 17:00").trim());
@@ -1763,7 +1763,7 @@ fn the_selected_task_shows_its_whole_title_deadline_and_context() {
         }
         assert_eq!(words.trim(), FERRY, "{w}x{h}:\n{}", text.join("\n"));
         assert!(
-            text[next].trim_start().starts_with("H  ·  13.5  ·  2h"),
+            text[next].trim_start().starts_with("13.5  ·  2h"),
             "{w}x{h}: {}",
             text[next]
         );
