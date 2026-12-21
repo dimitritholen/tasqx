@@ -20,30 +20,6 @@ pub(crate) enum ThemeAction {
 }
 
 #[derive(Subcommand)]
-pub(crate) enum SyncAction {
-    /// Choose the remote: ask the connector what it needs, hand it your
-    /// answers, and record it beside this store once it accepts them.
-    ///
-    /// Also sets the sync passphrase every snapshot is encrypted with before
-    /// the connector sees it (D202): asked twice at a prompt that does not
-    /// echo, or read from `TASQX_SYNC_PASSPHRASE`, never from `--set`. Every
-    /// machine syncing with the remote needs the same one; it is kept in
-    /// `<store>.sync.key` beside the store, readable by you alone.
-    Setup {
-        /// The connector's name: `dir` runs `tasqx-remote-dir` from PATH.
-        connector: String,
-        /// Answer one of the connector's questions without being asked
-        /// (`--set path=/mnt/share/tasqx`); repeat for more. Required for
-        /// every question when stdin is not a terminal. A secret is refused
-        /// here, since argv lands in shell history and `ps`: answer it at the
-        /// prompt, which does not echo, or in `TASQX_SYNC_<KEY>` (the key
-        /// upper-cased, e.g. `TASQX_SYNC_SECRET_ACCESS_KEY`).
-        #[arg(long = "set", value_name = "KEY=VALUE")]
-        set: Vec<String>,
-    },
-}
-
-#[derive(Subcommand)]
 pub(crate) enum ConfigAction {
     /// Show every setting with its value, source and default.
     List,

@@ -17,6 +17,7 @@ mod report;
 mod shared_args;
 mod show;
 mod task;
+mod transfer;
 mod triage;
 
 use clap::builder::PossibleValuesParser;
@@ -29,7 +30,7 @@ pub(crate) use evidence::{Check, CheckAction, Git, GitAction, Tokens, TokensActi
 pub(crate) use lifecycle::{Adjust, Cancel, Claim, Done, Release, Reopen, Start, Stop, Undo};
 pub(crate) use links::{Dep, Tag, Undep, Untag};
 pub(crate) use list::{Agenda, List, Next, Pick};
-pub(crate) use machine::{ConfigAction, McpAction, SyncAction, ThemeAction};
+pub(crate) use machine::{ConfigAction, McpAction, ThemeAction};
 pub(crate) use memory::{Memory, MemoryAction};
 pub(crate) use notes::{Note, NoteAction, Notes};
 pub(crate) use projects::{Archive, Init, Projects, Unarchive, Use};
@@ -37,6 +38,7 @@ pub(crate) use report::{Chart, ChartKind, Dashboard, Report};
 pub(crate) use shared_args::{CorrelationArgs, SelfReportArgs};
 pub(crate) use show::{Brief, History, Show, Why};
 pub(crate) use task::{Add, Modify};
+pub(crate) use transfer::{Export, Import, Sync, SyncAction};
 pub(crate) use triage::{Accept, Decline, Duplicate, Triage};
 
 #[derive(Parser)]
@@ -177,66 +179,9 @@ pub(super) enum Command {
     Notes(Notes),
     Memory(Memory),
     Tokens(Tokens),
-    /// Export tasks as canonical JSON (maps to store.export).
-    #[command(after_help = crate::docs::cmddoc::after_help("export"))]
-    Export {
-        /// Optional filter DSL.
-        // Hyphen-tolerant via the `argv` pre-pass so `-tag` is typable; see
-        // `List::filter`.
-        #[arg(add = crate::complete::candidates::filter_words())]
-        filter: Vec<String>,
-        /// Widen a filtered export's docs/projects to ones that carry no
-        /// project (D171). Refused on an unfiltered export — there is
-        /// nothing to widen from.
-        #[arg(long)]
-        include_unscoped: bool,
-        /// Write the document to this file instead of stdout. The file is
-        /// replaced whole (written beside it, then renamed over it), so an
-        /// interrupted export never leaves half a backup.
-        #[arg(long, value_name = "PATH", value_hint = ValueHint::FilePath)]
-        out: Option<String>,
-    },
-    /// Import tasks from a file, or `-` for stdin (maps to store.import).
-    #[command(after_help = crate::docs::cmddoc::after_help("import"))]
-    Import {
-        /// Path to a canonical JSON document (`{tasks, projects,
-        /// default_project, docs}`, as `tasqx export` writes) or a bare array
-        /// of tasks, or `-` for stdin.
-        // A line comment, not a doc one: clap renders doc comments into
-        // `--help`, and why a hint was chosen is not something a user reading
-        // help needs. `FilePath` even though `-` is also accepted — a shell
-        // offering the stdin sentinel would be noise, and a user who wants it
-        // types one character.
-        #[arg(value_hint = ValueHint::FilePath)]
-        file: String,
-        /// Run the import and roll it back (D184): report every renumbering,
-        /// merge and refusal against this store without writing anything.
-        #[arg(long)]
-        dry_run: bool,
-        /// Merge a task this store already holds instead of replacing it
-        /// (D185): union its notes, checks, tags and edges, take each field
-        /// from the side whose event last wrote it, and count tracked time
-        /// from both stores' histories together (D189).
-        #[arg(long)]
-        merge: bool,
-    },
-    /// Sync this store with its remote: pull, merge, push (D201).
-    ///
-    /// Pulls every snapshot the remote holds, merges each into this store the
-    /// way `import --merge` does, and pushes the result back, retrying from
-    /// the pull when another machine pushed in between. The remote is a
-    /// connector, `tasqx-remote-<name>` on PATH, chosen by `sync setup`.
-    #[command(
-        after_help = crate::docs::cmddoc::after_help("sync"),
-        args_conflicts_with_subcommands = true
-    )]
-    Sync {
-        #[command(subcommand)]
-        action: Option<SyncAction>,
-        /// Print the connector, the last version synced and when, and sync nothing.
-        #[arg(long)]
-        status: bool,
-    },
+    Export(Export),
+    Import(Import),
+    Sync(Sync),
     Next(Next),
     Dashboard(Dashboard),
     Pick(Pick),
@@ -456,7 +401,7 @@ impl Command {
     pub(super) fn filter_tail_mut(&mut self) -> Option<&mut Vec<String>> {
         match self {
             Command::List(List { filter, .. })
-            | Command::Export { filter, .. }
+            | Command::Export(Export { filter, .. })
             | Command::Watch { filter }
             | Command::Pick(Pick { filter, .. })
             | Command::Next(Next { filter, .. })

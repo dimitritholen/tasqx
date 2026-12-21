@@ -4,7 +4,9 @@
 use serde_json::json;
 
 use crate::backend::Backend;
-use crate::command::{Archive, Command, Init, Projects, SyncAction, Unarchive, Use};
+use crate::command::{
+    Archive, Command, Export, Import, Init, Projects, Sync, SyncAction, Unarchive, Use,
+};
 use crate::theme::Ctx;
 use crate::verbs::{run_call, run_export, run_import, run_init};
 use crate::{render, sync, CmdOutcome};
@@ -46,17 +48,17 @@ pub(super) fn project(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutco
 
 pub(super) fn transfer(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     match command {
-        Command::Export {
+        Command::Export(Export {
             filter,
             include_unscoped,
             out,
-        } => run_export(be, &filter, include_unscoped, out),
-        Command::Import {
+        }) => run_export(be, &filter, include_unscoped, out),
+        Command::Import(Import {
             file,
             dry_run,
             merge,
-        } => run_import(be, ctx, file, dry_run, merge),
-        Command::Sync { action, status } => match action {
+        }) => run_import(be, ctx, file, dry_run, merge),
+        Command::Sync(Sync { action, status }) => match action {
             Some(SyncAction::Setup { connector, set }) => sync::setup(be, ctx, &connector, &set),
             None if status => sync::status(be, ctx),
             None => sync::run(be, ctx),
