@@ -270,3 +270,56 @@ fn a_relative_store_path_reaches_the_agent_absolute() {
         std::fs::canonicalize(&s.db).ok()
     );
 }
+
+/// An empty `PATH` entry names nothing (D316, D326): an agent in the
+/// directory `work` was started in, such as a project's own `claude`, is not
+/// on `PATH` because of a stray separator, and so it never runs.
+#[test]
+fn an_empty_path_entry_offers_no_agent_from_the_current_directory() {
+    let s = Store::new("emptyentry");
+    s.seed();
+    s.fake_agent("claude", 0);
+    let here = s.dir.join("checkout");
+    std::fs::create_dir_all(&here).unwrap();
+    std::fs::rename(s.bin.join("claude"), here.join("claude")).unwrap();
+    let bin = s.bin.display();
+    for path in [
+        format!("{bin}:/usr/bin:/bin:"),
+        format!(":{bin}:/usr/bin:/bin"),
+        format!("{bin}::/usr/bin:/bin"),
+    ] {
+        let out = s
+            .tasqx()
+            .current_dir(&here)
+            .env("PATH", &path)
+            .args(["work", "1"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{path}: {out:?}");
+        assert!(stderr(&out).contains("neither"), "{path}: {out:?}");
+        assert!(s.read("claude.argv").is_empty(), "{path}: claude ran");
+    }
+}
+
+/// `work` decides how the agent is found, not what the agent finds: it gets
+/// the `PATH` `work` was given, empty entry included (D343).
+#[test]
+fn the_agent_gets_the_path_work_was_given() {
+    let s = Store::new("childpath");
+    s.seed();
+    let seen = s.dir.join("claude.path");
+    s.fake_agent_then(
+        "claude",
+        0,
+        &format!("printf '%s' \"$PATH\" > {}", seen.display()),
+    );
+    let path = format!("{}:/usr/bin:/bin:", s.bin.display());
+    let out = s
+        .tasqx()
+        .env("PATH", &path)
+        .args(["work", "1"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(std::fs::read_to_string(&seen).unwrap(), path);
+}

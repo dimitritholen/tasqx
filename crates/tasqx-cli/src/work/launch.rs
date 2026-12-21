@@ -12,7 +12,7 @@ use crate::tui::pick_screen::gone_or;
 use crate::{exit_after_output, verbs, CmdOutcome};
 
 use super::agent_args::{agent_args, start_context};
-use super::agent_choice::on_path;
+use super::agent_choice::program;
 use super::codex_sessions::{codex_sessions, record_sessions};
 use super::questions::Target;
 use super::store_calls::{cleanup, reconnect};
@@ -53,8 +53,7 @@ pub(super) fn launch(
     // short id is what the agent is told.
     let sid = brief["task"]["short_id"].as_i64().unwrap_or(0);
     let id = brief["task"]["id"].as_str().unwrap_or_default().to_string();
-    let program = on_path(agent)
-        .ok_or_else(|| ApiError::not_found(format!("`{agent}` is not on PATH"), None))?;
+    let program = program(agent)?;
 
     let session = tasqx_core::clock::uuid_v7().to_string();
     let actor = format!("work:{agent}:{}", std::process::id());

@@ -19928,3 +19928,55 @@ text, and Esc is one key away.
 
 **Rejected: bringing the row selected in `pick` back on a cancel.** Leaving is
 how a reader says that they were only looking.
+### D343 — `tasqx work` finds its agent as setup finds a client: no empty `PATH` entry counts, and a `.cmd` whose absolute path `cmd.exe` may expand is refused; the agent's own environment is left as it was (task #182; amends D245, extends D316 and D326)
+
+**Decision.** `work` looks for `claude` and `codex` with the lookup setup uses
+(`crates/tasqx-cli/src/agent_cli.rs`). tasqx decides only how it finds the agent:
+
+- *An empty `PATH` entry names nothing.* A stray separator does not offer an agent from the
+  directory `work` was started in.
+- *An `.exe` wins over a `.cmd`* anywhere on `PATH`, and the first file that can be executed is the
+  one taken, as for setup.
+- *The path checked is the one launched.* The file found is made absolute, and that path is the one
+  checked and started, so a relative `PATH` entry gets the answer the same directory gets in full.
+- *A shim with two or more percent signs in its path* is refused before the task is claimed: `cmd.exe`
+  may expand such a pair as a variable and start another file. Not every such path is expanded, so
+  the message says it may be, and says to install the agent in another folder.
+- *The agent's environment is not touched.* It gets the `PATH` `work` was given, empty entries
+  included, and no `NoDefaultCurrentDirectoryInExePath`: what the agent itself looks up behaves as
+  it did. Setup keeps its own rules for the clients it runs (D316, D326).
+
+**Why.** `work` had a lookup of its own that joined every `PATH` entry, empty ones included, so a
+project could offer its own `claude.cmd`. One lookup for both means the two cannot drift apart again.
+
+**Rejected:** handing the agent setup's child environment (no empty entry in `PATH`,
+`NoDefaultCurrentDirectoryInExePath` for a shim). The agent is the user's program in the user's
+project, and a helper it finds through the current directory or an empty entry stopped working.
+
+**Where:** `crates/tasqx-cli/src/agent_cli.rs`, `crates/tasqx-cli/src/work/agent_choice.rs`
+(`program`), `crates/tasqx-cli/src/work/launch.rs`, `crates/tasqx-cli/tests/work/npm_shims.rs`.
+(`program`), `crates/tasqx-cli/tests/work/npm_shims.rs`, `crates/tasqx-cli/tests/work/launch.rs`.
+
+### D338 — `work`'s agent question is answered by a key pressed at it: what was typed before it was shown is dropped, and a held Enter answers nothing (task #179; amends D245, lifts the last limit of D320)
+
+**Decision.** The question which agent to launch is read key by key in raw mode, through the reader
+the disconnect and remove questions use (`tui::keys::Keys`, D322, D323), with Enter as its gated key:
+
+- *Keys typed before the question was shown are dropped,* repeats of a held Enter included; a
+  Ctrl-C among them cancels.
+- *Enter counts once it was let go, or paused,* since the press that brought the question up, by
+  D320's rule (`tui::list::KeyGate`, armed as the chooser's is). That press can be the Enter that
+  launched from the chooser or the one that ran `tasqx work <ref>`.
+- *The answer is one key:* Enter takes the first option, `1` to `9` pick one, `q`, Esc and Ctrl-C
+  cancel, and any other key is no answer yet. The chosen agent, or `cancelled`, ends the line.
+
+**Why.** The question read a line from stdin right after the chooser closed, so the repeats of the
+Enter that launched were already waiting there and answered it with the first agent. A key reader
+can tell a repeat from a press; a line cannot.
+
+**Rejected:** flushing the terminal's input before the line is read. A key still held goes on
+repeating after the flush. **Accepted cost:** an agent can no longer be named by typing it; its
+number is one key.
+
+**Where:** `crates/tasqx-cli/src/work/agent_question.rs`, `crates/tasqx-cli/src/tui/keys.rs`
+(`Keys::gating`, `Keys::arm`).

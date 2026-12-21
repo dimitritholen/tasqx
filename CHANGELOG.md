@@ -124,6 +124,15 @@ where the binaries, checksums and installers are.
   old spelling is the same document: importing the folder again updates it
   instead of adding a second one, and keeps its source as it is until the file
   changes.
+- **`tasqx work` no longer finds an agent in the current directory** (D337)
+- **A held Enter no longer answers `tasqx work`'s agent question** (D338). The
+  Enter that launched from the chooser chose the first agent before the question
+  could be read. Keys typed before the question are now dropped, and it is
+  answered with one key: Enter, the agent's number, or `q` to cancel.
+- **`tasqx work` no longer finds an agent in the current directory** (D343)
+  through an empty entry in `PATH`, such as a project's own `claude.cmd`. On
+  Windows it refuses, as `tasqx setup` does, an agent npm installed in a folder
+  with percent signs that `cmd.exe` may expand.
 - **`pick` and `tasqx work` act on the task they showed, or on none** (D320).
   They went by its number, which can pass to another task while the screen is
   open. A task that is gone is now reported, and nothing is started. The

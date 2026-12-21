@@ -13,6 +13,7 @@
 //! `tasqx` as both organization and application).
 
 mod about;
+mod agent_cli;
 mod argv;
 mod backend;
 mod chart;
