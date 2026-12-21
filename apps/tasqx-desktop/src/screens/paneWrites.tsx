@@ -194,6 +194,7 @@ export function AddField({
   kind,
   label,
   placeholder,
+  verb = 'Add',
   send,
   paneKey,
   onEscape,
@@ -203,6 +204,8 @@ export function AddField({
   kind: string;
   label: string;
   placeholder: string;
+  /** What its button does. */
+  verb?: string;
   send: (text: string) => Promise<void>;
   /** The one-key command that focuses this field, shown at its end. */
   paneKey?: string;
@@ -264,7 +267,7 @@ export function AddField({
           )
         ) : (
           <Button size="sm" type="submit" disabled={!writable} aria-busy={busy || undefined}>
-            Add
+            {verb}
           </Button>
         )}
       </div>

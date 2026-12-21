@@ -19438,6 +19438,15 @@ the repeat that ends, the claim someone holds. The write carries the revision
 that was read, and the answer names the tasks that are no longer blocked. A
 cancelled task offers Reopen.
 
+**Annotations (#112)** are edited, moved and removed where they stand. An edit
+remembers the text it started from. `expected_rev` is the whole task's, so a
+refused edit is re-read and sent again only while the note itself still says
+what the reader saw; a note that says something else is shown under the field,
+to be written over or taken. Text typed over a note that has gone is kept, and
+can be added as a new one. Editing is not offered on a body the daemon cut
+short, because saving it would cut the note. Removing quotes the note and says
+that its text is erased and that undo does not bring it back (D113).
+
 **Why.** The pane was the last part of the shell in the old look, with three
 input fields always open and a column of dashes. Two of its faults were
 measured on the old code: a note that had been written was shown as failed
