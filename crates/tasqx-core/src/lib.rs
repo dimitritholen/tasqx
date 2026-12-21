@@ -170,8 +170,8 @@ pub mod test_support {
     }
 
     /// A daemon at `socket` that serves `conns` connections in turn and
-    /// answers each request with the frames `answer` returns for it, or hangs
-    /// up on `None`. For client tests in other crates.
+    /// answers each request with the frames `answer` returns for it, a bare
+    /// string written as it is, or hangs up on `None`. For client tests in other crates.
     pub fn scripted_daemon(
         socket: &str,
         conns: usize,

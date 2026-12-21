@@ -29,8 +29,8 @@ const TICK: Duration = Duration::from_millis(100);
 
 /// How long a frame may stand before it is written again unchanged, in
 /// seconds. A window that shrinks and comes back between two looks has lost
-/// cells, and where no signal says so (Windows) this is what puts them back.
-const STANDS: i64 = 60;
+/// cells, and on Windows, where no signal says so, this is what puts them back.
+const STANDS: i64 = if cfg!(windows) { 5 } else { 60 };
 
 /// A window this wide shows each task's project, whatever its title loses.
 const WIDE: usize = 120;
@@ -68,12 +68,6 @@ pub(super) struct View {
     pub lost: bool,
 }
 
-/// Whether a window of `h` lines has the line that carries the range and the
-/// notes.
-fn has_range_line(h: usize) -> bool {
-    h >= 5
-}
-
 /// One line of a frame and the ground it lies on.
 type Row = (Line<'static>, Style);
 
@@ -97,7 +91,12 @@ const KEYS: &[Key] = &[Key {
 /// the strip, and always keeps a task. It draws at any size, where the screens
 /// that take keys stop at a floor (D285): there is no key here to press on a
 /// row that cannot be seen.
-fn rows(ctx: &Ctx, view: &View, now: Timestamp, w: usize, h: usize) -> Vec<Row> {
+///
+/// Also answers whether the frame says how many changes were dropped: the
+/// notice shares its line with the range, and a narrow window has no room
+/// for it.
+fn rows(ctx: &Ctx, view: &View, now: Timestamp, w: usize, h: usize) -> (Vec<Row>, bool) {
+    let mut told = false;
     let surface = Surface::of(&ctx.theme, &ctx.caps);
     let sty = |role: &str| tui::rt_style(ctx.theme.role(role), &ctx.caps);
     let unicode = ctx.caps.unicode;
@@ -108,7 +107,7 @@ fn rows(ctx: &Ctx, view: &View, now: Timestamp, w: usize, h: usize) -> Vec<Row> 
     let total = view.result["total"].as_u64().unwrap_or(0) as usize;
     let total = total.max(count);
 
-    let (header, label, range_line, strip) = (h >= 3, h >= 8, has_range_line(h), h >= 2);
+    let (header, label, range_line, strip) = (h >= 3, h >= 8, h >= 5, h >= 2);
     let top = usize::from(header) + 2 * usize::from(label);
     let room = h - top - usize::from(range_line) - usize::from(strip);
     let shown = count.min(room);
@@ -200,10 +199,9 @@ fn rows(ctx: &Ctx, view: &View, now: Timestamp, w: usize, h: usize) -> Vec<Row> 
             }),
         };
         if let Some(n) = note {
-            spans.push(Span::styled(
-                render::truncate(&n, left, unicode),
-                sty("warn"),
-            ));
+            let said = render::truncate(&n, left, unicode);
+            told = !view.lost && said.starts_with(&format!("{} event(s) dropped", view.dropped));
+            spans.push(Span::styled(said, sty("warn")));
         }
         out.push((Line::from(spans), surface.canvas));
     }
@@ -220,7 +218,7 @@ fn rows(ctx: &Ctx, view: &View, now: Timestamp, w: usize, h: usize) -> Vec<Row> 
         );
         out.push((Line::from(spans), surface.keys));
     }
-    out
+    (out, told)
 }
 
 /// The header: the screen's name, the question, what the answer holds in
@@ -371,9 +369,11 @@ fn sgr(style: Style) -> String {
     out
 }
 
-/// One whole frame for a `w` x `h` window.
-fn frame(ctx: &Ctx, view: &View, now: Timestamp, (w, h): (u16, u16)) -> String {
-    paint(&rows(ctx, view, now, w.into(), h.into()), w.into())
+/// One whole frame for a `w` x `h` window, and whether it says how many
+/// changes were dropped.
+fn frame(ctx: &Ctx, view: &View, now: Timestamp, (w, h): (u16, u16)) -> (String, bool) {
+    let (rows, told) = rows(ctx, view, now, w.into(), h.into());
+    (paint(&rows, w.into()), told)
 }
 
 /// The last frame written.
@@ -417,7 +417,7 @@ pub(super) fn follow(
                 .as_ref()
                 .is_none_or(|d| d.size != size || d.second != second)
         {
-            let bytes = frame(ctx, &view, t, size);
+            let (bytes, told) = frame(ctx, &view, t, size);
             let written = drawn
                 .as_ref()
                 .filter(|d| !moved && d.size == size && d.bytes == bytes)
@@ -430,7 +430,7 @@ pub(super) fn follow(
                     Err(e) => return Err(format!("cannot write to stdout: {e}")),
                 }
             }
-            view.told |= !view.lost && has_range_line(size.1.into());
+            view.told |= told;
             drawn = Some(Drawn {
                 size,
                 second,

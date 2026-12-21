@@ -154,6 +154,11 @@ impl Screen {
     }
 }
 
+/// [`super::frame`]'s bytes.
+fn frame(ctx: &Ctx, v: &View, now: Timestamp, size: (u16, u16)) -> String {
+    super::frame(ctx, v, now, size).0
+}
+
 const NOW: &str = "2026-09-16T09:00:00Z";
 
 fn at(s: &str) -> Timestamp {
@@ -405,7 +410,7 @@ fn a_frame_for_a_larger_window_neither_folds_nor_scrolls() {
 
 /// Task #32: a window that shrank and came back between two looks reads the
 /// same size and has lost its right half. Being told it moved is enough to
-/// draw it again; where nothing tells, a frame that has stood for a minute is.
+/// draw it again; where nothing tells, a frame that has stood for a while is.
 #[test]
 fn a_window_that_moved_and_came_back_is_drawn_again() {
     let writes = |moved: [bool; 4], seconds: [i64; 4]| {
@@ -438,8 +443,10 @@ fn a_window_that_moved_and_came_back_is_drawn_again() {
     };
     assert_eq!(writes([false; 4], [0; 4]), 1);
     assert_eq!(writes([false, true, false, false], [0; 4]), 2);
-    assert_eq!(writes([false; 4], [0, 30, 59, 60]), 2);
-    assert_eq!(writes([false; 4], [0, 60, 61, 119]), 2);
+    let n = STANDS;
+    assert_eq!(n, if cfg!(windows) { 5 } else { 60 });
+    assert_eq!(writes([false; 4], [0, 1, n - 1, n]), 2);
+    assert_eq!(writes([false; 4], [0, n, n + 1, 2 * n - 1]), 2);
 }
 
 /// Nothing changed, nothing written: a pane left open is still.
@@ -508,10 +515,13 @@ fn the_loop_ends_with_its_terminal_its_feed_or_a_refusal() {
 /// line for it.
 #[test]
 fn a_dropped_count_is_kept_until_a_frame_has_said_it() {
-    let last = |h: u16, bursts: Vec<Vec<Update>>| {
+    // The first bursts arrive in a window of `w` columns, the rest and the
+    // last frame in one of 120.
+    let last_from = |w: u16, narrow: usize, bursts: Vec<Vec<Update>>| {
         let (tx, rx) = mpsc::channel();
         let (mut tx, mut bursts) = (Some(tx), bursts.into_iter());
-        let screen = RefCell::new(Screen::new(120, h.into()));
+        let screen = RefCell::new(Screen::new(w.into(), 24));
+        let mut looks = 0;
         let _ = follow(
             &slate(),
             view(queue(3)),
@@ -523,7 +533,10 @@ fn a_dropped_count_is_kept_until_a_frame_has_said_it() {
                         .for_each(|u| tx.as_ref().unwrap().send(u).unwrap()),
                     None => tx = None,
                 }
-                ((120, h), false)
+                let w = if looks < narrow { w } else { 120 };
+                looks += 1;
+                screen.borrow_mut().resize(w.into(), 24);
+                ((w, 24), false)
             },
             || at(NOW),
             |b| {
@@ -533,16 +546,23 @@ fn a_dropped_count_is_kept_until_a_frame_has_said_it() {
         );
         screen.into_inner().text()
     };
+    let last = |bursts| last_from(120, 0, bursts);
     let gap = |dropped| Update::Queue {
-        result: queue(3),
+        result: queue(44),
         dropped,
     };
-    let said = last(24, vec![vec![gap(3), gap(0), gap(2), gap(0)]]);
+    let said = last(vec![vec![gap(3), gap(0), gap(2), gap(0)]]);
     assert!(said.contains(" 5 event(s) dropped"), "{said}");
-    let lost = last(24, vec![vec![gap(3), Update::Lost], vec![gap(0)]]);
+    let lost = last(vec![vec![gap(3), Update::Lost], vec![gap(0)]]);
     assert!(lost.contains(" 3 event(s) dropped"), "{lost}");
-    let over = last(24, vec![vec![gap(3)], vec![gap(0)]]);
+    let over = last(vec![vec![gap(3)], vec![gap(0)]]);
     assert!(!over.contains("dropped"), "said once: {over}");
+    // Too narrow for the notice beside the range, or for enough of it to
+    // read: it is not said yet, and is once the window is wider.
+    for w in [10, 24] {
+        let wider = last_from(w, 3, vec![vec![gap(3)], vec![gap(0)], vec![gap(0)]]);
+        assert!(wider.contains(" 3 event(s) dropped"), "{w}: {wider}");
+    }
 }
 
 /// The colours a terminal is sent are the ones its depth has: 24-bit, the
@@ -818,7 +838,7 @@ fn an_ascii_terminal_gets_ascii() {
 fn a_running_clock_moves_without_a_push() {
     let (tx, rx) = mpsc::channel();
     let mut tx = Some(tx);
-    let times = ["09:00:00", "09:00:30", "09:01:00"];
+    let times = ["09:00:56", "09:00:59", "09:01:00"];
     let mut n = 0;
     let mut wrote = Vec::new();
     let _ = follow(

@@ -138,6 +138,31 @@ fn a_failed_connection_is_closed_before_the_next_is_opened() {
     assert_eq!(next(&rx), "queue 1");
 }
 
+/// Half a push and then silence kept the view waiting for the rest of it, live
+/// and never read again, the minute's refresh included.
+#[test]
+fn a_push_that_stops_half_way_is_a_lost_connection() {
+    let at = socket("half");
+    let _server = scripted_daemon(&at, 2, |conn, request| {
+        match (conn, is(request, "subscribe")) {
+            (0, true) => {
+                let mut frames = yes().unwrap();
+                frames.push(json!(r#"{"event":"task.cha"#));
+                Some(frames)
+            }
+            (_, true) => yes(),
+            (n, false) => list(n),
+        }
+    })
+    .unwrap();
+    let mut conn = dial(&at);
+    conn.subscribe().unwrap();
+    set_reply_deadline(&mut conn, Duration::from_millis(150));
+    let rx = feed(Some(conn), &at, NEVER);
+    assert_eq!(next(&rx), "lost");
+    assert_eq!(next(&rx), "queue 1");
+}
+
 /// A daemon that refuses the subscription and still answers the list looked
 /// live and never moved again.
 #[test]

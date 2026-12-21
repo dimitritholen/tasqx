@@ -2764,7 +2764,8 @@ pub(crate) fn silent_daemon(socket: &str, hold: Duration) -> io::Result<thread::
 /// A daemon at `socket` that says what a test tells it to: it serves `conns`
 /// connections, one after the other, and hands each request to `answer` with
 /// the connection's number. The frames `answer` returns are sent, a response
-/// under the request's id; `None` hangs up. The next connection is accepted
+/// under the request's id and a bare string as it is, with no newline; `None`
+/// hangs up. The next connection is accepted
 /// only once the last one is closed, so a client that keeps a failed one open
 /// is never served again.
 #[cfg(feature = "test-support")]
@@ -2788,6 +2789,10 @@ pub(crate) fn scripted_daemon(
                     break;
                 };
                 for mut frame in frames {
+                    if let Value::String(raw) = &frame {
+                        let _ = stream.get_mut().write_all(raw.as_bytes());
+                        continue;
+                    }
                     if frame.get("event").is_none() {
                         frame["id"] = request["id"].clone();
                     }
@@ -2901,20 +2906,23 @@ impl Conn {
     /// consulting either retained inbox.
     fn read_wire_frame(&mut self) -> io::Result<Option<Frame>> {
         loop {
-            match self.read_line()? {
-                None => return Ok(None),
-                Some(l) => {
-                    let t = l.trim();
-                    if t.is_empty() {
-                        continue;
-                    }
-                    let v: Value = serde_json::from_str(t)
-                        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-                    if v.get("event").is_some() {
-                        return Ok(Some(Frame::Event(v)));
-                    }
-                    return Ok(Some(Frame::Response(v)));
-                }
+            let Some(line) = self.read_line()? else {
+                return Ok(None);
+            };
+            if let Some(frame) = Frame::parse(&line)? {
+                return Ok(Some(frame));
+            }
+        }
+    }
+
+    /// Wait for the first bytes of a frame, leaving them in the reader; `false`
+    /// at the end of the connection. A signal does not end the wait: on Unix a
+    /// read with a timeout is interrupted by one (`watch` hears `SIGWINCH`).
+    fn frame_started(&mut self) -> io::Result<bool> {
+        loop {
+            match self.reader.fill_buf() {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                filled => return filled.map(|bytes| !bytes.is_empty()),
             }
         }
     }
@@ -2922,6 +2930,11 @@ impl Conn {
     /// Surface retained events first, then unrelated responses, then new wire
     /// input. Events take priority because each one is a dirty signal for TTY
     /// watch and an individually emitted record for non-TTY watch.
+    ///
+    /// Waits for a frame to start for as long as that takes. One that has
+    /// started must be whole within the reply deadline (D296): a peer that
+    /// stops half way fails the call with [`io::ErrorKind::TimedOut`], and the
+    /// connection is spent.
     pub fn next_frame(&mut self) -> io::Result<Option<Frame>> {
         self.spent()?;
         if let Some(v) = self.pending_events.pop_front() {
@@ -2930,7 +2943,18 @@ impl Conn {
         if let Some(v) = self.pending_responses.pop_front() {
             return Ok(Some(Frame::Response(v)));
         }
-        self.read_wire_frame()
+        let limit = self.reply_deadline.unwrap_or(REPLY_DEADLINE);
+        loop {
+            if !self.frame_started()? {
+                return Ok(None);
+            }
+            let Some(line) = self.within(limit, Self::read_line)? else {
+                return Ok(None);
+            };
+            if let Some(frame) = Frame::parse(&line)? {
+                return Ok(Some(frame));
+            }
+        }
     }
 
     /// Wait up to `limit` for [`Conn::next_frame`] to have something to say,
@@ -2951,12 +2975,12 @@ impl Conn {
         #[cfg(windows)]
         let ticket = deadline.map(|deadline| self.arm(deadline)).transpose()?;
         self.set_deadline(deadline);
-        let outcome = self.reader.fill_buf().map(|_| ());
+        let outcome = self.frame_started();
         self.set_deadline(None);
         #[cfg(windows)]
         drop(ticket);
         match outcome {
-            Ok(()) => Ok(true),
+            Ok(_) => Ok(true),
             Err(e)
                 if matches!(
                     e.kind(),
@@ -2992,18 +3016,29 @@ impl Conn {
         let limit = self
             .reply_deadline
             .unwrap_or_else(|| reply_deadline_for(method));
+        // An answer that arrives in time can still be handed back late: parsing
+        // a large frame takes time no transport check sees. So the deadline is
+        // checked once more on the way out.
+        self.within(limit, |conn| {
+            let answer = conn.exchange(actor, method, params)?;
+            conn.within_deadline().map(|()| answer)
+        })
+    }
+
+    /// Run `io` with `limit` for all of its reads and writes together. Past it
+    /// the call fails and the connection is spent.
+    fn within<T>(
+        &mut self,
+        limit: Duration,
+        io: impl FnOnce(&mut Self) -> io::Result<T>,
+    ) -> io::Result<T> {
         // A limit too far off for `Instant` to hold is no deadline at all,
         // rather than a panic in the addition.
         let deadline = Instant::now().checked_add(limit);
         #[cfg(windows)]
         let _ticket = deadline.map(|deadline| self.arm(deadline)).transpose()?;
         self.set_deadline(deadline);
-        // An answer that arrives in time can still be handed back late: parsing
-        // a large frame takes time no transport check sees. So the deadline is
-        // checked once more on the way out.
-        let outcome = self
-            .exchange(actor, method, params)
-            .and_then(|answer| self.within_deadline().map(|()| answer));
+        let outcome = io(self);
         self.set_deadline(None);
         match outcome {
             // Only the deadline produces these on a blocking connection: the
@@ -3168,6 +3203,23 @@ pub enum Frame {
     Event(Value),
     /// The correlated answer to a request this client sent.
     Response(Value),
+}
+
+impl Frame {
+    /// One line off the wire; `None` for a blank one.
+    fn parse(line: &str) -> io::Result<Option<Frame>> {
+        let line = line.trim();
+        if line.is_empty() {
+            return Ok(None);
+        }
+        let v: Value = serde_json::from_str(line)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        Ok(Some(if v.get("event").is_some() {
+            Frame::Event(v)
+        } else {
+            Frame::Response(v)
+        }))
+    }
 }
 
 #[cfg(test)]
@@ -3773,6 +3825,38 @@ mod tests {
         assert!(err.to_string().contains("no feed here"), "{err}");
         drop(conn);
         server.join().expect("server thread");
+    }
+
+    /// A push that starts and never ends is not a quiet daemon. The wait for one
+    /// to start has no limit, the rest of it has the reply deadline, and past
+    /// that the connection is spent: the next frame's start is lost.
+    #[test]
+    fn a_push_that_stops_half_way_ends_at_the_deadline() {
+        let socket = client_test_socket("half-push");
+        let server = scripted_daemon(&socket, 1, |_, _| {
+            Some(vec![
+                json!({ "ok": true }),
+                json!({ "event": "task.changed" }),
+                json!(r#"{"event":"task.cha"#),
+            ])
+        })
+        .expect("bind");
+        let (whole, half, again, took) = with_deadline("half a push", move || {
+            let mut conn = try_connect(&socket).expect("connect");
+            conn.subscribe().expect("subscribe");
+            conn.reply_deadline = Some(Duration::from_millis(200));
+            let whole = matches!(conn.next_frame(), Ok(Some(Frame::Event(_))));
+            let started = Instant::now();
+            assert!(conn.wait_frame(Duration::from_secs(4)).expect("wait"));
+            let half = conn.next_frame().err().map(|e| e.kind());
+            let took = started.elapsed();
+            (whole, half, conn.wait_frame(Duration::ZERO).is_err(), took)
+        });
+        server.join().expect("server thread");
+        assert!(whole, "a whole push is read as before");
+        assert_eq!(half, Some(io::ErrorKind::TimedOut));
+        assert!(again, "the connection is spent");
+        assert!(took >= Duration::from_millis(200) && took < Duration::from_secs(2));
     }
 
     /// A wait that runs out says so and costs nothing: the connection still
