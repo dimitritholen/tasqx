@@ -1,14 +1,17 @@
 import type { ApiClient } from './client';
+import { ApiError } from './envelope';
 import type { ProjectListResult, Summary, TaskListResult } from './types';
 import type { DashboardStore, RouteState, SliceKey } from '../state/store';
 
 /**
  * The baseline the connection loads before it goes live (DESIGN.md D160): six
  * reads over the one connection, in a fixed order, driven by whatever route
- * state the store's setter holds. Every one of them has to succeed — a page
+ * state the store's setter holds. Every one of them has to be answered — a page
  * assembled from half a baseline would show counts that disagree with its rows
  * — so a failure is recorded on its slice and rethrown, and the controller
- * retries on its ladder.
+ * retries on its ladder. The page's query is the user's own, though: a daemon
+ * that refuses it has answered, and asking again cannot change that, so the
+ * refusal stays on the slice and the baseline goes on (D307).
  *
  * The selection is loaded after those six and is deliberately NOT one of them:
  * a task that was deleted while the app was away must not keep the whole view
@@ -57,7 +60,9 @@ export async function loadBaseline(client: ApiClient, store: DashboardStore): Pr
   await client.loadCapabilities();
   await step(store, 'projects', () => readProjects(client, store));
   const route = store.getRoute();
-  await step(store, 'tasks', () => readPage(client, store, route));
+  await step(store, 'tasks', () => readPage(client, store, route)).catch((err: unknown) => {
+    if (!isRefusedQuery(err)) throw err;
+  });
   await step(store, 'summary', async () => {
     const seq = store.beginRead('summary');
     const report = await readReport(client);
@@ -80,6 +85,11 @@ export async function loadBaseline(client: ApiClient, store: DashboardStore): Pr
   // The selection as it is now: it may have moved while the six were read.
   const { sel } = store.getRoute();
   if (sel !== null) await store.selectTask(sel);
+}
+
+/** A filter the daemon cannot parse, or one naming something it does not hold. */
+function isRefusedQuery(err: unknown): boolean {
+  return err instanceof ApiError && (err.code === 'bad_request' || err.code === 'not_found');
 }
 
 /** Re-read the page on screen — the same request the baseline made. */
