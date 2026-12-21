@@ -2,7 +2,7 @@
 
 use clap::Parser;
 
-use crate::command::{Add, Cancel, Cli, Command, Modify};
+use crate::command::{Add, Cancel, Cli, Command, Docs, Modify};
 use crate::docs::cmddoc;
 use crate::introspect::parse_argv;
 use crate::tests::add_of;
@@ -371,12 +371,12 @@ fn modify_takes_expected_rev_for_optimistic_concurrency() {
 #[test]
 fn docs_flags_parse() {
     match add_of(&["tasqx", "docs", "--out", "guide.html"]) {
-        Command::Docs {
+        Command::Docs(Docs {
             out,
             no_open,
             stdout,
             screen,
-        } => {
+        }) => {
             assert_eq!(out.as_deref(), Some("guide.html"));
             assert!(
                 !no_open,
@@ -388,17 +388,17 @@ fn docs_flags_parse() {
         _ => panic!("expected a docs command"),
     }
     match add_of(&["tasqx", "docs", "--no-open"]) {
-        Command::Docs { no_open, .. } => assert!(no_open),
+        Command::Docs(Docs { no_open, .. }) => assert!(no_open),
         _ => panic!("expected a docs command"),
     }
     match add_of(&["tasqx", "docs", "--stdout"]) {
-        Command::Docs { stdout, .. } => assert!(stdout),
+        Command::Docs(Docs { stdout, .. }) => assert!(stdout),
         _ => panic!("expected a docs command"),
     }
     // `--screen` takes a name, and combines with `--out`: the picture the
     // README ships is written to a file, not piped.
     match add_of(&["tasqx", "docs", "--screen", "list", "--out", "s.html"]) {
-        Command::Docs { screen, out, .. } => {
+        Command::Docs(Docs { screen, out, .. }) => {
             assert_eq!(screen.as_deref(), Some("list"));
             assert_eq!(out.as_deref(), Some("s.html"));
         }
@@ -406,12 +406,12 @@ fn docs_flags_parse() {
     }
     // Bare `docs` is the browser path.
     match add_of(&["tasqx", "docs"]) {
-        Command::Docs {
+        Command::Docs(Docs {
             out,
             no_open,
             stdout,
             screen,
-        } => {
+        }) => {
             assert!(out.is_none() && !no_open && !stdout && screen.is_none());
         }
         _ => panic!("expected a docs command"),

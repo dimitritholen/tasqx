@@ -2,7 +2,9 @@
 //! guide, and the screens of static text.
 
 use crate::backend::open_backend;
-use crate::command::{Board, Cli, Command, Daemon, Hook, Mcp, McpAction, Watch};
+use crate::command::{
+    About, Board, Cli, Command, Daemon, Docs, Hook, Manual, Mcp, McpAction, Watch,
+};
 use crate::config_cmd::run_theme;
 use crate::docs::open::{run_docs, run_manual};
 use crate::exit::Exit;
@@ -37,12 +39,12 @@ pub(super) fn unthemed(cli: &Cli) -> Option<Exit> {
         }
         // `docs` is pure static content — no store, no theme, no network. Handle it
         // before anything that could fail for reasons the reader is trying to look up.
-        Command::Docs {
+        Command::Docs(Docs {
             out,
             no_open,
             stdout,
             screen,
-        } => Some(Exit::Out(run_docs(
+        }) => Some(Exit::Out(run_docs(
             out.as_deref(),
             *no_open,
             *stdout,
@@ -88,10 +90,10 @@ pub(super) fn themed(cli: &Cli, ctx: &Ctx) -> Option<Exit> {
     match cli.command.as_ref()? {
         // `theme` needs no store; handle it before opening the engine.
         Command::Theme { action } => Some(Exit::Out(run_theme(ctx, action))),
-        Command::About { notices } => Some(about(cli.json, ctx, *notices)),
+        Command::About(About { notices }) => Some(about(cli.json, ctx, *notices)),
         // `manual` needs the themed Ctx but no store and no network; dispatch it
         // here beside `theme`, before the engine is ever opened.
-        Command::Manual { topic } => {
+        Command::Manual(Manual { topic }) => {
             let exit = Exit::self_framed("manual", cli.json);
             run_manual(ctx, topic.as_deref());
             Some(exit)
