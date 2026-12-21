@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use tasqx_core::ApiError;
 
+use crate::agent_cli::{find, on_path, refuse_expandable};
 use crate::config;
 
 /// The agent CLIs `tasqx work` can launch, in the order a prompt offers them;
@@ -49,26 +50,23 @@ pub(super) fn choose_agent(
 
 /// The agents found on PATH, in [`AGENTS`] order.
 pub(super) fn installed() -> Vec<&'static str> {
-    AGENTS
-        .iter()
-        .copied()
-        .filter(|a| on_path(a).is_some())
-        .collect()
+    AGENTS.iter().copied().filter(|a| on_path(a)).collect()
 }
 
-/// Where `name` is on PATH.
+/// The absolute path of `agent` on PATH, found as setup finds a client: no
+/// empty entry counts, and a shim whose path `cmd.exe` may expand is refused
+/// before anything is claimed. Checked where it is, so a relative entry gets
+/// the answer the same directory gets in full (D316, D326, D343).
 ///
-/// shortcut: on Windows only `name.exe` and `name.cmd` are tried, not the
-/// whole PATHEXT list; widen it if an agent ships another wrapper.
-pub(super) fn on_path(name: &str) -> Option<PathBuf> {
-    let names: Vec<String> = if cfg!(windows) {
-        vec![format!("{name}.exe"), format!("{name}.cmd")]
-    } else {
-        vec![name.to_string()]
-    };
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .flat_map(|dir| names.iter().map(move |n| dir.join(n)))
-        .find(|p| p.is_file())
+/// shortcut: on Windows only `.exe` and `.cmd` are tried, not the whole
+/// PATHEXT list; widen it if an agent ships another wrapper.
+pub(super) fn program(agent: &str) -> Result<PathBuf, ApiError> {
+    let found = find(agent)
+        .ok_or_else(|| ApiError::not_found(format!("`{agent}` is not on PATH"), None))?;
+    let found = std::path::absolute(&found)
+        .map_err(|e| ApiError::internal(format!("{}: {e}", found.display())))?;
+    refuse_expandable(&found, agent).map_err(ApiError::bad_request)?;
+    Ok(found)
 }
 
 pub(super) fn setting() -> &'static config::Setting {

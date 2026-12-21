@@ -221,3 +221,37 @@ fn a_relative_home_and_path_resolve_where_setup_was_started() {
     );
     ran_in_home(&dir, "codex", 1);
 }
+
+/// The home `--home` names is made before the `PATH` the client gets is worked
+/// out, so a `PATH` that cannot be made absolute (a relative entry, where the
+/// directory setup was started in is gone) fails the registration and still
+/// leaves the home, as it always did.
+#[cfg(unix)]
+#[test]
+fn the_home_is_made_before_the_path_the_client_gets() {
+    let dir = scratch("homefirst");
+    fake_cli(&dir, "codex", "");
+    let gone = dir.join("gone");
+    std::fs::create_dir_all(&gone).unwrap();
+    let path = format!("{}:relative", dir.join("bin").display());
+    let tasqx = bin(&dir);
+    // `cd` there, take the directory away, then run setup on `path`.
+    let script = "cd \"$1\" && rmdir \"$1\" && PATH=\"$2\" && shift 2 && exec \"$@\"";
+    let mut c = std::process::Command::new("/bin/sh");
+    c.args(["-c", script, "sh"])
+        .arg(&gone)
+        .arg(&path)
+        .arg(tasqx.get_program())
+        .args(tasqx.get_args())
+        .args(["--yes", "--only", "codex:mcp"]);
+    for (k, v) in tasqx.get_envs().filter(|(k, _)| *k != "PATH") {
+        match v {
+            Some(v) => c.env(k, v),
+            None => c.env_remove(k),
+        };
+    }
+    let (code, out, err) = run(&mut c);
+    assert_ne!(code, 0, "stdout: {out}\nstderr: {err}");
+    assert!(err.contains("PATH"), "stdout: {out}\nstderr: {err}");
+    assert!(dir.join("home").is_dir(), "stdout: {out}\nstderr: {err}");
+}

@@ -1,6 +1,6 @@
 //! The agent tools setup can wire tasqx into, and the argv each one takes.
 
-use super::on_path::on_path;
+use crate::agent_cli::on_path;
 
 /// The server every tool is told to run, after its own `tasqx` command.
 pub(super) const SERVE: [&str; 4] = ["mcp", "serve", "--scope", "write"];

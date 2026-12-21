@@ -4,8 +4,8 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use super::agent_tools::Tool;
-use super::on_path::{entries, find, is_shim};
 use super::Home;
+use crate::agent_cli::{entries, find, is_shim, refuse_expandable};
 
 /// What to launch for `tool`, which `find` detected as `found`. With `--home`,
 /// that very file: Windows looks beside `tasqx.exe` before `PATH`, and a
@@ -23,17 +23,7 @@ pub(super) fn program(tool: &Tool, home: &Home, found: Option<PathBuf>) -> Resul
     let found = found.ok_or_else(|| format!("failed: `{}` is not on PATH", tool.bin))?;
     let found =
         std::path::absolute(&found).map_err(|e| format!("failed: {}: {e}", found.display()))?;
-    if is_shim(&found) {
-        // One percent sign is a letter to `cmd.exe`; a pair can be a variable.
-        if found.to_string_lossy().matches('%').count() > 1 {
-            return Err(format!(
-                "failed: {} has percent signs in its path, which cmd.exe would expand; \
-                 install {} in another folder",
-                found.display(),
-                tool.label
-            ));
-        }
-    }
+    refuse_expandable(&found, tool.label).map_err(|e| format!("failed: {e}"))?;
     startable(tool, home, &found)?;
     Ok(found)
 }

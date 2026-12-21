@@ -8,13 +8,13 @@ use super::agent_tools::*;
 use super::child_process::*;
 use super::install::*;
 use super::mcp_config::*;
-#[cfg(windows)]
-use super::on_path::*;
 use super::register::*;
 use super::screen::*;
 use super::status::*;
 use super::tables::*;
 use super::*;
+#[cfg(windows)]
+use crate::agent_cli::find_in;
 use crate::tui::testing::{Recording, Script};
 use ratatui::crossterm::event::KeyCode;
 

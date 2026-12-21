@@ -3,10 +3,10 @@
 
 use super::child_process::startable;
 use super::items::Item;
-use super::on_path::find;
 use super::register::register_mcp;
 use super::status::{skill_path, status, Status};
 use super::Home;
+use crate::agent_cli::find;
 
 /// What installing one item did, as the word a result line prints.
 pub(super) struct Outcome {

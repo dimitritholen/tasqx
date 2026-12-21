@@ -10,9 +10,9 @@ use crate::theme::Ctx;
 
 use super::agent_tools::Tool;
 use super::items::Item;
-use super::on_path::on_path;
 use super::status::{status, Status};
 use super::Home;
+use crate::agent_cli::on_path;
 
 /// `name  said` rows, the name column fitted to the widest name shown.
 pub(super) fn rows(ctx: &Ctx, cells: &[(&str, String, bool)]) -> String {

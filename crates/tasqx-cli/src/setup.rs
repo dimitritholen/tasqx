@@ -32,7 +32,6 @@ mod child_process;
 mod install;
 mod items;
 mod mcp_config;
-mod on_path;
 mod register;
 mod screen;
 mod status;
