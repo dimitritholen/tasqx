@@ -69,13 +69,28 @@ function openTasks(seed: Seeder): void {
 
 const THEMES = ['light', 'dark'] as const;
 
-const QUALITY = 0.8;
+const QUALITY = 0.6;
 
-async function snap(page: Page, name: string): Promise<void> {
+type Clip = { x: number; y: number; width: number; height: number };
+
+/**
+ * Each picture is cut to the part the page talks about, so the site carries
+ * fewer bytes and a phone shows it larger.
+ */
+const CLIPS: Record<'dashboard' | 'charts' | 'pane', Clip> = {
+  // The screens in the sidebar, the tiles and the queue.
+  dashboard: { x: 0, y: 0, width: 868, height: 510 },
+  // The chart tabs, the project and period, and the burn-up with its data table.
+  charts: { x: 220, y: 52, width: 1060, height: 478 },
+  // The pane alone, down to the annotations.
+  pane: { x: 897, y: 0, width: 383, height: 715 },
+};
+
+async function snap(page: Page, name: string, clip: Clip): Promise<void> {
   mkdirSync(OUT, { recursive: true });
   // Let the charts finish drawing and the clock settle on the minute.
   await page.waitForTimeout(800);
-  const png = (await page.screenshot()).toString('base64');
+  const png = (await page.screenshot({ clip })).toString('base64');
   writeFileSync(join(OUT, `${name}.webp`), await webp(page, png));
 }
 
@@ -108,19 +123,22 @@ for (const theme of THEMES) {
   test(`the dashboard, ${theme}`, async ({ page }) => {
     await themed(page, theme, '#/dashboard');
     await expect(page.getByRole('grid', { name: 'Working set' })).toBeVisible();
-    await snap(page, `desktop-dashboard-${theme}`);
+    await snap(page, `desktop-dashboard-${theme}`, CLIPS.dashboard);
   });
 
   test(`the charts, ${theme}`, async ({ page }) => {
     await themed(page, theme, '#/charts');
     await expect(page.getByRole('tablist', { name: 'Chart' })).toBeVisible();
-    await snap(page, `desktop-charts-${theme}`);
+    // The invented history spans 30 days, so 4 weeks fills the chart.
+    await page.getByRole('button', { name: '4 weeks' }).click();
+    await expect(page.getByText(/^Reading the event log/)).toHaveCount(0);
+    await snap(page, `desktop-charts-${theme}`, CLIPS.charts);
   });
 
   test(`the task pane, ${theme}`, async ({ page }) => {
     await themed(page, theme, '#/tasks?sel=12');
     await page.keyboard.press('i');
     await expect(inspector(page).getByRole('heading', { level: 2, name: 'Ship the pricing page' })).toBeVisible();
-    await snap(page, `desktop-task-pane-${theme}`);
+    await snap(page, `desktop-task-pane-${theme}`, CLIPS.pane);
   });
 }

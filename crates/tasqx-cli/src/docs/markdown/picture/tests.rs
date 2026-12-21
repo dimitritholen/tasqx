@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::{data_url, html, names, size};
+use super::{bytes, data_url, html, names, size};
 
 /// The list and `docs/wiki/img` name the same pictures: a file nothing lists
 /// is never shown, and is not taken again by `npm run captures` either.
@@ -22,17 +22,29 @@ fn the_list_and_the_folder_agree() {
 }
 
 #[test]
-fn every_picture_has_a_size_and_a_dark_twin() {
+fn every_picture_has_a_size_and_a_dark_twin_of_the_same_size() {
     for name in names().iter().filter(|n| n.ends_with("-light")) {
+        let dark = name.replace("-light", "-dark");
+        let (w, h) = size(bytes(name).expect("listed")).expect("a WebP header");
+        assert_eq!(Some((w, h)), bytes(&dark).and_then(size), "{dark}");
         let markup = html("x.md", &format!("img/{name}.webp"), "a <shot>");
-        assert!(
-            markup.contains("width=\"1280\" height=\"800\""),
-            "{name}: {}",
-            &markup[..80]
-        );
+        assert!(markup.contains(&format!("width=\"{w}\" height=\"{h}\"")));
         assert!(markup.contains("alt=\"a &lt;shot&gt;\""));
         assert!(markup.contains("prefers-color-scheme: dark"));
     }
+}
+
+/// The pictures ride inside the one file of the site, compressed or not, so
+/// together they stay under 100 KB: crop and quality are set in
+/// `apps/tasqx-desktop/e2e/captures/captures.spec.ts`.
+#[test]
+fn the_pictures_together_stay_under_100_kb() {
+    let total: usize = names()
+        .iter()
+        .filter_map(|n| bytes(n))
+        .map(<[u8]>::len)
+        .sum();
+    assert!(total <= 100 * 1024, "{total} bytes");
 }
 
 #[test]

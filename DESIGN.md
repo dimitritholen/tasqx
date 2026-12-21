@@ -19674,7 +19674,11 @@ the dark one. `npm run captures` in `apps/tasqx-desktop` takes them on the e2e
 harness, from a scratch daemon and store with invented tasks. A picture is
 listed in `docs/markdown/picture.rs`; a page that names another one, or one
 without its dark twin, stops the build, and a file nobody lists fails a test.
-The terminal screens stay text (D330). **Accepted cost:** about 280 KB in the
+Each picture is cut to the part of the screen the page talks about and saved
+at WebP quality 0.6, because a `data:` address does not compress: a first set
+of full 1280×800 windows at 0.8 took 280 KB and more than doubled the
+compressed site. A test keeps the six under 100 KB together.
+The terminal screens stay text (D330). **Accepted cost:** about 100 KB in the
 file, and no check sees a picture go stale; take them again after a change to
 those three screens.
 
