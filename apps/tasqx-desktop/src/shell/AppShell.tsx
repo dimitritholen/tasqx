@@ -257,7 +257,7 @@ export function AppShell({
         { keys: 'Esc', label: 'close' },
       ]
     : [
-        ...keys.filter((hint) => !(readOnly && hint.write)),
+        ...keys.filter((hint) => hint.sheet !== true && !(readOnly && hint.write)),
         ...(inspector === undefined
           ? []
           : // The pane hint leads the strip at the window floor, so it is never the one cut.

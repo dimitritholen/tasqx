@@ -774,7 +774,6 @@
 }
 
 .link-list,
-.check-list,
 .note-list {
   display: flex;
   flex-direction: column;
@@ -804,16 +803,6 @@
   background: var(--color-border);
 }
 
-.check {
-  display: flex;
-  gap: var(--space-2);
-  align-items: baseline;
-}
-
-.check-evidence {
-  display: block;
-}
-
 .note {
   display: flex;
   flex-direction: column;
@@ -827,10 +816,6 @@
 .note-body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.note-removed {
-  border-style: dashed;
 }
 
 .note-open {
@@ -1141,12 +1126,6 @@
 
 .report-table tfoot td {
   font-weight: 600;
-}
-
-/* "[ ]" is one token: a flex item shrinks to its narrowest, which splits it. */
-.check-glyph {
-  flex: none;
-  white-space: nowrap;
 }
 
 .project-counts {

@@ -198,6 +198,12 @@ export function DashboardSummary({ cards }: { cards: Cards }) {
   );
 }
 
+/** What the task pane answers besides the row keys; its own buttons show them, so the strip does not (D329). */
+const PANE_KEYS: KeyHint[] = [
+  { keys: 'e', label: 'edit the task in the pane', write: true, sheet: true },
+  { keys: 'a', label: 'annotate the task in the pane', write: true, sheet: true },
+];
+
 /** Each screen's keys as the strip and the ? sheet show them. Write keys leave the strip while offline.
  *  `chart`: the arrows of the chart that has the focus, last because the strip drops keys from the end. */
 export function screenKeys(screen: Screen, chart?: KeyHint[]): KeyHint[] {
@@ -212,6 +218,7 @@ export function screenKeys(screen: Screen, chart?: KeyHint[]): KeyHint[] {
       { keys: 'd', label: 'done', write: true },
       { keys: '[ ]', label: 'page' },
       { keys: '?', label: 'keys' },
+      ...PANE_KEYS,
     ];
   }
   if (screen === 'dashboard') {
@@ -219,6 +226,7 @@ export function screenKeys(screen: Screen, chart?: KeyHint[]): KeyHint[] {
       { keys: 'j/k', label: 'move' },
       { keys: '↵', label: 'read' },
       { keys: '?', label: 'keys' },
+      ...PANE_KEYS,
     ];
   }
   if (screen === 'charts') {

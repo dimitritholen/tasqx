@@ -107,7 +107,7 @@ test('start and stop run the timer', async ({ page }) => {
   const id = await shownId(page);
   await inspector(page).getByRole('button', { name: 'Start' }).click();
   await expect(inspector(page).getByRole('button', { name: 'Stop' })).toBeVisible();
-  await expect(inspector(page).getByText('active', { exact: true })).toBeVisible();
+  await expect(inspector(page).getByText(/^Running 0m$/)).toBeVisible();
   expect(world.app.json<Shown>('show', id)).toMatchObject({ status: 'active', active_since: expect.any(String) });
   await inspector(page).getByRole('button', { name: 'Stop' }).click();
   await expect(inspector(page).getByRole('button', { name: 'Start' })).toBeVisible();
@@ -167,21 +167,24 @@ test('a note, a check and a blocker are added from the inspector', async ({ page
   const id = await shownId(page);
   const panel = inspector(page);
 
-  await panel.getByLabel('Add a note').fill('First finding');
-  await panel.getByLabel('Add a note').press('Enter');
-  await expect(panel.getByRole('heading', { name: 'Annotations (1)' })).toBeVisible();
+  const composer = panel.getByRole('textbox', { name: `Add an annotation to #${id}` });
+  await composer.fill('First finding');
+  await composer.press('Enter');
+  await expect(panel.getByRole('heading', { name: 'Annotations 1' })).toBeVisible();
   await expect(panel.getByText('First finding')).toBeVisible();
 
-  await panel.getByLabel('Add a check').fill('the suite is green');
-  await panel.getByLabel('Add a check').press('Enter');
+  await panel.getByRole('button', { name: 'Add a check' }).click();
+  await panel.getByLabel('New check').fill('the suite is green');
+  await panel.getByLabel('New check').press('Enter');
   const check = panel.getByRole('button', { name: 'Mark passed: the suite is green' });
   await expect(check).toBeVisible();
   await check.click();
   await expect(panel.getByRole('button', { name: 'Reopen check: the suite is green' })).toBeVisible();
 
-  await panel.getByLabel('Add a blocker').fill('#1');
-  await panel.getByLabel('Add a blocker').press('Enter');
-  await expect(panel.getByRole('region', { name: 'Blocked by' }).getByRole('button', { name: '#1' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Add a blocker' }).click();
+  await panel.getByLabel('New blocker').fill('#1');
+  await panel.getByLabel('New blocker').press('Enter');
+  await expect(panel.getByRole('region', { name: 'Linked' }).getByRole('button', { name: '#1 Alpha task blocked by' })).toBeVisible();
 
   const stored = world.app.json<{
     annotations: { body: string }[];
@@ -198,7 +201,7 @@ test('a blocker link opens the blocking task', async ({ page }) => {
   world.app.cli('dep', String(id), '1');
   await world.app.open(page, `#/tasks?sel=${id}`);
   await page.keyboard.press('i');
-  await inspector(page).getByRole('region', { name: 'Blocked by' }).getByRole('button', { name: '#1' }).click();
+  await inspector(page).getByRole('region', { name: 'Linked' }).getByRole('button', { name: /#1 Alpha task/ }).click();
   await expect(inspector(page).getByRole('heading', { level: 2, name: 'Alpha task' })).toBeVisible();
   await expect(page).toHaveURL(/sel=1(&|$)/);
 });

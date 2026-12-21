@@ -6,6 +6,7 @@ import viz from './viz.css?raw';
 import components from './components.css?raw';
 import keystrip from './keystrip.css?raw';
 import screens from './screens.css?raw';
+import inspector from './inspector.css?raw';
 import shell from './shell.css?raw';
 
 /** The dashboard's and the Charts screen's sheets (D328). */
@@ -23,7 +24,7 @@ test('keyboard focus is a 2px focus.ring outline with 2px offset, never the acce
     /\*:focus-visible\s*\{[^}]*outline:\s*var\(--focus-width\) solid var\(--focus-ring\)[^}]*outline-offset:\s*var\(--focus-offset\)/,
   );
   // Focus and selection must read apart: nothing draws focus in the accent.
-  for (const sheet of [base, charts, components, keystrip, screens, shell]) expect(sheet).not.toMatch(/outline:[^;]*--(?:color|bg|text)-accent/);
+  for (const sheet of [base, charts, components, keystrip, screens, shell, inspector]) expect(sheet).not.toMatch(/outline:[^;]*--(?:color|bg|text)-accent/);
 });
 
 test('the app root never scrolls horizontally', () => {
@@ -50,6 +51,16 @@ test('nav items and palette options style hover, pressed, selected and focus', (
   }
   expect(shell).toContain(".palette-option[aria-selected='true']");
   expect(shell).toContain('.palette-option:hover');
+});
+
+test.each(['.item-btn', '.check-box', '.pane-link-open', '.pane-menu-item'])('%s in the task pane styles hover and pressed (D329)', (control) => {
+  expect(inspector).toMatch(new RegExp(`\\${control}:active`));
+  expect(inspector).toMatch(new RegExp(`(\\${control}|\\.pane-link):hover`));
+});
+
+test('the task pane cannot be scrolled sideways by focus, and drops key chips before it overflows (D329)', () => {
+  expect(inspector).toMatch(/\.inspector:has\(> \.task-pane\)\s*\{[^}]*overflow:\s*clip/);
+  expect(inspector).toMatch(/@container \(max-width: 380px\)\s*\{\s*\.pane-actions \.kbd/);
 });
 
 test('pills carry one class per status token', () => {
@@ -105,8 +116,8 @@ test('the task table never scrolls sideways: no minimum width, a floor on the ti
   }
 });
 
-test('a check marker never wraps onto two lines', () => {
-  expect(screens).toMatch(/\.check-glyph\s*\{[^}]*white-space:\s*nowrap/);
+test('a check marker keeps its size beside a long check', () => {
+  expect(inspector).toMatch(/\.check-box\s*\{[^}]*flex:\s*none/);
 });
 
 test('a stat label wraps rather than truncating, and the tiles stack before they get narrow (D307)', () => {

@@ -73,6 +73,21 @@ const PATHS = {
   check: <path d="m3.5 8.5 3 3 6-7" />,
   edit: <path d="M10.5 2.5 13.5 5.5 6 13H3v-3z" />,
   offline: <path d="M2 2l12 12M5.5 8.5a3.5 3.5 0 0 1 2-1M2.5 5.8A8 8 0 0 1 5 4.4M13.5 5.8a8 8 0 0 0-5-2.3M10.8 8.6l.7.6M8 12.5h0" />,
+  more: <path d="M3.5 8h.01M8 8h.01M12.5 8h.01" strokeWidth="2.5" />,
+  copy: (
+    <>
+      <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+      <path d="M10.5 3.5v-1h-8v8h1" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" />
+      <path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" />
+    </>
+  ),
+  trash: <path d="M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.5 9h6l.5-9M7 7v4M9 7v4" />,
+  move: <path d="M2.5 8h9M8.5 4.5 12 8l-3.5 3.5M13.5 3v10" />,
   alert: <path d="M8 2.5 14 13H2zM8 6.5v3M8 11.2h0" />,
 } satisfies Record<string, ReactNode>;
 

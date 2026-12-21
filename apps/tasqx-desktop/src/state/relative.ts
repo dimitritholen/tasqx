@@ -52,6 +52,15 @@ const DURATION_UNITS: readonly [string, string][] = [
 
 const DURATION_RE = /^P(?:(?<weeks>\d+)W)?(?:(?<days>\d+)D)?(?:T(?:(?<hours>\d+)H)?(?:(?<minutes>\d+)M)?(?:(?<seconds>\d+)S)?)?$/;
 
+const UNIT_MS: Record<string, number> = { weeks: 604_800_000, days: 86_400_000, hours: 3_600_000, minutes: 60_000, seconds: 1000 };
+
+/** An ISO-8601 duration in milliseconds, or null for one this build cannot parse. */
+export function durationMs(iso: string): number | null {
+  const groups = DURATION_RE.exec(iso)?.groups;
+  if (groups === undefined) return null;
+  return Object.entries(groups).reduce((sum, [unit, value]) => sum + Number(value ?? 0) * UNIT_MS[unit]!, 0);
+}
+
 /**
  * `estimate` and `tracked` come back as ISO-8601 durations (`PT1H30M`); this
  * reads as tasqx itself does, one token per non-zero unit. A duration this

@@ -153,6 +153,14 @@ export interface DashboardState {
   graphFocus: { id: string; seq: number } | null;
   /** Task edits in progress, by short id; nothing but the user drops one. */
   drafts: Record<number, TaskDraft>;
+  /** Unsent text of the task pane's other fields, by task and field (D329). */
+  paneText: Record<string, PaneText>;
+}
+
+/** What someone typed into the pane, and what the thing it edits said when they began. */
+export interface PaneText {
+  text: string;
+  base?: string;
 }
 
 /** The slices a call can be in flight on. */
@@ -190,6 +198,7 @@ function initialState(): DashboardState {
     graphPins: {},
     graphFocus: null,
     drafts: {},
+    paneText: {},
   };
 }
 
@@ -381,7 +390,11 @@ export class DashboardStore {
   async refetchTask(shortId: number): Promise<void> {
     const client = this.client;
     if (client === null) return;
-    const detail = await taskGet(client, shortId);
+    // As many notes as the pane has loaded: a refresh must not fold away the
+    // older ones someone is reading or editing (D329).
+    const open = this.state.selected.data;
+    const loaded = open?.short_id === shortId ? open.annotations.length : 0;
+    const detail = await taskGet(client, shortId, undefined, Math.max(ANNOTATIONS_PAGE, loaded));
     this.patchRow(detail);
     this.showDetail(detail);
   }
@@ -391,6 +404,14 @@ export class DashboardStore {
     const task = this.state.selected.data;
     if (task === null || task.short_id !== shortId || this.state.drafts[shortId] !== undefined) return;
     this.setDraft(shortId, newDraft(task));
+  }
+
+  /** Keep, or with null drop, one pane field's text. */
+  setPaneText(key: string, value: PaneText | null): void {
+    const paneText = { ...this.state.paneText };
+    if (value === null) delete paneText[key];
+    else paneText[key] = value;
+    this.set({ paneText });
   }
 
   setDraftValue(shortId: number, field: EditField, value: string): void {
@@ -457,11 +478,13 @@ export class DashboardStore {
   /**
    * One write that takes no `expected_rev` (start, stop, done, reopen, a
    * check, a note, a blocker), then a re-read of the task. Throws what the
-   * daemon said so the caller can show it verbatim.
+   * daemon said of the write so the caller can show it verbatim. A failed
+   * re-read is not a failed write: said as one, it would be sent again (D329).
    */
-  async taskAction(shortId: number, method: string, params: Record<string, unknown> = {}): Promise<void> {
-    await this.requireClient().request(method, { ref: shortId, ...params });
-    await this.refetchTask(shortId);
+  async taskAction<T = unknown>(shortId: number, method: string, params: Record<string, unknown> = {}): Promise<T> {
+    const result = await this.requireClient().request<T>(method, { ref: shortId, ...params });
+    await this.revalidateOpen(shortId);
+    return result;
   }
 
   /** `task.add`; the caller selects the new task, events bring it onto the page. */
@@ -920,10 +943,10 @@ export function splitNodeId(nodeId: string): [string, string] {
 }
 
 /** The one `task.get` shape everything uses, so paging stays consistent. */
-function taskGet(client: ApiClient, shortId: number, annotationsOffset?: number): Promise<TaskDetail> {
+function taskGet(client: ApiClient, shortId: number, annotationsOffset?: number, limit = ANNOTATIONS_PAGE): Promise<TaskDetail> {
   return client.request<TaskDetail>('task.get', {
     ref: shortId,
-    annotations_limit: ANNOTATIONS_PAGE,
+    annotations_limit: limit,
     ...(annotationsOffset === undefined ? {} : { annotations_offset: annotationsOffset }),
   });
 }

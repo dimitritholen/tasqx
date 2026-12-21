@@ -12,7 +12,9 @@ import { Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
 import { isPlainConjunction, NO_PREFILL, prefillOf, setFilter, setPage, setSelection, setSort, SORT_KEYS, useScreenRoute } from './route';
 import type { Prefill } from './route';
-import { NewTaskForm, useSupports } from './TaskEditing';
+import { pressPaneKey } from './paneFocus';
+import { useSupports } from './paneWrites';
+import { NewTaskForm } from './TaskEditing';
 import { TaskTable } from './TaskTable';
 import { SAVED_VIEWS, viewOf } from './views';
 
@@ -306,7 +308,7 @@ export function TasksScreen() {
       {
         keys: 's',
         run: () => {
-          if (!rowActionsFocused(sel)) return;
+          if (!rowActionsFocused(sel) || pressPaneKey('s')) return;
           const row = state.tasks.data.find((candidate) => candidate.short_id === sel);
           if (row === undefined || !writable) return;
           void store.taskAction(row.short_id, row.status === 'active' ? 'task.stop' : 'task.start').catch(() => undefined);
@@ -315,7 +317,7 @@ export function TasksScreen() {
       {
         keys: 'd',
         run: () => {
-          if (!rowActionsFocused(sel)) return;
+          if (!rowActionsFocused(sel) || pressPaneKey('d')) return;
           if (sel === null || !writable) return;
           void store.taskAction(sel, 'task.done').catch(() => undefined);
         },

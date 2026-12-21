@@ -351,6 +351,9 @@ test('at the 640x480 floor the sidebar is a rail, the pane overlays the list, an
   const pane = page.getByRole('complementary', { name: 'Inspector' });
   await expect(pane).toHaveAttribute('data-overlay', 'true');
   expect(await sideways()).toBe(0);
+  // Every action is whole inside the pane, the last one included (D329).
+  const more = await pane.getByRole('button', { name: 'More actions for #1' }).boundingBox();
+  expect(more !== null && more.x + more.width <= 640).toBe(true);
   // The pane hint leads the key strip so the floor never cuts it.
   await expect(page.getByTestId('key-strip').locator('.keystrip-esc')).toBeInViewport();
   await page.keyboard.press('Escape');
