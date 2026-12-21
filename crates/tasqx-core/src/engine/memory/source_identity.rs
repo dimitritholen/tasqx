@@ -3,7 +3,8 @@
 use super::*;
 
 /// D174: a doc's `source` is its identity — the key `memory.import` replaces
-/// by — so a write that would give `id` a source a DIFFERENT doc already holds
+/// by, compared as [`source_identity`](crate::memory_doc::source_identity)
+/// spells it (D340) — so a write that would give `id` a source a DIFFERENT doc already holds
 /// is a `conflict` naming that doc, never a second holder. Every door that
 /// sets `source` from a caller (`memory.add`, `memory.update`, `store.import`)
 /// asks here first; the partial UNIQUE index `idx_docs_source` is the
@@ -17,15 +18,9 @@ pub(crate) fn refuse_source_held_elsewhere(
     let Some(source) = source.filter(|s| !s.is_empty()) else {
         return Ok(());
     };
-    let holder: Option<String> = conn
-        .query_row(
-            // `source <> ''` restates the index's predicate so the planner
-            // can use it; the filter above already guarantees it holds.
-            "SELECT id FROM docs WHERE source = ?1 AND source <> '' AND id <> ?2",
-            params![source, id],
-            |r| r.get(0),
-        )
-        .optional()?;
+    let holder = docs_under_source(conn, "id", source, |r| r.get::<_, String>(0))?
+        .into_iter()
+        .find(|holder| holder != id);
     match holder {
         None => Ok(()),
         Some(other) => Err(ApiError::conflict(format!(
@@ -99,7 +94,7 @@ pub(super) fn refuse_repeated_sources(docs: &[Value]) -> Result<(), ApiError> {
     let mut twice: Vec<&str> = Vec::new();
     let sources = docs.iter().filter_map(|d| d.get("source")?.as_str());
     for src in sources.filter(|s| !s.is_empty()) {
-        if !seen.insert(src) && !twice.contains(&src) {
+        if !seen.insert(crate::memory_doc::source_identity(src)) && !twice.contains(&src) {
             twice.push(src);
         }
     }
@@ -113,31 +108,50 @@ pub(super) fn refuse_repeated_sources(docs: &[Value]) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// The doc already stored under `source`, if any.
+/// The doc a `memory.import` entry's `source` names, if any (D340): the one
+/// stored under exactly that source, or else one stored under another
+/// spelling of it.
 pub(super) fn existing_doc_by_source(
     tx: &Transaction,
     source: Option<&str>,
 ) -> Result<Option<Existing>, ApiError> {
-    Ok(match source {
-        Some(src) => tx
-            .query_row(
-                "SELECT id, rev, title, origin_path, body, project \
-                 FROM docs WHERE source = ?1",
-                params![src],
-                |r| {
-                    Ok(Existing {
-                        id: r.get(0)?,
-                        rev: r.get(1)?,
-                        title: r.get(2)?,
-                        origin_path: r.get(3)?,
-                        body: r.get(4)?,
-                        project: r.get(5)?,
-                    })
-                },
-            )
-            .optional()?,
-        None => None,
-    })
+    let Some(source) = source else {
+        return Ok(None);
+    };
+    let cols = "id, rev, title, origin_path, body, project";
+    let found = docs_under_source(tx, cols, source, |r| {
+        Ok(Existing {
+            id: r.get(0)?,
+            rev: r.get(1)?,
+            title: r.get(2)?,
+            origin_path: r.get(3)?,
+            body: r.get(4)?,
+            project: r.get(5)?,
+        })
+    })?;
+    Ok(found.into_iter().next())
+}
+
+/// `cols` of every doc whose source names the same document as `source`
+/// (D340), the one stored under exactly `source` first. One lookup on the
+/// D174 index per spelling, so every door that asks which doc a source names
+/// asks it the same way.
+pub(crate) fn docs_under_source<T>(
+    conn: &Connection,
+    cols: &str,
+    source: &str,
+    row: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> Result<Vec<T>, ApiError> {
+    let spellings = crate::memory_doc::source_spellings(source);
+    let marks = vec!["?"; spellings.len()].join(", ");
+    let sql = format!(
+        "SELECT {cols} FROM docs WHERE source IN ({marks}) AND source <> '' \
+         ORDER BY source = ? DESC"
+    );
+    let args = spellings.iter().map(String::as_str).chain([source]);
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(args), row)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 /// The row a `memory.import` entry's `source` already names, as far as the
@@ -149,4 +163,14 @@ pub(super) struct Existing {
     pub(super) origin_path: Option<String>,
     pub(super) body: String,
     pub(super) project: Option<String>,
+}
+impl Existing {
+    /// Whether this row already holds what the entry brings, so importing it
+    /// is a no-op (D221). A batch that names no `project` has no opinion on
+    /// scope, and a source in another spelling is the same document (D340).
+    pub(super) fn holds(&self, title: &str, body: &str, project: Option<&str>) -> bool {
+        self.title == title
+            && self.body == body
+            && project.is_none_or(|p| self.project.as_deref() == Some(p))
+    }
 }

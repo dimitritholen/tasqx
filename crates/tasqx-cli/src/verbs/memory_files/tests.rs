@@ -112,6 +112,8 @@ fn import_source_fallback_is_slash_normalised() {
 
     let canon = std::fs::canonicalize(&file).unwrap();
     let expected = canon.to_string_lossy().replace('\\', "/");
+    // D340: without the `//?/` that `canonicalize` gives on Windows.
+    let expected = expected.trim_start_matches("//?/");
     assert_eq!(import_source(&file), expected);
     assert!(!import_source(&file).contains('\\'));
 

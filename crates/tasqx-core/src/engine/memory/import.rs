@@ -104,13 +104,10 @@ impl Engine {
             // COALESCE in `upsert_doc`), so only a NAMED, different one is a
             // change. Origin metadata is not content: a `touch` leaves the
             // doc unchanged, and only the origin columns follow the file.
-            if let Some(ex) = existing.as_ref().filter(|ex| {
-                ex.title == title
-                    && ex.body == body
-                    && project
-                        .as_deref()
-                        .is_none_or(|p| ex.project.as_deref() == Some(p))
-            }) {
+            if let Some(ex) = existing
+                .as_ref()
+                .filter(|ex| ex.holds(&title, &body, project.as_deref()))
+            {
                 tx.execute(
                     "UPDATE docs SET origin_path=?2, origin_mtime=?3, origin_size=?4 \
                      WHERE id=?1 AND (origin_path IS NOT ?2 OR origin_mtime IS NOT ?3 \

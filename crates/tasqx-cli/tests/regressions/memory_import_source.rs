@@ -303,3 +303,70 @@ fn memory_import_alias_that_sorts_first_still_loses_to_the_real_file() {
 
     let _ = std::fs::remove_dir_all(&repo);
 }
+
+/// A folder `elsewhere` holding `n.md`, beside the directory `tasqx` runs in,
+/// both outside a git work tree, and a runner that answers `--json` output.
+#[cfg(windows)]
+fn elsewhere(tag: &'static str) -> (std::path::PathBuf, impl Fn(&[&str]) -> serde_json::Value) {
+    let dir = fresh_config_dir(tag);
+    let folder = dir.join("elsewhere");
+    let cwd = dir.join("cwd");
+    std::fs::create_dir_all(&folder).expect("create folder");
+    std::fs::create_dir_all(&cwd).expect("create cwd");
+    std::fs::write(folder.join("n.md"), "# N\n\nbody").expect("write doc");
+    let run = move |args: &[&str]| {
+        let out = bin(tag, &dir)
+            .current_dir(&cwd)
+            .args(args)
+            .output()
+            .expect("run tasqx");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{err}");
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).expect("json")
+    };
+    (folder, run)
+}
+
+/// Task #219: a folder outside the current one and outside a git work tree is
+/// keyed on its absolute path, without the `//?/` that `canonicalize` puts
+/// before it on Windows.
+#[test]
+#[cfg(windows)]
+fn memory_import_source_of_a_folder_elsewhere_is_a_plain_absolute_path() {
+    let (_, run) = elsewhere("memory-import-source-elsewhere");
+    run(&["--json", "memory", "import", "../elsewhere"]);
+    let list = run(&["--json", "memory", "list"]);
+    let source = list["docs"][0]["source"].as_str().expect("source");
+    assert_eq!(source.get(1..3), Some(":/"), "{source}");
+    assert!(source.ends_with("/elsewhere/n.md"), "{source}");
+}
+
+/// D340: a store an older build filled holds `//?/` before the path, and the
+/// origin file. The next import of the same folder is that doc, not a second
+/// one, and leaves its source alone until the text changes.
+#[test]
+#[cfg(windows)]
+fn memory_import_finds_the_doc_an_older_build_stored_under_the_verbatim_path() {
+    let (folder, run) = elsewhere("memory-import-source-verbatim");
+    let first = run(&["--json", "memory", "import", "../elsewhere"]);
+    let id = first["docs"][0]["id"].as_str().expect("id");
+    let plain = first["docs"][0]["source"].as_str().expect("source");
+    let old = format!("//?/{plain}");
+    run(&["--json", "memory", "update", id, "--source", &old]);
+
+    let again = run(&["--json", "memory", "import", "../elsewhere"]);
+    assert_eq!(again["unchanged"], 1, "{again}");
+    let none = serde_json::json!([]);
+    assert_eq!(again.get("superseded").unwrap_or(&none), &none, "{again}");
+    assert_eq!(
+        run(&["--json", "memory", "list"])["docs"][0]["source"],
+        old.as_str()
+    );
+
+    std::fs::write(folder.join("n.md"), "# N\n\nedited").expect("edit doc");
+    let edited = run(&["--json", "memory", "import", "../elsewhere"]);
+    assert_eq!(edited["docs"][0]["id"], id, "{edited}");
+    let list = run(&["--json", "memory", "list"]);
+    assert_eq!(list["count"], 1, "{list}");
+    assert_eq!(list["docs"][0]["source"], plain, "{list}");
+}

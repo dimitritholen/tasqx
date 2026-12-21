@@ -37,6 +37,11 @@ folder and the path in it, such as `myapp/docs/adr/001.md`. If you import two cl
 with the same folder name, the second import is refused, and exits with 5. A git
 worktree is not a clone, and works.
 
+**Files outside a repository.** A file that is not in a git repository, and not in the
+folder you run the command from, is known by its full path, such as `C:/notes/a.md`.
+Older versions stored this as `//?/C:/notes/a.md` on Windows. That is still the same
+document: importing the folder again updates it and makes no copy.
+
 ## tasqx memory add
 
 Stores one document that you type:

@@ -40,4 +40,4 @@ pub(super) use doc_write::{delete_doc, insert_new_doc, NewDoc};
 pub(super) use match_expr::content_words;
 pub use search_params::{MEMORY_MIN_SIMILARITY, MEMORY_SCOPES, MEMORY_SEARCH_MODES};
 pub use session_rulings::{SessionDoc, SessionRulings};
-pub(crate) use source_identity::refuse_source_held_elsewhere;
+pub(crate) use source_identity::{docs_under_source, refuse_source_held_elsewhere};

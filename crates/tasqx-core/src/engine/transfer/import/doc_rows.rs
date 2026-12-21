@@ -69,7 +69,9 @@ impl ImportState {
             let mut twice: Vec<&str> = Vec::new();
             let sources = rows.iter().filter_map(|d| d.get("source")?.as_str());
             for src in sources.filter(|s| !s.is_empty()) {
-                if !seen.insert(src) && reported.insert(src) {
+                // D340: two spellings of one file are one source.
+                let identity = crate::memory_doc::source_identity(src);
+                if !seen.insert(identity.clone()) && reported.insert(identity) {
                     twice.push(src);
                 }
             }
@@ -124,20 +126,15 @@ impl ImportState {
             self.gone.insert((NodeType::Memory, doc.did));
             return Ok(());
         }
-        let held: Option<(String, String, Option<String>)> =
-            match doc.source.as_deref().filter(|s| !s.is_empty()) {
-                Some(s) => tx
-                    .query_row(
-                        // `source <> ''` restates the D174 index's
-                        // predicate so the planner can use it.
-                        "SELECT id, modified, project FROM docs \
-                         WHERE source = ?1 AND source <> ''",
-                        params![s],
-                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                    )
-                    .optional()?,
-                None => None,
-            };
+        // D340: the doc under another spelling of the source is held too.
+        let held = match doc.source.as_deref().filter(|s| !s.is_empty()) {
+            Some(s) => super::memory::docs_under_source(tx, "id, modified, project", s, |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get(2)?))
+            })?
+            .into_iter()
+            .next(),
+            None => None,
+        };
         if let Some((kept_id, held_modified, held_project)) =
             held.filter(|(id, _, _)| *id != doc.did)
         {

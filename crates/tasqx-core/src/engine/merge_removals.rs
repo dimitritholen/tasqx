@@ -108,7 +108,7 @@ pub(super) fn dependency_key(id: &str) -> String {
 pub(super) fn doc_keys(id: &str, source: Option<&str>) -> Vec<String> {
     let mut keys = vec![format!("doc:{id}")];
     if let Some(s) = source.filter(|s| !s.is_empty()) {
-        keys.push(format!("source:{s}"));
+        keys.push(format!("source:{}", crate::memory_doc::source_identity(s)));
     }
     keys
 }
