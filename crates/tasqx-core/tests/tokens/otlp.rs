@@ -172,7 +172,7 @@ fn a_replayed_otlp_export_does_not_duplicate_the_sample() {
     assert_eq!(count(&e, "SELECT COUNT(*) FROM otlp_samples"), 1);
 }
 
-/// `natural_key`'s comment (engine/tokens.rs, above `otlp_ingest`'s id
+/// `natural_key`'s comment (engine/tokens/otlp_buffer.rs, above `otlp_ingest`'s id
 /// derivation) names exactly which fields fold two exports into one row and
 /// which do not, and nothing exercised either claim: a bug that dropped
 /// `cache_read_tokens` (or any other field) from the key would collide two
@@ -256,7 +256,7 @@ fn otlp_samples_that_differ_in_any_one_count_or_key_field_are_distinct_rows() {
     }
 
     // model is documented as excluded from the key (see the comment above
-    // `natural_key` in engine/tokens.rs): a clone that differs ONLY in model
+    // `natural_key` in engine/tokens/otlp_buffer.rs): a clone that differs ONLY in model
     // must collide with the base row, not mint a ninth.
     let mut model_only = base();
     model_only.sample.model = Some("a-different-model".into());
