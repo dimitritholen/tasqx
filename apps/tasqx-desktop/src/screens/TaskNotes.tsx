@@ -9,7 +9,7 @@ import { useNow } from '../state/useNow';
 import { Button } from '../ui/primitives';
 import { PaneAsk, useAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';
-import { AddField, ItemButton, PaneSection, Refusal, usePaneText, useWrite, useWrites } from './paneWrites';
+import { AddField, excerpt, ItemButton, PaneSection, Refusal, usePaneText, useWrite, useWrites } from './paneWrites';
 import { taskRef } from './TaskLinks';
 
 /**
@@ -25,14 +25,6 @@ import { taskRef } from './TaskLinks';
  */
 function newestFirst(annotations: Annotation[]): Annotation[] {
   return [...annotations].sort((a, b) => b.id.localeCompare(a.id));
-}
-
-const EXCERPT = 40;
-
-/** Enough of a text to tell its control from the next one's. */
-export function excerpt(body: string): string {
-  const line = body.trim().split('\n', 1)[0]!;
-  return line.length > EXCERPT ? `${line.slice(0, EXCERPT).trimEnd()}…` : line;
 }
 
 const editKey = (task: number, note: string) => `${task}:edit-note:${note}`;

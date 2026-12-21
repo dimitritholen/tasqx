@@ -478,6 +478,21 @@ button.check-box::after {
   white-space: pre-wrap;
 }
 
+.pane-check-line {
+  display: flex;
+  align-items: flex-start;
+}
+
+.pane-check-line .pane-check-body {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The buttons are taller than a line of text; the row keeps the line's height. */
+.pane-check-line .item-btn {
+  margin: -2px 0;
+}
+
 /* --- Linked --------------------------------------------------------------- */
 .pane-link {
   display: flex;

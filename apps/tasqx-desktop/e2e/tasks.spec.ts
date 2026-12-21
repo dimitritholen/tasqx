@@ -321,6 +321,35 @@ test('an annotation changed in the terminal while it is edited is shown, not wri
   expect(world.app.json<{ annotations: { body: string }[] }>('show', id).annotations.map((each) => each.body)).toEqual(['mine']);
 });
 
+test('a check is failed and passed with evidence, and removed, from the inspector (#113)', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await create(page, 'Has checks to mark');
+  const id = await shownId(page);
+  world.app.cli('check', 'add', id, 'the grid renders');
+  const panel = inspector(page);
+  const stored = () =>
+    world.app.json<{ checks: { body: string; state: string; evidence: string | null }[] }>('show', id).checks.map(({ state, evidence }) => [state, evidence]);
+
+  await panel.getByRole('button', { name: 'Mark with evidence: the grid renders' }).click();
+  await expect(panel.getByLabel('Evidence', { exact: true })).toBeFocused();
+  await page.keyboard.type('blank at 640px');
+  await panel.getByRole('button', { name: 'Failed', exact: true }).click();
+  await expect(panel.getByText('blank at 640px')).toBeVisible();
+  expect(stored()).toEqual([['failed', 'blank at 640px']]);
+
+  await panel.getByRole('button', { name: 'Mark passed…: the grid renders' }).click();
+  await page.keyboard.type('renders at 640px');
+  await panel.getByRole('button', { name: 'Passed', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Reopen check: the grid renders' })).toBeVisible();
+  expect(stored()).toEqual([['passed', 'renders at 640px']]);
+
+  await panel.getByRole('button', { name: 'Remove check: the grid renders' }).click();
+  await expect(panel.getByRole('group', { name: 'Remove check: the grid renders' })).toContainText('renders at 640px');
+  await panel.getByRole('button', { name: 'Remove check', exact: true }).click();
+  await expect(panel.getByText('Removed the check.')).toBeVisible();
+  expect(stored()).toEqual([]);
+});
+
 test('the filter narrows the rows, and a bad one is refused in the daemon’s words', async ({ page }) => {
   await world.app.open(page, '#/tasks');
   const filter = page.getByLabel('Filter');
