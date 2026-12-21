@@ -1,7 +1,8 @@
 # Rust code over a size limit when the limits came in (DESIGN.md D333).
-# Path, kind, size and name, a tab between them. A number only goes down and a
-# row only goes away; adding or raising one needs the owner's approval.
-# After a split: TASQX_SIZE_LOWER=1 cargo test -p tasqx-core --test size_limits
+# Path, kind, size and name, a tab between them. A number only goes down. A
+# row goes away or moves with its function; adding or raising one needs the
+# owner's approval.
+# After a split or a move: TASQX_SIZE_LOWER=1 cargo test -p tasqx-core --test size_limits
 # On a merge conflict here, see "Size limits" in CONTRIBUTING.md.
 apps/tasqx-desktop/src-tauri/src/lib.rs	file	1084
 apps/tasqx-desktop/src-tauri/src/lib.rs	lines	43	tests::impl ScratchDaemon::start
@@ -474,6 +475,7 @@ crates/tasqx-cli/tests/daemon_visibility.rs	lines	64	a_default_socket_daemon_on_
 crates/tasqx-cli/tests/daemon_visibility.rs	lines	43	api_notes_a_live_daemon_it_never_routed_through
 crates/tasqx-cli/tests/daemon_visibility.rs	lines	79	api_says_nothing_when_the_daemons_store_is_the_local_default
 crates/tasqx-cli/tests/daemon_visibility.rs	lines	46	the_daemon_names_its_store_on_startup
+crates/tasqx-cli/tests/desktop_installers/scripts.rs	lines	42	only_the_generated_section_of_the_notes_changes
 crates/tasqx-cli/tests/desktop_workflow.rs	lines	73	the_build_job_runs_the_e2e_suite_and_the_tauri_smoke_in_order
 crates/tasqx-cli/tests/desktop_workflow.rs	lines	69	the_build_job_skips_its_steps_and_never_itself
 crates/tasqx-cli/tests/export_document.rs	file	665

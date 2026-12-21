@@ -103,6 +103,25 @@ test('lowering is refused while anything grew or is new', () => {
   expect(may(['--lower'], row('a.ts', 'lines', 45, 'f'), row('a.ts', 'lines', 45, 'g'))).toBe(false);
 });
 
+test('a function moves with its row, one for one, and may not grow', () => {
+  const may = (was, ...now) => mayLower(['--lower'], compare(was, now));
+  const f = (path, size, name = 'f') => row(path, 'lines', size, name);
+  const was = [f('a.ts', 50, 'List > f #2')];
+  expect(compare(was, [f('b.ts', 50)]).map((p) => p.text)).toEqual([
+    'a.ts lines List > f #2: 50 is no longer there: remove the row',
+    'b.ts lines f: 50, moved from a.ts List > f #2: move the row',
+  ]);
+  expect(may(was, f('b.ts', 50))).toBe(true);
+  expect(may(was, f('b.ts', 51))).toBe(false);
+  expect(may(was, f('b.ts', 50, 'g'))).toBe(false);
+  expect(may(was, f('b.ts', 45), f('c.ts', 45))).toBe(false);
+  const two = [f('a.ts', 50), f('a.ts', 60, 'g > f')];
+  expect(may(two, two[0], f('b.ts', 60))).toBe(true);
+  expect(may(two, two[0], f('b.ts', 61))).toBe(false);
+  expect(may(two, f('b.ts', 45), f('c.ts', 60))).toBe(true);
+  expect(may([row('a.ts', 'file', 500)], row('b.ts', 'file', 450))).toBe(false);
+});
+
 test('a baseline reads back as written, and a broken one is refused', () => {
   const text = '# prose\nsrc/with spaces.css\tfile\t500\nsrc/with spaces.ts\tlines\t50\ttest(it has 3)\n';
   expect(render(text, parse(text))).toBe(text);

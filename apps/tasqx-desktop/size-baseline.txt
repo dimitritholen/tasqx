@@ -1,7 +1,8 @@
 # TypeScript and CSS over a size limit when the limits came in (DESIGN.md D333).
-# Path, kind, size and name, a tab between them. A number only goes down and a
-# row only goes away; adding or raising one needs the owner's approval.
-# After a split: npm run lint:size -- --lower
+# Path, kind, size and name, a tab between them. A number only goes down. A
+# row goes away or moves with its function; adding or raising one needs the
+# owner's approval.
+# After a split or a move: npm run lint:size -- --lower
 # On a merge conflict here, see "Size limits" in CONTRIBUTING.md.
 e2e/keyboard.spec.ts	lines	46	test
 e2e/tauri/smoke.tauri.ts	lines	64	test(the real app launches against a scratch daemon and shows its task)
