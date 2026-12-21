@@ -470,12 +470,12 @@ separates the quiet project and count line from the queue.
 
 ```text
   1  TASKS                                  by urgency    ·    auto-refresh on
-    #38   Correct Sunday departures at East Pier                     ! overdue
-    #51   Recheck transfer times at North Quay
-  > #42   Keep the last ferry timetable available offline when     today 17:00
+    #38 H Correct Sunday departures at East Pier                     ! overdue
+    #51 H Recheck transfer times at North Quay
+  > #42 H Keep the last ferry timetable available offline when     today 17:00
           the harbor connection drops
           H  ·  13.5  ·  2h estimate  ·  +mobile +offline
-    #37   Add a route key to the pocket map
+    #37 M Add a route key to the pocket map
 ```
 
 - Measure terminal cells. Leave two cells at each edge. Reserve two more
@@ -519,8 +519,8 @@ underneath it.
 
 ```text
   / ferry    ·    filter applied
-    #53   Check ferry fares against the ticket office
-  > #42   Keep the last ferry timetable available offline when     today 17:00
+    #53 M Check ferry fares against the ticket office
+  > #42 H Keep the last ferry timetable available offline when     today 17:00
           the harbor connection drops
           H  ·  13.5  ·  2h estimate  ·  +mobile +offline
 
@@ -600,11 +600,13 @@ words on that band. Reserve warning colors for individual signals elsewhere.
 |---|---|---|
 | Titles and body | `#ebeff0` | `#101b22` |
 | Context, unselected IDs, range | `#a7bac5` | `#101b22` |
-| Section labels, active query, running time, help keys | `#80e3ce` | `#101b22` |
-| Overdue, warnings and irreversible questions | `#ffb49a` | `#101b22` |
-| Blocked | `#f4cf82` | `#101b22` |
+| Panel titles, section labels, active query, running time, help keys | `#80e3ce` | `#101b22` |
+| Overdue, priority H, warnings and irreversible questions | `#ffb49a` | `#101b22` |
+| Blocked, priority M | `#f4cf82` | `#101b22` |
+| Project names | `#8cc8f0` | `#101b22` |
+| Tags | `#c4b2f5` | `#101b22` |
 | Selected title, ID and marker, bold | `#0c2424` | `#9ce7d4` |
-| Selected task context | `#c1e8e3` | `#1a353d` |
+| Selected task context | `#c1e8e3`; its priority, urgency and tags in their own colours | `#1a353d` |
 | Key strip descriptions | `#d8e2e7` | `#1d2c37` |
 | Key strip keys, bold | `#80e3ce` | `#1d2c37` |
 

@@ -117,8 +117,9 @@ strip) and `surface.key` (a key on it, read on the strip's background unless
 it sets its own). Under a theme that paints no background the key strip is
 `accent` keys over `muted` words, so recolouring those two recolours it.
 
-> **Note** Capability is detected, not assumed. Pipe tasqx into `cat` and the
-> colour goes away; on a terminal without Unicode the block glyphs degrade to
+> **Note** Capability is detected, not assumed. Windows Terminal gets the full
+> palette from PowerShell, `cmd.exe` and the Anaconda prompt without any setup.
+> Pipe tasqx into `cat` and the colour goes away; on a terminal without Unicode the block glyphs degrade to
 > ASCII rather than emitting mojibake. `mono` is there for when you want that
 > unconditionally.
 

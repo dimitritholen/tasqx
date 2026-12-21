@@ -514,8 +514,21 @@ impl Surface {
     /// Lay the context band over the selected task's context line, the way
     /// [`Surface::paint_selected`] lays the band over its title. A theme
     /// that paints no ground leaves the line as drawn.
+    ///
+    /// Only the ground: the line's words are drawn in their own colours, read
+    /// on the band ([`crate::theme::Theme::role_on`]), so its priority,
+    /// urgency and tags keep them (task #153).
     pub(crate) fn paint_context(&self, frame: &mut ratatui::Frame, row: ratatui::layout::Rect) {
-        ground(frame, row, self.context);
+        ground(frame, row, self.context_ground());
+    }
+
+    /// The context band's background alone, for a line whose words carry
+    /// their own colours.
+    pub(crate) fn context_ground(&self) -> ratatui::style::Style {
+        ratatui::style::Style {
+            bg: self.context.bg,
+            ..Default::default()
+        }
     }
 }
 
@@ -594,6 +607,12 @@ pub fn rt_style(s: crate::theme::Style, caps: &Caps) -> ratatui::style::Style {
     }
     if s.bold_at(caps.depth) || collapsed {
         out = out.add_modifier(Modifier::BOLD);
+    } else if s.bold {
+        // A bold this depth drops is taken off whatever the style is laid
+        // over too: the selected band patched over a bold title at 16
+        // colours drew it bold black, dark grey on the light grey band
+        // (task #153).
+        out = out.remove_modifier(Modifier::BOLD);
     }
     // Dim is a colour substitute, so `NO_COLOR` drops it with the colour, as
     // `Style::paint` does (§8's degradation table, #234 item 7). It used to
@@ -1584,7 +1603,15 @@ mod tests {
                     if depth == ColorDepth::None {
                         painted.dim = false;
                     }
+                    // A bold the depth drops is also taken off what the
+                    // style is laid over (`sub_modifier`); painted text is
+                    // reset after every span, so it has nothing to take it
+                    // off and the two draw the same.
                     let want = rt_style(painted, &c);
+                    let want = ratatui::style::Style {
+                        sub_modifier: Modifier::empty(),
+                        ..want
+                    };
                     let got = painted_line(&style.paint("cell", &c));
                     assert_eq!(
                         got.spans,

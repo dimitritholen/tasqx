@@ -285,7 +285,12 @@ fn tasks_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'sta
                 let band = match ground {
                     row::Ground::Plain => None,
                     row::Ground::Selected => Some(s.selected),
-                    row::Ground::Context => Some(s.context),
+                    // Only the band's ground: the context line's words
+                    // keep their own colours (task #153).
+                    row::Ground::Context => Some(RtStyle {
+                        bg: s.context.bg,
+                        ..RtStyle::default()
+                    }),
                 };
                 out.push(match band {
                     Some(b) => Line::from(crate::tui::band(line.spans, b, w)),
@@ -915,7 +920,9 @@ pub fn status_line(bar: &StatusBar, width: u16, theme: &Theme, caps: &Caps) -> V
     // Zero counts stay legible rather than turning invisible: colour is
     // emphasis here, never the only channel.
     spans.push(sep());
-    spans.push(Span::styled(format!("{} open", bar.open), s.plain));
+    // Named, not left plain: the line is drawn over the frame's rule, and a
+    // word with no colour would take the rule's (task #153).
+    spans.push(Span::styled(format!("{} open", bar.open), s.muted));
     let mut budget = width as usize;
     for sp in &spans {
         budget = budget.saturating_sub(render::width(&sp.content));

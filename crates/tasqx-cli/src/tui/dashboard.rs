@@ -889,14 +889,17 @@ fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
         vert(x, p.y, y1, &mut mark);
     }
 
+    // The rules recede into the frame grey, so the titles in them read
+    // (task #153); the cues on a rule stay in the muted words.
     let muted = rt_style(theme.role("muted"), caps);
+    let frame_style = rt_style(theme.role("card.frame"), caps);
     for ((x, y), bits) in grid {
         if x >= w || y >= h {
             continue;
         }
         let ch = glyph(bits, caps.unicode);
         frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(ch.to_string(), muted))),
+            Paragraph::new(Line::from(Span::styled(ch.to_string(), frame_style))),
             Rect::new(x, y, 1, 1),
         );
     }
@@ -915,7 +918,13 @@ fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
         let avail = (p.x + p.w).saturating_sub(x0 + 1);
         let cut = render::truncate(&label, avail as usize, caps.unicode);
         let used = render::width(&cut) as u16;
-        let style = if focused { accent } else { muted };
+        // Every title in the accent, so the panels read as named places;
+        // focus is the `▸` and the bold, which survive NO_COLOR.
+        let style = if focused {
+            accent.add_modifier(ratatui::style::Modifier::BOLD)
+        } else {
+            accent
+        };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(cut, style))),
             Rect::new(x0, p.y, avail, 1),
