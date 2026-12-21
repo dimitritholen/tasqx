@@ -678,7 +678,7 @@ fn render(
             // `<!-- fixture: NAME -->` above a ```console session: the site
             // shows the captured screen NAME in place of the typed output;
             // GitHub shows the typed excerpt. [`fixture_block`] draws it, and
-            // `every_fixture_excerpt_is_in_its_capture` (tests/wiki.rs) keeps
+            // `every_fixture_excerpt_is_in_its_capture` (tests/wiki/fixture_excerpts.rs) keeps
             // the excerpt a piece of the capture.
             Event::Html(s) if s.trim().starts_with(FIXTURE) => {
                 fixture = Some(
