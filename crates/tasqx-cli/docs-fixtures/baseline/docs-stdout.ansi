@@ -694,24 +694,33 @@ running in a terminal:</p>
 <p>The installers are on the
 Releases page (<code>https://github.com/dimitritholen/tasqx/releases</code>). Each name
 starts with <code>tasqx-desktop-</code> and the version. Take the one for your system:</p>
-<div class="tw"><table class="grid"><thead><tr><th id="wiki-getting-started-tbl0-h0">System</th><th id="wiki-getting-started-tbl0-h1">The name ends in</th><th id="wiki-getting-started-tbl0-h2">Good to know</th></tr></thead><tbody>
-<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Windows (x64)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>windows-x64-setup.exe</code></td><td data-label="Good to know" headers="wiki-getting-started-tbl0-h2">Installs for you alone, without administrator rights</td></tr>
-<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Windows (x64), for every user</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>windows-x64.msi</code></td><td data-label="Good to know" headers="wiki-getting-started-tbl0-h2">Asks for administrator rights</td></tr>
-<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">macOS (Apple silicon)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>macos-arm64.dmg</code></td><td data-label="Good to know" headers="wiki-getting-started-tbl0-h2">Open it and drag the app to Applications</td></tr>
-<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Debian, Ubuntu (x64)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>linux-x64.deb</code></td><td data-label="Good to know" headers="wiki-getting-started-tbl0-h2"><code>sudo apt install ./&lt;file&gt;</code></td></tr>
-<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Fedora, openSUSE (x64)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>linux-x64.rpm</code></td><td data-label="Good to know" headers="wiki-getting-started-tbl0-h2"><code>sudo dnf install ./&lt;file&gt;</code></td></tr>
-<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Other Linux (x64)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>linux-x64.AppImage</code></td><td data-label="Good to know" headers="wiki-getting-started-tbl0-h2"><code>chmod +x &lt;file&gt;</code>, then run it</td></tr>
+<div class="tw"><table class="grid"><thead><tr><th id="wiki-getting-started-tbl0-h0">System</th><th id="wiki-getting-started-tbl0-h1">The name ends in</th><th id="wiki-getting-started-tbl0-h2">How to install</th></tr></thead><tbody>
+<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Windows (x64)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>windows-x64-setup.exe</code></td><td data-label="How to install" headers="wiki-getting-started-tbl0-h2">Open it. Installs for you alone</td></tr>
+<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Windows (x64), for every user</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>windows-x64.msi</code></td><td data-label="How to install" headers="wiki-getting-started-tbl0-h2">Open it. Asks for administrator rights</td></tr>
+<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">macOS (Apple silicon)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>macos-arm64.dmg</code></td><td data-label="How to install" headers="wiki-getting-started-tbl0-h2">Open it and drag the app to Applications</td></tr>
+<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Debian, Ubuntu (x64)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>linux-x64.deb</code></td><td data-label="How to install" headers="wiki-getting-started-tbl0-h2"><code>sudo apt install ./&lt;file&gt;</code></td></tr>
+<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Fedora (x64)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>linux-x64.rpm</code></td><td data-label="How to install" headers="wiki-getting-started-tbl0-h2"><code>sudo dnf install ./&lt;file&gt;</code></td></tr>
+<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">openSUSE (x64)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>linux-x64.rpm</code></td><td data-label="How to install" headers="wiki-getting-started-tbl0-h2"><code>sudo zypper install --allow-unsigned-rpm ./&lt;file&gt;</code></td></tr>
+<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Ubuntu 26.04 or newer (x64), without installing</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>linux-x64.AppImage</code></td><td data-label="How to install" headers="wiki-getting-started-tbl0-h2"><code>chmod +x &lt;file&gt;</code>, then run it</td></tr>
 </tbody></table></div>
+<p>On Linux we started the v0.17.0 packages on Debian 12 and 13, Ubuntu 22.04,
+24.04 and 26.04, Fedora 41 and 43, openSUSE Leap 16.0 and openSUSE Tumbleweed.
+Other versions may work. The AppImage carries the libraries of the system it was built
+on and needs glibc 2.43, so it does not start on Debian 13, Ubuntu 24.04 or
+Fedora 43. Take the <code>.deb</code> or <code>.rpm</code> there.</p>
 <p>There is no build for Intel Macs, ARM Windows or ARM Linux. Releases before
-v0.17.0 have no installers. If a newer one has no <code>tasqx-desktop-</code> file, its
-notes say why.</p>
+v0.17.0 have no installers. On a newer release they arrive some time after the
+command-line files. Until all of them are there, the release notes say that the
+set is not complete; take the release before it, or come back later.</p>
 <p>Nobody has signed these files, so your system warns about them:</p>
 <ul>
 <li><strong>Windows</strong> (SmartScreen) says "Windows protected your PC". Choose
-<strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+<strong>More info</strong>, then <strong>Run anyway</strong>. On a PC your employer manages, that choice
+can be missing.</li>
 <li><strong>macOS</strong> (Gatekeeper) refuses the first start, because Apple has not checked
 the app. Close that message, open System Settings, Privacy &amp; Security, scroll
-down and choose <strong>Open Anyway</strong>. You do this once per version.</li>
+down and choose <strong>Open Anyway</strong>. macOS may ask once more, and for your
+password. You do this once per version.</li>
 </ul>
 <p>Each file has a <code>.sha256</code> beside it. As with the CLI, it shows that the download
 is whole, not who built it.</p>

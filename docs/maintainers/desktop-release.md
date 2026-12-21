@@ -9,50 +9,60 @@ reads when you have them.
 ## Installers on a release
 
 A `v*` tag starts two workflows (D334). `release.yml` publishes the release with
-the command-line files. `.github/workflows/desktop.yml` builds and checks the
-app on all three systems, and then:
+the command-line files. `.github/workflows/desktop.yml` reads which commit the
+tag names, once, builds and checks that commit on all three systems, and then:
 
 1. **name and hash the installers** gives the bundles their release names and
-   writes a `.sha256` beside each (`scripts/desktop-installers.sh`). It runs on
-   every run that builds, so a pull request rehearses it; the result is the
-   artifact `tasqx-desktop-installers`.
-2. **attach the installers to the release** waits for `release.yml` to publish,
-   uploads the files and puts the "Tasqx Desktop" section last in the notes
-   (`scripts/desktop-attach.sh`). It runs for a tag only and is the one job
-   whose token can write.
+   writes a `.sha256` beside each. It runs on every run that builds, so a pull
+   request rehearses it; the result is the artifact `tasqx-desktop-installers`.
+2. **attach the installers to the release** waits until `release.yml` has
+   published, uploads the files and changes the "Tasqx Desktop" section of the
+   notes. It is the one job whose token can write.
 
-A release carries these, each with its `.sha256`:
+Both run `scripts/desktop-installers.sh`, which holds the list of files:
 
 - `tasqx-desktop-<tag>-windows-x64-setup.exe` and `…-windows-x64.msi`
 - `tasqx-desktop-<tag>-macos-arm64.dmg`
 - `tasqx-desktop-<tag>-linux-x64.AppImage`, `.deb` and `.rpm`
 
-All six come or none: one failing system holds back the rest. The CLI's release
-goes out either way. It says in its notes that the installers are not there yet,
-and that text stays until they are. The Desktop run is red.
+**What you can rely on.** The notes never say that the installers are ready
+unless all six, with their checksums, are on the release and match what was
+built. Before the first file changes, the notes say that the set is not
+complete. A run that fails or is cancelled can leave some files behind, under
+those notes. The CLI's release goes out in every case. The section sits between
+two HTML comments in the notes: edit around them, not between them.
 
-To repair a release:
+To repair a release, look at the Desktop run:
 
-- **Only the attach job failed**, for example because `release.yml` was late:
-  re-run that job. The installers are kept for seven days.
-- **Anything else, or an older release**: run the workflow for the tag. It
-  builds that tag's commit and replaces files of the same name, so it is safe to
-  repeat. A rebuilt file has another checksum than the one it replaces.
+- **Only the attach job failed**: re-run that job. It uploads what is missing or
+  wrong and leaves the rest. The built files are kept for seven days.
+- **Anything else, or an older release**: run the workflow on `main` for the
+  tag. v0.17.0 is the oldest one it can build. The files are built again, so
+  they get other checksums than the ones they replace.
 
   ```console
   gh workflow run desktop.yml --ref main -f tag=v1.2.3
   ```
 
-  A manual run without a tag builds and publishes nothing.
+  Without `-f tag=…` a manual run builds and publishes nothing, also when you
+  start it on a tag. With a tag, on any other branch than `main`, it stops at
+  once. One run per tag works at a time and one waits; a third replaces the one
+  that waits.
+
+**Never move a version tag.** The attach job checks that the tag still names the
+commit it built, before the upload and again before the notes say ready, but
+nothing can check it after that. When a tag is wrong, make a new version.
 
 **Not covered.** `macos-latest` is Apple silicon, so there is no Intel Mac file.
 Building with `--target universal-apple-darwin` would give one `.dmg` for both.
 It costs a second compile of the app on the macOS runner and about twice the
 download, and nothing on that runner proves that the Intel half starts. CI
 installs and starts the `.msi`, the `setup.exe`, the `.dmg` and the `.deb`. The
-`.AppImage` and `.rpm` are built and never started. Turning on GitHub's
-immutable releases would stop the attach job, because a published release then
-takes no more files.
+`.AppImage` and `.rpm` are built and not started. The AppImage carries the
+libraries of the runner, so it needs the glibc of `ubuntu-latest` or newer; when
+that image moves, the system the guide and the notes name moves with it. Turning
+on GitHub's immutable releases would stop the attach job, because a published
+release then takes no more files.
 
 ## Getting the CI bundles
 
@@ -216,8 +226,10 @@ the connection is checked by the suite only, because a named pipe has no
 `lsof` view.
 
 `scripts/desktop-setup-check.sh` does the same for the Windows `setup.exe`:
-install, start, uninstall, nothing left. It installs for the current user, and
-refuses to run where the app is already installed.
+install, start, uninstall, nothing left. Started means that the app's page
+dialled the daemon's address. It installs for the current user, and refuses to
+run where the app is already installed. `--start-only <tasqx-desktop.exe>` does
+the start alone and installs nothing.
 
 ## End-to-end tests
 

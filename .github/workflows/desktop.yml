@@ -21,7 +21,7 @@ name: Desktop
 # literally, which no rule requires.
 #
 # A run for a tag also puts the installers on that tag's GitHub release (D334):
-# the `v*` push itself, or a manual run that names a tag. Only the `attach` job
+# the `v*` push itself, or a manual run on `main` that names a tag. Only the `attach` job
 # holds a token that can write, and it runs for nothing else; a pull request
 # goes as far as the `installers` job, which names and hashes the same files
 # with a read-only token. release.yml stays the one workflow that creates a
@@ -40,7 +40,6 @@ on:
       - 'scripts/desktop-release-check.sh'
       - 'scripts/desktop-setup-check.sh'
       - 'scripts/desktop-installers.sh'
-      - 'scripts/desktop-attach.sh'
       - 'scripts/desktop-release-notes.sh'
       - 'scripts/with-webview2-debug-port.ps1'
       - '.github/workflows/desktop.yml'
@@ -48,7 +47,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Put installers on the release of this tag (v1.2.3), built from its commit. Empty: build only.'
+        description: 'Put installers on the release of this tag (v1.2.3), built from its commit. Run it on main. Empty: build only.'
         type: string
         default: ''
 
@@ -60,7 +59,7 @@ env:
   CARGO_TERM_COLOR: always
   # The tag this run is for, or empty. Untrusted text: a shell reads it from
   # the environment, never through an expression in the script.
-  RELEASE_TAG: ${{ inputs.tag || github.ref_type == 'tag' && github.ref_name || '' }}
+  RELEASE_TAG: ${{ inputs.tag || github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || '' }}
 
 # A second push to the same branch makes the first bundle build pointless, and
 # a Tauri bundle build is the most expensive job in this repo. Runs for one tag
@@ -80,13 +79,38 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pull-requests: read
     outputs:
       desktop: ${{ steps.decide.outputs.desktop }}
+      commit: ${{ steps.release.outputs.commit }}
     defaults:
       run:
         working-directory: .
     steps:
+      # A tag is read once, here, and its commit is what every job below
+      # builds, names and attaches. Publishing by hand runs the default
+      # branch's scripts beside the write token, never another branch's.
+      - if: env.RELEASE_TAG != ''
+        uses: actions/checkout@v4
+      - name: Resolve the tag to one commit
+        id: release
+        if: env.RELEASE_TAG != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL_FROM: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || '' }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [ -n "$MANUAL_FROM" ] && [ "$MANUAL_FROM" != "$DEFAULT_BRANCH" ]; then
+            echo "::error::run this workflow on $DEFAULT_BRANCH to put installers on a release, not on $MANUAL_FROM"
+            exit 1
+          fi
+          commit="$(bash scripts/desktop-installers.sh commit)"
+          echo "$RELEASE_TAG is $commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
       - name: Decide whether a desktop path changed
         id: decide
         shell: bash
@@ -107,7 +131,6 @@ jobs:
             scripts/desktop-release-check.sh
             scripts/desktop-setup-check.sh
             scripts/desktop-installers.sh
-            scripts/desktop-attach.sh
             scripts/desktop-release-notes.sh
             scripts/with-webview2-debug-port.ps1
             .github/workflows/desktop.yml
@@ -176,12 +199,12 @@ jobs:
       # `changes` skips; a failed or empty answer builds in full.
       DESKTOP: ${{ needs.changes.outputs.desktop != 'false' }}
     steps:
-      # A manual run that names a tag builds that tag's commit. `refs/tags/`
-      # keeps a branch of the same name out.
+      # A run for a tag builds the commit `changes` resolved. When it could
+      # not, this ref exists nowhere and every leg stops here, in seconds.
       - if: env.DESKTOP == 'true'
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          ref: ${{ env.RELEASE_TAG != '' && (needs.changes.outputs.commit || 'refs/tags/unresolved') || '' }}
 
       # 22.13 is the first Node 22 with node:sqlite unflagged, which the
       # release smoke suite uses to downgrade its scratch store.
@@ -330,7 +353,7 @@ jobs:
         shell: bash
         run: |
           ls -R src-tauri/target/release/bundle
-          # What the installers were built from, for the two jobs below.
+          # What the installers were built from, for the `installers` job.
           git rev-parse HEAD > src-tauri/target/release/bundle/commit.txt
 
       - if: env.DESKTOP == 'true'
@@ -403,9 +426,11 @@ jobs:
         run: bash scripts/desktop-release-check.sh --no-suite
 
       # The .msi is what the release checks install; the setup.exe is what the
-      # release notes name first. A tag older than this script has none.
+      # release notes name first. Only a manual run for a tag older than the
+      # script goes without; anywhere else a missing script is a red step.
       - name: Setup.exe check
-        if: env.DESKTOP == 'true' && matrix.os == 'windows-latest' && hashFiles('scripts/desktop-setup-check.sh') != ''
+        if: env.DESKTOP == 'true' && matrix.os == 'windows-latest' && (inputs.tag == '' || hashFiles('scripts/desktop-setup-check.sh') != '')
+        timeout-minutes: 8
         working-directory: .
         shell: bash
         run: bash scripts/desktop-setup-check.sh
@@ -419,6 +444,7 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.desktop != 'false'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: .
@@ -431,7 +457,9 @@ jobs:
           pattern: tasqx-desktop-*-latest
           path: bundles
       - name: Name and hash
-        run: bash scripts/desktop-installers.sh bundles installers
+        env:
+          RELEASE_COMMIT: ${{ needs.changes.outputs.commit || github.sha }}
+        run: bash scripts/desktop-installers.sh stage bundles installers
       - uses: actions/upload-artifact@v4
         with:
           name: tasqx-desktop-installers
@@ -440,14 +468,18 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  # The one job that can write, and only for a tag. Its two actions are pinned
-  # by commit because they run beside that token. When a check above failed it
-  # does not run: the run is red, and the release page keeps the notice
-  # release.yml put there that the installers are missing.
+  # The one job that can write: for the push of a tag, or for a manual run on
+  # the default branch that names one. Its two actions are pinned by commit
+  # because they run beside that token. When a check above failed it does not
+  # run: the run is red, and the release page keeps the text release.yml put
+  # there, that the installers are not complete.
   attach:
     name: attach the installers to the release
-    needs: installers
-    if: github.event_name != 'pull_request' && (inputs.tag != '' || github.ref_type == 'tag')
+    needs: [changes, installers]
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'tag') ||
+      (github.event_name == 'workflow_dispatch' && inputs.tag != '' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     runs-on: ubuntu-latest
     timeout-minutes: 100
     permissions:
@@ -468,5 +500,6 @@ jobs:
       - name: Attach
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ needs.changes.outputs.commit }}
           WAIT_MINUTES: ${{ github.event_name == 'push' && '90' || '0' }}
-        run: bash scripts/desktop-attach.sh installers
+        run: bash scripts/desktop-installers.sh attach installers
