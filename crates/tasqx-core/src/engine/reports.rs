@@ -1181,7 +1181,7 @@ mod tests {
     /// `report.summary` aggregates tasks, tags, `blocked` and the token
     /// measurements — never an annotation and never the edge list. Dropping
     /// the table is what PROVES the read is gone (the same proof as
-    /// `task_list_never_touches_the_annotations_table` in task.rs, and the
+    /// `task_list_never_touches_the_annotations_table` in task/list_read_tests.rs, and the
     /// same stake: annotations grow with every note ever written while the
     /// report does not, so a summary that scanned them got slower with the
     /// log, forever).
