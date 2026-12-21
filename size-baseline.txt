@@ -651,8 +651,7 @@ crates/tasqx-core/src/daemon/reminders.rs	args	7	reminder_tick
 crates/tasqx-core/src/daemon/reminders/tests.rs	lines	47	a_failed_fire_is_retried_on_the_next_tick_rather_than_dropped
 crates/tasqx-core/src/daemon/reminders/tests.rs	lines	52	a_write_landing_during_the_fire_window_is_still_scheduled
 crates/tasqx-core/src/daemon/reminders/tests.rs	lines	43	reminder_failures_are_tracked_per_task
-crates/tasqx-core/src/daemon/server.rs	lines	141	serve_scoped
-crates/tasqx-core/src/daemon/server.rs	nesting	5	serve_scoped
+crates/tasqx-core/src/daemon/server.rs	lines	108	serve_scoped
 crates/tasqx-core/src/daemon/stand_in.rs	nesting	5	scripted_daemon
 crates/tasqx-core/src/daemon/token_attribution.rs	lines	99	attribution_tick
 crates/tasqx-core/src/daemon/token_attribution.rs	args	6	attribution_tick

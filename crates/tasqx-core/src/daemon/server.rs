@@ -12,7 +12,7 @@ use interprocess::local_socket::ListenerNonblockingMode;
 use super::admission::{Admission, MAX_CONCURRENT_CLIENTS};
 use super::connection::handle_conn;
 use super::drain::{drain_connections, reap_finished};
-use super::events::{max_event_rowid, pump};
+use super::events::{max_event_rowid, poll_loop};
 use super::hub::Hub;
 use super::idle::{
     advance_idle_clock, idle_shutdown_due, record_idle_retirement, reminder_due_within,
@@ -22,14 +22,12 @@ use super::lock_recover;
 use super::options::DaemonOptions;
 use super::refused::RefusedClients;
 use super::reminders::reminder_loop;
-use super::shared::{report_fatal, Shared};
+use super::shared::Shared;
 use super::socket::{bind, cleanup};
 use super::token_attribution::attribution_loop;
 use crate::engine::Engine;
+use crate::log::Logger;
 use crate::otlp;
-
-/// Poll interval for detecting external (out-of-daemon) writes.
-const POLL_MS: u64 = 400;
 
 fn accept_failure(error: io::Error) -> io::Error {
     io::Error::new(error.kind(), format!("listener accept failed: {error}"))
@@ -60,32 +58,7 @@ pub(super) fn serve_scoped(
     // stay blocking, which the thread-per-connection model wants.
     listener.set_nonblocking(ListenerNonblockingMode::Accept)?;
 
-    // The banner, HERE and not in the CLI, because the position is the
-    // property (#250): it prints only once the bind has succeeded, so a second
-    // daemon refused off a held address exits with the failure alone — the
-    // pre-fix CLI printed `listening on <addr>` before calling this function,
-    // and a process that never listened announced that it did, which cost the
-    // field test real time chasing a daemon death that had not happened. In a
-    // log or a service unit the listening line is the one an operator reads.
-    logger.log("daemon", &format!("listening on {socket} (Ctrl-C to stop)"));
-    // D74: the store, beside the address — the one line of stderr that answers
-    // the question every wrong-store incident starts with, from the engine's
-    // own connection.
-    if let Some(store) = &store_path {
-        logger.log("daemon", &format!("store {store}"));
-    }
-    // Announced only when armed, so the banner an operator who never
-    // configured it sees is byte-for-byte the one they saw before (D5).
-    if let Some(idle) = idle_timeout {
-        logger.log(
-            "daemon",
-            &format!(
-                "will exit after {} minute(s) with no clients and no work \
-                 (`[daemon] idle_timeout`)",
-                idle.as_secs() / 60
-            ),
-        );
-    }
+    announce(&*logger, socket, store_path.as_deref(), idle_timeout);
 
     let start = max_event_rowid(&engine).map_err(|e| {
         io::Error::other(format!(
@@ -109,21 +82,7 @@ pub(super) fn serve_scoped(
     {
         let sh = shared.clone();
         let sd = shutdown.clone();
-        crate::log::spawn(move || {
-            while !sd.load(Ordering::Relaxed) {
-                if let Err(e) = pump(&sh) {
-                    report_fatal(&sh, "event poller", &e);
-                    return;
-                }
-                // Sleep in small steps so shutdown stays responsive.
-                for _ in 0..(POLL_MS / 50).max(1) {
-                    if sd.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    thread::sleep(Duration::from_millis(50));
-                }
-            }
-        });
+        crate::log::spawn(move || poll_loop(sh, sd));
     }
 
     // Reminder scheduler (§9): its own thread, so a slow notification transport
@@ -144,29 +103,7 @@ pub(super) fn serve_scoped(
         crate::log::spawn(move || attribution_loop(sh, sd));
     }
 
-    // Local OTLP/HTTP receiver (#18): a supervised thread on its own std
-    // TcpListener, spawned only when the user opted in via `[otlp] enabled`.
-    // Independent of `tokens_enabled` — it buffers telemetry regardless; the
-    // attribution thread (when on) then prefers that buffer over log-parsing. A
-    // bind failure inside the receiver is logged and non-fatal (it is auxiliary),
-    // so no `fatal` channel is wired to it.
-    //
-    // The receiver stamps `telemetry_seen` on every accepted peer, because that
-    // is the only trace an OTLP client leaves anywhere the accept loop can see:
-    // it holds no admission permit and no subscription. D5 reads that stamp. It
-    // must NOT read `otlp_port.is_some()` instead — that is a constant for the
-    // whole process, so `[otlp] enabled = true` would silently pin the daemon
-    // open forever while `tasqx daemon` printed a line promising it would leave.
-    // A setting accepted, echoed back by `config list`, and doing nothing is
-    // this project's most expensive recurring bug shape; it shipped here once.
-    let telemetry_seen: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
-    if let Some(port) = otlp_port {
-        let engine = shared.engine.clone();
-        let sd = shutdown.clone();
-        let seen = telemetry_seen.clone();
-        let logger = shared.logger.clone();
-        crate::log::spawn(move || otlp::run_receiver(engine, port, sd, seen, logger));
-    }
+    let telemetry_seen = start_telemetry(&shared, otlp_port);
 
     // The server-level idle clock (D5). `None` means "not idle" — either
     // something is going on, or the feature is off and the value is never read.
@@ -260,6 +197,69 @@ pub(super) fn serve_scoped(
     drain_connections(conns, &*shared.logger);
     cleanup(socket);
     result
+}
+
+/// Say on the log that the daemon is up, where, and on which store.
+///
+/// Called by [`serve_scoped`] right after the bind and not from the CLI, because
+/// the position is the property (#250): it prints only once the bind has
+/// succeeded, so a second daemon refused off a held address exits with the
+/// failure alone — the pre-fix CLI printed `listening on <addr>` before calling
+/// `serve_with_options`, and a process that never listened announced that it did, which
+/// cost the field test real time chasing a daemon death that had not happened.
+/// In a log or a service unit the listening line is the one an operator reads.
+fn announce(
+    logger: &dyn Logger,
+    socket: &str,
+    store_path: Option<&str>,
+    idle_timeout: Option<Duration>,
+) {
+    logger.log("daemon", &format!("listening on {socket} (Ctrl-C to stop)"));
+    // D74: the store, beside the address — the one line of stderr that answers
+    // the question every wrong-store incident starts with, from the engine's
+    // own connection.
+    if let Some(store) = store_path {
+        logger.log("daemon", &format!("store {store}"));
+    }
+    // Announced only when armed, so the banner an operator who never
+    // configured it sees is byte-for-byte the one they saw before (D5).
+    if let Some(idle) = idle_timeout {
+        logger.log(
+            "daemon",
+            &format!(
+                "will exit after {} minute(s) with no clients and no work \
+                 (`[daemon] idle_timeout`)",
+                idle.as_secs() / 60
+            ),
+        );
+    }
+}
+
+/// Start the local OTLP/HTTP receiver (#18): a supervised thread on its own std
+/// TcpListener, spawned only when the user opted in via `[otlp] enabled`.
+/// Independent of `tokens_enabled` — it buffers telemetry regardless; the
+/// attribution thread (when on) then prefers that buffer over log-parsing. A
+/// bind failure inside the receiver is logged and non-fatal (it is auxiliary),
+/// so no `fatal` channel is wired to it.
+///
+/// The receiver stamps `telemetry_seen` on every accepted peer, because that
+/// is the only trace an OTLP client leaves anywhere the accept loop can see:
+/// it holds no admission permit and no subscription. D5 reads that stamp. It
+/// must NOT read `otlp_port.is_some()` instead — that is a constant for the
+/// whole process, so `[otlp] enabled = true` would silently pin the daemon
+/// open forever while `tasqx daemon` printed a line promising it would leave.
+/// A setting accepted, echoed back by `config list`, and doing nothing is
+/// this project's most expensive recurring bug shape; it shipped here once.
+fn start_telemetry(shared: &Shared, otlp_port: Option<u16>) -> Arc<Mutex<Option<Instant>>> {
+    let telemetry_seen: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
+    if let Some(port) = otlp_port {
+        let engine = shared.engine.clone();
+        let sd = shared.shutdown.clone();
+        let seen = telemetry_seen.clone();
+        let logger = shared.logger.clone();
+        crate::log::spawn(move || otlp::run_receiver(engine, port, sd, seen, logger));
+    }
+    telemetry_seen
 }
 
 #[cfg(test)]
