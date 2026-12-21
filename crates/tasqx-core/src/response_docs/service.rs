@@ -1,6 +1,6 @@
 //! The event log, reminders, and what the store says about itself.
 
-use super::{f, n, FieldDoc};
+use super::{f, n, FieldDoc, MethodShape};
 
 /// One row of the append-only audit log.
 pub const EVENT_ROW: &[FieldDoc] = &[
@@ -80,4 +80,22 @@ pub const R_OTLP_STATUS: &[FieldDoc] = &[
     f("attributed", "integer", "How many of them turned into a measurement."),
     f("orphaned", "integer", "How many matched no task's window."),
     n("last_seen", "string", "The newest sample's timestamp; null on an empty buffer — a misconfigured exporter told apart from a quiet one."),
+];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[
+    (
+        "event.list",
+        &[("result", R_EVENT_LIST), ("result.events[]", EVENT_ROW)],
+    ),
+    (
+        "event.revert",
+        &[
+            ("result", R_EVENT_REVERT),
+            ("result.reverted", REVERTED_EVENT),
+        ],
+    ),
+    ("reminder.fire", &[("result", R_REMINDER_FIRE)]),
+    ("core.capabilities", &[("result", R_CORE_CAPABILITIES)]),
+    ("otlp.status", &[("result", R_OTLP_STATUS)]),
 ];

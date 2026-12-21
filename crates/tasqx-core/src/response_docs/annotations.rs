@@ -1,6 +1,6 @@
 //! Annotations: on a task, on their own, and once removed.
 
-use super::{f, n, o, FieldDoc};
+use super::{f, n, o, FieldDoc, MethodShape};
 
 /// `task.get`'s page of notes — its rows can carry D148's cut markers.
 pub const TASK_ANNOTATIONS: &[FieldDoc] = &[f(
@@ -130,5 +130,38 @@ pub const R_ANNOTATION_MOVE: &[FieldDoc] = &[
         "to",
         "object",
         "The task it is on now: `{short_id, title}`.",
+    ),
+];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[
+    (
+        "annotation.add",
+        &[
+            ("result", R_ANNOTATION_ADD),
+            ("result.annotation", ANNOTATION_ROW),
+        ],
+    ),
+    (
+        "annotation.remove",
+        &[
+            ("result", R_ANNOTATION_REMOVE),
+            ("result.removed", TOMBSTONE_ROW),
+        ],
+    ),
+    (
+        "annotation.update",
+        &[
+            ("result", R_ANNOTATION_UPDATE),
+            ("result.annotation", ANNOTATION_ROW),
+        ],
+    ),
+    (
+        "annotation.move",
+        &[
+            ("result", R_ANNOTATION_MOVE),
+            ("result.annotation", ANNOTATION_ROW),
+            ("result.to", MOVED_TO_ROW),
+        ],
     ),
 ];

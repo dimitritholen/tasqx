@@ -1,6 +1,6 @@
 //! How a task comes in: `task.add` and the triage of proposals.
 
-use super::{f, n, o, FieldDoc};
+use super::{f, n, o, FieldDoc, MethodShape};
 
 /// `task.add`'s result.
 pub const R_TASK_ADD: &[FieldDoc] = &[
@@ -84,5 +84,25 @@ pub(crate) const TRIAGE_ROW: &[FieldDoc] = &[
         "discovered_from",
         "object",
         "`{short_id, title}` of the task its `derived_from` link points at, or null.",
+    ),
+];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[
+    (
+        "task.add",
+        &[
+            ("result", R_TASK_ADD),
+            ("result.checks[]", TASK_ADD_CHECK),
+            ("result.similar[]", TASK_ADD_SIMILAR),
+        ],
+    ),
+    ("task.triage", &[("result", R_TASK_TRIAGE)]),
+    (
+        "task.triage_list",
+        &[
+            ("result", R_TASK_TRIAGE_LIST),
+            ("result.tasks[]", TRIAGE_ROW),
+        ],
     ),
 ];

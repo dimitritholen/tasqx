@@ -1,6 +1,13 @@
 //! The parts a task row is composed of, shared by every read that carries one.
 
-use super::{f, n, o, FieldDoc};
+use super::annotations::{
+    ANNOTATION_CAP, ANNOTATION_PAGING, ANNOTATION_ROW, TASK_ANNOTATIONS, TASK_ANNOTATIONS_REMOVED,
+    TOMBSTONE_ROW,
+};
+use super::checks::{TASK_CHECK, TASK_CHECKS};
+use super::git::{GIT_REF_ROW, TASK_GIT_REFS};
+use super::tokens::{MEASUREMENT_ROW, TASK_TOKENS};
+use super::{f, n, o, FieldDoc, MethodShape};
 
 /// The canonical task object — the shape every task-shaped surface starts from.
 pub const TASK_CORE: &[FieldDoc] = &[
@@ -151,3 +158,40 @@ pub const BLOCKER_ROW: &[FieldDoc] = &[
         "The blocking task's title, so a refusal can be read without a second call.",
     ),
 ];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[(
+    "task.get",
+    &[
+        ("result", TASK_CARD_NOTES),
+        ("result", TASK_BUDGET_GAUGE),
+        ("result", TASK_CHECKS),
+        ("result", TASK_GIT_REFS),
+        ("result", TASK_CORE),
+        ("result", TASK_LIVE_TIME),
+        ("result", TASK_DEPENDS_ON),
+        ("result", TASK_ANNOTATIONS),
+        ("result", TASK_BLOCKS),
+        ("result", TASK_SPAWNED_FROM),
+        ("result", TASK_CLAIM),
+        ("result", ANNOTATION_PAGING),
+        ("result", TASK_ANNOTATIONS_REMOVED),
+        ("result", TASK_TOKENS),
+        ("result", TASK_BLOCKED),
+        ("result", TASK_STATUS_FLAG),
+        ("result", TASK_URGENCY_BREAKDOWN),
+        ("result", TASK_UNMET_BLOCKERS),
+        ("result.checks[]", TASK_CHECK),
+        ("result.git_refs[]", GIT_REF_ROW),
+        ("result.annotations[]", ANNOTATION_ROW),
+        ("result.annotations[]", ANNOTATION_CAP),
+        ("result.first_annotation", ANNOTATION_ROW),
+        ("result.first_annotation", ANNOTATION_CAP),
+        ("result.delivered_annotation", ANNOTATION_ROW),
+        ("result.delivered_annotation", ANNOTATION_CAP),
+        ("result.annotations_removed[]", TOMBSTONE_ROW),
+        ("result.tokens[]", MEASUREMENT_ROW),
+        ("result.urgency_breakdown", URGENCY_BREAKDOWN_ROW),
+        ("result.unmet_blockers[]", BLOCKER_ROW),
+    ],
+)];

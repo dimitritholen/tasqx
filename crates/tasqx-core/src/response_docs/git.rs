@@ -1,6 +1,6 @@
 //! Git references and `git.event`.
 
-use super::{f, n, o, FieldDoc};
+use super::{f, n, o, FieldDoc, MethodShape};
 
 /// D239: the branch, PR and merge commit recorded on a task.
 pub const TASK_GIT_REFS: &[FieldDoc] = &[f(
@@ -78,3 +78,6 @@ pub const R_GIT_EVENT: &[FieldDoc] = &[
         "Why nothing was written when `changed` is false: `already recorded`, or the state that kept the event from moving its ref (`merged` is final). Null otherwise.",
     ),
 ];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[("git.event", &[("result", R_GIT_EVENT)])];

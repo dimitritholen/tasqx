@@ -1,6 +1,6 @@
 //! Memory docs that come from files: `memory.import` and `memory.refresh`.
 
-use super::{f, n, FieldDoc};
+use super::{f, n, FieldDoc, MethodShape};
 
 /// `memory.import`'s result.
 pub const R_MEMORY_IMPORT: &[FieldDoc] = &[
@@ -105,5 +105,25 @@ pub const MISSING_DOC_ROW: &[FieldDoc] = &[
         "origin_path",
         "string",
         "The file that could not be read, as the import recorded it (D180).",
+    ),
+];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[
+    (
+        "memory.import",
+        &[
+            ("result", R_MEMORY_IMPORT),
+            ("result.docs[]", IMPORTED_DOC_ROW),
+            ("result.replaced_docs[]", REPLACED_DOC_ROW),
+        ],
+    ),
+    (
+        "memory.refresh",
+        &[
+            ("result", R_MEMORY_REFRESH),
+            ("result.refreshed[]", REFRESHED_DOC_ROW),
+            ("result.missing[]", MISSING_DOC_ROW),
+        ],
     ),
 ];

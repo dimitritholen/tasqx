@@ -1,6 +1,7 @@
 //! Quick-capture notes.
 
-use super::{f, n, o, FieldDoc};
+use super::annotations::ANNOTATION_CAP;
+use super::{f, n, o, FieldDoc, MethodShape};
 
 /// One note (D241), as `store.export` carries it: the stored row.
 pub const NOTE_EXPORT_ROW: &[FieldDoc] = &[
@@ -114,4 +115,44 @@ pub(crate) const NOTE_PROMOTED_DOC: &[FieldDoc] = &[
         "Always false: a promoted note is ordinary memory (D156).",
     ),
     f("created", "string", "When it was stored."),
+];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[
+    (
+        "note.add",
+        &[("result", NOTE_EXPORT_ROW), ("result", NOTE_HAS_LINKS)],
+    ),
+    (
+        "note.update",
+        &[("result", NOTE_EXPORT_ROW), ("result", NOTE_HAS_LINKS)],
+    ),
+    (
+        "note.get",
+        &[
+            ("result", NOTE_EXPORT_ROW),
+            ("result", NOTE_HAS_LINKS),
+            ("result", ANNOTATION_CAP),
+        ],
+    ),
+    (
+        "note.list",
+        &[
+            ("result", R_NOTE_LIST),
+            ("result.notes[]", NOTE_EXPORT_ROW),
+            ("result.notes[]", NOTE_HAS_LINKS),
+            ("result.notes[]", ANNOTATION_CAP),
+        ],
+    ),
+    ("note.remove", &[("result", R_NOTE_REMOVE)]),
+    (
+        "note.promote",
+        &[
+            ("result", R_NOTE_PROMOTE),
+            ("result.note", NOTE_EXPORT_ROW),
+            ("result.note", NOTE_HAS_LINKS),
+            ("result.task", NOTE_PROMOTED_TASK),
+            ("result.doc", NOTE_PROMOTED_DOC),
+        ],
+    ),
 ];

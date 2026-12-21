@@ -1,7 +1,8 @@
 //! What the verbs that change one task answer: claims, the clock, completion,
 //! edits and tags.
 
-use super::{f, n, o, FieldDoc};
+use super::task_row::BLOCKER_ROW;
+use super::{f, n, o, FieldDoc, MethodShape};
 
 /// `task.claim`'s result (D236).
 pub const R_TASK_CLAIM: &[FieldDoc] = &[
@@ -219,4 +220,31 @@ pub const R_TAG_REMOVE: &[FieldDoc] = &[
     f("short_id", "integer", "The task's short id — the small number every `ref` accepts and the CLI prints."),
     f("tags", "array", "The tags left on the task."),
     f("removed", "array", "The tags this call took off. A tag the task does not have is `not_found` and removes nothing."),
+];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[
+    (
+        "task.start",
+        &[
+            ("result", R_TASK_START),
+            ("result.auto_stopped[]", AUTO_STOPPED_ROW),
+        ],
+    ),
+    ("task.stop", &[("result", R_TASK_STOP)]),
+    ("task.claim", &[("result", R_TASK_CLAIM)]),
+    ("task.release", &[("result", R_TASK_RELEASE)]),
+    ("task.adjust_tracked", &[("result", R_TASK_ADJUST_TRACKED)]),
+    (
+        "task.done",
+        &[
+            ("result", R_TASK_DONE),
+            ("result.blocked_by[]", BLOCKER_ROW),
+        ],
+    ),
+    ("task.modify", &[("result", R_TASK_MODIFY)]),
+    ("task.cancel", &[("result", R_TASK_CANCEL)]),
+    ("task.reopen", &[("result", R_TASK_REOPEN)]),
+    ("tag.add", &[("result", R_TAG_ADD)]),
+    ("tag.remove", &[("result", R_TAG_REMOVE)]),
 ];

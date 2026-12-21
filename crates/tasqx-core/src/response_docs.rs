@@ -40,7 +40,6 @@ mod notes;
 mod projects;
 mod reports;
 mod service;
-mod shapes;
 mod store;
 mod task_intake;
 mod task_reads;
@@ -58,7 +57,6 @@ pub use notes::*;
 pub use projects::*;
 pub use reports::*;
 pub use service::*;
-pub use shapes::result_shape;
 pub use store::*;
 pub use task_intake::*;
 pub use task_reads::*;
@@ -114,4 +112,44 @@ const fn o(key: &'static str, ty: &'static str, desc: &'static str) -> FieldDoc 
         optional: true,
         ..f(key, ty, desc)
     }
+}
+
+/// A method and the groups its response is made of, as [`result_shape`]
+/// answers them.
+type MethodShape = (&'static str, &'static [(&'static str, &'static [FieldDoc])]);
+
+/// The shapes of every object, each kept beside the groups it names.
+const SHAPES: &[&[MethodShape]] = &[
+    annotations::SHAPES,
+    checks::SHAPES,
+    git::SHAPES,
+    links::SHAPES,
+    memory::SHAPES,
+    memory_files::SHAPES,
+    notes::SHAPES,
+    projects::SHAPES,
+    reports::SHAPES,
+    service::SHAPES,
+    store::SHAPES,
+    task_intake::SHAPES,
+    task_reads::SHAPES,
+    task_row::SHAPES,
+    task_verbs::SHAPES,
+    tokens::SHAPES,
+];
+
+/// Every documented group of one method's `result`, as `(path, fields)`.
+///
+/// Composed the way the conformance suite composes the same shape, and checked
+/// against it key for key. An unknown method answers with an empty slice rather
+/// than panicking: the generator's own guard is what reports a method with no
+/// documented shape, with the method's name in the message, which is more use
+/// than a panic from inside a lookup.
+pub fn result_shape(method: &str) -> &'static [(&'static str, &'static [FieldDoc])] {
+    SHAPES
+        .iter()
+        .copied()
+        .flatten()
+        .find(|(name, _)| *name == method)
+        .map_or(&[], |(_, shape)| *shape)
 }
