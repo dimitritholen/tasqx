@@ -218,6 +218,7 @@ fn watch_screen(
         std::thread::spawn(move || watch_feed(conn, &socket, &filter, &tx));
     }
     let view = watch::View {
+        filter: filter.to_string(),
         result,
         note: None,
         read: clock::now(),
@@ -360,29 +361,6 @@ impl Drop for WatchScreen {
     fn drop(&mut self) {
         tui::restore_once(&tui::IN_RAW_MODE, &mut std::io::stdout());
     }
-}
-
-/// Trim `result`'s `tasks` array — already sorted hottest-urgency-first by
-/// the caller's `sort:["-urgency"]` — to the `rows` a pane can actually draw
-/// above `chrome` lines of header/rule(s)/trailer, keeping the FRONT of the
-/// list. `count`/`total` are left untouched, so the trailer `render::
-/// task_table` prints still names the true size of the working set even when
-/// fewer rows than that are on screen.
-///
-/// This is #206's fix: on a 24-row pane over 44 tasks, printing all of them
-/// let the terminal's own scroll carry the hottest rows — #9, #1, #2 in the
-/// field report — off the top, leaving only the coldest tail visible. Never
-/// truncates to nothing: a pane too short even for its own chrome still shows
-/// one row rather than "No tasks." on a store that plainly has some.
-fn bound_to_viewport(mut result: Value, rows: usize, chrome: usize) -> Value {
-    let Some(tasks) = result.get_mut("tasks").and_then(Value::as_array_mut) else {
-        return result;
-    };
-    let available = rows.saturating_sub(chrome).max(1);
-    if tasks.len() > available {
-        tasks.truncate(available);
-    }
-    result
 }
 
 /// The status note for a pushed event that carries the daemon's dropped-event
@@ -977,7 +955,7 @@ pub(crate) fn run_board(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{json, Value};
+    use serde_json::json;
 
     #[test]
     fn a_fixed_port_keeps_its_token_private_and_a_free_port_writes_none() {
@@ -1014,82 +992,6 @@ mod tests {
     }
 
     use super::*;
-    use crate::render;
-    use crate::theme;
-    use crate::theme::{Caps, Ctx};
-
-    /// A `-urgency`-sorted working set of `n` tasks, exactly the shape
-    /// `watch_render`'s `task.list` call gets back: `short_id` 1 is the
-    /// hottest (highest `urgency`), `n` the coldest.
-    fn working_set(n: i64) -> Value {
-        let tasks: Vec<Value> = (1..=n)
-            .map(|id| {
-                json!({
-                    "short_id": id, "urgency": (n - id) as f64, "priority": "M",
-                    "title": format!("task {id}"), "project": "work", "due": "",
-                    "tags": [], "status": "pending"
-                })
-            })
-            .collect();
-        json!({ "count": n, "total": n, "next_offset": Value::Null, "tasks": tasks })
-    }
-
-    fn plain_ctx() -> Ctx {
-        Ctx::new(theme::default_theme(), Caps::PLAIN)
-    }
-
-    /// The fix: `bound_to_viewport` ahead of `render::task_table` keeps the
-    /// frame inside the pane AND keeps the row the pane exists to show — #1,
-    /// the hottest — rather than whatever the tail happens to be, while the
-    /// summary keeps naming the true size of the working set.
-    #[test]
-    fn bound_to_viewport_keeps_the_frame_inside_the_pane_and_the_hottest_row_in_it() {
-        let result = working_set(44);
-        let bounded = bound_to_viewport(result, 24, 4);
-        let text = render::task_table(&plain_ctx(), &bounded, crate::clock::now());
-        let lines = text.lines().count();
-        assert!(
-            lines <= 24,
-            "bounded frame is still {lines} lines on a 24-row pane"
-        );
-        assert!(
-            text.contains("task 1"),
-            "the hottest task must survive the trim: {text}"
-        );
-        assert!(
-            !text.contains("task 44"),
-            "the coldest task must be the one trimmed, not #1: {text}"
-        );
-        assert!(
-            text.contains("44 tasks"),
-            "the summary must still name the true total: {text}"
-        );
-        // And must not let the two numbers be confused for one. Every other
-        // fact on that line is counted over the rows ON SCREEN, so a summary
-        // that said "44 tasks - 1 overdue" over a trimmed frame would be
-        // attributing a count of twenty to a set of forty-four.
-        assert!(
-            text.contains("20 shown"),
-            "a trimmed frame must say how many of the total it is showing: {text}"
-        );
-    }
-
-    #[test]
-    fn bound_to_viewport_is_a_no_op_once_everything_already_fits() {
-        let result = working_set(5);
-        let bounded = bound_to_viewport(result, 24, 4);
-        assert_eq!(bounded["tasks"].as_array().unwrap().len(), 5);
-        assert_eq!(bounded["count"], 5);
-    }
-
-    /// A pane too short to show even one row's chrome must still show ONE
-    /// row rather than nothing — `bound_to_viewport` never truncates to 0.
-    #[test]
-    fn bound_to_viewport_never_empties_a_nonempty_list() {
-        let result = working_set(10);
-        let bounded = bound_to_viewport(result, 2, 4);
-        assert_eq!(bounded["tasks"].as_array().unwrap().len(), 1);
-    }
 
     /// #249: a push that says it dropped events carries the exact count into
     /// the note the frame shows, and one that dropped nothing gets none.

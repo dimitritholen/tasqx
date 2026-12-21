@@ -12,12 +12,13 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use serde_json::Value;
 
 use crate::render;
 use crate::theme::Ctx;
-use crate::tui::{self, Surface};
+use crate::tui::task_row::{self, Columns, Facts, Fit, Look};
+use crate::tui::{self, Hint, Key, Surface};
 
 /// How often the loop looks at the window's size. `watch` reads no keys, so no
 /// resize event reaches it; a tenth of a second follows a dragged edge, and a
@@ -37,6 +38,8 @@ pub(super) enum Update {
 
 /// What the screen shows: the last answer, and how it was come by.
 pub(super) struct View {
+    /// What was asked for: the filter, as the daemon was sent it.
+    pub filter: String,
     pub result: Value,
     pub note: Option<String>,
     /// When `result` was read.
@@ -47,40 +50,194 @@ pub(super) struct View {
 /// One line of a frame and the ground it lies on.
 type Row = (Line<'static>, Style);
 
-/// The frame's lines, top first, never more than `h` of them.
+/// `watch` answers one key. It reads none: the terminal turns this one into
+/// the interrupt [`super::WatchScreen`] leaves on.
+const KEYS: &[Key] = &[Key {
+    keys: "ctrl-c",
+    help: "stop watching",
+    footer: Some(Hint {
+        keys: "ctrl-c",
+        word: "stop",
+        rank: 0,
+    }),
+}];
+
+/// The frame's lines, top first: `h` of them for a window of `h`.
+///
+/// `pick`'s screen without its cursor (D312): a header, `TASKS … by urgency`,
+/// one line per task, the range, the key strip. A pane too short for all of
+/// that gives up the label, then the range's own line, then the header, then
+/// the strip, and always keeps a task. It draws at any size, where the screens
+/// that take keys stop at a floor (D285): there is no key here to press on a
+/// row that cannot be seen.
 fn rows(ctx: &Ctx, view: &View, now: Timestamp, w: usize, h: usize) -> Vec<Row> {
-    let canvas = Surface::of(&ctx.theme, &ctx.caps).canvas;
-    let note = match view.lost {
-        true => {
+    let surface = Surface::of(&ctx.theme, &ctx.caps);
+    let sty = |role: &str| tui::rt_style(ctx.theme.role(role), &ctx.caps);
+    let unicode = ctx.caps.unicode;
+    let empty = Vec::new();
+    let tasks = view.result["tasks"].as_array().unwrap_or(&empty);
+    let count = tasks.len();
+    // The engine cuts a long answer into pages (D110); `total` is all of it.
+    let total = view.result["total"].as_u64().unwrap_or(0) as usize;
+    let total = total.max(count);
+
+    let (header, label, range_line, strip) = (h >= 3, h >= 8, h >= 5, h >= 2);
+    let top = usize::from(header) + 2 * usize::from(label);
+    let room = h - top - usize::from(range_line) - usize::from(strip);
+    let shown = count.min(room);
+    let hidden = shown < total;
+
+    let mut out: Vec<Row> = Vec::with_capacity(h);
+    if header {
+        out.push((header_line(ctx, view, tasks, total, now, w), surface.canvas));
+    }
+    if label {
+        let (name, order) = ("TASKS", "by urgency");
+        let gap = w.saturating_sub(2 + name.len() + order.len());
+        out.push((Line::default(), surface.canvas));
+        out.push((
+            Line::from(vec![
+                Span::raw(" "),
+                Span::styled(name, sty("table.label")),
+                Span::raw(" ".repeat(gap)),
+                Span::styled(order, sty("table.label")),
+            ]),
+            surface.canvas,
+        ));
+    }
+
+    // Columns over the whole answer, so a title does not move sideways when
+    // the window grows a row.
+    let facts: Vec<Facts> = tasks.iter().map(|t| Facts::from_json(t, now)).collect();
+    let fit = Fit {
+        width: w.saturating_sub(2),
+        cols: Columns::of(&facts),
+        title_lines: 1,
+        context: false,
+        project: false,
+    };
+    let look = Look::of(&ctx.theme, &ctx.caps);
+    for f in &facts[..shown] {
+        for (mut line, _) in task_row::lines(f, false, false, &fit, &look, unicode) {
+            line.spans.insert(0, Span::raw(" "));
+            out.push((line, surface.canvas));
+        }
+    }
+    if count == 0 && room > 0 {
+        let msg = format!("No tasks match {}.", render::san(&view.filter));
+        let msg = render::truncate(&msg, w.saturating_sub(4), unicode);
+        out.push((
+            Line::from(vec![Span::raw("   "), Span::styled(msg, sty("muted"))]),
+            surface.canvas,
+        ));
+    }
+    out.resize(top + room, (Line::default(), surface.canvas));
+
+    if range_line {
+        let mut spans = vec![Span::raw(" ")];
+        let mut left = w.saturating_sub(2);
+        if hidden {
+            let dash = if unicode { "–" } else { "-" };
+            let range = format!("1{dash}{shown} of {total}");
+            left = left.saturating_sub(render::width(&range) + 3);
+            spans.push(Span::styled(range, sty("muted")));
+            spans.push(Span::raw("   "));
+        }
+        let note = if view.lost {
             let t = view.read.to_zoned(jiff::tz::TimeZone::UTC).time();
             Some(format!(
-                "connection lost, reconnecting; tasks as of {:02}:{:02} UTC",
+                "connection lost; tasks as of {:02}:{:02} UTC",
                 t.hour(),
                 t.minute()
             ))
+        } else {
+            view.note.clone()
+        };
+        if let Some(n) = note {
+            spans.push(Span::styled(
+                render::truncate(&n, left, unicode),
+                sty("warn"),
+            ));
         }
-        false => view.note.clone(),
-    };
-    // Summary, blank, header (D117), plus the status note when there is one.
-    let chrome = 3 + usize::from(note.is_some());
-    let result = super::bound_to_viewport(view.result.clone(), h, chrome);
-    let ctx = Ctx {
-        theme: ctx.theme.clone(),
-        caps: ctx.caps,
-        cols: ctx.cols,
-        time_format: ctx.time_format,
+        out.push((Line::from(spans), surface.canvas));
     }
-    // The last cell of a line is left blank (`paint`).
-    .with_cols(w.saturating_sub(1));
-    let mut out: Vec<Row> = Vec::new();
-    if let Some(n) = note {
-        out.push((tui::painted_line(&ctx.paint("warn", &n)), canvas));
+    if strip {
+        // With no line of its own the range sits at the strip's right end.
+        let position = (!range_line && hidden).then_some((0, shown, total));
+        let spans = tui::key_bar(
+            KEYS,
+            w.saturating_sub(1) as u16,
+            position,
+            surface.key,
+            surface.keys,
+            unicode,
+        );
+        out.push((Line::from(spans), surface.keys));
     }
-    for line in render::task_table(&ctx, &result, now).lines() {
-        out.push((tui::painted_line(line), canvas));
-    }
-    out.truncate(h);
     out
+}
+
+/// The header: the screen's name, the question, what the answer holds in
+/// `list`'s own summary, and at the right whether it is still coming in. The
+/// facts are counted over every task the daemon sent, so a late one below the
+/// fold is still said.
+fn header_line(
+    ctx: &Ctx,
+    view: &View,
+    tasks: &[Value],
+    total: usize,
+    now: Timestamp,
+    w: usize,
+) -> Line<'static> {
+    let sty = |role: &str| tui::rt_style(ctx.theme.role(role), &ctx.caps);
+    let unicode = ctx.caps.unicode;
+    let (state, role) = match (view.lost, unicode) {
+        (false, _) => ("live", "accent"),
+        (true, true) => ("reconnecting…", "warn"),
+        (true, false) => ("reconnecting...", "warn"),
+    };
+    let name = "watch";
+    let state_w = render::width(state);
+    let mut spans = vec![
+        Span::raw(" "),
+        Span::styled(name, sty("header")),
+        Span::raw("   "),
+    ];
+    let lead = 1 + name.len() + 3;
+    let refs: Vec<&Value> = tasks.iter().collect();
+    let table: Vec<render::TaskRow> = tasks
+        .iter()
+        .map(|t| render::task_row(t, now, unicode))
+        .collect();
+    let summary = render::table_summary(
+        &Ctx {
+            theme: ctx.theme.clone(),
+            caps: ctx.caps,
+            cols: w.saturating_sub(lead + 3 + state_w + 1),
+            time_format: ctx.time_format,
+        },
+        &render::Summary {
+            tasks: &refs,
+            rows: &table,
+            count: tasks.len() as i64,
+            total: total as i64,
+            label: Some(&render::san(&view.filter)),
+            now,
+            day_grouped: false,
+        },
+    );
+    // Measured after the fact as well: a count is never dropped (rule 2), so
+    // in a narrow pane the summary can want more than its share.
+    let mut used = lead;
+    for s in tui::painted_line(&summary).spans {
+        used += render::width(&s.content);
+        spans.push(s);
+    }
+    if used + 1 + state_w < w {
+        spans.push(Span::raw(" ".repeat(w - 1 - state_w - used)));
+        spans.push(Span::styled(state, sty(role)));
+    }
+    Line::from(spans)
 }
 
 /// The bytes that draw `rows` over a `w`-cell window: home, each line written
@@ -103,7 +260,7 @@ fn paint(rows: &[Row], w: usize) -> String {
         }
         let mut used = 0;
         for span in &line.spans {
-            let (text, cells) = tui::task_row::head(&span.content, room - used);
+            let (text, cells) = task_row::head(&span.content, room - used);
             out.push_str(&sgr(ground.patch(span.style)));
             out.push_str(text);
             used += cells;
@@ -193,6 +350,7 @@ pub(super) fn follow(
             match u {
                 Update::Queue { result, note } => {
                     view = View {
+                        filter: view.filter,
                         result,
                         note,
                         read: now(),

@@ -1518,7 +1518,7 @@ dependency in the core, no second data model.
 | **Saved filters / virtual projects** | `@overdue`, `@today`, `@blocked` as named filters; define your own in config. Muscle-memory speed. | `task.list` (stored filter string) |
 | **`tasqx next`** | Prints the single highest-urgency unblocked task — the "what do I do now" button. | `task.list {limit:1}` |
 | **Urgency explainer** | `tasqx why 42` breaks down the score (due proximity + priority + age + tags) so ranking is never a black box. | derived from task fields |
-| **Watch / live mode** | `tasqx watch` draws into the alternate screen, viewport-bounded to the hottest rows, and live-updates from daemon `event` pushes — a zero-config "situation room". Reuses `render::task_table` rather than a second, ratatui-widget rendering path (**D102**). | daemon `event` stream |
+| **Watch / live mode** | `tasqx watch` draws into the alternate screen, bounded to the hottest rows and laid out for the window at every frame, and live-updates from daemon `event` pushes — a zero-config "situation room". A read-only queue of the shared task row (**D312**), written over the last frame rather than through a second ratatui renderer (**D102**, **D321**). | daemon `event` stream |
 | **Sparklines in footers** | Per-project urgency/velocity sparkline — glanceable trend at zero screen cost. | `report.summary` |
 | **Templates** | `tasqx template apply release-checklist --project work.tasqx` fans a canonical task set (with deps) out through `task.add`. Pure client sugar. | `task.add`, `dependency.add` |
 | **AI triage / re-prioritize** | Agent reads `task.list`, proposes due/priority/project fixes, applies via `task.modify` with `expected_rev` — never clobbers a human edit. Opt-in. | `task.list` + `task.modify` |
@@ -18561,6 +18561,7 @@ for the same reason.
 screens as text from fixtures CI checks byte for byte (D149). A GIF beside
 that text would be the one screen no check can see going stale.
 ### D321 — `watch` on a terminal is laid out for the window at every frame and writes each frame over the last one, without clearing it and without a ratatui screen (task #32; amends D102)
+### D321 — `watch` on a terminal is laid out for the window at every frame and writes each frame over the last one, without clearing it and without a ratatui screen; what it draws is a read-only queue of the shared task row (tasks #32 and #73; amends D102)
 
 **Decision.**
 
@@ -18585,6 +18586,18 @@ that text would be the one screen no check can see going stale.
   with the connection reconnects too (#236.5 covered only the wait for a
   push). A refused filter is answered before the alternate screen opens, where
   it used to disappear with it.
+- *Content.* `pick`'s screen without its cursor: `watch`, the filter and
+  `list`'s summary with `live` or `reconnecting…` at the right; `TASKS … by
+  urgency`; one `tui::task_row` line per task, whose right edge holds the
+  clock, `blocked`, `! overdue` or the deadline (D312); then the range (`1–11
+  of 44`) on the line above the key strip, which says `ctrl-c stop`. The
+  range line is there, blank, when everything fits, and carries the notes
+  about dropped events and a lost daemon. The summary counts every task the
+  daemon sent, not the rows on screen, so a late task below the fold is said.
+- *Any size.* D285's floor does not apply: its reason is a key that acts on a
+  row nobody can see, and `watch` takes none. A side pane of a few lines gives
+  up the label, the range's own line (it moves into the strip), the header and
+  last the strip, and always keeps a task.
 - *Pipes* keep the table and the line per event as they were. A terminal that
   takes no escapes (`TERM=dumb`) is given the same stream.
 
@@ -18594,5 +18607,10 @@ height. Each push cleared the screen and then printed, so a blank frame showed
 between the two. The trailing newline of a frame as tall as the pane scrolled
 its summary line away. D102 left frame diffing open; writing over the old frame
 needs none, and it is the same few lines on every terminal.
+The table spent its width on a gauge, a project and tags, so 80 columns cut a
+title to fourteen characters, and nothing said that rows were missing or how to
+leave. D102 kept `task_table` because it was the one renderer the other
+surfaces shared; for a queue on a screen that is now `task_row`. The gauge, the
+project and the tags are in `list`.
 `serve::watch::tests::no_cell_is_ever_blank_between_two_frames` plays a frame
 one glyph at a time and holds every cell to the old frame or the new one.
