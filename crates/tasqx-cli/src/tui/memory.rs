@@ -23,12 +23,13 @@ use ratatui::style::{Modifier, Style as RtStyle};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::render;
 use crate::theme::{Caps, Theme};
 use crate::tui::list::{ListState, Mode};
 use crate::tui::notes::{fit_units, range, window, Cols, Row, RowInk, Unit};
-use crate::tui::task_row;
+use crate::tui::task_row::{self, cells};
 use crate::tui::{self, fuzzy, line_at, rt_style, Hint, Key};
 use tasqx_core::frontmatter;
 
@@ -153,8 +154,9 @@ pub struct App {
     unicode: bool,
     /// The last body laid out, by (doc id, width) (#36): a frame wrapped the
     /// same body two or three times (the scroll limit, the position on the key
-    /// bar, the draw), and a long doc on every j.
-    wrapped: tui::memo::Memo<(String, usize), Vec<DocLine>>,
+    /// bar, the draw), and a long doc on every j. One for the pane and one for
+    /// the reader, so going from one to the other and back wraps nothing.
+    wrapped: [tui::memo::Memo<(String, usize), Vec<DocLine>>; 2],
     /// The help screen `?` opens (D302).
     help: tui::help::State,
 }
@@ -204,7 +206,9 @@ impl App {
             d.lead = lead_of(&body);
         }
         self.bodies.insert(id.to_string(), body);
-        self.wrapped.clear();
+        for w in &self.wrapped {
+            w.clear();
+        }
     }
 
     /// Fold one key into the state.
@@ -270,7 +274,7 @@ impl App {
             edge_w: self
                 .docs
                 .iter()
-                .map(|d| render::width(&d.updated))
+                .map(|d| cells(&d.updated))
                 .max()
                 .unwrap_or(0),
         }
@@ -362,7 +366,8 @@ impl App {
     /// wrapped once per (doc, width), however often a frame asks (#36).
     fn doc_body(&self, id: &str, width: usize) -> Option<Rc<Vec<DocLine>>> {
         let body = self.bodies.get(id)?;
-        Some(self.wrapped.get((id.to_string(), width), || {
+        let which = usize::from(width == self.detail_width());
+        Some(self.wrapped[which].get((id.to_string(), width), || {
             doc_lines(body, width, self.unicode)
         }))
     }
@@ -381,6 +386,10 @@ impl App {
             let text: String = line.iter().map(|(_, t)| t.as_str()).collect();
             join(&mut said, &text);
             n += 1;
+            // No longer the title, however far the heading goes on.
+            if said.len() > d.title.len() {
+                break;
+            }
         }
         if n == 0 || !said.eq_ignore_ascii_case(d.title.trim()) {
             return 0;
@@ -405,9 +414,9 @@ impl App {
             if value.is_empty() {
                 continue;
             }
-            let words = words_of(&[(Ink::Quiet, value.clone())]);
+            let words = words_of(&[(Ink::Quiet, value.as_str())]);
             let lead = (Ink::Label, render::pad(key, 9));
-            wrap(&mut out, words, width, lead, &" ".repeat(9));
+            wrap(&mut out, &words, width, lead, &" ".repeat(9));
         }
         out
     }
@@ -629,18 +638,25 @@ pub(crate) const HELP: tui::help::Help = tui::help::Help {
 };
 
 /// The keys of the mode on screen, less `esc clear` with no search to clear,
-/// `enter` with no doc to open, and the scroll keys on a doc that fits.
+/// `enter` with no doc to open, and the movement keys with nowhere to go: a
+/// doc that fits, or a list of one.
 fn keys_for(app: &App) -> Vec<Key> {
     let table = match app.ls.mode {
         Mode::List => LIST_KEYS,
         Mode::Search => SEARCH_KEYS,
         Mode::Detail => DETAIL_KEYS,
     };
-    let fits = app.ls.mode == Mode::Detail && app.max_scroll() == 0;
+    let moves = match app.ls.mode {
+        Mode::Detail => app.max_scroll() > 0,
+        _ => app.ls.matches.len() > 1,
+    };
     table
         .iter()
         .filter(|k| match k.keys {
-            "j / k / down / up" | "space / b / pgdn / pgup" | "g / G / home / end" => !fits,
+            "j / k / down / up"
+            | "space / b / pgdn / pgup"
+            | "g / G / home / end"
+            | "up / down" => moves,
             "esc" => !app.ls.query.is_empty(),
             "enter" => app.selected().is_some(),
             _ => true,
@@ -699,11 +715,16 @@ enum Kind {
 /// and its checkbox, and wrapped lines hang under the text they belong to
 /// (D322). Fenced and indented code and tables keep their lines, `code`,
 /// `**strong**` and `*emphasis*` lose their markers and keep their emphasis.
-/// Anything else wraps as prose. It is deliberately not a markdown parser: a
-/// memory doc is notes, and the goal is that its syntax stops being noise,
-/// not that every construct renders.
+/// Anything else is shown as it stands. It is deliberately not a markdown
+/// parser: a memory doc is notes, and the goal is that its syntax stops being
+/// noise, not that every construct renders. What it must hold to is that no
+/// word is lost or run off the edge, and that it reads the body once however
+/// long it is.
 pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
-    let width = width.max(8);
+    let width = width.max(20);
+    // Nesting and keys are indentation, and at 40 columns they may not eat
+    // the line.
+    let deepest = width / 3;
     let mut out: Vec<DocLine> = Vec::new();
 
     // The block-finding and `key: value` splitting is `frontmatter::split`'s
@@ -713,11 +734,8 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
     // cut), so every doc that ever opened with a fence still does here.
     let (pairs, rest) = frontmatter::split(body);
     if !pairs.is_empty() {
-        let key_w = pairs
-            .iter()
-            .filter_map(|(k, _)| k.map(render::width))
-            .max()
-            .unwrap_or(0);
+        let keys = pairs.iter().filter_map(|(k, _)| k.map(cells));
+        let key_w = keys.max().unwrap_or(0).min(deepest);
         let indent = " ".repeat(key_w + 2);
         for (k, v) in &pairs {
             // A key: `key  value`, labelled and aligned. A colonless line —
@@ -725,12 +743,25 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
             // no key to label, so it reads as plain text at the same indent
             // rather than being dropped (the bug a review finding caught in
             // `flatten`'s own first cut).
-            let lead = match k {
-                Some(k) => (Ink::Label, render::pad(k, key_w + 2)),
-                None => (Ink::Text, indent.clone()),
-            };
-            let words = words_of(&[(Ink::Text, (*v).to_string())]);
-            wrap(&mut out, words, width, lead, &indent);
+            let mut lead = (Ink::Text, indent.clone());
+            match k {
+                Some(k) if cells(k) <= key_w => {
+                    lead = (Ink::Label, task_row::fill(k, key_w + 2, unicode));
+                }
+                // Too long for the column: on lines of its own.
+                Some(k) => {
+                    let key = words_of(&[(Ink::Label, *k)]);
+                    wrap(&mut out, &key, width, (Ink::Label, String::new()), "");
+                }
+                None => {}
+            }
+            wrap(
+                &mut out,
+                &words_of(&[(Ink::Text, *v)]),
+                width,
+                lead,
+                &indent,
+            );
         }
         out.push(Vec::new());
     }
@@ -741,40 +772,42 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
     // line of every bullet sat flush against the margin.
     let flush = |out: &mut Vec<DocLine>, block: &mut Option<Block>| {
         if let Some(b) = block.take() {
-            if !b.text.is_empty() || b.kind == Kind::Item {
-                wrap(out, words_of(&inline(&b.text)), width, b.lead, &b.hang);
+            if !b.text.is_empty() || b.kind != Kind::Para {
+                wrap(out, &words_of(&inline(&b.text)), width, b.lead, &b.hang);
             }
         }
+    };
+    let title = |out: &mut Vec<DocLine>, level: u8, text: &str| {
+        let ink = Ink::Heading(level);
+        let mut spans = inline(text);
+        for (i, _) in &mut spans {
+            if *i != Ink::Code {
+                *i = ink;
+            }
+        }
+        wrap(out, &words_of(&spans), width, (ink, String::new()), "");
     };
     // Lines that keep their own breaks and spaces: code and table rows.
     let literal = |out: &mut Vec<DocLine>, ink: Ink, line: &str| {
         let lines = tui::notes::wrap_body(line, width);
         out.extend(lines.into_iter().map(|l| vec![(ink, l)]));
     };
-    // Nesting is indentation, and at 56 columns it may not eat the line.
-    let deepest = width / 3;
     let mut block: Option<Block> = None;
-    // The fence that is open, and the list items that are: the column each
-    // one's text starts at in the source, and the column it is drawn at.
-    let mut fence: Option<&str> = None;
+    // The mark and length of the fence that is open, and the list items that
+    // are: the column each one's text starts at in the source, and the column
+    // it is drawn at.
+    let mut fence: Option<(char, usize)> = None;
     let mut items: Vec<(usize, usize)> = Vec::new();
     let mut blank = true;
     for raw in rest.lines() {
         let raw = tui::notes::expand_tabs(raw);
         let trimmed = raw.trim();
-        let indent = raw.len() - raw.trim_start().len();
-        if let Some(mark) = ["```", "~~~"].into_iter().find(|m| trimmed.starts_with(m)) {
-            if fence.is_none_or(|open| open == mark) {
-                flush(&mut out, &mut block);
-                fence = match fence {
-                    None => Some(mark),
-                    Some(_) => None,
-                };
-                continue;
-            }
-        }
-        if fence.is_some() {
-            if trimmed.is_empty() {
+        let indent = raw.len() - raw.trim_start_matches(' ').len();
+        if let Some((mark, n)) = fence {
+            let run = fence_of(trimmed).filter(|(_, len, info)| *len >= n && info.is_empty());
+            if run.is_some_and(|(m, ..)| m == mark) {
+                fence = None;
+            } else if trimmed.is_empty() {
                 out.push(Vec::new());
             } else {
                 literal(&mut out, Ink::Code, raw.trim_end());
@@ -782,7 +815,7 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
             blank = false;
             continue;
         }
-        if trimmed.is_empty() || matches!(trimmed, "---" | "***" | "___") {
+        if trimmed.is_empty() {
             flush(&mut out, &mut block);
             if !blank {
                 out.push(Vec::new());
@@ -791,15 +824,52 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
             continue;
         }
         blank = false;
+        let marker = list_marker(trimmed, unicode);
+        // Four cells past the text it stands under is code, whatever it says.
+        // Under a paragraph that is still going on it is more of that, and an
+        // item may be nested that deep.
+        let under = items.iter().rev().find(|(col, _)| *col <= indent);
+        let going_on = match &block {
+            Some(b) => marker.is_some() || b.kind != Kind::Item,
+            None => false,
+        };
+        if indent >= under.map_or(0, |(col, _)| *col) + 4 && !going_on {
+            flush(&mut out, &mut block);
+            literal(&mut out, Ink::Code, raw.trim_end());
+            continue;
+        }
+        if let Some((mark, n, info)) = fence_of(trimmed) {
+            flush(&mut out, &mut block);
+            fence = Some((mark, n));
+            if !info.is_empty() {
+                literal(&mut out, Ink::Quiet, info);
+            }
+            continue;
+        }
+        let only = |c: char| trimmed.chars().all(|t| t == c);
+        if let Some(b) = &block {
+            // A paragraph underlined is a heading.
+            let level = match (only('='), only('-') && trimmed.len() > 1) {
+                (true, _) => 1,
+                (_, true) => 2,
+                _ => 0,
+            };
+            if level > 0 && b.kind == Kind::Para && !b.text.is_empty() {
+                title(&mut out, level, &b.text);
+                block = None;
+                items.clear();
+                continue;
+            }
+        }
+        if trimmed.len() > 2 && (only('-') || only('*') || only('_')) {
+            flush(&mut out, &mut block);
+            literal(&mut out, Ink::Quiet, trimmed);
+            continue;
+        }
         if let Some((level, text)) = heading(trimmed) {
             flush(&mut out, &mut block);
             items.clear();
-            let ink = Ink::Heading(level);
-            let spans: Vec<(Ink, String)> = inline(text)
-                .into_iter()
-                .map(|(i, t)| (if i == Ink::Code { i } else { ink }, t))
-                .collect();
-            wrap(&mut out, words_of(&spans), width, (ink, String::new()), "");
+            title(&mut out, level, text);
             continue;
         }
         if trimmed.starts_with('|') {
@@ -807,11 +877,10 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
             literal(&mut out, Ink::Text, raw.trim_end());
             continue;
         }
-        if let Some((marker, text)) = list_marker(trimmed, unicode) {
+        if let Some((marker, text)) = marker {
             flush(&mut out, &mut block);
-            let at = indent.min(deepest);
-            let lead = format!("{}{marker}", " ".repeat(at));
-            let hang = render::width(&lead);
+            let lead = format!("{}{marker}", " ".repeat(indent.min(deepest)));
+            let hang = cells(&lead);
             items.retain(|&(col, _)| col <= indent);
             items.push((indent + trimmed.len() - text.len(), hang));
             block = Some(Block {
@@ -822,8 +891,13 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
             });
         } else if let Some(text) = trimmed.strip_prefix('>') {
             let text = text.trim_start();
+            // A quoted line that is more than prose stays a line.
+            let own = text.is_empty()
+                || list_marker(text, unicode).is_some()
+                || heading(text).is_some()
+                || fence_of(text).is_some();
             match &mut block {
-                Some(b) if b.kind == Kind::Quote => join(&mut b.text, text),
+                Some(b) if b.kind == Kind::Quote && !own => join(&mut b.text, text),
                 _ => {
                     flush(&mut out, &mut block);
                     let bar = if unicode { "│ " } else { "| " };
@@ -844,12 +918,7 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
                     flush(&mut out, &mut block);
                     // It belongs to the item whose text it stands under.
                     items.retain(|&(col, _)| col <= indent);
-                    let (text_col, drawn) = items.last().copied().unwrap_or((0, indent));
-                    // Four cells past the text it stands under is code.
-                    if indent >= text_col + 4 {
-                        literal(&mut out, Ink::Code, raw.trim_end());
-                        continue;
-                    }
+                    let drawn = items.last().map_or(indent, |&(_, drawn)| drawn);
                     let hang = " ".repeat(drawn);
                     block = Some(Block {
                         lead: (Ink::Text, hang.clone()),
@@ -860,19 +929,21 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
                 }
             }
         }
-        // Two spaces or a backslash at the end of a line break it there.
+        // Two spaces or a backslash at the end of a line break it there. The
+        // backslash stays: it may be the end of a path.
         if raw.ends_with("  ") || raw.ends_with('\\') {
-            if let Some(b) = &mut block {
-                if b.text.ends_with('\\') {
-                    b.text.pop();
-                }
-                let (hang, kind) = (b.hang.clone(), b.kind);
-                flush(&mut out, &mut block);
+            if let Some(b) = block.take() {
+                let hang = b.hang.clone();
+                let ink = match b.kind {
+                    Kind::Quote => Ink::Quiet,
+                    _ => Ink::Text,
+                };
+                flush(&mut out, &mut Some(b));
                 block = Some(Block {
-                    lead: (Ink::Text, hang.clone()),
+                    lead: (ink, hang.clone()),
                     hang,
                     text: String::new(),
-                    kind: if kind == Kind::Item { Kind::Para } else { kind },
+                    kind: Kind::Para,
                 });
             }
         }
@@ -891,16 +962,33 @@ fn join(text: &mut String, more: &str) {
     text.push_str(more);
 }
 
-/// A heading's level and text: one to six `#` and a space. `#42` is a task.
+/// The fence a line opens or closes: its mark, its length, and the words
+/// after it. Three marks at least, and no backtick after backticks: that is
+/// `code` on a line of its own.
+fn fence_of(line: &str) -> Option<(char, usize, &str)> {
+    let mark = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let info = line.trim_start_matches(mark);
+    let n = line.len() - info.len();
+    (n >= 3 && !(mark == '`' && info.contains('`'))).then(|| (mark, n, info.trim()))
+}
+
+/// A heading's level and text: one to six `#`, a space and some words. `#42`
+/// is a task. Marks that close it are left out when a space sets them apart,
+/// so `C#` keeps its own.
 fn heading(line: &str) -> Option<(u8, &str)> {
     let level = line.chars().take_while(|&c| c == '#').count();
-    let text = &line[level..];
-    ((1..=6).contains(&level) && (text.is_empty() || text.starts_with(' ')))
-        .then(|| (level as u8, text.trim().trim_end_matches('#').trim_end()))
+    let text = line[level..].strip_prefix(' ')?.trim();
+    let open = text.trim_end_matches('#');
+    let text = if open.ends_with(' ') {
+        open.trim_end()
+    } else {
+        text
+    };
+    ((1..=6).contains(&level) && !text.is_empty()).then_some((level as u8, text))
 }
 
 /// A list item's marker as it is drawn, and the text after it: a number as it
-/// was written, a checkbox, or a bullet.
+/// was written, a checkbox, or a bullet. More than nine digits is no step.
 fn list_marker(line: &str, unicode: bool) -> Option<(String, &str)> {
     if let Some(rest) = ["- ", "* ", "+ "].iter().find_map(|m| line.strip_prefix(m)) {
         let rest = rest.trim_start();
@@ -913,157 +1001,214 @@ fn list_marker(line: &str, unicode: bool) -> Option<(String, &str)> {
     }
     let digits = line.chars().take_while(char::is_ascii_digit).count();
     let after = &line[digits..];
-    (digits > 0 && (after.starts_with(". ") || after.starts_with(") ")))
+    ((1..=9).contains(&digits) && (after.starts_with(". ") || after.starts_with(") ")))
         .then(|| (line[..digits + 2].to_string(), after[2..].trim_start()))
 }
 
 /// `code`, `**strong**` and `*emphasis*` spans, without their markers. A
 /// marker with no partner is text, and so is a `*` between two words or
 /// numbers.
-fn inline(text: &str) -> Vec<(Ink, String)> {
-    let mut out: Vec<(Ink, String)> = Vec::new();
-    let mut plain = String::new();
-    let mut rest = text;
-    while let Some(at) = rest.find(['`', '*']) {
-        let (before, from) = rest.split_at(at);
-        plain.push_str(before);
-        let prev = plain.chars().last().or_else(|| {
-            let (_, t) = out.last()?;
-            t.chars().last()
-        });
-        let Some((ink, inner, len)) = span(from, prev) else {
-            // Every marker is one ASCII byte. A run of them stays together.
-            let run = from.len() - from.trim_start_matches(&from[..1]).len();
-            plain.push_str(&from[..run]);
-            rest = &from[run..];
+///
+/// Where the last closer of each kind stands is found first, so an opener with
+/// none after it is known to be text without another look at the rest.
+fn inline(text: &str) -> Vec<(Ink, &str)> {
+    let mut last = Closers::default();
+    let mut at = 0;
+    while let Some((i, run)) = next_run(text, at) {
+        at = i + run.len();
+        if run.starts_with('`') {
+            last.ticks.insert(run.len(), i);
+        } else if closes(text, i, run) {
+            last.stars.insert(run.len().min(3), i);
+        }
+    }
+    let mut out: Vec<(Ink, &str)> = Vec::new();
+    // Where the plain text not yet passed on begins, and where to look next.
+    let (mut plain, mut at) = (0, 0);
+    while let Some((i, run)) = next_run(text, at) {
+        at = i + run.len();
+        let Some((ink, inner, end)) = span(text, i, run, &last) else {
             continue;
         };
-        if !plain.is_empty() {
-            out.push((Ink::Text, std::mem::take(&mut plain)));
+        if plain < i {
+            out.push((Ink::Text, &text[plain..i]));
         }
         if ink == Ink::Code {
-            out.push((ink, inner.to_string()));
+            out.push((ink, inner));
         } else {
-            let nested = inline(inner);
-            out.extend(nested.into_iter().map(|(i, t)| match i {
+            out.extend(inline(inner).into_iter().map(|(i, t)| match i {
                 Ink::Text => (ink, t),
                 i => (i, t),
             }));
         }
-        rest = &from[len..];
+        (plain, at) = (end, end);
     }
-    plain.push_str(rest);
-    if !plain.is_empty() {
-        out.push((Ink::Text, plain));
+    if plain < text.len() {
+        out.push((Ink::Text, &text[plain..]));
     }
     out
 }
 
-/// The marked span `s` opens with, after the character `prev`: its ink, the
-/// text inside, and the bytes it takes with its markers.
-fn span(s: &str, prev: Option<char>) -> Option<(Ink, &str, usize)> {
-    if s.starts_with('`') {
-        let n = s.len() - s.trim_start_matches('`').len();
-        let end = s[n..].find(&s[..n])?;
-        return (end > 0).then(|| (Ink::Code, &s[n..n + end], end + 2 * n));
-    }
-    let (mark, ink) = if s.starts_with("**") {
-        ("**", Ink::Strong)
-    } else {
-        ("*", Ink::Emph)
-    };
-    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
-    let space = |c: Option<char>| c.is_none_or(char::is_whitespace);
-    let n = mark.len();
-    let body = &s[n..];
-    if word(prev) || space(body.chars().next()) {
-        return None;
-    }
-    let end = body.match_indices(mark).map(|(i, _)| i).find(|&i| {
-        i > 0 && !space(body[..i].chars().last()) && !word(body[i + n..].chars().next())
-    })?;
-    Some((ink, &body[..end], end + 2 * n))
+/// The start of the last run of each length that can close a span: ticks by
+/// their exact number, stars as one, two, or three and more.
+#[derive(Default)]
+struct Closers {
+    ticks: HashMap<usize, usize>,
+    stars: HashMap<usize, usize>,
 }
 
-/// A word is one or more styled pieces with no whitespace between them, so
-/// `` `d9a534c`. `` stays `d9a534c.` rather than gaining a space before the
-/// full stop where the code span ends.
-type Word = Vec<(Ink, String)>;
+/// The next run of one marker from byte `at`, and where it starts.
+fn next_run(text: &str, at: usize) -> Option<(usize, &str)> {
+    let i = at + text[at..].find(['`', '*'])?;
+    let rest = &text[i..];
+    let after = rest.trim_start_matches(char::from(rest.as_bytes()[0]));
+    Some((i, &rest[..rest.len() - after.len()]))
+}
 
-fn words_of(spans: &[(Ink, String)]) -> Vec<Word> {
-    let mut words: Vec<Word> = Vec::new();
-    // Whether the previous span ended mid-word, so this one continues it.
-    let mut glued = false;
-    for (ink, text) in spans {
-        let opens_mid_word = glued && !text.starts_with(char::is_whitespace);
-        for (n, piece) in text.split_whitespace().enumerate() {
-            match words.last_mut() {
-                Some(last) if n == 0 && opens_mid_word => last.push((*ink, piece.to_string())),
-                _ => words.push(vec![(*ink, piece.to_string())]),
+/// Whether a run of stars at `i` can end a span: text right before it, and no
+/// word right after.
+fn closes(text: &str, i: usize, run: &str) -> bool {
+    let before = text[..i].chars().next_back();
+    let after = text[i + run.len()..].chars().next();
+    before.is_some_and(|c| !c.is_whitespace()) && !after.is_some_and(char::is_alphanumeric)
+}
+
+/// The span the run at `i` opens: its ink, the text inside, and where it
+/// ends.
+fn span<'a>(text: &'a str, i: usize, run: &str, last: &Closers) -> Option<(Ink, &'a str, usize)> {
+    let n = run.len();
+    let from = i + n;
+    let mut at = from;
+    if run.starts_with('`') {
+        last.ticks.get(&n).filter(|&&l| l > i)?;
+        loop {
+            let (end, close) = next_run(text, at)?;
+            at = end + close.len();
+            if close == run {
+                return Some((Ink::Code, &text[from..end], at));
             }
         }
-        if !text.trim().is_empty() {
-            glued = !text.ends_with(char::is_whitespace);
-        } else if !text.is_empty() {
-            glued = false;
+    }
+    // Three open strong text around emphasis.
+    let (n, ink) = if n >= 2 {
+        (2, Ink::Strong)
+    } else {
+        (1, Ink::Emph)
+    };
+    let word = text[..i].chars().next_back();
+    let opens = text[from..].chars().next();
+    let closed = [n, 3]
+        .iter()
+        .any(|k| last.stars.get(k).is_some_and(|&l| l > i));
+    if word.is_some_and(char::is_alphanumeric) || opens.is_none_or(char::is_whitespace) || !closed {
+        return None;
+    }
+    loop {
+        let (end, close) = next_run(text, at)?;
+        at = end + close.len();
+        let long_enough = close.len() == n || close.len() >= 3;
+        if close.starts_with('*') && long_enough && closes(text, end, close) {
+            // The marks nearest the edge are this span's.
+            return Some((ink, &text[i + n..at - n], at));
         }
     }
-    words
+}
+
+/// A run of one ink inside a word, and whether a word starts with it. Runs
+/// that follow without white space belong to one word, so `` `d9a534c`. ``
+/// stays `d9a534c.` rather than gaining a space before the full stop where the
+/// code span ends.
+struct Piece<'a> {
+    starts: bool,
+    ink: Ink,
+    text: &'a str,
+}
+
+fn words_of<'a>(spans: &[(Ink, &'a str)]) -> Vec<Piece<'a>> {
+    let mut out = Vec::new();
+    // Whether the previous span ended mid-word, so this one continues it.
+    let mut glued = false;
+    for &(ink, text) in spans {
+        let mut starts = !glued || text.starts_with(char::is_whitespace);
+        for text in text.split_whitespace() {
+            out.push(Piece { starts, ink, text });
+            starts = true;
+        }
+        if !text.is_empty() {
+            glued = !text.ends_with(char::is_whitespace);
+        }
+    }
+    out
+}
+
+/// `text` at the end of `line`, in the run of the same ink when there is one.
+fn put(line: &mut DocLine, ink: Ink, text: &str) {
+    match line.last_mut() {
+        Some((i, t)) if *i == ink => t.push_str(text),
+        _ => line.push((ink, text.to_string())),
+    }
 }
 
 /// Greedy word wrap of styled words, the first line opened by `lead` and the
 /// rest by `hang`, so a bullet's continuation lines hang under its text. A
 /// word longer than a line, a link more often than not, goes on over as many
-/// lines as it needs.
-fn wrap(out: &mut Vec<DocLine>, words: Vec<Word>, width: usize, lead: (Ink, String), hang: &str) {
+/// lines as it needs, broken between clusters and measured as the frame draws
+/// them.
+fn wrap(
+    out: &mut Vec<DocLine>,
+    words: &[Piece<'_>],
+    width: usize,
+    lead: (Ink, String),
+    hang: &str,
+) {
     // A quote's bar runs down every line; an indent is only cells.
     let hang_ink = if hang.trim().is_empty() {
         Ink::Text
     } else {
         lead.0
     };
-    let hang_w = render::width(hang);
-    let mut used = render::width(&lead.1);
+    let hang_w = cells(hang);
+    let next = |out: &mut Vec<DocLine>, line: &mut DocLine| {
+        out.push(std::mem::replace(line, vec![(hang_ink, hang.to_string())]));
+        hang_w
+    };
+    let mut used = cells(&lead.1);
     let mut line: DocLine = vec![lead];
     let mut empty = true;
-    for word in words {
-        let w: usize = word.iter().map(|(_, t)| render::width(t)).sum();
+    let mut rest = words;
+    while let Some(first) = rest.first() {
+        let len = 1 + rest[1..].iter().take_while(|p| !p.starts).count();
+        let (word, tail) = rest.split_at(len);
+        rest = tail;
+        let w: usize = word.iter().map(|p| cells(p.text)).sum();
         if !empty && used + 1 + w > width {
-            out.push(std::mem::take(&mut line));
-            line.push((hang_ink, hang.to_string()));
-            used = hang_w;
+            used = next(out, &mut line);
             empty = true;
         }
         if !empty {
             // The space inside a span is the span's, or a heading's underline
             // would stop at every word.
-            let ink = match (line.last(), word.first()) {
-                (Some((a, _)), Some((b, _))) if a == b => *a,
-                _ => Ink::Text,
-            };
-            line.push((ink, " ".to_string()));
+            let same = line.last().is_some_and(|(i, _)| *i == first.ink);
+            put(&mut line, if same { first.ink } else { Ink::Text }, " ");
             used += 1;
         }
         empty = false;
         if used + w <= width {
             used += w;
-            line.extend(word);
+            for p in word {
+                put(&mut line, p.ink, p.text);
+            }
             continue;
         }
-        for (ink, text) in word {
-            let mut piece = String::new();
-            for c in text.chars() {
-                let cw = render::width(c.encode_utf8(&mut [0; 4]));
-                if used + cw > width && used > hang_w {
-                    line.push((ink, std::mem::take(&mut piece)));
-                    out.push(std::mem::take(&mut line));
-                    line.push((hang_ink, hang.to_string()));
-                    used = hang_w;
+        for p in word {
+            for g in p.text.graphemes(true) {
+                let gw = cells(g);
+                if used + gw > width && used > hang_w {
+                    used = next(out, &mut line);
                 }
-                piece.push(c);
-                used += cw;
+                put(&mut line, p.ink, g);
+                used += gw;
             }
-            line.push((ink, piece));
         }
     }
     out.push(line);
@@ -1090,7 +1235,9 @@ fn lead_of(body: &str) -> String {
         if line.is_empty() && !out.is_empty() {
             break;
         }
-        if line.iter().any(|(i, _)| matches!(i, Ink::Heading(_))) {
+        // A rule and a fence's language say nothing either.
+        let quiet = line.len() == 1 && line[0].0 == Ink::Quiet;
+        if quiet || line.iter().any(|(i, _)| matches!(i, Ink::Heading(_))) {
             continue;
         }
         let text: String = line.into_iter().map(|(_, t)| t).collect();
@@ -1314,7 +1461,7 @@ fn draw_list(app: &App, ink: &RowInk, frame: &mut Frame, area: Rect) {
         let text = if on {
             app.title_lines(doc)
         } else {
-            vec![render::truncate(&doc.title, c.text_w(), app.unicode)]
+            vec![task_row::cut(&doc.title, c.text_w(), app.unicode)]
         };
         let row = Row {
             id: "",
@@ -1830,10 +1977,9 @@ mod tests {
         );
         assert!(lines.len() >= 2, "{lines:?}");
         assert_eq!(lines[0][0], (Ink::Label, "• ".to_string()));
-        assert_eq!(
-            lines[1][0],
-            (Ink::Text, "  ".to_string()),
-            "the second line does not hang"
+        assert!(
+            lines[1][0].1.starts_with("  ") && !lines[1][0].1.starts_with("   "),
+            "the second line does not hang: {lines:?}"
         );
         let flat: String = lines.iter().flatten().map(|(_, t)| t.as_str()).collect();
         assert!(!flat.contains("**") && !flat.contains('`'), "{flat}");
@@ -2087,6 +2233,111 @@ Next para.",
         a.set_body("a", &"Long.\n\n".repeat(30));
         a.observe(80, 12);
         assert!(row(&draw(&a, 80, 12), 11).contains("j/k scroll"));
+    }
+
+    /// Bodies with something in them the light reader has to pass on as it
+    /// stands, or would once cut, drop or misread.
+    fn awkward() -> Vec<String> {
+        [
+            // A key and a number wider than the screen.
+            format!(
+                "---\n{}: canary\nkind: note\n---\n\nprose",
+                "field".repeat(13)
+            ),
+            format!("{}. first\nsecond", "1".repeat(80)),
+            // A fence inside a longer fence, and words after a closing one.
+            "````python\n# comment\n```\n# C#\n```python\nraw\n````\nOutside".into(),
+            "```\ncode\n``` tail\nmore\n```\nout".into(),
+            "~~~ruby\n# unclosed\nputs :canary\n".into(),
+            "## C#\n### Trailing ###\n##\n#42 is a task\n".into(),
+            "Setext A\n========\nSetext B\n--------\ntext\n\n---\n\n===\n".into(),
+            "1. Outer\n   - Inner\n         code    with columns\n\n    - not a list\n".into(),
+            "<div class=\"x\">HTML</div>\n\n[Link](https://example.com/a_b_c)\n".into(),
+            "a ` b `` c ** d * e ***f*** *g **h** i* 2*3*4 C:\\dir\\\nnext\n".into(),
+            "> quoted\n> - one\n> - two\n>\n> ```\n> code\n".into(),
+            format!("{} tail", "\u{644}\u{627}".repeat(60)),
+            format!("{}\n", "\u{1f469}\u{200d}\u{1f4bb}".repeat(40)),
+            format!("| a | {} |\n", "V".repeat(200)),
+        ]
+        .into()
+    }
+
+    /// Nothing in a body is lost and nothing runs past the edge: every letter
+    /// and digit comes back in order, at every width a screen gives a doc.
+    #[test]
+    fn every_word_of_an_awkward_body_is_on_a_line_that_fits() {
+        let words = |s: &str| -> String {
+            s.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect()
+        };
+        for body in awkward() {
+            for width in [38, 48, 78, 118] {
+                let lines = text_of(&doc_lines(&body, width, true));
+                assert_eq!(words(&lines.concat()), words(&body), "{width}: {lines:#?}");
+                for l in &lines {
+                    assert!(task_row::cells(l) <= width, "{width}: {l:?}");
+                }
+            }
+        }
+    }
+
+    /// A fence closes only on its own kind, as long and bare.
+    #[test]
+    fn a_fence_closes_on_one_as_long() {
+        let lines = doc_lines(&awkward()[2], 60, true);
+        let code: Vec<&str> = lines
+            .iter()
+            .filter(|l| l[0].0 == Ink::Code)
+            .map(|l| l[0].1.as_str())
+            .collect();
+        assert_eq!(code, ["# comment", "```", "# C#", "```python", "raw"]);
+        assert!(text_of(&lines).contains(&"Outside".to_string()));
+    }
+
+    /// Both spellings of a heading, and a name that ends in the mark.
+    #[test]
+    fn headings_keep_their_words_and_an_underlined_line_is_one() {
+        let of = |body: &str| doc_lines(body, 60, true)[0].clone();
+        assert_eq!(of("## C#"), [(Ink::Heading(2), "C#".to_string())]);
+        assert_eq!(of("## Done ##"), [(Ink::Heading(2), "Done".to_string())]);
+        assert_eq!(of("Title\n====="), [(Ink::Heading(1), "Title".to_string())]);
+        assert_eq!(of("Part\n-----"), [(Ink::Heading(2), "Part".to_string())]);
+        assert_eq!(of("=====\n"), [(Ink::Text, "=====".to_string())]);
+    }
+
+    /// Code indented under a step keeps its columns, and so does a line that
+    /// only looks like a list item.
+    #[test]
+    fn indented_code_is_read_before_a_list_marker() {
+        let lines = doc_lines(&awkward()[7], 60, true);
+        let code: Vec<String> = lines
+            .iter()
+            .filter(|l| l.first().is_some_and(|(i, _)| *i == Ink::Code))
+            .map(|l| l[0].1.clone())
+            .collect();
+        assert_eq!(code, ["         code    with columns"]);
+        let lines = doc_lines("Run:\n\n    - not  a list\n", 60, true);
+        assert_eq!(lines[2], [(Ink::Code, "    - not  a list".to_string())]);
+    }
+
+    /// A megabyte of markers with no partner, of tabs, and of steps. Reading
+    /// one of these took time in the square of its length, minutes for the
+    /// first: a test run that seems to hang here is this test failing.
+    #[test]
+    fn a_large_body_is_laid_out_in_one_pass() {
+        const MB: usize = 1_000_000;
+        for unit in [
+            "*word ",
+            "**word ",
+            "` a `` b ``` c ",
+            "\tab",
+            "1. Check the ferry.\n",
+        ] {
+            let body = unit.repeat(MB / unit.len());
+            assert!(doc_lines(&body, 54, true).len() > MB / 200, "{unit:?}");
+        }
     }
 
     /// The underline of a heading runs on between its words.

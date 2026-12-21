@@ -502,7 +502,7 @@ Closing help must consume the key, even if it is also a command.
           This cannot be undone.
   ```
 
-  Replace the strip with `y remove permanently   n keep`. Only plain lowercase
+  Replace the strip with `y remove permanently   n/esc keep`. Only plain lowercase
   `y` confirms. On `Y`, `n` or Esc show `Kept note #6.` in place and restore the keys.
 - **Memory.** Preview only the focused document. In the reader preserve
   headings and ordered steps. Put source and ID after the text.
