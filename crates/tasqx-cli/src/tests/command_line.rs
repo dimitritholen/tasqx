@@ -10,7 +10,17 @@ use crate::CLEARABLE;
 
 #[test]
 fn command_declarations_do_not_execute_or_render() {
-    let source = include_str!("../command.rs");
+    let mut source = std::fs::read_to_string("src/command.rs").expect("read command.rs");
+    let children = std::fs::read_dir("src/command").expect("read src/command");
+    let children = children.map(|e| e.expect("read a folder entry").path());
+    let before = source.len();
+    for path in children.filter(|p| p.is_file()) {
+        source += &std::fs::read_to_string(path).expect("read a file of src/command");
+    }
+    assert!(
+        source.len() > before,
+        "the walk found no file in src/command"
+    );
     for forbidden in [
         "tasqx_core::Engine",
         "tasqx_core::dispatch",
