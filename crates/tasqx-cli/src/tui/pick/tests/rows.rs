@@ -436,8 +436,9 @@ fn a_row_past_its_floors_is_cut_with_an_ellipsis() {
 fn the_s_refusal_is_ascii_without_unicode() {
     let mut done = task(70, "Shipped already", "work", "M", 1.0, &[]);
     done["status"] = json!("done");
-    let mut a = app_with(vec![done], ascii(), "nord");
-    a.on_key(press(KeyCode::Char('s')));
+    let mut a = app_with(vec![done.clone()], ascii(), "nord");
+    let id = done["id"].as_str().unwrap();
+    a.recheck(id, &done);
     let bar = line_at(&draw(&a, 100, 12), 11);
     assert!(bar.contains("#70") && bar.is_ascii(), "{bar}");
 }

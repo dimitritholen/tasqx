@@ -5,6 +5,7 @@
 //! above the store-open, where its ordering is the property.
 
 mod finish;
+mod open;
 
 use serde_json::{json, Value};
 use tasqx_core::{ApiError, ErrorCode};
@@ -15,6 +16,8 @@ use crate::{tui, CmdOutcome};
 use finish::finish_pick;
 #[cfg(test)]
 pub(crate) use finish::{nothing_picked, pick_result, picked_summary};
+use open::browse;
+pub(crate) use open::open_pick;
 
 /// The refusal a non-interactive `tasqx pick` gives.
 ///
@@ -67,42 +70,17 @@ pub(crate) fn pick_on<T: tui::Term>(
     input: &mut dyn tui::Input,
     be: &mut Backend,
     ctx: &Ctx,
-    filter: &[String],
+    ask: tui::pick::Ask,
 ) -> std::io::Result<CmdOutcome> {
-    let mut app = match open_pick(be, ctx, filter, None, crate::clock::now()) {
-        Ok(app) => app,
+    let mut app = match browse(be, ctx, &ask.filter, None, crate::clock::now()) {
+        Ok(app) => match &ask.task {
+            Some((n, id)) => app.coming_from((*n, id), ask.say_missing),
+            None => app,
+        },
         Err(e) => return Ok(Err(e)),
     };
     let chosen = pick_loop(term, input, be, &mut app)?;
     Ok(finish_pick(be, ctx, None, &app, chosen))
-}
-
-/// The screen's state over `filter`'s candidates at `now`, or the refusal an
-/// empty set gives (`no_candidates`, exit 4), read before any terminal is
-/// touched.
-fn open_pick(
-    be: &mut Backend,
-    ctx: &Ctx,
-    filter: &[String],
-    holder: Option<&str>,
-    now: jiff::Timestamp,
-) -> Result<tui::pick::App, ApiError> {
-    // The same default and the same argv-preserving parse as `list`: `pick` is
-    // a chooser over the working set, so the set it offers must be the set
-    // `tasqx` shows, token for token.
-    let filter_str = if filter.is_empty() {
-        "@working".to_string()
-    } else {
-        tasqx_core::filter::from_argv(filter)
-    };
-    // D236: `pick` chooses work, as `next` does, so it always names a chooser.
-    let chooser = holder.unwrap_or(tasqx_core::engine::task::SHELL_HOLDER);
-    let listed = pick_candidates(be, &filter_str, Some(chooser))?;
-    let rows = pick_rows(&listed);
-    if rows.is_empty() {
-        return Err(no_candidates(&filter_str));
-    }
-    Ok(tui::pick::App::new(rows, ctx, &filter_str, now))
 }
 
 /// The task the reader chose. Everything done to it goes by its UUID; the
@@ -332,6 +310,8 @@ fn pick_loop_at<T: tui::Term>(
         match app.on_key(key) {
             Some(tui::pick::Action::Start { short_id, id }) => match read(be, &id) {
                 Err(e) if e.code == ErrorCode::NotFound => app.gone(),
+                // Done or claimed since it was read: said, and nothing starts.
+                Ok(task) if !app.recheck(&id, &task) => {}
                 // Any other fault is the start's own to report.
                 _ => return Ok(Some(Chosen { short_id, id })),
             },

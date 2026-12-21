@@ -1,9 +1,17 @@
 //! The driver, on a recording terminal and a store in memory.
 
+mod fresh;
 mod reader;
 
 use super::*;
 use serde_json::{json, Value};
+
+/// The working set, with no task to keep selected.
+const NO_ASK: tui::pick::Ask = tui::pick::Ask {
+    filter: Vec::new(),
+    task: None,
+    say_missing: true,
+};
 
 /// #1124: the one pager hands each page the base params plus its own
 /// `offset`, follows `next_offset` to the end, and stops on a page that
@@ -20,7 +28,7 @@ fn under_the_floor_a_hidden_s_starts_nothing() {
     let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
     let mut term = ratatui::Terminal::new(Recording::new(39, 11)).unwrap();
     let mut input = Script::new().ch('s').ch('q');
-    let (body, _) = pick_on(&mut term, &mut input, &mut be, &ctx, &[])
+    let (body, _) = pick_on(&mut term, &mut input, &mut be, &ctx, NO_ASK)
         .expect("terminal")
         .expect("store");
     assert!(body["short_id"].is_null(), "{body}");
@@ -43,7 +51,7 @@ fn a_resize_between_the_size_read_and_the_draw_still_gates_keys() {
     let backend = Recording::new(80, 24).resized_at_query(3, 39, 11);
     let mut term = ratatui::Terminal::new(backend).unwrap();
     let mut input = Script::new().ch('s').ch('q');
-    let (body, _) = pick_on(&mut term, &mut input, &mut be, &ctx, &[])
+    let (body, _) = pick_on(&mut term, &mut input, &mut be, &ctx, NO_ASK)
         .expect("terminal")
         .expect("store");
     assert_eq!(term.get_frame().area().width, 39, "the shrink never landed");

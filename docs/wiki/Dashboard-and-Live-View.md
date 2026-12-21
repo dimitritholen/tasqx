@@ -63,7 +63,7 @@ and 14 rows high.
 |---|---|
 | `j`, `k` or the arrows | Move down and up |
 | `enter` | Read the task under its own row. `esc` puts the list back |
-| `p` | Open [`pick`](Working-on-Tasks.md#tasqx-pick), where you can start a task |
+| `p` | Open [`pick`](Working-on-Tasks.md#tasqx-pick) on the task you were on. `s` there starts a task and brings you back to it |
 | `N` | Open your [notes](Notes.md#the-notes-browser) |
 | `s` | Sort by urgency, due date or last change |
 | `w` | Change the number of days in the charts |

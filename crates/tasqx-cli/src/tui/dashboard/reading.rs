@@ -103,7 +103,7 @@ impl App {
     }
 
     /// The row the task with this UUID is on.
-    fn listed(&self, id: &str) -> Option<usize> {
+    pub(super) fn listed(&self, id: &str) -> Option<usize> {
         (0..self.rows_in(PanelId::Tasks))
             .find(|&i| model::row_at(&self.dash, PanelId::Tasks, i).is_some_and(|t| t.id == id))
     }

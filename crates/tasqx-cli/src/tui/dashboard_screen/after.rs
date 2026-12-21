@@ -1,6 +1,6 @@
 //! What the dashboard says when it comes back from another screen.
 
-use tasqx_core::ApiError;
+use tasqx_core::{ApiError, ErrorCode};
 
 use crate::CmdOutcome;
 
@@ -38,18 +38,23 @@ pub(crate) fn after_pick(
         // Every start of the session reaches the scrollback, not only the
         // last: each one can have auto-stopped another timer (D124(g)).
         Ok((_, render)) => picked.get_or_insert_with(String::new).push_str(&render),
-        // An empty candidate set still refuses (`no_candidates`, exit 4), and
-        // reached from a screen the user is going back to, that is not the
-        // dashboard's error either: `p` over a project with nothing pending
-        // redraws unchanged rather than ending the session.
-        Err(e) if e.code == tasqx_core::ErrorCode::NotFound => {}
-        // A start `task.start` refused: the task changed under the browser,
-        // a race with another writer, since `pick` refuses what it can see
-        // itself. Said on the dashboard's status line; the dashboard stays.
-        Err(e) if e.code == tasqx_core::ErrorCode::Conflict => return Ok(Some(e.message)),
+        // A start `task.start` refused, or a task that is gone: it changed
+        // under the browser, a race with another writer, since `pick` refuses
+        // what it can see itself. Said on the dashboard's status line; the
+        // dashboard stays.
+        Err(e) if matches!(e.code, ErrorCode::Conflict | ErrorCode::NotFound) => {
+            return Ok(Some(e.message));
+        }
         // Anything else ends the session, as a failed read does everywhere
         // else in this loop.
         Err(e) => return Err(e),
     }
     Ok(None)
+}
+
+/// The task `pick` started, or found running already: its number and UUID.
+pub(super) fn started_in(outcome: &CmdOutcome) -> Option<(i64, String)> {
+    let (body, _) = outcome.as_ref().ok()?;
+    let id = body["id"].as_str()?;
+    Some((body["short_id"].as_i64()?, id.to_string()))
 }

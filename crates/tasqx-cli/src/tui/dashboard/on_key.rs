@@ -148,7 +148,7 @@ impl App {
                     }
                 }
             }
-            KeyCode::Char('p') => Some(Action::Pick(self.focused_scope())),
+            KeyCode::Char('p') => Some(self.pick()),
             KeyCode::Char('N') => Some(Action::Notes),
             KeyCode::Char('l') => Some(Action::List(self.focused_scope())),
             KeyCode::Char('?') => {
@@ -160,17 +160,9 @@ impl App {
             // grouping at all — so it goes through the model rather than
             // shuffling what is already drawn.
             KeyCode::Char('s') => {
+                self.pin_task();
                 self.sort = self.sort.next();
-                self.dash.tasks = model::group_tasks(
-                    self.dash
-                        .tasks
-                        .groups
-                        .iter()
-                        .flat_map(|g| g.rows.iter().cloned())
-                        .collect(),
-                    self.dash.now,
-                    self.sort,
-                );
+                self.regroup();
                 self.status = format!("sorted by {}", self.sort.label());
                 None
             }

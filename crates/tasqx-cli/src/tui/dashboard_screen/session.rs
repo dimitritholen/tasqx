@@ -3,7 +3,7 @@
 use serde_json::json;
 use tasqx_core::ApiError;
 
-use super::after::{after_notes, after_pick};
+use super::after::{after_notes, after_pick, started_in};
 use super::data::{data_mark, marked_data};
 use super::options::{dashboard_auto_refresh, dashboard_panels, dashboard_window_days};
 use crate::backend::Backend;
@@ -96,6 +96,25 @@ fn read_open_again(be: &mut Backend, app: &mut tui::dashboard::App) -> Result<()
     Ok(())
 }
 
+/// Open the task `enter` asked for, read by its UUID. A row can be gone by
+/// now, done in another terminal: that is said in the footer, and anything
+/// else ends the session.
+fn open_task(
+    be: &mut Backend,
+    app: &mut tui::dashboard::App,
+    short_id: i64,
+    id: &str,
+) -> Result<(), ApiError> {
+    match be.call("task.get", &json!({ "ref": id })) {
+        Ok(task) => app.show_detail(task),
+        Err(e) if e.code == tasqx_core::ErrorCode::NotFound => {
+            app.say(tui::pick::gone(short_id, "opened"));
+        }
+        Err(e) => return Err(e),
+    }
+    Ok(())
+}
+
 /// How a dashboard session ended.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Leave {
@@ -164,12 +183,10 @@ pub(crate) fn dashboard_session<T: tui::Term>(
         // rather than a background thread keeps this loop the only thing
         // that touches the terminal, which is the invariant that lets the
         // existing panic hook and `Restore` guard stay sufficient.
-        //
         // The wait is what is LEFT of the tick since the last check, not a
         // fresh five seconds per event (#33): every key, resize and (on
         // Windows) key release used to restart it, so steady navigation never
         // refreshed at all.
-        //
         // A tick that is due runs BEFORE another event is taken: a zero wait
         // still hands back a key already queued, so a burst of queued keys
         // would otherwise starve the read for as long as it lasts.
@@ -215,40 +232,25 @@ pub(crate) fn dashboard_session<T: tui::Term>(
             }
             continue;
         }
-        match app.on_key(key) {
+        let mut started = None;
+        let again = match app.on_key(key) {
             Some(Action::Quit) => return Ok(Ok(Leave::Quit)),
-            Some(Action::Refresh) => match reload(be, app) {
-                Ok(mark) => (seen, read_at, checked) = (mark, input.now(), input.now()),
+            Some(Action::Refresh) => true,
+            Some(Action::Detail { short_id, id }) => match open_task(be, app, short_id, &id) {
+                Ok(()) => false,
                 Err(e) => return Ok(Err(e)),
             },
-            Some(Action::Detail { short_id, id }) => {
-                match be.call("task.get", &json!({ "ref": id })) {
-                    Ok(task) => app.show_detail(task),
-                    // A row can be gone by the time the key arrives —
-                    // auto-refresh redraws on a timer and another terminal can
-                    // finish the task in between. Expected, so it is a line in
-                    // the footer; anything else ends the session as `Refresh`
-                    // does.
-                    Err(e) if e.code == tasqx_core::ErrorCode::NotFound => {
-                        app.say(tui::pick::gone(short_id, "opened"));
-                    }
-                    Err(e) => return Ok(Err(e)),
-                }
-            }
             Some(Action::List(scope)) => return Ok(Ok(Leave::List(scope))),
-            Some(Action::Pick(scope)) => {
-                let outcome = pick_on(term, input, be, ctx, &scope)?;
+            Some(Action::Pick(ask)) => {
+                let outcome = pick_on(term, input, be, ctx, ask)?;
+                started = started_in(&outcome);
                 match after_pick(outcome, picked) {
                     Ok(Some(said)) => app.say(said),
                     Ok(None) => {}
                     Err(e) => return Ok(Err(e)),
                 }
-                // Whatever happened, the screen shows it: a started task turns
-                // up in NOW, and a cancelled pick redraws unchanged.
-                match reload(be, app) {
-                    Ok(mark) => (seen, read_at, checked) = (mark, input.now(), input.now()),
-                    Err(e) => return Ok(Err(e)),
-                }
+                // Read again whatever happened there.
+                true
             }
             Some(Action::Notes) => {
                 let outcome = notes_on(term, input, be, ctx, tui::notes::Filter::default())?;
@@ -256,12 +258,16 @@ pub(crate) fn dashboard_session<T: tui::Term>(
                     app.say(said);
                 }
                 // A promote there is a task here.
-                match reload(be, app) {
-                    Ok(mark) => (seen, read_at, checked) = (mark, input.now(), input.now()),
-                    Err(e) => return Ok(Err(e)),
-                }
+                true
             }
-            None => {}
+            None => false,
+        };
+        if again {
+            match reload(be, app) {
+                Ok(mark) => (seen, read_at, checked) = (mark, input.now(), input.now()),
+                Err(e) => return Ok(Err(e)),
+            }
         }
+        app.show_started(started);
     }
 }

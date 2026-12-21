@@ -150,13 +150,17 @@ fn a_key_release_is_not_a_second_key_press() {
 
 /// `s` on a task `task.start` would refuse (done, cancelled, backlog) must not
 /// leave the screen to fail: from the dashboard that error ended the whole
-/// session. It says why on the key bar's row instead and stays.
+/// session. `s` asks; the read the caller makes before the write refuses,
+/// and the key bar's row says why and the screen stays (D342).
 #[test]
 fn s_on_a_task_that_cannot_start_stays_and_says_why() {
     let mut done = task(70, "Shipped already", "work", "M", 1.0, &[]);
     done["status"] = json!("done");
-    let mut a = app_of(vec![done, task(71, "Open", "work", "L", 1.0, &[])]);
-    assert_eq!(a.on_key(press(KeyCode::Char('s'))), None, "s left to fail");
+    let mut a = app_of(vec![done.clone(), task(71, "Open", "work", "L", 1.0, &[])]);
+    let Some(Action::Start { id, .. }) = a.on_key(press(KeyCode::Char('s'))) else {
+        panic!("s did not ask")
+    };
+    assert!(!a.recheck(&id, &done), "the read did not refuse");
     let bar = line_at(&draw(&a, 100, 24), 23);
     // The sentence names BOTH statuses `task.start` takes, or it teaches the
     // reader that a running task cannot be started either (D105).

@@ -45,6 +45,7 @@ pub(crate) fn key_bar(
 /// and a reader who did not open the help had no way to learn it was there
 /// (D62). A second list of strings is a second path to the data, and this is
 /// that rule from `CLAUDE.md` applied to the key vocabulary.
+#[derive(Clone, Copy)]
 pub struct Key {
     /// The binding as a reader types it, e.g. `"j / k"`. Parsed by the tests
     /// that bind this table to `on_key`, so the shape is load-bearing: tokens
@@ -64,6 +65,7 @@ pub struct Key {
 
 /// A binding as the footer draws it: shorter than the overlay's spelling, and
 /// ranked, because a 56-column footer cannot hold eleven of them.
+#[derive(Clone, Copy)]
 pub struct Hint {
     /// The keys the footer prints, which is not always the overlay's spelling.
     /// `tab / S-tab` prints as `tab` and `q / esc` as `q` — the second half of

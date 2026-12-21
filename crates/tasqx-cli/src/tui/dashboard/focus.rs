@@ -48,6 +48,54 @@ impl App {
         self.cursor.insert(id, (idx, task_id));
     }
 
+    /// The task the list's cursor is on, its number and UUID, whichever panel
+    /// has the focus.
+    pub(super) fn selected_task(&self) -> Option<(i64, String)> {
+        let row = self.cursor_of(PanelId::Tasks);
+        model::row_at(&self.dash, PanelId::Tasks, row).map(|t| (t.short_id, t.id.clone()))
+    }
+
+    /// Hold the list's cursor to the task it is on, also when no key ever
+    /// moved it: what comes next puts the rows in another order.
+    pub(super) fn pin_task(&mut self) {
+        self.set_cursor(PanelId::Tasks, self.cursor_of(PanelId::Tasks));
+    }
+
+    /// Put the list in the order the reader chose. A read hands it over by
+    /// urgency.
+    pub(super) fn regroup(&mut self) {
+        let groups = std::mem::take(&mut self.dash.tasks.groups);
+        let rows = groups.into_iter().flat_map(|g| g.rows).collect();
+        self.dash.tasks = model::group_tasks(rows, self.dash.now, self.sort);
+    }
+
+    /// Come back from `pick` with the task it started, if any (number and
+    /// UUID): the list has the focus and the cursor is on it. A task the list
+    /// does not show is named instead, and so is one in a list that
+    /// `dashboard.panels` leaves out: the focus stays on a panel it shows.
+    pub fn show_started(&mut self, started: Option<(i64, String)>) {
+        let Some((short_id, id)) = started else {
+            return;
+        };
+        let shown = self.order.contains(&PanelId::Tasks);
+        match self.listed(&id).filter(|_| shown) {
+            Some(row) => {
+                self.aim(PanelId::Tasks);
+                self.set_cursor(PanelId::Tasks, row);
+            }
+            None => self.status = format!("#{short_id} is running"),
+        }
+    }
+
+    /// `p`: `pick` over the focused scope, carrying the list's task.
+    pub(super) fn pick(&self) -> super::app::Action {
+        super::app::Action::Pick(crate::tui::pick::Ask {
+            filter: self.focused_scope(),
+            task: self.selected_task(),
+            say_missing: self.focus != PanelId::Projects,
+        })
+    }
+
     /// The filter DSL tokens for `l`/`p` to carry, taken from the row under
     /// the cursor on the focused panel — empty on a panel with no natural
     /// scope (D58 never gave PROJECTS rows anywhere to send that context, so

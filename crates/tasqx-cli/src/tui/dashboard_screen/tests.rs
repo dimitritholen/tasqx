@@ -1,6 +1,7 @@
 //! The loop, driven by a script on a recording terminal.
 
 mod reader;
+mod round_trip;
 
 use serde_json::json;
 use tasqx_core::ApiError;
@@ -11,7 +12,7 @@ use super::options::dashboard_panels;
 use super::session::{dashboard_session, Leave};
 use crate::backend::Backend;
 use crate::theme::Ctx;
-use crate::tui::pick_screen::{no_candidates, nothing_picked};
+use crate::tui::pick_screen::nothing_picked;
 use crate::{chart, render, tui, CmdOutcome};
 
 /// #31: `p` and `N` used to close the dashboard's terminal session and let
@@ -376,13 +377,11 @@ fn a_refused_start_is_said_and_anything_else_still_ends_the_session() {
     )
     .expect("a refused start must not end the dashboard");
     assert_eq!(said.as_deref(), Some("cannot start a done task"));
-    // `no_candidates` is what reaches the `NotFound` arm now: since D128
-    // leaving is an ordinary `Ok`, and the phrase this fixture used to
-    // carry ("nothing picked") is an outcome `run_pick` can no longer
-    // produce.
+    let gone = ApiError::not_found("#3 no longer exists; nothing started", None);
+    let said = after_pick(Err(gone), &mut picked).unwrap();
     assert_eq!(
-        after_pick(Err(no_candidates("+nosuchtag")), &mut picked).unwrap(),
-        None
+        said.as_deref(),
+        Some("#3 no longer exists; nothing started")
     );
     assert!(picked.is_none());
     assert!(after_pick(Err(ApiError::internal("disk")), &mut picked).is_err());

@@ -19871,3 +19871,43 @@ of room, and `pick`'s row can be older than the text.
 fits, and every `enter` moves the whole list. **Rejected: letting `/`, `s`-the-sort
 and `p` work while a task is open.** Each would have to say what happens to the
 text, and Esc is one key away.
+
+### D342 — `p` takes the selected task along to `pick`, and the way back depends on what happened there (task #69; amends D124(g))
+
+**Decision.**
+
+- **There.** `p` hands `pick` the UUID of the task selected in the dashboard's
+  list, whichever panel has the focus. When it is in the scope it is selected.
+  When it is not (blocked, or claimed by somebody else), the first task is, and
+  the key bar says `#38 is not in this list` until the next key. From PROJECTS
+  nothing is said, because the reader chose another scope themselves. The
+  dashboard says which panel `p` came from; `pick` does not guess it from the
+  filter, which is empty for the `(none)` project too.
+- **An empty scope opens.** `p` over a project with nothing to pick did nothing
+  and did not say so. It opens the list now, with its scope and `0 tasks` in the
+  header, and the bar names the keys that still work: `?` and `q`. `tasqx pick`
+  from the shell still exits 4 before it opens a screen (D128).
+- **The bar follows the selection.** `s start` stands on it only on a task that
+  would start. On any other task `s` still says why it does not. "Would start"
+  is judged on the newest answer `pick` has: the text read on `enter` is newer
+  than the list, and says when the task is done or another holder claimed it
+  since. That answer only draws the bar. `s` always reads the task again
+  before it writes, and that read decides: a task undone or released since
+  starts, and when the read refuses, the text shows it, the bar says why and
+  stops offering `s`, and nothing starts.
+- **The start's answer names the task as it is now.** `tasqx --json pick`
+  passes on the number and title `task.start` answered with, and the card is
+  read back by the UUID, as are the tasks the start stopped. The row's number
+  could have passed to another task while the screen was open.
+- **Back without a start** the dashboard is as it was: panel, row and order. A
+  read used to put the list back in urgency order while the header kept naming
+  the order the reader chose; that went for every refresh, not only this one.
+- **Back after a start** the list has the focus and the cursor is on the running
+  task. A task the list does not show is named instead: `#38 is running`. So is
+  every task when `dashboard.panels` leaves the list out; the focus stays on a
+  panel the dashboard shows.
+- **A task that was gone at the start** is said on the dashboard's status line.
+  It was taken for the empty scope, and dropped.
+
+**Rejected: bringing the row selected in `pick` back on a cancel.** Leaving is
+how a reader says that they were only looking.
