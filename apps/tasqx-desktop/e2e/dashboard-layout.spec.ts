@@ -67,6 +67,15 @@ test('the late and blocked marks stand beside the count, in the size of the text
   expect(await size(bar.locator('.load-late'))).toBeGreaterThanOrEqual(await size(bar.locator('.load-name')));
 });
 
+test('at the 640x480 floor the words of a figure on Charts stand in line under it', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await world.app.open(page, '#/charts');
+  const tile = page.locator('.figure-tile').first();
+  await expect(tile).toBeVisible();
+  const starts = await tile.locator('> :not(.spark)').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().x + Number.parseFloat(getComputedStyle(el).paddingLeft)));
+  expect(new Set(starts).size, String(starts)).toBe(1);
+});
+
 test('a project with quotes in its name opens its own tasks', async ({ page }) => {
   await world.app.open(page, '#/projects');
   await page.getByRole('button', { name: QUOTED }).click();

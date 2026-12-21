@@ -107,6 +107,10 @@ test('labels twice the size thin out and stay apart, inside the plot', async ({ 
 test('the Sky lists every task in its data table', async ({ page }) => {
   await world.app.open(page, '#/charts?chart=sky');
   await expect(page.getByText(/^Sky: 2 tasks around \d+ project stars$/).first()).toBeVisible();
+  await expect(page.locator('.sky-frame canvas')).toBeVisible();
+  const frame = (await page.locator('.sky-frame').boundingBox())!;
+  const panel = (await page.locator('.chart-panel').boundingBox())!;
+  expect(frame.x + frame.width).toBeLessThanOrEqual(panel.x + panel.width);
   const table = await dataTable(page, 'Tasks');
   await expect(table.getByRole('button', { name: '#1 Lay the base' })).toBeVisible();
   await expect(table.getByRole('button', { name: '#2 Build on it' })).toBeVisible();
