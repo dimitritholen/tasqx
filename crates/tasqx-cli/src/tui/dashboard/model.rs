@@ -426,7 +426,8 @@ pub fn group_tasks(rows: Vec<Task>, now: Timestamp, sort: Sort) -> Tasks {
 pub struct Pulse {
     /// Completions in the last 7, 14 and 30 days: UTC days, today among them,
     /// the same days `done_days` and the heatmap count, so a tile's bars add
-    /// up to its number (D318). The JSON's `done_week` stays 168 hours.
+    /// up to its number (D318). The header says the first one too; the
+    /// JSON's `done_week` stays 168 hours.
     pub done: [usize; 3],
     /// Days from `created` to `completed`, median, over everything finished —
     /// and over the last 14 days, so a change of pace is visible as one.
@@ -1441,7 +1442,10 @@ fn wide(
     for i in serve {
         let mut cap = want(&bands[i]).max(rows[i]);
         if Some(i) == focused && !bands[i].contains(&PanelId::Tasks) {
-            cap = cap.min((budget / 2).max(rows[i]));
+            // Half, stepping on odd budgets: the charts' share above steps on
+            // even ones, and both at once took a row from the list on a frame
+            // one row taller.
+            cap = cap.min((budget.saturating_sub(1) / 2).max(rows[i]));
         }
         let take = cap.saturating_sub(rows[i]).min(leftover);
         rows[i] += take;

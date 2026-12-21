@@ -2633,7 +2633,7 @@ fn the_header_counts_the_proposals_in_triage() {
         "a blocked proposal counts under triage only"
     );
     let th = theme::load("nord", None);
-    let text: String = panels::status_line(&d.status, 200, &th, &caps())
+    let text: String = panels::status_line(&d, 200, &th, &caps())
         .iter()
         .map(|s| s.content.to_string())
         .collect();
@@ -4391,6 +4391,12 @@ fn a_tiles_bars_add_up_to_its_number() {
             let json = d.status.done_week;
             let rolling = ages.iter().filter(|a| **a <= 7).count();
             assert_eq!(json, rolling, "the JSON's own week is untouched");
+            // The header stands over the tile and says the same number.
+            let a = App::new(d.clone(), all_panels(), days, true);
+            let buf = draw_at(&a, 120, 36, &caps());
+            let header = &rows_of(&buf)[0];
+            let want = format!(" {bars} done/week");
+            assert!(header.contains(&want), "{ages:?}: {header}");
         }
     }
 }
@@ -4421,6 +4427,42 @@ fn the_cycle_tile_compares_with_every_finished_task() {
     assert!(none.contains("- none in 14d"), "{none}");
     let first = pulse(&[0, 3]);
     assert!(first.contains("1.0d first weeks"), "{first}");
+}
+
+/// The cycle tile's bars are the fourteen days its figure is over, in pairs:
+/// today and yesterday last, the thirteenth day back in the first, and the
+/// fourteenth in neither.
+#[test]
+fn the_cycle_tiles_pairs_are_the_days_of_its_median() {
+    let now: jiff::Timestamp = "2026-08-05T12:00:00Z".parse().unwrap();
+    let ago = |d: i64| (now - jiff::SignedDuration::from_hours(24 * d)).to_string();
+    let tasks: Vec<_> = [(0, 1), (1, 3), (13, 9), (14, 30)]
+        .iter()
+        .enumerate()
+        .map(|(n, (age, took))| {
+            json!({ "id": format!("019fd213-0000-7000-8000-{n:012}"), "short_id": n + 1,
+                    "title": "t", "status": "done", "project": "harbor",
+                    "created": ago(age + took), "completed": ago(*age),
+                    "modified": ago(*age), "tags": [], "tracked": "PT0S", "urgency": 0.0 })
+        })
+        .collect();
+    let d = model::build(
+        Sources {
+            tasks: &json!({ "count": 4, "tasks": tasks }),
+            summary: &json!({ "groups": [] }),
+            projects: &json!({ "count": 0, "projects": [] }),
+            events: &json!({ "count": 0, "events": [] }),
+            event_limit: 100,
+            days: 7,
+        },
+        now,
+        date(2026, 8, 5),
+    );
+    assert_eq!(d.pulse.cycle_days_recent, Some(3.0));
+    assert_eq!(
+        d.pulse.cycle_by_pair,
+        [Some(9.0), None, None, None, None, None, Some(2.0)]
+    );
 }
 
 /// A store's first day: whatever the width, the words beside the point agree

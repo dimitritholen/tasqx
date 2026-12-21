@@ -368,17 +368,42 @@ fn a_panel_left_out_of_the_configured_order_is_never_placed() {
 /// A taller terminal never shows LESS of any panel, on either rung.
 #[test]
 fn a_taller_terminal_never_shrinks_a_panel() {
-    for w in [56u16, 80, 96, 120, 200] {
+    // Sixty tasks over thirty live projects, the list's own demand and the
+    // focused table's; a short list; and panels that take all they get.
+    let many: &dyn Fn(PanelId) -> u16 = &|id| match id {
+        PanelId::Tasks => 93,
+        PanelId::Projects => 37,
+        PanelId::Burndown => 12,
+        PanelId::Activity => 9,
+        PanelId::Pulse => 7,
+        _ => 31,
+    };
+    let few: &dyn Fn(PanelId) -> u16 = &|id| match id {
+        PanelId::Tasks => 14,
+        PanelId::Projects => 3,
+        PanelId::Burndown => 5,
+        PanelId::Activity => 2,
+        PanelId::Pulse => 7,
+        _ => 4,
+    };
+    for (w, focus, (name, demand)) in [56u16, 80, 96, 120, 200].into_iter().flat_map(|w| {
+        all_panels().into_iter().flat_map(move |focus| {
+            [("any", ANY), ("many", many), ("few", few)].map(|d| (w, focus, d))
+        })
+    }) {
         let mut prev: Option<(Rung, std::collections::HashMap<PanelId, u16>)> = None;
-        for h in MIN_HEIGHT..=60 {
-            let screen = layout(w, h, &all_panels(), PanelId::Tasks, ANY).unwrap();
+        for h in MIN_HEIGHT..=110 {
+            let screen = layout(w, h, &all_panels(), focus, demand).unwrap();
             let bodies: std::collections::HashMap<PanelId, u16> =
                 screen.panels.iter().map(|p| (p.id, p.body().3)).collect();
             if let Some((rung, was)) = &prev {
                 if *rung == screen.rung {
                     for (id, before) in was {
                         let now = bodies.get(id).copied().unwrap_or(0);
-                        assert!(now >= *before, "{w}x{h}: {id:?} {before} -> {now}");
+                        assert!(
+                            now >= *before,
+                            "{w}x{h}, {focus:?} focused, {name}: {id:?} {before} -> {now}"
+                        );
                     }
                 }
             }

@@ -1081,7 +1081,7 @@ fn draw_status(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
     if width < 4 {
         return;
     }
-    let spans = panels::status_line(&app.dash.status, width - 2, theme, caps);
+    let spans = panels::status_line(&app.dash, width - 2, theme, caps);
     frame.render_widget(
         Paragraph::new(Line::from(spans)),
         Rect::new(1, 0, width - 2, 1),

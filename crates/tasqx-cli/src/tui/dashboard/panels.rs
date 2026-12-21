@@ -26,7 +26,7 @@ use crate::tui::{first_visible, rt_style};
 use tasqx_core::markdown::dur_compact;
 
 use super::charts;
-use super::model::{self, Dashboard, PanelId, Sort, StatusBar, TaskGroup};
+use super::model::{self, Dashboard, PanelId, Sort, TaskGroup};
 
 /// Where the reader is in this panel, and whether this panel is the one they
 /// are reading.
@@ -1661,7 +1661,10 @@ fn tokens_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
 /// it — in the PROJECTS panel, which is the one place a project name and a
 /// project's own counts are the same row. A header scope strip that makes the
 /// counts follow a chosen project is D62's fuller fix and is not this one.
-pub fn status_line(bar: &StatusBar, width: u16, theme: &Theme, caps: &Caps) -> Vec<Span<'static>> {
+///
+/// `done/week` is PULSE's seven days (D318): the tile under it says the same.
+pub fn status_line(dash: &Dashboard, width: u16, theme: &Theme, caps: &Caps) -> Vec<Span<'static>> {
+    let bar = &dash.status;
     let s = styles(theme, caps);
     let header = rt_style(theme.role("header"), caps);
     let mut spans = vec![Span::styled("tasqx".to_string(), header)];
@@ -1695,7 +1698,7 @@ pub fn status_line(bar: &StatusBar, width: u16, theme: &Theme, caps: &Caps) -> V
             format!("{} triage", bar.triage),
             if bar.triage > 0 { s.warn } else { s.muted },
         ),
-        (format!("{} done/week", bar.done_week), s.muted),
+        (format!("{} done/week", dash.pulse.done[0]), s.muted),
     ];
     for (text, style) in extras {
         let need = row::cells(&text) + 3;
