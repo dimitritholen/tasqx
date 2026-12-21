@@ -2,8 +2,14 @@
 //! a prefix only, and an update that would put such a cut in the place of the
 //! whole body is refused.
 
+use serde_json::{json, Value};
+
+use super::answer::{too_large, tool_error};
 use super::budget::{api_call, json_size, plain};
-use super::*;
+use super::limits::{ANNOTATION_BODY_CAP, RESPONSE_BUDGET_BYTES};
+use super::spec::ToolSpec;
+use crate::dispatch::dispatch;
+use crate::engine::Engine;
 
 /// The read that returns a body whole, for [`Prep::refuse_cut_body`].
 #[derive(Clone, Copy, PartialEq)]

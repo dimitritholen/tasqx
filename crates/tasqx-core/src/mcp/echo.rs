@@ -1,7 +1,9 @@
 //! Fitting what a write echoes back to the response budget (D332).
 
+use serde_json::{json, Value};
+
 use super::budget::{api_call, failed_note, json_size, plain};
-use super::*;
+use super::limits::RESPONSE_BUDGET_BYTES;
 
 /// The key of the hint on a padded `set` (D325), never left out of an echo.
 pub(super) const NULLS_HINT: &str = "nulls_hint";

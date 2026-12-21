@@ -19,7 +19,7 @@ use std::sync::LazyLock;
 
 use serde_json::{json, Map, Value};
 
-use super::{tool_specs, ToolSpec};
+use super::{listing::tool_specs, spec::ToolSpec};
 
 /// How one of the new tool's arguments reaches the earlier tool.
 pub(super) enum Arg {

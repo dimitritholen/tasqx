@@ -1,12 +1,16 @@
 //! Fitting the answers that have no page of their own to
 //! [`RESPONSE_BUDGET_BYTES`] (D332): the two reports and what a refusal
 //! quotes. What a write echoes back is fitted in `echo.rs`, a stored body in
-//! `cut_body.rs`, the paged and rendered reads in `mcp.rs`.
+//! `cut_body.rs`, the paged and rendered reads in `fit_list.rs`,
+//! `fit_task.rs` and `fit_brief.rs`.
 //!
 //! The budget is about what the model reads, so it counts the decoded text
 //! blocks of an answer, a success and a refusal alike.
 
-use super::*;
+use serde_json::{json, Value};
+
+use super::answer::{too_large, tool_ok};
+use super::limits::RESPONSE_BUDGET_BYTES;
 
 /// The bytes the names of a report's left-out groups may take, a sixth of the
 /// budget: enough for a few hundred ordinary names, and the rest stays for the

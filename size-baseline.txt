@@ -837,34 +837,33 @@ crates/tasqx-core/src/markdown.rs	lines	49	wrap_widths
 crates/tasqx-core/src/markdown.rs	args	6	opt_row
 crates/tasqx-core/src/markdown.rs	nesting	4	brief_tail
 crates/tasqx-core/src/markdown.rs	nesting	5	wrap_widths
-crates/tasqx-core/src/mcp.rs	file	4844
-crates/tasqx-core/src/mcp.rs	lines	49	impl ToolDoc::call_args
-crates/tasqx-core/src/mcp.rs	lines	53	impl<'e> McpServer<'e>::fill_identity_and_caps
-crates/tasqx-core/src/mcp.rs	lines	75	impl<'e> McpServer<'e>::fit_brief_to_budget
-crates/tasqx-core/src/mcp.rs	lines	44	impl<'e> McpServer<'e>::fit_list_to_budget
-crates/tasqx-core/src/mcp.rs	lines	62	impl<'e> McpServer<'e>::fit_to_budget
-crates/tasqx-core/src/mcp.rs	lines	71	impl<'e> McpServer<'e>::handle_request
-crates/tasqx-core/src/mcp.rs	lines	65	impl<'e> McpServer<'e>::prepare_args
-crates/tasqx-core/src/mcp.rs	lines	45	impl<'e> McpServer<'e>::present_ok
-crates/tasqx-core/src/mcp.rs	lines	51	impl<'e> McpServer<'e>::rendered
-crates/tasqx-core/src/mcp.rs	lines	49	impl<'e> McpServer<'e>::take_response
-crates/tasqx-core/src/mcp.rs	lines	44	in_roster_terms
-crates/tasqx-core/src/mcp.rs	lines	46	tests::a_file_uri_root_decodes_to_a_local_absolute_path
-crates/tasqx-core/src/mcp.rs	lines	59	tests::a_view_that_only_fits_without_its_own_notice_is_still_shrunk
-crates/tasqx-core/src/mcp.rs	lines	97	tests::each_required_key_is_refused_by_name_when_only_it_is_missing
-crates/tasqx-core/src/mcp.rs	lines	44	tests::every_date_field_names_its_own_effect_beside_the_shared_grammar
-crates/tasqx-core/src/mcp.rs	lines	70	tests::every_numeric_minimum_in_a_schema_is_the_engine_s_own_floor
-crates/tasqx-core/src/mcp.rs	lines	58	tests::the_rev_pinning_tools_pin_an_omitted_expected_rev_and_keep_a_named_one
-crates/tasqx-core/src/mcp.rs	nesting	4	impl<'e> McpServer<'e>::fill_identity_and_caps
-crates/tasqx-core/src/mcp.rs	nesting	5	impl<'e> McpServer<'e>::narrow_rows
-crates/tasqx-core/src/mcp.rs	nesting	4	impl<'e> McpServer<'e>::pin_expected_rev
-crates/tasqx-core/src/mcp.rs	nesting	4	tests::every_numeric_minimum_in_a_schema_is_the_engine_s_own_floor
+crates/tasqx-core/src/mcp/call.rs	lines	44	in_roster_terms
+crates/tasqx-core/src/mcp/defaults.rs	lines	53	impl McpServer<'_>::fill_identity_and_caps
+crates/tasqx-core/src/mcp/defaults.rs	nesting	4	impl McpServer<'_>::fill_identity_and_caps
+crates/tasqx-core/src/mcp/defaults.rs	nesting	4	impl McpServer<'_>::pin_expected_rev
+crates/tasqx-core/src/mcp/fit_brief.rs	lines	75	impl McpServer<'_>::fit_brief_to_budget
+crates/tasqx-core/src/mcp/fit_list.rs	lines	44	impl McpServer<'_>::fit_list_to_budget
+crates/tasqx-core/src/mcp/fit_task.rs	lines	62	impl McpServer<'_>::fit_to_budget
+crates/tasqx-core/src/mcp/jsonrpc.rs	lines	71	impl McpServer<'_>::handle_request
+crates/tasqx-core/src/mcp/narrow.rs	nesting	5	impl McpServer<'_>::narrow_rows
+crates/tasqx-core/src/mcp/prepare.rs	lines	65	impl McpServer<'_>::prepare_args
+crates/tasqx-core/src/mcp/present.rs	lines	45	impl McpServer<'_>::present_ok
+crates/tasqx-core/src/mcp/present.rs	lines	51	impl McpServer<'_>::rendered
+crates/tasqx-core/src/mcp/roots.rs	lines	49	impl McpServer<'_>::take_response
 crates/tasqx-core/src/mcp/roster.rs	file	1051
 crates/tasqx-core/src/mcp/roster.rs	lines	88	impl Facade::build_schema
 crates/tasqx-core/src/mcp/roster.rs	lines	92	impl Facade::map_arg
 crates/tasqx-core/src/mcp/roster.rs	lines	41	impl Facade::resolve
 crates/tasqx-core/src/mcp/roster.rs	nesting	4	impl Facade::build_schema
-crates/tasqx-core/src/mcp/tools.rs	file	1817
+crates/tasqx-core/src/mcp/tests/calls.rs	lines	59	a_view_that_only_fits_without_its_own_notice_is_still_shrunk
+crates/tasqx-core/src/mcp/tests/calls.rs	lines	57	the_rev_pinning_tools_pin_an_omitted_expected_rev_and_keep_a_named_one
+crates/tasqx-core/src/mcp/tests/protocol.rs	lines	46	a_file_uri_root_decodes_to_a_local_absolute_path
+crates/tasqx-core/src/mcp/tests/schema_params.rs	lines	97	each_required_key_is_refused_by_name_when_only_it_is_missing
+crates/tasqx-core/src/mcp/tests/schema_params.rs	lines	70	every_numeric_minimum_in_a_schema_is_the_engine_s_own_floor
+crates/tasqx-core/src/mcp/tests/schema_params.rs	nesting	4	every_numeric_minimum_in_a_schema_is_the_engine_s_own_floor
+crates/tasqx-core/src/mcp/tests/schema_values.rs	lines	44	every_date_field_names_its_own_effect_beside_the_shared_grammar
+crates/tasqx-core/src/mcp/tool_docs.rs	lines	49	impl ToolDoc::call_args
+crates/tasqx-core/src/mcp/tools.rs	file	1812
 crates/tasqx-core/src/mcp/tools.rs	lines	90	add_task
 crates/tasqx-core/src/mcp/tools.rs	lines	74	brief_task
 crates/tasqx-core/src/mcp/tools.rs	lines	87	complete_task
