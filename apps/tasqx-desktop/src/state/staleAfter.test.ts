@@ -124,7 +124,7 @@ describe('what an event makes out of date (D307)', () => {
   );
 
   it('knows every op the engine writes, read from the table its own undo guard keeps complete', () => {
-    const source = readFileSync(resolve(process.cwd(), '../../crates/tasqx-core/src/engine/undo.rs'), 'utf8');
+    const source = readFileSync(resolve(process.cwd(), '../../crates/tasqx-core/src/engine/undo/ops.rs'), 'utf8');
     const from = source.indexOf('pub const UNDOABLE_OPS');
     const table = source.slice(from, source.indexOf('\n];', source.indexOf('pub const NOT_UNDOABLE')));
     const ops = [...table.matchAll(/^\s+"([a-z][a-z._]*)",\r?$/gm)].map((match) => match[1]!);

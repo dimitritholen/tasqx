@@ -153,7 +153,7 @@ const R_EVENT_REVERT: Shape = &[&[
     req("short_id", Ty::Int),
     req("title", Ty::Str),
     // Per-op: what each inverse put back is that inverse's own vocabulary
-    // (engine/undo.rs), not part of the envelope freeze.
+    // (engine/undo/), not part of the envelope freeze.
     req("restored", Ty::Object),
     req("_rev", Ty::Int),
 ]];

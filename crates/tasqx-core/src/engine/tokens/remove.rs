@@ -21,7 +21,7 @@ impl Engine {
     ///
     /// The event carries the FULL removed measurement, not just its id —
     /// compare `memory.remove`, whose event holds neither and so can never be
-    /// undone (`engine/undo.rs`'s own `memory.remove` entry). Even so,
+    /// undone (`undo/ops.rs`'s own `memory.remove` entry). Even so,
     /// `token.remove` is not in `undo::UNDOABLE_OPS`: replaying this payload
     /// back in would mint a NEW row with a NEW id and a NEW `created` stamp —
     /// a fresh `token.add` in every way that matters, not the exact inverse
