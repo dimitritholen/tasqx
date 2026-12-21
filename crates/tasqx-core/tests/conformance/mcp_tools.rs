@@ -172,8 +172,8 @@ fn tool_call_json(call: &Value, label: &str) -> Value {
 /// So: drive each tool through the real `tools/call` path with a case's own
 /// fixture and params, and check what comes back against that case's frozen
 /// shape. Params carry over verbatim because §7 maps tool arguments 1:1 onto the
-/// method's params — the same property the tool-schema guard in `src/mcp.rs`
-/// enforces — so this needs no second table of arguments to drift.
+/// method's params — the same property the tool-schema guard in
+/// `src/mcp/tests/schema_params.rs` enforces — so this needs no second table of arguments to drift.
 ///
 /// Driven from the LIVE `tools/list`, not from the source scan: a scan that
 /// broke and returned nothing would make a scan-driven loop pass over zero
