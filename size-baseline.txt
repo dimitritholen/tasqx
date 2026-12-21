@@ -1073,9 +1073,8 @@ crates/tasqx-core/tests/list_lean.rs	nesting	4	the_lean_scan_answers_byte_for_by
 crates/tasqx-core/tests/list_prefilter.rs	lines	86	fixture
 crates/tasqx-core/tests/markdown_card.rs	file	895
 crates/tasqx-core/tests/markdown_card.rs	lines	52	card_durations_are_always_compact_and_card_instants_follow_time_format
-crates/tasqx-core/tests/markdown_detail.rs	file	1308
-crates/tasqx-core/tests/markdown_detail.rs	lines	54	a_truncated_body_names_its_size_and_the_call_that_reads_it_whole
-crates/tasqx-core/tests/markdown_detail.rs	lines	138	every_field_task_get_returns_is_accounted_for_in_the_view
+crates/tasqx-core/tests/markdown_detail/annotations.rs	lines	54	a_truncated_body_names_its_size_and_the_call_that_reads_it_whole
+crates/tasqx-core/tests/markdown_detail/coverage.rs	lines	138	every_field_task_get_returns_is_accounted_for_in_the_view
 crates/tasqx-core/tests/mcp/add_and_next.rs	lines	42	next_answers_the_most_urgent_unblocked_task_as_a_view_with_json_optional
 crates/tasqx-core/tests/mcp/add_and_next.rs	lines	62	next_with_resume_names_the_active_task_its_holder_and_the_latest_notes
 crates/tasqx-core/tests/mcp/complete_task.rs	lines	45	a_closing_card_over_the_budget_gives_way_to_a_notice_and_the_json_still_arrives
