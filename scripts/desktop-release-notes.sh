@@ -1,47 +1,50 @@
 #!/usr/bin/env bash
 #
-# Print the "Tasqx Desktop" section of a release's notes (D334).
+# Print the "Tasqx Desktop" section of a release's notes, between the markers
+# desktop-installers.sh finds it by (D334).
 #
-#   scripts/desktop-release-notes.sh pending v1.2.3   what release.yml publishes
-#   scripts/desktop-release-notes.sh ready v1.2.3     once the installers are on
+#   scripts/desktop-release-notes.sh pending v1.2.3   until the set is complete
+#   scripts/desktop-release-notes.sh ready v1.2.3     once all of it is verified
 #
-# release.yml creates the release without waiting for the desktop build, so its
-# notes say where the installers are until desktop-attach.sh swaps in the
-# `ready` text. A desktop build that fails leaves the `pending` text standing,
-# which is how the release page itself says that the installers are missing.
+# release.yml publishes the `pending` text, because it does not wait for the
+# desktop build. That text has to be true while the build runs, after it
+# failed, and beside a set of files that is only half there.
 set -euo pipefail
 
 mode="${1:-}"
 tag="${2:-}"
 repo="https://github.com/dimitritholen/tasqx"
+guide="$repo/blob/main/docs/wiki/Getting-Started.md#the-desktop-app"
 if [ -z "$tag" ] || { [ "$mode" != pending ] && [ "$mode" != ready ]; }; then
     echo "usage: $0 pending|ready <tag>" >&2
     exit 2
 fi
 
+echo "<!-- tasqx-desktop:begin -->"
 if [ "$mode" = pending ]; then
     cat <<END
 ## Tasqx Desktop
 
-The desktop app's installers are not on this release yet. They are built apart
-from the command-line files and added here when their checks pass. If they are
-still missing after an hour, that build failed: see the
-[Desktop runs](${repo}/actions/workflows/desktop.yml).
+The desktop app's installers are not complete on this release. They are built
+apart from the command-line files, and this text is replaced when all of them
+are here and checked. Do not use a \`tasqx-desktop-\` file below before that. The
+[Desktop runs](${repo}/actions/workflows/desktop.yml) show whether the build is
+still going or has failed.
 END
-    exit 0
-fi
-
-f="tasqx-desktop-${tag}"
-cat <<END
+else
+    f="tasqx-desktop-${tag}"
+    cat <<END
 ## Tasqx Desktop
 
 Installers for the desktop app are among the files below. Take one:
 
 | System | File |
 |---|---|
-| Windows (x64) | \`${f}-windows-x64-setup.exe\` installs for you alone, without administrator rights. \`${f}-windows-x64.msi\` installs for every user and asks for them. |
+| Windows (x64) | \`${f}-windows-x64-setup.exe\` installs for you alone. \`${f}-windows-x64.msi\` installs for every user and asks for administrator rights. |
 | macOS (Apple silicon) | \`${f}-macos-arm64.dmg\` |
-| Linux (x64) | \`${f}-linux-x64.deb\` for Debian and Ubuntu, \`${f}-linux-x64.rpm\` for Fedora and openSUSE, \`${f}-linux-x64.AppImage\` for the rest |
+| Debian, Ubuntu (x64) | \`${f}-linux-x64.deb\` |
+| Fedora, openSUSE (x64) | \`${f}-linux-x64.rpm\` |
+| Ubuntu 26.04 or newer (x64), without installing | \`${f}-linux-x64.AppImage\`, which needs glibc 2.43 |
 
 - **The app needs the tasqx CLI.** [Install it](${repo}#1-install) first and
   keep \`tasqx daemon\` running; without it the app shows Offline.
@@ -49,6 +52,9 @@ Installers for the desktop app are among the files below. Take one:
   Windows, SmartScreen says "Windows protected your PC": choose "More info",
   then "Run anyway". On macOS, Gatekeeper refuses the first start: close that
   message, then choose "Open Anyway" under System Settings, Privacy & Security.
-- Each file has a \`.sha256\` beside it. There is no build for Intel Macs or for
-  ARM Windows and ARM Linux yet.
+- The [guide](${guide}) has the install commands and the Linux versions the app
+  was started on. There is no build for Intel Macs, ARM Windows or ARM Linux.
+- Each file has a \`.sha256\` beside it.
 END
+fi
+echo "<!-- tasqx-desktop:end -->"

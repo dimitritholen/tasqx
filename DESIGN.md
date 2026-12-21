@@ -19084,57 +19084,70 @@ how machines merge.
 `tui::memory::body::tests::every_word_of_an_awkward_body_is_on_a_line_that_fits` and
 `tui::memory::body::tests::a_large_body_is_laid_out_in_one_pass` hold this.
 ### D334 — Every GitHub release carries the desktop app's installers: the Desktop workflow attaches them to a tag's release after its own checks, and the CLI's release never waits for them (task #189; amends D230)
+### D334 — Every GitHub release carries the desktop app's installers: the Desktop workflow attaches them to a tag's release after its own checks, the notes say ready only when the set is complete, and the CLI's release never waits (task #189; amends D230)
 
 **Decision.** The owner ruled on 2026-12-21 that people must be able to download
 an installer under Releases, unsigned and with the warning that brings.
-`.github/workflows/desktop.yml` keeps its one build matrix and gains two jobs.
+`.github/workflows/desktop.yml` keeps its one build matrix. The `changes` job
+reads the tag's commit once, and every later job builds, names and attaches that
+commit. Two jobs follow the matrix; both run `scripts/desktop-installers.sh`,
+which holds the only list of files.
 
-- `installers` takes the bundles of all three legs, gives them their release
-  names and writes a `.sha256` beside each (`scripts/desktop-installers.sh`). It
-  runs with the read-only token on every run that builds, pull requests
-  included. It fails when a file is missing, has another version or
-  architecture than its name would say, or when the legs built different
-  commits.
-- `attach` uploads them and puts the "Tasqx Desktop" section last in the notes
-  (`scripts/desktop-attach.sh`). It is the only job with `contents: write`, its
-  actions are pinned by commit, and it runs only for a `v*` tag or a manual run
-  for a tag, never for a pull request. It compares the commit the files were
-  built from with the commit the tag names, and GitHub's own digest of each file
-  with its checksum.
+- `installers` gives the bundles of all three legs their release names and
+  writes a `.sha256` beside each. It has the read-only token and runs on every
+  run that builds, pull requests included. It fails when a file is missing, has
+  another version or architecture than its name would say, or was built from
+  another commit.
+- `attach` puts them on the release. It is the only job with `contents: write`,
+  its actions are pinned by commit, and it runs only for the push of a tag or
+  for a manual run on the default branch that names one.
 
 **The files.** `tasqx-desktop-<tag>-` and then `windows-x64-setup.exe`,
 `windows-x64.msi`, `macos-arm64.dmg`, `linux-x64.AppImage`, `linux-x64.deb` or
-`linux-x64.rpm`: the set and the names v0.17.0 got by hand. All six are attached
-or none.
+`linux-x64.rpm`: the set and the names v0.17.0 got by hand.
 
-**The CLI's release does not wait.** `release.yml` publishes with a section that
-says the installers are not there yet and links the Desktop runs. `attach` waits
-for that release, then replaces the section. When the desktop build fails, the
-CLI's release is out, the section stands on the release page and the run is red.
+**The guarantee.** The notes never say that the installers are ready unless all
+twelve files are on the release and GitHub's own digest of each matches what was
+built, and running it again always completes the set. It is not "all or none" at
+every instant: a run that stops halfway leaves some files, under notes that say
+the set is not complete. The order gives that: notes to pending, upload only
+what is missing or different, compare all twelve, check that the tag still names
+the commit, notes to ready. A complete release is not touched by a re-run of the
+same build.
 
-**By hand.** `workflow_dispatch` takes a `tag`. It checks out `refs/tags/<tag>`,
-reads the signing secrets as the tag's own run would, replaces files of the same
-name and rewrites the section, so a second run leaves the same release. Runs for
-one tag queue instead of cancelling each other.
+**The notes.** The section stands between two HTML comments, and only what is
+between them is replaced. Notes without them have the "Tasqx Desktop" section
+replaced up to the next heading. The body is read again just before it is
+written, and the run stops when someone edited it meanwhile.
+
+**The CLI's release does not wait.** `release.yml` publishes with the pending
+section. `attach` waits until that release is published; a draft does not count.
+When the desktop build fails, the CLI's release is out, the pending section
+stands on it and the Desktop run is red.
+
+**A version tag is never moved.** The checks catch a tag that moved up to the
+moment the notes change, and nothing after it.
 
 **The update notice stays as it is.** It says that a newer version of Tasqx
 exists and links the release page, which is true from the moment the CLI's
-release is out; the page itself says when the installers are still missing.
+release is out; the page itself says when the installers are not complete.
 
 **Why.** The bundles were already built, installed and started on every tag; only
 the last step to a place where users look was missing. The desktop build is the
 less certain of the two, so it hangs from the CLI's release and not the other
-way round.
+way round. GitHub has no way to add several files to a published release at
+once, and undoing a stopped upload fails in the same ways the upload does. So
+the text tells the truth about the files instead of a rollback guarding them.
 
 **Rejected:** a build in `release.yml`, a second matrix that drifts from the
-checked one. **Rejected:** a `workflow_run` workflow, which runs with the default
-branch's code and a write token after every build. **Rejected:** a universal
-macOS build for now. It costs a second compile and twice the download, and the
-Apple silicon runner does not prove that the Intel half starts; Intel Mac users
-have the CLI. **Rejected:** attaching the systems that did pass, which leaves a
-release that looks complete to whoever does not count.
+checked one. **Rejected:** a `workflow_run` workflow, which adds a write token to
+every build of `main`. **Rejected:** a universal macOS build for now. It costs a
+second compile and twice the download, and the Apple silicon runner does not
+prove that the Intel half starts; Intel Mac users have the CLI. **Rejected:**
+attaching the systems that did pass, which leaves a release that looks complete
+to whoever does not count.
 
-**Where:** `.github/workflows/desktop.yml` (`installers`, `attach`),
+**Where:** `.github/workflows/desktop.yml` (`changes`, `installers`, `attach`),
 `.github/workflows/release.yml`, `scripts/desktop-installers.sh`,
-`scripts/desktop-attach.sh`, `scripts/desktop-release-notes.sh`,
-`scripts/desktop-setup-check.sh`, `crates/tasqx-cli/tests/desktop_installers.rs`.
+`scripts/desktop-release-notes.sh`, `scripts/desktop-setup-check.sh`,
+`crates/tasqx-cli/tests/desktop_installers.rs`.

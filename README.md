@@ -115,18 +115,19 @@ and what the scripts promise are in the
 
 Tasqx Desktop is a window over the same tasks. It needs the CLI from above, with
 `tasqx daemon` running; without it the app shows Offline. Take one file from the
-[latest release](https://github.com/dimitritholen/tasqx/releases/latest):
+[Releases page](https://github.com/dimitritholen/tasqx/releases):
 
-| System | File |
+| System | The name ends in |
 |---|---|
-| Windows (x64) | `tasqx-desktop-<version>-windows-x64-setup.exe` |
-| macOS (Apple silicon) | `tasqx-desktop-<version>-macos-arm64.dmg` |
-| Linux (x64) | `tasqx-desktop-<version>-linux-x64.deb`, `.rpm` or `.AppImage` |
+| Windows (x64) | `windows-x64-setup.exe` |
+| macOS (Apple silicon) | `macos-arm64.dmg` |
+| Debian, Ubuntu (x64) | `linux-x64.deb` |
+| Fedora, openSUSE (x64) | `linux-x64.rpm` |
 
-The installers are not signed, so your system warns about them. On Windows
-choose **More info**, then **Run anyway**. On macOS close the message, then
-choose **Open Anyway** under System Settings, Privacy & Security. The steps are
-in [Getting Started](docs/wiki/Getting-Started.md#the-desktop-app).
+The files are not signed, so Windows and macOS warn about them.
+[Getting Started](docs/wiki/Getting-Started.md#the-desktop-app) shows how to go
+past that, the install command for each Linux, and what it means when the newest
+release has no installers yet.
 
 ### 2. Connect your agent
 
