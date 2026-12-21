@@ -19257,7 +19257,9 @@ and is late once that UTC day has ended; a deadline with a time is late when it 
 language: `0d` is today's midnight, and only a deadline exactly there is not late yet.
 Time makes a task late without an event, so the app sets one timer for the next
 deadline, the next completion dated ahead, the UTC day's end or the local day's end,
-whichever is first, and reads the counts again. A late
+whichever is first, and reads the counts again. `task.list` has no sort by completion and
+answers a page, so the app asks again for what comes before the earliest on the page until
+there is no more; it is one request unless a clock ran ahead a hundred times. A late
 row says so first, also when it is blocked, running or waiting, and its age counts from
 the deadline.
 
@@ -19319,7 +19321,11 @@ of events costs two reads. That holds when the question changes too: the running
 finished, lands nowhere, and only the last question follows it. A
 request that gets no answer fails after 30 s, or 10 minutes for `report.summary`, the
 limits of D296, set once in `src/api/client.ts` for all of them; so a lost answer is an
-ordinary failed read and holds up nothing after it. The connection stays, since the next
+ordinary failed read and holds up nothing after it. For a change the error says that it
+may already be saved and to check before trying again, as D296 does; a method the client
+does not know to be a read counts as a change. The counts ask for the report last: the
+daemon answers a connection in order, and what waited behind a report of more than 30 s
+failed, so the app started again and never came online. The connection stays, since the next
 request may well be answered, and a late answer is dropped. A failure names the
 request it is of, since a set asks more than one. `STALE_AFTER` gains two kinds: `charts`, for what changes a
 task's status, project, dates or existence, and `activity`, for every event.
