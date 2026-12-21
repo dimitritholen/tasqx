@@ -7,11 +7,10 @@ use serde_json::json;
 
 use super::{
     all_text, app, app_of, app_tasks, app_with, ascii, caps, draw, find, line_at, press, search,
-    task,
+    start, task,
 };
 use crate::render;
 use crate::theme::{self, Caps, ColorDepth};
-use crate::tui::pick::Action;
 use crate::tui::rt_style;
 
 /// Task text is untrusted (`store.import`, MCP writes). The search reads only
@@ -374,10 +373,7 @@ fn a_list_taller_than_the_terminal_scrolls_the_marker_into_view() {
         text.contains("Task9 ") && !text.contains("Task0 "),
         "{text}"
     );
-    assert_eq!(
-        a.on_key(press(KeyCode::Char('s'))),
-        Some(Action::Start { short_id: 69 })
-    );
+    assert_eq!(a.on_key(press(KeyCode::Char('s'))), Some(start(69)));
 }
 
 /// Under the floor every screen draws the same two lines instead of a layout

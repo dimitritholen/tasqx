@@ -3,7 +3,7 @@
 use ratatui::crossterm::event::{KeyCode, KeyEventKind};
 use serde_json::json;
 
-use super::{app, app_of, ctrl, draw, drawn_ids, line_at, press, search, task};
+use super::{app, app_of, ctrl, draw, drawn_ids, line_at, press, search, start, task};
 use crate::tui::list::Mode;
 use crate::tui::pick::Action;
 
@@ -55,13 +55,13 @@ fn enter_reads_the_task_and_s_starts_it() {
     );
     assert_eq!(a.mode(), Mode::Detail);
     assert_eq!(
-        a.wanted(),
+        a.wanted().map(|r| r.short_id),
         Some(43),
         "the card asks for the task under the cursor"
     );
     assert_eq!(
         a.on_key(press(KeyCode::Char('s'))),
-        Some(Action::Start { short_id: 43 }),
+        Some(start(43)),
         "s on the card starts the task it shows"
     );
 
@@ -69,7 +69,7 @@ fn enter_reads_the_task_and_s_starts_it() {
     b.on_key(press(KeyCode::Down));
     assert_eq!(
         b.on_key(press(KeyCode::Char('s'))),
-        Some(Action::Start { short_id: 43 }),
+        Some(start(43)),
         "s in the list starts the task under the cursor"
     );
 }
@@ -170,10 +170,7 @@ fn s_on_a_task_that_cannot_start_stays_and_says_why() {
         line_at(&draw(&a, 100, 24), 23).contains("start"),
         "the bar came back"
     );
-    assert_eq!(
-        a.on_key(press(KeyCode::Char('s'))),
-        Some(Action::Start { short_id: 71 })
-    );
+    assert_eq!(a.on_key(press(KeyCode::Char('s'))), Some(start(71)));
 }
 
 /// Review round 1: PageDown moved by the list's lines, 19 at 80x24, while a

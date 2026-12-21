@@ -3,7 +3,7 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::{app, app_of, ctrl, draw, ids, line_at, press, search, task, typed};
+use super::{app, app_of, ctrl, draw, ids, line_at, press, search, start, task, typed, uid};
 use crate::tui::list::Mode;
 use crate::tui::pick::Action;
 
@@ -149,10 +149,7 @@ fn s_starts_the_highlighted_task_of_the_narrowed_list() {
     a.on_key(press(KeyCode::Down));
     let expected = ids(&a)[2];
     assert_ne!(expected, 47, "narrowed and unfiltered index 2 must differ");
-    assert_eq!(
-        a.on_key(press(KeyCode::Char('s'))),
-        Some(Action::Start { short_id: expected })
-    );
+    assert_eq!(a.on_key(press(KeyCode::Char('s'))), Some(start(expected)));
 }
 
 /// Enter or Esc leave the search with the filter kept; Esc again clears it,
@@ -259,14 +256,14 @@ fn a_zero_match_query_opens_and_starts_nothing() {
     for choose in [false, true] {
         let mut a = app();
         if choose {
-            a = a.choosing(Some(47));
+            a = a.choosing(Some(&uid(47)));
         }
         search(&mut a, "zzqx");
         assert_eq!(a.on_key(press(KeyCode::Enter)), None);
         assert_eq!(a.on_key(press(KeyCode::Enter)), None);
         assert_eq!(a.on_key(press(KeyCode::Char('s'))), None);
         assert_eq!(a.mode(), Mode::List);
-        assert_eq!(a.wanted(), None);
+        assert!(a.wanted().is_none());
     }
 }
 

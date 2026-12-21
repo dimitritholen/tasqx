@@ -202,13 +202,13 @@ pub(crate) fn dashboard_session<T: tui::Term>(
                 Ok(mark) => (seen, read_at, checked) = (mark, input.now(), input.now()),
                 Err(e) => return Ok(Err(e)),
             },
-            Some(Action::Detail(id)) => {
+            Some(Action::Detail { short_id, id }) => {
                 match be.call("task.get", &json!({ "ref": id })) {
                     Ok(v) => match tui::dashboard::model::TaskDetail::from_json(&v) {
                         Some(card) => app.show_detail(card),
-                        None => {
-                            app.say(format!("#{id} came back in a shape this build cannot read"))
-                        }
+                        None => app.say(format!(
+                            "#{short_id} came back in a shape this build cannot read"
+                        )),
                     },
                     // A row can be gone by the time the key arrives —
                     // auto-refresh redraws on a timer and another terminal can
@@ -216,7 +216,7 @@ pub(crate) fn dashboard_session<T: tui::Term>(
                     // the footer; anything else ends the session as `Refresh`
                     // does.
                     Err(e) if e.code == tasqx_core::ErrorCode::NotFound => {
-                        app.say(format!("#{id} is gone — r to refresh"));
+                        app.say(tui::pick::gone(short_id, "opened"));
                     }
                     Err(e) => return Ok(Err(e)),
                 }

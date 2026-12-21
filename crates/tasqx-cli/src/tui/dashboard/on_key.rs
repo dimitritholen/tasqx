@@ -180,11 +180,8 @@ impl App {
             }
             KeyCode::Enter => {
                 match model::row_at(&self.dash, self.focus, self.cursor_of(self.focus)) {
-                    Some(t) => Some(Action::Detail(t.short_id)),
-                    // Named, not silent. A key that advertises itself in the footer
-                    // and then does nothing is this repository's recurring
-                    // silent-drop shape, and the digit refusals already answer the
-                    // same question the same way.
+                    Some(t) => Some(Action::detail(t)),
+                    // Named, not silent: a key the footer offers has to answer.
                     None => {
                         self.status = format!("{} has no row to open", self.focus.title());
                         None

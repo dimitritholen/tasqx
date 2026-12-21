@@ -64,6 +64,7 @@ impl App {
         if matches!(status, "pending" | "active") {
             return Some(Action::Start {
                 short_id: row.short_id,
+                id: row.id.clone(),
             });
         }
         let dash = if self.caps.unicode { "—" } else { "-" };

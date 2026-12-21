@@ -1,5 +1,7 @@
 //! The loop, driven by a script on a recording terminal.
 
+mod reader;
+
 use serde_json::json;
 use tasqx_core::ApiError;
 

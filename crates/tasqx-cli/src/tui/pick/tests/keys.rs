@@ -3,7 +3,7 @@
 use ratatui::crossterm::event::KeyCode;
 use serde_json::{json, Value};
 
-use super::{all_text, app, draw, line_at, press, search, task};
+use super::{all_text, app, draw, line_at, press, search, task, uid};
 use crate::theme;
 use crate::tui::list::Mode;
 use crate::tui::pick::choose_keys::{CHOOSE_FILTERED_KEYS, CHOOSE_KEYS};
@@ -35,7 +35,7 @@ fn every_key_in_the_tables_does_something() {
                 a.on_key(press(KeyCode::Enter));
                 let mut t = task(43, "Publish API docs", "work.tasqx", "M", 6.0, &[]);
                 t["annotations"] = json!(long);
-                a.set_detail(43, Ok(t));
+                a.set_detail(&uid(43), Ok(t));
                 a.observe(80, 20);
                 for _ in 0..10 {
                     a.on_key(press(KeyCode::Char('j')));
@@ -73,7 +73,7 @@ fn every_key_in_the_tables_does_something() {
         let mut a = setup(Mode::List);
         a.on_key(press(KeyCode::Enter));
         a.set_detail(
-            43,
+            &uid(43),
             Ok(task(43, "Publish API docs", "work.tasqx", "M", 6.0, &[])),
         );
         a
@@ -149,7 +149,7 @@ fn the_key_bar_is_the_bottom_row_in_every_mode() {
     );
     a.on_key(press(KeyCode::Enter));
     a.on_key(press(KeyCode::Enter));
-    a.set_detail(42, Ok(task(42, "Ship", "w", "H", 11.8, &[])));
+    a.set_detail(&uid(42), Ok(task(42, "Ship", "w", "H", 11.8, &[])));
     assert!(
         last(&a).contains("back") && last(&a).contains("start"),
         "{}",
@@ -188,7 +188,7 @@ fn every_bar_names_the_way_out_at_any_width() {
         );
         a.on_key(press(KeyCode::Enter));
         a.on_key(press(KeyCode::Enter));
-        a.set_detail(42, Ok(task(42, "Ship", "w", "H", 11.8, &[])));
+        a.set_detail(&uid(42), Ok(task(42, "Ship", "w", "H", 11.8, &[])));
         assert!(line_at(&draw(&a, w, 12), 11).contains("esc"), "card at {w}");
     }
 }

@@ -65,23 +65,20 @@ impl App {
 
     /// The card for the task under the cursor, painted, one entry per line:
     /// `show`'s own rendering (D122) at this screen's width, built once per
-    /// (task, rev, width) rather than on every frame (#36).
+    /// reading and width rather than on every frame (#36).
     pub(super) fn card(&self) -> Rc<Vec<String>> {
         let Some(sel) = self.selected() else {
             return Rc::default();
         };
         let cols = (self.ls.size.0 as usize).saturating_sub(2);
         match &self.detail {
-            Some((id, Ok(task))) if *id == sel.short_id => {
-                let rev = task.get("_rev").and_then(Value::as_i64).unwrap_or(0);
-                self.memo.card.get((*id, rev, cols), || {
-                    render::task_detail(&self.ctx_at(cols), task, self.now)
-                        .lines()
-                        .map(str::to_string)
-                        .collect()
-                })
-            }
-            Some((id, Err(why))) if *id == sel.short_id => {
+            Some((id, Ok(task))) if *id == sel.id => self.memo.card.get(cols, || {
+                render::task_detail(&self.ctx_at(cols), task, self.now)
+                    .lines()
+                    .map(str::to_string)
+                    .collect()
+            }),
+            Some((id, Err(why))) if *id == sel.id => {
                 Rc::new(vec![self.theme.paint("warn", why, &self.caps)])
             }
             _ => Rc::default(),

@@ -246,6 +246,14 @@ fn l_and_p_from_the_projects_panel_carry_the_row_under_the_cursor() {
     );
 }
 
+/// What `enter` on this row asks the loop for.
+fn opens(t: &model::Task) -> Action {
+    Action::Detail {
+        short_id: t.short_id,
+        id: t.id.clone(),
+    }
+}
+
 /// `⏎` on the cursor's row must reach the event loop.
 ///
 /// D58 said the blocked-panel cause "is fetched lazily for the focused row
@@ -257,10 +265,10 @@ fn enter_asks_the_loop_for_the_row_under_the_cursor() {
     a.observe(&all_panels(), false);
     a.on_key(key(KeyCode::Char('1')));
     a.on_key(key(KeyCode::Char('j')));
-    let want = task_rows(a.dash())[1].short_id;
+    let want = opens(task_rows(a.dash())[1]);
     assert_eq!(
         a.on_key(key(KeyCode::Enter)),
-        Some(Action::Detail(want)),
+        Some(want),
         "enter must name the row the cursor is on, not the panel's first"
     );
 }
@@ -310,10 +318,10 @@ fn enter_reaches_the_running_task_like_any_other_row() {
     for _ in 0..running {
         a.on_key(key(KeyCode::Char('j')));
     }
-    let id = task_rows(a.dash())[running].short_id;
+    let want = opens(task_rows(a.dash())[running]);
     assert_eq!(
         a.on_key(key(KeyCode::Enter)),
-        Some(Action::Detail(id)),
+        Some(want),
         "Enter on the running row must open its detail"
     );
 }
