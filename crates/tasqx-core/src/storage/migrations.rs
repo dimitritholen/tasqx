@@ -54,7 +54,7 @@ fn reconcile_task_git_refs(conn: &Connection) -> Result<(), ApiError> {
 /// append-only event log and the `meta` counter table, with indices sized for
 /// the §5 list filters (status, project, due, tag).
 ///
-/// `tx` is [`prepare`]'s `BEGIN IMMEDIATE`: every step runs inside it and
+/// `tx` is `prepare`'s `BEGIN IMMEDIATE`: every step runs inside it and
 /// none opens a transaction of its own (D308).
 pub(super) fn migrate(tx: &Transaction) -> Result<(), ApiError> {
     let conn: &Connection = tx;

@@ -63,7 +63,7 @@ pub(super) fn sweep_stale_models(tx: &Transaction, now: i64) -> Result<(), ApiEr
 }
 
 /// How long a model may go without searching a store before
-/// [`migrate_vectors`] deletes its vectors there: seven days.
+/// [`sweep_stale_models`] deletes its vectors there: seven days.
 pub(crate) const STALE_MODEL_SECS: i64 = 7 * 24 * 3600;
 
 /// How many memory changes a model must have missed, as well as the week,

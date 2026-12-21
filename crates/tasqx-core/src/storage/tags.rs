@@ -65,7 +65,7 @@ fn hyphenated(name: &str) -> String {
 /// links are re-pointed at the survivor (a task carrying both keeps one link)
 /// and its row is deleted, so no task loses a tag.
 ///
-/// Unlike the silent repairs beside it, this one changes what a user sees on a
+/// Unlike the other, silent repairs, this one changes what a user sees on a
 /// task, so each task it touched gets one `tag.normalize` event naming every
 /// `{from, to}` it applied — `event.list {ref}` is the record of what the
 /// migration did. It runs on every open; a store with nothing to fold reads
@@ -83,7 +83,7 @@ pub(super) fn normalize_stored_tags(conn: &Connection) -> Result<(), ApiError> {
 }
 
 /// The fold [`normalize_stored_tags`] applies, inside a transaction that
-/// already holds the write lock: its own on a stamped store, [`prepare`]'s
+/// already holds the write lock: its own on a stamped store, `prepare`'s
 /// migration otherwise (D308).
 pub(super) fn fold_stale_tags(tx: &Transaction) -> Result<(), ApiError> {
     let stale = stale_tags(tx)?;
@@ -163,7 +163,7 @@ fn stale_tags(conn: &Connection) -> Result<Vec<(String, String, String)>, ApiErr
 /// Ensure a tag row exists (by name) and link it to a task inside `tx`.
 /// Returns silently if the link already exists.
 ///
-/// `.optional()?`, not `.ok()`, for the same reason as [`get_config`]: only an
+/// `.optional()?`, not `.ok()`, for the same reason as `get_config`: only an
 /// absent row is absence. `.ok()` folded every read fault — most reachably a
 /// `tags.id` written as NULL or INTEGER by an external writer, which this
 /// non-STRICT schema accepts — into the same `None` that means "first use of

@@ -30,11 +30,11 @@ pub(crate) fn parse_signed_duration(input: &str) -> Result<i64, ApiError> {
 ///
 /// This lives here, next to [`parse_when`](super::parse_when), for the same
 /// reason the date grammar does: it is the ONE place that turns what a human
-/// types into what the column holds. `estimate` is stored as an opaque string, so an unvalidated `4h` would
-/// be accepted by the API and then silently ignored by every consumer that reads
-/// it back as a duration (`report.summary`'s `est_total`) — a bad value that
-/// looks fine until a total is quietly wrong. Parsing at the edge makes it a
-/// clean `bad_request` instead.
+/// types into what the column holds. `estimate` is stored as an opaque string,
+/// so an unvalidated `4h` would be accepted by the API and then silently ignored
+/// by every consumer that reads it back as a duration (`report.summary`'s
+/// `est_total`) — a bad value that looks fine until a total is quietly wrong.
+/// Parsing at the edge makes it a clean `bad_request` instead.
 pub fn parse_duration(input: &str) -> Result<String, ApiError> {
     duration_if_positive(input)?
         .ok_or_else(|| ApiError::bad_request("an estimate must be greater than zero".to_string()))
