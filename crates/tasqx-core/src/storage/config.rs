@@ -17,7 +17,7 @@ use crate::error::ApiError;
 /// `tasqx projects` shows no default at all.
 ///
 /// Deliberately silent (no event row): this is a schema/consistency migration
-/// like the `remind` ALTER beside it, not a user mutation. It runs on every
+/// like the `remind` ALTER in `migrate`, not a user mutation. It runs on every
 /// open, and on a healthy store it only reads: a `DELETE` that matches no row
 /// still takes the write lock (#12).
 pub(super) fn repair_stale_default_project(conn: &Connection) -> Result<(), ApiError> {

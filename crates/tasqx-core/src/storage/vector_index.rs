@@ -34,9 +34,9 @@ use crate::error::ApiError;
 /// seconds. Another model's rows are never deleted just for being another
 /// model's — a CLI and an MCP server on different builds would delete each
 /// other's work on every open — only once that model has not searched this
-/// store for [`STALE_MODEL_SECS`]; a model with no record is never swept.
+/// store for `STALE_MODEL_SECS`; a model with no record is never swept.
 ///
-/// All of it runs inside [`prepare`]'s one `BEGIN IMMEDIATE` (D308), so two
+/// All of it runs inside `prepare`'s one `BEGIN IMMEDIATE` (D308), so two
 /// processes opening one store at once cannot interleave the checks and the
 /// DDL.
 pub(super) fn migrate_vectors(tx: &Transaction) -> Result<(), ApiError> {

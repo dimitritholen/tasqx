@@ -8,7 +8,7 @@ use super::names::weekday;
 /// Resolve the date portion (no time) from the keyword tokens.
 ///
 /// `now` is deliberately absent: it is a full instant, not a `Date`, and is
-/// handled by its own early return in [`parse_when`] before this
+/// handled by its own early return in `parse_when` before this
 /// function is ever called (#144). `next <weekday>` and `next week` name the
 /// following ISO week (D214); `this`/`last` stay refused (#137).
 pub(super) fn resolve_date(tokens: &[&str], today: Date) -> Option<Date> {
