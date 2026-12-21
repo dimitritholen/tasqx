@@ -10,6 +10,8 @@ import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
 import { Button, cx, IconButton } from '../ui/primitives';
+import { PaneAsk, useAsk } from './PaneAsk';
+import type { Ask } from './PaneAsk';
 import { Refusal, useDisclosure, useWrite, useWrites } from './paneWrites';
 import { isOverdue, UrgencyMeter, When } from './TaskTable';
 import { TaskTags } from './TaskTags';
@@ -173,12 +175,58 @@ function MoreActions({ task, items, disabled }: { task: number; items: MenuItem[
   );
 }
 
+const NAMES_SHOWN = 3;
+
+/** `#4, #9 and 2 more` */
+function shortIds(ids: number[]): string {
+  const shown = ids.slice(0, NAMES_SHOWN).map((id) => `#${id}`);
+  const rest = ids.length - shown.length;
+  if (rest > 0) return `${shown.join(', ')} and ${rest} more`;
+  return shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)!}`;
+}
+
+/** What cancelling does to this task, so the yes is to that and nothing more (#109). */
+function CancelAsk({ task, ask }: { task: TaskDetail; ask: Ask }) {
+  const { store } = useStore();
+  const id = task.short_id;
+  return (
+    <PaneAsk
+      ask={ask}
+      label={`Cancel #${id}`}
+      subject={JSON.stringify([task.title, task.status, task.blocks, task.recurrence, task.claimed_by ?? null])}
+      verb="Cancel task"
+      keepLabel="Keep it open"
+      done={`Cancelled #${id}.`}
+      send={async () => {
+        const { unblocked = [] } = await store.guardedAction<{ unblocked?: number[] }>(task, 'task.cancel');
+        return unblocked.length === 0 ? `Cancelled #${id}.` : `Cancelled #${id}. No longer blocked: ${shortIds(unblocked)}.`;
+      }}
+    >
+      <p>
+        Cancel <strong>#{id} {task.title}</strong>? It leaves the working list and keeps everything on it; Reopen brings it back.
+      </p>
+      {task.active_since !== null && <p>It is running: the clock stops and its time is kept.</p>}
+      {task.blocks.length > 0 && <p>It stops blocking {shortIds(task.blocks)}.</p>}
+      {task.recurrence !== null && <p>It repeats, and no next one is made.</p>}
+      {task.claimed_by != null && <p>{task.claimed_by} has claimed it.</p>}
+    </PaneAsk>
+  );
+}
+
 /** Edit, the timer and the lifecycle, each shown only if the daemon publishes it. */
 function TaskActions({ task, more }: { task: TaskDetail; more: MenuItem[] }) {
   const { store } = useStore();
   const { offers, writable } = useWrites();
   const { busy, error, run } = useWrite();
   const id = task.short_id;
+  const ask = useAsk(
+    () => !isClosed(task),
+    (label) => `${label} is ${task.status} already; it was not cancelled from here.`,
+  );
+  const items: MenuItem[] =
+    offers('task.cancel') && !isClosed(task)
+      ? [...more, { label: 'Cancel task…', danger: true, run: () => ask.ask('cancel', `#${id}`) }]
+      : more;
   const kbd = (key: string) =>
     writable && (
       <kbd className="kbd" aria-hidden="true">
@@ -204,8 +252,8 @@ function TaskActions({ task, more }: { task: TaskDetail; more: MenuItem[] }) {
     );
 
   return (
-    <>
-      <div className="pane-actions" data-focus-group="actions">
+    <div data-focus-group="actions">
+      <div className="pane-actions">
         {isClosed(task) ? (
           action('task.reopen', 'Reopen', 'play', undefined, true)
         ) : (
@@ -230,11 +278,15 @@ function TaskActions({ task, more }: { task: TaskDetail; more: MenuItem[] }) {
             {kbd('e')}
           </Button>
         )}
-        {more.length > 0 && <MoreActions task={id} items={more} disabled={!writable} />}
+        {items.length > 0 && <MoreActions task={id} items={items} disabled={!writable} />}
       </div>
       {!writable && <p className="pane-paused">Paused while offline · reading still works</p>}
       <Refusal error={error} />
-    </>
+      {ask.key !== null && <CancelAsk task={task} ask={ask} />}
+      <p className="pane-said" role="status">
+        {ask.said}
+      </p>
+    </div>
   );
 }
 

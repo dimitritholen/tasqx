@@ -141,6 +141,12 @@
   margin-top: var(--space-3);
 }
 
+/* Tighter than a button elsewhere, so a four-digit id still leaves all four on one line. */
+.pane-actions .btn {
+  gap: 5px;
+  padding: 0 var(--space-2);
+}
+
 /* 340px and the floor's 360px hold the four actions without their key chips. */
 @container (max-width: 380px) {
   .pane-actions .kbd {
@@ -158,20 +164,17 @@
   font: var(--fs-label) var(--font-mono);
 }
 
-.pane-more {
-  position: relative;
-}
-
 .pane-more .icon-btn {
   width: 28px;
   height: 28px;
 }
 
 .pane-menu {
+  /* Held to the head's edge, not the button's: wherever the button wraps to, the menu is in the pane. */
   position: absolute;
-  top: calc(100% + var(--space-1));
-  right: 0;
+  right: var(--space-4);
   z-index: 3;
+  margin-top: var(--space-1);
   display: flex;
   flex-direction: column;
   min-width: 180px;

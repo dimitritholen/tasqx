@@ -491,6 +491,16 @@ export class DashboardStore {
     }
   }
 
+  /**
+   * `taskAction` against the copy on screen: where the daemon takes one, the
+   * write carries that copy's revision, so what changed after the reader
+   * decided refuses it instead of being written over (D329).
+   */
+  guardedAction<T = unknown>(task: TaskDetail, method: string, params: Record<string, unknown> = {}): Promise<T> {
+    const guard = this.client?.supportsParam(method, 'expected_rev') === true ? { expected_rev: task._rev } : {};
+    return this.taskAction<T>(task.short_id, method, { ...params, ...guard });
+  }
+
   /** `task.add`; the caller selects the new task, events bring it onto the page. */
   createTask(fields: Record<string, unknown>): Promise<{ short_id: number }> {
     return this.requireClient().request<{ short_id: number }>('task.add', fields);
