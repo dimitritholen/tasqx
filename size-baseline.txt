@@ -43,21 +43,19 @@ crates/tasqx-cli/src/complete/candidates.rs	lines	42	tests::every_task_id_positi
 crates/tasqx-cli/src/config/tests/value_sets.rs	lines	64	every_setting_reports_a_bad_value_the_way_the_old_parser_did
 crates/tasqx-cli/src/config/tests/value_sets.rs	lines	146	every_setting_round_trips_through_one_parser
 crates/tasqx-cli/src/config/write.rs	lines	62	write_value
-crates/tasqx-cli/src/config_cmd.rs	file	1693
-crates/tasqx-cli/src/config_cmd.rs	lines	47	render_config_table
-crates/tasqx-cli/src/config_cmd.rs	lines	87	run_config
-crates/tasqx-cli/src/config_cmd.rs	lines	136	settings_loop
-crates/tasqx-cli/src/config_cmd.rs	lines	100	theme_list
-crates/tasqx-cli/src/config_cmd.rs	lines	52	theme_ramp_line
-crates/tasqx-cli/src/config_cmd.rs	lines	105	theme_show
-crates/tasqx-cli/src/config_cmd.rs	args	6	apply_save
-crates/tasqx-cli/src/config_cmd.rs	args	7	settings_loop
-crates/tasqx-cli/src/config_cmd.rs	nesting	5	settings_loop
-crates/tasqx-cli/src/config_cmd.rs	nesting	4	theme_list
-crates/tasqx-cli/src/config_cmd/tests.rs	file	784
-crates/tasqx-cli/src/config_cmd/tests.rs	lines	42	a_paste_never_moves_or_submits_the_form
+crates/tasqx-cli/src/config_cmd/edit.rs	args	6	apply_save
+crates/tasqx-cli/src/config_cmd/settings_loop.rs	lines	136	settings_loop
+crates/tasqx-cli/src/config_cmd/settings_loop.rs	args	7	settings_loop
+crates/tasqx-cli/src/config_cmd/settings_loop.rs	nesting	5	settings_loop
 crates/tasqx-cli/src/config_cmd/tests.rs	lines	61	cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files
 crates/tasqx-cli/src/config_cmd/tests.rs	lines	71	the_form_submit_writes_the_same_state_and_key_file_as_sync_setup
+crates/tasqx-cli/src/config_cmd/tests/keys.rs	lines	42	a_paste_never_moves_or_submits_the_form
+crates/tasqx-cli/src/config_cmd/theme_show.rs	lines	52	theme_ramp_line
+crates/tasqx-cli/src/config_cmd/theme_show.rs	lines	105	theme_show
+crates/tasqx-cli/src/config_cmd/themes.rs	lines	100	theme_list
+crates/tasqx-cli/src/config_cmd/themes.rs	nesting	4	theme_list
+crates/tasqx-cli/src/config_cmd/verb.rs	lines	47	render_config_table
+crates/tasqx-cli/src/config_cmd/verb.rs	lines	87	run_config
 crates/tasqx-cli/src/context/tests.rs	lines	62	a_config_test_under_an_inherited_marker_refuses_and_touches_nothing
 crates/tasqx-cli/src/docs.rs	file	4804
 crates/tasqx-cli/src/docs.rs	lines	65	tests::every_documented_project_is_one_a_documented_init_creates
