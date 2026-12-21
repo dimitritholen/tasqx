@@ -1927,7 +1927,16 @@ impl<'e> McpServer<'e> {
     /// (D309, the spec's own example). Everything else is a CallToolResult:
     /// bad arguments, scope denials, and core `ApiError`s all surface as
     /// `isError: true` text results the model can read and recover from.
+    ///
+    /// Every answer, refusals included, leaves through [`budget::fit_answer`]
+    /// (D332).
     fn tools_call(&self, params: &Value) -> Result<Value, String> {
+        self.answer_call(params)
+            .map(|answer| budget::fit_answer(&params["arguments"], answer))
+    }
+
+    /// [`Self::tools_call`] before its answer is held to the budget.
+    fn answer_call(&self, params: &Value) -> Result<Value, String> {
         let name = match params.get("name").and_then(Value::as_str) {
             Some(n) => n,
             None => return Err("Invalid params: tools/call is missing the tool `name`".into()),
@@ -3557,7 +3566,8 @@ fn row_lever(rows_key: &str, offset: u64, row: &Value) -> String {
         }
         // No read answers one project, and nothing narrows its row.
         ("projects", _) => {
-            let bytes = |field: &str| row[field].as_str().map_or(0, str::len);
+            // Serialized, the unit the budget counts: a newline is two bytes.
+            let bytes = |field: &str| budget::json_size(&row[field]);
             let over = if bytes("name") > bytes("description") {
                 "name"
             } else {
@@ -3863,7 +3873,9 @@ pub fn refresh_line(
 }
 
 fn rpc_error(id: Value, code: i64, message: impl Into<String>) -> Value {
-    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message.into() } })
+    // D332: some quote what the client sent, an unknown tool's name for one.
+    let message = budget::cut_middle(&message.into(), 2_048);
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
 /// D314: a JSON-RPC response — no `method`, and either an `id` with exactly

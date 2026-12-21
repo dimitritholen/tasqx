@@ -88,6 +88,10 @@ where the binaries, checksums and installers are.
   limit an MCP client accepts. It now keeps the groups that fit, names the ones
   it left out in `omitted_groups`, and says how to read them. `tasqx report`
   and the JSON API still answer every group.
+- **An MCP tool's echo or refusal stays inside the budget too** (D332). A
+  write that echoes a very long name or note, and an error that quotes a very
+  long argument, are cut in the answer only, and say so. What is stored is
+  whole.
 - **`tasqx setup --home DIR` writes user config under `DIR` only** (D316). On
   Windows, `codex mcp add` wrote the registration to your real
   `~/.codex/config.toml`, because Codex there does not take its home from the
