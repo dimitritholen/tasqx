@@ -58,7 +58,7 @@ function openIn(root: RefObject<HTMLElement | null>, what: string): void {
   const button = root.current?.querySelector<HTMLButtonElement>(`[data-opens="${what}"]`);
   if (button == null) return;
   if (button.getAttribute('aria-expanded') === 'true') {
-    button.closest('.pane-s')?.querySelector<HTMLElement>('.pane-add textarea')?.focus();
+    button.closest('[data-focus-group]')?.querySelector<HTMLElement>('.pane-add textarea')?.focus();
   } else {
     button.click();
   }
@@ -68,6 +68,7 @@ function TaskView({ task, loading, root }: { task: TaskDetail; loading: boolean;
   const { offers } = useWrites();
   usePaneKeys(root, task.short_id);
   const more: MenuItem[] = [];
+  if (offers('tag.add')) more.push({ label: 'Add a tag', run: () => openIn(root, 'tag') });
   if (offers('check.add')) more.push({ label: 'Add a check', run: () => openIn(root, 'check') });
   if (offers('dependency.add')) more.push({ label: 'Add a blocker', run: () => openIn(root, 'link') });
   return (

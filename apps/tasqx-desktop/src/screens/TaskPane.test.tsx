@@ -1,61 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 
-import type { Annotation, Check, TaskDetail } from '../api/types';
-import { baselineScript, live as openLive } from '../test/harness';
-import type { Harness } from '../test/harness';
-import { EDIT_CAPABILITIES, fails, graphEdge, graphNode, graphResult, taskDetail, taskList, taskRow } from '../test/scripted';
-import type { Script } from '../test/scripted';
+import { button, changed, check, composer, daemon, DETAIL, EPOCH, goOffline, note, open, pane, title } from '../test/pane';
+import { fails, graphEdge, graphNode, graphResult } from '../test/scripted';
 
 /**
  * The task pane as a place to work in (D329): what it keeps, where focus goes,
  * which keys it answers and what it offers while the daemon is away.
  */
-
-const PAGE = taskList([taskRow({ short_id: 1 }), taskRow({ short_id: 2 })], { total: 2 });
-const EPOCH = '2026-09-01T09:00:00.000Z';
-
-const CAPABILITIES = {
-  ...EDIT_CAPABILITIES,
-  methods: [...EDIT_CAPABILITIES.methods, 'graph.query'],
-  params: { ...EDIT_CAPABILITIES.params, 'graph.query': ['root', 'depth', 'relation_types'] },
-};
-
-function check(id: string, body: string, state: Check['state'] = 'open'): Check {
-  return { id, body, state, evidence: null, position: 1, created: EPOCH, modified: EPOCH };
-}
-
-function note(id: string, body: string): Annotation {
-  return { id, body, created: EPOCH };
-}
-
-const DETAIL = taskDetail({ short_id: 2, title: 'Ship the pricing page', project: 'website', _rev: 7 });
-
-/** A daemon whose copy of #2 the test can move. */
-function daemon(overrides: Script = {}): { script: Script; server: { task: TaskDetail } } {
-  const server = { task: DETAIL };
-  const script = baselineScript(PAGE, {
-    'core.capabilities': CAPABILITIES,
-    'graph.query': graphResult('task:uuid-2', [], []),
-    'task.get': (params: Record<string, unknown>) =>
-      params['ref'] === 2 ? server.task : taskDetail({ short_id: Number(params['ref']), title: `Task ${String(params['ref'])}` }),
-    ...overrides,
-  });
-  return { script, server };
-}
-
-function open(script: Script, hash = '#/tasks?sel=2'): Promise<Harness> {
-  return openLive(script, hash, { pane: 'open' });
-}
-
-function pane(): HTMLElement {
-  return screen.getByRole('complementary', { name: 'Inspector' });
-}
-
-const button = (name: string | RegExp) => within(pane()).getByRole('button', { name });
-const title = () => within(pane()).getByRole('heading', { level: 2 });
-const composer = (id = 2) => within(pane()).getByLabelText(`Add an annotation to #${id}`);
-const changed = (it: Harness, op = 'modify') =>
-  it.transport.pushEvent({ op, entity: 'task', entity_id: 'uuid-2', short_id: 2, _rev: 8 });
 
 describe('what the pane says', () => {
   it('leads with the task, how it stands and only the facts it has', async () => {
@@ -294,9 +245,9 @@ describe('keys in the pane', () => {
     const more = button('More actions for #2');
     await it.user.click(more);
     const menu = within(pane()).getByRole('menu');
-    expect(within(menu).getByRole('menuitem', { name: 'Add a check' })).toHaveFocus();
+    expect(within(menu).getByRole('menuitem', { name: 'Add a tag' })).toHaveFocus();
     await it.user.keyboard('{ArrowDown}');
-    expect(within(menu).getByRole('menuitem', { name: 'Add a blocker' })).toHaveFocus();
+    expect(within(menu).getByRole('menuitem', { name: 'Add a check' })).toHaveFocus();
     // A letter at the menu is not a command for the task behind it.
     await it.user.keyboard('d');
     expect(it.transport.countOf('task.done')).toBe(0);
@@ -305,7 +256,7 @@ describe('keys in the pane', () => {
     expect(more).toHaveFocus();
 
     await it.user.click(more);
-    await it.user.keyboard('{Enter}');
+    await it.user.keyboard('{ArrowDown}{Enter}');
     const field = await within(pane()).findByLabelText('New check');
     expect(field).toHaveFocus();
     await it.user.keyboard('it holds{Enter}');
@@ -318,15 +269,6 @@ describe('keys in the pane', () => {
 });
 
 describe('while offline', () => {
-  /** Close the socket and keep the daemon away. */
-  async function goOffline(it: Harness): Promise<void> {
-    it.transport.script['core.capabilities'] = fails('internal', 'no daemon');
-    await act(async () => {
-      it.transport.pushClose('daemon stopped');
-    });
-    await waitFor(() => expect(it.controller.getState().status).not.toBe('live'));
-  }
-
   it('shows every control it had, paused, and keeps what was typed', async () => {
     const { script, server } = daemon();
     server.task = { ...DETAIL, checks: [check('c1', 'first')] };

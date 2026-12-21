@@ -151,6 +151,8 @@ export const EDIT_CAPABILITIES: Capabilities = {
     'check.set',
     'dependency.add',
     'annotation.add',
+    'tag.add',
+    'tag.remove',
   ],
   params: {
     ...SCRIPTED_CAPABILITIES.params,
@@ -164,6 +166,8 @@ export const EDIT_CAPABILITIES: Capabilities = {
     'check.set': ['ref', 'check_id', 'position', 'state', 'evidence'],
     'dependency.add': ['ref', 'depends_on'],
     'annotation.add': ['ref', 'body'],
+    'tag.add': ['ref', 'tags'],
+    'tag.remove': ['ref', 'tags'],
   },
 };
 

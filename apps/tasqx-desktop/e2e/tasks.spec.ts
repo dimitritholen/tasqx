@@ -196,6 +196,27 @@ test('a note, a check and a blocker are added from the inspector', async ({ page
   expect(stored.depends_on).toHaveLength(1);
 });
 
+test('a tag is added and removed from the inspector (#107)', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await create(page, 'Wears tags');
+  const id = await shownId(page);
+  const panel = inspector(page);
+  const tags = () => world.app.json<{ tags: string[] }>('show', id).tags;
+
+  await panel.getByRole('button', { name: 'Add a tag' }).click();
+  await panel.getByLabel('New tag').fill('+launch mobile');
+  await panel.getByLabel('New tag').press('Enter');
+  await expect(panel.getByRole('button', { name: 'Remove tag +mobile' })).toBeVisible();
+  expect(tags().sort()).toEqual(['launch', 'mobile']);
+
+  await panel.getByRole('button', { name: 'Remove tag +launch' }).click();
+  const ask = panel.getByRole('group', { name: 'Remove tag +launch' });
+  await expect(ask).toContainText(`Remove +launch from #${id}?`);
+  await ask.getByRole('button', { name: 'Remove tag' }).click();
+  await expect(panel.getByText('Removed +launch.')).toBeVisible();
+  expect(tags()).toEqual(['mobile']);
+});
+
 test('a blocker link opens the blocking task', async ({ page }) => {
   const id = world.app.json<{ short_id: number }>('add', 'Blocked by alpha').short_id;
   world.app.cli('dep', String(id), '1');

@@ -336,6 +336,60 @@
   gap: var(--space-1);
 }
 
+.tag-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: calc(-1 * var(--space-2));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.tag-remove:hover {
+  color: var(--text-warn);
+}
+
+.tag-remove:active {
+  background: var(--bg-selected-context);
+}
+
+.tag-remove:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/* --- A question before something is destroyed ----------------------------- */
+.pane-ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+  padding: 10px var(--space-3);
+  border: var(--border-width) solid var(--text-warn);
+  border-radius: var(--radius-control);
+  background: var(--bg-warn-soft);
+  overflow-wrap: anywhere;
+}
+
+.pane-ask-changed {
+  color: var(--text-warn);
+  font-weight: 600;
+}
+
+.pane-ask-quote {
+  max-height: 120px;
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--text-warn);
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
 /* --- Checks --------------------------------------------------------------- */
 .pane-check {
   display: flex;
