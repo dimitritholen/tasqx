@@ -1,7 +1,7 @@
 //! The flags of the verbs that only read tasks.
 
 use crate::backend::Backend;
-use crate::command::Command;
+use crate::command::{Agenda, Command, List, Next, Pick};
 use crate::theme::Ctx;
 use crate::tui::dashboard_screen::run_dashboard_json;
 use crate::tui::pick_screen::run_pick;
@@ -13,14 +13,14 @@ use crate::CmdOutcome;
 
 pub(super) fn choose(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     match command {
-        Command::List {
+        Command::List(List {
             filter,
             sort,
             limit,
             offset,
             fields,
             holder,
-        } => run_list(
+        }) => run_list(
             be,
             ctx,
             ListArgs {
@@ -32,14 +32,14 @@ pub(super) fn choose(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcom
                 holder,
             },
         ),
-        Command::Agenda { filter, days } => run_agenda(be, ctx, &filter, days),
-        Command::Next {
+        Command::Agenda(Agenda { filter, days }) => run_agenda(be, ctx, &filter, days),
+        Command::Next(Next {
             filter,
             card,
             ascii,
             holder,
-        } => run_next(be, ctx, &filter, card, ascii, holder),
-        Command::Pick { filter, holder } => run_pick(be, ctx, &filter, holder),
+        }) => run_next(be, ctx, &filter, card, ascii, holder),
+        Command::Pick(Pick { filter, holder }) => run_pick(be, ctx, &filter, holder),
         _ => unreachable!("not routed here"),
     }
 }

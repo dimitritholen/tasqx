@@ -1586,11 +1586,11 @@ mod tests {
     /// keeps passing while re-adding the false claim does not.
     #[test]
     fn the_agenda_counting_promise_names_only_reasons_the_footer_counts() {
-        let clap_about = include_str!("../command.rs");
+        let clap_about = include_str!("../command/list.rs");
         let agenda_about = clap_about
             .split("What is coming up, when (maps to task.list)")
             .nth(1)
-            .expect("Command::Agenda's doc comment")
+            .expect("Agenda's doc comment")
             .split("#[command(alias = \"ag\"")
             .next()
             .expect("the doc comment ends at the attribute");
