@@ -47,8 +47,8 @@ function Meter({ row }: { row: MeterRow }) {
         aria-valuetext={over ? `${said}, over the limit` : said}
       >
         <svg width={width} height={16} viewBox={`0 0 ${width} 16`} aria-hidden="true">
-          <rect y={4} width={width} height={8} rx={4} className="meter-track" />
-          <rect y={4} width={Math.max(row.value > 0 ? 8 : 0, at(row.value))} height={8} rx={4} className="meter-fill" />
+          <rect x={0.5} y={4.5} width={Math.max(0, width - 1)} height={7} rx={3.5} className="meter-track" />
+          <rect y={4} width={at(row.value)} height={8} rx={Math.min(4, at(row.value) / 2)} className="meter-fill" />
           {over && <rect x={at(row.limit) - 1} width={2} height={16} className="meter-limit" />}
         </svg>
       </div>

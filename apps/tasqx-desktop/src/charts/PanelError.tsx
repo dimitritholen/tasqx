@@ -41,12 +41,15 @@ export function PanelError({ title, asked, error, onRetry }: { title: string; as
 }
 
 /** What is shown is the last good answer, and a newer one could not be read. */
-export function StaleNote({ error, onRetry }: { error: ApiError | null; onRetry: () => void }) {
+export function StaleNote({ error, from, onRetry }: { error: ApiError | null; /** When what is shown was read. */ from?: string; onRetry: () => void }) {
   if (error === null) return null;
   return (
     <p className="stale-note" role="status">
       <Icon name="alert" />
-      <span title={error.message}>Could not refresh: {error.code}</span>
+      <span title={error.message}>
+        Could not refresh: {error.code}
+        {from !== undefined && `. Shown as it was at ${from}`}
+      </span>
       <button type="button" className="link-btn" onClick={onRetry}>
         Try again
       </button>

@@ -5,6 +5,7 @@ import { loadBaseline, PAGE_SIZE } from '../api/baseline';
 import { STALE_AFTER } from '../api/changes';
 import { ConnectionController } from '../api/connection';
 import { attachEvents, REFRESH_DEBOUNCE_MS, REFRESH_MAX_WAIT_MS } from './events';
+import { addDays, startOfDay } from './history';
 import type { TaskDetail } from '../api/types';
 import { DEFAULT_NOTE_FILTERS } from './notes';
 import { DashboardStore } from './store';
@@ -82,10 +83,11 @@ function reads(transport: ScriptedTransport): string[] {
   return transport.calls
     .filter((call) => call.method !== 'core.capabilities')
     .map((call) =>
-      call.method !== 'task.list' ? call.method : call.params['limit'] === PAGE_SIZE ? 'page' : `total ${String(call.params['filter'])}`,
+      call.method !== 'task.list' ? call.method : call.params['limit'] === PAGE_SIZE ? 'page' : `total ${String(call.params['filter']).replace(/^completed.*/, 'completed')}`,
     );
 }
-const COUNTS = ['report.summary', 'total @blocked', 'total completed.after:-7d'];
+const NEXT_DUE = 'due.after:now (status:pending or status:active or status:backlog)';
+const COUNTS = [`total ${NEXT_DUE}`, 'report.summary', 'total @blocked', 'total completed', 'total @working'];
 
 /** A daemon with state: `task.list` leaves out what is not open, `task.get` what does not exist. */
 function daemon(rows: TaskDetail[]): { tasks: Map<number, TaskDetail>; script: Script } {
@@ -97,7 +99,7 @@ function daemon(rows: TaskDetail[]): { tasks: Map<number, TaskDetail>; script: S
       'task.list': (params: Record<string, unknown>) =>
         params['filter'] === '@blocked'
           ? taskList(open().filter((row) => row.blocked))
-          : params['filter'] === 'completed.after:-7d'
+          : String(params['filter']).startsWith('completed.after:')
             ? taskList([...tasks.values()].filter((row) => row.status === 'done'))
             : taskList(open()),
       'task.get': (params: Record<string, unknown>) =>
@@ -514,5 +516,37 @@ describe('attachEvents', () => {
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
 
     expect(transport.methods).toEqual([]);
+  });
+});
+
+describe('time passes without an event (D328)', () => {
+  const due = (iso: string | null) => (params: Record<string, unknown>) =>
+    String(params['filter']).startsWith('due.after:now') ? taskList(iso === null ? [] : [taskRow({ short_id: 1, due: iso })]) : taskList(PAGE, { total: 2 });
+
+  it('re-reads the counts, the page and the charts as the next deadline passes, and not before', async () => {
+    const start = new Date(2026, 11, 21, 12, 0).getTime();
+    vi.setSystemTime(start);
+    const { transport, store, detach } = await live({ 'task.list': due(new Date(start + 600_000).toISOString()) });
+    const redrawn = vi.fn();
+    store.reads.watch('charts', redrawn);
+
+    await vi.advanceTimersByTimeAsync(599_000);
+    expect(reads(transport)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(reads(transport)).toEqual(expect.arrayContaining(['page', ...COUNTS]));
+    expect(redrawn).toHaveBeenCalledTimes(1);
+    detach();
+  });
+
+  it('re-reads when the day ends, here or in UTC: then a date is late and the seven days move', async () => {
+    const start = new Date(2026, 11, 21, 12, 0).getTime();
+    vi.setSystemTime(start);
+    const { transport, detach } = await live({ 'task.list': due(null) });
+    await vi.advanceTimersByTimeAsync(addDays(startOfDay(start), 1) - start + 1000);
+    expect(reads(transport).filter((read) => read === 'report.summary').length).toBeGreaterThanOrEqual(1);
+    detach();
+    transport.clearCalls();
+    await vi.advanceTimersByTimeAsync(2 * 86_400_000);
+    expect(reads(transport)).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 import type { ConnectionState } from '../api/connection';
 import type { TaskRow } from '../api/types';
-import { calendarDay, clock, elapsed } from '../state/due';
+import { clock, dueDay, elapsed } from '../state/due';
 import type { Cards } from '../state/store';
 import { useNow } from '../state/useNow';
 import { Icon } from '../ui/icons';
@@ -20,7 +20,8 @@ import { SAVED_VIEWS, viewOf } from '../screens/views';
 export function navCounts(cards: Cards, projects: number): Partial<Record<Screen, NavCount>> {
   const counts: Partial<Record<Screen, NavCount>> = {};
   if (cards.overdue > 0) counts.dashboard = { count: cards.overdue, noun: 'overdue', warn: true };
-  if (cards.open > 0) counts.tasks = { count: cards.open, noun: 'open' };
+  // What the link opens, which leaves out blocked, waiting and backlog tasks: the open total is the dashboard's.
+  if (cards.working > 0) counts.tasks = { count: cards.working, noun: 'to work on' };
   if (projects > 0) counts.projects = { count: projects, noun: projects === 1 ? 'project' : 'projects' };
   return counts;
 }
@@ -78,7 +79,7 @@ export function RunningCard({
             {row.title}
           </a>
           <div className="running-meta">
-            {row.due !== null && <span>due {calendarDay(Date.parse(row.due), now)}</span>}
+            {row.due !== null && <span>due {dueDay(row.due, now)}</span>}
             <button
               type="button"
               className="icon-btn running-stop"
@@ -202,8 +203,9 @@ export function DashboardSummary({ cards }: { cards: Cards }) {
 }
 
 /** Each screen's keys as the strip and the ? sheet show them. Write keys leave the strip while offline.
- *  `dayKeys`: the screen shows a chart the arrows step through. */
+ *  `dayKeys`: a chart has focus, and takes the arrows. */
 export function screenKeys(screen: Screen, dayKeys = false): KeyHint[] {
+  if (dayKeys) return [{ keys: '←/→', label: 'day' }, ...screenKeys(screen)];
   if (screen === 'tasks') {
     return [
       { keys: 'j/k', label: 'move' },
@@ -226,7 +228,6 @@ export function screenKeys(screen: Screen, dayKeys = false): KeyHint[] {
   if (screen === 'charts') {
     return [
       { keys: '1–4', label: 'chart' },
-      ...(dayKeys ? [{ keys: '←/→', label: 'day' }] : []),
       { keys: '?', label: 'keys' },
     ];
   }

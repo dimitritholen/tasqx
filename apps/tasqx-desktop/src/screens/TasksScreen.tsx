@@ -15,6 +15,7 @@ import { isPlainConjunction, NO_PREFILL, prefillOf, screenRouteState, setFilter,
 import type { Prefill } from './route';
 import { NewTaskForm, useSupports } from './TaskEditing';
 import { TaskTable } from './TaskTable';
+import { useDoneWindow } from './useDoneWindow';
 import { SAVED_VIEWS, viewOf } from './views';
 
 /**
@@ -275,6 +276,7 @@ export function TasksScreen() {
   useRouteSync(target);
   useCloseOnEmpty(target);
   useLastPage(target);
+  useDoneWindow(target.filter);
 
   const { state, store } = useStore();
   const { state: connection } = useConnection();

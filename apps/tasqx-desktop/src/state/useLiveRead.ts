@@ -25,12 +25,22 @@ export function useLiveRead<T>(key: string, kind: Stale, load: (client: ApiClien
     if (!live) return;
     const run = () => void reads.run(key, () => latest.current(client));
     run();
-    return reads.watch(kind, run);
+    const unwatch = reads.watch(kind, run);
+    return () => {
+      unwatch();
+      reads.drop(key);
+    };
   }, [client, key, kind, live, reads]);
 
-  const subscribe = useCallback((onChange: () => void) => reads.subscribe(onChange), [reads]);
-  const snapshot = useCallback(() => reads.get<T>(key), [key, reads]);
-  const read = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const read = useHeld<T>(key);
   const retry = useCallback(() => void reads.run(key, () => latest.current(client), true), [client, key, reads]);
   return useMemo(() => ({ ...read, retry }), [read, retry]);
+}
+
+/** What a read holds, without asking for it. */
+export function useHeld<T>(key: string): Read<T> {
+  const { reads } = useStore().store;
+  const subscribe = useCallback((onChange: () => void) => reads.subscribe(onChange), [reads]);
+  const snapshot = useCallback(() => reads.get<T>(key), [key, reads]);
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
 }

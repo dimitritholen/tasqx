@@ -25,6 +25,15 @@
   pointer-events: none;
 }
 
+/* Ten characters of a label, measured so margins and ticks follow the text size. */
+.viz-probe {
+  position: absolute;
+  visibility: hidden;
+  font: var(--fs-label) var(--font-mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .viz-plot .viz-value {
   fill: var(--text-primary);
   font-weight: 600;
@@ -92,9 +101,11 @@
   fill: var(--viz-mint);
 }
 
-/* Today is still running. */
+/* Today is still running: lighter, and its edge is what is read. */
 .viz-column-today {
-  opacity: 0.45;
+  fill-opacity: 0.35;
+  stroke: var(--viz-mint);
+  stroke-width: 1.5;
 }
 
 .viz-average {
@@ -103,37 +114,43 @@
   stroke-dasharray: 6 4;
 }
 
-.viz-square[data-heat='0'],
-.viz-key i[data-heat='0'] {
+.viz-cell,
+.viz-key i {
   fill: var(--heat-0);
   background: var(--heat-0);
 }
 
+/* The edge is what is seen on the lighter steps; the size says which step it is. */
+.viz-square {
+  stroke: var(--viz-mint);
+  stroke-width: 1;
+}
+
 .viz-square[data-heat='1'],
-.viz-key i[data-heat='1'] {
+.viz-key b[data-heat='1'] {
   fill: var(--heat-1);
   background: var(--heat-1);
 }
 
 .viz-square[data-heat='2'],
-.viz-key i[data-heat='2'] {
+.viz-key b[data-heat='2'] {
   fill: var(--heat-2);
   background: var(--heat-2);
 }
 
 .viz-square[data-heat='3'],
-.viz-key i[data-heat='3'] {
+.viz-key b[data-heat='3'] {
   fill: var(--heat-3);
   background: var(--heat-3);
 }
 
 .viz-square[data-heat='4'],
-.viz-key i[data-heat='4'] {
+.viz-key b[data-heat='4'] {
   fill: var(--heat-4);
   background: var(--heat-4);
 }
 
-.viz-square-on {
+.viz-cell-on {
   stroke: var(--text-primary);
   stroke-width: 1.5;
 }
@@ -214,9 +231,41 @@
 }
 
 .viz-key i {
+  display: grid;
+  place-items: center;
   width: 12px;
   height: 12px;
   border-radius: 2px;
+}
+
+.viz-key b {
+  box-sizing: border-box;
+  border: 1px solid var(--viz-mint);
+  border-radius: 1px;
+}
+
+.viz-key b[data-heat='0'] {
+  border: 0;
+}
+
+.viz-key b[data-heat='1'] {
+  width: 40%;
+  height: 40%;
+}
+
+.viz-key b[data-heat='2'] {
+  width: 60%;
+  height: 60%;
+}
+
+.viz-key b[data-heat='3'] {
+  width: 80%;
+  height: 80%;
+}
+
+.viz-key b[data-heat='4'] {
+  width: 100%;
+  height: 100%;
 }
 
 /* --- The numbers behind a chart ------------------------------------------ */
@@ -290,20 +339,32 @@
   color: var(--viz-sky);
 }
 
-.spark-from {
-  stop-color: currentColor;
-  stop-opacity: 0.38;
-}
-
-.spark-to {
-  stop-color: currentColor;
-  stop-opacity: 0;
+.spark-area {
+  fill: currentColor;
+  opacity: 0.2;
 }
 
 .spark-line {
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
+}
+
+.spark-column {
+  fill: currentColor;
+}
+
+.spark-column-now {
+  fill-opacity: 0.35;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.spark-point {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 6;
+  stroke-linecap: round;
 }
 
 /* --- Dashboard ----------------------------------------------------------- */
@@ -314,6 +375,7 @@
   align-items: start;
 }
 
+.dash-tiles,
 .dash-queue,
 .dash-side {
   display: grid;
@@ -328,19 +390,9 @@
   min-height: var(--space-5);
 }
 
-.dash-head .panel-link {
-  margin-left: auto;
-}
-
-/* One column: the queue scrolls in its own box, or fifty rows would bury the panels under it. */
 @container (max-width: 900px) {
   .dash-body {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .dash-queue .task-table-wrap {
-    max-height: 440px;
-    overflow-y: auto;
   }
 
   .dash-side {
@@ -438,6 +490,17 @@
   white-space: nowrap;
 }
 
+.activity-group summary {
+  border-radius: var(--radius-chip);
+  cursor: pointer;
+}
+
+.activity-group p {
+  color: var(--text-muted);
+  font: var(--fs-label) var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
 .activity-when {
   color: var(--text-muted);
   font: var(--fs-label) var(--font-mono);
@@ -464,11 +527,10 @@ a.load:hover {
   background: var(--bg-hover);
 }
 
+/* A long name wraps: cut short it could be any of two projects. */
 .load-name {
-  overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .load-bar {
@@ -481,7 +543,7 @@ a.load:hover {
   display: block;
 }
 
-.load-ready {
+.load-free {
   fill: var(--viz-sky);
 }
 
@@ -543,9 +605,11 @@ a.load:hover {
   font: var(--fs-meta) var(--font-mono);
 }
 
+/* The track's end is the limit, so its edge has to be seen. */
 .meter-track {
   fill: var(--viz-sky);
-  opacity: 0.22;
+  fill-opacity: 0.22;
+  stroke: var(--viz-sky);
 }
 
 .meter-fill {
@@ -554,6 +618,7 @@ a.load:hover {
 
 .meter-over .meter-track {
   fill: var(--viz-salmon);
+  stroke: var(--viz-salmon);
 }
 
 .meter-over .meter-fill {
@@ -692,10 +757,16 @@ a.load:hover {
   background: var(--bg-selected-context);
 }
 
-.chart-tab[aria-pressed='true'] {
+.chart-tab[aria-selected='true'] {
   border-bottom-color: var(--text-accent);
   color: var(--text-primary);
   font-weight: 600;
+}
+
+.chart-panel {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
 }
 
 .chart-hint {

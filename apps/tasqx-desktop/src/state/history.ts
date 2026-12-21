@@ -26,6 +26,20 @@ export function lastDays(now: number, count: number): number[] {
   return Array.from({ length: count }, (_, at) => addDays(today, at - count + 1));
 }
 
+/** A week here is the last seven local days, today included (D328). */
+export const WEEK_DAYS = 7;
+
+/** The first moment of the last seven days: the one boundary the tile, its list and the charts share. */
+export function weekStart(now: number): number {
+  return addDays(startOfDay(now), 1 - WEEK_DAYS);
+}
+
+/** `completed.after` takes only later instants, so it asks from the last one before `from`. */
+export const completedSince = (from: number): string => `completed.after:${new Date(from - 1000).toISOString().replace('.000Z', '.999999999Z')}`;
+
+/** What was finished in the last seven days, as the filter the tile counts and opens. */
+export const doneFilter = (now: number = Date.now()): string => completedSince(weekStart(now));
+
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 const field = (value: unknown, key: string): string | null =>
   typeof value === 'object' && value !== null ? text((value as Record<string, unknown>)[key]) : null;
@@ -53,7 +67,7 @@ function statusBefore(event: EventRow): string | null {
   return text(payload['from']);
 }
 
-type Change = { at: number; after: string; before: string | null };
+type Change = { at: number; op: string; after: string; before: string | null };
 
 /** Each task's status changes, oldest first, by instant: `ts` text does not sort. */
 function changesOf(events: EventRow[]): Map<string, Change[]> {
@@ -61,7 +75,7 @@ function changesOf(events: EventRow[]): Map<string, Change[]> {
   for (const event of events) {
     const after = event.entity === 'task' ? statusAfter(event) : null;
     if (after === null) continue;
-    const change = { at: Date.parse(event.ts), after, before: event.op === 'add' ? null : statusBefore(event) };
+    const change = { at: Date.parse(event.ts), op: event.op, after, before: event.op === 'add' ? null : statusBefore(event) };
     const own = byTask.get(event.entity_id);
     if (own === undefined) byTask.set(event.entity_id, [change]);
     else own.push(change);
@@ -72,13 +86,16 @@ function changesOf(events: EventRow[]): Map<string, Change[]> {
 }
 
 /**
- * Every task's status at the end of each of `days`. Today has no event past it,
- * so it is the status now, whatever a screen's own clock says: that clock
- * ticks once a minute, and stopping at it left out what was done since. A task
- * that did not exist yet is absent from that day.
+ * Every task's status at the end of each of `days`, the last of which is
+ * today. Today is not replayed: it is the status now, so it is what the tiles
+ * count, also for a task dated by a clock that runs ahead. A task that did not
+ * exist yet is absent from that day.
  */
 export function replay(tasks: PastTask[], events: EventRow[], days: number[]): Map<string, string>[] {
-  const changes = changesOf(events);
+  return walk(tasks, changesOf(events), days);
+}
+
+function walk(tasks: PastTask[], changes: Map<string, Change[]>, days: number[]): Map<string, string>[] {
   const ends = days.map((day) => addDays(day, 1) - 1);
   const out = days.map(() => new Map<string, string>());
   for (const task of tasks) {
@@ -87,6 +104,10 @@ export function replay(tasks: PastTask[], events: EventRow[], days: number[]): M
     const completed = task.completed === null ? Number.NaN : Date.parse(task.completed);
     let next = 0;
     ends.forEach((end, at) => {
+      if (at === ends.length - 1) {
+        out[at]!.set(task.id, task.status);
+        return;
+      }
       if (created > end) return;
       while (next < own.length && own[next]!.at <= end) next += 1;
       const later = own[next];
@@ -105,7 +126,7 @@ export const isOpenStatus = (status: string): boolean => !['done', 'cancelled', 
 
 export interface BurnDay {
   day: number;
-  /** Finished since the first day shown. */
+  /** Done at the end of this day, and not already done before the first one. */
   done: number;
   active: number;
   /** Open and not started: pending or backlog. */
@@ -115,19 +136,25 @@ export interface BurnDay {
 }
 
 /**
- * The burn-up: what was finished since the first day, under the scope that was
- * there to finish. Counting from the first day keeps the gap, which is the open
- * work, readable in a store with years of finished tasks behind it.
+ * The burn-up (D328): under the scope, the tasks in it that are done at the end
+ * of each day. A task done before the first day is not in scope, unless it was
+ * reopened and finished again since: then it is from that completion on. A
+ * task is one task however often it was finished, so scope minus done is
+ * always the open work, and done goes down when a task is reopened.
  */
 export function burnUp(tasks: PastTask[], events: EventRow[], days: number[]): BurnDay[] {
   if (days.length === 0) return [];
+  const changes = changesOf(events);
   // The day before is where the count starts, so the first day's own work shows.
-  const [start, ...past] = replay(tasks, events, [addDays(days[0]!, -1), ...days]);
+  const [start, ...past] = walk(tasks, changes, [addDays(days[0]!, -1), ...days]);
+  /** When a task that started out done was finished again; undoing a reopen is no completion. */
+  const again = (id: string) => changes.get(id)?.find((change) => change.after === 'done' && change.op !== 'undo' && change.at >= days[0]!)?.at ?? Infinity;
   return past.map((day, at) => {
     const count = { day: days[at]!, done: 0, active: 0, waiting: 0, scope: 0 };
+    const end = at === past.length - 1 ? Number.MAX_VALUE : addDays(days[at]!, 1);
     for (const [id, status] of day) {
       if (status === 'done') {
-        if (start!.get(id) === 'done') continue;
+        if (start!.get(id) === 'done' && again(id) >= end) continue;
         count.done += 1;
       } else if (status === 'active') count.active += 1;
       else if (isOpenStatus(status)) count.waiting += 1;
@@ -138,21 +165,40 @@ export function burnUp(tasks: PastTask[], events: EventRow[], days: number[]): B
   });
 }
 
-/**
- * How many tasks were open at the end of each day, from the open rows and the
- * recently completed ones. A task cancelled since is on neither list, so its
- * events speak for it; any other unlisted task sits in an archived project,
- * which the Open count leaves out too (D215).
- */
-export function openTrend(tasks: PastTask[], events: EventRow[], days: number[]): number[] {
-  const listed = new Set(tasks.map((task) => task.id));
-  const added = new Map(events.filter((event) => event.op === 'add').map((event) => [event.entity_id, event.ts]));
-  const dropped: PastTask[] = [];
-  for (const [id, own] of changesOf(events)) {
-    if (listed.has(id) || own.at(-1)!.after !== 'cancelled') continue;
-    dropped.push({ id, status: 'cancelled', created: added.get(id) ?? new Date(0).toISOString(), completed: null });
+/** The tasks a replay cannot vouch for. Nothing is made up for them; the chart says how many they are. */
+export interface Account {
+  /** Made, finished or started without the event that says so, left by their last event in another status, or gone. */
+  unexplained: number;
+  /** Imported, without a change in these days: whether their history came along cannot be told from here. */
+  imported: number;
+}
+
+/** `all`: every task the daemon has, to find the ones the log has changes of and it has not. */
+export function accountFor(tasks: TaskRow[], events: EventRow[], first: number, all?: PastTask[]): Account {
+  const changes = changesOf(events);
+  const ops = (op: string) => new Set(events.filter((event) => event.entity === 'task' && event.op === op).map((event) => event.entity_id));
+  const [added, brought] = [ops('add'), ops('import')];
+  const inRange = (instant: string | null) => instant !== null && Date.parse(instant) >= first;
+  const account = { unexplained: 0, imported: 0 };
+  for (const task of tasks) {
+    const own = changes.get(task.id);
+    if (own === undefined && brought.has(task.id)) {
+      // Finished before these days, by its own date: it is in none of them.
+      if (task.status !== 'done' || inRange(task.completed)) account.imported += 1;
+    } else if (
+      (inRange(task.created) && !added.has(task.id)) ||
+      (inRange(task.completed) && !own?.some((change) => change.after === 'done')) ||
+      (own === undefined ? task.status === 'active' && inRange(task.active_since) : own.at(-1)!.after !== task.status)
+    )
+      account.unexplained += 1;
   }
-  return replay([...tasks, ...dropped], events, days).map((day) => [...day.values()].filter(isOpenStatus).length);
+  if (all !== undefined) {
+    const there = new Set(all.map((task) => task.id));
+    // The events start a day early: a task that was over by then has no part in these days.
+    const matters = (own: Change[]) => own.at(-1)!.at >= first || isOpenStatus(own.at(-1)!.after);
+    account.unexplained += [...changes].filter(([id, own]) => !there.has(id) && matters(own)).length;
+  }
+  return account;
 }
 
 /** How many of `instants` fall on each of `days`. */

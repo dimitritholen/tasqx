@@ -37,6 +37,34 @@ export function calendarDay(ms: number, now: number): string {
   return date.getFullYear() === new Date(now).getFullYear() ? day : `${day} ${String(date.getFullYear()).slice(2)}`;
 }
 
+/** A deadline without a time is stored as midnight UTC (D53). */
+const isDateOnly = (ms: number): boolean => ms % DAY === 0;
+
+/**
+ * Whether a deadline has been missed, by the daemon's own rule (`overdue_at`
+ * in core's filter.rs): a date is missed once its UTC day has ended, a time
+ * once it has passed. The one test every screen uses (D328).
+ */
+export function overdueAt(due: string | null, now: number): boolean {
+  const at = due === null ? Number.NaN : Date.parse(due);
+  return isDateOnly(at) ? at + DAY <= now : at < now;
+}
+
+const OPEN = new Set(['pending', 'active', 'backlog']);
+
+/** Overdue is said of open work only, never of a proposal or a closed task. */
+export function isOverdue(row: { due: string | null; status: string }, now: number = Date.now()): boolean {
+  return OPEN.has(row.status) && overdueAt(row.due, now);
+}
+
+/** A deadline as a calendar day; a date without a time is that date wherever the window is. */
+export function dueDay(due: string, now: number): string {
+  const at = Date.parse(due);
+  if (!isDateOnly(at)) return calendarDay(at, now);
+  const day = new Date(at);
+  return calendarDay(new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()).getTime(), now);
+}
+
 /** `12m`, `1h 4m`, `1d 2h`: two units at most. */
 export function elapsed(ms: number): string {
   const minutes = Math.max(0, Math.floor(ms / MINUTE));
@@ -82,8 +110,8 @@ export function dueCell(row: DueRow, now: number): { text: string; tone: DueTone
   if (row.due === null) return { text: '', tone: 'plain' };
   const due = Date.parse(row.due);
   if (Number.isNaN(due)) return { text: '', tone: 'plain' };
-  if (due < now) return { text: `! ${ago(now - due)} ago`, tone: 'late' };
-  const text = calendarDay(due, now);
+  if (overdueAt(row.due, now)) return { text: `! ${ago(now - due)} ago`, tone: 'late' };
+  const text = dueDay(row.due, now);
   return { text, tone: text.startsWith('today') ? 'today' : 'plain' };
 }
 

@@ -6,9 +6,17 @@ export interface Read<T> {
   data: T | undefined;
   loading: boolean;
   error: ApiError | null;
+  /** The screen left since this was read, so it may be older than what else is known. */
+  left?: true;
 }
 
 const NOTHING_YET: Read<never> = { data: undefined, loading: true, error: null };
+
+/** A key's read in flight, and the one to do after it. */
+interface Turn {
+  queued: (() => Promise<unknown>) | null;
+  done: Promise<void>;
+}
 
 /**
  * The bounded reads a screen makes for itself (D328): kept by key, so a screen
@@ -17,7 +25,7 @@ const NOTHING_YET: Read<never> = { data: undefined, loading: true, error: null }
  */
 export class LiveReads {
   private readonly held = new Map<string, Read<unknown>>();
-  private readonly newest = new Map<string, number>();
+  private readonly running = new Map<string, Turn>();
   private readonly watched = new Set<{ kind: Stale; rerun: () => void }>();
   private readonly listeners = new Set<() => void>();
 
@@ -30,20 +38,51 @@ export class LiveReads {
     return (this.held.get(key) as Read<T> | undefined) ?? NOTHING_YET;
   }
 
-  /** `asked`: the user pressed Try again, so it shows as loading whatever is held. */
-  async run<T>(key: string, load: () => Promise<T>, asked = false): Promise<void> {
-    const seq = (this.newest.get(key) ?? 0) + 1;
-    this.newest.set(key, seq);
+  /**
+   * Read `key` again: one read is in flight at a time and at most one waits
+   * behind it, so events that never pause cannot pile reads up. `asked`: the
+   * user pressed Try again, so it shows as loading whatever is held.
+   */
+  run<T>(key: string, load: () => Promise<T>, asked = false): Promise<void> {
     if (asked) this.put(key, { ...this.get(key), loading: true, error: null });
-    let next: Read<unknown>;
-    try {
-      next = { data: await load(), loading: false, error: null };
-    } catch (err) {
-      const error = err instanceof ApiError ? err : new ApiError('internal', err instanceof Error ? err.message : String(err));
-      next = { data: this.get(key).data, loading: false, error };
+    const turn = this.running.get(key);
+    if (turn !== undefined) {
+      turn.queued = load;
+      return turn.done;
     }
-    // Only the newest read lands (D307).
-    if (this.newest.get(key) === seq) this.put(key, next);
+    const next: Turn = { queued: load, done: Promise.resolve() };
+    this.running.set(key, next);
+    next.done = this.take(key, next);
+    return next.done;
+  }
+
+  private async take(key: string, turn: Turn): Promise<void> {
+    while (turn.queued !== null) {
+      const load = turn.queued;
+      turn.queued = null;
+      let read: Read<unknown>;
+      try {
+        read = { data: await load(), loading: false, error: null };
+      } catch (err) {
+        const error = err instanceof ApiError ? err : new ApiError('internal', err instanceof Error ? err.message : String(err));
+        read = { ...this.get(key), loading: false, error };
+      }
+      if (this.running.get(key) !== turn) return;
+      this.put(key, read);
+    }
+    this.running.delete(key);
+  }
+
+  /** The screen left, or the daemon did: an answer still on its way lands nowhere. */
+  drop(key: string): void {
+    this.running.delete(key);
+    const held = this.held.get(key);
+    if (held?.data !== undefined && held.left !== true) this.put(key, { ...held, left: true });
+  }
+
+  /** Hold what another read brought along. */
+  keep(key: string, data: unknown): void {
+    this.put(key, { data, loading: false, error: null });
   }
 
   /** Re-run `rerun` on every event that makes `kind` stale, until the result is called. */

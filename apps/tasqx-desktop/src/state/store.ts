@@ -78,11 +78,15 @@ export interface TaskPage {
   query: string | null;
 }
 
-/** The summary cards row: one report plus the two counts it cannot give. */
+/** The counts every screen shows: one report plus what it cannot give. */
 export interface SummaryData {
   report: Summary | null;
   blocked: number;
   completed: number;
+  /** How many tasks `@working` lists. */
+  working: number;
+  /** The first open deadline still ahead: when it passes, the overdue count is out of date (D328). */
+  nextDue: string | null;
 }
 
 /** The Memory Explorer's results, whichever of `memory.search`/`.list` answered. */
@@ -169,7 +173,7 @@ function initialState(): DashboardState {
     projects: idle<Project[]>([]),
     tasks: idle<TaskRow[]>([]),
     taskPage: { total: 0, offset: 0, next_offset: null, store_empty: false, query: null },
-    summary: idle<SummaryData>({ report: null, blocked: 0, completed: 0 }),
+    summary: idle<SummaryData>({ report: null, blocked: 0, completed: 0, working: 0, nextDue: null }),
     selected: idle<TaskDetail | null>(null),
     memoryResults: idle<MemoryResults>({ rows: [], matched: null, storeEmpty: false, filters: DEFAULT_MEMORY_FILTERS }),
     memorySelection: null,
@@ -945,14 +949,16 @@ export interface Cards {
   /** Proposals in triage (D238), outside `open`. */
   triage: number;
   completed: number;
+  /** The working set: what the Tasks link opens. */
+  working: number;
 }
 
 function groupCount(summary: Summary | null, status: string): number {
   return summary?.groups.find((group) => group.status === status)?.count ?? 0;
 }
 
-export function selectCards(state: DashboardState): Cards {
-  const { report, blocked, completed } = state.summary.data;
+export function selectCards(state: Pick<DashboardState, 'summary'>): Cards {
+  const { report, blocked, completed, working } = state.summary.data;
   return {
     open: groupCount(report, 'pending') + groupCount(report, 'backlog') + groupCount(report, 'active'),
     active: groupCount(report, 'active'),
@@ -960,6 +966,7 @@ export function selectCards(state: DashboardState): Cards {
     blocked,
     triage: groupCount(report, 'triage'),
     completed,
+    working,
   };
 }
 

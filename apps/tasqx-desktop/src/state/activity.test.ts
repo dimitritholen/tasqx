@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 import { STALE_AFTER } from '../api/changes';
 import type { EventRow } from '../api/types';
-import { activityLine, unnamedTasks } from './activity';
+import { activityItems, activityLine, unnamedTasks } from './activity';
 
 const UUID = '019b4075-1111-7000-8000-000000000001';
 const ev = (op: string, payload: EventRow['payload'] = null, entity = 'task'): EventRow => ({
@@ -32,6 +32,11 @@ describe('activityLine', () => {
     expect(activityLine(ev('add'), NONE).text).toBe('Added a task');
   });
 
+  it('a task whose id could not be read says so', () => {
+    const failed = { ...NONE, tasks: new Map([[UUID, 'unread' as const]]) };
+    expect(activityLine(ev('done'), failed).text).toBe('Done a task (its number could not be read)');
+  });
+
   it('names a note, a project and a memory doc by what they are called', () => {
     expect(activityLine(ev('note.add', { short_id: 4 }, 'note'), NONE).text).toBe('Captured note #4');
     expect(activityLine(ev('create', { name: 'beta' }, 'project'), NONE).text).toBe('Created project beta');
@@ -49,6 +54,23 @@ describe('activityLine', () => {
       }
     }
     expect(activityLine(ev('teleport'), NAMES).text).toBe('teleport #6');
+  });
+});
+
+describe('activityItems', () => {
+  const [done, imported] = [ev('done'), ev('import')];
+  it('puts imports that follow each other in one item, and leaves a single one alone', () => {
+    const items = activityItems([imported, imported, done, imported], 20);
+    expect(items.map((item) => item.events.length)).toEqual([2, 1, 1]);
+    expect(items[0]!.more).toBe(false);
+  });
+
+  it('a group that reaches the end of a full tail may go on past it', () => {
+    expect(activityItems([done, imported, imported], 3).at(-1)).toMatchObject({ events: [imported, imported], more: true });
+  });
+
+  it('does not mix kinds', () => {
+    expect(activityItems([imported, imported, ev('import', null, 'note')], 20)).toHaveLength(2);
   });
 });
 

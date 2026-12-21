@@ -1,4 +1,4 @@
-import { calendarDay, dueCell, elapsed, urgencyBand, urgencyCells } from './due';
+import { calendarDay, dueCell, dueDay, elapsed, isOverdue, overdueAt, urgencyBand, urgencyCells } from './due';
 
 /** Wednesday 16 December 2026, 16:56 local time. */
 const NOW = new Date(2026, 11, 16, 16, 56).getTime();
@@ -87,5 +87,31 @@ describe('urgency cell', () => {
     expect(urgencyBand(6)).toBe('mid');
     expect(urgencyBand(11.9)).toBe('mid');
     expect(urgencyBand(12)).toBe('high');
+  });
+});
+
+describe('overdue, by the daemon’s own rule (D328)', () => {
+  const at = (iso: string) => Date.parse(iso);
+  it.each([
+    ['a date is late once its UTC day has ended', '2026-12-21T00:00:00Z', '2026-12-21T23:59:59.999Z', false],
+    ['and not a moment before', '2026-12-21T00:00:00Z', '2026-12-22T00:00:00Z', true],
+    ['a time is late once it has passed', '2026-12-21T09:00:00Z', '2026-12-21T09:00:00.001Z', true],
+    ['and not at that instant', '2026-12-21T09:00:00Z', '2026-12-21T09:00:00Z', false],
+  ])('%s', (_, due, now, late) => {
+    expect(overdueAt(due, at(now))).toBe(late);
+  });
+
+  it('is only ever an open task: never a proposal or a closed one', () => {
+    const due = '2020-01-01T00:00:00Z';
+    const late = (status: string) => isOverdue({ due, status }, at('2026-12-21T12:00:00Z'));
+    expect(['pending', 'active', 'backlog'].map(late)).toEqual([true, true, true]);
+    expect(['triage', 'done', 'cancelled'].map(late)).toEqual([false, false, false]);
+  });
+
+  it('a date due today reads as today, without a clock time nobody gave it', () => {
+    const noon = new Date(2026, 11, 21, 12).getTime();
+    const row = { status: 'pending', due: '2026-12-21T00:00:00Z', wait: null, active_since: null, blocked: false };
+    expect(dueCell(row, noon)).toEqual({ text: 'today', tone: 'today' });
+    expect(dueDay('2026-12-22T00:00:00Z', noon)).toBe('tomorrow');
   });
 });

@@ -6,7 +6,8 @@ import { useStore } from '../state/store';
 import { Button, EmptyState, ErrorState, Skeleton } from '../ui/primitives';
 import { setSelection } from './route';
 import { CheckToggle, QuickAdds, TaskActions, TaskEditor } from './TaskEditing';
-import { isOverdue, PriorityPill, StatusPill, UrgencyMeter, When } from './TaskTable';
+import { isOverdue } from '../state/due';
+import { PriorityPill, StatusPill, UrgencyMeter, When } from './TaskTable';
 
 /**
  * The one inspector: everything `task.get` answers about the selected task.

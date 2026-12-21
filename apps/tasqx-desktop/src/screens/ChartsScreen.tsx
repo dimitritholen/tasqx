@@ -1,15 +1,20 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 
 import { useConnection } from '../api';
+import { ApiError } from '../api/envelope';
 import type { TaskRow } from '../api/types';
 import { PanelError, StaleNote } from '../charts/PanelError';
 import { updateQuery, useRoute } from '../shell/router';
 import type { Query } from '../shell/router';
 import { useShortcuts } from '../shell/shortcuts';
 import { useTheme } from '../shell/theme';
-import { buildDag, buildSky, buildTreemap, isOpen, layoutDag, layoutTreemap, loadChartTasks } from '../state/charts';
+import { buildDag, buildSky, buildTreemap, isOpen, layoutDag, layoutTreemap, loadCharts, NO_PROJECT } from '../state/charts';
+import type { ChartSet } from '../state/charts';
+import { clock } from '../state/due';
+import { lastDays, WEEK_DAYS } from '../state/history';
 import { useStore } from '../state/store';
-import { useLiveRead } from '../state/useLiveRead';
+import { useHeld, useLiveRead } from '../state/useLiveRead';
 import { useNow } from '../state/useNow';
 import { EmptyState, Skeleton } from '../ui/primitives';
 import { DagChart, Figure, SelectButton, TreemapChart } from './ChartViews';
@@ -48,17 +53,83 @@ const DEFAULT_WEEKS = 8;
 const weeksOf = (query: Query): number => RANGES.find((range) => String(range.weeks) === query['weeks'])?.weeks ?? DEFAULT_WEEKS;
 const setWeeks = (weeks: number) => updateQuery({ weeks: weeks === DEFAULT_WEEKS ? null : String(weeks) });
 
-const ALL = '*';
-const NONE = '(none)';
-const scopeOf = (project: string) => (project === ALL ? 'all projects' : project === NONE ? 'no project' : project);
+/**
+ * Which tasks are in the picture. Any text can be a project's name, so "all"
+ * and "no project" are never one: they are the absence of the `project` key
+ * and a key of their own.
+ */
+type Scope = { all: true } | { all: false; project: string | null };
+const scopeOf = (query: Query): Scope => {
+  if (query['unassigned'] === '1') return { all: false, project: null };
+  return query['project'] === undefined ? { all: true } : { all: false, project: query['project'] };
+};
+const setScope = (scope: Scope) =>
+  updateQuery({ project: scope.all ? null : scope.project, unassigned: !scope.all && scope.project === null ? '1' : null });
+const nameOf = (scope: Scope): string => (scope.all ? 'all projects' : (scope.project ?? NO_PROJECT));
+
+/** A select's values are text: a project's is marked as one, so its name cannot be read as another option. */
+const optionOf = (scope: Scope): string => (scope.all ? 'all' : scope.project === null ? 'none' : `=${scope.project}`);
+const scopeFrom = (option: string): Scope => (option === 'all' ? { all: true } : { all: false, project: option === 'none' ? null : option.slice(1) });
 
 /** The Charts line in the top bar: what is in the picture. */
 export function ChartsSummary({ query }: { query: Query }) {
   return (
     <>
-      <span>{scopeOf(query['project'] ?? ALL)}</span>
+      <span>{nameOf(scopeOf(query))}</span>
       {modeOf(query) === 'flow' && <span className="summary-drop">{RANGES.find((range) => range.weeks === weeksOf(query))!.label.toLowerCase()}</span>}
     </>
+  );
+}
+
+const TASKS_KEY = 'charts';
+
+/** The chosen tab's set, kept whole: with the flow, the tasks and the events of its days (D328). */
+function useChartSet(first: number | null) {
+  const { store } = useStore();
+  const key = first === null ? TASKS_KEY : `${TASKS_KEY}:${first}`;
+  const read = useLiveRead<ChartSet>(key, 'charts', async (client) => {
+    const held = store.reads.get<ChartSet>(key).data;
+    const set = await loadCharts(client, first, held?.events !== undefined && !(held.events instanceof ApiError));
+    // The tasks are every tab's, so another tab or range has something to show while its own set is read.
+    if (first !== null) store.reads.keep(TASKS_KEY, set);
+    return set;
+  });
+  const tasks = useHeld<ChartSet>(TASKS_KEY).data;
+  return { read, set: read.data, tasksOnly: tasks };
+}
+
+/** The tabs as one Tab stop: the arrows walk them, and the one walked to opens. */
+function Tabs({ mode }: { mode: Mode }) {
+  const list = useRef<HTMLDivElement>(null);
+  function onKeyDown(event: KeyboardEvent): void {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const at = CHART_MODES.findIndex((item) => item.id === mode);
+    const last = CHART_MODES.length - 1;
+    const next = { ArrowLeft: at === 0 ? last : at - 1, ArrowRight: at === last ? 0 : at + 1, Home: 0, End: last }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    openMode(CHART_MODES[next]!.id);
+    list.current?.querySelectorAll<HTMLElement>('[role=tab]')[next]?.focus();
+  }
+  return (
+    <div role="tablist" aria-label="Chart" className="chart-tabs" ref={list} onKeyDown={onKeyDown}>
+      {CHART_MODES.map((item, at) => (
+        <button
+          key={item.id}
+          type="button"
+          role="tab"
+          id={`chart-tab-${item.id}`}
+          className="chart-tab"
+          aria-selected={item.id === mode}
+          aria-controls="chart-panel"
+          tabIndex={item.id === mode ? 0 : -1}
+          aria-keyshortcuts={String(at + 1)}
+          onClick={() => openMode(item.id)}
+        >
+          {item.label} <span className="chart-hint">{item.hint}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -70,23 +141,27 @@ export function ChartsScreen() {
   const select = (shortId: number) => void store.selectTask(shortId);
   const mode = modeOf(query);
   const weeks = weeksOf(query);
-  const project = query['project'] ?? ALL;
+  const option = optionOf(scopeOf(query));
+  const everything = option === 'all';
   const includeDone = query['done'] === '1';
-  const read = useLiveRead('chart-tasks', 'charts', loadChartTasks);
-  const tasks = read.data;
+  const first = lastDays(now, weeks * WEEK_DAYS)[0]!;
+  const { read, set, tasksOnly } = useChartSet(mode === 'flow' ? first : null);
+  const shownSet = set ?? tasksOnly;
+  const tasks = shownSet?.tasks;
   useShortcuts(useMemo(() => CHART_MODES.map(({ id }, at) => ({ keys: String(at + 1), run: () => openMode(id) })), []));
 
-  const projects = useMemo(() => {
-    const named = new Set((tasks ?? []).map((task) => task.project ?? NONE));
+  const options = useMemo(() => {
+    const all = (tasks ?? []).map((task) => optionOf({ all: false, project: task.project }));
     // The chosen one stays on the list while its tasks load, or once it has none.
-    if (project !== ALL) named.add(project);
+    const named = new Set([...all, option]);
+    named.delete('all');
     return [...named].sort();
-  }, [project, tasks]);
-  const scoped = useMemo(() => (tasks ?? []).filter((task) => project === ALL || (task.project ?? NONE) === project), [tasks, project]);
+  }, [option, tasks]);
+  const scoped = useMemo(() => (tasks ?? []).filter((task) => everything || optionOf({ all: false, project: task.project }) === option), [everything, option, tasks]);
   const shown = useMemo(() => scoped.filter((task) => includeDone || isOpen(task)), [scoped, includeDone]);
 
   function body() {
-    if (tasks === undefined) {
+    if (shownSet === undefined) {
       if (read.error !== null && !read.loading)
         return <PanelError title="Could not load the charts" asked="task.list" error={read.error} onRetry={read.retry} />;
       if (connection.status === 'disconnected')
@@ -101,46 +176,44 @@ export function ChartsScreen() {
     if (mode === 'dag') return <Dag tasks={shown} onSelect={select} />;
     if (mode === 'treemap') return <Treemap tasks={shown} onSelect={select} />;
     if (mode === 'sky') return <Sky tasks={shown} onSelect={select} />;
-    return <FlowView tasks={scoped} scope={scopeOf(project)} weeks={weeks} now={now} onWeeks={setWeeks} onSelect={select} />;
+    return (
+      <FlowView set={shownSet} tasks={scoped} scope={everything ? null : nameOf(scopeFrom(option))} weeks={weeks} now={now} read={read} onWeeks={setWeeks} onSelect={select} />
+    );
   }
 
   return (
     <div className="screen screen-wide charts">
-      <div role="group" aria-label="Chart" className="chart-tabs">
-        {CHART_MODES.map((item, at) => (
-          <button key={item.id} type="button" className="chart-tab" aria-pressed={item.id === mode} aria-keyshortcuts={String(at + 1)} onClick={() => openMode(item.id)}>
-            {item.label} <span className="chart-hint">{item.hint}</span>
-          </button>
-        ))}
-      </div>
-      <div className="chart-controls">
-        <label className="chart-project">
-          Project
-          <select value={project} onChange={(event) => updateQuery({ project: event.target.value === ALL ? null : event.target.value })}>
-            <option value={ALL}>All</option>
-            {projects.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {mode === 'flow' ? (
-          <div role="group" aria-label="Time" className="segments">
-            {RANGES.map((range) => (
-              <button key={range.weeks} type="button" aria-pressed={range.weeks === weeks} onClick={() => setWeeks(range.weeks)}>
-                {range.label}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <label className="chart-toggle">
-            <input type="checkbox" checked={includeDone} onChange={(event) => updateQuery({ done: event.target.checked ? '1' : null })} /> Include done
+      <Tabs mode={mode} />
+      <div role="tabpanel" id="chart-panel" aria-labelledby={`chart-tab-${mode}`} className="chart-panel">
+        <div className="chart-controls">
+          <label className="chart-project">
+            Project
+            <select value={option} onChange={(event) => setScope(scopeFrom(event.target.value))}>
+              <option value="all">All</option>
+              {options.map((value) => (
+                <option key={value} value={value}>
+                  {nameOf(scopeFrom(value))}
+                </option>
+              ))}
+            </select>
           </label>
-        )}
+          {mode === 'flow' ? (
+            <div role="group" aria-label="Time" className="segments">
+              {RANGES.map((range) => (
+                <button key={range.weeks} type="button" aria-pressed={range.weeks === weeks} onClick={() => setWeeks(range.weeks)}>
+                  {range.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <label className="chart-toggle">
+              <input type="checkbox" checked={includeDone} onChange={(event) => updateQuery({ done: event.target.checked ? '1' : null })} /> Include closed and proposed
+            </label>
+          )}
+        </div>
+        {set !== undefined && <StaleNote error={read.error} from={clock(set.at)} onRetry={read.retry} />}
+        {body()}
       </div>
-      {tasks !== undefined && <StaleNote error={read.error} onRetry={read.retry} />}
-      {body()}
     </div>
   );
 }
@@ -227,7 +300,7 @@ function Sky({ tasks, onSelect }: { tasks: TaskRow[]; onSelect(shortId: number):
                   <td>
                     <SelectButton task={task} onSelect={onSelect} />
                   </td>
-                  <td>{task.project ?? '(none)'}</td>
+                  <td>{task.project ?? NO_PROJECT}</td>
                   <td>{task.status}</td>
                   <td>{task.urgency.toFixed(1)}</td>
                 </tr>

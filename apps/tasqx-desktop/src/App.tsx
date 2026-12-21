@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 
+import { useChartKeys } from './charts/chartKeys';
 import { ConnectionContext, createAppConnection, useConnection, useRefresh } from './api';
 import type { ConnectionController } from './api';
 import { AppShell } from './shell/AppShell';
@@ -14,8 +15,9 @@ import { currentTheme, nextTheme, setTheme, useTheme } from './shell/theme';
 import { UpdateNotice } from './shell/UpdateNotice';
 import { useUpdateCheckOnStart } from './shell/updates';
 import { attachEvents } from './state/events';
-import { DashboardStore, selectCards, StoreContext, useStore } from './state/store';
+import { DashboardStore, StoreContext, useStore } from './state/store';
 import type { DashboardState } from './state/store';
+import { useCards } from './state/useCards';
 import { version } from '../package.json';
 import {
   ChartsScreen,
@@ -33,7 +35,7 @@ import {
   TasksScreen,
 } from './screens';
 import { ConnectionPanel } from './screens/ConnectionPanel';
-import { ChartsSummary, modeOf } from './screens/ChartsScreen';
+import { ChartsSummary } from './screens/ChartsScreen';
 import { CARDS, openFilter } from './screens/DashboardScreen';
 import { ScreenBoundary } from './ui/primitives';
 
@@ -116,7 +118,8 @@ function ConnectedApp() {
     [controller, refresh],
   );
 
-  const cards = selectCards(dashboard);
+  const cards = useCards();
+  const chartKeys = useChartKeys();
   // The baseline has landed at least once in this window: there is a copy to show.
   const hasCopy = dashboard.summary.data.report !== null;
   const offline = offlineKind(state, hasCopy);
@@ -156,7 +159,7 @@ function ConnectedApp() {
             <ChartsSummary query={route.query} />
           ) : undefined
         }
-        keys={screenKeys(route.screen, modeOf(route.query) === 'flow')}
+        keys={screenKeys(route.screen, chartKeys)}
         stripStatus={<StripStatus state={state} version={version} />}
         readOnly={readOnly}
         paneSubject={paneSubject(route.screen, dashboard)}

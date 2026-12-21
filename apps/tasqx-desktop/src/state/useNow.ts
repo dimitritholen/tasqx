@@ -1,11 +1,23 @@
 import { useEffect, useState } from 'react';
 
+const clocks = new Set<() => void>();
+
+/** Every clock on screen reads the time now: a moment has passed that changes what is late (D328). */
+export function tickClocks(): void {
+  for (const tick of [...clocks]) tick();
+}
+
 /** The wall clock, re-read every `everyMs`: for countdowns and run times, never for data. */
 export function useNow(everyMs: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), everyMs);
-    return () => clearInterval(timer);
+    const tick = () => setNow(Date.now());
+    const timer = setInterval(tick, everyMs);
+    clocks.add(tick);
+    return () => {
+      clearInterval(timer);
+      clocks.delete(tick);
+    };
   }, [everyMs]);
   return now;
 }

@@ -1,10 +1,11 @@
 import type { ApiClient } from './client';
 import { ApiError } from './envelope';
 import type { ProjectListResult, Summary, TaskListResult } from './types';
+import { doneFilter } from '../state/history';
 import type { DashboardStore, RouteState, SliceKey } from '../state/store';
 
 /**
- * The baseline the connection loads before it goes live (DESIGN.md D160): six
+ * The baseline the connection loads before it goes live (DESIGN.md D160): eight
  * reads over the one connection, in a fixed order, driven by whatever route
  * state the store's setter holds. Every one of them has to be answered — a page
  * assembled from half a baseline would show counts that disagree with its rows
@@ -13,7 +14,7 @@ import type { DashboardStore, RouteState, SliceKey } from '../state/store';
  * that refuses it has answered, and asking again cannot change that, so the
  * refusal stays on the slice and the baseline goes on (D307).
  *
- * The selection is loaded after those six and is deliberately NOT one of them:
+ * The selection is loaded after those eight and is deliberately NOT one of them:
  * a task that was deleted while the app was away must not keep the whole view
  * out of `live`.
  */
@@ -23,11 +24,18 @@ export const PAGE_SIZE = 50;
 
 /** The card totals `report.summary` cannot give, as their own bounded reads. */
 export const BLOCKED_FILTER = '@blocked';
-/** The card counts this window and opens it: the count is the read's `total`. */
-export const COMPLETED_FILTER = 'completed.after:-7d';
+/** What the Tasks link opens, and the number beside it. */
+export const WORKING_FILTER = '@working';
 
 /** Every open task, running and blocked ones too: what the Open tile counts and opens (D328). */
 export const OPEN_FILTER = 'status:pending or status:active or status:backlog';
+
+/**
+ * What `report.summary` counts as overdue, as a list: a time that has passed,
+ * or a date whose UTC day has ended. `0d` is this UTC day's midnight, which is
+ * how a date due today is stored, so the two bounds leave out exactly that.
+ */
+export const OVERDUE_FILTER = `due.before:now (due.before:0d or due.after:0d) (${OPEN_FILTER})`;
 
 /** The one page request shape, so the baseline and a refresh cannot diverge. */
 export function pageParams(route: RouteState): Record<string, unknown> {
@@ -70,7 +78,7 @@ export async function loadBaseline(client: ApiClient, store: DashboardStore): Pr
     if (!isRefusedQuery(err)) throw err;
   });
   await step(store, 'summary', () => readCounts(client, store));
-  // The selection as it is now: it may have moved while the six were read.
+  // The selection as it is now: it may have moved while the eight were read.
   const { sel } = store.getRoute();
   if (sel !== null) await store.selectTask(sel);
 }
@@ -90,7 +98,7 @@ export function refreshPage(client: ApiClient, store: DashboardStore): Promise<v
   return quiet(store, 'tasks', () => readPage(client, store, route));
 }
 
-/** Re-read the status counts and the two card totals. */
+/** Re-read the status counts, the card totals and the next deadline. */
 export function refreshCounts(client: ApiClient, store: DashboardStore): Promise<void> {
   return quiet(store, 'summary', () => readCounts(client, store));
 }
@@ -125,19 +133,27 @@ async function readPage(client: ApiClient, store: DashboardStore, route: RouteSt
   }
 }
 
-/** The counts as one read of three requests; a superseded one is dropped, as `readPage` drops one (D307). */
+/** The counts as one read of five requests; a superseded one is dropped, as `readPage` drops one (D307). */
 async function readCounts(client: ApiClient, store: DashboardStore): Promise<void> {
   const seq = store.beginRead('summary');
   const total = async (filter: string): Promise<number> =>
     (await client.request<TaskListResult>('task.list', { filter, limit: 1, fields: ['short_id'] })).total;
   try {
-    const report = await client.request<Summary>('report.summary', {
-      group_by: 'status',
-      metrics: ['count', 'overdue'],
+    // The next deadline first: one that passes while the rest are read is in the report already.
+    const next = await client.request<TaskListResult>('task.list', {
+      filter: `due.after:now (${OPEN_FILTER})`,
+      sort: ['due'],
+      limit: 1,
+      fields: ['due'],
     });
-    const blocked = await total(BLOCKED_FILTER);
-    const completed = await total(COMPLETED_FILTER);
-    if (store.isLatestRead('summary', seq)) store.setSummary({ report, blocked, completed });
+    const [report, blocked, completed, working] = await Promise.all([
+      client.request<Summary>('report.summary', { group_by: 'status', metrics: ['count', 'overdue'] }),
+      total(BLOCKED_FILTER),
+      total(doneFilter()),
+      total(WORKING_FILTER),
+    ]);
+    const nextDue = next.tasks[0]?.due ?? null;
+    if (store.isLatestRead('summary', seq)) store.setSummary({ report, blocked, completed, working, nextDue });
   } catch (err) {
     if (store.isLatestRead('summary', seq)) throw err;
   }

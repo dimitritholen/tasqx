@@ -8,10 +8,11 @@ const world = scratchApp((seed) => {
   seed.cli('add', 'Ship the build'); // #2 active
   seed.cli('start', '2');
   seed.cli('add', 'Renew the cert', 'due:yesterday'); // #3 overdue
+  // A date with no time is not late on that day (UTC), by the daemon's rule.
   seed.cli('add', 'Wait for the brief'); // #4 blocked by #1
   seed.cli('dep', '4', '1');
   seed.cli('add', 'Maybe add dark mode', '--triage'); // #5 triage
-  seed.cli('add', 'Tidy the inbox'); // #6 done
+  seed.cli('add', 'Tidy the inbox', `due:${new Date().toISOString().slice(0, 10)}`); // #6 done
   seed.cli('done', '6');
 });
 
@@ -26,7 +27,7 @@ test('the cards count the store as the daemon reports it', async ({ page }) => {
   await expect(card(page, 'Overdue')).toHaveAccessibleName('1 Overdue');
   await expect(card(page, 'Blocked')).toHaveAccessibleName('1 Blocked');
   await expect(card(page, 'Triage')).toHaveAccessibleName('1 Triage');
-  await expect(card(page, 'Done this week')).toHaveAccessibleName('1 Done this week');
+  await expect(card(page, 'Done, last 7 days')).toHaveAccessibleName('1 Done, last 7 days');
 });
 
 test('the working set lists the @working tasks and nothing else', async ({ page }) => {
@@ -41,7 +42,7 @@ test('the working set lists the @working tasks and nothing else', async ({ page 
 });
 
 test('every tile opens a list of exactly the tasks it counted', async ({ page }) => {
-  for (const label of ['Open', 'Running', 'Overdue', 'Blocked', 'Triage', 'Done this week']) {
+  for (const label of ['Open', 'Running', 'Overdue', 'Blocked', 'Triage', 'Done, last 7 days']) {
     await world.app.open(page);
     const tile = card(page, label);
     await expect(tile).toBeVisible();
@@ -57,6 +58,16 @@ test('a project bar counts its open work and opens it', async ({ page }) => {
   await expect(bar).toHaveAccessibleName(/^alpha ?: 4 open tasks, 1 blocked, 1 late$/);
   await bar.click();
   await expect(page.getByRole('grid', { name: 'Tasks' })).toHaveAttribute('aria-rowcount', '5');
+});
+
+test('at 1280x800 the queue is short and done per day is in sight', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await world.app.open(page);
+  const chart = page.getByRole('region', { name: 'Done per day' }).getByRole('slider');
+  await expect(chart).toBeVisible();
+  const box = (await chart.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(800);
+  await expect(page.getByRole('link', { name: /^All \d+ tasks →$/ })).toBeVisible();
 });
 
 test('a card walks into Tasks on its own filter', async ({ page }) => {
@@ -111,6 +122,24 @@ test('no activity sentence prints over its neighbour at any size', async ({ page
     expect(text.x + text.width).toBeLessThanOrEqual(time.x);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
+});
+
+// From here on the tests change the store the others share.
+test('a date due today is late nowhere, and a time that passes is late everywhere without an event', async ({ page }) => {
+  world.app.cli('add', 'Due today, no time', `due:${new Date().toISOString().slice(0, 10)}`, 'project:alpha');
+  const soon = new Date(Date.now() + 6000).toISOString();
+  world.app.cli('add', 'Due in a moment', `due:${soon}`, 'project:alpha');
+  await world.app.open(page);
+  const bar = page.getByRole('region', { name: 'Projects' }).getByRole('link', { name: /^alpha/ });
+  await expect(card(page, 'Overdue')).toHaveAccessibleName('1 Overdue');
+  await expect(bar).toHaveAccessibleName(/1 late$/);
+  await expect(card(page, 'Overdue')).toHaveAccessibleName('2 Overdue', { timeout: 15_000 });
+  await expect(bar).toHaveAccessibleName(/2 late$/);
+  await expect(page.getByRole('link', { name: 'Dashboard, 2 overdue' })).toBeVisible();
+  await expect(page.locator('.due-late')).toHaveCount(2);
+  await card(page, 'Overdue').click();
+  await expect(page.getByRole('grid', { name: 'Tasks' })).toHaveAttribute('aria-rowcount', '3');
+  for (const id of ['7', '8']) world.app.cli('cancel', id);
 });
 
 test('a task the CLI adds behind the app arrives without a refresh', async ({ page }) => {

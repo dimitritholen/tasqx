@@ -17,11 +17,9 @@ const world = scratchApp((seed) => {
 });
 
 async function chart(page: Page, label: RegExp): Promise<void> {
-  await page.getByRole('group', { name: 'Chart' }).getByRole('button', { name: label }).click();
-  await expect(page.getByRole('group', { name: 'Chart' }).getByRole('button', { name: label })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  const tab = page.getByRole('tablist', { name: 'Chart' }).getByRole('tab', { name: label });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
 
 async function dataTable(page: Page, name: string) {
@@ -49,19 +47,19 @@ test('the treemap groups tasks by project and tag', async ({ page }) => {
   await expect(table.getByRole('row').filter({ hasText: 'Beta work' })).toHaveCount(0);
 });
 
-test('Include done adds closed tasks to the treemap', async ({ page }) => {
+test('the switch adds closed tasks to the treemap', async ({ page }) => {
   await world.app.open(page, '#/charts?chart=treemap');
   // Controlled by the route: the box ticks once the hash has changed.
-  await page.getByLabel('Include done').click();
+  await page.getByLabel('Include closed and proposed').click();
   await expect(page).toHaveURL(/done=1/);
-  await expect(page.getByLabel('Include done')).toBeChecked();
+  await expect(page.getByLabel('Include closed and proposed')).toBeChecked();
   const table = await dataTable(page, 'Tasks by project and tag');
   await expect(table.getByRole('row').filter({ hasText: 'Beta work' })).toBeVisible();
 });
 
 test('the project filter scopes a chart', async ({ page }) => {
   await world.app.open(page, '#/charts?chart=treemap&done=1');
-  await page.getByRole('combobox', { name: 'Project' }).selectOption('beta');
+  await page.getByRole('combobox', { name: 'Project' }).selectOption({ label: 'beta' });
   const table = await dataTable(page, 'Tasks by project and tag');
   await expect(table.getByRole('row').filter({ hasText: 'Beta work' })).toBeVisible();
   await expect(table.getByRole('row').filter({ hasText: 'Lay the base' })).toHaveCount(0);
@@ -77,6 +75,32 @@ test('the flow replays each day from the events', async ({ page }) => {
   for (const words of said) {
     await expect(chart).toHaveAttribute('aria-valuetext', words);
     await page.keyboard.press('ArrowLeft');
+  }
+});
+
+test('labels twice the size thin out and stay apart, inside the plot', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 700 });
+  for (const [address, plots] of [['#/charts', 2], ['#/dashboard', 1]] as const) {
+    await world.app.open(page, address);
+    await page.addStyleTag({ content: ':root, :root[data-theme] { --fs-label: 24px !important; }' });
+    const charts = page.getByRole('slider');
+    await expect(charts).toHaveCount(plots);
+    for (const chart of await charts.all()) {
+      await expect.poll(() => chart.locator('text').first().evaluate((el) => getComputedStyle(el).fontSize)).toBe('24px');
+      await expect
+        .poll(() =>
+          chart.evaluate((plot) => {
+            const frame = plot.getBoundingClientRect();
+            const boxes = [...plot.querySelectorAll('text')].map((el) => el.getBoundingClientRect());
+            const outside = boxes.filter((box) => box.left < frame.left - 1 || box.right > frame.right + 1).length;
+            const crossed = boxes.filter((a, at) =>
+              boxes.slice(at + 1).some((b) => a.left < b.right && b.left < a.right && a.top + 6 < b.bottom - 6 && b.top + 6 < a.bottom - 6),
+            ).length;
+            return { outside, crossed };
+          }),
+        )
+        .toEqual({ outside: 0, crossed: 0 });
+    }
   }
 });
 

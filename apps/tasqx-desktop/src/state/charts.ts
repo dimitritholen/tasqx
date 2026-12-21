@@ -1,6 +1,9 @@
 import type { ApiClient } from '../api/client';
-import type { EventListResult, EventRow, TaskListResult, TaskRow } from '../api/types';
-import { addDays, startOfDay } from './history';
+import type { ApiError } from '../api/envelope';
+import type { TaskListResult, TaskRow } from '../api/types';
+import { addDays, isOpenStatus } from './history';
+import { eventsOrError } from './panels';
+import type { Events } from './panels';
 
 /**
  * The data behind the Charts screen (#741): pure transforms from the rows
@@ -9,8 +12,10 @@ import { addDays, startOfDay } from './history';
  * without rendering it.
  */
 
-export const OPEN_STATUSES_NOT = ['done', 'cancelled'];
-export const isOpen = (task: TaskRow): boolean => !OPEN_STATUSES_NOT.includes(task.status);
+/** Open is one word on every screen (D328): neither closed nor still a proposal. */
+export const isOpen = (task: TaskRow): boolean => isOpenStatus(task.status);
+/** What a task still waits for: a proposal holds up what depends on it too. */
+const isUnfinished = (task: TaskRow): boolean => task.status !== 'done' && task.status !== 'cancelled';
 
 /** The fields every chart needs, and nothing else; `depends_on` is the DAG's. */
 export const CHART_TASK_FIELDS = [
@@ -19,9 +24,6 @@ export const CHART_TASK_FIELDS = [
 ];
 /** task.list's own ceiling (MAX_TASK_LIST_LIMIT); a bigger store pages. */
 export const TASK_PAGE = 10_000;
-/** The newest this many task events feed the flow chart; what they do not reach is not drawn. */
-export const EVENT_LIMIT = 10_000;
-
 const DEFAULT_ESTIMATE = 30;
 
 /** `PT1H30M` / `P1DT2H` to minutes; 30 when absent, unreadable or zero. */
@@ -40,32 +42,33 @@ export async function loadChartTasks(client: ApiClient): Promise<TaskRow[]> {
   }
 }
 
-export interface History {
-  events: EventRow[];
-  /**
-   * The first local day whose events are all here. A read that came back full
-   * may have left out the older part of its last day, so that day is not one.
-   */
-  from: number;
-  /** The read came back full, so `from` is later than what was asked for. */
-  cut: boolean;
+/** What the Charts screen draws, as one set (D328). `events` only where a chart replays them. */
+export interface ChartSet {
+  /** When the daemon had answered; `tracked` counts a running timer up to about here. */
+  at: number;
+  tasks: TaskRow[];
+  events?: Events | ApiError;
 }
 
-/** Task events since the day before `day`, which is where a replay of `day` starts. */
-export async function loadHistory(client: ApiClient, day: number): Promise<History> {
-  const from = new Date(addDays(day, -1)).toISOString();
-  const { events } = await client.request<EventListResult>('event.list', { entity: 'task', from, limit: EVENT_LIMIT });
-  if (events.length < EVENT_LIMIT) return { events, from: day, cut: false };
-  const oldest = events.reduce((least, event) => Math.min(least, Date.parse(event.ts)), Number.POSITIVE_INFINITY);
-  return { events, from: Math.max(day, addDays(startOfDay(oldest), 2)), cut: true };
+/** Every task, and with `first` the events a replay from that day needs. */
+export async function loadCharts(client: ApiClient, first: number | null, replacesWhole: boolean): Promise<ChartSet> {
+  const [tasks, events] = await Promise.all([
+    loadChartTasks(client),
+    first === null ? undefined : eventsOrError(client, addDays(first, -1), replacesWhole),
+  ]);
+  return { at: Date.now(), tasks, events };
 }
 
-/** Open tasks with an estimate and time on them, the furthest along first; a running timer counts. */
-export function trackedAgainstEstimate(tasks: TaskRow[], now: number): { task: TaskRow; tracked: number; estimate: number }[] {
+/**
+ * Open tasks with an estimate and time on them, the furthest along first. The
+ * daemon's `tracked` has a running timer in it up to its answer at `at`, so
+ * only what ran since is added.
+ */
+export function trackedAgainstEstimate(tasks: TaskRow[], at: number, now: number): { task: TaskRow; tracked: number; estimate: number }[] {
   return tasks
-    .filter((task) => isOpen(task) && task.status !== 'triage' && task.estimate !== null)
+    .filter((task) => isOpen(task) && task.estimate !== null)
     .map((task) => {
-      const running = task.active_since === null ? 0 : Math.max(0, now - Date.parse(task.active_since)) / 1000;
+      const running = task.status === 'active' ? Math.max(0, now - at) / 1000 : 0;
       return { task, tracked: seconds(task.tracked) + running, estimate: seconds(task.estimate) };
     })
     .filter(({ tracked, estimate }) => tracked > 0 && estimate > 0)
@@ -210,7 +213,7 @@ export function layoutDag(dag: Dag): DagLayout {
     }),
   );
   const { path, depth } = criticalPath(dag);
-  const open = new Map(dag.nodes.map((n) => [n.short_id, isOpen(n)]));
+  const open = new Map(dag.nodes.map((n) => [n.short_id, isUnfinished(n)]));
   const edges = dag.edges.map((edge) => {
     const a = pos.get(edge.from) as { x: number; y: number };
     const b = pos.get(edge.to) as { x: number; y: number };
@@ -249,12 +252,15 @@ const node = (name: string, value: number, extra: Partial<TreeNode> = {}): TreeN
   name, value, x0: 0, y0: 0, x1: 0, y1: 0, ...extra,
 });
 
+/** What the tasks without a project are called; a real project may have this name too, so it is never a key. */
+export const NO_PROJECT = 'no project';
+
 /** project -> first tag (or "untagged") -> task; value = estimate minutes. */
 export function buildTreemap(tasks: TaskRow[]): TreeNode {
-  const groups = new Map<string, Map<string, TreeNode[]>>();
+  const groups = new Map<string | null, Map<string, TreeNode[]>>();
   for (const task of tasks) {
-    const tags = groups.get(task.project ?? '(none)') ?? new Map<string, TreeNode[]>();
-    groups.set(task.project ?? '(none)', tags);
+    const tags = groups.get(task.project) ?? new Map<string, TreeNode[]>();
+    groups.set(task.project, tags);
     const tag = task.tags[0] ?? 'untagged';
     tags.set(tag, [...(tags.get(tag) ?? []), node(task.title, estimateMinutes(task.estimate), { task })]);
   }
@@ -263,7 +269,7 @@ export function buildTreemap(tasks: TaskRow[]): TreeNode {
   const projects = [...groups].map(([name, tags]) => {
     const kids = [...tags].map(([tag, leaves]) => node(tag, sum(leaves), { children: leaves.sort(byValue) }));
     kids.sort(byValue);
-    return node(name, sum(kids), { children: kids });
+    return node(name ?? NO_PROJECT, sum(kids), { children: kids });
   });
   projects.sort(byValue);
   return node('tasks', sum(projects), { children: projects });
@@ -353,22 +359,19 @@ export interface SkyLink {
 
 /** Projects as stars, tasks orbiting them, dependencies between the tasks. */
 export function buildSky(tasks: TaskRow[]): { nodes: SkyNode[]; links: SkyLink[] } {
-  const star = (project: string) => `p:${project}`;
-  const stars = new Map<string, number>();
-  for (const task of tasks) {
-    const key = task.project ?? '(none)';
-    stars.set(key, (stars.get(key) ?? 0) + (isOpen(task) ? 1 : 0));
-  }
+  const star = (project: string | null) => (project === null ? 'none' : `p:${project}`);
+  const stars = new Map<string | null, number>();
+  for (const task of tasks) stars.set(task.project, (stars.get(task.project) ?? 0) + (isOpen(task) ? 1 : 0));
   const nodes: SkyNode[] = [...stars].map(([name, open]) => ({
     id: star(name),
-    name,
+    name: name ?? NO_PROJECT,
     val: Math.min(SKY_STAR_CAP, STAR_BASE + open),
   }));
   const links: SkyLink[] = [];
-  const open = new Map(tasks.map((t) => [t.short_id, isOpen(t)]));
+  const open = new Map(tasks.map((t) => [t.short_id, isUnfinished(t)]));
   for (const task of tasks) {
     nodes.push({ id: `t:${task.short_id}`, name: label(task), val: Math.max(1, task.urgency), task });
-    links.push({ source: `t:${task.short_id}`, target: star(task.project ?? '(none)'), kind: 'orbit', open: false });
+    links.push({ source: `t:${task.short_id}`, target: star(task.project), kind: 'orbit', open: false });
     for (const dep of task.depends_on ?? []) {
       if (open.has(dep)) links.push({ source: `t:${dep}`, target: `t:${task.short_id}`, kind: 'dep', open: open.get(dep) === true });
     }
