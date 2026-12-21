@@ -30,10 +30,10 @@ export function Activity({ now }: { now: number }) {
     return loadActivity(client, new Map([...(held ?? []), ...store.getState().tasks.data.map((row) => [row.id, row.short_id] as const)]));
   });
   const projects = useMemo(() => new Map(state.projects.data.map((project) => [project.id, project.name])), [state.projects.data]);
-  const { data: shown, fresh } = read;
-  const side = shown === undefined || fresh ? 'newest first' : `newest first, as of ${clock(shown.at)}`;
+  const { data: shown, fresh, error } = read;
+  const side = shown === undefined || fresh || error !== null ? 'newest first' : `newest first, as of ${clock(shown.at)}`;
   return (
-    <DashPanel title="Activity" side={side} read={read} asked={`event.list limit=${ACTIVITY_LIMIT}`} failed="Could not load the activity" skeleton={6}>
+    <DashPanel title="Activity" side={side} read={read} failed="Could not load the activity" skeleton={6}>
       {({ at, events, tasks }) => (
         <>
           <StaleNote error={read.error} at={at} onRetry={read.retry} />

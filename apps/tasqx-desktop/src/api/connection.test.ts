@@ -217,6 +217,8 @@ describe('ConnectionController', () => {
     await controller.stop();
     await vi.advanceTimersByTimeAsync(60_000);
 
+    // When the daemon was last heard, not a minute later.
+    expect(controller.getState().offlineSince).toBeLessThanOrEqual(Date.now() - 60_000);
     expect(transport.connects).toBe(attempts);
     expect(controller.getState()).toMatchObject({
       status: 'disconnected',

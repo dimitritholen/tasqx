@@ -9,7 +9,7 @@ import type { Frame } from './useFrame';
 const TOP = 12;
 const BOTTOM = 206;
 
-const open = (day: BurnDay) => day.active + day.notStarted;
+const open = (day: BurnDay) => day.active + day.notRunning;
 
 /** Where everything stands: a day is a band as wide as every other, right of the figures and left of the end labels. */
 function plotOf(days: BurnDay[]) {
@@ -58,13 +58,13 @@ export function BurnUpChart({ days, now }: { days: BurnDay[]; now: number }) {
       anchor={(at, frame) => ({ x: plot.middle(at, frame), y: TOP })}
       readout={(at) => {
         const day = days[at]!;
-        return { title: dayName(day.day, now), values: [`scope ${day.scope}`, `done ${day.done}`, `active ${day.active}`, `not started ${day.notStarted}`] };
+        return { title: dayName(day.day, now), values: [`scope ${day.scope}`, `done ${day.done}`, `active ${day.active}`, `not running ${day.notRunning}`] };
       }}
       table={
         <DataTable
           label="Burn-up by day"
-          head={['Day', 'Scope', 'Done', 'Open', 'Active', 'Not started']}
-          rows={[...days].reverse().map((day) => [dayName(day.day, now), day.scope, day.done, open(day), day.active, day.notStarted])}
+          head={['Day', 'Scope', 'Done', 'Open', 'Active', 'Not running']}
+          rows={[...days].reverse().map((day) => [dayName(day.day, now), day.scope, day.done, open(day), day.active, day.notRunning])}
         />
       }
     >

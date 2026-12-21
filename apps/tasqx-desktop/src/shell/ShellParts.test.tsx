@@ -9,10 +9,11 @@ test('names each running task on the page with its own Stop', () => {
   const onStop = vi.fn();
   render(
     <RunningCard
-      rows={[taskRow({ short_id: 55, title: 'Ship it', status: 'active', active_since: START })]}
+      running={[taskRow({ short_id: 55, title: 'Ship it', status: 'active', active_since: START })]}
       active={1}
+      now={Date.now()}
+      stands={false}
       writable
-      offlineSince={null}
       onStop={onStop}
     />,
   );
@@ -22,22 +23,23 @@ test('names each running task on the page with its own Stop', () => {
   expect(onStop).toHaveBeenCalledWith(55);
 });
 
-test('a timer off the loaded page is counted and linked, never shown as "more" with nothing above it', () => {
-  render(<RunningCard rows={[]} active={1} writable offlineSince={null} onStop={vi.fn()} />);
+test('a timer that cannot be named is counted and linked, never shown as "more" with nothing above it', () => {
+  render(<RunningCard running={[]} active={1} now={Date.now()} stands={false} writable onStop={vi.fn()} />);
   const card = screen.getByRole('region', { name: 'Running, 1' });
   expect(within(card).getByRole('link', { name: 'Show the running task' })).toHaveAttribute('href', '#/tasks?filter=status%3Aactive');
   expect(card).not.toHaveTextContent('more running');
 });
 
-test('offline, the card says when it last saw the timer and its Stop is disabled', () => {
+test('when the time stands still the card says when it last saw the timer; offline its Stop is disabled', () => {
   const seen = new Date();
   seen.setHours(16, 42, 0, 0);
   render(
     <RunningCard
-      rows={[taskRow({ short_id: 55, status: 'active', active_since: START })]}
+      running={[taskRow({ short_id: 55, status: 'active', active_since: START })]}
       active={1}
+      now={seen.getTime()}
+      stands
       writable={false}
-      offlineSince={seen.getTime()}
       onStop={vi.fn()}
     />,
   );

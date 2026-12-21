@@ -4,16 +4,17 @@ import type { Stale } from '../api/changes';
 /** What a slot holds: its last answer survives a failure and a lost connection (D307's warm copy). */
 export interface Read<T> {
   data: T | undefined;
-  /** Whether `data` answers what the screen asks now. False on return to a screen, after another question and offline, until an answer lands. */
+  /** Whether `data` answers what the screen asks now. False on return to a screen, after another question, after a failure and offline, until an answer lands. */
   fresh: boolean;
   error: ApiError | null;
 }
 
 const NOTHING_YET: Read<never> = { data: undefined, fresh: false, error: null };
 
-/** A slot's read in flight, and the one to do after it. */
+/** A slot's read in flight, and the one to do after it. `asked`: whether what it brings is still wanted. */
 interface Turn {
   queued: (() => Promise<unknown>) | null;
+  asked: boolean;
   done: Promise<void>;
 }
 
@@ -40,7 +41,8 @@ export class LiveReads {
 
   /**
    * Fill `slot`: one read is in flight at a time and at most one waits behind
-   * it, so events that never pause cannot pile reads up.
+   * it, the last one asked for, so neither events that never pause nor a range
+   * changed five times can pile reads up.
    */
   run<T>(slot: string, load: () => Promise<T>): Promise<void> {
     const turn = this.running.get(slot);
@@ -48,7 +50,7 @@ export class LiveReads {
       turn.queued = load;
       return turn.done;
     }
-    const next: Turn = { queued: load, done: Promise.resolve() };
+    const next: Turn = { queued: load, asked: true, done: Promise.resolve() };
     this.running.set(slot, next);
     next.done = this.take(slot, next);
     return next.done;
@@ -56,18 +58,20 @@ export class LiveReads {
 
   private async take(slot: string, turn: Turn): Promise<void> {
     while (turn.queued !== null) {
-      const answer = turn.queued().then((data) => ({ data, fresh: true, error: null }), (err: unknown) => ({ error: asApiError(err) }));
+      const load = turn.queued;
       turn.queued = null;
-      const landed = await answer;
-      if (this.running.get(slot) !== turn) return;
-      this.put(slot, { ...this.get(slot), ...landed });
+      turn.asked = true;
+      // A failure leaves the last answer standing, and no longer the daemon's last word.
+      const landed = await load().then((data) => ({ data, fresh: true, error: null }), (err: unknown) => ({ fresh: false, error: asApiError(err) }));
+      if (turn.asked) this.put(slot, { ...this.get(slot), ...landed });
     }
     this.running.delete(slot);
   }
 
-  /** What is held no longer answers the question: the screen left, asks another one, was told to try again, or the daemon is gone. An answer still on its way lands nowhere. */
+  /** What is held no longer answers the question: the screen left, asks another one, was told to try again, or the daemon is gone. A read still on its way is finished before the next one starts, and lands nowhere. */
   drop(slot: string): void {
-    this.running.delete(slot);
+    const turn = this.running.get(slot);
+    if (turn !== undefined) Object.assign(turn, { queued: null, asked: false });
     if (this.held.has(slot)) this.put(slot, { ...this.get(slot), fresh: false, error: null });
   }
 

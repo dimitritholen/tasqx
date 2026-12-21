@@ -1,6 +1,6 @@
 import { updateQuery } from '../shell/router';
 import type { Query } from '../shell/router';
-import { NO_PROJECT } from '../state/open';
+import { projectName } from '../state/open';
 
 /**
  * What the Charts address says (D328): the tab, the project, the weeks and the
@@ -43,7 +43,7 @@ export const scopeOf = (query: Query): Scope => {
 };
 export const setScope = (scope: Scope) =>
   updateQuery({ project: scope.all ? null : scope.project, unassigned: !scope.all && scope.project === null ? '1' : null });
-export const nameOf = (scope: Scope): string => (scope.all ? 'all projects' : (scope.project ?? NO_PROJECT));
+export const nameOf = (scope: Scope): string => (scope.all ? 'all projects' : projectName(scope.project));
 
 /** A select's values are text: a project's is marked as one, so its name cannot be read as another option. */
 export const optionOf = (scope: Scope): string => (scope.all ? 'all' : scope.project === null ? 'none' : `=${scope.project}`);

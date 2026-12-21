@@ -13,6 +13,9 @@ const world = scratchApp((seed) => {
   seed.cli('dep', '4', '1');
   seed.cli('add', 'Maybe add dark mode', '--triage'); // #5 triage
   seed.cli('add', 'Tidy the inbox', `due:${new Date().toISOString().slice(0, 10)}`); // #6 done
+  // A proposal that waits for a task is blocked in no list, tile or badge (D238).
+  seed.cli('add', 'Maybe automate it', '--triage'); // #7
+  seed.cli('dep', '7', '1');
   seed.cli('done', '6');
 });
 
@@ -26,7 +29,7 @@ test('the cards count the store as the daemon reports it', async ({ page }) => {
   await expect(card(page, 'Running')).toHaveAccessibleName('1 Running');
   await expect(card(page, 'Overdue')).toHaveAccessibleName('1 Overdue');
   await expect(card(page, 'Blocked')).toHaveAccessibleName('1 Blocked');
-  await expect(card(page, 'Triage')).toHaveAccessibleName('1 Triage');
+  await expect(card(page, 'Triage')).toHaveAccessibleName('2 Triage');
   await expect(card(page, 'Done, last 7 days')).toHaveAccessibleName('1 Done, last 7 days');
 });
 
@@ -139,7 +142,7 @@ test('a date due today is late nowhere, and a time that passes is late everywher
   await expect(page.locator('.due-late')).toHaveCount(2);
   await card(page, 'Overdue').click();
   await expect(page.getByRole('grid', { name: 'Tasks' })).toHaveAttribute('aria-rowcount', '3');
-  for (const id of ['7', '8']) world.app.cli('cancel', id);
+  for (const id of ['8', '9']) world.app.cli('cancel', id);
 });
 
 test('a task the CLI adds behind the app arrives without a refresh', async ({ page }) => {

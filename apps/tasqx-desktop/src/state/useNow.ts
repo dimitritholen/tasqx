@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { useConnection } from '../api';
+import { useStore } from './store';
 
 const clocks = new Set<() => void>();
 
@@ -24,9 +25,14 @@ export function useNow(everyMs: number): number {
   return now;
 }
 
-/** The clock for what runs while the daemon does: offline it stands at the last moment the daemon was heard (D328). */
-export function useLiveNow(everyMs: number): number {
-  const now = useNow(everyMs);
+/**
+ * The clock for the page's rows (D328). It stands once they are not the
+ * daemon's last word: at their own read when a later one failed, and offline
+ * at the last moment the daemon was heard.
+ */
+export function usePageNow(now: number): number {
   const { status, offlineSince } = useConnection().state;
+  const { tasks, taskPage } = useStore().state;
+  if (tasks.error !== null) return taskPage.at ?? now;
   return status === 'live' ? now : (offlineSince ?? now);
 }

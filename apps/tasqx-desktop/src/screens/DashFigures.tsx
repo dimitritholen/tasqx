@@ -7,8 +7,8 @@ import type { ProjectLoad } from '../charts/ProjectBars';
 import { formatRoute } from '../shell/router';
 import { lastDays } from '../state/days';
 import { isOverdue } from '../state/due';
-import { dailyCounts } from '../state/history';
-import { isOpen } from '../state/open';
+import { donePerDay } from '../state/history';
+import { isBlocked, isOpen } from '../state/open';
 import { PANEL_DAYS } from '../state/panels';
 import type { DashSet } from '../state/panels';
 
@@ -22,7 +22,7 @@ export function projectLoads(tasks: TaskRow[], at: number): ProjectLoad[] {
     const load = loads.get(row.project) ?? { project: row.project, open: 0, blocked: 0, late: 0 };
     loads.set(row.project, load);
     load.open += 1;
-    if (row.blocked) load.blocked += 1;
+    if (isBlocked(row)) load.blocked += 1;
     if (isOverdue(row, at)) load.late += 1;
   }
   return [...loads.values()].sort((a, b) => b.open - a.open || (a.project ?? '~').localeCompare(b.project ?? '~'));
@@ -48,7 +48,7 @@ export function Projects({ set }: { set: DashSet }) {
 
 export function DonePerDay({ set }: { set: DashSet }) {
   const days = useMemo(() => lastDays(set.at, PANEL_DAYS), [set]);
-  const counts = useMemo(() => dailyCounts(set.tasks.map((row) => row.completed), days), [set, days]);
+  const counts = useMemo(() => donePerDay(set.tasks, days, set.at), [set, days]);
   if (set.cards === null) return TOO_MANY;
   if (counts.every((n) => n === 0)) return <p className="panel-none">Nothing was finished in the last {PANEL_DAYS} days.</p>;
   return <DoneColumns days={days} counts={counts} now={set.at} />;

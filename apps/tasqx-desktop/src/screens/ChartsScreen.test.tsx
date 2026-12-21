@@ -91,7 +91,7 @@ describe('ChartsScreen', () => {
     chart.focus();
     await it.user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}');
     // Three days ago: nothing done since the first day, #2 just started, #1 and #3 waiting.
-    expect(chart).toHaveAttribute('aria-valuetext', expect.stringMatching(/, scope 3, done 0, active 1, not started 2$/));
+    expect(chart).toHaveAttribute('aria-valuetext', expect.stringMatching(/, scope 3, done 0, active 1, not running 2$/));
     const table = screen.getByRole('table', { name: 'Burn-up by day', hidden: true });
     expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(8 * 7 + 1);
     expect(within(table).getByRole('columnheader', { name: 'Open', hidden: true })).toBeInTheDocument();
@@ -164,8 +164,20 @@ describe('ChartsScreen', () => {
     await screen.findByRole('slider', { name: /^Burn-up/ });
     down = true;
     await it.user.click(screen.getByRole('button', { name: 'Quarter' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('internal: disk full');
+    // What failed is named, not the read before it that came through.
+    expect(await screen.findByRole('alert')).toHaveTextContent(/task\.list .*→ internal: disk full/);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('event.list');
     expect(screen.queryByRole('slider', { name: /^Burn-up/ })).toBeNull();
+  });
+
+  it('what was finished ends at now in the figures and the calendar too', async () => {
+    const ahead = taskRow({ short_id: 9, id: 'u9', status: 'done', created: ago(1), completed: new Date(Date.now() + 60_000).toISOString() });
+    await live({ ...script(), 'task.list': taskList([...ROWS, ahead]) }, '#/charts');
+    expect(await screen.findByRole('group', { name: 'Median lead time' })).toHaveTextContent('4d');
+    expect(screen.getByRole('group', { name: 'Done per week' })).toHaveTextContent('0.1');
+    expect(screen.getByRole('slider', { name: /^Done per day/ })).toHaveAccessibleName(/1/);
+    const weeks = screen.getByRole('table', { name: 'Done and lead time by week', hidden: true });
+    expect(within(weeks).getAllByRole('row', { hidden: true })[1]).toHaveTextContent(/14d 0h$/);
   });
 
   it('time stops with the connection: a meter cannot pass its limit offline', async () => {
@@ -217,7 +229,7 @@ describe('ChartsScreen', () => {
     );
     expect(await screen.findByText(/One day of history in these 8 weeks/)).toBeInTheDocument();
     expect(screen.queryByRole('slider', { name: /^Burn-up/ })).toBeNull();
-    expect(screen.getByText(/open 1: 1 active, 0 not started/)).toBeInTheDocument();
+    expect(screen.getByText(/open 1: 1 active, 0 not running/)).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Active now' })).toHaveTextContent('1');
     await it.user.click(screen.getByRole('button', { name: 'Show the quarter' }));
     await waitFor(() => expect(window.location.hash).toBe('#/charts?weeks=13'));
@@ -237,12 +249,13 @@ describe('ChartsScreen', () => {
       taskRow({ short_id: 1, id: 'u1', title: 'Nowhere', project: null, created: ago(6) }),
       taskRow({ short_id: 2, id: 'u2', title: 'Somewhere', project: 'no project', created: ago(6) }),
       taskRow({ short_id: 3, id: 'u3', title: 'All', project: 'all', created: ago(6) }),
+      taskRow({ short_id: 4, id: 'u4', title: 'Tricky', project: '(no project)', created: ago(6) }),
     ];
     const it = await live({ ...script(), 'task.list': taskList(rows) }, '#/charts');
     const pick = screen.getByLabelText('Project');
-    await waitFor(() => expect(within(pick).getAllByRole('option')).toHaveLength(4));
+    await waitFor(() => expect(within(pick).getAllByRole('option')).toHaveLength(5));
     const names = within(pick).getAllByRole('option').map((option) => option.textContent);
-    expect(new Set(names).size).toBe(4);
+    expect(new Set(names).size).toBe(5);
     for (const option of within(pick).getAllByRole('option', { name: /no project|^all$/ })) {
       await it.user.selectOptions(pick, option);
       await waitFor(() => expect(screen.getByRole('slider', { name: /^Burn-up/ })).toHaveAccessibleName(/0 done, 1 open$/));

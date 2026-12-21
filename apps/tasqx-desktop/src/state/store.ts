@@ -34,6 +34,7 @@ import { graphDataOf, graphQueryParams, mergeGraphData, promoteInGraphData } fro
 import { draftChanges, newDraft, type EditField, type TaskDraft } from './edit';
 import type { GraphData, GraphPins, GraphRequest } from './graph';
 import { LiveReads } from './liveReads';
+import { OPEN_STATUSES } from './open';
 
 /**
  * Everything the dashboard reads, in one `useSyncExternalStore` store: no
@@ -76,6 +77,8 @@ export interface TaskPage {
   store_empty: boolean;
   /** The query these rows answer (`pageKey`), or null when no read put them here. */
   query: string | null;
+  /** When they were read, or null for never. */
+  at: number | null;
 }
 
 /** The counts every screen shows: one report plus what it cannot give. */
@@ -172,7 +175,7 @@ function initialState(): DashboardState {
     route: DEFAULT_ROUTE,
     projects: idle<Project[]>([]),
     tasks: idle<TaskRow[]>([]),
-    taskPage: { total: 0, offset: 0, next_offset: null, store_empty: false, query: null },
+    taskPage: { total: 0, offset: 0, next_offset: null, store_empty: false, query: null, at: null },
     summary: idle<SummaryData>({ report: null, blocked: 0, completed: 0, working: 0, nextDue: null }),
     selected: idle<TaskDetail | null>(null),
     memoryResults: idle<MemoryResults>({ rows: [], matched: null, storeEmpty: false, filters: DEFAULT_MEMORY_FILTERS }),
@@ -275,15 +278,10 @@ export class DashboardStore {
   }
 
   setTasks(result: TaskListResult, offset: number, query: string | null = null): void {
+    const { tasks, total, next_offset, store_empty } = result;
     this.set({
-      tasks: { data: result.tasks, loading: false, error: null },
-      taskPage: {
-        total: result.total,
-        offset,
-        next_offset: result.next_offset,
-        store_empty: result.store_empty,
-        query,
-      },
+      tasks: { data: tasks, loading: false, error: null },
+      taskPage: { total, offset, next_offset, store_empty, query, at: Date.now() },
     });
   }
 
@@ -960,7 +958,7 @@ function groupCount(summary: Summary | null, status: string): number {
 export function selectCards(state: Pick<DashboardState, 'summary'>): Cards {
   const { report, blocked, completed, working } = state.summary.data;
   return {
-    open: groupCount(report, 'pending') + groupCount(report, 'backlog') + groupCount(report, 'active'),
+    open: OPEN_STATUSES.reduce((sum, status) => sum + groupCount(report, status), 0),
     active: groupCount(report, 'active'),
     overdue: (report?.groups ?? []).reduce((sum, group) => sum + (group.overdue ?? 0), 0),
     blocked,

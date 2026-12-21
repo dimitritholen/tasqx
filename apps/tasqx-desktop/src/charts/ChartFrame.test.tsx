@@ -33,9 +33,9 @@ test('the strip names the arrows of the chart that has the focus: days on a line
   );
   expect(strip()).toBe('1–4 chart, ? keys');
   act(() => plot('Line').focus());
-  expect(strip()).toBe('←/→ day, 1–4 chart, ? keys');
+  expect(strip()).toBe('1–4 chart, ? keys, ←/→ day');
   act(() => plot(/^Done per day/).focus());
-  expect(strip()).toBe('←/→ week, ↑/↓ day, 1–4 chart, ? keys');
+  expect(strip()).toBe('1–4 chart, ? keys, ←/→ week, ↑/↓ day');
   act(() => plot(/^Done per day/).blur());
   expect(strip()).toBe('1–4 chart, ? keys');
 });
@@ -51,7 +51,7 @@ test('a chart that leaves takes only its own keys off the strip', () => {
   const { rerender } = render(both(true));
   act(() => plot('Line').focus());
   rerender(both(false));
-  expect(strip()).toBe('←/→ day, 1–4 chart, ? keys');
+  expect(strip()).toBe('1–4 chart, ? keys, ←/→ day');
 });
 
 test('the pointer shows its own point and leaves the one the keys chose alone', () => {

@@ -4,7 +4,7 @@ import { OPEN_FILTER } from '../api/baseline';
 import { projectFilter } from '../api/filter';
 import { formatRoute } from '../shell/router';
 import { useWidth } from './useFrame';
-import { NO_PROJECT } from '../state/open';
+import { projectName } from '../state/open';
 import { count } from './scale';
 
 export type ProjectLoad = { project: string | null; open: number; blocked: number; late: number };
@@ -45,7 +45,7 @@ function Load({ row, most }: { row: ProjectLoad; most: number }) {
   const split = free > 0 && row.blocked > 0 ? SPACE : 0;
   const body = (
     <>
-      <span className="load-name">{row.project ?? NO_PROJECT}</span>
+      <span className="load-name">{projectName(row.project)}</span>
       <span className="load-bar" ref={measure} aria-hidden="true">
         <svg width={width} height={16} viewBox={`0 0 ${width} 16`}>
           {free > 0 && <rect width={Math.max(2, freeWide - split)} height={16} rx={2} className="load-free" />}

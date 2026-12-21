@@ -150,11 +150,16 @@ describe('DashboardScreen', () => {
     expect(card('Overdue')).toHaveTextContent(/^0Overduenone$/);
   });
 
-  it('a completion dated ahead of this clock is in no window: not in the tile, not in the days', async () => {
-    await live(panelled({}, [...OPEN_ROWS, ...FINISHED, taskRow({ short_id: 30, status: 'done', created: ago(30), completed: ago(-2) })]));
+  it('a completion dated ahead of this clock is not done yet: later today or later on, in no tile and on no day', async () => {
+    const ahead = [new Date(Date.now() + 60_000).toISOString(), ago(-2)].map((completed, at) => taskRow({ short_id: 30 + at, status: 'done', created: ago(30), completed }));
+    const it = await live(panelled({}, [...OPEN_ROWS, ...FINISHED, ...ahead]));
     await within(panel('Projects')).findByRole('link', { name: /^api/ });
     expect(card(DONE)).toHaveTextContent(/^2Done/);
     expect(panel('Done per day')).toHaveTextContent('2 in the last 7 days');
+    expect(within(panel('Done per day')).getByRole('slider')).toHaveAccessibleName(/, 0 today$/);
+    // The list behind the tile asks up to now as well.
+    await it.user.click(card(DONE));
+    await waitFor(() => expect(it.store.getRoute().filter).toMatch(/ completed\.before:now$/));
   });
 
   it('says how late a date is from the end of its day, like the row does', async () => {
@@ -171,6 +176,14 @@ describe('DashboardScreen', () => {
     const link = await within(panel('Projects')).findByRole('link', { name: /^ops/ });
     const filter = new URLSearchParams(link.getAttribute('href')!.split('?')[1]).get('filter');
     expect(filter).toBe('project:"ops \\"west\\" \\\\ eu" (status:pending or status:active or status:backlog)');
+  });
+
+  it('blocked is what @blocked lists: a proposal that waits for a task is in no count of it', async () => {
+    const proposal = taskRow({ short_id: 40, project: 'api', status: 'triage', blocked: true, urgency: 20, title: 'Maybe later' });
+    await live(panelled({}, [...OPEN_ROWS, proposal]));
+    await within(panel('Projects')).findByRole('link', { name: /^api: 2 open tasks, 1 blocked/ });
+    expect(card('Blocked')).toHaveTextContent(/^1Blocked#2Write the guide$/);
+    expect(screen.getByRole('link', { name: 'Saved view Blocked, 1 tasks' })).toBeInTheDocument();
   });
 
   it('names the blocked task that matters most, not the oldest number', async () => {

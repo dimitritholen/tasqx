@@ -235,6 +235,14 @@ describe('ApiClient', () => {
     await expect(second).rejects.toMatchObject({ code: 'transport_unavailable' });
   });
 
+  it('a new connection fails what the old one left unanswered: nothing can answer it now', async () => {
+    const { client } = await connected();
+    const left = client.request('task.list', { status: 'done' });
+    await client.connect();
+    // The failure says which request it is of, with its plain values.
+    await expect(left).rejects.toMatchObject({ code: 'transport_unavailable', asked: 'task.list status=done' });
+  });
+
   it('rejects the request whose line could not be written', async () => {
     const { t, client } = await connected();
     t.failNextSend = 'transport_unavailable';

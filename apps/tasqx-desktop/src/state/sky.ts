@@ -1,5 +1,5 @@
 import type { TaskRow } from '../api/types';
-import { isOpen, isUnfinished, NO_PROJECT } from './open';
+import { isOpen, isUnfinished, projectName } from './open';
 
 /** What the Sky draws (#741): pure, like the other pictures in `charts.ts`. */
 
@@ -30,7 +30,7 @@ export function buildSky(tasks: TaskRow[]): { nodes: SkyNode[]; links: SkyLink[]
   for (const task of tasks) stars.set(task.project, (stars.get(task.project) ?? 0) + (isOpen(task) ? 1 : 0));
   const nodes: SkyNode[] = [...stars].map(([name, open]) => ({
     id: star(name),
-    name: name ?? NO_PROJECT,
+    name: projectName(name),
     val: Math.min(SKY_STAR_CAP, STAR_BASE + open),
   }));
   const links: SkyLink[] = [];

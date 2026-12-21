@@ -1,6 +1,6 @@
 import type { TaskRow } from '../api/types';
 import { seconds } from './chartSet';
-import { isOpen, isUnfinished, NO_PROJECT } from './open';
+import { isOpen, isUnfinished, projectName } from './open';
 
 /**
  * The data behind the Charts screen (#741): pure transforms from the rows
@@ -200,7 +200,7 @@ export function buildTreemap(tasks: TaskRow[]): TreeNode {
   const projects = [...groups].map(([name, tags]) => {
     const kids = [...tags].map(([tag, leaves]) => node(tag, sum(leaves), { children: leaves.sort(byValue) }));
     kids.sort(byValue);
-    return node(name ?? NO_PROJECT, sum(kids), { children: kids });
+    return node(projectName(name), sum(kids), { children: kids });
   });
   projects.sort(byValue);
   return node('tasks', sum(projects), { children: projects });
