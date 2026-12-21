@@ -6,7 +6,10 @@ name: CI
 on:
   push:
     branches: [main, master]
+  # The label events beside the default three: the size baseline step below reads
+  # the pull request's labels from the event, and a rerun replays the old event.
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
   # For the mutation sweep below, which is too slow to run per-push.
   schedule:
@@ -33,12 +36,28 @@ jobs:
   fmt:
     name: rustfmt
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
       - run: cargo fmt --all -- --check
+      # D333: a pull request may lower the size baselines, not add to them. The
+      # test job holds the code to the baselines; this holds the baselines to
+      # the base commit's. A step here because `rustfmt` is a required check and
+      # the cheapest one. The base and the label reach the script as environment
+      # variables, never as script text.
+      - name: No size debt added since the base commit
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SIZE_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'size-approved') }}
+        run: |
+          scripts/size-baseline-delta.test.sh
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          scripts/size-baseline-delta.sh "$BASE_SHA"
 
   test:
     name: test (${{ matrix.os }})
@@ -735,6 +754,8 @@ jobs:
           warning_count=$(grep '^warning:' clippy-output.txt | grep -vc 'generated [0-9]* warning' || true)
           echo "## Pedantic Clippy Report" >> "$GITHUB_STEP_SUMMARY"
           echo "Warnings: $warning_count" >> "$GITHUB_STEP_SUMMARY"
+          complex_count=$(grep -c 'cognitive complexity of' clippy-output.txt || true)
+          echo "Functions over cognitive complexity 15: $complex_count" >> "$GITHUB_STEP_SUMMARY"
 
   # Binary bloat report: run cargo-bloat on the release binary to track shipped
   # code size and ensure de-bloat work actually reduces the binary rather than

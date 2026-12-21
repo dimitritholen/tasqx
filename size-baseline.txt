@@ -1,0 +1,1209 @@
+# Rust code over a size limit when the limits came in (DESIGN.md D333).
+# Path, kind, size and name, a tab between them. A number only goes down and a
+# row only goes away; adding or raising one needs the owner's approval.
+# After a split: TASQX_SIZE_LOWER=1 cargo test -p tasqx-core --test size_limits
+# On a merge conflict here, see "Size limits" in CONTRIBUTING.md.
+apps/tasqx-desktop/src-tauri/src/lib.rs	file	1084
+apps/tasqx-desktop/src-tauri/src/lib.rs	lines	43	tests::impl ScratchDaemon::start
+crates/tasqx-cli/src/about.rs	file	404
+crates/tasqx-cli/src/about.rs	lines	46	tests::the_title_and_the_labels_are_told_apart_in_every_theme
+crates/tasqx-cli/src/argv.rs	file	896
+crates/tasqx-cli/src/argv.rs	lines	46	escape_check_body
+crates/tasqx-cli/src/argv.rs	lines	53	prepass_built
+crates/tasqx-cli/src/argv.rs	lines	42	tests::check_add_hides_a_body_that_opens_like_a_flag
+crates/tasqx-cli/src/argv.rs	nesting	4	escape_check_body
+crates/tasqx-cli/src/argv.rs	nesting	4	reorder_note
+crates/tasqx-cli/src/backend.rs	file	614
+crates/tasqx-cli/src/backend.rs	lines	49	open_backend
+crates/tasqx-cli/src/backend.rs	lines	52	store_location
+crates/tasqx-cli/src/backend.rs	args	6	ambient_socket_note
+crates/tasqx-cli/src/backend.rs	nesting	4	db_path_resolved
+crates/tasqx-cli/src/backend.rs	nesting	4	open_backend
+crates/tasqx-cli/src/chart.rs	file	2724
+crates/tasqx-cli/src/chart.rs	lines	45	heatmap
+crates/tasqx-cli/src/chart.rs	lines	45	plot_step_line
+crates/tasqx-cli/src/chart.rs	lines	93	render_burndown_sized
+crates/tasqx-cli/src/chart.rs	lines	62	render_heatmap
+crates/tasqx-cli/src/chart.rs	lines	58	render_throughput
+crates/tasqx-cli/src/chart.rs	lines	67	tests::throughput_rows_line_their_columns_up_whatever_the_bars_do
+crates/tasqx-cli/src/chart.rs	lines	76	throughput
+crates/tasqx-cli/src/chart.rs	args	6	lay_ideal
+crates/tasqx-cli/src/chart.rs	nesting	4	heatmap
+crates/tasqx-cli/src/chart.rs	nesting	4	render_heatmap
+crates/tasqx-cli/src/chart.rs	nesting	5	throughput
+crates/tasqx-cli/src/command.rs	file	2654
+crates/tasqx-cli/src/command.rs	lines	42	tests::every_path_shaped_arg_declares_how_to_complete_it
+crates/tasqx-cli/src/complete.rs	file	1391
+crates/tasqx-cli/src/complete.rs	lines	46	tests::escaping_drift
+crates/tasqx-cli/src/complete/activation.rs	file	467
+crates/tasqx-cli/src/complete/candidates.rs	file	1902
+crates/tasqx-cli/src/complete/candidates.rs	lines	48	tests::every_sugar_positional_offers_sugar
+crates/tasqx-cli/src/complete/candidates.rs	lines	42	tests::every_task_id_positional_offers_ids
+crates/tasqx-cli/src/config.rs	file	2007
+crates/tasqx-cli/src/config.rs	lines	64	tests::every_setting_reports_a_bad_value_the_way_the_old_parser_did
+crates/tasqx-cli/src/config.rs	lines	146	tests::every_setting_round_trips_through_one_parser
+crates/tasqx-cli/src/config.rs	lines	62	write_value
+crates/tasqx-cli/src/config_cmd.rs	file	1693
+crates/tasqx-cli/src/config_cmd.rs	lines	47	render_config_table
+crates/tasqx-cli/src/config_cmd.rs	lines	87	run_config
+crates/tasqx-cli/src/config_cmd.rs	lines	136	settings_loop
+crates/tasqx-cli/src/config_cmd.rs	lines	100	theme_list
+crates/tasqx-cli/src/config_cmd.rs	lines	52	theme_ramp_line
+crates/tasqx-cli/src/config_cmd.rs	lines	105	theme_show
+crates/tasqx-cli/src/config_cmd.rs	args	6	apply_save
+crates/tasqx-cli/src/config_cmd.rs	args	7	settings_loop
+crates/tasqx-cli/src/config_cmd.rs	nesting	5	settings_loop
+crates/tasqx-cli/src/config_cmd.rs	nesting	4	theme_list
+crates/tasqx-cli/src/config_cmd/tests.rs	file	784
+crates/tasqx-cli/src/config_cmd/tests.rs	lines	42	a_paste_never_moves_or_submits_the_form
+crates/tasqx-cli/src/config_cmd/tests.rs	lines	61	cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files
+crates/tasqx-cli/src/config_cmd/tests.rs	lines	71	the_form_submit_writes_the_same_state_and_key_file_as_sync_setup
+crates/tasqx-cli/src/docs.rs	file	4804
+crates/tasqx-cli/src/docs.rs	lines	65	tests::every_documented_project_is_one_a_documented_init_creates
+crates/tasqx-cli/src/docs.rs	lines	89	tests::every_env_var_is_either_a_registered_setting_or_a_named_exception
+crates/tasqx-cli/src/docs.rs	lines	82	tests::every_grid_cell_is_labelled_with_its_column_header
+crates/tasqx-cli/src/docs.rs	lines	50	tests::quickstart_output_never_shows_a_task_no_command_creates
+crates/tasqx-cli/src/docs.rs	lines	67	tests::the_ids_of_the_merged_site_pages_still_resolve
+crates/tasqx-cli/src/docs.rs	nesting	4	tests::every_documented_project_is_one_a_documented_init_creates
+crates/tasqx-cli/src/docs.rs	nesting	4	tests::every_env_var_is_either_a_registered_setting_or_a_named_exception
+crates/tasqx-cli/src/docs.rs	nesting	4	tests::every_grid_cell_is_labelled_with_its_column_header
+crates/tasqx-cli/src/docs/ansi_html.rs	file	594
+crates/tasqx-cli/src/docs/ansi_html.rs	lines	66	render
+crates/tasqx-cli/src/docs/ansi_html.rs	nesting	6	render
+crates/tasqx-cli/src/docs/api_ref.rs	file	2556
+crates/tasqx-cli/src/docs/api_ref.rs	lines	43	mcp_tab
+crates/tasqx-cli/src/docs/api_ref.rs	lines	137	page
+crates/tasqx-cli/src/docs/api_ref.rs	lines	73	tests::every_example_response_matches_the_documented_shape
+crates/tasqx-cli/src/docs/api_ref.rs	nesting	4	tests::every_example_response_matches_the_documented_shape::objects
+crates/tasqx-cli/src/docs/api_ref.rs	nesting	4	verbs_for
+crates/tasqx-cli/src/docs/cli_ref.rs	file	1228
+crates/tasqx-cli/src/docs/cli_ref.rs	lines	97	extra_prose
+crates/tasqx-cli/src/docs/cli_ref.rs	lines	43	tests::every_sections_parameter_rows_are_its_clap_arguments
+crates/tasqx-cli/src/docs/cli_ref.rs	lines	80	verb_section
+crates/tasqx-cli/src/docs/cmddoc.rs	file	2197
+crates/tasqx-cli/src/docs/cmddoc.rs	lines	44	tests::every_nested_subcommand_flag_is_documented_in_its_verbs_usage
+crates/tasqx-cli/src/docs/cmddoc.rs	nesting	4	tests::every_clap_flag_is_documented_in_its_verbs_usage
+crates/tasqx-cli/src/docs/cmddoc.rs	nesting	4	tests::every_nested_subcommand_flag_is_documented_in_its_verbs_usage
+crates/tasqx-cli/src/docs/manual.rs	file	2151
+crates/tasqx-cli/src/docs/manual.rs	lines	93	command_section_after
+crates/tasqx-cli/src/docs/manual.rs	lines	106	shapes
+crates/tasqx-cli/src/docs/manual.rs	lines	53	table
+crates/tasqx-cli/src/docs/manual.rs	lines	75	tests::section_headings_sit_one_step_under_the_page_title
+crates/tasqx-cli/src/docs/manual.rs	lines	50	tests::usage_breaks_between_arguments_and_keeps_every_one
+crates/tasqx-cli/src/docs/manual.rs	lines	47	toc
+crates/tasqx-cli/src/docs/manual.rs	lines	61	topic_source
+crates/tasqx-cli/src/docs/manual.rs	nesting	5	shapes
+crates/tasqx-cli/src/docs/manual.rs	nesting	4	tests::a_toc_description_is_cut_only_where_the_terminal_cannot_hold_it
+crates/tasqx-cli/src/docs/manual.rs	nesting	4	tests::every_page_fits_the_terminal_except_what_is_copied
+crates/tasqx-cli/src/docs/manual.rs	nesting	4	tests::inline_code_is_never_split_across_lines
+crates/tasqx-cli/src/docs/manual.rs	nesting	4	tests::kept_row_lines
+crates/tasqx-cli/src/docs/manual.rs	nesting	4	tests::section_headings_sit_one_step_under_the_page_title
+crates/tasqx-cli/src/docs/manual.rs	nesting	5	tests::usage_breaks_between_arguments_and_keeps_every_one
+crates/tasqx-cli/src/docs/manual.rs	nesting	5	tests::usage_lines_are_filled_before_they_break
+crates/tasqx-cli/src/docs/markdown.rs	file	1439
+crates/tasqx-cli/src/docs/markdown.rs	lines	213	render
+crates/tasqx-cli/src/docs/markdown.rs	nesting	4	render
+crates/tasqx-cli/src/docs/mcp_ref.rs	file	593
+crates/tasqx-cli/src/docs/mcp_ref.rs	lines	46	arguments
+crates/tasqx-cli/src/docs/mcp_ref.rs	lines	148	page
+crates/tasqx-cli/src/docs/mcp_ref.rs	lines	67	tool_section
+crates/tasqx-cli/src/docs/obj_ref.rs	file	1496
+crates/tasqx-cli/src/docs/obj_ref.rs	lines	53	field_rows
+crates/tasqx-cli/src/docs/obj_ref.rs	lines	43	task_lifecycle
+crates/tasqx-cli/src/docs/obj_ref.rs	lines	47	tests::a_field_whose_contract_differs_by_response_shows_each_variant
+crates/tasqx-cli/src/docs/obj_ref.rs	lines	75	tests::every_object_field_appears_on_exactly_one_object_page
+crates/tasqx-cli/src/docs/obj_ref.rs	lines	212	tests::the_lifecycle_the_task_page_draws_is_the_engines
+crates/tasqx-cli/src/docs/obj_ref.rs	nesting	5	field_rows
+crates/tasqx-cli/src/docs/obj_ref.rs	nesting	5	tests::every_object_field_appears_on_exactly_one_object_page
+crates/tasqx-cli/src/docs/open.rs	file	399
+crates/tasqx-cli/src/docs/open.rs	lines	41	run_docs
+crates/tasqx-cli/src/html.rs	file	2467
+crates/tasqx-cli/src/html.rs	lines	63	guard::parse_tag
+crates/tasqx-cli/src/html.rs	lines	62	guard::violations
+crates/tasqx-cli/src/html.rs	lines	126	impl<'a> Model<'a>::new
+crates/tasqx-cli/src/html.rs	lines	61	impl<'a> Page<'a>::band
+crates/tasqx-cli/src/html.rs	lines	62	impl<'a> Page<'a>::grid
+crates/tasqx-cli/src/html.rs	lines	97	impl<'a> Page<'a>::index
+crates/tasqx-cli/src/html.rs	lines	66	impl<'a> Page<'a>::lede
+crates/tasqx-cli/src/html.rs	lines	118	impl<'a> Page<'a>::outcomes
+crates/tasqx-cli/src/html.rs	lines	71	impl<'a> Page<'a>::render
+crates/tasqx-cli/src/html.rs	lines	168	impl<'a> Page<'a>::standup
+crates/tasqx-cli/src/html.rs	lines	161	net_flow
+crates/tasqx-cli/src/html.rs	lines	42	palette
+crates/tasqx-cli/src/html.rs	args	6	impl<'a> Model<'a>::new
+crates/tasqx-cli/src/html.rs	nesting	4	guard::parse_tag
+crates/tasqx-cli/src/html.rs	nesting	4	guard::violations
+crates/tasqx-cli/src/html/board.rs	file	819
+crates/tasqx-cli/src/html/board.rs	nesting	4	tests::every_text_pair_the_board_uses_clears_aa_in_both_schemes
+crates/tasqx-cli/src/html/tests.rs	file	809
+crates/tasqx-cli/src/html/tests.rs	lines	109	fixture
+crates/tasqx-cli/src/html/tests.rs	lines	41	next_ranks_by_the_exported_urgency_and_keeps_the_reason
+crates/tasqx-cli/src/html/tests.rs	args	7	impl Fx::task
+crates/tasqx-cli/src/lib.rs	file	4781
+crates/tasqx-cli/src/lib.rs	lines	641	execute
+crates/tasqx-cli/src/lib.rs	lines	54	run
+crates/tasqx-cli/src/lib.rs	lines	62	tests::a_config_test_under_an_inherited_marker_refuses_and_touches_nothing
+crates/tasqx-cli/src/lib.rs	lines	42	tests::a_rewritten_theme_file_under_the_same_name_reloads
+crates/tasqx-cli/src/lib.rs	lines	41	tests::ambient_socket_note_is_silent_without_a_live_divergent_store
+crates/tasqx-cli/src/lib.rs	lines	43	tests::docs_flags_parse
+crates/tasqx-cli/src/lib.rs	lines	71	tests::modify_flags_accept_leading_hyphen_values
+crates/tasqx-cli/src/lib.rs	nesting	4	tests::every_documented_example_parses
+crates/tasqx-cli/src/render.rs	file	397
+crates/tasqx-cli/src/render/agenda.rs	file	562
+crates/tasqx-cli/src/render/agenda.rs	lines	62	agenda_select
+crates/tasqx-cli/src/render/agenda.rs	lines	78	agenda_text
+crates/tasqx-cli/src/render/agenda.rs	nesting	4	agenda_text
+crates/tasqx-cli/src/render/agenda/tests.rs	lines	46	list_and_agenda_spell_the_same_day_the_same_way
+crates/tasqx-cli/src/render/detail.rs	file	1256
+crates/tasqx-cli/src/render/detail.rs	lines	242	detail_rows
+crates/tasqx-cli/src/render/detail.rs	lines	176	task_brief
+crates/tasqx-cli/src/render/detail.rs	lines	45	task_detail
+crates/tasqx-cli/src/render/detail.rs	lines	242	task_detail_card
+crates/tasqx-cli/src/render/detail.rs	nesting	6	task_brief
+crates/tasqx-cli/src/render/detail.rs	nesting	5	task_detail_card
+crates/tasqx-cli/src/render/detail/tests.rs	file	1045
+crates/tasqx-cli/src/render/detail/tests.rs	lines	44	detail_matrix
+crates/tasqx-cli/src/render/detail/tests.rs	lines	46	the_card_prints_checks_and_notes_below_the_facts_one_per_line
+crates/tasqx-cli/src/render/echo.rs	file	2289
+crates/tasqx-cli/src/render/echo.rs	lines	52	dep_changed
+crates/tasqx-cli/src/render/echo.rs	lines	86	draw
+crates/tasqx-cli/src/render/echo.rs	lines	172	imported
+crates/tasqx-cli/src/render/echo.rs	lines	106	modified
+crates/tasqx-cli/src/render/echo.rs	lines	46	project_archived
+crates/tasqx-cli/src/render/echo.rs	lines	42	sync_status
+crates/tasqx-cli/src/render/echo.rs	lines	158	undone
+crates/tasqx-cli/src/render/echo.rs	args	6	dep_changed
+crates/tasqx-cli/src/render/echo.rs	args	6	status_changed
+crates/tasqx-cli/src/render/echo.rs	args	6	tag_changed
+crates/tasqx-cli/src/render/echo/tests.rs	file	1886
+crates/tasqx-cli/src/render/echo/tests.rs	lines	50	context_drops_whole_from_the_right_and_the_change_never_does
+crates/tasqx-cli/src/render/echo/tests.rs	lines	213	every_echo
+crates/tasqx-cli/src/render/echo/tests.rs	lines	76	only_the_rail_column_carries_a_state_glyph
+crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	a_terminal_without_unicode_still_fits_the_card
+crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	only_the_rail_column_carries_a_state_glyph
+crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	without_unicode_every_echo_is_ascii
+crates/tasqx-cli/src/render/history.rs	lines	85	history
+crates/tasqx-cli/src/render/history.rs	args	6	history
+crates/tasqx-cli/src/render/memory.rs	file	549
+crates/tasqx-cli/src/render/memory.rs	lines	263	memory_hits
+crates/tasqx-cli/src/render/memory.rs	lines	76	memory_table
+crates/tasqx-cli/src/render/memory.rs	nesting	4	memory_hits
+crates/tasqx-cli/src/render/memory/tests.rs	file	759
+crates/tasqx-cli/src/render/notes.rs	lines	114	notes_table
+crates/tasqx-cli/src/render/reports.rs	file	846
+crates/tasqx-cli/src/render/reports.rs	lines	152	outcomes
+crates/tasqx-cli/src/render/reports.rs	lines	81	project_table
+crates/tasqx-cli/src/render/reports.rs	lines	200	report
+crates/tasqx-cli/src/render/reports.rs	lines	76	tokens_recompute
+crates/tasqx-cli/src/render/reports/tests.rs	file	955
+crates/tasqx-cli/src/render/reports/tests.rs	lines	57	project_archived_says_what_open_work_it_leaves_behind
+crates/tasqx-cli/src/render/reports/tests.rs	lines	53	tokens_recompute_lists_changes_and_names_apply_only_on_dry_run
+crates/tasqx-cli/src/render/table.rs	file	1225
+crates/tasqx-cli/src/render/table.rs	lines	46	impl TaskCols::fit
+crates/tasqx-cli/src/render/table.rs	lines	48	row_line
+crates/tasqx-cli/src/render/table.rs	lines	64	table_summary
+crates/tasqx-cli/src/render/table.rs	lines	60	task_table_filtered
+crates/tasqx-cli/src/render/table.rs	lines	49	triage_inbox
+crates/tasqx-cli/src/render/table/tests.rs	file	1342
+crates/tasqx-cli/src/render/table/tests.rs	lines	85	the_house_style_doc_still_describes_the_screens
+crates/tasqx-cli/src/render/why.rs	file	380
+crates/tasqx-cli/src/render/why.rs	lines	111	next_task
+crates/tasqx-cli/src/render/why.rs	lines	66	why_terms
+crates/tasqx-cli/src/selftest/clients.rs	file	461
+crates/tasqx-cli/src/selftest/screen.rs	nesting	4	render
+crates/tasqx-cli/src/serve.rs	file	1065
+crates/tasqx-cli/src/serve.rs	lines	60	run_board
+crates/tasqx-cli/src/serve.rs	args	7	mcp_stdio_loop
+crates/tasqx-cli/src/serve.rs	args	6	run_board
+crates/tasqx-cli/src/serve.rs	nesting	4	watch_reconnect
+crates/tasqx-cli/src/serve/watch.rs	file	471
+crates/tasqx-cli/src/serve/watch.rs	lines	58	follow
+crates/tasqx-cli/src/serve/watch.rs	lines	55	header_line
+crates/tasqx-cli/src/serve/watch.rs	lines	113	rows
+crates/tasqx-cli/src/serve/watch.rs	args	6	follow
+crates/tasqx-cli/src/serve/watch.rs	args	6	header_line
+crates/tasqx-cli/src/serve/watch.rs	nesting	4	follow
+crates/tasqx-cli/src/serve/watch/tests.rs	file	881
+crates/tasqx-cli/src/serve/watch/tests.rs	lines	44	a_dropped_count_is_kept_until_a_frame_has_said_it
+crates/tasqx-cli/src/serve/watch/tests.rs	lines	63	between_two_frames_only_half_a_wide_glyph_is_ever_blanked
+crates/tasqx-cli/src/serve/watch/tests.rs	nesting	5	between_two_frames_only_half_a_wide_glyph_is_ever_blanked
+crates/tasqx-cli/src/setup.rs	file	1504
+crates/tasqx-cli/src/setup.rs	lines	53	install
+crates/tasqx-cli/src/setup.rs	lines	48	list
+crates/tasqx-cli/src/setup.rs	lines	47	register_mcp
+crates/tasqx-cli/src/setup.rs	lines	49	tests::a_shim_passes_every_argument_on_unchanged
+crates/tasqx-cli/src/setup.rs	lines	56	tests::each_tool_is_given_its_home_only_when_home_is_named
+crates/tasqx-cli/src/sugar.rs	file	1280
+crates/tasqx-cli/src/sugar.rs	lines	71	parse_add
+crates/tasqx-cli/src/sugar.rs	nesting	4	parse_add
+crates/tasqx-cli/src/sync.rs	file	1570
+crates/tasqx-cli/src/sync.rs	lines	58	collect_values
+crates/tasqx-cli/src/sync.rs	lines	50	setup
+crates/tasqx-cli/src/sync.rs	lines	42	without_secrets
+crates/tasqx-cli/src/sync.rs	args	6	apply_setup
+crates/tasqx-cli/src/sync.rs	nesting	4	same_store
+crates/tasqx-cli/src/sync.rs	nesting	4	without_secrets
+crates/tasqx-cli/src/sync/seal.rs	file	307
+crates/tasqx-cli/src/theme.rs	file	3536
+crates/tasqx-cli/src/theme.rs	lines	95	from_template
+crates/tasqx-cli/src/theme.rs	lines	73	load_file
+crates/tasqx-cli/src/theme.rs	lines	46	merge
+crates/tasqx-cli/src/theme.rs	lines	59	tests::a_theme_file_parses_to_the_same_overlay_on_one_parser
+crates/tasqx-cli/src/theme.rs	args	6	sqdist
+crates/tasqx-cli/src/theme.rs	nesting	4	tests::a_painted_themes_signals_each_have_a_hue_of_their_own
+crates/tasqx-cli/src/theme.rs	nesting	4	tests::a_painted_themes_states_stay_apart_at_256_and_16_colours
+crates/tasqx-cli/src/theme.rs	nesting	4	tests::every_builtins_words_read_as_the_terminal_shows_them
+crates/tasqx-cli/src/theme.rs	nesting	5	tests::every_painted_builtin_reads_at_4_5_to_1_at_256_and_16_colours
+crates/tasqx-cli/src/theme.rs	nesting	4	tests::the_heatmaps_steps_are_told_apart_in_every_builtin
+crates/tasqx-cli/src/tui.rs	file	2400
+crates/tasqx-cli/src/tui.rs	lines	85	painted_line
+crates/tasqx-cli/src/tui.rs	lines	42	search_spans
+crates/tasqx-cli/src/tui.rs	lines	53	testing::assert_table_agrees
+crates/tasqx-cli/src/tui.rs	lines	41	tests::a_real_signal_reaches_the_restore_before_the_process_would_die
+crates/tasqx-cli/src/tui.rs	args	6	key_bar
+crates/tasqx-cli/src/tui.rs	nesting	4	basic_sgr
+crates/tasqx-cli/src/tui.rs	nesting	4	painted_line
+crates/tasqx-cli/src/tui.rs	nesting	4	tests::every_role_crosses_into_the_screen_as_the_style_it_was_painted
+crates/tasqx-cli/src/tui/browser.rs	file	523
+crates/tasqx-cli/src/tui/browser.rs	lines	43	impl RowInk<'_>::row
+crates/tasqx-cli/src/tui/browser.rs	lines	53	wrap_line
+crates/tasqx-cli/src/tui/browser.rs	args	6	key_strip
+crates/tasqx-cli/src/tui/dashboard.rs	file	1672
+crates/tasqx-cli/src/tui/dashboard.rs	lines	119	draw_chrome
+crates/tasqx-cli/src/tui/dashboard.rs	lines	124	draw_detail
+crates/tasqx-cli/src/tui/dashboard.rs	lines	47	draw_footer
+crates/tasqx-cli/src/tui/dashboard.rs	lines	148	impl App::on_key
+crates/tasqx-cli/src/tui/dashboard.rs	lines	73	narrow_cues
+crates/tasqx-cli/src/tui/dashboard.rs	args	6	draw_detail
+crates/tasqx-cli/src/tui/dashboard.rs	args	6	draw_overlay_scrolled
+crates/tasqx-cli/src/tui/dashboard/charts.rs	file	507
+crates/tasqx-cli/src/tui/dashboard/charts.rs	lines	66	plot
+crates/tasqx-cli/src/tui/dashboard/charts.rs	args	6	plot
+crates/tasqx-cli/src/tui/dashboard/charts.rs	nesting	4	plot
+crates/tasqx-cli/src/tui/dashboard/charts.rs	nesting	4	tests::both_lines_are_unbroken
+crates/tasqx-cli/src/tui/dashboard/json.rs	file	487
+crates/tasqx-cli/src/tui/dashboard/json.rs	lines	92	document
+crates/tasqx-cli/src/tui/dashboard/model.rs	file	1812
+crates/tasqx-cli/src/tui/dashboard/model.rs	lines	126	build_projects_and_tokens
+crates/tasqx-cli/src/tui/dashboard/model.rs	lines	184	build_sorted
+crates/tasqx-cli/src/tui/dashboard/model.rs	lines	47	demand
+crates/tasqx-cli/src/tui/dashboard/model.rs	lines	66	group_tasks
+crates/tasqx-cli/src/tui/dashboard/model.rs	lines	43	impl Task::from_json
+crates/tasqx-cli/src/tui/dashboard/model.rs	lines	74	impl TaskDetail::from_json
+crates/tasqx-cli/src/tui/dashboard/model.rs	lines	96	wide
+crates/tasqx-cli/src/tui/dashboard/model/tests.rs	file	1139
+crates/tasqx-cli/src/tui/dashboard/model/tests.rs	lines	50	a_task_due_today_at_midnight_is_today_and_not_overdue
+crates/tasqx-cli/src/tui/dashboard/model/tests.rs	nesting	5	a_taller_terminal_never_shrinks_a_panel
+crates/tasqx-cli/src/tui/dashboard/model/tests.rs	nesting	5	every_placement_is_inside_the_frame_and_overlaps_nothing
+crates/tasqx-cli/src/tui/dashboard/panels.rs	file	1713
+crates/tasqx-cli/src/tui/dashboard/panels.rs	lines	149	activity_body
+crates/tasqx-cli/src/tui/dashboard/panels.rs	lines	123	burndown_body
+crates/tasqx-cli/src/tui/dashboard/panels.rs	lines	61	effort_body
+crates/tasqx-cli/src/tui/dashboard/panels.rs	lines	83	projects_body
+crates/tasqx-cli/src/tui/dashboard/panels.rs	lines	43	pulse_body
+crates/tasqx-cli/src/tui/dashboard/panels.rs	lines	81	pulse_facts
+crates/tasqx-cli/src/tui/dashboard/panels.rs	lines	104	pulse_tiles
+crates/tasqx-cli/src/tui/dashboard/panels.rs	lines	47	tasks_body
+crates/tasqx-cli/src/tui/dashboard/panels.rs	args	7	body
+crates/tasqx-cli/src/tui/dashboard/panels.rs	nesting	4	activity_body
+crates/tasqx-cli/src/tui/dashboard/panels.rs	nesting	4	pulse_body
+crates/tasqx-cli/src/tui/dashboard/tests.rs	file	4594
+crates/tasqx-cli/src/tui/dashboard/tests.rs	lines	71	a_project_name_is_measured_against_its_summary_in_cells_not_bytes
+crates/tasqx-cli/src/tui/dashboard/tests.rs	lines	47	a_refresh_keeps_the_cursor_on_the_same_task_not_the_same_row_index
+crates/tasqx-cli/src/tui/dashboard/tests.rs	lines	48	a_tall_card_leaves_the_key_strip_on_the_bottom_row
+crates/tasqx-cli/src/tui/dashboard/tests.rs	lines	92	an_open_overlay_is_modal_and_no_key_reaches_behind_it
+crates/tasqx-cli/src/tui/dashboard/tests.rs	lines	44	an_unfocused_panel_reserves_the_cursor_column_without_drawing_it
+crates/tasqx-cli/src/tui/dashboard/tests.rs	lines	59	chart_store
+crates/tasqx-cli/src/tui/dashboard/tests.rs	lines	47	closing_the_help_restores_the_screen_behind_it
+crates/tasqx-cli/src/tui/dashboard/tests.rs	lines	43	days_nobody_recorded_are_missing_and_never_zero
+crates/tasqx-cli/src/tui/dashboard/tests.rs	lines	57	ferry_queue
+crates/tasqx-cli/src/tui/dashboard/tests.rs	lines	43	harbor_in
+crates/tasqx-cli/src/tui/dashboard/tests.rs	lines	68	the_due_cursor_steps_through_tasks_and_never_onto_a_bucket_name
+crates/tasqx-cli/src/tui/dashboard/tests.rs	lines	42	the_help_overlay_and_the_key_handler_agree
+crates/tasqx-cli/src/tui/dashboard/tests.rs	lines	43	the_help_takes_the_frame_and_shows_every_binding_whole
+crates/tasqx-cli/src/tui/dashboard/tests.rs	lines	47	the_selected_task_shows_its_whole_title_deadline_and_context
+crates/tasqx-cli/src/tui/dashboard/tests.rs	args	6	chart_body
+crates/tasqx-cli/src/tui/dashboard/tests.rs	args	6	tasks_body_in
+crates/tasqx-cli/src/tui/dashboard/tests.rs	nesting	5	a_panel_paints_only_inside_its_own_rectangle
+crates/tasqx-cli/src/tui/dashboard/tests.rs	nesting	4	an_open_overlay_is_modal_and_no_key_reaches_behind_it
+crates/tasqx-cli/src/tui/dashboard/tests.rs	nesting	6	every_chart_fills_the_rectangle_it_is_given_and_no_more
+crates/tasqx-cli/src/tui/dashboard/tests.rs	nesting	4	the_heatmaps_steps_never_rest_on_a_colour_nobody_sees
+crates/tasqx-cli/src/tui/dashboard_screen.rs	file	1131
+crates/tasqx-cli/src/tui/dashboard_screen.rs	lines	104	dashboard_session
+crates/tasqx-cli/src/tui/dashboard_screen.rs	lines	57	tests::moving_refreshing_and_returning_from_pick_write_no_tracking_event
+crates/tasqx-cli/src/tui/dashboard_screen.rs	lines	49	tests::pick_and_notes_open_on_the_dashboards_own_terminal
+crates/tasqx-cli/src/tui/dashboard_screen.rs	args	6	dashboard_active
+crates/tasqx-cli/src/tui/dashboard_screen.rs	args	7	dashboard_session
+crates/tasqx-cli/src/tui/help.rs	file	530
+crates/tasqx-cli/src/tui/help.rs	lines	57	draw
+crates/tasqx-cli/src/tui/help.rs	lines	62	lines
+crates/tasqx-cli/src/tui/help.rs	args	6	draw
+crates/tasqx-cli/src/tui/help.rs	nesting	4	tests::every_word_is_reachable_by_scrolling_down_to_the_floor
+crates/tasqx-cli/src/tui/list.rs	file	598
+crates/tasqx-cli/src/tui/list.rs	lines	115	tests::a_repeated_enter_is_told_from_a_second_press
+crates/tasqx-cli/src/tui/list.rs	args	7	no_match
+crates/tasqx-cli/src/tui/memory.rs	file	442
+crates/tasqx-cli/src/tui/memory.rs	args	7	impl Doc::new
+crates/tasqx-cli/src/tui/memory/body.rs	file	483
+crates/tasqx-cli/src/tui/memory/body.rs	lines	199	doc_lines
+crates/tasqx-cli/src/tui/memory/body.rs	lines	48	wrap
+crates/tasqx-cli/src/tui/memory/body.rs	nesting	4	doc_lines
+crates/tasqx-cli/src/tui/memory/body.rs	nesting	4	wrap
+crates/tasqx-cli/src/tui/memory/draw.rs	file	301
+crates/tasqx-cli/src/tui/memory/draw.rs	lines	74	draw_list
+crates/tasqx-cli/src/tui/memory/tests.rs	file	710
+crates/tasqx-cli/src/tui/memory/tests.rs	lines	54	every_key_in_the_tables_does_something
+crates/tasqx-cli/src/tui/memory_screen.rs	lines	63	run_memory_screen
+crates/tasqx-cli/src/tui/memory_screen.rs	lines	41	tests::the_screen_opens_only_for_a_person_at_a_terminal
+crates/tasqx-cli/src/tui/memory_screen.rs	args	6	memory_screen_active
+crates/tasqx-cli/src/tui/memory_screen.rs	nesting	4	run_memory_screen
+crates/tasqx-cli/src/tui/notes.rs	file	609
+crates/tasqx-cli/src/tui/notes.rs	lines	46	impl App::note_key
+crates/tasqx-cli/src/tui/notes.rs	lines	62	impl App::on_key
+crates/tasqx-cli/src/tui/notes/draw.rs	lines	80	draw_list
+crates/tasqx-cli/src/tui/notes/draw.rs	lines	43	render
+crates/tasqx-cli/src/tui/notes/removal.rs	file	369
+crates/tasqx-cli/src/tui/notes/removal.rs	lines	57	tests::a_refresh_under_the_question_never_removes_another_note
+crates/tasqx-cli/src/tui/notes/removal.rs	nesting	7	tests::the_question_and_the_receipt_are_whole_at_every_size
+crates/tasqx-cli/src/tui/notes/tests.rs	lines	57	every_key_in_the_tables_does_something
+crates/tasqx-cli/src/tui/notes_screen.rs	lines	62	apply
+crates/tasqx-cli/src/tui/notes_screen.rs	args	6	notes_loop
+crates/tasqx-cli/src/tui/pick.rs	file	1407
+crates/tasqx-cli/src/tui/pick.rs	lines	100	draw_list
+crates/tasqx-cli/src/tui/pick.rs	lines	45	impl App::list_key
+crates/tasqx-cli/src/tui/pick.rs	lines	51	render
+crates/tasqx-cli/src/tui/pick/tests.rs	file	2293
+crates/tasqx-cli/src/tui/pick/tests.rs	lines	44	a_list_taller_than_the_terminal_scrolls_the_marker_into_view
+crates/tasqx-cli/src/tui/pick/tests.rs	lines	50	at_sixty_columns_every_line_is_fitted_not_clipped
+crates/tasqx-cli/src/tui/pick/tests.rs	lines	91	every_key_in_the_tables_does_something
+crates/tasqx-cli/src/tui/pick/tests.rs	lines	42	the_card_is_shows_card
+crates/tasqx-cli/src/tui/pick/tests.rs	lines	42	the_selected_task_shows_its_whole_title_deadline_and_context
+crates/tasqx-cli/src/tui/pick/tests.rs	args	6	task
+crates/tasqx-cli/src/tui/pick/tests.rs	nesting	4	a_query_in_any_script_keeps_the_caret_the_state_and_the_count
+crates/tasqx-cli/src/tui/pick/tests.rs	nesting	4	an_applied_filter_names_its_way_out_at_every_width
+crates/tasqx-cli/src/tui/pick/tests.rs	nesting	4	the_chooser_says_launch_before_the_key_and_the_picker_says_read
+crates/tasqx-cli/src/tui/pick_screen.rs	file	738
+crates/tasqx-cli/src/tui/pick_screen.rs	lines	52	tests::a_number_that_passed_to_another_task_is_neither_read_nor_started
+crates/tasqx-cli/src/tui/pick_screen.rs	lines	47	tests::a_running_clock_read_from_a_reopened_store_moves_at_every_redraw
+crates/tasqx-cli/src/tui/settings.rs	file	480
+crates/tasqx-cli/src/tui/settings/keys.rs	file	370
+crates/tasqx-cli/src/tui/settings/keys/tests.rs	lines	52	the_strip_offers_what_can_run_and_drops_whole_hints
+crates/tasqx-cli/src/tui/settings/list_page.rs	lines	146	settings_page
+crates/tasqx-cli/src/tui/settings/list_page.rs	nesting	5	settings_page
+crates/tasqx-cli/src/tui/settings/list_page/tests.rs	file	708
+crates/tasqx-cli/src/tui/settings/list_page/tests.rs	lines	42	the_help_stands_under_the_selected_setting_and_sync_apart
+crates/tasqx-cli/src/tui/settings/list_page/tests.rs	lines	42	the_open_list_always_shows_the_value_in_force
+crates/tasqx-cli/src/tui/settings/list_page/tests.rs	nesting	5	a_long_value_never_touches_its_source
+crates/tasqx-cli/src/tui/settings/list_page/tests.rs	nesting	4	the_help_stands_under_the_selected_setting_and_sync_apart
+crates/tasqx-cli/src/tui/settings/list_page/tests.rs	nesting	5	the_open_list_always_shows_the_value_in_force
+crates/tasqx-cli/src/tui/settings/screen.rs	file	392
+crates/tasqx-cli/src/tui/settings/screen.rs	lines	110	render
+crates/tasqx-cli/src/tui/settings/sync.rs	file	536
+crates/tasqx-cli/src/tui/settings/sync.rs	lines	69	impl App::on_key_sync_form
+crates/tasqx-cli/src/tui/settings/sync/tests.rs	lines	45	submitting_checks_the_passphrase_locally_before_asking_the_caller
+crates/tasqx-cli/src/tui/settings/sync/tests.rs	lines	43	y_answers_only_once_every_consequence_was_on_screen
+crates/tasqx-cli/src/tui/settings/sync_page.rs	file	331
+crates/tasqx-cli/src/tui/settings/sync_page.rs	lines	45	confirm_body
+crates/tasqx-cli/src/tui/settings/sync_page.rs	lines	51	form_list
+crates/tasqx-cli/src/tui/settings/sync_page.rs	lines	47	question_list
+crates/tasqx-cli/src/tui/settings/tests.rs	lines	42	enter_on_a_bool_toggles_and_asks_for_exactly_that_value_to_be_saved
+crates/tasqx-cli/src/tui/settings/tests.rs	lines	46	in_mode
+crates/tasqx-cli/src/tui/setup.rs	file	1117
+crates/tasqx-cli/src/tui/setup.rs	lines	79	body_lines
+crates/tasqx-cli/src/tui/setup.rs	lines	75	context
+crates/tasqx-cli/src/tui/setup.rs	lines	54	count_line
+crates/tasqx-cli/src/tui/setup.rs	lines	101	render
+crates/tasqx-cli/src/tui/setup.rs	lines	43	tests::the_focused_item_says_its_effect_its_access_and_its_target
+crates/tasqx-cli/src/tui/setup.rs	args	6	body_lines
+crates/tasqx-cli/src/tui/setup.rs	nesting	4	tests::a_message_leaves_the_count_and_the_range_visible
+crates/tasqx-cli/src/tui/setup.rs	nesting	5	tests::every_size_keeps_the_focused_row_its_state_and_its_consequence
+crates/tasqx-cli/src/tui/task_row.rs	file	1262
+crates/tasqx-cli/src/tui/task_row.rs	lines	88	context_units
+crates/tasqx-cli/src/tui/task_row.rs	lines	46	impl Facts::from_json
+crates/tasqx-cli/src/tui/task_row.rs	lines	89	lines
+crates/tasqx-cli/src/tui/task_row.rs	lines	99	wrap
+crates/tasqx-cli/src/tui/task_row.rs	args	6	lines
+crates/tasqx-cli/src/tui/task_row.rs	nesting	4	wrap
+crates/tasqx-cli/src/verbs.rs	file	3340
+crates/tasqx-cli/src/verbs.rs	lines	74	memory_docs_from_path
+crates/tasqx-cli/src/verbs.rs	lines	54	run_add
+crates/tasqx-cli/src/verbs.rs	lines	67	run_chart
+crates/tasqx-cli/src/verbs.rs	lines	50	run_check
+crates/tasqx-cli/src/verbs.rs	lines	44	run_done
+crates/tasqx-cli/src/verbs.rs	lines	87	run_export
+crates/tasqx-cli/src/verbs.rs	lines	45	run_import
+crates/tasqx-cli/src/verbs.rs	lines	172	run_memory
+crates/tasqx-cli/src/verbs.rs	lines	63	run_memory_import
+crates/tasqx-cli/src/verbs.rs	lines	57	run_memory_refresh
+crates/tasqx-cli/src/verbs.rs	lines	96	run_memory_verify
+crates/tasqx-cli/src/verbs.rs	lines	88	run_modify
+crates/tasqx-cli/src/verbs.rs	lines	100	run_note
+crates/tasqx-cli/src/verbs.rs	lines	41	run_tokens
+crates/tasqx-cli/src/verbs.rs	lines	46	superseded_report
+crates/tasqx-cli/src/verbs.rs	args	6	run_annotate
+crates/tasqx-cli/src/verbs.rs	args	6	run_brief
+crates/tasqx-cli/src/verbs.rs	args	7	run_claimed_ref
+crates/tasqx-cli/src/verbs.rs	args	7	run_done
+crates/tasqx-cli/src/verbs.rs	args	6	run_html_report
+crates/tasqx-cli/src/verbs.rs	args	6	run_next
+crates/tasqx-cli/src/verbs.rs	args	6	run_start
+crates/tasqx-cli/src/verbs.rs	nesting	4	run_history
+crates/tasqx-cli/src/verbs.rs	nesting	4	run_note
+crates/tasqx-cli/src/work.rs	file	1502
+crates/tasqx-cli/src/work.rs	lines	46	codex_done_correlation
+crates/tasqx-cli/src/work.rs	lines	113	launch
+crates/tasqx-cli/src/work.rs	lines	90	tests::leaving_a_question_writes_nothing
+crates/tasqx-cli/src/work.rs	lines	82	tests::the_chooser_launches_the_id_it_shows_exactly_once_or_nothing
+crates/tasqx-cli/src/work.rs	nesting	5	tests::a_held_enter_launches_nothing
+crates/tasqx-cli/src/work.rs	nesting	4	tests::two_sessions_ending_together_say_the_hint_once
+crates/tasqx-cli/tests/common/mod.rs	nesting	4	strip_sgr
+crates/tasqx-cli/tests/completion.rs	file	2359
+crates/tasqx-cli/tests/completion.rs	lines	72	a_callback_against_a_live_store_leaves_it_byte_identical_and_unmigrated
+crates/tasqx-cli/tests/completion.rs	lines	50	a_callback_against_an_absent_store_creates_nothing
+crates/tasqx-cli/tests/completion.rs	lines	50	a_filter_position_completes_the_shipped_grammar
+crates/tasqx-cli/tests/completion.rs	lines	43	a_report_group_by_is_offered_where_it_is_legal
+crates/tasqx-cli/tests/completion.rs	lines	45	a_tag_exclusion_clap_would_read_as_a_flag_is_never_offered
+crates/tasqx-cli/tests/completion.rs	lines	43	an_archived_project_is_offered_to_a_filter_and_withheld_from_a_write
+crates/tasqx-cli/tests/completion.rs	lines	64	every_offered_candidate_produces_the_command_it_promises
+crates/tasqx-cli/tests/completion.rs	lines	42	every_offered_filter_candidate_parses_as_a_filter
+crates/tasqx-cli/tests/completion.rs	lines	49	the_at_shapes_are_quoted_for_the_one_shell_that_eats_them
+crates/tasqx-cli/tests/correlation_flags.rs	lines	42	start_and_done_record_the_correlation_they_were_given
+crates/tasqx-cli/tests/daemon_signals.rs	lines	47	sigterm_stops_the_daemon_and_removes_the_socket
+crates/tasqx-cli/tests/daemon_visibility.rs	file	762
+crates/tasqx-cli/tests/daemon_visibility.rs	lines	64	a_default_socket_daemon_on_another_store_is_bypassed_for_tasqx_db
+crates/tasqx-cli/tests/daemon_visibility.rs	lines	43	api_notes_a_live_daemon_it_never_routed_through
+crates/tasqx-cli/tests/daemon_visibility.rs	lines	79	api_says_nothing_when_the_daemons_store_is_the_local_default
+crates/tasqx-cli/tests/daemon_visibility.rs	lines	46	the_daemon_names_its_store_on_startup
+crates/tasqx-cli/tests/desktop_workflow.rs	lines	73	the_build_job_runs_the_e2e_suite_and_the_tauri_smoke_in_order
+crates/tasqx-cli/tests/desktop_workflow.rs	lines	69	the_build_job_skips_its_steps_and_never_itself
+crates/tasqx-cli/tests/export_document.rs	file	665
+crates/tasqx-cli/tests/export_document.rs	lines	46	an_import_names_every_memory_doc_that_merged_onto_one_already_holding_its_source
+crates/tasqx-cli/tests/export_document.rs	lines	48	an_import_with_no_docs_section_says_so_instead_of_printing_the_same_line_as_zero_docs
+crates/tasqx-cli/tests/export_document.rs	lines	48	the_export_verb_scopes_docs_to_the_named_project_and_include_unscoped_widens_it
+crates/tasqx-cli/tests/export_document.rs	lines	55	the_import_verb_merge_unions_both_sides_and_previews_with_dry_run
+crates/tasqx-cli/tests/help.rs	lines	54	pick_refuses_a_piped_stdout_with_a_nonzero_exit
+crates/tasqx-cli/tests/json_contract.rs	lines	102	cases
+crates/tasqx-cli/tests/json_contract.rs	lines	42	every_carve_out_states_its_reason
+crates/tasqx-cli/tests/json_contract.rs	lines	79	every_non_carved_command_emits_json
+crates/tasqx-cli/tests/json_contract.rs	nesting	4	every_non_carved_command_emits_json
+crates/tasqx-cli/tests/mcp_instructions.rs	lines	57	write_scope_reports_the_refresh_line_without_refreshing
+crates/tasqx-cli/tests/readme.rs	file	1282
+crates/tasqx-cli/tests/readme.rs	lines	53	both_documents_carry_the_activation_lines_and_targets_the_binary_prints
+crates/tasqx-cli/tests/readme.rs	lines	75	every_guide_links_files_that_exist_and_names_tools_that_exist
+crates/tasqx-cli/tests/readme.rs	lines	52	readme_names_every_platform_the_ci_matrix_tests
+crates/tasqx-cli/tests/readme.rs	lines	48	readme_relative_links_point_at_files_that_exist
+crates/tasqx-cli/tests/readme.rs	lines	43	the_agent_starter_prompt_names_tools_that_exist
+crates/tasqx-cli/tests/readme.rs	lines	70	the_agents_page_mcp_tool_roster_matches_the_server
+crates/tasqx-cli/tests/readme.rs	lines	62	the_installers_map_only_targets_the_release_workflow_builds
+crates/tasqx-cli/tests/readme.rs	lines	44	the_installers_refusal_lists_every_target_the_release_workflow_builds
+crates/tasqx-cli/tests/readme.rs	lines	50	word
+crates/tasqx-cli/tests/readme.rs	nesting	4	both_documents_carry_the_activation_lines_and_targets_the_binary_prints
+crates/tasqx-cli/tests/regressions.rs	file	6986
+crates/tasqx-cli/tests/regressions.rs	lines	55	a_broken_user_theme_file_is_marked_and_never_silently_substituted
+crates/tasqx-cli/tests/regressions.rs	lines	55	a_completed_bound_selects_by_when_a_task_was_finished
+crates/tasqx-cli/tests/regressions.rs	lines	67	a_due_bound_takes_the_dates_the_tool_advertises_and_refuses_the_rest
+crates/tasqx-cli/tests/regressions.rs	lines	88	a_flag_after_a_filter_positional_is_still_a_flag
+crates/tasqx-cli/tests/regressions.rs	lines	59	a_leading_hyphen_tag_exclusion_reaches_the_filter_parser
+crates/tasqx-cli/tests/regressions.rs	lines	58	a_malformed_pin_cannot_write_and_is_refused_on_clockless_paths_too
+crates/tasqx-cli/tests/regressions.rs	lines	44	a_pinned_command_runs_in_process_and_a_pinned_daemon_refuses_to_start
+crates/tasqx-cli/tests/regressions.rs	lines	76	a_shell_quoted_filter_value_reaches_the_parser_whole
+crates/tasqx-cli/tests/regressions.rs	lines	45	a_typed_clock_time_is_stored_as_that_utc_clock_whatever_tz_says
+crates/tasqx-cli/tests/regressions.rs	lines	49	a_wait_that_has_passed_brings_the_task_back_into_list
+crates/tasqx-cli/tests/regressions.rs	lines	45	a_write_under_a_pin_is_stamped_with_the_pin
+crates/tasqx-cli/tests/regressions.rs	lines	106	agenda_shows_what_is_scheduled_and_counts_what_it_could_not_place
+crates/tasqx-cli/tests/regressions.rs	lines	54	an_event_written_under_a_future_pin_is_inside_its_own_window
+crates/tasqx-cli/tests/regressions.rs	lines	45	an_invalid_priority_sugar_token_is_refused_not_dropped
+crates/tasqx-cli/tests/regressions.rs	lines	41	an_out_of_range_date_is_refused_in_this_tools_words
+crates/tasqx-cli/tests/regressions.rs	lines	60	an_unknown_theme_in_the_config_file_is_reported_as_the_theme_actually_used
+crates/tasqx-cli/tests/regressions.rs	lines	54	api_exit_code_mirrors_the_error_model_the_manual_promises
+crates/tasqx-cli/tests/regressions.rs	lines	86	archive_retires_a_project_and_says_when_it_cleared_the_default
+crates/tasqx-cli/tests/regressions.rs	lines	79	archiving_an_already_archived_project_is_told_apart_from_archiving_it
+crates/tasqx-cli/tests/regressions.rs	lines	77	every_table_fits_a_sixty_column_terminal
+crates/tasqx-cli/tests/regressions.rs	lines	50	memory_import_alias_that_sorts_first_still_loses_to_the_real_file
+crates/tasqx-cli/tests/regressions.rs	lines	41	memory_import_collapses_a_symlink_alias_to_one_doc
+crates/tasqx-cli/tests/regressions.rs	lines	79	memory_import_keeps_two_repos_readmes_apart_and_names_what_it_replaces
+crates/tasqx-cli/tests/regressions.rs	lines	62	memory_import_notes_an_older_spelling_of_the_same_file_without_removing_it
+crates/tasqx-cli/tests/regressions.rs	lines	59	memory_import_project_scopes_the_batch_and_a_reimport_moves_it
+crates/tasqx-cli/tests/regressions.rs	lines	56	memory_import_records_the_origin_file_of_every_doc_it_lands
+crates/tasqx-cli/tests/regressions.rs	lines	56	memory_import_refresh_re_reads_an_edited_file_and_names_a_deleted_one
+crates/tasqx-cli/tests/regressions.rs	lines	45	memory_import_source_is_relative_to_the_git_toplevel_from_any_starting_directory
+crates/tasqx-cli/tests/regressions.rs	lines	52	memory_list_off_a_terminal_is_one_line_per_doc
+crates/tasqx-cli/tests/regressions.rs	lines	112	memory_search_off_a_terminal_is_a_record_per_hit
+crates/tasqx-cli/tests/regressions.rs	lines	46	memory_search_prints_the_stale_word_after_an_edit_and_not_before
+crates/tasqx-cli/tests/regressions.rs	lines	63	memory_search_snippet_never_shows_a_frontmatter_fence
+crates/tasqx-cli/tests/regressions.rs	lines	45	memory_search_source_prefix_keeps_only_matching_docs
+crates/tasqx-cli/tests/regressions.rs	lines	84	memory_verify_flags_renamed_files_and_removed_functions
+crates/tasqx-cli/tests/regressions.rs	lines	77	next_takes_a_filter_and_still_skips_blocked_work_in_scope
+crates/tasqx-cli/tests/regressions.rs	lines	161	one_filter_selects_one_set_of_rows_in_every_spelling
+crates/tasqx-cli/tests/regressions.rs	lines	104	one_quoting_rule_spans_the_write_and_read_sides
+crates/tasqx-cli/tests/regressions.rs	lines	54	reads_answer_while_a_writer_holds_the_lock_and_a_timed_out_write_says_retry
+crates/tasqx-cli/tests/regressions.rs	lines	65	report_html_honours_its_filter_in_both_argument_orders
+crates/tasqx-cli/tests/regressions.rs	lines	52	serving_an_unstamped_store_under_a_held_writer_exits_with_the_conflict_code
+crates/tasqx-cli/tests/regressions.rs	lines	59	stop_reports_the_same_tracked_total_show_does
+crates/tasqx-cli/tests/regressions.rs	lines	56	tag_and_untag_agree_with_sugar_and_refuse_a_tag_the_task_lacks
+crates/tasqx-cli/tests/regressions.rs	lines	82	the_completion_timestamp_reaches_every_human_surface
+crates/tasqx-cli/tests/regressions.rs	lines	56	the_task_table_stays_aligned_when_a_title_is_not_ascii
+crates/tasqx-cli/tests/regressions.rs	lines	46	the_truncation_hedge_only_fires_when_a_word_could_have_been_cut
+crates/tasqx-cli/tests/regressions.rs	lines	44	theme_show_paints_a_sample_and_leaves_the_name_readable
+crates/tasqx-cli/tests/regressions.rs	lines	51	unarchive_puts_a_project_back_and_next_skips_it_while_archived
+crates/tasqx-cli/tests/regressions.rs	lines	74	undo_reverses_the_last_change_and_refuses_the_operations_it_cannot
+crates/tasqx-cli/tests/required_strings.rs	lines	52	every_door_refuses_every_blank_required_string
+crates/tasqx-cli/tests/required_strings.rs	lines	79	the_argv_door_stores_a_title_byte_for_byte_like_the_json_door
+crates/tasqx-cli/tests/required_strings.rs	lines	60	the_argv_doors_refuse_a_whitespace_only_title
+crates/tasqx-cli/tests/required_strings.rs	lines	44	the_shell_stripped_spelling_writes_but_does_not_read
+crates/tasqx-cli/tests/setup.rs	file	1593
+crates/tasqx-cli/tests/setup.rs	lines	67	home_keeps_every_registration_inside_it
+crates/tasqx-cli/tests/setup.rs	lines	42	list_reads_the_mcp_registration_from_claude_json
+crates/tasqx-cli/tests/setup.rs	nesting	5	home_keeps_every_registration_inside_it
+crates/tasqx-cli/tests/show_brief_card.rs	lines	49	next_card_reads_the_full_task_via_task_get
+crates/tasqx-cli/tests/show_brief_card.rs	lines	44	why_card_prints_the_card_then_the_arithmetic
+crates/tasqx-cli/tests/skill_workflow.rs	lines	50	word
+crates/tasqx-cli/tests/sync.rs	file	816
+crates/tasqx-cli/tests/sync.rs	lines	45	two_stores_converge_through_the_folder_remote
+crates/tasqx-cli/tests/tokens_recompute.rs	lines	57	a_daemon_routed_recompute_surfaces_the_in_process_refusal_verbatim
+crates/tasqx-cli/tests/tokens_recompute.rs	lines	50	dry_run_is_the_default_and_apply_is_the_only_way_to_write
+crates/tasqx-cli/tests/tokens_recompute.rs	lines	53	seed_locate_candidate
+crates/tasqx-cli/tests/tokens_recompute.rs	lines	54	seed_overlap
+crates/tasqx-cli/tests/watch_reconnect.rs	lines	84	watch_reconnects_after_its_daemon_dies_instead_of_exiting
+crates/tasqx-cli/tests/watch_reconnect.rs	nesting	4	watch_reconnects_after_its_daemon_dies_instead_of_exiting
+crates/tasqx-cli/tests/wiki.rs	file	1143
+crates/tasqx-cli/tests/wiki.rs	lines	54	doc_commands
+crates/tasqx-cli/tests/wiki.rs	lines	71	shell_split
+crates/tasqx-cli/tests/wiki.rs	nesting	4	doc_commands
+crates/tasqx-cli/tests/wiki.rs	nesting	5	doc_names
+crates/tasqx-cli/tests/wiki.rs	nesting	4	no_wiki_chunk_presents_a_retired_panel_as_current
+crates/tasqx-cli/tests/wiki.rs	nesting	4	shell_split
+crates/tasqx-cli/tests/work.rs	file	1341
+crates/tasqx-cli/tests/work.rs	lines	62	the_codex_hook_appends_its_session_and_never_breaks_the_agent
+crates/tasqx-cli/tests/work.rs	lines	72	work_claims_times_spawns_claude_with_its_context_and_cleans_up_after
+crates/tasqx-cli/tests/write_echoes.rs	file	959
+crates/tasqx-cli/tests/write_echoes.rs	lines	62	a_closed_interval_is_spelled_stopped_after_everywhere
+crates/tasqx-cli/tests/write_echoes.rs	lines	84	every_echo_fits_a_sixty_column_terminal
+crates/tasqx-cli/tests/write_echoes.rs	lines	41	every_task_echo_opens_with_the_task_the_command_named
+crates/tasqx-cli/tests/write_echoes.rs	lines	52	no_echo_spells_an_instant_or_an_iso_duration
+crates/tasqx-cli/tests/write_echoes.rs	lines	41	the_rail_column_carries_running_and_blocked_and_nothing_else
+crates/tasqx-cli/tests/write_echoes.rs	lines	64	undo_store
+crates/tasqx-cli/tests/write_echoes.rs	nesting	4	bold_runs
+crates/tasqx-cli/tests/write_echoes.rs	nesting	4	the_rail_column_carries_running_and_blocked_and_nothing_else
+crates/tasqx-core/src/attribution.rs	file	5770
+crates/tasqx-core/src/attribution.rs	lines	51	add_open_windows
+crates/tasqx-core/src/attribution.rs	lines	67	compute_attribution_sessions
+crates/tasqx-core/src/attribution.rs	lines	81	compute_one
+crates/tasqx-core/src/attribution.rs	lines	83	correlated_done_scan
+crates/tasqx-core/src/attribution.rs	lines	79	impl WindowScan::finish
+crates/tasqx-core/src/attribution.rs	lines	47	locate_backfill
+crates/tasqx-core/src/attribution.rs	lines	55	log_parse_samples
+crates/tasqx-core/src/attribution.rs	lines	46	merge_results
+crates/tasqx-core/src/attribution.rs	lines	64	pending_with_sessions
+crates/tasqx-core/src/attribution.rs	lines	44	recompute_measurement
+crates/tasqx-core/src/attribution.rs	lines	43	self_reported_attribution
+crates/tasqx-core/src/attribution.rs	lines	42	tests::a_bash_tasqx_done_call_locates_the_transcript
+crates/tasqx-core/src/attribution.rs	lines	118	tests::a_claimed_sample_id_is_refused_store_wide_even_when_its_source_path_dissolves
+crates/tasqx-core/src/attribution.rs	lines	67	tests::a_done_without_correlation_falls_back_to_the_session_ids_since_its_previous_done
+crates/tasqx-core/src/attribution.rs	lines	59	tests::a_fallback_entry_is_not_located_by_call
+crates/tasqx-core/src/attribution.rs	lines	43	tests::a_fully_contested_window_retries_then_gives_up_like_an_empty_one
+crates/tasqx-core/src/attribution.rs	lines	55	tests::a_located_sessions_subagent_transcript_is_counted_exactly_once
+crates/tasqx-core/src/attribution.rs	lines	75	tests::a_pending_task_carries_the_windows_of_attributed_neighbours_on_the_same_transcript
+crates/tasqx-core/src/attribution.rs	lines	42	tests::a_reopened_task_falls_back_to_a_window_since_its_previous_done
+crates/tasqx-core/src/attribution.rs	lines	95	tests::a_sample_banked_on_an_earlier_tick_is_refused_even_when_its_stamp_moves
+crates/tasqx-core/src/attribution.rs	lines	45	tests::a_self_report_is_superseded_by_a_transcript_that_records_its_own_complete_call
+crates/tasqx-core/src/attribution.rs	lines	79	tests::a_self_report_landing_mid_tick_suppresses_the_log_parse_write
+crates/tasqx-core/src/attribution.rs	lines	59	tests::a_self_reported_completion_is_not_re_attributed_and_never_double_counted
+crates/tasqx-core/src/attribution.rs	lines	42	tests::a_token_add_self_report_after_done_also_excludes_log_parse
+crates/tasqx-core/src/attribution.rs	lines	85	tests::an_aliased_transcript_path_still_contests_the_same_file
+crates/tasqx-core/src/attribution.rs	lines	43	tests::an_explicit_transcript_is_parsed_and_bucketed_to_the_window
+crates/tasqx-core/src/attribution.rs	lines	63	tests::an_older_session_survives_more_than_max_discovery_files_of_newer_subagent_noise
+crates/tasqx-core/src/attribution.rs	lines	47	tests::buffered_otel_wins_only_once_log_parse_conclusively_has_nothing
+crates/tasqx-core/src/attribution.rs	lines	41	tests::claude_discovery_given_a_session_id_reads_only_that_sessions_transcript
+crates/tasqx-core/src/attribution.rs	lines	71	tests::claude_discovery_widens_only_when_no_transcript_matches_a_completions_session
+crates/tasqx-core/src/attribution.rs	lines	44	tests::contested_discovery_samples_stay_terminal_rather_than_retrying
+crates/tasqx-core/src/attribution.rs	lines	55	tests::location_is_not_starved_by_thousands_of_ineligible_files
+crates/tasqx-core/src/attribution.rs	lines	65	tests::merging_two_sessions_results_adds_them_and_keeps_only_what_both_agree_on
+crates/tasqx-core/src/attribution.rs	lines	43	tests::neighbour_contests_one_session
+crates/tasqx-core/src/attribution.rs	lines	55	tests::own_claims_scope_the_out_of_window_contest_count
+crates/tasqx-core/src/attribution.rs	lines	41	tests::path_neighbour_total
+crates/tasqx-core/src/attribution.rs	lines	56	tests::pending_set_reads_the_otel_buffer_and_the_write_stamps_source_otel
+crates/tasqx-core/src/attribution.rs	lines	46	tests::recompute_does_not_locate_a_fallback_task
+crates/tasqx-core/src/attribution.rs	lines	102	tests::two_tasks_located_to_one_session_contest_their_overlap
+crates/tasqx-core/src/attribution.rs	lines	43	tests::uncontested_samples_still_bank_when_a_neighbour_contests_others
+crates/tasqx-core/src/attribution.rs	lines	42	totals_in_window_refusing
+crates/tasqx-core/src/attribution.rs	args	6	log_parse_samples
+crates/tasqx-core/src/attribution.rs	args	6	tests::merging_two_sessions_results_adds_them_and_keeps_only_what_both_agree_on::{closure}
+crates/tasqx-core/src/attribution.rs	nesting	6	correlated_done_scan
+crates/tasqx-core/src/attribution.rs	nesting	4	log_parse_samples
+crates/tasqx-core/src/attribution.rs	nesting	4	totals_in_window_refusing
+crates/tasqx-core/src/board.rs	file	638
+crates/tasqx-core/src/board.rs	lines	72	api
+crates/tasqx-core/src/board.rs	lines	83	handle
+crates/tasqx-core/src/board.rs	lines	41	stream_events
+crates/tasqx-core/src/board.rs	args	6	respond_with
+crates/tasqx-core/src/daemon.rs	file	6334
+crates/tasqx-core/src/daemon.rs	lines	99	attribution_tick
+crates/tasqx-core/src/daemon.rs	lines	97	handle_conn
+crates/tasqx-core/src/daemon.rs	lines	47	impl Conn::exchange
+crates/tasqx-core/src/daemon.rs	lines	44	pump_locked
+crates/tasqx-core/src/daemon.rs	lines	42	read_frame_capped
+crates/tasqx-core/src/daemon.rs	lines	45	reminder_tick
+crates/tasqx-core/src/daemon.rs	lines	141	serve_scoped
+crates/tasqx-core/src/daemon.rs	lines	47	tests::a_failed_fire_is_retried_on_the_next_tick_rather_than_dropped
+crates/tasqx-core/src/daemon.rs	lines	45	tests::a_missing_transcript_is_transient_and_retried_not_fatal
+crates/tasqx-core/src/daemon.rs	lines	57	tests::a_plain_done_is_measured_from_every_work_session_since_the_previous_done
+crates/tasqx-core/src/daemon.rs	lines	64	tests::a_recurrence_fold_that_gives_a_logged_done_a_session_is_attributed
+crates/tasqx-core/src/daemon.rs	lines	58	tests::a_reopen_and_re_complete_is_attributed_again_not_suppressed_by_the_old_marker
+crates/tasqx-core/src/daemon.rs	lines	48	tests::a_second_tick_is_an_idempotent_no_op
+crates/tasqx-core/src/daemon.rs	lines	55	tests::a_timed_out_connection_neither_sends_again_nor_reads_the_late_answer
+crates/tasqx-core/src/daemon.rs	lines	75	tests::a_waiting_task_is_retried_on_its_own_backoff_not_on_every_tick
+crates/tasqx-core/src/daemon.rs	lines	52	tests::a_write_landing_during_the_fire_window_is_still_scheduled
+crates/tasqx-core/src/daemon.rs	lines	61	tests::a_write_that_appends_no_done_does_not_rebuild_the_pending_set
+crates/tasqx-core/src/daemon.rs	lines	54	tests::attribution_tick_measures_a_completed_task_from_its_transcript
+crates/tasqx-core/src/daemon.rs	lines	68	tests::both_platform_teardown_paths_consult_the_shared_policy
+crates/tasqx-core/src/daemon.rs	lines	43	tests::reminder_failures_are_tracked_per_task
+crates/tasqx-core/src/daemon.rs	lines	66	tests::request_correlates_responses_and_retains_events_for_the_next_refresh
+crates/tasqx-core/src/daemon.rs	args	6	attribution_tick
+crates/tasqx-core/src/daemon.rs	args	7	reminder_tick
+crates/tasqx-core/src/daemon.rs	nesting	5	attribution_tick
+crates/tasqx-core/src/daemon.rs	nesting	4	handle_conn
+crates/tasqx-core/src/daemon.rs	nesting	5	scripted_daemon
+crates/tasqx-core/src/daemon.rs	nesting	5	serve_scoped
+crates/tasqx-core/src/datetime.rs	file	1349
+crates/tasqx-core/src/datetime.rs	lines	104	duration_if_positive
+crates/tasqx-core/src/datetime.rs	lines	64	parse_when
+crates/tasqx-core/src/dispatch.rs	file	1003
+crates/tasqx-core/src/dispatch.rs	lines	44	check_params
+crates/tasqx-core/src/dispatch.rs	lines	70	dispatch
+crates/tasqx-core/src/dispatch.rs	lines	51	tests::keys_read_per_fn_in
+crates/tasqx-core/src/dispatch.rs	nesting	4	tests::keys_read_per_fn_in
+crates/tasqx-core/src/embed/chunk.rs	file	724
+crates/tasqx-core/src/engine.rs	file	2868
+crates/tasqx-core/src/engine.rs	lines	82	impl Engine::event_list
+crates/tasqx-core/src/engine.rs	lines	59	tests::compare_by_created_and_modified_strip_terminator_before_comparing
+crates/tasqx-core/src/engine.rs	lines	55	tests::compare_by_never_calls_two_distinct_tasks_equal
+crates/tasqx-core/src/engine.rs	lines	46	tests::compare_by_places_a_missing_value_last_in_both_directions
+crates/tasqx-core/src/engine.rs	lines	44	tests::event_list_from_bounds_the_page_in_every_scoping_arm
+crates/tasqx-core/src/engine.rs	lines	43	tests::every_mutation_locks_before_authoritative_reads
+crates/tasqx-core/src/engine.rs	lines	43	tests::reads_before_lock
+crates/tasqx-core/src/engine.rs	lines	46	upsert_project
+crates/tasqx-core/src/engine.rs	args	6	upsert_project
+crates/tasqx-core/src/engine/field_merge.rs	file	471
+crates/tasqx-core/src/engine/field_merge.rs	lines	123	count
+crates/tasqx-core/src/engine/field_merge.rs	nesting	4	count
+crates/tasqx-core/src/engine/git.rs	file	687
+crates/tasqx-core/src/engine/git.rs	lines	254	impl Engine::git_event_as_git
+crates/tasqx-core/src/engine/git.rs	lines	69	import_refs
+crates/tasqx-core/src/engine/git.rs	lines	55	upsert_ref
+crates/tasqx-core/src/engine/git.rs	args	7	upsert_ref
+crates/tasqx-core/src/engine/git.rs	nesting	4	impl Engine::git_event_as_git
+crates/tasqx-core/src/engine/graph.rs	file	1960
+crates/tasqx-core/src/engine/graph.rs	lines	48	graph_filters
+crates/tasqx-core/src/engine/graph.rs	lines	121	impl Engine::expand_graph
+crates/tasqx-core/src/engine/graph.rs	lines	72	impl Engine::expand_projects
+crates/tasqx-core/src/engine/graph.rs	lines	79	impl Engine::graph_orphans
+crates/tasqx-core/src/engine/graph.rs	lines	110	impl Engine::graph_query
+crates/tasqx-core/src/engine/graph.rs	lines	71	impl Engine::graph_search_match
+crates/tasqx-core/src/engine/graph.rs	lines	61	impl Engine::link_add
+crates/tasqx-core/src/engine/graph.rs	lines	73	impl Engine::link_list
+crates/tasqx-core/src/engine/graph.rs	lines	134	impl Engine::load_graph_nodes
+crates/tasqx-core/src/engine/graph.rs	lines	42	impl Engine::parse_node_ref_on
+crates/tasqx-core/src/engine/graph.rs	args	6	graph_answer
+crates/tasqx-core/src/engine/graph.rs	args	6	insert_link
+crates/tasqx-core/src/engine/graph.rs	nesting	5	impl Engine::expand_graph
+crates/tasqx-core/src/engine/graph.rs	nesting	4	impl Engine::expand_projects
+crates/tasqx-core/src/engine/graph.rs	nesting	4	impl Engine::graph_query
+crates/tasqx-core/src/engine/memory.rs	file	3892
+crates/tasqx-core/src/engine/memory.rs	lines	48	impl Engine::hit_row
+crates/tasqx-core/src/engine/memory.rs	lines	52	impl Engine::memory_add
+crates/tasqx-core/src/engine/memory.rs	lines	67	impl Engine::memory_get
+crates/tasqx-core/src/engine/memory.rs	lines	127	impl Engine::memory_import
+crates/tasqx-core/src/engine/memory.rs	lines	102	impl Engine::memory_list
+crates/tasqx-core/src/engine/memory.rs	lines	124	impl Engine::memory_refresh
+crates/tasqx-core/src/engine/memory.rs	lines	42	impl Engine::memory_search
+crates/tasqx-core/src/engine/memory.rs	lines	118	impl Engine::memory_update
+crates/tasqx-core/src/engine/memory.rs	lines	138	impl Engine::search_fused
+crates/tasqx-core/src/engine/memory.rs	lines	104	impl Engine::session_rulings_with_refs
+crates/tasqx-core/src/engine/memory.rs	lines	59	tests::a_docs_heavy_page_stages_only_what_its_file_checks_need
+crates/tasqx-core/src/engine/memory.rs	lines	54	tests::a_reimport_between_the_lexical_rank_and_the_page_keeps_the_hits_snippet
+crates/tasqx-core/src/engine/memory.rs	lines	41	upsert_doc
+crates/tasqx-core/src/engine/merge_removals.rs	file	387
+crates/tasqx-core/src/engine/notes.rs	file	821
+crates/tasqx-core/src/engine/notes.rs	lines	72	impl Engine::note_list
+crates/tasqx-core/src/engine/notes.rs	lines	93	impl Engine::note_promote
+crates/tasqx-core/src/engine/notes.rs	lines	59	impl Engine::note_update
+crates/tasqx-core/src/engine/notes.rs	lines	205	import_notes
+crates/tasqx-core/src/engine/notes.rs	nesting	4	import_notes
+crates/tasqx-core/src/engine/projects.rs	file	478
+crates/tasqx-core/src/engine/projects.rs	lines	72	impl Engine::project_archive
+crates/tasqx-core/src/engine/projects.rs	lines	46	impl Engine::project_create
+crates/tasqx-core/src/engine/recur_dedupe.rs	file	1078
+crates/tasqx-core/src/engine/recur_dedupe.rs	lines	133	fold
+crates/tasqx-core/src/engine/recur_dedupe.rs	lines	60	tests::every_fold_path_through_three_stores_ends_the_same
+crates/tasqx-core/src/engine/recur_dedupe.rs	lines	41	tests::the_dropped_copy_s_notes_tags_and_edges_move_to_the_survivor
+crates/tasqx-core/src/engine/recur_dedupe.rs	args	6	rekey_row
+crates/tasqx-core/src/engine/relationships.rs	file	1087
+crates/tasqx-core/src/engine/relationships.rs	lines	68	annotation_id_on
+crates/tasqx-core/src/engine/relationships.rs	lines	65	impl Engine::annotation_move
+crates/tasqx-core/src/engine/relationships.rs	lines	68	impl Engine::annotation_remove
+crates/tasqx-core/src/engine/relationships.rs	lines	65	impl Engine::annotation_update
+crates/tasqx-core/src/engine/relationships.rs	lines	43	impl Engine::dependency_add
+crates/tasqx-core/src/engine/relationships.rs	lines	59	impl Engine::tag_remove
+crates/tasqx-core/src/engine/reports.rs	file	1641
+crates/tasqx-core/src/engine/reports.rs	lines	60	impl Engine::report_outcomes
+crates/tasqx-core/src/engine/reports.rs	lines	75	impl Engine::report_summary
+crates/tasqx-core/src/engine/reports.rs	lines	58	impl Engine::task_closing_history
+crates/tasqx-core/src/engine/reports.rs	lines	82	impl OutcomeAgg::add_close
+crates/tasqx-core/src/engine/reports.rs	lines	116	impl OutcomeAgg::row
+crates/tasqx-core/src/engine/reports.rs	lines	45	impl SummaryAgg::row
+crates/tasqx-core/src/engine/reports.rs	lines	77	tests::since_until_window_tracked_seconds_by_interval_not_by_completion_month
+crates/tasqx-core/src/engine/reports.rs	lines	57	tests::since_until_windows_token_buckets_by_measurement_date_not_completion_date
+crates/tasqx-core/src/engine/reports.rs	args	6	impl OutcomeAgg::add_close
+crates/tasqx-core/src/engine/similar.rs	file	579
+crates/tasqx-core/src/engine/similar.rs	lines	104	compare_tasks
+crates/tasqx-core/src/engine/similar.rs	nesting	5	par_map
+crates/tasqx-core/src/engine/similar/tests.rs	lines	50	an_open_task_with_the_same_title_is_named_whatever_its_note_says
+crates/tasqx-core/src/engine/similar/tests.rs	lines	55	the_threshold_holds_its_precision_and_recall_on_the_labelled_pairs
+crates/tasqx-core/src/engine/task.rs	file	7656
+crates/tasqx-core/src/engine/task.rs	lines	42	impl Engine::compute_unblocked
+crates/tasqx-core/src/engine/task.rs	lines	66	impl Engine::derived_memory
+crates/tasqx-core/src/engine/task.rs	lines	63	impl Engine::done_hints
+crates/tasqx-core/src/engine/task.rs	lines	46	impl Engine::full_window
+crates/tasqx-core/src/engine/task.rs	lines	41	impl Engine::lean_page
+crates/tasqx-core/src/engine/task.rs	lines	103	impl Engine::load_task_snapshots_counted_for
+crates/tasqx-core/src/engine/task.rs	lines	156	impl Engine::plan_modify
+crates/tasqx-core/src/engine/task.rs	lines	51	impl Engine::resume_rows
+crates/tasqx-core/src/engine/task.rs	lines	121	impl Engine::spawn_next
+crates/tasqx-core/src/engine/task.rs	lines	168	impl Engine::task_add_within
+crates/tasqx-core/src/engine/task.rs	lines	45	impl Engine::task_adjust_tracked
+crates/tasqx-core/src/engine/task.rs	lines	51	impl Engine::task_cancel
+crates/tasqx-core/src/engine/task.rs	lines	64	impl Engine::task_detail_within_snapshot
+crates/tasqx-core/src/engine/task.rs	lines	94	impl Engine::task_done_inner
+crates/tasqx-core/src/engine/task.rs	lines	78	impl Engine::task_list
+crates/tasqx-core/src/engine/task.rs	lines	105	impl Engine::task_modify
+crates/tasqx-core/src/engine/task.rs	lines	50	impl Engine::task_release
+crates/tasqx-core/src/engine/task.rs	lines	41	impl Engine::task_reopen
+crates/tasqx-core/src/engine/task.rs	lines	148	impl Engine::task_start_via
+crates/tasqx-core/src/engine/task.rs	lines	48	impl Engine::task_stop
+crates/tasqx-core/src/engine/task.rs	lines	216	impl Engine::task_triage
+crates/tasqx-core/src/engine/task.rs	lines	53	impl Engine::task_triage_list
+crates/tasqx-core/src/engine/task.rs	lines	74	parse_add_params
+crates/tasqx-core/src/engine/task.rs	lines	59	tests::a_closed_heavy_store_reads_its_open_rows_through_the_status_index
+crates/tasqx-core/src/engine/task.rs	lines	77	tests::a_projected_row_is_the_full_row_cut_to_its_fields
+crates/tasqx-core/src/engine/task.rs	lines	70	tests::a_recurrence_spawn_carries_the_description_the_checks_and_its_predecessor
+crates/tasqx-core/src/engine/task.rs	lines	50	tests::task_list_sorts_and_projects_by_token_spend
+crates/tasqx-core/src/engine/task.rs	lines	50	tests::task_list_sorts_by_estimate_and_tracked_with_untracked_last
+crates/tasqx-core/src/engine/task.rs	lines	54	tests::working_reads_its_archive_lookup_and_its_scan_from_one_snapshot
+crates/tasqx-core/src/engine/task.rs	args	6	write_claim
+crates/tasqx-core/src/engine/task.rs	nesting	4	impl Engine::plan_modify
+crates/tasqx-core/src/engine/task.rs	nesting	4	impl Engine::task_start_via
+crates/tasqx-core/src/engine/tokens.rs	file	1907
+crates/tasqx-core/src/engine/tokens.rs	lines	113	classify_task
+crates/tasqx-core/src/engine/tokens.rs	lines	53	impl Engine::otlp_ingest
+crates/tasqx-core/src/engine/tokens.rs	lines	48	impl Engine::recompute_locate_one
+crates/tasqx-core/src/engine/tokens.rs	lines	88	impl Engine::token_add
+crates/tasqx-core/src/engine/tokens.rs	lines	76	impl Engine::token_attribute
+crates/tasqx-core/src/engine/tokens.rs	lines	104	impl Engine::token_recompute
+crates/tasqx-core/src/engine/tokens.rs	lines	57	tests::otlp_status_reports_received_attributed_orphaned_and_last_seen
+crates/tasqx-core/src/engine/tokens.rs	args	6	classify_task
+crates/tasqx-core/src/engine/tokens.rs	args	6	impl Engine::recompute_replace
+crates/tasqx-core/src/engine/transfer.rs	file	8959
+crates/tasqx-core/src/engine/transfer.rs	lines	46	impl Engine::apply_task_removals
+crates/tasqx-core/src/engine/transfer.rs	lines	63	impl Engine::export_events
+crates/tasqx-core/src/engine/transfer.rs	lines	55	impl Engine::export_task
+crates/tasqx-core/src/engine/transfer.rs	lines	45	impl Engine::import_annotations
+crates/tasqx-core/src/engine/transfer.rs	lines	68	impl Engine::import_checks
+crates/tasqx-core/src/engine/transfer.rs	lines	91	impl Engine::import_token_measurements
+crates/tasqx-core/src/engine/transfer.rs	lines	72	impl Engine::store_export
+crates/tasqx-core/src/engine/transfer.rs	lines	50	impl Engine::store_import
+crates/tasqx-core/src/engine/transfer.rs	lines	42	impl Engine::stored_scalars
+crates/tasqx-core/src/engine/transfer.rs	lines	79	impl ImportState::import_events
+crates/tasqx-core/src/engine/transfer.rs	lines	132	impl ImportState::import_links
+crates/tasqx-core/src/engine/transfer.rs	lines	57	impl ImportState::import_projects
+crates/tasqx-core/src/engine/transfer.rs	lines	116	impl ImportState::import_task
+crates/tasqx-core/src/engine/transfer.rs	lines	42	impl ImportState::import_task_children
+crates/tasqx-core/src/engine/transfer.rs	lines	97	impl ImportState::merge_doc_onto_held
+crates/tasqx-core/src/engine/transfer.rs	lines	118	impl ImportState::merge_task_scalars
+crates/tasqx-core/src/engine/transfer.rs	lines	174	impl ImportState::parse_task
+crates/tasqx-core/src/engine/transfer.rs	lines	45	impl ImportState::wire_edges
+crates/tasqx-core/src/engine/transfer.rs	lines	82	impl ImportState::write_doc
+crates/tasqx-core/src/engine/transfer.rs	lines	47	parse_import_doc
+crates/tasqx-core/src/engine/transfer.rs	lines	42	tests::a_closing_event_names_the_interval_it_closed
+crates/tasqx-core/src/engine/transfer.rs	lines	58	tests::a_link_to_a_merged_doc_follows_the_kept_id
+crates/tasqx-core/src/engine/transfer.rs	lines	77	tests::a_round_trip_restores_everything_and_counts_what_it_leaves_out
+crates/tasqx-core/src/engine/transfer.rs	lines	67	tests::a_staged_link_event_names_the_kept_doc_in_its_payload
+crates/tasqx-core/src/engine/transfer.rs	lines	53	tests::imported_link_events_follow_the_row_a_twin_import_kept
+crates/tasqx-core/src/engine/transfer.rs	lines	56	tests::removables_on_two_machines
+crates/tasqx-core/src/engine/transfer.rs	lines	41	tests::store_export_then_import_reproduces_every_link_row
+crates/tasqx-core/src/engine/transfer.rs	lines	79	tests::store_import_dry_run_reports_everything_and_writes_nothing
+crates/tasqx-core/src/engine/transfer.rs	lines	45	tests::store_import_keeps_the_stored_doc_when_the_payload_is_older_or_equal
+crates/tasqx-core/src/engine/transfer.rs	lines	60	tests::store_import_merge_banks_the_same_span_in_every_merge_order
+crates/tasqx-core/src/engine/transfer.rs	lines	60	tests::store_import_merge_books_no_clock_skew_as_time
+crates/tasqx-core/src/engine/transfer.rs	lines	132	tests::store_import_merge_is_symmetric_over_crafted_histories
+crates/tasqx-core/src/engine/transfer.rs	lines	58	tests::store_import_merge_keeps_notes_and_checks_written_on_both_sides
+crates/tasqx-core/src/engine/transfer.rs	lines	47	tests::store_import_merge_refuses_a_check_id_that_belongs_to_another_task
+crates/tasqx-core/src/engine/transfer.rs	lines	56	tests::store_import_merge_skips_the_rev_guard
+crates/tasqx-core/src/engine/transfer.rs	lines	60	tests::store_import_merge_takes_scalars_from_the_later_modified_side
+crates/tasqx-core/src/engine/transfer.rs	lines	54	tests::store_import_merge_updates_a_check_only_when_its_own_modified_is_newer
+crates/tasqx-core/src/engine/transfer.rs	lines	65	tests::store_import_merges_a_doc_onto_the_one_holding_its_source_when_the_payload_is_newer
+crates/tasqx-core/src/engine/transfer.rs	lines	55	tests::store_import_refuses_a_link_to_an_annotation_the_destination_holds_as_a_tombstone
+crates/tasqx-core/src/engine/transfer.rs	lines	47	tests::store_import_refuses_a_payload_id_that_names_a_different_live_doc
+crates/tasqx-core/src/engine/transfer.rs	lines	45	tests::store_import_refuses_an_annotation_a_task_claims_before_the_owner_is_read
+crates/tasqx-core/src/engine/transfer.rs	lines	46	tests::store_import_refuses_an_annotation_id_that_belongs_to_another_task
+crates/tasqx-core/src/engine/transfer.rs	lines	52	tests::store_import_refuses_an_annotation_the_owner_dropped_before_a_later_task_claims_it
+crates/tasqx-core/src/engine/transfer.rs	lines	53	tests::store_import_renumbers_a_new_task_whose_number_a_known_task_holds_in_either_row_order
+crates/tasqx-core/src/engine/transfer.rs	lines	51	tests::store_import_without_merge_still_replaces_wholesale_and_guards_rev
+crates/tasqx-core/src/engine/transfer.rs	lines	59	upsert_task_row
+crates/tasqx-core/src/engine/transfer.rs	args	6	child_owner
+crates/tasqx-core/src/engine/transfer.rs	args	6	impl Engine::export_events
+crates/tasqx-core/src/engine/transfer.rs	args	6	impl Engine::import_annotations
+crates/tasqx-core/src/engine/transfer.rs	args	6	impl Engine::import_checks
+crates/tasqx-core/src/engine/transfer.rs	args	6	impl ImportState::import_task_children
+crates/tasqx-core/src/engine/transfer.rs	args	6	impl ImportState::merge_task_scalars
+crates/tasqx-core/src/engine/transfer.rs	nesting	4	impl ImportState::import_events
+crates/tasqx-core/src/engine/transfer.rs	nesting	4	impl ImportState::wire_edges
+crates/tasqx-core/src/engine/undo.rs	file	1354
+crates/tasqx-core/src/engine/undo.rs	lines	122	impl Engine::event_revert_with
+crates/tasqx-core/src/engine/undo.rs	lines	45	revert_dependency_remove
+crates/tasqx-core/src/engine/undo.rs	lines	47	revert_done
+crates/tasqx-core/src/engine/undo.rs	lines	63	revert_modify
+crates/tasqx-core/src/engine/undo.rs	lines	49	revert_stop
+crates/tasqx-core/src/engine/vectors.rs	file	1208
+crates/tasqx-core/src/engine/vectors.rs	lines	53	embed_missing
+crates/tasqx-core/src/engine/vectors.rs	lines	96	impl Engine::try_reconcile
+crates/tasqx-core/src/engine/vectors.rs	lines	43	impl Owners::read
+crates/tasqx-core/src/engine/vectors.rs	lines	49	read_stored
+crates/tasqx-core/src/engine/vectors.rs	lines	44	write_guarded
+crates/tasqx-core/src/engine/vectors.rs	nesting	4	impl Engine::try_reconcile
+crates/tasqx-core/src/engine/vectors/tests.rs	file	1355
+crates/tasqx-core/src/engine/vectors/tests.rs	lines	55	another_model_s_rows_are_ignored_and_swept_only_once_unused
+crates/tasqx-core/src/engine/vectors/tests.rs	lines	57	hits_are_ordered_floored_rounded_and_cut_to_depth
+crates/tasqx-core/src/engine/vectors/tests.rs	lines	80	the_filter_matches_the_lexical_arms
+crates/tasqx-core/src/engine/vectors/tests.rs	lines	43	the_recurrence_fold_s_rekey_leaves_the_index_right
+crates/tasqx-core/src/error.rs	file	392
+crates/tasqx-core/src/exec.rs	file	317
+crates/tasqx-core/src/exec.rs	lines	87	run
+crates/tasqx-core/src/filter.rs	file	3013
+crates/tasqx-core/src/filter.rs	lines	60	impl std::fmt::Display for FilterError::fmt
+crates/tasqx-core/src/filter.rs	lines	51	predicate
+crates/tasqx-core/src/filter.rs	lines	65	scan
+crates/tasqx-core/src/filter.rs	lines	61	tests::every_refusal_keeps_its_exact_message
+crates/tasqx-core/src/filter.rs	nesting	4	scan
+crates/tasqx-core/src/http.rs	file	387
+crates/tasqx-core/src/http.rs	lines	51	read_http_request
+crates/tasqx-core/src/lib.rs	file	775
+crates/tasqx-core/src/lib.rs	lines	43	doc_gate_tests::a_surviving_mutant_is_recorded_where_it_still_lives
+crates/tasqx-core/src/lib.rs	lines	61	doc_gate_tests::every_known_survivor_in_the_docs_names_a_function_that_still_exists
+crates/tasqx-core/src/log.rs	file	424
+crates/tasqx-core/src/markdown.rs	file	1944
+crates/tasqx-core/src/markdown.rs	lines	72	annotations
+crates/tasqx-core/src/markdown.rs	lines	146	brief_tail
+crates/tasqx-core/src/markdown.rs	lines	104	card_rows
+crates/tasqx-core/src/markdown.rs	lines	52	status_line
+crates/tasqx-core/src/markdown.rs	lines	111	task_detail
+crates/tasqx-core/src/markdown.rs	lines	66	task_next
+crates/tasqx-core/src/markdown.rs	lines	49	wrap_widths
+crates/tasqx-core/src/markdown.rs	args	6	opt_row
+crates/tasqx-core/src/markdown.rs	nesting	4	brief_tail
+crates/tasqx-core/src/markdown.rs	nesting	5	wrap_widths
+crates/tasqx-core/src/mcp.rs	file	4844
+crates/tasqx-core/src/mcp.rs	lines	49	impl ToolDoc::call_args
+crates/tasqx-core/src/mcp.rs	lines	53	impl<'e> McpServer<'e>::fill_identity_and_caps
+crates/tasqx-core/src/mcp.rs	lines	75	impl<'e> McpServer<'e>::fit_brief_to_budget
+crates/tasqx-core/src/mcp.rs	lines	44	impl<'e> McpServer<'e>::fit_list_to_budget
+crates/tasqx-core/src/mcp.rs	lines	62	impl<'e> McpServer<'e>::fit_to_budget
+crates/tasqx-core/src/mcp.rs	lines	71	impl<'e> McpServer<'e>::handle_request
+crates/tasqx-core/src/mcp.rs	lines	65	impl<'e> McpServer<'e>::prepare_args
+crates/tasqx-core/src/mcp.rs	lines	45	impl<'e> McpServer<'e>::present_ok
+crates/tasqx-core/src/mcp.rs	lines	51	impl<'e> McpServer<'e>::rendered
+crates/tasqx-core/src/mcp.rs	lines	49	impl<'e> McpServer<'e>::take_response
+crates/tasqx-core/src/mcp.rs	lines	44	in_roster_terms
+crates/tasqx-core/src/mcp.rs	lines	46	tests::a_file_uri_root_decodes_to_a_local_absolute_path
+crates/tasqx-core/src/mcp.rs	lines	59	tests::a_view_that_only_fits_without_its_own_notice_is_still_shrunk
+crates/tasqx-core/src/mcp.rs	lines	97	tests::each_required_key_is_refused_by_name_when_only_it_is_missing
+crates/tasqx-core/src/mcp.rs	lines	44	tests::every_date_field_names_its_own_effect_beside_the_shared_grammar
+crates/tasqx-core/src/mcp.rs	lines	70	tests::every_numeric_minimum_in_a_schema_is_the_engine_s_own_floor
+crates/tasqx-core/src/mcp.rs	lines	58	tests::the_rev_pinning_tools_pin_an_omitted_expected_rev_and_keep_a_named_one
+crates/tasqx-core/src/mcp.rs	nesting	4	impl<'e> McpServer<'e>::fill_identity_and_caps
+crates/tasqx-core/src/mcp.rs	nesting	5	impl<'e> McpServer<'e>::narrow_rows
+crates/tasqx-core/src/mcp.rs	nesting	4	impl<'e> McpServer<'e>::pin_expected_rev
+crates/tasqx-core/src/mcp.rs	nesting	4	tests::every_numeric_minimum_in_a_schema_is_the_engine_s_own_floor
+crates/tasqx-core/src/mcp/roster.rs	file	1051
+crates/tasqx-core/src/mcp/roster.rs	lines	88	impl Facade::build_schema
+crates/tasqx-core/src/mcp/roster.rs	lines	92	impl Facade::map_arg
+crates/tasqx-core/src/mcp/roster.rs	lines	41	impl Facade::resolve
+crates/tasqx-core/src/mcp/roster.rs	nesting	4	impl Facade::build_schema
+crates/tasqx-core/src/mcp/tools.rs	file	1818
+crates/tasqx-core/src/mcp/tools.rs	lines	90	add_task
+crates/tasqx-core/src/mcp/tools.rs	lines	74	brief_task
+crates/tasqx-core/src/mcp/tools.rs	lines	87	complete_task
+crates/tasqx-core/src/mcp/tools.rs	lines	65	get_task
+crates/tasqx-core/src/mcp/tools.rs	lines	51	list_memory
+crates/tasqx-core/src/mcp/tools.rs	lines	68	list_tasks
+crates/tasqx-core/src/mcp/tools.rs	lines	43	next
+crates/tasqx-core/src/mcp/tools.rs	lines	46	outcomes
+crates/tasqx-core/src/mcp/tools.rs	lines	87	search_memory
+crates/tasqx-core/src/mcp/tools.rs	lines	53	start_timer
+crates/tasqx-core/src/mcp/tools.rs	lines	45	summary
+crates/tasqx-core/src/mcp/tools.rs	lines	42	update_memory
+crates/tasqx-core/src/memory_doc.rs	file	1144
+crates/tasqx-core/src/memory_doc.rs	lines	52	extract_refs
+crates/tasqx-core/src/memory_doc.rs	lines	111	tests::extract_refs_reads_source_and_backticked_paths
+crates/tasqx-core/src/memory_doc.rs	lines	98	tests::verify_refs_flags_renamed_files_and_removed_symbols
+crates/tasqx-core/src/memory_doc.rs	lines	46	verify_doc_refs
+crates/tasqx-core/src/memory_doc.rs	nesting	4	code_spans
+crates/tasqx-core/src/otlp.rs	file	1176
+crates/tasqx-core/src/otlp.rs	lines	46	dispatch
+crates/tasqx-core/src/otlp.rs	lines	68	sample_from_record
+crates/tasqx-core/src/otlp.rs	lines	75	tests::a_posted_export_is_parsed_and_buffered_then_answered_200
+crates/tasqx-core/src/otlp.rs	nesting	4	accept_loop
+crates/tasqx-core/src/otlp.rs	nesting	4	samples_from_otlp_logs
+crates/tasqx-core/src/params.rs	file	451
+crates/tasqx-core/src/recur.rs	file	622
+crates/tasqx-core/src/recur.rs	lines	64	parse_rule
+crates/tasqx-core/src/remote.rs	file	843
+crates/tasqx-core/src/remote.rs	lines	48	impl Connector::call
+crates/tasqx-core/src/remote.rs	lines	57	impl std::fmt::Display for Error::fmt
+crates/tasqx-core/src/remote/conformance.rs	lines	78	run
+crates/tasqx-core/src/response_docs.rs	file	2374
+crates/tasqx-core/src/response_docs.rs	lines	277	result_shape
+crates/tasqx-core/src/scheduler.rs	file	460
+crates/tasqx-core/src/storage.rs	file	4173
+crates/tasqx-core/src/storage.rs	lines	48	fold_stale_tags
+crates/tasqx-core/src/storage.rs	lines	43	migrate
+crates/tasqx-core/src/storage.rs	lines	138	migrate_memory
+crates/tasqx-core/src/storage.rs	lines	125	migrate_vectors
+crates/tasqx-core/src/storage.rs	lines	51	tests::a_migration_that_fails_late_rolls_back_the_stamp_and_the_schema
+crates/tasqx-core/src/storage.rs	lines	60	tests::a_store_from_before_the_later_task_columns_is_migrated
+crates/tasqx-core/src/storage.rs	lines	43	tests::an_open_that_waited_for_another_migration_writes_nothing
+crates/tasqx-core/src/storage.rs	lines	52	tests::annotation_vectors_go_when_body_id_or_removed_changes_and_only_then
+crates/tasqx-core/src/storage.rs	lines	51	tests::doc_vectors_go_when_the_embedded_text_changes_and_only_then
+crates/tasqx-core/src/storage.rs	lines	53	tests::migration_adds_standing_and_leaves_an_existing_doc_not_standing
+crates/tasqx-core/src/storage.rs	lines	90	tests::migration_adds_the_porter_tokenizer_to_a_legacy_fts5_index_and_rebuilds_it
+crates/tasqx-core/src/storage.rs	lines	95	tests::migration_backfills_search_body_and_leaves_the_stored_body_alone
+crates/tasqx-core/src/storage.rs	lines	41	tests::migration_creates_the_token_usage_table_on_a_legacy_store
+crates/tasqx-core/src/storage.rs	lines	63	tests::migration_lowercases_hyphenates_and_merges_tags_without_losing_a_link
+crates/tasqx-core/src/storage.rs	lines	46	tests::migration_moves_a_search_body_column_index_back_to_body
+crates/tasqx-core/src/storage.rs	lines	60	tests::migration_resolves_duplicate_doc_sources_and_adds_the_unique_index
+crates/tasqx-core/src/storage.rs	lines	51	tests::the_generation_moves_on_memory_changes_only
+crates/tasqx-core/src/storage.rs	nesting	6	tests::an_open_that_waited_for_another_migration_writes_nothing
+crates/tasqx-core/src/tokens.rs	file	359
+crates/tasqx-core/src/tokens/claude_code.rs	file	869
+crates/tasqx-core/src/tokens/claude_code.rs	lines	59	parse_samples
+crates/tasqx-core/src/tokens/claude_code.rs	args	6	block_targets_task
+crates/tasqx-core/src/tokens/codex.rs	file	706
+crates/tasqx-core/src/tokens/codex.rs	lines	43	meta_and_start
+crates/tasqx-core/src/tokens/codex.rs	lines	94	samples_from_file
+crates/tasqx-core/src/tokens/codex.rs	lines	42	tests::sessions_started_are_this_directorys_since_the_launch
+crates/tasqx-core/src/tokens/copilot.rs	file	662
+crates/tasqx-core/src/tokens/copilot.rs	lines	45	samples_from_file
+crates/tasqx-core/src/tokens/gemini.rs	file	473
+crates/tasqx-core/src/types.rs	file	872
+crates/tasqx-core/src/urgency.rs	file	326
+crates/tasqx-core/tests/board.rs	file	1205
+crates/tasqx-core/tests/board.rs	lines	42	a_foreign_origin_or_host_is_refused_even_with_the_token
+crates/tasqx-core/tests/board.rs	lines	48	a_param_outside_the_allowlist_is_refused
+crates/tasqx-core/tests/board.rs	lines	75	each_drop_lands_and_is_attributed_to_the_board
+crates/tasqx-core/tests/board.rs	lines	56	each_panel_edit_lands_attributed_and_a_note_is_searchable
+crates/tasqx-core/tests/board.rs	lines	46	panel_writes_bump_the_rev_by_one_and_undo_at_that_rev
+crates/tasqx-core/tests/board.rs	lines	47	start_daemon
+crates/tasqx-core/tests/board.rs	nesting	4	open_stream
+crates/tasqx-core/tests/brief.rs	file	1253
+crates/tasqx-core/tests/brief.rs	lines	46	a_cross_project_doc_and_the_tasks_own_note_are_both_excluded_and_a_surviving_hit_names_its_project
+crates/tasqx-core/tests/brief.rs	lines	43	a_derived_doc_hit_carries_stale_after_an_on_disk_edit
+crates/tasqx-core/tests/brief.rs	lines	69	a_ruling_survives_a_hundred_sibling_notes_that_share_the_tasks_words
+crates/tasqx-core/tests/brief.rs	lines	44	memory_rulings_answers_the_briefs_section_and_max_bytes_is_a_hard_bound
+crates/tasqx-core/tests/brief.rs	lines	68	the_brief_finds_by_meaning_and_still_excludes_the_tasks_own_notes
+crates/tasqx-core/tests/budget.rs	args	6	spend
+crates/tasqx-core/tests/claim.rs	file	840
+crates/tasqx-core/tests/concurrency.rs	file	692
+crates/tasqx-core/tests/concurrency.rs	lines	54	inherited_add_observes_a_racing_default_archive
+crates/tasqx-core/tests/concurrency.rs	lines	53	memory_refresh_reads_files_outside_its_transaction_and_refuses_a_doc_moved_meanwhile
+crates/tasqx-core/tests/concurrency.rs	lines	51	racing_starts_create_one_interval
+crates/tasqx-core/tests/conformance.rs	file	4331
+crates/tasqx-core/tests/conformance.rs	lines	1169	cases
+crates/tasqx-core/tests/conformance.rs	lines	49	check_field
+crates/tasqx-core/tests/conformance.rs	lines	42	documented_response_shapes_match_the_freeze
+crates/tasqx-core/tests/conformance.rs	lines	48	error_cases
+crates/tasqx-core/tests/conformance.rs	lines	43	every_failure_answers_the_frozen_error_envelope
+crates/tasqx-core/tests/conformance.rs	lines	81	every_mcp_tool_hands_back_the_frozen_result_of_its_method
+crates/tasqx-core/tests/conformance.rs	nesting	4	collect_optionals
+crates/tasqx-core/tests/conformance.rs	nesting	4	every_documented_field_carries_a_description
+crates/tasqx-core/tests/conformance.rs	nesting	5	every_mcp_tool_hands_back_the_frozen_result_of_its_method
+crates/tasqx-core/tests/daemon.rs	file	2071
+crates/tasqx-core/tests/daemon.rs	lines	65	a_codex_drift_warning_during_attribution_reaches_the_configured_logger
+crates/tasqx-core/tests/daemon.rs	lines	50	a_restarted_daemon_does_not_refire_an_already_reminded_reminder
+crates/tasqx-core/tests/daemon.rs	lines	43	an_idle_retirement_records_itself_where_the_options_said_to
+crates/tasqx-core/tests/daemon.rs	lines	103	attribution_does_not_run_when_the_opt_in_is_off
+crates/tasqx-core/tests/daemon.rs	lines	99	observe_a_reminder_holding_the_daemon
+crates/tasqx-core/tests/daemon.rs	lines	46	telemetry_arriving_holds_the_daemon_open_and_silence_then_releases_it
+crates/tasqx-core/tests/daemon.rs	lines	50	two_clients_concurrent_no_deadlock_and_ids_match
+crates/tasqx-core/tests/daemon.rs	nesting	4	subscribe_events
+crates/tasqx-core/tests/daemon.rs	nesting	4	subscriber_receives_push_after_in_daemon_mutation
+crates/tasqx-core/tests/daemon.rs	nesting	4	subscriber_receives_push_from_external_write
+crates/tasqx-core/tests/engine.rs	file	3593
+crates/tasqx-core/tests/engine.rs	lines	50	a_wrong_typed_param_is_a_bad_request_naming_it
+crates/tasqx-core/tests/engine.rs	lines	71	an_unknown_params_key_is_refused_and_names_itself
+crates/tasqx-core/tests/engine.rs	lines	49	annotation_remove_redacts_the_original_add_event_so_event_list_and_export_stop_leaking_it
+crates/tasqx-core/tests/engine.rs	lines	73	annotation_remove_scrubs_the_body_from_storage_not_merely_from_the_read_surface
+crates/tasqx-core/tests/engine.rs	lines	50	envelope_end_to_end
+crates/tasqx-core/tests/engine.rs	lines	72	every_blocked_reader_answers_from_the_same_predicate
+crates/tasqx-core/tests/engine.rs	lines	55	invalid_transition_returns_conflict
+crates/tasqx-core/tests/engine.rs	lines	41	production_sources_drop_standalone_test_modules_and_nothing_else
+crates/tasqx-core/tests/engine.rs	lines	43	the_panel_writes_honour_expected_rev
+crates/tasqx-core/tests/engine.rs	lines	46	undo_puts_a_removed_tag_back_and_says_what_it_undid
+crates/tasqx-core/tests/engine.rs	lines	46	undo_refuses_an_operation_outside_the_closed_set_and_names_the_way_back
+crates/tasqx-core/tests/engine.rs	lines	51	undo_refuses_to_restore_a_dependency_edge_that_would_close_a_cycle
+crates/tasqx-core/tests/git_event.rs	file	894
+crates/tasqx-core/tests/git_event.rs	nesting	4	concurrent_merge_reports_from_two_processes_write_one_note
+crates/tasqx-core/tests/graph.rs	file	1493
+crates/tasqx-core/tests/graph.rs	lines	46	a_stale_expected_rev_is_a_conflict_on_a_task_and_on_a_doc
+crates/tasqx-core/tests/graph.rs	lines	43	every_node_spelling_resolves_to_the_same_stable_id
+crates/tasqx-core/tests/graph.rs	lines	48	inferred_edges_are_off_by_default_and_carry_a_confidence_when_on
+crates/tasqx-core/tests/graph.rs	lines	42	the_caps_truncate_and_a_repeat_is_byte_identical
+crates/tasqx-core/tests/increment.rs	file	4922
+crates/tasqx-core/tests/increment.rs	lines	49	a_blank_required_string_is_refused_at_every_door
+crates/tasqx-core/tests/increment.rs	lines	46	a_default_left_pointing_at_an_archived_project_by_old_code_is_repaired_on_open
+crates/tasqx-core/tests/increment.rs	lines	50	a_project_filter_scopes_docs_projects_and_events_to_that_project
+crates/tasqx-core/tests/increment.rs	lines	44	a_store_already_holding_a_blank_title_still_reads_and_exports
+crates/tasqx-core/tests/increment.rs	lines	47	archiving_an_already_archived_project_is_refused_and_writes_nothing
+crates/tasqx-core/tests/increment.rs	lines	44	blocked_is_projectable_from_task_list_without_disturbing_export
+crates/tasqx-core/tests/increment.rs	lines	54	completing_recurring_carries_fields_but_not_relationships
+crates/tasqx-core/tests/increment.rs	lines	66	import_rejects_an_unparseable_remind_or_recurrence
+crates/tasqx-core/tests/increment.rs	lines	54	modify_sets_then_clears_every_steering_field
+crates/tasqx-core/tests/increment.rs	lines	48	report_summary_confidence_is_the_worst_grade_regardless_of_insertion_order
+crates/tasqx-core/tests/increment.rs	lines	50	store_import_gates_every_timestamp_field_an_export_emits
+crates/tasqx-core/tests/increment.rs	lines	77	the_import_key_table_matches_the_keys_an_export_actually_emits
+crates/tasqx-core/tests/increment.rs	lines	45	tracked_time_and_active_since_reach_the_read_surfaces
+crates/tasqx-core/tests/increment.rs	args	6	add_tokens
+crates/tasqx-core/tests/list_lean.rs	lines	69	fixture
+crates/tasqx-core/tests/list_lean.rs	nesting	4	the_lean_scan_answers_byte_for_byte_what_the_full_read_answers
+crates/tasqx-core/tests/list_prefilter.rs	lines	86	fixture
+crates/tasqx-core/tests/markdown_card.rs	file	895
+crates/tasqx-core/tests/markdown_card.rs	lines	52	card_durations_are_always_compact_and_card_instants_follow_time_format
+crates/tasqx-core/tests/markdown_detail.rs	file	1308
+crates/tasqx-core/tests/markdown_detail.rs	lines	54	a_truncated_body_names_its_size_and_the_call_that_reads_it_whole
+crates/tasqx-core/tests/markdown_detail.rs	lines	138	every_field_task_get_returns_is_accounted_for_in_the_view
+crates/tasqx-core/tests/mcp.rs	file	7559
+crates/tasqx-core/tests/mcp.rs	lines	45	a_closing_card_over_the_budget_gives_way_to_a_notice_and_the_json_still_arrives
+crates/tasqx-core/tests/mcp.rs	lines	42	a_cut_note_body_written_back_is_refused_and_a_real_edit_passes
+crates/tasqx-core/tests/mcp.rs	lines	57	a_held_writer_delays_neither_roots_nor_a_tool_call_beyond_the_budget
+crates/tasqx-core/tests/mcp.rs	lines	62	a_one_megabyte_doc_answers_inside_the_budget_and_its_offsets_walk_every_byte
+crates/tasqx-core/tests/mcp.rs	lines	41	a_project_name_too_long_for_the_footer_gets_a_bounded_notice
+crates/tasqx-core/tests/mcp.rs	lines	67	a_shorter_body_for_a_doc_a_default_read_cuts_needs_replace_body
+crates/tasqx-core/tests/mcp.rs	lines	62	a_standing_ruling_citing_missing_code_is_marked_stale_refs
+crates/tasqx-core/tests/mcp.rs	lines	42	add_dependency_tool_blocks_task_and_refuses_cycles
+crates/tasqx-core/tests/mcp.rs	lines	41	an_explicit_limit_over_budget_is_answered_view_only
+crates/tasqx-core/tests/mcp.rs	lines	48	an_object_that_is_not_a_well_formed_message_is_an_invalid_request
+crates/tasqx-core/tests/mcp.rs	lines	43	an_unknown_tool_or_a_malformed_call_is_a_protocol_error_and_a_bad_action_is_not
+crates/tasqx-core/tests/mcp.rs	lines	45	complete_task_leads_with_the_checks_hint_naming_failed_and_open
+crates/tasqx-core/tests/mcp.rs	lines	53	complete_task_with_token_args_records_a_self_report
+crates/tasqx-core/tests/mcp.rs	lines	76	complete_task_with_view_card_leads_with_the_closing_card_and_keeps_its_json
+crates/tasqx-core/tests/mcp.rs	lines	108	full_protocol_sequence
+crates/tasqx-core/tests/mcp.rs	lines	46	include_memory_false_drops_the_block_and_leaves_the_rest_unchanged
+crates/tasqx-core/tests/mcp.rs	lines	52	initialize_writes_nothing_and_the_sweep_runs_at_the_first_call
+crates/tasqx-core/tests/mcp.rs	lines	54	list_memory_unscoped_filters_page_across_next_offset_with_standing
+crates/tasqx-core/tests/mcp.rs	lines	59	modify_pins_expected_rev_by_default
+crates/tasqx-core/tests/mcp.rs	lines	42	next_answers_the_most_urgent_unblocked_task_as_a_view_with_json_optional
+crates/tasqx-core/tests/mcp.rs	lines	62	next_with_resume_names_the_active_task_its_holder_and_the_latest_notes
+crates/tasqx-core/tests/mcp.rs	lines	78	outside_a_checkout_the_first_client_root_names_the_project
+crates/tasqx-core/tests/mcp.rs	lines	72	the_behaviour_hints_are_not_the_write_flag_under_another_name
+crates/tasqx-core/tests/mcp.rs	lines	41	the_footers_call_returns_the_omitted_rulings_with_a_project
+crates/tasqx-core/tests/mcp.rs	lines	41	the_json_omission_notice_states_the_rule_the_server_now_follows
+crates/tasqx-core/tests/mcp.rs	lines	55	update_memory_passes_a_null_project_through_to_clear_it
+crates/tasqx-core/tests/mcp.rs	nesting	4	an_unreadable_id_is_omitted_under_2025_11_25_and_null_before_it
+crates/tasqx-core/tests/mcp_card.rs	lines	53	a_brief_card_fences_the_task_half_and_keeps_the_tail_as_markdown
+crates/tasqx-core/tests/mcp_report_budget.rs	lines	45	a_report_over_the_budget_names_the_groups_it_left_out
+crates/tasqx-core/tests/mcp_report_budget.rs	lines	45	a_report_stays_in_the_budget_with_huge_names_many_groups_and_a_huge_filter
+crates/tasqx-core/tests/mcp_roster.rs	file	2059
+crates/tasqx-core/tests/mcp_roster.rs	lines	187	a_null_for_every_unused_property_answers_as_leaving_it_out
+crates/tasqx-core/tests/mcp_roster.rs	lines	79	a_retried_removal_never_removes_a_second_row
+crates/tasqx-core/tests/mcp_roster.rs	lines	42	annotate_update_and_move_take_a_stable_id_only
+crates/tasqx-core/tests/mcp_roster.rs	lines	60	complete_task_takes_positions_and_an_annotation_that_becomes_the_delivery_note
+crates/tasqx-core/tests/mcp_roster.rs	lines	271	every_action_leaves_the_same_events_and_answer_as_the_tool_it_replaces
+crates/tasqx-core/tests/mcp_roster.rs	lines	75	every_schema_the_server_can_list_stays_in_the_shared_subset
+crates/tasqx-core/tests/mcp_roster.rs	lines	54	every_schema_the_server_can_list_stays_in_the_shared_subset::walk
+crates/tasqx-core/tests/mcp_roster.rs	lines	48	modify_task_clears_fields_named_in_clear_and_lists_tracked
+crates/tasqx-core/tests/mcp_roster.rs	lines	42	the_project_list_pages_like_every_other_list
+crates/tasqx-core/tests/mcp_write_back.rs	lines	41	the_start_of_a_short_body_is_refused_unless_it_is_said_to_replace
+crates/tasqx-core/tests/memory.rs	file	5016
+crates/tasqx-core/tests/memory.rs	lines	77	a_standing_doc_is_stored_flipped_with_a_rev_bump_and_listed_by_the_flag
+crates/tasqx-core/tests/memory.rs	lines	42	add_search_remove_round_trip
+crates/tasqx-core/tests/memory.rs	lines	42	every_hit_says_why_it_is_there
+crates/tasqx-core/tests/memory.rs	lines	43	hybrid_runs_the_any_word_list_and_marks_what_it_alone_found
+crates/tasqx-core/tests/memory.rs	lines	41	import_rewriting_an_annotation_through_a_merge_keeps_the_index_in_sync
+crates/tasqx-core/tests/memory.rs	lines	41	include_unscoped_admits_annotations_on_unscoped_tasks_and_not_other_projects
+crates/tasqx-core/tests/memory.rs	lines	55	lexical_mode_reproduces_the_bm25_answer
+crates/tasqx-core/tests/memory.rs	lines	47	memory_import_keeps_the_doc_id_stable_across_a_source_replace_and_reports_it
+crates/tasqx-core/tests/memory.rs	lines	42	memory_refresh_reimports_a_doc_whose_file_changed_and_restates_its_origin
+crates/tasqx-core/tests/memory.rs	lines	43	scope_filters_and_an_unknown_scope_is_refused
+crates/tasqx-core/tests/memory.rs	lines	72	search_hits_and_get_carry_stale_refs_for_cited_code_that_is_gone
+crates/tasqx-core/tests/memory.rs	lines	45	standing_survives_a_store_export_import_round_trip
+crates/tasqx-core/tests/memory.rs	lines	41	store_import_merges_a_doc_whose_source_another_id_holds
+crates/tasqx-core/tests/memory.rs	lines	46	store_import_refuses_a_source_merge_across_two_projects
+crates/tasqx-core/tests/memory.rs	lines	44	update_replaces_fields_in_place_and_a_stale_expected_rev_conflicts
+crates/tasqx-core/tests/memory_eval.rs	lines	56	load
+crates/tasqx-core/tests/memory_eval.rs	lines	55	memory_search_quality_holds_on_the_labelled_corpus
+crates/tasqx-core/tests/memory_search_equivalence.rs	lines	45	cases
+crates/tasqx-core/tests/memory_search_equivalence.rs	lines	60	load
+crates/tasqx-core/tests/memory_search_equivalence.rs	lines	45	search_and_brief_answer_the_same_whichever_way_the_index_was_read
+crates/tasqx-core/tests/multilingual_eval.rs	lines	91	hybrid_recall_at_5_does_not_fall_in_english_or_dutch
+crates/tasqx-core/tests/notes.rs	file	698
+crates/tasqx-core/tests/notes.rs	lines	47	an_import_refuses_a_malformed_or_open_promotion
+crates/tasqx-core/tests/notes.rs	lines	48	note_list_pages_filters_and_searches_by_substring
+crates/tasqx-core/tests/outcomes.rs	file	695
+crates/tasqx-core/tests/outcomes.rs	lines	58	cost_confidence_is_the_worst_grade_across_completions_regardless_of_order
+crates/tasqx-core/tests/perf.rs	lines	56	benchmark_engine_open
+crates/tasqx-core/tests/perf.rs	lines	86	measure_memory_search
+crates/tasqx-core/tests/perf.rs	lines	76	memory_search_over_twenty_thousand_matches_on_five_thousand_tasks
+crates/tasqx-core/tests/perf.rs	lines	88	task_add_on_five_thousand_open_tasks_stays_within_its_budget
+crates/tasqx-core/tests/read_only.rs	lines	62	a_read_only_query_against_a_live_store_leaves_the_store_itself_untouched
+crates/tasqx-core/tests/remote_runner.rs	file	608
+crates/tasqx-core/tests/remote_runner.rs	lines	104	fake
+crates/tasqx-core/tests/remote_runner.rs	lines	126	main
+crates/tasqx-core/tests/support/rust_source.rs	file	923
+crates/tasqx-core/tests/support/rust_source.rs	lines	70	blank
+crates/tasqx-core/tests/support/rust_source.rs	lines	41	item_end
+crates/tasqx-core/tests/support/rust_source.rs	nesting	4	blank
+crates/tasqx-core/tests/support/rust_source.rs	nesting	4	items
+crates/tasqx-core/tests/tokens.rs	file	4205
+crates/tasqx-core/tests/tokens.rs	lines	49	a_live_bank_and_a_recompute_agree_on_all_four_buckets
+crates/tasqx-core/tests/tokens.rs	lines	45	a_log_parse_measurement_that_agrees_on_a_model_records_it
+crates/tasqx-core/tests/tokens.rs	lines	70	a_still_active_neighbour_contests_a_shared_session_window
+crates/tasqx-core/tests/tokens.rs	lines	77	an_otel_measurement_keeps_cache_read_and_cache_creation_in_their_own_columns
+crates/tasqx-core/tests/tokens.rs	lines	60	an_otel_measurement_that_agrees_on_a_model_records_it
+crates/tasqx-core/tests/tokens.rs	lines	51	channel_conflict_keeps_the_tasks_banked_claims_contesting_later_tasks
+crates/tasqx-core/tests/tokens.rs	lines	82	locate_backfill_refuses_an_overlap_two_tasks_share_via_one_located_file
+crates/tasqx-core/tests/tokens.rs	lines	56	locate_dry_run_lists_the_transcript_and_apply_supersedes_the_self_report
+crates/tasqx-core/tests/tokens.rs	lines	85	locate_reaches_a_done_task_with_no_self_report_and_an_empty_terminal_marker
+crates/tasqx-core/tests/tokens.rs	lines	55	locate_refuses_a_sample_already_consumed_by_another_task
+crates/tasqx-core/tests/tokens.rs	lines	57	locate_skips_a_done_task_that_already_has_an_otel_row
+crates/tasqx-core/tests/tokens.rs	lines	83	locate_via_the_live_attribution_tick_survives_recompute_apply_with_no_self_report
+crates/tasqx-core/tests/tokens.rs	lines	93	one_spend_is_never_billed_to_two_tasks
+crates/tasqx-core/tests/tokens.rs	lines	57	otlp_ingest_buffers_samples_without_task_events_or_measurements
+crates/tasqx-core/tests/tokens.rs	lines	44	otlp_ingest_prunes_samples_past_the_retention_window
+crates/tasqx-core/tests/tokens.rs	lines	72	otlp_samples_that_differ_in_any_one_count_or_key_field_are_distinct_rows
+crates/tasqx-core/tests/tokens.rs	lines	45	recompute_backfills_sample_ids_onto_an_otherwise_identical_bank
+crates/tasqx-core/tests/tokens.rs	lines	68	recompute_collapses_reopen_duplicates_even_when_no_row_matches_the_total
+crates/tasqx-core/tests/tokens.rs	lines	54	recompute_collapses_reopen_duplicates_to_one_row
+crates/tasqx-core/tests/tokens.rs	lines	48	recompute_downgrade_event_records_the_measurement_id_and_previous_confidence
+crates/tasqx-core/tests/tokens.rs	lines	41	recompute_keeps_and_downgrades_an_uncontested_drift_to_zero
+crates/tasqx-core/tests/tokens.rs	lines	46	recompute_keeps_the_whole_row_when_part_of_the_evidence_drifts_uncontested
+crates/tasqx-core/tests/tokens.rs	lines	64	recompute_never_touches_self_report_or_otel_rows
+crates/tasqx-core/tests/tokens.rs	lines	55	recompute_orders_by_a_legacy_totals_only_marker
+crates/tasqx-core/tests/tokens.rs	lines	47	recompute_rebuilt_claims_contest_by_identity_across_sources
+crates/tasqx-core/tests/tokens.rs	lines	60	recompute_removes_the_double_counted_subset_window
+crates/tasqx-core/tests/tokens.rs	lines	68	recompute_replays_banks_in_the_order_they_banked_not_first_marker_order
+crates/tasqx-core/tests/tokens.rs	lines	58	seeded_double_count_with
+crates/tasqx-core/tests/tokens.rs	lines	53	token_remove_deletes_exactly_that_row_and_the_event_carries_it
+crates/tasqx-core/tests/tokens.rs	args	6	claude_line
+crates/tasqx-core/tests/triage.rs	lines	46	duplicate_cancels_links_the_original_and_moves_the_notes
+crates/tasqx-core/tests/visibility.rs	nesting	4	public_fns_naming
+crates/tasqx-remote-dir/src/main.rs	file	653
+crates/tasqx-remote-dir/src/main.rs	lines	41	pull
+crates/tasqx-remote-r2/src/main.rs	file	598
+crates/tasqx-remote-r2/src/main.rs	lines	70	check_values
+crates/tasqx-remote-r2/src/main.rs	lines	48	describe
+crates/tasqx-remote-r2/src/main.rs	lines	44	push
+crates/tasqx-remote-r2/src/s3.rs	file	372
+crates/tasqx-remote-r2/src/s3.rs	lines	59	impl Client::send
+crates/tasqx-remote-r2/src/sigv4.rs	args	9	authorization
+crates/tasqx-remote-r2/tests/fake_s3/mod.rs	lines	54	answer
+crates/tasqx-remote-r2/tests/fake_s3/mod.rs	lines	63	serve
+crates/tasqx-remote-r2/tests/live.rs	lines	41	the_r2_connector_passes_the_conformance_suite_against_a_real_bucket

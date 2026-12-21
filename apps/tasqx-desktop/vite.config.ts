@@ -29,6 +29,6 @@ export default defineConfig({
     // under a loaded full run (#1147). The default 5 s budget measured the
     // machine, not the code.
     testTimeout: 30_000,
-    include: ['src/**/*.test.{ts,tsx}', 'vite-plugins/**/*.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}', 'vite-plugins/**/*.test.ts', 'scripts/**/*.test.mjs'],
   },
 });

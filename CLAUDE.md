@@ -25,6 +25,37 @@ The installed binary is a build of this tree. After changing anything under
 `crates/`, `cargo install --path crates/tasqx-cli --force` makes it reflect your
 edits.
 
+## Rust
+
+These add to `CONTRIBUTING.md`, which has the size limits and says how
+`unreachable_pub` treats an internal `pub`.
+
+- Organise modules by domain. Keep items private by default, use `pub(crate)`
+  when needed, and reserve `pub` for the intended API.
+- Keep `main.rs` and `lib.rs` thin: wiring, module declarations and public
+  exports.
+- Use enums and newtypes to make invalid states impossible to represent.
+- Return `Result` for expected failures and propagate with `?`. Add context
+  where it helps diagnosis. Use `unwrap` only in tests, and `expect` only for an
+  invariant its message explains.
+- Borrow when the function only reads. Do not add `.clone()` just to satisfy the
+  borrow checker; reconsider ownership first.
+- Use concrete types until a second real use needs a trait or generic. Write a
+  macro only when functions and generics cannot do the job.
+- Use iterator chains while they read as simple steps. Use a loop or named
+  function when closures grow.
+- Keep `unsafe` minimal, behind a safe interface, with a `// SAFETY:` comment
+  that explains why it is sound.
+- Keep short unit tests inline. Move longer ones to a sibling `tests.rs` module,
+  and test public behaviour in `tests/`.
+- Fix a size violation by splitting on responsibility. Do not add `allow` or
+  `expect` for a size lint, raise a limit, or add or raise a baseline entry,
+  without the owner's approval. The PR label `size-approved` stands for that
+  approval; an agent never sets it. The checks:
+  `cargo test -p tasqx-core --test size_limits`, `npm run lint:size` in
+  `apps/tasqx-desktop`, and `scripts/size-baseline-delta.sh` against
+  `origin/main`.
+
 ## Task tracking
 
 Work is tracked in tasqx itself.

@@ -1,0 +1,66 @@
+# TypeScript and CSS over a size limit when the limits came in (DESIGN.md D333).
+# Path, kind, size and name, a tab between them. A number only goes down and a
+# row only goes away; adding or raising one needs the owner's approval.
+# After a split: npm run lint:size -- --lower
+# On a merge conflict here, see "Size limits" in CONTRIBUTING.md.
+e2e/keyboard.spec.ts	lines	46	test
+e2e/tauri/smoke.tauri.ts	lines	64	test(the real app launches against a scratch daemon and shows its task)
+src/App.tsx	lines	112	ConnectedApp
+src/api/connection.test.ts	file	549
+src/api/connection.ts	file	390
+src/api/transport.test.ts	lines	51	scriptHost
+src/api/types.ts	file	359
+src/screens/ChartViews.tsx	file	305
+src/screens/ChartViews.tsx	lines	88	CfdChart
+src/screens/ChartViews.tsx	lines	78	DagChart
+src/screens/ChartViews.tsx	lines	78	TreemapChart
+src/screens/ChartsScreen.tsx	lines	95	ChartsScreen
+src/screens/ConnectionPanel.tsx	lines	79	ConnectionPanel
+src/screens/GraphCanvas.tsx	lines	106	GraphCanvas
+src/screens/GraphCanvas.tsx	lines	67	GraphCanvas > useEffect #2
+src/screens/GraphInspector.tsx	lines	69	EdgeInspector
+src/screens/GraphList.tsx	lines	67	GraphList
+src/screens/GraphScreen.tsx	file	635
+src/screens/GraphScreen.tsx	lines	109	Filters
+src/screens/GraphScreen.tsx	lines	314	GraphScreen
+src/screens/GraphScreen.tsx	lines	75	GraphScreen > body
+src/screens/GraphScreen.tsx	lines	99	Views
+src/screens/MemoryList.tsx	lines	110	MemoryList
+src/screens/MemoryScreen.tsx	lines	123	MemoryScreen
+src/screens/NoteInspector.tsx	lines	93	NoteInspector
+src/screens/NotesScreen.tsx	lines	104	NoteRows
+src/screens/ProjectsScreen.tsx	lines	73	ProjectsScreen
+src/screens/ReportsScreen.tsx	lines	66	ReportsScreen
+src/screens/SkyChart.tsx	lines	62	SkyChart
+src/screens/TaskEditing.test.tsx	file	420
+src/screens/TaskEditing.tsx	file	412
+src/screens/TaskEditing.tsx	lines	82	NewTaskForm
+src/screens/TaskInspector.tsx	lines	61	TaskInspector
+src/screens/TaskTable.tsx	file	403
+src/screens/TaskTable.tsx	lines	156	TaskTable
+src/screens/TasksScreen.test.tsx	file	425
+src/screens/TasksScreen.tsx	file	409
+src/screens/TasksScreen.tsx	lines	129	TasksScreen
+src/shell/AppShell.tsx	file	416
+src/shell/AppShell.tsx	lines	289	AppShell
+src/shell/CommandPalette.tsx	lines	87	CommandPalette
+src/shell/KeyStrip.tsx	lines	90	KeysDialog
+src/shell/OfflineBanner.tsx	lines	111	OfflineBanner
+src/shell/shortcuts.ts	depth	4	onKeyDown
+src/state/charts.ts	file	423
+src/state/charts.ts	lines	65	layoutDag
+src/state/charts.ts	params	5	squarify
+src/state/due.test.ts	params	5	at
+src/state/events.test.ts	file	518
+src/state/events.ts	lines	58	attachEvents
+src/state/graph.ts	file	453
+src/state/graph.ts	lines	56	syncGraphModel
+src/state/graph.ts	params	6	applyGraphFilters > graph.forEachEdge
+src/state/store.test.ts	file	534
+src/state/store.ts	file	992
+src/state/store.ts	lines	46	runMemoryQuery
+src/styles/components.css	file	473
+src/styles/screens.css	file	1370
+src/styles/shell.css	file	974
+src/test/scripted.ts	file	432
+vite-plugins/daemonBridge.ts	lines	64	attachEvents

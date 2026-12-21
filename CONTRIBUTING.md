@@ -102,6 +102,8 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
   only signal was a `function is never used` warning.
 - **`--no-fail-fast` is mandatory.** Without it, cargo stops after the first
   failing test binary, so one break hides every other failure.
+- **The test run holds the size limits** below. To run that check alone:
+  `cargo test -p tasqx-core --test size_limits`.
 
 The root Cargo workspace does not include `apps/tasqx-desktop` (its `src-tauri/`
 is its own workspace). When you touch the desktop app, run the checks
@@ -119,11 +121,64 @@ as CI does. `npm run e2e` is the Playwright suite against a real daemon, which
 needs `npx playwright install chromium` once; see
 [`docs/maintainers/desktop-release.md`](docs/maintainers/desktop-release.md#end-to-end-tests).)
 
+### Size limits
+
+New code stays under these limits, and code that was over one when they came in
+can only shrink (D333):
+
+| | Rust, every crate and `src-tauri` | Desktop TypeScript |
+|---|---|---|
+| Code lines in a function | 40 | 40, or 60 in a `.tsx` file |
+| Parameters | 5, `self` not counted | 4 |
+| Levels of nesting in a function | 3 | 3 |
+| Lines in a file | 300, or 600 for a test file | 300, or 400 for a test file |
+
+A stylesheet of the desktop app gets 400 lines. An inline test module counts
+toward its file. `size-baseline.txt` at the root lists the Rust that is over a
+limit, with its size now, and `apps/tasqx-desktop/size-baseline.txt` the desktop's
+TypeScript and CSS. Two checks hold them:
+
+- The code and its baseline are equal. This fails when a row grows, when
+  something new is over a limit, and when a row shrank and its number was not
+  lowered. Split on responsibility, then lower the numbers with the command
+  below. It writes nothing while something grew.
+- A pull request adds no row to a baseline and raises no number, compared with
+  its base commit. `scripts/size-baseline-delta.sh` runs the same comparison
+  against `origin/main`. Only the label `size-approved` lets such a pull request
+  pass; it is set after the owner agreed, and an agent never sets it.
+
+```console
+TASQX_SIZE_LOWER=1 cargo test -p tasqx-core --test size_limits
+(cd apps/tasqx-desktop && npm run lint:size -- --lower)
+```
+
+No attribute or comment switches a limit off. Moving a listed function to another
+file, or renaming it, is a new row.
+
+When a rebase conflicts in a baseline:
+
+1. Resolve the conflicts in the source first.
+2. Take the upstream side of the baseline whole, which during a rebase is
+   `--ours`: `main` plus the commits already replayed. Do not merge the two sides
+   by hand.
+
+   ```console
+   git checkout --ours size-baseline.txt apps/tasqx-desktop/size-baseline.txt
+   ```
+
+   Name only the file that conflicts; Git refuses a path that does not.
+3. Run the command that lowers that baseline. When it fails, your branch grew
+   something: shrink that, and run it again.
+4. `git add` the source and the baseline, then `git rebase --continue`.
+
 These checks are advisory, not blocking:
 
 - `cargo mutants` runs on a weekly schedule. See
   [`docs/maintainers/mutation-testing.md`](docs/maintainers/mutation-testing.md).
 - Coverage is reported, with no threshold.
+- Functions over a cognitive complexity of 15 are counted in the weekly
+  pedantic Clippy report. To list them:
+  `cargo clippy --workspace --all-targets -- -W clippy::cognitive_complexity`.
 - `cargo deny` checks dependencies. See
   [`docs/maintainers/dependency-policy.md`](docs/maintainers/dependency-policy.md).
 
@@ -176,10 +231,9 @@ These checks are advisory, not blocking:
   (D283). When one of core's own integration tests needs an internal item,
   re-export it from `test_support` (behind the `test-support` feature) rather
   than widening its module.
-- **A production fn in tasqx-core over 200 lines is a test failure.**
-  `crates/tasqx-core/tests/fn_length.rs` counts from the `fn` line to the
-  closing brace, test code excluded. Split the fn into named steps; its
-  `EXCEPTIONS` table takes a new entry only with a reason (D267).
+- **Code that shrinks can fail the size check too.** A baseline entry holds the
+  exact size, so a smaller function needs its number lowered in the same commit.
+  See [Size limits](#size-limits).
 - **The MCP `tools/list` output is snapshotted.** A change to any tool's
   name, description, schema or annotations reddens
   `tools_list_matches_its_snapshot_byte_for_byte`; when the change is meant,

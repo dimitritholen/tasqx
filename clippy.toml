@@ -1,3 +1,7 @@
+# Reported, never a gate: the lint is off in `cargo clippy` and on in CI's weekly
+# pedantic report. The enforced size limits are not Clippy's; see
+# crates/tasqx-core/tests/size_limits.rs (D333).
+cognitive-complexity-threshold = 15
 disallowed-methods = [
     { path = "jiff::Timestamp::now", reason = "use clock::now (TASQX_NOW)" },
     { path = "jiff::Zoned::now", reason = "use clock::now (TASQX_NOW)" },
