@@ -132,6 +132,11 @@ where the binaries, checksums and installers are.
   limit an MCP client accepts. It now keeps the groups that fit, names the ones
   it left out in `omitted_groups`, and says how to read them. `tasqx report`
   and the JSON API still answer every group.
+- **Two notes could swap places when the system clock stepped back** a few
+  milliseconds between them (D338), so `2` named the first one in
+  `annotation.move`, `annotation.update` and `annotation.remove`. What one
+  process writes now keeps its order when the clock steps back by up to a
+  second. After a larger correction, new ids follow the clock again.
 - **An MCP tool's echo or refusal stays inside the budget too** (D332). A
   write that echoes a very long name, note or checklist leaves that field out
   of its answer, names it and gives the call that returns it. An error that

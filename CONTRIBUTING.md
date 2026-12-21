@@ -74,8 +74,8 @@ gateways and no third: `tasqx_core::clock::now` is the workspace's single
 physical wall-clock read (alongside `tasqx_core::clock::uuid_v7` for UUIDv7
 stamps), and `tasqx_cli::clock::now` delegates to it after validating the
 variable once at start-up. The workspace `clippy.toml` forbids any other
-`jiff::Timestamp::now`, `jiff::Zoned::now` or `uuid::Uuid::now_v7` via
-`clippy::disallowed_methods`, and the variable is deliberately absent from
+`jiff::Timestamp::now`, `jiff::Zoned::now`, `uuid::Uuid::now_v7` or
+`uuid::Uuid::new_v7` via `clippy::disallowed_methods`, and the variable is deliberately absent from
 `tasqx docs`, the wiki and the guides.
 
 To use your build as your everyday `tasqx`, install it over the released one:
