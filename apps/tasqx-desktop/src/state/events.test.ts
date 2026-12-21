@@ -125,28 +125,35 @@ describe('attachEvents', () => {
     detach();
   });
 
-  it('a stop buffered while synchronizing re-reads the counts though the open task already holds its revision (D307)', async () => {
+  it.each([
+    // The page was read before the stop, the detail after it: the row is behind.
+    ['only the open task holds', 5, ['task.get', 'report.summary']],
+    // Both were read after it: nothing but the counts can be behind.
+    ['the row holds too', 6, ['report.summary']],
+  ])('a stop buffered while synchronizing re-reads the counts, and the row if it is behind: %s its revision (D307)', async (_name, rowRev, reads) => {
     // Codex review round 3, finding 2: the baseline read its report, #1 was
     // stopped, and the baseline then read #1 as stopped. The replayed event
     // matched the revision on screen, so the report still said 1 running.
     let active = 1;
-    let releaseDetail: (value: unknown) => void = () => undefined;
+    let releaseDetail: ((value: unknown) => void) | null = null;
+    const stopped = taskDetail({ short_id: 1, title: 'Stopped', _rev: 6 });
     const { transport, store, controller, detach } = await live({
       'report.summary': () => ({ ...SUMMARY, groups: [{ status: 'active', count: active, overdue: 0 }] }),
-      'task.get': () => new Promise((resolve) => (releaseDetail = resolve)),
+      'task.list': () => taskList([taskRow({ short_id: 1, title: 'Stopped', _rev: rowRev })]),
+      'task.get': () => (releaseDetail === null ? new Promise((resolve) => (releaseDetail = resolve)) : stopped),
     });
     store.setRoute({ sel: 1 });
     controller.resync('refresh');
     await vi.waitFor(() => expect(transport.countOf('task.get')).toBe(1));
     active = 0;
     transport.pushEvent({ entity: 'task', op: 'stop', short_id: 1, _rev: 6 });
-    releaseDetail(taskDetail({ short_id: 1, title: 'Stopped', _rev: 6 }));
+    releaseDetail!(stopped);
     await vi.waitFor(() => expect(controller.getState().status).toBe('live'));
     transport.clearCalls();
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
 
-    // The revision rule still spares the row and the detail a read.
-    expect(transport.methods).toEqual(['report.summary']);
+    expect(transport.methods).toEqual(reads);
+    expect(store.getState().tasks.data[0]?._rev).toBe(6);
     expect(store.getState().summary.data.report?.groups[0]?.count).toBe(0);
     detach();
   });

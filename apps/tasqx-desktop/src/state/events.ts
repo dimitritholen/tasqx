@@ -98,7 +98,10 @@ export function attachEvents(
     // showing it. Follow the selection whether or not it has a row.
     const selected = state.selected.data;
     if (selected !== null && selected.short_id === shortId) {
-      if (applyEvent({ rev: selected._rev }, event) !== 'ignore') scheduleSelectedRefresh();
+      // The row and the detail are read apart, so either may be the one behind:
+      // a refresh reads the page first and the open task last (D307).
+      const rev = Math.min(selected._rev, row?._rev ?? selected._rev);
+      if (applyEvent({ rev }, event) !== 'ignore') scheduleSelectedRefresh();
       if (row === undefined) schedulePageRefresh();
       return;
     }

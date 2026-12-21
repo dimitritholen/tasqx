@@ -18095,10 +18095,15 @@ row may have been read after the counts were. The newest of those reads
 wins as well, the baseline's own report included. The store keeps the page
 query and the task it last asked for, answered or not, and the window reads
 when the address wants another: a filter or selection changed during a sync
-is read once on return to live, and a refused one is not asked again. The no-match state offers a new task carrying the filter's
-one plain `project:` and its plain `+tags`, and nothing else, and only from
-a filter whose every term applies: one with a quote, a group or an `or`
-offers a blank task and says so.
+is read once on return to live, and a refused one is not asked again. A page
+query the daemon refuses (`bad_request`, `not_found`) does not fail the
+baseline either: the refusal shows in the list and the window goes live,
+because a retry would be refused the same way for ever. The open task's row
+and its detail are read apart, so an event newer than either re-reads both.
+The no-match state offers a new task carrying the filter's one plain
+`project:` and its plain `+tags`, and nothing else, and only from a filter
+whose every term applies: one with a quote, a group or an `or` offers a blank
+task and says so.
 
 The keyboard contract holds for all of it: a skip link, then sidebar, screen
 controls, sortable headers, one Tab stop in the list with `j`/`k` moving focus

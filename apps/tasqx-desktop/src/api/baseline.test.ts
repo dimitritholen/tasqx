@@ -116,23 +116,38 @@ describe('loadBaseline', () => {
     expect(store.getState().taskPage.offset).toBe(100);
   });
 
-  it('surfaces a bad_request from task.list verbatim and keeps the rows it had', async () => {
-    const message = 'unknown filter token: "statuz:open"';
+  it.each([
+    ['bad_request', 'unknown filter token: "statuz:open"'],
+    ['not_found', 'no project named Home in filter'],
+  ] as const)('goes live when the daemon refuses the page query with %s, says so verbatim and keeps the rows it had (D307)', async (code, message) => {
+    // Found driving the app: a refused filter in view during a refresh failed
+    // the baseline, and the window said "Offline" and retried it for ever.
     const { transport, store, controller } = make(
-      happyScript({ 'task.list': fails('bad_request', message) }),
+      happyScript({
+        'task.list': (params: Record<string, unknown>) =>
+          params['filter'] === '@working' ? fails(code, message) : listByFilter(params),
+      }),
     );
     store.setTasks(taskList([taskRow({ short_id: 41, title: 'Still here' })]), 0);
 
     await controller.start();
 
     const state = store.getState();
-    expect(state.tasks.error?.code).toBe('bad_request');
+    expect(state.tasks.error?.code).toBe(code);
     expect(state.tasks.error?.message).toBe(message);
     expect(state.tasks.data.map((row) => row.title)).toEqual(['Still here']);
-    expect(controller.getState().status).not.toBe('live');
-    expect(controller.getState().stale).toBe(true);
-    expect(transport.methods).toEqual(['core.capabilities', 'project.list', 'task.list']);
+    expect(controller.getState().status).toBe('live');
+    expect(transport.methods.filter((method) => method === 'core.capabilities')).toHaveLength(1);
+    expect(state.summary.data.report).not.toBeNull();
 
+    await controller.stop();
+  });
+
+  it('stays out of live when the page read fails for any other reason', async () => {
+    const { store, controller } = make(happyScript({ 'task.list': fails('internal', 'sqlite: database is locked') }));
+    await controller.start();
+    expect(store.getState().tasks.error?.code).toBe('internal');
+    expect(controller.getState().status).not.toBe('live');
     await controller.stop();
   });
 
