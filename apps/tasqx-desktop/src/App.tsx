@@ -33,6 +33,7 @@ import {
   TasksScreen,
 } from './screens';
 import { ConnectionPanel } from './screens/ConnectionPanel';
+import { ChartsSummary, modeOf } from './screens/ChartsScreen';
 import { CARDS, openFilter } from './screens/DashboardScreen';
 import { ScreenBoundary } from './ui/primitives';
 
@@ -151,9 +152,11 @@ function ConnectedApp() {
             />
           ) : route.screen === 'dashboard' && hasCopy ? (
             <DashboardSummary cards={cards} />
+          ) : route.screen === 'charts' && !cold ? (
+            <ChartsSummary query={route.query} />
           ) : undefined
         }
-        keys={screenKeys(route.screen)}
+        keys={screenKeys(route.screen, modeOf(route.query) === 'flow')}
         stripStatus={<StripStatus state={state} version={version} />}
         readOnly={readOnly}
         paneSubject={paneSubject(route.screen, dashboard)}

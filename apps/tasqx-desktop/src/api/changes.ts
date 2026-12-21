@@ -13,18 +13,25 @@ import type { TaskChangedData } from './envelope';
  * - `open`: the open task whichever the event names, because the write can
  *   unblock, re-point or delete another task without an event of its own
  * - `projects`, `notes`: those lists
+ * - `charts`: what the dashboard's panels and the Charts screen draw (D328): a
+ *   task's status, dates, project, blockers, tags, estimate or tracked time
+ * - `activity`: the dashboard's tail of the event log, so every logged op
  */
-export type Stale = 'page' | 'counts' | 'detail' | 'open' | 'projects' | 'notes';
+export type Stale = 'page' | 'counts' | 'detail' | 'open' | 'projects' | 'notes' | 'charts' | 'activity';
 
 /** One task's own fields: it may enter, leave or move on the page. */
-const FIELDS: readonly Stale[] = ['page', 'detail'];
+const FIELDS: readonly Stale[] = ['page', 'detail', 'activity'];
+/** Fields a chart draws as well. */
+const CHARTED: readonly Stale[] = [...FIELDS, 'charts'];
 /** The timer: this task's fields, and what is running. */
-const TIMER: readonly Stale[] = ['page', 'counts', 'detail'];
+const TIMER: readonly Stale[] = ['page', 'counts', 'detail', 'charts', 'activity'];
 /** A status, a blocker or a whole task: other tasks move with it. */
-const REACHES_OTHERS: readonly Stale[] = ['page', 'counts', 'open'];
-const NOTES: readonly Stale[] = ['notes'];
-/** Known, and nothing this window keeps in step with events shows it. */
-const NOTHING: readonly Stale[] = [];
+const REACHES_OTHERS: readonly Stale[] = ['page', 'counts', 'open', 'charts', 'activity'];
+const NOTES: readonly Stale[] = ['notes', 'activity'];
+/** A project's tasks join or leave every list, count and chart (D215). */
+const WHOLE_PROJECT: readonly Stale[] = ['projects', 'page', 'counts', 'charts', 'activity'];
+/** Known, and only the activity panel shows it. */
+const LOGGED: readonly Stale[] = ['activity'];
 
 export const STALE_AFTER: Record<string, Record<string, readonly Stale[]>> = {
   task: {
@@ -42,9 +49,9 @@ export const STALE_AFTER: Record<string, Record<string, readonly Stale[]>> = {
     'dependency.remove': REACHES_OTHERS,
     start: TIMER,
     stop: TIMER,
-    adjust_tracked: FIELDS,
+    adjust_tracked: CHARTED,
     // The event names the task a note moved to; the open one may have lost it.
-    'annotation.move': ['page', 'open'],
+    'annotation.move': ['page', 'open', 'activity'],
     'annotation.add': FIELDS,
     'annotation.remove': FIELDS,
     'annotation.update': FIELDS,
@@ -56,24 +63,24 @@ export const STALE_AFTER: Record<string, Record<string, readonly Stale[]>> = {
     renew: FIELDS,
     takeover: FIELDS,
     'git.ref': FIELDS,
-    'tag.add': FIELDS,
-    'tag.normalize': FIELDS,
-    'tag.remove': FIELDS,
+    'tag.add': CHARTED,
+    'tag.normalize': CHARTED,
+    'tag.remove': CHARTED,
     'token.add': FIELDS,
     'token.remove': FIELDS,
     'tokens.attributed': FIELDS,
     // Log lines: neither writes anything on the task.
-    briefed: NOTHING,
-    reminded: NOTHING,
+    briefed: LOGGED,
+    reminded: LOGGED,
   },
   project: {
     // A filter that named it was refused until now.
-    create: ['projects', 'page'],
-    use: ['projects'],
+    create: ['projects', 'page', 'activity'],
+    use: ['projects', 'activity'],
     // The lists leave out an archived project's tasks (D215).
-    archive: ['projects', 'page', 'counts'],
-    unarchive: ['projects', 'page', 'counts'],
-    import: ['projects', 'page', 'counts'],
+    archive: WHOLE_PROJECT,
+    unarchive: WHOLE_PROJECT,
+    import: WHOLE_PROJECT,
   },
   note: {
     import: NOTES,
@@ -83,13 +90,13 @@ export const STALE_AFTER: Record<string, Record<string, readonly Stale[]>> = {
     'note.update': NOTES,
   },
   doc: {
-    'memory.add': NOTHING,
-    'memory.remove': NOTHING,
-    'memory.update': NOTHING,
+    'memory.add': LOGGED,
+    'memory.remove': LOGGED,
+    'memory.update': LOGGED,
   },
   link: {
-    'link.add': NOTHING,
-    'link.remove': NOTHING,
+    'link.add': LOGGED,
+    'link.remove': LOGGED,
   },
 };
 

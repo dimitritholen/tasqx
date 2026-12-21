@@ -125,8 +125,8 @@ test('the dashboard’s top bar sums up the open, overdue and running tasks once
 
   await live(baselineScript(taskList([taskRow({ short_id: 1 })])), '#/dashboard');
   const summary = document.querySelector('.topbar-summary') as HTMLElement;
-  // The harness's summary: the Open card's 10 (7 pending + 3 backlog), 3 overdue, 1 running.
-  expect(summary).toHaveTextContent('10 open');
+  // The harness's summary: the Open card's 11 (7 pending + 3 backlog + 1 active, D328), 3 overdue, 1 running.
+  expect(summary).toHaveTextContent('11 open');
   expect(summary).toHaveTextContent('3 overdue');
   expect(summary).toHaveTextContent('▶ 1 running');
 });
@@ -141,7 +141,7 @@ describe('the command palette and the refresh key', () => {
     const commands = screen.getAllByRole('option').map((option) => option.textContent ?? '');
 
     expect(screen.getByRole('option', { name: 'Refresh' })).toBeInTheDocument();
-    for (const label of ['Open', 'Active', 'Overdue', 'Blocked', 'Completed, last 7 days']) {
+    for (const label of ['Open', 'Running', 'Overdue', 'Blocked', 'Done this week']) {
       expect(commands.some((command) => command.startsWith(`Tasks: ${label}`))).toBe(true);
     }
   });
@@ -152,7 +152,7 @@ describe('the command palette and the refresh key', () => {
     await it.user.click(screen.getByRole('button', { name: 'Search' }));
     await it.user.click(screen.getByRole('option', { name: 'Tasks: Overdue' }));
 
-    await waitFor(() => expect(window.location.hash).toBe('#/tasks?filter=due.before%3Anow+%40working'));
+    await waitFor(() => expect(window.location.hash).toBe('#/tasks?filter=due.before%3Anow+%28status%3Apending+or+status%3Aactive+or+status%3Abacklog%29'));
   });
 
   it('r and the toolbar button re-run the baseline while live', async () => {

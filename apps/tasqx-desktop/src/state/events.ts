@@ -63,6 +63,9 @@ export function attachEvents(
     projects: debounced(() => void refreshProjects(controller.client, store)),
     // A note's event carries no body, so the Notes list is re-read whole (D241).
     notes: debounced(() => void store.reloadNotes().catch(() => undefined)),
+    // Read only while a screen that shows them is up (D328).
+    charts: debounced(() => store.reads.stale('charts')),
+    activity: debounced(() => store.reads.stale('activity')),
   };
 
   // The task open when the event came, not when the timer fires: one opened

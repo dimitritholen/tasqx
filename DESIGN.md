@@ -19242,3 +19242,52 @@ to whoever does not count.
 `.github/workflows/release.yml`, `scripts/desktop-installers.sh`,
 `scripts/desktop-release-notes.sh`, `scripts/desktop-setup-check.sh`,
 `crates/tasqx-cli/tests/desktop_installers.rs`.
+### D328 — The desktop dashboard and Charts draw the owner's chart set from what the store holds, follow daemon events, and say so where the store keeps no history (tasks #162, #104, part of #159; builds on D307)
+
+**Decision.** The desktop draws the owner's six styles as hand-rolled SVG in
+`apps/tasqx-desktop/src/charts/`, with no chart library: a stepped burn-up, columns
+with an average line, sparklines that run to the tile's edge, project bars split into
+ready and blocked with late work marked, calendar squares and linear meters.
+A chart is one Tab stop that the arrow keys step through; its value is read out, and
+the same numbers stand in a data table under it.
+
+**The past is replayed, never sampled.** `src/state/history.ts` starts at each task's
+current status and undoes its later events, as D60 does for the CLI. Today is the
+status now, whatever the screen's own clock says: that clock ticks once a minute, and
+stopping at it hid what was finished since. The burn-up counts done from the first day
+it shows, so scope less done is the open work on every day. Flow opens first and
+replaces the cumulative flow diagram; an old `?chart=cfd` address lands on it.
+
+**A tile opens exactly what it counted.** Open is backlog, pending and active, so a
+running task is open; triage stays outside it (D238). The Open and Overdue tiles
+carry that filter.
+
+**No history is said, not drawn.** The store keeps no daily overdue or blocked
+counts (task #172) and no week goal or running-task limit (task #171). The two tiles
+and the Flow tab say so. A read that reached its limit draws no trend either.
+
+**Events.** `STALE_AFTER` gains two kinds: `charts`, for what changes a task's status,
+project, dates or existence, and `activity`, for every event. Each read is its own
+(`src/state/useLiveRead.ts`): it runs on return to live and once per burst of events,
+only the newest answer lands, a failure keeps the last good answer with a note, and a
+panel with nothing to keep names the call that failed and leaves the others standing.
+The other screens of task #159 are not covered here.
+
+**An activity row names its task by short id.** The event log carries the uuid, and
+the old panel cut it to eight characters, which for a UUIDv7 is a timestamp and equal
+for every task made in the same minute. An unknown uuid is asked for once through
+`task.get`; one that is gone reads "a removed task".
+
+**Layout.** The queue sits beside the panels at `wide`. In one column it scrolls in its
+own box, so the panels are never a full list away. A store with no task at all gets
+first steps in place of six zeros.
+
+**Rejected: a sparkline in every tile**, as the mockup drew: two of them would be made
+up. **Rejected: one read for all panels.** One failed `event.list` took down the
+project bars and blamed a `task.list` that had answered. **Rejected: resolving names
+from the loaded page alone.** Most events are about tasks that are not on it.
+
+**Where:** `src/screens/DashboardScreen.tsx`, `src/screens/ChartsScreen.tsx`,
+`src/screens/FlowView.tsx`, `src/charts/`, `src/state/{history,activity,panels,liveReads}.ts`,
+`src/api/changes.ts`, all under `apps/tasqx-desktop`; tests beside them and in
+`e2e/dashboard.spec.ts` and `e2e/charts.spec.ts`.

@@ -1,6 +1,6 @@
 import { expect, test, scratchApp } from './harness';
 
-/** The dashboard: six counts, the working set and the event tail, all live. */
+/** The dashboard: six tiles, the working set, the panels and the event tail, all live. */
 
 const world = scratchApp((seed) => {
   seed.cli('init', 'alpha');
@@ -21,12 +21,12 @@ function card(page: import('@playwright/test').Page, label: string) {
 
 test('the cards count the store as the daemon reports it', async ({ page }) => {
   await world.app.open(page);
-  await expect(card(page, 'Open')).toHaveAccessibleName('3 Open');
-  await expect(card(page, 'Active')).toHaveAccessibleName('1 Active');
+  await expect(card(page, 'Open')).toHaveAccessibleName('4 Open');
+  await expect(card(page, 'Running')).toHaveAccessibleName('1 Running');
   await expect(card(page, 'Overdue')).toHaveAccessibleName('1 Overdue');
   await expect(card(page, 'Blocked')).toHaveAccessibleName('1 Blocked');
   await expect(card(page, 'Triage')).toHaveAccessibleName('1 Triage');
-  await expect(card(page, 'Completed, last 7 days')).toHaveAccessibleName('1 Completed, last 7 days');
+  await expect(card(page, 'Done this week')).toHaveAccessibleName('1 Done this week');
 });
 
 test('the working set lists the @working tasks and nothing else', async ({ page }) => {
@@ -38,6 +38,25 @@ test('the working set lists the @working tasks and nothing else', async ({ page 
   for (const title of ['Wait for the brief', 'Maybe add dark mode', 'Tidy the inbox']) {
     await expect(grid.getByRole('row').filter({ hasText: title })).toHaveCount(0);
   }
+});
+
+test('every tile opens a list of exactly the tasks it counted', async ({ page }) => {
+  for (const label of ['Open', 'Running', 'Overdue', 'Blocked', 'Triage', 'Done this week']) {
+    await world.app.open(page);
+    const tile = card(page, label);
+    await expect(tile).toBeVisible();
+    const counted = Number((await tile.getAttribute('aria-label'))!.split(' ')[0]);
+    await tile.click();
+    await expect(page.getByRole('grid', { name: 'Tasks' })).toHaveAttribute('aria-rowcount', String(counted + 1));
+  }
+});
+
+test('a project bar counts its open work and opens it', async ({ page }) => {
+  await world.app.open(page);
+  const bar = page.getByRole('region', { name: 'Projects' }).getByRole('link', { name: /^alpha/ });
+  await expect(bar).toHaveAccessibleName(/^alpha ?: 4 open tasks, 1 blocked, 1 late$/);
+  await bar.click();
+  await expect(page.getByRole('grid', { name: 'Tasks' })).toHaveAttribute('aria-rowcount', '5');
 });
 
 test('a card walks into Tasks on its own filter', async ({ page }) => {
@@ -62,26 +81,36 @@ test('a click opens a row in place, and Enter opens it in the pane (D307)', asyn
   ).toBeVisible();
 });
 
-test('recent activity shows the event tail, newest first', async ({ page }) => {
+test('the activity shows the event tail, newest first', async ({ page }) => {
   await world.app.open(page);
-  const items = page.getByRole('region', { name: 'Recent activity' }).getByRole('listitem');
+  const items = page.getByRole('region', { name: 'Activity' }).getByRole('listitem');
   // The seed's last write is `done 6`, its first `init alpha`.
-  await expect(items.first()).toContainText('done');
-  await expect(items.last()).toContainText('create');
-  await expect(items.filter({ hasText: /start\s*#2/ })).toHaveCount(1);
+  await expect(items.first()).toContainText('Done');
+  await expect(items.last()).toContainText('Created project alpha');
+  await expect(items.filter({ hasText: 'Started #2' })).toHaveCount(1);
 });
 
-// Task #104: a task not on the loaded page is named by the first 8 characters
-// of its UUIDv7, which are its timestamp, so every such row reads the same.
+// Task #104: a task not on the loaded page was named by the first 8 characters
+// of its UUIDv7, which are its timestamp, so every such row read the same.
 // #6 is done, so the working set never loads its row.
-test('recent activity names every task by its short id', async ({ page }) => {
+test('the activity names every task by its short id', async ({ page }) => {
   await world.app.open(page);
-  const done = page.getByRole('region', { name: 'Recent activity' }).getByRole('listitem').filter({ hasText: /done/ });
-  // Healthy setup: the tail has loaded, and the seed's `done 6` is on it.
-  await expect(done).toHaveCount(1);
+  const activity = page.getByRole('region', { name: 'Activity' });
+  await expect(activity.getByRole('listitem').filter({ hasText: 'Done #6' })).toHaveCount(1);
+  await expect(activity.getByRole('listitem').filter({ hasText: /a task|[0-9a-f]{8}/ })).toHaveCount(0);
+});
 
-  test.fail(true, 'task #104: an off-page task is named by its uuid prefix');
-  await expect(done).toContainText(/done\s*#6/);
+test('no activity sentence prints over its neighbour at any size', async ({ page }) => {
+  for (const [width, height] of [[1280, 800], [1024, 700], [640, 480]] as const) {
+    await page.setViewportSize({ width, height });
+    await world.app.open(page);
+    const row = page.getByRole('region', { name: 'Activity' }).getByRole('listitem').first();
+    await row.scrollIntoViewIfNeeded();
+    const text = (await row.locator('.activity-text').boundingBox())!;
+    const time = (await row.locator('time').boundingBox())!;
+    expect(text.x + text.width).toBeLessThanOrEqual(time.x);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
 });
 
 test('a task the CLI adds behind the app arrives without a refresh', async ({ page }) => {
@@ -90,5 +119,15 @@ test('a task the CLI adds behind the app arrives without a refresh', async ({ pa
   await expect(grid.getByRole('row').filter({ hasText: 'Write the brief' })).toBeVisible();
   world.app.cli('add', 'Added behind your back');
   await expect(grid.getByRole('row').filter({ hasText: 'Added behind your back' })).toBeVisible();
-  await expect(card(page, 'Open')).toHaveAccessibleName('4 Open');
+  await expect(card(page, 'Open')).toHaveAccessibleName('5 Open');
+});
+
+// Last, because it completes #1 for every test after it.
+test('done per day counts what was finished today, and follows the CLI without a refresh', async ({ page }) => {
+  await world.app.open(page);
+  const chart = page.getByRole('region', { name: 'Done per day' }).getByRole('slider');
+  await expect(chart).toHaveAccessibleName(/, 1 today$/);
+  world.app.cli('done', '1');
+  await expect(chart).toHaveAccessibleName(/, 2 today$/);
+  await expect(page.getByRole('region', { name: 'Activity' }).getByRole('listitem').first()).toContainText('Done #1');
 });

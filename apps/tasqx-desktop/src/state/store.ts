@@ -3,7 +3,6 @@ import { createContext, useCallback, useContext, useSyncExternalStore } from 're
 import type { ApiClient } from '../api/client';
 import { ApiError } from '../api/envelope';
 import type {
-  EventRow,
   GraphEdgeRow,
   GraphQueryResult,
   Link,
@@ -34,6 +33,7 @@ import { noteListParams, NOTES_PAGE, type NoteFilters } from './notes';
 import { graphDataOf, graphQueryParams, mergeGraphData, promoteInGraphData } from './graph';
 import { draftChanges, newDraft, type EditField, type TaskDraft } from './edit';
 import type { GraphData, GraphPins, GraphRequest } from './graph';
+import { LiveReads } from './liveReads';
 
 /**
  * Everything the dashboard reads, in one `useSyncExternalStore` store: no
@@ -128,7 +128,6 @@ export interface DashboardState {
   taskPage: TaskPage;
   summary: Slice<SummaryData>;
   selected: Slice<TaskDetail | null>;
-  activity: Slice<EventRow[]>;
   memoryResults: Slice<MemoryResults>;
   memorySelection: MemorySelection;
   memoryDetail: Slice<MemoryDetail>;
@@ -155,7 +154,6 @@ export type SliceKey =
   | 'tasks'
   | 'summary'
   | 'selected'
-  | 'activity'
   | 'memoryResults'
   | 'memoryDetail'
   | 'notes'
@@ -173,7 +171,6 @@ function initialState(): DashboardState {
     taskPage: { total: 0, offset: 0, next_offset: null, store_empty: false, query: null },
     summary: idle<SummaryData>({ report: null, blocked: 0, completed: 0 }),
     selected: idle<TaskDetail | null>(null),
-    activity: idle<EventRow[]>([]),
     memoryResults: idle<MemoryResults>({ rows: [], matched: null, storeEmpty: false, filters: DEFAULT_MEMORY_FILTERS }),
     memorySelection: null,
     memoryDetail: idle<MemoryDetail>(idleMemoryDetail()),
@@ -199,6 +196,8 @@ export class DashboardStore {
   private state = initialState();
   private client: ApiClient | null = null;
   private readonly listeners = new Set<() => void>();
+  /** What the dashboard's panels and the Charts screen read for themselves (D328). */
+  readonly reads = new LiveReads();
   /** Bumped on every Memory Explorer query; a stale answer checks it and drops itself. */
   private memorySeq = 0;
   private readonly readSeq = new Map<'tasks' | 'summary', number>();
@@ -290,10 +289,6 @@ export class DashboardStore {
 
   setSelected(detail: TaskDetail | null): void {
     this.setSlice('selected', { data: detail, loading: false, error: null });
-  }
-
-  setActivity(events: EventRow[]): void {
-    this.setSlice('activity', { data: events, loading: false, error: null });
   }
 
   /** The Memory Explorer's own `setTasks`: puts rows on screen without a request. */
@@ -470,19 +465,6 @@ export class DashboardStore {
   /** `task.add`; the caller selects the new task, events bring it onto the page. */
   createTask(fields: Record<string, unknown>): Promise<{ short_id: number }> {
     return this.requireClient().request<{ short_id: number }>('task.add', fields);
-  }
-
-  /** The dashboard's activity panel, loaded on mount rather than in the baseline. */
-  async loadActivity(limit = 20): Promise<void> {
-    const client = this.client;
-    if (client === null) return;
-    this.startLoading('activity');
-    try {
-      const result = await client.request<{ events: EventRow[] }>('event.list', { limit });
-      this.setActivity(result.events);
-    } catch (err) {
-      this.fail('activity', err);
-    }
   }
 
   /**
@@ -955,6 +937,7 @@ export function selectRowById(state: DashboardState, id: string): TaskRow | unde
 
 /** The six summary cards, derived from the one summary slice. */
 export interface Cards {
+  /** Neither finished, dropped nor a proposal: what `OPEN_FILTER` lists, running tasks included. */
   open: number;
   active: number;
   overdue: number;
@@ -971,7 +954,7 @@ function groupCount(summary: Summary | null, status: string): number {
 export function selectCards(state: DashboardState): Cards {
   const { report, blocked, completed } = state.summary.data;
   return {
-    open: groupCount(report, 'pending') + groupCount(report, 'backlog'),
+    open: groupCount(report, 'pending') + groupCount(report, 'backlog') + groupCount(report, 'active'),
     active: groupCount(report, 'active'),
     overdue: (report?.groups ?? []).reduce((sum, group) => sum + (group.overdue ?? 0), 0),
     blocked,

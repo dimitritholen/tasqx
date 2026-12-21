@@ -201,8 +201,9 @@ export function DashboardSummary({ cards }: { cards: Cards }) {
   );
 }
 
-/** Each screen's keys as the strip and the ? sheet show them. Write keys leave the strip while offline. */
-export function screenKeys(screen: Screen): KeyHint[] {
+/** Each screen's keys as the strip and the ? sheet show them. Write keys leave the strip while offline.
+ *  `dayKeys`: the screen shows a chart the arrows step through. */
+export function screenKeys(screen: Screen, dayKeys = false): KeyHint[] {
   if (screen === 'tasks') {
     return [
       { keys: 'j/k', label: 'move' },
@@ -219,6 +220,13 @@ export function screenKeys(screen: Screen): KeyHint[] {
     return [
       { keys: 'j/k', label: 'move' },
       { keys: '↵', label: 'read' },
+      { keys: '?', label: 'keys' },
+    ];
+  }
+  if (screen === 'charts') {
+    return [
+      { keys: '1–4', label: 'chart' },
+      ...(dayKeys ? [{ keys: '←/→', label: 'day' }] : []),
       { keys: '?', label: 'keys' },
     ];
   }

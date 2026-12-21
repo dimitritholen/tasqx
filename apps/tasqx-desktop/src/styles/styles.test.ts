@@ -1,4 +1,5 @@
 import base from './base.css?raw';
+import charts from './charts.css?raw';
 import components from './components.css?raw';
 import screens from './screens.css?raw';
 import shell from './shell.css?raw';
@@ -15,7 +16,7 @@ test('keyboard focus is a 2px focus.ring outline with 2px offset, never the acce
     /\*:focus-visible\s*\{[^}]*outline:\s*var\(--focus-width\) solid var\(--focus-ring\)[^}]*outline-offset:\s*var\(--focus-offset\)/,
   );
   // Focus and selection must read apart: nothing draws focus in the accent.
-  for (const sheet of [base, components, screens, shell]) expect(sheet).not.toMatch(/outline:[^;]*--(?:color|bg|text)-accent/);
+  for (const sheet of [base, charts, components, screens, shell]) expect(sheet).not.toMatch(/outline:[^;]*--(?:color|bg|text)-accent/);
 });
 
 test('the app root never scrolls horizontally', () => {
@@ -81,7 +82,7 @@ test('the skeleton shimmer stops under prefers-reduced-motion', () => {
 
 test('every length on a screen sits on the 4px grid', () => {
   // Hairlines and the 2px accent marker are the only sub-grid lengths there are.
-  const lengths = (screens.match(/\d+px/g) ?? []).map((value) => Number.parseInt(value, 10)).filter((px) => px > 2);
+  const lengths = ((screens + charts).match(/\d+px/g) ?? []).map((value) => Number.parseInt(value, 10)).filter((px) => px > 2);
   expect(lengths.length).toBeGreaterThan(0);
   for (const px of lengths) expect(px % 4).toBe(0);
 });

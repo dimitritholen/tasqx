@@ -2,6 +2,7 @@
 // (vite.config.ts sets test.css so ?raw returns the real file).
 import css from './tokens.css?raw';
 import base from './base.css?raw';
+import charts from './charts.css?raw';
 import components from './components.css?raw';
 import screens from './screens.css?raw';
 import shell from './shell.css?raw';
@@ -65,6 +66,11 @@ const SLATE = {
   '--viz-salmon': '#FFB49A',
   '--viz-track': '#263944',
   '--viz-edge': '#6A8291',
+  '--heat-0': '#1F313B',
+  '--heat-1': '#2C5754',
+  '--heat-2': '#408478',
+  '--heat-3': '#5FB4A2',
+  '--heat-4': '#80E3CE',
 };
 
 const PAPER: Record<keyof typeof SLATE, string> = {
@@ -100,6 +106,11 @@ const PAPER: Record<keyof typeof SLATE, string> = {
   '--viz-salmon': '#C0502C',
   '--viz-track': '#D5DFE2',
   '--viz-edge': '#748891',
+  '--heat-0': '#E6EDEE',
+  '--heat-1': '#B4D8CF',
+  '--heat-2': '#7DBBAD',
+  '--heat-3': '#45998A',
+  '--heat-4': '#17806D',
 };
 
 const DARK_RULE = 'html[data-theme="dark"]';
@@ -230,11 +241,20 @@ test('paper tells the selected row by its edge marker, and the row paints both',
 });
 
 test('no hover rule weakens a control border to a decorative one', () => {
-  const sheets = [screens, components, shell, base];
+  const sheets = [screens, components, shell, base, charts];
   for (const sheet of sheets) {
     for (const [, selector, block] of sheet.matchAll(/([^{}]*:hover[^{}]*)\{([^}]*)\}/g)) {
       expect(block, selector?.trim()).not.toMatch(/border-color:\s*var\(--border-(strong|subtle)\)/);
     }
+  }
+});
+
+test('each step of the activity scale is stronger than the one before, in both themes (D328)', () => {
+  for (const rule of [DARK_RULE, LIGHT_RULE]) {
+    const tokens = theme(rule);
+    const steps = [0, 1, 2, 3, 4].map((step) => contrast(tokens[`--heat-${step}`]!, tokens['--bg-panel']!));
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(steps[4]).toBeGreaterThanOrEqual(3);
   }
 });
 
@@ -300,6 +320,7 @@ test.each([
   ['components.css', components],
   ['shell.css', shell],
   ['screens.css', screens],
+  ['charts.css', charts],
 ])('%s names tokens, never a colour of its own', (_file, source) => {
   const code = source.replace(/\/\*[\s\S]*?\*\//g, '');
   expect(code).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);

@@ -1,44 +1,75 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 
 import type { EventRow } from '../api/types';
 import { baselineScript, COMPLETED_TOTAL, harness, live, mount, SUMMARY } from '../test/harness';
-import { project, taskList, taskRow } from '../test/scripted';
+import { REFRESH_DEBOUNCE_MS } from '../state/events';
+import type { Script } from '../test/scripted';
+import { fails, project, taskList, taskRow } from '../test/scripted';
 
 const PAGE = taskList([taskRow({ short_id: 1 }), taskRow({ short_id: 2 })], { total: 2 });
+
+/** The open tasks the tiles and panels are drawn from. */
+const NOON = new Date().setHours(12, 0, 0, 0);
+const ago = (days: number) => new Date(NOON - days * 86_400_000).toISOString();
+const OPEN_ROWS = [
+  taskRow({ short_id: 1, project: 'api', due: ago(3), title: 'Renew the certificate', created: ago(30) }),
+  taskRow({ short_id: 2, project: 'api', blocked: true, title: 'Write the guide', created: ago(30) }),
+  taskRow({ short_id: 3, project: 'web', status: 'active', active_since: ago(1), title: 'Ship the page', created: ago(30) }),
+];
+const FINISHED = [
+  taskRow({ short_id: 8, status: 'done', completed: ago(2), created: ago(30) }),
+  taskRow({ short_id: 9, status: 'done', completed: ago(2), created: ago(30) }),
+  taskRow({ short_id: 7, status: 'done', completed: ago(9), created: ago(30) }),
+];
 
 function event(id: string, op: string, payload: Record<string, unknown> | null): EventRow {
   return { id, entity: 'task', entity_id: `uuid-${id}`, op, payload, ts: '2026-09-19T08:00:00.000Z', actor: null };
 }
 
-const EVENTS = {
-  count: 2,
-  events: [event('e2', 'done', { short_id: 4 }), event('e1', 'add', null)],
-};
+/** `event.list` answers the panel's tail and the tiles' history apart. */
+const isTail = (params: Record<string, unknown>) => params['limit'] === 20;
+const tail = (events: EventRow[]) => (params: Record<string, unknown>) =>
+  isTail(params) ? { count: events.length, events } : { count: 0, events: [] };
+
+/** The baseline, with the panels' two task reads answered from the rows above. */
+function panelled(overrides: Script = {}): Script {
+  const base = baselineScript(PAGE, overrides);
+  const list = base['task.list'] as (params: Record<string, unknown>) => unknown;
+  return {
+    ...base,
+    'task.list': (params: Record<string, unknown>) => {
+      if (params['limit'] !== 10_000) return list(params);
+      return taskList(String(params['filter']).startsWith('completed') ? FINISHED : OPEN_ROWS);
+    },
+  };
+}
 
 function card(name: string): HTMLElement {
   return screen.getByRole('button', { name: new RegExp(`${name}$`) });
 }
 
+const panel = (name: string) => screen.getByRole('region', { name });
+
 describe('DashboardScreen', () => {
   it('counts the six cards from the summary and the two card reads', async () => {
     await live(baselineScript(PAGE));
 
-    // pending 7 + backlog 3; active 1; overdue 2 + 0 + 1; blocked and the
+    // pending 7 + backlog 3 + active 1 (D328); overdue 2 + 0 + 1; blocked and the
     // recently completed page are reads of their own.
-    expect(card('Open')).toHaveTextContent('10');
-    expect(card('Active')).toHaveTextContent('1');
+    expect(card('Open')).toHaveTextContent('11');
+    expect(card('Running')).toHaveTextContent('1');
     expect(card('Overdue')).toHaveTextContent('3');
     expect(card('Blocked')).toHaveTextContent('2');
     // D238: proposals are counted apart from open work, off the same summary.
     expect(card('Triage')).toHaveTextContent('4');
     // The tile is the window's count (task.list `total`), not the rows read.
-    expect(card('Completed, last 7 days')).toHaveTextContent(String(COMPLETED_TOTAL));
+    expect(card('Done this week')).toHaveTextContent(String(COMPLETED_TOTAL));
   });
 
   it('opens the completed tile on the same window it counted', async () => {
     const it = await live(baselineScript(PAGE));
 
-    await it.user.click(card('Completed, last 7 days'));
+    await it.user.click(card('Done this week'));
 
     await waitFor(() => expect(it.store.getRoute().filter).toBe('completed.after:-7d'));
   });
@@ -64,46 +95,149 @@ describe('DashboardScreen', () => {
     expect(card('Open').querySelectorAll('.skeleton')).toHaveLength(1);
   });
 
-  it('reads the last twenty events once it is live', async () => {
-    const it = await live(baselineScript(PAGE, { 'event.list': EVENTS }));
+  it('says under each figure which task it is about, and what changed', async () => {
+    await live(panelled());
 
-    await waitFor(() => expect(it.transport.countOf('event.list')).toBe(1));
-    expect(it.transport.calls.find((call) => call.method === 'event.list')?.params).toEqual({ limit: 20 });
-
-    const panel = screen.getByRole('region', { name: 'Recent activity' });
-    const items = within(panel).getAllByRole('listitem');
-    expect(items[0]).toHaveTextContent('done');
-    // A task event names its task by short id; anything else by its entity id.
-    expect(within(items[0] as HTMLElement).getByText('#4')).toHaveClass('mono');
-    expect(items[1]).toHaveTextContent('uuid-e1');
+    await waitFor(() => expect(card('Running')).toHaveAccessibleDescription(/#3 · 1d.*Ship the page/));
+    expect(card('Overdue')).toHaveAccessibleDescription(/#1 · 3d.*Renew the certificate/);
+    expect(card('Blocked')).toHaveAccessibleDescription(/#2.*Write the guide/);
+    // Two in the last seven days, one in the seven before.
+    expect(card('Done this week')).toHaveAccessibleDescription('+1 vs last');
+    // Three are open now; the three finished since were open too, 14 days back.
+    expect(card('Open')).toHaveAccessibleDescription('−3 in 14 days');
   });
 
-  it('names an event by a loaded row when its entity_id matches one', async () => {
+  it('draws a trend only where the store has the history, and says so where it has not', async () => {
+    await live(panelled());
+
+    await waitFor(() => expect(card('Open').querySelector('.spark')).not.toBeNull());
+    expect(card('Done this week').querySelector('.spark')).not.toBeNull();
+    for (const name of ['Overdue', 'Blocked']) {
+      expect(card(name).querySelector('.spark')).toBeNull();
+      expect(card(name)).toHaveTextContent('no daily history kept');
+    }
+  });
+
+  it('opens the Open tile on every open task it counted, running and blocked ones included', async () => {
+    const it = await live(panelled());
+    await it.user.click(card('Open'));
+    await waitFor(() => expect(it.store.getRoute().filter).toBe('status:pending or status:active or status:backlog'));
+  });
+
+  it('splits each project into ready and blocked, and marks its late tasks', async () => {
+    await live(panelled());
+    const row = await within(panel('Projects')).findByRole('link', { name: /^api/ });
+    expect(row).toHaveAccessibleName('api: 2 open tasks, 1 blocked, 1 late');
+    expect(within(panel('Projects')).getAllByRole('link')[0]).toBe(row);
+  });
+
+  it('draws what was done per day, with an average over the finished days only', async () => {
+    const it = await live(panelled());
+    const chart = await within(panel('Done per day')).findByRole('slider');
+    expect(chart).toHaveAccessibleName('Done per day over 14 days, average 0.2, 0 today');
+    chart.focus();
+    await it.user.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect(chart).toHaveAttribute('aria-valuetext', expect.stringMatching(/^\w{3} \d+ \w{3}.*, done 2$/));
+    const table = within(panel('Done per day')).getByRole('table', { name: 'Done per day', hidden: true });
+    expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(15);
+  });
+
+  it('reads the last twenty events once it is live, as sentences', async () => {
+    const events = [event('e2', 'done', { short_id: 4 }), event('e1', 'note.add', { short_id: 6 })];
+    events[1]!.entity = 'note';
+    const it = await live(baselineScript(PAGE, { 'event.list': tail(events) }));
+
+    await waitFor(() => expect(within(panel('Activity')).getAllByRole('listitem')).toHaveLength(2));
+    expect(it.transport.calls.filter((call) => call.method === 'event.list' && isTail(call.params))).toHaveLength(1);
+    const items = within(panel('Activity')).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Done #4');
+    expect(items[1]).toHaveTextContent('Captured note #6');
+  });
+
+  it('names an event by a loaded row without asking for it', async () => {
     const rows = taskList([taskRow({ short_id: 51, id: 'row-uuid-51' })], { total: 1 });
-    const matched = event('e3', 'update', null);
-    matched.entity_id = 'row-uuid-51';
-    const it = await live(baselineScript(rows, { 'event.list': { count: 1, events: [matched] } }));
+    const matched = { ...event('e3', 'start', null), entity_id: 'row-uuid-51' };
+    const it = await live(baselineScript(rows, { 'event.list': tail([matched]) }));
 
-    const panel = screen.getByRole('region', { name: 'Recent activity' });
-    await waitFor(() => expect(it.transport.countOf('event.list')).toBe(1));
-    expect(within(panel).getByText('#51')).toBeInTheDocument();
+    await waitFor(() => expect(panel('Activity')).toHaveTextContent('Started #51'));
+    expect(it.transport.countOf('task.get')).toBe(0);
   });
 
-  it('falls back to the first eight characters of the uuid, with the whole thing in the title', async () => {
-    const unmatched = event('e4', 'update', null);
-    unmatched.entity_id = 'stray-00000000-0000-0000-0000-000000000000';
-    const it = await live(baselineScript(PAGE, { 'event.list': { count: 1, events: [unmatched] } }));
+  it('asks once for the short id of a task that is on no page, and never shows its uuid (task 104)', async () => {
+    const far = { ...event('e4', 'done', null), entity_id: '019b4075-0000-7000-8000-000000000000' };
+    const gone = { ...event('e5', 'cancel', null), entity_id: '019b4076-0000-7000-8000-000000000000' };
+    const it = await live(
+      baselineScript(PAGE, {
+        'event.list': tail([far, { ...far, id: 'e6', op: 'start' }, gone]),
+        'task.get': (params: Record<string, unknown>) => (params['ref'] === far.entity_id ? taskRow({ short_id: 60 }) : fails('not_found', 'no such task')),
+      }),
+    );
 
-    const panel = screen.getByRole('region', { name: 'Recent activity' });
-    await waitFor(() => expect(it.transport.countOf('event.list')).toBe(1));
-    const cell = within(panel).getByText('stray-00');
-    expect(cell).toHaveAttribute('title', unmatched.entity_id);
+    await waitFor(() => expect(panel('Activity')).toHaveTextContent('Done #60'));
+    expect(panel('Activity')).toHaveTextContent('Started #60');
+    expect(panel('Activity')).toHaveTextContent('Cancelled a removed task');
+    expect(panel('Activity')).not.toHaveTextContent('019b');
+    expect(it.transport.countOf('task.get')).toBe(2);
   });
 
   it('says so rather than showing an empty activity list', async () => {
     await live(baselineScript(PAGE));
-    const panel = screen.getByRole('region', { name: 'Recent activity' });
-    await waitFor(() => expect(within(panel).getByText('Nothing yet')).toBeInTheDocument());
+    await waitFor(() => expect(panel('Activity')).toHaveTextContent('Nothing yet.'));
+  });
+
+  it('a panel that fails says what was asked and why, and leaves the others standing', async () => {
+    let broken = true;
+    const it = await live(
+      panelled({ 'event.list': (params: Record<string, unknown>) => (isTail(params) && broken ? fails('internal', 'disk full') : { count: 0, events: [] }) }),
+    );
+
+    const alert = await within(panel('Activity')).findByRole('alert');
+    expect(alert).toHaveTextContent('event.list limit=20 → internal: disk full');
+    expect(await within(panel('Projects')).findByRole('link', { name: /^api/ })).toBeInTheDocument();
+    broken = false;
+    await it.user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(panel('Activity')).toHaveTextContent('Nothing yet.'));
+  });
+
+  it('a history that fails takes its trend only: the panels that did load stay', async () => {
+    await live(panelled({ 'event.list': (params: Record<string, unknown>) => (isTail(params) ? { count: 0, events: [] } : fails('internal', 'disk full')) }));
+
+    expect(await within(panel('Projects')).findByRole('link', { name: /^api/ })).toBeInTheDocument();
+    expect(panel('Done per day')).not.toHaveTextContent('Could not load');
+    expect(await screen.findByText('history did not load')).toBeInTheDocument();
+  });
+
+  it('follows the daemon: an event re-reads the panels and the activity, once per burst (task 159)', async () => {
+    const it = await live(panelled());
+    await within(panel('Projects')).findByRole('link', { name: /^api/ });
+    it.transport.clearCalls();
+    await act(async () => {
+      for (const op of ['done', 'modify', 'done']) it.transport.pushEvent({ entity: 'task', op, short_id: 1, _rev: 9 });
+      await new Promise((done) => setTimeout(done, REFRESH_DEBOUNCE_MS + 100));
+    });
+    const lists = it.transport.calls.filter((call) => call.method === 'task.list' && call.params['limit'] === 10_000);
+    expect(lists).toHaveLength(2);
+    expect(it.transport.calls.filter((call) => call.method === 'event.list' && isTail(call.params))).toHaveLength(1);
+  });
+
+  it('an annotation reaches the activity only: no chart is drawn from one', async () => {
+    const it = await live(panelled());
+    await within(panel('Projects')).findByRole('link', { name: /^api/ });
+    it.transport.clearCalls();
+    await act(async () => {
+      it.transport.pushEvent({ entity: 'task', op: 'annotation.add', short_id: 1, _rev: 9 });
+      await new Promise((done) => setTimeout(done, REFRESH_DEBOUNCE_MS + 100));
+    });
+    expect(it.transport.calls.filter((call) => call.params['limit'] === 10_000)).toHaveLength(0);
+    expect(it.transport.countOf('event.list')).toBe(1);
+  });
+
+  it('an empty store gets first steps, not six zeros', async () => {
+    const it = await live(baselineScript(taskList([], { store_empty: true })));
+    expect(screen.getByRole('heading', { name: 'Nothing to track yet' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Open$/ })).toBeNull();
+    await it.user.keyboard('n');
+    await waitFor(() => expect(window.location.hash).toBe('#/tasks'));
   });
 
   it('shows the working set itself, never the page the Tasks screen was on', async () => {
