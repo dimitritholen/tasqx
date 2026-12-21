@@ -12,7 +12,7 @@ pub(super) fn keys_for(app: &App) -> &'static [Key] {
         Mode::Browse => match (&app.sync.connector, &app.sync.problem) {
             (Some(_), _) => CONNECTED_KEYS,
             (None, Some(_)) => UNREADABLE_KEYS,
-            (None, None) if app.sync.key_left => KEY_LEFT_KEYS,
+            (None, None) if app.sync.key_file => KEY_LEFT_KEYS,
             (None, None) => NOT_CONNECTED_KEYS,
         },
         Mode::Pick { .. } if app.problem.is_some() => PICK_BROKEN_KEYS,

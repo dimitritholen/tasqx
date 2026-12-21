@@ -4,8 +4,8 @@ use ratatui::crossterm::event::KeyCode;
 use tasqx_core::remote;
 
 use super::super::tests::{
-    all_text, app, connected, draw, draw_at, field, in_mode, line_at, markers, one_line, press,
-    row_of, SIZES,
+    all_text, app, ask, connected, draw, draw_at, field, in_mode, line_at, markers, one_line,
+    press, row_of, SIZES,
 };
 use super::super::Mode;
 use super::*;
@@ -20,6 +20,7 @@ fn the_sync_section_draws_status_form_and_confirm() {
     a.sync.version = Some("abcd1234".to_string());
     a.sync.synced_relative = Some("today".to_string());
     a.sync.encrypted = true;
+    a.sync.key_file = true;
     let buf = draw(&a);
     let text = all_text(&buf);
     assert!(text.contains("SYNC  dir"), "{text}");
@@ -166,10 +167,11 @@ fn the_disconnect_question_says_what_goes_and_what_stays() {
                 version: synced.as_ref().map(|_| "abcd1234".into()),
                 synced_relative: synced.clone(),
                 encrypted: true,
+                key_file: true,
                 ..SyncInfo::default()
             };
             a.sync_now_failed("the link dropped".into());
-            a.on_key(press(KeyCode::Char('d')));
+            ask(&mut a);
             let text = one_line(&draw_at(&a, w, h));
             let last = match synced {
                 None => "dir, never synced",
@@ -202,6 +204,7 @@ fn the_sync_line_drops_whole_facts() {
         version: Some("abcd1234".into()),
         synced_relative: Some("today".into()),
         encrypted: true,
+        key_file: true,
         ..SyncInfo::default()
     };
     let fit = |room| sync_facts(&sync, room, "  ·  ", true);
@@ -217,7 +220,7 @@ fn the_question_names_the_target_and_what_each_connector_keeps() {
     let ask = |sync: SyncInfo| {
         let mut a = app();
         a.sync = sync;
-        a.on_key(press(KeyCode::Char('d')));
+        ask(&mut a);
         one_line(&draw_at(&a, 100, 30))
     };
     let with = |name: &str, target: &str| SyncInfo {
@@ -261,13 +264,14 @@ fn a_passphrase_that_cannot_be_read_is_said_and_still_warned_of() {
     let mut a = app();
     a.sync = SyncInfo {
         encrypted: false,
+        key_file: true,
         problem: Some("tasks.db.sync.key: stream did not contain valid UTF-8".into()),
         synced_relative: Some("2d ago".into()),
         ..connected("dir")
     };
     let text = one_line(&draw_at(&a, 56, 16));
     assert!(text.contains("SYNC dir · passphrase unreadable"), "{text}");
-    a.on_key(press(KeyCode::Char('d')));
+    ask(&mut a);
     let text = one_line(&draw_at(&a, 80, 24));
     assert!(text.contains("open only with this passphrase"), "{text}");
     assert!(text.contains("and its saved passphrase"), "{text}");

@@ -18684,10 +18684,16 @@ new one, or the orphaned half of a wide glyph.
   waited for, are dropped; Ctrl-C among them still leaves. A held key acts
   once where it saves, answers or starts something: the Windows console
   reports a repeat as another press, told apart by the release that did not
-  come. Outside the form a key with Ctrl or Alt is not its letter.
+  come. No release seen yet is no exception there: Windows always sends one.
+  The `y` that disconnects is held to more, because it removes something: where
+  a terminal reports no release, or makes one up behind every press, a pause
+  has to tell a second press from a repeat, by the rule and the code of
+  `work`'s Enter (D320, `tui::list::KeyGate`). A refused `y` says to let go of
+  it. Outside the form a key with Ctrl or Alt is not its letter.
 - *A theme that cannot be drawn cannot be chosen.* A file that is gone or is
   not valid TOML is said with its reason in the list, the screen stays in the
-  saved theme, and neither Enter nor `config set` takes it. A file with only
+  saved theme, and neither Enter nor `config set` takes it. One read of the
+  file gives both the reason and the preview. A file with only
   some roles dropped is still used (D46).
 - *Where in the list.* The range stands on a row of its own above the keys, as
   in `watch`. An open list always holds the value in force with its `current`
@@ -18701,17 +18707,22 @@ new one, or the orphaned half of a wide glyph.
   character. Where the terminal has no paste event (Windows) characters with a
   line break, a tab or an escape among them are taken for one when they come
   faster than a key in 10 ms, counted over all the time they can have come in:
-  a stall delivers slowly typed keys at once.
+  a stall delivers slowly typed keys at once. That promises nothing for a paste
+  of only a tab, an escape or a line break on Windows: it arrives as that one
+  key, exactly as typing does, and acts as it.
 - *A refused connect* keeps the public fields and clears the secret ones, which
   replaces D233's rule that nothing typed is lost. The message and the cursor
   go to the field it is about: the only one, or the only one it names by key or
   label, since the protocol answers with a sentence. Otherwise the message
   stands above the keys.
 - *What a connector says is untrusted.* Control characters go out of its
-  labels, help, versions and errors. The secret values it was sent go out of
-  its refusal, its stderr and its malformed replies, on the screen and in
-  `--json`; one of under four characters withholds the message. `Debug` of the
-  form and its actions prints no typed value.
+  labels, help, versions and errors. An error is one line: its tabs and line
+  breaks become spaces, and only a field's help keeps them. The secret values it
+  was sent go out of its refusal, its stderr and its malformed replies, on the
+  screen and in `--json`; one of under four characters withholds the message.
+  Which values are secret is what the `describe` behind the form or the prompt
+  said, and the connector is not asked again. `Debug` of the form, its actions
+  and the protocol's `Request` prints no typed value.
 - *Disconnecting* names the connector, the last sync and the target, then four
   facts taken from `disconnect_sync`: the store's sync record and saved
   passphrase go; the remote is not touched; the tasks stay; and so does what
@@ -18724,8 +18735,10 @@ new one, or the orphaned half of a wide glyph.
   question was on screen; in a window too small for it `j` and `k` scroll.
 - *Half a disconnect is visible.* The passphrase is removed first and the
   record that names the connection last, so a failure leaves the connection
-  listed. A passphrase with no record is `saved passphrase left`, and `d`
-  removes it.
+  listed. The message names the files that are there, also when the record
+  cannot be read. `d` reads both again before it asks, so a file that another
+  program has let go of is removed in the same screen. A passphrase with no
+  record is `saved passphrase left`, and `d` removes it.
 
 **Why.** `dashboard.panels` ran into its source as `effortconfig.toml`. The
 theme list had two cursors, and the connector list and the disconnect question

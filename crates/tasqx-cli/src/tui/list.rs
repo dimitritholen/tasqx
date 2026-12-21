@@ -31,60 +31,71 @@ pub enum Mode {
     Detail,
 }
 
-/// Tells an Enter the reader pressed from one the keyboard repeated (D320).
+/// Tells a press of one key by the reader from one the keyboard repeated (D320).
 ///
 /// In `work`'s chooser the Enter that applies a search is also the key that
-/// then launches an agent, and a held key repeats. Windows reports every repeat as an ordinary
+/// then launches an agent, and a held key repeats; `config edit` asks it of the
+/// `y` that disconnects (D323). Windows reports every repeat as an ordinary
 /// press, so the event kind says nothing; what tells them apart is that a held
-/// key is not let go. After any Enter, the next one is the reader's own when:
+/// key is not let go. After any press, the next one is the reader's own when:
 ///
-/// - Enter was seen to be let go in between; or
+/// - the key was seen to be let go in between; or
 /// - the pause since is longer than any keyboard's repeat
 ///   ([`FIRST_REPEAT`](Self::FIRST_REPEAT) after the press itself,
 ///   [`NEXT_REPEAT`](Self::NEXT_REPEAT) after a repeat). That also lets the
 ///   reader back in when the release went to another window; or
 /// - another key was pressed in between, on a terminal that has not shown it
-///   reports releases. Where it has, Enter can still be down under that key.
+///   reports releases. Where it has, the first can still be down under it.
 ///
 /// Some terminals make up a release right behind every press, repeats
 /// included. Such a pair arrives together, where a finger takes longer, so a
-/// release says Enter was let go only when it had to be waited for
+/// release says the key was let go only when it had to be waited for
 /// ([`LET_GO`](Self::LET_GO)). One that came sooner leaves it to the pause.
 ///
 /// Time is only ever the time spent waiting for the event, never the time the
 /// screen took to draw or read the store: a slow frame leaves repeats queued,
 /// and on the clock those would look far apart.
-#[derive(Default)]
-pub struct EnterGate {
-    since: Option<SinceEnter>,
+pub struct KeyGate {
+    key: KeyCode,
+    since: Option<SincePress>,
     /// This terminal reports when a key is really let go.
     reports_releases: bool,
     repeated: bool,
 }
 
-/// What has happened since the last Enter press.
+/// What has happened since the last press of the key.
 #[derive(Default)]
-struct SinceEnter {
+struct SincePress {
     waited: Duration,
     /// A release came that a finger made.
     let_go: bool,
-    /// That Enter repeated the one before it with no other key in between, so
+    /// That press repeated the one before it with no other key in between, so
     /// the keyboard is past its first, longer delay.
     was_repeat: bool,
     other_key: bool,
 }
 
-impl EnterGate {
+impl KeyGate {
     /// Longer than the longest delay Windows offers before a repeat (1 s).
     const FIRST_REPEAT: Duration = Duration::from_millis(1200);
     /// Longer than the slowest repeat Windows offers (2 a second).
     const NEXT_REPEAT: Duration = Duration::from_millis(600);
     const LET_GO: Duration = Duration::from_millis(20);
 
-    /// Treat Enter as already down: the Enter that ran the command which
+    /// A gate for `key`, which is not down.
+    pub fn new(key: KeyCode) -> Self {
+        KeyGate {
+            key,
+            since: None,
+            reports_releases: false,
+            repeated: false,
+        }
+    }
+
+    /// Treat the key as already down: the Enter that ran the command which
     /// opened this screen can still be held.
     pub fn arm(&mut self) {
-        self.since = Some(SinceEnter::default());
+        self.since = Some(SincePress::default());
     }
 
     /// Hear one key event, which arrived after `waited`. Every event of every
@@ -97,11 +108,11 @@ impl EnterGate {
             KeyEventKind::Release => {
                 let by_hand = waited >= Self::LET_GO;
                 self.reports_releases |= by_hand;
-                if let (KeyCode::Enter, Some(since)) = (key.code, &mut self.since) {
+                if let Some(since) = self.since.as_mut().filter(|_| key.code == self.key) {
                     since.let_go |= by_hand;
                 }
             }
-            _ if key.code != KeyCode::Enter => {
+            _ if key.code != self.key => {
                 match &mut self.since {
                     Some(since) if self.reports_releases => since.other_key = true,
                     since => *since = None,
@@ -118,15 +129,15 @@ impl EnterGate {
                     };
                     !since.let_go && since.waited < pause
                 });
-                self.since = Some(SinceEnter {
+                self.since = Some(SincePress {
                     was_repeat: self.repeated && !other_key,
-                    ..SinceEnter::default()
+                    ..SincePress::default()
                 });
             }
         }
     }
 
-    /// Whether the Enter just heard is a repeat of an earlier one.
+    /// Whether the press just heard is a repeat of an earlier one.
     pub fn repeated(&self) -> bool {
         self.repeated
     }
@@ -419,7 +430,7 @@ mod tests {
     /// the wait in milliseconds; the answer is whether the last Enter that
     /// went down was a repeat.
     fn last_repeats(events: &[(char, u64)]) -> bool {
-        let mut gate = EnterGate::default();
+        let mut gate = KeyGate::new(KeyCode::Enter);
         for &(what, ms) in events {
             let key = match what {
                 'd' => enter(KeyEventKind::Press),

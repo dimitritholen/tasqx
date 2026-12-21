@@ -1,9 +1,10 @@
 //! Connecting, syncing and disconnecting, key by key.
 
 use super::super::tests::{
-    all_text, app, chord, connected, draw, draw_at, field, in_mode, one_line, press, row_of,
+    all_text, app, ask, chord, connected, draw, draw_at, field, in_mode, one_line, press, row_of,
 };
 use super::*;
+use ratatui::crossterm::event::KeyModifiers;
 
 /// `c` lists what `list_on` found; with none, the screen says so and never
 /// opens an empty picker nobody could act on.
@@ -142,6 +143,7 @@ fn submitting_checks_the_passphrase_locally_before_asking_the_caller() {
         Some(Action::SyncSubmit {
             name: "dir".to_string(),
             values: BTreeMap::from([("path".to_string(), "/srv".to_string())]),
+            secret: Vec::new(),
             passphrase: "correct horse".to_string(),
         })
     );
@@ -243,6 +245,7 @@ fn a_successful_setup_replaces_the_sync_section() {
         version: None,
         synced_relative: None,
         encrypted: true,
+        key_file: true,
         ..SyncInfo::default()
     });
     assert_eq!(a.mode, Mode::Browse);
@@ -268,6 +271,7 @@ fn s_asks_for_a_sync_only_once_set_up() {
             version: Some("abcd1234".to_string()),
             synced_relative: Some("today".to_string()),
             encrypted: true,
+            key_file: true,
             ..SyncInfo::default()
         },
         "synced, pushed abcd1234".to_string(),
@@ -285,14 +289,14 @@ fn s_asks_for_a_sync_only_once_set_up() {
 fn d_confirms_before_disconnecting_and_anything_but_y_cancels() {
     let mut a = app();
     a.sync.connector = Some("dir".to_string());
-    assert_eq!(a.on_key(press(KeyCode::Char('d'))), None);
+    ask(&mut a);
     assert_eq!(a.mode, Mode::SyncConfirmDisconnect);
 
     assert_eq!(a.on_key(press(KeyCode::Esc)), None);
     assert_eq!(a.mode, Mode::Browse);
     assert_eq!(a.sync.connector.as_deref(), Some("dir"), "nothing changed");
 
-    a.on_key(press(KeyCode::Char('d')));
+    ask(&mut a);
     draw(&a);
     assert_eq!(
         a.on_key(press(KeyCode::Char('y'))),
@@ -343,7 +347,7 @@ fn an_unreadable_sync_state_is_not_reported_as_not_set_up() {
     let text = one_line(&draw_at(&a, 80, 24));
     assert!(text.contains("SYNC unreadable: sync:"), "{text}");
     assert!(!text.contains("not set up"), "{text}");
-    assert_eq!(a.on_key(press(KeyCode::Char('d'))), None);
+    ask(&mut a);
     assert_eq!(a.mode, Mode::Browse);
     assert!(a.status.contains("not a valid sync state"));
     let act = a.on_key(press(KeyCode::Char('s')));
@@ -354,7 +358,7 @@ fn an_unreadable_sync_state_is_not_reported_as_not_set_up() {
 #[test]
 fn a_question_nobody_saw_is_not_answered() {
     let mut a = in_mode("browse");
-    a.on_key(press(KeyCode::Char('d')));
+    ask(&mut a);
     assert_eq!(a.on_key(press(KeyCode::Char('y'))), None);
     assert!(a.is_asking());
 }
@@ -369,7 +373,7 @@ fn y_answers_only_once_every_consequence_was_on_screen() {
         let mut a = app();
         a.sync = connected(name);
         a.sync.target = Some("/srv/machines/shared/everyone/harbor/tasqx".into());
-        a.on_key(press(KeyCode::Char('d')));
+        ask(&mut a);
         let mut seen = String::new();
         let mut steps = 0;
         loop {
@@ -420,13 +424,14 @@ fn a_half_finished_disconnect_says_what_is_left_and_d_finishes_it() {
     assert_eq!(a.status, nothing);
     let record = SyncInfo {
         encrypted: false,
+        key_file: false,
         ..connected("dir")
     };
     a.sync_disconnect_failed(record, "why".into());
     assert!(a.status.contains("this store's sync record is still there"));
 
     let left = SyncInfo {
-        key_left: true,
+        key_file: true,
         ..SyncInfo::default()
     };
     a.sync_disconnect_failed(left, "why".into());
@@ -438,7 +443,7 @@ fn a_half_finished_disconnect_says_what_is_left_and_d_finishes_it() {
         "{text}"
     );
     assert!(!text.contains("not set up"), "{text}");
-    a.on_key(press(KeyCode::Char('d')));
+    ask(&mut a);
     let text = one_line(&draw_at(&a, 56, 16));
     assert!(text.contains("Remove the saved passphrase?"), "{text}");
     assert!(text.contains("open only with this passphrase"), "{text}");

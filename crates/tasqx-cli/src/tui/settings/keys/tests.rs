@@ -55,7 +55,7 @@ fn the_strip_offers_what_can_run_and_drops_whole_hints() {
         ..SyncInfo::default()
     };
     let key_left = SyncInfo {
-        key_left: true,
+        key_file: true,
         ..SyncInfo::default()
     };
     let unreadable = SyncInfo {

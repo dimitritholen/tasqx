@@ -654,9 +654,10 @@ pub(crate) trait Input {
     /// The instant now, on this input's clock.
     fn now(&self) -> std::time::Instant;
 
-    /// Whether pasted text arrives as key presses, one after another with no
-    /// time between them, rather than as one `Event::Paste`.
-    fn pastes_as_keys(&self) -> bool {
+    /// Whether this is the Windows console: pasted text arrives as key presses,
+    /// one after another with no time between them, rather than as one
+    /// `Event::Paste`, and every key that is let go is reported.
+    fn windows_console(&self) -> bool {
         false
     }
 }
@@ -680,8 +681,7 @@ impl Input for Crossterm {
         std::time::Instant::now()
     }
 
-    /// The Windows console has no paste event.
-    fn pastes_as_keys(&self) -> bool {
+    fn windows_console(&self) -> bool {
         cfg!(windows)
     }
 }
@@ -1385,8 +1385,8 @@ pub(crate) mod testing {
         events: VecDeque<(Duration, Event)>,
         start: Instant,
         at: Duration,
-        /// What [`super::Input::pastes_as_keys`] answers.
-        pub(crate) pastes_as_keys: bool,
+        /// What [`super::Input::windows_console`] answers.
+        pub(crate) windows_console: bool,
     }
 
     impl Script {
@@ -1395,7 +1395,7 @@ pub(crate) mod testing {
                 events: VecDeque::new(),
                 start: Instant::now(),
                 at: Duration::ZERO,
-                pastes_as_keys: false,
+                windows_console: false,
             }
         }
 
@@ -1463,8 +1463,8 @@ pub(crate) mod testing {
             self.start + self.at
         }
 
-        fn pastes_as_keys(&self) -> bool {
-            self.pastes_as_keys
+        fn windows_console(&self) -> bool {
+            self.windows_console
         }
     }
 

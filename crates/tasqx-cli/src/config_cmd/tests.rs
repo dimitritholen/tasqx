@@ -71,8 +71,6 @@ fn the_form_submit_writes_the_same_state_and_key_file_as_sync_setup() {
 
     let store = dir.join("tasks.db");
     let mut be = Backend::Local(tasqx_core::Engine::open(store.to_str().unwrap()).unwrap());
-    let ctx = Ctx::new(theme::load("nord", None), theme::Caps::detect());
-
     let remote = dir.join("remote");
     std::fs::create_dir_all(&remote).unwrap();
 
@@ -104,13 +102,14 @@ fn the_form_submit_writes_the_same_state_and_key_file_as_sync_setup() {
     let Some(tui::settings::Action::SyncSubmit {
         name,
         values,
+        secret,
         passphrase,
     }) = app.on_key(press(KeyCode::Enter))
     else {
         panic!("the filled-in form must submit");
     };
 
-    let info = submit_sync_setup(&mut be, &ctx, &name, values, passphrase)
+    let info = submit_sync_setup(&mut be, &name, values, &secret, passphrase)
         .expect("the connector must accept an absolute path");
     assert_eq!(info.connector.as_deref(), Some("dir"));
     assert!(info.encrypted);
@@ -157,22 +156,19 @@ fn disconnect_removes_both_files_and_leaves_the_remote_untouched() {
     std::env::set_var("PATH", &path_var);
     let store = dir.join("tasks.db");
     let mut be = Backend::Local(tasqx_core::Engine::open(store.to_str().unwrap()).unwrap());
-    let ctx = Ctx::new(theme::load("nord", None), theme::Caps::detect());
     let remote = dir.join("remote");
     std::fs::create_dir_all(&remote).unwrap();
 
     let connector = sync::connector_at(&store, "dir").unwrap();
-    let description = connector.describe().unwrap();
     let values = tasqx_core::remote::Values::from([(
         "path".to_string(),
         remote.to_string_lossy().into_owned(),
     )]);
     sync::apply_setup(
-        &ctx,
         &store,
         "dir",
         &connector,
-        &description,
+        &[],
         values,
         "correct horse battery staple".to_string(),
     )
@@ -227,7 +223,7 @@ fn cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files() {
         "path".to_string(),
         remote.to_string_lossy().into_owned(),
     )]);
-    submit_sync_setup(&mut be, &ctx, "dir", values, "correct horse".into()).expect("set up");
+    submit_sync_setup(&mut be, "dir", values, &[], "correct horse".into()).expect("set up");
     sync_now_line(&mut be, &ctx).expect("sync once, so the remote holds a snapshot");
 
     let watched = |dir: &std::path::Path| {
@@ -427,6 +423,133 @@ fn a_held_key_acts_once() {
     assert_eq!(s.files(), (false, false), "the held d closed its question");
 }
 
+/// Review round 2, blocker: a `y` that was down before the question stood
+/// there repeats into it. It is no answer until it was let go, on the three
+/// kinds of terminal there are (D320): one that reports releases, one that
+/// makes a release up right behind every press, and one that reports none.
+#[test]
+fn a_y_held_since_before_the_question_is_no_answer() {
+    use crate::tui::testing::Script;
+    use ratatui::crossterm::event::KeyCode;
+    use ratatui::crossterm::event::KeyEventKind::{Press, Release};
+    let ms = std::time::Duration::from_millis;
+    let y = KeyCode::Char('y');
+    let mut s = Screen::connected("held-y");
+    let mut run = |windows: bool, made_up: bool, after: &[(u64, bool)]| {
+        let mut app = s.app();
+        let mut script = Script::new();
+        script.windows_console = windows;
+        let press = |script: Script, wait, code| {
+            let script = script.event(wait, key_event(code, Press));
+            if made_up {
+                script.event(NOW, key_event(code, Release))
+            } else {
+                script
+            }
+        };
+        script = press(script, NOW, KeyCode::Char('d'));
+        for wait in [0, 650, 33, 500, 33] {
+            script = press(script, ms(wait), y);
+        }
+        for &(wait, down) in after {
+            script = script.event(ms(wait), key_event(y, if down { Press } else { Release }));
+        }
+        // Left by the end of the script, so what the last key did stands.
+        s.run(&mut app, script).expect_err("the screen closed");
+        let told = app.status.contains("let go of y");
+        assert_eq!(told, app.is_asking(), "{}", app.status);
+        (app.is_asking(), s.files())
+    };
+    let kept = (true, (true, true));
+    assert_eq!(run(true, false, &[]), kept, "held, on Windows");
+    assert_eq!(run(true, false, &[(2000, true)]), kept, "a slow repeat");
+    assert_eq!(run(true, true, &[]), kept, "held, with releases made up");
+    assert_eq!(run(false, false, &[]), kept, "held, with no releases");
+    // Let go and pressed again it counts.
+    let gone = (false, (false, false));
+    assert_eq!(run(true, false, &[(60, false), (80, true)]), gone);
+}
+
+/// The same `y` where nothing tells that it was let go: a pause does (D320).
+#[test]
+fn a_y_pressed_again_after_a_pause_is_an_answer_without_releases() {
+    use crate::tui::testing::Script;
+    use ratatui::crossterm::event::KeyCode;
+    let mut s = Screen::connected("paused-y");
+    let mut app = s.app();
+    let script = Script::new().ch('d').ch('y');
+    let script = script.key(PAUSE * 2, KeyCode::Char('y'));
+    s.run(&mut app, script).expect_err("the screen closed");
+    assert_eq!(s.files(), (false, false));
+}
+
+/// Review round 2, major 1: the second file is the one that cannot go. What
+/// is said to be left is what is left, and once the file can be read again
+/// `d` finishes it in the same screen, which had kept the old error.
+#[test]
+fn a_disconnect_that_fails_on_the_second_file_is_finished_by_d() {
+    use crate::tui::testing::Script;
+    let mut s = Screen::connected("second-file");
+    let state = sync::state_path(&s.store);
+    let mut app = s.app();
+    s.run(&mut app, Script::new().ch('d')).unwrap_err();
+    assert!(app.is_asking());
+    // Neither read nor removed as a file, as under another program's lock.
+    std::fs::remove_file(&state).unwrap();
+    std::fs::create_dir(&state).unwrap();
+    s.run(&mut app, Script::new().key(PAUSE, YES)).unwrap_err();
+    assert_eq!(s.files(), (true, false), "the passphrase goes first");
+    let said = app.status.clone();
+    assert!(said.contains("sync record is still there"), "{said}");
+    // Still locked: `d` says so and asks nothing.
+    s.run(&mut app, Script::new().ch('d')).unwrap_err();
+    assert!(!app.is_asking());
+
+    std::fs::remove_dir(&state).unwrap();
+    std::fs::write(&state, r#"{"connector":"dir"}"#).unwrap();
+    let again = Script::new().ch('d').key(PAUSE, YES);
+    s.run(&mut app, again).unwrap_err();
+    assert_eq!(s.files(), (false, false), "{}", app.status);
+}
+
+/// Review round 2, major 2: what is secret is what the form that took it said
+/// is, whatever the connector says when it is asked again. The real `dir`
+/// calls its folder public and quotes it back.
+#[test]
+fn a_field_the_form_hid_stays_hidden_in_the_refusal() {
+    use crate::tui::testing::Script;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let mut s = Screen::connected("form-secret");
+    let (_, path_var) = sync_tui_scratch("form-secret-path");
+    std::env::set_var("PATH", path_var);
+    let mut app = s.app();
+    let field = tasqx_core::remote::Field {
+        key: "path".into(),
+        label: "Token".into(),
+        secret: true,
+        help: String::new(),
+        help_url: None,
+    };
+    app.sync_form_ready("dir".into(), vec![field]);
+    for text in ["hunter2/relative\n", "correct horse\n", "correct horse"] {
+        for c in text.chars() {
+            let code = match c {
+                '\n' => KeyCode::Enter,
+                c => KeyCode::Char(c),
+            };
+            app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+        }
+    }
+    s.run(&mut app, Script::new().key(NOW, KeyCode::Enter))
+        .unwrap_err();
+    let tui::settings::Mode::SyncForm(form) = &app.mode else {
+        panic!("left the form")
+    };
+    let error = form.error.as_deref().expect("a relative path is refused");
+    assert!(error.contains("is not an absolute path"), "{error}");
+    assert!(!format!("{form:?}").contains("hunter2"), "{form:?}");
+}
+
 /// Review round 1, major 5. Where a paste comes as key presses, its line
 /// break is told from Enter by its speed: the text is refused whole, and
 /// the focus stays. A paste event goes into the field.
@@ -446,7 +569,7 @@ fn a_paste_never_moves_or_submits_the_form() {
     let mut typed = |mut script: Script, as_keys: bool| {
         let mut app = s.app();
         app.sync_form_ready("dir".into(), vec![field("a"), field("b")]);
-        script.pastes_as_keys = as_keys;
+        script.windows_console = as_keys;
         s.run(&mut app, script.event(PAUSE, ctrl_c.clone()))
             .unwrap();
         let tui::settings::Mode::SyncForm(form) = &app.mode else {
@@ -495,7 +618,7 @@ fn keys_typed_while_the_screen_stalled_are_not_a_paste() {
             *START.get_or_init(std::time::Instant::now)
                 + std::time::Duration::from_millis(100) * self.1.get()
         }
-        fn pastes_as_keys(&self) -> bool {
+        fn windows_console(&self) -> bool {
             true
         }
     }
@@ -540,7 +663,7 @@ fn a_disconnect_that_fails_stays_visible_and_can_be_finished() {
     std::fs::write(&key, "correct horse").unwrap();
     std::fs::remove_file(sync::state_path(&s.store)).unwrap();
     let info = crate::config_cmd::sync_info(&mut s.be);
-    assert!(info.key_left && info.connector.is_none(), "{info:?}");
+    assert!(info.key_file && info.connector.is_none(), "{info:?}");
     disconnect_sync(&mut s.be).expect("finish it");
     assert_eq!(s.files(), (false, false));
     assert_eq!(
@@ -557,22 +680,19 @@ fn a_secret_a_connector_repeats_is_in_no_message() {
     let (dir, path_var) = sync_tui_scratch("repeats");
     std::env::set_var("PATH", &path_var);
     let store = dir.join("tasks.db");
-    let ctx = Ctx::new(theme::load("nord", None), theme::Caps::PLAIN);
     let connector = sync::connector_at(&store, "dir").unwrap();
-    let mut description = connector.describe().unwrap();
-    let refuse = |description: &tasqx_core::remote::Description| {
+    let refuse = |secret: &[String]| {
         let typed = "hunter2/relative".to_string();
         let values = tasqx_core::remote::Values::from([("path".to_string(), typed)]);
         let pass = "correct horse".to_string();
-        sync::apply_setup(&ctx, &store, "dir", &connector, description, values, pass)
+        sync::apply_setup(&store, "dir", &connector, secret, values, pass)
             .expect_err("not an absolute path")
     };
     assert!(
-        refuse(&description).message.contains("hunter2/relative"),
+        refuse(&[]).message.contains("hunter2/relative"),
         "dir no longer repeats it, so this proves nothing"
     );
-    description.fields[0].secret = true;
-    let e = refuse(&description);
+    let e = refuse(&["path".to_string()]);
     assert_eq!(e.code, tasqx_core::ErrorCode::BadRequest);
     assert!(!e.message.contains("hunter2"), "{}", e.message);
     assert!(
@@ -623,10 +743,21 @@ fn a_theme_file_that_does_not_parse_has_a_problem_and_a_good_one_has_none() {
     };
     write("broken", "[roles\nheader = \n");
     write("fine", "[roles]\nheader = \"bold\"\n");
-    let problem = |name: &str| crate::config_cmd::theme_problem(name, Some(dir.as_path()));
+    // One read and one parse give the reason and the theme, and an unchanged
+    // file is not parsed again however often the list is drawn.
+    let loads = std::cell::Cell::new(0);
+    let mut candidate = None;
+    let mut problem = |name: &str| {
+        let theme = frame_theme(&mut candidate, name, Some(&dir), |name, file| {
+            loads.set(loads.get() + 1);
+            theme::load_file(name, file)
+        });
+        theme_problem(name, theme, Some(&dir))
+    };
     let why = problem("broken").expect("refused");
     assert!(!why.contains('\n') && !why.contains(" | "), "{why:?}");
     assert!(why.len() > 10, "it gives no reason: {why:?}");
+    assert_eq!((problem("broken"), loads.get()), (Some(why), 1));
     assert_eq!(problem("fine"), None);
     assert_eq!(problem("nord"), None);
     assert!(problem("gone").is_some());

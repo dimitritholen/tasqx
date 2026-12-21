@@ -47,7 +47,7 @@ use tasqx_core::markdown::TimeFormat;
 use crate::render::{self, TaskRow};
 use crate::theme::{Caps, Ctx, Theme};
 use crate::tui::help::Section;
-use crate::tui::list::{no_match, EnterGate, ListState, Mode};
+use crate::tui::list::{no_match, KeyGate, ListState, Mode};
 use crate::tui::{self, first_visible, fuzzy, rt_style, Hint, Key};
 
 /// One candidate task: the `task.list` row as the store sent it, for
@@ -191,7 +191,7 @@ pub struct App {
     help: tui::help::State,
     /// Whether an Enter is the reader's or the keyboard's: asked in the
     /// chooser only (D320).
-    enter: EnterGate,
+    enter: KeyGate,
 }
 
 /// The painted card for one (task id, rev, width), and `list`'s summary line
@@ -242,7 +242,7 @@ impl App {
             choose: false,
             memo: Memo::default(),
             help: tui::help::State::default(),
-            enter: EnterGate::default(),
+            enter: KeyGate::new(KeyCode::Enter),
         }
     }
 
@@ -345,7 +345,7 @@ impl App {
 
     /// Hear a key event before anything acts on it, `waited` being how long
     /// the loop waited for it. Every event, also a release and a key the
-    /// screen does not answer: [`EnterGate`] tells a held Enter by them.
+    /// screen does not answer: [`KeyGate`] tells a held Enter by them.
     pub fn hear(&mut self, key: &KeyEvent, waited: std::time::Duration) {
         self.enter.hear(key, waited);
     }
