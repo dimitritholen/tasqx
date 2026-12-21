@@ -256,7 +256,7 @@ export class ConnectionController {
           if (generation !== this.generation) return;
           if (err instanceof ApiError && err.code === 'unavailable') {
             // The daemon said so itself: no grace period before the banner.
-            this.set({ offline: true, offlineSince: this.now() });
+            this.set({ offline: true });
             this.fail('daemon is shutting down');
           } else {
             this.armHeartbeat(generation);
@@ -310,6 +310,7 @@ export class ConnectionController {
       stale: true,
       attempt: this.state.attempt + 1,
       nextRetryAt: this.now() + delay,
+      offlineSince: this.state.offlineSince ?? this.now(),
     });
     this.armOfflineTimer();
     this.retryTimer = this.setTimer(() => {
@@ -361,8 +362,7 @@ export class ConnectionController {
     if (this.offlineTimer !== null || this.state.offline) return;
     this.offlineTimer = this.setTimer(() => {
       this.offlineTimer = null;
-      if (this.state.status === 'live') return;
-      this.set({ offline: true, offlineSince: this.now() });
+      if (this.state.status !== 'live') this.set({ offline: true, offlineSince: this.state.offlineSince ?? this.now() });
     }, OFFLINE_AFTER_MS);
   }
 

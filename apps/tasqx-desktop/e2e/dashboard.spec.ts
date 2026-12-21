@@ -145,6 +145,34 @@ test('a date due today is late nowhere, and a time that passes is late everywher
   for (const id of ['8', '9']) world.app.cli('cancel', id);
 });
 
+test('a completion dated ahead is counted once its time has come, without an event', async ({ page }) => {
+  await world.app.open(page);
+  const done = card(page, 'Done, last 7 days');
+  const before = parseInt((await done.getAttribute('aria-label')) ?? '', 10);
+  const chart = page.getByRole('region', { name: 'Done per day' }).getByRole('slider');
+  const today = Number(/(\d+) today$/.exec((await chart.getAttribute('aria-label')) ?? '')?.[1]);
+  const id = String(world.app.json<{ short_id: number }>('add', 'Done on a clock ahead').short_id);
+  world.app.daemon.cli(['done', id], { env: { TASQX_NOW: new Date(Date.now() + 6000).toISOString() } });
+  await expect(page.getByRole('region', { name: 'Activity' })).toContainText(`Done #${id}`);
+  await expect(done).toHaveAccessibleName(`${before} Done, last 7 days`);
+  await expect(done).toHaveAccessibleName(`${before + 1} Done, last 7 days`, { timeout: 15_000 });
+  await expect(chart).toHaveAccessibleName(new RegExp(` ${today + 1} today$`));
+  world.app.cli('reopen', id);
+  world.app.cli('cancel', id);
+});
+
+test('a running row of Tasks is on the card when the counts cannot be read', async ({ page }) => {
+  world.app.cli('stop', '2');
+  await world.app.open(page, '#/tasks');
+  await expect(page.getByRole('row', { name: /Ship the build/ })).toBeVisible();
+  await expect(page.locator('.running-card')).toHaveCount(0);
+  await page.route((url) => url.pathname === '/__tasqx/send', (route) =>
+    route.request().postDataJSON().method === 'report.summary' ? route.fulfill({ status: 503, body: 'no' }) : route.continue(),
+  );
+  world.app.cli('start', '2');
+  await expect(page.locator('.running-card')).toContainText('Ship the build');
+});
+
 test('a task the CLI adds behind the app arrives without a refresh', async ({ page }) => {
   await world.app.open(page);
   const grid = page.getByRole('grid', { name: 'Working set' });

@@ -120,6 +120,22 @@ describe('a clock stands still once what it is drawn from is not the last word',
   });
 });
 
+describe('the card and a connection that is lost', () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it('says Last seen as soon as the connection is known to be closed, at the time it closed', async () => {
+    const it = await live(script({}), '#/tasks');
+    await act(async () => void vi.advanceTimersByTime(300_000));
+    it.transport.failConnect = 'gone';
+    await act(async () => it.transport.pushClose('gone'));
+    expect(it.controller.getState().offline).toBe(false);
+    expect(card()).toHaveTextContent(/Last seen \d\d:\d\d55m/);
+    expect(within(card() as HTMLElement).getByRole('button', { name: 'Stop #2' })).toBeDisabled();
+    await it.controller.stop();
+  });
+});
+
 describe('one read of the charts is under way at a time', () => {
   it('through four changes of the range: the last one follows the first, and nothing else', async () => {
     const open: { from: string; answer: () => void }[] = [];
@@ -152,6 +168,31 @@ describe('one read of the charts is under way at a time', () => {
     expect(await screen.findByRole('slider', { name: /^Burn-up/ })).toHaveAttribute('aria-valuemax', '28');
     expect(asked).toHaveLength(2);
   });
+
+  it('and when the first one never gets an answer, the last one is asked at its deadline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let lose = false;
+    let asked = 0;
+    const event = (params: Params) => (whole(params) && lose && ++asked === 1 ? new Promise(() => undefined) : { count: 0, events: [] });
+    const it = await live({ ...script({}), 'event.list': event }, '#/charts');
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    lose = true;
+    for (const name of ['Quarter', '4 weeks']) await act(async () => screen.getByRole('button', { name }).click());
+    await act(async () => void (await vi.advanceTimersByTimeAsync(29_000)));
+    expect(asked).toBe(1);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(2000)));
+    expect(asked).toBe(2);
+    expect(screen.getByRole('slider', { name: /^Burn-up/ })).toHaveAttribute('aria-valuemax', '28');
+    await it.controller.stop();
+    vi.useRealTimers();
+  });
+});
+
+it('a summary that is older than the page never hides its running row', async () => {
+  const none = { ...SUMMARY, groups: SUMMARY.groups.filter((group) => group.status !== 'active') };
+  await live({ ...script({}), 'report.summary': none }, '#/tasks');
+  expect(card()).toHaveTextContent('Running · 1');
+  expect(within(card() as HTMLElement).getByRole('button', { name: 'Stop #2' })).toBeEnabled();
 });
 
 it('the summary counts what the dashboard’s set does not: elsewhere the card is the page’s', async () => {
