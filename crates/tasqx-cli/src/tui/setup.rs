@@ -113,9 +113,9 @@ impl App {
             .into_iter()
             .map(|(item, status, target)| Row {
                 item,
+                ticked: status == Status::NotInstalled,
                 status,
                 target,
-                ticked: status == Status::NotInstalled,
             })
             .collect();
         App {
@@ -147,8 +147,8 @@ impl App {
         };
         for (r, st) in self.rows.iter_mut().zip(states) {
             if r.status != st {
-                r.status = st;
                 r.ticked = st == Status::NotInstalled;
+                r.status = st;
             }
         }
         self.cursor = first;
@@ -180,7 +180,7 @@ impl App {
             KeyCode::Enter => return Some(Action::Install),
             KeyCode::Char(' ') => {
                 if let Some(r) = self.rows.get_mut(self.cursor) {
-                    if r.status == Status::Unreadable {
+                    if matches!(r.status, Status::Unreadable(_)) {
                         self.say = Some("Config unreadable: fix it first.");
                     } else {
                         r.ticked = !r.ticked;
@@ -368,9 +368,9 @@ fn starts_group(app: &App, i: usize) -> bool {
 
 /// The words of a state on a row. What differs or cannot be read carries a mark
 /// of its own, as an overdue task does.
-fn state(status: Status) -> String {
+fn state(status: &Status) -> String {
     match status {
-        Status::Differs | Status::Unreadable => format!("! {}", status.label()),
+        Status::Differs | Status::Unreadable(_) => format!("! {}", status.label()),
         _ => status.label().to_string(),
     }
 }
@@ -432,9 +432,9 @@ fn body_lines(
             ));
         }
         spans.push(Span::styled(
-            state(r.status),
+            state(&r.status),
             match r.status {
-                Status::Differs | Status::Unreadable => look.warn,
+                Status::Differs | Status::Unreadable(_) => look.warn,
                 Status::NotInstalled => Style::default(),
                 Status::Installed | Status::Current => look.muted,
             },
@@ -490,8 +490,8 @@ fn context(r: &Row, ticked: bool, width: usize, unicode: bool) -> Vec<(Part, Str
     let tool = r.item.tool;
     let label = tool.label;
     let mcp = r.item.skill.is_none();
-    let effect = match (r.status, ticked, mcp) {
-        (Status::Unreadable, ..) => {
+    let effect = match (&r.status, ticked, mcp) {
+        (Status::Unreadable(_), ..) => {
             format!("{label}'s config cannot be read, so setup leaves it alone.")
         }
         (Status::NotInstalled, false, _) => "Not checked: Enter leaves it out.".to_string(),
@@ -518,7 +518,7 @@ fn context(r: &Row, ticked: bool, width: usize, unicode: bool) -> Vec<(Part, Str
     let access = if mcp {
         // What is not checked, and not there yet, grants nothing: say `if`.
         let lead = match r.status {
-            Status::Unreadable => "If registered, write access to every project:",
+            Status::Unreadable(_) => "If registered, write access to every project:",
             Status::Installed => "Write access to every project:",
             _ if ticked => "Write access to every project:",
             _ => "If checked, write access to every project:",
@@ -536,8 +536,8 @@ fn context(r: &Row, ticked: bool, width: usize, unicode: bool) -> Vec<(Part, Str
     };
     // A cell stays free at the right edge.
     let room = width.saturating_sub(INDENT + 1).max(1);
-    let part = match (r.status, ticked) {
-        (Status::Differs, true) | (Status::Unreadable, _) => Part::Loud,
+    let part = match (&r.status, ticked) {
+        (Status::Differs, true) | (Status::Unreadable(_), _) => Part::Loud,
         _ => Part::Effect,
     };
     let mut out = Vec::new();
@@ -548,8 +548,8 @@ fn context(r: &Row, ticked: bool, width: usize, unicode: bool) -> Vec<(Part, Str
     }
     // A path is not wrapped: its end is what tells it from its siblings. What
     // goes with it follows on the same line where both fit.
-    let (lead, tail) = match (r.status, mcp) {
-        (Status::Unreadable, _) => ("Fix", ", then run setup again.".to_string()),
+    let (lead, tail) = match (&r.status, mcp) {
+        (Status::Unreadable(_), _) => ("Fix", ", then run setup again.".to_string()),
         (_, true) => ("Goes to", format!(", through `{} mcp add`.", tool.bin)),
         (_, false) => ("Goes to", String::new()),
     };
@@ -815,12 +815,12 @@ mod tests {
     fn an_unreadable_config_cannot_be_checked_and_says_what_to_do() {
         use Status::*;
         let mut a = all([
-            Unreadable,
+            Unreadable("why".into()),
             NotInstalled,
             Current,
             Installed,
             Current,
-            Unreadable,
+            Unreadable("why".into()),
             Current,
         ]);
         assert_eq!(names(&a), ["tasqx-workflow"]);
@@ -852,23 +852,21 @@ mod tests {
             Installed,
             Current,
         ];
-        let now = |changed: usize, to: Status| {
+        let now = |changed: usize, to: &Status| {
+            let mut states = start.clone();
+            states[changed] = to.clone();
             move |i: &Item| {
                 let at = ITEMS.iter().position(|x| x.name == i.name).unwrap();
-                if at == changed {
-                    to
-                } else {
-                    start[at]
-                }
+                states[at].clone()
             }
         };
-        let mut a = all(start);
-        assert!(a.still_true(now(0, NotInstalled)));
-        assert!(a.still_true(now(3, Differs)), "nobody checked that one");
-        for to in [Differs, Unreadable, Installed] {
-            let mut a = all(start);
+        let mut a = all(start.clone());
+        assert!(a.still_true(now(0, &NotInstalled)));
+        assert!(a.still_true(now(3, &Differs)), "nobody checked that one");
+        for to in [Differs, Unreadable("why".into()), Installed] {
+            let mut a = all(start.clone());
             a.cursor = 6;
-            assert!(!a.still_true(now(0, to)));
+            assert!(!a.still_true(now(0, &to)));
             assert_eq!((a.cursor, names(&a)), (0, vec!["tasqx-workflow"]), "{to:?}");
             assert!(plain(&a, 40, 12)[9].contains("Changed on disk, nothing written."));
             assert!(plain(&a, 56, 16)[13].contains("Check, then Enter."));
@@ -882,9 +880,10 @@ mod tests {
     #[test]
     fn a_message_leaves_the_count_and_the_range_visible() {
         use Status::*;
-        for to in [Differs, Unreadable, Installed] {
-            let mut a = all([NotInstalled; 7]);
-            assert!(!a.still_true(|i| if i.name == "mcp" { to } else { NotInstalled }));
+        for to in [Differs, Unreadable("why".into()), Installed] {
+            let mut a = all([const { NotInstalled }; 7]);
+            let mcp = |i: &Item| (i.name == "mcp").then(|| to.clone());
+            assert!(!a.still_true(|i| mcp(i).unwrap_or(NotInstalled)));
             for w in [40, 56, 80, 120] {
                 for h in [12, 13, 14, 16, 18, 20, 22, 24, 30, 36] {
                     let lines = plain(&a, w, h);
@@ -912,7 +911,7 @@ mod tests {
     /// Enter with nothing checked left the screen as if it had installed.
     #[test]
     fn enter_with_nothing_checked_stays_and_says_so() {
-        let mut a = all([Status::Current; 7]);
+        let mut a = all([const { Status::Current }; 7]);
         assert_eq!(a.on_key(press(KeyCode::Enter)), None);
         assert!(prose(&plain(&a, 56, 16)).contains("Nothing is checked. Space checks an item."));
         a.on_key(press(KeyCode::Down));
@@ -939,7 +938,7 @@ mod tests {
                         let r = &a.rows[cursor];
                         assert!(at[0].contains(r.item.base), "{all}");
                         assert!(at[0].contains(if ticked { "[x]" } else { "[ ]" }), "{all}");
-                        assert!(at[0].trim_end().ends_with(&state(r.status)), "{all}");
+                        assert!(at[0].trim_end().ends_with(&state(&r.status)), "{all}");
                         let text = prose(&lines);
                         for (part, line) in context(r, ticked, w as usize, false) {
                             assert!(
