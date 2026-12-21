@@ -313,16 +313,15 @@ crates/tasqx-cli/src/tui/pick.rs	file	1407
 crates/tasqx-cli/src/tui/pick.rs	lines	100	draw_list
 crates/tasqx-cli/src/tui/pick.rs	lines	45	impl App::list_key
 crates/tasqx-cli/src/tui/pick.rs	lines	51	render
-crates/tasqx-cli/src/tui/pick/tests.rs	file	2293
-crates/tasqx-cli/src/tui/pick/tests.rs	lines	44	a_list_taller_than_the_terminal_scrolls_the_marker_into_view
-crates/tasqx-cli/src/tui/pick/tests.rs	lines	50	at_sixty_columns_every_line_is_fitted_not_clipped
-crates/tasqx-cli/src/tui/pick/tests.rs	lines	91	every_key_in_the_tables_does_something
-crates/tasqx-cli/src/tui/pick/tests.rs	lines	42	the_card_is_shows_card
-crates/tasqx-cli/src/tui/pick/tests.rs	lines	42	the_selected_task_shows_its_whole_title_deadline_and_context
 crates/tasqx-cli/src/tui/pick/tests.rs	args	6	task
-crates/tasqx-cli/src/tui/pick/tests.rs	nesting	4	a_query_in_any_script_keeps_the_caret_the_state_and_the_count
-crates/tasqx-cli/src/tui/pick/tests.rs	nesting	4	an_applied_filter_names_its_way_out_at_every_width
-crates/tasqx-cli/src/tui/pick/tests.rs	nesting	4	the_chooser_says_launch_before_the_key_and_the_picker_says_read
+crates/tasqx-cli/src/tui/pick/tests/card.rs	lines	42	the_card_is_shows_card
+crates/tasqx-cli/src/tui/pick/tests/chooser.rs	nesting	4	the_chooser_says_launch_before_the_key_and_the_picker_says_read
+crates/tasqx-cli/src/tui/pick/tests/header.rs	nesting	4	a_query_in_any_script_keeps_the_caret_the_state_and_the_count
+crates/tasqx-cli/src/tui/pick/tests/keys.rs	lines	91	every_key_in_the_tables_does_something
+crates/tasqx-cli/src/tui/pick/tests/keys.rs	nesting	4	an_applied_filter_names_its_way_out_at_every_width
+crates/tasqx-cli/src/tui/pick/tests/rows.rs	lines	44	a_list_taller_than_the_terminal_scrolls_the_marker_into_view
+crates/tasqx-cli/src/tui/pick/tests/rows.rs	lines	50	at_sixty_columns_every_line_is_fitted_not_clipped
+crates/tasqx-cli/src/tui/pick/tests/selected_task.rs	lines	42	the_selected_task_shows_its_whole_title_deadline_and_context
 crates/tasqx-cli/src/tui/pick_screen.rs	file	738
 crates/tasqx-cli/src/tui/pick_screen.rs	lines	52	tests::a_number_that_passed_to_another_task_is_neither_read_nor_started
 crates/tasqx-cli/src/tui/pick_screen.rs	lines	47	tests::a_running_clock_read_from_a_reopened_store_moves_at_every_redraw
