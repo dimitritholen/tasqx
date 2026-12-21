@@ -44,13 +44,13 @@ impl ImportState {
         // D41 memory docs: optional, so a pre-D41 document still imports.
         // Upsert by id via ON CONFLICT DO UPDATE — the UPDATE path fires
         // docs_fts_au, so the search index follows (the same trigger rule the
-        // annotation upsert below learned from the review).
+        // annotation upsert learned from the review).
         // #179: PRESENCE, not just contents — a document that declares an
         // empty `docs` array is a legitimate "no memory docs" answer, while
         // one that omits the key entirely never claimed to be self-contained
         // on this axis. `opt_array` (not `unwrap_or_default`) is what lets the
         // two be told apart, the same distinction `declared` draws for
-        // `projects` above.
+        // `projects`.
         let docs_param = opt_array(p, "docs")?.cloned();
         self.docs_declared = docs_param.is_some();
         // #800(a): a payload `docs` array naming one non-empty source twice
@@ -152,7 +152,7 @@ fn parse_import_doc(dv: &Value) -> Result<ImportedDoc, ApiError> {
     import_keys("", "doc", dv, IMPORT_DOC_KEYS)?;
     // #801(b): whether the PAYLOAD named an id, kept apart from
     // `did` (which always holds one, minted here when it did
-    // not) — a merge below reports `dropped_id` from this, not
+    // not) — a merge reports `dropped_id` from this, not
     // from `did`, so a doc without an id reports `null` rather
     // than a mint that D184's rollback then discards, which is
     // what let a dry run and the real run disagree.

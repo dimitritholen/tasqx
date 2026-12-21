@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// #84: the doc-branch counterpart to the test above. Restoring an OLDER
+/// #84: the doc-branch counterpart to the test in `rev_guard`. Restoring an OLDER
 /// export over a store whose doc has since been edited used to silently
 /// roll the doc's title, body and `rev` back to the stale snapshot — the
 /// upsert wrote `rev=excluded.rev` with no rewind guard, reopening the

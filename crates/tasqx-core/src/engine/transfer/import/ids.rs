@@ -86,7 +86,7 @@ pub(super) fn preflight_tasks(tx: &rusqlite::Transaction, tasks: &[Value]) -> Re
     // at all. `bump_short_id_floor` never lowers the counter, so a payload
     // below it changes nothing. A number outside the mintable range is
     // skipped here and refused by name, with the task that carries it, in
-    // the loop below; `checked_add` for the reason `alloc_short_id` has one.
+    // the task loop; `checked_add` for the reason `alloc_short_id` has one.
     //
     // #796: the same pass answers the other whole-document question, for
     // the same reason it has to be asked before the first row lands. Two
@@ -102,7 +102,7 @@ pub(super) fn preflight_tasks(tx: &rusqlite::Transaction, tasks: &[Value]) -> Re
     let mut floor: Option<i64> = None;
     for tv in tasks {
         // Unreadable values are skipped, not diagnosed: `import_shape` and
-        // the typed reads in the loop below refuse them by name, with the
+        // the typed reads in the task loop refuse them by name, with the
         // task that carries them.
         let Ok(Some(short_id)) = opt_i64(tv, "short_id") else {
             continue;
@@ -112,7 +112,7 @@ pub(super) fn preflight_tasks(tx: &rusqlite::Transaction, tasks: &[Value]) -> Re
             continue;
         };
         // Keyed on the id, so a payload that repeats one task verbatim is
-        // left to the `written` check below, which names that fault.
+        // left to the `written` check in `parse_task`, which names that fault.
         let claimed = claims.entry(short_id).or_insert_with(|| id.clone());
         if *claimed != id {
             return Err(ApiError::conflict(format!(
@@ -128,7 +128,7 @@ pub(super) fn preflight_tasks(tx: &rusqlite::Transaction, tasks: &[Value]) -> Re
     // #803: same pass, same reason — an annotation or check id claimed by
     // a task other than its actual owner is a property of the payload
     // against the store as it stood before this call, not something the
-    // write loop below should discover task by task.
+    // write loop should discover task by task.
     preflight_child_claims(tx, tasks, "annotations", "annotation")?;
     preflight_child_claims(tx, tasks, "checks", "check")?;
     Ok(())
@@ -138,7 +138,7 @@ pub(super) fn preflight_tasks(tx: &rusqlite::Transaction, tasks: &[Value]) -> Re
 /// nothing does, and a refusal when it is a task other than `task` (#802).
 ///
 /// Annotation and check ids are global primary keys, so a payload can name one
-/// another task owns, and the upserts above would MOVE the row: the owner
+/// another task owns, and the upserts of `children/` would MOVE the row: the owner
 /// loses a note or a criterion it still lists, and its search index entry or
 /// its evidence follows the thief. One annotation, and one check, belongs to
 /// exactly one task — `import_token_measurements` has refused the same theft

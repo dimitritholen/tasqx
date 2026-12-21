@@ -68,7 +68,7 @@ impl Engine {
                     opt_str_nonempty(m, "created"),
                 )?
                 .unwrap_or_else(now);
-                // Plain INSERT, unlike the annotations upsert above: this
+                // Plain INSERT, unlike the annotations upsert: this
                 // task's rows were just deleted, so a surviving row with
                 // the same id means the payload reuses one measurement id
                 // across tasks (or steals it from a task outside the

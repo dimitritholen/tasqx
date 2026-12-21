@@ -29,7 +29,7 @@ impl Engine {
     /// The `import`/`via` exclusion is what keeps D12's round trip byte-
     /// identical now that events ARE carried: `store.import` mints a fresh
     /// marker per row it touches on every single call (see the `insert_event`
-    /// calls in `store_import` below), so replaying those markers on the next
+    /// calls in `import/`), so replaying those markers on the next
     /// export would mean two successive `export -> import -> export` cycles
     /// produce two DIFFERENT `events` arrays — each restore permanently
     /// growing the next one. Nothing downstream reads an `import` event:

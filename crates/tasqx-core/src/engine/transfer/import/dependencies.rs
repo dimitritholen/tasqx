@@ -54,7 +54,7 @@ impl ImportState {
             }
         }
         // D185: the deferred half of the `rev` bump. A merge that moved a
-        // scalar already wrote `max(stored, payload) + 1` in the upsert above;
+        // scalar already wrote `max(stored, payload) + 1` in `upsert_task_row`;
         // one that moved none did not write to `tasks` at all, so the counter
         // moves here — and only when the union actually brought something in,
         // which is what keeps merging one document twice a no-op rather than

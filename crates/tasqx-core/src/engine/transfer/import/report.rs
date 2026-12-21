@@ -20,7 +20,7 @@ impl ImportState {
         // all", and a human surface rendering "0" only in the first case made
         // the two indistinguishable on the one command whose entire job is
         // telling the caller what came back. This is the same PRESENCE-vs-
-        // absence distinction `declared` already draws for `projects` above.
+        // absence distinction `declared` already draws for `projects`.
         json!({
             "imported": self.imported,
             "projects_imported": self.projects_imported,
