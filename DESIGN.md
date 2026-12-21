@@ -17932,7 +17932,9 @@ moves that tool's home past `HOME`:
 | Gemini | `GEMINI_CLI_HOME` | set to `DIR` | removed |
 
 The tool is started in `DIR`, created first, and by the exact file setup found on `PATH`. `DIR` and
-that file are made absolute against setup's working directory before the change of directory.
+that file are made absolute against setup's working directory before the change of directory. So
+is every `PATH` entry the tool is given, empty ones included, because a launcher finds its
+interpreter there.
 Without `--home` nothing changes: the tool is launched by its bare name in setup's own directory,
 `CODEX_HOME` is removed, and the other two are inherited.
 

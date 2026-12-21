@@ -10,11 +10,12 @@ where the binaries, checksums and installers are.
 
 - **`tasqx setup --home DIR` writes user config under `DIR` only** (D316). On
   Windows, `codex mcp add` wrote the registration to your real
-  `~/.codex/config.toml`. On every platform, an inherited `CLAUDE_CONFIG_DIR`,
-  `CODEX_HOME` or `GEMINI_CLI_HOME` sent the tool to the config it named, and
-  Gemini could migrate the settings of the directory you ran setup in. Each
-  tool is now pointed at `DIR` and started there. Links inside `DIR` are
-  followed. Setup without `--home` behaves as before.
+  `~/.codex/config.toml`, because Codex there does not take its home from the
+  environment setup gave it. On every platform, an inherited
+  `CLAUDE_CONFIG_DIR` or `GEMINI_CLI_HOME` sent Claude Code or Gemini to the
+  config it named, and Gemini could migrate the settings of the directory you
+  ran setup in. Each tool is now pointed at `DIR` and started there. Links
+  inside `DIR` are followed. Setup without `--home` behaves as before.
 
 ## 0.17.0
 
