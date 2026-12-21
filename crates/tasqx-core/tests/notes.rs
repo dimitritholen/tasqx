@@ -176,6 +176,25 @@ fn note_remove_deletes_the_row() {
     assert_eq!(err.code, ErrorCode::NotFound);
 }
 
+/// Task #166: the rev is compared where the row is deleted. The notes browser
+/// read the note first and removed it in a second call, so an edit that
+/// committed in between was deleted unread.
+#[test]
+fn note_remove_guards_on_expected_rev() {
+    let e = engine();
+    let n = add(&e, "v1");
+    let edited = json!({ "id": n["id"], "body": "v2" });
+    call(&e, "note.update", edited).unwrap();
+    let stale = json!({ "id": n["id"], "expected_rev": n["_rev"] });
+    let err = call(&e, "note.remove", stale).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Conflict, "{}", err.message);
+    let held = call(&e, "note.get", json!({ "id": n["id"] })).unwrap();
+    assert_eq!(held["body"], json!("v2"));
+    let right = json!({ "id": n["id"], "expected_rev": held["_rev"] });
+    let out = call(&e, "note.remove", right).unwrap();
+    assert_eq!(out["removed"], json!(true));
+}
+
 #[test]
 fn promoting_to_a_task_creates_it_archives_the_note_and_keeps_the_long_body() {
     let e = engine();

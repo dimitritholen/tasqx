@@ -1095,7 +1095,7 @@ except that a sparse `set` still clears the field (**D325**).
 | `tasqx_list_notes` | R | `status?`, `links?`, `query?`, `project?`, `limit?`, `offset?`, `max_body_bytes?` | `{count, total, next_offset, notes[]}`, newest first; `query` is a substring, not a ranked search; a cut body is marked `body_truncated` (**D241**) | `note.list` |
 | `tasqx_get_note` | R | `id`, `max_body_bytes?` | one note, a body over the cap cut and marked (D148, **D241**) | `note.get` |
 | `tasqx_update_note` | W | `id`, `body?`, `project?`, `status?`, `expected_rev?` | the note row; `status: archived`/`open` archives or brings it back, a body that is a prefix of the stored one is `conflict`, `expected_rev` pinned when omitted (**D241**) | `note.update` |
-| `tasqx_remove_note` | W | `id` | `{id, short_id, removed}` — permanent, outside `undo` (**D241**) | `note.remove` |
+| `tasqx_remove_note` | W | `id`, `expected_rev?` | `{id, short_id, removed}` — permanent, outside `undo` (**D241**) | `note.remove` |
 | `tasqx_promote_note` | W | `id`, `to` (`task`\|`memory`), `title?`, `expected_rev?` | `{task\|doc, note}` — files it as a task or a memory doc and archives it with `promoted_to`, in one transaction (**D241**) | `note.promote` |
 | `tasqx_create_project` | W | `name`, `description?` | `{id, name}` | `project.create` |
 
@@ -14735,7 +14735,7 @@ Six methods: `note.add`, `note.list` (the D70 page, newest first, bodies whole; 
 default, `archived` or `all`; `links: true` keeps bodies holding `http://` or `https://`; `query` is
 a case-insensitive substring, matched with `instr` so `%` and `_` are characters), `note.get` (uuid
 or short id), `note.update` (`body`, `project`, `status`; archive and unarchive are a status change;
-`expected_rev` guards it), `note.remove` (hard delete) and
+`expected_rev` guards it), `note.remove` (hard delete; `expected_rev` guards it since #166) and
 `note.promote {to: task|memory, title?, expected_rev?}`.
 `has_links` is derived on every read and never stored.
 Promote runs in ONE transaction: the task through `task.add`'s own write (`task_add_within`, which

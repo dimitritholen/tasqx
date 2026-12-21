@@ -2907,7 +2907,7 @@ fn cases() -> Vec<Case> {
             "a note, by short id",
             |e| {
                 e.note_add(&json!({ "body": "gone soon" })).expect("note");
-                json!({ "id": 1 })
+                json!({ "id": 1, "expected_rev": 0 })
             },
             R_NOTE_REMOVE,
         ),
