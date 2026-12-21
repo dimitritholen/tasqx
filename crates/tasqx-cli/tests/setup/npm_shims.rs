@@ -1,0 +1,138 @@
+//! Clients that npm installed as a `.cmd` shim (task #157).
+
+use super::support::{bin, npm_shims, ran_in_home, run, setup_bin};
+use crate::common::scratch;
+
+/// `cmd.exe` expands `%NAME%` in the batch file's own path, so what it runs
+/// could be another file than the one setup found. Refused before it starts.
+#[cfg(windows)]
+#[test]
+fn a_shim_whose_path_cmd_would_expand_is_refused() {
+    let dir = scratch("percent");
+    // Where `%TASQX_T%` leads: a file setup never looked at.
+    for (at, ran) in [("npm %TASQX_T% x", "found"), ("npm other x", "other")] {
+        std::fs::create_dir_all(dir.join(at)).unwrap();
+        std::fs::write(
+            dir.join(at).join("codex.cmd"),
+            format!("@echo {ran}> \"{}\"\r\n", dir.join("ran.txt").display()),
+        )
+        .unwrap();
+    }
+    for flags in [&["--yes"][..], &["--yes", "--force"]] {
+        let (code, _, err) = run(bin(&dir)
+            .env("PATH", dir.join("npm %TASQX_T% x"))
+            .env("TASQX_T", "other")
+            .args(flags)
+            .args(["--only", "codex:mcp"]));
+        assert_eq!(code, 1, "{err}");
+        assert!(
+            err.contains("percent signs") && err.contains("%TASQX_T%"),
+            "{err}"
+        );
+        assert!(!dir.join("ran.txt").exists(), "{err}");
+        assert!(!dir.join("home").exists(), "nothing is created first");
+    }
+}
+
+/// `cmd.exe` starts only in a directory with a drive letter and falls back to
+/// the Windows one, which is not the home that was named (D316). The refusal is
+/// setup's own: Windows says something about a network path as well.
+#[cfg(windows)]
+#[test]
+fn a_home_cmd_cannot_start_in_is_refused_for_a_shim() {
+    let dir = scratch("unc");
+    std::fs::create_dir_all(dir.join("npm")).unwrap();
+    std::fs::write(dir.join("npm/codex.cmd"), "@echo ran> \"%~dp0ran.txt\"\r\n").unwrap();
+    let local = format!(r"\\?\{}", dir.join("verbatim").display());
+    // No such server: a refusal must come before anything looks for it.
+    for home in [
+        r"\\tasqx-no-such-server.invalid\share\home",
+        "//tasqx-no-such-server.invalid/share/home",
+        &local,
+    ] {
+        let (code, _, err) = run(setup_bin(&dir).env("PATH", dir.join("npm")).args([
+            "--home",
+            home,
+            "--yes",
+            "--only",
+            "codex:mcp",
+        ]));
+        assert_eq!(code, 1, "{err}");
+        assert!(
+            err.contains("cmd.exe cannot start in") && err.contains("drive letter"),
+            "{err}"
+        );
+        assert!(!err.contains("network"), "{err}");
+        assert!(!dir.join("verbatim").exists(), "nothing is created first");
+        assert!(!dir.join("npm/ran.txt").exists(), "{err}");
+    }
+}
+
+/// Task #157: a client that is only a `.cmd` on `PATH` is on offer, and the
+/// argv it registers with is the one an `.exe` gets, word for word.
+#[cfg(windows)]
+#[test]
+fn a_client_installed_as_an_npm_shim_is_offered_and_registers() {
+    let dir = scratch("shims");
+    let path = npm_shims(&dir);
+    let setup = |flags: &[&str]| run(bin(&dir).current_dir(&dir).env("PATH", &path).args(flags));
+    let (code, out, err) = setup(&["--list"]);
+    assert_eq!(code, 0, "{err}");
+    for label in ["Claude Code", "Codex", "Gemini"] {
+        assert!(
+            out.lines()
+                .any(|l| l.starts_with(label) && l.contains("on PATH")),
+            "{label} is not on offer: {out}"
+        );
+    }
+    let (code, out, err) = setup(&[
+        "--yes",
+        "--only",
+        "mcp",
+        "--only",
+        "codex:mcp",
+        "--only",
+        "gemini:mcp",
+    ]);
+    assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
+    for (name, argv) in [
+        (
+            "claude",
+            "mcp add --scope user tasqx -- tasqx mcp serve --scope write",
+        ),
+        ("codex", "mcp add tasqx -- tasqx mcp serve --scope write"),
+        (
+            "gemini",
+            "mcp add --scope user tasqx tasqx -- mcp serve --scope write",
+        ),
+    ] {
+        let calls = std::fs::read_to_string(dir.join(format!("{name}-calls.txt"))).unwrap();
+        assert_eq!(calls.lines().collect::<Vec<_>>(), [argv], "{name}");
+        ran_in_home(&dir, name, 1);
+    }
+}
+
+/// A shim that fails says so: its exit code and its stderr reach the reader.
+#[cfg(windows)]
+#[test]
+fn a_failing_shim_is_reported_as_a_failed_registration() {
+    let dir = scratch("shimfails");
+    let npm = dir.join("npm");
+    std::fs::create_dir_all(&npm).unwrap();
+    for (says, want) in [
+        ("echo no such luck 1>&2", "exited 7: no such luck"),
+        ("rem", "exited 7 and printed nothing"),
+    ] {
+        std::fs::write(
+            npm.join("codex.cmd"),
+            format!("@echo off\r\n{says}\r\nexit /b 7\r\n"),
+        )
+        .unwrap();
+        let (code, _, err) =
+            run(bin(&dir)
+                .env("PATH", &npm)
+                .args(["--yes", "--only", "codex:mcp"]));
+        assert_ne!(code, 0);
+        assert!(err.contains(want), "{err}");
+    }
+}
