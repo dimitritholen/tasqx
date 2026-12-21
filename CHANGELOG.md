@@ -108,6 +108,9 @@ where the binaries, checksums and installers are.
 - **`--help` and usage errors say `tasqx` on Windows too**, not `tasqx.exe`, as
   the guide and the wiki do. The Windows build's `tasqx docs` no longer shows a
   doubled space where a command wraps in the source of a page.
+- **`tasqx watch` follows a resized window and no longer flickers** (D321). It
+  kept the width it started with, so a narrowed pane folded its rows, and it
+  cleared the screen before every repaint.
 
 ## 0.17.0
 

@@ -125,8 +125,9 @@ tasqx watch: no daemon reachable at nope
 hint: start one with `tasqx daemon` (add `--socket nope` to match)
 ```
 
-On a terminal it clears the screen and repaints the table. Through a pipe it
-streams one line per event instead — so it composes with everything else in your
+On a terminal it fills the window, follows it when you resize it, and writes
+only when something on it changed. Through a pipe it prints the table once and
+then streams one line per event — so it composes with everything else in your
 shell:
 
 ```console
