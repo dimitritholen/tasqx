@@ -18,7 +18,7 @@
 // ponytail: no install manifest, so an outdated copy reads as `differs`; a
 // hash of each shipped version would tell "old" from "edited" if that matters.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -36,6 +36,9 @@ const SERVE: [&str; 4] = ["mcp", "serve", "--scope", "write"];
 pub enum Config {
     /// `mcpServers` in a JSON file.
     Json(&'static str),
+    /// The same in a file whose comments the tool strips (Gemini 0.63.0,
+    /// `packages/cli/src/config/settings.ts`).
+    JsonWithComments(&'static str),
     /// `mcp_servers` in a TOML file.
     Toml(&'static str),
 }
@@ -102,7 +105,7 @@ const GEMINI: Tool = Tool {
     label: "Gemini",
     bin: "gemini",
     dir: ".gemini",
-    config: Config::Json(".gemini/settings.json"),
+    config: Config::JsonWithComments(".gemini/settings.json"),
     home_var: ("GEMINI_CLI_HOME", ""),
     mcp_add: &[
         "mcp", "add", "--scope", "user", "tasqx", "tasqx", "--", "mcp", "serve", "--scope", "write",
@@ -121,7 +124,9 @@ impl Tool {
 /// the `.cmd` shim npm, pnpm and Volta install (D326); an `.exe` keeps winning,
 /// so a machine that has both runs the client it always ran. The first one that
 /// can be executed, as the system's own lookup picks it, or else the first
-/// there is, whose launch says what is wrong.
+/// there is, whose launch says what is wrong. An empty entry names nothing: a
+/// stray separator in `PATH` must not offer a file from the directory setup was
+/// started in (D316, D326).
 fn find(bin: &str) -> Option<PathBuf> {
     find_in(bin, &std::env::var_os("PATH")?)
 }
@@ -134,12 +139,17 @@ fn find_in(bin: &str, path: &OsStr) -> Option<PathBuf> {
     };
     let files = || {
         names.iter().flat_map(|name| {
-            std::env::split_paths(path)
+            entries(path)
                 .map(move |d| d.join(name))
                 .filter(|f| f.is_file())
         })
     };
     files().find(|f| executable(f)).or_else(|| files().next())
+}
+
+/// The directories `path` names, leaving out its empty entries.
+fn entries(path: &OsStr) -> impl Iterator<Item = PathBuf> + '_ {
+    std::env::split_paths(path).filter(|d| !d.as_os_str().is_empty())
 }
 
 /// Whether `f` is a batch file, which only runs through `cmd.exe`.
@@ -248,6 +258,9 @@ pub enum Status {
     /// A skill that is not the bundled one, or a registration that runs
     /// something other than the write-scope server.
     Differs,
+    /// The tool's config is there and cannot be read, so what it holds is not
+    /// known. Setup leaves it alone, `--force` or not (D326).
+    Unreadable,
 }
 
 impl Status {
@@ -257,12 +270,16 @@ impl Status {
             Status::Installed => "installed",
             Status::Current => "current",
             Status::Differs => "differs",
+            Status::Unreadable => "unreadable",
         }
     }
 
     /// Whether the reader has something to act on in this state.
     pub fn wants_attention(self) -> bool {
-        matches!(self, Status::NotInstalled | Status::Differs)
+        matches!(
+            self,
+            Status::NotInstalled | Status::Differs | Status::Unreadable
+        )
     }
 }
 
@@ -273,21 +290,52 @@ fn skill_path(home: &Path, item: &Item) -> PathBuf {
         .join("SKILL.md")
 }
 
+/// The config file `tool` keeps its user-level MCP servers in when setup runs
+/// it. Without `--home`, Claude Code and Gemini inherit an override of their
+/// home and follow it; Codex does not, because `command` removes `CODEX_HOME`.
+fn config_path(tool: &Tool, home: &Home) -> PathBuf {
+    let (Config::Json(file) | Config::JsonWithComments(file) | Config::Toml(file)) = tool.config;
+    let (var, _) = tool.home_var;
+    let own = (!home.given && var != CODEX.home_var.0)
+        .then(|| std::env::var_os(var))
+        .flatten()
+        .filter(|v| !v.is_empty());
+    let dir = own.map_or_else(|| home.dir.clone(), PathBuf::from);
+    // Joined by component, so one path does not mix two separators.
+    file.split('/').fold(dir, |at, part| at.join(part))
+}
+
 /// The `tasqx` entry among the tool's user-level MCP servers, whatever the
-/// file format.
-fn mcp_entry(tool: &Tool, home: &Path) -> Option<Value> {
-    match tool.config {
-        Config::Json(f) => {
-            serde_json::from_str::<Value>(&std::fs::read_to_string(home.join(f)).ok()?)
-                .ok()?
-                .get("mcpServers")?
-                .get("tasqx")
-                .cloned()
+/// file format. A file that is there and cannot be read, or does not have the
+/// shape the tool writes, is an `Err` that says why: it may hold an entry.
+fn mcp_entry(tool: &Tool, home: &Home) -> Result<Option<Value>, String> {
+    let file = config_path(tool, home);
+    let unreadable = |why: &str| format!("{} cannot be read: {}", file.display(), why.trim());
+    let text = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        // A dangling link is the user's own, not an absent file.
+        Err(e)
+            if e.kind() == std::io::ErrorKind::NotFound
+                && std::fs::symlink_metadata(&file).is_err() =>
+        {
+            return Ok(None)
         }
-        Config::Toml(f) => {
-            let doc: toml_edit::DocumentMut =
-                std::fs::read_to_string(home.join(f)).ok()?.parse().ok()?;
-            let e = doc.get("mcp_servers")?.get("tasqx")?;
+        Err(e) => return Err(unreadable(&e.to_string())),
+    };
+    let text = match tool.config {
+        Config::Toml(_) => {
+            let doc: toml_edit::DocumentMut = text
+                .parse()
+                .map_err(|e: toml_edit::TomlError| unreadable(e.message()))?;
+            let Some(servers) = doc.get("mcp_servers") else {
+                return Ok(None);
+            };
+            let servers = servers
+                .as_table_like()
+                .ok_or_else(|| unreadable("`mcp_servers` is not a table"))?;
+            let Some(e) = servers.get("tasqx") else {
+                return Ok(None);
+            };
             // Only the two keys `is_ours` reads; tasqx's one TOML parser
             // (D229) carries no serde. A non-string `args` element stays
             // unequal to `SERVE`, as it was through serde.
@@ -301,28 +349,81 @@ fn mcp_entry(tool: &Tool, home: &Path) -> Option<Value> {
                     .map(|x| x.as_str().map_or(Value::Null, Value::from));
                 m.insert("args".into(), args.collect());
             }
-            Some(Value::Object(m))
+            return Ok(Some(Value::Object(m)));
         }
+        Config::Json(_) => text,
+        Config::JsonWithComments(_) => without_comments(&text),
+    };
+    let doc: Value = serde_json::from_str(&text).map_err(|e| unreadable(&e.to_string()))?;
+    let doc = doc
+        .as_object()
+        .ok_or_else(|| unreadable("it is not a JSON object"))?;
+    match doc.get("mcpServers") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Object(servers)) => Ok(servers.get("tasqx").cloned()),
+        Some(_) => Err(unreadable("`mcpServers` is not an object")),
     }
 }
 
-pub fn status(item: &Item, home: &Path) -> Status {
+/// `text` without its `//` and `/* */` comments, as Gemini reads its settings.
+/// What stands inside a string is text, and a comment left open is left in,
+/// for the parser to refuse.
+fn without_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        if rest.starts_with("//") {
+            rest = &rest[rest.find('\n').unwrap_or(rest.len())..];
+            continue;
+        }
+        if let Some(end) = rest.strip_prefix("/*").and_then(|r| r.find("*/")) {
+            out.push(' ');
+            rest = &rest[end + 4..];
+            continue;
+        }
+        let len = if c == '"' {
+            let mut escaped = false;
+            let end = rest[1..].find(|c: char| {
+                let closes = c == '"' && !escaped;
+                escaped = c == '\\' && !escaped;
+                closes
+            });
+            end.map_or(rest.len(), |i| i + 2)
+        } else {
+            c.len_utf8()
+        };
+        out.push_str(&rest[..len]);
+        rest = &rest[len..];
+    }
+    out
+}
+
+/// The file an item is written to, or that its tool registers it in.
+fn target(item: &Item, home: &Home) -> PathBuf {
+    match item.skill {
+        None => config_path(item.tool, home),
+        Some(_) => skill_path(&home.dir, item),
+    }
+}
+
+pub fn status(item: &Item, home: &Home) -> Status {
     match item.skill {
         None => {
             match mcp_entry(item.tool, home) {
-                None => Status::NotInstalled,
-                Some(e) if is_ours(&e) => Status::Installed,
+                Err(_) => Status::Unreadable,
+                Ok(None) => Status::NotInstalled,
+                Ok(Some(e)) if is_ours(&e) => Status::Installed,
                 // A read-only or hand-made registration is kept, not trusted.
-                Some(_) => Status::Differs,
+                Ok(Some(_)) => Status::Differs,
             }
         }
-        Some(body) => match std::fs::read(skill_path(home, item)) {
+        Some(body) => match std::fs::read(skill_path(&home.dir, item)) {
             Ok(bytes) if bytes == body.as_bytes() => Status::Current,
             Ok(_) => Status::Differs,
             // A dangling symlink is the user's own link, not an absent file.
             Err(e)
                 if e.kind() == std::io::ErrorKind::NotFound
-                    && !std::fs::symlink_metadata(skill_path(home, item))
+                    && !std::fs::symlink_metadata(skill_path(&home.dir, item))
                         .is_ok_and(|m| m.file_type().is_symlink()) =>
             {
                 Status::NotInstalled
@@ -356,12 +457,61 @@ pub struct Home {
 /// relative `PATH` entry means something else once the tool starts in the home
 /// (D316). A shim is that very file without `--home` too, because Windows adds
 /// only `.exe` to a bare name (D326).
+///
+/// A shim `cmd.exe` cannot be trusted with is refused here, before anything is
+/// started or created: one whose path it would expand, and one that would have
+/// to start in a network directory, which it leaves for the Windows one.
 fn program(tool: &Tool, home: &Home, found: Option<PathBuf>) -> Result<PathBuf, String> {
     if !home.given && !found.as_deref().is_some_and(is_shim) {
         return Ok(tool.bin.into());
     }
     let found = found.ok_or_else(|| format!("failed: `{}` is not on PATH", tool.bin))?;
-    std::path::absolute(&found).map_err(|e| format!("failed: {}: {e}", found.display()))
+    let found =
+        std::path::absolute(&found).map_err(|e| format!("failed: {}: {e}", found.display()))?;
+    if is_shim(&found) {
+        // One percent sign is a letter to `cmd.exe`; a pair can be a variable.
+        if found.to_string_lossy().matches('%').count() > 1 {
+            return Err(format!(
+                "failed: {} has percent signs in its path, which cmd.exe would expand; \
+                 install {} in another folder",
+                found.display(),
+                tool.label
+            ));
+        }
+        if home.given {
+            let dir = std::path::absolute(&home.dir)
+                .map_err(|e| format!("failed: {}: {e}", home.dir.display()))?;
+            if dir.to_string_lossy().starts_with(r"\\") {
+                return Err(format!(
+                    "failed: `{}` is a batch file, and cmd.exe cannot start in a network \
+                     directory such as {}; use a home on a drive",
+                    tool.bin,
+                    dir.display()
+                ));
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The `PATH` a tool gets, or `None` for the one setup has. A launcher finds
+/// its interpreter there, so an empty entry, which would have it look in the
+/// directory it starts in, is left out; and when it `moves` to another
+/// directory a relative entry (`C:tools` included) is made to go on naming what
+/// it does where setup was started. A `PATH` that needs neither is not set
+/// again, because setting it changes the order Windows looks in.
+fn child_path(path: &OsStr, moves: bool) -> Result<Option<OsString>, String> {
+    let empty = std::env::split_paths(path).any(|d| d.as_os_str().is_empty());
+    if !moves && !empty {
+        return Ok(None);
+    }
+    let kept: Vec<PathBuf> = entries(path)
+        .map(|d| if moves { std::path::absolute(d) } else { Ok(d) })
+        .collect::<Result<_, _>>()
+        .map_err(|e| format!("failed: PATH: {e}"))?;
+    std::env::join_paths(kept)
+        .map(Some)
+        .map_err(|e| format!("failed: PATH: {e}"))
 }
 
 /// `program`, with its home set to setup's, so `--home` reaches the profile
@@ -401,18 +551,14 @@ fn command(tool: &Tool, home: &Home, program: &Path) -> Result<std::process::Com
         } else {
             c.env_remove(var);
         }
-        // A launcher finds its interpreter on PATH, so a relative or empty
-        // entry must go on naming what it does where setup was started.
-        if let Some(path) = std::env::var_os("PATH") {
-            let from = std::env::current_dir().map_err(|e| format!("failed: {e}"))?;
-            let path =
-                std::env::join_paths(std::env::split_paths(&path).map(|entry| from.join(entry)))
-                    .map_err(|e| format!("failed: PATH: {e}"))?;
-            c.env("PATH", path);
-        }
         // Gemini migrates the settings of the directory it starts in, and
         // Codex loads a project config from there.
         c.current_dir(&dir);
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        if let Some(path) = child_path(&path, home.given)? {
+            c.env("PATH", path);
+        }
     }
     c.env("HOME", &dir);
     #[cfg(windows)]
@@ -425,16 +571,26 @@ fn cli(tool: &Tool, home: &Home, argv: &[&str]) -> Result<(), String> {
     let mut c = command(tool, home, &program(tool, home, find(tool.bin))?)?;
     match c.args(argv).output() {
         Ok(out) if out.status.success() => Ok(()),
-        Ok(out) => Err(format!(
-            "failed: `{} {} {}` exited {}: {}",
-            tool.bin,
-            argv[0],
-            argv[1],
-            out.status
-                .code()
-                .map_or("on a signal".into(), |c| c.to_string()),
-            String::from_utf8_lossy(&out.stderr).trim()
-        )),
+        Ok(out) => {
+            // Some launchers say what is wrong on stdout.
+            let mut why = String::from_utf8_lossy(&out.stderr);
+            if why.trim().is_empty() {
+                why = String::from_utf8_lossy(&out.stdout);
+            }
+            let why = match why.trim() {
+                "" => " and printed nothing".to_string(),
+                why => format!(": {why}"),
+            };
+            Err(format!(
+                "failed: `{} {} {}` exited {}{why}",
+                tool.bin,
+                argv[0],
+                argv[1],
+                out.status
+                    .code()
+                    .map_or("on a signal".into(), |c| c.to_string()),
+            ))
+        }
         Err(e) => Err(format!("failed: cannot run `{}`: {e}", tool.bin)),
     }
 }
@@ -445,15 +601,53 @@ struct Outcome {
     failed: bool,
 }
 
-fn install(item: &Item, home: &Home, force: bool) -> Outcome {
+/// What the user agreed to have done with an item.
+#[derive(Clone, Copy)]
+enum Consent {
+    /// `--yes`: whatever is not there yet.
+    Missing,
+    /// `--force`: what differs too.
+    Replace,
+    /// A check on the screen, which showed this state: what it announced for
+    /// that state and nothing else.
+    Shown(Status),
+}
+
+fn install(item: &Item, home: &Home, consent: Consent) -> Outcome {
     let ok = |s: &str| Outcome {
         said: s.to_string(),
         failed: false,
     };
-    let st = status(item, &home.dir);
+    let st = status(item, home);
+    let force = match consent {
+        Consent::Missing => false,
+        Consent::Replace => true,
+        Consent::Shown(shown) => {
+            let there = matches!(st, Status::Current | Status::Installed);
+            if st != shown && !there {
+                return Outcome {
+                    said: format!(
+                        "failed: left alone, it changed from `{}` to `{}` while setup ran; \
+                         run setup again",
+                        shown.label(),
+                        st.label()
+                    ),
+                    failed: true,
+                };
+            }
+            true
+        }
+    };
     match (item.skill, st) {
         (_, Status::Current) => ok("already current"),
         (None, Status::Installed) => ok("already installed"),
+        (_, Status::Unreadable) => Outcome {
+            said: format!(
+                "failed: {}; fix that file, then run setup again",
+                mcp_entry(item.tool, home).err().unwrap_or_default()
+            ),
+            failed: true,
+        },
         (Some(_), Status::Differs) if !force => {
             ok("kept, differs from the bundled copy — rerun with --force to replace it")
         }
@@ -476,22 +670,44 @@ fn install(item: &Item, home: &Home, force: bool) -> Outcome {
 }
 
 /// `<tool> mcp add`, after `<tool> mcp remove` when `replace`; a failed remove
-/// adds nothing.
+/// adds nothing. The exit code is not the proof: Gemini logs a config it could
+/// not write and exits 0, so the registration is read back (D326).
 fn register_mcp(tool: &Tool, home: &Home, replace: bool) -> Outcome {
     let steps: &[&[&str]] = if replace {
         &[tool.mcp_remove, tool.mcp_add]
     } else {
         &[tool.mcp_add]
     };
-    for argv in steps {
-        match cli(tool, home, argv) {
-            Ok(()) => {}
-            Err(said) => return Outcome { said, failed: true },
+    let ran = steps.iter().try_for_each(|argv| cli(tool, home, argv));
+    let there = mcp_entry(tool, home);
+    let done = ran.and_then(|()| {
+        let file = config_path(tool, home);
+        let but = match &there {
+            Ok(Some(e)) if is_ours(e) => return Ok(()),
+            Ok(Some(_)) => format!("{} has another tasqx server", file.display()),
+            Ok(None) => format!("{} has no tasqx server", file.display()),
+            Err(why) => why.clone(),
+        };
+        Err(format!(
+            "failed: `{} mcp add` exited 0, but {but}",
+            tool.bin
+        ))
+    });
+    match done {
+        Ok(()) => Outcome {
+            said: if replace { "updated" } else { "installed" }.to_string(),
+            failed: false,
+        },
+        Err(mut said) => {
+            if replace {
+                said.push_str(match there {
+                    Ok(None) => "; your old registration was removed and nothing is in its place",
+                    Ok(Some(e)) if !is_ours(&e) => "; your old registration is still there",
+                    _ => "",
+                });
+            }
+            Outcome { said, failed: true }
         }
-    }
-    Outcome {
-        said: if replace { "updated" } else { "installed" }.to_string(),
-        failed: false,
     }
 }
 
@@ -596,7 +812,7 @@ fn tools_table(ctx: &Ctx, home: &Path, items: &[&Item]) -> String {
     out
 }
 
-fn list(ctx: &Ctx, home: &Path, items: &[&Item]) -> (Value, String) {
+fn list(ctx: &Ctx, home: &Home, items: &[&Item]) -> (Value, String) {
     let found: Vec<(&Item, Status)> = items.iter().map(|i| (*i, status(i, home))).collect();
     let name_w = found
         .iter()
@@ -605,7 +821,7 @@ fn list(ctx: &Ctx, home: &Path, items: &[&Item]) -> (Value, String) {
         .unwrap_or(0)
         + 2;
     let status_w = render::width("not installed") + 2;
-    let mut out = tools_table(ctx, home, items);
+    let mut out = tools_table(ctx, &home.dir, items);
     out.push('\n');
     out.push_str(&ctx.paint(
         "table.label",
@@ -627,7 +843,9 @@ fn list(ctx: &Ctx, home: &Path, items: &[&Item]) -> (Value, String) {
             },
             &label,
         ));
-        out.push_str(&ctx.paint("muted", item.what));
+        // What stands in the way says more here than what the item is.
+        let why = (*st == Status::Unreadable).then(|| mcp_entry(item.tool, home).err());
+        out.push_str(&ctx.paint("muted", why.flatten().as_deref().unwrap_or(item.what)));
         out.push('\n');
     }
     let mut tools: Vec<Value> = Vec::new();
@@ -639,7 +857,7 @@ fn list(ctx: &Ctx, home: &Path, items: &[&Item]) -> (Value, String) {
         }
     }
     let json = json!({
-        "home": home.display().to_string(),
+        "home": home.dir.display().to_string(),
         "tools": tools,
         "items": found.iter().map(|(i, s)| json!({ "name": i.name, "status": s.label() })).collect::<Vec<_>>(),
     });
@@ -647,15 +865,15 @@ fn list(ctx: &Ctx, home: &Path, items: &[&Item]) -> (Value, String) {
     (json, if items.is_empty() { String::new() } else { out })
 }
 
-fn apply(ctx: &Ctx, home: &Home, chosen: &[(&Item, bool)]) -> crate::CmdOutcome {
+fn apply(ctx: &Ctx, home: &Home, chosen: &[(&Item, Consent)]) -> crate::CmdOutcome {
     let mut cells = Vec::new();
     let mut doc = Vec::new();
     let mut failed = false;
-    for (item, force) in chosen {
-        let o = install(item, home, *force);
+    for (item, consent) in chosen {
+        let o = install(item, home, *consent);
         failed |= o.failed;
         doc.push(
-            json!({ "name": item.name, "outcome": o.said, "status": status(item, &home.dir).label() }),
+            json!({ "name": item.name, "outcome": o.said, "status": status(item, home).label() }),
         );
         cells.push((item.name, o.said, o.failed));
     }
@@ -683,10 +901,15 @@ pub fn run(ctx: &Ctx, a: Args) -> crate::CmdOutcome {
     let items = select(a.only)?;
     let home = home_dir(a.home)?;
     let (json, mut text) = if a.yes {
-        let chosen: Vec<(&Item, bool)> = items.iter().map(|i| (*i, a.force)).collect();
+        let consent = if a.force {
+            Consent::Replace
+        } else {
+            Consent::Missing
+        };
+        let chosen: Vec<(&Item, Consent)> = items.iter().map(|i| (*i, consent)).collect();
         apply(ctx, &home, &chosen)?
     } else if a.list || a.json || items.is_empty() || !tui::is_interactive(&ctx.caps) {
-        list(ctx, &home.dir, &items)
+        list(ctx, &home, &items)
     } else {
         screen(ctx, &home, &items)?
     };
@@ -704,12 +927,15 @@ pub fn run(ctx: &Ctx, a: Args) -> crate::CmdOutcome {
     Ok((json, text))
 }
 
-/// The checklist's keys until the reader installs (`true`) or leaves.
+/// The checklist's keys until the reader installs (`true`) or leaves. Enter
+/// reads every state again: when a checked item is no longer what the screen
+/// shows, the rows are redrawn and asked about once more (D326).
 fn setup_loop<T: tui::Term>(
     term: &mut ratatui::Terminal<T>,
     input: &mut dyn tui::Input,
     app: &mut tui::setup::App,
     ctx: &Ctx,
+    home: &Home,
 ) -> std::io::Result<bool> {
     use ratatui::crossterm::event::Event;
     loop {
@@ -729,7 +955,11 @@ fn setup_loop<T: tui::Term>(
             continue;
         }
         match app.on_key(key) {
-            Some(tui::setup::Action::Install) => return Ok(true),
+            Some(tui::setup::Action::Install) => {
+                if app.still_true(|item| status(item, home)) {
+                    return Ok(true);
+                }
+            }
             Some(tui::setup::Action::Quit) => return Ok(false),
             None => {}
         }
@@ -743,9 +973,19 @@ fn screen(ctx: &Ctx, home: &Home, items: &[&'static Item]) -> crate::CmdOutcome 
     } else {
         home.dir.display().to_string()
     };
-    let rows = items.iter().map(|i| (*i, status(i, &home.dir))).collect();
+    let rows = items
+        .iter()
+        .map(|i| {
+            let file = target(i, home);
+            let shown = match file.strip_prefix(&home.dir) {
+                Ok(rest) if at == "~" => Path::new("~").join(rest),
+                _ => file,
+            };
+            (*i, status(i, home), shown.display().to_string())
+        })
+        .collect();
     let mut app = tui::setup::App::new(rows, at);
-    let go = tui::with_terminal(|term| setup_loop(term, &mut tui::Crossterm, &mut app, ctx))
+    let go = tui::with_terminal(|term| setup_loop(term, &mut tui::Crossterm, &mut app, ctx, home))
         .map_err(|e| ApiError::internal(format!("terminal error: {e}")))?;
     finish(ctx, home, &app, go)
 }
@@ -756,8 +996,12 @@ fn finish(ctx: &Ctx, home: &Home, app: &tui::setup::App, go: bool) -> crate::Cmd
     if !go {
         return Ok((json!({ "items": [] }), String::new()));
     }
-    // A tick is the consent `--force` gives on the command line.
-    let chosen: Vec<(&Item, bool)> = app.ticked().map(|i| (i, true)).collect();
+    let chosen: Vec<(&Item, Consent)> = app
+        .rows
+        .iter()
+        .filter(|r| r.ticked)
+        .map(|r| (r.item, Consent::Shown(r.status)))
+        .collect();
     apply(ctx, home, &chosen)
 }
 
@@ -840,7 +1084,11 @@ mod tests {
             // The developer's own PATH: only that no entry is left relative.
             if let Some(i) = v.iter().position(|(k, _)| k == "PATH") {
                 let path = v.remove(i).1.unwrap();
-                assert!(given && std::env::split_paths(&path).all(|d| d.is_absolute()));
+                assert!(std::env::split_paths(&path).all(|d| if given {
+                    d.is_absolute()
+                } else {
+                    !d.as_os_str().is_empty()
+                }));
             }
             v
         };
@@ -867,6 +1115,123 @@ mod tests {
             assert_eq!(envs(tool, true), base, "{} with --home", tool.id);
         }
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A file that changes while the checklist is open is not written over on
+    /// the answer to an older question: the first Enter writes nothing, shows
+    /// the row as it is now, unchecked, and asks again (D326).
+    #[test]
+    fn enter_writes_nothing_when_a_checked_item_changed_under_the_screen() {
+        let ctx = Ctx::new(crate::theme::load("mono", None), crate::theme::Caps::PLAIN);
+        let dir = std::env::temp_dir().join(format!("tasqx-setup-stale-{}", std::process::id()));
+        let item = |base: &str| ITEMS.iter().find(|i| i.name == base).unwrap();
+        let (workflow, retro) = (item("tasqx-workflow"), item("retro"));
+        // Shown as missing, or as current and checked by hand.
+        for shown in [Status::NotInstalled, Status::Current] {
+            for again in [false, true] {
+                let _ = std::fs::remove_dir_all(&dir);
+                let home = Home {
+                    dir: dir.clone(),
+                    given: true,
+                };
+                let rows = [(workflow, shown), (retro, Status::NotInstalled)]
+                    .map(|(i, s)| (i, s, String::new()));
+                let mut app = tui::setup::App::new(rows.into(), "~".into());
+                app.rows[0].ticked = true;
+                app.cursor = 1;
+                let mine = skill_path(&dir, workflow);
+                std::fs::create_dir_all(mine.parent().unwrap()).unwrap();
+                std::fs::write(&mine, "my own\n").unwrap();
+
+                let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
+                let mut input = Script::new().key(Duration::ZERO, KeyCode::Enter);
+                input = if again {
+                    input.key(Duration::ZERO, KeyCode::Enter)
+                } else {
+                    input.ch('q')
+                };
+                let go = setup_loop(&mut term, &mut input, &mut app, &ctx, &home).unwrap();
+                assert_eq!(input.remaining(), 0, "the first Enter installed");
+                assert_eq!(go, again);
+                assert!(!skill_path(&dir, retro).exists(), "wrote before asking");
+                assert_eq!(app.rows[0].status, Status::Differs);
+                assert!(!app.rows[0].ticked, "checked by default to be replaced");
+                assert_eq!(app.cursor, 0, "the cursor is on what changed");
+                finish(&ctx, &home, &app, go).unwrap();
+                assert_eq!(std::fs::read_to_string(&mine).unwrap(), "my own\n");
+                assert_eq!(status(retro, &home) == Status::Current, again);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same between the answer and the write, while an earlier item is
+    /// still being installed: the item is left alone and said to be.
+    #[test]
+    fn an_item_that_changes_after_the_answer_is_left_alone() {
+        let dir = std::env::temp_dir().join(format!("tasqx-setup-late-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = Home {
+            dir: dir.clone(),
+            given: true,
+        };
+        let retro = ITEMS.iter().find(|i| i.name == "retro").unwrap();
+        let mine = skill_path(&dir, retro);
+        std::fs::create_dir_all(mine.parent().unwrap()).unwrap();
+        std::fs::write(&mine, "my own\n").unwrap();
+        for shown in [Status::NotInstalled, Status::Current] {
+            let o = install(retro, &home, Consent::Shown(shown));
+            assert!(o.failed && o.said.contains("`differs`"), "{}", o.said);
+            assert_eq!(std::fs::read_to_string(&mine).unwrap(), "my own\n");
+        }
+        assert!(!install(retro, &home, Consent::Shown(Status::Differs)).failed);
+        assert_eq!(status(retro, &home), Status::Current);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An entry relative to a drive's own current directory (`C:tools`) is
+    /// still relative after a plain join.
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_relative_entry_is_made_absolute() {
+        let here = std::env::current_dir().unwrap();
+        let drive = here.to_str().unwrap()[..2].to_string();
+        let path = format!("{drive}runtime;;plain;");
+        assert_eq!(
+            child_path(OsStr::new(&path), true).unwrap(),
+            Some(std::env::join_paths([here.join("runtime"), here.join("plain")]).unwrap())
+        );
+    }
+
+    /// Where the tool stays in the directory setup was started in, only an
+    /// empty entry goes, and a `PATH` without one is not set again.
+    #[test]
+    fn without_home_only_an_empty_path_entry_is_left_out() {
+        let path = |dirs: &[&str]| std::env::join_paths(dirs).unwrap();
+        assert_eq!(
+            child_path(&path(&["plain", "", "two", ""]), false).unwrap(),
+            Some(path(&["plain", "two"]))
+        );
+        assert_eq!(child_path(&path(&["plain", "two"]), false).unwrap(), None);
+    }
+
+    /// Gemini's settings may carry comments, and a string in them may look
+    /// like one.
+    #[test]
+    fn comments_go_and_strings_stay() {
+        for (text, want) in [
+            (
+                r#"{"a": "http://x/*y*/", // no
+                "b": /* "c": */ 1}"#,
+                Some(json!({"a": "http://x/*y*/", "b": 1})),
+            ),
+            (r#"{"q": "\"//\\"} // é"#, Some(json!({"q": "\"//\\"}))),
+            (r#"{"a": 1} /* open"#, None),
+            (r#"{"a": "open // "#, None),
+        ] {
+            let got = serde_json::from_str::<Value>(&without_comments(text)).ok();
+            assert_eq!(got, want, "{text}");
+        }
     }
 
     /// Not a test of anything: the program the shim below runs. It writes the
@@ -992,16 +1357,18 @@ mod tests {
                 dir: dir.clone(),
                 given: true,
             };
-            let rows = skills().map(|i| (i, status(i, &dir))).collect();
+            let rows = skills()
+                .map(|i| (i, status(i, &home), String::new()))
+                .collect();
             let mut app = tui::setup::App::new(rows, "~".into());
             let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
             // Uncheck the first, look around, then leave.
             let mut input = Script::new().ch(' ').ch('j').key(Duration::ZERO, last);
-            let go = setup_loop(&mut term, &mut input, &mut app, &ctx).unwrap();
+            let go = setup_loop(&mut term, &mut input, &mut app, &ctx, &home).unwrap();
             assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "wrote early");
             finish(&ctx, &home, &app, go).unwrap();
             let installed: Vec<&str> = skills()
-                .filter(|i| status(i, &dir) == Status::Current)
+                .filter(|i| status(i, &home) == Status::Current)
                 .map(|i| i.name)
                 .collect();
             if last == KeyCode::Enter {
@@ -1018,11 +1385,18 @@ mod tests {
     /// way out does nothing until the window is big enough again.
     #[test]
     fn under_the_floor_enter_installs_nothing() {
-        let mut app = tui::setup::App::new(vec![(&ITEMS[0], Status::NotInstalled)], "~".into());
+        let mut app = tui::setup::App::new(
+            vec![(&ITEMS[0], Status::NotInstalled, String::new())],
+            "~".into(),
+        );
+        let home = Home {
+            dir: std::env::temp_dir().join("tasqx-setup-floor"),
+            given: true,
+        };
         let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
         let mut term = ratatui::Terminal::new(Recording::new(39, 11)).unwrap();
         let mut input = Script::new().key(Duration::ZERO, KeyCode::Enter).ch('q');
-        let go = setup_loop(&mut term, &mut input, &mut app, &ctx).unwrap();
+        let go = setup_loop(&mut term, &mut input, &mut app, &ctx, &home).unwrap();
         assert!(!go, "a hidden Enter installed");
         assert_eq!(input.remaining(), 0);
     }

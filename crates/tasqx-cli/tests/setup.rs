@@ -277,7 +277,8 @@ fn an_unknown_only_name_exits_2_naming_the_valid_ones() {
 /// A PATH holding only fake CLIs. Each call to `name` appends its argv, space
 /// joined, as one line of `<name>-calls.txt` and its working directory as one of
 /// `<name>-cwd.txt`, and writes the `$HOME` it saw to `<name>-home.txt`, then
-/// runs the shell line `then`.
+/// runs the shell line `then`. Unless that exits, `mcp add` and `mcp remove`
+/// rewrite the tool's own config, never one outside `dir`.
 #[cfg(unix)]
 fn fake_cli(dir: &Path, name: &str, then: &str) -> (PathBuf, PathBuf, PathBuf) {
     let bin_dir = dir.join("bin");
@@ -286,13 +287,28 @@ fn fake_cli(dir: &Path, name: &str, then: &str) -> (PathBuf, PathBuf, PathBuf) {
     let calls = dir.join(format!("{name}-calls.txt"));
     let home = dir.join(format!("{name}-home.txt"));
     let script = bin_dir.join(name);
+    let file = match name {
+        "claude" => "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json",
+        "codex" => "${CODEX_HOME:-$HOME/.codex}/config.toml",
+        _ => "${GEMINI_CLI_HOME:-$HOME}/.gemini/settings.json",
+    };
+    let added = if name == "codex" {
+        "[mcp_servers.tasqx]\ncommand = \"tasqx\"\nargs = [\"mcp\", \"serve\", \"--scope\", \"write\"]"
+    } else {
+        r#"{"mcpServers":{"tasqx":{"command":"tasqx","args":["mcp","serve","--scope","write"]}}}"#
+    };
+    let removed = if name == "codex" { "" } else { "{}" };
     write_script(
         &script,
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\npwd -P >> '{}'\nprintf '%s' \"$HOME\" > '{}'\n{then}\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\npwd -P >> '{}'\nprintf '%s' \"$HOME\" > '{}'\n{then}\n\
+             f=\"{file}\"\ncase \"$f\" in '{}'/*) ;; *) echo \"outside the scratch: $f\" >&2; exit 3;; esac\n\
+             /bin/mkdir -p \"${{f%/*}}\"\n\
+             if [ \"$2\" = add ]; then printf '%s\\n' '{added}' > \"$f\"; else printf '%s\\n' '{removed}' > \"$f\"; fi\n",
             calls.display(),
             dir.join(format!("{name}-cwd.txt")).display(),
-            home.display()
+            home.display(),
+            dir.display()
         ),
     );
     (bin_dir, calls, home)
@@ -337,10 +353,6 @@ fn yes_registers_mcp_through_claude_mcp_add_at_user_scope_under_the_given_home()
         "claude must register into the --home profile, not the real one"
     );
     assert!(row(&out, "mcp").contains("installed"), "{out}");
-    assert!(
-        !dir.join("home/.claude.json").exists(),
-        "setup never writes ~/.claude.json itself"
-    );
 }
 
 /// A `tasqx mcp serve` (read-only) registration, the one earlier READMEs gave.
@@ -567,7 +579,6 @@ fn yes_registers_mcp_through_codex_and_gemini_with_their_own_argv() {
     }
     assert!(row(&out, "codex:mcp").contains("installed"), "{out}");
     assert!(row(&out, "gemini:mcp").contains("installed"), "{out}");
-    assert!(!dir.join("home/.codex").exists() && !dir.join("home/.gemini").exists());
 }
 
 #[cfg(unix)]
@@ -1022,23 +1033,361 @@ fn a_relative_home_and_path_resolve_where_setup_was_started() {
 }
 
 /// A client that starts another program, as Gemini's launcher starts `node`,
-/// still finds it through a relative `PATH` entry and through an empty one,
-/// which both name directories where setup was started.
+/// still finds it through a relative `PATH` entry, which names a directory
+/// where setup was started. An empty entry names nothing (D316, D326): the
+/// directory setup was started in is no place to find a program.
 #[cfg(unix)]
 #[test]
 fn a_client_finds_its_own_programs_through_relative_path_entries() {
     let dir = scratch("childpath");
-    let (_, calls, _) = fake_cli(&dir, "codex", "in_runtime && in_start_dir");
+    let (_, calls, _) = fake_cli(
+        &dir,
+        "codex",
+        "in_runtime || exit 5; if in_start_dir; then exit 6; fi",
+    );
     std::fs::create_dir_all(dir.join("runtime")).unwrap();
     for f in ["runtime/in_runtime", "in_start_dir"] {
         write_script(&dir.join(f), "#!/bin/sh\nexit 0\n");
     }
-    let (code, out, err) = run(setup_bin(&dir)
-        .current_dir(&dir)
-        .env("PATH", "bin:runtime:")
-        .args(["--home", "home", "--yes", "--only", "codex:mcp"]));
-    assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
+    for path in ["bin:runtime:", ":bin:runtime", "bin::runtime"] {
+        let (code, out, err) = run(setup_bin(&dir).current_dir(&dir).env("PATH", path).args([
+            "--home",
+            "home",
+            "--yes",
+            "--force",
+            "--only",
+            "codex:mcp",
+        ]));
+        assert_eq!(code, 0, "{path}\nstdout: {out}\nstderr: {err}");
+        std::fs::remove_file(dir.join("home/.codex/config.toml")).unwrap();
+    }
     assert!(calls.is_file());
+}
+
+/// A client that lies in the directory setup was started in is not on `PATH`
+/// because of an empty entry.
+#[test]
+fn an_empty_path_entry_offers_nothing_from_the_current_directory() {
+    let dir = scratch("emptyentry");
+    let here = dir.join("checkout");
+    std::fs::create_dir_all(&here).unwrap();
+    #[cfg(windows)]
+    for f in ["codex.cmd", "gemini.exe"] {
+        std::fs::write(here.join(f), "@exit /b 0\r\n").unwrap();
+    }
+    #[cfg(unix)]
+    for f in ["codex", "gemini"] {
+        write_script(&here.join(f), "#!/bin/sh\nexit 0\n");
+    }
+    let sep = if cfg!(windows) { ";" } else { ":" };
+    let other = dir.join("nopath");
+    for path in [
+        format!("{}{sep}", other.display()),
+        format!("{sep}{}", other.display()),
+        format!("{0}{sep}{sep}{0}", other.display()),
+    ] {
+        let (code, out, _) = run(bin(&dir)
+            .current_dir(&here)
+            .env("PATH", &path)
+            .arg("--list"));
+        assert_eq!(code, 0);
+        assert!(
+            !out.contains("codex:mcp") && !out.contains("gemini:mcp"),
+            "{path}: {out}"
+        );
+    }
+}
+
+/// A config the client reads and setup cannot is a state of its own: never
+/// "not installed", never written, not even with `--force` (D326).
+#[test]
+fn a_config_that_cannot_be_read_is_unreadable_and_left_alone() {
+    let dir = scratch("unreadable");
+    let path = all_clients(&dir);
+    for (item, file, broken) in [
+        ("mcp", ".claude.json", "{\"mcpServers\": {"),
+        ("mcp", ".claude.json", "[]"),
+        ("mcp", ".claude.json", "{\"mcpServers\": 3}"),
+        ("codex:mcp", ".codex/config.toml", "[mcp_servers.tasqx\n"),
+        ("codex:mcp", ".codex/config.toml", "mcp_servers = 3\n"),
+        ("gemini:mcp", ".gemini/settings.json", "{\"a\": 1,}"),
+        ("gemini:mcp", ".gemini/settings.json", "{} /* open"),
+    ] {
+        let at = dir.join("home").join(file);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(&at, broken).unwrap();
+        let setup = |flags: &[&str]| {
+            run(bin(&dir)
+                .env("PATH", &path)
+                .args(flags)
+                .args(["--only", item]))
+        };
+        let (code, out, _) = setup(&["--list"]);
+        assert_eq!(code, 0);
+        assert!(row(&out, item).contains("unreadable"), "{broken}: {out}");
+        assert!(!row(&out, item).contains("installed"), "{broken}: {out}");
+        for flags in [&["--yes"][..], &["--yes", "--force"]] {
+            let (code, out, err) = setup(flags);
+            assert_eq!(code, 1, "{broken}: {out}{err}");
+            assert!(err.contains("cannot be read"), "{broken}: {err}");
+            assert_eq!(std::fs::read_to_string(&at).unwrap(), broken);
+        }
+        std::fs::remove_file(&at).unwrap();
+    }
+    for name in ["claude", "codex", "gemini"] {
+        assert!(!dir.join(format!("{name}-calls.txt")).exists(), "{name}");
+    }
+}
+
+/// Gemini strips comments from its settings, so setup reads past them too;
+/// comment marks inside a string are text.
+#[test]
+fn gemini_settings_with_comments_are_read() {
+    let dir = scratch("comments");
+    let path = all_clients(&dir);
+    let at = dir.join("home/.gemini/settings.json");
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    for (args, state) in [
+        (r#""mcp", "serve", "--scope", "write""#, "installed"),
+        (r#""mcp", "serve""#, "differs"),
+    ] {
+        std::fs::write(
+            &at,
+            format!(
+                "// mine: \"quoted\"\n{{\n  /* two\n lines */ \"url\": \"http://x/*y*/\\\"//\",\n  \
+                 \"mcpServers\": {{ \"tasqx\": {{ \"command\": \"tasqx\", // here\n \"args\": [{args}] }} }}\n}}\n"
+            ),
+        )
+        .unwrap();
+        let (_, out, _) =
+            run(bin(&dir)
+                .env("PATH", &path)
+                .args(["--list", "--only", "gemini:mcp"]));
+        let line = row(&out, "gemini:mcp");
+        assert!(
+            line.contains(state) && !line.contains("not installed"),
+            "{state}: {out}"
+        );
+    }
+}
+
+/// Without `--home` Claude Code and Gemini follow an inherited override, so
+/// setup reads the config it names: a registration there is not "not
+/// installed", and one just made is found again. The overrides point at the
+/// scratch, and the fakes write nowhere else.
+#[test]
+fn without_home_the_config_an_override_names_is_the_one_read() {
+    let dir = scratch("override");
+    let path = all_clients(&dir);
+    for (item, var, file) in [
+        ("mcp", "CLAUDE_CONFIG_DIR", ".claude.json"),
+        ("gemini:mcp", "GEMINI_CLI_HOME", ".gemini/settings.json"),
+    ] {
+        let own = dir.join(var);
+        std::fs::create_dir_all(own.join(file).parent().unwrap()).unwrap();
+        let setup = |flags: &[&str]| {
+            run(setup_bin(&dir)
+                .current_dir(&dir)
+                .env("PATH", &path)
+                .env("HOME", dir.join("home"))
+                .env(var, &own)
+                .args(flags)
+                .args(["--only", item]))
+        };
+        std::fs::write(
+            own.join(file),
+            r#"{"mcpServers":{"tasqx":{"command":"tasqx","args":["mcp","serve"]}}}"#,
+        )
+        .unwrap();
+        let (_, out, _) = setup(&["--list"]);
+        assert!(row(&out, item).contains("differs"), "{out}");
+        let (code, out, err) = setup(&["--yes", "--force"]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(row(&out, item).contains("updated"), "{out}");
+        assert!(std::fs::read_to_string(own.join(file))
+            .unwrap()
+            .contains("write"));
+    }
+}
+
+/// A client that exits 0 and writes nothing has registered nothing: setup
+/// reads the config back and says so. After a `remove` that did its work, it
+/// says the old registration is gone.
+#[test]
+fn a_registration_that_is_not_there_afterwards_is_a_failure() {
+    let dir = scratch("readback");
+    let path = quiet_client(&dir, "gemini");
+    let at = dir.join("home/.gemini/settings.json");
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    let setup = |flags: &[&str]| {
+        run(bin(&dir)
+            .env("PATH", &path)
+            .args(flags)
+            .args(["--only", "gemini:mcp"]))
+    };
+    let (code, out, err) = setup(&["--yes"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        err.contains("`gemini mcp add` exited 0, but") && err.contains("has no tasqx server"),
+        "{err}"
+    );
+    assert!(!err.contains("old registration"), "{err}");
+
+    let read_only = r#"{"mcpServers":{"tasqx":{"command":"tasqx","args":["mcp","serve"]}}}"#;
+    std::fs::write(&at, read_only).unwrap();
+    let (code, _, err) = setup(&["--yes", "--force"]);
+    assert_eq!(code, 1);
+    assert!(
+        err.contains("your old registration was removed and nothing is in its place"),
+        "{err}"
+    );
+}
+
+/// The two halves of a replacement that fails: the add after a remove that
+/// worked, and a remove that did not.
+#[test]
+fn a_failed_replacement_says_whether_the_old_registration_is_gone() {
+    let dir = scratch("halfway");
+    let at = dir.join("home/.gemini/settings.json");
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    let read_only = r#"{"mcpServers":{"tasqx":{"command":"tasqx","args":["mcp","serve"]}}}"#;
+    for (fails, says) in [
+        (
+            "add",
+            "your old registration was removed and nothing is in its place",
+        ),
+        ("remove", "your old registration is still there"),
+    ] {
+        std::fs::write(&at, read_only).unwrap();
+        let path = failing_client(&dir, "gemini", fails);
+        let (code, _, err) =
+            run(bin(&dir)
+                .env("PATH", &path)
+                .args(["--yes", "--force", "--only", "gemini:mcp"]));
+        assert_eq!(code, 1, "{fails}: {err}");
+        assert!(err.contains(says), "{fails}: {err}");
+        // Its reason went to stdout, and is not lost.
+        assert!(err.contains("exited 7: missing dependency"), "{err}");
+    }
+}
+
+/// The three fakes that register as the tools do, as a `PATH`.
+fn all_clients(dir: &Path) -> std::ffi::OsString {
+    #[cfg(windows)]
+    return fake_exes(dir).into();
+    #[cfg(unix)]
+    {
+        for name in ["claude", "codex", "gemini"] {
+            fake_cli(dir, name, "");
+        }
+        dir.join("bin").into()
+    }
+}
+
+/// A Gemini that removes a registration and, asked to add one, exits 0
+/// without writing it.
+fn quiet_client(dir: &Path, name: &str) -> std::ffi::OsString {
+    client_script(
+        dir,
+        name,
+        "if \"%2\"==\"remove\" >\"%GEMINI_CLI_HOME%\\.gemini\\settings.json\" echo {}\r\nexit /b 0",
+        "[ \"$2\" = remove ] && echo '{}' > \"$HOME/.gemini/settings.json\"; exit 0",
+    )
+}
+
+/// One whose `mcp <fails>` says why on stdout and exits 7, and whose other
+/// half works.
+fn failing_client(dir: &Path, name: &str, fails: &str) -> std::ffi::OsString {
+    client_script(
+        dir,
+        name,
+        &format!(
+            "if \"%2\"==\"{fails}\" (\r\necho missing dependency\r\nexit /b 7\r\n)\r\n\
+             if \"%2\"==\"remove\" >\"%GEMINI_CLI_HOME%\\.gemini\\settings.json\" echo {{}}\r\nexit /b 0"
+        ),
+        &format!(
+            "[ \"$2\" = {fails} ] && {{ echo missing dependency; exit 7; }}\n\
+             [ \"$2\" = remove ] && echo '{{}}' > \"$HOME/.gemini/settings.json\"; exit 0"
+        ),
+    )
+}
+
+/// A client that is `batch` on Windows and `sh` elsewhere, alone on a `PATH`.
+fn client_script(dir: &Path, name: &str, batch: &str, sh: &str) -> std::ffi::OsString {
+    let at = dir.join("scripted");
+    std::fs::create_dir_all(&at).unwrap();
+    #[cfg(windows)]
+    {
+        let _ = sh;
+        std::fs::write(
+            at.join(format!("{name}.cmd")),
+            format!("@echo off\r\n{batch}\r\n"),
+        )
+        .unwrap();
+    }
+    #[cfg(unix)]
+    {
+        let _ = batch;
+        write_script(&at.join(name), &format!("#!/bin/sh\n{sh}\n"));
+    }
+    at.into()
+}
+
+/// `cmd.exe` expands `%NAME%` in the batch file's own path, so what it runs
+/// could be another file than the one setup found. Refused before it starts.
+#[cfg(windows)]
+#[test]
+fn a_shim_whose_path_cmd_would_expand_is_refused() {
+    let dir = scratch("percent");
+    // Where `%TASQX_T%` leads: a file setup never looked at.
+    for (at, ran) in [("npm %TASQX_T% x", "found"), ("npm other x", "other")] {
+        std::fs::create_dir_all(dir.join(at)).unwrap();
+        std::fs::write(
+            dir.join(at).join("codex.cmd"),
+            format!("@echo {ran}> \"{}\"\r\n", dir.join("ran.txt").display()),
+        )
+        .unwrap();
+    }
+    for flags in [&["--yes"][..], &["--yes", "--force"]] {
+        let (code, _, err) = run(bin(&dir)
+            .env("PATH", dir.join("npm %TASQX_T% x"))
+            .env("TASQX_T", "other")
+            .args(flags)
+            .args(["--only", "codex:mcp"]));
+        assert_eq!(code, 1, "{err}");
+        assert!(
+            err.contains("percent signs") && err.contains("%TASQX_T%"),
+            "{err}"
+        );
+        assert!(!dir.join("ran.txt").exists(), "{err}");
+        assert!(!dir.join("home").exists(), "nothing is created first");
+    }
+}
+
+/// `cmd.exe` cannot start in a network directory and falls back to the
+/// Windows one, which is not the home that was named (D316).
+#[cfg(windows)]
+#[test]
+fn a_network_home_is_refused_for_a_shim() {
+    let dir = scratch("unc");
+    std::fs::create_dir_all(dir.join("npm")).unwrap();
+    std::fs::write(dir.join("npm/codex.cmd"), "@echo ran> \"%~dp0ran.txt\"\r\n").unwrap();
+    // No such server: a refusal must come before anything looks for it.
+    for home in [
+        r"\\tasqx-no-such-server.invalid\share\home",
+        "//tasqx-no-such-server.invalid/share/home",
+    ] {
+        let (code, _, err) = run(setup_bin(&dir).env("PATH", dir.join("npm")).args([
+            "--home",
+            home,
+            "--yes",
+            "--only",
+            "codex:mcp",
+        ]));
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("network"), "{err}");
+        assert!(!dir.join("npm/ran.txt").exists(), "{err}");
+    }
 }
 
 /// Task #157: a client that is only a `.cmd` on `PATH` is on offer, and the
@@ -1111,14 +1460,20 @@ fn a_failing_shim_is_reported_as_a_failed_registration() {
     let dir = scratch("shimfails");
     let npm = dir.join("npm");
     std::fs::create_dir_all(&npm).unwrap();
-    std::fs::write(
-        npm.join("codex.cmd"),
-        "@echo off\r\necho no such luck 1>&2\r\nexit /b 7\r\n",
-    )
-    .unwrap();
-    let (code, _, err) = run(bin(&dir)
-        .env("PATH", &npm)
-        .args(["--yes", "--only", "codex:mcp"]));
-    assert_ne!(code, 0);
-    assert!(err.contains("exited 7: no such luck"), "{err}");
+    for (says, want) in [
+        ("echo no such luck 1>&2", "exited 7: no such luck"),
+        ("rem", "exited 7 and printed nothing"),
+    ] {
+        std::fs::write(
+            npm.join("codex.cmd"),
+            format!("@echo off\r\n{says}\r\nexit /b 7\r\n"),
+        )
+        .unwrap();
+        let (code, _, err) =
+            run(bin(&dir)
+                .env("PATH", &npm)
+                .args(["--yes", "--only", "codex:mcp"]));
+        assert_ne!(code, 0);
+        assert!(err.contains(want), "{err}");
+    }
 }

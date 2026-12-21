@@ -79,10 +79,22 @@ where the binaries, checksums and installers are.
   the command could fail with a broken pipe on Linux or an invalid argument on
   macOS instead. On Windows a command that sent a long text waited 30 seconds
   and then reported that the daemon did not answer.
+  inside `DIR` are followed.
 - **`tasqx setup` finds clients installed through npm on Windows** (D326). npm
   installs `claude`, `codex` and `gemini` as `.cmd` files, and setup looked only
   for an `.exe`, so it said no agent tool was found. An `.exe` on `PATH` still
-  comes first.
+  comes first. Setup refuses such a file when its path has two or more percent
+  signs, or when `--home` is on a network share.
+- **`tasqx setup` no longer calls a config it cannot read "not installed"**
+  (D326). Such an item is `unreadable`, and setup leaves it alone, also with
+  `--force`. Comments in Gemini's `settings.json` are accepted, and
+  `CLAUDE_CONFIG_DIR` and `GEMINI_CLI_HOME` are followed when you give no
+  `--home`.
+- **`tasqx setup` reports a registration that did not arrive** (D326). It reads
+  the client's config back after `mcp add` and fails when the server is not
+  there. If a replacement fails, it says whether your old registration is gone.
+- **An empty `PATH` entry no longer offers a client from the current directory**
+  (D326).
 
 ### Changed
 
@@ -90,7 +102,8 @@ where the binaries, checksums and installers are.
   row under the cursor names what Enter does with it, the access it grants (write
   access, for the MCP server) and where it goes. A line above the keys counts
   what is checked and how much of it replaces something of yours. Enter with
-  nothing checked now stays on the screen.
+  nothing checked now stays on the screen. If a checked item changed on disk in
+  the meantime, Enter writes nothing, shows the new state and asks again.
 
 ## 0.17.0
 

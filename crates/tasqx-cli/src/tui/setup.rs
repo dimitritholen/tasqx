@@ -74,6 +74,8 @@ pub struct Row {
     pub item: &'static Item,
     pub status: Status,
     pub ticked: bool,
+    /// The file it is written to or registered in, as the band names it.
+    pub target: String,
 }
 
 pub struct App {
@@ -81,9 +83,9 @@ pub struct App {
     pub cursor: usize,
     /// Where the items go, as the header names it (`~`).
     pub at: String,
-    /// Enter was pressed with nothing checked: said above the strip until the
-    /// next key.
-    nothing: bool,
+    /// Why the last key did not do what it asks for: said above the strip
+    /// until the next one.
+    say: Option<&'static str>,
     /// The help screen `?` opens (D302).
     help: help::State,
 }
@@ -106,12 +108,13 @@ pub(crate) const HELP: help::Help = help::Help {
 impl App {
     /// Ticked by default: whatever is not installed yet. A `differs` skill
     /// starts unticked, because ticking it is what replaces the user's file.
-    pub fn new(found: Vec<(&'static Item, Status)>, at: String) -> Self {
+    pub fn new(found: Vec<(&'static Item, Status, String)>, at: String) -> Self {
         let rows = found
             .into_iter()
-            .map(|(item, status)| Row {
+            .map(|(item, status, target)| Row {
                 item,
                 status,
+                target,
                 ticked: status == Status::NotInstalled,
             })
             .collect();
@@ -119,13 +122,38 @@ impl App {
             rows,
             cursor: 0,
             at,
-            nothing: false,
+            say: None,
             help: help::State::default(),
         }
     }
 
     pub fn ticked(&self) -> impl Iterator<Item = &'static Item> + '_ {
         self.rows.iter().filter(|r| r.ticked).map(|r| r.item)
+    }
+
+    /// Whether every checked item still is what its row says, by `now`. When
+    /// one is not, the rows take the states they have now, each that changed
+    /// goes back to how it would start, the cursor goes to the first checked
+    /// one that did, and the screen asks again.
+    pub fn still_true(&mut self, now: impl Fn(&Item) -> Status) -> bool {
+        let states: Vec<Status> = self.rows.iter().map(|r| now(r.item)).collect();
+        let first = self
+            .rows
+            .iter()
+            .zip(&states)
+            .position(|(r, st)| r.ticked && r.status != *st);
+        let Some(first) = first else {
+            return true;
+        };
+        for (r, st) in self.rows.iter_mut().zip(states) {
+            if r.status != st {
+                r.status = st;
+                r.ticked = st == Status::NotInstalled;
+            }
+        }
+        self.cursor = first;
+        self.say = Some("Changed on disk, nothing written. Check, then Enter.");
+        false
     }
 
     pub fn on_key(&mut self, key: KeyEvent) -> Option<Action> {
@@ -140,17 +168,23 @@ impl App {
         if self.help.on_key(&key) {
             return None;
         }
-        self.nothing = false;
+        self.say = None;
         let last = self.rows.len().saturating_sub(1);
         match key.code {
             KeyCode::Char('?') => self.help.open(),
             KeyCode::Char('q') | KeyCode::Esc => return Some(Action::Quit),
             // Leaving on Enter with nothing checked read as an install.
-            KeyCode::Enter if self.ticked().next().is_none() => self.nothing = true,
+            KeyCode::Enter if self.ticked().next().is_none() => {
+                self.say = Some("Nothing is checked. Space checks an item.");
+            }
             KeyCode::Enter => return Some(Action::Install),
             KeyCode::Char(' ') => {
                 if let Some(r) = self.rows.get_mut(self.cursor) {
-                    r.ticked = !r.ticked;
+                    if r.status == Status::Unreadable {
+                        self.say = Some("Config unreadable: fix it first.");
+                    } else {
+                        r.ticked = !r.ticked;
+                    }
                 }
             }
             KeyCode::Down | KeyCode::Char('j') => self.cursor = (self.cursor + 1).min(last),
@@ -193,7 +227,7 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let tallest = app
         .rows
         .iter()
-        .flat_map(|r| [true, false].map(|t| context(r, t, &app.at, w, caps.unicode).len()))
+        .flat_map(|r| [true, false].map(|t| context(r, t, w, caps.unicode).len()))
         .max()
         .unwrap_or(0);
     let roomy = 2 + rows + 2 * groups.max(1) - 1 + tallest + 3 <= h;
@@ -319,11 +353,11 @@ fn starts_group(app: &App, i: usize) -> bool {
     i == 0 || app.rows[i - 1].item.tool.id != app.rows[i].item.tool.id
 }
 
-/// The words of a state on a row. What differs carries a mark of its own, as
-/// an overdue task does.
+/// The words of a state on a row. What differs or cannot be read carries a mark
+/// of its own, as an overdue task does.
 fn state(status: Status) -> String {
     match status {
-        Status::Differs => format!("! {}", status.label()),
+        Status::Differs | Status::Unreadable => format!("! {}", status.label()),
         _ => status.label().to_string(),
     }
 }
@@ -387,7 +421,7 @@ fn body_lines(
         spans.push(Span::styled(
             state(r.status),
             match r.status {
-                Status::Differs => look.warn,
+                Status::Differs | Status::Unreadable => look.warn,
                 Status::NotInstalled => Style::default(),
                 Status::Installed | Status::Current => look.muted,
             },
@@ -400,14 +434,14 @@ fn body_lines(
             ground: Ground::Row(i),
         });
         if here {
-            let mut said = context(r, r.ticked, &app.at, width, unicode);
+            let mut said = context(r, r.ticked, width, unicode);
             // Where it goes is what a short window leaves out.
             if said.len() > room {
                 said.retain(|(part, _)| *part != Part::Target);
             }
             for (part, text) in said {
                 let style = match part {
-                    Part::Replaces => look.warn_on,
+                    Part::Loud => look.warn_on,
                     _ => look.plain_on,
                 };
                 out.push(BodyLine {
@@ -429,8 +463,9 @@ fn body_lines(
 enum Part {
     /// What Enter does with the item as it is checked now.
     Effect,
-    /// The same, when that is losing what the user has there.
-    Replaces,
+    /// The same, when that is losing what the user has there, or when
+    /// something there is wrong.
+    Loud,
     Access,
     Target,
 }
@@ -438,11 +473,14 @@ enum Part {
 /// What the item under the cursor does, grants and writes, wrapped to the
 /// room beside it: the consequence next to the choice, before anything is
 /// written (task #79).
-fn context(r: &Row, ticked: bool, at: &str, width: usize, unicode: bool) -> Vec<(Part, String)> {
+fn context(r: &Row, ticked: bool, width: usize, unicode: bool) -> Vec<(Part, String)> {
     let tool = r.item.tool;
     let label = tool.label;
     let mcp = r.item.skill.is_none();
     let effect = match (r.status, ticked, mcp) {
+        (Status::Unreadable, ..) => {
+            format!("{label}'s config cannot be read, so setup leaves it alone.")
+        }
         (Status::NotInstalled, false, _) => "Not checked: Enter leaves it out.".to_string(),
         (Status::NotInstalled, true, true) => {
             format!("Enter registers the MCP server with {label}.")
@@ -466,10 +504,11 @@ fn context(r: &Row, ticked: bool, at: &str, width: usize, unicode: bool) -> Vec<
     };
     let access = if mcp {
         // What is not checked, and not there yet, grants nothing: say `if`.
-        let lead = if ticked || r.status == Status::Installed {
-            "Write access to every project:"
-        } else {
-            "If checked, write access to every project:"
+        let lead = match r.status {
+            Status::Unreadable => "If registered, write access to every project:",
+            Status::Installed => "Write access to every project:",
+            _ if ticked => "Write access to every project:",
+            _ => "If checked, write access to every project:",
         };
         format!("{lead} {label} can add, change and delete tasks, notes and memory.")
     } else {
@@ -482,23 +521,10 @@ fn context(r: &Row, ticked: bool, at: &str, width: usize, unicode: bool) -> Vec<
             }
         )
     };
-    let target = if mcp {
-        format!(
-            "Goes to {label}'s user config, through `{} mcp add`.",
-            tool.bin
-        )
-    } else {
-        let path = std::path::Path::new(at)
-            .join(tool.dir)
-            .join("skills")
-            .join(r.item.base)
-            .join("SKILL.md");
-        format!("Goes to {}", path.display())
-    };
     // A cell stays free at the right edge.
     let room = width.saturating_sub(INDENT + 1).max(1);
     let part = match (r.status, ticked) {
-        (Status::Differs, true) => Part::Replaces,
+        (Status::Differs, true) | (Status::Unreadable, _) => Part::Loud,
         _ => Part::Effect,
     };
     let mut out = Vec::new();
@@ -507,22 +533,24 @@ fn context(r: &Row, ticked: bool, at: &str, width: usize, unicode: bool) -> Vec<
             out.push((part, truncate(&line, room, unicode)));
         }
     }
-    if mcp {
-        out.extend(
-            wrap_words(&target, room)
-                .into_iter()
-                .map(|l| (Part::Target, l)),
-        );
+    // A path is not wrapped: its end is what tells it from its siblings. What
+    // goes with it follows on the same line where both fit.
+    let (lead, tail) = match (r.status, mcp) {
+        (Status::Unreadable, _) => ("Fix", ", then run setup again.".to_string()),
+        (_, true) => ("Goes to", format!(", through `{} mcp add`.", tool.bin)),
+        (_, false) => ("Goes to", String::new()),
+    };
+    let one = format!("{lead} {}{tail}", r.target);
+    if render::width(&one) <= room {
+        out.push((Part::Target, one));
     } else {
-        // A path is one word: its end is what tells it from its siblings.
-        let path = target.trim_start_matches("Goes to ");
-        out.push((
-            Part::Target,
-            format!(
-                "Goes to {}",
-                render::tail_fit(path, room.saturating_sub(8), unicode)
-            ),
-        ));
+        let left = room.saturating_sub(render::width(lead) + 1);
+        let path = render::tail_fit(&r.target, left, unicode);
+        out.push((Part::Target, format!("{lead} {path}")));
+        if !tail.is_empty() {
+            let tail = truncate(tail.trim_start_matches(", "), room, unicode);
+            out.push((Part::Target, tail));
+        }
     }
     out
 }
@@ -537,8 +565,7 @@ fn count_line(
     unicode: bool,
 ) -> Line<'static> {
     let room = width.saturating_sub(2);
-    if app.nothing {
-        let text = "Nothing is checked. Space checks an item.";
+    if let Some(text) = app.say {
         return Line::from(vec![
             Span::raw(" "),
             Span::styled(truncate(text, room, unicode), sty("warn")),
@@ -568,11 +595,20 @@ fn count_line(
         }
     }
     let sep = if unicode { " · " } else { " - " };
+    // Which rows are out of sight is never what gives way: a short form keeps
+    // its place, and is spelled out where the counts leave room.
+    let dash = if unicode { "–" } else { "-" };
+    let range = seen
+        .filter(|&(a, b)| b + 1 - a < total)
+        .map(|(a, b)| format!("{}{dash}{}", a + 1, b + 1));
+    let kept = range
+        .as_ref()
+        .map_or(0, |r| render::width(&format!("{r}/{total}")) + 2);
     let mut spans = vec![Span::raw(" ")];
     let mut used = 0;
     for (i, (text, style)) in units.into_iter().enumerate() {
         let need = render::width(&text) + if i > 0 { 3 } else { 0 };
-        if used + need > room {
+        if used + need + kept > room {
             break;
         }
         if i > 0 {
@@ -581,14 +617,14 @@ fn count_line(
         spans.push(Span::styled(text, style));
         used += need;
     }
-    if let Some((first, last)) = seen.filter(|&(a, b)| b + 1 - a < total) {
-        let dash = if unicode { "–" } else { "-" };
-        let range = format!("rows {}{dash}{} of {total}", first + 1, last + 1);
-        let w = render::width(&range);
-        if used + 3 + w <= room {
-            spans.push(Span::raw(" ".repeat(room - used - w)));
-            spans.push(Span::styled(range, sty("muted")));
+    if let Some(range) = range {
+        let mut text = format!("rows {range} of {total}");
+        if used + 3 + render::width(&text) > room {
+            text = format!("{range}/{total}");
         }
+        let gap = room.saturating_sub(used + render::width(&text));
+        spans.push(Span::raw(" ".repeat(gap)));
+        spans.push(Span::styled(text, sty("muted")));
     }
     Line::from(spans)
 }
@@ -603,9 +639,9 @@ mod tests {
     fn app() -> App {
         App::new(
             vec![
-                (&ITEMS[0], Status::NotInstalled),
-                (&ITEMS[1], Status::Differs),
-                (&ITEMS[2], Status::Current),
+                (&ITEMS[0], Status::NotInstalled, String::new()),
+                (&ITEMS[1], Status::Differs, String::new()),
+                (&ITEMS[2], Status::Current, String::new()),
             ],
             "~".into(),
         )
@@ -655,7 +691,14 @@ mod tests {
 
     /// The seven items of a machine with all three clients.
     fn all(statuses: [Status; 7]) -> App {
-        App::new(ITEMS.iter().zip(statuses).collect(), "~".into())
+        let row = |(i, st): (&'static Item, Status)| {
+            let target = match i.skill {
+                None => format!("~/{}.json", i.tool.id),
+                Some(_) => format!("~/{}/skills/{}/SKILL.md", i.tool.dir, i.base),
+            };
+            (i, st, target)
+        };
+        App::new(ITEMS.iter().zip(statuses).map(row).collect(), "~".into())
     }
 
     fn mixed() -> App {
@@ -707,7 +750,7 @@ mod tests {
                 "Enter registers the MCP server with Claude Code.",
                 "Write access to every project: Claude Code can add, change and delete tasks, \
                  notes and memory.",
-                "Goes to Claude Code's user config, through `claude mcp add`.",
+                "Goes to ~/claude.json, through `claude mcp add`.",
             ],
         );
         a.on_key(press(KeyCode::Char(' ')));
@@ -759,6 +802,72 @@ mod tests {
         assert!(plain(&a, 40, 12)[10].contains("5 of 7 checked - 1 to replace"));
     }
 
+    /// A config nobody could read is never an offer to install: it says so in
+    /// words, starts unchecked, cannot be checked, and says what to do.
+    #[test]
+    fn an_unreadable_config_cannot_be_checked_and_says_what_to_do() {
+        use Status::*;
+        let mut a = all([
+            Unreadable,
+            NotInstalled,
+            Current,
+            Installed,
+            Current,
+            Unreadable,
+            Current,
+        ]);
+        assert_eq!(names(&a), ["tasqx-workflow"]);
+        for (w, h, rows) in [(56, 16, 1), (80, 24, 2)] {
+            let text = prose(&plain(&a, w, h));
+            assert_eq!(text.matches("! unreadable").count(), rows, "{text}");
+            assert!(
+                text.contains("Claude Code's config cannot be read, so setup leaves it alone."),
+                "{text}"
+            );
+        }
+        assert!(prose(&plain(&a, 80, 24)).contains("Fix ~/claude.json, then run setup again."));
+        assert_eq!(a.on_key(press(KeyCode::Char(' '))), None);
+        assert_eq!(names(&a), ["tasqx-workflow"]);
+        assert!(plain(&a, 40, 12)[10].contains("Config unreadable: fix it first."));
+    }
+
+    /// What Enter would do is asked about again when it is no longer what the
+    /// rows say; a change to a row that is not checked asks nothing.
+    #[test]
+    fn a_checked_row_that_changed_is_shown_and_asked_about_again() {
+        use Status::*;
+        let start = [
+            NotInstalled,
+            NotInstalled,
+            Current,
+            Installed,
+            Current,
+            Installed,
+            Current,
+        ];
+        let now = |changed: usize, to: Status| {
+            move |i: &Item| {
+                let at = ITEMS.iter().position(|x| x.name == i.name).unwrap();
+                if at == changed {
+                    to
+                } else {
+                    start[at]
+                }
+            }
+        };
+        let mut a = all(start);
+        assert!(a.still_true(now(0, NotInstalled)));
+        assert!(a.still_true(now(3, Differs)), "nobody checked that one");
+        for to in [Differs, Unreadable, Installed] {
+            let mut a = all(start);
+            a.cursor = 6;
+            assert!(!a.still_true(now(0, to)));
+            assert_eq!((a.cursor, names(&a)), (0, vec!["tasqx-workflow"]), "{to:?}");
+            assert!(plain(&a, 40, 12)[10].contains("Changed on disk, nothing written."));
+            assert!(plain(&a, 56, 16)[14].contains("Check, then Enter."));
+        }
+    }
+
     /// Enter with nothing checked left the screen as if it had installed.
     #[test]
     fn enter_with_nothing_checked_stays_and_says_so() {
@@ -791,13 +900,22 @@ mod tests {
                         assert!(at[0].contains(if ticked { "[x]" } else { "[ ]" }), "{all}");
                         assert!(at[0].trim_end().ends_with(&state(r.status)), "{all}");
                         let text = prose(&lines);
-                        for (part, line) in context(r, ticked, "~", w as usize, false) {
+                        for (part, line) in context(r, ticked, w as usize, false) {
                             assert!(
                                 part == Part::Target || text.contains(line.trim()),
                                 "no {line:?}: {all}"
                             );
                         }
-                        assert!(lines[h as usize - 2].contains("of 7 checked"), "{all}");
+                        let count = &lines[h as usize - 2];
+                        assert!(count.contains("of 7 checked"), "{all}");
+                        // Every choice is on screen, or the count says which.
+                        let boxes = |l: &&String| l.contains("[x]") || l.contains("[ ]");
+                        let hidden = lines.iter().filter(boxes).count() < 7;
+                        let range = count.contains("/7") || count.contains("rows ");
+                        assert_eq!(hidden, range, "{all}");
+                        let lost = |r: &Row| r.ticked && r.status == Status::Differs;
+                        let says = count.contains("to replace");
+                        assert_eq!(says, a.rows.iter().any(lost), "{all}");
                         assert!(lines[h as usize - 1].contains("q quit"), "{all}");
                     }
                 }

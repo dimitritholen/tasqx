@@ -17938,10 +17938,19 @@ moves that tool's home past `HOME`:
 
 The tool is started in `DIR`, created first, and by the exact file setup found on `PATH`. `DIR` and
 that file are made absolute against setup's working directory before the change of directory. So
-is every `PATH` entry the tool is given, empty ones included, because a launcher finds its
-interpreter there.
+is every `PATH` entry the tool is given, because a launcher finds its interpreter there. That
+includes an entry relative to a drive's own directory (`C:runtime`).
 Without `--home` nothing changes: the tool is launched by its bare name in setup's own directory,
 `CODEX_HOME` is removed, and the other two are inherited.
+
+*Empty `PATH` entries never count* (amended by D326). An empty entry, such as a stray `;` leaves,
+used to be read as the directory setup was started in. A project could so offer its own
+`codex.cmd`, or the `node` a shim runs. Setup now skips empty entries when it looks for a tool, and
+leaves them out of the `PATH` the tool gets, with `--home` and without it.
+
+*A network home is refused for a `.cmd` shim* (amended by D326). `cmd.exe` cannot start in
+`\\server\share` and falls back to the Windows directory, where the promise about the working
+directory does not hold. Setup refuses before it creates or starts anything. An `.exe` is not affected.
 
 **What it promises.** The promise covers writes to user config, with two limits:
 
@@ -18446,8 +18455,16 @@ the question which agent to run, when there is one.
   its bare name (D316).
 - *Arguments.* `std::process::Command` recognises the `.cmd`, starts the system's own `cmd.exe` and
   quotes each argument for it, or refuses one it cannot pass intact. Setup builds no command line.
-- *Home.* D316 holds unchanged: the shim, and the `node` it starts, get the same variables, the same
-  directory and the same absolute `PATH`.
+- *A path `cmd.exe` would expand* is refused before anything starts: the library escapes a percent
+  sign in an argument, but not in the path of the batch file. Two or more percent signs can name a
+  variable, so `%NAME%` in the path could start a different file. One on its own cannot, and still
+  works. The message names the path and says to install the client in another folder.
+- *Home.* D316 holds: the shim, and the `node` it starts, get the same variables, the same directory
+  and the same absolute `PATH`. A home on a network share is refused for a shim, because `cmd.exe`
+  cannot start there.
+- *Empty `PATH` entries never count,* neither when setup looks for a client nor in the `PATH` it hands
+  on (D316). Without one, and without `--home`, `PATH` is not set again: setting it would change the
+  order Windows looks in for a bare name.
 - *Current directory.* A shim is started with `NoDefaultCurrentDirectoryInExePath=1`. npm's shim runs
   a bare `node`, and `cmd.exe` looks in the current directory before `PATH`, so without it a
   `node.exe` in the project setup was started in would run.
@@ -18455,6 +18472,27 @@ the question which agent to run, when there is one.
 **Why.** `npm install -g` puts a `codex.cmd` on `PATH` and no `codex.exe`. With all three clients
 installed that way, `tasqx setup --list` said no agent tool was found and told the reader to run the
 `npm install` they had already run; `--only codex:mcp` said `codex` was not on `PATH`.
+
+**What setup reads.** The state of an MCP registration comes from the config file the client will
+use:
+
+- *Which file.* With `--home`, the one under it (D316). Without it, `CLAUDE_CONFIG_DIR` and
+  `GEMINI_CLI_HOME` are followed, because the client inherits them. `CODEX_HOME` is not, because setup
+  removes it for the `codex mcp add` it runs, so reader and writer agree on `~/.codex`. Skills still
+  go under the home itself (#155).
+- *Comments.* Gemini strips `//` and `/* */` comments from its `settings.json`, so setup does too.
+  Claude Code's file is read as plain JSON and Codex's as TOML.
+- *Unreadable is a state.* A file that is there but cannot be opened or parsed, or that does not have
+  the shape the client writes, is `unreadable`, for all three clients. It used to read as `not
+  installed`, which offered to write over something setup had not understood. An unreadable item never
+  starts checked and cannot be checked. `--yes` and `--force` fail on it and do not start the client.
+  `--list` gives the file and the reason.
+
+**What setup reports.** An exit code of 0 is not proof: Gemini logs a config it could not save and
+still exits 0. After `mcp add`, setup reads the registration back, and reports a failure with exit
+code 1 when it is not there. When a replacement fails, the message says whether the old registration
+is gone with nothing in its place, or is still there. A client that writes its error to stdout and
+nothing to stderr is quoted from stdout.
 
 **The screen.** The checklist keeps D159's rules and says more:
 
@@ -18464,25 +18502,34 @@ installed that way, `tasqx setup --list` said no agent tool was found and told t
   it grants none. Replacing something of the user's is in `warn`, and for a skill says there is no
   backup.
 - *Rows.* Items stand under their client's name, so a row drops the `codex:` that `--only` needs.
-  A state is a word: `not installed`, `installed`, `current` or `! differs`. The cursor is `▸`
+  A state is a word: `not installed`, `installed`, `current`, `! differs` or `! unreadable`. The cursor is `▸`
   (`>` in ASCII) and a check is `[x]`, so nothing rests on colour.
 - *Count.* The line over the strip says `4 of 7 checked`, then how many Enter replaces and how many
   it installs. Space changes the check and this line only.
+- *Enter does only what the screen announced.* It first reads the state of every item again. When a
+  checked one changed, nothing is written: the rows show the new states, a changed one is checked only
+  if it is not installed, the cursor goes to it, and the line over the strip asks for Enter again. An
+  item that changes later still, while an earlier one is being installed, is left alone and reported
+  as a failure.
 - *Enter with nothing checked* says so and stays. It used to close the screen as if it had installed.
 - *Short windows* lose the blank lines first, then where the item goes, and then scroll, with the rows
-  on screen named. The state, the effect and the access stay at every size from 40x12 up; the few
+  on screen named: `rows 1–5 of 7`, or `1–5/7` where the counts leave no room for that. The state, the effect and the access stay at every size from 40x12 up; the few
   words on what an item is give way first.
-- An MCP target reads "Claude Code's user config", not a file name: without `--home` an inherited
-  `CLAUDE_CONFIG_DIR` can move that file, and setup does not follow it (#155).
+- An MCP target names the config file setup reads, so an inherited `CLAUDE_CONFIG_DIR` shows in it.
 
 **Rejected:** the first match in `PATH` order, as a shell would pick. It could switch a machine from
 its native client to a shim. **Rejected:** all of `PATHEXT`. The installers in use write `.exe` or
 `.cmd`, and `tasqx work` looks for the same two. **Rejected:** reading the shim to start `node`
-directly, which would tie setup to npm's text.
+directly, which would tie setup to npm's text. **Rejected:** escaping percent signs in a shim's path;
+`cmd.exe` has no escape for them there that holds in every case. **Rejected:** keeping a second copy of
+a registration to put back after a failed replacement: only the client writes its config (D159).
 
-**Where:** `crates/tasqx-cli/src/setup.rs` (`find_in`, `program`, `command`; the test
+**Where:** `crates/tasqx-cli/src/setup.rs` (`find_in`, `program`, `child_path`, `command`,
+`config_path`, `mcp_entry`, `register_mcp`, `Consent`; the test
 `a_shim_passes_every_argument_on_unchanged` sends spaces, quotes, percent signs and ampersands
 through a real shim), `crates/tasqx-cli/tests/setup.rs`
-(`home_keeps_every_registration_inside_it_for_npm_shims`),
-`crates/tasqx-cli/src/tui/setup.rs` (`context`, `count_line`; the test
+(`home_keeps_every_registration_inside_it_for_npm_shims`,
+`a_config_that_cannot_be_read_is_unreadable_and_left_alone`,
+`a_failed_replacement_says_whether_the_old_registration_is_gone`),
+`crates/tasqx-cli/src/tui/setup.rs` (`still_true`, `context`, `count_line`; the test
 `every_size_keeps_the_focused_row_its_state_and_its_consequence`).
