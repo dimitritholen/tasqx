@@ -1,0 +1,136 @@
+/* The task pane's controls (D329): a row's actions, the question before a
+   removal, and the fields that add a thing. */
+
+.item-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.item-btn:hover,
+.item-btn[aria-expanded='true'] {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.item-btn:active {
+  background: var(--bg-selected-context);
+}
+
+.item-btn:disabled {
+  border-color: var(--border-subtle);
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.item-btn-danger:hover {
+  color: var(--text-warn);
+}
+
+/* Reading comes first: a row's actions wait for the pointer or the focus to reach it. */
+@media (hover: hover) and (pointer: fine) {
+  .pane-list [data-item]:not(:hover, :focus-within) .item-btn:not([aria-expanded='true']) {
+    opacity: 0;
+  }
+}
+
+/* A finger cannot hover: there they always show, and are bigger. */
+@media (pointer: coarse) {
+  .item-btn {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+/* --- A question before something is destroyed ----------------------------- */
+.pane-ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+  padding: 10px var(--space-3);
+  border: var(--border-width) solid var(--text-warn);
+  border-radius: var(--radius-control);
+  background: var(--bg-warn-soft);
+  overflow-wrap: anywhere;
+}
+
+.pane-ask-changed {
+  color: var(--text-warn);
+  font-weight: 600;
+}
+
+.pane-ask-quote {
+  max-height: 120px;
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--text-warn);
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+/* --- Fields that add a thing ------------------------------------------------ */
+.pane-compose {
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.pane-s .pane-add {
+  margin-top: var(--space-2);
+}
+
+.pane-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--field-height);
+  padding: 0 6px 0 10px;
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--bg-input);
+}
+
+.pane-field:hover {
+  border-color: var(--border-control-hover);
+}
+
+.pane-field:focus-within {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: calc(-1 * var(--border-width));
+}
+
+.pane-field[data-off] {
+  border-style: dashed;
+  background: transparent;
+}
+
+.pane-field textarea {
+  flex: 1;
+  field-sizing: content;
+  min-width: 0;
+  max-height: 160px;
+  padding: 6px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: var(--fs-body) / 1.5 var(--font-ui);
+  resize: none;
+}
+
+.pane-field textarea::placeholder {
+  color: var(--text-muted);
+}
+
+.pane-add .edit-notice {
+  margin-top: var(--space-2);
+}

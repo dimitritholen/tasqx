@@ -9,6 +9,8 @@ import viz from './viz.css?raw';
 import components from './components.css?raw';
 import inspector from './inspector.css?raw';
 import pane from './pane.css?raw';
+import lists from './pane-lists.css?raw';
+import controls from './pane-controls.css?raw';
 import screens from './screens.css?raw';
 import shell from './shell.css?raw';
 import keystrip from './keystrip.css?raw';
@@ -247,7 +249,7 @@ test('paper tells the selected row by its edge marker, and the row paints both',
 });
 
 test('no hover rule weakens a control border to a decorative one', () => {
-  const sheets = [screens, components, shell, base, chartsScreen, dashboard, marks, viz, inspector, pane];
+  const sheets = [screens, components, shell, base, chartsScreen, dashboard, marks, viz, inspector, pane, lists, controls];
   for (const sheet of sheets) {
     for (const [, selector, block] of sheet.matchAll(/([^{}]*:hover[^{}]*)\{([^}]*)\}/g)) {
       expect(block, selector?.trim()).not.toMatch(/border-color:\s*var\(--border-(strong|subtle)\)/);

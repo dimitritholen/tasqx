@@ -1,4 +1,3 @@
-import { LINK_RELATIONS } from '../api/types';
 import type { GraphNodeRow, GraphQueryResult, TaskDetail } from '../api/types';
 
 /**
@@ -39,11 +38,6 @@ const SAYS: Record<string, readonly [out: string, back: string]> = {
 export function relationSays(relation: string, incoming: boolean): string {
   const [out, back] = SAYS[relation] ?? [relation, `${relation} (from)`];
   return incoming ? back : out;
-}
-
-/** The one graph read the pane makes: this task, one step out, along what the pane lists. */
-export function neighbourQuery(task: TaskDetail): Record<string, unknown> {
-  return { root: `task:${task.id}`, depth: 1, relation_types: ['depends_on', ...LINK_RELATIONS] };
 }
 
 /** `task:<uuid>` → `<uuid>`. */

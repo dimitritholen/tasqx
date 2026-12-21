@@ -32,7 +32,9 @@ import {
 import { noteListParams, NOTES_PAGE, type NoteFilters } from './notes';
 import { graphDataOf, graphQueryParams, mergeGraphData, promoteInGraphData } from './graph';
 import type { TaskDraft } from './edit';
-import { ANNOTATIONS_PAGE, OpenTask, type PaneText, type PaneWrite } from './openTask';
+import { EditDrafts } from './editDrafts';
+import { ANNOTATIONS_PAGE, OpenTask } from './openTask';
+import { PaneFields, type PaneHost, type PaneText, type PaneWrite } from './paneFields';
 import type { GraphData, GraphPins, GraphRequest } from './graph';
 import { LiveReads } from './liveReads';
 import { OPEN_STATUSES } from './open';
@@ -218,13 +220,16 @@ export class DashboardStore {
   private graphSeq = 0;
   /** The same guard for `note.list`. */
   private notesSeq = 0;
-  /** The selected task: its reads, its writes and what was typed for it. */
-  readonly task = new OpenTask({
-    read: () => this.state,
-    set: (patch) => this.set(patch),
-    client: () => this.client,
-    patchRow: (row) => this.patchRow(row),
-  });
+  private readonly paneHost: PaneHost = { read: () => this.state, set: (patch) => this.set(patch) };
+  /** What was typed in the task pane, and the write each of its fields has out. */
+  readonly fields = new PaneFields(this.paneHost);
+  readonly edits: EditDrafts = new EditDrafts(this.paneHost, () => this.task);
+  /** The selected task: its reads and its writes. */
+  readonly task: OpenTask = new OpenTask(
+    { ...this.paneHost, client: () => this.client, patchRow: (row) => this.patchRow(row) },
+    this.fields,
+    this.edits,
+  );
 
   getState(): DashboardState {
     return this.state;

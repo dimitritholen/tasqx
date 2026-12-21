@@ -1,0 +1,108 @@
+import type { ReactNode, RefObject } from 'react';
+
+import type { ApiError } from '../api/envelope';
+import { Icon } from '../ui/icons';
+import type { IconName } from '../ui/icons';
+import { cx } from '../ui/primitives';
+import { useWrites } from './paneWrites';
+
+/** What the sections of the task pane are built of (D329). */
+
+/** `code message`, as ErrorState spells it. */
+export function Refusal({ error, children }: { error: ApiError | null; children?: ReactNode }) {
+  if (error === null && children === undefined) return null;
+  return (
+    <div className="edit-notice" role="alert">
+      {children}
+      {error !== null && (
+        <p>
+          <span className="mono">{error.code}</span> {error.message}
+        </p>
+      )}
+      {error?.code === 'transport_unavailable' && (
+        <p>The connection dropped during this write, so it may or may not have landed. Check once it is back.</p>
+      )}
+    </div>
+  );
+}
+
+/** Under a form that was open when the daemon behind it changed; the head already says it when it is offline. */
+export function NotTaken({ method }: { method: string }) {
+  const { writable, offers } = useWrites();
+  if (!writable || offers(method)) return null;
+  return <p className="pane-hint">The daemon now connected does not take this. What you typed is kept.</p>;
+}
+
+/**
+ * One block of the pane: its label, an optional count and action, and a line
+ * that says what a write did where the row that would have said it is gone.
+ */
+export function PaneSection({
+  name,
+  label,
+  count,
+  action,
+  said,
+  children,
+}: {
+  name: string;
+  label: string;
+  count?: string | number;
+  action?: ReactNode;
+  said?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+      <section className="pane-s" aria-labelledby={`pane-${name}`} data-focus-group={name}>
+        <div className="pane-label">
+          <h3>
+            <span id={`pane-${name}`}>{label}</span>
+            {count !== undefined && <span className="pane-count"> {count}</span>}
+          </h3>
+          {action}
+        </div>
+        {children}
+        <p className="pane-said" role="status">
+          {said}
+        </p>
+      </section>
+  );
+}
+
+/** A small icon button on an item; its name says which item. */
+export function ItemButton({
+  icon,
+  label,
+  buttonRef,
+  opens,
+  expanded,
+  disabled,
+  danger,
+  onClick,
+}: {
+  icon: IconName;
+  label: string;
+  buttonRef?: RefObject<HTMLButtonElement | null>;
+  /** What it opens, for the ••• menu to find it by. */
+  opens?: string;
+  expanded?: boolean;
+  disabled: boolean;
+  danger?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      className={cx('item-btn', danger && 'item-btn-danger')}
+      aria-label={label}
+      aria-expanded={expanded}
+      data-opens={opens}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Icon name={icon} size={14} />
+    </button>
+  );
+}

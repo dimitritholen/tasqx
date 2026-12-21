@@ -1,40 +1,18 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
-import type { GitRef, TaskDetail } from '../api/types';
 import { useStore } from '../state/store';
 import { EmptyState, ErrorState, Skeleton } from '../ui/primitives';
-import { useFocusKeeper, usePaneKeys } from './paneFocus';
-import { PaneSection, useWrites } from './paneWrites';
-import { TaskChecks } from './TaskChecks';
+import { useFocusKeeper } from './paneFocus';
 import { TaskEditor } from './TaskEditing';
-import { CancelAsk, isClosed, useCancelAsk } from './TaskCancel';
-import { TaskFacts } from './TaskFacts';
-import { TaskHeader } from './TaskHeader';
-import type { MenuItem } from './TaskHeader';
 import { LeftForGoneTask } from './TaskLeft';
-import { TaskLinks } from './TaskLinks';
-import { NoteComposer, TaskNotes } from './TaskNotes';
+import { TaskView } from './TaskView';
 
 /**
  * The one inspector: everything `task.get` answers about the selected task.
  * The selection lives in the route, so this reads the store rather than a
  * prop — dashboard and Tasks show the same task, and a resync reloads it.
  */
-
-/** Where the work went (D239), spelled as `tasqx show` spells it. */
-function GitRefs({ refs }: { refs: GitRef[] }) {
-  if (refs.length === 0) return null;
-  return (
-    <PaneSection name="git" label="Git">
-      <ul className="pane-list pane-git">
-        {refs.map((g) => (
-          <li key={g.id}>{g.kind === 'commit' ? `commit ${g.ref}` : `${g.kind} ${g.ref} · ${g.state}`}</li>
-        ))}
-      </ul>
-    </PaneSection>
-  );
-}
 
 /** The pane's own frame, so nothing moves when the task lands in it. */
 function LoadingPane({ id }: { id: number }) {
@@ -51,51 +29,6 @@ function LoadingPane({ id }: { id: number }) {
         {Array.from({ length: 6 }, (_, row) => (
           <Skeleton key={row} width="80%" />
         ))}
-      </div>
-    </>
-  );
-}
-
-/** What the ••• menu opens: a section's own "+" button, wherever the pane is scrolled to. */
-function openIn(root: RefObject<HTMLElement | null>, what: string): void {
-  const button = root.current?.querySelector<HTMLButtonElement>(`[data-opens="${what}"]`);
-  if (button == null) return;
-  if (button.getAttribute('aria-expanded') === 'true') {
-    button.closest('[data-focus-group]')?.querySelector<HTMLElement>('.pane-add textarea')?.focus();
-  } else {
-    button.click();
-  }
-}
-
-function TaskView({ task, loading, root }: { task: TaskDetail; loading: boolean; root: RefObject<HTMLElement | null> }) {
-  const { offers } = useWrites();
-  const cancel = useCancelAsk(task);
-  usePaneKeys(root, task.id);
-  const more: MenuItem[] = [];
-  if (offers('tag.add')) more.push({ label: 'Add a tag', run: () => openIn(root, 'tag') });
-  if (offers('check.add')) more.push({ label: 'Add a check', run: () => openIn(root, 'check') });
-  if (offers('dependency.add') || offers('link.add')) more.push({ label: 'Add a blocker or link', run: () => openIn(root, 'link') });
-  if (offers('task.cancel') && !isClosed(task)) {
-    more.push({ label: 'Cancel task…', danger: true, run: () => cancel.ask('cancel', `#${task.short_id}`) });
-  }
-  return (
-    <>
-      <TaskHeader task={task} more={more} />
-      <div className="pane-b">
-        {/* Here and not in the head: the head does not scroll, and the answers have to stay in reach. */}
-        <div className="pane-cancel" data-focus-group="actions">
-          {cancel.key !== null && <CancelAsk task={task} ask={cancel} />}
-          <p className="pane-said" role="status">
-            {cancel.said}
-          </p>
-        </div>
-        <LeftForGoneTask sel={task.short_id} task={task} />
-        <TaskFacts task={task} />
-        <TaskChecks task={task} />
-        <TaskLinks task={task} />
-        <GitRefs refs={task.git_refs ?? []} />
-        <TaskNotes task={task} busy={loading} />
-        <NoteComposer task={task} />
       </div>
     </>
   );

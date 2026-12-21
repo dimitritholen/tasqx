@@ -13,6 +13,8 @@ import './styles/marks.css';
 import './styles/dashboard.css';
 import './styles/charts.css';
 import './styles/pane.css';
+import './styles/pane-lists.css';
+import './styles/pane-controls.css';
 import './styles/inspector.css';
 
 const root = document.getElementById('root');
