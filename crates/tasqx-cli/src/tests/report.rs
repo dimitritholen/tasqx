@@ -30,7 +30,7 @@ fn the_cli_group_by_keywords_come_from_the_engine() {
     // A word that is not an axis stays a filter token. `+api` is a *valid*
     // one, so this still holds now that unknown tokens are rejected (D27):
     // routing to the filter is this test's business, whether the filter
-    // then accepts the token is filter.rs's.
+    // then accepts the token is the filter's.
     let p = report_params(&["+api".to_string()], false, None, None, now_ts()).unwrap();
     assert_eq!(p["group_by"], tasqx_core::engine::SUMMARY_GROUP_BY[0]);
     assert_eq!(p["filter"], "+api");

@@ -255,7 +255,7 @@ jobs:
       # of its public surface.
       #
       # --workspace, because the three public doc comments that linked to
-      # private items (filter.rs `MAX_NESTING`, config.rs `read_table_in` (since removed),
+      # private items (filter/parser.rs `MAX_NESTING`, config.rs `read_table_in` (since removed),
       # exit.rs `Exit::self_framed`) are code spans now. A private item is a fine
       # thing to NAME in public prose and a broken thing to LINK to, since the
       # link resolves for `--document-private-items` and 404s for the readers
@@ -362,7 +362,7 @@ jobs:
   #
   #   1. DONE. Both real gaps the first sweep found are closed and
   #      mutation-verified: the parenthesised-filter precedence inversion
-  #      (filter.rs `parse_and`) and the non-strict `due.before`/`due.after`
+  #      (filter/parser.rs `parse_and`) and the non-strict `due.before`/`due.after`
   #      boundary. Neither was found by review or by 299 passing tests.
   #   2. DONE AGAIN, but not re-measured. The two equivalent mutants are still
   #      suppressed via `exclude_re` in .cargo/mutants.toml, each with a

@@ -801,12 +801,11 @@ crates/tasqx-core/src/engine/vectors/tests.rs	lines	43	the_recurrence_fold_s_rek
 crates/tasqx-core/src/error.rs	file	392
 crates/tasqx-core/src/exec.rs	file	317
 crates/tasqx-core/src/exec.rs	lines	87	run
-crates/tasqx-core/src/filter.rs	file	3013
-crates/tasqx-core/src/filter.rs	lines	60	impl std::fmt::Display for FilterError::fmt
-crates/tasqx-core/src/filter.rs	lines	51	predicate
-crates/tasqx-core/src/filter.rs	lines	65	scan
-crates/tasqx-core/src/filter.rs	lines	61	tests::every_refusal_keeps_its_exact_message
-crates/tasqx-core/src/filter.rs	nesting	4	scan
+crates/tasqx-core/src/filter/error.rs	lines	60	impl std::fmt::Display for FilterError::fmt
+crates/tasqx-core/src/filter/predicate.rs	lines	51	predicate
+crates/tasqx-core/src/filter/tests/refusals.rs	lines	61	every_refusal_keeps_its_exact_message
+crates/tasqx-core/src/filter/words.rs	lines	65	scan
+crates/tasqx-core/src/filter/words.rs	nesting	4	scan
 crates/tasqx-core/src/http.rs	file	387
 crates/tasqx-core/src/http.rs	lines	51	read_http_request
 crates/tasqx-core/src/lib.rs	file	775

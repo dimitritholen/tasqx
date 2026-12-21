@@ -21,13 +21,13 @@
 # cargo-mutants rebuilds and reruns the suite once per mutant, so the whole
 # workspace (measure with `git ls-files 'crates/*/src/*.rs' | xargs wc -l`) is
 # not affordable as a routine check. These four
-# files are the highest-value surface in the repo: they are small, pure,
+# modules are the highest-value surface in the repo: they are small, pure,
 # heavily depended upon, and they fail *quietly* — a wrong answer here is a
 # plausible-looking list, not a crash.
 #
 #   types.rs    the Status predicates every status set now derives from; the
 #               `backlog`-in-SQL near-miss came from exactly this code.
-#   filter.rs   the filter grammar, `constrains_status`, and the tag/date
+#   filter.rs   and filter/: the filter grammar, `constrains_status`, and the tag/date
 #               predicates that decide which rows a user is shown.
 #   remind.rs   reminder offset maths — a wrong sign or unit means a reminder
 #               fires at the wrong time or never, with nothing to notice it.
@@ -45,13 +45,22 @@
 examine_globs = [
     "crates/tasqx-core/src/types.rs",
     "crates/tasqx-core/src/filter.rs",
+    "crates/tasqx-core/src/filter/error.rs",
+    "crates/tasqx-core/src/filter/grammar.rs",
+    "crates/tasqx-core/src/filter/matching.rs",
+    "crates/tasqx-core/src/filter/overdue.rs",
+    "crates/tasqx-core/src/filter/parsed.rs",
+    "crates/tasqx-core/src/filter/parser.rs",
+    "crates/tasqx-core/src/filter/predicate.rs",
+    "crates/tasqx-core/src/filter/tree.rs",
+    "crates/tasqx-core/src/filter/words.rs",
     "crates/tasqx-core/src/remind.rs",
     "crates/tasqx-core/src/urgency.rs",
 ]
 
 # TIMEOUTS — generous on purpose.
 #
-# Several mutants in filter.rs's recursive-descent parser turn `pos += 1` into
+# Several mutants in filter/parser.rs's recursive-descent parser turn `pos += 1` into
 # `pos -= 1` or `pos *= 1`, which makes the parser loop forever. Those SHOULD
 # time out; that is the signal, not a flake. But the timeout has to be well
 # clear of an honest slow run, or a cold cache on a loaded CI runner starts

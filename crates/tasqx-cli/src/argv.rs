@@ -1,6 +1,6 @@
 //! The argv pre-pass that makes `-tag` typable without disarming clap.
 //!
-//! `-tag` is core filter grammar (`filter.rs`), so the exclusion half of the
+//! `-tag` is core filter grammar (`filter/grammar.rs`), so the exclusion half of the
 //! tag predicate begins with a hyphen and clap reads it as an unknown flag:
 //! `tasqx list -needs` never reached the parser at all. The obvious fix,
 //! `allow_hyphen_values` on the filter positionals, buys that at a price the
@@ -17,7 +17,7 @@
 //!
 //! That decision is already made, and is already the documented grammar: a tag
 //! name may not begin with `-`, so a SINGLE dash is a tag exclusion and a
-//! DOUBLE dash is a flag (`filter.rs::predicate` refuses `--x` for exactly this
+//! DOUBLE dash is a flag (`filter/predicate.rs` refuses `--x` for exactly this
 //! reason). So the pre-pass hides the leading dash of single-dash tokens behind
 //! [`ESCAPED_DASH`] for the duration of the parse and restores it afterwards.
 //! Clap then sees an ordinary positional value and keeps full authority over
@@ -26,7 +26,7 @@
 //! result set.
 //!
 //! The trade-off this accepts: a filter token that genuinely begins with `--`
-//! remains untypable. It always was — `filter.rs` says so in the grammar and in
+//! remains untypable. It always was — `filter/` says so in the grammar and in
 //! its error — so nothing that ever worked is lost.
 //!
 //! One rule makes the escape safe, and it is the whole of C7: a token is only
@@ -571,7 +571,7 @@ fn canonical_name(cmd: &clap::Command, tok: &OsString) -> Option<String> {
 /// it as a value with `--`) is wrong here twice over: the tip suggests turning
 /// a typo into filter text, which is the failure mode this whole module exists
 /// to prevent, and it never mentions that the shape the user probably wanted
-/// takes ONE dash. The message comes from `filter.rs` rather than being copied,
+/// takes ONE dash. The message comes from `filter/error.rs` rather than being copied,
 /// so the token list cannot drift from the grammar that enforces it.
 pub fn filter_flag_error(offender: &str) -> Option<String> {
     // The instant is irrelevant here — this parses a rejected FLAG to borrow

@@ -963,7 +963,7 @@ fn report_summary_honours_an_explicit_status_filter() {
 /// already restricts to pending+active, so the skip-cancelled default would
 /// change nothing on top of it — the count is 2 either way. It pins that
 /// `@working` is honoured literally; the structural-vs-lexical distinction it
-/// motivates is guarded by filter::tests::constrains_status_sees_only_real_status_predicates.
+/// motivates is guarded by filter::tests::tree_reads::constrains_status_sees_only_real_status_predicates.
 #[test]
 fn report_summary_honours_working_literally() {
     let e = engine_with_one_task_per_status();

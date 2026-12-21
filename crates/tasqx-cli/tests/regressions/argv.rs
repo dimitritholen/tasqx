@@ -4,7 +4,7 @@ use super::support::{bin, fresh_config_dir};
 
 /// C3 — `-tag` exclusion, core filter grammar, was never typable from a shell.
 ///
-/// `filter.rs` documents `"-" WORD  # exclude tag`, the guide and the manual
+/// `filter/grammar.rs` documents `"-" WORD  # exclude tag`, the guide and the manual
 /// both advertise it, and every filter positional was declared without
 /// `allow_hyphen_values` — so clap rejected `tasqx list -needs` as an unknown
 /// `-n` flag before tasqx saw a single token. A documented feature that has

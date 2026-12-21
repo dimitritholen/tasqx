@@ -195,7 +195,7 @@ fn a_tag_exclusion_clap_would_read_as_a_flag_is_never_offered() {
 /// read as something else is never offered.
 ///
 /// `+blocked` is the case, and it is not hypothetical — the store really holds a
-/// tag named `blocked`. `filter::predicate` claims that spelling for the derived
+/// tag named `blocked`. `filter/predicate.rs` claims that spelling for the derived
 /// blocked flag before it reaches the tag branch, so a completion gated on "does
 /// this parse?" offers it and Tab silently swaps "tasks tagged blocked" for
 /// "tasks with an unresolved dependency", at exit 0.

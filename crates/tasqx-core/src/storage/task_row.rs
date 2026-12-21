@@ -19,7 +19,7 @@ pub(crate) const TASK_COLS: &str = "id, short_id, title, status, priority, proje
 /// A SINGLE-row read may use the `map_task_row` wrapper; a bulk reader must
 /// pass one `now` for the whole statement, or two rows straddling a
 /// wait/schedule boundary within one `task.list` are classified against
-/// different clocks — the exact skew filter.rs forbids for `tomorrow`
+/// different clocks — the exact skew `Filter::parse` forbids for `tomorrow`
 /// ("resolve now ONCE, when the filter is built").
 pub fn map_task_row_at(row: &Row, now: Timestamp) -> rusqlite::Result<Task> {
     let status: String = row.get(3)?;

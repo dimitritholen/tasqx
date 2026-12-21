@@ -39,7 +39,7 @@ const isDateOnly = (ms: number): boolean => ms % DAY === 0;
 
 /**
  * Whether a deadline has been missed, by the daemon's own rule (`overdue_at`
- * in core's filter.rs): a date is missed once its UTC day has ended, a time
+ * in core's filter/overdue.rs): a date is missed once its UTC day has ended, a time
  * once it has passed. The one test every screen uses (D328).
  */
 export function overdueAt(due: string | null, now: number): boolean {
