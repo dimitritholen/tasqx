@@ -8,6 +8,7 @@ import { useStore } from '../state/store';
 import { EmptyState, ErrorState, Skeleton } from '../ui/primitives';
 import { useFocusKeeper } from './paneFocus';
 import { TaskEditor } from './TaskEditing';
+import { Unanswered } from './paneParts';
 import { LeftForGoneTask } from './TaskLeft';
 import { TaskView } from './TaskView';
 
@@ -127,6 +128,7 @@ export function TaskInspector() {
         </div>
       )}
       <PaneContent task={task} draft={draft} root={root} />
+      {typeof subject === 'string' && <Unanswered task={subject} />}
     </div>
   );
 }

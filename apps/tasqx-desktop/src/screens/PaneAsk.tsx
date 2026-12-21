@@ -5,7 +5,7 @@ import { Button } from '../ui/primitives';
 import { inlineKeys } from './paneFocus';
 import type { Press } from './paneFocus';
 import { NotTaken, Refusal } from './paneParts';
-import { useWrite, useWrites } from './paneWrites';
+import { useUnanswered, useWrite, useWrites } from './paneWrites';
 
 /**
  * The one way the task pane asks before it destroys something (D329): in
@@ -58,11 +58,12 @@ export function useAsk(
   const [{ asked, said, done }, set] = useState<Asked>(NOTHING);
   const opener = useRef<HTMLElement | null>(null);
   const write = useWrite(task, `ask-${group}:${asked?.key ?? ''}`);
+  const unanswered = useUnanswered(task);
   // For good: an undo that brings the item back does not bring the question
   // back. Not while our own write is out: then it is us the item leaves for.
   if (asked !== null && !write.busy && gone(asked.key)) {
-    // A write that lost its connection may have been what removed it.
-    set({ ...NOTHING, said: done ?? (write.open ? `${asked.label} is gone.` : wentFirst(asked.label)) });
+    // A write that got no answer may have been what removed it.
+    set({ ...NOTHING, said: done ?? (unanswered ? `${asked.label} is gone.` : wentFirst(asked.label)) });
   }
   return {
     question: asked,

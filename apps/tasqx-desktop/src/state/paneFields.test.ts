@@ -10,6 +10,9 @@ import { DashboardStore } from './store';
  * and requests and answers that are late and overtake each other (D329). The
  * reader's side of it is one rule: typed text goes when its own save succeeded
  * and nothing was typed since, or when they discard it, and never otherwise.
+ * Meanwhile a question is answered yes and closed, and its answer can get
+ * lost: that is known of the task until a later one is answered or the reader
+ * has checked, and touches no text.
  * A failure names the seed that replays it.
  */
 
@@ -42,6 +45,7 @@ class Daemon {
   readonly replaced = new Map<string, string | undefined>();
   readonly wrong: string[] = [];
   private readonly writing = new Set<string>();
+  private removals = 0;
   /** Requests it has not seen yet, and answers the pane has not. */
   readonly requests: (() => void)[] = [];
   readonly answers: (() => void)[] = [];
@@ -89,12 +93,18 @@ class Daemon {
     return answer;
   }
 
+  /** An annotation taken away; every other answer to that never arrives. */
+  private remove(): Promise<unknown> {
+    return this.late(() => (this.removals++ % 2 === 0 ? fails('transport_unavailable', 'no answer') : { short_id: 1 }));
+  }
+
   async connect(): Promise<DashboardStore> {
     type Params = Record<string, unknown>;
     const transport = new ScriptedTransport({
       'core.capabilities': EDIT_CAPABILITIES,
       'task.get': ({ ref }: Params) => this.late(() => this.read(typeof ref === 'number' ? uuid(ref) : String(ref))),
       'task.modify': ({ ref, set, expected_rev }: Params) => this.save(String(ref), (set as { title: string }).title, expected_rev),
+      'annotation.remove': () => this.remove(),
       'annotation.update': ({ ref, body, expected_rev }: Params) => this.save(String(ref), String(body), expected_rev),
     });
     const client = new ApiClient(transport);
@@ -215,6 +225,37 @@ class Reader {
   }
 }
 
+/** A question of the pane, which can be closed while what it sent is out. */
+class Prompt {
+  private readonly field = 'ask-note:n';
+  readonly unanswered = new Set<string>();
+
+  constructor(private readonly store: DashboardStore) {}
+
+  yes(id: string): void {
+    if (this.store.getState().paneWrites[`${id}:${this.field}`]?.busy === true) return;
+    const send = async () => void (await this.store.task.write(id, 'annotation.remove', { ref: id, annotation_id: 'n' }));
+    void this.store.fields.submitOnce(id, this.field, send).then((done) => {
+      if (done) this.unanswered.delete(id);
+      else this.unanswered.add(id);
+    });
+  }
+
+  /** What leaving a question does to its write. */
+  close(id: string): void {
+    this.store.fields.settle(id, this.field);
+  }
+
+  checked(id: string): void {
+    this.store.fields.checked(id);
+    this.unanswered.delete(id);
+  }
+
+  check(): void {
+    expect(new Set(Object.keys(this.store.getState().unanswered)), 'tasks with an unanswered write').toEqual(this.unanswered);
+  }
+}
+
 function check(store: DashboardStore, daemon: Daemon, reader: Reader, editor: Editor): void {
   expect(daemon.wrong).toEqual([]);
   for (const id of TASKS.map(uuid)) {
@@ -233,6 +274,7 @@ async function play(seed: number, edits: (store: DashboardStore) => Editor): Pro
   const store = await daemon.connect();
   const editor = edits(store);
   const reader = new Reader(store, daemon, editor);
+  const prompt = new Prompt(store);
   const next = (queue: (() => void)[]) => queue.splice(pick(queue.length || 1), 1)[0]?.();
   const type = () => reader.type(TEXTS[pick(3)]!);
   const see = () => next(daemon.requests);
@@ -241,7 +283,8 @@ async function play(seed: number, edits: (store: DashboardStore) => Editor): Pro
   const somebody = (id = other()) => daemon.somebody(id, id + TEXTS[pick(3)]!);
   const steps = { type, again: type, save: () => reader.save(), discard: () => reader.discard(), see, saw: see, hear, heard: hear };
   const rare = { somebody: () => somebody(), push: () => void store.task.refresh(), show: () => reader.show(TASKS[pick(2)]!) };
-  const all = Object.entries({ ...steps, ...rare });
+  const ask = { yes: () => prompt.yes(other()), close: () => prompt.close(other()), checked: () => prompt.checked(other()) };
+  const all = Object.entries({ ...steps, ...rare, ...ask });
   reader.show(1);
   for (let step = 0; step < STEPS; step++) {
     const [name, run] = all[pick(all.length)]!;
@@ -249,6 +292,7 @@ async function play(seed: number, edits: (store: DashboardStore) => Editor): Pro
     await flush();
     try {
       check(store, daemon, reader, editor);
+      prompt.check();
     } catch (err) {
       throw new Error(`seed ${seed}, step ${step}, ${name}: ${(err as Error).message}`, { cause: err });
     }

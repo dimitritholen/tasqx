@@ -44,7 +44,7 @@ src/state/due.test.ts	params	5	at
 src/state/graph.ts	file	453
 src/state/graph.ts	lines	56	syncGraphModel
 src/state/graph.ts	params	6	applyGraphFilters > graph.forEachEdge
-src/state/store.ts	file	827
+src/state/store.ts	file	822
 src/state/store.ts	lines	46	runMemoryQuery
 src/styles/components.css	file	451
 src/styles/screens.css	file	1320

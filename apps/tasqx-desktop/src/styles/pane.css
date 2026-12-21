@@ -144,6 +144,20 @@
   }
 }
 
+/* Of the frame, not the body: it stands wherever the pane is scrolled to. */
+.task-pane > .pane-unanswered {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  flex: none;
+  margin: var(--space-2) var(--space-4);
+}
+
+/* Where the pane scrolls whole, what the focus scrolls to does not stop under it. */
+.task-pane:has(> .pane-unanswered) {
+  scroll-padding-bottom: 9em;
+}
+
 /* The question about the whole task comes before everything else in the body. */
 .pane-cancel:has(.pane-ask, .pane-said:not(:empty)) {
   padding: var(--space-2) var(--space-4) 0;

@@ -51,15 +51,25 @@ export interface Match {
   type: GraphNodeType;
 }
 
-/** A write that is out, the refusal the last one got, or one whose outcome nobody knows. */
+/** A write that is out, or the refusal the last one got. */
 export interface PaneWrite {
   busy: boolean;
   error: ApiError | null;
   /** The reader discarded what it sends: its refusal is not said over what they type next. */
   dropped?: boolean;
-  /** One got no answer, so it may be saved: the task's to say, until a later one is answered or it was read. */
-  open?: boolean;
 }
+
+/** What the store keeps for the fields of the task pane, beside the edit drafts. */
+export interface FieldsState {
+  /** Unsent text, by `paneKey`. */
+  paneText: Record<string, PaneText>;
+  /** The writes that are out or were refused, by `paneKey`. */
+  paneWrites: Record<string, PaneWrite>;
+  /** The fields of a task, by its uuid, whose last write got no answer and may be saved. */
+  unanswered: Record<string, string[]>;
+}
+
+export const NO_FIELDS: FieldsState = { paneText: {}, paneWrites: {}, unanswered: {} };
 
 export const paneKey = (task: string, kind: string): string => `${task}:${kind}`;
 
@@ -122,17 +132,44 @@ export class PaneFields {
     const { paneWrites, paneText } = this.host.read();
     if (paneWrites[key]?.busy === true) return false;
     const sent = paneText[key];
-    this.setWrite(key, { busy: true, error: null, open: paneWrites[key]?.open });
+    this.setWrite(key, { busy: true, error: null });
     try {
       this.landed(key, sent, await send());
       this.setWrite(key, null);
+      this.answered(task, field);
       return true;
     } catch (err) {
-      const { dropped, open } = this.host.read().paneWrites[key] ?? {};
       const error = toApiError(err);
-      this.setWrite(key, { busy: false, error: dropped === true ? null : error, open: open === true || maybeSaved(error) });
+      const lost = maybeSaved(error);
+      if (lost) this.unanswered(task, field);
+      const dropped = this.host.read().paneWrites[key]?.dropped === true;
+      this.setWrite(key, { busy: false, error: dropped || lost ? null : error });
       return false;
     }
+  }
+
+  /**
+   * A write got no answer, so it may be saved. That is a fact of the task and
+   * of no field: nothing that is opened, closed or discarded ends it.
+   */
+  private unanswered(task: string, field: string): void {
+    const { [task]: fields = [] } = this.host.read().unanswered;
+    if (!fields.includes(field)) this.setUnanswered(task, [...fields, field]);
+  }
+
+  /** The daemon has answered a later write of the same thing. */
+  private answered(task: string, field: string): void {
+    const fields = this.host.read().unanswered[task];
+    if (fields?.includes(field) === true) this.setUnanswered(task, fields.filter((each) => each !== field));
+  }
+
+  /** The reader has looked what became of this task's unanswered writes. */
+  checked(task: string): void {
+    this.setUnanswered(task, []);
+  }
+
+  private setUnanswered(task: string, fields: string[]): void {
+    this.host.set({ unanswered: withKey(this.host.read().unanswered, task, fields.length === 0 ? null : fields) });
   }
 
   /** The edit that was sent is done. One made since stays, on what was read and never on what was only sent. */
@@ -148,23 +185,16 @@ export class PaneFields {
     this.host.set({ paneText: withKey(this.host.read().paneText, key, value) });
   }
 
-  /** Let a refusal go; a write that is out or whose outcome is open stays known. */
+  /** Let a refusal go; a write that is out stays known. */
   settle(task: string, field: string): void {
     const key = paneKey(task, field);
     const write = this.host.read().paneWrites[key];
     if (write?.busy === false) this.setWrite(key, { ...write, error: null });
   }
 
-  /** The reader has checked what was said of this task's writes; one that still shows its own error stays. */
-  read(task: string): void {
-    for (const [key, write] of Object.entries(this.host.read().paneWrites)) {
-      if (key.startsWith(paneKey(task, '')) && write.error === null) this.setWrite(key, { ...write, open: false });
-    }
-  }
-
-  /** With nothing out, refused or open there is nothing to keep. */
+  /** With nothing out or refused there is nothing to keep. */
   private setWrite(key: string, value: PaneWrite | null): void {
-    const kept = value !== null && (value.busy || value.error !== null || value.open === true);
+    const kept = value !== null && (value.busy || value.error !== null);
     this.host.set({ paneWrites: withKey(this.host.read().paneWrites, key, kept ? value : null) });
   }
 }
