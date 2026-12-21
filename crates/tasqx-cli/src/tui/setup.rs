@@ -1,4 +1,10 @@
-//! The `tasqx setup` checklist (D159).
+//! The `tasqx setup` checklist (D159, D326).
+//!
+//! Rows are grouped by client. The focused one opens a context band under it,
+//! as the task row does (D312), that says what Enter does with it, which
+//! access it grants and where it goes; the line above the strip counts what is
+//! checked. No state rests on colour: the cursor is a glyph, a check is `[x]`,
+//! and an item that differs says `! differs`.
 //!
 //! Same split as every screen on the `tui` foundation (D26): [`App`] folds a
 //! key into state and answers with an [`Action`]; [`render`] draws it and
@@ -6,12 +12,13 @@
 //! so its result lines land on the normal screen where they can be read.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use ratatui::layout::{Constraint, Layout};
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
-use crate::render;
+use crate::render::{self, truncate, wrap_words};
 use crate::setup::{Item, Status};
 use crate::theme::{Caps, Theme};
 use crate::tui::help::{self, Section};
@@ -29,16 +36,16 @@ pub const KEYS: &[Key] = &[
     },
     Key {
         keys: "space",
-        help: "tick or untick the item under the cursor",
+        help: "check or uncheck the item under the cursor; nothing is written",
         footer: Some(Hint {
             keys: "space",
-            word: "toggle",
+            word: "check",
             rank: 0,
         }),
     },
     Key {
         keys: "enter",
-        help: "install every ticked item; a ticked item that differs is replaced",
+        help: "install every checked item; a checked item that differs is replaced",
         footer: Some(Hint {
             keys: "enter",
             word: "install",
@@ -74,6 +81,9 @@ pub struct App {
     pub cursor: usize,
     /// Where the items go, as the header names it (`~`).
     pub at: String,
+    /// Enter was pressed with nothing checked: said above the strip until the
+    /// next key.
+    nothing: bool,
     /// The help screen `?` opens (D302).
     help: help::State,
 }
@@ -88,8 +98,8 @@ pub(crate) const HELP: help::Help = help::Help {
     }],
     notes: &[(
         "enter",
-        "installs every ticked item at once and then leaves; nothing is \
-         written before it. What is not installed starts ticked.",
+        "installs every checked item at once and then leaves; nothing is \
+         written before it. What is not installed starts checked.",
     )],
 };
 
@@ -109,6 +119,7 @@ impl App {
             rows,
             cursor: 0,
             at,
+            nothing: false,
             help: help::State::default(),
         }
     }
@@ -129,10 +140,13 @@ impl App {
         if self.help.on_key(&key) {
             return None;
         }
+        self.nothing = false;
         let last = self.rows.len().saturating_sub(1);
         match key.code {
             KeyCode::Char('?') => self.help.open(),
             KeyCode::Char('q') | KeyCode::Esc => return Some(Action::Quit),
+            // Leaving on Enter with nothing checked read as an install.
+            KeyCode::Enter if self.ticked().next().is_none() => self.nothing = true,
             KeyCode::Enter => return Some(Action::Install),
             KeyCode::Char(' ') => {
                 if let Some(r) = self.rows.get_mut(self.cursor) {
@@ -164,80 +178,77 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         return;
     }
     let area = frame.area();
-    let [head, body, foot] = Layout::vertical([
-        Constraint::Length(2),
-        Constraint::Min(1),
-        Constraint::Length(1),
-    ])
-    .areas(area);
+    let (w, h) = (area.width as usize, area.height as usize);
+    let row_of = |y: usize| Rect {
+        y: area.y + y as u16,
+        height: 1,
+        ..area
+    };
+
+    // The roomy layout keeps a blank line between groups, under the header and
+    // over the count. It is chosen by the tallest context any row can open, so
+    // moving the cursor never changes it.
+    let rows = app.rows.len();
+    let groups = (0..rows).filter(|&i| starts_group(app, i)).count();
+    let tallest = app
+        .rows
+        .iter()
+        .flat_map(|r| [true, false].map(|t| context(r, t, &app.at, w, caps.unicode).len()))
+        .max()
+        .unwrap_or(0);
+    let roomy = 2 + rows + 2 * groups.max(1) - 1 + tallest + 3 <= h;
+    let (top, bottom) = if roomy { (2, h - 3) } else { (1, h - 2) };
+    let height = bottom - top;
 
     let title = "tasqx setup";
-    let at = format!("under {}", app.at);
-    let gap = (area.width as usize).saturating_sub(render::width(title) + render::width(&at));
+    let at = render::tail_fit(
+        &format!("under {}", app.at),
+        w.saturating_sub(render::width(title) + 3),
+        caps.unicode,
+    );
+    let gap = w.saturating_sub(render::width(title) + render::width(&at));
     frame.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled(title, sty("header")),
-            Span::raw(" ".repeat(gap.max(3))),
+            Span::raw(" ".repeat(gap)),
             Span::styled(at, sty("muted")),
         ])),
-        head,
+        row_of(0),
     );
 
-    let marker = if caps.unicode { "▸" } else { ">" };
-    let name_w = app
-        .rows
-        .iter()
-        .map(|r| render::width(r.item.name))
-        .max()
-        .unwrap_or(0)
-        + 2;
-    let what_w = app
-        .rows
-        .iter()
-        .map(|r| render::width(r.item.what))
-        .max()
-        .unwrap_or(0)
-        + 3;
-    let mut lines: Vec<Line> = Vec::new();
-    let mut group = "";
-    for (i, r) in app.rows.iter().enumerate() {
-        if r.item.tool.label != group {
-            // A blank line ahead of every heading but the first (house rule 7).
-            if !group.is_empty() {
-                lines.push(Line::raw(""));
+    let look = Look::of(theme, caps, &sty);
+    let room = height.saturating_sub(rows + groups);
+    let (lines, focus) = body_lines(app, w, roomy, room, &look, caps.unicode);
+    // The focused row and its context stay in view, the row first, with the
+    // client's name over a group's first row where there is room for it.
+    let focus = if starts_group(app, app.cursor) && focus.len() < height {
+        focus.start.saturating_sub(1)..focus.end
+    } else {
+        focus
+    };
+    let mut start = crate::tui::first_visible(focus.start, lines.len(), height);
+    start = start.max(focus.end.saturating_sub(height)).min(focus.start);
+    let mut seen: Option<(usize, usize)> = None;
+    for (y, line) in lines.into_iter().skip(start).take(height).enumerate() {
+        let at = row_of(top + y);
+        frame.render_widget(Paragraph::new(line.line), at);
+        match line.ground {
+            Ground::Row(i) => {
+                seen = Some((seen.map_or(i, |(first, _)| first), i));
+                if i == app.cursor {
+                    surface.paint_selected(frame, at);
+                }
             }
-            group = r.item.tool.label;
-            lines.push(Line::styled(format!("  {group}"), sty("table.label")));
+            Ground::Context => surface.paint_context(frame, at),
+            Ground::Plain => {}
         }
-        let here = i == app.cursor;
-        let spans = vec![
-            Span::styled(
-                if here {
-                    format!("{marker} ")
-                } else {
-                    "  ".into()
-                },
-                sty("accent"),
-            ),
-            Span::raw(if r.ticked { "[x] " } else { "[ ] " }),
-            Span::raw(render::pad(r.item.name, name_w)),
-            Span::styled(render::pad(r.item.what, what_w), sty("muted")),
-            Span::styled(
-                r.status.label(),
-                if r.status.wants_attention() {
-                    sty("warn")
-                } else {
-                    sty("muted")
-                },
-            ),
-        ];
-        lines.push(Line::from(if here {
-            crate::tui::band(spans, surface.selected, body.width as usize)
-        } else {
-            spans
-        }));
     }
-    frame.render_widget(Paragraph::new(lines), body);
+
+    frame.render_widget(
+        Paragraph::new(count_line(app, seen, w, &sty, caps.unicode)),
+        row_of(h - 2),
+    );
+    let foot = row_of(h - 1);
     surface.paint_strip(frame, foot);
     frame.render_widget(
         Paragraph::new(Line::from(key_bar(
@@ -250,6 +261,336 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         ))),
         foot,
     );
+}
+
+/// The styles the rows and the context band are drawn in.
+struct Look {
+    accent: Style,
+    chosen: Style,
+    label: Style,
+    muted: Style,
+    warn: Style,
+    /// On the context band.
+    plain_on: Style,
+    warn_on: Style,
+}
+
+impl Look {
+    fn of(theme: &Theme, caps: &Caps, sty: &dyn Fn(&str) -> Style) -> Self {
+        let band = |role: &str| rt_style(theme.role_on(role, "surface.context"), caps);
+        let accent = sty("accent");
+        Look {
+            accent,
+            // Bold where colour is gone, as the task row's title is (D312).
+            chosen: if caps.ansi {
+                accent.add_modifier(Modifier::BOLD)
+            } else {
+                accent
+            },
+            label: sty("table.label"),
+            muted: sty("muted"),
+            warn: sty("warn"),
+            plain_on: if theme.role("surface.context").bg.is_some() {
+                sty("surface.context")
+            } else {
+                sty("muted")
+            },
+            warn_on: band("warn"),
+        }
+    }
+}
+
+/// What a line of the list is, for the band laid over it.
+enum Ground {
+    Plain,
+    Row(usize),
+    Context,
+}
+
+struct BodyLine {
+    line: Line<'static>,
+    ground: Ground,
+}
+
+/// Cells before a name: the cursor, the checkbox and their spaces.
+const INDENT: usize = 6;
+
+fn starts_group(app: &App, i: usize) -> bool {
+    i == 0 || app.rows[i - 1].item.tool.id != app.rows[i].item.tool.id
+}
+
+/// The words of a state on a row. What differs carries a mark of its own, as
+/// an overdue task does.
+fn state(status: Status) -> String {
+    match status {
+        Status::Differs => format!("! {}", status.label()),
+        _ => status.label().to_string(),
+    }
+}
+
+/// The list's lines, and which of them are the focused row and its context.
+fn body_lines(
+    app: &App,
+    width: usize,
+    roomy: bool,
+    room: usize,
+    look: &Look,
+    unicode: bool,
+) -> (Vec<BodyLine>, std::ops::Range<usize>) {
+    let widest = |f: &dyn Fn(&Row) -> usize| app.rows.iter().map(f).max().unwrap_or(0);
+    // The heading says whose item it is, so a row leaves out the `codex:` that
+    // `--only` needs.
+    let name_w = widest(&|r| render::width(r.item.base));
+    let what_w = widest(&|r| render::width(r.item.what));
+    let state_w = render::width(Status::NotInstalled.label());
+    // The state is never what gives way: the few words on what an item is go
+    // first, and the context line says them in full.
+    let gap = width.saturating_sub(INDENT + name_w + state_w).clamp(1, 2);
+    let with_what = INDENT + name_w + 2 + what_w + 3 + state_w <= width;
+
+    let plain = |line: Line<'static>| BodyLine {
+        line,
+        ground: Ground::Plain,
+    };
+    let mut out: Vec<BodyLine> = Vec::new();
+    let mut focus = 0..0;
+    for (i, r) in app.rows.iter().enumerate() {
+        if starts_group(app, i) {
+            if roomy && i > 0 {
+                out.push(plain(Line::raw("")));
+            }
+            out.push(plain(Line::styled(
+                format!("  {}", r.item.tool.label),
+                look.label,
+            )));
+        }
+        let here = i == app.cursor;
+        let marker = match (here, unicode) {
+            (false, _) => "  ",
+            (true, true) => "▸ ",
+            (true, false) => "> ",
+        };
+        let mut spans = vec![
+            Span::styled(marker, look.accent),
+            Span::raw(if r.ticked { "[x] " } else { "[ ] " }),
+            Span::styled(
+                render::pad(r.item.base, name_w + gap),
+                if here { look.chosen } else { Style::default() },
+            ),
+        ];
+        if with_what {
+            spans.push(Span::styled(
+                render::pad(r.item.what, what_w + 3),
+                look.muted,
+            ));
+        }
+        spans.push(Span::styled(
+            state(r.status),
+            match r.status {
+                Status::Differs => look.warn,
+                Status::NotInstalled => Style::default(),
+                Status::Installed | Status::Current => look.muted,
+            },
+        ));
+        if here {
+            focus.start = out.len();
+        }
+        out.push(BodyLine {
+            line: Line::from(spans),
+            ground: Ground::Row(i),
+        });
+        if here {
+            let mut said = context(r, r.ticked, &app.at, width, unicode);
+            // Where it goes is what a short window leaves out.
+            if said.len() > room {
+                said.retain(|(part, _)| *part != Part::Target);
+            }
+            for (part, text) in said {
+                let style = match part {
+                    Part::Replaces => look.warn_on,
+                    _ => look.plain_on,
+                };
+                out.push(BodyLine {
+                    line: Line::from(vec![
+                        Span::raw(" ".repeat(INDENT)),
+                        Span::styled(text, style),
+                    ]),
+                    ground: Ground::Context,
+                });
+            }
+            focus.end = out.len();
+        }
+    }
+    (out, focus)
+}
+
+/// One part of what the context band says.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Part {
+    /// What Enter does with the item as it is checked now.
+    Effect,
+    /// The same, when that is losing what the user has there.
+    Replaces,
+    Access,
+    Target,
+}
+
+/// What the item under the cursor does, grants and writes, wrapped to the
+/// room beside it: the consequence next to the choice, before anything is
+/// written (task #79).
+fn context(r: &Row, ticked: bool, at: &str, width: usize, unicode: bool) -> Vec<(Part, String)> {
+    let tool = r.item.tool;
+    let label = tool.label;
+    let mcp = r.item.skill.is_none();
+    let effect = match (r.status, ticked, mcp) {
+        (Status::NotInstalled, false, _) => "Not checked: Enter leaves it out.".to_string(),
+        (Status::NotInstalled, true, true) => {
+            format!("Enter registers the MCP server with {label}.")
+        }
+        (Status::NotInstalled, true, false) => format!("Enter adds this skill to {label}."),
+        (Status::Installed | Status::Current, ..) => {
+            "Already in place: Enter changes nothing.".to_string()
+        }
+        (Status::Differs, false, true) => {
+            "Not checked: your own tasqx registration stays.".to_string()
+        }
+        (Status::Differs, false, false) => {
+            "Not checked: your SKILL.md stays, an older copy or your edit.".to_string()
+        }
+        (Status::Differs, true, true) => {
+            "Enter replaces your tasqx registration, which runs something else.".to_string()
+        }
+        (Status::Differs, true, false) => {
+            "Enter overwrites your SKILL.md, an older copy or your edit. No backup.".to_string()
+        }
+    };
+    let access = if mcp {
+        // What is not checked, and not there yet, grants nothing: say `if`.
+        let lead = if ticked || r.status == Status::Installed {
+            "Write access to every project:"
+        } else {
+            "If checked, write access to every project:"
+        };
+        format!("{lead} {label} can add, change and delete tasks, notes and memory.")
+    } else {
+        format!(
+            "Grants no access: a guide {label} reads on {}.",
+            if r.item.base == "retro" {
+                "a session's lessons"
+            } else {
+                "tracking work in tasqx"
+            }
+        )
+    };
+    let target = if mcp {
+        format!(
+            "Goes to {label}'s user config, through `{} mcp add`.",
+            tool.bin
+        )
+    } else {
+        let path = std::path::Path::new(at)
+            .join(tool.dir)
+            .join("skills")
+            .join(r.item.base)
+            .join("SKILL.md");
+        format!("Goes to {}", path.display())
+    };
+    // A cell stays free at the right edge.
+    let room = width.saturating_sub(INDENT + 1).max(1);
+    let part = match (r.status, ticked) {
+        (Status::Differs, true) => Part::Replaces,
+        _ => Part::Effect,
+    };
+    let mut out = Vec::new();
+    for (part, text) in [(part, effect), (Part::Access, access)] {
+        for line in wrap_words(&text, room) {
+            out.push((part, truncate(&line, room, unicode)));
+        }
+    }
+    if mcp {
+        out.extend(
+            wrap_words(&target, room)
+                .into_iter()
+                .map(|l| (Part::Target, l)),
+        );
+    } else {
+        // A path is one word: its end is what tells it from its siblings.
+        let path = target.trim_start_matches("Goes to ");
+        out.push((
+            Part::Target,
+            format!(
+                "Goes to {}",
+                render::tail_fit(path, room.saturating_sub(8), unicode)
+            ),
+        ));
+    }
+    out
+}
+
+/// The line above the strip: how many are checked and what Enter will do with
+/// them, and which rows are on screen when some are not.
+fn count_line(
+    app: &App,
+    seen: Option<(usize, usize)>,
+    width: usize,
+    sty: &dyn Fn(&str) -> Style,
+    unicode: bool,
+) -> Line<'static> {
+    let room = width.saturating_sub(2);
+    if app.nothing {
+        let text = "Nothing is checked. Space checks an item.";
+        return Line::from(vec![
+            Span::raw(" "),
+            Span::styled(truncate(text, room, unicode), sty("warn")),
+        ]);
+    }
+    let total = app.rows.len();
+    let of = |s: &[Status]| {
+        app.rows
+            .iter()
+            .filter(|r| r.ticked && s.contains(&r.status))
+            .count()
+    };
+    let checked = app.ticked().count();
+    let mut units = vec![(format!("{checked} of {total} checked"), sty("accent"))];
+    // What is lost comes first, so a narrow window keeps it.
+    for (n, words, role) in [
+        (of(&[Status::Differs]), "to replace", "warn"),
+        (of(&[Status::NotInstalled]), "to install", "muted"),
+        (
+            of(&[Status::Installed, Status::Current]),
+            "already in place",
+            "muted",
+        ),
+    ] {
+        if n > 0 {
+            units.push((format!("{n} {words}"), sty(role)));
+        }
+    }
+    let sep = if unicode { " · " } else { " - " };
+    let mut spans = vec![Span::raw(" ")];
+    let mut used = 0;
+    for (i, (text, style)) in units.into_iter().enumerate() {
+        let need = render::width(&text) + if i > 0 { 3 } else { 0 };
+        if used + need > room {
+            break;
+        }
+        if i > 0 {
+            spans.push(Span::styled(sep, sty("muted")));
+        }
+        spans.push(Span::styled(text, style));
+        used += need;
+    }
+    if let Some((first, last)) = seen.filter(|&(a, b)| b + 1 - a < total) {
+        let dash = if unicode { "–" } else { "-" };
+        let range = format!("rows {}{dash}{} of {total}", first + 1, last + 1);
+        let w = render::width(&range);
+        if used + 3 + w <= room {
+            spans.push(Span::raw(" ".repeat(room - used - w)));
+            spans.push(Span::styled(range, sty("muted")));
+        }
+    }
+    Line::from(spans)
 }
 
 #[cfg(test)]
@@ -310,6 +651,173 @@ mod tests {
         assert_eq!(a.on_key(press(KeyCode::Esc)), Some(Action::Quit));
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         assert_eq!(a.on_key(ctrl_c), Some(Action::Quit));
+    }
+
+    /// The seven items of a machine with all three clients.
+    fn all(statuses: [Status; 7]) -> App {
+        App::new(ITEMS.iter().zip(statuses).collect(), "~".into())
+    }
+
+    fn mixed() -> App {
+        use Status::*;
+        all([
+            NotInstalled,
+            Differs,
+            Current,
+            Differs,
+            NotInstalled,
+            Installed,
+            NotInstalled,
+        ])
+    }
+
+    /// The screen with no colour, no emphasis and no Unicode: what is left
+    /// when meaning may rest on words and markers alone.
+    fn plain(a: &App, w: u16, h: u16) -> Vec<String> {
+        let th = crate::theme::load("mono", None);
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| render(a, &th, &Caps::PLAIN, f)).unwrap();
+        let buf = term.backend().buffer().clone();
+        (0..h)
+            .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect()
+    }
+
+    /// The text with its wrapping undone.
+    fn prose(lines: &[String]) -> String {
+        let words: Vec<&str> = lines.iter().flat_map(|l| l.split_whitespace()).collect();
+        words.join(" ")
+    }
+
+    /// Task #79: the item under the cursor says what Enter does with it, which
+    /// access it grants and where it goes, and says it anew when Space changes
+    /// the answer.
+    #[test]
+    fn the_focused_item_says_its_effect_its_access_and_its_target() {
+        let mut a = mixed();
+        let says = |a: &App, wants: &[&str]| {
+            let text = prose(&plain(a, 80, 24));
+            for want in wants {
+                assert!(text.contains(want), "no {want:?} in:\n{text}");
+            }
+        };
+        says(
+            &a,
+            &[
+                "Enter registers the MCP server with Claude Code.",
+                "Write access to every project: Claude Code can add, change and delete tasks, \
+                 notes and memory.",
+                "Goes to Claude Code's user config, through `claude mcp add`.",
+            ],
+        );
+        a.on_key(press(KeyCode::Char(' ')));
+        says(
+            &a,
+            &[
+                "Not checked: Enter leaves it out.",
+                "If checked, write access to every project",
+            ],
+        );
+        a.on_key(press(KeyCode::Down));
+        says(
+            &a,
+            &["your SKILL.md stays", "Grants no access", "tasqx-workflow"],
+        );
+        a.on_key(press(KeyCode::Char(' ')));
+        says(&a, &["Enter overwrites your SKILL.md", "No backup."]);
+        a.on_key(press(KeyCode::Down));
+        says(&a, &["Already in place: Enter changes nothing."]);
+        a.on_key(press(KeyCode::Down));
+        says(
+            &a,
+            &["your own tasqx registration stays", "`codex mcp add`"],
+        );
+        a.on_key(press(KeyCode::Char(' ')));
+        says(&a, &["Enter replaces your tasqx registration"]);
+        a.on_key(press(KeyCode::Down));
+        a.on_key(press(KeyCode::Down));
+        says(&a, &[". Write access to every project: Gemini can"]);
+    }
+
+    /// Space changes the checks and the count, and nothing else.
+    #[test]
+    fn space_changes_only_the_check_and_the_count() {
+        let mut a = mixed();
+        let count = |a: &App| plain(a, 80, 24)[22].trim().to_string();
+        assert_eq!(count(&a), "3 of 7 checked - 3 to install");
+        a.on_key(press(KeyCode::Down));
+        assert_eq!(a.on_key(press(KeyCode::Char(' '))), None);
+        assert_eq!(count(&a), "4 of 7 checked - 1 to replace - 3 to install");
+        a.on_key(press(KeyCode::Down));
+        a.on_key(press(KeyCode::Char(' ')));
+        assert_eq!(
+            count(&a),
+            "5 of 7 checked - 1 to replace - 3 to install - 1 already in place"
+        );
+        assert_eq!(a.cursor, 2);
+        // The replacement is what a narrow window keeps.
+        assert!(plain(&a, 40, 12)[10].contains("5 of 7 checked - 1 to replace"));
+    }
+
+    /// Enter with nothing checked left the screen as if it had installed.
+    #[test]
+    fn enter_with_nothing_checked_stays_and_says_so() {
+        let mut a = all([Status::Current; 7]);
+        assert_eq!(a.on_key(press(KeyCode::Enter)), None);
+        assert!(prose(&plain(&a, 56, 16)).contains("Nothing is checked. Space checks an item."));
+        a.on_key(press(KeyCode::Down));
+        assert!(prose(&plain(&a, 56, 16)).contains("0 of 7 checked"));
+    }
+
+    /// At every size from the floor up, for every row and both answers: one
+    /// cursor, the focused row with its box and its whole state, what Enter
+    /// does and what it grants, the count and the way out.
+    #[test]
+    fn every_size_keeps_the_focused_row_its_state_and_its_consequence() {
+        for w in [40, 48, 56, 60, 72, 80, 100, 120] {
+            for h in [12, 13, 14, 16, 18, 20, 22, 24, 30, 36] {
+                for cursor in 0..7 {
+                    for ticked in [true, false] {
+                        let mut a = mixed();
+                        a.cursor = cursor;
+                        a.rows[cursor].ticked = ticked;
+                        let lines = plain(&a, w, h);
+                        let all = format!("{w}x{h} row {cursor}\n{}", lines.join("\n"));
+                        let at: Vec<&String> =
+                            lines.iter().filter(|l| l.starts_with("> ")).collect();
+                        assert_eq!(at.len(), 1, "{all}");
+                        let r = &a.rows[cursor];
+                        assert!(at[0].contains(r.item.base), "{all}");
+                        assert!(at[0].contains(if ticked { "[x]" } else { "[ ]" }), "{all}");
+                        assert!(at[0].trim_end().ends_with(&state(r.status)), "{all}");
+                        let text = prose(&lines);
+                        for (part, line) in context(r, ticked, "~", w as usize, false) {
+                            assert!(
+                                part == Part::Target || text.contains(line.trim()),
+                                "no {line:?}: {all}"
+                            );
+                        }
+                        assert!(lines[h as usize - 2].contains("of 7 checked"), "{all}");
+                        assert!(lines[h as usize - 1].contains("q quit"), "{all}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The groups stay where they are as the cursor moves above them, and a
+    /// short window says which rows it shows.
+    #[test]
+    fn a_short_window_scrolls_and_says_which_rows_it_shows() {
+        let mut a = mixed();
+        assert!(!prose(&plain(&a, 80, 24)).contains("rows "));
+        let short = plain(&a, 80, 12);
+        assert!(short[10].contains("rows 1-"), "{}", short.join("\n"));
+        for _ in 0..6 {
+            assert!(plain(&a, 80, 24)[2].contains("Claude Code"));
+            a.on_key(press(KeyCode::Down));
+        }
+        assert!(plain(&a, 80, 12)[10].contains("-7 of 7"));
     }
 
     /// Under `tui::FLOOR` the screen draws the "window too small" lines and
@@ -428,7 +936,7 @@ mod tests {
             .map(|y| (0..60).map(|x| buf[(x, y)].symbol()).collect::<String>() + "\n")
             .collect();
         assert!(
-            text.contains("tasqx keys") && text.contains("install every ticked"),
+            text.contains("tasqx keys") && text.contains("install every checked"),
             "{text}"
         );
         for (i, close) in [KeyCode::Enter, KeyCode::Char(' '), KeyCode::Char('q')]
