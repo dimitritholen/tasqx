@@ -91,7 +91,7 @@ unicode-truncate = "2.0.1"
 # as the ratatui buffer draws it (`ratatui::buffer::CellWidth`). Also already
 # built for `ratatui-core`.
 unicode-segmentation = "1.13"
-# tests/regressions.rs also names this one directly: the end-to-end alignment
+# tests/regressions/tables.rs also names this one directly: the end-to-end alignment
 # guard measures the REAL binary's output in cells, and `render::width` is
 # private besides — reusing it would make the guard agree with the
 # implementation by construction, so a table misaligned by a wrong width

@@ -2346,7 +2346,7 @@ mod tests {
     /// `from_argv` joins and nothing else. Documents the revert, so a future
     /// reader sees the absence is a decision rather than an omission.
     ///
-    /// The guard that matters is the e2e one in `cli/tests/regressions.rs`:
+    /// The guard that matters is the e2e one in `cli/tests/regressions/filters.rs`:
     /// this test builds the argv split itself and so would agree with a wrong
     /// split.
     #[test]

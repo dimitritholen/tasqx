@@ -4,7 +4,7 @@
 //! every one of them is about which stderr/stdout line reaches an operator —
 //! the surface the 2026-07-25 incident and the 2026-08-31 field test both
 //! showed nothing was speaking on. The fixture here deliberately does NOT
-//! force `--no-daemon` the way `regressions.rs`'s does: routing through the
+//! force `--no-daemon` the way `regressions/support.rs`'s does: routing through the
 //! daemon is the subject, not a hazard to be fenced off. Every daemon sits on
 //! a unique per-test socket, so a developer's real daemon on the default
 //! address is never touched.
