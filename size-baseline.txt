@@ -383,13 +383,12 @@ crates/tasqx-cli/src/verbs/report.rs	args	6	run_html_report
 crates/tasqx-cli/src/verbs/show.rs	args	6	run_brief
 crates/tasqx-cli/src/verbs/show.rs	args	6	run_next
 crates/tasqx-cli/src/verbs/tokens.rs	lines	41	run_tokens
-crates/tasqx-cli/src/work.rs	file	1502
-crates/tasqx-cli/src/work.rs	lines	46	codex_done_correlation
-crates/tasqx-cli/src/work.rs	lines	113	launch
-crates/tasqx-cli/src/work.rs	lines	90	tests::leaving_a_question_writes_nothing
-crates/tasqx-cli/src/work.rs	lines	82	tests::the_chooser_launches_the_id_it_shows_exactly_once_or_nothing
-crates/tasqx-cli/src/work.rs	nesting	5	tests::a_held_enter_launches_nothing
-crates/tasqx-cli/src/work.rs	nesting	4	tests::two_sessions_ending_together_say_the_hint_once
+crates/tasqx-cli/src/work/codex_done.rs	lines	46	codex_done_correlation
+crates/tasqx-cli/src/work/hook_hint.rs	nesting	4	tests::two_sessions_ending_together_say_the_hint_once
+crates/tasqx-cli/src/work/launch.rs	lines	113	launch
+crates/tasqx-cli/src/work/questions.rs	lines	90	tests::leaving_a_question_writes_nothing
+crates/tasqx-cli/src/work/task_choice/tests.rs	lines	81	the_chooser_launches_the_id_it_shows_exactly_once_or_nothing
+crates/tasqx-cli/src/work/task_choice/tests.rs	nesting	5	a_held_enter_launches_nothing
 crates/tasqx-cli/tests/common/mod.rs	nesting	4	strip_sgr
 crates/tasqx-cli/tests/completion/filter_candidates.rs	lines	50	a_filter_position_completes_the_shipped_grammar
 crates/tasqx-cli/tests/completion/filter_candidates.rs	lines	43	a_report_group_by_is_offered_where_it_is_legal
