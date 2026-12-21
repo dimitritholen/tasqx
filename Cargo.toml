@@ -89,6 +89,6 @@ strip = "symbols"
 # DELIBERATELY NO `panic = "abort"`, however standard it looks in a release
 # profile. crates/tasqx-core/src/daemon/connection.rs uses `catch_unwind` so that one
 # connection handler's panic cannot kill the daemon serving every other client,
-# and crates/tasqx-cli/src/tui.rs uses it to restore the terminal out of raw
+# and crates/tasqx-cli/src/tui/restore.rs restores the terminal out of raw
 # mode before re-raising. Aborting would convert both into immediate process
 # death: a dead daemon, and a shell left in raw mode with no echo.
