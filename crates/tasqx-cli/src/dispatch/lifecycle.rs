@@ -1,0 +1,133 @@
+//! The flags of the verbs that move a task: its clock, its claim, its end and
+//! its place in the inbox.
+
+use serde_json::json;
+
+use crate::backend::Backend;
+use crate::command::Command;
+use crate::theme::Ctx;
+use crate::verbs::{
+    self, run_adjust, run_claim, run_claimed_ref, run_done, run_simple_ref, run_start,
+};
+use crate::{render, CmdOutcome};
+
+pub(super) fn clock(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
+    match command {
+        Command::Start {
+            r#ref,
+            keep,
+            holder,
+            correlation,
+        } => run_start(be, ctx, r#ref, keep, holder, &correlation),
+        Command::Stop {
+            r#ref,
+            holder,
+            force_claim,
+        } => run_claimed_ref(
+            be,
+            ctx,
+            "task.stop",
+            r#ref,
+            holder,
+            force_claim,
+            render::stopped,
+        ),
+        Command::Adjust {
+            r#ref,
+            delta,
+            reason,
+        } => run_adjust(be, ctx, r#ref, delta, reason),
+        _ => unreachable!("not routed here"),
+    }
+}
+
+pub(super) fn claim(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
+    match command {
+        Command::Claim {
+            r#ref,
+            lease,
+            holder,
+        } => run_claim(be, ctx, r#ref, lease, holder),
+        Command::Release {
+            r#ref,
+            holder,
+            force_claim,
+        } => run_claimed_ref(
+            be,
+            ctx,
+            "task.release",
+            r#ref,
+            holder,
+            force_claim,
+            render::claim_released,
+        ),
+        _ => unreachable!("not routed here"),
+    }
+}
+
+pub(super) fn close(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
+    match command {
+        Command::Done {
+            r#ref,
+            force,
+            holder,
+            force_claim,
+            correlation,
+            self_report,
+        } => run_done(
+            be,
+            ctx,
+            r#ref,
+            (force, force_claim),
+            holder,
+            &correlation,
+            &self_report,
+        ),
+        Command::Cancel {
+            r#ref,
+            holder,
+            force_claim,
+        } => {
+            let mut params = json!({ "ref": r#ref });
+            verbs::claim_params(&mut params, holder, force_claim);
+            run_simple_ref(be, ctx, "task.cancel", params)
+        }
+        Command::Reopen { r#ref } => {
+            run_simple_ref(be, ctx, "task.reopen", json!({ "ref": r#ref }))
+        }
+        _ => unreachable!("not routed here"),
+    }
+}
+
+pub(super) fn triage(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
+    match command {
+        Command::Triage => verbs::run_triage_inbox(be, ctx),
+        Command::Accept { r#ref } => {
+            verbs::run_triage(be, ctx, r#ref, json!({ "action": "accept" }))
+        }
+        Command::Decline {
+            r#ref,
+            reason,
+            holder,
+            force_claim,
+        } => {
+            let mut p = json!({ "action": "decline" });
+            if let Some(r) = reason {
+                p["reason"] = json!(r);
+            }
+            verbs::claim_params(&mut p, holder, force_claim);
+            verbs::run_triage(be, ctx, r#ref, p)
+        }
+        Command::Duplicate {
+            r#ref,
+            of,
+            holder,
+            force_claim,
+        } => {
+            let mut p = json!({ "action": "duplicate", "of": of });
+            verbs::claim_params(&mut p, holder, force_claim);
+            verbs::run_triage(be, ctx, r#ref, p)
+        }
+        _ => unreachable!("not routed here"),
+    }
+}

@@ -7,9 +7,10 @@ use serde_json::json;
 use tasqx_core::ApiError;
 
 use crate::command::{cli_command, Cli, Command};
+use crate::dispatch::execute;
 use crate::exit::Exit;
 use crate::output::{emit, take_notes, EXIT_AFTER};
-use crate::{argv, clock, code_str, complete, execute};
+use crate::{argv, clock, code_str, complete};
 
 /// Report a clap parse failure and exit.
 ///
