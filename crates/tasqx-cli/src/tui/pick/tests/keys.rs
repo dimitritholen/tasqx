@@ -6,10 +6,11 @@ use serde_json::{json, Value};
 use super::{all_text, app, draw, line_at, press, search, task};
 use crate::theme;
 use crate::tui::list::Mode;
-use crate::tui::pick::{
-    App, CHOOSE_FILTERED_KEYS, CHOOSE_KEYS, DETAIL_FIT_KEYS, DETAIL_KEYS, LIST_EMPTY_KEYS,
-    LIST_FILTERED_KEYS, LIST_KEYS, SEARCH_EMPTY_KEYS, SEARCH_KEYS,
-};
+use crate::tui::pick::choose_keys::{CHOOSE_FILTERED_KEYS, CHOOSE_KEYS};
+use crate::tui::pick::detail_keys::DETAIL_FIT_KEYS;
+use crate::tui::pick::list_keys::LIST_EMPTY_KEYS;
+use crate::tui::pick::search_keys::SEARCH_EMPTY_KEYS;
+use crate::tui::pick::{App, DETAIL_KEYS, LIST_FILTERED_KEYS, LIST_KEYS, SEARCH_KEYS};
 use crate::tui::{self, Key};
 
 /// Every key each table advertises changes something, so the bar cannot

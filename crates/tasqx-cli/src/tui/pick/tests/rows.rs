@@ -9,8 +9,9 @@ use super::{
     all_text, app, app_of, app_tasks, app_with, ascii, caps, draw, find, line_at, press, search,
     task,
 };
+use crate::render;
 use crate::theme::{self, Caps, ColorDepth};
-use crate::tui::pick::{render, Action};
+use crate::tui::pick::Action;
 use crate::tui::rt_style;
 
 /// Task text is untrusted (`store.import`, MCP writes). The search reads only

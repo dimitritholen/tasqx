@@ -305,10 +305,9 @@ crates/tasqx-cli/src/tui/notes/removal.rs	nesting	7	tests::the_question_and_the_
 crates/tasqx-cli/src/tui/notes/tests.rs	lines	57	every_key_in_the_tables_does_something
 crates/tasqx-cli/src/tui/notes_screen.rs	lines	62	apply
 crates/tasqx-cli/src/tui/notes_screen.rs	args	6	notes_loop
-crates/tasqx-cli/src/tui/pick.rs	file	1407
-crates/tasqx-cli/src/tui/pick.rs	lines	100	draw_list
-crates/tasqx-cli/src/tui/pick.rs	lines	45	impl App::list_key
-crates/tasqx-cli/src/tui/pick.rs	lines	51	render
+crates/tasqx-cli/src/tui/pick/draw.rs	lines	100	draw_list
+crates/tasqx-cli/src/tui/pick/draw.rs	lines	51	render
+crates/tasqx-cli/src/tui/pick/on_key.rs	lines	45	impl App::list_key
 crates/tasqx-cli/src/tui/pick/tests.rs	args	6	task
 crates/tasqx-cli/src/tui/pick/tests/card.rs	lines	42	the_card_is_shows_card
 crates/tasqx-cli/src/tui/pick/tests/chooser.rs	nesting	4	the_chooser_says_launch_before_the_key_and_the_picker_says_read

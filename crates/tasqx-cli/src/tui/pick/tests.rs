@@ -16,13 +16,15 @@ mod rows;
 mod search;
 mod selected_task;
 
+use jiff::Timestamp;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Terminal;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::*;
-use crate::theme::{self, ColorDepth};
+use crate::theme::{self, Caps, ColorDepth, Ctx};
 
 fn caps() -> Caps {
     Caps {
