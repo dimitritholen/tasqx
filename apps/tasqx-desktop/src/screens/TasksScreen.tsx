@@ -5,17 +5,15 @@ import { isRefusedQuery, PAGE_SIZE, pageKey } from '../api/baseline';
 import type { ApiError } from '../api/envelope';
 import { setLayout } from '../shell/layout';
 import { usePane, useEscapeFallback } from '../shell/pane';
-import { useRoute } from '../shell/router';
 import { useShortcuts } from '../shell/shortcuts';
 import type { Binding } from '../shell/shortcuts';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
-import { isPlainConjunction, NO_PREFILL, prefillOf, screenRouteState, setFilter, setPage, setSelection, setSort, SORT_KEYS, useRouteSync } from './route';
+import { isPlainConjunction, NO_PREFILL, prefillOf, setFilter, setPage, setSelection, setSort, SORT_KEYS, useScreenRoute } from './route';
 import type { Prefill } from './route';
 import { NewTaskForm, useSupports } from './TaskEditing';
 import { TaskTable } from './TaskTable';
-import { useDoneWindow } from './useDoneWindow';
 import { SAVED_VIEWS, viewOf } from './views';
 
 /**
@@ -271,12 +269,9 @@ function useLastPage(target: { filter: string; sort: string[]; page: number }): 
 }
 
 export function TasksScreen() {
-  const route = useRoute();
-  const target = screenRouteState(route)!;
-  useRouteSync(target);
+  const target = useScreenRoute();
   useCloseOnEmpty(target);
   useLastPage(target);
-  useDoneWindow(target.filter);
 
   const { state, store } = useStore();
   const { state: connection } = useConnection();

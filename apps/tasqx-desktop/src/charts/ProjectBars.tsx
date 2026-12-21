@@ -1,12 +1,11 @@
 import { OPEN_FILTER } from '../api/baseline';
+import { projectFilter } from '../api/filter';
 import { formatRoute } from '../shell/router';
 import { useWidth } from './useFrame';
+import { NO_PROJECT } from '../state/open';
 import { count } from './scale';
 
 export type ProjectLoad = { project: string | null; open: number; blocked: number; late: number };
-
-/** A project's name as the filter language takes it. */
-const quoted = (name: string) => (/^[\w./-]+$/.test(name) ? name : `"${name}"`);
 
 /** Style D2 of the owner's ruling: open work per project, split into unblocked and blocked, with late tasks marked. */
 export function ProjectBars({ rows }: { rows: ProjectLoad[] }) {
@@ -43,7 +42,7 @@ function Load({ row, most }: { row: ProjectLoad; most: number }) {
   const split = free > 0 && row.blocked > 0 ? SPACE : 0;
   const body = (
     <>
-      <span className="load-name">{row.project ?? 'no project'}</span>
+      <span className="load-name">{row.project ?? NO_PROJECT}</span>
       <span className="load-bar" ref={measure} aria-hidden="true">
         <svg width={width} height={16} viewBox={`0 0 ${width} 16`}>
           {free > 0 && <rect width={Math.max(2, freeWide - split)} height={16} rx={2} className="load-free" />}
@@ -67,7 +66,7 @@ function Load({ row, most }: { row: ProjectLoad; most: number }) {
       ) : (
         <a
           className="load"
-          href={formatRoute({ screen: 'tasks', query: { filter: `project:${quoted(row.project)} (${OPEN_FILTER})` } })}
+          href={formatRoute({ screen: 'tasks', query: { filter: `${projectFilter(row.project)} (${OPEN_FILTER})` } })}
         >
           {body}
         </a>

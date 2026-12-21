@@ -37,6 +37,7 @@ import {
 import { ConnectionPanel } from './screens/ConnectionPanel';
 import { ChartsSummary } from './screens/ChartsScreen';
 import { CARDS, openFilter } from './screens/cards';
+import { filterOf } from './screens/views';
 import { ScreenBoundary } from './ui/primitives';
 
 /** Only Settings reads `connection`; the rest ignore the prop. */
@@ -134,7 +135,7 @@ function ConnectedApp() {
         commands={commands}
         onRefresh={refresh}
         counts={navCounts(cards, dashboard.projects.data.length)}
-        savedViews={savedViews(cards, route.screen, route.query['filter'], hasCopy)}
+        savedViews={savedViews(cards, route.screen, filterOf(route.query), hasCopy)}
         running={
           <RunningCard
             rows={dashboard.tasks.data}

@@ -1,6 +1,5 @@
 import type { TaskRow } from '../api/types';
-import { NO_PROJECT } from './charts';
-import { isOpen, isUnfinished } from './open';
+import { isOpen, isUnfinished, NO_PROJECT } from './open';
 
 /** What the Sky draws (#741): pure, like the other pictures in `charts.ts`. */
 

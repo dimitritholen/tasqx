@@ -1,5 +1,6 @@
 import type { EventRow, TaskRow } from '../api/types';
-import { addDays, startOfDay } from './days';
+import { addDays, isIn, startOfDay } from './days';
+import type { Span } from './days';
 import { isOpenStatus } from './open';
 
 /**
@@ -181,10 +182,10 @@ export function dailyCounts(instants: (string | null)[], days: number[]): number
   return counts;
 }
 
-/** The middle time from created to completed, in ms, of what was completed since `from`. */
-export function medianLead(tasks: PastTask[], from: number): number | null {
+/** The middle time from created to completed, in ms, of what was completed in `span`. */
+export function medianLead(tasks: PastTask[], span: Span): number | null {
   const leads = tasks
-    .filter((task) => task.completed !== null && Date.parse(task.completed) >= from)
+    .filter((task) => isIn(task.completed, span))
     .map((task) => Date.parse(task.completed!) - Date.parse(task.created))
     .sort((a, b) => a - b);
   if (leads.length === 0) return null;

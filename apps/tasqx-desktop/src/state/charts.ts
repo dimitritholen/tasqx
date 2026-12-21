@@ -1,6 +1,6 @@
 import type { TaskRow } from '../api/types';
 import { seconds } from './chartSet';
-import { isOpen, isUnfinished } from './open';
+import { isOpen, isUnfinished, NO_PROJECT } from './open';
 
 /**
  * The data behind the Charts screen (#741): pure transforms from the rows
@@ -185,9 +185,6 @@ export interface TreeNode {
 const node = (name: string, value: number, extra: Partial<TreeNode> = {}): TreeNode => ({
   name, value, x0: 0, y0: 0, x1: 0, y1: 0, ...extra,
 });
-
-/** What the tasks without a project are called; a real project may have this name too, so it is never a key. */
-export const NO_PROJECT = 'no project';
 
 /** project -> first tag (or "untagged") -> task; value = estimate minutes. */
 export function buildTreemap(tasks: TaskRow[]): TreeNode {

@@ -1,7 +1,7 @@
 import { ApiError } from '../api/envelope';
 import type { TaskRow } from '../api/types';
 import { lastDays, WEEK_DAYS } from '../state/days';
-import { elapsed, isOverdue } from '../state/due';
+import { ago, deadline, elapsed, isOverdue } from '../state/due';
 import { burnUp, dailyCounts } from '../state/history';
 import { PANEL_DAYS } from '../state/panels';
 import type { DashSet } from '../state/panels';
@@ -43,14 +43,14 @@ export function tileFacts(set: DashSet | undefined, now: number): Partial<Record
   const first = (rows: TaskRow[], key: (row: TaskRow) => number) =>
     rows.reduce<TaskRow | undefined>((best, row) => (best === undefined || key(row) < key(best) ? row : best), undefined);
   const running = first(tasks.filter((row) => row.status === 'active' && row.active_since !== null), (row) => since(row.active_since));
-  const late = first(tasks.filter((row) => isOverdue(row, at)), (row) => since(row.due));
+  const late = first(tasks.filter((row) => isOverdue(row, at)), (row) => deadline(row.due));
   const blocked = first(tasks.filter((row) => row.blocked), (row) => -row.urgency);
   const done = dailyCounts(tasks.map((row) => row.completed), days);
   const sum = (part: number[]) => part.reduce((total, n) => total + n, 0);
   return {
     open: openFacts(set, days),
     active: running && { caption: `#${running.short_id} · ${elapsed(now - since(running.active_since))}`, lead: running.title },
-    overdue: late && { caption: `#${late.short_id} · ${elapsed(at - since(late.due)).split(' ')[0]}`, lead: late.title },
+    overdue: late && { caption: `#${late.short_id} · ${ago(at - deadline(late.due))}`, lead: late.title },
     blocked: blocked && { caption: `#${blocked.short_id}`, lead: blocked.title },
     completed: {
       caption: `${signed(sum(done.slice(-WEEK_DAYS)) - sum(done.slice(0, -WEEK_DAYS)))} vs 7 days before`,

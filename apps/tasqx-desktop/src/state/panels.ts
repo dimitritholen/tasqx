@@ -5,7 +5,7 @@ import type { EventListResult, EventRow, TaskListResult, TaskRow } from '../api/
 import { unnamedTasks } from './activity';
 import type { TaskName } from './activity';
 import { isOverdue } from './due';
-import { addDays, completedSince, lastDays, weekStart } from './days';
+import { addDays, completedSince, isIn, lastDays, lastSpan, WEEK_DAYS } from './days';
 import { isOpen } from './open';
 import type { Cards } from './store';
 
@@ -88,7 +88,7 @@ export function countCards({ tasks, at }: DashSet): Omit<Cards, 'working'> {
     overdue: count((task) => isOverdue(task, at)),
     blocked: count((task) => task.blocked),
     triage: count((task) => task.status === 'triage'),
-    completed: count((task) => task.completed !== null && Date.parse(task.completed) >= weekStart(at)),
+    completed: count((task) => isIn(task.completed, lastSpan(at, WEEK_DAYS))),
   };
 }
 

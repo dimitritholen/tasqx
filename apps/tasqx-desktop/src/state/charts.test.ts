@@ -68,7 +68,7 @@ describe('treemap', () => {
 
   test('groups project then first tag then task, with the estimate as value', () => {
     const root = buildTreemap(tasks);
-    expect(root.children?.map((c) => c.name).sort()).toEqual(['a', 'no project']);
+    expect(root.children?.map((c) => c.name).sort()).toEqual(['(no project)', 'a']);
     const a = root.children!.find((c) => c.name === 'a')!;
     expect(a.children!.map((c) => c.name).sort()).toEqual(['untagged', 'x']);
     const x = a.children!.find((c) => c.name === 'x')!;
