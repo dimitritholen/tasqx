@@ -66,6 +66,13 @@ export function draftChanges(draft: TaskDraft): Record<string, string | null> {
   return set;
 }
 
+/** What is still to be saved, a field a line. */
+export function changesText(draft: TaskDraft): string {
+  return Object.entries(draftChanges(draft))
+    .map(([field, value]) => `${EDIT_LABELS[field as EditField]}: ${value ?? '(none)'}`)
+    .join('\n');
+}
+
 /** The draft on a copy of the task that holds no more than its own saves: what is still to be saved, on that. */
 export function onTop(draft: TaskDraft, task: TaskDetail): TaskDraft {
   const base = editValues(task);

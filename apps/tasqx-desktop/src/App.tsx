@@ -8,11 +8,11 @@ import { AppShell } from './shell/AppShell';
 import { shellCommands } from './shell/CommandPalette';
 import { currentLayout, setLayout } from './shell/layout';
 import { OfflineBanner, offlineKind } from './shell/OfflineBanner';
+import { useFocusAfterSwitch } from './shell/pane';
 import { formatRoute, navigate, useRoute } from './shell/router';
 import type { Route, Screen } from './shell/router';
 import { ConnectionLine, DashboardSummary, navCounts, RunningCard, savedViews, screenKeys, StripStatus, TasksSummary } from './shell/ShellParts';
 import { currentTheme, nextTheme, setTheme, useTheme } from './shell/theme';
-import { UpdateNotice } from './shell/UpdateNotice';
 import { useUpdateCheckOnStart } from './shell/updates';
 import { attachEvents } from './state/events';
 import { DashboardStore, StoreContext, useStore } from './state/store';
@@ -34,8 +34,10 @@ import {
   TaskInspector,
   TasksScreen,
 } from './screens';
+import { CloseGuard } from './screens/CloseGuard';
 import { ConnectionPanel } from './screens/ConnectionPanel';
 import { ChartsSummary } from './screens/ChartsScreen';
+import { Notices } from './screens/Notices';
 import { CARDS, openFilter } from './screens/cards';
 import { filterOf } from './screens/views';
 import { ScreenBoundary } from './ui/primitives';
@@ -73,6 +75,7 @@ export function App({
     <StoreContext.Provider value={dashboard}>
       <ConnectionContext.Provider value={connection}>
         <ConnectedApp />
+        <CloseGuard />
       </ConnectionContext.Provider>
     </StoreContext.Provider>
   );
@@ -85,6 +88,7 @@ function ConnectedApp() {
   const { state, controller } = useConnection();
   const { state: dashboard, store } = useStore();
   const View = SCREEN_VIEWS[route.screen];
+  useFocusAfterSwitch(dashboard.switches);
 
   // The daemon's pushes reach the store only while this is mounted; the
   // controller buffers them until the baseline is in, so none are lost.
@@ -169,32 +173,31 @@ function ConnectedApp() {
                 onRetryNow={() => void controller.retryNow()}
               />
             )}
-            <UpdateNotice />
+            <Notices />
           </>
         }
-        inspector={
-          route.screen === 'memory' ? (
-            <MemoryInspector onChanged={() => void store.reloadMemoryResults()} />
-          ) : route.screen === 'notes' ? (
-            // Keyed on the note, so a pending remove or an error stays with the note it was for.
-            <NoteInspector key={dashboard.selectedNote?.id ?? 'none'} />
-          ) : route.screen === 'graph' ? (
-            <GraphInspector />
-          ) : (
-            <TaskInspector />
-          )
-        }
+        inspector={<Inspector key={dashboard.switches} screen={route.screen} />}
       >
-        {/* Keyed on the screen, so leaving a broken one leaves its error behind. With nothing
-            loaded and no daemon, the screen would only show zeros: the cold notice stands alone. */}
+        {/* Keyed on the screen, so leaving a broken one leaves its error behind, and on the store,
+            so another one is read from nothing (D336). With nothing loaded and no daemon, the
+            screen would only show zeros: the cold notice stands alone. */}
         {!cold && (
-          <ScreenBoundary key={route.screen}>
+          <ScreenBoundary key={`${route.screen} ${dashboard.switches}`}>
             <View connection={<ConnectionPanel />} />
           </ScreenBoundary>
         )}
       </AppShell>
     </div>
   );
+}
+
+/** The pane of a screen. Keyed on the store by its caller: what it read is that store's (D336). */
+function Inspector({ screen }: { screen: Screen }) {
+  const { state, store } = useStore();
+  if (screen === 'memory') return <MemoryInspector onChanged={() => void store.reloadMemoryResults()} />;
+  // Keyed on the note, so a pending remove or an error stays with the note it was for.
+  if (screen === 'notes') return <NoteInspector key={state.selectedNote?.id ?? 'none'} />;
+  return screen === 'graph' ? <GraphInspector /> : <TaskInspector />;
 }
 
 /** The figures of a screen that has them, for the bar over it. */

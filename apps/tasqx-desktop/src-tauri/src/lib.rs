@@ -14,6 +14,7 @@ use tauri::Manager;
 
 mod address;
 mod browser;
+mod closing;
 mod connection;
 mod daemon_commands;
 mod events;
@@ -32,6 +33,10 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             app.manage(Arc::new(Daemon::default()));
+            app.manage(closing::CloseWatch::default());
+            if cfg!(target_os = "macos") {
+                closing::quit_asks_first(app.handle())?;
+            }
             // The window is built here and not from the config alone
             // (`create: false`), so its webview carries the navigation guard.
             let dev = tauri::is_dev()
@@ -50,6 +55,7 @@ pub fn run() {
                 .build()?;
             Ok(())
         })
+        .on_window_event(closing::on_window_event)
         .invoke_handler(tauri::generate_handler![
             daemon_commands::daemon_default_socket,
             daemon_commands::daemon_connect,
@@ -60,7 +66,8 @@ pub fn run() {
             graph_views::graph_views_write,
             graph_views::graph_views_quarantine,
             browser::open_release_page,
-            browser::open_url
+            browser::open_url,
+            closing::close_asked
         ])
         .run(tauri::generate_context!())
         .expect("error while running tasqx desktop");

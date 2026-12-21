@@ -13,7 +13,7 @@ import { isPlainConjunction, NO_PREFILL, prefillOf, setFilter, setPage, setSelec
 import type { Prefill } from './route';
 import { pressPaneKey } from './paneFocus';
 import { useWrites } from './paneWrites';
-import { NewTaskForm } from './NewTaskForm';
+import { NEW_TASK, NewTaskForm } from './NewTaskForm';
 import { TaskTable } from './TaskTable';
 import { SAVED_VIEWS, viewOf } from './views';
 
@@ -278,7 +278,7 @@ export function TasksScreen() {
   const { taskPage, tasks } = state;
   const { offers, writable } = useWrites();
   const pane = usePane();
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(() => store.fields.hasForm(NEW_TASK));
   const [prefill, setPrefill] = useState<Prefill>(NO_PREFILL);
   const newTask = useCallback((from: Prefill = NO_PREFILL) => {
     setPrefill(from);

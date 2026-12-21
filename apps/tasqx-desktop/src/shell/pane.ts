@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect } from 'react';
+import { createContext, useContext, useEffect, useRef } from 'react';
 
 import { setLayout } from './layout';
 import { navigate } from './router';
@@ -54,6 +54,20 @@ export function restoreFocus(target: Element | null | undefined, instead?: () =>
 /** The row that holds the selection, which is where a closed pane or a left field gives focus back. */
 export function selectedRow(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[role="row"][aria-selected="true"]');
+}
+
+/**
+ * Another store open builds the screen and the pane again (D336), and a focus
+ * they held is gone with them: it goes where closing the pane puts it.
+ * `switches` counts those openings.
+ */
+export function useFocusAfterSwitch(switches: number): void {
+  const was = useRef(switches);
+  useEffect(() => {
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (was.current !== switches && lost) restoreFocus(null, () => selectedRow() ?? document.getElementById('main-content'));
+    was.current = switches;
+  }, [switches]);
 }
 
 /**

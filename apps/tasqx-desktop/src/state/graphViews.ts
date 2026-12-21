@@ -140,6 +140,56 @@ export function saveViews(storage: ViewsStorage, file: ViewsFile): Promise<void>
   return storage.write(serializeViews(file));
 }
 
+/** The reads and writes of one views file, one at a time, and the list it holds after the last of them. */
+interface Turns {
+  done: Promise<unknown>;
+  file: ViewsFile | null;
+}
+const turns = new WeakMap<ViewsStorage, Turns>();
+
+function inTurn<T>(storage: ViewsStorage, run: (turns: Turns) => Promise<T>): Promise<T> {
+  const queue = turns.get(storage) ?? { done: Promise.resolve(), file: null };
+  turns.set(storage, queue);
+  const next = queue.done.then(() => run(queue));
+  queue.done = next.catch(() => undefined);
+  return next;
+}
+
+/** `loadViews`, after the writes before it: a screen built while one is out shows the list with it. */
+export function readViews(storage: ViewsStorage): Promise<{ file: ViewsFile; notice: string | null }> {
+  return inTurn(storage, async (queue) => {
+    const read = await loadViews(storage);
+    queue.file = read.file;
+    return read;
+  });
+}
+
+/**
+ * Change the views file. Every window and every store shares it, so `change`
+ * is made, when its turn comes, to the list as the file holds it then: a later
+ * save never writes over an earlier one. Resolves to what was written.
+ */
+export function changeViews(storage: ViewsStorage, change: (file: ViewsFile) => ViewsFile): Promise<ViewsFile> {
+  return inTurn(storage, async (queue) => {
+    const file = change(queue.file ?? (await loadViews(storage)).file);
+    await saveViews(storage, file);
+    queue.file = file;
+    return file;
+  });
+}
+
+/** What an import of `text` says it did. */
+export function importNotice(file: ViewsFile, text: string): string {
+  const result = importViews(file, text);
+  return result.ok ? `Imported ${result.count} view${result.count === 1 ? '' : 's'}.` : `Nothing imported: ${result.reason}.`;
+}
+
+/** The change an import of `text` makes to whatever the file holds when it is written. */
+export const importInto = (text: string) => (file: ViewsFile): ViewsFile => {
+  const merged = importViews(file, text);
+  return merged.ok ? merged.file : file;
+};
+
 function sameKey(a: GraphView, b: GraphView): boolean {
   return a.project === b.project && a.name === b.name;
 }

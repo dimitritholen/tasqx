@@ -49,6 +49,8 @@ export interface Capabilities {
   features: string[];
   default_project: string | null;
   store: string | null;
+  /** Which store it is, whatever its path (D336); null from a daemon that does not say. */
+  store_id: string | null;
 }
 
 /**

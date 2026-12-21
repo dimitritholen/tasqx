@@ -8,6 +8,7 @@ import type { NoteFilters } from '../state/notes';
 import { useStore } from '../state/store';
 import { Button, EmptyState, ErrorState, Field, Pill, Skeleton } from '../ui/primitives';
 import { MEMORY_DEBOUNCE_MS } from './MemoryScreen';
+import { useForm } from './paneWrites';
 import { Dash } from './TaskTable';
 import { useListEntry } from './useListEntry';
 
@@ -29,33 +30,21 @@ const SKELETON_ROWS = 6;
 
 function CaptureForm() {
   const { store } = useStore();
-  const [body, setBody] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { values, type, error, run } = useForm('note', 'a note', { body: '' }, ['body']);
 
-  async function onSubmit(event: FormEvent): Promise<void> {
+  function onSubmit(event: FormEvent): void {
     event.preventDefault();
     // Stored verbatim, as the engine keeps it; only an all-blank body is refused.
-    if (body.trim() === '' || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await store.addNote(body);
-      setBody('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
+    if (values.body.trim() !== '') void run(async () => void (await store.addNote(values.body)));
   }
 
   return (
-    <form className="notes-capture" onSubmit={(event) => void onSubmit(event)}>
-      <Field label="Capture" hint="Enter saves it" error={error ?? undefined}>
+    <form className="notes-capture" onSubmit={onSubmit}>
+      <Field label="Capture" hint="Enter saves it" error={error?.message}>
         <input
           type="text"
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
+          value={values.body}
+          onChange={(event) => type('body', event.target.value)}
           placeholder="An idea, or a link to read later…"
         />
       </Field>

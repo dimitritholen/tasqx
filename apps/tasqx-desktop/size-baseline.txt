@@ -5,8 +5,7 @@
 # After a split or a move: npm run lint:size -- --lower
 # On a merge conflict here, see "Size limits" in CONTRIBUTING.md.
 e2e/keyboard.spec.ts	lines	46	test
-e2e/tauri/smoke.tauri.ts	lines	64	test(the real app launches against a scratch daemon and shows its task)
-src/App.tsx	lines	103	ConnectedApp
+src/App.tsx	lines	94	ConnectedApp
 src/api/connection.ts	file	390
 src/api/transport.test.ts	lines	51	scriptHost
 src/api/types.ts	file	359
@@ -16,11 +15,11 @@ src/screens/GraphCanvas.tsx	lines	106	GraphCanvas
 src/screens/GraphCanvas.tsx	lines	67	GraphCanvas > useEffect #2
 src/screens/GraphInspector.tsx	lines	69	EdgeInspector
 src/screens/GraphList.tsx	lines	67	GraphList
-src/screens/GraphScreen.tsx	file	635
+src/screens/GraphScreen.tsx	file	626
 src/screens/GraphScreen.tsx	lines	109	Filters
-src/screens/GraphScreen.tsx	lines	314	GraphScreen
+src/screens/GraphScreen.tsx	lines	311	GraphScreen
 src/screens/GraphScreen.tsx	lines	75	GraphScreen > body
-src/screens/GraphScreen.tsx	lines	99	Views
+src/screens/GraphScreen.tsx	lines	90	Views
 src/screens/MemoryList.tsx	lines	110	MemoryList
 src/screens/MemoryScreen.tsx	lines	123	MemoryScreen
 src/screens/NoteInspector.tsx	lines	93	NoteInspector
@@ -44,7 +43,7 @@ src/state/due.test.ts	params	5	at
 src/state/graph.ts	file	453
 src/state/graph.ts	lines	56	syncGraphModel
 src/state/graph.ts	params	6	applyGraphFilters > graph.forEachEdge
-src/state/store.ts	file	817
+src/state/store.ts	file	758
 src/state/store.ts	lines	46	runMemoryQuery
 src/styles/components.css	file	451
 src/styles/shell.css	file	922

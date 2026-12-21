@@ -38,6 +38,28 @@ pub(super) fn repair_stale_default_project(conn: &Connection) -> Result<(), ApiE
     Ok(())
 }
 
+/// The key of the store's own identity (D336): a random id written into the
+/// store the first time it is opened for writing. An export does not carry
+/// it, so a store imported from another is a store of its own; a copy of the
+/// file does, so a client tells stores apart by the id and the path together.
+/// A version 4 uuid, random through and through: unlike the v7 ids of
+/// everything else it does not say when the store was first opened.
+pub(crate) const STORE_ID_KEY: &str = "store_id";
+
+/// Give the store its identity if it has none yet. It reads first, so a store
+/// that has one opens without writing (#12). Two openers that race both try;
+/// the first id stays.
+pub(super) fn ensure_store_id(conn: &Connection) -> Result<(), ApiError> {
+    if get_config(conn, STORE_ID_KEY)?.is_some() {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT OR IGNORE INTO config (key, value) VALUES (?1, ?2)",
+        params![STORE_ID_KEY, uuid::Uuid::new_v4().to_string()],
+    )?;
+    Ok(())
+}
+
 /// Read a string setting from the `config` table (None if unset).
 ///
 /// Only an absent row is absence. A damaged schema, I/O failure, or unexpected

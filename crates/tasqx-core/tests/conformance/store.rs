@@ -172,6 +172,9 @@ const R_CORE_CAPABILITIES: Shape = &[&[
     // in-process, the daemon's file over the socket. Null only in-memory,
     // which is why the conformance engine (in-memory) exercises the null arm.
     nul("store", Ty::Str),
+    // D336: which store it is, whatever its path. Null only on a read-only open
+    // of a store no writer has opened since the id came in.
+    nul("store_id", Ty::Str),
 ]];
 const R_OTLP_STATUS: Shape = &[&[
     req("received", Ty::Int),

@@ -1,75 +1,37 @@
-import { maybeSaved, toApiError } from '../api/envelope';
+import type { ApiClient } from '../api/client';
+import { toApiError, type Capabilities } from '../api/envelope';
 import type { ApiError } from '../api/envelope';
-import type { GraphNodeType } from '../api/types';
+import { typedIn, typedSince, type FormDraft } from './forms';
+import { dropElsewhere, keep as keepFor, keptFor, moveDrafts, NO_OWNER, ownerOf, type OwnerState, type Store, type Typed } from './draftOwner';
+import { lostWrite } from './lostWrites';
+import { nextEdit, sameText, withKey, type Match, type PaneText, type PaneWrite } from './paneText';
 import type { DashboardState } from './store';
 
 /** What was typed in each field of the task pane, and the write each has out (D329). */
 
-/** A task as text was typed for it: enough to say which one it was once it is gone. */
-export interface TaskName {
-  id: string;
-  shortId: number;
-  title: string;
-}
-
-/** What someone typed into one field of the pane. */
-export interface PaneText {
-  task: TaskName;
-  /** Which field: `tag`, `note`, `evidence:<check>`. */
-  kind: string;
-  text: string;
-  /** What the thing it edits said when they read it. */
-  base?: string;
-  /** What a save of theirs put there since, until it has been read. */
-  saved?: string;
-  /** What it is about, in words, for when that is gone. */
-  about?: string;
-  /** What a reference typed here named when it was looked up. It stays that until the text changes. */
-  target?: Match;
-  /** Which edit left it so. */
-  edit: number;
-}
-
-/** Whether what an edit is on says something its reader never saw and no save of theirs put there. */
-export const movedOn = (typed: Pick<PaneText, 'base' | 'saved'>, now: string): boolean => now !== typed.base && now !== typed.saved;
-
-let edits = 0;
-/**
- * Names one edit; no two share a name, also not two that leave the same text.
- * A write takes the name of the edit it sends, and its answer is about that
- * edit only: what was typed since is the next one, whatever it says (D329).
- */
-export const nextEdit = (): number => ++edits;
-
-/** Something a task can be tied to or an annotation moved to, by its uuid. */
-export interface Match {
-  /** The node, `task:<uuid>`: what was picked, whatever its number becomes. */
-  node: string;
-  /** Only to show. */
-  shortId: number | null;
-  title: string;
-  type: GraphNodeType;
-}
-
-/** A write that is out, or the refusal the last one got. */
-export interface PaneWrite {
-  busy: boolean;
-  error: ApiError | null;
-  /** The reader discarded what it sends: its refusal is not said over what they type next. */
-  dropped?: boolean;
-}
+export type { Match, PaneText, PaneWrite, TaskName } from './paneText';
+export { movedOn, nextEdit, sameText, withKey } from './paneText';
 
 /** What the store keeps for the fields of the task pane, beside the edit drafts. */
-export interface FieldsState {
+export interface FieldsState extends OwnerState {
   /** Unsent text, by `paneKey`. */
   paneText: Record<string, PaneText>;
-  /** The writes that are out or were refused, by `paneKey`. */
+  /** The writes to the store open now that are out or were refused, by `paneKey` (`Typed`). */
   paneWrites: Record<string, PaneWrite>;
-  /** The tasks, by uuid, of which a write got no answer: it may be saved, until the reader has checked. */
-  unanswered: Record<string, true>;
+  /** The writes to the store open now that got no answer (`Typed`). */
+  unanswered: Record<string, true | string>;
+  /** Per task, how many of its writes that are out were acknowledged: only the read after them is. */
+  acknowledged: Record<string, number>;
+  /** The forms outside the pane with something in them, by `paneKey`. */
+  forms: Record<string, FormDraft>;
+  /** The tasks a write of which waits on the read that compares first: nothing of it has left yet. */
+  comparing: Record<string, number>;
 }
 
-export const NO_FIELDS: FieldsState = { paneText: {}, paneWrites: {}, unanswered: {} };
+export const NO_FIELDS: FieldsState = { paneText: {}, paneWrites: {}, unanswered: {}, acknowledged: {}, forms: {}, comparing: {}, ...NO_OWNER };
+
+/** The field the one write of a form is known under. */
+export const FORM = 'form';
 
 export const paneKey = (task: string, kind: string): string => `${task}:${kind}`;
 
@@ -77,22 +39,79 @@ export const paneKey = (task: string, kind: string): string => `${task}:${kind}`
 export interface PaneHost {
   read: () => DashboardState;
   set: (patch: Partial<DashboardState>) => void;
+  /** Another store is open: let go of all that was read from the one before (D336). */
+  forget: () => void;
 }
 
-/** A copy of `record` with `key` set, or with null without it. */
-export function withKey<T>(record: Record<string, T>, key: string, value: T | null): Record<string, T> {
-  const next = { ...record };
-  if (value === null) delete next[key];
-  else next[key] = value;
-  return next;
+/** What is in the field or the form under `key` now, by the name of each field. */
+function valuesAt({ paneText, forms, drafts }: DashboardState, key: string): Record<string, string> {
+  const typed = paneText[key];
+  if (typed !== undefined) return { text: typed.text };
+  const [task, kind] = key.split(':') as [string, string];
+  return { ...(forms[key] ?? (kind === FORM ? drafts[task] : undefined))?.values };
+}
+
+/** Which edit each of those values is. */
+function editsAt({ paneText, forms }: DashboardState, key: string): Record<string, number> {
+  const typed = paneText[key];
+  return typed !== undefined ? { text: typed.edit } : { ...forms[key]?.edits };
 }
 
 export class PaneFields {
+  /** The errors the client told of, the key each was kept under (null where one was kept already), and the store it went to. */
+  private readonly heard = new WeakMap<ApiError, { key: string | null; to: Store }>();
+  /** Which store each connection was on: a write that gets no answer is of the store it went to, whichever is open when that is known. */
+  private readonly stores = new Map<string, Store>();
+  private unwatch: () => void = () => {};
+
   constructor(private readonly host: PaneHost) {}
+
+  /** Know every write of `client` that gets no answer, also one that no field or form here made. */
+  watch(client: ApiClient | null): void {
+    this.unwatch();
+    this.unwatch =
+      client?.onLost((error, method, params, connection) => {
+        const { key, what } = lostWrite(this.host.read(), method, params);
+        const to = this.stores.get(connection) ?? this.live();
+        const known = keptFor(this.host.read(), to).unanswered[key] !== undefined;
+        this.heard.set(error, { key: known ? null : key, to });
+        if (!known) this.setUnanswered(to, key, what);
+      }) ?? (() => {});
+  }
+
+  /** `client` is on the store `capabilities` names: only what was typed for that one is on screen (D336). */
+  onStore(client: ApiClient, capabilities: Capabilities): void {
+    const { owner, label } = ownerOf(client, capabilities);
+    this.stores.set(client.connection, { owner, label });
+    moveDrafts(this.host, owner, label);
+  }
+
+  /** The store open now. */
+  live(): Store {
+    const { owner, ownerLabel } = this.host.read();
+    return { owner, label: ownerLabel };
+  }
+
+  /** Let go of something typed for another store. */
+  dropElsewhere(owner: string, from: keyof Typed, key: string): void {
+    dropElsewhere(this.host, owner, from, key);
+  }
+
+  /** `read` is the comparison a write of `task` waits on: until it is in, nothing of that write has left. */
+  async comparing<T>(task: string, read: () => Promise<T>): Promise<T> {
+    const count = (by: number) => withKey(this.host.read().comparing, task, (this.host.read().comparing[task] ?? 0) + by || null);
+    this.host.set({ comparing: count(1) });
+    try {
+      return await read();
+    } finally {
+      this.host.set({ comparing: count(-1) });
+    }
+  }
 
   /** Keep, or with null drop, one pane field's text. */
   setText(task: string, kind: string, value: Omit<PaneText, 'edit'> | null): void {
-    this.keep(paneKey(task, kind), value === null ? null : { ...value, edit: nextEdit() });
+    const [edit, { paneText }] = [nextEdit(), this.host.read()];
+    this.keep(paneKey(task, kind), value === null ? null : { ...value, edit, begun: paneText[paneKey(task, kind)]?.begun ?? edit });
   }
 
   /** The reader lets an edit go. A write it has out stays known: there is one at a time. */
@@ -100,6 +119,7 @@ export class PaneFields {
     const key = paneKey(task, kind);
     const write = this.host.read().paneWrites[key];
     this.keep(key, null);
+    this.setForm(key, null);
     if (write !== undefined) this.setWrite(key, { ...write, error: null, dropped: write.busy });
   }
 
@@ -110,7 +130,8 @@ export class PaneFields {
   /** Something chosen beside the text changed what it means: that is an edit of it too. */
   touch(task: string, kind: string): void {
     const typed = this.host.read().paneText[paneKey(task, kind)];
-    if (typed !== undefined) this.setText(task, kind, typed);
+    const edit = nextEdit();
+    if (typed !== undefined) this.keep(paneKey(task, kind), { ...typed, edit, begun: edit });
   }
 
   /** Remember what the reference in a field named, unless it was typed over since. */
@@ -128,45 +149,96 @@ export class PaneFields {
    * what the newest read of the thing says.
    */
   async submitOnce(task: string, field: string, send: () => Promise<string | void>): Promise<boolean> {
-    const key = paneKey(task, field);
-    const { paneWrites, paneText } = this.host.read();
-    if (paneWrites[key]?.busy === true) return false;
-    const sent = paneText[key];
-    this.setWrite(key, { busy: true, error: null });
+    const [key, state, to] = [paneKey(task, field), this.host.read(), this.live()];
+    if (state.paneWrites[key]?.busy === true) return false;
+    const [text, form] = [state.paneText[key], state.forms[key]];
+    this.setWrite(key, { busy: true, error: null, sent: valuesAt(state, key), at: editsAt(state, key) });
+    // It settles under the store it was sent for, whichever is open by then (D336).
     try {
-      this.landed(key, sent, await send());
-      this.setWrite(key, null);
+      const read = await send();
+      this.landed(to, key, text, read);
+      this.formLanded(to, key, form);
+      this.setWrite(key, null, to);
       return true;
     } catch (err) {
       const error = toApiError(err);
-      const lost = maybeSaved(error);
-      if (lost) this.setUnanswered(task, true);
-      const dropped = this.host.read().paneWrites[key]?.dropped === true;
-      this.setWrite(key, { busy: false, error: dropped || lost ? null : error });
+      // Only the client knows whether a write left and got no answer; a read that failed did not write.
+      const lost = this.heard.has(error);
+      if (lost) this.lost(task, form?.name ?? true, error);
+      const { dropped = false, sent = {} } = keptFor(this.host.read(), to).paneWrites[key] ?? {};
+      this.setWrite(key, { busy: false, error: dropped || lost ? null : error, sent }, to);
       return false;
+    } finally {
+      this.settled(task);
     }
   }
 
-  /** The reader has looked what became of this task's unanswered writes. Nothing else ends that. */
-  checked(task: string): void {
-    this.setUnanswered(task, null);
+  /** A write of this task was acknowledged. Whatever is read after it, it is saved. */
+  acknowledge(task: string): void {
+    const { acknowledged } = this.host.read();
+    if (this.isOut(task)) this.host.set({ acknowledged: withKey(acknowledged, task, (acknowledged[task] ?? 0) + 1) });
   }
 
-  private setUnanswered(task: string, value: true | null): void {
-    this.host.set({ unanswered: withKey(this.host.read().unanswered, task, value) });
+  /** One of the task's writes is over, and with it one acknowledgement; with none out there is none left to keep. */
+  private settled(task: string): void {
+    const { acknowledged } = this.host.read();
+    const left = (acknowledged[task] ?? 0) - 1;
+    if (left >= 0) this.host.set({ acknowledged: withKey(acknowledged, task, this.isOut(task) && left > 0 ? left : null) });
+  }
+
+  private isOut(task: string): boolean {
+    return Object.entries(this.host.read().paneWrites).some(([key, { busy }]) => busy && key.startsWith(`${task}:`));
+  }
+
+  /** Type in one field of a form outside the pane; `blank` is what it began with. */
+  typeForm(owner: string, start: Pick<FormDraft, 'name' | 'blank' | 'verbatim'>, field: string, value: string): void {
+    const key = paneKey(owner, FORM);
+    this.setForm(key, typedIn(this.host.read().forms[key] ?? { ...start, values: start.blank, edits: {} }, field, value));
+  }
+
+  hasForm(owner: string): boolean {
+    return this.host.read().forms[paneKey(owner, FORM)] !== undefined;
+  }
+
+  private setForm(key: string, form: FormDraft | null, to = this.live()): void {
+    keepFor(this.host, to, { from: 'forms', key, value: form });
+  }
+
+  private formLanded(to: Store, key: string, sent: FormDraft | undefined): void {
+    const now = keptFor(this.host.read(), to).forms[key];
+    if (now !== undefined && sent !== undefined) this.setForm(key, typedSince(now, sent), to);
+  }
+
+  /** The reader has looked what became of the unanswered writes under this key, on the store open now. Nothing else ends that. */
+  checked(key: string): void {
+    this.setUnanswered(this.live(), key, null);
+  }
+
+  /** Whoever sent the write knows best what it was of: it is one fact, not a second beside what the client told. */
+  private lost(key: string, what: true | string, error: ApiError): void {
+    const heard = this.heard.get(error);
+    const to = heard?.to ?? this.live();
+    if (typeof heard?.key === 'string' && heard.key !== key) this.setUnanswered(to, heard.key, null);
+    this.setUnanswered(to, key, what);
+  }
+
+  private setUnanswered(to: Store, key: string, value: true | string | null): void {
+    keepFor(this.host, to, { from: 'unanswered', key, value });
   }
 
   /** The edit that was sent is done. One made since stays, on what was read and never on what was only sent. */
-  private landed(key: string, sent: PaneText | undefined, read: string | void): void {
-    const now = this.host.read().paneText[key];
+  private landed(to: Store, key: string, sent: PaneText | undefined, read: string | void): void {
+    const now = keptFor(this.host.read(), to).paneText[key];
     if (now === undefined || sent === undefined) return;
-    if (now.edit === sent.edit) this.keep(key, null);
-    else if (read === sent.text) this.keep(key, { ...now, base: read, saved: undefined });
-    else this.keep(key, { ...now, saved: sent.text });
+    // Something added, only typed away from what was sent and back, is what landed: it is not sent twice.
+    const back = now.base === undefined && now.begun === sent.begun && sameText(false, now.text, sent.text);
+    if (now.edit === sent.edit || back) this.keep(key, null, to);
+    else if (read === sent.text) this.keep(key, { ...now, base: read, saved: undefined }, to);
+    else this.keep(key, { ...now, saved: sent.text }, to);
   }
 
-  private keep(key: string, value: PaneText | null): void {
-    this.host.set({ paneText: withKey(this.host.read().paneText, key, value) });
+  private keep(key: string, value: PaneText | null, to = this.live()): void {
+    keepFor(this.host, to, { from: 'paneText', key, value });
   }
 
   /** Let a refusal go; a write that is out stays known. */
@@ -177,8 +249,8 @@ export class PaneFields {
   }
 
   /** With nothing out or refused there is nothing to keep. */
-  private setWrite(key: string, value: PaneWrite | null): void {
+  private setWrite(key: string, value: PaneWrite | null, to = this.live()): void {
     const kept = value !== null && (value.busy || value.error !== null);
-    this.host.set({ paneWrites: withKey(this.host.read().paneWrites, key, kept ? value : null) });
+    keepFor(this.host, to, { from: 'paneWrites', key, value: kept ? value : null });
   }
 }

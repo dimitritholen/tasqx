@@ -19522,7 +19522,8 @@ A write that got no answer, because the connection dropped or its 30 s ran out,
 may be saved. That is said at once, not after the read that follows. It is one
 fact, kept with the task (`unanswered` in the store) and with no field, form or
 question: closing, opening or discarding one does not end it, and another
-refusal does not hide it. It is a yes or no: only the reader ends it, by saying
+refusal does not hide it. Closing the window asks about it too, in the same words
+(D336). It is a yes or no: only the reader ends it, by saying
 they have checked, which touches no text. No later write does, because what that
 one covered says nothing sure about the first. The pane's frame shows it beside
 whatever is open, with that button.
@@ -20133,3 +20134,133 @@ refusal and the Markdown docs, and hands each repeat rule it finds to the engine
 call refused must be refused.
 
 **Where:** `crates/tasqx-core/src/recur.rs` (`parse_rule`, `weekdays`).
+### D336 — Closing the desktop window asks first when typed text or a write could be lost, and a page that hangs cannot keep its window (task #209; builds on D329)
+
+**Decision.**
+
+- **When it asks.** Text that is not saved, a write that is still out, or a write
+  that never got its answer (D329). It holds for the task form, every field of
+  the pane, a new task, the notes editor, the memory forms and the name of a
+  graph view. With none of these the window closes at once.
+- **What counts as unsaved.** A value that differs from what is stored and from
+  what is on its way, field by field, compared as the field stores it: an edit of
+  a stored body keeps its whitespace, the rest is trimmed. Something new, a form
+  or an addition in the pane, is stored nowhere yet, also when one like it was.
+  Text typed and taken back does not count, nor does a field that a write has
+  with it once that write has left: a read that compares first is not the write.
+  Emptied and typed again since it left, it is not what the write has with it,
+  whatever it says, and is named as not saved while that write is still out.
+  A write is saved once the daemon said so, not once the read after it is in, and
+  a refused one is not on its way while the pane reads again; only a conflict
+  that may be sent again waits for that read.
+- **The forms outside the pane keep text as the pane does.** What is typed is in
+  the store, and a write that lands clears only what it sent: with more typed
+  since, the form stays open on that. It also means that such a form is still
+  filled in after a visit to another screen. Something added (a form, or a new
+  annotation, tag, check or link in the pane) that was only typed away from what
+  was sent and back is what landed, and is not offered to send twice; emptied and
+  filled again, or given another meaning by a choice beside it, it is the next
+  one, whatever it says (D329), and the question names it. The name of a graph
+  view is typed text until the views file holds it, and again when writing it
+  failed, and as typed text it is its store's like any other; the picker offers
+  only the views the file holds.
+- **A draft belongs to its store.** Every store has an id of its own,
+  `core.capabilities.store_id`: a random UUID version 4, so it does not tell
+  when the store was made, written into the store the first time it is opened
+  for writing, and not carried by an export, so a store imported from another,
+  or one in memory, is still a store of its own. A copy of the file keeps the
+  id, so a store is its id and its file (`store`) together, and a draft is
+  given back only where both are known and the same. The screens show
+  only what was typed for the store open now, the pane and the task form
+  included; `state/draftOwner.ts` is the one place drafts change hands. What was
+  typed for another store, for a store that gives no id or no file (that one is
+  a store for its connection only), or before any store answered, goes to one
+  list over every screen, to copy or let go, and the question names it with its
+  store. It goes back into the forms only when that store is open again. The
+  same owner holds every write: one that lands, is refused or gets no answer
+  after another store was opened settles under the store it was sent for, so it
+  never clears what was typed for the store open now, and the question names it
+  as still being sent there. Everything read from one store is that store's:
+  with another store open, the data part of the dashboard goes back to how it
+  starts, in one place (`state/initialState.ts`, `afterSwitch`), so a list or
+  dataset added later goes too without anyone naming it. Kept are only the
+  address, the drafts and what `draftOwner` keeps per store, the connection, and
+  the window's own preferences and graph views file, which belong to no store.
+  The screen and the inspector (the task pane, Memory, a note, the graph's) are
+  built again and read what they show from the store open now; the task pane
+  from the address. Where the focus was in a part that went, it goes where
+  closing the pane puts it. A reconnect to the same store is no switch and keeps
+  all of it as it was. Saves of graph views go to the views file one after the
+  other, each made from the views the file holds when its turn comes, so a
+  later one never writes over an earlier one.
+- **Text for a task that is gone has nothing to go to.** Memory reads its task
+  again after any change of a task, keeping the notes it has loaded, and a
+  refusal or a read that says the task is not there counts too. Its composer then
+  gives way to the text, to copy or let go, as the pane does (D329), also while
+  it says that the result could not be read.
+- **A write without an answer is known whatever made it.** Every write passes the
+  API client, and that is where one that may be saved is noticed, a method that
+  does not exist yet included, and only there: a read that failed, also one made
+  before a write, never says a write may be saved. A line the transport could not
+  hand over may still have reached the daemon, so it counts. Where the pane of
+  its task is on screen and shows it, that says so (D329). Anywhere else, also
+  where the pane could not read its task, a notice over the screen does, with the
+  same "I have checked". Such a write is of the store whose connection it went
+  out on, kept with that store's drafts: the notice and its button name the
+  store, the pane's too, and only while that store is open and connected can it
+  be marked checked. Of another store's, the notice and the question say where
+  to check it.
+- **What it says.** One dialog names each thing under one of three headings:
+  not saved, with the text; still being sent, so it may or may not be saved; got
+  no answer, so it may already be saved. The list follows what happens while it
+  is read, and says so when nothing is left to lose.
+- **Staying is the default.** The focus is on Stay, and Esc and the backdrop stay
+  too. The text, the caret, the selection and the focus are as they were.
+- **It has to be seen.** A window can be closed from the taskbar while it is
+  minimised or behind another. The question brings it forward.
+- **A page that fails does not hold its window.** While a page listens for the
+  close, Tauri keeps the window open and leaves the closing to the page, so a
+  page that hangs would trap it. The host therefore watches: the first close
+  only asks, and a later one, 3 seconds or more after a close that got no
+  answer, closes the window. A page that cannot work out what is typed closes.
+- **One capability.** `core:window:allow-destroy`, with which the page closes its
+  own window once the reader has said so. Bringing it forward is the host's own
+  command and needs none. If the close is refused all the same, the question says
+  so and the window stays guarded.
+- **macOS.** The Quit item of Tauri's menu ends the process and asks no window.
+  The app puts one of its own in that place, so Cmd+Q closes the window the way
+  its button does.
+- **In a browser** the page can only ask for a question. `beforeunload` gives the
+  browser's own, with none of our words, under the same conditions.
+
+**Why.** A draft is kept in the window's memory (D329), so the button that
+closes the window still lost it without a word.
+
+**Rejected: keeping drafts on disk**, so that nothing has to be asked: it is a
+second store of task text beside the daemon's, with its own age, conflicts and
+privacy. **Rejected: letting the host close a silent page by itself after a
+time**: a page that is only busy would lose the text with nobody pressing
+anything. **Rejected: `core:window:allow-close`**: it starts the same question
+again.
+
+**Accepted cost.** A page that is busy for more than 3 seconds, and is closed
+twice, closes without a question. A reload of the window that then fails leaves
+the listener of the page before it, so the first close does nothing and the second
+one, 3 seconds later, gets through. On macOS, Quit in the Dock's menu and logging
+out still end the app without asking: the window library passes neither on. A
+form typed before the first answer of any daemon belongs to no store, and so
+goes to the list once one answers. A copy of a store's file that is changed on
+its own and then put in place of the original, at the same path, has the same
+id and file, so the window takes it for that store and gives it its drafts;
+that takes stopping the daemon and swapping the files, and the text is still on
+screen to read before it is sent. Saving a graph view name is said to be "still being
+sent" while its file is written, though no daemon is involved.
+
+**Where:** `apps/tasqx-desktop/src/shell/{closing.ts,CloseQuestion.tsx}`,
+`src/screens/{CloseGuard.tsx,lost.ts,Notices.tsx}`, `src/state/{draftOwner,editDrafts,forms,graphViews,initialState,lostWrites,memoryTask,paneFields,paneText}.ts`,
+`src/shell/pane.ts` (`useFocusAfterSwitch`),
+`crates/tasqx-core/src/storage/config.rs` (`store_id`),
+`src-tauri/src/closing.rs`, `src-tauri/capabilities/default.json`; tests in
+`src/screens/{closing,closingForms,draftStores,leaving,lostWrites,storeOwned,storeSwitch,writesHeard}.test.tsx`,
+`src/state/storeSwitch.test.ts`,
+`e2e/closing.spec.ts`, `e2e/tauri/close.tauri.ts` and `crates/tasqx-core/tests/store_id.rs`.

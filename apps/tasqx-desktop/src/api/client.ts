@@ -1,6 +1,8 @@
 import {
   ApiError,
+  maybeSaved,
   parseFrame,
+  toApiError,
   type Capabilities,
   type ErrorCode,
   type EventFrame,
@@ -8,6 +10,8 @@ import {
 import type { Transport } from './transport';
 
 interface Pending {
+  /** Whether it changes something: until it is answered, that may be saved or not. */
+  write: boolean;
   resolve(value: unknown): void;
   reject(err: Error): void;
   deadline: ReturnType<typeof setTimeout>;
@@ -25,6 +29,9 @@ const READS = /^subscribe$|\.(capabilities|get|list|query|search|summary)$/;
 
 const unanswered = (method: string, limit: number): string =>
   `the daemon did not answer in ${limit / 1000} s; ${READS.test(method) ? 'it may still be working on it' : 'the change may already be saved, so check before you try again'}`;
+
+/** Hears of a change that got no answer, before whoever sent it does. */
+export type LostListener = (error: ApiError, method: string, params: Record<string, unknown>, connection: string) => void;
 
 /** Ids only have to be unique per connection; a counter per connection is. */
 let connectionSeq = 0;
@@ -47,6 +54,7 @@ function toCapabilities(value: unknown): Capabilities {
     features: Array.isArray(v['features']) ? v['features'].filter((f) => typeof f === 'string') : [],
     default_project: typeof v['default_project'] === 'string' ? v['default_project'] : null,
     store: typeof v['store'] === 'string' ? v['store'] : null,
+    store_id: typeof v['store_id'] === 'string' ? v['store_id'] : null,
   };
 }
 
@@ -66,11 +74,18 @@ export class ApiClient {
   droppedResponses = 0;
 
   private nonce = 'c0';
+
+  /** Names this connection: a new one for every connect, never the same twice in a page. */
+  get connection(): string {
+    return this.nonce;
+  }
   private counter = 0;
   private readonly inflight = new Map<string, Pending>();
   private readonly eventListeners = new Set<(event: EventFrame) => void>();
   private readonly closeListeners = new Set<(reason: string) => void>();
   private readonly malformedListeners = new Set<(reason: string) => void>();
+  private readonly writeListeners = new Set<() => void>();
+  private readonly lostListeners = new Set<LostListener>();
   private detachers: (() => void)[] = [];
 
   constructor(private readonly transport: Transport) {}
@@ -118,14 +133,23 @@ export class ApiClient {
   }
 
   async request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    let sent = false;
+    // The connection it goes out on: a write that gets no answer is of the store behind that one.
+    const connection = this.nonce;
     try {
       this.gate(method, params);
       const id = this.nextId();
+      sent = true;
       return await this.send<T>(id, { tasqx: '1', id, method, params });
     } catch (err) {
       if (err instanceof ApiError) err.asked = said(method, params);
+      if (sent && !READS.test(method)) this.tellLost(toApiError(err), method, params, connection);
       throw err;
     }
+  }
+
+  private tellLost(error: ApiError, method: string, params: Record<string, unknown>, connection: string): void {
+    if (maybeSaved(error)) for (const listener of [...this.lostListeners]) listener(error, method, params, connection);
   }
 
   async loadCapabilities(): Promise<Capabilities> {
@@ -161,6 +185,20 @@ export class ApiClient {
     return () => this.malformedListeners.delete(cb);
   }
 
+  /** How many changes are sent and not answered yet. */
+  readonly writesOut = (): number => [...this.inflight.values()].filter(({ write }) => write).length;
+
+  readonly onWrites = (cb: () => void): (() => void) => {
+    this.writeListeners.add(cb);
+    return () => this.writeListeners.delete(cb);
+  };
+
+  /** Every change passes here, so one that may be saved without an answer is known whatever made it (D336). */
+  readonly onLost = (cb: LostListener): (() => void) => {
+    this.lostListeners.add(cb);
+    return () => this.lostListeners.delete(cb);
+  };
+
   private nextId(): string {
     return `${this.nonce}-${++this.counter}`;
   }
@@ -173,9 +211,13 @@ export class ApiClient {
       const deadline = setTimeout(() => {
         this.take(id)?.reject(new ApiError('internal', unanswered(method, limit), { unanswered: !READS.test(method) }));
       }, limit);
-      this.inflight.set(id, { resolve: (value) => resolve(value as T), reject, deadline });
+      this.inflight.set(id, { write: !READS.test(method), resolve: (value) => resolve(value as T), reject, deadline });
     });
-    this.transport.send(JSON.stringify(frame)).catch((err: unknown) => this.take(id)?.reject(toError(err)));
+    for (const listener of [...this.writeListeners]) listener();
+    // A line the transport could not hand over may still have reached the daemon.
+    this.transport.send(JSON.stringify(frame)).catch((err: unknown) => {
+      this.take(id)?.reject(err instanceof ApiError ? err : new ApiError('transport_unavailable', `transport unavailable: ${toError(err).message}`));
+    });
     return pending;
   }
 
@@ -184,6 +226,7 @@ export class ApiClient {
     const pending = this.inflight.get(id);
     clearTimeout(pending?.deadline);
     this.inflight.delete(id);
+    for (const listener of [...this.writeListeners]) listener();
     return pending;
   }
 

@@ -72,7 +72,7 @@ async function quiet(store: DashboardStore, key: SliceKey, task: () => Promise<v
 
 export async function loadBaseline(client: ApiClient, store: DashboardStore): Promise<void> {
   store.attach(client);
-  await client.loadCapabilities();
+  store.fields.onStore(client, await client.loadCapabilities());
   await step(store, 'projects', () => readProjects(client, store));
   const route = store.getRoute();
   await step(store, 'tasks', () => readPage(client, store, route)).catch((err: unknown) => {

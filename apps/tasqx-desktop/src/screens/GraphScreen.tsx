@@ -24,11 +24,12 @@ import {
 } from '../state/graph';
 import type { GraphFilters, GraphPins, GraphRequest } from '../state/graph';
 import {
+  changeViews,
   emptyViews,
-  importViews,
-  loadViews,
+  importInto,
+  importNotice,
+  readViews,
   removeView,
-  saveViews,
   serializeViews,
   upsertView,
   viewsStorage,
@@ -39,6 +40,7 @@ import { Button, EmptyState, ErrorState, Field, Skeleton } from '../ui/primitive
 import { GraphCanvas, hasWebGL } from './GraphCanvas';
 import { openGraphNode } from './GraphInspector';
 import { GraphList } from './GraphList';
+import { useViewName, ViewNameForm } from './GraphViewName';
 import { MEMORY_DEBOUNCE_MS } from './MemoryScreen';
 import { RemoveConfirm } from './MemoryInspector';
 
@@ -190,22 +192,22 @@ function Views({
 }: {
   views: ViewsFile;
   presets: GraphPreset[];
-  onViews(next: ViewsFile, notice?: string): void;
+  onViews(change: (file: ViewsFile) => ViewsFile, notice?: string): Promise<ViewsFile | null>;
   snapshot(name: string): GraphView;
   onApplyPreset(id: string): void;
   onApplyView(view: GraphView): void;
 }) {
   const [chosen, setChosen] = useState('');
-  const [name, setName] = useState('');
   const [exporting, setExporting] = useState(false);
   const saved = chosen.startsWith('view:') ? views.views[Number(chosen.slice(5))] : undefined;
+  const { name, type, keep, save } = useViewName();
 
   function choose(value: string): void {
     setChosen(value);
     if (value.startsWith('preset:')) onApplyPreset(value.slice(7));
     const view = value.startsWith('view:') ? views.views[Number(value.slice(5))] : undefined;
     if (view !== undefined) {
-      setName(view.name);
+      keep(view.name);
       onApplyView(view);
     }
   }
@@ -213,18 +215,16 @@ function Views({
   function onSave(event: FormEvent): void {
     event.preventDefault();
     if (name.trim() === '') return;
-    const next = upsertView(views, snapshot(name.trim()));
-    onViews(next);
-    setChosen(`view:${next.views.length - 1}`);
+    const view = snapshot(name.trim());
+    save(name, () => onViews((file) => upsertView(file, view)).then((file) => (file !== null && setChosen(`view:${file.views.length - 1}`), file !== null)));
   }
 
   async function onImport(event: ChangeEvent<HTMLInputElement>): Promise<void> {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (file === undefined) return;
-    const result = importViews(views, await file.text());
-    if (result.ok) onViews(result.file, `Imported ${result.count} view${result.count === 1 ? '' : 's'}.`);
-    else onViews(views, `Nothing imported: ${result.reason}.`);
+    const text = await file.text();
+    void onViews(importInto(text), importNotice(views, text));
   }
 
   return (
@@ -250,20 +250,13 @@ function Views({
           )}
         </select>
       </Field>
-      <form className="graph-save" onSubmit={onSave}>
-        <Field label="View name">
-          <input type="text" value={name} onChange={(event) => setName(event.target.value)} />
-        </Field>
-        <Button size="sm" type="submit" disabled={name.trim() === ''}>
-          Save view
-        </Button>
-      </form>
+      <ViewNameForm name={name} onType={type} onSave={onSave} />
       {saved !== undefined && (
         <RemoveConfirm
           label="Delete view"
           busy={false}
           onConfirm={() => {
-            onViews(removeView(views, saved));
+            void onViews((file) => removeView(file, saved));
             setChosen('');
           }}
         />
@@ -333,7 +326,7 @@ export function GraphScreen() {
 
   useEffect(() => {
     let cancelled = false;
-    loadViews(viewsStorage())
+    readViews(viewsStorage())
       .then(({ file, notice: problem }) => {
         if (cancelled) return;
         setViews(file);
@@ -383,12 +376,10 @@ export function GraphScreen() {
   // Stable, so the tag debounce in <Filters> does not restart on every render.
   const [patchRequest] = useState(() => (patch: Partial<ServerRequest>) => setRequest((current) => ({ ...current, ...patch })));
 
-  function persist(next: ViewsFile, message?: string): void {
-    setViews(next);
-    if (message !== undefined) setNotice(message);
-    saveViews(viewsStorage(), next).catch((err: unknown) =>
-      setNotice(`Saved graph views could not be written: ${err instanceof Error ? err.message : String(err)}`),
-    );
+  /** The views on offer are those the file holds: a change shows once it is written. */
+  function persist(change: (file: ViewsFile) => ViewsFile, message?: string): Promise<ViewsFile | null> {
+    const written = changeViews(viewsStorage(), change).then((file) => (setViews(file), message !== undefined && setNotice(message), file));
+    return written.catch((err: unknown) => (setNotice(`Saved graph views could not be written: ${err instanceof Error ? err.message : String(err)}`), null));
   }
 
   function snapshot(name: string): GraphView {

@@ -42,10 +42,14 @@ export function attachEvents(controller: ConnectionController, store: DashboardS
   });
   const refresh = new Map(Object.entries(refreshers(controller, store)).map(([what, read]) => [what, debounced(read)]));
 
+  // The task open in Memory: any change of a task may be its going (D329).
+  const memory = debounced(() => void store.memoryTask.refresh());
+
   function handle(event: EventFrame): void {
     // A gap, a frame it cannot read or an op it does not know never reaches
     // here: the controller turns those into a resync.
     if (!isTaskChangedEvent(event)) return;
+    if (store.getState().memoryDetail.data.task !== null) memory.call();
     for (const what of staleAfter(event.data) ?? []) {
       if (what === 'open' || (what === 'detail' && isBehind(store.getState(), event))) {
         subject = store.getRoute().sel;
@@ -54,6 +58,6 @@ export function attachEvents(controller: ConnectionController, store: DashboardS
     }
   }
 
-  const offs = [controller.onEvent(handle), watchTurn(controller, store), open.cancel, ...[...refresh.values()].map((one) => one.cancel)];
+  const offs = [controller.onEvent(handle), watchTurn(controller, store), open.cancel, memory.cancel, ...[...refresh.values()].map((one) => one.cancel)];
   return () => offs.forEach((off) => off());
 }

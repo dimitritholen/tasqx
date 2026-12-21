@@ -262,7 +262,7 @@ describe('MemoryScreen', () => {
     await it.user.click(within(panel).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(it.transport.countOf('annotation.remove')).toBe(1));
     expect(it.transport.calls.find((call) => call.method === 'annotation.remove')?.params).toEqual({
-      ref: 7,
+      ref: 'uuid-7',
       annotation_id: 'n1',
     });
   });

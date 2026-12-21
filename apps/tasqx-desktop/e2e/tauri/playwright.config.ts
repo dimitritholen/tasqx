@@ -11,7 +11,7 @@ export default defineConfig({
   testMatch: '*.tauri.ts',
   workers: 1,
   retries: 0,
-  // Above the smoke's own run deadline (RUN_MS in smoke.tauri.ts), so its
+  // Above the smoke's own run deadline (RUN_MS in native.ts), so its
   // waits fail with their own message first; teardown has its own clock.
   timeout: 120_000,
   reporter: 'list',

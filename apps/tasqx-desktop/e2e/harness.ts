@@ -198,6 +198,24 @@ export function sent(page: Page, method: string, count: number): Promise<void> {
   });
 }
 
+/**
+ * Holds the requests for `method` until they are let go; `count` is how many
+ * it has, for a test to see that it has one at all. By the path: the bridge
+ * puts the session in the query, and a glob takes the `?` for a pattern.
+ */
+export async function hold(page: Page, method: string): Promise<{ count: number; release: () => void }> {
+  let release = (): void => {};
+  const held = new Promise<void>((done) => (release = done));
+  const calls = { count: 0, release };
+  await page.route((url) => url.pathname === '/__tasqx/send', async (route) => {
+    if (!(route.request().postData() ?? '').includes(`"method":"${method}"`)) return route.fallback();
+    calls.count += 1;
+    await held;
+    return route.continue();
+  });
+  return calls;
+}
+
 type FramesWindow = Window & { __tasqxFrames?: string[] };
 
 /**

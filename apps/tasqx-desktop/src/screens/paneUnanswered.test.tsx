@@ -9,7 +9,7 @@ import { fails, graphEdge, graphNode, graphResult, taskDetail } from '../test/sc
 const LOST = fails('transport_unavailable', 'socket closed');
 const DIFFERS = 'This changed while you were editing. What is stored now differs from what is in this form.';
 const SAME = 'This changed while you were editing. What is stored now is the same as what is in this form.';
-const OPEN = 'A change you made got no answer, so it may already be saved. Check before you try again.';
+const OPEN = 'A change you sent to /tmp/scripted/tasks.db got no answer, so it may already be saved. Check before you try again.';
 
 const inPane = () => within(pane());
 const alerts = () => inPane().queryAllByRole('alert').map((alert) => alert.textContent);
@@ -56,8 +56,10 @@ async function typedOver(it: Harness): Promise<void> {
   await retype(it, inPane().getByLabelText('Title'), 'Later title');
 }
 
+const CHECKED = 'I have checked what was sent to /tmp/scripted/tasks.db';
+
 async function haveChecked(it: Harness): Promise<void> {
-  await it.user.click(button('I have checked'));
+  await it.user.click(button(CHECKED));
   expect(inPane().queryByText(OPEN)).toBeNull();
 }
 
@@ -142,6 +144,17 @@ describe('a form', () => {
     expect(inPane().getByText(OPEN)).toBeInTheDocument();
     await haveChecked(it);
   });
+});
+
+it('cannot be marked checked in the pane while its store is not connected', async () => {
+  const { it, wire } = await having('tag.add');
+  await it.user.click(button('Add a tag'));
+  await it.user.keyboard('blue{Enter}');
+  await wire.release(LOST);
+  expect(inPane().getByRole('button', { name: CHECKED })).toBeInTheDocument();
+  await act(() => it.controller.stop());
+  expect(inPane().getByText(OPEN)).toBeInTheDocument();
+  expect(inPane().queryByRole('button', { name: CHECKED })).toBeNull();
 });
 
 describe('what is stored beside what is typed', () => {

@@ -3,7 +3,7 @@
 
 use rusqlite::{Connection, Transaction};
 
-use super::config::repair_stale_default_project;
+use super::config::{ensure_store_id, repair_stale_default_project};
 use super::migrations::migrate;
 use super::open::configure;
 use super::search_body::{backfill_search_body, docs_needing_search_body};
@@ -46,7 +46,7 @@ pub(super) fn prepare(conn: &Connection) -> Result<(), ApiError> {
     migrate(&tx)?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
-    Ok(())
+    ensure_store_id(conn)
 }
 
 fn schema_version(conn: &Connection) -> Result<i64, ApiError> {
@@ -62,6 +62,7 @@ fn schema_version(conn: &Connection) -> Result<i64, ApiError> {
 /// something to change, so a healthy store opens without writing (#12).
 fn repair_drift(conn: &Connection) -> Result<(), ApiError> {
     repair_stale_default_project(conn)?;
+    ensure_store_id(conn)?;
     if docs_needing_search_body(conn)? {
         let tx = Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
         backfill_search_body(&tx)?;
