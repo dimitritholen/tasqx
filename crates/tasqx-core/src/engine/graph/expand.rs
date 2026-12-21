@@ -11,7 +11,7 @@ impl Engine {
     ///
     /// Batched by kind — one statement per table per chunk of ids, never one
     /// per node. A per-node query is the failure this shape exists to avoid,
-    /// and it is the thing the 1,200-task test in `tests/graph.rs` measures.
+    /// and it is the thing the 1,200-task test in `tests/graph/query_limits.rs` measures.
     pub(super) fn expand_graph(
         &self,
         frontier: &[GraphNode],
