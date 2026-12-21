@@ -3,7 +3,7 @@
 use ratatui::crossterm::event::KeyCode;
 use serde_json::{json, Value};
 
-use super::{all_text, app, caps, draw, line_at, now, press, task};
+use super::{all_text, app, caps, draw, line_at, now, press, task, uid};
 use crate::theme::{self, Ctx};
 use crate::tui::list::Mode;
 use crate::tui::pick::App;
@@ -15,18 +15,22 @@ fn the_card_is_asked_for_once_and_esc_returns_to_its_row() {
     let mut a = app();
     a.on_key(press(KeyCode::Down));
     a.on_key(press(KeyCode::Enter));
-    assert_eq!(a.wanted(), Some(43));
+    assert_eq!(a.wanted().map(|r| r.short_id), Some(43));
     a.set_detail(
-        43,
+        &uid(43),
         Ok(task(43, "Publish API docs", "work.tasqx", "M", 6.0, &[])),
     );
-    assert_eq!(a.wanted(), None);
+    assert!(a.wanted().is_none());
     a.on_key(press(KeyCode::Char('q')));
     assert_eq!(a.mode(), Mode::List, "q on the card goes back, not out");
     assert_eq!(a.selected().map(|r| r.short_id), Some(43));
     a.on_key(press(KeyCode::Down));
     a.on_key(press(KeyCode::Enter));
-    assert_eq!(a.wanted(), Some(47), "a different row wants its own card");
+    assert_eq!(
+        a.wanted().map(|r| r.short_id),
+        Some(47),
+        "a different row wants its own card"
+    );
 }
 
 /// Enter shows `show`'s card for the task: the same rail and rows `tasqx show`
@@ -58,7 +62,7 @@ fn the_card_is_shows_card() {
         let t = task(42, "Ship", "work.tasqx", "H", 11.8, &[tag.as_str()]);
         let mut a = app();
         a.on_key(press(KeyCode::Enter));
-        a.set_detail(42, Ok(t.clone()));
+        a.set_detail(&uid(42), Ok(t.clone()));
         let buf = draw(&a, 100, 24);
         let want = card_at(&t, 98);
         for (i, l) in want.iter().enumerate() {
@@ -79,14 +83,14 @@ fn the_card_is_shows_card() {
 
     // A task that is gone by the time the key arrives says so on the card.
     let mut a = app_with_card();
-    a.set_detail(42, Err("#42 is gone".into()));
+    a.set_detail(&uid(42), Err("#42 is gone".into()));
     assert!(all_text(&draw(&a, 100, 24)).contains("#42 is gone"));
 }
 
 fn app_with_card() -> App {
     let mut a = app();
     a.on_key(press(KeyCode::Enter));
-    a.set_detail(42, Ok(task(42, "Ship", "w", "H", 11.8, &[])));
+    a.set_detail(&uid(42), Ok(task(42, "Ship", "w", "H", 11.8, &[])));
     a
 }
 
@@ -99,7 +103,7 @@ fn a_long_card_scrolls_and_says_where_it_is() {
     t["annotations"] = json!((0..40)
         .map(|n| json!({ "body": format!("note {n}"), "created": "2026-09-01T00:00:00Z" }))
         .collect::<Vec<_>>());
-    a.set_detail(42, Ok(t));
+    a.set_detail(&uid(42), Ok(t));
     a.observe(100, 12);
     let top = all_text(&draw(&a, 100, 12));
     assert!(top.contains("1–10 of"), "{top}");
@@ -126,7 +130,7 @@ fn the_card_position_stays_whole_on_a_narrow_terminal() {
     t["annotations"] = json!((0..8)
         .map(|n| json!({ "body": format!("note {n}"), "created": "2026-09-01T00:00:00Z" }))
         .collect::<Vec<_>>());
-    a.set_detail(42, Ok(t));
+    a.set_detail(&uid(42), Ok(t));
     a.observe(44, 12);
     let bar = line_at(&draw(&a, 44, 12), 11);
     let total = a.card().len();
@@ -139,10 +143,14 @@ fn the_card_position_stays_whole_on_a_narrow_terminal() {
 fn the_card_is_read_again_each_time_it_opens() {
     let mut a = app();
     a.on_key(press(KeyCode::Enter));
-    a.set_detail(42, Err("#42 could not be read".into()));
+    a.set_detail(&uid(42), Err("#42 could not be read".into()));
     a.on_key(press(KeyCode::Esc));
     a.on_key(press(KeyCode::Enter));
-    assert_eq!(a.wanted(), Some(42), "a failed read is never retried");
+    assert_eq!(
+        a.wanted().map(|r| r.short_id),
+        Some(42),
+        "a failed read is never retried"
+    );
 }
 
 /// A card that fits the screen has nothing to scroll: the bar names only
@@ -172,7 +180,7 @@ fn a_scrolling_card_always_says_what_scrolls_it() {
     for w in [40u16, 60, 100] {
         let mut a = app();
         a.on_key(press(KeyCode::Enter));
-        a.set_detail(42, Ok(t.clone()));
+        a.set_detail(&uid(42), Ok(t.clone()));
         a.observe(w, 12);
         let bar = line_at(&draw(&a, w, 12), 11);
         assert!(bar.contains("j/k scroll"), "at {w}: {bar}");
@@ -192,7 +200,7 @@ fn the_card_is_built_once_per_task_rev_and_width() {
     a.on_key(press(KeyCode::Enter));
     let mut t = task(42, "Ship", "w", "H", 11.8, &[]);
     t["_rev"] = json!(3);
-    a.set_detail(42, Ok(t.clone()));
+    a.set_detail(&uid(42), Ok(t.clone()));
     let first = a.card();
     draw(&a, 100, 24);
     a.observe(100, 24);
@@ -211,7 +219,7 @@ fn the_card_is_built_once_per_task_rev_and_width() {
 
     t["_rev"] = json!(4);
     t["title"] = json!("Ship it twice");
-    a.set_detail(42, Ok(t));
+    a.set_detail(&uid(42), Ok(t));
     assert!(
         !std::rc::Rc::ptr_eq(&narrower, &a.card()),
         "a re-read kept the old card"

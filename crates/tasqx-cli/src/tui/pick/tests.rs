@@ -46,9 +46,22 @@ fn now() -> Timestamp {
     "2026-09-10T12:00:00Z".parse().unwrap()
 }
 
+/// The UUID of the fixture's task `n`.
+fn uid(n: i64) -> String {
+    format!("019fd213-0000-7000-8000-{n:012}")
+}
+
+/// `s` (or the chooser's Enter) on the fixture's task `n`.
+fn start(n: i64) -> Action {
+    Action::Start {
+        short_id: n,
+        id: uid(n),
+    }
+}
+
 fn task(id: i64, title: &str, project: &str, prio: &str, urgency: f64, tags: &[&str]) -> Value {
     let mut t = json!({
-        "short_id": id, "title": title, "project": project,
+        "id": uid(id), "short_id": id, "title": title, "project": project,
         "urgency": urgency, "tags": tags, "status": "pending",
     });
     if prio != "-" {

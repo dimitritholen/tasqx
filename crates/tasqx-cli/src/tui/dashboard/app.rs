@@ -26,7 +26,7 @@ pub enum Action {
     List(Vec<String>),
     /// Re-read the four results and rebuild the model.
     Refresh,
-    /// Fetch `task.get` for this short_id and hand it back through
+    /// Fetch `task.get` for this task, by its UUID, and hand it back through
     /// [`App::show_detail`] — the lazy read D58 specified for the focused row
     /// and never made.
     ///
@@ -34,10 +34,26 @@ pub enum Action {
     /// out like [`Action::Pick`]: the overlay is drawn on the screen it belongs
     /// to, so tearing the terminal down for it would flicker the whole
     /// dashboard to show one card.
-    Detail(i64),
+    ///
+    /// `short_id` is only what the screen showed: the number can pass to
+    /// another task while the row is still on screen (D320).
+    Detail {
+        short_id: i64,
+        id: String,
+    },
     /// Hand over to the notes browser (D241, task #929), and come back here
     /// when it closes, as [`Action::Pick`] does.
     Notes,
+}
+
+impl Action {
+    /// Read `task`, by its UUID.
+    pub(super) fn detail(task: &model::Task) -> Self {
+        Action::Detail {
+            short_id: task.short_id,
+            id: task.id.clone(),
+        }
+    }
 }
 
 /// The screen's state. A pure state machine: keys in, intents out, no terminal.
@@ -68,12 +84,12 @@ pub struct App {
     /// swaps the whole `Dashboard` in `replace`, and a row's INDEX in the new
     /// list is not its identity — a `done` elsewhere removes a row above the
     /// cursor and every index below shifts up one, silently retargeting a
-    /// cursor nobody moved. The `short_id` recorded alongside the index is
+    /// cursor nobody moved. The UUID recorded alongside the index is
     /// what `cursor_of` checks first: unchanged, the index is trusted as-is;
     /// moved, the same task is re-found by id; gone, the index is the
     /// fallback `pick`'s query-narrowing already established the pattern
     /// for (keep the same task selected when it can be found at all).
-    pub(super) cursor: HashMap<PanelId, (usize, Option<i64>)>,
+    pub(super) cursor: HashMap<PanelId, (usize, Option<String>)>,
     /// What the last draw actually placed, fed back by the event loop.
     ///
     /// Data in, exactly like a key press. Without it Tab has dead stops: on the

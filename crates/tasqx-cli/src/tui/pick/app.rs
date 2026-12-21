@@ -12,10 +12,11 @@ use crate::tui;
 use crate::tui::list::{KeyGate, ListState, Mode};
 
 /// An intent for the caller to carry out. `App` performs nothing itself.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Action {
-    /// Start this task and leave the screen.
-    Start { short_id: i64 },
+    /// Start this task and leave the screen: its UUID, and the number the
+    /// screen showed for it (D320).
+    Start { short_id: i64, id: String },
     /// Leave having started nothing. An ordinary end to a session since D128:
     /// this screen is a browser, and closing one is not a failed run — the
     /// caller exits 0 and writes nothing to the scrollback. (Under D55, when
@@ -43,8 +44,9 @@ pub struct App {
     /// shows); `matches` is in the store's `-urgency` order while there is no
     /// query.
     pub(super) ls: ListState,
-    /// The `task.get` answer for the card, or why it could not be read.
-    pub(super) detail: Option<(i64, Result<Value, String>)>,
+    /// The UUID of the task the card shows, and its `task.get` answer or why
+    /// it could not be read.
+    pub(super) detail: Option<(String, Result<Value, String>)>,
     /// A sentence for the bottom row in place of the key bar, until the next
     /// key: why a key did nothing (`s` on a task that cannot start).
     pub(super) status: Option<String>,
@@ -69,18 +71,18 @@ pub struct App {
     pub(super) enter: KeyGate,
 }
 
-/// The painted card for one (task id, rev, width), and `list`'s summary line
+/// The painted card for one width, and `list`'s summary line
 /// for one width: each was rebuilt on every frame, the card up to four times
 /// (the scroll limit, the key table, the position and the draw), and the
 /// summary walks every candidate row. Rows, the theme and the screen's
 /// instant never change during a session, so the width is the whole key for
-/// the summary; a card is keyed on the task's `_rev` as well, and
-/// `set_detail` empties it, so a re-read always shows. The rows' own facts
+/// the summary; `set_detail` empties the card, so another task and a re-read
+/// always show. The rows' own facts
 /// and columns (D312) do not depend on the width at all, so they are read
 /// once in [`App::new`].
 #[derive(Default)]
 pub(super) struct Memo {
-    pub(super) card: tui::memo::Memo<(i64, i64, usize), Vec<String>>,
+    pub(super) card: tui::memo::Memo<usize, Vec<String>>,
     pub(super) summary: tui::memo::Memo<usize, String>,
 }
 
@@ -123,11 +125,11 @@ impl App {
 
     /// The chooser `tasqx work` opens (D245): Enter answers with the task
     /// under the cursor, and the cursor starts on `preselect` when it is
-    /// listed (`tasqx next`'s answer).
-    pub fn choosing(mut self, preselect: Option<i64>) -> Self {
+    /// listed (the UUID of `tasqx next`'s answer).
+    pub fn choosing(mut self, preselect: Option<&str>) -> Self {
         self.choose = true;
         self.enter.arm();
-        if let Some(i) = preselect.and_then(|id| self.rows.iter().position(|r| r.short_id == id)) {
+        if let Some(i) = preselect.and_then(|id| self.rows.iter().position(|r| r.id == id)) {
             self.ls.cursor = i;
         }
         self
@@ -183,23 +185,23 @@ impl App {
 
     /// The task whose card the screen needs and does not have: the one under
     /// the cursor, once the card is open.
-    pub fn wanted(&self) -> Option<i64> {
+    pub fn wanted(&self) -> Option<&Row> {
         if self.ls.mode != Mode::Detail {
             return None;
         }
-        let id = self.selected()?.short_id;
+        let row = self.selected()?;
         match &self.detail {
-            Some((have, _)) if *have == id => None,
-            _ => Some(id),
+            Some((have, _)) if *have == row.id => None,
+            _ => Some(row),
         }
     }
 
-    /// The `task.get` answer for `id`, or the sentence saying why there is
+    /// The `task.get` answer for the task whose UUID is `id`, or the sentence saying why there is
     /// none (the task can be gone by the time the key arrives).
-    pub fn set_detail(&mut self, id: i64, task: Result<Value, String>) {
+    pub fn set_detail(&mut self, id: &str, task: Result<Value, String>) {
         // The error sentence is built from a store message, and it is painted
         // through the same seam as everything else, so it is sanitised too.
-        self.detail = Some((id, task.map_err(|why| render::san(&why))));
+        self.detail = Some((id.to_string(), task.map_err(|why| render::san(&why))));
         self.memo.card.clear();
         self.ls.scroll = self.ls.scroll.min(self.max_scroll());
     }

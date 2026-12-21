@@ -23,16 +23,17 @@ impl App {
         if total == 0 {
             return 0;
         }
-        let Some(&(idx, task_id)) = self.cursor.get(&id) else {
+        let Some((idx, task_id)) = self.cursor.get(&id) else {
             return 0;
         };
+        let idx = *idx;
         if let Some(tid) = task_id {
-            let still_there = model::row_at(&self.dash, id, idx).is_some_and(|t| t.short_id == tid);
+            let still_there = model::row_at(&self.dash, id, idx).is_some_and(|t| t.id == *tid);
             if still_there {
                 return idx.min(total - 1);
             }
-            if let Some(found) = (0..total)
-                .find(|&i| model::row_at(&self.dash, id, i).is_some_and(|t| t.short_id == tid))
+            if let Some(found) =
+                (0..total).find(|&i| model::row_at(&self.dash, id, i).is_some_and(|t| t.id == *tid))
             {
                 return found;
             }
@@ -43,7 +44,7 @@ impl App {
     /// Record the cursor at `idx`, keyed on the task actually there — the
     /// write half of the identity check in [`App::cursor_of`].
     pub(super) fn set_cursor(&mut self, id: PanelId, idx: usize) {
-        let task_id = model::row_at(&self.dash, id, idx).map(|t| t.short_id);
+        let task_id = model::row_at(&self.dash, id, idx).map(|t| t.id.clone());
         self.cursor.insert(id, (idx, task_id));
     }
 

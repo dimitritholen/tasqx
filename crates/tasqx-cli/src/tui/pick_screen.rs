@@ -348,14 +348,14 @@ fn pick_loop_at<T: tui::Term>(
         // the page size and the card's width along with everything else.
         let size = term.size()?;
         app.observe(size.width, size.height);
-        if let Some(short_id) = app.wanted() {
+        if let Some((short_id, id)) = app.wanted().map(|r| (r.short_id, r.id.clone())) {
             // The card `tasqx show` prints (D122), read when it is opened. A
             // task that cannot be read says so on the card rather than ending
             // the session: the other tasks are still there to pick.
-            match read(be, app) {
+            match read(be, &id) {
                 Err(e) if e.code == ErrorCode::NotFound => app.gone(short_id),
                 got => app.set_detail(
-                    short_id,
+                    &id,
                     got.map_err(|e| format!("#{short_id} could not be read: {}", e.message)),
                 ),
             }
@@ -382,13 +382,10 @@ fn pick_loop_at<T: tui::Term>(
             continue;
         }
         match app.on_key(key) {
-            Some(tui::pick::Action::Start { short_id }) => match read(be, app) {
+            Some(tui::pick::Action::Start { short_id, id }) => match read(be, &id) {
                 Err(e) if e.code == ErrorCode::NotFound => app.gone(short_id),
                 // Any other fault is the start's own to report.
-                _ => {
-                    let id = app.selected().map(|r| r.id.clone()).unwrap_or_default();
-                    return Ok(Some(Chosen { short_id, id }));
-                }
+                _ => return Ok(Some(Chosen { short_id, id })),
             },
             Some(tui::pick::Action::Cancel) => return Ok(None),
             None => {}
@@ -396,9 +393,8 @@ fn pick_loop_at<T: tui::Term>(
     }
 }
 
-/// The task under the cursor, read by its UUID.
-fn read(be: &mut Backend, app: &tui::pick::App) -> Result<Value, ApiError> {
-    let id = app.selected().map(|r| r.id.as_str()).unwrap_or_default();
+/// One task, read by its UUID.
+fn read(be: &mut Backend, id: &str) -> Result<Value, ApiError> {
     be.call("task.get", &json!({ "ref": id }))
 }
 

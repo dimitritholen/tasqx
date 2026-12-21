@@ -27,8 +27,8 @@ pub(super) fn chooser(be: &mut Backend, ctx: &Ctx) -> Result<tui::pick::App, Api
     if rows.is_empty() {
         return Err(no_candidates(filter));
     }
-    let next = be.call("task.next", &json!({}))?["task"]["short_id"].as_i64();
-    Ok(tui::pick::App::new(rows, ctx, filter, crate::clock::now()).choosing(next))
+    let next = &be.call("task.next", &json!({}))?["task"]["id"];
+    Ok(tui::pick::App::new(rows, ctx, filter, crate::clock::now()).choosing(next.as_str()))
 }
 
 /// The tasks the chooser offers: `@working` less what the launch could not

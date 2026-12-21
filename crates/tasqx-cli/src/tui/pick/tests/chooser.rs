@@ -2,21 +2,18 @@
 
 use ratatui::crossterm::event::KeyCode;
 
-use super::{all_text, app, draw, line_at, press, search};
-use crate::tui::pick::{Action, App};
+use super::{all_text, app, draw, line_at, press, search, start, uid};
+use crate::tui::pick::App;
 
 /// D245: `tasqx work`'s chooser opens on `next`'s answer, and Enter picks
 /// the task under the cursor instead of opening its card.
 #[test]
 fn the_chooser_starts_on_the_preselected_task_and_enter_picks_it() {
-    let mut a = app().choosing(Some(47));
+    let mut a = app().choosing(Some(&uid(47)));
     assert_eq!(a.selected().map(|r| r.short_id), Some(47));
-    assert_eq!(
-        a.on_key(press(KeyCode::Enter)),
-        Some(Action::Start { short_id: 47 })
-    );
+    assert_eq!(a.on_key(press(KeyCode::Enter)), Some(start(47)));
     // A preselect that is not listed leaves the cursor on the first row.
-    let b = app().choosing(Some(999));
+    let b = app().choosing(Some(&uid(999)));
     assert_eq!(b.selected().map(|r| r.short_id), Some(42));
     // The chooser's bar names enter as the launch.
     let mut c = app().choosing(None);
@@ -35,7 +32,7 @@ fn the_chooser_says_launch_before_the_key_and_the_picker_says_read() {
             (line_at(&buf, 0), line_at(&buf, 2), line_at(&buf, 15))
         };
         let mut pick = app();
-        let mut work = app().choosing(Some(47));
+        let mut work = app().choosing(Some(&uid(47)));
         for kept in [false, true] {
             if kept {
                 for a in [&mut pick, &mut work] {
@@ -71,15 +68,12 @@ fn the_chooser_says_launch_before_the_key_and_the_picker_says_read() {
 /// and it launches the task on the marked row.
 #[test]
 fn enter_in_the_choosers_search_launches_nothing_yet() {
-    let mut a = app().choosing(Some(47));
+    let mut a = app().choosing(Some(&uid(47)));
     search(&mut a, "api");
     a.on_key(press(KeyCode::Up));
     let id = a.selected().unwrap().short_id;
     assert_eq!(a.on_key(press(KeyCode::Enter)), None);
     let text = all_text(&draw(&a, 56, 16));
     assert!(text.contains(&format!("▸ #{id}")), "{text}");
-    assert_eq!(
-        a.on_key(press(KeyCode::Enter)),
-        Some(Action::Start { short_id: id })
-    );
+    assert_eq!(a.on_key(press(KeyCode::Enter)), Some(start(id)));
 }
