@@ -30,12 +30,12 @@ function respond(t: FakeTransport, id: string, result: unknown): void {
   t.pushLine(JSON.stringify({ tasqx: '1', id, ok: true, result }));
 }
 
-async function connected(): Promise<{ t: FakeTransport; client: ApiClient }> {
+async function connected(caps = CAPS): Promise<{ t: FakeTransport; client: ApiClient }> {
   const t = new FakeTransport();
   const client = new ApiClient(t);
   await client.connect();
   const loading = client.loadCapabilities();
-  respond(t, lastId(t), CAPS);
+  respond(t, lastId(t), caps);
   await loading;
   return { t, client };
 }
@@ -248,6 +248,42 @@ describe('ApiClient', () => {
     t.failNextSend = 'transport_unavailable';
     await expect(client.request('task.list')).rejects.toMatchObject({
       code: 'transport_unavailable',
+    });
+  });
+
+  describe('a request that gets no answer (D328)', () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+    const outcome = (sent: Promise<unknown>) => {
+      const seen = { is: 'waiting' };
+      sent.then(() => (seen.is = 'answered'), (err: unknown) => (seen.is = String(err)));
+      return seen;
+    };
+
+    it('fails at 30 s and says so, while the connection goes on; its late answer is dropped', async () => {
+      const { t, client } = await connected();
+      const lost = outcome(client.request('task.list'));
+      const id = lastId(t);
+      await vi.advanceTimersByTimeAsync(29_900);
+      expect(lost.is).toBe('waiting');
+      await vi.advanceTimersByTimeAsync(200);
+      expect(lost.is).toContain('the daemon did not answer in 30 s');
+      respond(t, id, { tasks: [] });
+      expect(client.droppedResponses).toBe(1);
+      const next = outcome(client.request('task.list'));
+      respond(t, lastId(t), { tasks: [] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(next.is).toBe('answered');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('gives a report ten minutes: it replays the whole store', async () => {
+      const { client } = await connected({ ...CAPS, methods: [...CAPS.methods, 'report.summary'] });
+      const report = outcome(client.request('report.summary'));
+      await vi.advanceTimersByTimeAsync(599_000);
+      expect(report.is).toBe('waiting');
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(report.is).toContain('did not answer in 600 s');
     });
   });
 });

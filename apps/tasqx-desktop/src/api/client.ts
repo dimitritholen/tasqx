@@ -10,7 +10,15 @@ import type { Transport } from './transport';
 interface Pending {
   resolve(value: unknown): void;
   reject(err: Error): void;
+  deadline: ReturnType<typeof setTimeout>;
 }
+
+/**
+ * How long a request waits for its answer, as the CLI's do (D296): an ordinary
+ * one takes milliseconds, and a report replays the whole store.
+ */
+const REPLY_DEADLINE_MS = 30_000;
+const REPORT_DEADLINE_MS = 600_000;
 
 /** Ids only have to be unique per connection; a counter per connection is. */
 let connectionSeq = 0;
@@ -153,14 +161,22 @@ export class ApiClient {
 
   /** The one writer. The pending entry exists before the line leaves. */
   private send<T>(id: string, frame: Record<string, unknown>): Promise<T> {
+    const limit = frame['method'] === 'report.summary' ? REPORT_DEADLINE_MS : REPLY_DEADLINE_MS;
     const pending = new Promise<T>((resolve, reject) => {
-      this.inflight.set(id, { resolve: (value) => resolve(value as T), reject });
+      const deadline = setTimeout(() => {
+        this.take(id)?.reject(new ApiError('internal', `the daemon did not answer in ${limit / 1000} s; it may still be working on it`));
+      }, limit);
+      this.inflight.set(id, { resolve: (value) => resolve(value as T), reject, deadline });
     });
-    this.transport.send(JSON.stringify(frame)).catch((err: unknown) => {
-      const entry = this.inflight.get(id);
-      this.inflight.delete(id);
-      entry?.reject(toError(err));
-    });
+    this.transport.send(JSON.stringify(frame)).catch((err: unknown) => this.take(id)?.reject(toError(err)));
+    return pending;
+  }
+
+  /** The request `id`, no longer waiting: whoever takes it settles it. */
+  private take(id: string): Pending | undefined {
+    const pending = this.inflight.get(id);
+    clearTimeout(pending?.deadline);
+    this.inflight.delete(id);
     return pending;
   }
 
@@ -200,12 +216,11 @@ export class ApiClient {
       for (const listener of [...this.eventListeners]) listener(frame.event);
       return;
     }
-    const pending = this.inflight.get(frame.response.id);
+    const pending = this.take(frame.response.id);
     if (!pending) {
       this.droppedResponses += 1;
       return;
     }
-    this.inflight.delete(frame.response.id);
     if (frame.response.ok) pending.resolve(frame.response.result);
     else pending.reject(ApiError.fromBody(frame.response.error));
   }
@@ -217,9 +232,7 @@ export class ApiClient {
 
   private failInflight(reason: string): void {
     const code: ErrorCode = 'transport_unavailable';
-    const pending = [...this.inflight.values()];
-    this.inflight.clear();
-    for (const entry of pending) entry.reject(new ApiError(code, `transport unavailable: ${reason}`));
+    for (const id of [...this.inflight.keys()]) this.take(id)?.reject(new ApiError(code, `transport unavailable: ${reason}`));
   }
 
   private detach(): void {
