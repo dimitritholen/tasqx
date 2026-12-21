@@ -2961,7 +2961,9 @@ mod tests {
         // not by a user aiming at tasqx), so a row for them in the override
         // table would invite exactly the hand-tuning the detector exists to
         // make unnecessary.
-        const TERMINAL_IDENTITY: &[&str] = &["TERM", "COLORTERM"];
+        // `WT_SESSION` is Windows Terminal saying it is the terminal (task
+        // #153), set by it for every tab.
+        const TERMINAL_IDENTITY: &[&str] = &["TERM", "COLORTERM", "WT_SESSION"];
         // Read by `complete/activation.rs` to find the user's OWN files, and
         // deliberately not switches. Neither one changes what tasqx does: they
         // answer "which shell are you running" and "where did you put your

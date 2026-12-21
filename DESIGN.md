@@ -1253,7 +1253,7 @@ Detection is automatic and layered; the same render pipeline emits different esc
 
 | Environment | Detection | Behavior |
 |---|---|---|
-| **Truecolor** | `COLORTERM=truecolor` | Full 24-bit palette + gradients. |
+| **Truecolor** | `COLORTERM=truecolor`; or, with `COLORTERM` unset, a Windows console with VT and no `TERM`, or `WT_SESSION` with `TERM` unset or `xterm-256color` (D317) | Full 24-bit palette + gradients. |
 | **256-color** | `TERM=*-256color` | Palette quantized to nearest xterm-256. |
 | **16-color / basic** | `TERM=xterm`, `linux` | Roles map to the 8/16 ANSI set; gradients collapse to 3 buckets. |
 | **`NO_COLOR` set** | env present | Zero SGR color; layout, box-drawing, and **bold/underline** carry meaning. |
@@ -17877,8 +17877,8 @@ draw one task row, `tui::task_row`.
   then drops whole ones, and is cut only after that. In `pick`, whose rows
   carry no project headings, the context also names the project once the
   candidates span more than one project, because a search can match on it.
-- **The rows carry no gauge, urgency figure, priority, tag or project
-  column, and no left rail.** `list` and `agenda` keep them
+- **The rows carry no gauge, urgency figure, tag or project column, and no
+  left rail.** The priority letter came back in D317. `list` and `agenda` keep them
   (`docs/maintainers/terminal-style.md` §4). A screen with a cursor spends
   those cells on the selection, where they are read. `pick`'s column-label
   line becomes `TASKS … by urgency`, or `by match` while a query ranks it.
@@ -17971,3 +17971,53 @@ dotfiles home.
 **Where:** `crates/tasqx-cli/src/setup.rs` (`Tool::home_var`, `find`, `program`, `command`),
 `crates/tasqx-cli/tests/setup.rs` (`home_keeps_every_registration_inside_it_on_windows`, which
 runs fake CLIs that resolve their homes by each tool's own rule).
+### D317 — A Windows console that says nothing about colour is drawn in truecolor, and each signal on the dashboard has a colour of its own (task #153; amends D301's detection and palette, D312's bare rows and its context line)
+
+**Decision.**
+
+- *Detection.* With `COLORTERM` unset, two streams are truecolor: a Windows
+  console with VT on and no `TERM`, and a terminal with `WT_SESSION` set whose
+  `TERM` is unset or `xterm-256color` (Git Bash or WSL inside Windows
+  Terminal). Anything stated wins: `NO_COLOR`, `TERM=dumb`, a `TERM` or
+  `COLORTERM` naming another depth, and a console that refuses VT, which stays
+  16 colours and ASCII. Both hints speak only for a stream that is a terminal,
+  so a pipe forced with `TASQX_FORCE_COLOR` keeps the profile `TERM` and
+  `COLORTERM` give it, and a capture is the same bytes in any terminal. A
+  multiplexer's `TERM` (`tmux-256color`, `screen-256color`) keeps 256 colours.
+- *Palette.* `slate` draws projects in sky `#8cc8f0` and tags in lilac
+  `#c4b2f5`; `slate-light` draws them in `#1d5d92` and `#6b44a8`. Both were
+  the muted grey. Mint stays the one accent; coral and amber stay the warning
+  colours.
+- *Dashboard.* Every panel title is in the accent, the focused one bold as
+  well as marked `▸`, and the rules around them recede into `card.frame`.
+- *Task row.* The priority letter sits in the gap between the ID and the
+  title, in its `priority.*` colour. The gap was three blank cells, so no
+  title loses room; `pick` and the `work` chooser draw the same row. The ID
+  stays quiet: tinted by urgency, it took the same coral and amber as the
+  letter beside it, and the two read as one.
+- *Context line.* The selected task's priority, urgency (in its ramp band)
+  and tags keep their own colours on `surface.context`, each read on that
+  band (`Theme::role_on`, `Theme::ramp_on`): 4.5:1 in the built-ins at every
+  depth, and a theme file's colour that falls under it takes the band's own
+  words. The mint band under the title still replaces every colour.
+- *Themes that paint no ground* (`nord` and the others) keep their palettes.
+  The titles, rules, priority letter and context signals follow the same roles
+  there, and the context line's other words stay `muted`.
+- *Bold at 16 colours.* A bold a depth drops (`Style::bold_at`) is also taken
+  off the words the style is laid over. Slate's band dropped its own bold but
+  kept the title's, and Windows Terminal draws bold black as dark grey, so the
+  selected title was grey on light grey.
+
+**Why.** The owner opened 0.17.0's dashboard in Windows Terminal and saw almost
+no colour. Windows Terminal sets `WT_SESSION` for PowerShell, `cmd.exe` and the
+Anaconda prompt, but neither `TERM` nor `COLORTERM`, and the detector read that
+as a basic 16-colour terminal. There slate's canvas is plain black and its
+mint, coral, amber and grey all become white or light grey. Forcing truecolor
+brought back the ground, but projects, tags, priority, urgency and the
+unfocused titles still shared one grey, so the detector alone was half the
+fix. Windows' own console has drawn 24-bit colour since Windows 10 1703, so
+the inference is about the console engine, not one terminal's name.
+`theme::tests::a_windows_console_without_term_or_colorterm_is_truecolor` pins
+the detection, and
+`dashboard::tests::the_default_theme_puts_each_signal_in_its_own_colour` the
+screen.

@@ -53,7 +53,8 @@ counts what matters
   panels were folded into the one TASKS panel, so a blocked task keeps its row
   there (and its `"blocked": true` under `--json`), and the header counts them
   (`3 blocked`).
-- Each TASKS row is one line: the ID, the title and, at the right, the one
+- Each TASKS row is one line: the ID, the priority letter (`H`, `M` or `L`, or
+  a blank), the title and, at the right, the one
   thing that decides what to do with it now: `▶ 12m` while it runs (how long
   this run has gone, not its total), `blocked`, `! overdue`, or its deadline.
   The selected task shows its whole title and a line under it with its

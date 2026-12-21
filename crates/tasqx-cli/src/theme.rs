@@ -338,7 +338,11 @@ impl Caps {
     /// and `tasqx export > slice.json` — D126's own example, a redirected
     /// stdout beside a console stderr — is exactly where the two disagree.
     fn detect_for(stream_is_terminal: bool, handle: u32) -> Caps {
-        let env = EnvCaps::from_env();
+        let mut env = EnvCaps::from_env();
+        (env.windows_console, env.wt_session) = console_hints(
+            stream_is_terminal,
+            std::env::var_os("WT_SESSION").is_some_and(|v| !v.is_empty()),
+        );
         let is_tty = stream_is_terminal || env.force;
         detect_from(
             &env,
@@ -346,6 +350,18 @@ impl Caps {
             vt_for(stream_is_terminal, || enable_vt(handle)),
         )
     }
+}
+
+/// `(windows_console, wt_session)` for [`EnvCaps`]: what the stream is,
+/// beyond what `TERM` and `COLORTERM` say (task #153). Both speak only for a
+/// stream that is a terminal, so a pipe, forced or not, keeps the profile
+/// those two variables give it and a capture is the same bytes in any
+/// terminal it was taken in. `wt_session` is whether `WT_SESSION` is set.
+fn console_hints(stream_is_terminal: bool, wt_session: bool) -> (bool, bool) {
+    (
+        cfg!(windows) && stream_is_terminal,
+        stream_is_terminal && wt_session,
+    )
 }
 
 /// The live width of the output surface, in cells.
@@ -398,6 +414,15 @@ pub struct EnvCaps {
     /// `TASQX_FORCE_COLOR`, or a `CLICOLOR_FORCE` other than `0`: treat the
     /// stream as a terminal even when it is a pipe.
     pub force: bool,
+    /// The stream is a Windows console. Its VT engine (conhost since
+    /// Windows 10 1703, and Windows Terminal) draws 24-bit colour, and
+    /// PowerShell, `cmd.exe` and the Anaconda prompt set no `TERM` or
+    /// `COLORTERM` to say so (task #153).
+    pub windows_console: bool,
+    /// `WT_SESSION` is set and the stream is a terminal: Windows Terminal,
+    /// which draws 24-bit colour behind a shell that sets `TERM` too (Git
+    /// Bash, WSL).
+    pub wt_session: bool,
 }
 
 impl EnvCaps {
@@ -410,6 +435,9 @@ impl EnvCaps {
                 || std::env::var("CLICOLOR_FORCE")
                     .map(|v| v != "0")
                     .unwrap_or(false),
+            // Set by `Caps::detect_for`, which knows the stream.
+            windows_console: false,
+            wt_session: false,
             no_color: std::env::var_os("NO_COLOR").is_some(),
             term: std::env::var("TERM").unwrap_or_default(),
             colorterm: std::env::var("COLORTERM").unwrap_or_default(),
@@ -457,14 +485,17 @@ pub fn detect_from(env: &EnvCaps, is_tty: bool, vt_ok: bool) -> Caps {
     }
 
     let ct = env.colorterm.to_ascii_lowercase();
-    let depth = if ct.contains("truecolor") || ct.contains("24bit") {
+    // A Windows console with VT on and nothing said about it draws 24-bit
+    // colour, and so does Windows Terminal behind a shell that names an
+    // xterm (task #153). A `TERM` or `COLORTERM` that says anything else is
+    // the terminal, or the reader, speaking, and wins.
+    let windows_truecolor = ct.is_empty()
+        && ((env.windows_console && env.term.is_empty())
+            || (env.wt_session && (env.term.is_empty() || env.term == "xterm-256color")));
+    let depth = if ct.contains("truecolor") || ct.contains("24bit") || windows_truecolor {
         ColorDepth::Truecolor
     } else if env.term.contains("256color") {
         ColorDepth::Ansi256
-    } else if env.term.is_empty() {
-        // No hints at all but a TTY with VT (e.g. modern Windows Terminal sets
-        // COLORTERM; a bare TTY is conservatively basic).
-        ColorDepth::Ansi16
     } else {
         ColorDepth::Ansi16
     };
@@ -746,6 +777,37 @@ impl Theme {
         self
     }
 
+    /// `role` read on `band`'s background, for words laid on a band that
+    /// keep their own colour, as the selected task's context line keeps its
+    /// priority, urgency and tags (task #153). The style carries the band's
+    /// background, so a 256- or 16-colour terminal is sent the index that
+    /// reads on it ([`Rgb::index_on`]). Words that would read under 4.5:1 on
+    /// the band at truecolor (a theme file's choice) take the band's own
+    /// words instead. A band with no background (a theme that paints no
+    /// ground) leaves the role as it is.
+    pub fn role_on(&self, role: &str, band: &str) -> Style {
+        self.on(self.role(role), band)
+    }
+
+    /// [`Theme::ramp_style`] read on `band`'s background, as
+    /// [`Theme::role_on`] reads a role.
+    pub fn ramp_on(&self, t: f64, band: &str) -> Style {
+        self.on(self.ramp_style(t), band)
+    }
+
+    fn on(&self, mut s: Style, band: &str) -> Style {
+        let b = self.role(band);
+        let Some(bg) = b.bg else { return s };
+        if s.fg
+            .is_none_or(|fg| crate::html::contrast_ratio(fg, bg) < TEXT_FLOOR)
+        {
+            s.fg = b.fg;
+        }
+        s.bg = Some(bg);
+        s.ground = Some(bg);
+        s
+    }
+
     /// Paint `text` with the named role at the given capability.
     pub fn paint(&self, role: &str, text: &str, caps: &Caps) -> String {
         self.role(role).paint(text, caps)
@@ -981,7 +1043,9 @@ const PALETTES: [(&str, Palette); 7] = [
             warn: "#f4cf82",
             danger: "#ffb49a",
             muted: "#a7bac5",
-            hues: Some(["#a7bac5", "#a7bac5", "#80e3ce"]),
+            // Projects in sky, tags in lilac (task #153): with both in the
+            // muted grey, a dashboard row's facts read as one grey line.
+            hues: Some(["#8cc8f0", "#c4b2f5", "#80e3ce"]),
             surfaces: Some(Surfaces {
                 canvas: ("#ebeff0", "#101b22"),
                 selected: ("#0c2424", "#9ce7d4"),
@@ -1004,7 +1068,7 @@ const PALETTES: [(&str, Palette); 7] = [
             warn: "#8a5a00",
             danger: "#b23a1e",
             muted: "#53635f",
-            hues: Some(["#53635f", "#53635f", "#0c685b"]),
+            hues: Some(["#1d5d92", "#6b44a8", "#0c685b"]),
             surfaces: Some(Surfaces {
                 canvas: ("#172321", "#f8f9f7"),
                 selected: ("#0c2424", "#9ce7d4"),
@@ -1720,7 +1784,98 @@ mod tests {
             term: term.into(),
             colorterm: colorterm.into(),
             force: false,
+            windows_console: false,
+            wt_session: false,
         }
+    }
+
+    /// A Windows console as PowerShell, `cmd.exe` and the Anaconda prompt
+    /// leave it inside Windows Terminal: no `TERM`, no `COLORTERM`, only
+    /// `WT_SESSION` (task #153).
+    fn windows_terminal(no_color: bool, term: &str, colorterm: &str) -> EnvCaps {
+        EnvCaps {
+            windows_console: true,
+            wt_session: true,
+            ..env(no_color, term, colorterm)
+        }
+    }
+
+    /// Task #153: Windows Terminal sets neither `TERM` nor `COLORTERM` for
+    /// PowerShell, `cmd.exe` or the Anaconda prompt, so the dashboard was
+    /// drawn in 16 colours: slate's canvas went black, and its mint, coral and
+    /// amber all became one white or grey. A Windows console that takes VT
+    /// draws 24-bit colour, in Windows Terminal and in conhost alike.
+    #[test]
+    fn a_windows_console_without_term_or_colorterm_is_truecolor() {
+        let c = detect_from(&windows_terminal(false, "", ""), true, true);
+        assert_eq!(c.depth, ColorDepth::Truecolor);
+        assert!(c.ansi && c.unicode);
+        // conhost, outside Windows Terminal: the same console engine.
+        let conhost = EnvCaps {
+            wt_session: false,
+            ..windows_terminal(false, "", "")
+        };
+        assert_eq!(
+            detect_from(&conhost, true, true).depth,
+            ColorDepth::Truecolor
+        );
+        // Not a console (a pipe, forced or not): nothing to infer from.
+        assert_eq!(
+            detect_from(&env(false, "", ""), true, true).depth,
+            ColorDepth::Ansi16
+        );
+    }
+
+    /// Windows Terminal behind a shell that sets `TERM=xterm-256color` (Git
+    /// Bash, WSL) draws 24-bit colour too. A multiplexer's `TERM` is not
+    /// Windows Terminal speaking, so it keeps what it says.
+    #[test]
+    fn windows_terminal_under_an_xterm_256color_term_is_truecolor() {
+        let wsl = EnvCaps {
+            windows_console: false,
+            ..windows_terminal(false, "xterm-256color", "")
+        };
+        assert_eq!(detect_from(&wsl, true, true).depth, ColorDepth::Truecolor);
+        let tmux = EnvCaps {
+            windows_console: false,
+            ..windows_terminal(false, "tmux-256color", "")
+        };
+        assert_eq!(detect_from(&tmux, true, true).depth, ColorDepth::Ansi256);
+    }
+
+    /// What the reader or the terminal says still wins over the inference:
+    /// `NO_COLOR`, `TERM=dumb`, a `TERM` or `COLORTERM` naming less, a pipe,
+    /// and a console that refuses VT.
+    #[test]
+    fn a_stated_capability_beats_the_windows_console_inference() {
+        let at = |e: EnvCaps| detect_from(&e, true, true);
+        assert_eq!(at(windows_terminal(true, "", "")).depth, ColorDepth::None);
+        assert_eq!(at(windows_terminal(false, "dumb", "")), Caps::PLAIN);
+        assert_eq!(
+            at(windows_terminal(false, "xterm", "")).depth,
+            ColorDepth::Ansi16
+        );
+        assert_eq!(
+            at(windows_terminal(false, "", "256color")).depth,
+            ColorDepth::Ansi16
+        );
+        assert_eq!(
+            detect_from(&windows_terminal(false, "", ""), false, true),
+            Caps::PLAIN
+        );
+        let legacy = detect_from(&windows_terminal(false, "", ""), true, false);
+        assert_eq!(legacy.depth, ColorDepth::Ansi16);
+        assert!(!legacy.unicode);
+    }
+
+    /// The console and Windows Terminal hints speak only for a stream that
+    /// is a terminal on Windows: a forced pipe keeps the profile `TERM` and
+    /// `COLORTERM` give it, so a capture is the same bytes in any terminal.
+    #[test]
+    fn the_windows_hints_speak_only_for_a_terminal_stream() {
+        assert_eq!(console_hints(false, true), (false, false));
+        assert_eq!(console_hints(true, false), (cfg!(windows), false));
+        assert_eq!(console_hints(true, true), (cfg!(windows), true));
     }
 
     #[test]
@@ -2888,6 +3043,92 @@ surface.keys = { fg = "#ffffff", bg = "#000000" }
             ..tc
         };
         assert_eq!(s.paint("x", &none), "x");
+    }
+
+    /// Task #153: on slate the dashboard's signals were one grey. Projects,
+    /// tags, priority and the quiet urgency band all read `#a7bac5`, so only
+    /// the selection band and the odd warning had any colour at all. Each
+    /// signal a row carries has a hue of its own now, apart from the body
+    /// text, from the muted grey and from each other, at truecolor and at
+    /// 256 colours.
+    #[test]
+    fn a_painted_themes_signals_each_have_a_hue_of_their_own() {
+        for name in ["slate", "slate-light"] {
+            let t = builtin(name).unwrap();
+            let signals = [
+                "project",
+                "tag",
+                "accent",
+                "priority.H",
+                "priority.M",
+                "muted",
+            ];
+            let body = t.role("surface.canvas").fg.unwrap();
+            for depth in [ColorDepth::Truecolor, ColorDepth::Ansi256] {
+                let at = |role: &str| {
+                    let s = t.role(role);
+                    match depth {
+                        ColorDepth::Truecolor => s.fg.map(|c| (c.r, c.g, c.b)),
+                        _ => s.fg_index(depth).map(|i| (i, 0, 0)),
+                    }
+                    .unwrap_or_else(|| panic!("{name} {role} has no colour"))
+                };
+                for (i, a) in signals.iter().enumerate() {
+                    for b in &signals[i + 1..] {
+                        assert_ne!(at(a), at(b), "{name} {a} and {b} at {depth:?}");
+                    }
+                }
+                if depth == ColorDepth::Truecolor {
+                    for role in signals {
+                        assert_ne!(t.role(role).fg, Some(body), "{name} {role}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The selected task's context line keeps its signals' colours on its
+    /// band (task #153) where it used to take the band's one grey: each
+    /// role, read on `surface.context`, clears 4.5:1 at every depth, judged
+    /// as the colours or indices the terminal is sent.
+    #[test]
+    fn a_role_read_on_the_context_band_keeps_4_5_to_1() {
+        for name in ["slate", "slate-light"] {
+            let t = builtin(name).unwrap();
+            let band = t.role("surface.context").bg.unwrap();
+            let mut roles: Vec<Style> =
+                ["priority.H", "priority.M", "priority.L", "tag", "project"]
+                    .iter()
+                    .map(|r| t.role_on(r, "surface.context"))
+                    .collect();
+            roles.extend([0.0, 0.5, 1.0].map(|x| t.ramp_on(x, "surface.context")));
+            for s in roles {
+                let fg = s.fg.unwrap();
+                assert_eq!(s.bg, Some(band), "{name}: read on the band");
+                let got = contrast(fg, band);
+                assert!(got >= 4.5, "{name} {} on the band: {got:.2}:1", fg.hex());
+                for depth in [ColorDepth::Ansi256, ColorDepth::Ansi16] {
+                    let i = s.fg_index(depth).unwrap();
+                    let g = s.ground_index(depth).unwrap();
+                    let got = index_contrast(i, g);
+                    assert!(got >= 4.5, "{name} {} at {depth:?}: {got:.2}:1", fg.hex());
+                }
+            }
+        }
+    }
+
+    /// A theme that paints no band reads its roles as they are, and a file
+    /// that puts a role's colour too close to the band gets the band's own
+    /// words instead of an unreadable signal.
+    #[test]
+    fn a_role_on_a_band_that_would_not_read_takes_the_bands_words() {
+        let nord = builtin("nord").unwrap();
+        assert_eq!(nord.role_on("tag", "surface.context"), nord.role("tag"));
+        let src = "extends = \"slate\"\n[roles]\ntag = { fg = \"#1b363e\" }\n";
+        let t = merge(&builtin("slate").unwrap(), &parse_user_theme(src).unwrap());
+        let band = t.role("surface.context");
+        let got = t.role_on("tag", "surface.context");
+        assert_eq!((got.fg, got.bg), (band.fg, band.bg));
     }
 
     /// Task #64: overdue, blocked and running stay three colours, none of

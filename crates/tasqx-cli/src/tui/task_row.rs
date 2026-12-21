@@ -222,10 +222,84 @@ pub(crate) enum Ground {
     Context,
 }
 
+/// The colours of a row's signals on one ground: the canvas, or the
+/// selected task's context band (task #153).
+struct Signals {
+    /// The words with no signal of their own: `muted` on the canvas, the
+    /// band's own words on it.
+    plain: Style,
+    /// `priority.H`, `priority.M` and `priority.L`.
+    priority: [Style; 3],
+    /// One style per urgency band, quiet first, read as
+    /// [`Theme::ramp_band`] reads them; empty when the theme has no ramp.
+    ramp: Vec<Style>,
+    tag: Style,
+}
+
+impl Signals {
+    fn of(theme: &Theme, caps: &Caps, band: Option<&str>) -> Self {
+        // A theme that paints no band draws the line on the canvas.
+        let band = band.filter(|b| theme.role(b).bg.is_some());
+        let role = |r: &str| {
+            rt_style(
+                match band {
+                    Some(b) => theme.role_on(r, b),
+                    None => theme.role(r),
+                },
+                caps,
+            )
+        };
+        let bands = theme.ramp().len();
+        let ramp = (0..bands)
+            .map(|i| {
+                let t = i as f64 / (bands - 1).max(1) as f64;
+                rt_style(
+                    match band {
+                        Some(b) => theme.ramp_on(t, b),
+                        None => theme.ramp_style(t),
+                    },
+                    caps,
+                )
+            })
+            .collect();
+        Signals {
+            plain: match band {
+                Some(b) => rt_style(theme.role(b), caps),
+                None => role("muted"),
+            },
+            priority: [role("priority.H"), role("priority.M"), role("priority.L")],
+            ramp,
+            tag: role("tag"),
+        }
+    }
+
+    fn priority(&self, p: &str) -> Style {
+        match p {
+            "H" => self.priority[0],
+            "M" => self.priority[1],
+            "L" => self.priority[2],
+            _ => self.plain,
+        }
+    }
+
+    /// The urgency band's style, as `list`'s gauge is coloured: urgency 12
+    /// (`urgency::DUE_WEIGHT`) is the top of the scale.
+    fn urgency(&self, u: f64) -> Style {
+        let Some(last) = self.ramp.len().checked_sub(1) else {
+            return self.plain;
+        };
+        let t = (u / tasqx_core::urgency::DUE_WEIGHT).clamp(0.0, 1.0);
+        self.ramp[((t * last as f64).floor() as usize).min(last)]
+    }
+}
+
 /// The roles a row reads, resolved once per frame.
 pub(crate) struct Look {
     muted: Style,
     accent: Style,
+    /// The signals on the canvas, and on the selected task's context band.
+    canvas: Signals,
+    band: Signals,
     /// The selected title: accent and bold, so the row is marked by more
     /// than the glyph where colour is gone (`NO_COLOR`, `mono`), the way
     /// `list`'s cursor row was (D124). Plain on a terminal with no escapes.
@@ -252,6 +326,8 @@ impl Look {
             warn: role("warn"),
             overdue: role("overdue"),
             running: role("timer.active"),
+            canvas: Signals::of(theme, caps, None),
+            band: Signals::of(theme, caps, Some("surface.context")),
         }
     }
 }
@@ -522,12 +598,21 @@ pub(crate) fn lines(
     };
     for (i, text) in titles.iter().enumerate() {
         let mut spans = if i == 0 {
+            // The priority letter in its colour, in the gap before the title
+            // (task #153): in cells the row already had, so no title loses a
+            // cell to it. The ID stays quiet, so the letter beside it reads.
+            let letter = f.priority_letter();
             vec![
                 Span::styled(marker, look.accent),
                 Span::styled(
-                    render::pad(&format!("#{}", f.short_id), id_w + ID_GAP),
+                    render::pad(&format!("#{}", f.short_id), id_w + 1),
                     if marked { look.accent } else { look.muted },
                 ),
+                Span::styled(
+                    letter.unwrap_or(" ").to_string(),
+                    look.canvas.priority(letter.unwrap_or("")),
+                ),
+                Span::raw(" ".repeat(ID_GAP - 2)),
             ]
         } else {
             vec![Span::raw(" ".repeat(CURSOR + id_w + ID_GAP))]
@@ -546,12 +631,28 @@ pub(crate) fn lines(
     if selected && fit.context {
         let indent = CURSOR + id_w + ID_GAP;
         let room = fit.width.saturating_sub(indent);
-        let text = context(f, room, fit.project, unicode);
+        // Its signals in their own colours, read on the band when the row
+        // is marked and on the canvas when it is not (task #153).
+        let on = if marked { &look.band } else { &look.canvas };
+        let mut spans = vec![Span::raw(" ".repeat(indent))];
+        let sep = Span::styled(separator(unicode), on.plain);
+        for (n, (text, kind)) in context_units(f, room, fit.project, unicode)
+            .into_iter()
+            .enumerate()
+        {
+            if n > 0 {
+                spans.push(sep.clone());
+            }
+            let style = match kind {
+                Kind::Priority => on.priority(&text),
+                Kind::Urgency => on.urgency(f.urgency),
+                Kind::Tags => on.tag,
+                Kind::Plain => on.plain,
+            };
+            spans.push(Span::styled(text, style));
+        }
         out.push((
-            Line::from(vec![
-                Span::raw(" ".repeat(indent)),
-                Span::styled(text, look.muted),
-            ]),
+            Line::from(spans),
             if marked {
                 Ground::Context
             } else {
@@ -562,12 +663,40 @@ pub(crate) fn lines(
     out
 }
 
-/// One unit of the context line: its full words, a shorter form, and how
-/// late it is dropped (higher goes first).
+/// One unit of the context line: its full words, a shorter form, how late
+/// it is dropped (higher goes first), and which colour it takes.
 struct Unit {
     full: String,
     short: Option<String>,
     drop: u8,
+    kind: Kind,
+}
+
+/// The colour a context unit is drawn in (task #153).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Plain,
+    Priority,
+    Urgency,
+    Tags,
+}
+
+fn separator(unicode: bool) -> &'static str {
+    if unicode {
+        "  ·  "
+    } else {
+        "  -  "
+    }
+}
+
+impl Facts {
+    /// `H`, `M` or `L`, or nothing for a task without a priority (or with
+    /// one this row does not know how to colour).
+    fn priority_letter(&self) -> Option<&str> {
+        self.priority
+            .as_deref()
+            .filter(|p| matches!(*p, "H" | "M" | "L"))
+    }
 }
 
 /// The selected task's context line, fitted to `room` cells by shortening
@@ -577,9 +706,26 @@ struct Unit {
 /// deadline and estimate: the three numbers a work block is checked against.
 /// Any other says its priority, urgency, estimate and tags — the columns the
 /// unselected rows leave out — and its date when the edge says something else.
+#[cfg(test)]
 pub(crate) fn context(f: &Facts, room: usize, project: bool, unicode: bool) -> String {
+    context_units(f, room, project, unicode)
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect::<Vec<_>>()
+        .join(separator(unicode))
+}
+
+/// [`context`]'s units as drawn, each with the colour it takes. When even
+/// one unit does not fit, the line is one plain unit, cut.
+fn context_units(f: &Facts, room: usize, project: bool, unicode: bool) -> Vec<(String, Kind)> {
     let mut units: Vec<Unit> = Vec::new();
-    let unit = |full: String, short: Option<String>, drop: u8| Unit { full, short, drop };
+    let unit = |full: String, short: Option<String>, drop: u8| Unit {
+        full,
+        short,
+        drop,
+        kind: Kind::Plain,
+    };
+    let of = |kind: Kind, u: Unit| Unit { kind, ..u };
     let due_unit = |drop: u8| {
         f.due.as_ref().map(|d| {
             // `due today 17:00` shortens to `due 17:00` on the day itself.
@@ -601,9 +747,17 @@ pub(crate) fn context(f: &Facts, room: usize, project: bool, unicode: bool) -> S
         }
     } else {
         if let Some(p) = &f.priority {
-            units.push(unit(p.clone(), None, 1));
+            let kind = if f.priority_letter().is_some() {
+                Kind::Priority
+            } else {
+                Kind::Plain
+            };
+            units.push(of(kind, unit(p.clone(), None, 1)));
         }
-        units.push(unit(format!("{:.1}", f.urgency), None, 2));
+        units.push(of(
+            Kind::Urgency,
+            unit(format!("{:.1}", f.urgency), None, 2),
+        ));
         if let Some(e) = &f.estimate {
             units.push(unit(format!("{e} estimate"), Some(e.clone()), 3));
         }
@@ -614,7 +768,7 @@ pub(crate) fn context(f: &Facts, room: usize, project: bool, unicode: bool) -> S
                 .map(|t| format!("+{t}"))
                 .collect::<Vec<_>>()
                 .join(" ");
-            units.push(unit(tags, None, 4));
+            units.push(of(Kind::Tags, unit(tags, None, 4)));
         }
         // The date is on the edge unless something more urgent took it.
         if !matches!(f.edge, Edge::Due(_)) {
@@ -624,7 +778,11 @@ pub(crate) fn context(f: &Facts, room: usize, project: bool, unicode: bool) -> S
     if let Some(p) = f.project.as_ref().filter(|_| project) {
         units.push(unit(p.clone(), None, 3));
     }
-    let sep = if unicode { "  ·  " } else { "  -  " };
+    let sep = separator(unicode);
+    let pick = |u: &Unit, short: bool| match (&u.short, short) {
+        (Some(s), true) => s.clone(),
+        _ => u.full.clone(),
+    };
     let join = |us: &[Unit], short: bool| {
         us.iter()
             .map(|u| match (&u.short, short) {
@@ -634,8 +792,10 @@ pub(crate) fn context(f: &Facts, room: usize, project: bool, unicode: bool) -> S
             .collect::<Vec<_>>()
             .join(sep)
     };
+    let mut short = false;
     let mut line = join(&units, false);
     if cells(&line) > room {
+        short = true;
         line = join(&units, true);
     }
     while cells(&line) > room && units.len() > 1 {
@@ -648,7 +808,14 @@ pub(crate) fn context(f: &Facts, room: usize, project: bool, unicode: bool) -> S
         units.remove(worst);
         line = join(&units, true);
     }
-    cut(&line, room, unicode)
+    if cells(&line) > room {
+        let kind = match units.as_slice() {
+            [only] => only.kind,
+            _ => Kind::Plain,
+        };
+        return vec![(cut(&line, room, unicode), kind)];
+    }
+    units.iter().map(|u| (pick(u, short), u.kind)).collect()
 }
 
 #[cfg(test)]
@@ -751,7 +918,7 @@ mod tests {
         assert_eq!(cells(&plain[0]), 76);
         assert!(plain[0].ends_with("  today 17:00"), "{plain:?}");
         assert!(
-            plain[0].starts_with("  #42   Keep the last ferry"),
+            plain[0].starts_with("  #42 H Keep the last ferry"),
             "{plain:?}"
         );
         assert!(plain[0].contains('…'), "{plain:?}");
@@ -760,7 +927,7 @@ mod tests {
         assert_eq!(
             sel,
             [
-                "> #42   Keep the last ferry timetable available offline when     today 17:00",
+                "> #42 H Keep the last ferry timetable available offline when     today 17:00",
                 "        the harbor connection drops                            ",
                 "        H  -  13.5  -  2h estimate  -  +mobile +offline",
             ]
