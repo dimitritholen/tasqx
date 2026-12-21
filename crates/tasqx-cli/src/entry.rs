@@ -19,7 +19,7 @@ use crate::{argv, clock, code_str, complete};
 /// over: an unknown flag on a filter-taking command. Clap calls that an
 /// "unexpected argument" and tips the reader to pass it as a value with `--` —
 /// advice that turns a typo into filter text, which is the silent widening of
-/// the result set this CLI refuses. `filter.rs` already has the right words
+/// the result set this CLI refuses. `filter/error.rs` already has the right words
 /// (name the flag, say a tag exclusion takes one dash, list the tokens that
 /// work), so they are borrowed rather than copied and left to drift.
 fn exit_on_parse_error(e: &clap::Error, filter_command: bool) -> ! {

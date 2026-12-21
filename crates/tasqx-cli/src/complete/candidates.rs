@@ -613,7 +613,7 @@ fn priority_candidates(typed: &str) -> Vec<CompletionCandidate> {
 /// The eight value prefixes, the two valueless keywords and the two operators
 /// were all private to that module until this provider needed them; the
 /// alternative was a second copy of twelve strings in a second crate, which is
-/// the drift `filter::tests::token_shapes_name_every_value_prefix` already
+/// the drift `filter::tests::grammar_lists::token_shapes_name_every_value_prefix` already
 /// caught ONCE inside core — where a guard could see it. Across a crate
 /// boundary no guard here could. See `filter::VALUE_PREFIXES` for why the
 /// visibility change is the cheaper half of that trade.
@@ -880,7 +880,7 @@ fn token_shapes(typed: &str) -> Vec<CompletionCandidate> {
 /// Asking only whether the composed word PARSES is not enough, and the counter-
 /// example is not hypothetical: a tag genuinely named `blocked` composes
 /// `+blocked`, which parses perfectly — as the derived blocked flag
-/// (`filter::predicate` claims that spelling before the tag branch), not as the
+/// (`filter/predicate.rs` claims that spelling before the tag branch), not as the
 /// tag. Offering it means Tab silently swaps "tasks tagged blocked" for "tasks
 /// with an unresolved dependency", at exit 0, which is the silent-drop class
 /// manufactured by the feature built to prevent it. `Filter::sole_value` answers
@@ -1726,7 +1726,7 @@ mod tests {
     /// a parse check.
     ///
     /// A tag genuinely named `blocked` composes `+blocked`, which parses
-    /// perfectly — as the derived blocked FLAG, because `filter::predicate`
+    /// perfectly — as the derived blocked FLAG, because `filter/predicate.rs`
     /// claims that spelling before it reaches the tag branch. Offering it means
     /// Tab silently swaps "tasks tagged blocked" for "tasks with an unresolved
     /// dependency", at exit 0. A gate that only asked "does this parse?" would

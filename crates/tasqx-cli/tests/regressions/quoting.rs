@@ -194,7 +194,7 @@ fn a_shell_quoted_filter_value_reaches_the_parser_whole() {
 /// C8: the write-side sugar tokenizer and the read-side filter grammar
 /// disagreed about the SAME quoting syntax.
 ///
-/// `filter.rs`'s GRAMMAR documents `QUOTED := a run between double quotes;
+/// `filter/grammar.rs`'s GRAMMAR documents `QUOTED := a run between double quotes;
 /// backslash escapes a quote or a backslash`, and the read side implements it.
 /// The write side had its own second tokenizer that treated `"` as a pure
 /// delimiter with no escapes at all, so:

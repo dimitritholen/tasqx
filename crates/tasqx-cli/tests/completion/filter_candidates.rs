@@ -169,7 +169,7 @@ fn every_offered_filter_candidate_parses_as_a_filter() {
 
     // And the property that makes the above more than "it did not crash": a tag
     // exclusion really excludes. `-needs` must hide the tagged task and keep the
-    // one in the archive, which is the same pair `filter.rs` pins in core — here
+    // one in the archive, which is the same pair `filter/tests/` pins in core — here
     // proven from the string the shell was actually handed.
     let excluded = complete_bash_in(&db, &socket, 2, &["tasqx", "list", "-need"]);
     assert_eq!(excluded, ["-needs"], "the fixture's premise moved");

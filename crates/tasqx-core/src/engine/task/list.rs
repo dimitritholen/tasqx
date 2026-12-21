@@ -109,7 +109,7 @@ impl Engine {
         // read, from `Filter::can_match_status`), then evaluate the filter in
         // Rust: the §12-D8 grammar (or/parens) and instant `due` comparison
         // are evaluated on the loaded task + its tags + its blocked flag (see
-        // filter.rs).
+        // filter/matching.rs).
         // Filter inputs only: the projection below emits the task columns, its
         // tags and `blocked`, and `TASK_FIELDS` has no key sourced from the
         // dependency or annotation tables. Loading those here meant every
