@@ -1,5 +1,5 @@
 /* The task pane's frame and head (D329), and how they fold on a short window.
-   The other inspectors keep `.inspector-*` in screens.css. */
+   The other inspectors keep `.inspector-*` in screens/inspector-panel.css. */
 
 .inspector:has(> .task-pane) {
   padding: 0;

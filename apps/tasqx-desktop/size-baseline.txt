@@ -47,6 +47,5 @@ src/state/graph.ts	params	6	applyGraphFilters > graph.forEachEdge
 src/state/store.ts	file	822
 src/state/store.ts	lines	46	runMemoryQuery
 src/styles/components.css	file	451
-src/styles/screens.css	file	1320
 src/styles/shell.css	file	922
 vite-plugins/daemonBridge.ts	lines	64	attachEvents

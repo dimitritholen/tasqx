@@ -1,0 +1,8 @@
+/* The data screens, one sheet per part; main.tsx sets their order.
+   Everything measures in the 4 px tokens; nothing sets a colour of its own. */
+
+.screen-wide {
+  max-width: none;
+  /* The table scrolls inside its own pane, so the screen itself never does. */
+  min-width: 0;
+}

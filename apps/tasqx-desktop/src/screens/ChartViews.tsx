@@ -8,7 +8,7 @@ import type { DagLayout, TreeNode } from '../state/charts';
  * The dependency graph and the treemap of the Charts screen (#741). Each is a figure: the
  * drawing carries a title, and the same numbers sit in a data table under it,
  * which is also how a keyboard reaches a treemap cell. Colours come
- * from the status tokens through the `chart-*` classes in screens.css.
+ * from the status tokens through the `chart-*` classes in screens/chart-views.css.
  */
 
 const label = (task: TaskRow) => `#${task.short_id} ${task.title}`;
