@@ -19431,6 +19431,13 @@ they have read it again. A refusal re-reads the task as well, because
 **Tags (#107)** are added in the facts, several in one go with or without the
 plus, and removed one at a time.
 
+**Cancel (#109)** is in the ••• menu, not beside Done: it is rare, and next to
+the button pressed all day it would be pressed by mistake. Its question says
+what cancelling does to this task: the clock that stops, the tasks it frees,
+the repeat that ends, the claim someone holds. The write carries the revision
+that was read, and the answer names the tasks that are no longer blocked. A
+cancelled task offers Reopen.
+
 **Why.** The pane was the last part of the shell in the old look, with three
 input fields always open and a column of dashes. Two of its faults were
 measured on the old code: a note that had been written was shown as failed

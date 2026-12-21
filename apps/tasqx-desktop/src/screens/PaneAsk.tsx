@@ -22,8 +22,14 @@ export interface Ask {
   write: ReturnType<typeof useWrite>;
 }
 
-/** `present` says whether an item still exists, by the id it was asked about with. */
-export function useAsk(present: (key: string) => boolean): Ask {
+/**
+ * `present` says whether an item is still there to be asked about, by its id;
+ * `wentFirst` how to say that it is not.
+ */
+export function useAsk(
+  present: (key: string) => boolean,
+  wentFirst = (label: string) => `${label} was already gone; nothing was removed.`,
+): Ask {
   const [asked, setAsked] = useState<{ key: string; label: string } | null>(null);
   const [said, say] = useState<string | null>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -33,7 +39,7 @@ export function useAsk(present: (key: string) => boolean): Ask {
   return {
     key: asked === null || gone ? null : asked.key,
     // A write that lost its connection may have been what removed it.
-    said: !gone ? said : write.error?.code === 'transport_unavailable' ? `${asked.label} is gone.` : `${asked.label} was already gone; nothing was removed.`,
+    said: !gone ? said : write.error?.code === 'transport_unavailable' ? `${asked.label} is gone.` : wentFirst(asked.label),
     ask: (key, label) => {
       opener.current = document.activeElement as HTMLElement | null;
       write.clear();

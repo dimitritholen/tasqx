@@ -127,6 +127,42 @@ test('done completes a task and reopen brings it back', async ({ page }) => {
   expect(world.app.json<Shown>('show', id).status).toBe('pending');
 });
 
+test('cancel asks first, frees what the task blocked, and reopen brings it back (#109)', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await create(page, 'Not worth doing');
+  const id = await shownId(page);
+  const waiting = world.app.json<{ short_id: number }>('add', 'Waits for the other').short_id;
+  world.app.cli('dep', String(waiting), id);
+  const panel = inspector(page);
+  await expect(panel.getByRole('button', { name: `#${waiting} Waits for the other blocks` })).toBeVisible();
+
+  // The actions stay on one line, so the menu opens inside the pane.
+  const start = await panel.getByRole('button', { name: `Start #${id}` }).boundingBox();
+  const more = await panel.getByRole('button', { name: `More actions for #${id}` }).boundingBox();
+  expect(more!.y).toBe(start!.y);
+  await panel.getByRole('button', { name: `More actions for #${id}` }).click();
+  await panel.getByRole('menuitem', { name: 'Cancel task…' }).click();
+  const ask = panel.getByRole('group', { name: `Cancel #${id}` });
+  await expect(ask).toContainText(`Cancel #${id} Not worth doing?`);
+  await expect(ask).toContainText(`It stops blocking #${waiting}.`);
+  await expect(ask.getByRole('button', { name: 'Keep it open' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(ask).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  expect(world.app.json<Shown>('show', id).status).toBe('pending');
+
+  await panel.getByRole('button', { name: `More actions for #${id}` }).click();
+  await panel.getByRole('menuitem', { name: 'Cancel task…' }).click();
+  await ask.getByRole('button', { name: 'Cancel task' }).click();
+  await expect(panel.getByText(`Cancelled #${id}. No longer blocked: #${waiting}.`)).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Reopen' })).toBeFocused();
+  expect(world.app.json<Shown>('show', id).status).toBe('cancelled');
+
+  await panel.getByRole('button', { name: 'Reopen' }).click();
+  await expect(panel.getByRole('button', { name: 'Done' })).toBeVisible();
+  expect(world.app.json<Shown>('show', id).status).toBe('pending');
+});
+
 test('a task completed elsewhere leaves the list and its total, and stays open in the inspector', async ({ page }) => {
   world.app.cli('add', 'Leaves one', 'project:beta', '+leaving');
   world.app.cli('add', 'Leaves two', 'project:beta', '+leaving');
