@@ -971,8 +971,10 @@ pub(crate) fn painted_line(s: &str) -> ratatui::text::Line<'static> {
     Line::from(spans)
 }
 
-/// A search on a screen's header line: `filter   / query▏   N of M match`,
-/// the same on every screen that has one (`pick`, the memory browser).
+/// A search on a screen's header line, the same on every screen that has one
+/// (`pick`, the memory and notes browsers): `filter   / query▏   N of M match`
+/// while it is typed, `filter   / query   filter applied · N of M` once it is
+/// kept (D320). The words carry the state, so it reads without colour too.
 pub(crate) struct SearchLine<'a> {
     /// The question the list answers (`pick`'s filter); empty when the
     /// screen has none.
@@ -998,14 +1000,28 @@ pub(crate) fn search_spans(
 ) -> Vec<ratatui::text::Span<'static>> {
     use crate::render::width;
     use ratatui::text::Span;
-    let count = format!("{} of {} match", line.kept, line.total);
+    let query = line.query;
+    let count = if line.searching {
+        format!("{} of {} match", line.kept, line.total)
+    } else {
+        // The state is said at every width; its shorter form is for a row
+        // where the longer one would cut the query.
+        let dot = if unicode { "·" } else { "-" };
+        let state = |word: &str| format!("{word} {dot} {} of {}", line.kept, line.total);
+        let full = state("filter applied");
+        if 2 + width(query) + 3 + width(&full) <= room {
+            full
+        } else {
+            state("applied")
+        }
+    };
     let caret = match (line.searching, unicode) {
         (false, _) => "",
         (true, true) => "▏",
         (true, false) => "_",
     };
     let room = room.saturating_sub(3 + width(&count));
-    let query_w = 2 + width(line.query) + width(caret);
+    let query_w = 2 + width(query) + width(caret);
     let mut spans = Vec::new();
     if !line.filter.is_empty() && width(line.filter) + 3 + query_w <= room {
         spans.push(Span::styled(line.filter.to_string(), muted));
@@ -1016,11 +1032,12 @@ pub(crate) fn search_spans(
         if line.searching { accent } else { muted },
     ));
     let query_room = room.saturating_sub(2 + width(caret));
-    spans.push(Span::raw(crate::render::tail_fit(
-        line.query, query_room, unicode,
-    )));
+    let query = crate::render::tail_fit(query, query_room, unicode);
     if line.searching {
+        spans.push(Span::styled(query, accent));
         spans.push(Span::styled(caret, accent));
+    } else {
+        spans.push(Span::raw(query));
     }
     spans.push(Span::raw("   "));
     spans.push(Span::styled(count, muted));

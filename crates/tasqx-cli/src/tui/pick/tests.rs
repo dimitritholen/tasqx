@@ -737,7 +737,7 @@ fn every_candidate_is_drawn_with_the_fields_that_tell_them_apart() {
         "11.8",
         "55",
         "Draft README quickstart",
-        "enter open",
+        "enter read",
         "s start",
     ] {
         assert!(text.contains(needle), "{needle:?} missing from:\n{text}");
@@ -1248,11 +1248,11 @@ fn the_search_header_keeps_its_count_whole_on_a_narrow_terminal() {
     search(&mut a, "draft readme quick");
     let head = line_at(&draw(&a, 40, 12), 0);
     assert!(head.contains("1 of 4 match"), "{head}");
-    // And the sentence under an empty result is cut with an ellipsis, not
-    // stopped mid-word by the frame.
+    // And under an empty result the query is cut with an ellipsis, not the
+    // sentence around it, nor mid-word by the frame.
     typed(&mut a, "zzz");
     let msg = line_at(&draw(&a, 40, 12), 2);
-    assert!(msg.ends_with('…'), "{msg}");
+    assert!(msg.contains('…') && msg.ends_with("\"."), "{msg}");
 }
 
 /// The card's position is a number too: at 44 columns it must not be cut
@@ -1279,10 +1279,12 @@ fn the_empty_result_names_the_key_that_does_it_in_each_mode() {
     let mut a = app();
     search(&mut a, "zzqx");
     let text = all_text(&draw(&a, 100, 12));
-    assert!(!text.contains("Esc clears"), "{text}");
-    assert!(text.contains("Backspace"), "{text}");
+    assert!(!text.contains("esc "), "{text}");
+    assert!(text.contains("backspace"), "{text}");
     a.on_key(press(KeyCode::Enter));
-    assert!(all_text(&draw(&a, 100, 12)).contains("Esc clears"));
+    let text = all_text(&draw(&a, 100, 12));
+    assert!(text.contains("esc   show all 4 tasks"), "{text}");
+    assert!(!text.contains("backspace"), "{text}");
 }
 
 /// A card is read each time it is opened, so one that failed is tried again
@@ -1463,7 +1465,7 @@ fn esc_is_not_called_clear_when_there_is_nothing_to_clear() {
 
 /// At the narrowest width the screen draws, the bar keeps the keys that DO
 /// something over the ones that only look: the way out, then `s`, then the
-/// rest. It used to drop `s start` at 40 columns and keep `enter open`.
+/// rest. It used to drop `s start` at 40 columns and keep `enter read`.
 #[test]
 fn a_narrow_bar_keeps_the_key_with_an_effect() {
     let mut a = app();
@@ -1472,7 +1474,7 @@ fn a_narrow_bar_keeps_the_key_with_an_effect() {
     assert!(bar.contains("s start"), "{bar}");
     assert!(bar.contains("q leave"), "{bar}");
     assert!(
-        !bar.contains("enter open"),
+        !bar.contains("enter read"),
         "a looking key outranked s: {bar}"
     );
 }
@@ -1981,4 +1983,158 @@ fn a_page_from_a_short_title_to_a_long_one_leaves_no_task_unseen() {
         back.last().is_some_and(|&l| l >= first - 1),
         "a gap between {back:?} and {long_page:?}"
     );
+}
+
+// ---- D320: typing, applied, launching ----------------------------------------
+
+/// Typing and applied are told apart in words and by the caret, so a frame
+/// without any colour still says which one it is (task #70).
+#[test]
+fn an_applied_filter_says_so_and_carries_no_caret() {
+    for w in [56, 80, 120] {
+        let mut a = app();
+        search(&mut a, "api");
+        let head = line_at(&draw(&a, w, 16), 0);
+        assert!(head.contains("/ api▏   3 of 4 match"), "{head}");
+        assert!(!head.contains("applied"), "{head}");
+        a.on_key(press(KeyCode::Enter));
+        let head = line_at(&draw(&a, w, 16), 0);
+        assert!(
+            head.contains("/ api   filter applied · 3 of 4"),
+            "{w}: {head}"
+        );
+        assert!(!head.contains('▏'), "{head}");
+        // `/` edits the same query, from its end.
+        a.on_key(press(KeyCode::Char('/')));
+        typed(&mut a, "x");
+        assert_eq!(a.ls.query, "apix");
+    }
+}
+
+/// The header keeps the row's margin cell at the right, however long the
+/// query: the count does not touch the window's edge.
+#[test]
+fn the_search_header_leaves_the_right_margin_clear() {
+    let mut a = app();
+    a.on_key(press(KeyCode::Char('/')));
+    for _ in 0..60 {
+        typed(&mut a, "a");
+        for applied in [false, true] {
+            if applied {
+                a.on_key(press(KeyCode::Enter));
+            }
+            for w in [40, 56] {
+                let head = line_at(&draw(&a, w, 16), 0);
+                assert!(render::width(&head) < w as usize, "{w}: {head}");
+                assert!(head.contains("of 4"), "{w}: {head}");
+            }
+        }
+        a.on_key(press(KeyCode::Char('/')));
+    }
+}
+
+/// A query too long for the row gives up its head, never the state word.
+#[test]
+fn a_long_applied_query_keeps_its_state_and_its_count() {
+    let mut a = app();
+    search(&mut a, "draft readme quickstart");
+    a.on_key(press(KeyCode::Enter));
+    let head = line_at(&draw(&a, 40, 12), 0);
+    assert!(head.contains("applied · 1 of 4"), "{head}");
+    assert!(head.contains('…'), "{head}");
+}
+
+/// Spaces alone filter nothing, so leaving the search on them applies no
+/// filter and leaves Esc nothing to clear.
+#[test]
+fn a_blank_query_is_not_an_applied_filter() {
+    let mut a = app();
+    search(&mut a, "  ");
+    a.on_key(press(KeyCode::Enter));
+    let head = line_at(&draw(&a, 80, 24), 0);
+    assert!(
+        !head.contains("applied") && head.contains("4 tasks"),
+        "{head}"
+    );
+    assert_eq!(a.on_key(press(KeyCode::Esc)), Some(Action::Cancel));
+}
+
+/// A search that matched nothing can be taken back: the candidate the reader
+/// was on returns, by Backspace, by Ctrl+W and by Ctrl+U, not the first row.
+#[test]
+fn leaving_a_zero_match_query_restores_the_same_task() {
+    let edits: [(&str, KeyEvent, usize); 3] = [
+        ("apiq", press(KeyCode::Backspace), 3),
+        ("api zzz", ctrl('w'), 3),
+        ("api zzz", ctrl('u'), 4),
+    ];
+    for (query, key, kept) in edits {
+        let mut a = app();
+        a.on_key(press(KeyCode::Down));
+        a.on_key(press(KeyCode::Down));
+        assert_eq!(a.selected().map(|r| r.short_id), Some(47));
+        search(&mut a, query);
+        assert!(a.selected().is_none(), "{query:?} still selects a task");
+        a.on_key(key);
+        assert_eq!(ids(&a).len(), kept, "{query:?}");
+        assert_eq!(a.selected().map(|r| r.short_id), Some(47), "{query:?}");
+    }
+    // A match moved to, or kept with Enter, is the reader's task from then on.
+    for choose in [KeyCode::Down, KeyCode::Enter] {
+        let mut a = app();
+        a.on_key(press(KeyCode::End));
+        search(&mut a, "api");
+        a.on_key(press(choose));
+        let id = a.selected().unwrap().short_id;
+        a.on_key(press(KeyCode::Char('/')));
+        a.on_key(ctrl('u'));
+        assert_eq!(a.selected().map(|r| r.short_id), Some(id), "{choose:?}");
+    }
+    // Applied and then cleared with Esc, the same as Ctrl+U.
+    let mut a = app();
+    a.on_key(press(KeyCode::Down));
+    search(&mut a, "zzqx");
+    a.on_key(press(KeyCode::Enter));
+    a.on_key(press(KeyCode::Esc));
+    assert_eq!(a.selected().map(|r| r.short_id), Some(43));
+}
+
+/// With no match there is no task to act on: not by Enter, not by `s`, in
+/// either screen, typing or applied.
+#[test]
+fn a_zero_match_query_opens_and_starts_nothing() {
+    for choose in [false, true] {
+        let mut a = app();
+        if choose {
+            a = a.choosing(Some(47));
+        }
+        search(&mut a, "zzqx");
+        assert_eq!(a.on_key(press(KeyCode::Enter)), None);
+        assert_eq!(a.on_key(press(KeyCode::Enter)), None);
+        assert_eq!(a.on_key(press(KeyCode::Char('s'))), None);
+        assert_eq!(a.mode(), Mode::List);
+        assert_eq!(a.wanted(), None);
+    }
+}
+
+/// The empty result shows the text as typed and every key that recovers.
+#[test]
+fn a_zero_match_query_is_quoted_with_the_keys_that_recover() {
+    let mut a = app();
+    search(&mut a, "c:\\zz");
+    for w in [40, 56, 80, 120] {
+        let text = all_text(&draw(&a, w, 16));
+        for needle in [
+            "Nothing matches \"c:\\zz\".",
+            "backspace   edit the search",
+            "ctrl-w      remove a word",
+            "ctrl-u      show all 4 tasks",
+        ] {
+            assert!(text.contains(needle), "{w}: {needle:?} missing:\n{text}");
+        }
+    }
+    a.on_key(press(KeyCode::Enter));
+    let text = all_text(&draw(&a, 56, 16));
+    assert!(text.contains("/     edit the search"), "{text}");
+    assert!(text.contains("esc   show all 4 tasks"), "{text}");
 }

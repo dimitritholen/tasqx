@@ -1697,7 +1697,7 @@ mod tests {
     #[test]
     fn the_pick_sample_shows_its_key_bar_and_says_it_was_captured() {
         let page = render(&plain(), Some("screens")).unwrap();
-        for key in ["j/k move", "/ search", "enter open", "s start", "q leave"] {
+        for key in ["j/k move", "/ search", "enter read", "s start", "q leave"] {
             // `g/G ends` is not asserted: D124 ranks the bar by what a key
             // does, so a narrow terminal drops it and keeps the way out.
             assert!(
