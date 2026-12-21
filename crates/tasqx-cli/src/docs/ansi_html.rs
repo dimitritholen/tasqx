@@ -23,7 +23,7 @@
 //! `scripts/snap.sh` photographs the page.
 //!
 //! What is supported is what tasqx's own screens and a `tmux capture-pane -e`
-//! of them emit: reset, bold, dim, italic, underline and their offs, the 16
+//! of them emit: reset, bold, dim, italic, underline, reverse and their offs, the 16
 //! basic colours in both fg and bg, 256-colour and truecolor in both, and the
 //! 39/49 defaults. Everything else a stream can carry — cursor addressing,
 //! erase, scroll regions, OSC title sets, DCS — is DROPPED rather than
@@ -80,6 +80,7 @@ struct Style {
     dim: bool,
     italic: bool,
     underline: bool,
+    reverse: bool,
 }
 
 impl Style {
@@ -92,11 +93,21 @@ impl Style {
     /// declaration order that varied would make every diff unreadable.
     fn css(&self) -> String {
         let mut css = String::new();
-        if let Some((r, g, b)) = self.fg {
-            css.push_str(&format!("color:#{r:02x}{g:02x}{b:02x};"));
+        let hex = |(r, g, b): (u8, u8, u8)| format!("#{r:02x}{g:02x}{b:02x}");
+        // Reversed, a default is not "no declaration": the page's ground
+        // becomes the ink, and its ink the ground. The dashboard's bars are
+        // drawn that way (D318).
+        let (fg, bg) = if self.reverse {
+            let or = |c: Option<_>, var: &str| Some(c.map_or(format!("var({var})"), hex));
+            (or(self.bg, "--term-bg"), or(self.fg, "--term-fg"))
+        } else {
+            (self.fg.map(hex), self.bg.map(hex))
+        };
+        if let Some(c) = fg {
+            css.push_str(&format!("color:{c};"));
         }
-        if let Some((r, g, b)) = self.bg {
-            css.push_str(&format!("background:#{r:02x}{g:02x}{b:02x};"));
+        if let Some(c) = bg {
+            css.push_str(&format!("background:{c};"));
         }
         if self.bold {
             css.push_str("font-weight:700;");
@@ -161,6 +172,7 @@ fn apply_sgr(params: &[u32], style: &mut Style) {
             2 => style.dim = true,
             3 => style.italic = true,
             4 => style.underline = true,
+            7 => style.reverse = true,
             // 22 is "normal intensity", which turns off BOTH bold and dim —
             // there is no separate off-code for either, and a renderer that
             // cleared only bold left every `\x1b[2m…\x1b[22m` run faint to the
@@ -171,6 +183,7 @@ fn apply_sgr(params: &[u32], style: &mut Style) {
             }
             23 => style.italic = false,
             24 => style.underline = false,
+            27 => style.reverse = false,
             30..=37 => style.fg = Some(xterm256((params[i] - 30) as u8)),
             38 => {
                 i += take_color(&params[i + 1..], &mut style.fg);
@@ -349,6 +362,25 @@ mod tests {
             .strip_suffix("</pre>")
             .expect("a term block closes it");
         body.to_string()
+    }
+
+    /// Reverse video swaps the two colours, a default included, and its off
+    /// swaps them back: the dashboard's bars are drawn with it.
+    #[test]
+    fn reverse_video_swaps_ink_and_ground() {
+        let html = render("\x1b[7;38;2;1;2;3mA\x1b[48;2;4;5;6mB\x1b[27mC");
+        assert!(
+            html.contains("color:var(--term-bg);background:#010203\">A<"),
+            "{html}"
+        );
+        assert!(
+            html.contains("color:#040506;background:#010203\">B<"),
+            "{html}"
+        );
+        assert!(
+            html.contains("color:#010203;background:#040506\">C<"),
+            "{html}"
+        );
     }
 
     #[test]
