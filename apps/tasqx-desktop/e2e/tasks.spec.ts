@@ -127,6 +127,40 @@ test('done completes a task and reopen brings it back', async ({ page }) => {
   expect(world.app.json<Shown>('show', id).status).toBe('pending');
 });
 
+test('a task completed elsewhere leaves the list and its total, and stays open in the inspector', async ({ page }) => {
+  world.app.cli('add', 'Leaves one', 'project:beta', '+leaving');
+  world.app.cli('add', 'Leaves two', 'project:beta', '+leaving');
+  const id = String(world.app.json<{ tasks: { short_id: number; title: string }[] }>('list', '+leaving').tasks.find((task) => task.title === 'Leaves two')!.short_id);
+  await world.app.open(page, '#/tasks?filter=%40working%20%2Bleaving');
+  await row(page, 'Leaves two').click();
+  await page.keyboard.press('Enter');
+  await expect(inspector(page).getByRole('heading', { level: 2, name: 'Leaves two' })).toBeVisible();
+  await expect(page.getByText('1–2 of 2')).toBeVisible();
+
+  world.app.cli('done', id);
+  await expect(row(page, 'Leaves two')).toHaveCount(0);
+  await expect(row(page, 'Leaves one')).toBeVisible();
+  await expect(page.getByText('1–1 of 1')).toBeVisible();
+  await expect(inspector(page).getByRole('button', { name: 'Reopen' })).toBeVisible();
+});
+
+test('undoing a recurring completion elsewhere says the open successor is gone', async ({ page }) => {
+  world.app.cli('add', 'Water the plants', 'project:beta', '+recurring', '--due', 'tomorrow', '--repeat', 'every 3 days');
+  const listed = () => world.app.json<{ tasks: { short_id: number }[] }>('list', '+recurring').tasks.map((task) => task.short_id);
+  const [first] = listed();
+  world.app.cli('done', String(first));
+  const successor = listed().find((id) => id !== first)!;
+  await world.app.open(page, `#/tasks?filter=%40working%20%2Brecurring&sel=${successor}`);
+  await page.keyboard.press('i');
+  await expect(inspector(page).getByRole('button', { name: 'Done' })).toBeVisible();
+
+  world.app.cli('undo');
+  await expect(inspector(page).getByText(`No task #${successor}`)).toBeVisible();
+  await expect(inspector(page).getByRole('button', { name: 'Done' })).toHaveCount(0);
+  await expect(grid(page).locator(`[data-short-id="${first}"]`)).toBeVisible();
+  await expect(grid(page).locator(`[data-short-id="${successor}"]`)).toHaveCount(0);
+});
+
 test('a note, a check and a blocker are added from the inspector', async ({ page }) => {
   await world.app.open(page, '#/tasks');
   await create(page, 'Gains things');

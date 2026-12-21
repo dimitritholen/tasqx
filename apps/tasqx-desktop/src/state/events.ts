@@ -1,19 +1,21 @@
-import { refreshPage, refreshProjects, refreshReport } from '../api/baseline';
+import { refreshCounts, refreshPage, refreshProjects } from '../api/baseline';
+import { staleAfter } from '../api/changes';
 import { applyEvent, type ConnectionController, type TimerHandle } from '../api/connection';
 import { isTaskChangedEvent, type EventFrame } from '../api/envelope';
-import { selectRow, type DashboardStore } from './store';
+import type { DashboardStore } from './store';
 
 /**
- * The daemon's pushes, turned into store changes under D160's revision rule.
- * A `task.changed` frame carries no fields, only what changed and its `_rev`,
- * so a row that has to move re-reads itself with `task.get` rather than being
- * patched from the event. Everything else — a task outside the page on screen,
- * a task that vanished — is a reason to re-read the page, debounced, because a
- * bulk change is a burst of events and not a burst of requests.
+ * The daemon's pushes, turned into re-reads. A `task.changed` frame carries no
+ * fields, only what changed and its `_rev`, so nothing is patched from it:
+ * `STALE_AFTER` says what each op makes out of date, and those things are
+ * read again, debounced, because a bulk change is a burst of events and not a
+ * burst of requests (D307).
  */
 
-/** One burst of events costs one summary read, and one page read if any was off the page. */
+/** One burst of events costs one read of each thing it made out of date. */
 export const REFRESH_DEBOUNCE_MS = 300;
+/** Events that never pause may not hold a refresh off for longer than this. */
+export const REFRESH_MAX_WAIT_MS = 2000;
 
 export interface EventDeps {
   setTimeout?: (fn: () => void, ms: number) => TimerHandle;
@@ -30,90 +32,70 @@ export function attachEvents(
   const clearTimer = deps.clearTimeout ?? ((handle) => clearTimeout(handle));
   const cancels: (() => void)[] = [];
 
-  /** One trailing-edge debounce: a burst of calls runs `fn` once, REFRESH_DEBOUNCE_MS after the last. */
+  /**
+   * One trailing-edge debounce: a burst of calls runs `fn` once,
+   * REFRESH_DEBOUNCE_MS after the last, or REFRESH_MAX_WAIT_MS after the first
+   * when the calls keep coming.
+   */
   function debounced(fn: () => void): () => void {
     let timer: TimerHandle | null = null;
-    cancels.push(() => {
+    let last: TimerHandle | null = null;
+    const clear = (): void => {
       if (timer !== null) clearTimer(timer);
-      timer = null;
-    });
+      if (last !== null) clearTimer(last);
+      timer = last = null;
+    };
+    const run = (): void => {
+      clear();
+      fn();
+    };
+    cancels.push(clear);
     return () => {
       if (timer !== null) clearTimer(timer);
-      timer = setTimer(() => {
-        timer = null;
-        fn();
-      }, REFRESH_DEBOUNCE_MS);
+      timer = setTimer(run, REFRESH_DEBOUNCE_MS);
+      last ??= setTimer(run, REFRESH_MAX_WAIT_MS);
     };
   }
 
-  // Any change to a task can change the counts the top bar, the cards and the
-  // running card show (a start stops the task that was running), so every
-  // task event re-reads them, once per burst (D307). A row's revision says
-  // nothing about them: the row may have been read after the counts were.
-  const scheduleCountsRefresh = debounced(() => void refreshReport(controller.client, store));
+  const refresh = {
+    page: debounced(() => void refreshPage(controller.client, store)),
+    counts: debounced(() => void refreshCounts(controller.client, store)),
+    projects: debounced(() => void refreshProjects(controller.client, store)),
+    // A note's event carries no body, so the Notes list is re-read whole (D241).
+    notes: debounced(() => void store.reloadNotes().catch(() => undefined)),
+  };
 
-  const schedulePageRefresh = debounced(() => void refreshPage(controller.client, store));
-
-  // A note's event carries no body, so the Notes list is re-read whole (D241).
-  const scheduleNotesRefresh = debounced(() => void store.reloadNotes().catch(() => undefined));
-
-  // The open task: every event for it, whatever its op, re-reads the row and
-  // the inspector together, once per burst. The ids come from the events, not
-  // from the selection when the timer fires, which may have moved on (D307). A
-  // draft is not touched — the new server copy lands beside it and the
-  // conflict panel compares the two.
-  const changed = new Set<number>();
-  const scheduleChangedRefresh = debounced(() => {
-    const ids = [...changed];
-    changed.clear();
-    ids.forEach(reread);
+  // The task open when the event came, not when the timer fires: one opened
+  // since was read after the event and needs no second read. A draft is not
+  // touched — the new server copy lands beside it and the conflict panel
+  // compares the two.
+  let subject: number | null = null;
+  const refreshOpen = debounced(() => {
+    if (subject !== null && store.getRoute().sel === subject) void store.revalidateOpen(subject);
   });
 
-  function reread(shortId: number): void {
-    store.refetchTask(shortId).catch(() => schedulePageRefresh());
-  }
-
   function handle(event: EventFrame): void {
-    // A gap or a frame it cannot read never reaches here: the controller turns
-    // those into a resync, which repeats the whole baseline.
+    // A gap, a frame it cannot read or an op it does not know never reaches
+    // here: the controller turns those into a resync.
     if (!isTaskChangedEvent(event)) return;
-    const { entity, short_id: shortId } = event.data;
-    if (entity === 'project') {
-      void refreshProjects(controller.client, store);
-      return;
+    for (const what of staleAfter(event.data) ?? []) {
+      if (what === 'open' || (what === 'detail' && isBehind(event))) {
+        subject = store.getRoute().sel;
+        refreshOpen();
+      } else if (what !== 'detail') refresh[what]();
     }
-    if (entity === 'note') {
-      scheduleNotesRefresh();
-      return;
-    }
-    // Docs and links have no screen in #691.
-    if (entity !== undefined && entity !== 'task') return;
-    refreshRows(event, shortId);
-    scheduleCountsRefresh();
   }
 
-  /** The row, detail or page a task event makes stale, by the revision rule. */
-  function refreshRows(event: EventFrame, shortId: number | undefined): void {
-    if (shortId === undefined) {
-      schedulePageRefresh();
-      return;
-    }
-    const state = store.getState();
-    const row = selectRow(state, shortId);
-    const open = state.route.sel === shortId;
-    // The two copies the window may hold are read apart, so either may be the
-    // one behind; an open task whose detail has not landed is behind as well.
-    const detail = open && state.selected.data?.short_id === shortId ? state.selected.data : undefined;
-    const held = [...(row === undefined ? [] : [row._rev]), ...(open ? [detail?._rev] : [])];
-    if (held.some((rev) => applyEvent({ rev }, event) !== 'ignore')) {
-      if (open) {
-        changed.add(shortId);
-        scheduleChangedRefresh();
-      } else reread(shortId);
-    }
-    // The open task need not be on the page under it — the dashboard's working
-    // set drops a task the moment it is done, and the inspector still shows it.
-    if (row === undefined) schedulePageRefresh();
+  /**
+   * Whether the event names the open task and its detail does not hold the
+   * change yet. The page has no revision to compare: a row this window
+   * re-read after its own write is current on a page it should have left.
+   */
+  function isBehind(event: EventFrame): boolean {
+    const { route, selected } = store.getState();
+    if (!isTaskChangedEvent(event) || route.sel === null || event.data.short_id !== route.sel) return false;
+    const rev = selected.data?.short_id === route.sel ? selected.data._rev : undefined;
+    return applyEvent({ rev }, event) !== 'ignore';
   }
 
   const off = controller.onEvent(handle);

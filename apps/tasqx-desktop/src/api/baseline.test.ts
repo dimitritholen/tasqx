@@ -1,5 +1,5 @@
 import { ConnectionController } from './connection';
-import { loadBaseline, PAGE_SIZE, refreshReport } from './baseline';
+import { loadBaseline, PAGE_SIZE, refreshCounts } from './baseline';
 import { DashboardStore, selectCards } from '../state/store';
 import {
   fails,
@@ -174,8 +174,8 @@ describe('loadBaseline', () => {
   });
 });
 
-describe('refreshReport and refreshPage', () => {
-  it('a baseline never puts its older report over a newer one, and still lands its two totals (D307)', async () => {
+describe('refreshCounts and refreshPage', () => {
+  it('a baseline never puts its older report or totals over a newer read of them (D307)', async () => {
     // Codex review round 3, finding 3: the baseline's report was read first
     // and applied last, after its totals, over a refresh that landed between.
     let generated = 'first';
@@ -184,10 +184,12 @@ describe('refreshReport and refreshPage', () => {
     const { store, controller } = make(
       happyScript({
         'report.summary': () => ({ ...SUMMARY, generated }),
-        'task.list': (params: Record<string, unknown>) =>
-          hold && params['filter'] === '@blocked'
-            ? new Promise((resolve) => (releaseBlocked = resolve))
-            : listByFilter(params),
+        'task.list': (params: Record<string, unknown>) => {
+          if (params['filter'] !== '@blocked') return listByFilter(params);
+          // Only the baseline's own read is held; the refresh gets the new total.
+          if (hold && releaseBlocked === null) return new Promise((resolve) => (releaseBlocked = resolve));
+          return taskList([], { total: 6 });
+        },
       }),
     );
     await controller.start();
@@ -196,8 +198,8 @@ describe('refreshReport and refreshPage', () => {
     controller.resync('refresh');
     await vi.waitFor(() => expect(releaseBlocked).not.toBeNull());
     generated = 'newer';
-    await refreshReport(controller.client, store);
-    releaseBlocked!(taskList([], { total: 6 }));
+    await refreshCounts(controller.client, store);
+    releaseBlocked!(taskList([], { total: 5 }));
     await vi.waitFor(() => expect(controller.getState().status).toBe('live'));
 
     expect(store.getState().summary.data.report?.generated).toBe('newer');
@@ -221,8 +223,8 @@ describe('refreshReport and refreshPage', () => {
       }),
     );
     await controller.start();
-    const older = refreshReport(controller.client, store);
-    const newer = refreshReport(controller.client, store);
+    const older = refreshCounts(controller.client, store);
+    const newer = refreshCounts(controller.client, store);
     await vi.waitFor(() => expect(held).toHaveLength(2));
     held[1]?.({ ...SUMMARY, generated: 'newer' });
     await newer;

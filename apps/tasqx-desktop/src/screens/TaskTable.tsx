@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 
 import { useConnection, useRefresh } from '../api';
@@ -247,6 +247,19 @@ export function TaskTable({ label, empty }: { label: string; empty?: ReactNode }
 
   useListEntry(rowRefs, () => selIndex);
 
+  // An event can take the focused row off the list (D307). The browser then
+  // drops focus on the body, where no list key works: it goes to the row now
+  // in that place instead, or to the screen when none is left.
+  const held = useRef<{ id: number; at: number } | null>(null);
+  useLayoutEffect(() => {
+    const was = held.current;
+    if (was === null || rows.some((row) => row.short_id === was.id)) return;
+    held.current = null;
+    if (document.activeElement !== document.body) return;
+    const next = rowRefs.current[Math.min(was.at, rows.length - 1)];
+    (next ?? document.getElementById('main-content'))?.focus();
+  }, [rows]);
+
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
     // A chord with Ctrl, ⌘ or Alt is the shell's (mod+k), never a list step.
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -351,7 +364,13 @@ export function TaskTable({ label, empty }: { label: string; empty?: ReactNode }
                 data-short-id={row.short_id}
                 tabIndex={at === Math.max(stop, 0) ? 0 : -1}
                 onClick={() => setSelection(row.short_id)}
-                onFocus={() => setFocused(at)}
+                onFocus={() => {
+                  held.current = { id: row.short_id, at };
+                  setFocused(at);
+                }}
+                onBlur={() => {
+                  held.current = null;
+                }}
               >
                 <span className="cell-rail" role="gridcell">
                   <Rail row={row} now={now} />

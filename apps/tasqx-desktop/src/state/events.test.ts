@@ -1,6 +1,11 @@
-import { loadBaseline } from '../api/baseline';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { loadBaseline, PAGE_SIZE } from '../api/baseline';
+import { STALE_AFTER } from '../api/changes';
 import { ConnectionController } from '../api/connection';
-import { attachEvents, REFRESH_DEBOUNCE_MS } from './events';
+import { attachEvents, REFRESH_DEBOUNCE_MS, REFRESH_MAX_WAIT_MS } from './events';
+import type { TaskDetail } from '../api/types';
 import { DEFAULT_NOTE_FILTERS } from './notes';
 import { DashboardStore } from './store';
 import {
@@ -72,19 +77,190 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('attachEvents', () => {
-  it('refetches a page row once when the event is newer (apply)', async () => {
-    const { transport, store, detach } = await live();
+/** What was read, by what it was read for; the heartbeat may speak in between. */
+function reads(transport: ScriptedTransport): string[] {
+  return transport.calls
+    .filter((call) => call.method !== 'core.capabilities')
+    .map((call) =>
+      call.method !== 'task.list' ? call.method : call.params['limit'] === PAGE_SIZE ? 'page' : `total ${String(call.params['filter'])}`,
+    );
+}
+const COUNTS = ['report.summary', 'total @blocked', 'total completed.after:-7d'];
 
+/** A daemon with state: `task.list` leaves out what is not open, `task.get` what does not exist. */
+function daemon(rows: TaskDetail[]): { tasks: Map<number, TaskDetail>; script: Script } {
+  const tasks = new Map(rows.map((row) => [row.short_id, row]));
+  const open = () => [...tasks.values()].filter((row) => row.status !== 'done');
+  return {
+    tasks,
+    script: {
+      'task.list': (params: Record<string, unknown>) =>
+        params['filter'] === '@blocked'
+          ? taskList(open().filter((row) => row.blocked))
+          : params['filter'] === 'completed.after:-7d'
+            ? taskList([...tasks.values()].filter((row) => row.status === 'done'))
+            : taskList(open()),
+      'task.get': (params: Record<string, unknown>) =>
+        tasks.get(Number(params['ref'])) ?? fails('not_found', `no task with short id ${String(params['ref'])}`),
+    },
+  };
+}
+
+describe('what an event makes out of date (D307)', () => {
+  it('a task completed elsewhere leaves the working page and its total, and its open detail stays', async () => {
+    // Codex review round 5, finding 1: the row was replaced in place, so a
+    // done task stayed in @working and in "2 tasks".
+    const server = daemon([taskDetail({ short_id: 1 }), taskDetail({ short_id: 2 })]);
+    const { store, transport, detach } = await live(server.script);
+    await store.selectTask(2);
+    server.tasks.set(2, taskDetail({ short_id: 2, status: 'done', _rev: 6 }));
+    transport.pushEvent({ entity: 'task', op: 'done', short_id: 2, _rev: 6 });
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+
+    expect(store.getState().tasks.data.map((row) => row.short_id)).toEqual([1]);
+    expect(store.getState().taskPage.total).toBe(1);
+    expect(store.getState().selected).toMatchObject({ data: { short_id: 2, status: 'done' }, error: null });
+    // The card totals move with it (#147).
+    expect(store.getState().summary.data.completed).toBe(1);
+    detach();
+  });
+
+  it('an undo that deletes the open successor says it is gone', async () => {
+    // Round 5, finding 2: the undo is published on #1, the task it restored.
+    const server = daemon([taskDetail({ short_id: 1, status: 'done' }), taskDetail({ short_id: 2 })]);
+    const { store, transport, detach } = await live(server.script);
+    await store.selectTask(2);
+    server.tasks.set(1, taskDetail({ short_id: 1, _rev: 7 }));
+    server.tasks.delete(2);
+    transport.pushEvent({ entity: 'task', op: 'undo', short_id: 1, _rev: 7 });
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+
+    expect(store.getState().tasks.data.map((row) => row.short_id)).toEqual([1]);
+    expect(store.getState().selected.error?.code).toBe('not_found');
+    detach();
+  });
+
+  it('a draft of a task that is gone says so without waiting for a Save', async () => {
+    const server = daemon([taskDetail({ short_id: 1, status: 'done' }), taskDetail({ short_id: 2 })]);
+    const { store, transport, detach } = await live(server.script);
+    await store.selectTask(2);
+    store.editTask(2);
+    store.setDraftValue(2, 'title', 'My edit');
+    server.tasks.delete(2);
+    transport.pushEvent({ entity: 'task', op: 'undo', short_id: 1, _rev: 7 });
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+    expect(store.getState().drafts[2]).toMatchObject({ gone: true, values: { title: 'My edit' } });
+    detach();
+  });
+
+  it('completing its blocker re-reads the open task, which has no event of its own', async () => {
+    const waiting = taskDetail({ short_id: 2, blocked: true, depends_on: [1] });
+    const server = daemon([taskDetail({ short_id: 1 }), waiting]);
+    const { store, transport, detach } = await live(server.script);
+    await store.selectTask(2);
+    server.tasks.set(1, taskDetail({ short_id: 1, status: 'done', _rev: 6 }));
+    server.tasks.set(2, { ...waiting, blocked: false });
+    transport.pushEvent({ entity: 'task', op: 'done', short_id: 1, _rev: 6 });
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+    expect(store.getState().selected.data?.blocked).toBe(false);
+    expect(store.getState().tasks.data[0]?.blocked).toBe(false);
+    expect(store.getState().summary.data.blocked).toBe(0);
+    detach();
+  });
+
+  it.each([
+    ['on the page', (at: number) => (at % 2) + 1],
+    ['off the page', (at: number) => at + 90],
+  ])('fifty events for tasks %s cost one page read, one read of the counts and at most one detail', async (_name, id) => {
+    const { store, transport, detach } = await live();
+    await store.selectTask(1);
+    transport.clearCalls();
+    for (let at = 0; at < 50; at += 1) {
+      transport.pushEvent({ entity: 'task', op: at % 3 === 0 ? 'done' : 'modify', short_id: id(at), entity_id: `t${id(at)}`, _rev: at + 6 });
+      await vi.advanceTimersByTimeAsync(5);
+    }
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+    const pages = transport.calls.filter((call) => call.method === 'task.list' && call.params['limit'] === PAGE_SIZE);
+    expect(pages).toHaveLength(1);
+    expect(transport.countOf('report.summary')).toBe(1);
+    expect(transport.countOf('task.get')).toBeLessThanOrEqual(1);
+    detach();
+  });
+
+  it('events that never pause still refresh, at most once per maximum wait', async () => {
+    const { transport, detach } = await live();
+    for (let at = 0; at < 50; at += 1) {
+      transport.pushEvent({ entity: 'task', op: 'modify', short_id: 1, entity_id: 't1', _rev: at + 6 });
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    // Five seconds of events, 100 ms apart.
+    const pages = transport.calls.filter((call) => call.method === 'task.list' && call.params['limit'] === PAGE_SIZE);
+    expect(pages).toHaveLength(Math.floor(5_000 / REFRESH_MAX_WAIT_MS));
+    detach();
+  });
+
+  it.each(['claim', 'renew', 'takeover', 'release', 'accept', 'duplicate', 'briefed', 'git.ref'])(
+    'a %s is an event this build knows, not a reason to load everything again',
+    async (op) => {
+      const { controller, detach } = await live();
+      controller.client.onEvent(() => undefined);
+      const resyncs = controller.getState().resyncReasons.length;
+      (controller as unknown as { handleEvent: (event: unknown) => void }).handleEvent({
+        event: 'task.changed',
+        data: { entity: 'task', op, short_id: 1, _rev: 6 },
+      });
+      expect(controller.getState().resyncReasons).toHaveLength(resyncs);
+      detach();
+    },
+  );
+
+  it('knows every op the engine writes, read from the table its own undo guard keeps complete', () => {
+    const source = readFileSync(resolve(process.cwd(), '../../crates/tasqx-core/src/engine/undo.rs'), 'utf8');
+    const from = source.indexOf('pub const UNDOABLE_OPS');
+    const table = source.slice(from, source.indexOf('\n];', source.indexOf('pub const NOT_UNDOABLE')));
+    const ops = [...table.matchAll(/^\s+"([a-z][a-z._]*)",\r?$/gm)].map((match) => match[1]!);
+    expect(ops.length).toBeGreaterThan(40);
+    const known = new Set(Object.values(STALE_AFTER).flatMap((entity) => Object.keys(entity)));
+    expect(ops.filter((op) => !known.has(op))).toEqual([]);
+  });
+
+  it('archiving a project re-reads the page its tasks leave', async () => {
+    const { transport, detach } = await live();
+    transport.pushEvent({ entity: 'project', op: 'archive', entity_id: 'p1' });
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+    expect(transport.countOf('project.list')).toBe(1);
+    expect(transport.calls.some((call) => call.method === 'task.list' && call.params['limit'] === PAGE_SIZE)).toBe(true);
+    detach();
+  });
+
+  it('a refresh behind the screen keeps the refusal and the empty state up while it reads', async () => {
+    let refuse = false;
+    let hold = false;
+    const { store, transport, detach } = await live({
+      'task.list': () => (hold ? new Promise(() => undefined) : refuse ? fails('not_found', 'no project named missing') : taskList([])),
+    });
+    refuse = true;
+    transport.pushEvent({ entity: 'task', op: 'modify', short_id: 9, _rev: 6 });
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+    expect(store.getState().tasks.error?.code).toBe('not_found');
+    hold = true;
+    transport.pushEvent({ entity: 'task', op: 'modify', short_id: 9, _rev: 7 });
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+    expect(store.getState().tasks).toMatchObject({ loading: false, error: { code: 'not_found' } });
+    detach();
+  });
+});
+
+describe('attachEvents', () => {
+  it('re-reads the page and the counts for a change to a row, and not the open task it does not name', async () => {
+    const { transport, store, detach } = await live();
+    await store.selectTask(1);
+    transport.clearCalls();
     transport.pushEvent({ entity: 'task', op: 'start', short_id: 2, _rev: 6 });
     await settle();
-
-    expect(transport.methods).toEqual(['task.get']);
-    expect(transport.calls[0]?.params).toMatchObject({ ref: 2 });
-    expect(store.getState().tasks.data.map((row) => row.title)).toEqual(['Task 1', 'Refetched']);
-    // The counts follow, debounced: a started task changes what is running.
+    expect(reads(transport)).toEqual([]);
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
-    expect(transport.methods).toEqual(['task.get', 'report.summary']);
+    expect(reads(transport).sort()).toEqual(['page', ...COUNTS].sort());
     detach();
   });
 
@@ -114,28 +290,24 @@ describe('attachEvents', () => {
     detach();
   });
 
-  it('ignores an event the page already has', async () => {
+  it('does not read the open task again for a change its detail already holds', async () => {
     const { transport, store, detach } = await live();
-
-    transport.pushEvent({ entity: 'task', op: 'start', short_id: 1, _rev: 5 });
-    await settle();
-
-    expect(transport.methods).toEqual([]);
-    expect(store.getState().tasks.data[0]?.title).toBe('Task 1');
+    await store.selectTask(1);
+    transport.clearCalls();
+    // `task.get` answered revision 9.
+    transport.pushEvent({ entity: 'task', op: 'start', short_id: 1, _rev: 9 });
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+    expect(transport.countOf('task.get')).toBe(0);
     detach();
   });
 
-  it.each([
-    // The page was read before the stop, the detail after it: the row is behind.
-    ['only the open task holds', 5, ['task.get', 'report.summary']],
-    // Both were read after it: nothing but the counts can be behind.
-    ['the row holds too', 6, ['report.summary']],
-  ])('a stop buffered while synchronizing re-reads the counts, and the row if it is behind: %s its revision (D307)', async (_name, rowRev, reads) => {
+  it('a stop buffered while synchronizing re-reads the row and the counts though the open task already holds it (D307)', async () => {
     // Codex review round 3, finding 2: the baseline read its report, #1 was
     // stopped, and the baseline then read #1 as stopped. The replayed event
     // matched the revision on screen, so the report still said 1 running.
     let active = 1;
     let releaseDetail: ((value: unknown) => void) | null = null;
+    let rowRev = 5;
     const stopped = taskDetail({ short_id: 1, title: 'Stopped', _rev: 6 });
     const { transport, store, controller, detach } = await live({
       'report.summary': () => ({ ...SUMMARY, groups: [{ status: 'active', count: active, overdue: 0 }] }),
@@ -146,28 +318,29 @@ describe('attachEvents', () => {
     controller.resync('refresh');
     await vi.waitFor(() => expect(transport.countOf('task.get')).toBe(1));
     active = 0;
+    rowRev = 6;
     transport.pushEvent({ entity: 'task', op: 'stop', short_id: 1, _rev: 6 });
     releaseDetail!(stopped);
     await vi.waitFor(() => expect(controller.getState().status).toBe('live'));
     transport.clearCalls();
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
 
-    expect(transport.methods).toEqual(reads);
+    expect(transport.countOf('task.get')).toBe(0);
     expect(store.getState().tasks.data[0]?._rev).toBe(6);
     expect(store.getState().summary.data.report?.groups[0]?.count).toBe(0);
     detach();
   });
 
-  it('a reload op refetches the row and the open inspector with it', async () => {
+  it('a change to the open task refreshes the page, the counts and the inspector with it', async () => {
     const { transport, store, detach } = await live();
     await store.selectTask(1);
+    store.setSelected(taskDetail({ short_id: 1, title: 'As selected', _rev: 5 }));
     transport.clearCalls();
 
     transport.pushEvent({ entity: 'task', op: 'done', short_id: 1, _rev: 7 });
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
 
-    expect(transport.methods).toEqual(['task.get', 'report.summary']);
-    expect(store.getState().tasks.data[0]?.title).toBe('Refetched');
+    expect(reads(transport).sort()).toEqual(['page', 'task.get', ...COUNTS].sort());
     expect(store.getState().selected.data?.title).toBe('Refetched');
     detach();
   });
@@ -188,52 +361,37 @@ describe('attachEvents', () => {
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
 
     expect(transport.countOf('task.get')).toBe(1);
-    expect(store.getState().tasks.data[0]?.title).toBe('Refetched');
     expect(store.getState().selected.data?.title).toBe('Refetched');
     detach();
   });
 
-  it('re-reads the task an event changed, not the one selected when the refresh fires (D307)', async () => {
+  it('a stop still reaches its row when the selection moves before the refresh, and the newly open task is not read twice (D307)', async () => {
     // Codex review round 4, finding 1: #1 was stopped, the user clicked #2
     // inside the debounce, and #2 was read instead: row 1 stayed running.
+    let title = 'Running';
     const { transport, store, detach } = await live({
-      'task.get': (params: Record<string, unknown>) =>
-        taskDetail({ short_id: Number(params['ref']), title: `Read ${String(params['ref'])}`, _rev: 5 }),
+      'task.list': () => taskList([taskRow({ short_id: 1, title }), taskRow({ short_id: 2 })]),
     });
     await store.selectTask(1);
-    transport.clearCalls();
-
-    transport.pushEvent({ entity: 'task', op: 'stop', short_id: 1, _rev: 6 });
-    await store.selectTask(2);
-    transport.clearCalls();
-    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
-
-    expect(transport.calls.filter((call) => call.method === 'task.get').map((call) => call.params['ref'])).toEqual([1]);
-    expect(store.getState().tasks.data[0]?.title).toBe('Read 1');
-    expect(store.getState().selected.data?.short_id).toBe(2);
-    detach();
-  });
-
-  it('re-reads every open task an event changed inside one burst (D307)', async () => {
-    const { transport, store, detach } = await live();
-    await store.selectTask(1);
+    title = 'Stopped';
     transport.pushEvent({ entity: 'task', op: 'stop', short_id: 1, _rev: 10 });
     await store.selectTask(2);
-    transport.pushEvent({ entity: 'task', op: 'start', short_id: 2, _rev: 10 });
     transport.clearCalls();
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
 
-    expect(transport.calls.filter((call) => call.method === 'task.get').map((call) => call.params['ref'])).toEqual([1, 2]);
+    expect(transport.countOf('task.get')).toBe(0);
+    expect(store.getState().tasks.data[0]?.title).toBe('Stopped');
+    expect(store.getState().selected.data?.short_id).toBe(2);
     detach();
   });
 
   it('a row re-read that lands after its task was opened reaches the inspector too (D307)', async () => {
     const answers: ((value: unknown) => void)[] = [];
-    const { transport, store, detach } = await live({ 'task.get': () => new Promise((resolve) => answers.push(resolve)) });
-    transport.pushEvent({ entity: 'task', op: 'stop', short_id: 2, _rev: 6 });
+    const { store, detach } = await live({ 'task.get': () => new Promise((resolve) => answers.push(resolve)) });
+    void store.refetchTask(2);
     void store.selectTask(2);
     await vi.waitFor(() => expect(answers).toHaveLength(2));
-    // The selection's own read is still out; the event's answer is the newer copy.
+    // The selection's own read is still out.
     answers[0]!(taskDetail({ short_id: 2, title: 'Stopped', _rev: 6 }));
     await settle();
     expect(store.getState().selected.data?.title).toBe('Stopped');
@@ -282,8 +440,8 @@ describe('attachEvents', () => {
     transport.pushEvent({ entity: 'task', op: 'done', short_id: 90, _rev: 6 });
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
 
-    expect(transport.methods).toEqual(['task.get', 'task.list', 'report.summary']);
-    expect(transport.calls[0]?.params).toMatchObject({ ref: 90 });
+    expect(reads(transport).sort()).toEqual(['page', 'task.get', ...COUNTS].sort());
+    expect(transport.calls.find((call) => call.method === 'task.get')?.params).toMatchObject({ ref: 90 });
     expect(store.getState().selected.data?.title).toBe('Refetched');
     detach();
   });
@@ -294,10 +452,10 @@ describe('attachEvents', () => {
     store.setRoute({ sel: 1 });
     transport.clearCalls();
 
-    transport.pushEvent({ entity: 'task', op: 'add', short_id: 90, _rev: 1 });
+    transport.pushEvent({ entity: 'task', op: 'tag.add', short_id: 90, _rev: 2 });
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
 
-    expect(transport.methods).toEqual(['task.list', 'report.summary']);
+    expect(reads(transport)).toEqual(['page']);
     expect(store.getState().selected.data?.title).toBe('Something else');
     detach();
   });
@@ -313,29 +471,17 @@ describe('attachEvents', () => {
 
     await vi.advanceTimersByTimeAsync(1);
 
-    expect(transport.methods).toEqual(['task.list', 'report.summary']);
-    expect(transport.calls[0]?.params).toMatchObject({ filter: '@working', offset: 0 });
-    detach();
-  });
-
-  it('reloads the page when the refetch says the task is gone', async () => {
-    // A deleted task answers not_found; the row cannot be patched, so the page
-    // it was on is re-read instead of keeping a row nobody can verify.
-    const { transport, detach } = await live({ 'task.get': fails('not_found', 'no task 1') });
-
-    transport.pushEvent({ entity: 'task', op: 'start', short_id: 1, _rev: 6 });
-    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
-
-    expect(transport.methods).toEqual(['task.get', 'report.summary', 'task.list']);
+    expect(reads(transport).sort()).toEqual(['page', ...COUNTS].sort());
+    expect(transport.calls.find((call) => call.params['limit'] === PAGE_SIZE)?.params).toMatchObject({ filter: '@working', offset: 0 });
     detach();
   });
 
   it('refreshes the project list on a project event and ignores doc and link ones', async () => {
     const { transport, detach } = await live();
 
-    transport.pushEvent({ entity: 'project', op: 'add', entity_id: 'p1' });
-    transport.pushEvent({ entity: 'doc', op: 'add', entity_id: 'd1' });
-    transport.pushEvent({ entity: 'link', op: 'add', entity_id: 'l1' });
+    transport.pushEvent({ entity: 'project', op: 'use', entity_id: 'p1' });
+    transport.pushEvent({ entity: 'doc', op: 'memory.add', entity_id: 'd1' });
+    transport.pushEvent({ entity: 'link', op: 'link.add', entity_id: 'l1' });
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
 
     expect(transport.methods).toEqual(['project.list']);

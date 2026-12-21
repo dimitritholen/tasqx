@@ -314,6 +314,27 @@ describe('TasksScreen', () => {
     expect(screen.getByLabelText('Filter')).toBeValid();
   });
 
+  it('a last page emptied by a change elsewhere gives way to the page before it (D307)', async () => {
+    let total = 51;
+    const it = await live(
+      baselineScript(PAGE, {
+        'task.get': taskDetail({ short_id: 51, title: 'Just completed', status: 'done' }),
+        'task.list': (params: Record<string, unknown>) =>
+          params['offset'] === PAGE_SIZE
+            ? taskList(total > PAGE_SIZE ? [taskRow({ short_id: 51 })] : [], { total })
+            : taskList(ROWS, { total }),
+      }),
+      '#/tasks?page=1&sel=51',
+      { pane: 'open' },
+    );
+    expect(screen.getByText('51–51 of 51')).toBeInTheDocument();
+    total = 50;
+    it.transport.pushEvent({ entity: 'task', op: 'done', entity_id: 'uuid-51', short_id: 51, _rev: 6 });
+    expect(await screen.findByText('1–50 of 50')).toBeInTheDocument();
+    expect(it.store.getRoute()).toMatchObject({ page: 0, sel: 51 });
+    expect(screen.getByRole('complementary', { name: 'Inspector' })).toHaveTextContent('Just completed');
+  });
+
   it('offers the eight sort keys both ways round and re-reads the page', async () => {
     const it = await live(baselineScript(PAGE), '#/tasks');
     const select = screen.getByLabelText('Sort');

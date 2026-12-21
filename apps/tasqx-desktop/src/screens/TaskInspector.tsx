@@ -171,6 +171,20 @@ export function TaskInspector() {
   if (draft !== undefined) {
     return <TaskEditor draft={draft} server={!draft.gone && task?.short_id === sel ? task : null} />;
   }
+  // Asking again cannot bring a task back, and it takes no more actions; one
+  // that only left the list still answers and is shown as it is now (D307).
+  if (error?.code === 'not_found') {
+    return (
+      <EmptyState
+        title={`No task #${sel}`}
+        message={
+          <>
+            It was removed elsewhere, or never existed. <span className="mono">{error.code}</span> {error.message}
+          </>
+        }
+      />
+    );
+  }
   if (error !== null) {
     return <ErrorState title={`Could not load #${sel}`} error={error} onRetry={() => void store.selectTask(sel)} />;
   }

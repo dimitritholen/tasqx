@@ -190,16 +190,35 @@ describe('TaskInspector', () => {
     expect(panel.querySelectorAll('.skeleton').length).toBeGreaterThan(0);
   });
 
+  it('a task that does not exist is unavailable: the daemon’s words, nothing to act on and no Retry (D307)', async () => {
+    let there = true;
+    const it = await live(
+      baselineScript(PAGE, {
+        'task.get': () => (there ? taskDetail({ short_id: 2, title: 'The successor' }) : fails('not_found', 'no task with short id 2')),
+      }),
+      '#/tasks?sel=2',
+    );
+    expect(within(inspector()).getByRole('heading', { name: 'The successor' })).toBeInTheDocument();
+    there = false;
+    // The undo of #1's completion deletes #2, which has no event of its own.
+    it.transport.pushEvent({ entity: 'task', op: 'undo', entity_id: 'uuid-1', short_id: 1, _rev: 9 });
+
+    expect(await within(inspector()).findByText('No task #2')).toBeInTheDocument();
+    expect(within(inspector()).getByText(/no task with short id 2/)).toBeInTheDocument();
+    expect(within(inspector()).queryByRole('button', { name: /Retry|Edit|Start|Done/ })).toBeNull();
+    expect(it.store.getRoute().sel).toBe(2);
+  });
+
   it('keeps the daemon’s words when the task cannot be read, and retries', async () => {
     const it = await live(
-      baselineScript(PAGE, { 'task.get': fails('not_found', 'no task with short id 2') }),
+      baselineScript(PAGE, { 'task.get': fails('internal', 'sqlite: database is locked') }),
       '#/tasks?sel=2',
     );
 
     const panel = inspector();
     expect(within(panel).getByText('Could not load #2')).toBeInTheDocument();
-    expect(within(panel).getByText('not_found')).toHaveClass('mono');
-    expect(within(panel).getByText(/no task with short id 2/)).toBeInTheDocument();
+    expect(within(panel).getByText('internal')).toHaveClass('mono');
+    expect(within(panel).getByText(/database is locked/)).toBeInTheDocument();
 
     it.transport.clearCalls();
     await it.user.click(within(panel).getByRole('button', { name: 'Retry' }));

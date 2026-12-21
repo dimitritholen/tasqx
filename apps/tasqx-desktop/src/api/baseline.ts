@@ -46,12 +46,15 @@ async function step(store: DashboardStore, key: SliceKey, task: () => Promise<vo
   }
 }
 
-/** A background refresh: it records its failure on the slice and gives up. */
+/**
+ * A refresh behind the screen: what is shown, a refusal or an empty state
+ * included, stays until the answer replaces it. A failure goes on the slice.
+ */
 async function quiet(store: DashboardStore, key: SliceKey, task: () => Promise<void>): Promise<void> {
   try {
-    await step(store, key, task);
-  } catch {
-    // Already on the slice as its error; nothing above this cares.
+    await task();
+  } catch (err) {
+    store.fail(key, err);
   }
 }
 
@@ -63,25 +66,7 @@ export async function loadBaseline(client: ApiClient, store: DashboardStore): Pr
   await step(store, 'tasks', () => readPage(client, store, route)).catch((err: unknown) => {
     if (!isRefusedQuery(err)) throw err;
   });
-  await step(store, 'summary', async () => {
-    const seq = store.beginRead('summary');
-    const report = await readReport(client);
-    const blocked = await client.request<TaskListResult>('task.list', {
-      filter: BLOCKED_FILTER,
-      limit: 1,
-      fields: ['short_id'],
-    });
-    const completed = await client.request<TaskListResult>('task.list', {
-      filter: COMPLETED_FILTER,
-      limit: 1,
-      fields: ['short_id'],
-    });
-    const totals = { blocked: blocked.total, completed: completed.total };
-    // An event's refresh may have asked for the counts after this report was
-    // read; the newer read keeps them, and only the totals land here (D307).
-    if (store.isLatestRead('summary', seq)) store.setSummary({ report, ...totals });
-    else store.setTotals(totals);
-  });
+  await step(store, 'summary', () => readCounts(client, store));
   // The selection as it is now: it may have moved while the six were read.
   const { sel } = store.getRoute();
   if (sel !== null) await store.selectTask(sel);
@@ -92,25 +77,19 @@ export function isRefusedQuery(err: unknown): err is ApiError {
   return err instanceof ApiError && (err.code === 'bad_request' || err.code === 'not_found');
 }
 
-/** Re-read the page on screen — the same request the baseline made. */
+/**
+ * Re-read the page the address asks for, with the baseline's own request. A
+ * query not asked for before shows as loading; the same one again does not.
+ */
 export function refreshPage(client: ApiClient, store: DashboardStore): Promise<void> {
-  return quiet(store, 'tasks', () => readPage(client, store, store.getRoute()));
+  const route = store.getRoute();
+  if (store.asked.page !== pageKey(route)) store.startLoading('tasks');
+  return quiet(store, 'tasks', () => readPage(client, store, route));
 }
 
-/**
- * Re-read the status counts. The two card totals keep their baseline value.
- * A superseded read's answer is dropped, as `readPage` drops one (D307).
- */
-export function refreshReport(client: ApiClient, store: DashboardStore): Promise<void> {
-  return quiet(store, 'summary', async () => {
-    const seq = store.beginRead('summary');
-    try {
-      const report = await readReport(client);
-      if (store.isLatestRead('summary', seq)) store.setReport(report);
-    } catch (err) {
-      if (store.isLatestRead('summary', seq)) throw err;
-    }
-  });
+/** Re-read the status counts and the two card totals. */
+export function refreshCounts(client: ApiClient, store: DashboardStore): Promise<void> {
+  return quiet(store, 'summary', () => readCounts(client, store));
 }
 
 export function refreshProjects(client: ApiClient, store: DashboardStore): Promise<void> {
@@ -143,9 +122,20 @@ async function readPage(client: ApiClient, store: DashboardStore, route: RouteSt
   }
 }
 
-function readReport(client: ApiClient): Promise<Summary> {
-  return client.request<Summary>('report.summary', {
-    group_by: 'status',
-    metrics: ['count', 'overdue'],
-  });
+/** The counts as one read of three requests; a superseded one is dropped, as `readPage` drops one (D307). */
+async function readCounts(client: ApiClient, store: DashboardStore): Promise<void> {
+  const seq = store.beginRead('summary');
+  const total = async (filter: string): Promise<number> =>
+    (await client.request<TaskListResult>('task.list', { filter, limit: 1, fields: ['short_id'] })).total;
+  try {
+    const report = await client.request<Summary>('report.summary', {
+      group_by: 'status',
+      metrics: ['count', 'overdue'],
+    });
+    const blocked = await total(BLOCKED_FILTER);
+    const completed = await total(COMPLETED_FILTER);
+    if (store.isLatestRead('summary', seq)) store.setSummary({ report, blocked, completed });
+  } catch (err) {
+    if (store.isLatestRead('summary', seq)) throw err;
+  }
 }

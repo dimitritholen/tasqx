@@ -288,19 +288,6 @@ export class DashboardStore {
     this.setSlice('summary', { data, loading: false, error: null });
   }
 
-  setReport(report: Summary): void {
-    this.setSlice('summary', {
-      data: { ...this.state.summary.data, report },
-      loading: false,
-      error: null,
-    });
-  }
-
-  /** The card totals alone, beside a report that a newer read owns. */
-  setTotals(totals: Pick<SummaryData, 'blocked' | 'completed'>): void {
-    this.setSlice('summary', { data: { ...this.state.summary.data, ...totals } });
-  }
-
   setSelected(detail: TaskDetail | null): void {
     this.setSlice('selected', { data: detail, loading: false, error: null });
   }
@@ -356,6 +343,22 @@ export class DashboardStore {
   /** So does a failure to read one: it says nothing about the task now open. */
   private failDetail(shortId: number, err: unknown): void {
     if (this.state.route.sel === shortId) this.fail('selected', err);
+    const draft = this.state.drafts[shortId];
+    if (draft !== undefined && toApiError(err).code === 'not_found') this.setDraft(shortId, { ...draft, gone: true });
+  }
+
+  /**
+   * Re-read the open task after an event that may have changed or removed it.
+   * A task that only left the list still answers and stays open; one that no
+   * longer exists is said to be gone (D307). Any other failure keeps the copy
+   * on screen: the connection has its own word for a daemon it cannot reach.
+   */
+  async revalidateOpen(shortId: number): Promise<void> {
+    try {
+      await this.refetchTask(shortId);
+    } catch (err) {
+      if (toApiError(err).code === 'not_found') this.failDetail(shortId, err);
+    }
   }
 
   /** Append the next page of notes, oldest page last, as "Show older" asks. */
@@ -375,10 +378,8 @@ export class DashboardStore {
   }
 
   /**
-   * Re-read one task after an event said it changed — the event carries no
-   * fields, so the row has to come from `task.get`. The row takes it, and the
-   * inspector too if it shows this task by then. Throws what the daemon said,
-   * so the caller can treat a vanished task as a reason to reload.
+   * Re-read one task. Its row takes the answer, and the inspector too if it
+   * shows this task by then. Throws what the daemon said.
    */
   async refetchTask(shortId: number): Promise<void> {
     const client = this.client;

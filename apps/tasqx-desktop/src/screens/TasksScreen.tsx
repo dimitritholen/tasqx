@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useConnection } from '../api';
-import { isRefusedQuery, pageKey } from '../api/baseline';
+import { isRefusedQuery, PAGE_SIZE, pageKey } from '../api/baseline';
 import type { ApiError } from '../api/envelope';
 import { setLayout } from '../shell/layout';
 import { usePane, useEscapeFallback } from '../shell/pane';
@@ -242,10 +242,31 @@ function useCloseOnEmpty(target: { filter: string; sort: string[]; page: number;
     const now = store.getState();
     if (now.taskPage.query !== key || now.tasks.loading || now.tasks.error !== null) return;
     settled.current = key;
-    if (now.tasks.data.length > 0) return;
+    // Rows, or a page past the end, which `useLastPage` moves back.
+    if (now.tasks.data.length > 0 || now.taskPage.total > 0) return;
     setLayout({ inspectorOpen: false });
     if (target.sel !== null) setSelection(null);
   }, [key, state.tasks, store, target.sel]);
+}
+
+/**
+ * A page past the end has rows before it, not none (D307): completing the one
+ * task on the last page empties it, and "no match" would be wrong.
+ */
+function useLastPage(target: { filter: string; sort: string[]; page: number }): void {
+  const { state } = useStore();
+  const { tasks, taskPage } = state;
+  const past =
+    target.page > 0 &&
+    taskPage.query === pageKey(target) &&
+    !tasks.loading &&
+    tasks.error === null &&
+    tasks.data.length === 0 &&
+    taskPage.total > 0;
+  const last = Math.ceil(taskPage.total / PAGE_SIZE) - 1;
+  useEffect(() => {
+    if (past) setPage(last);
+  }, [last, past]);
 }
 
 export function TasksScreen() {
@@ -253,6 +274,7 @@ export function TasksScreen() {
   const target = screenRouteState(route)!;
   useRouteSync(target);
   useCloseOnEmpty(target);
+  useLastPage(target);
 
   const { state, store } = useStore();
   const { state: connection } = useConnection();
