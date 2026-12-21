@@ -686,6 +686,38 @@ impl Input for Crossterm {
     }
 }
 
+/// How long the keys must have been still before a question takes an answer:
+/// longer than the gaps inside a paste or a held key's repeats, shorter than
+/// anybody reads a question in.
+const STILL: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// Drop what was typed before the question now on screen could be read, so
+/// only a fresh key answers it (D322). A paste reaches most terminals'
+/// programs as key presses, and one `xyxy` used to ask and answer twice. Call
+/// it after the frame that shows the question, then draw again: a resize may
+/// be among what was dropped. Whether `ctrl-c` was, which always leaves.
+pub(crate) fn fresh_answer(input: &mut dyn Input) -> io::Result<bool> {
+    use ratatui::crossterm::event::{Event, KeyCode, KeyModifiers};
+    let mut leave = false;
+    while let Some(event) = input.next(Some(STILL))? {
+        if let Event::Key(k) = event {
+            let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+            leave |= ctrl && k.code == KeyCode::Char('c');
+        }
+    }
+    Ok(leave)
+}
+
+/// Whether every one of `lines` stands whole on a row of the frame just drawn.
+pub(crate) fn shows(frame: &ratatui::buffer::Buffer, lines: &[String]) -> bool {
+    let rows: Vec<String> = frame
+        .content
+        .chunks(usize::from(frame.area.width).max(1))
+        .map(|row| row.iter().map(|c| c.symbol()).collect())
+        .collect();
+    lines.iter().all(|l| rows.iter().any(|r| r.contains(l)))
+}
+
 /// Enter the alt screen, run `body` against a real terminal, and restore on
 /// every exit path.
 ///

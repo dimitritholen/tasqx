@@ -9,8 +9,10 @@
 //! removes it after a y/n, `l` keeps the notes holding a link.
 //!
 //! A removal cannot be undone, so its question holds the note it was asked
-//! about by id and rev ([`Asked`]), never by row: whatever the list does
-//! underneath, y removes that note as it was shown, or nothing.
+//! about by id, rev and text ([`Asked`]), never by row: whatever the list does
+//! underneath, y removes that note as it was shown, or nothing. Its rows are
+//! reserved before any neighbour's, and it takes an answer only once the
+//! caller has seen it whole on a drawn frame ([`App::question_seen`]).
 //!
 //! Same shape as the memory browser: a pure [`App`] that folds keys into
 //! state, and a [`render`] that decides nothing. A write is the one thing the
@@ -62,6 +64,8 @@ pub struct Note {
     pub short_id: i64,
     pub rev: i64,
     body: String,
+    /// The body as it is stored, when sanitising it changed it.
+    stored: Option<String>,
     first: String,
     lower: String,
     project: String,
@@ -146,6 +150,11 @@ impl Note {
         words.join(if unicode { "  ·  " } else { "  -  " })
     }
 
+    /// What the store held under this note when it was read.
+    fn stored(&self) -> &str {
+        self.stored.as_ref().unwrap_or(&self.body)
+    }
+
     fn project_fact(&self) -> Unit {
         if self.project.is_empty() {
             ("no project".to_string(), "muted")
@@ -157,7 +166,8 @@ impl Note {
     /// From one `note.list` row. `added` arrives spelled (`2d ago`): the
     /// screen has no clock of its own.
     pub fn new(v: &Value, added: String) -> Self {
-        let body = render::san_multiline(v["body"].as_str().unwrap_or(""));
+        let stored = v["body"].as_str().unwrap_or("");
+        let body = render::san_multiline(stored);
         let promoted = v["promoted_to"].as_str().map(|to| {
             match (
                 to.starts_with("task:"),
@@ -174,6 +184,7 @@ impl Note {
             rev: v["_rev"].as_i64().unwrap_or(0),
             first: render::san(render::note_first_line(&body)),
             lower: body.to_lowercase(),
+            stored: (stored != body).then(|| stored.to_string()),
             body,
             project: render::san(v["project"].as_str().unwrap_or("")),
             added,
@@ -202,8 +213,13 @@ pub enum Op {
         rev: i64,
         to: &'static str,
     },
-    /// `note.remove`, after the reader said y.
-    Remove { id: String, short_id: i64, rev: i64 },
+    /// `note.remove`, after the reader said y to a note that said `body`.
+    Remove {
+        id: String,
+        short_id: i64,
+        rev: i64,
+        body: String,
+    },
 }
 
 /// What the caller does after a key.
@@ -220,11 +236,23 @@ struct Asked {
     id: String,
     short_id: i64,
     rev: i64,
+    /// An import can put other words under the same rev, so the rev alone
+    /// does not say the note is still the one shown.
+    body: String,
 }
 
 impl Asked {
+    fn of(n: &Note) -> Self {
+        Asked {
+            id: n.id.clone(),
+            short_id: n.short_id,
+            rev: n.rev,
+            body: n.stored().to_string(),
+        }
+    }
+
     fn is(&self, n: &Note) -> bool {
-        self.id == n.id && self.rev == n.rev
+        self.id == n.id && self.rev == n.rev && self.body == n.stored()
     }
 }
 
@@ -236,6 +264,9 @@ pub struct App {
     ls: ListState,
     /// `x` was pressed on this note and the screen waits for y or n.
     confirm: Option<Asked>,
+    /// A frame showed the whole question, and nothing typed before it is
+    /// waiting: from here on a `y` is an answer.
+    seen: bool,
     /// The note a declined removal left alone, said in the question's place
     /// until the next key.
     kept: Option<Asked>,
@@ -255,6 +286,7 @@ impl App {
             filter,
             ls,
             confirm: None,
+            seen: false,
             kept: None,
             echo: None,
             unicode,
@@ -265,8 +297,20 @@ impl App {
     }
 
     pub fn observe(&mut self, width: u16, height: u16) {
+        self.seen &= self.ls.size == (width, height);
         self.ls.size = (width, height);
         self.ls.scroll = self.ls.scroll.min(self.max_scroll());
+    }
+
+    /// The lines of a question no frame has shown yet, for the caller to look
+    /// for on the frame it drew.
+    pub(crate) fn unseen_question(&self) -> Option<Vec<String>> {
+        (self.confirm.is_some() && !self.seen).then(|| self.answer().1)
+    }
+
+    /// The question was drawn whole and what was typed before that is gone.
+    pub(crate) fn question_seen(&mut self) {
+        self.seen = self.confirm.is_some();
     }
 
     pub fn selected(&self) -> Option<&Note> {
@@ -292,6 +336,7 @@ impl App {
             }
         }
         self.kept = None;
+        self.seen = false;
         // A question outlives a reload only while the note it is about is
         // still under the cursor and still reads as it did.
         if let Some(asked) = self.confirm.take() {
@@ -365,11 +410,16 @@ impl App {
         if let Some(asked) = self.confirm.take() {
             // Not `plain`: a y typed with shift held is not the y the
             // question asked for either.
-            if key.code != KeyCode::Char('y') || !key.modifiers.is_empty() {
+            let seen = std::mem::take(&mut self.seen);
+            if !seen || key.code != KeyCode::Char('y') || !key.modifiers.is_empty() {
                 self.kept = Some(asked);
             } else if self.selected().is_some_and(|n| asked.is(n)) {
-                let Asked { id, short_id, rev } = asked;
-                return Outcome::Do(Op::Remove { id, short_id, rev });
+                return Outcome::Do(Op::Remove {
+                    id: asked.id,
+                    short_id: asked.short_id,
+                    rev: asked.rev,
+                    body: asked.body,
+                });
             } else {
                 self.refuse_removal(&asked);
             }
@@ -441,7 +491,8 @@ impl App {
         let (id, short_id, rev) = (n.id.clone(), n.short_id, n.rev);
         Some(match code {
             KeyCode::Char('x') => {
-                self.confirm = Some(Asked { id, short_id, rev });
+                self.confirm = Some(Asked::of(n));
+                self.seen = false;
                 Outcome::Stay
             }
             // The key bar offers neither `a` nor a promote on a promoted
@@ -496,13 +547,30 @@ impl App {
         }
     }
 
-    /// What stands under the note while a removal is asked or declined.
-    fn answer_rows(&self) -> usize {
-        match (&self.confirm, &self.kept) {
-            (Some(_), _) => 2,
-            (None, Some(_)) => 1,
-            (None, None) => 0,
+    /// What stands under the note while a removal is asked or declined, and
+    /// the column it starts in: the text's own where it fits there, else
+    /// nearer the edge, wrapped when a long number still leaves it too wide.
+    /// It is never cut, whatever the columns above it are.
+    fn answer(&self) -> (usize, Vec<String>) {
+        let said = match (&self.confirm, &self.kept) {
+            (Some(a), _) => vec![
+                format!("Remove note #{} for good?", a.short_id),
+                "This cannot be undone.".to_string(),
+            ],
+            (None, Some(k)) => vec![format!("Kept note #{}.", k.short_id)],
+            (None, None) => Vec::new(),
+        };
+        let room = |indent: usize| (self.ls.size.0 as usize).saturating_sub(indent + 1);
+        let indent = self.cols().indent();
+        if said.iter().all(|s| render::width(s) <= room(indent)) {
+            return (indent, said);
         }
+        let wrap = |s: &String| task_row::title_lines(s, room(3), 3, self.unicode);
+        (3, said.iter().flat_map(wrap).collect())
+    }
+
+    fn answer_rows(&self) -> usize {
+        self.answer().1.len()
     }
 
     /// The lines the selected note's preview takes over its first: one more
@@ -538,21 +606,21 @@ impl App {
     fn reader(&self) -> Reader {
         let rows = self.list_rows();
         let row = self.ls.cursor - self.first_with(self.preview_rows());
-        let need = 1 + self.body_lines().len();
-        let above = row.min(
-            rows.saturating_sub(need)
-                .max(usize::from(rows >= ROOM_FOR_A_NEIGHBOUR)),
-        );
-        // A blank line between the text and the question under it.
+        let body = self.body_lines().len();
+        // A blank line between the text and the question under it. Both are
+        // taken off first: the text can scroll and the neighbours can wait.
         let answer = match self.answer_rows() {
             0 => 0,
             n => n + 1,
         };
+        let room = rows.saturating_sub(1 + answer).max(1);
+        let above = row.min(
+            room.saturating_sub(body)
+                .max(usize::from(rows >= ROOM_FOR_A_NEIGHBOUR)),
+        );
         Reader {
             above,
-            body: (need - 1)
-                .min(rows.saturating_sub(above + 1 + answer))
-                .max(1),
+            body: body.min(room - above).max(1),
         }
     }
 
@@ -1348,7 +1416,7 @@ fn draw_list(app: &App, ink: &RowInk, frame: &mut Frame, area: Rect) -> Option<S
         }
         if app.answer_rows() > 0 {
             // Under the text being read, a blank line sets the answer apart.
-            y = draw_answer(app, ink, frame, area, y + u16::from(reading), c.indent());
+            y = draw_answer(app, ink, frame, area, y + u16::from(reading));
         }
         // And one before the next neighbour of a note being read.
         y += u16::from(reading);
@@ -1374,29 +1442,16 @@ fn draw_body(app: &App, frame: &mut Frame, area: Rect, y: u16, indent: usize) ->
 
 /// The question a removal asks, under the note it is about, or that the note
 /// was kept. Returns the row under it.
-fn draw_answer(
-    app: &App,
-    ink: &RowInk,
-    frame: &mut Frame,
-    area: Rect,
-    y: u16,
-    indent: usize,
-) -> u16 {
-    let danger = ink.sty("danger");
-    let lines = match (&app.confirm, &app.kept) {
-        (Some(a), _) => vec![
-            Span::styled(format!("Remove note #{} for good?", a.short_id), danger),
-            Span::styled("This cannot be undone.", danger),
-        ],
-        (None, Some(k)) => vec![Span::styled(
-            format!("Kept note #{}.", k.short_id),
-            RtStyle::default().add_modifier(Modifier::BOLD),
-        )],
-        (None, None) => Vec::new(),
+fn draw_answer(app: &App, ink: &RowInk, frame: &mut Frame, area: Rect, y: u16) -> u16 {
+    let style = if app.confirm.is_some() {
+        ink.sty("danger")
+    } else {
+        RtStyle::default().add_modifier(Modifier::BOLD)
     };
+    let (indent, lines) = app.answer();
     let mut y = y;
-    for span in lines {
-        let spans = vec![Span::raw(" ".repeat(indent)), span];
+    for line in lines {
+        let spans = vec![Span::raw(" ".repeat(indent)), Span::styled(line, style)];
         line_at(frame, area, y, area.x, spans);
         y += 1;
     }
@@ -1663,16 +1718,21 @@ mod tests {
         let mut a = app();
         assert_eq!(a.on_key(ch('x')), Outcome::Stay);
         assert!(all(&draw(&a, 100, 24)).contains("Remove note #4 for good?"));
+        assert_eq!(a.on_key(ch('y')), Outcome::Stay, "nobody had seen it yet");
+        a.on_key(ch('x'));
+        a.question_seen();
         assert_eq!(
             a.on_key(ch('y')),
             Outcome::Do(Op::Remove {
                 id: "uuid-4".into(),
                 short_id: 4,
-                rev: 40
+                rev: 40,
+                body: "idea: a dark-mode toggle".into(),
             })
         );
         for no in [ch('n'), press(KeyCode::Esc), ch('q')] {
             a.on_key(ch('x'));
+            a.question_seen();
             assert_eq!(a.on_key(no), Outcome::Stay, "{no:?} removed the note");
             assert!(all(&draw(&a, 100, 24)).contains("Kept note #4"));
         }
@@ -1811,6 +1871,7 @@ mod tests {
                 }
                 "confirm" => {
                     a.on_key(ch('x'));
+                    a.question_seen();
                 }
                 _ => {}
             }
@@ -2061,6 +2122,51 @@ mod tests {
         }
     }
 
+    /// The whole question, or the whole receipt, is on screen wherever the
+    /// note stands and however long its number is: its rows come before the
+    /// neighbours', and its width does not depend on the columns above it. In
+    /// a window of 16 rows the reader used to keep the neighbours and let the
+    /// key strip cover the question, with `y` still armed under it.
+    #[test]
+    fn the_question_and_the_receipt_are_whole_at_every_size() {
+        let wide = 9_007_199_254_740_993_i64;
+        for id in [0, wide] {
+            for (w, h) in [(40, 12), (40, 13), (56, 16), (60, 20), (80, 24)] {
+                for last in [true, false] {
+                    for open in [true, false] {
+                        for long in [false, true] {
+                            let body = |n: i64| {
+                                if long {
+                                    PACKING.repeat(3)
+                                } else {
+                                    format!("note {n}")
+                                }
+                            };
+                            let v = (1..=14)
+                                .rev()
+                                .map(|n| note(id + n, &body(n), "open", None))
+                                .collect();
+                            let mut keys = vec![KeyCode::Char(if last { 'G' } else { 'j' })];
+                            keys.extend(open.then_some(KeyCode::Enter));
+                            keys.push(X);
+                            let a = App::new(v, Filter::default(), true);
+                            let (a, text) = at(a, w, h, &keys);
+                            let n = a.selected().unwrap().short_id;
+                            let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                            let q = format!("Remove note #{n} for good? This cannot be undone.");
+                            assert!(flat.contains(&q), "{w}x{h}\n{text}");
+                            let (_, text) = at(a, w, h, &[N]);
+                            assert!(
+                                text.contains(&format!("Kept note #{n}.")),
+                                "{w}x{h}\n{text}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Only a plain lowercase y removes. Every other key keeps the note, says
     /// so in the question's place, and does nothing else.
     #[test]
@@ -2087,6 +2193,7 @@ mod tests {
                 let (mut a, _) = at(inbox(), 80, 24, &keys);
                 let mode = a.ls.mode;
                 a.on_key(ch('x'));
+                a.question_seen();
                 assert_eq!(a.on_key(KeyEvent::new(code, m)), Outcome::Stay, "{code:?}");
                 assert_eq!((a.ls.mode, a.ls.scroll), (mode, 0), "{code:?} went through");
                 assert_eq!(a.selected().unwrap().short_id, 11, "{code:?} moved");
@@ -2123,6 +2230,7 @@ mod tests {
             id: "uuid-3".into(),
             short_id: 3,
             rev: 30,
+            body: "note 3".into(),
         });
         let open = |s: &[i64]| -> Vec<Note> {
             s.iter()
@@ -2131,6 +2239,8 @@ mod tests {
         };
         let mut edited = open(&[4, 3, 2]);
         edited[1].rev = 31;
+        let mut imported = open(&[4, 3, 2]);
+        imported[1] = note(3, "other words, same rev", "open", None);
         let mut filed = open(&[4, 3, 2]);
         filed[1].archived = true;
         for (name, fresh, y) in [
@@ -2140,6 +2250,7 @@ mod tests {
             ("the note gone", open(&[4, 2, 1]), Outcome::Stay),
             ("every note gone", open(&[]), Outcome::Stay),
             ("the note edited", edited, Outcome::Stay),
+            ("other words under its rev", imported, Outcome::Stay),
             ("the note archived out of view", filed, Outcome::Stay),
         ] {
             for reader in [false, true] {
@@ -2168,6 +2279,7 @@ mod tests {
                 if y == Outcome::Stay {
                     assert!(text.contains("nothing was removed"), "{name}\n{text}");
                 }
+                a.question_seen();
                 assert_eq!(a.on_key(ch('y')), y, "{name}, reader {reader}");
             }
         }

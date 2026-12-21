@@ -96,6 +96,15 @@ fn notes_loop<T: tui::Term>(
         app.observe(size.width, size.height);
         let drawn = term.draw(|f| tui::notes::render(app, &ctx.theme, &ctx.caps, f))?;
         let warned = tui::drew_warning(drawn.area);
+        if let (false, Some(question)) = (warned, app.unseen_question()) {
+            if tui::shows(drawn.buffer, &question) {
+                if tui::fresh_answer(input)? {
+                    return Ok(Ok(()));
+                }
+                app.question_seen();
+                continue;
+            }
+        }
         let Some(Event::Key(key)) = input.next(None)? else {
             continue;
         };
@@ -165,17 +174,29 @@ fn apply(be: &mut Backend, op: &Op) -> Result<String, ApiError> {
                 ),
             })
         }
-        Op::Remove { id, short_id, rev } => {
-            // `note.remove` takes no rev, so the one read is compared here:
-            // a note edited since the screen read it is not removed unseen.
-            let held = be.call("note.get", &json!({ "id": id }))?;
-            if held["_rev"].as_i64() != Some(*rev) {
-                return Err(ApiError::conflict(format!(
+        Op::Remove {
+            id,
+            short_id,
+            rev,
+            body,
+        } => {
+            let changed = || {
+                ApiError::conflict(format!(
                     "note #{short_id} changed since this screen read it, so it was not removed; \
                      it is shown as it is now"
-                )));
+                ))
+            };
+            // The words are compared here because an import can change them
+            // without a new rev; the rev, where the row is deleted (#166).
+            let held = be.call("note.get", &json!({ "id": id }))?;
+            if held["body"].as_str() != Some(body) {
+                return Err(changed());
             }
-            be.call("note.remove", &json!({ "id": id }))?;
+            be.call("note.remove", &json!({ "id": id, "expected_rev": rev }))
+                .map_err(|e| match e.code {
+                    tasqx_core::ErrorCode::Conflict => changed(),
+                    _ => e,
+                })?;
             Ok(format!("Removed note #{short_id}"))
         }
     }
@@ -213,10 +234,14 @@ mod tests {
     /// A store with three notes, and the numbers of the notes it holds.
     fn three() -> Backend {
         let mut be = Backend::Local(tasqx_core::Engine::open_in_memory().expect("store"));
+        seed(&mut be);
+        be
+    }
+
+    fn seed(be: &mut Backend) {
         for body in ["first", "second", "third"] {
             be.call("note.add", &json!({ "body": body })).unwrap();
         }
-        be
     }
 
     fn left(be: &mut Backend) -> Vec<i64> {
@@ -232,84 +257,134 @@ mod tests {
     }
 
     /// The browser over `be`, and the keys pressed on it.
-    fn press(be: &mut Backend, mut input: Script) {
+    fn press(be: &mut Backend, input: &mut dyn tui::Input) {
         let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
         let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
-        notes_on(&mut term, &mut input, be, &ctx, Filter::default())
+        notes_on(&mut term, input, be, &ctx, Filter::default())
             .expect("terminal")
             .expect("store");
-        assert_eq!(input.remaining(), 0);
     }
 
+    /// Long enough for a person to have read the question.
+    const READ: Duration = Duration::from_millis(400);
+
     /// Task #75, against a store: `x` and then a plain `y` take exactly the
-    /// note shown, from the inbox and from the reader, which goes back to the list.
+    /// note shown, from the inbox and from the reader, which goes back to the
+    /// list.
     #[test]
     fn x_then_y_removes_exactly_the_note_shown() {
-        for input in [
-            Script::new().ch('j').ch('x').ch('y').ch('q'),
-            Script::new()
-                .ch('j')
-                .key(Duration::ZERO, KeyCode::Enter)
-                .ch('x')
-                .ch('y')
-                .ch('q'),
-        ] {
+        for open in [false, true] {
+            let mut input = Script::new().ch('j');
+            if open {
+                input = input.key(Duration::ZERO, KeyCode::Enter);
+            }
+            let mut input = input.ch('x').key(READ, KeyCode::Char('y')).ch('q');
             let mut be = three();
-            press(&mut be, input);
+            press(&mut be, &mut input);
             assert_eq!(left(&mut be), [1, 3]);
+            assert_eq!(input.remaining(), 0);
         }
     }
 
     /// Every other key keeps the note, and a second `y` finds no question.
     #[test]
     fn any_other_answer_removes_nothing() {
-        for no in ['n', 'Y', 'x', 'j', 'q', 'a'] {
+        let ch = KeyCode::Char;
+        for no in [
+            ch('n'),
+            ch('Y'),
+            ch('x'),
+            ch('j'),
+            ch('q'),
+            ch('a'),
+            KeyCode::Esc,
+            KeyCode::Enter,
+            KeyCode::Down,
+        ] {
             let mut be = three();
-            press(
-                &mut be,
-                Script::new().ch('j').ch('x').ch(no).ch('y').ch('q'),
-            );
-            assert_eq!(left(&mut be), [1, 2, 3], "{no}");
-        }
-        for no in [KeyCode::Esc, KeyCode::Enter, KeyCode::Down] {
-            let mut be = three();
-            let input = Script::new()
-                .ch('j')
-                .ch('x')
-                .key(Duration::ZERO, no)
-                .ch('y')
-                .ch('q');
-            press(&mut be, input);
+            let input = Script::new().ch('j').ch('x').key(READ, no);
+            press(&mut be, &mut input.ch('y').ch('q'));
             assert_eq!(left(&mut be), [1, 2, 3], "{no:?}");
         }
     }
 
-    /// The store moved on between the screen's read and the `y`: an edited
-    /// note stays, and one removed elsewhere takes no other note with it.
+    /// Text that arrives as keys, pasted or typed ahead, holds no answer: what
+    /// came before the question was on screen is dropped. One write of `xyxy`
+    /// used to remove two notes.
     #[test]
-    fn a_note_that_changed_in_the_store_is_not_removed() {
+    fn a_burst_of_keys_answers_no_question() {
         let mut be = three();
-        let note = |be: &mut Backend, n: i64| {
-            let page = be.call("note.list", &json!({ "status": "all" })).unwrap();
-            let all = page["notes"].as_array().unwrap().clone();
-            all.into_iter().find(|x| x["short_id"] == n).unwrap()
-        };
-        let read = note(&mut be, 2);
-        let op = Op::Remove {
-            id: read["id"].as_str().unwrap().to_string(),
-            short_id: 2,
-            rev: read["_rev"].as_i64().unwrap(),
-        };
-        be.call(
-            "note.update",
-            &json!({ "id": read["id"], "body": "edited" }),
-        )
-        .unwrap();
-        assert!(apply(&mut be, &op).is_err());
+        let burst = Script::new().ch('x').ch('y').ch('x').ch('y');
+        // Slower than a paste, but nobody reads a question in this time.
+        let burst = burst.key(Duration::from_millis(30), KeyCode::Char('y'));
+        let mut input = burst
+            .key(READ, KeyCode::Char('n'))
+            .key(READ, KeyCode::Char('q'));
+        press(&mut be, &mut input);
         assert_eq!(left(&mut be), [1, 2, 3]);
-        be.call("note.remove", &json!({ "id": read["id"] }))
-            .unwrap();
-        assert!(apply(&mut be, &op).is_err());
-        assert_eq!(left(&mut be), [1, 3]);
+        assert_eq!(input.remaining(), 0);
+    }
+
+    /// Keys with something done to the store just before the last but one: by
+    /// then the question is on screen, and that key is the `y`.
+    struct Meanwhile<F: FnMut()> {
+        keys: Script,
+        act: Option<F>,
+    }
+
+    impl<F: FnMut()> tui::Input for Meanwhile<F> {
+        fn next(
+            &mut self,
+            timeout: Option<Duration>,
+        ) -> std::io::Result<Option<ratatui::crossterm::event::Event>> {
+            if timeout.is_none() && self.keys.remaining() == 2 {
+                if let Some(mut act) = self.act.take() {
+                    act();
+                }
+            }
+            self.keys.next(timeout)
+        }
+
+        fn now(&self) -> std::time::Instant {
+            self.keys.now()
+        }
+    }
+
+    /// Another client changes the note while its question is on screen: an
+    /// edit, and an import that brings other words under the same `_rev`,
+    /// which no revision check can see. The words the reader saw are not
+    /// there any more, so nothing is removed.
+    #[test]
+    fn a_note_whose_words_changed_under_the_question_is_not_removed() {
+        for import in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("tasks.db");
+            let open = || Backend::Local(tasqx_core::Engine::open(path.to_str().unwrap()).unwrap());
+            let mut be = open();
+            seed(&mut be);
+            let mut other = open();
+            let act = || {
+                if import {
+                    let mut all = other.call("store.export", &json!({})).unwrap();
+                    let notes = all["notes"].as_array_mut().unwrap();
+                    let second = notes.iter_mut().find(|n| n["short_id"] == 2).unwrap();
+                    second["body"] = json!("other words, same rev");
+                    other.call("store.import", &all).unwrap();
+                } else {
+                    let edit = json!({ "id": 2, "body": "edited" });
+                    other.call("note.update", &edit).unwrap();
+                }
+            };
+            let keys = Script::new().ch('j').ch('x').key(READ, KeyCode::Char('y'));
+            let mut input = Meanwhile {
+                keys: keys.ch('q'),
+                act: Some(act),
+            };
+            press(&mut be, &mut input);
+            assert!(input.act.is_none(), "the store never changed");
+            assert_eq!(left(&mut be), [1, 2, 3], "import: {import}");
+            let held = be.call("note.get", &json!({ "id": 2 })).unwrap();
+            assert_ne!(held["body"], "second");
+        }
     }
 }
