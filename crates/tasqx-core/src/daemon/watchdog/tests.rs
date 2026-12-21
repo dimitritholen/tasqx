@@ -179,7 +179,7 @@ fn each_reason_to_stop_waiting_for_the_client_stands_alone() {
 /// losing *both* callers; nothing but this notices losing one.
 ///
 /// Read off the sources themselves rather than restated, in the same shape as
-/// the `dispatch.rs` guards: the call sites are the real thing, so the test
+/// the `dispatch/tests.rs` guards: the call sites are the real thing, so the test
 /// asks them instead of a hand-copied list.
 #[test]
 fn both_platform_teardown_paths_consult_the_shared_policy() {
