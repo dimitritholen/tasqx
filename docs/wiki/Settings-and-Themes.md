@@ -40,7 +40,7 @@ Worth knowing:
 
 | Setting | Default | What it does |
 |---|---|---|
-| `theme.name` | `nord` | The terminal theme ([below](#tasqx-theme)). Also `--theme` and `$TASQX_THEME` |
+| `theme.name` | `slate` | The terminal theme ([below](#tasqx-theme)). Also `--theme` and `$TASQX_THEME` |
 | `dashboard.enabled` | `true` | A bare `tasqx` on a terminal opens the dashboard; `false` prints the list instead. `$TASQX_DASHBOARD` overrides it |
 | `dashboard.panels` | `tasks,projects,burndown,pulse,effort,tokens,activity` | Which panels the dashboard draws, in tab order |
 | `dashboard.refresh` | `auto` | `auto` re-reads on a timer, `manual` only on `r` |

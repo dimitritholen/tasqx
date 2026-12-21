@@ -1244,7 +1244,20 @@ pub(crate) fn settings_loop<T: tui::Term>(
             }
             continue;
         }
-        match app.on_key(key) {
+        let action = app.on_key(key);
+        // These three wait on another program, and a sync on the remote: say
+        // so before the wait, or the screen reads as frozen.
+        if matches!(
+            action,
+            Some(
+                tui::settings::Action::SyncNow
+                    | tui::settings::Action::SyncDescribe { .. }
+                    | tui::settings::Action::SyncSubmit { .. }
+            )
+        ) {
+            term.draw(|f| tui::settings::render(app, active, &caps, f))?;
+        }
+        match action {
             Some(tui::settings::Action::Quit) => return Ok(saved),
             Some(tui::settings::Action::Save { key, value }) => {
                 apply_save(app, key, &value, theme_flag, &mut saved, |s, v| {
@@ -1275,10 +1288,7 @@ pub(crate) fn settings_loop<T: tui::Term>(
             },
             Some(tui::settings::Action::SyncDisconnect) => match disconnect_sync(be) {
                 Ok(()) => app.sync_disconnected(),
-                Err(e) => {
-                    app.mode = tui::settings::Mode::Browse;
-                    app.status = format!("not disconnected: {}", e.message);
-                }
+                Err(e) => app.sync_disconnect_failed(sync_info(be), e.message),
             },
             None => {}
         }
@@ -1291,16 +1301,26 @@ pub(crate) fn settings_loop<T: tui::Term>(
 /// (`<store>.sync.json`, `<store>.sync.key`), through the same helpers.
 ///
 /// `store_path` fails for a store the daemon cannot name a file for (an
-/// in-memory store, or a pre-D74 daemon), and either file can be unreadable
-/// or corrupt — the Sync section reads as "not set up" there rather than
-/// surfacing that as an error the user did not ask for; `c`/`s`/`d` will
-/// report it properly the moment they are pressed.
+/// in-memory store, or a pre-D74 daemon): there is no file to have set up, and
+/// `c` says so when it is pressed. A file that is there and cannot be read is
+/// reported as that, never as "not set up" (D323).
 pub(crate) fn sync_info(be: &mut Backend) -> tui::settings::SyncInfo {
     let Ok(store) = sync::store_path(be) else {
         return tui::settings::SyncInfo::default();
     };
-    let Ok(Some(state)) = sync::read_state(&sync::state_path(&store)) else {
-        return tui::settings::SyncInfo::default();
+    let state = match sync::read_state(&sync::state_path(&store)) {
+        Ok(Some(state)) => state,
+        Ok(None) => return tui::settings::SyncInfo::default(),
+        Err(e) => {
+            return tui::settings::SyncInfo {
+                problem: Some(e.message),
+                ..Default::default()
+            }
+        }
+    };
+    let (encrypted, problem) = match sync::read_key(&sync::key_path(&store)) {
+        Ok(key) => (key.is_some(), None),
+        Err(e) => (false, Some(e.message)),
     };
     let now = crate::clock::now();
     let synced_relative = state
@@ -1312,7 +1332,8 @@ pub(crate) fn sync_info(be: &mut Backend) -> tui::settings::SyncInfo {
         connector: Some(state.connector),
         version: state.version.as_deref().map(sync::short_version),
         synced_relative,
-        encrypted: matches!(sync::read_key(&sync::key_path(&store)), Ok(Some(_))),
+        encrypted,
+        problem,
     }
 }
 
