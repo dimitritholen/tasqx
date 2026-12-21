@@ -224,7 +224,6 @@ crates/tasqx-cli/src/setup.rs	lines	48	list
 crates/tasqx-cli/src/setup.rs	lines	47	register_mcp
 crates/tasqx-cli/src/setup.rs	lines	49	tests::a_shim_passes_every_argument_on_unchanged
 crates/tasqx-cli/src/setup.rs	lines	56	tests::each_tool_is_given_its_home_only_when_home_is_named
-crates/tasqx-cli/src/sugar.rs	file	1280
 crates/tasqx-cli/src/sugar.rs	lines	71	parse_add
 crates/tasqx-cli/src/sugar.rs	nesting	4	parse_add
 crates/tasqx-cli/src/sync.rs	file	1570
