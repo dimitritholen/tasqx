@@ -40,10 +40,9 @@ crates/tasqx-cli/src/complete/activation.rs	file	467
 crates/tasqx-cli/src/complete/candidates.rs	file	1902
 crates/tasqx-cli/src/complete/candidates.rs	lines	48	tests::every_sugar_positional_offers_sugar
 crates/tasqx-cli/src/complete/candidates.rs	lines	42	tests::every_task_id_positional_offers_ids
-crates/tasqx-cli/src/config.rs	file	2007
-crates/tasqx-cli/src/config.rs	lines	64	tests::every_setting_reports_a_bad_value_the_way_the_old_parser_did
-crates/tasqx-cli/src/config.rs	lines	146	tests::every_setting_round_trips_through_one_parser
-crates/tasqx-cli/src/config.rs	lines	62	write_value
+crates/tasqx-cli/src/config/tests/value_sets.rs	lines	64	every_setting_reports_a_bad_value_the_way_the_old_parser_did
+crates/tasqx-cli/src/config/tests/value_sets.rs	lines	146	every_setting_round_trips_through_one_parser
+crates/tasqx-cli/src/config/write.rs	lines	62	write_value
 crates/tasqx-cli/src/config_cmd.rs	file	1693
 crates/tasqx-cli/src/config_cmd.rs	lines	47	render_config_table
 crates/tasqx-cli/src/config_cmd.rs	lines	87	run_config
