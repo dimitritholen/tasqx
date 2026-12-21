@@ -4,7 +4,9 @@
 use serde_json::json;
 
 use crate::backend::Backend;
-use crate::command::{Adjust, Cancel, Claim, Command, Done, Release, Reopen, Start, Stop};
+use crate::command::{
+    Accept, Adjust, Cancel, Claim, Command, Decline, Done, Duplicate, Release, Reopen, Start, Stop,
+};
 use crate::theme::Ctx;
 use crate::verbs::{
     self, run_adjust, run_claim, run_claimed_ref, run_done, run_simple_ref, run_start,
@@ -101,16 +103,16 @@ pub(super) fn close(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome
 
 pub(super) fn triage(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     match command {
-        Command::Triage => verbs::run_triage_inbox(be, ctx),
-        Command::Accept { r#ref } => {
+        Command::Triage(_) => verbs::run_triage_inbox(be, ctx),
+        Command::Accept(Accept { r#ref }) => {
             verbs::run_triage(be, ctx, r#ref, json!({ "action": "accept" }))
         }
-        Command::Decline {
+        Command::Decline(Decline {
             r#ref,
             reason,
             holder,
             force_claim,
-        } => {
+        }) => {
             let mut p = json!({ "action": "decline" });
             if let Some(r) = reason {
                 p["reason"] = json!(r);
@@ -118,12 +120,12 @@ pub(super) fn triage(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcom
             verbs::claim_params(&mut p, holder, force_claim);
             verbs::run_triage(be, ctx, r#ref, p)
         }
-        Command::Duplicate {
+        Command::Duplicate(Duplicate {
             r#ref,
             of,
             holder,
             force_claim,
-        } => {
+        }) => {
             let mut p = json!({ "action": "duplicate", "of": of });
             verbs::claim_params(&mut p, holder, force_claim);
             verbs::run_triage(be, ctx, r#ref, p)
