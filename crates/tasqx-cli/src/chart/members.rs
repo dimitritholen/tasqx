@@ -112,25 +112,8 @@ pub(crate) fn lifecycle_moves<'a>(
         let Some(at) = ts_of(ev).and_then(|s| s.parse::<Timestamp>().ok()) else {
             continue;
         };
-        let state = match op_of(ev) {
-            "done" => Lifecycle::Done,
-            "cancel" => Lifecycle::Cancelled,
-            "reopen" => Lifecycle::Open,
-            // `task.modify {status: "cancelled"}` is a cancellation wearing a
-            // `modify`, and it is the only cancel the JSON API and MCP can
-            // write. Read the payload rather than the op name, or every
-            // agent-cancelled task hangs open on the chart forever.
-            "modify" => match ev
-                .get("payload")
-                .and_then(|p| p.get("status"))
-                .and_then(Value::as_str)
-            {
-                Some("done") => Lifecycle::Done,
-                Some("cancelled") => Lifecycle::Cancelled,
-                Some("pending") | Some("active") | Some("backlog") => Lifecycle::Open,
-                _ => continue,
-            },
-            _ => continue,
+        let Some(state) = lifecycle_of(ev) else {
+            continue;
         };
         let event = ev.get("id").and_then(Value::as_str).unwrap_or("");
         moves.entry(id).or_default().push((at, event, state));
@@ -146,6 +129,44 @@ pub(crate) fn lifecycle_moves<'a>(
         .collect()
 }
 
+/// The operations that can open or close a task: what [`lifecycle_moves`]
+/// reads, and all a burndown asks `event.list` for, so a page that tags and
+/// notes filled cannot push a task's own moves off it.
+pub(crate) const LIFECYCLE_OPS: [&str; 5] = ["done", "cancel", "reopen", "modify", "undo"];
+
+/// What one event leaves its task as, when it opens or closes it.
+fn lifecycle_of(ev: &Value) -> Option<Lifecycle> {
+    let payload = ev.get("payload");
+    let status = |v: Option<&Value>| v?.get("status")?.as_str().map(str::to_owned);
+    match op_of(ev) {
+        "done" => Some(Lifecycle::Done),
+        "cancel" => Some(Lifecycle::Cancelled),
+        "reopen" => Some(Lifecycle::Open),
+        // `task.modify {status: "cancelled"}` is a cancellation wearing a
+        // `modify`, and it is the only cancel the JSON API and MCP can
+        // write. Read the payload rather than the op name, or every
+        // agent-cancelled task hangs open on the chart forever.
+        "modify" => lifecycle_of_status(&status(payload)?),
+        // An undo names the status it put back: `restored.status` after a
+        // done or a cancel, `restored.fields.status` after a modify.
+        "undo" => {
+            let restored = payload?.get("restored");
+            let fields = restored.and_then(|r| r.get("fields"));
+            lifecycle_of_status(&status(restored).or_else(|| status(fields))?)
+        }
+        _ => None,
+    }
+}
+
+fn lifecycle_of_status(status: &str) -> Option<Lifecycle> {
+    match status {
+        "done" => Some(Lifecycle::Done),
+        "cancelled" => Some(Lifecycle::Cancelled),
+        "pending" | "active" | "backlog" | "triage" => Some(Lifecycle::Open),
+        _ => None,
+    }
+}
+
 /// Whether `m` was open at the end of day `d`.
 pub(crate) fn open_on(m: &Member, d: Date, moves: Option<&[(Timestamp, Lifecycle)]>) -> bool {
     if m.created > d {
@@ -153,22 +174,18 @@ pub(crate) fn open_on(m: &Member, d: Date, moves: Option<&[(Timestamp, Lifecycle
     }
     // The first change strictly AFTER day d tells us what it was just before:
     // something that closed had been open, something that reopened had been
-    // closed.
-    let moves = moves.unwrap_or_default();
-    let next = moves
-        .iter()
-        .find(|(at, _)| at.to_zoned(TimeZone::UTC).date() > d);
+    // closed. With none, it is what it is now, except that a done task's last
+    // close is dated by its `completed` (D339): an import carries the date
+    // and not the event. Only moves after d are read, so a log cut before d
+    // gives the same answer.
+    let next = moves.and_then(|v| {
+        v.iter()
+            .find(|(at, _)| at.to_zoned(TimeZone::UTC).date() > d)
+            .map(|(_, state)| *state)
+    });
     match next {
-        Some((_, Lifecycle::Done | Lifecycle::Cancelled)) => true,
-        Some((_, Lifecycle::Open)) => false,
-        None => m.open_now || finished_unlogged_after(m, d, moves),
+        Some(Lifecycle::Done | Lifecycle::Cancelled) => true,
+        Some(Lifecycle::Open) => false,
+        None => m.open_now || m.done_on.is_some_and(|on| on > d),
     }
-}
-
-/// Whether `m` was completed after day `d` by a close the log does not have:
-/// an import carries the date and not the event (D337). A log that ends in a
-/// close already says when the task closed, and is believed over the date.
-fn finished_unlogged_after(m: &Member, d: Date, moves: &[(Timestamp, Lifecycle)]) -> bool {
-    let logged_close = moves.last().is_some_and(|(_, to)| *to != Lifecycle::Open);
-    !logged_close && m.done_on.is_some_and(|on| on > d)
 }

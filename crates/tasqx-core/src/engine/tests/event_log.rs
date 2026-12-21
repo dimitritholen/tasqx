@@ -250,3 +250,27 @@ fn event_list_refuses_an_empty_from_instead_of_reading_it_as_absent() {
         "the refusal must be D35's shared wording"
     );
 }
+
+/// `ops` (#170) keeps a page to the named operations, so a burndown's read of
+/// closes and reopens is not pushed off its page by tags and notes. An empty
+/// list would match nothing, and is refused as a mistake.
+#[test]
+fn event_list_ops_keeps_the_page_to_the_named_operations() {
+    let e = Engine::open_in_memory().unwrap();
+    e.task_add(&json!({ "title": "x" })).unwrap();
+    for tag in ["a", "b", "c"] {
+        e.tag_add(&json!({ "ref": "1", "tags": [tag] })).unwrap();
+    }
+    e.task_done(&json!({ "ref": "1" })).unwrap();
+
+    let page = e
+        .event_list(&json!({ "ops": ["done", "reopen"], "limit": 1 }))
+        .unwrap();
+    assert_eq!(page["count"], 1);
+    assert_eq!(page["events"][0]["op"], "done");
+    let both = e.event_list(&json!({ "ops": ["add", "done"] })).unwrap();
+    assert_eq!(both["count"], 2);
+
+    let err = e.event_list(&json!({ "ops": [] })).unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
+}

@@ -387,18 +387,48 @@ fn a_completion_date_fills_in_the_end_of_a_partial_history() {
     assert_eq!(scope, [0, 1, 1, 1, 1, 1, 1]);
 }
 
-/// Where the log ends in a close, the log decides and the date does not:
-/// this is what every store with its full history reads.
+/// The completion date dates the last close, so a store with its full
+/// history, whose last `done` is that date, draws what its log says.
 #[test]
-fn a_logged_close_wins_over_the_completion_date() {
-    for op in ["done", "cancel"] {
-        let close = ev(op, "2026-12-17T09:00:00Z", "a");
-        let [open, _] = december(vec![close], imported("done"));
-        assert_eq!(open, [0, 1, 1, 0, 0, 0, 0], "closed by `{op}` on the 17th");
-    }
+fn the_completion_date_dates_the_last_close() {
     let done = ev("done", "2026-12-19T10:00:00Z", "a");
     let with_log = december(vec![done], imported("done"));
     assert_eq!(with_log, [[0, 1, 1, 1, 1, 0, 0], [0, 1, 1, 1, 1, 1, 1]]);
+    // A log that lost the reopen between two closes: the later date wins.
+    let early = ev("done", "2026-12-17T09:00:00Z", "a");
+    let [open, _] = december(vec![early], imported("done"));
+    assert_eq!(open, [0, 1, 1, 1, 1, 0, 0]);
+}
+
+/// An undo that put a cancelled task back is a reopen, and the completion an
+/// import brought later still counts.
+#[test]
+fn an_undone_cancel_then_an_imported_completion_is_open_between_them() {
+    let cancel = ev("cancel", "2026-12-16T09:00:00Z", "a");
+    let mut undo = ev("undo", "2026-12-17T09:00:00Z", "a");
+    undo["payload"] = json!({ "reverted_op": "cancel", "restored": { "status": "pending" } });
+    let [open, _] = december(vec![cancel, undo], imported("done"));
+    assert_eq!(open, [0, 1, 0, 1, 1, 0, 0]);
+}
+
+/// A day is read from the task's own moves after it, which a window that
+/// starts before the day always holds: cutting the older log changes nothing.
+#[test]
+fn a_window_that_cuts_the_older_log_draws_the_same_days() {
+    let old_close = ev("done", "2026-12-10T09:00:00Z", "a");
+    let whole = december(vec![old_close], imported("done"));
+    assert_eq!(whole, december(vec![], imported("done")));
+}
+
+/// A task created after a day is in neither line on it, also when its
+/// completion, dated in the future, is drawn as today.
+#[test]
+fn a_task_created_in_the_future_is_not_in_the_scope_before_it_exists() {
+    let at = |s: &str| s.parse::<Timestamp>().unwrap();
+    let (created, completed) = (at("2026-12-23T09:00:00Z"), at("2026-12-25T09:00:00Z"));
+    let today = Date::constant(2026, 12, 20);
+    let ahead = Member::new("a", "done", created, Some(completed), today);
+    assert_eq!(december(vec![], ahead), [[0; 7], [0; 7]]);
 }
 
 /// A cancelled task has no date of its close, and a reopen erased the one a

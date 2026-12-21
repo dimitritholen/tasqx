@@ -30,7 +30,7 @@ pub use burndown::{burndown, burndown_with_scope, RemainingPoint};
 pub use burndown_draw::render_burndown;
 pub use heatmap::{best_streak, current_streak, heatmap};
 pub use heatmap_draw::render_heatmap;
-pub(crate) use members::{lifecycle_moves, open_on, Lifecycle};
+pub(crate) use members::{lifecycle_moves, open_on, Lifecycle, LIFECYCLE_OPS};
 pub use members::{members_of, Member};
 pub use throughput::{throughput, velocity_4wk};
 pub use throughput_draw::render_throughput;

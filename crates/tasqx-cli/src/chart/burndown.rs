@@ -37,8 +37,8 @@ pub struct RemainingPoint {
 /// if `created > D`; otherwise the first close-or-reopen strictly after D says
 /// what it was just before that event (a task that closed was open; a task that
 /// reopened was closed); and if nothing has happened since D, it is whatever it
-/// is now, unless it was completed after D by a close that was never logged
-/// (D337). The inversion is total because the engine's preconditions are:
+/// is now, and for a done task, open until the day of its `completed` (D339).
+/// The inversion is total because the engine's preconditions are:
 /// `done` only from pending/active, `cancel` only from backlog/pending/active,
 /// `reopen` only from done/cancelled.
 ///
@@ -88,7 +88,8 @@ pub fn burndown_with_scope(
     let mut d = start;
     for _ in 0..days_n {
         let (mut remaining, mut finished) = (0u32, 0u32);
-        for m in members {
+        // A task created after d is in neither line on d.
+        for m in members.iter().filter(|m| m.created <= d) {
             let mine = moves.get(m.id.as_str()).map(Vec::as_slice);
             if open_on(m, d, mine) {
                 remaining += 1;

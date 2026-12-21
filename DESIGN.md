@@ -19657,37 +19657,46 @@ Without the script there is no search and no copy button.
 `.github/workflows/docs.yml`, `scripts/docs-publish.sh`, `scripts/docs-check.mjs`,
 `scripts/chrome.mjs`.
 
-### D337 — A task completed without a logged close is open until the day of its `completed` date (task #170; amends D60)
+### D339 — A done task's last close is dated by its `completed`, so one imported without its history is open until that day (task #170; amends D60)
 
-**Decision.** `chart::open_on` rebuilds a day from the log and, where nothing in
-the log follows that day, from the status now. A task that is done now gets one
-more question: was it completed after that day, by a close the log does not
-have? Then it was open. The log does not have it when it holds no close or
-reopen for the task, or when the last one it holds is a reopen.
+**Decision.** `chart::open_on` reads a day from the task's own moves after it:
+the first close or reopen after the day says what the task was on it. With no
+move after the day, it is what it is now, except that a task that is done now
+was open on every day before the day of its `completed`. Nothing else is asked.
 
-- *A log that ends in a close decides.* The date is not asked, so a store with
-  its full history draws what it drew.
-- *Reopened after the import.* Closed on every day before the reopen, as
-  before. The reopen says the task was closed until then and clears
-  `completed`, so no date is left that says since when.
-- *Completed before the window.* Closed on every day of it, and not in its
-  scope.
-- *Cancelled.* A cancelled task has no date of its close. It stays closed on
-  every day, and `modified` is not used as a guess: any edit moves it.
-- *History in part.* After a logged reopen the task is open until the day it
-  was completed. The days before that reopen are the log's.
-- *Completed later than today*, by a clock that ran ahead: today. It is done
-  now, so the last point still equals the count in the status bar (D60).
+- *Moves.* A close is `done`, `cancel`, or a `modify` or `undo` that leaves the
+  task done or cancelled; a reopen is `reopen`, or a `modify` or `undo` that
+  leaves it open. `undo` names the status it put back.
+- *Only the task's own moves, only after the day.* A window that cuts the log
+  before the day changes no answer, and the burndown asks `event.list` for
+  these operations alone (its new `ops`), so tags and notes cannot push a move
+  off the page.
+- *Full history.* A done task's last move is the close that set `completed`, so
+  the date answers what the log does and the chart draws what it drew.
+- *History in part.* After the last logged move the task is open until the day
+  of `completed`, also when that move was an older close whose reopen was lost:
+  the later date is the one the store holds.
+- *Reopened after the import.* Closed on every day before the reopen. The reopen
+  cleared `completed`, so no date is left (task #227).
+- *Cancelled.* No date of its close is stored. It stays closed on every day;
+  `modified` is not a guess, because any edit moves it.
+- *Completed later than today*, by a clock that ran ahead: today, so the last
+  point equals the count in the status bar (D60). A task created after a day is
+  in neither line on it.
 
 **Why.** An import writes one `import` event per task and an export may come
 without its events. A task created on the 15th and completed on the 19th was
-then open on no day, while the scope counted it from the 19th: work that
-arrived and was finished in one day.
+open on no day, while the scope counted it from the 19th: work that arrived and
+was finished in one day. A first version asked the date only when the log did
+not end in a close; that made the answer depend on how much older log the read
+held, and an undo that reopened a task was not read at all.
 
 **Rejected:** marking the history as incomplete. The date is known and answers
 the question. **Rejected:** writing a `done` event at import, which would log
 something this store did not see happen.
 
-**Where:** `crates/tasqx-cli/src/chart/members.rs` (`open_on`, `Member::done_on`),
-which the dashboard, `tasqx chart burndown` and the report share.
-`html::surface_tests` holds the three to one answer over an imported store.
+**Where:** `crates/tasqx-cli/src/chart/members.rs` (`open_on`, `lifecycle_moves`,
+`LIFECYCLE_OPS`, `Member::done_on`), which the dashboard, `tasqx chart burndown`
+and the report share; `event.list`'s `ops` in `crates/tasqx-core/src/engine/event_log.rs`.
+`html::surface_tests` holds the three entry points to one answer over an
+imported store.

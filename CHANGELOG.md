@@ -8,6 +8,9 @@ where the binaries, checksums and installers are.
 
 ### Added
 
+- **`event.list` takes `ops`** (D339): only events of these operations, such as
+  `["done", "reopen"]`. The burndown reads its closes and reopens this way, so
+  tags and notes no longer take up its page.
 - **Every release carries installers for the desktop app** (D334): Windows,
   macOS on Apple silicon, and Linux, each with a `.sha256`. They are not signed,
   so your system warns about them;
@@ -86,10 +89,11 @@ where the binaries, checksums and installers are.
 
 ### Fixed
 
-- **The burndown shows imported tasks as open until they were completed** (D337).
+- **The burndown shows imported tasks as open until they were completed** (D339).
   A finished task that was imported without its history was open on no day, and
   looked like work that arrived and was done on one. The dashboard,
-  `tasqx chart burndown` and the HTML report now use its completion date.
+  `tasqx chart burndown` and the HTML report now use its completion date, and
+  read an `undo` that reopened or closed a task as such.
 - **`pick` and `tasqx work` act on the task they showed, or on none** (D320).
   They went by its number, which can pass to another task while the screen is
   open. A task that is gone is now reported, and nothing is started. The
