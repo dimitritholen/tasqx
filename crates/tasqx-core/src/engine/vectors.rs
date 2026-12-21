@@ -2,7 +2,7 @@
 //! describes, a per-process copy of it, and the retrieval primitive
 //! `memory.search` builds its semantic list from.
 //!
-//! The triggers `storage::migrate_vectors` creates only ever delete, so the
+//! The triggers `storage::vector_index` creates only ever delete, so the
 //! table holds a vector for an entry exactly while the entry still holds the
 //! text it was built from. What has no row is embedded here, just before a
 //! search needs it, and written back with a guard: the source row must still

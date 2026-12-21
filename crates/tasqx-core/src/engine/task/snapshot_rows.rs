@@ -17,7 +17,7 @@ type SnapshotBase = (
 /// ` {kw} <col is none of skip>`, or nothing when `skip` is empty.
 ///
 /// Never `IN` the statuses kept: a stored status no variant spells is read as
-/// `pending` (storage.rs), so only a named status may be left out.
+/// `pending` (storage/task_row.rs), so only a named status may be left out.
 ///
 /// Spelled as the ranges between the skipped names, not as `NOT IN (...)`
 /// (#94). Both select the same rows: the column is `NOT NULL`, and any value

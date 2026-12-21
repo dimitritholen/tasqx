@@ -93,7 +93,7 @@ fn archive_retires_a_project_and_says_when_it_cleared_the_default() {
     // than assumed: it does not prove the ARCHIVE cleared the key. Deleting
     // `clear_config` from `project_archive` leaves this assertion green, because
     // every CLI command opens the store afresh and D23(b)'s stale-default repair
-    // (`storage::repair_stale_default_project`) deletes a default naming an
+    // (`storage/config.rs::repair_stale_default_project`) deletes a default naming an
     // archived project on the way in. The two mechanisms are indistinguishable
     // from a process boundary. The engine half is pinned inside one Engine by
     // `archiving_the_default_project_clears_the_default_and_reports_it` in the

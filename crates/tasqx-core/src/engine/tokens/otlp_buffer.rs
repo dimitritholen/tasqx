@@ -169,7 +169,7 @@ impl Engine {
     /// `orphaned` is `received.saturating_sub(attributed)` rather than a second
     /// query some other way to reconcile the two counts: `otlp_samples` and
     /// `token_usage` are never joined (a sample carries no `task_id`, see the
-    /// schema comment in storage.rs), so there is no query that could count
+    /// schema comment in storage/schema.rs), so there is no query that could count
     /// "this specific sample was attributed" — only how many of each exist.
     pub fn otlp_status(&self) -> Result<Value, ApiError> {
         let received: i64 = self

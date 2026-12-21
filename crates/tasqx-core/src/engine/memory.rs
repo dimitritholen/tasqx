@@ -1015,7 +1015,7 @@ impl Engine {
     /// `store.export`/`store.import` round-trip stays lossless. What a
     /// leading YAML frontmatter block gets is a SEPARATE, derived
     /// `search_body` ([`crate::frontmatter::flatten`]), read only by
-    /// `docs_fts` (see `crate::storage::migrate_memory`) — so `memory.add`
+    /// `docs_fts` (see `crate::storage::memory_index`) — so `memory.add`
     /// is the one write door every client shares (CLI, MCP's
     /// `tasqx_add_memory`, `memory.import`'s per-doc insert) is also the one
     /// place that keeps the index in step with the body, without the body

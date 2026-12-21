@@ -4,7 +4,7 @@
 //! The seam exists for the shell-completion callback path: a Tab press is not a
 //! command, so it must never author a database, never run a migration, and
 //! never take a write lock. `storage::open` does all three by design
-//! (`storage.rs`: `Connection::open` creates, `configure` sets `journal_mode`,
+//! (`storage/`: `Connection::open` creates, `configure` sets `journal_mode`,
 //! `migrate` runs DDL), so completion cannot reuse it — and the three
 //! properties that make the read-only twin safe are asserted here rather than
 //! asserted in a comment.
@@ -235,7 +235,7 @@ fn schema(conn: &rusqlite::Connection) -> String {
 /// `RDWR|CREATE` first and only falls back if that fails, so a writable directory
 /// is enough. Asserting the exact set means a future SQLite that stops (or
 /// starts) creating them fails this test loudly instead of silently invalidating
-/// the paragraph in `storage.rs` that documents it. If that happens, re-measure
+/// the paragraph in `storage/open.rs` that documents it. If that happens, re-measure
 /// and update BOTH — the pin exists to force that pairing.
 #[test]
 fn a_read_only_query_against_a_live_store_leaves_the_store_itself_untouched() {
@@ -315,7 +315,7 @@ fn a_read_only_query_against_a_live_store_leaves_the_store_itself_untouched() {
          governs the database file; the shm layer opens with RDWR|CREATE first) \
          and cannot delete them on close, because deleting them is a write. \
          Re-measure and update this assertion together with the paragraph in \
-         storage.rs that documents it."
+         storage/open.rs that documents it."
     );
 }
 
