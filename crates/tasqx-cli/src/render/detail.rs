@@ -3,6 +3,8 @@
 
 mod brief;
 mod card;
+mod card_blocks;
+mod facts;
 mod plain;
 mod rows;
 mod status;

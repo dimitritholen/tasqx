@@ -1,7 +1,9 @@
-//! An instant, a duration and a check's number as a detail view spells them.
+//! An instant, a duration, and the number of a check or a note, as a detail view
+//! spells them.
 
 use jiff::tz::TimeZone;
 use jiff::Timestamp;
+use serde_json::Value;
 
 use crate::render::detail::rows::{DetailField, DetailRow};
 use crate::render::{day_ago, due_cell};
@@ -90,4 +92,17 @@ impl CheckNumbers {
         *at += 1;
         format!("{:>w$} ", at, w = self.0)
     }
+}
+
+/// How many notes lie before the first one `result` carries (D211): the notes
+/// are numbered 1-based, oldest first, and `task.get` hands back the newest
+/// page, so a paged answer must not renumber its first row as 1. The number
+/// is what `annotate --edit`, `unannotate` and `annotate --move` take.
+pub(super) fn annotation_base(result: &Value) -> usize {
+    let n = |k: &str| result.get(k).and_then(Value::as_u64).unwrap_or(0) as usize;
+    let on_page = result
+        .get("annotations")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    n("annotations_total").saturating_sub(n("annotations_offset") + on_page)
 }
