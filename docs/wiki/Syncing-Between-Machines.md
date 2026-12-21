@@ -78,6 +78,15 @@ synced   1 new task   pushed 491ee175
 If another computer sends its changes at the same moment, tasqx starts again, three
 times at most. After that it exits with 5. Run it again. You lose nothing.
 
+A sync, a setup and a `d` of one task file run one at a time. One that finds another
+running waits up to 5 seconds. Then it stops, changes nothing and exits with 5. Run it
+again when the other is done.
+
+Run `tasqx sync setup` again with the same folder or bucket, and the last sync is kept.
+With another one, it starts as `never synced`. If a setup fails, the connection you
+had stays as it was. If a setup is stopped halfway, the next sync, setup or `d` puts
+the old connection back first.
+
 `sync` runs once and stops. tasqx does not sync by itself. To do it on a schedule, see
 [below](#headless-machines-and-ci).
 
