@@ -13,6 +13,7 @@ mod memory;
 mod parsers;
 mod projects;
 mod shared_args;
+mod show;
 mod task;
 mod triage;
 
@@ -30,6 +31,7 @@ pub(crate) use machine::{ConfigAction, McpAction, SyncAction, ThemeAction};
 pub(crate) use memory::MemoryAction;
 pub(crate) use projects::{Archive, Init, Projects, Unarchive, Use};
 pub(crate) use shared_args::{CorrelationArgs, SelfReportArgs};
+pub(crate) use show::{Brief, History, Show, Why};
 pub(crate) use task::{Add, Modify};
 pub(crate) use triage::{Accept, Decline, Duplicate, Triage};
 
@@ -131,35 +133,8 @@ pub(super) enum Command {
     Release(Release),
     Adjust(Adjust),
     Done(Done),
-    /// Show a task's full detail incl. tags/annotations/deps (maps to task.get).
-    #[command(alias = "get", after_help = crate::docs::cmddoc::after_help("show"))]
-    Show {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// Print the task as a 72-column box-drawn card, for pasting into a document.
-        #[arg(long)]
-        card: bool,
-        /// With --card: draw the borders with + - | instead of box-drawing characters.
-        #[arg(long, requires = "card")]
-        ascii: bool,
-    },
-    /// Everything needed before starting a task, in one read (maps to task.brief).
-    #[command(after_help = crate::docs::cmddoc::after_help("brief"))]
-    Brief {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// How many memory hits to show.
-        #[arg(long, value_name = "N")]
-        memory_limit: Option<u64>,
-        /// Print the task as a 72-column box-drawn card, for pasting into a document.
-        #[arg(long)]
-        card: bool,
-        /// With --card: draw the borders with + - | instead of box-drawing characters.
-        #[arg(long, requires = "card")]
-        ascii: bool,
-    },
+    Show(Show),
+    Brief(Brief),
     /// Acceptance criteria on a task (maps to check.add/set/remove).
     #[command(after_help = crate::docs::cmddoc::after_help("check"))]
     Check {
@@ -179,17 +154,7 @@ pub(super) enum Command {
     Duplicate(Duplicate),
     Reopen(Reopen),
     Undo(Undo),
-    /// Show one task's recorded events, newest first (maps to event.list).
-    #[command(after_help = crate::docs::cmddoc::after_help("history"))]
-    History {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// How many events to show, newest first (default 50). Maps to
-        /// `event.list`'s `limit`.
-        #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
-        limit: Option<u64>,
-    },
+    History(History),
     Annotate(Annotate),
     Unannotate(Unannotate),
     Tag(Tag),
@@ -498,19 +463,7 @@ pub(super) enum Command {
         #[arg(value_parser = PossibleValuesParser::new(crate::work::AGENTS))]
         agent: String,
     },
-    /// Explain a task's urgency breakdown (maps to task.get + the D1 formula).
-    #[command(after_help = crate::docs::cmddoc::after_help("why"))]
-    Why {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// Print the task as a 72-column box-drawn card, for pasting into a document.
-        #[arg(long)]
-        card: bool,
-        /// With --card: draw the borders with + - | instead of box-drawing characters.
-        #[arg(long, requires = "card")]
-        ascii: bool,
-    },
+    Why(Why),
     /// stdio one-shot: read ONE JSON request envelope on stdin, write ONE response.
     #[command(after_help = crate::docs::cmddoc::after_help("api"))]
     Api,
