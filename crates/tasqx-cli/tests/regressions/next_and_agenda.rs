@@ -272,8 +272,8 @@ fn next_takes_a_filter_and_still_skips_blocked_work_in_scope() {
 
 /// #90 gave `next` `--card`/`--ascii` beside the `filter` tail #151 gave it
 /// above, both bound to the same `Command::Next` variant — so a regression in
-/// `Command::filter_tail_mut`'s `Command::Next { filter, .. }` pattern (the
-/// `..` that skips the new fields) would either fail to compile or make one
+/// `Command::filter_tail_mut`'s `Command::Next(Next { filter, .. })` pattern
+/// (the `..` that skips the new fields) would either fail to compile or make one
 /// half of the parse invisible to the other. This drives the real binary to
 /// pin that `--card` and a project filter parse together, and that the filter
 /// still narrows the candidate the same way it does without `--card`.

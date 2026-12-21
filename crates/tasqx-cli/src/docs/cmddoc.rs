@@ -1580,7 +1580,7 @@ mod tests {
     /// are *left out* by the filter.
     ///
     /// Asserted over both prose surfaces at once, because they are separate
-    /// strings that drifted together: this array and `command::Command::Agenda`'s
+    /// strings that drifted together: this array and `command::Agenda`'s
     /// doc comment (clap's long help). The rule is narrow on purpose — the
     /// counting sentence must not name the statuses — so rewording the promise
     /// keeps passing while re-adding the false claim does not.
