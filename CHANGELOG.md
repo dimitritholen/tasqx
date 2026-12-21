@@ -70,6 +70,9 @@ where the binaries, checksums and installers are.
   keeps its step numbers, nesting and checkboxes, heading levels look
   different from each other, long lines wrap instead of being cut, and the
   source, full ID and creation date come after the text.
+- **`note.remove` takes an optional `expected_rev`** (D322), as `note.update`
+  does, also as `expected_rev` on the MCP remove tool: a note changed since you
+  read it is a `conflict` and stays.
 
 ### Fixed
 
@@ -192,6 +195,13 @@ where the binaries, checksums and installers are.
 - **A refresh can no longer change which note a removal takes** (D322). The
   notes browser held a row number while it asked, so a list read again under
   the question could put another note there. It now holds the note.
+- **A note is removed only by an answer to a question you could see** (D322).
+  Keys typed before the question was on screen are dropped, and the question
+  can no longer be hidden in a small window. A note whose text or revision
+  changed since you read it is kept.
+- **A large document or note opens without a wait** (D322). One megabyte of
+  text with stray `*` or many tabs kept the reader busy for more than four
+  seconds; it now opens in under a quarter of a second.
 
 ## 0.17.0
 

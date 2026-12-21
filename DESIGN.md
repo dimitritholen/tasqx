@@ -14819,8 +14819,8 @@ D121(c)'s press-every-key test covers them: `a` archive/unarchive (`note.update 
 promote (`note.promote {to}`), `x` remove after a y/n (`note.remove`), `l` links only.
 A note key acts only when pressed plain (Shift aside); any other chord on one is swallowed, so GNU
 screen's ctrl-a or tmux's alt never writes, and the remove prompt takes only a plain `y`.
-Each write sends the `_rev` the screen read as `expected_rev`; `note.remove` takes none, so the
-driver reads the note first and refuses when its rev moved.
+Each write sends the `_rev` the screen read as `expected_rev`; `note.remove` took none until #166, so the
+driver read the note first and refused when its rev moved (D322).
 After a write the list is read again and one line above the key bar says what happened, a refusal or
 conflict included, in `danger`; nothing a write answers ends the session.
 A promoted note offers no `a`, `t` or `m`, since the engine refuses all three, and pressing one
@@ -18979,9 +18979,13 @@ not fit, and the key strip. Both draw their rows with one kit in `tui::notes`
   says how many lines are left. A preview is the frontmatter's description, or
   the first paragraph.
 - *Keys.* The strip leaves out a key with nothing to act on: `enter` without a
-  row, `esc clear` without a search, the scroll keys when the text fits.
+  row, `esc clear` without a search, the scroll keys when the text fits, the
+  movement keys in a list of one. The header keeps the project while searching.
 - *A note opens in place.* Enter expands the body under its own row, in the
-  list, with the neighbours above it when there is room for them. Only the
+  list, with the neighbours above it when there is room for them. The row keeps
+  the note's first line; its state joins the facts. The body keeps trailing
+  spaces, blank lines and indentation, and wraps on grapheme clusters in the
+  cells ratatui draws (D312). Only the
   actions that apply to that note are named. Esc is back on that row with the
   same search and scroll.
 - *Removal (#75).* `x` puts the question and "This cannot be undone." under the
@@ -18991,25 +18995,59 @@ not fit, and the key strip. Both draw their rows with one kit in `tui::notes`
   edited, or is no longer the selected one. A plain lowercase `y` confirms.
   Every other key, `Y` and a chorded `y` among them, keeps the note, is not
   passed on, and leaves `Kept note #N.` in the question's place.
+- *An answer follows a question that was seen.* The question's rows are
+  reserved before any other row gets one, at every size, and wrap for a long
+  number. `y` counts only after a frame whose buffer holds the whole question
+  (`tui::shows`), and input is dropped until none has come for 120 ms after
+  that frame (`tui::fresh_answer`), so a burst such as `xyxy` removes nothing.
+  A resize or a reload needs a new frame. Below the size that holds the
+  question, nothing can be removed.
+- *The words are held too (#166).* `note.remove` takes an optional
+  `expected_rev`, compared in the transaction that deletes, and the browser
+  sends it. An import can replace a note's words under the same `_rev`, so the
+  browser also compares the stored body with the one that was read.
 - *A document (#76).* Heading levels 1, 2, 3 and 4 to 6 differ by bold,
   underline and italic, so also without colour. A step keeps its number, an
   item its nesting (at most a third of the width) and its checkbox, and
   wrapped lines hang under the text. Code, tables and links wrap and are never
   cut. Only paired markers are taken out, so `2*3*4` and `#42` stay as
-  written. A first heading that repeats the title is left out of the reader
+  written. What is not recognised is shown as it stands. A fence closes on one
+  at least as long, of the same character, and its info string is shown;
+  a line underlined with `=` or `-` is a heading; four columns of indent are
+  code before they are a list item; a frontmatter key takes at most a third of
+  the width and wraps. This is not a Markdown parser, and does not become one.
+  A first heading that repeats the title is left out of the reader
   and the pane. Source, full ID and creation date follow the body, under a
   rule, and scroll with it.
+- *Layout is linear in the text.* An unpaired marker does not search the rest
+  of the paragraph again, and a tab does not measure its line again. The last
+  layout of the memory pane, of the memory reader and of the open note is kept
+  until its text or width changes. In a release build at 56x16, median of
+  three, before and after this pass:
+
+  | 1 MB of | Open before | Open after |
+  |---|---|---|
+  | numbered steps, document | 40 ms | 46 ms |
+  | unpaired `*word `, document | over 4 s | 161 ms |
+  | one tabbed line, document | over 4 s | 181 ms |
+  | numbered steps, note | 113 ms | 41 ms |
+  | one tabbed line, note | over 4 s | 63 ms |
 
 **Why.** The old confirmation remembered a row. When a refresh moved another
 note onto that row, `y` removed the wrong one, for good: `undo` does not cover
 notes. The old document view turned every step into the same bullet and cut a
 code line at the edge, which loses the part of a runbook that matters.
 
-**Known limit.** `note.remove` takes no `expected_rev`, so the driver still
-reads the note and then removes it (D241). An edit between those two calls is
-removed unseen. It can never be another note, since the call names the id.
+**Known limit.** The body is compared in one call and the note removed in the
+next. An import or sync that replaces the words and keeps the same `_rev`, and
+lands between those two calls, is removed unseen. An edit there is refused,
+because it moves the `_rev`. It can never be another note, since the call names
+the id. How import and sync treat `_rev` is left alone on purpose: it decides
+how machines merge.
 
 `tui::notes::tests::a_refresh_under_the_question_never_removes_another_note`,
-`tui::notes_screen::tests::any_other_answer_removes_nothing` and
-`tui::memory::tests::steps_keep_their_numbers_their_nesting_and_their_boxes`
-hold this.
+`tui::notes_screen::tests::any_other_answer_removes_nothing`,
+`tui::notes_screen::tests::a_burst_of_keys_answers_no_question`,
+`tui::memory::tests::steps_keep_their_numbers_their_nesting_and_their_boxes`,
+`tui::memory::tests::every_word_of_an_awkward_body_is_on_a_line_that_fits` and
+`tui::memory::tests::a_large_body_is_laid_out_in_one_pass` hold this.
