@@ -6,6 +6,7 @@
 mod agent;
 mod annotate;
 mod evidence;
+mod guide;
 mod lifecycle;
 mod links;
 mod list;
@@ -29,6 +30,7 @@ use crate::VERSION;
 pub(crate) use agent::{Hook, Work};
 pub(crate) use annotate::{Annotate, Unannotate};
 pub(crate) use evidence::{Check, CheckAction, Git, GitAction, Tokens, TokensAction};
+pub(crate) use guide::{About, Docs, Manual};
 pub(crate) use lifecycle::{Adjust, Cancel, Claim, Done, Release, Reopen, Start, Stop, Undo};
 pub(crate) use links::{Dep, Tag, Undep, Untag};
 pub(crate) use list::{Agenda, List, Next, Pick};
@@ -196,64 +198,10 @@ pub(super) enum Command {
     Watch(Watch),
     Board(Board),
     Mcp(Mcp),
-    /// Open the English user guide in your browser: one self-contained HTML file
-    /// (inline CSS + JS, no external requests), generated from this binary.
-    ///
-    /// Needs no store and no network. The file IS the deliverable and opening it
-    /// is a courtesy, so a missing browser is never an error — the launch is
-    /// attempted, a failure is reported on stderr with the path, and the command
-    /// exits 0. That keeps `docs` headless/CI-safe by default rather than by flag.
-    #[command(after_help = crate::docs::cmddoc::after_help("docs"))]
-    Docs {
-        /// Write the guide to this path instead of a temp file. Implies --no-open:
-        /// naming an output file is asking for the file, not for a browser.
-        // Excludes --stdout: `run_docs` returns on the stdout branch before it
-        // ever looks at `out`, so the pair wrote no file and exited 0. Two
-        // destinations for one document is a usage error — which is what the
-        // manual's `[--out PATH | --no-open | --stdout]` already promised.
-        #[arg(
-            long,
-            value_name = "PATH",
-            value_hint = ValueHint::FilePath,
-            conflicts_with = "stdout"
-        )]
-        out: Option<String>,
-        /// Write the file but never launch a browser. Prints the path instead.
-        #[arg(long)]
-        no_open: bool,
-        /// Write the HTML to stdout instead of a file (pipe it anywhere).
-        #[arg(long)]
-        stdout: bool,
-        /// Write ONE captured screen as a standalone page — the terminal
-        /// styling of the guide, nothing else — to --out, or to stdout. An
-        /// unknown name exits 2 listing the screens there are.
-        // Excludes --no-open: nothing here opens a browser, and a flag that
-        // suppresses something that never happens reads as if it did.
-        // `--stdout` stays compatible: it is what this already does without
-        // `--out`, so spelling it changes nothing.
-        #[arg(long, value_name = "NAME", conflicts_with = "no_open")]
-        screen: Option<String>,
-    },
-    /// Who made tasqx, where to find it, and what build this is.
-    /// Prints the author, two links, this build's version and commit, and the
-    /// store it would open. Needs no store and no network.
-    #[command(after_help = crate::docs::cmddoc::after_help("about"))]
-    About {
-        /// Print the third-party notices instead: the attribution and licence
-        /// texts of the embedding model compiled into this binary (D196).
-        #[arg(long)]
-        notices: bool,
-    },
+    Docs(Docs),
+    About(About),
 
-    /// Browse the complete manual in your terminal: a themed, navigable guide.
-    /// `tasqx manual` prints the table of contents; `tasqx manual <command|topic>`
-    /// opens that page, or both where a name is a command and a topic
-    /// (`projects`, `daemon`). Needs no store and no network.
-    #[command(alias = "man", after_help = crate::docs::cmddoc::after_help("manual"))]
-    Manual {
-        /// A command (e.g. `init`), an alias, or a topic slug (e.g. `filters`).
-        topic: Option<String>,
-    },
+    Manual(Manual),
     /// Print the line that turns on Tab completion for tasqx.
     ///
     /// It writes one line to stdout, so `tasqx completions bash >> ~/.bashrc`
