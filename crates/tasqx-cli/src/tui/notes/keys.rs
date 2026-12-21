@@ -7,7 +7,7 @@ use crate::tui::list::Mode;
 use crate::tui::{self, Hint, Key};
 
 /// The list's keys. The footer is drawn from this, lowest rank first.
-pub const LIST_KEYS: &[Key] = &[
+pub(super) const LIST_KEYS: &[Key] = &[
     Key {
         keys: "j / k / down / up",
         help: "move down / up",
@@ -126,7 +126,7 @@ pub const LIST_KEYS: &[Key] = &[
 ];
 
 /// The detail view's keys: scrolling, the writes, and the way back.
-pub const DETAIL_KEYS: &[Key] = &[
+pub(super) const DETAIL_KEYS: &[Key] = &[
     Key {
         keys: "j / k / down / up",
         help: "scroll down / up",

@@ -265,6 +265,21 @@ fn a_large_body_is_laid_out_in_one_pass() {
     }
 }
 
+/// A run of more than three asterisks is no marker, and is shown as it stands.
+/// Taken off two at a time it overflowed the stack, and read the paragraph
+/// again for every pair.
+#[test]
+fn a_long_run_of_asterisks_is_text() {
+    let read = |s: &str| text_of(&doc_lines(s, 54, true)).concat();
+    assert_eq!(read("a ****b**** **c** d"), "a ****b**** c d");
+    for n in [50_000, 500_000] {
+        let stars = "*".repeat(n);
+        let said = read(&format!("Start {stars}marker text{stars} ending"));
+        let words = said.replace(' ', "");
+        assert_eq!(words, format!("Start{stars}markertext{stars}ending"));
+    }
+}
+
 /// The underline of a heading runs on between its words.
 #[test]
 fn a_heading_is_one_run() {

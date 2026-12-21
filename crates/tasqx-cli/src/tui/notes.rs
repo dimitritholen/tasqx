@@ -58,6 +58,24 @@ pub struct Filter {
     pub project: Option<String>,
 }
 
+impl Filter {
+    fn shows(&self, n: &Note) -> bool {
+        let status = match self.show {
+            Show::Open => !n.archived,
+            Show::Archived => n.archived,
+            Show::All => true,
+        };
+        status && (!self.links || n.links)
+    }
+
+    /// Scope and query in one: every word must occur in the body, ignoring
+    /// case. `--search`'s plain match, not a ranking (D241), so all that match
+    /// score the same and stay newest first.
+    fn score(&self, n: &Note, terms: &[&str]) -> Option<i64> {
+        (self.shows(n) && terms.iter().all(|t| n.lower.contains(t))).then_some(0)
+    }
+}
+
 /// One note as the screen shows it, sanitised at construction (D19): a body
 /// is text somebody pasted, and none of its bytes reach the terminal as
 /// anything but text.
@@ -282,26 +300,16 @@ impl App {
     /// The list read again after a write. The cursor stays on its note, or
     /// on the row that took its place when the write moved it out of view.
     pub fn reload(&mut self, notes: Vec<Note>) {
-        let held = self.selected().map(|n| n.id.clone());
         let at = self.ls.cursor;
-        let old = |i: usize| self.notes.get(i).map(|n| &n.id);
-        self.ls.rows_replaced(notes.len(), |i| {
-            notes.iter().position(|n| Some(&n.id) == old(i))
-        });
+        let now = |i: usize| notes.iter().position(|n| n.id == self.notes[i].id);
+        let on = self.ls.selected().and_then(now);
+        self.ls.rows_replaced(notes.len(), now);
+        self.ls.matches = on.into_iter().collect();
+        self.ls.cursor = 0;
         self.notes = notes;
         self.wrapped.clear();
         self.refilter();
-        match held.and_then(|id| self.ls.matches.iter().position(|&i| self.notes[i].id == id)) {
-            Some(pos) => self.ls.cursor = pos,
-            None => {
-                self.ls.cursor = at.min(self.ls.matches.len().saturating_sub(1));
-                // The note it was reading is gone from the list, so the
-                // detail view has nothing to show.
-                if self.ls.mode == Mode::Detail {
-                    self.ls.mode = Mode::List;
-                }
-            }
-        }
+        self.land(on, at);
         self.kept = None;
         self.seen = false;
         // A question outlives a reload only while the note it is about is
@@ -315,6 +323,22 @@ impl App {
         }
     }
 
+    /// The cursor on row `on`, or where it was when that one left the list.
+    fn land(&mut self, on: Option<usize>, at: usize) {
+        let still = |on| self.ls.matches.iter().position(|&i| i == on);
+        if let Some(pos) = on.and_then(still) {
+            self.ls.cursor = pos;
+            return;
+        }
+        self.ls.cursor = at;
+        self.ls.step(0);
+        // The note it was reading is gone from the list, so the detail view
+        // has nothing to show.
+        if self.ls.mode == Mode::Detail {
+            self.ls.mode = Mode::List;
+        }
+    }
+
     /// What a write did (`Ok`), or the refusal (`Err`), for the echo line.
     pub fn said(&mut self, outcome: Result<String, String>) {
         self.echo = Some(match outcome {
@@ -323,36 +347,17 @@ impl App {
         });
     }
 
-    fn shown(&self, n: &Note) -> bool {
-        let status = match self.filter.show {
-            Show::Open => !n.archived,
-            Show::Archived => n.archived,
-            Show::All => true,
-        };
-        status && (!self.filter.links || n.links)
-    }
-
     /// How many notes there are with no query.
     fn total(&self) -> usize {
-        self.notes.iter().filter(|n| self.shown(n)).count()
+        self.notes.iter().filter(|n| self.filter.shows(n)).count()
     }
 
-    /// The notes the filter and the query keep, newest first, the cursor on
-    /// the note it was on. Every word of the query must occur in the body,
-    /// ignoring case: `--search`'s plain match, not a ranking (D241).
+    /// The notes the filter and the query keep, the cursor on the note it was
+    /// on.
     fn refilter(&mut self) {
-        let anchor = self.ls.selected();
-        let q = self.ls.query.to_lowercase();
-        let terms: Vec<&str> = q.split_whitespace().collect();
-        self.ls.matches = (0..self.notes.len())
-            .filter(|&i| {
-                let n = &self.notes[i];
-                self.shown(n) && terms.iter().all(|t| n.lower.contains(t))
-            })
-            .collect();
-        self.ls.cursor = anchor
-            .and_then(|a| self.ls.matches.iter().position(|&i| i == a))
-            .unwrap_or(0);
+        let (notes, filter) = (&self.notes, &self.filter);
+        self.ls
+            .refilter(notes.len(), |i, terms| filter.score(&notes[i], terms));
     }
 
     /// Fold one key into the state. Only presses count (the Windows release
@@ -407,14 +412,9 @@ impl App {
                 return out;
             }
         }
-        let len = self.notes.len();
-        let notes = &self.notes;
-        let score = |i: usize, terms: &[&str]| {
-            terms
-                .iter()
-                .all(|t| notes[i].lower.contains(t))
-                .then_some(0)
-        };
+        let (notes, filter) = (&self.notes, &self.filter);
+        let len = notes.len();
+        let score = |i: usize, terms: &[&str]| filter.score(&notes[i], terms);
         match self.ls.mode {
             Mode::List => {
                 let page = self.page();
@@ -431,9 +431,6 @@ impl App {
                 self.ls.detail_key(key, page, max);
             }
         }
-        // ListState ranks every note; the status and link filter is this
-        // screen's, so it is applied again over whatever it kept.
-        self.refilter();
         Outcome::Stay
     }
 
@@ -502,7 +499,7 @@ impl App {
     /// it, so nothing moves sideways while the reader scrolls or searches.
     fn cols(&self) -> Cols {
         let (mut id_w, mut edge_w) = (0, 0);
-        for n in self.notes.iter().filter(|n| self.shown(n)) {
+        for n in self.notes.iter().filter(|n| self.filter.shows(n)) {
             id_w = id_w.max(cells(&n.handle()));
             // The reader's edge says the age, whatever the row's says.
             edge_w = edge_w.max(cells(n.edge())).max(cells(&n.added));

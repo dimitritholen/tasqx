@@ -84,7 +84,7 @@ impl App {
 }
 
 /// While `x` waits for an answer.
-pub const CONFIRM_KEYS: &[Key] = &[
+pub(super) const CONFIRM_KEYS: &[Key] = &[
     Key {
         keys: "y",
         help: "remove the note for good",

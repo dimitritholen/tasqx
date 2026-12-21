@@ -208,18 +208,16 @@ impl ListState {
 
     /// Re-rank `0..len` against the query, keeping the highlight on the SAME
     /// item (see [`fuzzy::refilter`]), also across a query that dropped it
-    /// in between.
-    fn refilter(&mut self, len: usize, score: impl Fn(usize, &[&str]) -> Option<i64>) {
+    /// in between. Until that one is back the highlight is the best match, and
+    /// among equals it stays where it is (D322).
+    pub fn refilter(&mut self, len: usize, score: impl Fn(usize, &[&str]) -> Option<i64>) {
         let held = self.held.filter(|&(_, rows)| rows == len).map(|(i, _)| i);
         let on = held.or(self.selected());
-        fuzzy::refilter(len, &self.query, score, &mut self.matches, &mut self.cursor);
+        let tied = fuzzy::refilter(len, &self.query, score, &mut self.matches, &mut self.cursor);
         let at = on.and_then(|on| self.matches.iter().position(|&i| i == on));
-        self.cursor = at.unwrap_or(0);
-        self.held = if at.is_none() {
-            on.map(|i| (i, len))
-        } else {
-            None
-        };
+        let best = if self.cursor < tied { self.cursor } else { 0 };
+        self.cursor = at.unwrap_or(best);
+        self.held = on.filter(|_| at.is_none()).map(|i| (i, len));
     }
 
     /// The screen is about to replace its rows (a reload), after which there
