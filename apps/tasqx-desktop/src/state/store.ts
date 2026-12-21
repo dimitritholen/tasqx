@@ -202,6 +202,13 @@ export class DashboardStore {
   /** Bumped on every Memory Explorer query; a stale answer checks it and drops itself. */
   private memorySeq = 0;
   private readonly readSeq = new Map<'tasks' | 'summary', number>();
+  /**
+   * The page query and the task last asked of the daemon, answered or not
+   * (D307). The route can move while a sync is in flight and no read may
+   * leave; what was asked, not where the route is, says a read is still due.
+   * A failed read was asked, so it is not asked again by itself.
+   */
+  readonly asked: { page: string | null; sel: number | null } = { page: null, sel: null };
   /** The same guard for `graph.query`: only the newest load or expansion lands. */
   private graphSeq = 0;
   /** The same guard for `note.list`. */
@@ -284,6 +291,11 @@ export class DashboardStore {
     });
   }
 
+  /** The card totals alone, beside a report that a newer read owns. */
+  setTotals(totals: Pick<SummaryData, 'blocked' | 'completed'>): void {
+    this.setSlice('summary', { data: { ...this.state.summary.data, ...totals } });
+  }
+
   setSelected(detail: TaskDetail | null): void {
     this.setSlice('selected', { data: detail, loading: false, error: null });
   }
@@ -313,6 +325,7 @@ export class DashboardStore {
    */
   async selectTask(shortId: number | null): Promise<void> {
     this.setRoute({ sel: shortId });
+    this.asked.sel = shortId;
     if (shortId === null) {
       this.setSelected(null);
       return;

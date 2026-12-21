@@ -18090,7 +18090,12 @@ Only the newest `task.list` read's answer lands, so an empty page for an
 older query never closes the pane under a newer one, and a failed read
 closes nothing. Every task event re-reads the status counts, once per
 burst, because the top bar and the running card show them and a start
-stops whatever was running; the newest of those reads wins as well. The no-match state offers a new task carrying the filter's
+stops whatever was running. It does so whatever revision the row holds: the
+row may have been read after the counts were. The newest of those reads
+wins as well, the baseline's own report included. The store keeps the page
+query and the task it last asked for, answered or not, and the window reads
+when the address wants another: a filter or selection changed during a sync
+is read once on return to live, and a refused one is not asked again. The no-match state offers a new task carrying the filter's
 one plain `project:` and its plain `+tags`, and nothing else, and only from
 a filter whose every term applies: one with a quote, a group or an `or`
 offers a blank task and says so.

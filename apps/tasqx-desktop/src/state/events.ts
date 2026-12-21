@@ -12,7 +12,7 @@ import { selectRow, type DashboardStore } from './store';
  * bulk change is a burst of events and not a burst of requests.
  */
 
-/** One burst of off-page events costs one page read and one summary read. */
+/** One burst of events costs one summary read, and one page read if any was off the page. */
 export const REFRESH_DEBOUNCE_MS = 300;
 
 export interface EventDeps {
@@ -48,14 +48,11 @@ export function attachEvents(
 
   // Any change to a task can change the counts the top bar, the cards and the
   // running card show (a start stops the task that was running), so every
-  // task event re-reads them, once per burst (D307).
+  // task event re-reads them, once per burst (D307). A row's revision says
+  // nothing about them: the row may have been read after the counts were.
   const scheduleCountsRefresh = debounced(() => void refreshReport(controller.client, store));
 
-  const debouncedPage = debounced(() => void refreshPage(controller.client, store));
-  function schedulePageRefresh(): void {
-    debouncedPage();
-    scheduleCountsRefresh();
-  }
+  const schedulePageRefresh = debounced(() => void refreshPage(controller.client, store));
 
   // A note's event carries no body, so the Notes list is re-read whole (D241).
   const scheduleNotesRefresh = debounced(() => void store.reloadNotes().catch(() => undefined));
@@ -84,6 +81,12 @@ export function attachEvents(
     }
     // Docs and links have no screen in #691.
     if (entity !== undefined && entity !== 'task') return;
+    refreshRows(event, shortId);
+    scheduleCountsRefresh();
+  }
+
+  /** The row, detail or page a task event makes stale, by the revision rule. */
+  function refreshRows(event: EventFrame, shortId: number | undefined): void {
     const state = store.getState();
     if (shortId === undefined) {
       schedulePageRefresh();
@@ -95,10 +98,7 @@ export function attachEvents(
     // showing it. Follow the selection whether or not it has a row.
     const selected = state.selected.data;
     if (selected !== null && selected.short_id === shortId) {
-      if (applyEvent({ rev: selected._rev }, event) !== 'ignore') {
-        scheduleSelectedRefresh();
-        scheduleCountsRefresh();
-      }
+      if (applyEvent({ rev: selected._rev }, event) !== 'ignore') scheduleSelectedRefresh();
       if (row === undefined) schedulePageRefresh();
       return;
     }
@@ -109,7 +109,6 @@ export function attachEvents(
     if (applyEvent({ rev: row._rev }, event) === 'ignore') return;
     // Not the open task: only the table shows it, so the row alone is re-read.
     store.refetchTask(shortId, false).catch(() => schedulePageRefresh());
-    scheduleCountsRefresh();
   }
 
   const off = controller.onEvent(handle);
