@@ -804,17 +804,16 @@ crates/tasqx-core/src/lib.rs	file	775
 crates/tasqx-core/src/lib.rs	lines	43	doc_gate_tests::a_surviving_mutant_is_recorded_where_it_still_lives
 crates/tasqx-core/src/lib.rs	lines	61	doc_gate_tests::every_known_survivor_in_the_docs_names_a_function_that_still_exists
 crates/tasqx-core/src/log.rs	file	424
-crates/tasqx-core/src/markdown.rs	file	1944
-crates/tasqx-core/src/markdown.rs	lines	72	annotations
-crates/tasqx-core/src/markdown.rs	lines	146	brief_tail
-crates/tasqx-core/src/markdown.rs	lines	104	card_rows
-crates/tasqx-core/src/markdown.rs	lines	52	status_line
-crates/tasqx-core/src/markdown.rs	lines	111	task_detail
-crates/tasqx-core/src/markdown.rs	lines	66	task_next
-crates/tasqx-core/src/markdown.rs	lines	49	wrap_widths
-crates/tasqx-core/src/markdown.rs	args	6	opt_row
-crates/tasqx-core/src/markdown.rs	nesting	4	brief_tail
-crates/tasqx-core/src/markdown.rs	nesting	5	wrap_widths
+crates/tasqx-core/src/markdown/annotations.rs	lines	72	annotations
+crates/tasqx-core/src/markdown/brief.rs	lines	146	brief_tail
+crates/tasqx-core/src/markdown/brief.rs	nesting	4	brief_tail
+crates/tasqx-core/src/markdown/card.rs	lines	104	card_rows
+crates/tasqx-core/src/markdown/card.rs	lines	52	status_line
+crates/tasqx-core/src/markdown/card_text.rs	lines	49	wrap_widths
+crates/tasqx-core/src/markdown/card_text.rs	nesting	5	wrap_widths
+crates/tasqx-core/src/markdown/cells.rs	args	6	opt_row
+crates/tasqx-core/src/markdown/detail.rs	lines	111	task_detail
+crates/tasqx-core/src/markdown/next.rs	lines	66	task_next
 crates/tasqx-core/src/mcp/call.rs	lines	44	in_roster_terms
 crates/tasqx-core/src/mcp/defaults.rs	lines	53	impl McpServer<'_>::fill_identity_and_caps
 crates/tasqx-core/src/mcp/defaults.rs	nesting	4	impl McpServer<'_>::fill_identity_and_caps
