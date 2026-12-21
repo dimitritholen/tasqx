@@ -19150,7 +19150,8 @@ code. The desktop app has the same kind of limits, below.
 - *Generated files* that are checked in are named in `GENERATED` in the check
   and not measured.
 - *Cognitive complexity* over 15 is counted in the weekly pedantic report and
-  fails nothing.
+  fails nothing. `clippy::cognitive_complexity` is in Clippy's restriction group,
+  so it is off in `cargo clippy`, and the report turns it on by name.
 
 *The desktop's TypeScript and CSS.* `npm run lint` ends with
 `scripts/size-limits.mjs`. It runs ESLint's own `max-lines-per-function`,

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The cases scripts/size-baseline-delta.sh must tell apart, in a scratch repo.
 set -euo pipefail
+# The caller's label is not a case: CI exports it for the comparison itself.
+unset SIZE_APPROVED
 script=$(cd "$(dirname "$0")" && pwd)/size-baseline-delta.sh
 repo=$(mktemp -d)
 trap 'rm -rf "$repo"' EXIT

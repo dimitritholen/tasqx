@@ -55,7 +55,9 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           SIZE_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'size-approved') }}
         run: |
-          scripts/size-baseline-delta.test.sh
+          # With the label on, whatever this pull request carries: the tests must
+          # not read it from here, or an approved one could never pass.
+          SIZE_APPROVED=true scripts/size-baseline-delta.test.sh
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           scripts/size-baseline-delta.sh "$BASE_SHA"
 
@@ -734,6 +736,8 @@ jobs:
   # many findings for that to be useful. The point is the trend: the de-bloat
   # PRs merged in a week should move the number down. Publish the count to
   # GITHUB_STEP_SUMMARY on the weekly run; dispatch CI by hand to read it now.
+  # cognitive_complexity is on by name: Clippy has it in its restriction group,
+  # which none of the three groups here turns on (D333).
   pedantic-report:
     name: clippy pedantic + nursery + cargo (report only)
     runs-on: ubuntu-latest
@@ -747,14 +751,15 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Run clippy with pedantic, nursery and cargo lints
-        run: cargo clippy --workspace --all-targets -- -W clippy::pedantic -W clippy::nursery -W clippy::cargo -A clippy::missing_errors_doc -A clippy::missing_panics_doc -A clippy::module_name_repetitions 2>&1 | tee clippy-output.txt
+        run: cargo clippy --workspace --all-targets -- -W clippy::pedantic -W clippy::nursery -W clippy::cargo -W clippy::cognitive_complexity -A clippy::missing_errors_doc -A clippy::missing_panics_doc -A clippy::module_name_repetitions 2>&1 | tee clippy-output.txt
       - name: Count warnings and publish to summary
         if: always()
         run: |
           warning_count=$(grep '^warning:' clippy-output.txt | grep -vc 'generated [0-9]* warning' || true)
           echo "## Pedantic Clippy Report" >> "$GITHUB_STEP_SUMMARY"
           echo "Warnings: $warning_count" >> "$GITHUB_STEP_SUMMARY"
-          complex_count=$(grep -c 'cognitive complexity of' clippy-output.txt || true)
+          # By place, not by warning: a file two targets compile can warn twice.
+          complex_count=$(grep -A1 'cognitive complexity of' clippy-output.txt | grep -e '-->' | sort -u | wc -l)
           echo "Functions over cognitive complexity 15: $complex_count" >> "$GITHUB_STEP_SUMMARY"
 
   # Binary bloat report: run cargo-bloat on the release binary to track shipped

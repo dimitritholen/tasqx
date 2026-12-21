@@ -1,5 +1,6 @@
-# Reported, never a gate: the lint is off in `cargo clippy` and on in CI's weekly
-# pedantic report. The enforced size limits are not Clippy's; see
+# Reported, never a gate: `clippy::cognitive_complexity` is in Clippy's restriction
+# group, so it is off in `cargo clippy`, and CI's weekly pedantic report turns it on
+# by name. The enforced size limits are not Clippy's; see
 # crates/tasqx-core/tests/size_limits.rs (D333).
 cognitive-complexity-threshold = 15
 disallowed-methods = [
