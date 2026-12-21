@@ -5,6 +5,9 @@ use serde_json::Value;
 use super::time::DetailOpts;
 use crate::types::Status;
 
+/// One table row. Central so every row is spaced identically — a golden test
+/// over the whole output turns any drift here into a failure, which is only
+/// useful if there is one place to fix.
 pub(super) fn row(out: &mut String, label: &str, value: &str) {
     out.push_str(&format!("| {label} | {value} |\n"));
 }

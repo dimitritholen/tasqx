@@ -6,9 +6,6 @@ use super::cells::str_of;
 use super::detail::task_detail;
 use super::time::DetailOpts;
 
-/// One table row. Central so every row is spaced identically — a golden test
-/// over the whole output turns any drift here into a failure, which is only
-/// useful if there is one place to fix.
 /// Render one `task.brief` result as markdown (D136).
 ///
 /// The task half is [`task_detail`] unchanged — one task reads the same
