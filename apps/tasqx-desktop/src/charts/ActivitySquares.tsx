@@ -30,7 +30,6 @@ export function ActivitySquares({ days, counts, now }: Squares & { now: number }
           return { x: corner(at).x + pitch / 2, y: corner(at).y };
         }}
         readout={(at) => ({ title: dayName(days[at]!, now), values: [`done ${counts[at]}`] })}
-        tableLabel="Data table"
         table={<WeeksTable days={days} counts={counts} now={now} />}
       >
         {(frame, index) => <Calendar days={days} counts={counts} frame={frame} index={index} />}

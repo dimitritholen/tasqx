@@ -100,8 +100,10 @@
   overflow: hidden;
   color: var(--text-primary);
   font-size: var(--fs-meta);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Two lines, then it is cut. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 /* Six tiles need room; under 900px of content they stack three by two. */

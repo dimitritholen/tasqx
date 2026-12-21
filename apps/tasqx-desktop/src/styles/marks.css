@@ -150,7 +150,7 @@
   grid-template-columns: 88px minmax(40px, 1fr) auto;
   gap: var(--space-2);
   align-items: center;
-  min-height: 32px;
+  min-height: 28px;
   border-radius: var(--radius-control);
   color: var(--text-primary);
   text-decoration: none;
@@ -184,11 +184,16 @@ a.load:hover {
   fill: var(--viz-amber);
 }
 
-/* Three fixed columns, so the figures of all projects stand under each other. */
+/* The marks follow the count they are part of; the width is fixed, so the bars of all projects end alike. */
 .load-figures {
-  display: grid;
-  grid-template-columns: 4ch 4ch 4ch;
-  font: var(--fs-meta) var(--font-mono);
+  display: flex;
+  gap: 1ch;
+  width: 13ch;
+  font: 600 var(--fs-body) var(--font-mono);
+}
+
+.load-figures b {
+  width: 3ch;
   text-align: right;
 }
 

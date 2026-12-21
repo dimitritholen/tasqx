@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { OPEN_FILTER } from '../api/baseline';
 import { projectFilter } from '../api/filter';
 import { formatRoute } from '../shell/router';
@@ -7,8 +9,8 @@ import { count } from './scale';
 
 export type ProjectLoad = { project: string | null; open: number; blocked: number; late: number };
 
-/** Style D2 of the owner's ruling: open work per project, split into unblocked and blocked, with late tasks marked. */
-export function ProjectBars({ rows }: { rows: ProjectLoad[] }) {
+/** Style D2 of the owner's ruling: open work per project, split into unblocked and blocked, with late tasks marked. `children` stand beside the key. */
+export function ProjectBars({ rows, children }: { rows: ProjectLoad[]; children?: ReactNode }) {
   const most = Math.max(1, ...rows.map((row) => row.open));
   return (
     <>
@@ -27,6 +29,7 @@ export function ProjectBars({ rows }: { rows: ProjectLoad[] }) {
         <span>
           <b className="load-late">!</b> late
         </span>
+        {children}
       </p>
     </>
   );
@@ -51,8 +54,8 @@ function Load({ row, most }: { row: ProjectLoad; most: number }) {
       </span>
       <span className="load-figures" aria-hidden="true">
         <b>{row.open}</b>
-        <span className="load-hold">{row.blocked > 0 && `⊘${row.blocked}`}</span>
-        <span className="load-late">{row.late > 0 && `!${row.late}`}</span>
+        {row.blocked > 0 && <span className="load-hold">⊘{row.blocked}</span>}
+        {row.late > 0 && <span className="load-late">!{row.late}</span>}
       </span>
       <span className="sr-only">
         : {count(row.open, 'open task')}, {row.blocked} blocked, {row.late} late

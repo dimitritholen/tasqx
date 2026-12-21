@@ -36,14 +36,13 @@ export function Projects({ set }: { set: DashSet }) {
   if (loads.length === 0) return <p className="panel-none">No open work in any project.</p>;
   const more = loads.length - PROJECTS_SHOWN;
   return (
-    <>
-      <ProjectBars rows={loads.slice(0, PROJECTS_SHOWN)} />
+    <ProjectBars rows={loads.slice(0, PROJECTS_SHOWN)}>
       {more > 0 && (
         <a className="panel-link" href={formatRoute({ screen: 'projects', query: {} })}>
-          {more} more with open work →
+          {more} more <span className="sr-only">with open work </span>→
         </a>
       )}
-    </>
+    </ProjectBars>
   );
 }
 
@@ -52,10 +51,5 @@ export function DonePerDay({ set }: { set: DashSet }) {
   const counts = useMemo(() => dailyCounts(set.tasks.map((row) => row.completed), days), [set, days]);
   if (set.cards === null) return TOO_MANY;
   if (counts.every((n) => n === 0)) return <p className="panel-none">Nothing was finished in the last {PANEL_DAYS} days.</p>;
-  return (
-    <>
-      <DoneColumns days={days} counts={counts} now={set.at} />
-      <p className="panel-none">The average is of the {PANEL_DAYS - 1} days before today.</p>
-    </>
-  );
+  return <DoneColumns days={days} counts={counts} now={set.at} />;
 }
