@@ -1,4 +1,4 @@
-import { toApiError } from '../api/envelope';
+import { maybeSaved, toApiError } from '../api/envelope';
 import type { ApiError } from '../api/envelope';
 import type { GraphNodeType } from '../api/types';
 import type { DashboardState } from './store';
@@ -51,12 +51,14 @@ export interface Match {
   type: GraphNodeType;
 }
 
-/** A write that is out, or the refusal the last one got. */
+/** A write that is out, the refusal the last one got, or one whose outcome nobody knows. */
 export interface PaneWrite {
   busy: boolean;
   error: ApiError | null;
   /** The reader discarded what it sends: its refusal is not said over what they type next. */
   dropped?: boolean;
+  /** One got no answer, so it may be saved: the task's to say, until a later one is answered or it was read. */
+  open?: boolean;
 }
 
 export const paneKey = (task: string, kind: string): string => `${task}:${kind}`;
@@ -88,7 +90,7 @@ export class PaneFields {
     const key = paneKey(task, kind);
     const write = this.host.read().paneWrites[key];
     this.keep(key, null);
-    if (write !== undefined) this.setWrite(key, write.busy ? { ...write, dropped: true } : null);
+    if (write !== undefined) this.setWrite(key, { ...write, error: null, dropped: write.busy });
   }
 
   has(task: string, kind: string): boolean {
@@ -120,14 +122,15 @@ export class PaneFields {
     const { paneWrites, paneText } = this.host.read();
     if (paneWrites[key]?.busy === true) return false;
     const sent = paneText[key];
-    this.setWrite(key, { busy: true, error: null });
+    this.setWrite(key, { busy: true, error: null, open: paneWrites[key]?.open });
     try {
       this.landed(key, sent, await send());
       this.setWrite(key, null);
       return true;
     } catch (err) {
-      const { dropped } = this.host.read().paneWrites[key] ?? {};
-      this.setWrite(key, dropped === true ? null : { busy: false, error: toApiError(err) });
+      const { dropped, open } = this.host.read().paneWrites[key] ?? {};
+      const error = toApiError(err);
+      this.setWrite(key, { busy: false, error: dropped === true ? null : error, open: open === true || maybeSaved(error) });
       return false;
     }
   }
@@ -145,13 +148,23 @@ export class PaneFields {
     this.host.set({ paneText: withKey(this.host.read().paneText, key, value) });
   }
 
-  /** Let a refusal go; a write that is out stays known. */
+  /** Let a refusal go; a write that is out or whose outcome is open stays known. */
   settle(task: string, field: string): void {
     const key = paneKey(task, field);
-    if (this.host.read().paneWrites[key]?.busy === false) this.setWrite(key, null);
+    const write = this.host.read().paneWrites[key];
+    if (write?.busy === false) this.setWrite(key, { ...write, error: null });
   }
 
+  /** The reader has checked what was said of this task's writes; one that still shows its own error stays. */
+  read(task: string): void {
+    for (const [key, write] of Object.entries(this.host.read().paneWrites)) {
+      if (key.startsWith(paneKey(task, '')) && write.error === null) this.setWrite(key, { ...write, open: false });
+    }
+  }
+
+  /** With nothing out, refused or open there is nothing to keep. */
   private setWrite(key: string, value: PaneWrite | null): void {
-    this.host.set({ paneWrites: withKey(this.host.read().paneWrites, key, value) });
+    const kept = value !== null && (value.busy || value.error !== null || value.open === true);
+    this.host.set({ paneWrites: withKey(this.host.read().paneWrites, key, kept ? value : null) });
   }
 }

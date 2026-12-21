@@ -62,7 +62,7 @@ export function useAsk(
   // back. Not while our own write is out: then it is us the item leaves for.
   if (asked !== null && !write.busy && gone(asked.key)) {
     // A write that lost its connection may have been what removed it.
-    set({ ...NOTHING, said: done ?? (write.error?.code === 'transport_unavailable' ? `${asked.label} is gone.` : wentFirst(asked.label)) });
+    set({ ...NOTHING, said: done ?? (write.open ? `${asked.label} is gone.` : wentFirst(asked.label)) });
   }
   return {
     question: asked,

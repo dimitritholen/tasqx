@@ -5,7 +5,7 @@ import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
 import { PaneInput } from './PaneField';
 import { inlineKeys, useFieldFocus } from './paneFocus';
-import { NotTaken, Refusal } from './paneParts';
+import { NotTaken, outcome, Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
 import { Quote } from './Quote';
 
@@ -29,7 +29,7 @@ function useNoteEdit({ task, note, onClose }: NoteEditorProps) {
   const { can } = useWrites();
   const enabled = can('annotation.update');
   const kind = EDIT + note.id;
-  const { busy, error, run } = useWrite(task.id, kind);
+  const { busy, error, open, run } = useWrite(task.id, kind);
   // Nothing typed yet: the field follows the note.
   const { text: shown = note.body, base = note.body, saved } = state.paneText[paneKey(task.id, kind)] ?? {};
   // While our own save is out, a new body may well be that one.
@@ -56,7 +56,7 @@ function useNoteEdit({ task, note, onClose }: NoteEditorProps) {
     });
     if (sent && !store.fields.has(task.id, kind)) onClose();
   }
-  return { enabled, busy, error, shown, changed, type, discard, save };
+  return { enabled, busy, error, open, shown, changed, type, discard, save };
 }
 
 /**
@@ -65,7 +65,7 @@ function useNoteEdit({ task, note, onClose }: NoteEditorProps) {
  * over. Esc puts the form away and keeps the text; only Discard drops it.
  */
 export function NoteEditor(props: NoteEditorProps) {
-  const { enabled, busy, error, shown, changed, type, discard, save } = useNoteEdit(props);
+  const { enabled, busy, error, open, shown, changed, type, discard, save } = useNoteEdit(props);
   const field = useFieldFocus(props.focus);
   return (
     <form
@@ -89,7 +89,7 @@ export function NoteEditor(props: NoteEditorProps) {
       <NotTaken method="annotation.update" />
       {changed && (
         <div className="edit-notice" role="alert">
-          <p>It was changed elsewhere while you were editing. Nothing of yours was saved. It now says:</p>
+          <p>It was changed elsewhere while you were editing. {outcome({ open })} It now says:</p>
           <Quote text={props.note.body} />
         </div>
       )}

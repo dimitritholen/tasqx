@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 import { useConnection } from '../api';
 import type { TaskDetail } from '../api/types';
-import { dueDay, elapsed, isOverdue } from '../state/due';
+import { calendarDay, dueDay, elapsed, isOverdue } from '../state/due';
 import { paneKey } from '../state/paneFields';
 import { durationMs, formatDuration, relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
@@ -40,12 +40,15 @@ function DateFact({
   label,
   iso,
   now,
+  deadline = false,
   danger = false,
   past = false,
 }: {
   label: string;
   iso: string | null;
   now: number;
+  /** Without a time it is that date everywhere; any other date is a moment, on the day it falls on here. */
+  deadline?: boolean;
   danger?: boolean;
   /** A date that is only looked up: how long ago it was says nothing. */
   past?: boolean;
@@ -56,7 +59,7 @@ function DateFact({
   return (
     <Fact label={label}>
       <span className={cx('mono', danger && 'cell-danger')} title={absolute}>
-        {Number.isNaN(at) ? iso : dueDay(iso, now)}
+        {Number.isNaN(at) ? iso : deadline ? dueDay(iso, now) : calendarDay(at, now)}
       </span>
       {!past && !Number.isNaN(at) && <span className="muted"> · {relative}</span>}
     </Fact>
@@ -95,7 +98,7 @@ export function TaskFacts({ task }: { task: TaskDetail }) {
           </Fact>
         )}
         {task.project !== null && <Fact label="Project">{task.project}</Fact>}
-        <DateFact label="Due" iso={task.due} now={now} danger={isOverdue(task, now)} />
+        <DateFact label="Due" iso={task.due} now={now} deadline danger={isOverdue(task, now)} />
         <DateFact label="Scheduled" iso={task.scheduled} now={now} />
         <DateFact label="Wait" iso={task.wait} now={now} />
         {task.estimate !== null && (

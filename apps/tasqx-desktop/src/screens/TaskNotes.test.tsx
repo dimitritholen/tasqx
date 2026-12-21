@@ -89,7 +89,7 @@ describe('annotations in the task pane (#112)', () => {
     await it.user.keyboard(' mine');
     await it.user.click(button('Save'));
     expect(await within(pane()).findByText('theirs')).toBeInTheDocument();
-    expect(within(pane()).getByText(/Nothing of yours was saved/)).toBeInTheDocument();
+    expect(within(pane()).getByText(/What you typed is not saved/)).toBeInTheDocument();
     expect(field()).toHaveValue('first finding mine');
     expect(within(pane()).queryByRole('button', { name: 'Save' })).toBeNull();
     expect(it.transport.countOf('annotation.update')).toBe(1);

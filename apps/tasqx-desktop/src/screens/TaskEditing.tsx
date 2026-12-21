@@ -8,7 +8,7 @@ import { FORM } from '../state/editDrafts';
 import { paneKey } from '../state/paneFields';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
-import { Refusal } from './paneParts';
+import { OpenOutcome, outcome, Refusal } from './paneParts';
 import { useWrites } from './paneWrites';
 import { FieldInput } from './taskFields';
 import { LeftForGoneTask } from './TaskLeft';
@@ -22,8 +22,8 @@ import { LeftForGoneTask } from './TaskLeft';
 /** The form's one write, which outlives the draft. */
 function useFormWrite(id: string) {
   const { state } = useStore();
-  const { busy = false, error = null } = state.paneWrites[paneKey(id, FORM)] ?? {};
-  return { busy, error };
+  const { busy = false, error = null, open = false } = state.paneWrites[paneKey(id, FORM)] ?? {};
+  return { busy, error, open };
 }
 
 /** What a refused or overtaken save offers: the two versions side by side, Reload and Retry. */
@@ -31,15 +31,15 @@ function ConflictPanel({ draft, server }: { draft: TaskDraft; server: TaskDetail
   const { store } = useStore();
   const { can } = useWrites();
   const enabled = can('task.modify');
-  const { busy, error } = useFormWrite(draft.id);
+  const { busy, error, open } = useFormWrite(draft.id);
   const [comparing, setComparing] = useState(true);
   const rows = compareRows(draft, server);
   const current = server?._rev;
   return (
     <Refusal error={error}>
       <p>
-        Changed elsewhere since you started editing (rev {draft.known} → {current ?? '?'}). Nothing of yours was
-        saved.
+        Changed elsewhere since you started editing (rev {draft.known} → {current ?? '?'}).{' '}
+        {outcome({ open })}
       </p>
       {comparing && (
         <table className="compare-table" aria-label="Compare">
@@ -92,7 +92,7 @@ export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDe
   const { store } = useStore();
   const { can, paused } = useWrites();
   const enabled = can('task.modify');
-  const { busy, error } = useFormWrite(draft.id);
+  const { busy, error, open } = useFormWrite(draft.id);
   const id = draft.shortId;
   const conflicted = !draft.gone && (draft.conflict || (!busy && isStale(draft, server)));
 
@@ -111,9 +111,10 @@ export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDe
         {!enabled && <p className="pane-paused">{paused} · what you typed is kept</p>}
       </header>
       <div className="pane-b pane-fields">
+      {!conflicted && !draft.gone && <OpenOutcome task={draft.id} />}
       {draft.gone ? (
         <Refusal error={error}>
-          <p>Task #{id} was removed elsewhere. Your changes are kept below so you can copy them; nothing was saved.</p>
+          <p>Task #{id} was removed elsewhere. Your changes are kept below so you can copy them. {outcome({ open })}</p>
         </Refusal>
       ) : conflicted ? (
         <ConflictPanel draft={draft} server={server} />

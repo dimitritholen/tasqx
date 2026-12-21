@@ -19479,9 +19479,20 @@ read again. When that read fails the ids stay and the failure is said beside
 them.
 
 **A write is said once, and truly.** A write that landed is never shown as
-failed because the read after it did: it would be pressed again. One whose
-connection dropped says it may or may not have landed. While a write is out
-its button is busy, not disabled, because a disabled button loses the focus.
+failed because the read after it did: it would be pressed again. While a write
+is out its button is busy, not disabled, because a disabled button loses the
+focus.
+
+A write that got no answer, because the connection dropped or its 30 s ran out,
+may be saved. That is said at once, not after the read that follows, and it
+stays open as a fact of the task: Discard, reopening the form and a refusal of
+a second try do not end it. It ends when a later write of the same thing is
+answered, or when the reader says they have checked. Until then the comparison
+does not call the change unsaved. One function words both,
+`outcome` in `paneParts.tsx`.
+
+**Only a deadline is a date.** Due without a time is that date in every time
+zone (D328). Scheduled and Wait are moments, and show the day they fall on here.
 
 **Typed text belongs to a task and a field.** It lives in the store, beside the
 edit drafts, so looking at another task, closing the pane, a refresh or an
