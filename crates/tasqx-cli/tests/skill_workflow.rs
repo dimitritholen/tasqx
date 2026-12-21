@@ -22,7 +22,7 @@ fn skill() -> String {
         .expect(".claude/skills/tasqx-workflow/SKILL.md is readable")
 }
 
-/// Same number-word table `readme.rs` uses, so the two guards read one claim
+/// Same number-word table `readme/support.rs` uses, so the two guards read one claim
 /// the same way. Duplicated rather than shared across the two test binaries —
 /// `tests/*.rs` are separate crates and cannot import each other's helpers.
 fn word(n: usize) -> &'static str {

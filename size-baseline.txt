@@ -488,17 +488,16 @@ crates/tasqx-cli/tests/json_contract.rs	lines	42	every_carve_out_states_its_reas
 crates/tasqx-cli/tests/json_contract.rs	lines	79	every_non_carved_command_emits_json
 crates/tasqx-cli/tests/json_contract.rs	nesting	4	every_non_carved_command_emits_json
 crates/tasqx-cli/tests/mcp_instructions.rs	lines	57	write_scope_reports_the_refresh_line_without_refreshing
-crates/tasqx-cli/tests/readme.rs	file	1282
-crates/tasqx-cli/tests/readme.rs	lines	53	both_documents_carry_the_activation_lines_and_targets_the_binary_prints
-crates/tasqx-cli/tests/readme.rs	lines	75	every_guide_links_files_that_exist_and_names_tools_that_exist
-crates/tasqx-cli/tests/readme.rs	lines	52	readme_names_every_platform_the_ci_matrix_tests
-crates/tasqx-cli/tests/readme.rs	lines	48	readme_relative_links_point_at_files_that_exist
-crates/tasqx-cli/tests/readme.rs	lines	43	the_agent_starter_prompt_names_tools_that_exist
-crates/tasqx-cli/tests/readme.rs	lines	70	the_agents_page_mcp_tool_roster_matches_the_server
-crates/tasqx-cli/tests/readme.rs	lines	62	the_installers_map_only_targets_the_release_workflow_builds
-crates/tasqx-cli/tests/readme.rs	lines	44	the_installers_refusal_lists_every_target_the_release_workflow_builds
-crates/tasqx-cli/tests/readme.rs	lines	50	word
-crates/tasqx-cli/tests/readme.rs	nesting	4	both_documents_carry_the_activation_lines_and_targets_the_binary_prints
+crates/tasqx-cli/tests/readme/links.rs	lines	75	every_guide_links_files_that_exist_and_names_tools_that_exist
+crates/tasqx-cli/tests/readme/links.rs	lines	48	readme_relative_links_point_at_files_that_exist
+crates/tasqx-cli/tests/readme/readme_claims.rs	lines	52	readme_names_every_platform_the_ci_matrix_tests
+crates/tasqx-cli/tests/readme/release_targets.rs	lines	62	the_installers_map_only_targets_the_release_workflow_builds
+crates/tasqx-cli/tests/readme/release_targets.rs	lines	44	the_installers_refusal_lists_every_target_the_release_workflow_builds
+crates/tasqx-cli/tests/readme/support.rs	lines	50	word
+crates/tasqx-cli/tests/readme/wiki_claims.rs	lines	53	both_documents_carry_the_activation_lines_and_targets_the_binary_prints
+crates/tasqx-cli/tests/readme/wiki_claims.rs	lines	43	the_agent_starter_prompt_names_tools_that_exist
+crates/tasqx-cli/tests/readme/wiki_claims.rs	lines	70	the_agents_page_mcp_tool_roster_matches_the_server
+crates/tasqx-cli/tests/readme/wiki_claims.rs	nesting	4	both_documents_carry_the_activation_lines_and_targets_the_binary_prints
 crates/tasqx-cli/tests/regressions/argv.rs	lines	88	a_flag_after_a_filter_positional_is_still_a_flag
 crates/tasqx-cli/tests/regressions/argv.rs	lines	59	a_leading_hyphen_tag_exclusion_reaches_the_filter_parser
 crates/tasqx-cli/tests/regressions/capture.rs	lines	45	an_invalid_priority_sugar_token_is_refused_not_dropped

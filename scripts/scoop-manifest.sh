@@ -29,7 +29,7 @@ REPO="dimitritholen/tasqx"
 
 # The one Windows target the release matrix builds. The single declaration
 # site: URL, extract_dir and the autoupdate template all derive from it, and
-# `readme.rs` asserts it is a target release.yml actually builds.
+# `readme/release_targets.rs` asserts it is a target release.yml actually builds.
 TARGET="x86_64-pc-windows-msvc"
 
 WINDOWS="tasqx-${TAG}-${TARGET}.zip"

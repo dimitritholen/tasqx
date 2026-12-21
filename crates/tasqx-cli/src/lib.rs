@@ -40,7 +40,7 @@ mod verbs;
 mod work;
 
 /// The built-in theme names, re-exported for the README drift guard
-/// (`tests/readme.rs`): the README claims a built-in theme count, and a count
+/// (`tests/readme/readme_claims.rs`): the README claims a built-in theme count, and a count
 /// nothing binds is the "Twenty-six verbs" bug waiting to happen again.
 pub use theme::BUILTINS as THEME_BUILTINS;
 
