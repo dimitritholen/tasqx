@@ -971,6 +971,19 @@ pub(crate) fn painted_line(s: &str) -> ratatui::text::Line<'static> {
     Line::from(spans)
 }
 
+/// Whether `key` is a Ctrl chord rather than typed text (task #168).
+///
+/// Windows reports AltGr as Ctrl and Alt held together, so on a layout that
+/// needs it for `@`, `\` or `{` a character arrives with CONTROL set. With
+/// ALT as well, a character is text; CONTROL without ALT stays a chord. Ask
+/// this where text is typed. A list of commands takes any CONTROL as a chord,
+/// so Ctrl-Alt-S does not become `s`.
+pub(crate) fn ctrl_chord(key: &ratatui::crossterm::event::KeyEvent) -> bool {
+    use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+    key.modifiers.contains(KeyModifiers::CONTROL)
+        && !(key.modifiers.contains(KeyModifiers::ALT) && matches!(key.code, KeyCode::Char(_)))
+}
+
 /// A search on a screen's header line, the same on every screen that has one
 /// (`pick`, the memory and notes browsers): `filter   / query▏   N of M match`
 /// while it is typed, `filter   / query   filter applied · N of M` once it is
@@ -991,6 +1004,7 @@ pub(crate) struct SearchLine<'a> {
 /// filter drops first when the line is too long, and then the query loses
 /// its HEAD, keeping the end the reader is typing at. One function for both
 /// screens (D124): they had two, and the memory browser's still cut the count.
+/// Measured and cut in the cells the buffer draws, as a title is (D312).
 pub(crate) fn search_spans(
     line: &SearchLine,
     room: usize,
@@ -998,7 +1012,7 @@ pub(crate) fn search_spans(
     muted: ratatui::style::Style,
     unicode: bool,
 ) -> Vec<ratatui::text::Span<'static>> {
-    use crate::render::width;
+    use crate::tui::task_row::{cells as width, cut_head};
     use ratatui::text::Span;
     let query = line.query;
     let count = if line.searching {
@@ -1032,7 +1046,7 @@ pub(crate) fn search_spans(
         if line.searching { accent } else { muted },
     ));
     let query_room = room.saturating_sub(2 + width(caret));
-    let query = crate::render::tail_fit(query, query_room, unicode);
+    let query = cut_head(query, query_room, unicode);
     if line.searching {
         spans.push(Span::styled(query, accent));
         spans.push(Span::styled(caret, accent));
@@ -1382,6 +1396,23 @@ pub(crate) mod testing {
         /// `c` typed with no delay.
         pub(crate) fn ch(self, c: char) -> Self {
             self.key(Duration::ZERO, KeyCode::Char(c))
+        }
+
+        /// `key` pressed `after` the previous event and let go 60 ms later,
+        /// as a finger does on a terminal that reports releases.
+        pub(crate) fn tap(self, after: Duration, key: KeyCode) -> Self {
+            self.key(after, key).up(Duration::from_millis(60), key)
+        }
+
+        /// `key` let go `after` the previous event.
+        pub(crate) fn up(mut self, after: Duration, key: KeyCode) -> Self {
+            let up = KeyEvent::new_with_kind(
+                key,
+                KeyModifiers::NONE,
+                ratatui::crossterm::event::KeyEventKind::Release,
+            );
+            self.events.push_back((after, Event::Key(up)));
+            self
         }
 
         /// Events the loop never read.

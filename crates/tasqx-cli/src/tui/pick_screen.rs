@@ -5,7 +5,7 @@
 //! above the store-open, where its ordering is the property.
 
 use serde_json::{json, Value};
-use tasqx_core::ApiError;
+use tasqx_core::{ApiError, ErrorCode};
 
 use crate::backend::Backend;
 use crate::theme::Ctx;
@@ -100,26 +100,47 @@ fn open_pick(
     Ok(tui::pick::App::new(rows, ctx, &filter_str, now))
 }
 
+/// The task the reader chose. Everything done to it goes by its UUID; the
+/// short id is what the screen showed and what is said about it (D320). A
+/// short id is handed out again: undoing the completion of a recurring task
+/// takes its successor back, and an import or the next `add` can take the
+/// number while the screen is still open.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Chosen {
+    pub(crate) short_id: i64,
+    pub(crate) id: String,
+}
+
+/// `e`, or when it says the task is gone, that in terms of the number shown.
+pub(crate) fn gone_or(e: ApiError, short_id: i64, done: &str) -> ApiError {
+    if e.code == ErrorCode::NotFound {
+        ApiError::not_found(tui::pick::gone(short_id, done), e.data)
+    } else {
+        e
+    }
+}
+
 /// What the screen's choice comes to: nothing, or the start and its card.
 fn finish_pick(
     be: &mut Backend,
     ctx: &Ctx,
     holder: Option<&str>,
     app: &tui::pick::App,
-    chosen: Option<i64>,
+    chosen: Option<Chosen>,
 ) -> CmdOutcome {
-    let Some(short_id) = chosen else {
+    let Some(Chosen { short_id, id }) = chosen else {
         return nothing_picked();
     };
     // D236: started as the claim holder the pick ran as, the clock anonymous.
-    let mut start = json!({ "ref": short_id.to_string(), "keep": false });
+    let mut start = json!({ "ref": id, "keep": false });
     if let Some(h) = holder {
         start["holder"] = json!(h);
     }
     let (result, text) = verbs::echo_write(be, "task.start", &start, |be, result, task, _| {
         let titles = verbs::titles_of(be, &verbs::ids_in(result, "auto_stopped", Some("short_id")));
         picked_summary(ctx, result, task, &titles)
-    })?;
+    })
+    .map_err(|e| gone_or(e, short_id, "started"))?;
     // The title out of the snapshot the screen was built from, for the
     // `--json` body's identity fields (below).
     let title = app
@@ -301,14 +322,14 @@ pub(crate) fn pick_rows(result: &Value) -> Vec<tui::pick::Row> {
 }
 
 /// Draw, serve the one read the screen asks for, read one key, fold it in.
-/// Returns the `short_id` to start, or `None` when the reader left without
-/// starting anything.
+/// Returns the task to start, or `None` when the reader left without starting
+/// anything. A task that is gone by then is said on the screen, which stays.
 pub(crate) fn pick_loop<T: tui::Term>(
     term: &mut ratatui::Terminal<T>,
     input: &mut dyn tui::Input,
     be: &mut Backend,
     app: &mut tui::pick::App,
-) -> std::io::Result<Option<i64>> {
+) -> std::io::Result<Option<Chosen>> {
     pick_loop_at(term, input, be, app, &mut crate::clock::now)
 }
 
@@ -319,7 +340,7 @@ fn pick_loop_at<T: tui::Term>(
     be: &mut Backend,
     app: &mut tui::pick::App,
     clock: &mut dyn FnMut() -> jiff::Timestamp,
-) -> std::io::Result<Option<i64>> {
+) -> std::io::Result<Option<Chosen>> {
     use ratatui::crossterm::event::Event;
 
     loop {
@@ -327,14 +348,17 @@ fn pick_loop_at<T: tui::Term>(
         // the page size and the card's width along with everything else.
         let size = term.size()?;
         app.observe(size.width, size.height);
-        if let Some(id) = app.wanted() {
+        if let Some(short_id) = app.wanted() {
             // The card `tasqx show` prints (D122), read when it is opened. A
             // task that cannot be read says so on the card rather than ending
             // the session: the other tasks are still there to pick.
-            let got = be
-                .call("task.get", &json!({ "ref": id.to_string() }))
-                .map_err(|e| format!("#{id} could not be read: {}", e.message));
-            app.set_detail(id, got);
+            match read(be, app) {
+                Err(e) if e.code == ErrorCode::NotFound => app.gone(short_id),
+                got => app.set_detail(
+                    short_id,
+                    got.map_err(|e| format!("#{short_id} could not be read: {}", e.message)),
+                ),
+            }
         }
         // One instant per frame: the running clock is measured from the
         // run's persisted start, so it moves while the reader does, without
@@ -342,9 +366,11 @@ fn pick_loop_at<T: tui::Term>(
         app.retime(clock());
         let warned = tui::drew_warning(term.draw(|f| tui::pick::render(app, f))?.area);
         // Resize and paste events just redraw; only keys are decisions.
+        let asked = input.now();
         let Some(Event::Key(key)) = input.next(None)? else {
             continue;
         };
+        app.hear(&key, input.now().saturating_duration_since(asked));
         // Under the floor only the warning is drawn, so only the way out is
         // answered: any other key would act on rows nobody can see. Decided
         // by the frame that was drawn, not by a size read before it: a resize
@@ -356,11 +382,24 @@ fn pick_loop_at<T: tui::Term>(
             continue;
         }
         match app.on_key(key) {
-            Some(tui::pick::Action::Start { short_id }) => return Ok(Some(short_id)),
+            Some(tui::pick::Action::Start { short_id }) => match read(be, app) {
+                Err(e) if e.code == ErrorCode::NotFound => app.gone(short_id),
+                // Any other fault is the start's own to report.
+                _ => {
+                    let id = app.selected().map(|r| r.id.clone()).unwrap_or_default();
+                    return Ok(Some(Chosen { short_id, id }));
+                }
+            },
             Some(tui::pick::Action::Cancel) => return Ok(None),
             None => {}
         }
     }
+}
+
+/// The task under the cursor, read by its UUID.
+fn read(be: &mut Backend, app: &tui::pick::App) -> Result<Value, ApiError> {
+    let id = app.selected().map(|r| r.id.as_str()).unwrap_or_default();
+    be.call("task.get", &json!({ "ref": id }))
 }
 
 /// The scrollback record `pick` leaves behind once the alt screen is gone:
@@ -416,7 +455,7 @@ pub(crate) fn pick_result(short_id: i64, title: &str, mut answer: Value) -> Valu
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::{json, Value};
 
@@ -526,6 +565,156 @@ mod tests {
         assert!(text.contains("* 17m"), "{text}");
         let task = be.call("task.get", &json!({ "ref": "1" })).unwrap();
         assert_eq!(task["active_since"], json!(since.to_string()), "{task}");
+    }
+
+    /// A store where #2 is the next `water the plants`, the successor its
+    /// completion made.
+    pub(crate) fn with_a_successor() -> Backend {
+        let mut be = Backend::Local(tasqx_core::Engine::open_in_memory().expect("store"));
+        be.call(
+            "task.add",
+            &json!({ "title": "water the plants", "recurrence": "daily", "due": "2026-09-01" }),
+        )
+        .unwrap();
+        be.call("task.done", &json!({ "ref": "1" })).unwrap();
+        let two = be.call("task.get", &json!({ "ref": "2" })).unwrap();
+        assert_eq!(two["title"], "water the plants");
+        be
+    }
+
+    /// What can happen behind an open screen: the completion is undone, which
+    /// takes #2 back, and an import brings a task that takes the number.
+    pub(crate) fn hand_two_to_another_task(be: &mut Backend) {
+        be.call("event.revert", &json!({})).unwrap();
+        be.call(
+            "store.import",
+            &json!({ "tasks": [{
+                "id": "0197f000-0000-7000-8000-000000000002",
+                "short_id": 2,
+                "title": "wipe the disk",
+            }] }),
+        )
+        .unwrap();
+        untouched(be);
+    }
+
+    /// #2 is the other task, and nothing was done to it.
+    pub(crate) fn untouched(be: &mut Backend) {
+        let two = be.call("task.get", &json!({ "ref": "2" })).unwrap();
+        assert_eq!(two["title"], "wipe the disk");
+        assert_eq!(two["status"], "pending", "{two}");
+        assert!(two["claimed_by"].is_null(), "{two}");
+    }
+
+    /// The screen as `app` would draw it.
+    pub(crate) fn text_of(app: &tui::pick::App, w: u16, h: u16) -> String {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+        term.draw(|f| tui::pick::render(app, f)).unwrap();
+        let buf = term.backend().buffer().clone();
+        (0..h)
+            .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Review of D320: the screen read and started by short id, so a number
+    /// that passed to another task while it was open had that task's card
+    /// shown and its clock started. It goes by the UUID now, and a task that
+    /// is gone is said to be, with nothing done.
+    #[test]
+    fn a_number_that_passed_to_another_task_is_neither_read_nor_started() {
+        use crate::tui::testing::{Recording, Script};
+        use ratatui::crossterm::event::KeyCode;
+        const NOW: std::time::Duration = std::time::Duration::ZERO;
+        let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        let filter = ["@working".to_string()];
+        let open = |be: &mut Backend| {
+            let app = open_pick(be, &ctx, &filter, None, crate::clock::now()).unwrap();
+            assert_eq!(app.selected().unwrap().short_id, 2);
+            app
+        };
+        let drive = |be: &mut Backend, app: &mut tui::pick::App, mut keys: Script| {
+            let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
+            let chosen = pick_loop(&mut term, &mut keys, be, app).unwrap();
+            assert_eq!(keys.remaining(), 0);
+            chosen
+        };
+        // Left with ctrl-c rather than q, so what the last key said stands.
+        // From the list: Enter, then `s`.
+        for (key, said) in [
+            (KeyCode::Enter, "#2 no longer exists; nothing opened"),
+            (KeyCode::Char('s'), "#2 no longer exists; nothing started"),
+        ] {
+            let mut be = with_a_successor();
+            let mut app = open(&mut be);
+            hand_two_to_another_task(&mut be);
+            let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
+            let mut keys = Script::new().key(NOW, key);
+            let end = pick_loop(&mut term, &mut keys, &mut be, &mut app);
+            assert!(end.is_err(), "the screen closed: {end:?}");
+            let text = text_of(&app, 80, 24);
+            assert!(text.contains(said), "{text}");
+            assert!(!text.contains("wipe the disk"), "{text}");
+            untouched(&mut be);
+        }
+        // From a card that was read before the number passed on.
+        let mut be = with_a_successor();
+        let mut app = open(&mut be);
+        let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
+        let mut keys = Script::new().key(NOW, KeyCode::Enter).ch('j');
+        assert!(pick_loop(&mut term, &mut keys, &mut be, &mut app).is_err());
+        assert!(text_of(&app, 80, 24).contains("water the plants"));
+        hand_two_to_another_task(&mut be);
+        assert!(pick_loop(&mut term, &mut Script::new().ch('s'), &mut be, &mut app).is_err());
+        let text = text_of(&app, 80, 24);
+        assert!(text.contains("nothing started"), "{text}");
+        untouched(&mut be);
+        // After the choice, before the start.
+        let mut be = with_a_successor();
+        let mut app = open(&mut be);
+        let chosen = drive(&mut be, &mut app, Script::new().ch('s'));
+        assert_eq!(chosen.as_ref().map(|c| c.short_id), Some(2));
+        hand_two_to_another_task(&mut be);
+        let e = finish_pick(&mut be, &ctx, None, &app, chosen).unwrap_err();
+        assert_eq!(e.message, "#2 no longer exists; nothing started");
+        assert_eq!(e.code, ErrorCode::NotFound);
+        untouched(&mut be);
+    }
+
+    /// Review of D320: Windows reports a repeat as a press, so an Enter held
+    /// on the search opened the card (and, in `work`, launched an agent). It
+    /// ends the search and stops there; a second press opens the card.
+    #[test]
+    fn an_enter_held_on_the_search_opens_no_card_and_a_second_press_does() {
+        use crate::tui::testing::{Recording, Script};
+        use ratatui::crossterm::event::KeyCode::Enter;
+        let ms = std::time::Duration::from_millis;
+        let mut be = Backend::Local(tasqx_core::Engine::open_in_memory().expect("store"));
+        be.call("task.add", &json!({ "title": "ferry fares" }))
+            .unwrap();
+        let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        let query = || "/ferry".chars().fold(Script::new(), Script::ch);
+        let held = || {
+            query()
+                .key(ms(0), Enter)
+                .key(ms(500), Enter)
+                .key(ms(33), Enter)
+        };
+        for (keys, card) in [
+            (held(), false),
+            (held().up(ms(5), Enter).tap(ms(700), Enter), true),
+            (query().tap(ms(0), Enter).tap(ms(120), Enter), true),
+        ] {
+            let mut app = open_pick(&mut be, &ctx, &[], None, crate::clock::now()).unwrap();
+            let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
+            let mut keys = keys;
+            let end = pick_loop(&mut term, &mut keys, &mut be, &mut app);
+            assert!(end.is_err(), "the screen closed: {end:?}");
+            let text = text_of(&app, 80, 24);
+            assert_eq!(app.mode() == tui::list::Mode::Detail, card, "{text}");
+            let said = text.contains("Let go of enter, then press it again to read #1");
+            assert_eq!(said, !card, "{text}");
+        }
     }
 
     #[test]

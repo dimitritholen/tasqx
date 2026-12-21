@@ -10,12 +10,15 @@
 //! are back. `tui::search_spans` draws both, and [`no_match`] is what either
 //! shows when nothing is left.
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use std::time::Duration;
+
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use ratatui::style::Style;
 use ratatui::text::Span;
 
 use crate::render;
 use crate::tui::fuzzy;
+use crate::tui::task_row::{cells, cut};
 
 /// Which keys the screen is listening to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -26,6 +29,103 @@ pub enum Mode {
     Search,
     /// One item, full screen, scrolling.
     Detail,
+}
+
+/// Tells an Enter the reader pressed from one the keyboard repeated (D320).
+///
+/// The Enter that applies a search is also the key that then launches or
+/// opens, and a held key repeats. Windows reports every repeat as an ordinary
+/// press, so the event kind says nothing; what tells them apart is that a held
+/// key is not let go. After any Enter, the next one is the reader's own when:
+///
+/// - Enter was seen to be let go in between; or
+/// - the pause since is longer than any keyboard's repeat
+///   ([`FIRST_REPEAT`](Self::FIRST_REPEAT) after the press itself,
+///   [`NEXT_REPEAT`](Self::NEXT_REPEAT) after a repeat), unless this terminal
+///   reports releases and reported none: then it is still held; or
+/// - another key was pressed in between.
+///
+/// Some terminals make up a release right behind every press, repeats
+/// included. Such a pair arrives together, where a finger takes longer, so a
+/// release says Enter was let go only when it had to be waited for
+/// ([`LET_GO`](Self::LET_GO)). One that came sooner leaves it to the pause.
+///
+/// Time is only ever the time spent waiting for the event, never the time the
+/// screen took to draw or read the store: a slow frame leaves repeats queued,
+/// and on the clock those would look far apart.
+#[derive(Default)]
+pub struct EnterGate {
+    since: Option<SinceEnter>,
+    /// This terminal reports when a key is really let go.
+    reports_releases: bool,
+    repeated: bool,
+}
+
+/// What has happened since the last Enter press.
+#[derive(Default)]
+struct SinceEnter {
+    waited: Duration,
+    /// A release came at all, made up or not.
+    released: bool,
+    /// A release came that a finger made.
+    let_go: bool,
+    was_repeat: bool,
+}
+
+impl EnterGate {
+    /// Longer than the longest delay Windows offers before a repeat (1 s).
+    const FIRST_REPEAT: Duration = Duration::from_millis(1200);
+    /// Longer than the slowest repeat Windows offers (2 a second).
+    const NEXT_REPEAT: Duration = Duration::from_millis(600);
+    const LET_GO: Duration = Duration::from_millis(20);
+
+    /// Treat Enter as already down: the Enter that ran the command which
+    /// opened this screen can still be held.
+    pub fn arm(&mut self) {
+        self.since = Some(SinceEnter::default());
+    }
+
+    /// Hear one key event, which arrived after `waited`. Every event of every
+    /// kind goes through here, also one the screen then ignores.
+    pub fn hear(&mut self, key: &KeyEvent, waited: Duration) {
+        if let Some(since) = &mut self.since {
+            since.waited += waited;
+        }
+        match key.kind {
+            KeyEventKind::Release => {
+                let by_hand = waited >= Self::LET_GO;
+                self.reports_releases |= by_hand;
+                if let (KeyCode::Enter, Some(since)) = (key.code, &mut self.since) {
+                    since.released = true;
+                    since.let_go |= by_hand;
+                }
+            }
+            _ if key.code != KeyCode::Enter => {
+                self.since = None;
+                self.repeated = false;
+            }
+            _ => {
+                self.repeated = self.since.as_ref().is_some_and(|since| {
+                    let pause = if since.was_repeat {
+                        Self::NEXT_REPEAT
+                    } else {
+                        Self::FIRST_REPEAT
+                    };
+                    let still_down = self.reports_releases && !since.released;
+                    !since.let_go && (still_down || since.waited < pause)
+                });
+                self.since = Some(SinceEnter {
+                    was_repeat: self.repeated,
+                    ..SinceEnter::default()
+                });
+            }
+        }
+    }
+
+    /// Whether the Enter just heard is a repeat of an earlier one.
+    pub fn repeated(&self) -> bool {
+        self.repeated
+    }
 }
 
 /// Cursor, query and scroll state of a screen that filters a list as you type.
@@ -45,7 +145,11 @@ pub struct ListState {
     /// taking that query back returns to it (D320). It is never a selection:
     /// what is listed is what acts. Moving, or keeping the filter with a
     /// match under the cursor, makes that match the reader's item instead.
-    held: Option<usize>,
+    ///
+    /// The row, and how many rows there were: an index names an item only in
+    /// the rows it was read from, so rows of another length drop it, and
+    /// [`ListState::rows_replaced`] finds it again by its ID.
+    held: Option<(usize, usize)>,
 }
 
 impl ListState {
@@ -85,11 +189,28 @@ impl ListState {
     /// item (see [`fuzzy::refilter`]), also across a query that dropped it
     /// in between.
     fn refilter(&mut self, len: usize, score: impl Fn(usize, &[&str]) -> Option<i64>) {
-        let on = self.held.or(self.selected());
+        let held = self.held.filter(|&(_, rows)| rows == len).map(|(i, _)| i);
+        let on = held.or(self.selected());
         fuzzy::refilter(len, &self.query, score, &mut self.matches, &mut self.cursor);
         let at = on.and_then(|on| self.matches.iter().position(|&i| i == on));
         self.cursor = at.unwrap_or(0);
-        self.held = if at.is_none() { on } else { None };
+        self.held = if at.is_none() {
+            on.map(|i| (i, len))
+        } else {
+            None
+        };
+    }
+
+    /// The screen is about to replace its rows (a reload), after which there
+    /// are `len`. `find` answers where the row at an old index is now, by its
+    /// ID, or `None` when that item is gone; an index alone would hand the
+    /// remembered place to whatever sits there after the reload.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "notes::reload takes it in task #74")
+    )]
+    pub fn rows_replaced(&mut self, len: usize, find: impl FnOnce(usize) -> Option<usize>) {
+        self.held = self.held.and_then(|(i, _)| Some((find(i)?, len)));
     }
 
     /// The list's keys that both screens share. `true` when the key was
@@ -226,8 +347,8 @@ pub(crate) fn no_match(
 ) -> Vec<Vec<Span<'static>>> {
     const LEAD: &str = "   ";
     let (before, after) = ("Nothing matches \"", "\".");
-    let room = width.saturating_sub(LEAD.len() + before.len() + after.len() + 1);
-    let said = render::truncate(&render::san(query), room, unicode);
+    let room = width.saturating_sub(cells(LEAD) + cells(before) + cells(after) + 1);
+    let said = cut(&render::san(query), room, unicode);
     let show = format!("show all {all}");
     let keys: &[(&str, &str)] = if searching {
         &[
@@ -273,4 +394,155 @@ pub(crate) fn draw(
     };
     term.draw(|f| render(&th, &caps, f)).unwrap();
     term.backend().buffer().clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::crossterm::event::KeyModifiers;
+
+    fn enter(kind: KeyEventKind) -> KeyEvent {
+        KeyEvent::new_with_kind(KeyCode::Enter, KeyModifiers::NONE, kind)
+    }
+
+    /// `d` and `u` are Enter going down and up, `x` another key, each after
+    /// the wait in milliseconds; the answer is whether the last Enter that
+    /// went down was a repeat.
+    fn last_repeats(events: &[(char, u64)]) -> bool {
+        let mut gate = EnterGate::default();
+        for &(what, ms) in events {
+            let key = match what {
+                'd' => enter(KeyEventKind::Press),
+                'u' => enter(KeyEventKind::Release),
+                _ => KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE),
+            };
+            gate.hear(&key, Duration::from_millis(ms));
+        }
+        gate.repeated()
+    }
+
+    /// The first Enter applied a search; what a second one is, on the three
+    /// kinds of terminal there are.
+    #[test]
+    fn a_repeated_enter_is_told_from_a_second_press() {
+        for (what, events, repeat) in [
+            ("the first press", &[('d', 0)][..], false),
+            // Releases reported, as Windows Terminal does.
+            ("two quick taps", &[('d', 0), ('u', 60), ('d', 80)], false),
+            ("held", &[('d', 0), ('d', 500), ('d', 33)], true),
+            (
+                "held a second before repeating",
+                &[('d', 0), ('d', 1000)],
+                true,
+            ),
+            (
+                "held, let go, pressed",
+                &[('d', 0), ('d', 500), ('d', 33), ('u', 25), ('d', 200)],
+                false,
+            ),
+            (
+                "held longer than any pause, once releases are known",
+                &[('x', 0), ('u', 60), ('d', 0), ('d', 5000)],
+                true,
+            ),
+            // A release made up behind every press, as ConPTY does for the
+            // keys it reads out of a byte stream.
+            (
+                "held, with releases made up",
+                &[
+                    ('d', 0),
+                    ('u', 0),
+                    ('d', 500),
+                    ('u', 0),
+                    ('d', 33),
+                    ('u', 0),
+                ],
+                true,
+            ),
+            (
+                "pressed after a pause, with releases made up",
+                &[('d', 0), ('u', 0), ('d', 1300), ('u', 0)],
+                false,
+            ),
+            (
+                "held, with releases made up after a real one",
+                &[
+                    ('x', 0),
+                    ('u', 60),
+                    ('d', 0),
+                    ('u', 0),
+                    ('d', 500),
+                    ('u', 0),
+                ],
+                true,
+            ),
+            (
+                "let go right behind a repeat, then pressed after a pause",
+                &[
+                    ('x', 0),
+                    ('u', 60),
+                    ('d', 0),
+                    ('d', 500),
+                    ('u', 4),
+                    ('d', 650),
+                ],
+                false,
+            ),
+            // No releases at all, as most terminals off Windows.
+            (
+                "held, no releases",
+                &[('d', 0), ('d', 660), ('d', 40)],
+                true,
+            ),
+            ("pressed after a pause", &[('d', 0), ('d', 1300)], false),
+            (
+                "held, then pressed after a pause",
+                &[('d', 0), ('d', 660), ('d', 40), ('d', 700)],
+                false,
+            ),
+            ("queued behind a slow frame", &[('d', 0), ('d', 0)], true),
+            (
+                "another key in between",
+                &[('d', 0), ('x', 90), ('d', 90)],
+                false,
+            ),
+        ] {
+            assert_eq!(last_repeats(events), repeat, "{what}");
+        }
+    }
+
+    /// An index names a row only until the rows are replaced. A reload that
+    /// says where the remembered item went returns to that item, and one that
+    /// does not say, or that lost it, returns to nothing.
+    #[test]
+    fn the_remembered_item_is_found_by_its_id_after_a_reload() {
+        let start = ["ferry", "tide", "ramp"];
+        let score = |rows: Vec<&'static str>| {
+            move |i: usize, terms: &[&str]| terms.iter().all(|t| rows[i].contains(t)).then_some(0)
+        };
+        let gone_from_the_query = || {
+            let mut ls = ListState::new(3);
+            ls.step(2);
+            ls.query = "ferry".into();
+            ls.refilter(3, score(start.to_vec()));
+            assert_eq!(ls.selected(), Some(0));
+            ls
+        };
+        // `ramp` was at 2: now at 0, the same number of rows, others moved.
+        for (rows, told, on) in [
+            (vec!["ramp", "ferry", "tide"], true, "ramp"),
+            (vec!["ramp", "new", "ferry", "tide"], true, "ramp"),
+            (vec!["ramp", "new", "ferry", "tide"], false, "ferry"),
+            (vec!["new", "ferry", "tide"], true, "ferry"),
+        ] {
+            let mut ls = gone_from_the_query();
+            if told {
+                ls.rows_replaced(rows.len(), |i| rows.iter().position(|r| *r == start[i]));
+            }
+            ls.matches = vec![rows.iter().position(|r| *r == "ferry").unwrap()];
+            ls.query.clear();
+            ls.refilter(rows.len(), score(rows.clone()));
+            assert_eq!(rows[ls.selected().unwrap()], on, "{rows:?} told: {told}");
+        }
+    }
 }

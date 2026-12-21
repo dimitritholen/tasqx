@@ -15,7 +15,9 @@ use tasqx_core::{ApiError, ErrorCode};
 
 use crate::backend::{db_path, Backend};
 use crate::theme::Ctx;
-use crate::tui::pick_screen::{no_candidates, pick_candidates, pick_loop, pick_rows};
+use crate::tui::pick_screen::{
+    gone_or, no_candidates, pick_candidates, pick_loop, pick_rows, Chosen,
+};
 use crate::{config, exit_after_output, note_after_output, tui, verbs, CmdOutcome};
 
 /// The agent CLIs `tasqx work` can launch, in the order a prompt offers them;
@@ -165,7 +167,7 @@ fn ask_agent(options: &[&'static str]) -> Option<&'static str> {
 }
 
 /// The pick browser over `@working`, as a chooser. `None` when the reader left.
-fn choose_task(be: &mut Backend, ctx: &Ctx) -> Result<Option<i64>, ApiError> {
+fn choose_task(be: &mut Backend, ctx: &Ctx) -> Result<Option<Chosen>, ApiError> {
     let mut app = chooser(be, ctx)?;
     tui::with_terminal(|term| pick_loop(term, &mut tui::Crossterm, be, &mut app))
         .map_err(|e| ApiError::internal(format!("terminal error: {e}")))
@@ -221,19 +223,28 @@ pub(crate) fn run_work(
         |be| choose_task(be, ctx),
         ask_agent,
     )?;
-    launch_decided(be, decided, |be, task_ref, agent| {
-        launch(be, ctx, task_ref, agent)
+    launch_decided(be, decided, |be, target, agent| {
+        launch(be, ctx, target, agent)
     })
+}
+
+/// The task a launch is for.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum Target {
+    /// The ref on the command line, as it was typed.
+    Ref(String),
+    /// The task on the marked row of the chooser.
+    Shown(Chosen),
 }
 
 /// Hand what [`decide`] settled to `launch`, once, or to nothing at all when
 /// the reader left a question.
 fn launch_decided(
     be: &mut Backend,
-    decided: Option<(String, &'static str, bool)>,
-    launch: impl FnOnce(&mut Backend, &str, &'static str) -> CmdOutcome,
+    decided: Option<(Target, &'static str, bool)>,
+    launch: impl FnOnce(&mut Backend, &Target, &'static str) -> CmdOutcome,
 ) -> CmdOutcome {
-    let Some((task_ref, agent, remember)) = decided else {
+    let Some((target, agent, remember)) = decided else {
         return cancelled();
     };
     if remember {
@@ -241,7 +252,7 @@ fn launch_decided(
             note_after_output(format!("note: could not remember the agent: {}", e.message));
         }
     }
-    launch(be, &task_ref, agent)
+    launch(be, &target, agent)
 }
 
 /// What settles the agent [`decide`] launches: the `--agent` flag, the
@@ -255,27 +266,27 @@ pub(crate) struct AgentQuestion<'a> {
 
 /// Every question `work` asks, before anything is written: the task (the
 /// browser, when no ref was given) and the agent. `None` when the reader
-/// left one; otherwise the ref, the agent, and whether the agent was the
+/// left one; otherwise the task, the agent, and whether the agent was the
 /// answer to the question (and so is to be remembered).
 pub(crate) fn decide(
     be: &mut Backend,
     r: Option<String>,
     agent: AgentQuestion<'_>,
-    pick: impl FnOnce(&mut Backend) -> Result<Option<i64>, ApiError>,
+    pick: impl FnOnce(&mut Backend) -> Result<Option<Chosen>, ApiError>,
     ask: impl FnOnce(&[&'static str]) -> Option<&'static str>,
-) -> Result<Option<(String, &'static str, bool)>, ApiError> {
-    let task_ref = match r {
-        Some(r) => r.trim().to_string(),
+) -> Result<Option<(Target, &'static str, bool)>, ApiError> {
+    let target = match r {
+        Some(r) => Target::Ref(r.trim().to_string()),
         None => match pick(be)? {
-            Some(id) => id.to_string(),
+            Some(chosen) => Target::Shown(chosen),
             None => return Ok(None),
         },
     };
     Ok(
         match choose_agent(agent.flag, agent.remembered, agent.installed)? {
-            Choice::Use(a) => Some((task_ref, a, false)),
+            Choice::Use(a) => Some((target, a, false)),
             Choice::Ask(options) if !agent.interactive => return Err(ask_refusal(&options)),
-            Choice::Ask(options) => ask(&options).map(|a| (task_ref, a, true)),
+            Choice::Ask(options) => ask(&options).map(|a| (target, a, true)),
         },
     )
 }
@@ -385,12 +396,21 @@ fn brief_params(task_ref: &str, workdir: Option<&std::path::Path>) -> Value {
 
 /// Claim, start, spawn, wait; then stop, release and clean up whatever the
 /// child did, and hand its exit code on.
-fn launch(be: &mut Backend, ctx: &Ctx, task_ref: &str, agent: &'static str) -> CmdOutcome {
+fn launch(be: &mut Backend, ctx: &Ctx, target: &Target, agent: &'static str) -> CmdOutcome {
     // Reads first: a ref that does not resolve fails here, having written
     // nothing.
     let workdir = std::env::current_dir().ok();
-    let brief = be.call("task.brief", &brief_params(task_ref, workdir.as_deref()))?;
+    let brief = match target {
+        Target::Ref(r) => be.call("task.brief", &brief_params(r, workdir.as_deref()))?,
+        Target::Shown(c) => be
+            .call("task.brief", &brief_params(&c.id, workdir.as_deref()))
+            .map_err(|e| gone_or(e, c.short_id, "launched"))?,
+    };
+    // Every write below goes by the UUID, so a number that passes to another
+    // task before or during the session cannot redirect one (D320). The short
+    // id is what the agent and the reader are told.
     let sid = brief["task"]["short_id"].as_i64().unwrap_or(0);
+    let id = brief["task"]["id"].clone();
     let program = on_path(agent)
         .ok_or_else(|| ApiError::not_found(format!("`{agent}` is not on PATH"), None))?;
 
@@ -445,12 +465,12 @@ fn launch(be: &mut Backend, ctx: &Ctx, task_ref: &str, agent: &'static str) -> C
     // The store writes, right before the spawn.
     let claim = be.call(
         "task.claim",
-        &json!({ "ref": sid, "lease": LEASE, "actor": actor }),
+        &json!({ "ref": id, "lease": LEASE, "actor": actor }),
     );
     let started = claim.and_then(|_| {
         be.call(
             "task.start",
-            &json!({ "ref": sid, "actor": actor, "session_id": session, "client": agent }),
+            &json!({ "ref": id, "actor": actor, "session_id": session, "client": agent }),
         )
     });
     let was_started = started.is_ok();
@@ -464,7 +484,7 @@ fn launch(be: &mut Backend, ctx: &Ctx, task_ref: &str, agent: &'static str) -> C
     if let Some(file) = &sessions {
         codex_env.push(("TASQX_WORK_SESSIONS", file.into()));
         // The uuid, not the short id: a short id is only unique in one store.
-        if let Some(uuid) = brief["task"]["id"].as_str() {
+        if let Some(uuid) = id.as_str() {
             codex_env.push(("TASQX_WORK_TASK_UUID", uuid.into()));
         }
         if let Some(cwd) = &workdir {
@@ -503,13 +523,13 @@ fn launch(be: &mut Backend, ctx: &Ctx, task_ref: &str, agent: &'static str) -> C
     // whole session, and the daemon drops a client idle for 15 minutes, so
     // cleanup starts on a fresh one.
     reconnect(be);
-    let params = json!({ "ref": sid, "actor": actor });
+    let params = json!({ "ref": id, "actor": actor });
     if was_started {
         let fix = format!("tasqx stop {sid} --holder {actor}");
         cleanup(be, "task.stop", &params, &fix);
         if let (Some(file), Some(since), Some(cwd)) = (&sessions, since, &workdir) {
             let ids = codex_sessions(file, cwd, since);
-            record_sessions(be, &params, &ids);
+            record_sessions(be, &params, sid, &ids);
         }
     }
     let fix = format!("tasqx release {sid} --holder {actor}");
@@ -570,9 +590,9 @@ fn codex_sessions(
 
 /// Each id on a start of the task, where D247's fallback finds the session's
 /// rollout by it; what was not recorded is said on stderr.
-fn record_sessions(be: &mut Backend, params: &Value, ids: &[String]) {
+fn record_sessions(be: &mut Backend, params: &Value, sid: i64, ids: &[String]) {
     for id in ids {
-        if let Some(why) = record_session(be, params, id) {
+        if let Some(why) = record_session(be, params, sid, id) {
             eprintln!(
                 "tasqx: warning: codex session {id} was not recorded ({why}); its tokens will \
                  not be measured"
@@ -585,7 +605,7 @@ fn record_sessions(be: &mut Backend, params: &Value, ids: &[String]) {
 /// already stopped, so no time is added; `keep`, so no other clock is
 /// stopped. `None` when recorded, or refused because the agent closed the
 /// task; otherwise why it was not recorded.
-fn record_session(be: &mut Backend, params: &Value, id: &str) -> Option<String> {
+fn record_session(be: &mut Backend, params: &Value, sid: i64, id: &str) -> Option<String> {
     let mut start = params.clone();
     start["session_id"] = json!(id);
     start["client"] = json!("codex");
@@ -596,8 +616,7 @@ fn record_session(be: &mut Backend, params: &Value, id: &str) -> Option<String> 
         Ok(v) if v["already_running"] == true => Some("the task's clock is still running".into()),
         Ok(_) => {
             let fix = format!(
-                "tasqx stop {} --holder {}",
-                params["ref"],
+                "tasqx stop {sid} --holder {}",
                 params["actor"].as_str().unwrap_or("")
             );
             // The two calls read separate clocks and a stop may be delayed,
@@ -1088,7 +1107,7 @@ mod tests {
         )
         .unwrap();
         let params = json!({ "ref": 1, "actor": "work:codex:1" });
-        let why = record_session(&mut be, &params, "x-real");
+        let why = record_session(&mut be, &params, 1, "x-real");
         assert_eq!(why.as_deref(), Some("the task's clock is still running"));
         let t = be.call("task.get", &json!({ "ref": "1" })).unwrap();
         assert_eq!(
@@ -1159,6 +1178,10 @@ mod tests {
             |_| None,
         );
         assert_eq!(left.unwrap(), None);
+        let shown = Chosen {
+            short_id: 1,
+            id: "0197f000-0000-7000-8000-000000000001".into(),
+        };
         // Answered: the answer is to be remembered, a flag is not.
         let answered = decide(
             &mut be,
@@ -1169,10 +1192,13 @@ mod tests {
                 installed: both,
                 interactive: true,
             },
-            |_| Ok(Some(1)),
+            |_| Ok(Some(shown.clone())),
             |o| Some(o[1]),
         );
-        assert_eq!(answered.unwrap(), Some(("1".to_string(), "codex", true)));
+        assert_eq!(
+            answered.unwrap(),
+            Some((Target::Shown(shown), "codex", true))
+        );
         let flagged = decide(
             &mut be,
             Some("1".into()),
@@ -1185,7 +1211,10 @@ mod tests {
             |_| unreachable!(),
             |_| unreachable!(),
         );
-        assert_eq!(flagged.unwrap(), Some(("1".to_string(), "claude", false)));
+        assert_eq!(
+            flagged.unwrap(),
+            Some((Target::Ref("1".into()), "claude", false))
+        );
         // Off a terminal the question is a refusal, never asked.
         let refused = decide(
             &mut be,
@@ -1217,12 +1246,15 @@ mod tests {
     fn the_chooser_launches_the_id_it_shows_exactly_once_or_nothing() {
         use crate::tui::testing::{Recording, Script};
         use ratatui::crossterm::event::KeyCode::{Down, Enter, Esc};
+        let ms = std::time::Duration::from_millis;
         let mut be = Backend::Local(Engine::open_in_memory().unwrap());
         for t in ["ferry fares", "tide tables", "ferry deck", "boarding ramp"] {
             be.call("task.add", &json!({ "title": t })).unwrap();
         }
         let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
         // The keys, and whether a launch is due at the end of them.
+        // Each Enter is let go, and the first comes after the one that ran the
+        // command has been.
         let scripts = [
             (vec![Enter], true),
             (vec![Down, Down, Enter], true),
@@ -1238,8 +1270,9 @@ mod tests {
             for (keys, due) in scripts {
                 let mut app = chooser(&mut be, &ctx).unwrap();
                 let mut script = search.chars().fold(Script::new(), Script::ch);
+                script = script.up(ms(40), Enter);
                 for k in keys {
-                    script = script.key(std::time::Duration::ZERO, *k);
+                    script = script.tap(ms(90), *k);
                 }
                 let (got, shown) = drive(&mut be, &mut app, script);
                 assert_eq!(got.len(), usize::from(*due), "{search} {keys:?}: {got:?}");
@@ -1252,7 +1285,7 @@ mod tests {
         let mut app = chooser(&mut be, &ctx).unwrap();
         let mut script = "/zzqx".chars().fold(Script::new(), Script::ch);
         for k in [Enter, Enter, Enter] {
-            script = script.key(std::time::Duration::ZERO, k);
+            script = script.tap(ms(90), k);
         }
         let (got, _) = drive(&mut be, &mut app, script.ch('q'));
         assert_eq!(got, Vec::<String>::new());
@@ -1279,10 +1312,14 @@ mod tests {
                 |_| panic!("the flag settles the agent"),
             )
             .unwrap();
-            assert_eq!(keys.remaining(), 0, "the chooser closed early");
+            // A launch or a way out acts on the press, before its release.
+            assert!(keys.remaining() <= 1, "the chooser closed early");
             let mut launched = Vec::new();
             launch_decided(be, decided, |_, r, _| {
-                launched.push(r.to_string());
+                let Target::Shown(c) = r else {
+                    panic!("not the chooser's: {r:?}");
+                };
+                launched.push(c.short_id.to_string());
                 Ok((Value::Null, String::new()))
             })
             .unwrap();
@@ -1296,6 +1333,84 @@ mod tests {
                 .and_then(|l| l.split_whitespace().next().map(str::to_string))
                 .unwrap_or_default();
             (launched, shown)
+        }
+    }
+
+    /// Review of D320: the launch went by short id, so a number that passed to
+    /// another task while the chooser was open, or between the choice and the
+    /// launch, started an agent on a task the reader never saw.
+    #[test]
+    fn a_number_that_passed_to_another_task_launches_nothing() {
+        use crate::tui::pick_screen::tests::{
+            hand_two_to_another_task, text_of, untouched, with_a_successor,
+        };
+        use crate::tui::testing::{Recording, Script};
+        use ratatui::crossterm::event::KeyCode::Enter;
+        let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        let press = || Script::new().key(std::time::Duration::from_secs(2), Enter);
+        let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
+
+        let mut be = with_a_successor();
+        let mut app = chooser(&mut be, &ctx).unwrap();
+        hand_two_to_another_task(&mut be);
+        let end = pick_loop(&mut term, &mut press(), &mut be, &mut app);
+        assert!(end.is_err(), "the chooser closed: {end:?}");
+        let text = text_of(&app, 80, 24);
+        assert!(
+            text.contains("#2 no longer exists; nothing launched"),
+            "{text}"
+        );
+        untouched(&mut be);
+
+        let mut be = with_a_successor();
+        let mut app = chooser(&mut be, &ctx).unwrap();
+        let chosen = pick_loop(&mut term, &mut press(), &mut be, &mut app)
+            .unwrap()
+            .expect("a choice");
+        hand_two_to_another_task(&mut be);
+        let e = launch(&mut be, &ctx, &Target::Shown(chosen), "claude").unwrap_err();
+        assert_eq!(e.message, "#2 no longer exists; nothing launched");
+        untouched(&mut be);
+    }
+
+    /// Review of D320: `/ferry` and a held Enter launched an agent on the best
+    /// match. However long it is held, and from whichever Enter on, nothing is
+    /// launched until it is let go and pressed.
+    #[test]
+    fn a_held_enter_launches_nothing() {
+        use crate::tui::pick_screen::tests::text_of;
+        use crate::tui::testing::{Recording, Script};
+        use ratatui::crossterm::event::KeyCode::Enter;
+        let ms = std::time::Duration::from_millis;
+        let mut be = Backend::Local(Engine::open_in_memory().unwrap());
+        be.call("task.add", &json!({ "title": "ferry fares" }))
+            .unwrap();
+        let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        for query in ["", "/ferry"] {
+            // Whether a release follows every repeat, as some terminals make up.
+            for made_up in [false, true] {
+                for (w, said) in [
+                    (80, "Let go of enter, then press it again to launch #1"),
+                    (40, "Let go of enter, then press it again "),
+                ] {
+                    let mut keys = query.chars().fold(Script::new(), Script::ch);
+                    for n in 0..40 {
+                        keys = keys.key(ms(if n == 1 { 500 } else { 33 }), Enter);
+                        if made_up {
+                            keys = keys.up(ms(0), Enter);
+                        }
+                    }
+                    let mut app = chooser(&mut be, &ctx).unwrap();
+                    let mut term = ratatui::Terminal::new(Recording::new(w, 12)).unwrap();
+                    let end = pick_loop(&mut term, &mut keys, &mut be, &mut app);
+                    assert!(end.is_err(), "{query} {made_up}: launched {end:?}");
+                    let text = text_of(&app, w, 12);
+                    assert!(text.contains(said), "{text}");
+                    let mut again = Script::new().key(ms(1300), Enter);
+                    let end = pick_loop(&mut term, &mut again, &mut be, &mut app).unwrap();
+                    assert_eq!(end.map(|c| c.short_id), Some(1), "{query} {made_up}");
+                }
+            }
         }
     }
 

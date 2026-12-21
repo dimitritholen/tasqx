@@ -422,6 +422,27 @@ pub(crate) fn cut(s: &str, w: usize, unicode: bool) -> String {
     format!("{kept}{mark}")
 }
 
+/// [`cut`] from the other side: the END of `s` in at most `w` cells, the
+/// ellipsis standing for the head that was dropped. A search line keeps the
+/// end the reader is typing at.
+pub(crate) fn cut_head(s: &str, w: usize, unicode: bool) -> String {
+    let (whole, _) = head(s, w);
+    if whole.len() == s.len() {
+        return s.to_string();
+    }
+    let (mark, mark_w) = head(if unicode { "…" } else { "..." }, w);
+    let mut used = mark_w;
+    let mut from = s.len();
+    for (i, g) in s.grapheme_indices(true).rev() {
+        used += grapheme_cells(g);
+        if used > w {
+            break;
+        }
+        from = i;
+    }
+    format!("{mark}{}", &s[from..])
+}
+
 /// `s` cut to `w` cells and padded out to exactly `w`.
 pub(crate) fn fill(s: &str, w: usize, unicode: bool) -> String {
     let mut out = cut(s, w, unicode);

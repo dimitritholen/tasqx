@@ -18373,10 +18373,34 @@ ramp.
   selection, so Enter and `s` do nothing.
 - *No match.* The query as typed, in quotes, then one key per line:
   `backspace`, `ctrl-w` and `ctrl-u` while typing, `/` and `esc` once applied.
-  A narrow window cuts the query, never the words around it.
+  A narrow window cuts the query, never the words around it. The query is
+  measured and cut in the cells the buffer draws, here and on the header (D312).
 - *The strip.* `enter read` in `pick`, not `open`. With a filter applied the
-  slash reads `/ edit`, and `esc clear` outranks `j/k move`, so 56 columns
-  still show how to get rid of the filter.
+  slash reads `/ edit`, and `esc clear` ranks with the key that acts, so both
+  stand beside `q leave` down to the 40 columns of D285: `s start` in `pick`,
+  `enter launch` in the chooser. What moves the cursor gives way first.
+- *The task is its UUID.* The card, the start and the launch, with its claim,
+  start, stop, release and session records, all go by the UUID of the row that
+  was drawn. The short id is what the screen shows and the agent is told. When
+  that task is gone the screen stays, does nothing, and says so:
+  `#2 no longer exists; nothing started` (or `opened`, or `launched`).
+- *The remembered task, too.* A screen that replaces its rows tells `ListState`
+  where the remembered item went, by ID. Untold, a changed number of rows
+  forgets it.
+- *A held Enter acts once.* The Enter that applies a search never goes on to
+  launch or to open a card, however long it is held. The next Enter acts when
+  Enter was let go in between, or another key was pressed. So a deliberate
+  double press works on a terminal that reports releases, as Windows Terminal
+  does. One that reports none, or makes one up right behind every press, needs a
+  pause instead: 1.2 seconds after the press, 0.6 after a repeat, longer than
+  the slowest repeat Windows offers. A refused Enter says
+  `Let go of enter, then press it again to launch #4`. The chooser opens with
+  Enter taken as down, because the Enter that ran `tasqx work` can still be
+  held. `pick` does not: a card opened by mistake costs an Esc.
+- *AltGr types (task #168).* While a query is typed, Ctrl and Alt together with
+  a character are that character; Ctrl alone stays a chord. The rule is
+  `tui::ctrl_chord`. In the list any Ctrl is a chord, so Ctrl-Alt-S starts
+  nothing.
 - *The chooser.* `tasqx work` draws `pick`'s rows under its own name, with
   `CHOOSE A TASK TO LAUNCH` in the header's colour where `pick` says `TASKS`,
   and `enter launch` on its strip. Both stand at 56 columns.
@@ -18386,3 +18410,17 @@ ramp.
 back with the first row highlighted, and `s` or Enter then acted on a task the
 reader had not chosen. The chooser was titled `pick`, so the only sign that
 Enter starts an agent there and reads a card here was one word on the bottom row.
+
+A short id is handed out again: undoing the completion of a recurring task takes
+its successor back, and the next `add` or an import can take the number while a
+screen is open. The start then ran on a task the reader had never seen. Windows
+reports a repeat as an ordinary press, so `/ferry` and a held Enter launched an
+agent. The event kind cannot tell the two apart; letting go can. Time alone
+would do for every terminal, but would refuse a quick double press everywhere.
+The pause counts only time spent waiting for a key, because repeats queued
+behind a slow frame look far apart on the clock.
+
+**Limits.** Where no releases are reported, a keyboard set to wait more than 1.2
+seconds before it repeats, or to repeat slower than every 0.6, still passes as a
+second press. And the gate ends with the screen: a launching Enter that is held
+on also answers the question which agent to run, when there is one.
