@@ -1,0 +1,360 @@
+/* --- Task table (D307) ---------------------------------------------------
+   Fitted to its container, never the window: tags drop first, then the
+   project, then the gauge. The title column has a floor and the table has no
+   minimum width, so it never scrolls sideways. */
+.task-table-wrap {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.task-table {
+  --c-rail: 24px;
+  --c-id: 40px;
+  --c-gap: var(--space-3);
+  --cols: var(--c-rail) var(--c-id) minmax(var(--title-min), 1fr) 84px 112px 112px 116px;
+  display: flex;
+  flex-direction: column;
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--bg-panel);
+  overflow: hidden;
+}
+
+.task-row {
+  display: grid;
+  grid-template-columns: var(--cols);
+  grid-template-rows: minmax(var(--row-comfortable), auto);
+  align-items: center;
+  column-gap: var(--c-gap);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border-top: var(--border-width) solid var(--border-subtle);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.task-row:first-child {
+  border-top: 0;
+}
+
+.task-row:hover {
+  background: var(--bg-hover);
+}
+
+.task-row:active {
+  background: var(--bg-selected-context);
+}
+
+.task-row > * {
+  min-width: 0;
+}
+
+.task-head {
+  grid-template-rows: minmax(var(--control-height), auto);
+  background: var(--bg-canvas);
+  color: var(--text-muted);
+  font: 600 var(--fs-label) var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: default;
+}
+
+.task-head:hover,
+.task-head:active {
+  background: var(--bg-canvas);
+}
+
+.task-head .sorted {
+  color: var(--text-primary);
+}
+
+.sort-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.sort-btn:hover {
+  color: var(--text-primary);
+}
+
+.cell-rail {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.rail-run {
+  color: var(--text-accent);
+}
+
+.rail-blocked {
+  color: var(--text-blocked);
+}
+
+.rail-wait {
+  color: var(--text-muted);
+}
+
+.cell-id {
+  color: var(--text-muted);
+  font: var(--fs-meta) var(--font-mono);
+}
+
+/* The one column allowed to be long: it truncates, the tooltip has it whole. */
+.cell-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cell-proj {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cell-tags {
+  overflow: hidden;
+}
+
+.tag-list {
+  display: flex;
+  gap: var(--space-1);
+  overflow: hidden;
+}
+
+.tag,
+.tag-more {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-panel);
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  font: var(--fs-label) var(--font-mono);
+  white-space: nowrap;
+}
+
+.cell-due {
+  overflow: hidden;
+  color: var(--text-muted);
+  font: var(--fs-meta) var(--font-mono);
+  text-align: right;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.task-head .cell-due {
+  font: inherit;
+}
+
+.due-today {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.due-late {
+  color: var(--text-warn);
+  font-weight: 600;
+}
+
+.due-run {
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.due-blocked {
+  color: var(--text-blocked);
+}
+
+.cell-danger {
+  color: var(--text-warn);
+}
+
+/* The urgency cell: priority letter, a four-cell gauge full at 12, the figure. */
+.urg {
+  --gauge: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font: var(--fs-meta) var(--font-mono);
+}
+
+.urg-mid {
+  --gauge: var(--text-blocked);
+}
+
+.urg-high {
+  --gauge: var(--text-warn);
+}
+
+.urg-p {
+  width: 12px;
+  color: var(--text-primary);
+  text-align: center;
+}
+
+.gauge {
+  display: flex;
+  gap: var(--space-half);
+}
+
+.gauge i {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--space-half);
+  background: var(--viz-track);
+  overflow: hidden;
+}
+
+.gauge i::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(var(--fill, 0) * 100%);
+  background: var(--gauge);
+  content: '';
+}
+
+.urg-fig {
+  width: 32px;
+  text-align: right;
+}
+
+.urg-high .urg-fig {
+  color: var(--text-warn);
+  font-weight: 600;
+}
+
+/* The selection: a band in the selected colour with an edge, never only focus. */
+.task-row[aria-selected='true'] {
+  background: var(--bg-selected);
+  color: var(--text-on-selected);
+  font-weight: 600;
+  box-shadow: inset 4px 0 0 var(--text-on-selected);
+}
+
+.task-row[aria-selected='true'] :is(.cell-id, .cell-proj, .cell-due, .cell-rail, .rail-run, .rail-blocked, .rail-wait, .urg, .urg-p, .urg-fig) {
+  color: var(--text-on-selected);
+}
+
+.task-row[aria-selected='true'] .urg {
+  --gauge: var(--text-on-selected);
+}
+
+.task-row[aria-selected='true'] .gauge i {
+  background: color-mix(in srgb, var(--text-on-selected) 22%, transparent);
+}
+
+.task-row[aria-selected='true'] :is(.tag, .tag-more) {
+  background: color-mix(in srgb, var(--text-on-selected) 12%, transparent);
+  color: var(--text-on-selected);
+}
+
+.task-row-open .cell-title {
+  white-space: normal;
+}
+
+/* Keyboard focus on a row is an inset ring, so the band is never hidden. */
+.task-row:focus-visible {
+  outline: 0;
+  box-shadow:
+    inset 0 0 0 var(--focus-width) var(--focus-ring),
+    inset 0 0 0 4px var(--bg-canvas);
+}
+
+.task-row[aria-selected='true']:focus-visible {
+  box-shadow:
+    inset 4px 0 0 var(--text-on-selected),
+    inset 0 0 0 var(--focus-width) var(--focus-ring),
+    inset 0 0 0 4px var(--bg-canvas);
+}
+
+/* With the pane closed the selected row opens in place under its band. */
+.task-context {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  grid-column: 1 / -1;
+  margin: 0 calc(-1 * var(--space-3)) 0 calc(-1 * var(--space-2));
+  padding: var(--space-2) var(--space-3) var(--space-3) calc(var(--space-2) + var(--c-rail) + var(--c-id) + 2 * var(--c-gap));
+  background: var(--bg-selected-context);
+  color: var(--text-selected-context);
+  font-size: var(--fs-meta);
+  font-weight: 400;
+  cursor: default;
+}
+
+.context-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  font: var(--fs-meta) var(--font-mono);
+}
+
+.context-facts > span + span::before {
+  margin-right: var(--space-2);
+  content: '·';
+}
+
+.context-note {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.context-when {
+  margin-right: var(--space-2);
+  font: var(--fs-label) var(--font-mono);
+}
+
+@container (max-width: 760px) {
+  .task-table {
+    --cols: var(--c-rail) var(--c-id) minmax(var(--title-min), 1fr) 84px 112px 116px;
+  }
+
+  .task-table .cell-tags {
+    display: none;
+  }
+}
+
+@container (max-width: 640px) {
+  .task-table {
+    --cols: var(--c-rail) var(--c-id) minmax(160px, 1fr) 112px 116px;
+  }
+
+  .task-table .cell-proj {
+    display: none;
+  }
+}
+
+@container (max-width: 520px) {
+  .task-table {
+    --c-id: 36px;
+    --cols: var(--c-rail) var(--c-id) minmax(128px, 1fr) 40px 116px;
+  }
+
+  .task-table :is(.gauge, .urg-p) {
+    display: none;
+  }
+
+  .task-table .urg-fig {
+    width: 36px;
+  }
+
+  .task-context {
+    padding-left: var(--space-3);
+  }
+}

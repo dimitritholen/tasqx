@@ -11,9 +11,9 @@ import inspector from './inspector.css?raw';
 import pane from './pane.css?raw';
 import lists from './pane-lists.css?raw';
 import controls from './pane-controls.css?raw';
-import screens from './screens.css?raw';
 import shell from './shell.css?raw';
 import keystrip from './keystrip.css?raw';
+import { screens } from '../test/screenSheets';
 
 /** Body of the first rule whose selector contains `header`, braces balanced. */
 function body(source: string, header: string): string {
@@ -328,7 +328,7 @@ test.each([
   ['components.css', components],
   ['shell.css', shell],
   ['keystrip.css', keystrip],
-  ['screens.css', screens],
+  ['screens/*.css', screens],
   ['charts.css', chartsScreen],
   ['dashboard.css', dashboard],
   ['marks.css', marks],

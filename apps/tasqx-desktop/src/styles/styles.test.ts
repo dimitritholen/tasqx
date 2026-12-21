@@ -5,12 +5,12 @@ import marks from './marks.css?raw';
 import viz from './viz.css?raw';
 import components from './components.css?raw';
 import keystrip from './keystrip.css?raw';
-import screens from './screens.css?raw';
 import head from './inspector.css?raw';
 import pane from './pane.css?raw';
 import lists from './pane-lists.css?raw';
 import controls from './pane-controls.css?raw';
 import shell from './shell.css?raw';
+import { screens } from '../test/screenSheets';
 
 /** The task pane's styles are four files: its frame, its sections, their lists and their controls. */
 const inspector = pane + lists + controls + head;

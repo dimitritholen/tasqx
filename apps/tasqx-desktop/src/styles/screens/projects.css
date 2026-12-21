@@ -1,0 +1,39 @@
+/* --- Projects ---------------------------------------------------------- */
+.project-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.project-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+  min-height: var(--row-primary);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-row:hover {
+  background: var(--color-elevated);
+}
+
+.project-row:active {
+  background: var(--color-border);
+}
+
+.project-name {
+  font-weight: 600;
+}
+
+.project-description {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

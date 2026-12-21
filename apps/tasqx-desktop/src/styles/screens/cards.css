@@ -1,0 +1,111 @@
+/* --- Summary cards ----------------------------------------------------- */
+.card-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-half);
+  min-width: 0;
+  /* Room for the trend and the captions before they load, so nothing jumps. */
+  min-height: 132px;
+  padding: var(--space-3) var(--space-4);
+  overflow: hidden;
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--bg-panel);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+/* A trend runs to the edges of its tile, so the text keeps the padding (D328). */
+.card-bleed {
+  padding-right: 0;
+  padding-bottom: 0;
+  padding-left: 0;
+}
+
+.card-bleed > :not(.spark) {
+  padding-right: var(--space-4);
+  padding-left: var(--space-4);
+}
+
+.card:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-control);
+}
+
+.card:active {
+  background: var(--border-subtle);
+}
+
+.card:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+.card-value {
+  min-width: 0;
+  overflow: hidden;
+  font: 600 var(--fs-figure) var(--font-display);
+  line-height: 1.25;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.card-value-active {
+  color: var(--text-accent);
+}
+
+.card-value-overdue {
+  color: var(--text-warn);
+}
+
+.card-value-blocked {
+  color: var(--text-blocked);
+}
+
+.card-label {
+  min-width: 0;
+  color: var(--text-muted);
+  /* A label is read, not clipped: it wraps before it truncates (D307). */
+  overflow-wrap: anywhere;
+}
+
+.card-facts {
+  display: grid;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-label);
+}
+
+.card-caption {
+  font: var(--fs-label) var(--font-mono);
+}
+
+.card-lead {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+  /* Two lines, then it is cut. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Six tiles need room; under 900px of content they stack three by two. */
+@container (max-width: 900px) {
+  .card-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 520px) {
+  .card-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -1,0 +1,175 @@
+/* --- Tasks screen ------------------------------------------------------ */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.filter-group {
+  display: flex;
+  /* 240px keeps Sort and New on the filter's row at the 640x480 floor (D307). */
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.filter-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--control-height);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--bg-input);
+  color: var(--text-muted);
+}
+
+.filter-field:hover {
+  border-color: var(--border-control-hover);
+}
+
+.filter-field:focus-within {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.filter-field[data-invalid='true'] {
+  border-color: var(--text-warn);
+}
+
+.filter-field :is(select, input) {
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.filter-field :is(select, input):focus-visible {
+  outline: 0;
+}
+
+.view-picker {
+  flex: none;
+  max-width: 160px;
+  padding-right: var(--space-2);
+  border-right: var(--border-width) solid var(--border-subtle) !important;
+  font-weight: 600;
+}
+
+.filter-input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+}
+
+.filter-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--text-warn);
+  font-size: var(--fs-meta);
+}
+
+.sort-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--control-height);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--bg-input);
+  font-size: var(--fs-meta);
+}
+
+.sort-field:focus-within {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.sort-label {
+  color: var(--text-muted);
+}
+
+.sort-field select {
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.sort-field select:focus-visible {
+  outline: 0;
+}
+
+.last-valid {
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+}
+
+/* Empty and no-match states sit where the table would. */
+.empty-mark {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: var(--space-2);
+  border-radius: var(--radius-overlay);
+  background: var(--bg-selected-context);
+  color: var(--text-accent);
+}
+
+.empty-state h2 {
+  font: 600 var(--fs-title) var(--font-display);
+}
+
+.empty-state p {
+  max-width: 440px;
+  color: var(--text-muted);
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.cli-sample {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+  font: var(--fs-meta) var(--font-mono);
+}
+
+.cli-prompt {
+  color: var(--text-muted);
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+}
+
+.pager-spacer {
+  flex: 1;
+}
+
+.state-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+}

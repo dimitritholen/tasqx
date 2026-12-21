@@ -1,0 +1,21 @@
+/* --- Memory and Notes filter bars --------------------------------------- */
+.filter-bar {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.filter-bar .field:first-child {
+  flex: 1;
+}
+
+.filter-bar .field:first-child input {
+  max-width: none;
+  width: 100%;
+  font-family: var(--font-mono);
+}
+
+/* The daemon's own words about the filter, in the daemon's own spelling. */
+.filter-bar .field-error {
+  font-family: var(--font-mono);
+}

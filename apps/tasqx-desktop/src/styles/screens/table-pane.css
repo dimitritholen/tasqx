@@ -1,0 +1,12 @@
+/* --- Panes Memory and Notes still list in -------------------------------- */
+.table-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--bg-panel);
+  overflow: auto;
+}
