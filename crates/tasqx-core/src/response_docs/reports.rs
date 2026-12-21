@@ -1,6 +1,6 @@
 //! The two reports.
 
-use super::{f, n, o, FieldDoc};
+use super::{f, n, o, FieldDoc, MethodShape};
 
 /// `report.summary`'s result.
 pub const R_REPORT_SUMMARY: &[FieldDoc] = &[
@@ -165,4 +165,32 @@ pub const OUTCOME_ABANDONMENT: &[FieldDoc] = &[
         "The time spent inside the abandoned work — how much, not only how many.",
     ),
     f("refs", "array", "The short ids behind the count."),
+];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[
+    (
+        "report.summary",
+        &[
+            ("result", R_REPORT_SUMMARY),
+            ("result.groups[]", SUMMARY_GROUP_ROW),
+        ],
+    ),
+    (
+        "report.outcomes",
+        &[
+            ("result", R_REPORT_OUTCOMES),
+            ("result.groups[]", OUTCOME_GROUP_ROW),
+            ("result.groups[].rework", OUTCOME_RATE),
+            ("result.groups[].calibration", OUTCOME_CALIBRATION),
+            ("result.groups[].cost", OUTCOME_COST),
+            ("result.groups[].silent", OUTCOME_RATE),
+            ("result.groups[].abandonment", OUTCOME_ABANDONMENT),
+            ("result.groups[].overrun", OUTCOME_RATE),
+            ("result.groups[].unproven", OUTCOME_RATE),
+            ("result.groups[].unproven", OUTCOME_UNPROVEN),
+            ("result.groups[].forced", OUTCOME_RATE),
+            ("result.groups[].unbriefed", OUTCOME_RATE),
+        ],
+    ),
 ];

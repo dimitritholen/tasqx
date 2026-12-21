@@ -1,6 +1,6 @@
 //! What the `project.*` methods answer, and a project as an export carries it.
 
-use super::{f, n, FieldDoc};
+use super::{f, n, FieldDoc, MethodShape};
 
 /// `project.create`'s result.
 pub const R_PROJECT_CREATE: &[FieldDoc] = &[
@@ -90,4 +90,19 @@ pub const PROJECT_EXPORT_ROW: &[FieldDoc] = &[
     n("description", "string", "Its description, or null."),
     f("archived", "boolean", "Whether it is archived."),
     f("created", "string", "When it was created."),
+];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[
+    ("project.create", &[("result", R_PROJECT_CREATE)]),
+    (
+        "project.list",
+        &[
+            ("result", R_PROJECT_LIST),
+            ("result.projects[]", PROJECT_LIST_ROW),
+        ],
+    ),
+    ("project.use", &[("result", R_PROJECT_USE)]),
+    ("project.archive", &[("result", R_PROJECT_ARCHIVE)]),
+    ("project.unarchive", &[("result", R_PROJECT_UNARCHIVE)]),
 ];

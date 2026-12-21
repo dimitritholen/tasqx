@@ -1,6 +1,6 @@
 //! Memory docs: writing, searching and reading them.
 
-use super::{f, n, o, FieldDoc};
+use super::{f, n, o, FieldDoc, MethodShape};
 
 /// One near-duplicate in `memory.add`'s `similar` (D237).
 pub(crate) const MEMORY_ADD_SIMILAR: &[FieldDoc] = &[
@@ -186,4 +186,42 @@ pub const R_MEMORY_UPDATE: &[FieldDoc] = &[
     f("_rev", "integer", "The row's revision counter, bumped by every write. Send it back as `expected_rev` to make a change conditional."),
     f("modified", "string", "When the update landed."),
     o("warnings", "array", "Present only when this call changed a standing doc's title, or made a doc standing, and the title is over 120 bytes: one line saying so. An update that touches neither never warns (D249)."),
+];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[
+    (
+        "memory.add",
+        &[
+            ("result", R_MEMORY_ADD),
+            ("result.similar[]", MEMORY_ADD_SIMILAR),
+        ],
+    ),
+    (
+        "memory.search",
+        &[
+            ("result", R_MEMORY_SEARCH),
+            ("result.hits[]", MEMORY_HIT_ROW),
+            ("result.semantic", R_MEMORY_SEARCH_SEMANTIC),
+            ("result.semantic_skipped", R_MEMORY_SEARCH_SEMANTIC_SKIPPED),
+        ],
+    ),
+    (
+        "memory.get",
+        &[
+            ("result", DOC_EXPORT_ROW),
+            ("result", MEMORY_GET_REFS),
+            ("result", MEMORY_GET_SLICE),
+        ],
+    ),
+    ("memory.remove", &[("result", R_MEMORY_REMOVE)]),
+    ("memory.rulings", &[("result", R_MEMORY_RULINGS)]),
+    (
+        "memory.list",
+        &[
+            ("result", R_MEMORY_LIST),
+            ("result.docs[]", MEMORY_LIST_ROW),
+        ],
+    ),
+    ("memory.update", &[("result", R_MEMORY_UPDATE)]),
 ];

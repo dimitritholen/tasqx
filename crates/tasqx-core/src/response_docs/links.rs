@@ -1,6 +1,6 @@
 //! The edges between things: dependencies, links and the graph.
 
-use super::{f, n, FieldDoc};
+use super::{f, n, FieldDoc, MethodShape};
 
 /// `dependency.add`'s result.
 pub const R_DEPENDENCY_ADD: &[FieldDoc] = &[
@@ -130,4 +130,24 @@ pub const R_GRAPH_QUERY: &[FieldDoc] = &[
     f("omitted_nodes", "integer", "How many nodes the walk found and `max_nodes` cut."),
     f("omitted_edges", "integer", "How many edges `max_edges` cut, after the ones whose endpoints were cut had already gone."),
     f("include_inferred", "boolean", "Whether the computed edges were asked for, echoed so a cached answer says which kind of graph it is."),
+];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[
+    ("dependency.add", &[("result", R_DEPENDENCY_ADD)]),
+    ("dependency.remove", &[("result", R_DEPENDENCY_REMOVE)]),
+    ("link.add", &[("result", R_LINK_ADD)]),
+    ("link.remove", &[("result", R_LINK_REMOVE)]),
+    (
+        "link.list",
+        &[("result", R_LINK_LIST), ("result.links[]", LINK_ROW)],
+    ),
+    (
+        "graph.query",
+        &[
+            ("result", R_GRAPH_QUERY),
+            ("result.nodes[]", GRAPH_NODE),
+            ("result.edges[]", GRAPH_EDGE),
+        ],
+    ),
 ];

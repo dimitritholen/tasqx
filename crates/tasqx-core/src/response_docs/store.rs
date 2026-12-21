@@ -1,6 +1,16 @@
 //! `store.export` and `store.import`, and the parts only an exported task has.
 
-use super::{f, n, o, FieldDoc};
+use super::annotations::ANNOTATION_ROW;
+use super::checks::{TASK_CHECK, TASK_CHECKS};
+use super::git::{GIT_REF_ROW, TASK_EXPORT_GIT_REFS};
+use super::links::LINK_ROW;
+use super::memory::DOC_EXPORT_ROW;
+use super::notes::NOTE_EXPORT_ROW;
+use super::projects::PROJECT_EXPORT_ROW;
+use super::service::EVENT_ROW;
+use super::task_row::{TASK_CORE, TASK_DEPENDS_ON, TASK_STATUS_FLAG};
+use super::tokens::MEASUREMENT_ROW;
+use super::{f, n, o, FieldDoc, MethodShape};
 
 /// D170: the same link on an export row, by uuid and only when set.
 pub const TASK_EXPORT_SPAWNED_FROM: &[FieldDoc] = &[o(
@@ -149,4 +159,35 @@ pub const R_STORE_IMPORT: &[FieldDoc] = &[
     f("merged", "array", "Every task this store ALREADY held that `merge` unioned rather than replaced, as `{id, took, from_payload, from_store, tracked_delta_seconds}`. Each scalar field group follows the side whose latest event touched it (D189); `from_payload` and `from_store` name the fields that differed and the side each was taken from, and `took` is `payload` or `store` when one side supplied all of them, `mixed` when both did, and D185's later-`modified` side when none differed. `tracked_delta_seconds` is how far the tracked total moved: the total is counted from the union of both event logs, plus the larger of the two sides' totals the logs do not explain. Its annotations, checks, tokens, tags and edges are unioned either way, less every row whose removal, in either event log, is later than its last write (D197). D185. Empty when `merge` was not asked for, or when the document carried nothing this store had seen."),
     f("project_description_conflicts", "array", "Every project this store already held whose OWN non-empty description was kept over the payload's, as `{name, dropped}` — a project carries no `modified` stamp, so there is no later-wins call to make and the destination's text always wins (D190). `archived` is still taken from the payload unconditionally. Empty when nothing was dropped."),
     f("deduplicated", "array", "Every recurrence occurrence folded into an older copy of itself, as `{kept, dropped, spawned_from, kept_id, dropped_id, dropped_status, status, dropped_dependencies}` (short ids, then uuids). Every group in the store sharing `spawned_from`, `due` and `scheduled` keeps the lowest id and takes the other's notes, checks, tags, edges, links, tokens and events. `status` is the survivor's afterwards: the copy with the latest status event wins it (D189's rule), and tracked time is counted from both copies' event logs, each event once. `dropped_dependencies` names the survivor's edges dropped because the fold would have closed a cycle. D191. Empty when nothing was folded."),
+];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[
+    (
+        "store.export",
+        &[
+            ("result", R_STORE_EXPORT),
+            ("result.tasks[]", TASK_CORE),
+            ("result.tasks[]", TASK_EXPORT_TIME),
+            ("result.tasks[]", TASK_EXPORT_PIN),
+            ("result.tasks[]", TASK_EXPORT_TOKENS),
+            ("result.tasks[]", TASK_EXPORT_GIT_REFS),
+            ("result.tasks[]", TASK_DEPENDS_ON),
+            ("result.tasks[]", TASK_EXPORT_ANNOTATIONS),
+            ("result.tasks[]", TASK_STATUS_FLAG),
+            ("result.tasks[]", TASK_CHECKS),
+            ("result.tasks[]", TASK_EXPORT_SPAWNED_FROM),
+            ("result.tasks[]", TASK_EXPORT_CLAIM),
+            ("result.tasks[].tokens[]", MEASUREMENT_ROW),
+            ("result.tasks[].annotations[]", ANNOTATION_ROW),
+            ("result.tasks[].checks[]", TASK_CHECK),
+            ("result.tasks[].git_refs[]", GIT_REF_ROW),
+            ("result.projects[]", PROJECT_EXPORT_ROW),
+            ("result.docs[]", DOC_EXPORT_ROW),
+            ("result.notes[]", NOTE_EXPORT_ROW),
+            ("result.links[]", LINK_ROW),
+            ("result.events[]", EVENT_ROW),
+        ],
+    ),
+    ("store.import", &[("result", R_STORE_IMPORT)]),
 ];

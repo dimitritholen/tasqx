@@ -1,7 +1,20 @@
 //! The reads that choose and prepare work: `task.next`, `task.list` and
 //! `task.brief`.
 
-use super::{f, n, o, FieldDoc};
+use super::annotations::{
+    ANNOTATION_CAP, ANNOTATION_PAGING, ANNOTATION_ROW, TASK_ANNOTATIONS, TASK_ANNOTATIONS_REMOVED,
+    TOMBSTONE_ROW,
+};
+use super::checks::{TASK_CHECK, TASK_CHECKS};
+use super::git::{GIT_REF_ROW, TASK_GIT_REFS};
+use super::memory::MEMORY_HIT_ROW;
+use super::task_row::{
+    BLOCKER_ROW, TASK_BLOCKED, TASK_BLOCKS, TASK_BUDGET_GAUGE, TASK_CARD_NOTES, TASK_CLAIM,
+    TASK_CORE, TASK_DEPENDS_ON, TASK_LIST_CLAIM, TASK_LIVE_TIME, TASK_SPAWNED_FROM,
+    TASK_STATUS_FLAG, TASK_UNMET_BLOCKERS,
+};
+use super::tokens::{MEASUREMENT_ROW, TASK_TOKENS};
+use super::{f, n, o, FieldDoc, MethodShape};
 
 /// A resume row of `task.next` (D213), in `active[]` and `recent[]` alike.
 pub const NEXT_ROW: &[FieldDoc] = &[
@@ -170,5 +183,79 @@ pub(crate) const BRIEF_MEMORY_SEMANTIC: &[FieldDoc] = &[
         "query",
         "string",
         "The text embedded: the task's title, tags and project leaf.",
+    ),
+];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[
+    (
+        "task.next",
+        &[
+            ("result", R_TASK_NEXT),
+            ("result.task", TASK_CORE),
+            ("result.task", TASK_LIVE_TIME),
+            ("result.task", TASK_BLOCKED),
+            ("result.task", TASK_LIST_CLAIM),
+            ("result.task", TASK_STATUS_FLAG),
+            ("result.active[]", NEXT_ROW),
+            ("result.active[]", NEXT_ACTIVE_ROW),
+            ("result.active[].note", NEXT_NOTE),
+            ("result.recent[]", NEXT_ROW),
+            ("result.recent[].note", NEXT_NOTE),
+        ],
+    ),
+    (
+        "task.list",
+        &[
+            ("result", R_TASK_LIST),
+            ("result.tasks[]", TASK_CORE),
+            ("result.tasks[]", TASK_LIVE_TIME),
+            ("result.tasks[]", TASK_BLOCKED),
+            ("result.tasks[]", TASK_LIST_CLAIM),
+            ("result.tasks[]", TASK_STATUS_FLAG),
+        ],
+    ),
+    (
+        "task.brief",
+        &[
+            ("result", R_TASK_BRIEF),
+            // The task half is `task.get`'s result, less `urgency_breakdown`:
+            // the brief never forwards `explain`.
+            ("result.task", TASK_CARD_NOTES),
+            ("result.task", TASK_BUDGET_GAUGE),
+            ("result.task", TASK_CHECKS),
+            ("result.task", TASK_GIT_REFS),
+            ("result.task", TASK_CORE),
+            ("result.task", TASK_LIVE_TIME),
+            ("result.task", TASK_DEPENDS_ON),
+            ("result.task", TASK_ANNOTATIONS),
+            ("result.task", TASK_BLOCKS),
+            ("result.task", TASK_SPAWNED_FROM),
+            ("result.task", TASK_CLAIM),
+            ("result.task", ANNOTATION_PAGING),
+            ("result.task", TASK_ANNOTATIONS_REMOVED),
+            ("result.task", TASK_TOKENS),
+            ("result.task", TASK_BLOCKED),
+            ("result.task", TASK_STATUS_FLAG),
+            ("result.task", TASK_UNMET_BLOCKERS),
+            ("result.task.checks[]", TASK_CHECK),
+            ("result.task.git_refs[]", GIT_REF_ROW),
+            ("result.task.annotations[]", ANNOTATION_ROW),
+            ("result.task.annotations[]", ANNOTATION_CAP),
+            ("result.task.first_annotation", ANNOTATION_ROW),
+            ("result.task.first_annotation", ANNOTATION_CAP),
+            ("result.task.delivered_annotation", ANNOTATION_ROW),
+            ("result.task.delivered_annotation", ANNOTATION_CAP),
+            ("result.task.annotations_removed[]", TOMBSTONE_ROW),
+            ("result.task.tokens[]", MEASUREMENT_ROW),
+            ("result.task.unmet_blockers[]", BLOCKER_ROW),
+            ("result.neighbourhood", BRIEF_NEIGHBOURHOOD),
+            ("result.neighbourhood.depends_on[]", BRIEF_PREREQUISITE),
+            ("result.neighbourhood.blocks[]", BRIEF_DEPENDENT),
+            ("result.memory", BRIEF_MEMORY),
+            ("result.last_time", BRIEF_LAST_TIME),
+            ("result.memory.hits[]", MEMORY_HIT_ROW),
+            ("result.memory.semantic", BRIEF_MEMORY_SEMANTIC),
+        ],
     ),
 ];

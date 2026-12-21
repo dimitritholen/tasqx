@@ -1,6 +1,6 @@
 //! Token measurements and their recomputation.
 
-use super::{f, n, FieldDoc};
+use super::{f, n, FieldDoc, MethodShape};
 
 /// The measurements on a task read live — always present, empty when there are none.
 pub const TASK_TOKENS: &[FieldDoc] = &[f(
@@ -95,4 +95,32 @@ pub(crate) const RECOMPUTE_TOTALS: &[FieldDoc] = &[
         "Total attributed tokens before the pass.",
     ),
     f("after", "integer", "Total attributed tokens after it."),
+];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[
+    (
+        "token.add",
+        &[
+            ("result", R_TOKEN_ADD),
+            ("result.measurement", MEASUREMENT_ROW),
+        ],
+    ),
+    (
+        "token.remove",
+        &[
+            ("result", R_TOKEN_REMOVE),
+            ("result.removed", MEASUREMENT_ROW),
+        ],
+    ),
+    (
+        "tokens.recompute",
+        &[
+            ("result", R_TOKENS_RECOMPUTE),
+            ("result.tasks[]", RECOMPUTE_ROW),
+            ("result.tasks[].before", TOKEN_BUCKETS_ROW),
+            ("result.tasks[].after", TOKEN_BUCKETS_ROW),
+            ("result.totals", RECOMPUTE_TOTALS),
+        ],
+    ),
 ];

@@ -1,6 +1,6 @@
 //! Acceptance checks.
 
-use super::{f, n, FieldDoc};
+use super::{f, n, FieldDoc, MethodShape};
 
 /// The acceptance criteria hanging off a task (D138).
 pub const TASK_CHECKS: &[FieldDoc] = &[f(
@@ -58,4 +58,14 @@ pub const R_CHECK_REMOVE: &[FieldDoc] = &[
         "boolean",
         "Always true on success; an unknown id is `not_found` instead.",
     ),
+];
+
+/// The shape of each method documented here.
+pub(super) const SHAPES: &[MethodShape] = &[
+    (
+        "check.add",
+        &[("result", R_CHECK_ADD), ("result.check", TASK_CHECK)],
+    ),
+    ("check.set", &[("result", R_CHECK_SET)]),
+    ("check.remove", &[("result", R_CHECK_REMOVE)]),
 ];
