@@ -1308,13 +1308,14 @@ fn a_held_writer_delays_neither_roots_nor_a_tool_call_beyond_the_budget() {
         took < std::time::Duration::from_millis(200),
         "initialized took {took:?}"
     );
+    // A plain list, not a search: a first search also loads and runs the
+    // embedding model, which is no part of the sweep's budget (it took a
+    // macOS runner past a second). The sweep waits once, in its one
+    // `BEGIN IMMEDIATE`; SQLite's busy handler rounds 250 ms up to its next
+    // sleep step, about 360 ms on Windows, so a second leaves honest headroom
+    // and still catches the store's full 3 s wait.
     let started = std::time::Instant::now();
-    let found = call(
-        &server,
-        2,
-        "tasqx_search_memory",
-        json!({ "query": "before" }),
-    );
+    let found = call(&server, 2, "tasqx_list_tasks", json!({}));
     let took = started.elapsed();
     assert!(!is_error(&found), "{found}");
     assert!(
