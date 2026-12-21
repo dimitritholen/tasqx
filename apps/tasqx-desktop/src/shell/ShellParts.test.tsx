@@ -20,7 +20,7 @@ test('names each running task on the page with its own Stop', () => {
   const card = screen.getByRole('region', { name: 'Running, 1' });
   expect(within(card).getByRole('link', { name: '#55Ship it' })).toHaveAttribute('href', '#/tasks?sel=55');
   within(card).getByRole('button', { name: 'Stop #55' }).click();
-  expect(onStop).toHaveBeenCalledWith(55);
+  expect(onStop).toHaveBeenCalledWith('uuid-55');
 });
 
 test('a timer that cannot be named is counted and linked, never shown as "more" with nothing above it', () => {

@@ -57,7 +57,7 @@ export function RunningCard({
   /** Set when `now` is the last time this was known to be so. */
   stands: boolean;
   writable: boolean;
-  onStop: (shortId: number) => void;
+  onStop: (id: string) => void;
 }) {
   if (active === 0) return null;
   const lead = running[0];
@@ -82,7 +82,7 @@ export function RunningCard({
               aria-label={`Stop #${row.short_id}`}
               title={`Stop #${row.short_id}`}
               disabled={!writable || stands}
-              onClick={() => onStop(row.short_id)}
+              onClick={() => onStop(row.id)}
             >
               <Icon name="stop" />
             </button>
