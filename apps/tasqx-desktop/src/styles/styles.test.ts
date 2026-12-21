@@ -4,6 +4,7 @@ import dashboard from './dashboard.css?raw';
 import marks from './marks.css?raw';
 import viz from './viz.css?raw';
 import components from './components.css?raw';
+import keystrip from './keystrip.css?raw';
 import screens from './screens.css?raw';
 import shell from './shell.css?raw';
 
@@ -22,7 +23,7 @@ test('keyboard focus is a 2px focus.ring outline with 2px offset, never the acce
     /\*:focus-visible\s*\{[^}]*outline:\s*var\(--focus-width\) solid var\(--focus-ring\)[^}]*outline-offset:\s*var\(--focus-offset\)/,
   );
   // Focus and selection must read apart: nothing draws focus in the accent.
-  for (const sheet of [base, charts, components, screens, shell]) expect(sheet).not.toMatch(/outline:[^;]*--(?:color|bg|text)-accent/);
+  for (const sheet of [base, charts, components, keystrip, screens, shell]) expect(sheet).not.toMatch(/outline:[^;]*--(?:color|bg|text)-accent/);
 });
 
 test('the app root never scrolls horizontally', () => {

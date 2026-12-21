@@ -1,0 +1,62 @@
+/* The key strip (D307): the mode, the keys of the screen and the connection. */
+.keystrip {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  padding: 0 14px;
+  border-top: var(--border-width) solid var(--border-subtle);
+  background: var(--bg-keystrip);
+  color: var(--text-keystrip);
+  font: var(--fs-meta) / 1 var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* The keys share what the mode and the connection leave; one that does not fit wraps out of sight, whole. */
+.keystrip-keys {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  gap: var(--keystrip-height) 22px;
+  align-content: flex-start;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.keystrip-key {
+  line-height: var(--keystrip-height);
+}
+
+.keystrip b {
+  margin-right: 6px;
+  color: var(--text-key);
+  font-weight: 700;
+}
+
+.keystrip-mode {
+  color: var(--text-key);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.keystrip-mode-warn,
+.strip-warn {
+  color: var(--text-warn);
+}
+
+.keystrip-status {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.strip-live {
+  color: var(--text-key);
+}
+
+.app-shell[data-viewport='floor'] .keystrip-esc {
+  order: -1;
+}
