@@ -19656,3 +19656,38 @@ Without the script there is no search and no copy button.
 `crates/tasqx-cli/docs-fixtures/manifest.tsv`, `docs/`,
 `.github/workflows/docs.yml`, `scripts/docs-publish.sh`, `scripts/docs-check.mjs`,
 `scripts/chrome.mjs`.
+
+### D337 — A task completed without a logged close is open until the day of its `completed` date (task #170; amends D60)
+
+**Decision.** `chart::open_on` rebuilds a day from the log and, where nothing in
+the log follows that day, from the status now. A task that is done now gets one
+more question: was it completed after that day, by a close the log does not
+have? Then it was open. The log does not have it when it holds no close or
+reopen for the task, or when the last one it holds is a reopen.
+
+- *A log that ends in a close decides.* The date is not asked, so a store with
+  its full history draws what it drew.
+- *Reopened after the import.* Closed on every day before the reopen, as
+  before. The reopen says the task was closed until then and clears
+  `completed`, so no date is left that says since when.
+- *Completed before the window.* Closed on every day of it, and not in its
+  scope.
+- *Cancelled.* A cancelled task has no date of its close. It stays closed on
+  every day, and `modified` is not used as a guess: any edit moves it.
+- *History in part.* After a logged reopen the task is open until the day it
+  was completed. The days before that reopen are the log's.
+- *Completed later than today*, by a clock that ran ahead: today. It is done
+  now, so the last point still equals the count in the status bar (D60).
+
+**Why.** An import writes one `import` event per task and an export may come
+without its events. A task created on the 15th and completed on the 19th was
+then open on no day, while the scope counted it from the 19th: work that
+arrived and was finished in one day.
+
+**Rejected:** marking the history as incomplete. The date is known and answers
+the question. **Rejected:** writing a `done` event at import, which would log
+something this store did not see happen.
+
+**Where:** `crates/tasqx-cli/src/chart/members.rs` (`open_on`, `Member::done_on`),
+which the dashboard, `tasqx chart burndown` and the report share.
+`html::surface_tests` holds the three to one answer over an imported store.

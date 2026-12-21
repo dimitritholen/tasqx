@@ -86,6 +86,10 @@ where the binaries, checksums and installers are.
 
 ### Fixed
 
+- **The burndown shows imported tasks as open until they were completed** (D337).
+  A finished task that was imported without its history was open on no day, and
+  looked like work that arrived and was done on one. The dashboard,
+  `tasqx chart burndown` and the HTML report now use its completion date.
 - **`pick` and `tasqx work` act on the task they showed, or on none** (D320).
   They went by its number, which can pass to another task while the screen is
   open. A task that is gone is now reported, and nothing is started. The

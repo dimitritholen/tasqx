@@ -43,6 +43,7 @@ pub(super) fn member_status(id: &str, created: (i16, i8, i8), status: &str) -> M
         created: Date::constant(created.0, created.1, created.2),
         open_now: crate::render::status_is_open(status),
         status: status.to_string(),
+        done_on: None,
     }
 }
 

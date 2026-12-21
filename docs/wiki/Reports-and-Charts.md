@@ -176,6 +176,8 @@ The charts degrade cleanly from truecolor terminals down to no color at all.
 
 All three read the append-only event log, so they are history, not a snapshot —
 and they are pure reads that never touch your tasks.
+A finished task that was imported without its events is drawn on the burndown
+from its dates: open from the day it was created to the day it was completed.
 
 ```console
 $ tasqx chart throughput --weeks 12

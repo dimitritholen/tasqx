@@ -117,7 +117,7 @@ fn generate_at(
     // Blocked and startable are the engine's answers, not a re-derivation.
     let blocked = short_ids(engine, filter, "@blocked")?;
     let working = short_ids(engine, filter, "@working")?;
-    let members = chart::members_of(&export);
+    let members = chart::members_of(&export, period::day_of(now));
     let model = Model::new(&export, &members, &blocked, &working, now, period);
     let page = Page {
         theme,
@@ -166,5 +166,7 @@ fn short_ids(engine: &Engine, filter: Option<&str>, extra: &str) -> Result<HashS
     }
 }
 
+#[cfg(test)]
+mod surface_tests;
 #[cfg(test)]
 mod tests;

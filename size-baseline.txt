@@ -216,7 +216,7 @@ crates/tasqx-cli/src/tui/dashboard/detail.rs	args	6	draw_overlay_scrolled
 crates/tasqx-cli/src/tui/dashboard/draw.rs	lines	47	draw_footer
 crates/tasqx-cli/src/tui/dashboard/json.rs	file	487
 crates/tasqx-cli/src/tui/dashboard/json.rs	lines	92	document
-crates/tasqx-cli/src/tui/dashboard/model/build.rs	lines	184	build_sorted
+crates/tasqx-cli/src/tui/dashboard/model/build.rs	lines	173	build_sorted
 crates/tasqx-cli/src/tui/dashboard/model/demand.rs	lines	47	demand
 crates/tasqx-cli/src/tui/dashboard/model/detail.rs	lines	74	impl TaskDetail::from_json
 crates/tasqx-cli/src/tui/dashboard/model/groups.rs	lines	66	group_tasks
