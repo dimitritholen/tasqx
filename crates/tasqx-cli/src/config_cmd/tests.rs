@@ -213,7 +213,7 @@ fn bytes_under(dir: &std::path::Path) -> std::collections::BTreeMap<PathBuf, Vec
 /// settings.
 #[test]
 fn cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files() {
-    use crate::tui::testing::{Recording, Script};
+    use crate::tui::testing::Script;
     use ratatui::crossterm::event::KeyCode;
     let _one = ONE_SYNC.lock().unwrap_or_else(|e| e.into_inner());
     let (dir, path_var) = sync_tui_scratch("question");
@@ -241,33 +241,20 @@ fn cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files() {
         all
     };
     let before = watched(&dir);
+    let mut s = Screen {
+        dir: dir.clone(),
+        store: store.clone(),
+        be,
+        ctx,
+    };
     let mut press = |answer: KeyCode| {
-        let mut app = tui::settings::App::new(
-            vec![build_row(
-                config::find("dashboard.enabled").unwrap(),
-                "true".into(),
-                "default".into(),
-                &[],
-            )],
-            crate::config_cmd::sync_info(&mut be),
-        );
+        let mut app = s.app();
         // Slower than what counts as typed ahead (D323).
-        let pause = std::time::Duration::from_secs(1);
-        let mut input = Script::new()
+        let input = Script::new()
             .ch('d')
-            .key(pause, answer)
-            .key(pause, KeyCode::Char('q'));
-        let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
-        crate::config_cmd::settings_loop(
-            &mut term,
-            &mut input,
-            &mut app,
-            theme::Caps::PLAIN,
-            None,
-            &mut be,
-            &ctx,
-        )
-        .unwrap();
+            .key(PAUSE, answer)
+            .key(PAUSE, KeyCode::Char('q'));
+        s.run(&mut app, input).unwrap();
         app.sync.connector
     };
     for cancel in [KeyCode::Esc, KeyCode::Char('n'), KeyCode::Enter] {
@@ -330,7 +317,7 @@ impl Screen {
     fn run(
         &mut self,
         app: &mut tui::settings::App,
-        mut input: crate::tui::testing::Script,
+        mut input: impl tui::Input,
     ) -> std::io::Result<Vec<(String, String)>> {
         let mut term = ratatui::Terminal::new(crate::tui::testing::Recording::new(80, 24)).unwrap();
         let (be, ctx) = (&mut self.be, &self.ctx);
@@ -527,18 +514,8 @@ fn keys_typed_while_the_screen_stalled_are_not_a_paste() {
         .into();
     let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
     events.push_back(Event::Key(ctrl_c));
-    let mut input = Stalled(events, std::cell::Cell::new(0));
-    let mut term = ratatui::Terminal::new(crate::tui::testing::Recording::new(80, 24)).unwrap();
-    crate::config_cmd::settings_loop(
-        &mut term,
-        &mut input,
-        &mut app,
-        theme::Caps::PLAIN,
-        None,
-        &mut s.be,
-        &s.ctx,
-    )
-    .unwrap();
+    s.run(&mut app, Stalled(events, std::cell::Cell::new(0)))
+        .unwrap();
     let tui::settings::Mode::SyncForm(form) = &app.mode else {
         panic!("left the form")
     };
