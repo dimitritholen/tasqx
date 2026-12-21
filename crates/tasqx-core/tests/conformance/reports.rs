@@ -1,6 +1,8 @@
 //! `report.*`: the frozen answers.
 
+use crate::case::{case, plain_task, rich_task, Case};
 use crate::vocabulary::{nul, opt, req, req_of, Field, Shape, Ty};
+use serde_json::json;
 
 /// The group key is *named by* `group_by` and the metric columns are exactly
 /// the ones the caller selected, so this row shape belongs to the case that
@@ -77,7 +79,7 @@ const OUTCOME_ABANDONMENT: &[Field] = &[
     req("tracked_total", Ty::Str),
     req("refs", Ty::Array),
 ];
-pub(super) const R_REPORT_OUTCOMES: Shape = &[&[
+const R_REPORT_OUTCOMES: Shape = &[&[
     req_of("groups", Ty::Array, &[OUTCOME_GROUP_ROW]),
     // Echoed so the reader knows which axis and which metrics produced the
     // rows — the same D69 reason `filter` is echoed below.
@@ -93,7 +95,7 @@ pub(super) const R_REPORT_OUTCOMES: Shape = &[&[
     nul("until", Ty::Str),
     req("store_empty", Ty::Bool),
 ]];
-pub(super) const R_REPORT_SUMMARY: Shape = &[&[
+const R_REPORT_SUMMARY: Shape = &[&[
     req_of("groups", Ty::Array, &[SUMMARY_GROUP_ROW]),
     req("generated", Ty::Str),
     // The scope this total was taken over (D69). `generated` is the time of
@@ -114,3 +116,62 @@ pub(super) const R_REPORT_SUMMARY: Shape = &[&[
     // nothing (#233).
     req("store_empty", Ty::Bool),
 ]];
+
+pub(super) const CASES: &[Case] = &[
+    case(
+        "report.summary",
+        "grouped by project, with three metrics selected",
+        |e| {
+            rich_task(e);
+            json!({
+                "group_by": "project",
+                "filter": "",
+                "metrics": ["count", "est_total", "overdue"],
+                "all": false,
+            })
+        },
+        R_REPORT_SUMMARY,
+    ),
+    case(
+        "report.outcomes",
+        "a completion that came back, a completion that stayed done, and abandoned work",
+        |e| {
+            rich_task(e);
+            plain_task(e);
+            // #1 is completed, reopened and completed again: rework, and
+            // the case that proves scope is the CLOSING rather than the
+            // current status — a task scoped by status would be `pending`
+            // between the two and absent from the report entirely.
+            e.task_done(&json!({ "ref": 1 })).expect("done");
+            e.task_reopen(&json!({ "ref": 1 })).expect("reopen");
+            // Completed WITH a self-report, so `cost` carries real
+            // buckets and the optional `confidence` is actually observed —
+            // an optional key no fixture emits is documentation rather
+            // than a frozen shape.
+            // D139: a budget small enough that the self-report below blows
+            // it, so `overrun.refs` carries a row and its frozen shape is
+            // actually checked rather than merely declared.
+            e.task_modify(&json!({ "ref": 1, "set": { "budget_tokens": 10 } }))
+                .expect("budget");
+            // D138: left open through the completion, so `unproven.refs`
+            // carries a row rather than freezing a shape no fixture emits.
+            e.check_add(&json!({ "ref": 1, "body": "nobody proved this" }))
+                .expect("check");
+            e.task_done(&json!({
+                "ref": 1,
+                "tool": "claude-code",
+                "input_tokens": 120,
+                "output_tokens": 40,
+                "cache_read_tokens": 9_000,
+                "cache_creation_tokens": 250,
+            }))
+            .expect("done again");
+            // #2 is started and then dropped, so `abandonment` has both a
+            // ref and a nonzero `tracked_total` to freeze.
+            e.task_start(&json!({ "ref": 2 })).expect("start");
+            e.task_cancel(&json!({ "ref": 2 })).expect("cancel");
+            json!({ "group_by": "project", "filter": "" })
+        },
+        R_REPORT_OUTCOMES,
+    ),
+];

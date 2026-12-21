@@ -1,6 +1,7 @@
 //! `task.list`, `task.get`, `task.next`, `task.brief` and the triage inbox: the
 //! frozen answers.
 
+use crate::case::{case, plain_task, pr_on, rich_task, scrub_one, self_report, Case};
 use crate::memory::MEMORY_HIT_ROW;
 use crate::task_rows::{
     TASK_ANNOTATION_PAGE, TASK_BLOCKED, TASK_BLOCKS, TASK_CARD_NOTES, TASK_CHECKS, TASK_CLAIM,
@@ -8,8 +9,9 @@ use crate::task_rows::{
     TASK_SPAWNED_FROM, TASK_STATUS_FLAG, TASK_TOKENS, TASK_URGENCY_BREAKDOWN,
 };
 use crate::vocabulary::{nul, nul_of, opt, opt_of, req, req_of, Field, Shape, Ty};
+use serde_json::json;
 
-pub(super) const R_TASK_LIST: Shape = &[&[
+const R_TASK_LIST: Shape = &[&[
     req("count", Ty::Int),
     // How many rows MATCHED, against `count`'s how many were RETURNED (D70).
     // Under a limit those differ, and without this one a caller could not tell
@@ -39,7 +41,7 @@ pub(super) const R_TASK_LIST: Shape = &[&[
 /// `task.list` under an explicit `fields`, which is the only way `depends_on`
 /// reaches a row. The envelope is the same; the row is exactly what was asked
 /// for, and nothing else.
-pub(super) const R_TASK_LIST_PROJECTED: Shape = &[&[
+const R_TASK_LIST_PROJECTED: Shape = &[&[
     req("count", Ty::Int),
     req("total", Ty::Int),
     nul("next_offset", Ty::Int),
@@ -57,7 +59,7 @@ pub(super) const R_TASK_LIST_PROJECTED: Shape = &[&[
 /// or not anybody set a threshold to read it against — and `over` is null
 /// without a budget, because there is no verdict to give.
 const TASK_BUDGET_GAUGE: &[Field] = &[req("fresh_tokens", Ty::Int), nul("over", Ty::Bool)];
-pub(super) const R_TASK_GET: Shape = &[
+const R_TASK_GET: Shape = &[
     TASK_CARD_NOTES,
     TASK_BUDGET_GAUGE,
     TASK_CHECKS,
@@ -83,7 +85,7 @@ pub(super) const R_TASK_GET: Shape = &[
 ];
 
 // D238: one page of the inbox.
-pub(super) const R_TASK_TRIAGE_LIST: Shape = &[&[
+const R_TASK_TRIAGE_LIST: Shape = &[&[
     req_of(
         "tasks",
         Ty::Array,
@@ -187,7 +189,7 @@ const BRIEF_LAST_TIME: &[Field] = &[
     nul("completed", Ty::Str),
     nul("delivered", Ty::Str),
 ];
-pub(super) const R_TASK_BRIEF: Shape = &[&[
+const R_TASK_BRIEF: Shape = &[&[
     req_of("task", Ty::Object, R_TASK_BRIEF_TASK),
     req_of("neighbourhood", Ty::Object, &[BRIEF_NEIGHBOURHOOD]),
     req_of("memory", Ty::Object, &[BRIEF_MEMORY]),
@@ -211,7 +213,7 @@ const NEXT_ROW: &[Field] = &[
         &[&[req("body", Ty::Str), req("created", Ty::Str)]],
     ),
 ];
-pub(super) const R_TASK_NEXT: Shape = &[&[
+const R_TASK_NEXT: Shape = &[&[
     // The row is `task.list`'s own, null when nothing is workable.
     nul_of(
         "task",
@@ -237,3 +239,213 @@ pub(super) const R_TASK_NEXT: Shape = &[&[
     ),
     opt_of("recent", Ty::Array, &[NEXT_ROW]),
 ]];
+
+pub(super) const CASES: &[Case] = &[
+    case(
+        "task.next",
+        "D213: the pick with its summary, and the resume rows",
+        |e| {
+            plain_task(e);
+            plain_task(e);
+            e.annotation_add(&json!({ "ref": 1, "body": "Opening note.\n\nMore." }))
+                .expect("annotate");
+            e.annotation_add(&json!({ "ref": 2, "body": "Latest note" }))
+                .expect("annotate");
+            e.task_start(&json!({ "ref": 2, "actor": "agent-a" }))
+                .expect("start");
+            json!({ "resume": true })
+        },
+        R_TASK_NEXT,
+    ),
+    case(
+        "task.list",
+        "the default projection (no `fields`), with a blocked row",
+        |e| {
+            rich_task(e);
+            plain_task(e);
+            e.dependency_add(&json!({ "ref": 2, "depends_on": 1 }))
+                .expect("dep");
+            json!({ "filter": "", "sort": ["-urgency"], "limit": 20 })
+        },
+        R_TASK_LIST,
+    ),
+    case(
+        "task.list",
+        "a window: `offset` past the first row, with `next_offset` still set",
+        |e| {
+            rich_task(e);
+            plain_task(e);
+            e.task_add(&json!({ "title": "third" })).expect("add");
+            json!({ "sort": ["short_id"], "offset": 1, "limit": 1 })
+        },
+        R_TASK_LIST,
+    ),
+    case(
+        "task.list",
+        "`depends_on` projected, which is the only way it reaches a row",
+        |e| {
+            rich_task(e);
+            plain_task(e);
+            e.dependency_add(&json!({ "ref": 2, "depends_on": 1 }))
+                .expect("dep");
+            json!({ "fields": ["short_id", "depends_on"] })
+        },
+        R_TASK_LIST_PROJECTED,
+    ),
+    case(
+        "task.get",
+        "a pending task with tags, a dependency, a CUT annotation, a scrubbed one, a check \
+         and a measurement",
+        |e| {
+            rich_task(e);
+            plain_task(e);
+            e.dependency_add(&json!({ "ref": 1, "depends_on": 2 }))
+                .expect("dep");
+            e.annotation_add(&json!({ "ref": 1, "body": "a note" }))
+                .expect("annotate");
+            scrub_one(e, 1);
+            pr_on(e, 1);
+            // D138: marked, so `evidence` is observed non-null — an
+            // optional key no fixture emits is documentation rather than a
+            // frozen shape.
+            let check = e
+                .check_add(&json!({ "ref": 1, "body": "the criterion" }))
+                .expect("check");
+            e.check_set(&json!({
+                "ref": 1,
+                "check_id": check["check"]["id"],
+                "state": "passed",
+                "evidence": "proof"
+            }))
+            .expect("set");
+            e.token_add(&self_report(1)).expect("token");
+            // D148: a cap SHORTER than the note, so `body_bytes` and
+            // `body_truncated` are actually observed. An optional key no
+            // case ever produces is a line of documentation, not a frozen
+            // shape — this suite says so itself.
+            json!({ "ref": 1, "max_body_bytes": 3 })
+        },
+        R_TASK_GET,
+    ),
+    case(
+        "task.get",
+        "#150: `explain: true` adds the urgency_breakdown the default read omits",
+        |e| {
+            rich_task(e);
+            plain_task(e);
+            e.dependency_add(&json!({ "ref": 1, "depends_on": 2 }))
+                .expect("dep");
+            e.annotation_add(&json!({ "ref": 1, "body": "a note" }))
+                .expect("annotate");
+            scrub_one(e, 1);
+            pr_on(e, 1);
+            // D138: `checks` is on every `task.get`, so every case that
+            // freezes that shape has to emit a row — the suite refuses to
+            // freeze a row shape no fixture produces.
+            e.check_add(&json!({ "ref": 1, "body": "the criterion" }))
+                .expect("check");
+            e.token_add(&self_report(1)).expect("token");
+            json!({ "ref": 1, "explain": true })
+        },
+        R_TASK_GET,
+    ),
+    case(
+        "task.get",
+        "an active task, so `active_since` is pinned on its non-null branch",
+        |e| {
+            plain_task(e);
+            plain_task(e);
+            e.dependency_add(&json!({ "ref": 1, "depends_on": 2 }))
+                .expect("dep");
+            e.task_start(&json!({ "ref": 1 })).expect("start");
+            e.annotation_add(&json!({ "ref": 1, "body": "still going" }))
+                .expect("annotate");
+            scrub_one(e, 1);
+            pr_on(e, 1);
+            e.check_add(&json!({ "ref": 1, "body": "the criterion" }))
+                .expect("check");
+            e.token_add(&self_report(1)).expect("token");
+            json!({ "ref": 1 })
+        },
+        R_TASK_GET,
+    ),
+    case(
+        "task.triage_list",
+        "the inbox, one page of two: a proposal with its client and origin (D238)",
+        |e| {
+            plain_task(e);
+            e.task_add(&json!({ "title": "found", "status": "triage",
+                                "discovered_from": 1, "client": "agent 1" }))
+                .expect("add");
+            e.task_add(&json!({ "title": "again", "status": "triage" }))
+                .expect("add");
+            json!({ "limit": 1 })
+        },
+        R_TASK_TRIAGE_LIST,
+    ),
+    case(
+        "task.brief",
+        "a task with an annotated prerequisite, a dependent, and a memory doc it matches",
+        |e| {
+            rich_task(e);
+            plain_task(e);
+            // #1 briefed: #2 is its prerequisite and #3 is what it
+            // releases, so BOTH neighbourhood arrays carry a row and both
+            // frozen row shapes are actually checked.
+            e.task_add(&json!({ "title": "waits on the brief's subject" }))
+                .expect("dependent");
+            e.dependency_add(&json!({ "ref": 1, "depends_on": 2 }))
+                .expect("dependency");
+            e.dependency_add(&json!({ "ref": 3, "depends_on": 1 }))
+                .expect("dependent edge");
+            e.annotation_add(&json!({ "ref": 2, "body": "decided: the envelope is frozen" }))
+                .expect("the prerequisite's conclusion");
+            // #657: shares "freeze" with the derived query so this is a
+            // GENUINE doc hit — it used to reach `hits` only through the
+            // subject's own annotation below matching too (the exact
+            // self-echo #607 found), which the brief now excludes.
+            e.memory_add(&json!({
+                "title": "Envelope rules",
+                "body": "Every request carries a tasqx version and a method; the freeze holds across releases."
+            }))
+            .expect("doc");
+            // The task half's row shapes are frozen too, so #1 needs a
+            // row in every array `task.get` answers with, and the search
+            // needs a hit — a row shape no fixture produces is unchecked.
+            // The cap is shorter than the note so D148's markers show.
+            // D220: two notes and a page of one, so the task half's
+            // `annotations_next_offset` is observed as a number on the
+            // brief and not only as `task.get`'s.
+            e.annotation_add(&json!({ "ref": 1, "body": "an older note" }))
+                .expect("annotate the subject");
+            e.annotation_add(&json!({ "ref": 1, "body": "shipping the freeze today" }))
+                .expect("annotate the subject");
+            // D170's `last_time` is present only on a recurrence spawn, so
+            // #1 is made one — through `store.import`, the door that writes
+            // `spawned_from` directly — naming #2 as its predecessor.
+            // Before the scrub: an import replaces the annotations
+            // wholesale and would take the tombstone with it.
+            let mut doc = e.store_export(&json!({})).expect("export to edit");
+            let tasks = doc["tasks"].as_array_mut().expect("tasks");
+            let predecessor = tasks.iter().find(|t| t["short_id"] == 2).expect("#2")["id"].clone();
+            let subject = tasks.iter_mut().find(|t| t["short_id"] == 1).expect("#1");
+            subject["spawned_from"] = predecessor;
+            e.store_import(&doc).expect("re-import as a spawn");
+            scrub_one(e, 1);
+            pr_on(e, 1);
+            e.check_add(&json!({ "ref": 1, "body": "the criterion" }))
+                .expect("check");
+            e.token_add(&self_report(1)).expect("token");
+            // D248: an unscoped standing ruling, so `rulings: true`
+            // answers a `rulings_section` string.
+            e.memory_add(&json!({
+                "title": "Standing ruling",
+                "body": "Quarterly key rotation.",
+                "standing": true
+            }))
+            .expect("standing doc");
+            json!({ "ref": 1, "max_body_bytes": 3, "annotations_limit": 1, "rulings": true })
+        },
+        R_TASK_BRIEF,
+    ),
+];

@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use tasqx_core::Engine;
 
 /// One conformance case: seed a store, call a method, freeze the answer.
+#[derive(Clone, Copy)]
 pub(super) struct Case {
     pub(super) method: &'static str,
     /// What this case exercises. Printed on failure, because two cases for one
@@ -12,21 +13,21 @@ pub(super) struct Case {
     /// indistinguishable in a panic message.
     pub(super) note: &'static str,
     /// Seeds the engine and returns the params for the call.
-    pub(super) setup: Box<dyn Fn(&Engine) -> Value>,
+    pub(super) setup: fn(&Engine) -> Value,
     /// The frozen `result` shape.
     pub(super) shape: Shape,
 }
 
-pub(super) fn case(
+pub(super) const fn case(
     method: &'static str,
     note: &'static str,
-    setup: impl Fn(&Engine) -> Value + 'static,
+    setup: fn(&Engine) -> Value,
     shape: Shape,
 ) -> Case {
     Case {
         method,
         note,
-        setup: Box::new(setup),
+        setup,
         shape,
     }
 }

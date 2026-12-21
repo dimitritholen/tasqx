@@ -1014,8 +1014,6 @@ crates/tasqx-core/tests/concurrency.rs	file	692
 crates/tasqx-core/tests/concurrency.rs	lines	54	inherited_add_observes_a_racing_default_archive
 crates/tasqx-core/tests/concurrency.rs	lines	53	memory_refresh_reads_files_outside_its_transaction_and_refuses_a_doc_moved_meanwhile
 crates/tasqx-core/tests/concurrency.rs	lines	51	racing_starts_create_one_interval
-crates/tasqx-core/tests/conformance.rs	file	1429
-crates/tasqx-core/tests/conformance.rs	lines	1169	cases
 crates/tasqx-core/tests/conformance/coverage.rs	nesting	4	collect_optionals
 crates/tasqx-core/tests/conformance/documented.rs	lines	42	documented_response_shapes_match_the_freeze
 crates/tasqx-core/tests/conformance/documented.rs	nesting	4	every_documented_field_carries_a_description

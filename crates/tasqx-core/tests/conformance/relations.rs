@@ -1,8 +1,11 @@
 //! `dependency.*`, `link.*` and `graph.*`: the frozen answers.
 
+use crate::case::{case, plain_task, Case};
 use crate::vocabulary::{nul, req, req_of, Field, Shape, Ty};
+use serde_json::json;
+use tasqx_core::Engine;
 
-pub(super) const R_DEPENDENCY: Shape = &[&[
+const R_DEPENDENCY: Shape = &[&[
     req("short_id", Ty::Int),
     req("depends_on", Ty::Array),
     req("blocked", Ty::Bool),
@@ -13,7 +16,7 @@ pub(super) const R_DEPENDENCY: Shape = &[&[
 // apart from a genuinely new one. `dependency.remove` keeps the base shape —
 // its own idempotence is a documented no-op, not something the CLI renders
 // differently today.
-pub(super) const R_DEPENDENCY_ADD: Shape = &[&[
+const R_DEPENDENCY_ADD: Shape = &[&[
     req("short_id", Ty::Int),
     req("depends_on", Ty::Array),
     req("blocked", Ty::Bool),
@@ -38,9 +41,9 @@ pub(super) const LINK_ROW: &[Field] = &[
 /// `inserted` under the name this family reads better with. The timestamp is
 /// `created_at` and not `created` precisely because the boolean took that word:
 /// one object cannot carry two keys of one name meaning different things.
-pub(super) const R_LINK_ADD: Shape = &[LINK_ROW, &[req("created", Ty::Bool)]];
-pub(super) const R_LINK_REMOVE: Shape = &[&[req("id", Ty::Str), req("removed", Ty::Bool)]];
-pub(super) const R_LINK_LIST: Shape = &[&[
+const R_LINK_ADD: Shape = &[LINK_ROW, &[req("created", Ty::Bool)]];
+const R_LINK_REMOVE: Shape = &[&[req("id", Ty::Str), req("removed", Ty::Bool)]];
+const R_LINK_LIST: Shape = &[&[
     req("count", Ty::Int),
     req("total", Ty::Int),
     nul("next_offset", Ty::Int),
@@ -84,7 +87,7 @@ const GRAPH_EDGE: &[Field] = &[
 ///
 /// `root` is null and `select` a string on a whole-store select; the other way
 /// round on a walk (task #809).
-pub(super) const R_GRAPH_QUERY: Shape = &[&[
+const R_GRAPH_QUERY: Shape = &[&[
     nul("root", Ty::Str),
     req("depth", Ty::Int),
     nul("select", Ty::Str),
@@ -102,7 +105,7 @@ pub(super) const R_GRAPH_QUERY: Shape = &[&[
 /// always empty, because an orphan has no edge — so its row shape has no row to
 /// check, and the case would otherwise trip the guard against an empty frozen
 /// array.
-pub(super) const R_GRAPH_ORPHANS: Shape = &[&[
+const R_GRAPH_ORPHANS: Shape = &[&[
     nul("root", Ty::Str),
     req("depth", Ty::Int),
     nul("select", Ty::Str),
@@ -115,3 +118,155 @@ pub(super) const R_GRAPH_ORPHANS: Shape = &[&[
     req("omitted_edges", Ty::Int),
     req("include_inferred", Ty::Bool),
 ]];
+
+/// A root task with an edge of every kind the walk below asks for: a
+/// dependency, a note, its project and a linked doc.
+fn seed_graph(e: &Engine) {
+    e.project_create(&json!({ "name": "work" }))
+        .expect("project");
+    e.task_add(&json!({
+        "title": "the root task",
+        "project": "work",
+        "priority": "H",
+        "tags": ["alpha"],
+    }))
+    .expect("task");
+    e.task_add(&json!({ "title": "the blocker", "project": "work", "tags": ["alpha"] }))
+        .expect("task");
+    e.dependency_add(&json!({ "ref": 1, "depends_on": 2 }))
+        .expect("dependency");
+    e.annotation_add(&json!({ "ref": 1, "body": "the opening note" }))
+        .expect("note");
+    let doc = e
+        .memory_add(&json!({
+            "title": "the root task",
+            "body": "the ruling behind it",
+            "project": "work",
+        }))
+        .expect("doc");
+    e.link_add(&json!({
+        "from": 1,
+        "to": format!("memory:{}", doc["id"].as_str().expect("id")),
+        "relation": "references",
+    }))
+    .expect("link");
+}
+
+pub(super) const CASES: &[Case] = &[
+    case(
+        "dependency.add",
+        "the edge, the full dependency list, and the derived blocked flag",
+        |e| {
+            plain_task(e);
+            plain_task(e);
+            json!({ "ref": 2, "depends_on": 1 })
+        },
+        R_DEPENDENCY_ADD,
+    ),
+    case(
+        "dependency.remove",
+        "the same shape as add, so a client reads one answer",
+        |e| {
+            plain_task(e);
+            plain_task(e);
+            e.dependency_add(&json!({ "ref": 2, "depends_on": 1 }))
+                .expect("dep");
+            json!({ "ref": 2, "depends_on": 1 })
+        },
+        R_DEPENDENCY,
+    ),
+    case(
+        "link.add",
+        "a fresh link between a task and a memory doc, with metadata",
+        |e| {
+            plain_task(e);
+            let doc = e
+                .memory_add(&json!({ "title": "the ruling", "body": "links are D160" }))
+                .expect("doc");
+            json!({
+                "from": 1,
+                "to": format!("memory:{}", doc["id"].as_str().expect("id")),
+                "relation": "references",
+                "metadata": { "why": "the design note" },
+            })
+        },
+        R_LINK_ADD,
+    ),
+    case(
+        "link.remove",
+        "an existing link, by its own id",
+        |e| {
+            plain_task(e);
+            plain_task(e);
+            let link = e
+                .link_add(&json!({ "from": 1, "to": 2, "relation": "references" }))
+                .expect("link");
+            json!({ "id": link["id"] })
+        },
+        R_LINK_REMOVE,
+    ),
+    case(
+        "link.list",
+        "one node's links, from both directions",
+        |e| {
+            plain_task(e);
+            plain_task(e);
+            e.link_add(&json!({ "from": 1, "to": 2, "relation": "references" }))
+                .expect("link");
+            json!({ "ref": 1, "limit": 10, "offset": 0 })
+        },
+        R_LINK_LIST,
+    ),
+    case(
+        "graph.query",
+        "a task root reaching a dependency, a note, its project and a linked doc",
+        |e| {
+            seed_graph(e);
+            // Every optional param at once, so the frozen shape is pinned
+            // on the answer a client that sends all of them receives — an
+            // inferred edge included, which is the only way `confidence`
+            // is seen on its non-null branch.
+            json!({
+                "root": 1,
+                "depth": 2,
+                "node_types": ["task", "memory", "annotation", "project"],
+                "relation_types": [
+                    "depends_on", "has_annotation", "belongs_to_project",
+                    "references", "search_match", "shared_tag",
+                ],
+                "project": "work",
+                "status": "pending",
+                "tags": ["alpha"],
+                "modified_after": "2000-01-01T00:00:00Z",
+                "modified_before": "2099-01-01T00:00:00Z",
+                "include_inferred": true,
+                "max_nodes": 100,
+                "max_edges": 100,
+            })
+        },
+        R_GRAPH_QUERY,
+    ),
+    // The whole-store mode: `root` is null and `select` is a string, the
+    // two fields a walk fills the other way round.
+    case(
+        "graph.query",
+        "select blocked: the open tasks with an unmet blocker, root null",
+        |e| {
+            plain_task(e);
+            plain_task(e);
+            e.dependency_add(&json!({ "ref": 1, "depends_on": 2 }))
+                .expect("dependency");
+            json!({ "root": null, "select": "blocked" })
+        },
+        R_GRAPH_QUERY,
+    ),
+    case(
+        "graph.query",
+        "select orphans: the nodes no edge touches, root left out",
+        |e| {
+            plain_task(e);
+            json!({ "select": "orphans" })
+        },
+        R_GRAPH_ORPHANS,
+    ),
+];
