@@ -134,6 +134,25 @@ async function readPage(client: ApiClient, store: DashboardStore, route: RouteSt
   }
 }
 
+/**
+ * The earliest completion dated ahead, from a clock that runs ahead, so nearly
+ * always none. The daemon does not sort by it and answers a page: what is not
+ * on the page is asked for again, before the earliest one on it.
+ */
+async function nextCompletion(client: ApiClient): Promise<string | undefined> {
+  let earliest: string | undefined;
+  for (;;) {
+    const filter = `completed.after:now${earliest === undefined ? '' : ` completed.before:${earliest}`}`;
+    const { tasks, next_offset } = await client.request<TaskListResult>('task.list', { filter, fields: ['completed'] });
+    const found = first(tasks.map((row) => row.completed));
+    if (found === undefined || next_offset === null) return found ?? earliest;
+    earliest = found;
+  }
+}
+
+const first = (moments: (string | null | undefined)[]): string | undefined =>
+  moments.filter((at) => typeof at === 'string').sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+
 /** The counts as one read of six requests; a superseded one is dropped, as `readPage` drops one (D307). */
 async function readCounts(client: ApiClient, store: DashboardStore): Promise<void> {
   const seq = store.beginRead('summary');
@@ -143,17 +162,16 @@ async function readCounts(client: ApiClient, store: DashboardStore): Promise<voi
     // What is still ahead first: a moment that passes while the rest are read is counted already.
     const [due, dated] = await Promise.all([
       client.request<TaskListResult>('task.list', { filter: `due.after:now (${OPEN_FILTER})`, sort: ['due'], limit: 1, fields: ['due'] }),
-      // From a clock that runs ahead, so nearly always none; the daemon does not sort by it.
-      client.request<TaskListResult>('task.list', { filter: 'completed.after:now', fields: ['completed'] }),
+      nextCompletion(client),
     ]);
-    const [report, blocked, completed, working] = await Promise.all([
-      client.request<Summary>('report.summary', { group_by: 'status', metrics: ['count', 'overdue'] }),
+    // The report last: it may take minutes, and the daemon answers a connection in order.
+    const [blocked, completed, working, report] = await Promise.all([
       total(BLOCKED_FILTER),
       total(doneFilter()),
       total(WORKING_FILTER),
+      client.request<Summary>('report.summary', { group_by: 'status', metrics: ['count', 'overdue'] }),
     ]);
-    const ahead = [due.tasks[0]?.due, ...dated.tasks.map((row) => row.completed)].filter((at) => typeof at === 'string');
-    const nextMoment = ahead.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
+    const nextMoment = first([due.tasks[0]?.due, dated]) ?? null;
     if (store.isLatestRead('summary', seq)) store.setSummary({ report, blocked, completed, working, nextMoment });
   } catch (err) {
     if (store.isLatestRead('summary', seq)) throw err;

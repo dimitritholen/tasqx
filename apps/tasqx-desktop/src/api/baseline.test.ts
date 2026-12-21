@@ -81,14 +81,14 @@ describe('loadBaseline', () => {
       'task.list',
       'task.list',
       'task.list',
+      'task.list',
+      'task.list',
+      'task.list',
       'report.summary',
-      'task.list',
-      'task.list',
-      'task.list',
     ]);
     expect(controller.getState().status).toBe('live');
 
-    const [, , page, next, dated, report, blocked, completed, working] = transport.calls;
+    const [, , page, next, dated, blocked, completed, working, report] = transport.calls;
     expect(page?.params).toEqual({ filter: '@working', sort: ['-urgency'], limit: PAGE_SIZE, offset: 0 });
     expect(next?.params).toEqual({ filter: `due.after:now (${OPEN_FILTER})`, sort: ['due'], limit: 1, fields: ['due'] });
     expect(dated?.params).toEqual({ filter: 'completed.after:now', fields: ['completed'] });
@@ -151,6 +151,29 @@ describe('loadBaseline', () => {
     expect(transport.methods.filter((method) => method === 'core.capabilities')).toHaveLength(1);
     expect(state.summary.data.report).not.toBeNull();
 
+    await controller.stop();
+  });
+
+  it('goes live after a report of 35 s: nothing waits behind it on the one connection', async () => {
+    // The daemon answers a connection in order, so what is asked after the report is answered after it.
+    let free = 0;
+    const inTurn = (result: unknown) => new Promise((done) => setTimeout(() => done(result), Math.max(0, free - Date.now())));
+    const { transport, controller } = make(
+      happyScript({
+        'task.list': (params: Record<string, unknown>) => inTurn(listByFilter(params)),
+        'report.summary': () => {
+          free = Date.now() + 35_000;
+          return inTurn(SUMMARY);
+        },
+      }),
+    );
+    const started = controller.start();
+    await vi.advanceTimersByTimeAsync(34_000);
+    expect(controller.getState().status).toBe('synchronizing');
+    await vi.advanceTimersByTimeAsync(2000);
+    await started;
+    expect(controller.getState().status).toBe('live');
+    expect(transport.countOf('report.summary')).toBe(1);
     await controller.stop();
   });
 

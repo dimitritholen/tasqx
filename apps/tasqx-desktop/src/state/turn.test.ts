@@ -14,7 +14,12 @@ describe('time passes without an event (D328)', () => {
   const ahead = (due: string[], completed: string[] = []) => (params: Record<string, unknown>) => {
     const filter = String(params['filter']);
     if (filter.startsWith('due.after:now')) return taskList(due.map((iso) => taskRow({ short_id: 1, due: iso })));
-    if (filter === 'completed.after:now') return taskList(completed.map((iso) => taskRow({ short_id: 1, status: 'done', completed: iso })));
+    if (filter.startsWith('completed.after:now')) {
+      // The daemon's own page: two here, whatever they are.
+      const before = /completed\.before:(\S+)/.exec(filter)?.[1] ?? '9';
+      const rows = completed.filter((iso) => iso < before).map((iso) => taskRow({ short_id: 1, status: 'done', completed: iso }));
+      return taskList(rows.slice(0, 2), { total: rows.length, next_offset: rows.length > 2 ? 2 : null });
+    }
     return taskList(PAGE, { total: 2 });
   };
   const start = new Date(2026, 11, 21, 12, 0).getTime();
@@ -22,7 +27,8 @@ describe('time passes without an event (D328)', () => {
 
   it.each([
     ['deadline passes', ahead([inMinutes(10)], [inMinutes(30)])],
-    ['completion dated ahead comes', ahead([inMinutes(20)], [inMinutes(30), inMinutes(10), inMinutes(15)])],
+    ['completion dated ahead comes', ahead([inMinutes(20)], [inMinutes(30), inMinutes(10)])],
+    ['completion of many comes, on whatever page it is', ahead([], [40, 30, 20, 25, 10, 15].map(inMinutes))],
   ])('re-reads the counts, the page and the charts as the next %s, and not before', async (_, list) => {
     vi.setSystemTime(start);
     const { transport, store, detach } = await live({ 'task.list': list });
