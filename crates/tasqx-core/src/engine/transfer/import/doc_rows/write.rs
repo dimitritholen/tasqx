@@ -68,7 +68,7 @@ impl ImportState {
                 )));
             }
         }
-        // #800(b): the lookup above matched on `source`, not on
+        // #800(b): `import_doc` matched on `source`, not on
         // `did` — so `did` can itself already be a LIVE doc here,
         // under some other source, the destination's own second
         // identity for a different file. Merging it onto
@@ -155,7 +155,7 @@ impl ImportState {
             ref search_body,
             ..
         } = doc;
-        // #84: the doc counterpart of the #177 guard above. An older
+        // #84: the doc counterpart of a task's #177 guard. An older
         // payload would rewind the doc's body and rev, reopening D143's
         // stale-`expected_rev` clobber; same or higher rev still passes (D12).
         let stored: Option<(i64, String)> = tx

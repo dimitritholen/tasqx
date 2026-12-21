@@ -20,7 +20,7 @@ impl ImportState {
         // one bad field in a thousand-line export is useless without it.
         import_keys(&format!("task {id}, "), "task", tv, IMPORT_TASK_KEYS)?;
         // #180: a repeated primary `id` in one payload is the same fault
-        // the short_id check above refuses one field over — two entries
+        // `preflight_tasks` refuses for a short_id, one field over — two entries
         // claim to be the same task, and the upsert's `ON CONFLICT(id) DO
         // UPDATE` would otherwise apply both and silently keep only the
         // LAST, while `imported` still counted every entry it read rather

@@ -175,7 +175,7 @@ impl ImportState {
                     continue;
                 }
                 // ON CONFLICT DO UPDATE, never INSERT OR REPLACE: the rule the
-                // annotations upsert above states in full. Nothing writes
+                // annotations upsert states in full. Nothing writes
                 // `created_by` here, so re-importing a row leaves whatever the
                 // store holds and a new one takes the column's `'user'`
                 // default — the value `link.add` is the only writer of.

@@ -40,7 +40,7 @@ impl ImportState {
         now_ts: Timestamp,
     ) -> Result<(bool, bool, bool), ApiError> {
         // D197: the child rows whose removal is the latest word on them
-        // in the union of both logs — the events pass above already wrote
+        // in the union of both logs — the events pass already wrote
         // the payload's half into this store's.
         let removals = match merging {
             true => Some(merge_removals::task_ledger(&Engine::stored_task_events(
