@@ -119,24 +119,22 @@ crates/tasqx-cli/src/render/detail.rs	nesting	5	task_detail_card
 crates/tasqx-cli/src/render/detail/tests.rs	file	1045
 crates/tasqx-cli/src/render/detail/tests.rs	lines	44	detail_matrix
 crates/tasqx-cli/src/render/detail/tests.rs	lines	46	the_card_prints_checks_and_notes_below_the_facts_one_per_line
-crates/tasqx-cli/src/render/echo.rs	file	2289
-crates/tasqx-cli/src/render/echo.rs	lines	52	dep_changed
-crates/tasqx-cli/src/render/echo.rs	lines	86	draw
-crates/tasqx-cli/src/render/echo.rs	lines	172	imported
-crates/tasqx-cli/src/render/echo.rs	lines	106	modified
-crates/tasqx-cli/src/render/echo.rs	lines	46	project_archived
-crates/tasqx-cli/src/render/echo.rs	lines	42	sync_status
-crates/tasqx-cli/src/render/echo.rs	lines	158	undone
-crates/tasqx-cli/src/render/echo.rs	args	6	dep_changed
-crates/tasqx-cli/src/render/echo.rs	args	6	status_changed
-crates/tasqx-cli/src/render/echo.rs	args	6	tag_changed
-crates/tasqx-cli/src/render/echo/tests.rs	file	1886
-crates/tasqx-cli/src/render/echo/tests.rs	lines	50	context_drops_whole_from_the_right_and_the_change_never_does
+crates/tasqx-cli/src/render/echo/card.rs	lines	86	draw
+crates/tasqx-cli/src/render/echo/fit/tests.rs	lines	50	context_drops_whole_from_the_right_and_the_change_never_does
+crates/tasqx-cli/src/render/echo/imported.rs	lines	172	imported
+crates/tasqx-cli/src/render/echo/links.rs	lines	52	dep_changed
+crates/tasqx-cli/src/render/echo/links.rs	args	6	dep_changed
+crates/tasqx-cli/src/render/echo/links.rs	args	6	tag_changed
+crates/tasqx-cli/src/render/echo/modified.rs	lines	106	modified
+crates/tasqx-cli/src/render/echo/modified.rs	args	6	status_changed
+crates/tasqx-cli/src/render/echo/project.rs	lines	46	project_archived
+crates/tasqx-cli/src/render/echo/sync.rs	lines	42	sync_status
 crates/tasqx-cli/src/render/echo/tests.rs	lines	213	every_echo
 crates/tasqx-cli/src/render/echo/tests.rs	lines	76	only_the_rail_column_carries_a_state_glyph
 crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	a_terminal_without_unicode_still_fits_the_card
 crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	only_the_rail_column_carries_a_state_glyph
 crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	without_unicode_every_echo_is_ascii
+crates/tasqx-cli/src/render/echo/undone.rs	lines	158	undone
 crates/tasqx-cli/src/render/history.rs	lines	85	history
 crates/tasqx-cli/src/render/history.rs	args	6	history
 crates/tasqx-cli/src/render/memory.rs	file	549
