@@ -780,18 +780,16 @@ crates/tasqx-core/src/engine/undo/completion.rs	lines	47	revert_done
 crates/tasqx-core/src/engine/undo/modify.rs	lines	63	revert_modify
 crates/tasqx-core/src/engine/undo/relations.rs	lines	45	revert_dependency_remove
 crates/tasqx-core/src/engine/undo/revert.rs	lines	122	impl Engine::event_revert_with
-crates/tasqx-core/src/engine/vectors.rs	file	1208
-crates/tasqx-core/src/engine/vectors.rs	lines	53	embed_missing
-crates/tasqx-core/src/engine/vectors.rs	lines	96	impl Engine::try_reconcile
-crates/tasqx-core/src/engine/vectors.rs	lines	43	impl Owners::read
-crates/tasqx-core/src/engine/vectors.rs	lines	49	read_stored
-crates/tasqx-core/src/engine/vectors.rs	lines	44	write_guarded
-crates/tasqx-core/src/engine/vectors.rs	nesting	4	impl Engine::try_reconcile
-crates/tasqx-core/src/engine/vectors/tests.rs	file	1355
-crates/tasqx-core/src/engine/vectors/tests.rs	lines	55	another_model_s_rows_are_ignored_and_swept_only_once_unused
-crates/tasqx-core/src/engine/vectors/tests.rs	lines	57	hits_are_ordered_floored_rounded_and_cut_to_depth
-crates/tasqx-core/src/engine/vectors/tests.rs	lines	80	the_filter_matches_the_lexical_arms
-crates/tasqx-core/src/engine/vectors/tests.rs	lines	43	the_recurrence_fold_s_rekey_leaves_the_index_right
+crates/tasqx-core/src/engine/vectors/embedding.rs	lines	53	embed_missing
+crates/tasqx-core/src/engine/vectors/persist.rs	lines	44	write_guarded
+crates/tasqx-core/src/engine/vectors/reconcile.rs	lines	96	impl Engine::try_reconcile
+crates/tasqx-core/src/engine/vectors/reconcile.rs	nesting	4	impl Engine::try_reconcile
+crates/tasqx-core/src/engine/vectors/stored.rs	lines	43	impl Owners::read
+crates/tasqx-core/src/engine/vectors/stored.rs	lines	49	read_stored
+crates/tasqx-core/src/engine/vectors/tests/freshness.rs	lines	43	the_recurrence_fold_s_rekey_leaves_the_index_right
+crates/tasqx-core/src/engine/vectors/tests/ranking.rs	lines	57	hits_are_ordered_floored_rounded_and_cut_to_depth
+crates/tasqx-core/src/engine/vectors/tests/ranking.rs	lines	80	the_filter_matches_the_lexical_arms
+crates/tasqx-core/src/engine/vectors/tests/storing.rs	lines	55	another_model_s_rows_are_ignored_and_swept_only_once_unused
 crates/tasqx-core/src/error.rs	file	392
 crates/tasqx-core/src/exec.rs	file	317
 crates/tasqx-core/src/exec.rs	lines	87	run
