@@ -185,6 +185,8 @@ fn apply(be: &mut Backend, op: &Op) -> Result<String, ApiError> {
 mod tests {
     use super::*;
     use crate::tui::testing::{Recording, Script};
+    use ratatui::crossterm::event::KeyCode;
+    use std::time::Duration;
 
     /// Review round 1: under the floor the browser shows only the warning, and
     /// `a` there archived the note under the hidden cursor. Every key but the
@@ -206,5 +208,108 @@ mod tests {
             "a hidden a archived the note"
         );
         assert_eq!(input.remaining(), 0);
+    }
+
+    /// A store with three notes, and the numbers of the notes it holds.
+    fn three() -> Backend {
+        let mut be = Backend::Local(tasqx_core::Engine::open_in_memory().expect("store"));
+        for body in ["first", "second", "third"] {
+            be.call("note.add", &json!({ "body": body })).unwrap();
+        }
+        be
+    }
+
+    fn left(be: &mut Backend) -> Vec<i64> {
+        let page = be.call("note.list", &json!({ "status": "all" })).unwrap();
+        let mut ids: Vec<i64> = page["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["short_id"].as_i64().unwrap())
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// The browser over `be`, and the keys pressed on it.
+    fn press(be: &mut Backend, mut input: Script) {
+        let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
+        notes_on(&mut term, &mut input, be, &ctx, Filter::default())
+            .expect("terminal")
+            .expect("store");
+        assert_eq!(input.remaining(), 0);
+    }
+
+    /// Task #75, against a store: `x` and then a plain `y` take exactly the
+    /// note shown, from the inbox and from the reader, which goes back to the list.
+    #[test]
+    fn x_then_y_removes_exactly_the_note_shown() {
+        for input in [
+            Script::new().ch('j').ch('x').ch('y').ch('q'),
+            Script::new()
+                .ch('j')
+                .key(Duration::ZERO, KeyCode::Enter)
+                .ch('x')
+                .ch('y')
+                .ch('q'),
+        ] {
+            let mut be = three();
+            press(&mut be, input);
+            assert_eq!(left(&mut be), [1, 3]);
+        }
+    }
+
+    /// Every other key keeps the note, and a second `y` finds no question.
+    #[test]
+    fn any_other_answer_removes_nothing() {
+        for no in ['n', 'Y', 'x', 'j', 'q', 'a'] {
+            let mut be = three();
+            press(
+                &mut be,
+                Script::new().ch('j').ch('x').ch(no).ch('y').ch('q'),
+            );
+            assert_eq!(left(&mut be), [1, 2, 3], "{no}");
+        }
+        for no in [KeyCode::Esc, KeyCode::Enter, KeyCode::Down] {
+            let mut be = three();
+            let input = Script::new()
+                .ch('j')
+                .ch('x')
+                .key(Duration::ZERO, no)
+                .ch('y')
+                .ch('q');
+            press(&mut be, input);
+            assert_eq!(left(&mut be), [1, 2, 3], "{no:?}");
+        }
+    }
+
+    /// The store moved on between the screen's read and the `y`: an edited
+    /// note stays, and one removed elsewhere takes no other note with it.
+    #[test]
+    fn a_note_that_changed_in_the_store_is_not_removed() {
+        let mut be = three();
+        let note = |be: &mut Backend, n: i64| {
+            let page = be.call("note.list", &json!({ "status": "all" })).unwrap();
+            let all = page["notes"].as_array().unwrap().clone();
+            all.into_iter().find(|x| x["short_id"] == n).unwrap()
+        };
+        let read = note(&mut be, 2);
+        let op = Op::Remove {
+            id: read["id"].as_str().unwrap().to_string(),
+            short_id: 2,
+            rev: read["_rev"].as_i64().unwrap(),
+        };
+        be.call(
+            "note.update",
+            &json!({ "id": read["id"], "body": "edited" }),
+        )
+        .unwrap();
+        assert!(apply(&mut be, &op).is_err());
+        assert_eq!(left(&mut be), [1, 2, 3]);
+        be.call("note.remove", &json!({ "id": read["id"] }))
+            .unwrap();
+        assert!(apply(&mut be, &op).is_err());
+        assert_eq!(left(&mut be), [1, 3]);
     }
 }
