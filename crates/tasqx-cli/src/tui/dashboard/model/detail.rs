@@ -15,7 +15,7 @@ pub struct Note {
 
 /// What `⏎` shows: one `task.get`, mapped.
 ///
-/// A second reader beside [`Task`] rather than fields bolted onto it, because
+/// A second reader beside [`Task`](super::Task) rather than fields bolted onto it, because
 /// the two come from different calls and the difference matters. `task.list`
 /// fills every panel and carries no `depends_on`, no tags and no annotations;
 /// `task.get` is one row, fetched once, and carries all three. Widening `Task`
@@ -94,7 +94,7 @@ impl TaskDetail {
     /// Every display string goes through the shared sanitiser HERE (D19), not
     /// at draw time — a ratatui cell is written to the terminal verbatim, and
     /// annotation bodies and tag names arrive on this call and on no other, so
-    /// [`Task::from_json`]'s care does not cover them.
+    /// [`Task::from_json`](super::Task::from_json)'s care does not cover them.
     pub fn from_json(v: &Value) -> Option<Self> {
         let ts = |k: &str| {
             v.get(k)

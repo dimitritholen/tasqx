@@ -12,7 +12,7 @@ use crate::tui::fuzzy;
 /// `fields` are derived FROM the sanitised text (D19), so a query cannot match
 /// on bytes the screen never draws. The drawn text is sanitised where it is
 /// drawn, by the same `render::task_row` and `render::task_detail` the printed
-/// commands go through; [`painted_line`](tui::painted_line) then honours only
+/// commands go through; [`painted_line`](crate::tui::painted_line) then honours only
 /// the painter's own escapes.
 pub struct Row {
     /// What the screen shows, and what the reader and the agent call the task.

@@ -1,8 +1,8 @@
 //! The dashboard's data layer and its geometry — both pure, neither aware that
 //! a terminal exists (D58).
 //!
-//! Two halves, and the split is the point. [`build`] turns the four JSON
-//! results into typed submodels; [`layout`] turns two integers into a set of
+//! Two halves, and the split is the point. [`build`](fn@build) turns the four JSON
+//! results into typed submodels; [`layout`](fn@layout) turns two integers into a set of
 //! absolute rectangles. Neither takes a `Frame`, neither reads the clock, and
 //! neither knows a colour. Everything that draws lives in the sibling module and
 //! decides nothing — the same shape `pick` and `settings` have, for the reason
