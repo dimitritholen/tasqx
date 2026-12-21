@@ -1043,15 +1043,16 @@ the rest stay callable.
 
 Each action keeps the contract of the one-verb tool it replaced, and that tool still answers under
 its old name, listed only under `--legacy-tools` (D291), with the exceptions D291 and D292 name
-(strict schema types, the byte budget on every page, three corrected hints). The rows below are
+(plain schema types, the byte budget on every page, three corrected hints). The rows below are
 those contracts. Inside the roster: `set_check` takes `check` (an id, or a 1-based index in
 `tasqx_get_task`'s `checks` array, as a string) for `check_id` or `position`; `tasqx_remove` takes
 `id` for `annotation_id`, for `check_id` (a stable id only: a position is refused, because it shifts
 once a row is removed and a retry would remove a second one) and for `depends_on`;
-`tasqx_modify_task` `set` takes `clear`, the fields to unset, where a strict client cannot send
-`null`; `tasqx_add_task`'s schedule, estimate, recurrence, reminder, budget, status and
+`tasqx_modify_task` takes `clear`, the fields of `set` to unset, since the schema does not allow
+`null` there; `tasqx_add_task`'s schedule, estimate, recurrence, reminder, budget, status and
 `discovered_from` nest under `set`; and the self-report counts, `model` and `tool` nest under
-`tokens`. The flat earlier keys are still accepted.
+`tokens`. The flat earlier keys are still accepted. A listed key sent as `null` counts as not sent,
+except that a sparse `set` still clears the field (**D325**).
 
 | Tool | R/W | Input (key fields) | Output | Core call |
 |---|---|---|---|---|
@@ -1061,7 +1062,7 @@ once a row is removed and a retry would remove a second one) and for `depends_on
 | `tasqx_next` | R | `project?`, `filter?`, `resume?`, `include_json?` | `{task, summary, store_empty, total}`, plus `active` and `recent` with `resume: true` (**D213**); the rendered view alone unless `include_json: true` (**D151**) | `task.next` |
 | `tasqx_outcomes` | R | `group_by?`, `filter?`, `metrics[]?`, `since?`, `until?` | per-group `rework`/`calibration`/`cost`/`silent`/`abandonment`, each rate beside its own `n` (D137); scope is tasks that CLOSED, by the instant they closed, so a completion that was reopened still counts. No `all`: a cancellation here is a measured outcome, not D24 noise | `report.outcomes` |
 | `tasqx_summary` | R | `group_by`, `filter?`, `metrics[]`, `all?`, `since?`, `until?` | grouped counts/estimates/overdue, plus the `filter`/`all` it applied (D69) and the `since`/`until` window it applied to `tracked_total`/the token buckets, independent of `filter`'s completion-date terms (D97) | `report.summary` |
-| `tasqx_list_projects` | R | `include_archived?` | `projects[]` | `project.list` |
+| `tasqx_list_projects` | R | `include_archived?`, `limit?`, `offset?` | `{count, total, next_offset, projects[]}` (**D325**) | `project.list` |
 | `tasqx_add_task` | W | `title`, `project?`, `priority?`, `due?`, `tags?`, `estimate?`, `checks?`, `depends_on?` | `{short_id, urgency}`, plus `checks[]`, `depends_on` and `blocked` when named (**D213**) | `task.add` |
 | `tasqx_modify_task` | W | `ref`, `set{}`, `expected_rev?` | `{short_id, _rev}` | `task.modify` |
 | `tasqx_complete_task` | W | `ref`, `checks_passed[]?`, `evidence?`, the self-report counts, `view?` | `{status, unblocked[]}`, plus `checks_hint` when a criterion is still open or failed (D138, **D205**), `budget_hint` on an overrun (D139) and `tokens_hint` when no counts were given (D65); `view: "card"` leads with the D146 card of the task as completed, JSON unchanged behind it (**D153**) | `task.done` |
@@ -1613,7 +1614,7 @@ None is a prerequisite for the v1 contract freeze; all are additive.
 | **CLI** | `pick`, `agenda`, `undo`, `next`, `why`, `tag`/`untag`, `archive`, native charts, shell completions, `brief`, the one read an agent makes before starting work (**D136**), and `report --outcomes`, the second method under the `report` verb (**D137**) — with completions switched on by adding the line `tasqx completions <shell>` prints, which tasqx never writes for you (**D223**, overruling D57's note and `--install`). Plus `dashboard` (`dash`), and with it the conditional meaning of a bare `tasqx`: the screen when a human is watching, the working-set table everywhere else (**D58**). And `tasqx about`, the credits screen: who made it, two links, the build this binary was made from and the store it would open — CLI-only, with no API method (**D127**). And `show --card`/`brief --card`, the fixed-width box-drawn document rendering of one task, Unicode borders regardless of terminal capability and `--ascii` for the fallback (**D146**). And `tasqx setup`, which registers the MCP server with Claude Code, Codex and Gemini CLI and installs the skills this binary carries, from a checklist screen or `--yes` (**D159**, extended by **D224**). |
 | **Distribution** | Prebuilt archives for five targets on a tag — `aarch64-linux` is **D259**'s, added on a reporter and built on a native arm64 runner — plus a `completions/` directory inside each one and a generated Homebrew formula that switches completion on at install time (**D57**, `docs/maintainers/homebrew-tap.md`). The tap and the Scoop bucket exist (`dimitritholen/homebrew-tasqx`, `dimitritholen/scoop-tasqx`), each filled per release by its generator (`scripts/brew-formula.sh`, `scripts/scoop-manifest.sh`) and merged only after that repo's own CI has installed the result for real; the README leads with them, and a package manager the reader already has outranks the script (**D77**). On top of those archives, `install.sh` and `install.ps1` are the **universal** install route (**D61**, narrowed by D77): a one-liner served raw from `raw.githubusercontent.com` that resolves one host triple, verifies the published `.sha256` and unpacks into a per-user directory, with re-running it as the update path — which is not the self-update D10 forbids, because the binary still never writes to itself. The archives are **not signed**: D10 required notarization and Authenticode, D61 narrows that to deferred, and the consequence ships with the route — on macOS it bypasses Gatekeeper rather than passing it, on Windows it is what SmartScreen is built to interrupt. Signing is scheduled work, not a decided absence. Each GitHub release leads with its version's `CHANGELOG.md` section, ahead of the generated commit list (**D130**). |
 | **Presentation** | Cascading theme system + built-ins; burndown/heatmap/throughput; self-contained HTML report, leading with a period's change and a standup, scoped per project on one inline script (**D116**, **D212**; D48 slices 4 and 6 — the theme-derived chart palette and the token API delta — remain open). The shared `list`/`agenda` table reads as one screen rather than a grid of equal weights (**D117**): a state rail at the left edge, priority folded into the urgency cell, calendar dates, one rule, and a summary line in place of a count. Its urgency gauge and ramp colour read one absolute scale in three bands, the same on `list`, `agenda` and the dashboard (**D119**). Every table is fitted to the terminal by the same `columns::fit` — `list`, `agenda`, `projects`, `config list`, `report`, `memory list`, `theme list`, `theme show`, and the head line of each `memory search` record — and a number never gives way to make a row fit (**D120**); after a drop the survivors get the freed cells back (**D125**). `memory list` on a terminal is a browser with a live preview and a search, and a one-line-per-doc table everywhere else (**D121**). `projects`, `report`, `theme list` and `theme show` read the same way (#346, under D117 and D120), and `memory search` prints one two-line record per hit whose handle opens it, the id for a doc and the task for an annotation (**D125**). `show`, `add`'s echo, `next` and `why` spell dates as calendar days, say each fact once, and explain themselves (**D122**). `tasqx about` credits its author and states this build, the store it would open and that its clock is UTC (**D132**), in labelled rows whose values — URLs, a path — are copied text and so may overflow rather than be cut (**D127**). Every write echo — `add` and the eighteen verbs after it — is one card in `add`'s voice: the task it named, then what happened and what changed in bold, then `list`'s facts, fitted to the terminal (**D126**). `tasqx manual` is a screen of that style too: a table of contents of two fitted tables with no index numbers, pages that wrap prose to a measure and never cut what a reader copies, and a name that is both a verb and a topic opening both of its pages (**D123**). `pick` is the task browser: the dashboard's task row, whose selection carries its whole title and context and whose running task carries this run's clock (**D312**), a `/` search, `show`'s card on Enter and `s` to start (**D124**); closing it without starting anything exits 0, because a browser you close is not a failed run (**D128**). The `tui` module (D26) carries the shared terminal lifecycle; `pick` and the dashboard (**D58**) are screens on it, not second foundations. The dashboard's panels use the semantic theme roles; `chart.ideal`, the one of D80's five new roles built so far (**D80**), defaults into an existing role, so every shipped `themes/*.toml` remains complete for it. `slate` is the default theme and `slate-light` its light sibling; every colour a screen paints is a role, backgrounds included, and every text role of a built-in that paints its own ground reads at 4.5:1 or better (**D301**). |
-| **MCP** | `tasqx mcp serve` with the §7 tools over stdio, scoped read/write per **D7**. Responses are bounded: `task.get` pages its history and drops the duplicate block (D63, D66, D72), still a transport-only bound — and since **D148** that bound holds for EVERY answer rather than being waived by an explicit `annotations_limit`, with a body over `max_body_bytes` cut in the response and marked with its real size and the call that reads it whole. `task.list` pages its rows and reports what it withheld (D70) — that page's DEFAULT now lives in the engine itself (**D110**), reachable by `tasqx api`/the CLI too, not only by this transport; since **D292** every paged read is cut to the byte budget, an explicit `limit` included, with `next_offset` naming the rest. Since **D305** a re-cut page keeps every key it does not recompute, D186's `rulings` included, and `tasqx_get_memory` cuts a doc body to the budget and names the `next_body_offset` that reads on. `task.get`/`task.brief` answer the D146 box card, fenced as a rendered block, when called with `view: "card"`, and since **D151** answer the rendered view ALONE unless `include_json: true` asks for the machine block beside it — the byte budget holds for that view-only answer too. `tasqx_complete_task` takes the same `view: "card"` and answers the closing card of the task as completed ahead of its unchanged JSON (**D153**), so the re-read that used to follow every completion is gone. Memory reads are cut to what an agent reads — the brief's five-hit page, `rank` and the list's preview both opt-in (**D154**). The roster itself is bounded too: since **D155** a tool description carries the contract and the D-number that names its ruling, never the reasoning behind it, with 800 bytes per description, and since **D291** sixteen tools whose whole `tools/list` a guard holds under 26 KB (the `--tools core` profile under 15 KB) — the cost a client that does not defer tool schemas pays on every prompt. |
+| **MCP** | `tasqx mcp serve` with the §7 tools over stdio, scoped read/write per **D7**. Responses are bounded: `task.get` pages its history and drops the duplicate block (D63, D66, D72), still a transport-only bound — and since **D148** that bound holds for EVERY answer rather than being waived by an explicit `annotations_limit`, with a body over `max_body_bytes` cut in the response and marked with its real size and the call that reads it whole. `task.list` pages its rows and reports what it withheld (D70) — that page's DEFAULT now lives in the engine itself (**D110**), reachable by `tasqx api`/the CLI too, not only by this transport; since **D292** every paged read is cut to the byte budget, an explicit `limit` included, with `next_offset` naming the rest, and since **D325** `project.list` is one of them. Since **D305** a re-cut page keeps every key it does not recompute, D186's `rulings` included, and `tasqx_get_memory` cuts a doc body to the budget and names the `next_body_offset` that reads on. `task.get`/`task.brief` answer the D146 box card, fenced as a rendered block, when called with `view: "card"`, and since **D151** answer the rendered view ALONE unless `include_json: true` asks for the machine block beside it — the byte budget holds for that view-only answer too. `tasqx_complete_task` takes the same `view: "card"` and answers the closing card of the task as completed ahead of its unchanged JSON (**D153**), so the re-read that used to follow every completion is gone. Memory reads are cut to what an agent reads — the brief's five-hit page, `rank` and the list's preview both opt-in (**D154**). The roster itself is bounded too: since **D155** a tool description carries the contract and the D-number that names its ruling, never the reasoning behind it, with 800 bytes per description, and since **D291** sixteen tools whose whole `tools/list` a guard holds under 26 KB (the `--tools core` profile under 15 KB) — the cost a client that does not defer tool schemas pays on every prompt. |
 | **Notifications** | ✅ Daemon-heap path (§9a), `Notifier` + log backend; no native OS notification (**D261**). ⏳ OS-scheduler (no-daemon) path across all three OSes — deferred, §9b. |
 
 A phase table is read as a checklist, so a line in it that contradicts a §12 ruling
@@ -17135,7 +17136,7 @@ The hints are derived from the actions: `readOnlyHint` when all read, `destructi
 can overwrite or remove, `idempotentHint` when all are.
 A test asserts that no tool mixes read-only and write actions.
 The old names answer `tools/call` with the same results (D56's freeze covers them), except where
-this entry or D292 says otherwise: strict schema types, the byte budget on every page, and three
+this entry or D292 says otherwise: plain schema types, the byte budget on every page, and three
 corrected hints (`tasqx_adjust_tracked` is destructive; `tasqx_remove_check` and
 `tasqx_remove_annotation` are not idempotent).
 An error's remedy text, shared by both paths, now names the roster tools.
@@ -17198,7 +17199,7 @@ alternating rounds, and must not regress.
 `crates/tasqx-core/tests/mcp_roster.rs`, `crates/tasqx-cli/src/serve.rs`,
 `crates/tasqx-cli/src/command.rs`, `crates/tasqx-cli/src/docs/mcp_ref.rs`, §7.
 
-### D292 — Tool schemas use only what a strict client accepts, and every MCP page answers `limit`/`offset` with `count`, `total` and `next_offset` inside the byte budget (tasks #23, #26; narrows D63 and D110 for an explicit list `limit`)
+### D292 — Tool schemas keep to a plain subset of JSON Schema, and every MCP page answers `limit`/`offset` with `count`, `total` and `next_offset` inside the byte budget (tasks #23, #26; narrows D63 and D110 for an explicit list `limit`)
 
 **Decision.**
 Every `inputSchema`, in every listing, uses one `type` string per property: no type arrays, no
@@ -17231,7 +17232,7 @@ A hybrid `memory.search` pages the pool its fusion ranked, at most 1,000 entries
 for the any-word list); `total` still counts every match, and `has_more` and `next_offset` say
 what the cursor can still reach, so a walk ends where the pool does.
 **Why.**
-Strict clients (OpenAI-compatible tool runners, some Gemini hosts) refuse a type array or a bare
+Some function-calling hosts refuse a type array or a bare
 `object` and drop the whole server, not the one tool.
 D63 honoured an explicit limit however large, so a caller could ask for a page the client then
 truncated without a marker.
@@ -18161,3 +18162,62 @@ breakpoint and the accent focus ring give way to the tokens, widths and ring
 above, and the offline "banner" is the four regions; Stop stays. Its revision
 rule now spares only the open task's own read: a page has no revision, and one
 whose rows are current can still list a task that has left it.
+
+### D325 — A roster tool reads `null` under a listed key as "not sent", and `list_projects` pages like every other list (tasks #23, #26; extends D292 and corrects its claim about strict clients)
+
+**Decision.**
+
+- *What is supported.* The advertised schemas are not OpenAI strict schemas.
+  They leave objects open, list only the keys a call needs as required, and
+  allow no `null`. MCP has no strict flag, and Codex sends them with
+  `strict: false`. A host that wants OpenAI strict mode converts them itself:
+  closed objects, every key required, optional ones nullable. tasqx accepts
+  the null-filled calls that result. D292 said its schemas were what a strict
+  client accepts, which was wrong. They keep to a plain subset of JSON Schema,
+  and that is all it means.
+- *Nulls.* On the sixteen roster tools, a property the tool lists and the
+  caller sends as `null` is dropped before the call is routed. This holds
+  inside `set` and `tokens` too, and for `project` on `tasqx_memory` `update`,
+  however many other keys are sent: there `""` is the clear.
+- *The one `null` that clears.* A `null` in `tasqx_modify_task` `set` still
+  clears its field, unless `set` names every property its schema lists. Then
+  the nulls are read as padding, and the answer carries `nulls_hint`: the
+  clearable fields that hold a value and were kept, and `clear` as the way to
+  clear them.
+- *Unchanged.* A `null` under a key the tool does not list is still refused.
+  The earlier one-verb names and the JSON API keep `null` as a clear.
+- *Projects.* `project.list` takes `limit` and `offset` and answers `total` and
+  `next_offset`, additive per D56. Without `limit` the method still answers
+  every project, which the CLI, the TUI and the desktop app rely on. Over MCP
+  the page is cut to the byte budget like the other lists. A project over the
+  budget on its own is refused, naming the field that is too large and the
+  offset that reads on. As on every list D292 pages by offset, a row can repeat
+  or be skipped when the list changes between two pages.
+- *The schema guard.* The test that walks every listing now holds an allow
+  list of keywords instead of a list of banned ones, and checks that an `enum`
+  holds non-empty strings and that `required` names listed properties.
+
+**Why.**
+D291 joined several actions in one schema, and each action refused the other
+actions' keys, so nearly every null-filled call on those tools failed. One that
+did not fail was worse: a `tasqx_memory` `update` that changed only a title
+also cleared the doc's project. Nothing in a call tells padding from a clear,
+so `project`, which has another way to say "clear", stops reading `null` as
+one. In `set` a sparse `null` is how callers already clear a field, so it stays,
+and the padded case says what it did not do.
+`list_projects` was the one list D292 left out: it had no page keys, and a
+store with a few hundred projects answered past the budget.
+
+**Rejected.**
+
+- *Publishing strict schemas.* Closed objects, every key required and nullable
+  types would cost bytes on every prompt and make every client send every key.
+  Gemini CLI also checks arguments against the schema, and refuses a `null` the
+  schema does not allow before it sends the call.
+- *Ending `null` as a clear in `set`.* Callers that already use it would
+  silently stop clearing.
+
+**Where:** `Facade::drop_unsent` in `crates/tasqx-core/src/mcp/roster.rs`,
+`with_nulls_hint`, `in_roster_terms`, `paged_rows` and `row_lever` in
+`crates/tasqx-core/src/mcp.rs`, `crates/tasqx-core/src/engine/projects.rs`, and
+`crates/tasqx-core/tests/mcp_roster.rs`.

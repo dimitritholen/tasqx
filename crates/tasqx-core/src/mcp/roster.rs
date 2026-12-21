@@ -38,12 +38,12 @@ pub(super) enum Arg {
     /// is refused, because a position shifts once a row is removed and a
     /// retried call would then remove a different row.
     StableId(&'static str, &'static str, &'static [&'static str]),
-    /// D292: `.0` sent as `""` is forwarded as `null`, which clears it: a
-    /// strict client cannot send `null` to a property typed `string`. The
+    /// D292: `.0` sent as `""` is forwarded as `null`, which clears it. It
+    /// is the only clear here: a `null` is dropped as not sent (D325). The
     /// new tool's reading only; the earlier tool refuses `""` as it did.
     EmptyClears(&'static str),
     /// D292: the array `.0` names fields of the object `.1` to clear, each
-    /// forwarded as `null`: the strict-client spelling of `set: {due: null}`.
+    /// forwarded as `null`: `set: {due: null}` as the schema allows it.
     /// Only the names in [`CLEARABLE`]; one also set is refused.
     Clear(&'static str, &'static str),
     /// Earlier args the new tool does not list, still forwarded when sent:
@@ -171,9 +171,10 @@ const fn action(default: Option<&'static str>) -> Select {
     }
 }
 
-/// What [`Facade::resolve`] hands back: the route and the earlier tool's
-/// arguments.
-pub(super) type Resolved = (&'static Route, Map<String, Value>);
+/// What [`Facade::resolve`] hands back: the route, the earlier tool's
+/// arguments, and the fields whose `null` was read as padding where a `null`
+/// can mean "clear" ([`Facade::drop_unsent`]).
+pub(super) type Resolved = (&'static Route, Map<String, Value>, Vec<String>);
 
 /// The `set` fields `clear` can name: every modifiable field that has an
 /// unset state. A title is never cleared (D13), and a status is moved, not
@@ -691,10 +692,51 @@ impl Facade {
                     self.action_names()
                 )
             })?;
+        let padding = self.drop_unsent(route, &mut args);
         for arg in route.args {
             Self::map_arg(arg, &mut args)?;
         }
-        Ok((route, args))
+        Ok((route, args, padding))
+    }
+
+    /// Drop each listed property sent as `null`. The schemas are not OpenAI
+    /// strict ones; a host that converts them (every key required, optional
+    /// ones nullable) sends `null` for each key a call does not use, and that
+    /// is what is read here (D325). An unlisted key stays, so a misspelling is
+    /// still refused.
+    ///
+    /// A `null` that clears is kept in one place: the object [`Arg::Clear`]
+    /// writes into, unless it names every property the schema lists. The nulls
+    /// dropped from such an object are returned, because its caller may have
+    /// meant them as clears and the answer has to say they were not.
+    fn drop_unsent(&self, route: &Route, args: &mut Map<String, Value>) -> Vec<String> {
+        let props = &schema_of(self)["properties"];
+        let nulls_clear_in = |key: &str| {
+            route
+                .args
+                .iter()
+                .any(|a| matches!(a, Arg::Clear(_, into) if *into == key))
+        };
+        let mut padding = Vec::new();
+        args.retain(|k, v| !v.is_null() || props.get(k).is_none());
+        for (key, value) in args.iter_mut() {
+            let inner_props = &props[key.as_str()]["properties"];
+            let Some(inner) = value.as_object_mut().filter(|_| inner_props.is_object()) else {
+                continue;
+            };
+            let clearing = nulls_clear_in(key);
+            if clearing && !names_every(inner_props, inner) {
+                continue;
+            }
+            inner.retain(|k, v| {
+                let drop = v.is_null() && inner_props.get(k).is_some();
+                if drop && clearing {
+                    padding.push(k.clone());
+                }
+                !drop
+            });
+        }
+        padding
     }
 
     fn map_arg(arg: &Arg, args: &mut Map<String, Value>) -> Result<(), String> {
@@ -929,6 +971,13 @@ impl Facade {
         }
         Some((name.to_string(), prop.clone()))
     }
+}
+
+/// Whether `args` holds every key of the schema `properties`.
+fn names_every(properties: &Value, args: &Map<String, Value>) -> bool {
+    properties
+        .as_object()
+        .is_some_and(|p| p.keys().all(|k| args.contains_key(k)))
 }
 
 /// Merge a second action's schema for one property into the first's: the

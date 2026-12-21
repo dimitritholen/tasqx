@@ -558,8 +558,8 @@ fn lifecycle_rev_schema() -> Value {
 
 /// Schema fragment for a `ref` argument: a short_id or a full UUID.
 ///
-/// One `type`, a string, because strict clients (Gemini's OpenAPI subset,
-/// OpenAI strict mode) refuse a `type` array (D292). Nothing is lost: the
+/// One `type`, a string, because some function-calling hosts refuse a `type`
+/// array (D292). Nothing is lost: the
 /// engine reads `"609"` as short_id 609, and still takes a JSON number.
 fn ref_schema() -> Value {
     json!({
@@ -570,7 +570,7 @@ fn ref_schema() -> Value {
 
 /// The `properties` of `tasqx_modify_task`'s `set`, one per field
 /// `task.modify` accepts, rendered from the engine's own list (D30) so a
-/// strict client is told every key rather than two examples (D292).
+/// client is told every key rather than two examples (D292).
 fn modifiable_fields_schema() -> Value {
     let props: Map<String, Value> = Engine::MODIFIABLE_FIELDS
         .iter()
@@ -2170,7 +2170,7 @@ impl<'e> McpServer<'e> {
                 Some(Value::Object(m)) => m.clone(),
                 _ => Map::new(),
             };
-            let (route, args) = match facade.resolve(args) {
+            let (route, args, padding) = match facade.resolve(args) {
                 Ok(resolved) => resolved,
                 Err(msg) => return Ok(tool_error("bad_request", msg)),
             };
@@ -2178,10 +2178,10 @@ impl<'e> McpServer<'e> {
             if let Some(refusal) = self.scope_refusal(name, route.action, spec) {
                 return Ok(refusal);
             }
-            return Ok(in_roster_terms(
-                route,
-                self.call_spec(spec, &json!({ "arguments": args })),
-            ));
+            let task = args.get("ref").cloned().unwrap_or_default();
+            let answer =
+                in_roster_terms(route, self.call_spec(spec, &json!({ "arguments": args })));
+            return Ok(self.with_nulls_hint(&task, &padding, answer));
         }
 
         let specs = tool_specs();
@@ -2214,6 +2214,39 @@ impl<'e> McpServer<'e> {
                  relaunch the server as `tasqx mcp serve --scope write`."
             ),
         ))
+    }
+
+    /// Say which fields a padded `set` did not clear (D325): the clearable
+    /// ones sent as `null` that hold a value now. Padding and a clear look the
+    /// same on the wire, so a caller who meant the second has to be told.
+    fn with_nulls_hint(&self, task: &Value, padding: &[String], mut answer: Value) -> Value {
+        if padding.is_empty() || answer["isError"] == json!(true) {
+            return answer;
+        }
+        let read = json!({ "ref": task, "annotations_limit": 0 });
+        let Ok(now) = dispatch(self.engine, "task.get", &read) else {
+            return answer;
+        };
+        let holds = |f: &str| !now[f].is_null() && !(f == "tracked" && now[f] == "PT0S");
+        let kept: Vec<String> = padding
+            .iter()
+            .filter(|f| roster::CLEARABLE.contains(&f.as_str()) && holds(f))
+            .map(|f| format!("`{f}`"))
+            .collect();
+        let text = &mut answer["content"][0]["text"];
+        let body = text.as_str().and_then(|t| serde_json::from_str(t).ok());
+        if let (false, Some(Value::Object(mut body))) = (kept.is_empty(), body) {
+            body.insert(
+                "nulls_hint".to_string(),
+                json!(format!(
+                    "not cleared: {}. `set` named every field, so its nulls were read as not \
+                     sent. To clear a field, name it in `clear`.",
+                    kept.join(", ")
+                )),
+            );
+            *text = json!(Value::Object(body).to_string());
+        }
+        answer
     }
 
     /// Run one earlier tool's path: its argument rewrites, the dispatch of
@@ -3664,21 +3697,48 @@ fn brief_view_only_text(view: &str) -> String {
     )
 }
 
-/// The engine's check refusal names the earlier keys (`check_id`,
-/// `position`); through a roster action it names the key that action takes
+/// The engine's check refusals name the earlier keys (`check_id`,
+/// `position`); through a roster action they name the key that action takes
 /// instead, since it refuses the earlier ones (D291).
 fn in_roster_terms(route: &roster::Route, mut result: Value) -> Value {
     const EARLIER: &str = "name one by `check_id` or by `position`";
+    const NEITHER: &str = "name the check by exactly one of `check_id` or `position` (1-based, \
+                           in the order task.get lists them)";
     let ours = route.args.iter().find_map(|a| match a {
-        roster::Arg::StableId(from, "check_id", _) => Some(format!("name one by its `{from}`")),
-        roster::Arg::Check(from) => Some(format!("name one by `{from}`")),
+        roster::Arg::StableId(from, "check_id", _) => Some((
+            from,
+            format!("name one by its `{from}`"),
+            format!("name the check by its `{from}`, as `tasqx_get_task` lists it"),
+        )),
+        roster::Arg::Check(from) => Some((
+            from,
+            format!("name one by `{from}`"),
+            format!(
+                "name the check in `{from}`: its id, or its 1-based position in the order \
+                 `tasqx_get_task` lists them"
+            ),
+        )),
         _ => None,
     });
-    let Some(ours) = ours else { return result };
+    let Some((key, listed, neither)) = ours else {
+        return result;
+    };
+    // Only a refused argument is reworded key by key: a `not_found` quotes the
+    // task's own check bodies, which are not this server's words to change.
+    let bad_argument =
+        result.pointer("/structuredContent/error/code") == Some(&json!("bad_request"));
+    let key = format!("`{key}`");
     let swap = |v: &mut Value| {
-        if let Some(t) = v.as_str().filter(|t| t.contains(EARLIER)) {
-            *v = json!(t.replace(EARLIER, &ours));
+        let Some(text) = v.as_str() else { return };
+        let mut text = text.replace(EARLIER, &listed);
+        if bad_argument {
+            text = text
+                .replace(NEITHER, &neither)
+                .replace("`check_id`", &key)
+                .replace("`position`", &key)
+                .replace("as task.get lists", "as `tasqx_get_task` lists");
         }
+        *v = json!(text);
     };
     for block in result["content"].as_array_mut().into_iter().flatten() {
         swap(&mut block["text"]);
@@ -3716,11 +3776,19 @@ fn row_lever(rows_key: &str, offset: u64, row: &Value) -> String {
         ("hits", Some("annotation")) => {
             format!("read annotation `{id}` on its task with `tasqx_get_task`")
         }
-        // No read answers one project, and nothing narrows its description.
-        ("projects", _) => format!(
-            "the description of project `{id}` is what is over; `offset: {}` reads on past it",
-            offset + 1
-        ),
+        // No read answers one project, and nothing narrows its row.
+        ("projects", _) => {
+            let bytes = |field: &str| row[field].as_str().map_or(0, str::len);
+            let over = if bytes("name") > bytes("description") {
+                "name"
+            } else {
+                "description"
+            };
+            format!(
+                "project `{id}` is too large because of its `{over}`; `offset: {}` reads on past it",
+                offset + 1
+            )
+        }
         _ => format!("read doc `{id}` with `tasqx_browse` `get_memory`"),
     }
 }

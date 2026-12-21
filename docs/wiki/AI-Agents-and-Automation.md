@@ -114,9 +114,20 @@ then each description names the tool and action that replaces it.
 pays for every listed byte; the other six stay callable. With `--legacy-tools`
 as well, the old names are listed too, and the listing is no longer small.
 
-A strict client cannot send `null`, so `modify_task` clears a field by naming it
-in `clear` (`"clear": ["due"]`), and `memory` `update` clears a project with
-`"project": ""`. `remove` names an annotation or a check by its id, never by its
+A listed property sent as `null` counts as not sent. So clear a project of
+`memory` `update` with `"project": ""`, and clear a field of `modify_task` by
+naming it in `clear` (`"clear": ["due"]`). A `null` for a single field in `set`
+clears it too, but when `set` names every field the nulls are read as unused,
+and `nulls_hint` in the answer lists the fields that kept their value.
+
+The tool schemas are not OpenAI strict schemas. A host that wants strict mode
+has to convert them itself: closed objects, every key required, and the optional
+ones nullable. tasqx accepts the null-filled calls that result.
+
+Every list pages the same way: pass `limit` and `offset`, and read on from
+`next_offset` until it is null.
+
+`remove` names an annotation or a check by its id, never by its
 position, so retrying a removal never removes a second one.
 
 What makes this more than remote CRUD:
