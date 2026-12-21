@@ -1,6 +1,6 @@
 //! The four token buckets, and the one rule both renderers obey (D48a).
 //!
-//! `engine/reports.rs` keeps `tokens_in`, `tokens_out`, `tokens_cache_read` and
+//! `engine/reports/` keeps `tokens_in`, `tokens_out`, `tokens_cache_read` and
 //! `tokens_cache_creation` apart through the entire aggregation — its own comment
 //! says why: "cache tokens cost a fraction, so a blended total would lie" — and,
 //! until D50 removed the metric outright, derived `tokens_total` only at emit.
