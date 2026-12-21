@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test';
+
 import { expect, test, scratchApp } from './harness';
 
 /**
@@ -15,6 +17,14 @@ const world = scratchApp((seed) => {
   seed.cli('add', 'Finished today', 'project:alpha'); // #4
   seed.cli('done', '4');
   seed.cli('start', '1');
+  // A day for each step of the heat map: 1–2 done, 3–4, 5–6 and 7 or more.
+  let id = 4;
+  for (const [day, finished] of [[5, 1], [6, 3], [7, 5], [8, 7]] as const) {
+    for (let n = 0; n < finished; n += 1) {
+      seed.cliAt(day, 'add', `Finished ${day} days ago`, 'project:alpha');
+      seed.cliAt(day, 'done', String((id += 1)));
+    }
+  }
 });
 
 /** WCAG contrast of two computed `rgb(...)` colours. */
@@ -51,69 +61,101 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
-/** What a mark is painted as over the panel, its own and its parents' opacity counted in. */
-type Paint = { fill: string; stroke: string; ground: string };
+/** What a mark and the ground under it look like, every opacity up to the page counted in. */
+type Paint = { fill: string; stroke: string; outline: string; ground: string };
+
+/** Every element `selector` matches, on the nearest opaque ground above it. */
+function paints(page: Page, selector: string): Promise<Paint[]> {
+  return page.locator(selector).evaluateAll((all) => {
+    const parse = (value: string) => (value.match(/\d+(\.\d+)?/g) ?? ['0', '0', '0', '0']).map(Number);
+    const filled = (el: Element) => parse(getComputedStyle(el).backgroundColor)[3] !== 0;
+    /** `rgb` drawn in `el` with `alpha`, as it comes out under the opacity of `el` and of all it is in. */
+    const seen = (el: Element, rgb: number[], alpha: number): number[] => {
+      const share = alpha * Number(getComputedStyle(el).opacity);
+      const up = el.parentElement;
+      if (up === null) return rgb;
+      if (!filled(up)) return seen(up, rgb, share);
+      const under = parse(getComputedStyle(up).backgroundColor);
+      return seen(up, under.slice(0, 3).map((v, at) => rgb[at]! * share + v * (1 - share)), 1);
+    };
+    const css = (rgb: number[]) => `rgb(${rgb.join(', ')})`;
+    return all.map((el) => {
+      const style = getComputedStyle(el);
+      let on = el.parentElement!;
+      while (!filled(on)) on = on.parentElement!;
+      const ground = css(seen(on, parse(getComputedStyle(on).backgroundColor), 1));
+      const paint = (value: string, part = '1') => {
+        if (!value.startsWith('rgb')) return ground;
+        const [r, g, b, a = 1] = parse(value);
+        return css(seen(el, [r!, g!, b!], a * Number(part)));
+      };
+      return {
+        fill: paint(style.fill, style.fillOpacity),
+        stroke: paint(style.stroke, style.strokeOpacity),
+        outline: style.outlineStyle === 'none' ? ground : paint(style.outlineColor),
+        ground,
+      };
+    });
+  });
+}
+
+type Mark = [selector: string, by: 'fill' | 'stroke' | 'outline'];
+
+/** Each mark is there, and every one of it is 3:1 on what it is drawn on. */
+async function readable(page: Page, marks: Mark[]): Promise<void> {
+  for (const [selector, by] of marks) {
+    const seen = await paints(page, selector);
+    expect(seen.length, `${selector} is on the screen`).toBeGreaterThan(0);
+    for (const one of seen) expect(ratio(one[by], one.ground), `${selector} ${JSON.stringify(one)}`).toBeGreaterThanOrEqual(3);
+  }
+}
+
+const MARKS: Record<string, Mark[]> = {
+  '#/dashboard': [
+    ['.viz-column:not(.viz-column-today)', 'fill'],
+    ['.viz-column-today', 'stroke'],
+    ['.viz-average', 'stroke'],
+    ['.spark-line', 'stroke'],
+    ['.spark-column:not(.spark-column-now)', 'fill'],
+    ['.spark-column-now', 'stroke'],
+    ['.load-free', 'fill'],
+    ['.load-blocked', 'fill'],
+  ],
+  '#/charts': [
+    ['.viz-scope', 'stroke'],
+    ['.viz-mint', 'stroke'],
+    ['.viz-dot-scope', 'fill'],
+    ['.viz-dot-mint', 'fill'],
+    ...['1', '2', '3', '4'].map((step): Mark => [`.viz-square[data-heat='${step}']`, 'stroke']),
+    ['.meter-track', 'stroke'],
+    ['.meter-fill', 'fill'],
+    ['.spark-point', 'stroke'],
+  ],
+};
 
 for (const theme of ['dark', 'light'] as const) {
   test(`${theme}: every mark a chart is read by is drawn at 3:1 on its panel, blends included`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('tasqx.desktop.theme', value), theme);
-    const paint = (selector: string) =>
-      page
-        .locator(selector)
-        .first()
-        .evaluate((el): Paint => {
-          const parse = (value: string) => (value.match(/\d+(\.\d+)?/g) ?? ['0', '0', '0', '0']).map(Number);
-          let ground = 'rgb(0, 0, 0)';
-          for (let up: Element | null = el; up !== null; up = up.parentElement) {
-            const own = getComputedStyle(up).backgroundColor;
-            if (up !== el && own !== '' && (parse(own)[3] ?? 1) === 1) {
-              ground = own;
-              break;
-            }
-          }
-          const style = getComputedStyle(el);
-          const blend = (value: string, part: string) => {
-            if (!value.startsWith('rgb')) return ground;
-            const [r, g, b, a = 1] = parse(value);
-            const alpha = a * Number(part) * Number(style.opacity);
-            const under = parse(ground);
-            return `rgb(${[r!, g!, b!].map((v, at) => v * alpha + under[at]! * (1 - alpha)).join(', ')})`;
-          };
-          return { fill: blend(style.fill, style.fillOpacity), stroke: blend(style.stroke, style.strokeOpacity), ground };
-        });
-    const marks: Record<string, [selector: string, by: 'fill' | 'stroke'][]> = {
-      '#/dashboard': [
-        ['.viz-column:not(.viz-column-today)', 'fill'],
-        ['.viz-column-today', 'stroke'],
-        ['.viz-average', 'stroke'],
-        ['.spark-line', 'stroke'],
-        ['.spark-column:not(.spark-column-now)', 'fill'],
-        ['.spark-column-now', 'stroke'],
-        ['.load-free', 'fill'],
-        ['.load-blocked', 'fill'],
-      ],
-      '#/charts': [
-        ['.viz-scope', 'stroke'],
-        ['.viz-mint', 'stroke'],
-        ['.viz-dot-scope', 'fill'],
-        ['.viz-dot-mint', 'fill'],
-        ['.viz-square', 'stroke'],
-        ['.meter-track', 'stroke'],
-        ['.meter-fill', 'fill'],
-        ['.spark-point', 'stroke'],
-      ],
-    };
-    for (const [address, list] of Object.entries(marks)) {
+    for (const [address, marks] of Object.entries(MARKS)) {
       await world.app.open(page, address);
-      await expect(page.getByRole('slider').first()).toBeVisible();
-      for (const [selector, by] of list) {
-        const seen = await paint(selector);
-        expect(ratio(seen[by], seen.ground), `${address} ${selector} ${JSON.stringify(seen)}`).toBeGreaterThanOrEqual(3);
-      }
+      await expect(page.getByRole('slider')).toHaveCount(address === '#/charts' ? 2 : 1);
+      await readable(page, marks);
     }
     // The meter's fill is read against its own track, and a heat step by its edge on the empty cell.
-    const [fill, track, square, cell] = await Promise.all(['.meter-fill', '.meter-track', '.viz-square', '.viz-cell'].map(paint));
+    const [fill, track, cell] = await Promise.all(['.meter-fill', '.meter-track', '.viz-cell'].map(async (each) => (await paints(page, each))[0]));
     expect(ratio(fill!.fill, track!.fill), 'meter on its track').toBeGreaterThanOrEqual(3);
-    expect(ratio(square!.stroke, cell!.fill), 'heat step on its cell').toBeGreaterThanOrEqual(3);
+    for (const square of await paints(page, '.viz-square')) expect(ratio(square.stroke, cell!.fill), 'heat step on its cell').toBeGreaterThanOrEqual(3);
+  });
+
+  test(`${theme}: the focus and the chosen point of a chart are drawn at 3:1`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem('tasqx.desktop.theme', value), theme);
+    await world.app.open(page, '#/charts');
+    for (const [name, chosen] of [[/^Burn-up/, '.viz-cross'], [/^Done per day/, '.viz-cell-on']] as const) {
+      const chart = page.getByRole('slider', { name });
+      await chart.focus();
+      await page.keyboard.press('ArrowLeft');
+      await expect(chart.locator('.viz-tip')).toBeVisible();
+      await readable(page, [[chosen, 'stroke'], ['.viz-plot:focus-visible', 'outline']]);
+    }
   });
 }
