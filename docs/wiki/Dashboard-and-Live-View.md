@@ -67,12 +67,14 @@ header that counts what matters
   so `tasqx --json dashboard --panels pulse,effort,activity` is a valid request
   that answers with no panel payload at all.
 - The charts say what they know and leave out what they don't:
-  - **Burndown** draws open work as a solid line and its scope (open, plus what
-    got done since the window's first day) as a dotted one above it. The space
-    between them is what got done.
+  - **Burndown** draws open work as a thick line and its scope (open, plus what
+    got done since the window's first day) as a thin one above it. The space
+    between them is what got done. Cancelled tasks are in neither.
   - **Pulse** is three figures, each with how it moved and its days as a small
     chart: tasks done in seven days, tasks open, and the median time from
-    creation to done over fourteen days.
+    creation to done over fourteen days. The small charts start at zero. Days
+    are UTC days, so the first can differ by one from the header's `done/week`,
+    which is the last 168 hours.
   - **Projects** and **effort** compare projects with a bar each: open tasks,
     and the estimate left on them. A project with no estimate says `no est`.
   - **Activity** is tasks done per day, a week per column and a weekday per

@@ -7,13 +7,14 @@
 //! **Every string is cut in Rust before it becomes a `Span`.** ratatui does clip
 //! a `Paragraph` to its rect, but a silent clip loses the ellipsis that tells
 //! the reader something was cut, and a double-width grapheme straddling the last
-//! cell is exactly the artefact `unicode-truncate` exists to prevent. Widths are
-//! measured in CELLS via `render::width`, never in chars.
+//! cell is exactly the artefact cutting on a grapheme prevents. Widths are
+//! measured as the buffer draws them, a grapheme at a time (`task_row::cells`),
+//! never in chars and never over a whole string: the two disagree on Arabic.
 
 use jiff::civil::Date;
 use jiff::ToSpan;
 use ratatui::layout::Size;
-use ratatui::style::Style as RtStyle;
+use ratatui::style::{Modifier, Style as RtStyle};
 use ratatui::text::{Line, Span};
 
 use crate::render;
@@ -65,13 +66,13 @@ fn cursor_cell(at: bool, s: &Styles, unicode: bool) -> Span<'static> {
 
 /// Right-align `right` against `left` inside `cells`, cutting `left` if needed.
 fn split_row(left: &str, right: &str, cells: usize, unicode: bool) -> String {
-    let rw = render::width(right);
+    let rw = row::cells(right);
     if rw + 1 >= cells {
-        return render::truncate(right, cells, unicode);
+        return row::cut(right, cells, unicode);
     }
     let room = cells - rw - 1;
-    let l = render::truncate(left, room, unicode);
-    format!("{}{}{}", l, " ".repeat(room - render::width(&l) + 1), right)
+    let l = row::cut(left, room, unicode);
+    format!("{}{}{}", l, " ".repeat(room - row::cells(&l) + 1), right)
 }
 
 struct Styles {
@@ -135,7 +136,7 @@ fn empty(text: &str, ctx: &PanelCtx) -> Vec<Line<'static>> {
     let mut rows: Vec<String> = Vec::new();
     for word in text.split(' ') {
         match rows.last_mut() {
-            Some(r) if render::width(r) + 1 + render::width(word) <= ctx.w => {
+            Some(r) if row::cells(r) + 1 + row::cells(word) <= ctx.w => {
                 r.push(' ');
                 r.push_str(word);
             }
@@ -146,12 +147,7 @@ fn empty(text: &str, ctx: &PanelCtx) -> Vec<Line<'static>> {
         rows = vec![text];
     }
     rows.iter()
-        .map(|r| {
-            Line::from(Span::styled(
-                render::truncate(r, ctx.w, ctx.unicode()),
-                ctx.s.muted,
-            ))
-        })
+        .map(|r| Line::from(Span::styled(row::cut(r, ctx.w, ctx.unicode()), ctx.s.muted)))
         .collect()
 }
 
@@ -206,6 +202,14 @@ pub fn body(
         PanelId::Slot => Vec::new(),
     };
     lines.truncate(height as usize);
+    // The last word on the rectangle. Every builder fits its line to the
+    // width, and at a handful of cells there is nothing left to give way.
+    if id != PanelId::Tasks {
+        for l in &mut lines {
+            let spans = std::mem::take(&mut l.spans);
+            l.spans = clip(spans, width as usize, caps.unicode);
+        }
+    }
     lines
 }
 
@@ -257,7 +261,7 @@ fn window(cursor: usize, len: usize, visible: usize) -> (usize, usize, usize) {
 fn more_line(hidden: usize, s: &Styles, w: usize, unicode: bool) -> Option<Line<'static>> {
     (hidden > 0).then(|| {
         Line::from(Span::styled(
-            render::truncate(&format!("…{hidden} more"), w, unicode),
+            row::cut(&format!("…{hidden} more"), w, unicode),
             s.muted,
         ))
     })
@@ -442,7 +446,7 @@ fn group_heading(g: &TaskGroup, s: &Styles, w: usize, unicode: bool) -> Line<'st
         Span::styled("  ".to_string(), s.muted),
         Span::styled(format!("{bar} "), s.muted),
         Span::styled(
-            render::truncate(&name, w.saturating_sub(render::width(&tail) + 2), unicode),
+            row::cut(&name, w.saturating_sub(row::cells(&tail) + 2), unicode),
             s.project,
         ),
         Span::styled(tail, if g.overdue > 0 { s.overdue } else { s.muted }),
@@ -462,28 +466,31 @@ struct ProjectCols {
 }
 
 /// Where the bar and the cells after it sit in [`ProjectCols::row`].
-const BAR_SPANS: std::ops::Range<usize> = 3..5;
+const BAR_SPANS: std::ops::Range<usize> = 3..7;
 
 fn width_of(spans: &[Span<'static>]) -> usize {
-    spans.iter().map(|sp| render::width(&sp.content)).sum()
+    spans.iter().map(|sp| row::cells(&sp.content)).sum()
 }
 
 impl ProjectCols {
-    fn of(rows: &[model::ProjectRow], w: usize, unicode: bool) -> Self {
+    fn of(rows: &[model::ProjectRow], w: usize) -> Self {
         let widest = |f: &dyn Fn(&model::ProjectRow) -> String| {
-            rows.iter().map(|r| render::width(&f(r))).max().unwrap_or(0)
+            rows.iter().map(|r| row::cells(&f(r))).max().unwrap_or(0)
         };
-        let (open, late) = (widest(&Self::open), widest(&|r| Self::overdue(r, unicode)));
+        let top = rows.iter().map(|r| r.open).max().unwrap_or(0);
         let mut c = ProjectCols {
             name: 0,
             bar: 0,
-            open,
-            overdue: late,
+            open: widest(&Self::open),
             time: match widest(&Self::time) {
                 0 => 0,
-                n => n + render::width(mid(unicode)),
+                n => n + 2,
             },
-            top: rows.iter().map(|r| r.open).max().unwrap_or(0),
+            // Room for the word on every row, whether anything is overdue or
+            // not and for as many as are open, so the first task to run late
+            // moves no bar and no count (D318).
+            overdue: 2 + row::cells(&format!("{top} overdue")),
+            top,
         };
         // The cursor, the default's star, a space either side of the bar and
         // one before the panel's rule, as the list keeps.
@@ -493,7 +500,7 @@ impl ProjectCols {
         if free(&c) < 24 {
             c.time = 0;
         }
-        if free(&c) == 0 {
+        if free(&c) < 8 {
             c.overdue = 0;
         }
         let left = free(&c);
@@ -504,13 +511,6 @@ impl ProjectCols {
 
     fn open(r: &model::ProjectRow) -> String {
         format!("{} open", r.open)
-    }
-
-    fn overdue(r: &model::ProjectRow, unicode: bool) -> String {
-        match r.overdue {
-            0 => String::new(),
-            n => format!("{}{n} overdue", mid(unicode)),
-        }
     }
 
     // Estimate and tracked come from `report.summary` and stay there:
@@ -534,20 +534,26 @@ impl ProjectCols {
         s: &Styles,
         unicode: bool,
     ) -> Vec<Span<'static>> {
-        let (fill, left) = charts::bar(r.open as f64, self.top as f64, self.bar, unicode);
         let star = if r.is_default { "*" } else { " " };
-        // Only the words take the style: an underline over the padding ran
-        // down the column as a row of blanks to fill in.
-        let late = match self.overdue {
+        let time = match self.time {
             0 => String::new(),
-            _ => Self::overdue(r, unicode),
+            n => format!("{:>n$}", Self::time(r)),
         };
-        let gap = " ".repeat(self.overdue - render::width(&late));
-        let (sep, late) = late.split_at(late.find(|c: char| c.is_ascii_digit()).unwrap_or(0));
-        let time = match Self::time(r) {
-            t if t.is_empty() || self.time == 0 => String::new(),
-            t => format!("{}{t:>1$}", mid(unicode), self.time - 3),
+        // Last, and only when there is something: nothing stands after it to
+        // move, and no separator waits for it. Only the words take the style:
+        // an underline over a padding ran down the column as blanks.
+        let late = match r.overdue {
+            n if n > 0 && self.overdue > 0 => format!("{n} overdue"),
+            _ => String::new(),
         };
+        let gap = self.overdue.saturating_sub(row::cells(&late) + 2);
+        let [before, whole, end, after] = bar_spans(
+            r.open as f64,
+            self.top as f64,
+            self.bar,
+            s.chart_open,
+            unicode,
+        );
         vec![
             cursor_cell(on, s, unicode),
             Span::styled(star.to_string(), s.accent),
@@ -555,16 +561,18 @@ impl ProjectCols {
                 cell(r.name().unwrap_or("(none)"), self.name, unicode),
                 if r.archived { s.muted } else { s.project },
             ),
-            Span::styled(format!(" {fill}"), s.chart_open),
-            Span::raw(" ".repeat(left + 1)),
+            before,
+            whole,
+            end,
+            after,
             Span::styled(
                 format!("{:>1$}", Self::open(r), self.open),
                 if r.open > 0 { s.plain } else { s.muted },
             ),
-            Span::styled(sep.to_string(), s.muted),
-            Span::styled(late.to_string(), s.overdue),
-            Span::raw(gap),
-            Span::styled(render::pad(&time, self.time), s.muted),
+            Span::styled(time, s.muted),
+            Span::raw(" ".repeat(2.min(self.overdue))),
+            Span::styled(late, s.overdue),
+            Span::raw(" ".repeat(gap)),
         ]
     }
 }
@@ -594,7 +602,7 @@ fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'
     };
     let visible = (height as usize).saturating_sub(reserve).max(1);
     let (start, room, hidden) = window(cursor.row, rows.len(), visible);
-    let cols = ProjectCols::of(rows, w, unicode);
+    let cols = ProjectCols::of(rows, w);
     let mut out: Vec<Line<'static>> = rows
         .iter()
         .enumerate()
@@ -636,7 +644,7 @@ fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'
             format!("…{hidden} more")
         };
         out.push(Line::from(Span::styled(
-            render::truncate(&text, w, unicode),
+            row::cut(&text, w, unicode),
             s.muted,
         )));
     }
@@ -648,14 +656,14 @@ fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'
         out.push(Line::from(vec![
             Span::styled("  ".to_string(), s.muted),
             Span::styled(
-                render::truncate(name, w.saturating_sub(render::width(tail) + 2), unicode),
+                row::cut(name, w.saturating_sub(row::cells(tail) + 2), unicode),
                 s.project,
             ),
             Span::styled(tail.to_string(), s.muted),
         ]));
         let id_w = urgent
             .iter()
-            .map(|t| render::width(&format!("#{}", t.short_id)))
+            .map(|t| row::cells(&format!("#{}", t.short_id)))
             .max()
             .unwrap_or(3);
         for t in urgent.iter().take(left - 2) {
@@ -665,7 +673,7 @@ fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'
                 Span::styled("    ".to_string(), s.muted),
                 Span::styled(id, s.accent),
                 Span::styled("  ".to_string(), s.muted),
-                Span::styled(render::truncate(t.title(), room, unicode), s.plain),
+                Span::styled(row::cut(t.title(), room, unicode), s.plain),
             ]));
         }
     }
@@ -682,22 +690,26 @@ fn first_fit(forms: Vec<Vec<Span<'static>>>, w: usize, unicode: bool) -> Line<'s
         }
         last = f;
     }
+    Line::from(clip(last, w, unicode))
+}
+
+/// `spans` in at most `w` cells, the one that crosses the edge cut short.
+fn clip(spans: Vec<Span<'static>>, w: usize, unicode: bool) -> Vec<Span<'static>> {
+    if width_of(&spans) <= w {
+        return spans;
+    }
     let mut left = w;
     let mut out = Vec::new();
-    for sp in last {
-        let sw = render::width(&sp.content);
-        if sw <= left {
-            left -= sw;
-            out.push(sp);
-        } else {
-            out.push(Span::styled(
-                render::truncate(&sp.content, left, unicode),
-                sp.style,
-            ));
+    for sp in spans {
+        let sw = row::cells(&sp.content);
+        if sw > left {
+            out.push(Span::styled(row::cut(&sp.content, left, unicode), sp.style));
             break;
         }
+        left -= sw;
+        out.push(sp);
     }
-    Line::from(out)
+    out
 }
 
 /// The unit words and joins every chart spells the same way.
@@ -712,7 +724,32 @@ fn mid(unicode: bool) -> &'static str {
 /// `text` cut to `cells` and padded out to them, so what follows starts at
 /// the same column on every row.
 fn cell(text: &str, cells: usize, unicode: bool) -> String {
-    render::pad(&render::truncate(text, cells, unicode), cells)
+    row::fill(text, cells, unicode)
+}
+
+/// A bar's four parts: the space before it, its whole cells, its end, and
+/// what is left of its column with a space after it. The whole cells are
+/// drawn reversed, which leaves a line of the ground under each
+/// ([`charts::bar`]) on a terminal of any kind.
+fn bar_spans(
+    value: f64,
+    top: f64,
+    cells: usize,
+    ink: RtStyle,
+    unicode: bool,
+) -> [Span<'static>; 4] {
+    let (whole, end, left) = charts::bar(value, top, cells, unicode);
+    let solid = if unicode {
+        ink.add_modifier(Modifier::REVERSED)
+    } else {
+        ink
+    };
+    [
+        Span::raw(" "),
+        Span::styled(whole, solid),
+        Span::styled(end, ink),
+        Span::raw(" ".repeat(left + 1)),
+    ]
 }
 
 /// The longest a bar gets: past this the eye has to travel to its value.
@@ -725,7 +762,7 @@ const BAR_MAX: usize = 60;
 /// scrolling moves nothing: up to 24 cells, or whatever is left once the bar
 /// has all it wants, and never the third the bar needs to compare anything.
 fn name_and_bar<'a>(names: impl Iterator<Item = &'a str>, free: usize) -> (usize, usize) {
-    let longest = names.map(render::width).max().unwrap_or(0);
+    let longest = names.map(row::cells).max().unwrap_or(0);
     let cap = 24.max(free.saturating_sub(BAR_MAX));
     let name = longest
         .min(cap)
@@ -782,7 +819,7 @@ fn effort_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     let top = rows.iter().map(|r| r.1).max().unwrap_or(0) as f64;
     let val_w = rows
         .iter()
-        .map(|r| render::width(&value(r.1)))
+        .map(|r| row::cells(&value(r.1)))
         .max()
         .unwrap_or(0);
     let name_of = |n: &Option<String>| n.clone().unwrap_or_else(|| "(none)".into());
@@ -796,15 +833,13 @@ fn effort_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
         rows.len().min(room)
     };
     for (r, name) in rows.iter().zip(&names).take(shown) {
-        let (fill, left) = charts::bar(r.1 as f64, top, bar_w, unicode);
-        out.push(Line::from(vec![
-            sp(cell(name, name_w, unicode), s.project),
-            sp(format!(" {fill}"), s.chart_time),
-            sp(
-                format!("{}{:>val_w$}", " ".repeat(left + 1), value(r.1)),
-                if r.1 > 0 { s.plain } else { s.muted },
-            ),
-        ]));
+        let mut spans = vec![sp(cell(name, name_w, unicode), s.project)];
+        spans.extend(bar_spans(r.1 as f64, top, bar_w, s.chart_time, unicode));
+        spans.push(sp(
+            format!("{:>val_w$}", value(r.1)),
+            if r.1 > 0 { s.plain } else { s.muted },
+        ));
+        out.push(Line::from(spans));
     }
     out.extend(
         (room > 1)
@@ -814,7 +849,7 @@ fn effort_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     out
 }
 
-/// The BURNDOWN panel: open work as a line, its scope as a dotted one above
+/// The BURNDOWN panel: open work as a thick line, its scope as a thin one above
 /// it, over a y axis of round values and a time axis (D318, style A). The
 /// space between the two is what got done.
 ///
@@ -841,7 +876,7 @@ fn burndown_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     let grown = i64::from(whole) - i64::from(scope[from].unwrap_or(0));
     let done = whole.saturating_sub(now);
     let dots = charts::Dots::of(unicode, ctx.braille);
-    let (solid, dotted) = dots.keys();
+    let (thick, thin) = dots.keys();
     let m = mid(unicode);
     let num = |n: u32| charts::count(u64::from(n));
 
@@ -854,14 +889,14 @@ fn burndown_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     let figures = |parts: usize| {
         let mut v = vec![
             sp(clipped.clone(), s.warn),
-            sp(solid.into(), s.chart_open),
+            sp(thick.into(), s.chart_open),
             sp(" open ".into(), s.muted),
             sp(num(now), s.strong),
         ];
         if parts > 0 {
             v.extend([
                 sp("  ".into(), s.muted),
-                sp(dotted.into(), s.chart_scope),
+                sp(thin.into(), s.chart_scope),
                 sp(" scope ".into(), s.muted),
                 sp(num(whole), s.plain),
             ]);
@@ -891,7 +926,15 @@ fn burndown_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
         .collect();
     let gutter = labels.iter().map(|l| l.1.len()).max().unwrap_or(1);
     let cols = w.saturating_sub(gutter + 1);
-    let grid = charts::plot(&open, &scope, top, rows, cols, dots);
+    let mut grid = charts::plot(&open, &scope, top, rows, cols, dots);
+
+    if from > 0 {
+        let since = render::calendar_date(b.series[from].date, dash.today);
+        let blank = cols * from / (n - 1);
+        // On the first day the point is the whole chart, so it says its number.
+        let point = (from == n - 1).then_some((now, whole));
+        annotate(&mut grid, blank, &since, point);
+    }
 
     let (tick, spine, corner, rule) = if unicode {
         ('┤', '│', '└', "─")
@@ -916,51 +959,16 @@ fn burndown_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
             let style = match run[0].1 {
                 charts::Ink::Open => s.chart_open,
                 charts::Ink::Scope => s.chart_scope,
-                charts::Ink::Blank => s.muted,
+                charts::Ink::Blank | charts::Ink::Note => s.muted,
             };
             spans.push(sp(run.iter().map(|c| c.0).collect(), style));
         }
         out.push(Line::from(spans));
     }
-    // The days before the store's first task are blank, and the blank says
-    // why where it has the room.
-    let blank = cols * from / n.saturating_sub(1).max(1);
-    if from > 0 {
-        let since = render::calendar_date(b.series[from].date, dash.today);
-        let note = [format!("no tasks before {since}"), "no tasks yet".into()]
-            .into_iter()
-            .find(|t| render::width(t) + 2 < blank);
-        if let Some(note) = note {
-            let y = rows / 2;
-            let lead = (blank - render::width(&note)) / 2;
-            let rest: String = grid[y][lead + render::width(&note)..blank]
-                .iter()
-                .map(|c| c.0)
-                .collect();
-            let line = &mut out[y];
-            let after: Vec<Span<'static>> = {
-                let mut left = blank;
-                line.spans
-                    .split_off(2)
-                    .into_iter()
-                    .filter_map(|run| {
-                        let len = run.content.chars().count();
-                        let skip = left.min(len);
-                        left -= skip;
-                        (skip < len)
-                            .then(|| sp(run.content.chars().skip(skip).collect(), run.style))
-                    })
-                    .collect()
-            };
-            line.spans
-                .push(sp(format!("{}{note}{rest}", " ".repeat(lead)), s.muted));
-            line.spans.extend(after);
-        }
-    }
     if dated {
         let start = render::calendar_date(b.series[0].date, dash.today);
         let fixed = gutter + 1;
-        let ends = render::width(&start) + "today".len() + 2;
+        let ends = row::cells(&start) + "today".len() + 2;
         let line = w.saturating_sub(fixed + ends);
         out.push(Line::from(if line >= 1 {
             vec![
@@ -984,6 +992,60 @@ fn burndown_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     out
 }
 
+/// Write on the `blank` columns before the store's first day, where they have
+/// the room: why they are blank, in words that hold whatever the point beside
+/// them says, and on that first day the point's own numbers, `(open, scope)`,
+/// each on the row its mark is on.
+fn annotate(
+    grid: &mut [Vec<(char, charts::Ink)>],
+    blank: usize,
+    since: &str,
+    point: Option<(u32, u32)>,
+) {
+    use charts::Ink;
+    fn write(grid: &mut [Vec<(char, Ink)>], y: usize, x: usize, text: &str) {
+        for (cell, c) in grid[y][x..].iter_mut().zip(text.chars()) {
+            *cell = (c, Ink::Note);
+        }
+    }
+    let rows = grid.len();
+    let mut taken = Vec::new();
+    if let Some((open, scope)) = point {
+        let row_of = |ink| {
+            grid.iter()
+                .position(|r| r.last().is_some_and(|c| c.1 == ink))
+        };
+        // Where the two share a cell only one of them inked it.
+        let (at_open, at_scope) = (row_of(Ink::Open), row_of(Ink::Scope));
+        let marks = [
+            (at_scope.filter(|_| scope > open), scope, "scope"),
+            (at_open.or(at_scope), open, "open"),
+        ];
+        for (y, n, word) in marks {
+            let Some(y) = y else { continue };
+            let text = format!("{} {word}", charts::count(u64::from(n)));
+            // The mark is the last cell; a space either side of the words.
+            if let Some(x) = grid[y].len().checked_sub(text.len() + 2) {
+                write(grid, y, x, &text);
+                taken.push(y);
+            }
+        }
+    }
+    let note = [
+        format!("no tasks before {since}"),
+        format!("starts {since}"),
+    ]
+    .into_iter()
+    .find(|t| t.len() + 2 < blank);
+    // The free row nearest the middle.
+    let free = (0..rows)
+        .filter(|y| !taken.contains(y))
+        .min_by_key(|y| y.abs_diff(rows / 2));
+    if let (Some(note), Some(y)) = (note, free) {
+        write(grid, y, (blank - note.len()) / 2, &note);
+    }
+}
+
 /// One stat tile: what it counts, the figure, how it moved, and its days.
 struct Tile {
     label: &'static [&'static str],
@@ -993,13 +1055,15 @@ struct Tile {
     delta: Vec<String>,
     delta_style: RtStyle,
     days: Vec<Option<f64>>,
-    floor: f64,
+    /// The figure is over all of `days`, so they are drawn all or not at all:
+    /// a part of them would not add up to it. Otherwise the latest that fit.
+    whole: bool,
     ink: RtStyle,
 }
 
 impl Tile {
     fn label(&self, w: usize) -> &'static str {
-        let fits = |l: &&&str| render::width(l) <= w;
+        let fits = |l: &&&str| row::cells(l) <= w;
         self.label
             .iter()
             .find(fits)
@@ -1009,18 +1073,27 @@ impl Tile {
     }
 
     fn delta(&self, w: usize) -> &str {
-        let used = render::width(&self.figure) + 1;
+        let used = row::cells(&self.figure) + 1;
         self.delta
             .iter()
-            .find(|d| used + render::width(d) <= w)
+            .find(|d| used + row::cells(d) <= w)
             .map_or("", String::as_str)
+    }
+
+    /// The days, exactly `w` cells.
+    fn spark(&self, w: usize, unicode: bool) -> Span<'static> {
+        let days = match self.whole && self.days.len() > w {
+            true => &[][..],
+            false => &self.days[..],
+        };
+        Span::styled(charts::spark(days, w, unicode), self.ink)
     }
 
     /// The figure and its delta, exactly `w` cells.
     fn value(&self, w: usize, s: &Styles, unicode: bool) -> Vec<Span<'static>> {
         let delta = self.delta(w);
-        let figure = render::truncate(&self.figure, w, unicode);
-        let used = render::width(&figure) + usize::from(!delta.is_empty()) + render::width(delta);
+        let figure = row::cut(&self.figure, w, unicode);
+        let used = row::cells(&figure) + usize::from(!delta.is_empty()) + row::cells(delta);
         vec![
             Span::styled(figure, s.strong),
             Span::styled(
@@ -1084,7 +1157,7 @@ fn pulse_tiles(dash: &Dashboard, s: &Styles, unicode: bool) -> [Tile; 3] {
         delta,
         delta_style,
         days: floats(&p.done_days),
-        floor: 0.0,
+        whole: true,
         ink: s.chart_done,
     };
 
@@ -1097,14 +1170,13 @@ fn pulse_tiles(dash: &Dashboard, s: &Styles, unicode: bool) -> [Tile; 3] {
         }
         _ => vec!["first day".into()],
     };
-    let open_days = floats(&p.open_days);
     let open = Tile {
         label: &["OPEN"],
         figure: charts::count(dash.status.open as u64),
         delta,
         delta_style: s.muted,
-        floor: open_days.iter().flatten().copied().fold(f64::MAX, f64::min),
-        days: open_days,
+        days: floats(&p.open_days),
+        whole: false,
         ink: s.chart_open,
     };
 
@@ -1114,7 +1186,7 @@ fn pulse_tiles(dash: &Dashboard, s: &Styles, unicode: bool) -> [Tile; 3] {
     let (figure, delta, delta_style) = match (p.cycle_days, p.cycle_days_recent) {
         (Some(all), Some(recent)) => {
             // Work finished in the fortnight only: there is no "before" yet.
-            let first = p.done[1] as u64 >= dash.activity.done.iter().map(|n| u64::from(*n)).sum();
+            let first = !p.cycle_earlier;
             let (word, mark, style) = if first {
                 ("first weeks", "", s.muted)
             } else if recent < all * 0.9 {
@@ -1138,9 +1210,15 @@ fn pulse_tiles(dash: &Dashboard, s: &Styles, unicode: bool) -> [Tile; 3] {
                 style,
             )
         }
+        // The label says 14 days, so a fortnight without a finished task has
+        // no figure: the older median is named as what it is.
         (Some(all), None) => (
-            span_of(all),
-            vec!["none in 14d".into(), "old".into()],
+            "-".to_string(),
+            vec![
+                format!("none in 14d, was {}", span_of(all)),
+                "none in 14d".into(),
+                "none".into(),
+            ],
             s.muted,
         ),
         _ => ("-".to_string(), vec!["none done".into()], s.muted),
@@ -1150,8 +1228,8 @@ fn pulse_tiles(dash: &Dashboard, s: &Styles, unicode: bool) -> [Tile; 3] {
         figure,
         delta,
         delta_style,
-        days: p.cycle_by_day.clone(),
-        floor: 0.0,
+        days: p.cycle_by_pair.clone(),
+        whole: true,
         ink: s.chart_time,
     };
     [done, open, cycle]
@@ -1163,8 +1241,9 @@ const TILE_MIN: usize = 7;
 /// The PULSE panel: how the work is MOVING, where the list says what it is.
 ///
 /// Three stat tiles side by side (D318, style E): done, open and cycle time,
-/// each a figure, how it moved, and its days in one row of eighth blocks over
-/// the burndown's own window. Then the facts that are not a series, while
+/// each a figure, how it moved, and its days in one row of eighth blocks: the
+/// seven the first counts, the burndown's window for the second, and the third's
+/// fourteen in pairs. Then the facts that are not a series, while
 /// there are rows for them. Too narrow or too low for tiles, each is a line.
 fn pulse_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     let (s, w, height, unicode) = (&ctx.s, ctx.w, ctx.height as usize, ctx.unicode());
@@ -1185,10 +1264,7 @@ fn pulse_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
                 spans.extend(match row {
                     0 => vec![Span::styled(cell(t.label(tw), tw, unicode), s.muted)],
                     1 => t.value(tw, s, unicode),
-                    _ => vec![Span::styled(
-                        charts::spark(&t.days, t.floor, tw, unicode),
-                        t.ink,
-                    )],
+                    _ => vec![t.spark(tw, unicode)],
                 });
             }
             out.push(Line::from(spans));
@@ -1204,10 +1280,7 @@ fn pulse_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
             )];
             spans.extend(t.value(value_w, s, unicode));
             spans.push(Span::raw(" ".repeat(usize::from(spark_w > 0))));
-            spans.push(Span::styled(
-                charts::spark(&t.days, t.floor, spark_w, unicode),
-                t.ink,
-            ));
+            spans.push(t.spark(spark_w, unicode));
             out.push(Line::from(spans));
         }
     }
@@ -1224,6 +1297,9 @@ fn pulse_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
 /// down to the bare figures, and the first that fits is drawn: labels go
 /// before values do (D313).
 fn pulse_facts(dash: &Dashboard, s: &Styles, w: usize, unicode: bool) -> Vec<Line<'static>> {
+    if dash.activity.since.is_none() {
+        return Vec::new();
+    }
     let p = &dash.pulse;
     let m = mid(unicode);
     let span = |t: String, st: RtStyle| Span::styled(t, st);
@@ -1357,15 +1433,21 @@ fn activity_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     let Some(since) = a.since else {
         return empty("nothing done yet — finished tasks show here", ctx);
     };
-    let heat = Heat::of(ctx);
     let today = dash.today;
+    let first_age = model::Activity::age(today, since);
+    if a.done.iter().all(|n| *n == 0) {
+        let since = if first_age < model::ACTIVITY_DAYS as i64 {
+            format!("since {}", render::calendar_date(since, today))
+        } else {
+            "in a year".to_string()
+        };
+        return empty(
+            &format!("nothing done {since} — finished tasks show here"),
+            ctx,
+        );
+    }
+    let heat = Heat::of(ctx);
     let weekday = today.weekday().to_monday_zero_offset() as i64;
-    let age_of = |d: Date| -> i64 {
-        today
-            .since((jiff::Unit::Day, d))
-            .map_or(0, |s| i64::from(s.get_days()))
-    };
-    let first_age = age_of(since);
     // `None` for a day to come or one before the record.
     let count = |ago: i64| -> Option<u32> {
         (0..=first_age)
@@ -1387,7 +1469,12 @@ fn activity_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
         (false, 20..) => 7,
         (false, _) => 0,
     };
-    let per_side = if side { 8 } else { 0 };
+    // The key beside the days, and what they add up to where that fits too.
+    let per_side = match (side, w) {
+        (false, _) => 0,
+        (true, ..40) => 8,
+        (true, _) => 11,
+    };
     let cells = w.saturating_sub(lead + per_side).div_ceil(2);
     let most = model::ACTIVITY_DAYS / 7;
     // The first day on screen, as days ago. Both arrangements start on a
@@ -1396,11 +1483,14 @@ fn activity_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     let per_row = (cells / 7).max(1);
     // A year where it was recorded, and half a year at least: a wide panel
     // over a young store would be mostly a blank it has nothing to say about.
-    let known = (first_age + 6 - weekday).max(0) as usize / 7 + 1;
+    let known = a.weeks(today);
     let weeks = if calendar {
         cells.min(most).min(known.max(26))
     } else {
-        (per_row * rows).min(most)
+        // No row of nothing but days before the record.
+        (per_row * rows)
+            .min(most)
+            .min(known.next_multiple_of(per_row))
     };
     let oldest = weekday + 7 * (weeks as i64 - 1);
     let on_screen = (0..=oldest).filter_map(count);
@@ -1433,6 +1523,10 @@ fn activity_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
             if let Some(word) = KEY.get(r.wrapping_sub(1)).filter(|_| side) {
                 spans.push(Span::styled(format!("  {word:<4} "), s.muted));
                 spans.push(heat.step(5 - r));
+            }
+            if r == 6 && per_side == 11 {
+                let text = format!("  {} done", charts::count(total));
+                spans.push(Span::styled(text, s.muted));
             }
             out.push(Line::from(spans));
         }
@@ -1530,7 +1624,7 @@ fn tokens_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     for (i, (_, short, _)) in tokens::BUCKETS.iter().enumerate() {
         let part = format!("{short} {}", tokens::compact(dash.tokens.totals[i]));
         match legend.last_mut() {
-            Some(l) if render::width(l) + 3 + render::width(&part) <= w || height < 4 => {
+            Some(l) if row::cells(l) + 3 + row::cells(&part) <= w || height < 4 => {
                 l.push_str(mid(unicode));
                 l.push_str(&part);
             }
@@ -1550,7 +1644,7 @@ fn tokens_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     out.extend(
         legend
             .iter()
-            .map(|l| Line::from(Span::styled(render::truncate(l, w, unicode), s.muted))),
+            .map(|l| Line::from(Span::styled(row::cut(l, w, unicode), s.muted))),
     );
     out
 }
@@ -1581,7 +1675,7 @@ pub fn status_line(bar: &StatusBar, width: u16, theme: &Theme, caps: &Caps) -> V
     spans.push(Span::styled(format!("{} open", bar.open), s.muted));
     let mut budget = width as usize;
     for sp in &spans {
-        budget = budget.saturating_sub(render::width(&sp.content));
+        budget = budget.saturating_sub(row::cells(&sp.content));
     }
     // Narrow terminals drop the tail fields rather than truncating mid-word.
     let extras: [(String, RtStyle); 5] = [
@@ -1604,7 +1698,7 @@ pub fn status_line(bar: &StatusBar, width: u16, theme: &Theme, caps: &Caps) -> V
         (format!("{} done/week", bar.done_week), s.muted),
     ];
     for (text, style) in extras {
-        let need = render::width(&text) + 3;
+        let need = row::cells(&text) + 3;
         if need > budget {
             break;
         }

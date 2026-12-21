@@ -275,34 +275,30 @@ fn a_wide_frame_stacks_the_list_projects_and_the_metrics_band() {
     }
 }
 
-/// The charts get the rows they read at while the list keeps 45% of the frame
+/// The charts get the rows they read at while the list keeps half of the frame
 /// (D318); past that the list grows before anything under it.
 #[test]
 fn the_list_takes_the_rows_first_and_the_bands_keep_their_floor() {
     let screen = layout(120, 36, &all_panels(), PanelId::Tasks, ANY).unwrap();
     let body = |id| screen.placement(id).unwrap().body().3;
-    assert_eq!(body(PanelId::Activity), 9);
-    assert_eq!(body(PanelId::Burndown), 7);
-    assert_eq!(
-        body(PanelId::Tasks),
-        33 - 3 - 9 - 7,
-        "the rest is the list's"
-    );
+    assert_eq!(body(PanelId::Activity), 8);
+    assert_eq!(body(PanelId::Burndown), 6);
+    assert_eq!(body(PanelId::Tasks), 16, "the rest is the list's");
 
     // Where the list's share leaves less than both charts want, the metrics
     // come before the heatmap, and nothing under the list goes below its
     // floor.
     let screen = layout(120, 28, &all_panels(), PanelId::Tasks, ANY).unwrap();
     let body = |id| screen.placement(id).unwrap().body().3;
-    assert_eq!(body(PanelId::Burndown), 7);
-    assert!((3..9).contains(&body(PanelId::Activity)));
-    assert!(body(PanelId::Tasks) + 1 >= (25 * 9u16).div_ceil(20));
+    assert_eq!(body(PanelId::Burndown), 6);
+    assert!((3..8).contains(&body(PanelId::Activity)));
+    assert!(body(PanelId::Tasks) + 1 >= 25u16.div_ceil(2));
 
     // A tall frame gives the metrics more and the list the rest.
     let screen = layout(120, 70, &all_panels(), PanelId::Tasks, ANY).unwrap();
     let body = |id| screen.placement(id).unwrap().body().3;
     assert_eq!(body(PanelId::Burndown), 12);
-    assert_eq!(body(PanelId::Tasks), 67 - 3 - 9 - 12);
+    assert_eq!(body(PanelId::Tasks), 67 - 3 - 8 - 12);
 
     // A short list hands the rest down, top to bottom, and what nobody can
     // fill goes back to the list so the bands still end on the closing rule.
@@ -1089,4 +1085,30 @@ fn a_token_rows_total_saturates_instead_of_wrapping_negative() {
         Some("tokentest"),
         "the biggest spender must sort FIRST, not last behind a negative wraparound"
     );
+}
+
+/// EFFORT's rows stand in the order of the estimate they show, so the projects
+/// behind the total come before those with only time tracked.
+#[test]
+fn effort_ranks_its_rows_by_the_estimate_it_shows() {
+    let row = |n: i64, project: &str, est: Option<&str>, tracked: &str| {
+        let mut t = with(task_row(n, project), "project", json!(project));
+        t["estimate"] = json!(est);
+        t["tracked"] = json!(tracked);
+        t
+    };
+    let tasks = vec![
+        row(1, "a", None, "PT8H"),
+        row(2, "b", None, "PT9H"),
+        row(3, "small", Some("PT1H"), "PT0S"),
+        row(4, "big", Some("PT2H"), "PT0S"),
+    ];
+    let d = build_with(task_list(tasks), summary(vec![]), project_list(vec![]));
+    let names: Vec<&str> = d
+        .effort
+        .by_project
+        .iter()
+        .map(|(n, _, _)| n.as_deref().unwrap())
+        .collect();
+    assert_eq!(names, ["big", "small", "b", "a"]);
 }

@@ -424,12 +424,17 @@ pub fn group_tasks(rows: Vec<Task>, now: Timestamp, sort: Sort) -> Tasks {
 /// no call was added for it, which is what the spec checked before naming it.
 #[derive(Clone, Debug, Default)]
 pub struct Pulse {
-    /// Completions in the last 7, 14 and 30 days.
+    /// Completions in the last 7, 14 and 30 days: UTC days, today among them,
+    /// the same days `done_days` and the heatmap count, so a tile's bars add
+    /// up to its number (D318). The JSON's `done_week` stays 168 hours.
     pub done: [usize; 3],
     /// Days from `created` to `completed`, median, over everything finished —
-    /// and over the last fortnight, so a change of pace is visible as one.
+    /// and over the last 14 days, so a change of pace is visible as one.
     pub cycle_days: Option<f64>,
     pub cycle_days_recent: Option<f64>,
+    /// Whether anything was finished before those 14 days: without it the two
+    /// medians are over the same tasks, and there is no pace to compare.
+    pub cycle_earlier: bool,
     /// The oldest open task, in days since it was created, and its id.
     pub oldest: Option<(i64, i64)>,
     /// Open tasks nobody has touched in a fortnight.
@@ -440,13 +445,14 @@ pub struct Pulse {
     /// compared with. `None` when the store is younger than that fortnight:
     /// a comparison with days that were never recorded is a made-up one.
     pub done_before: Option<usize>,
-    /// One value per day of the burndown's window, oldest first, `None` for a
-    /// day before the store's first task: completions, tasks open at the end
-    /// of the day, and the day's median cycle time (`None` too when nothing
-    /// was finished that day).
+    /// Completions on each of the 7 days `done[0]` counts, oldest first,
+    /// `None` for a day before the store's first task.
     pub done_days: Vec<Option<u32>>,
+    /// Tasks open at the end of each day of the burndown's window.
     pub open_days: Vec<Option<u32>>,
-    pub cycle_by_day: Vec<Option<f64>>,
+    /// The 14 days `cycle_days_recent` is over, two at a time: the median of
+    /// what was finished in them, `None` when nothing was.
+    pub cycle_by_pair: Vec<Option<f64>>,
 }
 
 /// Tasks done per day, for the heatmap (D318).
@@ -460,6 +466,23 @@ pub struct Activity {
     pub since: Option<Date>,
 }
 
+impl Activity {
+    /// How many days ago `d` was.
+    pub fn age(today: Date, d: Date) -> i64 {
+        today
+            .since((jiff::Unit::Day, d))
+            .map_or(0, |s| i64::from(s.get_days()))
+    }
+
+    /// The calendar weeks, Monday to Sunday, from the store's first day to
+    /// `today`: 1 while it is in this one, 0 with no task at all.
+    pub fn weeks(&self, today: Date) -> usize {
+        let Some(since) = self.since else { return 0 };
+        let weekday = i64::from(today.weekday().to_monday_zero_offset());
+        (Self::age(today, since) + 6 - weekday).max(0) as usize / 7 + 1
+    }
+}
+
 /// How far back [`Activity`] goes: 53 weeks, the most the heatmap draws.
 pub const ACTIVITY_DAYS: usize = 53 * 7;
 
@@ -470,7 +493,8 @@ pub struct Effort {
     pub est_open_secs: i64,
     /// Tracked, over the same scope `report.summary` reports it for.
     pub tracked_secs: i64,
-    /// Per project, biggest estimate first: (name, estimate, tracked).
+    /// Per project, biggest estimate first and then most tracked: (name,
+    /// estimate, tracked).
     pub by_project: Vec<(Option<String>, i64, i64)>,
 }
 
@@ -673,11 +697,6 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
     // usually take".
     let day = 24 * 3600;
     let since = |days: i64| now.as_second() - days * day;
-    let done_in = |days: i64| {
-        all.iter()
-            .filter(|t| t.completed.is_some_and(|c| c.as_second() >= since(days)))
-            .count()
-    };
     fn median(mut v: Vec<f64>) -> Option<f64> {
         if v.is_empty() {
             return None;
@@ -690,15 +709,6 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
             v[mid]
         })
     }
-    let cycle_of = |from: i64| -> Option<f64> {
-        median(
-            all.iter()
-                .filter_map(|t| t.completed.map(|c| (t.created, c)))
-                .filter(|(_, c)| c.as_second() >= from)
-                .map(|(created, c)| (c.as_second() - created.as_second()) as f64 / day as f64)
-                .collect(),
-        )
-    };
     let oldest = all
         .iter()
         .filter(|t| t.status.is_open())
@@ -707,19 +717,16 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
     // The first day the store knows anything about: a day before it draws as
     // missing on every chart, never as a zero nobody recorded.
     let utc = |t: Timestamp| t.to_zoned(TimeZone::UTC).date();
-    let age = |d: Date| -> i64 {
-        today
-            .since((jiff::Unit::Day, d))
-            .map_or(0, |s| i64::from(s.get_days()))
-    };
+    let age = |d: Date| Activity::age(today, d);
     let since_day = all
         .iter()
         .map(|t| t.completed.map_or(t.created, |c| c.min(t.created)))
         .min()
         .map(utc);
-    // Every completion's age in days and cycle time, read once for the charts.
+    // Every completion's age in days and cycle time, read once for the tiles
+    // and the heatmap, so no two of them disagree about which day it was.
     let mut done = vec![0u32; ACTIVITY_DAYS];
-    let mut cycles: Vec<Vec<f64>> = vec![Vec::new(); burndown_days.max(1)];
+    let mut cycles: Vec<(usize, f64)> = Vec::new();
     for t in &all {
         let Some(c) = t.completed else { continue };
         let Ok(at) = usize::try_from(age(utc(c))) else {
@@ -728,19 +735,27 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
         if let Some(n) = done.get_mut(at) {
             *n += 1;
         }
-        if let Some(v) = cycles.get_mut(at) {
-            v.push((c.as_second() - t.created.as_second()) as f64 / day as f64);
-        }
+        let took = (c.as_second() - t.created.as_second()) as f64 / day as f64;
+        cycles.push((at, took));
     }
+    let cycle_of = |ages: std::ops::Range<usize>| -> Option<f64> {
+        let of = cycles.iter().filter(|(at, _)| ages.contains(at));
+        median(of.map(|(_, took)| *took).collect())
+    };
+    let done_in = |ages: std::ops::Range<usize>| done[ages].iter().sum::<u32>() as usize;
     let known = |ago: usize| since_day.is_some_and(|s| age(s) >= ago as i64);
-    let window = 0..burndown_days.max(1);
-    let done_days = window
-        .clone()
+    let done_days = (0..7)
         .rev()
         .map(|ago| known(ago).then(|| done[ago]))
         .collect();
-    let cycle_by_day = cycles.into_iter().rev().map(median).collect();
-    let done_before = known(14).then(|| done_in(14) - done_in(7));
+    let cycle_by_pair = (0..7)
+        .rev()
+        .map(|pair| cycle_of(2 * pair..2 * pair + 2))
+        .collect();
+    let done_before = known(13).then(|| done_in(7..14));
+    let done_counts = [7, 14, 30].map(|days| done_in(0..days));
+    let (cycle_days, cycle_days_recent) = (cycle_of(0..usize::MAX), cycle_of(0..14));
+    let cycle_earlier = cycles.iter().any(|(at, _)| *at >= 14);
     let activity = Activity {
         done,
         since: since_day,
@@ -749,10 +764,11 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
         done_before,
         done_days,
         open_days: Vec::new(),
-        cycle_by_day,
-        done: [done_in(7), done_in(14), done_in(30)],
-        cycle_days: cycle_of(i64::MIN / 2),
-        cycle_days_recent: cycle_of(since(14)),
+        cycle_by_pair,
+        done: done_counts,
+        cycle_days,
+        cycle_days_recent,
+        cycle_earlier,
         oldest,
         untouched: all
             .iter()
@@ -850,7 +866,9 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
         }
     }
     by_project.retain(|(_, est, tracked)| *est > 0 || *tracked > 0);
-    by_project.sort_by_key(|(_, est, tracked)| std::cmp::Reverse(*est + *tracked));
+    // By what the bar shows: the projects behind the total come first, the
+    // ones nobody estimated after them.
+    by_project.sort_by_key(|(_, est, tracked)| std::cmp::Reverse((*est, *tracked)));
     let effort = Effort {
         est_open_secs: by_project.iter().map(|(_, e, _)| e).sum(),
         tracked_secs: by_project.iter().map(|(_, _, t)| t).sum(),
@@ -1266,11 +1284,11 @@ pub const METRICS: [PanelId; 4] = [
 const BAND_FLOOR: u16 = 3;
 
 /// The body rows the heatmap reads best at: a month line, seven days and the
-/// legend.
+/// key. One fewer puts the key beside the days and loses nothing.
 const ACTIVITY_ROWS: u16 = 9;
 /// The body rows the metrics keep on a frame that is not tall, and the most
 /// they are given before the list has all it can fill.
-const METRIC_ROWS: u16 = 7;
+const METRIC_ROWS: u16 = 6;
 const METRIC_ROWS_TALL: u16 = 12;
 
 /// A panel's share of the width in the band it stands in.
@@ -1337,7 +1355,7 @@ pub fn layout(
 ///
 /// Every band first gets its floor, and a band that cannot have its floor is
 /// dropped from the bottom, never drawn clipped (D58). Then the charts get the
-/// rows they read at, the metrics before the heatmap, while the list keeps 45%
+/// rows they read at, the metrics before the heatmap, while the list keeps half
 /// of the frame (D318): on a store with a long list they never left their
 /// floor of three rows, and a chart of three rows says nothing. The rows left over go
 /// one band at a time, the focused band first and then top to bottom, each up
@@ -1390,14 +1408,14 @@ fn wide(
     // The charts' rows, out of what the list does not need for its share. A
     // fixed order of steps, so a taller frame never takes a row away.
     let list = bands.iter().position(|b| b.contains(&PanelId::Tasks));
-    let share = (budget * 9).div_ceil(20);
+    let share = budget.div_ceil(2);
     let mut spare = match list {
         Some(i) => (leftover + rows[i] + 1).saturating_sub(share),
         None => leftover,
     };
     let steps = [
         (PanelId::Burndown, METRIC_ROWS),
-        (PanelId::Activity, ACTIVITY_ROWS),
+        (PanelId::Activity, ACTIVITY_ROWS - 1),
         (PanelId::Burndown, METRIC_ROWS_TALL),
     ];
     for (id, reads_at) in steps {
@@ -1495,6 +1513,10 @@ pub fn urgent_in<'a>(dash: &'a Dashboard, project: Option<&str>) -> Vec<&'a Task
 /// two more of title (D312).
 pub(crate) const SELECTED_ROOM: usize = 3;
 
+/// The rows a chart with nothing to draw asks for: its sentence, which wraps
+/// once in a narrow column.
+const EMPTY_ROWS: u16 = 2;
+
 pub fn demand(dash: &Dashboard, id: PanelId, focused: bool) -> u16 {
     let n = |len: usize| -> u16 { u16::try_from(len).unwrap_or(u16::MAX).max(1) };
     match id {
@@ -1518,9 +1540,19 @@ pub fn demand(dash: &Dashboard, id: PanelId, focused: bool) -> u16 {
         }
         // A line reads better the taller it is: ten rows of plot is where a
         // swing stops being a texture and becomes a slope. Then the time axis
-        // and the figures.
-        PanelId::Burndown => METRIC_ROWS_TALL,
-        PanelId::Activity => ACTIVITY_ROWS,
+        // and the figures. Up to three days are hardly a line, and three
+        // rows of plot hold them; no task at all is a sentence.
+        PanelId::Burndown => match dash.burndown.known_from {
+            None => EMPTY_ROWS,
+            Some(from) if from + 3 >= dash.burndown.series.len() => 5,
+            Some(_) => METRIC_ROWS_TALL,
+        },
+        // Under three weeks, a row of days is all there is to show, and a key.
+        PanelId::Activity => match dash.activity.weeks(dash.today) {
+            _ if dash.activity.done.iter().all(|n| *n == 0) => EMPTY_ROWS,
+            0..=2 => 3,
+            _ => ACTIVITY_ROWS,
+        },
         // Only the projects with work in them, plus the line that accounts for
         // the rest — and, focused, a blank, a heading and the urgent tasks.
         PanelId::Projects => {
@@ -1542,7 +1574,9 @@ pub fn demand(dash: &Dashboard, id: PanelId, focused: bool) -> u16 {
             }
         }
         PanelId::Tokens => n(dash.tokens.rows.len() + 1),
-        // The tiles, a blank row, and the three lines of facts.
+        // The tiles, a blank row, and the three lines of facts; the tiles
+        // alone while there is no task to state a fact about.
+        PanelId::Pulse if dash.activity.since.is_none() => 3,
         PanelId::Pulse => 7,
         // The totals, then a bar per project that has any.
         PanelId::Effort => n(dash.effort.by_project.len() + 1),
