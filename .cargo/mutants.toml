@@ -39,7 +39,7 @@
 # `git ls-files 'crates/tasqx-core/src/engine/*.rs' | xargs wc -l`; mostly
 # SQL plumbing already covered by integration tests), the CLI
 # render/docs/theme modules (large, and their drift guards are a better fit),
-# and daemon.rs (its mutants are mostly I/O paths that a mutation run cannot
+# and daemon.rs with its submodules (their mutants are mostly I/O paths that a mutation run cannot
 # meaningfully exercise). Widening this list is a real cost — measure the wall
 # clock before you do it.
 examine_globs = [

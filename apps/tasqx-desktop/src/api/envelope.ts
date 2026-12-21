@@ -1,6 +1,6 @@
 /**
  * The wire envelopes of Tasqx API major 1 (DESIGN.md D160; the framing itself
- * lives in crates/tasqx-core/src/daemon.rs). Every line the daemon sends is
+ * lives in crates/tasqx-core/src/daemon/). Every line the daemon sends is
  * classified here and nowhere else, so the client can demux on one answer:
  * a frame carrying an id is a response, a frame carrying an event name is a
  * push, and anything else is malformed and forces a resync.

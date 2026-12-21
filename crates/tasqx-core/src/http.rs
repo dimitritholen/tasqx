@@ -42,7 +42,7 @@ pub(crate) const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
 /// in the receive buffer returns `WouldBlock`, which the parser maps to a
 /// dropped connection or a 400 on a perfectly valid request. Restore the
 /// blocking contract explicitly instead of assuming the platform did.
-/// (`daemon::handle_conn` carries the same workaround, see "BSD-derived
+/// (`daemon::connection::handle_conn` carries the same workaround, see "BSD-derived
 /// kernels" there.)
 pub(crate) fn prepare_stream(stream: &TcpStream) {
     let _ = stream.set_nonblocking(false);

@@ -16729,7 +16729,7 @@ Recursion is tracked per sink the thread is inside: a sink that re-enters itself
 sink reaches it. Every daemon and OTLP thread starts through `log::spawn`, which carries the sink
 in scope for `log::line`, so a standalone helper the daemon reaches, the Codex transcript parser,
 logs to it rather than straight to stderr; `tests/source_guard.rs` refuses a bare `thread::spawn`
-(a turbofish call, or an imported `spawn`) in `daemon.rs` and `otlp.rs`. A `Logger::log` call with
+(a turbofish call, or an imported `spawn`) in `daemon.rs`, the files under `daemon/`, and `otlp.rs`. A `Logger::log` call with
 an empty `component` is a line whose stderr bytes predate the `tasqx <component>: ` prefix: the
 default sink writes it bare. The Codex token-count drift warning is the one such line. The OTLP
 receiver gives its protobuf hint once per receiver, and counts it given only when the sink took it.
