@@ -278,9 +278,9 @@ fn memory_remove_scrubs_the_doc_from_the_fts_index_so_a_reused_rowid_cannot_inhe
 
 /// `annotations_fts_ad` fires on the row DELETE that `event.revert` of an
 /// `annotation.add` does (engine/undo.rs) and that `store.import` does
-/// (engine/transfer.rs). A stale entry left on the freed rowid makes the NEXT
-/// note added to that task answer a search for the undone one — the same axis
-/// D113 guards for the import path.
+/// (engine/transfer/import/children/annotations.rs). A stale entry on the freed
+/// rowid makes the NEXT note added to that task answer a search for the undone
+/// one — the same axis D113 guards for the import path.
 #[test]
 fn undo_of_an_annotation_removes_its_body_from_the_fts_index() {
     let e = engine();

@@ -389,8 +389,8 @@ impl TaskSnapshot {
     }
 }
 
-/// The filter DSL's read view of a snapshot. `task.rs`, `transfer.rs` and
-/// `reports.rs` (twice) each built this by hand from `snapshot.task` plus
+/// The filter DSL's read view of a snapshot. `task.rs`, `export/task_rows.rs`
+/// and `reports.rs` (twice) each built this by hand from `snapshot.task` plus
 /// `snapshot.tags`/`snapshot.blocked` — four byte-identical literals wherever
 /// a snapshot needed filtering.
 impl<'a> From<&'a TaskSnapshot> for MatchCtx<'a> {
