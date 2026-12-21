@@ -67,7 +67,7 @@ fn config_store_names_the_daemons_file_by_asking_it() {
 
 /// The marker filename `daemon_retired_marker` derives for a socket, repeated
 /// here so the consumption test plants the file where the binary will look. If
-/// the formula in `lib.rs` drifts, the note never prints and this file's
+/// the formula in `backend.rs` drifts, the note never prints and this file's
 /// retirement test goes red — which is the correct failure.
 fn planted_marker(config_dir: &Path, sock: &str) -> PathBuf {
     let sanitized: String = sock

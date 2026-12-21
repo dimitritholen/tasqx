@@ -386,7 +386,7 @@ fn store_import_refuses_a_doc_with_an_unparsable_modified_stamp() {
 /// typo that moved the array under the wrong key) used to import
 /// indistinguishably from one that declared an EMPTY `docs` section — both
 /// answered `docs_imported: 0`, silently. `docs_declared` is the signal a
-/// human surface (verbs.rs::run_import) needs to tell the two apart.
+/// human surface (verbs/import.rs) needs to tell the two apart.
 #[test]
 fn store_import_reports_whether_the_document_declared_a_docs_section() {
     let no_section = Engine::open_in_memory().expect("open");

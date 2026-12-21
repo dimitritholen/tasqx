@@ -156,7 +156,7 @@ pub(crate) fn value_key_spellings() -> Vec<&'static str> {
 /// `(command path, positional id)`.
 ///
 /// A registry in the shape [`crate::argv::FILTER_COMMANDS`] uses, and for the
-/// same reason: the set exists — `lib.rs` calls [`parse_add`] from `run_add` and
+/// same reason: the set exists — `verbs` calls [`parse_add`] from `run_add` and
 /// `run_modify` and nowhere else — but until now it was expressed only as two
 /// call sites, which is a set nothing can iterate. Shell completion needs to
 /// iterate it, because the sugar prefix dispatcher must be attached to every
@@ -176,7 +176,7 @@ pub(crate) fn value_key_spellings() -> Vec<&'static str> {
 ///
 /// `#[cfg(test)]` for the same reason [`value_key_spellings`] is, and it is
 /// worth saying why that is not a dodge. Nothing on the command path iterates
-/// this set — `lib.rs` reaches [`parse_add`] by calling it, twice, directly — so
+/// this set — `verbs` reaches [`parse_add`] by calling it, twice, directly — so
 /// compiling the constant into the binary would add a `dead_code` allow and no
 /// behaviour. Its authority comes from WHERE it lives, next to the parser whose
 /// call sites it names, which is where somebody adding a third one is already
