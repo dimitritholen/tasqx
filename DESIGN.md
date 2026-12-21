@@ -18484,7 +18484,7 @@ before it repeats, or to repeat slower than every 0.6, still passes as a second
 press. A press let go within 20 milliseconds is not told from a release the
 terminal made up, so a quick second press after it is refused, which fails safe.
 And the gate ends with the screen: a launching Enter that is held on also answers
-the question which agent to run, when there is one.
+the question which agent to run, when there is one. D344 lifts that last one.
 
 ### D326 — On Windows setup finds and runs a client that is only a `.cmd` shim, through the standard library's batch-file launch, and an `.exe` still wins; the setup screen says what the focused item does, grants and writes before anything is written (tasks #157 and #79; amends D159, D224 and D316)
 
@@ -19957,26 +19957,28 @@ project, and a helper it finds through the current directory or an empty entry s
 (`program`), `crates/tasqx-cli/src/work/launch.rs`, `crates/tasqx-cli/tests/work/npm_shims.rs`.
 (`program`), `crates/tasqx-cli/tests/work/npm_shims.rs`, `crates/tasqx-cli/tests/work/launch.rs`.
 
-### D338 — `work`'s agent question is answered by a key pressed at it: what was typed before it was shown is dropped, and a held Enter answers nothing (task #179; amends D245, lifts the last limit of D320)
+### D344 — `work`'s agent question drops what was typed before it was shown, and an empty line that comes as fast as a held Enter repeats is no answer (task #179; amends D245, lifts the last limit of D320)
 
-**Decision.** The question which agent to launch is read key by key in raw mode, through the reader
-the disconnect and remove questions use (`tui::keys::Keys`, D322, D323), with Enter as its gated key:
+**Decision.** The question which agent to launch is still one line read from stdin: Enter takes the
+first agent, a name or its number picks one, anything else cancels.
 
-- *Keys typed before the question was shown are dropped,* repeats of a held Enter included; a
-  Ctrl-C among them cancels.
-- *Enter counts once it was let go, or paused,* since the press that brought the question up, by
-  D320's rule (`tui::list::KeyGate`, armed as the chooser's is). That press can be the Enter that
-  launched from the chooser or the one that ran `tasqx work <ref>`.
-- *The answer is one key:* Enter takes the first option, `1` to `9` pick one, `q`, Esc and Ctrl-C
-  cancel, and any other key is no answer yet. The chosen agent, or `cancelled`, ends the line.
+- *What was typed before the question is discarded* just before it is printed:
+  `FlushConsoleInputBuffer` on Windows, `tcflush(TCIFLUSH)` on Unix, and nothing when stdin is not a
+  terminal, where the input is meant to be read.
+- *A held Enter goes on repeating after the flush,* so an empty line is ignored when it comes less
+  than 1.2 seconds after the question was shown, or less than 0.6 seconds after an empty line that
+  was ignored. These are D320's pauses (`tui::list::KeyGate::FIRST_REPEAT` and `NEXT_REPEAT`): longer
+  than any keyboard waits before its first repeat, and than its slowest repeat. A line with text in
+  it always counts.
 
-**Why.** The question read a line from stdin right after the chooser closed, so the repeats of the
-Enter that launched were already waiting there and answered it with the first agent. A key reader
-can tell a repeat from a press; a line cannot.
+**Why.** The question read a line right after the chooser closed, so the repeats of the Enter that
+launched were already waiting and answered it with the first agent. The terminal stays in its
+normal mode throughout, so an exit by a signal leaves nothing to restore.
 
-**Rejected:** flushing the terminal's input before the line is read. A key still held goes on
-repeating after the flush. **Accepted cost:** an agent can no longer be named by typing it; its
-number is one key.
+**Rejected:** reading the answer key by key in raw mode with D320's gate. A signal could leave the
+terminal raw, a name could no longer be typed, and the Windows console's own held-key tracking
+refused the Enter after a long pause. **Accepted cost:** an Enter pressed on purpose within 1.2
+seconds of the question is ignored, and so is an Enter held for longer than that; another press, or
+a name, after letting go answers.
 
-**Where:** `crates/tasqx-cli/src/work/agent_question.rs`, `crates/tasqx-cli/src/tui/keys.rs`
-(`Keys::gating`, `Keys::arm`).
+**Where:** `crates/tasqx-cli/src/work/agent_question.rs`, `crates/tasqx-cli/src/tui/typed_input.rs`.

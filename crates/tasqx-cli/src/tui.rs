@@ -44,6 +44,7 @@ mod surface;
 pub(crate) mod task_row;
 #[cfg(test)]
 pub(crate) mod testing;
+mod typed_input;
 mod viewport;
 
 pub(crate) use floor::{draw_too_small, drew_warning, leaves, too_small, FLOOR};
@@ -55,6 +56,7 @@ pub use session::{is_interactive, is_interactive_with, with_terminal};
 pub(crate) use session::{Crossterm, Input, Term};
 pub use surface::rt_style;
 pub(crate) use surface::{band, Surface};
+pub(crate) use typed_input::discard_typed_input;
 pub use viewport::first_visible;
 pub(crate) use viewport::{line_at, shows};
 
