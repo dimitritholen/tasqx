@@ -224,14 +224,13 @@ crates/tasqx-cli/src/tui/dashboard/charts.rs	nesting	4	plot
 crates/tasqx-cli/src/tui/dashboard/charts.rs	nesting	4	tests::both_lines_are_unbroken
 crates/tasqx-cli/src/tui/dashboard/json.rs	file	487
 crates/tasqx-cli/src/tui/dashboard/json.rs	lines	92	document
-crates/tasqx-cli/src/tui/dashboard/model.rs	file	1812
-crates/tasqx-cli/src/tui/dashboard/model.rs	lines	126	build_projects_and_tokens
-crates/tasqx-cli/src/tui/dashboard/model.rs	lines	184	build_sorted
-crates/tasqx-cli/src/tui/dashboard/model.rs	lines	47	demand
-crates/tasqx-cli/src/tui/dashboard/model.rs	lines	66	group_tasks
-crates/tasqx-cli/src/tui/dashboard/model.rs	lines	43	impl Task::from_json
-crates/tasqx-cli/src/tui/dashboard/model.rs	lines	74	impl TaskDetail::from_json
-crates/tasqx-cli/src/tui/dashboard/model.rs	lines	96	wide
+crates/tasqx-cli/src/tui/dashboard/model/build.rs	lines	184	build_sorted
+crates/tasqx-cli/src/tui/dashboard/model/demand.rs	lines	47	demand
+crates/tasqx-cli/src/tui/dashboard/model/detail.rs	lines	74	impl TaskDetail::from_json
+crates/tasqx-cli/src/tui/dashboard/model/groups.rs	lines	66	group_tasks
+crates/tasqx-cli/src/tui/dashboard/model/layout.rs	lines	96	wide
+crates/tasqx-cli/src/tui/dashboard/model/project_rows.rs	lines	126	build_projects_and_tokens
+crates/tasqx-cli/src/tui/dashboard/model/task.rs	lines	43	impl Task::from_json
 crates/tasqx-cli/src/tui/dashboard/model/tests.rs	file	1139
 crates/tasqx-cli/src/tui/dashboard/model/tests.rs	lines	50	a_task_due_today_at_midnight_is_today_and_not_overdue
 crates/tasqx-cli/src/tui/dashboard/model/tests.rs	nesting	5	a_taller_terminal_never_shrinks_a_panel

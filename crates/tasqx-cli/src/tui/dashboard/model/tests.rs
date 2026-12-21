@@ -6,7 +6,7 @@
 //! not invented: a mapper tested against a shape the engine does not produce is
 //! a mapper that passes and then reads nothing.
 
-use super::*;
+use super::{build::build_sorted, demand::SELECTED_ROOM, layout::wide, screen::rung_for, *};
 
 /// Unbounded demand: these tests assert about GEOMETRY, so every panel is
 /// treated as having more content than any terminal could hold. The
@@ -1073,7 +1073,7 @@ fn the_list_asks_for_its_rows_plus_its_headings() {
     );
     assert_eq!(
         demand(&full, PanelId::Tasks, false) as usize,
-        full.tasks.total + full.tasks.groups.len() + super::SELECTED_ROOM,
+        full.tasks.total + full.tasks.groups.len() + SELECTED_ROOM,
         "three tasks in two groups is three rows, two headings and the selection's room"
     );
 }
