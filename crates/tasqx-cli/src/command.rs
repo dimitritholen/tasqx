@@ -3,7 +3,6 @@
 //! This module owns clap parsing only. Execution, transport selection, and
 //! rendering remain in the parent orchestration module.
 
-mod actions;
 mod annotate;
 mod evidence;
 mod lifecycle;
@@ -11,6 +10,7 @@ mod links;
 mod list;
 mod machine;
 mod memory;
+mod notes;
 mod parsers;
 mod projects;
 mod report;
@@ -24,7 +24,6 @@ use clap::{Parser, Subcommand, ValueHint};
 
 use crate::VERSION;
 
-pub(crate) use actions::NoteAction;
 pub(crate) use annotate::{Annotate, Unannotate};
 pub(crate) use evidence::{Check, CheckAction, Git, GitAction, Tokens, TokensAction};
 pub(crate) use lifecycle::{Adjust, Cancel, Claim, Done, Release, Reopen, Start, Stop, Undo};
@@ -32,6 +31,7 @@ pub(crate) use links::{Dep, Tag, Undep, Untag};
 pub(crate) use list::{Agenda, List, Next, Pick};
 pub(crate) use machine::{ConfigAction, McpAction, SyncAction, ThemeAction};
 pub(crate) use memory::MemoryAction;
+pub(crate) use notes::{Note, NoteAction, Notes};
 pub(crate) use projects::{Archive, Init, Projects, Unarchive, Use};
 pub(crate) use report::{Chart, ChartKind, Dashboard, Report};
 pub(crate) use shared_args::{CorrelationArgs, SelfReportArgs};
@@ -173,47 +173,8 @@ pub(super) enum Command {
         #[command(subcommand)]
         action: ConfigAction,
     },
-    /// Capture a quick note: an idea, a URL to read later (maps to note.add,
-    /// D241). Not a task: no urgency, no `@working`, no report.
-    ///
-    /// `tasqx note <ID>` prints one note whole; `tasqx note <ID> <SUBVERB>`
-    /// changes it. The subverb follows the id, so a note may open with any
-    /// word, `edit` included.
-    #[command(
-        override_usage = "tasqx note <TEXT>... [--project <PROJECT>]\n       tasqx note <ID> [edit <TEXT>... | archive | unarchive | rm | promote <task|memory>]",
-        args_conflicts_with_subcommands = true,
-        subcommand_negates_reqs = true,
-        after_help = crate::docs::cmddoc::after_help("note")
-    )]
-    Note {
-        #[command(subcommand)]
-        action: Option<NoteAction>,
-        /// The note's text, stored verbatim; several words are joined by spaces.
-        #[arg(required = true)]
-        text: Vec<String>,
-        /// File it under this project. Omitted, the note has none.
-        #[arg(long, add = crate::complete::candidates::projects())]
-        project: Option<String>,
-    },
-    /// List notes, newest first (maps to note.list, D241).
-    #[command(after_help = crate::docs::cmddoc::after_help("notes"))]
-    Notes {
-        /// Only notes holding an http:// or https:// link.
-        #[arg(long)]
-        links: bool,
-        /// Archived notes instead of open ones.
-        #[arg(long, conflicts_with = "all")]
-        archived: bool,
-        /// Open and archived notes.
-        #[arg(long)]
-        all: bool,
-        /// Only notes whose text contains this, ignoring case.
-        #[arg(long, value_name = "TEXT")]
-        search: Option<String>,
-        /// Only notes filed under this project.
-        #[arg(long, add = crate::complete::candidates::projects())]
-        project: Option<String>,
-    },
+    Note(Note),
+    Notes(Notes),
     /// Memory: store and search knowledge docs + annotations (DESIGN.md §12-D41).
     #[command(after_help = crate::docs::cmddoc::after_help("memory"))]
     Memory {

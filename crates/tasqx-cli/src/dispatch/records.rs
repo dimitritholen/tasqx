@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::backend::Backend;
-use crate::command::{Check, Command, Git, Tokens};
+use crate::command::{Check, Command, Git, Note, Notes, Tokens};
 use crate::theme::Ctx;
 use crate::verbs::{run_check, run_git, run_note, run_notes, run_tokens};
 use crate::CmdOutcome;
@@ -20,18 +20,18 @@ pub(super) fn evidence(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutc
 
 pub(super) fn notes(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     match command {
-        Command::Note {
+        Command::Note(Note {
             action,
             text,
             project,
-        } => run_note(be, ctx, action, text, project),
-        Command::Notes {
+        }) => run_note(be, ctx, action, text, project),
+        Command::Notes(Notes {
             links,
             archived,
             all,
             search,
             project,
-        } => {
+        }) => {
             let status = match (archived, all) {
                 (true, _) => "archived",
                 (_, true) => "all",

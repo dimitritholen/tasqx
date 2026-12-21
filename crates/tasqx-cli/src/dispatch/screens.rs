@@ -6,7 +6,7 @@ use std::process::exit;
 use tasqx_core::ApiError;
 
 use crate::backend::Backend;
-use crate::command::{Cli, Command, MemoryAction};
+use crate::command::{Cli, Command, MemoryAction, Notes};
 use crate::exit::Exit;
 use crate::output::emit;
 use crate::theme::Ctx;
@@ -187,13 +187,13 @@ fn memory_browser<'a>(cli: &'a Cli, ctx: &Ctx, window: &Window) -> Option<Option
 /// memory browser's rule: `notes` has no paging flags, so nothing else
 /// turns a person's question into a script's.
 fn notes_browser(cli: &Cli, ctx: &Ctx, window: &Window) -> Option<tui::notes::Filter> {
-    let Some(Command::Notes {
+    let Some(Command::Notes(Notes {
         links,
         archived,
         all,
         search,
         project,
-    }) = &cli.command
+    })) = &cli.command
     else {
         return None;
     };
