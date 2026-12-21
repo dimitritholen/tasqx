@@ -38,12 +38,7 @@ pub(crate) fn run_memory_screen(
     }
 
     let now = crate::clock::now();
-    let when = |d: &Value, key: &str| {
-        d[key]
-            .as_str()
-            .and_then(|s| s.parse::<jiff::Timestamp>().ok())
-            .map_or_else(String::new, |t| render::day_ago(t, now))
-    };
+    let at = |d: &Value, key: &str| d[key].as_str()?.parse::<jiff::Timestamp>().ok();
     let docs = listed
         .iter()
         .map(|d| {
@@ -52,14 +47,18 @@ pub(crate) fn run_memory_screen(
                 d["title"].as_str().unwrap_or(""),
                 d["project"].as_str(),
                 d["source"].as_str(),
-                when(d, "modified"),
-                when(d, "created"),
+                at(d, "modified").map_or_else(String::new, |t| render::day_ago(t, now)),
+                // Whole: `yesterday` says when it was read, not when it was
+                // made.
+                at(d, "created").map_or_else(String::new, |t| {
+                    t.strftime("%-d %b %Y %H:%M UTC").to_string()
+                }),
                 d["body_preview"].as_str().unwrap_or(""),
             )
         })
         .collect();
 
-    let mut app = tui::memory::App::new(docs, ctx.caps.unicode);
+    let mut app = tui::memory::App::new(docs, ctx.caps.unicode).scoped(project);
     tui::with_terminal(|term| {
         use ratatui::crossterm::event::{self, Event};
         loop {

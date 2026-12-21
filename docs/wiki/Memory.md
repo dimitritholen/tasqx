@@ -38,7 +38,11 @@ tasqx memory list
 ```
 
 - On a terminal this opens a full-screen browser: `j`/`k` move, `/` searches
-  as you type, Enter reads the document beside the list, `q` leaves.
+  as you type, Enter opens the document, Esc goes back to the same row, `q`
+  leaves. The document under the cursor shows how it starts: under its title,
+  or in a pane beside the list from 96 columns up. An open document keeps its
+  headings, step numbers, checkboxes and indentation. Its source, full ID and
+  creation date come after the text.
 - Piped, under `--json`, or with `--limit`/`--offset`, it prints one line per
   document instead — a screen would be the wrong answer to a pipe.
 - Newest-modified first, paged the same way as `tasqx list`.
