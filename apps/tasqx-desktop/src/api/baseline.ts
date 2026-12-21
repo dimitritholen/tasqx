@@ -134,27 +134,27 @@ async function readPage(client: ApiClient, store: DashboardStore, route: RouteSt
   }
 }
 
-/** The counts as one read of five requests; a superseded one is dropped, as `readPage` drops one (D307). */
+/** The counts as one read of six requests; a superseded one is dropped, as `readPage` drops one (D307). */
 async function readCounts(client: ApiClient, store: DashboardStore): Promise<void> {
   const seq = store.beginRead('summary');
   const total = async (filter: string): Promise<number> =>
     (await client.request<TaskListResult>('task.list', { filter, limit: 1, fields: ['short_id'] })).total;
   try {
-    // The next deadline first: one that passes while the rest are read is in the report already.
-    const next = await client.request<TaskListResult>('task.list', {
-      filter: `due.after:now (${OPEN_FILTER})`,
-      sort: ['due'],
-      limit: 1,
-      fields: ['due'],
-    });
+    // What is still ahead first: a moment that passes while the rest are read is counted already.
+    const [due, dated] = await Promise.all([
+      client.request<TaskListResult>('task.list', { filter: `due.after:now (${OPEN_FILTER})`, sort: ['due'], limit: 1, fields: ['due'] }),
+      // From a clock that runs ahead, so nearly always none; the daemon does not sort by it.
+      client.request<TaskListResult>('task.list', { filter: 'completed.after:now', fields: ['completed'] }),
+    ]);
     const [report, blocked, completed, working] = await Promise.all([
       client.request<Summary>('report.summary', { group_by: 'status', metrics: ['count', 'overdue'] }),
       total(BLOCKED_FILTER),
       total(doneFilter()),
       total(WORKING_FILTER),
     ]);
-    const nextDue = next.tasks[0]?.due ?? null;
-    if (store.isLatestRead('summary', seq)) store.setSummary({ report, blocked, completed, working, nextDue });
+    const ahead = [due.tasks[0]?.due, ...dated.tasks.map((row) => row.completed)].filter((at) => typeof at === 'string');
+    const nextMoment = ahead.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
+    if (store.isLatestRead('summary', seq)) store.setSummary({ report, blocked, completed, working, nextMoment });
   } catch (err) {
     if (store.isLatestRead('summary', seq)) throw err;
   }

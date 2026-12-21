@@ -29,6 +29,7 @@ const PAGE = [taskRow({ short_id: 1 }), taskRow({ short_id: 2 })];
 /** One `task.list` script that answers the page and both card totals. */
 function listByFilter(params: Record<string, unknown>): unknown {
   if (params['filter'] === '@blocked') return taskList([], { total: 4 });
+  if (params['filter'] === 'completed.after:now') return taskList([]);
   if (String(params['filter']).startsWith('due.after:now')) return taskList([taskRow({ short_id: 1, due: '2026-12-24T09:00:00Z' })]);
   if (params['filter'] === '@working' && params['limit'] === 1) return taskList([], { total: 6 });
   if (params['filter'] === doneFilter()) {
@@ -69,7 +70,7 @@ afterEach(() => {
 });
 
 describe('loadBaseline', () => {
-  it('makes the eight reads in order and only then goes live', async () => {
+  it('makes the nine reads in order and only then goes live', async () => {
     const { transport, store, controller } = make(happyScript());
 
     await controller.start();
@@ -79,6 +80,7 @@ describe('loadBaseline', () => {
       'project.list',
       'task.list',
       'task.list',
+      'task.list',
       'report.summary',
       'task.list',
       'task.list',
@@ -86,9 +88,10 @@ describe('loadBaseline', () => {
     ]);
     expect(controller.getState().status).toBe('live');
 
-    const [, , page, next, report, blocked, completed, working] = transport.calls;
+    const [, , page, next, dated, report, blocked, completed, working] = transport.calls;
     expect(page?.params).toEqual({ filter: '@working', sort: ['-urgency'], limit: PAGE_SIZE, offset: 0 });
     expect(next?.params).toEqual({ filter: `due.after:now (${OPEN_FILTER})`, sort: ['due'], limit: 1, fields: ['due'] });
+    expect(dated?.params).toEqual({ filter: 'completed.after:now', fields: ['completed'] });
     expect(working?.params).toEqual({ filter: '@working', limit: 1, fields: ['short_id'] });
     expect(report?.params).toEqual({ group_by: 'status', metrics: ['count', 'overdue'] });
     expect(blocked?.params).toEqual({ filter: '@blocked', limit: 1, fields: ['short_id'] });
@@ -99,12 +102,12 @@ describe('loadBaseline', () => {
     expect(state.taskPage).toEqual({ total: 312, offset: 0, next_offset: 50, store_empty: false, query: '@working|-urgency|0', at: expect.any(Number) });
     expect(state.projects.data.map((row) => row.name)).toEqual(['tasqx']);
     expect(selectCards(state)).toMatchObject({ open: 11, active: 1, overdue: 3, blocked: 4, completed: 918, working: 6 });
-    expect(state.summary.data.nextDue).toBe('2026-12-24T09:00:00Z');
+    expect(state.summary.data.nextMoment).toBe('2026-12-24T09:00:00Z');
     expect(state.tasks.loading).toBe(false);
     expect(state.summary.error).toBeNull();
   });
 
-  it('reads the page the route asks for and loads the selection after the eight', async () => {
+  it('reads the page the route asks for and loads the selection after the nine', async () => {
     const { transport, store, controller } = make(
       happyScript({ 'task.get': taskDetail({ short_id: 2, title: 'Selected' }) }),
     );
@@ -171,7 +174,7 @@ describe('loadBaseline', () => {
 
     await controller.start();
 
-    expect(transport.methods).toHaveLength(8);
+    expect(transport.methods).toHaveLength(9);
     expect(controller.getState().status).not.toBe('live');
     expect(store.getState().summary.error?.message).toBe('sqlite: database is locked');
     // What did answer are still on screen; only the cards are unknown.
