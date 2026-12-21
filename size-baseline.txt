@@ -622,9 +622,9 @@ crates/tasqx-core/src/engine/memory/add.rs	lines	52	impl Engine::memory_add
 crates/tasqx-core/src/engine/memory/doc_write.rs	lines	41	upsert_doc
 crates/tasqx-core/src/engine/memory/get.rs	lines	67	impl Engine::memory_get
 crates/tasqx-core/src/engine/memory/hit_rows.rs	lines	48	impl Engine::hit_row
-crates/tasqx-core/src/engine/memory/import.rs	lines	127	impl Engine::memory_import
+crates/tasqx-core/src/engine/memory/import.rs	lines	124	impl Engine::memory_import
 crates/tasqx-core/src/engine/memory/list.rs	lines	102	impl Engine::memory_list
-crates/tasqx-core/src/engine/memory/refresh.rs	lines	124	impl Engine::memory_refresh
+crates/tasqx-core/src/engine/memory/refresh.rs	lines	122	impl Engine::memory_refresh
 crates/tasqx-core/src/engine/memory/search.rs	lines	42	impl Engine::memory_search
 crates/tasqx-core/src/engine/memory/search_fused.rs	lines	138	impl Engine::search_fused
 crates/tasqx-core/src/engine/memory/search_tests.rs	lines	59	a_docs_heavy_page_stages_only_what_its_file_checks_need

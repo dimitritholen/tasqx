@@ -19778,3 +19778,46 @@ something this store did not see happen.
 and the report share; `event.list`'s `ops` in `crates/tasqx-core/src/engine/event_log.rs`.
 `html::surface_tests` holds the three entry points to one answer over an
 imported store.
+### D340 — A doc's `source` is compared by its identity, which drops Windows' `//?/` prefix and the case of a drive letter; new imports store that identity, and a stored source is never rewritten for its spelling alone (task #219; extends D174, D179, D183, D197)
+
+**Decision.**
+(1) `memory_doc::source_identity` is the one answer to "which document does
+this source name". It drops `//?/` before a drive (`//?/C:/notes/a.md`),
+turns `//?/UNC/server/share/...` into `//server/share/...`, and writes the
+drive letter in upper case. Any other source, including `//?/Volume{...}/`, is
+its own identity.
+(2) Every door that asks whether two sources are one document compares
+identities: the `memory.import` lookup, a repeated source in one
+`memory.import` or `store.import` batch (refused), the holder check of
+`memory.add`, `memory.update` and `memory.refresh`'s D257 re-key, D183's
+merge in `store.import`, and D197's removal keys. One lookup on the D174
+index per spelling (`docs_under_source`); a doc stored under exactly the
+source asked for comes first.
+(3) `import_source` stores the identity: `C:/notes/a.md`, not
+`//?/C:/notes/a.md`, for a file outside a git work tree and outside the
+current directory.
+(4) A stored source is never rewritten because of its spelling. A re-import
+whose title, body and scope are unchanged stays a no-op (D221) and keeps the
+stored source; one that changes the text writes the source it was sent, as
+every replace does. `memory.refresh` keeps the stored source, and a source set
+by hand stays as it was set. `origin_path` keeps what `canonicalize` answered.
+
+**Why.** A store filled before this holds `//?/C:/...` keys, and each door
+compared raw strings, so the same file could become a second doc at any of
+them. One identity used at every door closes them all at once. Rewriting a
+source only when the doc is written anyway touches no doc for its spelling
+alone, and so never a source someone chose.
+
+**Rejected: re-keying the old spelling in `memory.refresh` and on import.** It
+rewrote a source set by hand, ran at an MCP session's first call without
+being asked, and told the user text was lost when only the key moved.
+**Rejected: a migration that rewrites the sources.** Same objection, for
+every doc at once.
+
+**Accepted cost.** A doc from an older import shows `//?/C:/...` until its file
+changes and is imported again, or until someone sets the source.
+
+**Where:** `crates/tasqx-core/src/memory_doc/source_spelling.rs`,
+`memory_doc/import_source.rs`, `engine/memory/source_identity.rs`,
+`engine/transfer/import/doc_rows.rs`, `engine/transfer/import/removals.rs`,
+`engine/merge_removals.rs`, `crates/tasqx-cli/src/verbs/memory_superseded.rs`.

@@ -11,22 +11,22 @@ impl Engine {
         ledger: &merge_removals::Ledger,
     ) -> Result<Vec<(NodeType, String)>, ApiError> {
         let mut candidates: HashSet<(String, Option<String>)> = HashSet::new();
-        for (sql, named) in [
-            (
-                "SELECT id, source FROM docs WHERE id = ?1",
-                ledger.removed_under("doc:").collect::<Vec<_>>(),
-            ),
-            (
-                "SELECT id, source FROM docs WHERE source = ?1 AND source <> ''",
-                ledger.removed_under("source:").collect(),
-            ),
-        ] {
-            for key in named {
-                let row = tx
-                    .query_row(sql, params![key], |r| Ok((r.get(0)?, r.get(1)?)))
-                    .optional()?;
-                candidates.extend(row);
-            }
+        for key in ledger.removed_under("doc:") {
+            let row = tx
+                .query_row(
+                    "SELECT id, source FROM docs WHERE id = ?1",
+                    params![key],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            candidates.extend(row);
+        }
+        // D340: a source removed in one spelling removes the doc under any.
+        for key in ledger.removed_under("source:") {
+            let rows = super::memory::docs_under_source(tx, "id, source", key, |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?;
+            candidates.extend(rows);
         }
         let mut gone = Vec::new();
         for (id, source) in candidates {

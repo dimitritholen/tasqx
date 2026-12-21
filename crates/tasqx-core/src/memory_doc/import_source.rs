@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use super::source_identity;
+
 /// The git toplevel above `file`: the nearest ancestor directory (starting at
 /// `file`'s own parent) that carries a `.git` entry, file or directory.
 ///
@@ -48,7 +50,8 @@ pub(crate) fn repo_dir(toplevel: &Path) -> std::path::PathBuf {
 ///    same docs the main checkout does.
 /// 2. No `.git` above it, but `file` is under the current directory: the
 ///    cwd's directory name, then the path relative to the canonicalised cwd.
-/// 3. Neither (an `../elsewhere` import): the canonicalised absolute path.
+/// 3. Neither (an `../elsewhere` import): the canonicalised absolute path, in
+///    in its plain spelling on Windows (D340).
 ///
 /// The leading directory name is #972/D203: without it every repo's
 /// `README.md` shared one key, and importing a second repo's silently
@@ -68,7 +71,8 @@ pub fn import_source(file: &std::path::Path) -> String {
             return led_by(&cwd, rel);
         }
     }
-    slash_joined(&canon)
+    let absolute = slash_joined(&canon);
+    source_identity(&absolute).into_owned()
 }
 
 /// `rel`, `/`-joined, under `dir`'s last component — or bare when `dir` has

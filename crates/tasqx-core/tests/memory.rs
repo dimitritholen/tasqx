@@ -39,3 +39,5 @@ mod stale;
 mod standing;
 #[path = "memory/support.rs"]
 mod support;
+#[path = "memory/verbatim_sources.rs"]
+mod verbatim_sources;

@@ -102,6 +102,12 @@ where the binaries, checksums and installers are.
   `--project`, `--include-unscoped` and `--unscoped-only` printed "No memory
   docs yet" over a store that had documents. The line now names what is missing
   and how to make one, also in the memory browser with `--project`.
+- **`memory import` on Windows stored `//?/C:/notes/a.md`** for a folder outside
+  the current one and outside a git checkout (D340). It is now `C:/notes/a.md`,
+  or `//server/share/a.md` on a network share. A document stored under the
+  old spelling is the same document: importing the folder again updates it
+  instead of adding a second one, and keeps its source as it is until the file
+  changes.
 - **`pick` and `tasqx work` act on the task they showed, or on none** (D320).
   They went by its number, which can pass to another task while the screen is
   open. A task that is gone is now reported, and nothing is started. The

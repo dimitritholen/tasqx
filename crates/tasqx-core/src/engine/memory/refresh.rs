@@ -124,13 +124,11 @@ impl Engine {
             // one lands under `missing` and nothing is written.
             let mut rekey_note: Option<(bool, Value)> = None;
             if let Some(to) = probe.rekey {
-                let held: Option<String> = tx
-                    .query_row(
-                        "SELECT id FROM docs WHERE source = ?1 AND source <> '' AND id <> ?2",
-                        params![to, d.id],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
+                let held = super::source_identity::docs_under_source(&tx, "id", &to, |r| {
+                    r.get::<_, String>(0)
+                })?
+                .into_iter()
+                .find(|h| *h != d.id);
                 match held {
                     Some(h) => {
                         rekey_note = Some((

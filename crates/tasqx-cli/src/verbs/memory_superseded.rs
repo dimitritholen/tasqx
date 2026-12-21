@@ -97,6 +97,12 @@ fn is_path_suffix_match(a: &str, b: &str) -> bool {
     a == b || a.ends_with(&format!("/{b}")) || b.ends_with(&format!("/{a}"))
 }
 
+/// Whether two sources name one document (D340): `//?/C:/a.md` and
+/// `C:/a.md` are the doc this import just wrote, not an older key of it.
+fn same_document(a: &str, b: &str) -> bool {
+    tasqx_core::memory_doc::source_identity(a) == tasqx_core::memory_doc::source_identity(b)
+}
+
 /// Which of `batch` (each entry's `source` and origin file) a stored doc
 /// keyed on `source` may be an older key of, and whether that is certain.
 ///
@@ -151,7 +157,7 @@ pub(super) fn find_superseded_sources(
             continue;
         };
         if source.is_empty()
-            || batch.iter().any(|(b, _)| b == source)
+            || batch.iter().any(|(b, _)| same_document(b, source))
             || superseded_matches(source, None, batch).is_none()
         {
             continue;
