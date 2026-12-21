@@ -19261,7 +19261,14 @@ row says so first, also when it is blocked, running or waiting, and its age coun
 the deadline.
 
 **Running time is the daemon's.** `tracked` already contains the running interval; the
-screen adds only the time since that answer.
+screen adds only the time since that answer, and only while the answer is the daemon's
+last word. After a failed read or a lost or stopped connection every clock stands: a
+set at its own time, a row of the task page at the time that page was read, or offline
+at the last moment the daemon was heard.
+
+**Blocked is what `@blocked` lists.** A proposal that waits for a task is in triage and
+in no blocked figure (D238): not in the tile, the task it names, the sidebar or a project
+bar. `src/state/open.ts` holds that and which statuses are open.
 
 **The past is drawn from what is known, and today is the status now.** In
 `src/state/history.ts` a task's log is usable when it ends in the status the task has
@@ -19279,27 +19286,31 @@ twice counts once. Reopening it, or undoing its completion, takes it out of done
 it is finished again, so done can go down. A task finished before the first day is out
 of scope, unless it was reopened and finished again since: then it counts from that
 completion. With a project chosen, the chart is about the tasks now in that project, and
-says so: the log is not replayed for moves between projects.
+says so: the log is not replayed for moves between projects. Open work without a timer
+reads "not running", since it may have been started and stopped.
 
 **A cut or failed read draws no trend,** and one line says why; the figures of today stay.
 The store keeps no daily overdue or blocked counts (task #172) and no week goal or
 running-task limit (task #171); those tiles show the worst task instead of a trend.
 
 **A week is the last 7 local calendar days, today included,** compared with the 7 before.
-`src/state/days.ts` makes every such window, with both of its ends, so a completion dated
-in the future is in none. The list it opens is the view "Done, last 7 days" and not two
+`src/state/days.ts` makes the days. Finished work counts up to now, not up to tonight, so
+a completion dated ahead is in no tile, plot or list until its time has come; the last
+day of the burn-up stays the status now. The list the tile opens is the view "Done, last 7 days" and not two
 fixed dates, so it moves with the day. The TUI's `DONE 7d` has the same length but counts
 UTC days, so the two can differ around midnight. The average on done per day leaves today
 out, since today is not over.
 
 **Figures that belong together change together.** The dashboard's queue, tiles, project
-bars, sidebar counts and done per day come from one set. A set reads the events first and
+bars, sidebar counts, running card and done per day come from one set. A set reads the events first and
 the tasks last, and is read again when an event arrived in between; two calls cannot be
 one revision, and this goes no further. Coming back to a screen shows the set it had,
 marked with its time until the new one lands. On Charts another range keeps the tasks and
 never the events: it shows that it is loading, or why it failed. A screen holds one set,
 one read is in flight for it and at most one waits (`src/state/liveReads.ts`), so a burst
-of events costs two reads. `STALE_AFTER` gains two kinds: `charts`, for what changes a
+of events costs two reads. That holds when the question changes too: the running read is
+finished, lands nowhere, and only the last question follows it. A failure names the
+request it is of, since a set asks more than one. `STALE_AFTER` gains two kinds: `charts`, for what changes a
 task's status, project, dates or existence, and `activity`, for every event.
 
 **A tile opens exactly what it counted.** Open is backlog, pending and active, so a
@@ -19313,13 +19324,15 @@ measured. A heatmap square grows with its level as well as changing colour. Toda
 column has an edge. A chart is one Tab stop that the arrow keys step through, with its
 value read out and the numbers in a table under it; the pointer shows its own point and
 leaves the one the keys chose. The key strip shows the arrows of the chart that has the
-focus: days, or on the calendar weeks and days. The tiles hold no focusable chart, and
+focus: days, or on the calendar weeks and days. A key that does not fit leaves the strip
+whole, from the end, and the connection word never does. The tiles hold no focusable chart, and
 their values are in the tables on Charts. Axis labels thin out when text is larger.
 `e2e/contrast.spec.ts` measures every mark as it is drawn, blends included.
 
 **Layout.** The queue is a preview of 8 rows at every width, with "All N tasks" under it
 and no scroll of its own. At `wide` it sits beside the panels, and at 1280x800 done per
-day and the start of the activity are in sight; at 640x480 two tasks are. The blocked and
+day and the start of the activity are in sight; at 640x480 two tasks are. In two or more
+rows of tiles, figure and label share a line, so the queue starts high. The blocked and
 late marks follow the count they are part of. Flow opens first on Charts and replaces the
 cumulative flow diagram; an old `?chart=cfd` address lands on it. A store with no task at
 all gets first steps in place of six zeros.
