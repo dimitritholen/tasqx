@@ -651,8 +651,11 @@ fn codex_and_gemini_skills_go_under_their_own_directories() {
 const FAKE_CLI_RS: &str = r##"
 use std::{env, fs, io::Write, path::PathBuf, process::exit};
 fn main() {
-    let exe = env::current_exe().unwrap();
-    let name = exe.file_stem().unwrap().to_str().unwrap().to_string();
+    // Resolved: a relative PATH entry leaves a `..` in it.
+    let exe = std::path::absolute(env::current_exe().unwrap()).unwrap();
+    // A shim runs this as `node` and says which client it stands for.
+    let name = env::var("TASQX_FAKE_CLI")
+        .unwrap_or_else(|_| exe.file_stem().unwrap().to_str().unwrap().to_string());
     let dir = exe.parent().unwrap().parent().unwrap().to_path_buf();
     let args: Vec<String> = env::args().skip(1).collect();
     let cwd = env::current_dir().unwrap();
@@ -700,8 +703,59 @@ fn main() {
 /// and `Command` both want a real `.exe` here, so a script cannot stand in.
 #[cfg(windows)]
 fn fake_exes(dir: &Path) -> PathBuf {
+    let bin_dir = dir.join("bin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    for name in ["claude", "codex", "gemini"] {
+        std::fs::write(bin_dir.join(format!("{name}.exe")), fake_exe()).unwrap();
+    }
+    bin_dir
+}
+
+/// The clients as `npm install -g` leaves them on Windows (task #157): a
+/// `.cmd` per tool in `<dir>/npm global`, in npm's own text, that runs a `node`
+/// found on `PATH`. That `node`, in `<dir>/runtime`, is [`FAKE_CLI_RS`]. Beside
+/// each `.cmd` lies the extensionless script npm writes for a Unix shell.
+/// Returns a `PATH` whose `runtime` entry is relative to `dir`.
+#[cfg(windows)]
+fn npm_shims(dir: &Path) -> std::ffi::OsString {
+    let npm = dir.join("npm global");
+    let runtime = dir.join("runtime");
+    std::fs::create_dir_all(&npm).unwrap();
+    std::fs::create_dir_all(&runtime).unwrap();
+    std::fs::write(runtime.join("node.exe"), fake_exe()).unwrap();
+    for name in ["claude", "codex", "gemini"] {
+        let shim = format!(
+            r#"@ECHO off
+GOTO start
+:find_dp0
+SET dp0=%~dp0
+EXIT /b
+:start
+SETLOCAL
+CALL :find_dp0
+SET "TASQX_FAKE_CLI={name}"
+
+IF EXIST "%dp0%\node.exe" (
+  SET "_prog=%dp0%\node.exe"
+) ELSE (
+  SET "_prog=node"
+  SET PATHEXT=%PATHEXT:;.JS;=;%
+)
+
+"%_prog%"  %*
+"#
+        );
+        std::fs::write(npm.join(format!("{name}.cmd")), shim.replace('\n', "\r\n")).unwrap();
+        std::fs::write(npm.join(name), "#!/bin/sh\nexit 9\n").unwrap();
+    }
+    std::env::join_paths([npm, PathBuf::from("runtime")]).unwrap()
+}
+
+/// [`FAKE_CLI_RS`], compiled once.
+#[cfg(windows)]
+fn fake_exe() -> &'static [u8] {
     static BUILT: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    let exe = BUILT.get_or_init(|| {
+    BUILT.get_or_init(|| {
         let at = scratch("fakecli");
         std::fs::write(at.join("fake.rs"), FAKE_CLI_RS).unwrap();
         // The rustc beside the cargo that runs this test, else the one on PATH.
@@ -720,13 +774,7 @@ fn fake_exes(dir: &Path) -> PathBuf {
             String::from_utf8_lossy(&out.stderr)
         );
         std::fs::read(at.join("fake.exe")).unwrap()
-    });
-    let bin_dir = dir.join("bin");
-    std::fs::create_dir_all(&bin_dir).unwrap();
-    for name in ["claude", "codex", "gemini"] {
-        std::fs::write(bin_dir.join(format!("{name}.exe")), exe).unwrap();
-    }
-    bin_dir
+    })
 }
 
 /// The three config files under `home`, each filled with a marker.
@@ -757,10 +805,33 @@ fn real_configs(home: &Path) -> Vec<(PathBuf, String)> {
 #[cfg(windows)]
 #[test]
 fn home_keeps_every_registration_inside_it_on_windows() {
+    home_keeps_every_registration_inside_it("isolated", |dir| fake_exes(dir).into());
+}
+
+/// The same promise when each client is only a `.cmd` shim on `PATH`, as npm
+/// installs it (task #157, D326).
+#[cfg(windows)]
+#[test]
+fn home_keeps_every_registration_inside_it_for_npm_shims() {
+    home_keeps_every_registration_inside_it("isolatedshims", npm_shims);
+}
+
+/// `clients` puts the three fakes under a scratch directory and returns the
+/// `PATH` that finds them. A relative entry in it is relative to that
+/// directory; setup is started one level down, in `real`.
+#[cfg(windows)]
+fn home_keeps_every_registration_inside_it(tag: &str, clients: fn(&Path) -> std::ffi::OsString) {
     for inherited in [false, true] {
         for item in ["codex:mcp", "mcp", "gemini:mcp"] {
-            let dir = scratch("isolated");
-            let path = fake_exes(&dir);
+            let dir = scratch(tag);
+            let path = std::env::join_paths(std::env::split_paths(&clients(&dir)).map(|entry| {
+                if entry.is_absolute() {
+                    entry
+                } else {
+                    Path::new("..").join(entry)
+                }
+            }))
+            .unwrap();
             let real = dir.join("real");
             let owned = real_configs(&real);
             let setup = |flags: &[&str]| {
@@ -968,4 +1039,86 @@ fn a_client_finds_its_own_programs_through_relative_path_entries() {
         .args(["--home", "home", "--yes", "--only", "codex:mcp"]));
     assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
     assert!(calls.is_file());
+}
+
+/// Task #157: a client that is only a `.cmd` on `PATH` is on offer, and the
+/// argv it registers with is the one an `.exe` gets, word for word.
+#[cfg(windows)]
+#[test]
+fn a_client_installed_as_an_npm_shim_is_offered_and_registers() {
+    let dir = scratch("shims");
+    let path = npm_shims(&dir);
+    let setup = |flags: &[&str]| run(bin(&dir).current_dir(&dir).env("PATH", &path).args(flags));
+    let (code, out, err) = setup(&["--list"]);
+    assert_eq!(code, 0, "{err}");
+    for label in ["Claude Code", "Codex", "Gemini"] {
+        assert!(
+            out.lines()
+                .any(|l| l.starts_with(label) && l.contains("on PATH")),
+            "{label} is not on offer: {out}"
+        );
+    }
+    let (code, out, err) = setup(&[
+        "--yes",
+        "--only",
+        "mcp",
+        "--only",
+        "codex:mcp",
+        "--only",
+        "gemini:mcp",
+    ]);
+    assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
+    for (name, argv) in [
+        (
+            "claude",
+            "mcp add --scope user tasqx -- tasqx mcp serve --scope write",
+        ),
+        ("codex", "mcp add tasqx -- tasqx mcp serve --scope write"),
+        (
+            "gemini",
+            "mcp add --scope user tasqx tasqx -- mcp serve --scope write",
+        ),
+    ] {
+        let calls = std::fs::read_to_string(dir.join(format!("{name}-calls.txt"))).unwrap();
+        assert_eq!(calls.lines().collect::<Vec<_>>(), [argv], "{name}");
+        ran_in_home(&dir, name, 1);
+    }
+}
+
+/// An `.exe` anywhere on `PATH` still wins over a shim, one found first
+/// included, so a machine with both keeps the client it had (D326).
+#[cfg(windows)]
+#[test]
+fn an_exe_later_on_path_wins_over_a_shim() {
+    let dir = scratch("both");
+    let shims = npm_shims(&dir);
+    // The `.exe` clients' own scratch is `<dir>/native`: calls land there.
+    let native = fake_exes(&dir.join("native"));
+    let path = std::env::join_paths(std::env::split_paths(&shims).chain([native])).unwrap();
+    let (_, out, err) =
+        run(bin(&dir)
+            .current_dir(&dir)
+            .env("PATH", &path)
+            .args(["--yes", "--only", "codex:mcp"]));
+    assert!(!dir.join("codex-calls.txt").exists(), "{out}{err}");
+    assert!(dir.join("native/codex-calls.txt").is_file(), "{out}{err}");
+}
+
+/// A shim that fails says so: its exit code and its stderr reach the reader.
+#[cfg(windows)]
+#[test]
+fn a_failing_shim_is_reported_as_a_failed_registration() {
+    let dir = scratch("shimfails");
+    let npm = dir.join("npm");
+    std::fs::create_dir_all(&npm).unwrap();
+    std::fs::write(
+        npm.join("codex.cmd"),
+        "@echo off\r\necho no such luck 1>&2\r\nexit /b 7\r\n",
+    )
+    .unwrap();
+    let (code, _, err) = run(bin(&dir)
+        .env("PATH", &npm)
+        .args(["--yes", "--only", "codex:mcp"]));
+    assert_ne!(code, 0);
+    assert!(err.contains("exited 7: no such luck"), "{err}");
 }

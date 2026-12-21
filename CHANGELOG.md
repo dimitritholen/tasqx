@@ -79,6 +79,10 @@ where the binaries, checksums and installers are.
   the command could fail with a broken pipe on Linux or an invalid argument on
   macOS instead. On Windows a command that sent a long text waited 30 seconds
   and then reported that the daemon did not answer.
+- **`tasqx setup` finds clients installed through npm on Windows** (D326). npm
+  installs `claude`, `codex` and `gemini` as `.cmd` files, and setup looked only
+  for an `.exe`, so it said no agent tool was found. An `.exe` on `PATH` still
+  comes first.
 
 ## 0.17.0
 
