@@ -55,10 +55,8 @@ crates/tasqx-cli/src/context/tests.rs	lines	62	a_config_test_under_an_inherited_
 crates/tasqx-cli/src/docs/ansi_html.rs	file	399
 crates/tasqx-cli/src/docs/ansi_html.rs	lines	64	render
 crates/tasqx-cli/src/docs/ansi_html.rs	nesting	6	render
-crates/tasqx-cli/src/docs/cmddoc.rs	file	2197
-crates/tasqx-cli/src/docs/cmddoc.rs	lines	44	tests::every_nested_subcommand_flag_is_documented_in_its_verbs_usage
-crates/tasqx-cli/src/docs/cmddoc.rs	nesting	4	tests::every_clap_flag_is_documented_in_its_verbs_usage
-crates/tasqx-cli/src/docs/cmddoc.rs	nesting	4	tests::every_nested_subcommand_flag_is_documented_in_its_verbs_usage
+crates/tasqx-cli/src/docs/cmddoc.rs	file	1354
+crates/tasqx-cli/src/docs/cmddoc/tests/clap_surface.rs	lines	43	every_nested_subcommand_flag_is_documented_in_its_verbs_usage
 crates/tasqx-cli/src/docs/manual.rs	file	2144
 crates/tasqx-cli/src/docs/manual.rs	lines	93	command_section_after
 crates/tasqx-cli/src/docs/manual.rs	lines	106	shapes
