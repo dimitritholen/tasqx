@@ -189,3 +189,30 @@ fn an_edited_annotation_or_note_needs_no_flag() {
         assert!(!is_error(&out), "{out}");
     }
 }
+
+/// D322: a note removed through `tasqx_remove` at the `_rev` it was read with,
+/// also when that read was cut, goes only while nobody has edited it since.
+#[test]
+fn a_note_edited_since_it_was_read_is_not_removed() {
+    let e = engine();
+    let body = ESCAPED.repeat(5_000);
+    let id = ok(&e, "note.add", json!({ "body": body }))["id"].clone();
+    let server = McpServer::new(&e, Scope::Write);
+    let read = || {
+        let args = json!({ "action": "get_note", "id": id });
+        json_of(&call(&server, 1, "tasqx_browse", args))
+    };
+    let remove = |rev: &Value| {
+        let args = json!({ "object": "note", "id": id, "expected_rev": rev });
+        call(&server, 2, "tasqx_remove", args)
+    };
+    let seen = read();
+    assert_eq!(seen["body_truncated"], true);
+    ok(&e, "note.update", json!({ "id": id, "body": "edited" }));
+    let refused = remove(&seen["_rev"]);
+    assert!(is_error(&refused), "{refused}");
+    assert!(text_of(&refused).contains("conflict"), "{refused}");
+    assert_eq!(read()["body"], "edited");
+    let gone = remove(&read()["_rev"]);
+    assert_eq!(json_of(&gone)["removed"], true, "{gone}");
+}

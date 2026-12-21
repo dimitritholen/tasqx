@@ -60,8 +60,6 @@ where the binaries, checksums and installers are.
   It works offline and does not touch your store. `--client` picks one client,
   `--json` adds the source of every rule, and the exit code is 1 when a client
   fails.
-### Changed
-
 - **The notes browser previews the selected note and opens it in place**
   (D322). The other notes stay one line each. `x` asks its question next to
   the note, only a plain `y` pressed after the question was on screen removes,

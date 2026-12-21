@@ -1568,11 +1568,11 @@
           "readOnlyHint": false,
           "title": "tasqx_remove"
         },
-        "description": "Delete one thing, permanently: a `memory` doc, a `note`, an `annotation` (its body is scrubbed, D113), a `check`, a `dependency` edge, or `tag`s from a task. It is permanent: `undo` restores only a `tag` or a `dependency`. `ref` names the task for the last four; `id` names the thing.",
+        "description": "Delete one thing, permanently: a `memory` doc, a `note`, an `annotation` (its body is scrubbed, D113), a `check`, a `dependency` edge, or `tag`s from a task. `undo` restores only a `tag` or a `dependency`. `ref` names the task for the last four; `id` names the thing.",
         "inputSchema": {
           "properties": {
             "expected_rev": {
-              "description": "Remove only at this `_rev`; else a `conflict`. (note, dependency)",
+              "description": "Remove only at this `_rev`. (note, dependency)",
               "type": "integer"
             },
             "id": {
@@ -1596,7 +1596,7 @@
               "type": "string"
             },
             "tags": {
-              "description": "`tag`: the tags to take off; all of them must be on the task. (tag)",
+              "description": "Tags to take off; all must be on the task. (tag)",
               "items": {
                 "type": "string"
               },
