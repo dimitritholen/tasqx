@@ -20,6 +20,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tasqx_core::ApiError;
@@ -294,12 +295,14 @@ fn skill_path(home: &Path, item: &Item) -> PathBuf {
 /// it. Without `--home`, Claude Code and Gemini inherit an override of their
 /// home and follow it; Codex does not, because `command` removes `CODEX_HOME`.
 fn config_path(tool: &Tool, home: &Home) -> PathBuf {
+    config_in(tool, home, std::env::var_os(tool.home_var.0))
+}
+
+/// `config_path`, with `own` as the inherited value of the tool's variable.
+fn config_in(tool: &Tool, home: &Home, own: Option<OsString>) -> PathBuf {
     let (Config::Json(file) | Config::JsonWithComments(file) | Config::Toml(file)) = tool.config;
-    let (var, _) = tool.home_var;
-    let own = (!home.given && var != CODEX.home_var.0)
-        .then(|| std::env::var_os(var))
-        .flatten()
-        .filter(|v| !v.is_empty());
+    let follows = !home.given && tool.home_var.0 != CODEX.home_var.0;
+    let own = own.filter(|v| follows && !v.is_empty());
     let dir = own.map_or_else(|| home.dir.clone(), PathBuf::from);
     // Joined by component, so one path does not mix two separators.
     file.split('/').fold(dir, |at, part| at.join(part))
@@ -336,20 +339,7 @@ fn mcp_entry(tool: &Tool, home: &Home) -> Result<Option<Value>, String> {
             let Some(e) = servers.get("tasqx") else {
                 return Ok(None);
             };
-            // Only the two keys `is_ours` reads; tasqx's one TOML parser
-            // (D229) carries no serde. A non-string `args` element stays
-            // unequal to `SERVE`, as it was through serde.
-            let mut m = serde_json::Map::new();
-            if let Some(c) = e.get("command").and_then(|c| c.as_str()) {
-                m.insert("command".into(), c.into());
-            }
-            if let Some(a) = e.get("args").and_then(|a| a.as_array()) {
-                let args = a
-                    .iter()
-                    .map(|x| x.as_str().map_or(Value::Null, Value::from));
-                m.insert("args".into(), args.collect());
-            }
-            return Ok(Some(Value::Object(m)));
+            return Ok(Some(e.clone().into_value().map_or(Value::Null, from_toml)));
         }
         Config::Json(_) => text,
         Config::JsonWithComments(_) => without_comments(&text),
@@ -362,6 +352,25 @@ fn mcp_entry(tool: &Tool, home: &Home) -> Result<Option<Value>, String> {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Object(servers)) => Ok(servers.get("tasqx").cloned()),
         Some(_) => Err(unreadable("`mcpServers` is not an object")),
+    }
+}
+
+/// A TOML value as JSON, every key of it, so two entries can be compared:
+/// tasqx's one TOML parser (D229) carries no serde. What JSON has no type for
+/// keeps its text.
+fn from_toml(v: toml_edit::Value) -> Value {
+    use toml_edit::Value as T;
+    match v {
+        T::String(s) => s.into_value().into(),
+        T::Integer(n) => n.into_value().into(),
+        T::Boolean(b) => b.into_value().into(),
+        T::Array(a) => a.into_iter().map(from_toml).collect(),
+        T::InlineTable(t) => {
+            let pairs = t.into_iter().map(|(k, v)| (k.to_string(), from_toml(v)));
+            Value::Object(pairs.collect())
+        }
+        T::Float(f) => json!({ "float": f.into_value().to_string() }),
+        T::Datetime(d) => json!({ "datetime": d.into_value().to_string() }),
     }
 }
 
@@ -460,7 +469,8 @@ pub struct Home {
 ///
 /// A shim `cmd.exe` cannot be trusted with is refused here, before anything is
 /// started or created: one whose path it would expand, and one that would have
-/// to start in a network directory, which it leaves for the Windows one.
+/// to start in a directory without a drive letter (a network share, or the
+/// `\\?\` spelling of a local one), which it leaves for the Windows one.
 fn program(tool: &Tool, home: &Home, found: Option<PathBuf>) -> Result<PathBuf, String> {
     if !home.given && !found.as_deref().is_some_and(is_shim) {
         return Ok(tool.bin.into());
@@ -483,8 +493,8 @@ fn program(tool: &Tool, home: &Home, found: Option<PathBuf>) -> Result<PathBuf, 
                 .map_err(|e| format!("failed: {}: {e}", home.dir.display()))?;
             if dir.to_string_lossy().starts_with(r"\\") {
                 return Err(format!(
-                    "failed: `{}` is a batch file, and cmd.exe cannot start in a network \
-                     directory such as {}; use a home on a drive",
+                    "failed: `{}` is a batch file, and cmd.exe cannot start in {}; use a \
+                     home whose path starts with a drive letter, such as C:",
                     tool.bin,
                     dir.display()
                 ));
@@ -669,6 +679,29 @@ fn install(item: &Item, home: &Home, consent: Consent) -> Outcome {
     }
 }
 
+/// How long a registration may take to appear once the client has exited, and
+/// how often setup looks.
+const SETTLES: Duration = Duration::from_secs(2);
+const LOOKS: Duration = Duration::from_millis(50);
+
+/// What `read` finds once `tasqx`'s own registration is there, or at the end of
+/// `SETTLES`: a client may hand the write to a process that outlives it. It
+/// looks before it pauses, so one that is there at once is not waited for.
+fn settled(
+    mut read: impl FnMut() -> Result<Option<Value>, String>,
+    mut pause: impl FnMut(Duration),
+) -> Result<Option<Value>, String> {
+    let mut waited = Duration::ZERO;
+    loop {
+        let there = read();
+        if matches!(&there, Ok(Some(e)) if is_ours(e)) || waited >= SETTLES {
+            return there;
+        }
+        pause(LOOKS);
+        waited += LOOKS;
+    }
+}
+
 /// `<tool> mcp add`, after `<tool> mcp remove` when `replace`; a failed remove
 /// adds nothing. The exit code is not the proof: Gemini logs a config it could
 /// not write and exits 0, so the registration is read back (D326).
@@ -678,13 +711,21 @@ fn register_mcp(tool: &Tool, home: &Home, replace: bool) -> Outcome {
     } else {
         &[tool.mcp_add]
     };
+    let read = || mcp_entry(tool, home);
+    let before = read();
     let ran = steps.iter().try_for_each(|argv| cli(tool, home, argv));
-    let there = mcp_entry(tool, home);
+    let there = match ran {
+        Ok(()) => settled(read, std::thread::sleep),
+        Err(_) => read(),
+    };
     let done = ran.and_then(|()| {
         let file = config_path(tool, home);
         let but = match &there {
             Ok(Some(e)) if is_ours(e) => return Ok(()),
-            Ok(Some(_)) => format!("{} has another tasqx server", file.display()),
+            Ok(Some(_)) => format!(
+                "{} has a tasqx server that runs something else",
+                file.display()
+            ),
             Ok(None) => format!("{} has no tasqx server", file.display()),
             Err(why) => why.clone(),
         };
@@ -700,10 +741,13 @@ fn register_mcp(tool: &Tool, home: &Home, replace: bool) -> Outcome {
         },
         Err(mut said) => {
             if replace {
-                said.push_str(match there {
+                said.push_str(match &there {
                     Ok(None) => "; your old registration was removed and nothing is in its place",
-                    Ok(Some(e)) if !is_ours(&e) => "; your old registration is still there",
-                    _ => "",
+                    Ok(Some(_)) if there == before => "; your old registration is still there",
+                    Ok(Some(_)) => {
+                        "; your old registration is gone and another tasqx entry is there now"
+                    }
+                    Err(_) => "",
                 });
             }
             Outcome { said, failed: true }
@@ -1010,7 +1054,6 @@ mod tests {
     use super::*;
     use crate::tui::testing::{Recording, Script};
     use ratatui::crossterm::event::KeyCode;
-    use std::time::Duration;
 
     /// Task #28 (D310): a skill installed for Codex or Gemini must be one an
     /// agent there can follow, so it names none of Claude Code's own
@@ -1213,6 +1256,64 @@ mod tests {
             Some(path(&["plain", "two"]))
         );
         assert_eq!(child_path(&path(&["plain", "two"]), false).unwrap(), None);
+    }
+
+    /// Which override of its home a client follows: Claude Code's and Gemini's
+    /// own, when `--home` does not outrank it. Setup takes `CODEX_HOME` from the
+    /// Codex it runs, so that one is not followed.
+    #[test]
+    fn the_config_read_is_the_one_the_client_will_use() {
+        let home = |given| Home {
+            dir: "home".into(),
+            given,
+        };
+        let at = |tool, given, own: &str| config_in(tool, &home(given), Some(own.into()));
+        let dir = |d: &str, file: &[&str]| file.iter().fold(PathBuf::from(d), |p, f| p.join(f));
+        let claude = [".claude.json"];
+        let gemini = [".gemini", "settings.json"];
+        let codex = [".codex", "config.toml"];
+        assert_eq!(at(&CLAUDE, false, "own"), dir("own", &claude));
+        assert_eq!(at(&GEMINI, false, "own"), dir("own", &gemini));
+        assert_eq!(at(&CODEX, false, "own"), dir("home", &codex));
+        for (tool, file) in [(&CLAUDE, &claude[..]), (&GEMINI, &gemini), (&CODEX, &codex)] {
+            assert_eq!(at(tool, true, "own"), dir("home", file));
+            assert_eq!(at(tool, false, ""), dir("home", file));
+            assert_eq!(config_in(tool, &home(false), None), dir("home", file));
+        }
+    }
+
+    /// The registration is looked for again while it is not there, for two
+    /// seconds at most, and one that is there at once is not waited for.
+    #[test]
+    fn a_registration_is_waited_for_no_longer_than_it_takes() {
+        let ours = || Ok(Some(json!({ "command": "tasqx", "args": SERVE })));
+        let looks = |arrives: usize| {
+            let (mut n, mut waited) = (0, Duration::ZERO);
+            let got = settled(
+                || {
+                    n += 1;
+                    match n > arrives {
+                        true => ours(),
+                        false => Ok(None),
+                    }
+                },
+                |d| waited += d,
+            );
+            (got, waited)
+        };
+        assert_eq!(looks(0), (ours(), Duration::ZERO));
+        let (got, waited) = looks(5);
+        assert_eq!(got, ours());
+        assert!(waited < Duration::from_secs(1), "{waited:?}");
+        assert_eq!(looks(usize::MAX), (Ok(None), Duration::from_secs(2)));
+        // One that is there and cannot be read yet, or is still the old one.
+        for first in [
+            Err("half".to_string()),
+            Ok(Some(json!({ "command": "old" }))),
+        ] {
+            let mut left = vec![ours(), first];
+            assert_eq!(settled(|| left.pop().unwrap(), |_| ()), ours());
+        }
     }
 
     /// Gemini's settings may carry comments, and a string in them may look

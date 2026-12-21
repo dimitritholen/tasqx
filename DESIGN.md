@@ -17948,8 +17948,9 @@ used to be read as the directory setup was started in. A project could so offer 
 `codex.cmd`, or the `node` a shim runs. Setup now skips empty entries when it looks for a tool, and
 leaves them out of the `PATH` the tool gets, with `--home` and without it.
 
-*A network home is refused for a `.cmd` shim* (amended by D326). `cmd.exe` cannot start in
-`\\server\share` and falls back to the Windows directory, where the promise about the working
+*A home without a drive letter is refused for a `.cmd` shim* (amended by D326). `cmd.exe` cannot start
+in `\\server\share`, nor in the `\\?\C:\…` spelling of a local path, and falls back to the Windows
+directory, where the promise about the working
 directory does not hold. Setup refuses before it creates or starts anything. An `.exe` is not affected.
 
 **What it promises.** The promise covers writes to user config, with two limits:
@@ -18460,8 +18461,8 @@ the question which agent to run, when there is one.
   variable, so `%NAME%` in the path could start a different file. One on its own cannot, and still
   works. The message names the path and says to install the client in another folder.
 - *Home.* D316 holds: the shim, and the `node` it starts, get the same variables, the same directory
-  and the same absolute `PATH`. A home on a network share is refused for a shim, because `cmd.exe`
-  cannot start there.
+  and the same absolute `PATH`. A home whose path has no drive letter, such as a network share, is
+  refused for a shim, because `cmd.exe` cannot start there.
 - *Empty `PATH` entries never count,* neither when setup looks for a client nor in the `PATH` it hands
   on (D316). Without one, and without `--home`, `PATH` is not set again: setting it would change the
   order Windows looks in for a bare name.
@@ -18490,8 +18491,11 @@ use:
 
 **What setup reports.** An exit code of 0 is not proof: Gemini logs a config it could not save and
 still exits 0. After `mcp add`, setup reads the registration back, and reports a failure with exit
-code 1 when it is not there. When a replacement fails, the message says whether the old registration
-is gone with nothing in its place, or is still there. A client that writes its error to stdout and
+code 1 when it is not there. A client may hand the write to a process that outlives it, so setup looks
+again every 50 ms for at most 2 seconds; one that is there at once costs no wait. When a replacement
+fails, the message says what became of the old registration: gone with nothing in its place, gone with
+another tasqx entry there now, or still there. It is still there only when the whole entry equals the
+one read before the removal. A client that writes its error to stdout and
 nothing to stderr is quoted from stdout.
 
 **The screen.** The checklist keeps D159's rules and says more:
@@ -18508,9 +18512,11 @@ nothing to stderr is quoted from stdout.
   it installs. Space changes the check and this line only.
 - *Enter does only what the screen announced.* It first reads the state of every item again. When a
   checked one changed, nothing is written: the rows show the new states, a changed one is checked only
-  if it is not installed, the cursor goes to it, and the line over the strip asks for Enter again. An
+  if it is not installed, the cursor goes to it, and a line over the count asks for Enter again. An
   item that changes later still, while an earlier one is being installed, is left alone and reported
   as a failure.
+- *A message never takes the count's place.* It has a line of its own over it, so the number checked and
+  the rows out of sight stay readable, and no checked row below the edge is installed unseen.
 - *Enter with nothing checked* says so and stays. It used to close the screen as if it had installed.
 - *Short windows* lose the blank lines first, then where the item goes, and then scroll, with the rows
   on screen named: `rows 1–5 of 7`, or `1–5/7` where the counts leave no room for that. The state, the effect and the access stay at every size from 40x12 up; the few

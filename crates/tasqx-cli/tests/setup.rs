@@ -1174,7 +1174,10 @@ fn gemini_settings_with_comments_are_read() {
 /// Without `--home` Claude Code and Gemini follow an inherited override, so
 /// setup reads the config it names: a registration there is not "not
 /// installed", and one just made is found again. The overrides point at the
-/// scratch, and the fakes write nowhere else.
+/// scratch, and the fakes write nowhere else. Not on Windows, where setup
+/// without `--home` finds the developer's own profile whatever `HOME` says;
+/// the unit test on `config_in` covers the rule there.
+#[cfg(unix)]
 #[test]
 fn without_home_the_config_an_override_names_is_the_one_read() {
     let dir = scratch("override");
@@ -1271,6 +1274,77 @@ fn a_failed_replacement_says_whether_the_old_registration_is_gone() {
     }
 }
 
+/// A client whose add leaves some other entry behind: the old registration is
+/// gone, so setup must not say it is still there. In Codex's file the two may
+/// differ only in a key setup has no other use for.
+#[test]
+fn a_replacement_that_leaves_another_entry_says_the_old_one_is_gone() {
+    let dir = scratch("another");
+    let json = |server: &str| format!(r#"{{"mcpServers":{{"tasqx":{{"command":"{server}"}}}}}}"#);
+    let toml = |cwd: &str| format!("[mcp_servers.tasqx]\ncommand = \"mine\"\ncwd = \"{cwd}\"\n");
+    for (name, file, old, new) in [
+        ("gemini", ".gemini/settings.json", json("mine"), json("new")),
+        ("codex", ".codex/config.toml", toml("one"), toml("two")),
+    ] {
+        let at = dir.join("home").join(file);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        for (left, says, not) in [
+            (&new, "old registration is gone", "still there"),
+            (&old, "old registration is still there", "is gone"),
+        ] {
+            std::fs::write(&at, &old).unwrap();
+            let next = dir.join("next.txt");
+            std::fs::write(&next, left).unwrap();
+            // Both halves run and exit 0; `next.txt` is what they leave.
+            let path = client_script(
+                &dir,
+                name,
+                &format!("copy /y \"{}\" \"{}\" >nul", next.display(), native(&at)),
+                &format!("/bin/cp '{}' '{}'", next.display(), at.display()),
+            );
+            let item = format!("{name}:mcp");
+            let (code, _, err) = run(bin(&dir)
+                .env("PATH", &path)
+                .args(["--yes", "--force", "--only", &item]));
+            assert_eq!(code, 1, "{name}: {err}");
+            assert_eq!(&std::fs::read_to_string(&at).unwrap(), left, "{err}");
+            assert!(err.contains(says) && !err.contains(not), "{name}: {err}");
+        }
+    }
+}
+
+/// `p` with one kind of separator, as `cmd.exe`'s own commands want it.
+fn native(p: &Path) -> String {
+    p.components().collect::<PathBuf>().display().to_string()
+}
+
+/// A client that exits before its config is written has still registered: setup
+/// looks again for a moment before it calls that a failure.
+#[cfg(unix)]
+#[test]
+fn a_registration_that_arrives_just_after_the_client_exits_is_found() {
+    let dir = scratch("late");
+    let at = dir.join("home/.gemini/settings.json");
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    let ours =
+        r#"{"mcpServers":{"tasqx":{"command":"tasqx","args":["mcp","serve","--scope","write"]}}}"#;
+    let path = client_script(
+        &dir,
+        "gemini",
+        "",
+        &format!(
+            "(/bin/sleep 0.7; printf '%s' '{ours}' > '{}') >/dev/null 2>&1 &\nexit 0",
+            at.display()
+        ),
+    );
+    let (code, out, err) =
+        run(bin(&dir)
+            .env("PATH", &path)
+            .args(["--yes", "--only", "gemini:mcp"]));
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(row(&out, "gemini:mcp").contains("installed"), "{out}");
+}
+
 /// The three fakes that register as the tools do, as a `PATH`.
 fn all_clients(dir: &Path) -> std::ffi::OsString {
     #[cfg(windows)]
@@ -1364,18 +1438,21 @@ fn a_shim_whose_path_cmd_would_expand_is_refused() {
     }
 }
 
-/// `cmd.exe` cannot start in a network directory and falls back to the
-/// Windows one, which is not the home that was named (D316).
+/// `cmd.exe` starts only in a directory with a drive letter and falls back to
+/// the Windows one, which is not the home that was named (D316). The refusal is
+/// setup's own: Windows says something about a network path as well.
 #[cfg(windows)]
 #[test]
-fn a_network_home_is_refused_for_a_shim() {
+fn a_home_cmd_cannot_start_in_is_refused_for_a_shim() {
     let dir = scratch("unc");
     std::fs::create_dir_all(dir.join("npm")).unwrap();
     std::fs::write(dir.join("npm/codex.cmd"), "@echo ran> \"%~dp0ran.txt\"\r\n").unwrap();
+    let local = format!(r"\\?\{}", dir.join("verbatim").display());
     // No such server: a refusal must come before anything looks for it.
     for home in [
         r"\\tasqx-no-such-server.invalid\share\home",
         "//tasqx-no-such-server.invalid/share/home",
+        &local,
     ] {
         let (code, _, err) = run(setup_bin(&dir).env("PATH", dir.join("npm")).args([
             "--home",
@@ -1385,7 +1462,12 @@ fn a_network_home_is_refused_for_a_shim() {
             "codex:mcp",
         ]));
         assert_eq!(code, 1, "{err}");
-        assert!(err.contains("network"), "{err}");
+        assert!(
+            err.contains("cmd.exe cannot start in") && err.contains("drive letter"),
+            "{err}"
+        );
+        assert!(!err.contains("network"), "{err}");
+        assert!(!dir.join("verbatim").exists(), "nothing is created first");
         assert!(!dir.join("npm/ran.txt").exists(), "{err}");
     }
 }

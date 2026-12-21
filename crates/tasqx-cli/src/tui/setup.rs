@@ -83,8 +83,8 @@ pub struct App {
     pub cursor: usize,
     /// Where the items go, as the header names it (`~`).
     pub at: String,
-    /// Why the last key did not do what it asks for: said above the strip
-    /// until the next one.
+    /// Why the last key did not do what it asks for: said over the count until
+    /// the next one.
     say: Option<&'static str>,
     /// The help screen `?` opens (D302).
     help: help::State,
@@ -231,7 +231,13 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         .max()
         .unwrap_or(0);
     let roomy = 2 + rows + 2 * groups.max(1) - 1 + tallest + 3 <= h;
-    let (top, bottom) = if roomy { (2, h - 3) } else { (1, h - 2) };
+    // A message takes the blank line over the count, or a line of the list
+    // where there is none: never the count, which says what Enter installs.
+    let (top, bottom) = match (roomy, app.say) {
+        (true, _) => (2, h - 3),
+        (false, Some(_)) => (1, h - 3),
+        (false, None) => (1, h - 2),
+    };
     let height = bottom - top;
 
     let title = "tasqx setup";
@@ -278,6 +284,13 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         }
     }
 
+    if let Some(text) = app.say {
+        let text = truncate(text, w.saturating_sub(2), caps.unicode);
+        frame.render_widget(
+            Paragraph::new(Line::styled(format!(" {text}"), sty("warn"))),
+            row_of(h - 3),
+        );
+    }
     frame.render_widget(
         Paragraph::new(count_line(app, seen, w, &sty, caps.unicode)),
         row_of(h - 2),
@@ -565,12 +578,6 @@ fn count_line(
     unicode: bool,
 ) -> Line<'static> {
     let room = width.saturating_sub(2);
-    if let Some(text) = app.say {
-        return Line::from(vec![
-            Span::raw(" "),
-            Span::styled(truncate(text, room, unicode), sty("warn")),
-        ]);
-    }
     let total = app.rows.len();
     let of = |s: &[Status]| {
         app.rows
@@ -828,7 +835,7 @@ mod tests {
         assert!(prose(&plain(&a, 80, 24)).contains("Fix ~/claude.json, then run setup again."));
         assert_eq!(a.on_key(press(KeyCode::Char(' '))), None);
         assert_eq!(names(&a), ["tasqx-workflow"]);
-        assert!(plain(&a, 40, 12)[10].contains("Config unreadable: fix it first."));
+        assert!(plain(&a, 40, 12)[9].contains("Config unreadable: fix it first."));
     }
 
     /// What Enter would do is asked about again when it is no longer what the
@@ -863,8 +870,42 @@ mod tests {
             a.cursor = 6;
             assert!(!a.still_true(now(0, to)));
             assert_eq!((a.cursor, names(&a)), (0, vec!["tasqx-workflow"]), "{to:?}");
-            assert!(plain(&a, 40, 12)[10].contains("Changed on disk, nothing written."));
-            assert!(plain(&a, 56, 16)[14].contains("Check, then Enter."));
+            assert!(plain(&a, 40, 12)[9].contains("Changed on disk, nothing written."));
+            assert!(plain(&a, 56, 16)[13].contains("Check, then Enter."));
+        }
+    }
+
+    /// What the screen says about the last key never takes the count's place: at
+    /// every size it still says how many are checked and which rows are out of
+    /// sight, or Enter would install one nobody saw. The focused row keeps all
+    /// it says as well.
+    #[test]
+    fn a_message_leaves_the_count_and_the_range_visible() {
+        use Status::*;
+        for to in [Differs, Unreadable, Installed] {
+            let mut a = all([NotInstalled; 7]);
+            assert!(!a.still_true(|i| if i.name == "mcp" { to } else { NotInstalled }));
+            for w in [40, 56, 80, 120] {
+                for h in [12, 13, 14, 16, 18, 20, 22, 24, 30, 36] {
+                    let lines = plain(&a, w, h);
+                    let all = format!("{to:?} {w}x{h}\n{}", lines.join("\n"));
+                    let h = h as usize;
+                    assert!(lines[h - 3].contains("Changed on disk"), "{all}");
+                    assert!(lines[h - 2].contains("6 of 7 checked"), "{all}");
+                    let boxes = |l: &&String| l.contains("[x]") || l.contains("[ ]");
+                    let shown = lines.iter().filter(boxes).count();
+                    let range = [format!("1-{shown}/7"), format!("rows 1-{shown} of 7")];
+                    let says = range.iter().any(|r| lines[h - 2].contains(r));
+                    assert_eq!(says, shown < 7, "{all}");
+                    let text = prose(&lines);
+                    for (part, line) in context(&a.rows[0], false, w as usize, false) {
+                        assert!(
+                            part == Part::Target || text.contains(line.trim()),
+                            "no {line:?}: {all}"
+                        );
+                    }
+                }
+            }
         }
     }
 
