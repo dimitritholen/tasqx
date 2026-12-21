@@ -417,7 +417,8 @@ const METHODS: [(&str, &[&str], &str); 64] = [
         &["ref", "check_id", "position"],
         "<code>{short_id, check_id, removed}</code>. For a criterion that was the wrong thing to \
          ask; use <code>check.set failed</code> when the criterion was right and the work did \
-         not meet it. The check is named as on <code>check.set</code>.",
+         not meet it. The check is named as on <code>check.set</code>. <code>expected_rev</code> \
+         mismatched is a <code>conflict</code>, and the check stays.",
     ),
     (
         "annotation.remove",
@@ -428,7 +429,8 @@ const METHODS: [(&str, &[&str], &str); 64] = [
          (D211). Scrubs the annotation's body in the store (D113) — \
          a hard delete, not a hide — and <code>removed</code> names only the id and the \
          instant, never the text. An unknown or already-removed id is \
-         <code>not_found</code>; <code>event.revert</code> does not cover this op.",
+         <code>not_found</code>; <code>event.revert</code> does not cover this op. \
+         <code>expected_rev</code> mismatched is a <code>conflict</code>, and the annotation stays.",
     ),
     (
         "annotation.move",

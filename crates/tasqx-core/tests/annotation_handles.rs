@@ -60,6 +60,37 @@ fn a_prefix_shorter_than_eight_characters_is_refused_by_name() {
     assert_eq!(bodies(&e, 1), ["original"]);
 }
 
+/// `annotation.remove` erases for good, so a client that showed its reader a
+/// note names the rev it read; a note edited since then stays (#112).
+#[test]
+fn a_note_removed_at_a_stale_rev_is_a_conflict_and_keeps_its_text() {
+    let e = engine();
+    call(&e, "task.add", json!({ "title": "t" }));
+    let id = note(&e, 1, "what the reader saw");
+    let read = call(&e, "task.get", json!({ "ref": 1 }))["_rev"].clone();
+    call(
+        &e,
+        "annotation.update",
+        json!({ "ref": 1, "annotation_id": id, "body": "what somebody wrote since" }),
+    );
+
+    let (c, msg) = code(
+        &e,
+        "annotation.remove",
+        json!({ "ref": 1, "annotation_id": id, "expected_rev": read }),
+    );
+    assert_eq!(c, "conflict", "{msg}");
+    assert_eq!(bodies(&e, 1), ["what somebody wrote since"]);
+
+    let now = call(&e, "task.get", json!({ "ref": 1 }))["_rev"].clone();
+    call(
+        &e,
+        "annotation.remove",
+        json!({ "ref": 1, "annotation_id": id, "expected_rev": now }),
+    );
+    assert!(bodies(&e, 1).is_empty());
+}
+
 #[test]
 fn an_ambiguous_prefix_is_a_conflict_listing_the_candidates() {
     let e = engine();

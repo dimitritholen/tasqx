@@ -262,11 +262,19 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
         ],
         false,
     ),
-    ("check.remove", &["ref", "check_id", "position"], false),
+    (
+        "check.remove",
+        &["ref", "check_id", "position", "expected_rev"],
+        false,
+    ),
     // D113: `id` alone would collide with every other method's `id`-shaped
     // reads this table already has (`memory.get`, `memory.remove`) — naming it
     // `annotation_id` says which child row a `ref`-scoped call means.
-    ("annotation.remove", &["ref", "annotation_id"], false),
+    (
+        "annotation.remove",
+        &["ref", "annotation_id", "expected_rev"],
+        false,
+    ),
     // D211: `to` is the task ref the note goes to; `ref` is the task it is on.
     ("annotation.move", &["ref", "annotation_id", "to"], false),
     // D165: `expected_rev` is the TASK's rev — annotations carry none of
