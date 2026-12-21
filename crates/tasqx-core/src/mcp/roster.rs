@@ -593,8 +593,8 @@ pub(super) static FACADES: &[Facade] = &[
         props: &[
             (
                 "id",
-                "What to delete: a doc or note id, an annotation or check id (never a \
-                 position, so a retry is safe), or the prerequisite task.",
+                "A doc, note, annotation or check id (never a position, so a retry is \
+                 safe), or the prerequisite task.",
             ),
             ("tags", "Tags to take off; all must be on the task."),
         ],

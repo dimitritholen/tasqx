@@ -1576,7 +1576,7 @@
               "type": "integer"
             },
             "id": {
-              "description": "What to delete: a doc or note id, an annotation or check id (never a position, so a retry is safe), or the prerequisite task. (memory, note, annotation, check, dependency)",
+              "description": "A doc, note, annotation or check id (never a position, so a retry is safe), or the prerequisite task. (memory, note, annotation, check, dependency)",
               "type": "string"
             },
             "object": {
