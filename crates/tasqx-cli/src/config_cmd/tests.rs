@@ -34,18 +34,38 @@ fn workspace_connector(name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// A `PATH` of this test's own, with `tasqx-remote-dir` on it under its
-/// real name, ahead of whatever else is already there.
-fn sync_tui_scratch(tag: &str) -> (PathBuf, std::ffi::OsString) {
+/// A fresh directory of this test's own, for a test that runs no connector.
+fn scratch_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "tasqx-config-edit-sync-{tag}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// [`scratch_dir`] with an empty `remote` folder in it, and
+/// `tasqx-remote-dir` put on the process' `PATH` under its real name, ahead of
+/// whatever else is already there. `None`, with the reason printed, when the
+/// workspace has not built the connector: the test that asked then skips.
+///
+/// `Connector::find` reads the real `PATH`; there is no injection point for
+/// it, so this ADDS to the process' PATH rather than replacing it (never
+/// removing what was already reachable) — the same trade the module doc for
+/// `sync.rs`'s own integration suite makes, there through a child process' env
+/// instead of this one.
+fn sync_tui_scratch(tag: &str) -> Option<PathBuf> {
+    let Some(connector) = workspace_connector("tasqx-remote-dir") else {
+        eprintln!(
+            "skipped: tasqx-remote-dir is not built in this target directory; \
+             `cargo build -p tasqx-remote-dir` (or `cargo test --workspace`) builds it"
+        );
+        return None;
+    };
+    let dir = scratch_dir(tag);
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let connector =
-        workspace_connector("tasqx-remote-dir").expect("run `cargo test --workspace` first");
     let exe = format!("tasqx-remote-dir{}", std::env::consts::EXE_SUFFIX);
     // A link, not a copy: a copy is a write fd that a sibling test's forked
     // child can inherit, and exec'ing the copy meanwhile fails with ETXTBSY.
@@ -57,7 +77,9 @@ fn sync_tui_scratch(tag: &str) -> (PathBuf, std::ffi::OsString) {
     dirs.extend(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),
     ));
-    (dir, std::env::join_paths(dirs).unwrap())
+    std::env::set_var("PATH", std::env::join_paths(dirs).unwrap());
+    std::fs::create_dir_all(dir.join("remote")).unwrap();
+    Some(dir)
 }
 
 /// Held by a test that runs a sync: its work directory is named after the
@@ -74,18 +96,13 @@ static ONE_SYNC: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[test]
 fn the_form_submit_writes_the_same_state_and_key_file_as_sync_setup() {
     let _one = ONE_SYNC.lock().unwrap_or_else(|e| e.into_inner());
-    let (dir, path_var) = sync_tui_scratch("submit");
-    // `Connector::find` reads the real `PATH`; there is no injection
-    // point for it, so this ADDS to the process' PATH rather than
-    // replacing it (never removing what was already reachable) — the
-    // same trade the module doc for `sync.rs`'s own integration suite
-    // makes, there through a child process' env instead of this one.
-    std::env::set_var("PATH", &path_var);
+    let Some(dir) = sync_tui_scratch("submit") else {
+        return;
+    };
 
     let store = dir.join("tasks.db");
     let mut be = Backend::Local(tasqx_core::Engine::open(store.to_str().unwrap()).unwrap());
     let remote = dir.join("remote");
-    std::fs::create_dir_all(&remote).unwrap();
 
     let fields = describe_connector(&mut be, "dir").expect("describe dir");
     assert_eq!(fields.len(), 1, "dir asks for one field: path");
@@ -165,12 +182,12 @@ fn the_form_submit_writes_the_same_state_and_key_file_as_sync_setup() {
 /// connector is even resolved.
 #[test]
 fn disconnect_removes_both_files_and_leaves_the_remote_untouched() {
-    let (dir, path_var) = sync_tui_scratch("disconnect");
-    std::env::set_var("PATH", &path_var);
+    let Some(dir) = sync_tui_scratch("disconnect") else {
+        return;
+    };
     let store = dir.join("tasks.db");
     let mut be = Backend::Local(tasqx_core::Engine::open(store.to_str().unwrap()).unwrap());
     let remote = dir.join("remote");
-    std::fs::create_dir_all(&remote).unwrap();
 
     let connector = sync::connector_at(&store, "dir").unwrap();
     let values = tasqx_core::remote::Values::from([(
@@ -225,13 +242,13 @@ fn cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files() {
     use crate::tui::testing::Script;
     use ratatui::crossterm::event::KeyCode;
     let _one = ONE_SYNC.lock().unwrap_or_else(|e| e.into_inner());
-    let (dir, path_var) = sync_tui_scratch("question");
-    std::env::set_var("PATH", &path_var);
+    let Some(dir) = sync_tui_scratch("question") else {
+        return;
+    };
     let store = dir.join("tasks.db");
     let mut be = Backend::Local(tasqx_core::Engine::open(store.to_str().unwrap()).unwrap());
     let ctx = Ctx::new(theme::load("nord", None), theme::Caps::PLAIN);
     let remote = dir.join("remote");
-    std::fs::create_dir_all(&remote).unwrap();
     let values = tasqx_core::remote::Values::from([(
         "path".to_string(),
         remote.to_string_lossy().into_owned(),
@@ -300,7 +317,7 @@ struct Screen {
 
 impl Screen {
     fn connected(tag: &str) -> Screen {
-        let (dir, _) = sync_tui_scratch(tag);
+        let dir = scratch_dir(tag);
         let store = dir.join("tasks.db");
         let be = Backend::Local(tasqx_core::Engine::open(store.to_str().unwrap()).unwrap());
         std::fs::write(sync::state_path(&store), r#"{"connector":"dir"}"#).unwrap();
@@ -364,8 +381,9 @@ fn key_event(
 /// real `dir` quotes its folder back, so its field is called a secret here.
 #[test]
 fn a_secret_a_connector_repeats_is_in_no_message() {
-    let (dir, path_var) = sync_tui_scratch("repeats");
-    std::env::set_var("PATH", &path_var);
+    let Some(dir) = sync_tui_scratch("repeats") else {
+        return;
+    };
     let store = dir.join("tasks.db");
     let connector = sync::connector_at(&store, "dir").unwrap();
     let refuse = |secret: &[String]| {
@@ -424,7 +442,7 @@ fn the_sync_target_is_the_folder_or_the_bucket_and_never_a_secret() {
 /// takes it.
 #[test]
 fn a_theme_file_that_does_not_parse_has_a_problem_and_a_good_one_has_none() {
-    let (dir, _) = sync_tui_scratch("themes");
+    let dir = scratch_dir("themes");
     let write = |name: &str, text: &str| {
         std::fs::write(dir.join(format!("{name}.toml")), text).unwrap();
     };
@@ -454,7 +472,7 @@ fn a_theme_file_that_does_not_parse_has_a_problem_and_a_good_one_has_none() {
 /// with its reason, never a store that was not set up.
 #[test]
 fn a_broken_sync_state_is_reported_and_not_read_as_not_set_up() {
-    let (dir, _) = sync_tui_scratch("broken");
+    let dir = scratch_dir("broken");
     let store = dir.join("tasks.db");
     let mut be = Backend::Local(tasqx_core::Engine::open(store.to_str().unwrap()).unwrap());
     assert_eq!(
