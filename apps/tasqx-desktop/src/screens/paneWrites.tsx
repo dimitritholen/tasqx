@@ -11,12 +11,6 @@ import { useStore } from '../state/store';
  * the refusal it got (D329).
  */
 
-/** Whether the connected daemon publishes a method; the UI offers nothing it does not. */
-export function useSupports(): (method: string) => boolean {
-  const { client } = useConnection();
-  return (method) => client.supports(method);
-}
-
 /** What each client's daemon last published: a dropped connection forgets it, the pane should not. */
 const published = new WeakMap<ApiClient, Map<string, boolean>>();
 
@@ -69,5 +63,5 @@ export function useWrite(
   const { busy = false, error = null } = state.paneWrites[paneKey(task, field)] ?? {};
   // A refusal that was on screen has been read; one that came after the pane closed has not.
   useEffect(() => () => store.fields.settle(task, field), [field, store, task]);
-  return { busy, error, clear: () => store.fields.settle(task, field), run: (write) => store.fields.once(task, field, write) };
+  return { busy, error, clear: () => store.fields.settle(task, field), run: (write) => store.fields.submitOnce(task, field, write) };
 }

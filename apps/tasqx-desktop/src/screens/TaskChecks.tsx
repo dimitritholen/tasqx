@@ -1,5 +1,3 @@
-import { useState } from 'react';
-
 import type { TaskDetail } from '../api/types';
 import { useStore } from '../state/store';
 import { evidenceOf } from './checkParts';
@@ -23,14 +21,13 @@ export function TaskChecks({ task }: { task: TaskDetail }) {
   const [typed] = usePaneText(task, 'check');
   const adding = useDisclosure(typed !== '');
   const ask = useAsk(task.id, 'check', (key) => !task.checks.some((check) => check.id === key));
-  const [had] = useState(task.checks.length > 0);
   const canAdd = offers('check.add');
   const left = typedFor(
     state.paneText,
     ({ task: { id }, kind }) => id === task.id && kind.startsWith(evidenceOf('')) && !task.checks.some((check) => kind === evidenceOf(check.id)),
   );
-  const extras = tellApart(task.checks.map(({ body }, at) => ({ body, detail: `check ${at + 1}` })));
-  if (task.checks.length === 0 && !canAdd && !had && !adding.open && left.length === 0) return null;
+  const extras = tellApart(task.checks.map(({ id, body }) => ({ id, body })));
+  if (task.checks.length === 0 && !canAdd && !adding.open && left.length === 0 && ask.key === null && ask.said === null) return null;
   const passed = task.checks.filter((check) => check.state === 'passed').length;
   return (
     <PaneSection

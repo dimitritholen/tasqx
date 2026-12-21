@@ -134,13 +134,23 @@ export function inlineKeys(onEscape: () => void): (event: KeyboardEvent) => void
   };
 }
 
+/** To a form's field, if the focus is in that form: what had it may go with the text. */
+export function focusBack(form: RefObject<HTMLElement | null>, field: RefObject<HTMLElement | null>): void {
+  if (form.current?.contains(document.activeElement) === true) field.current?.focus();
+}
+
+/** The press that opened something. */
+export type Press = { currentTarget: HTMLButtonElement };
+
 /** A thing that opens in place from a button: Esc or Close shuts it and focus goes back to the button. */
 export function useDisclosure(initial = false): {
   open: boolean;
   /** Opened by a press, not found open: only then does it take focus. */
   byHand: boolean;
+  /** For the button it goes back to if it was found open. */
   opener: RefObject<HTMLButtonElement | null>;
-  toggle: () => void;
+  /** With the press, focus goes back to the button that was pressed. */
+  toggle: (press?: Press) => void;
   close: () => void;
 } {
   const [{ open, byHand }, set] = useState({ open: initial, byHand: false });
@@ -149,7 +159,10 @@ export function useDisclosure(initial = false): {
     open,
     byHand,
     opener,
-    toggle: () => set((was) => ({ open: !was.open, byHand: true })),
+    toggle: (press) => {
+      if (press !== undefined) opener.current = press.currentTarget;
+      set((was) => ({ open: !was.open, byHand: true }));
+    },
     close: () => {
       set({ open: false, byHand: false });
       opener.current?.focus();

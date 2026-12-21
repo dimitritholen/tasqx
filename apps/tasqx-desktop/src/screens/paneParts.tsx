@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react';
+import type { MouseEventHandler, ReactNode, RefObject } from 'react';
 
 import type { ApiError } from '../api/envelope';
 import { Icon } from '../ui/icons';
@@ -88,7 +88,7 @@ export function ItemButton({
   expanded?: boolean;
   disabled: boolean;
   danger?: boolean;
-  onClick: () => void;
+  onClick: MouseEventHandler<HTMLButtonElement>;
 }) {
   return (
     <button

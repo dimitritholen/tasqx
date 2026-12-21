@@ -62,7 +62,7 @@ export function TaskView({ task, loading, root }: { task: TaskDetail; loading: b
             {cancel.said}
           </p>
         </div>
-        <LeftForGoneTask sel={task.short_id} task={task} />
+        <LeftForGoneTask sel={task.short_id} task={task.id} />
         <TaskFacts task={task} />
         <TaskChecks task={task} />
         <TaskLinks task={task} />

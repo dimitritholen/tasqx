@@ -66,7 +66,7 @@ export class OpenTask {
   }
 
   /** Read whichever task has the selected number now. */
-  async load(shortId: number | null): Promise<void> {
+  async loadByNumber(shortId: number | null): Promise<void> {
     const read = (this.paneRead = ++this.reads);
     if (shortId === null) return this.show({ data: null, loading: false, error: null });
     this.show({ loading: true, error: null });
@@ -78,12 +78,12 @@ export class OpenTask {
       if (read !== this.paneRead) return;
       if (error.code !== 'not_found') return this.show({ loading: false, error });
       this.show({ data: null, loading: false, error });
-      for (const draft of Object.values(this.host.read().drafts)) if (draft.shortId === shortId) this.edits.setDraft({ ...draft, gone: true });
+      this.edits.numberGone(shortId);
     }
   }
 
   /** Re-read one task for its row and, if it is the one open, the pane. Throws what the daemon said. */
-  async read(id: string): Promise<TaskDetail> {
+  async refreshById(id: string): Promise<TaskDetail> {
     const client = this.client();
     const read = ++this.reads;
     this.rowRead.set(id, read);
@@ -103,9 +103,9 @@ export class OpenTask {
     }
   }
 
-  /** `read` where there is nobody to tell: after a write, after an event. */
+  /** `refreshById` where there is nobody to tell: after a write, after an event. */
   private reread(id: string): Promise<TaskDetail | null> {
-    return this.read(id).catch(() => null);
+    return this.refreshById(id).catch(() => null);
   }
 
   /**
@@ -116,7 +116,7 @@ export class OpenTask {
   async refresh(): Promise<void> {
     const open = this.open();
     if (open !== null) await this.reread(open.id);
-    else await this.load(this.host.read().route.sel);
+    else await this.loadByNumber(this.host.read().route.sel);
   }
 
   /** One more page of annotations. */
@@ -124,6 +124,7 @@ export class OpenTask {
     const open = this.open();
     if (open === null || open.annotations_next_offset === null) return;
     const read = (this.paneRead = ++this.reads);
+    this.rowRead.set(open.id, read);
     this.asked = { task: open.id, size: open.annotations.length + ANNOTATIONS_PAGE };
     this.show({ loading: true, error: null });
     try {
@@ -152,8 +153,7 @@ export class OpenTask {
     if ((this.rowRead.get(task.id) ?? 0) <= read) {
       this.rowRead.set(task.id, read);
       this.host.patchRow(task);
-      const draft = this.host.read().drafts[task.id];
-      if (draft?.gone === true) this.edits.setDraft({ ...draft, gone: false });
+      this.edits.setGone(task.id, false);
     }
     if (read < this.paneRead) return;
     const { sel } = this.host.read().route;
@@ -162,15 +162,18 @@ export class OpenTask {
       this.show({ data: task, loading: false, error: null });
     } else if (this.open()?.id === task.id) {
       // It was given another number: the selected one names something else now, or nothing.
-      void this.load(sel);
+      void this.loadByNumber(sel);
     }
   }
 
-  /** The task is gone. Its number may be another task's by now, so the pane asks. */
+  /**
+   * The task is gone, if no newer read of it says otherwise. Its number may be
+   * another task's by now, so the pane asks.
+   */
   private lost(id: string, read: number): void {
-    const draft = this.host.read().drafts[id];
-    if (draft !== undefined) this.edits.setDraft({ ...draft, gone: true });
-    if (read === this.paneRead && this.open()?.id === id) void this.load(this.host.read().route.sel);
+    if ((this.rowRead.get(id) ?? 0) > read) return;
+    this.edits.setGone(id, true);
+    if (read === this.paneRead && this.open()?.id === id) void this.loadByNumber(this.host.read().route.sel);
   }
 
   private show(patch: Partial<DashboardState['selected']>): void {
@@ -197,7 +200,7 @@ export class OpenTask {
     const compared = guard !== undefined && client.supportsParam(method, 'expected_rev');
     let rev = guard?.rev ?? 0;
     if (guard !== undefined && !compared) {
-      const now = await this.read(guard.id);
+      const now = await this.refreshById(guard.id);
       if (now._rev !== rev && !guard.same(now)) throw new ApiError('conflict', 'it changed since it was read');
     }
     for (;;) {
@@ -218,7 +221,7 @@ export class OpenTask {
 
   /** Start, stop, done or reopen, from the pane, a row or the running card: one of them at a time. */
   press(id: string, method: string): Promise<boolean> {
-    return this.fields.once(id, 'actions', async () => void (await this.write(id, method, { ref: id })));
+    return this.fields.submitOnce(id, 'actions', async () => void (await this.write(id, method, { ref: id })));
   }
 
   /** `task.add`; the caller selects the new task, events bring it onto the page. */

@@ -17,8 +17,8 @@ const edge = (id: string, from: string, to: string, relation: string, source = '
 });
 const NODES = [
   graphNode(ROOT, { short_id: 2, label: DETAIL.title }),
-  graphNode('task:u5', { short_id: 5, label: 'Set the prices' }),
-  graphNode('task:u6', { short_id: 6, label: 'Announce it' }),
+  graphNode('task:uuid-5', { short_id: 5, label: 'Set the prices' }),
+  graphNode('task:uuid-6', { short_id: 6, label: 'Announce it' }),
   graphNode('memory:d1', { label: 'Pricing ruling' }),
 ];
 const GRAPH = graphResult(ROOT, NODES, [edge('link:l1', ROOT, 'memory:d1', 'implements_decision'), edge('link:l2', 'memory:d1', ROOT, 'references')]);
@@ -29,9 +29,12 @@ function tied(overrides: Script = {}) {
   const graph = { now: GRAPH };
   it.server.task = TIED;
   const read = it.script['task.get'] as (params: Record<string, unknown>) => unknown;
-  // #6 is the task that waits for this one.
-  it.script['task.get'] = (params: Record<string, unknown>) =>
-    String(params['ref']).endsWith('6') ? taskDetail({ short_id: 6, title: 'Announce it', depends_on: [2], _rev: 3 }) : read(params);
+  const others: Record<string, unknown> = {
+    'uuid-5': taskDetail({ short_id: 5, title: 'Set the prices' }),
+    // The task that waits for this one.
+    'uuid-6': taskDetail({ short_id: 6, title: 'Announce it', depends_on: [2], _rev: 3 }),
+  };
+  it.script['task.get'] = (params: Record<string, unknown>) => others[String(params['ref'])] ?? read(params);
   return { ...it, graph };
 }
 
@@ -55,7 +58,7 @@ describe('what a task is tied to (#114)', () => {
     await it.user.click(button('Remove dependency'));
     await waitFor(() => expect(within(linked()).queryByText(/Announce it/)).toBeNull());
     expect(it.transport.calls.filter((call) => call.method === 'dependency.remove').map((call) => call.params)).toEqual([
-      { ref: 'uuid-2', depends_on: 'u5', expected_rev: 7 },
+      { ref: 'uuid-2', depends_on: 'uuid-5', expected_rev: 7 },
       { ref: 'uuid-6', depends_on: 'uuid-2', expected_rev: 3 },
     ]);
   });
@@ -92,9 +95,11 @@ describe('what a task is tied to (#114)', () => {
     const it = await open(script);
     await it.user.click(button('Add a blocker or link'));
     await it.user.selectOptions(within(linked()).getByRole('combobox'), 'blocks');
-    await it.user.type(within(linked()).getByRole('textbox', { name: 'Task' }), '#9{Enter}');
+    await it.user.type(within(linked()).getByRole('textbox', { name: 'Task' }), '#9');
+    expect(await within(linked()).findByRole('button', { name: '#9 Task 9' })).toBeInTheDocument();
+    await it.user.keyboard('{Enter}');
     await waitFor(() =>
-      expect(it.transport.calls.find((call) => call.method === 'dependency.add')?.params).toEqual({ ref: 9, depends_on: 'uuid-2' }),
+      expect(it.transport.calls.find((call) => call.method === 'dependency.add')?.params).toEqual({ ref: 'uuid-9', depends_on: 'uuid-2' }),
     );
   });
 
@@ -131,12 +136,13 @@ describe('what a task is tied to (#114)', () => {
   });
 
   it('a refused link keeps the relation and the target, also over another task', async () => {
-    const { script } = tied({ 'link.add': fails('not_found', 'no task 99') });
+    const { script } = tied({ 'link.add': fails('conflict', 'they are tied already') });
     const it = await open(script);
     await it.user.click(button('Add a blocker or link'));
     await it.user.selectOptions(within(linked()).getByRole('combobox'), 'supersedes');
-    await it.user.type(within(linked()).getByRole('textbox'), '99{Enter}');
-    expect(await within(linked()).findByText('no task 99')).toBeInTheDocument();
+    await it.user.type(within(linked()).getByRole('textbox'), '99');
+    await it.user.click(await within(linked()).findByRole('button', { name: 'Add' }));
+    expect(await within(linked()).findByText('they are tied already')).toBeInTheDocument();
     await it.store.selectTask(1);
     await it.store.selectTask(2);
     await waitFor(() => expect(within(linked()).getByRole('textbox')).toHaveValue('99'));

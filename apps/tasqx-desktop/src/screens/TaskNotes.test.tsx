@@ -138,19 +138,22 @@ describe('annotations in the task pane (#112)', () => {
     await it.user.click(button('Move annotation: first finding'));
     await it.user.keyboard('{Escape}');
     expect(button('Move annotation: first finding')).toHaveFocus();
-    await it.user.keyboard('{Enter}#12{Enter}');
+    await it.user.keyboard('{Enter}#12');
+    expect(await within(pane()).findByRole('button', { name: '#12 Task 12' })).toBeInTheDocument();
+    await it.user.keyboard('{Enter}');
     expect(await within(pane()).findByText('Moved to #12 The API.')).toBeInTheDocument();
-    expect(it.transport.calls.find((call) => call.method === 'annotation.move')?.params).toEqual({ ref: 'uuid-2', annotation_id: 'n1', to: 12 });
+    expect(it.transport.calls.find((call) => call.method === 'annotation.move')?.params).toEqual({ ref: 'uuid-2', annotation_id: 'n1', to: 'uuid-12' });
     expect(within(pane()).queryByText('first finding')).toBeNull();
   });
 
   it('a move that is refused keeps the note and the target, in the daemon’s words', async () => {
-    const { script, server } = daemon({ 'annotation.move': fails('not_found', 'no task 99') });
+    const { script, server } = daemon({ 'annotation.move': fails('bad_request', 'it was removed') });
     server.task = noted();
     const it = await open(script);
     await it.user.click(button('Move annotation: first finding'));
-    await it.user.keyboard('99{Enter}');
-    expect(await within(pane()).findByText('no task 99')).toBeInTheDocument();
+    await it.user.keyboard('99');
+    await it.user.click(await within(pane()).findByRole('button', { name: 'Move' }));
+    expect(await within(pane()).findByText('it was removed')).toBeInTheDocument();
     expect(within(pane()).getByRole('textbox', { name: 'Move to task' })).toHaveValue('99');
     expect(within(pane()).getByText('first finding')).toBeInTheDocument();
   });

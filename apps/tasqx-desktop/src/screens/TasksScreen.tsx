@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
-import { useConnection } from '../api';
 import { isRefusedQuery, PAGE_SIZE, pageKey } from '../api/baseline';
 import type { ApiError } from '../api/envelope';
 import { setLayout } from '../shell/layout';
@@ -13,7 +12,7 @@ import { Button, Kbd } from '../ui/primitives';
 import { isPlainConjunction, NO_PREFILL, prefillOf, setFilter, setPage, setSelection, setSort, SORT_KEYS, useScreenRoute } from './route';
 import type { Prefill } from './route';
 import { pressPaneKey } from './paneFocus';
-import { useSupports } from './paneWrites';
+import { useWrites } from './paneWrites';
 import { NewTaskForm } from './TaskEditing';
 import { TaskTable } from './TaskTable';
 import { SAVED_VIEWS, viewOf } from './views';
@@ -276,9 +275,8 @@ export function TasksScreen() {
   useLastPage(target);
 
   const { state, store } = useStore();
-  const { state: connection } = useConnection();
   const { taskPage, tasks } = state;
-  const supports = useSupports();
+  const { offers, writable } = useWrites();
   const pane = usePane();
   const [creating, setCreating] = useState(false);
   const [prefill, setPrefill] = useState<Prefill>(NO_PREFILL);
@@ -286,8 +284,7 @@ export function TasksScreen() {
     setPrefill(from);
     setCreating(true);
   }, []);
-  const writable = connection.status === 'live';
-  const canCreate = supports('task.add');
+  const canCreate = offers('task.add');
 
   const page = target.page;
   const atStart = page === 0;

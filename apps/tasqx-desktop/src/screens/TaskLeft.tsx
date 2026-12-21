@@ -1,4 +1,3 @@
-import type { TaskDetail } from '../api/types';
 import { draftChanges, EDIT_LABELS } from '../state/edit';
 import type { EditField } from '../state/edit';
 import type { PaneText } from '../state/paneFields';
@@ -27,11 +26,11 @@ function saidOf({ task, kind, about }: PaneText): string {
   return `This was ${what} for #${task.shortId} “${excerpt(task.title)}”, which is gone.`;
 }
 
-export function LeftForGoneTask({ sel, task }: { sel: number; task: TaskDetail | null }) {
+/** `task` has the number now; `besides` is the one whose draft is on screen already. */
+export function LeftForGoneTask({ sel, task, besides }: { sel: number; task?: string; besides?: string }) {
   const { state, store } = useStore();
-  const texts = typedFor(state.paneText, (text) => text.task.shortId === sel && text.task.id !== task?.id);
-  // With no task in its place the editor itself still shows them.
-  const drafts = task === null ? [] : Object.values(state.drafts).filter((draft) => draft.shortId === sel && draft.id !== task.id);
+  const texts = typedFor(state.paneText, (text) => text.task.shortId === sel && text.task.id !== task);
+  const drafts = Object.values(state.drafts).filter((draft) => draft.shortId === sel && draft.id !== task && draft.id !== besides);
   if (texts.length === 0 && drafts.length === 0) return null;
   return (
     <div className="pane-s" data-focus-group="left">
@@ -42,7 +41,7 @@ export function LeftForGoneTask({ sel, task }: { sel: number; task: TaskDetail |
           text={Object.entries(draftChanges(draft))
             .map(([field, value]) => `${EDIT_LABELS[field as EditField]}: ${value ?? '(none)'}`)
             .join('\n')}
-          onDiscard={() => store.edits.discardDraft(draft.id)}
+          onDiscard={() => store.edits.discard(draft.id)}
         />
       ))}
       {texts.map((text) => (

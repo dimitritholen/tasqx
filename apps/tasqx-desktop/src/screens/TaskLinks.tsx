@@ -21,7 +21,7 @@ export function TaskLinks({ task }: { task: TaskDetail }) {
   const rows = neighbours(task, graph);
   // A graph that was cut short does not say that a link it leaves out is gone.
   const ask = useAsk(task.id, 'link', (key) => !rows.some((row) => row.key === key) && !(graph?.truncated === true && key.startsWith('link:')));
-  const extras = tellApart(rows.map(({ says, title, shortId, key }) => ({ body: `${says} ${shortId ?? ''} ${title ?? ''}`, detail: key.slice(-8) })));
+  const extras = tellApart(rows.map(({ says, title, shortId, key }) => ({ body: `${says} ${shortId ?? ''} ${title ?? ''}`, id: key })));
   const canAdd = offers('dependency.add') || offers('link.add');
   if (rows.length === 0 && error === null && !canAdd && ask.said === null && !adding.open) return null;
   return (

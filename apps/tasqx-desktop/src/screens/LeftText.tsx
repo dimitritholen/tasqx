@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import type { PaneText } from '../state/paneFields';
 import { Button } from '../ui/primitives';
+import { Quote } from './Quote';
 
 /** Copies a text and says so for as long as it takes to read. */
 export function useCopy(): [said: string, copy: (text: string) => void] {
@@ -28,7 +29,7 @@ export function LeftText({ said, text, onDiscard, children }: { said: string; te
   return (
     <div className="edit-notice" role="group" aria-label="Unsent text" data-item>
       <p>{said} You typed:</p>
-      <p className="pane-ask-quote">{text}</p>
+      <Quote text={text} />
       <div className="edit-buttons">
         {children}
         <Button size="sm" onClick={() => copy(text)}>

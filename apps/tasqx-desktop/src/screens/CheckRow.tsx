@@ -8,15 +8,32 @@ import { PaneAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';
 import { usePaneText } from './PaneField';
 import { useDisclosure } from './paneFocus';
+import type { Press } from './paneFocus';
 import { excerpt } from './paneNames';
 import { ItemButton, Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
+import { Quote } from './Quote';
+
+export interface CheckRowProps {
+  task: TaskDetail;
+  check: Check;
+  /** What tells its controls from those of a check that reads the same. */
+  extra: string;
+  ask: Ask;
+}
 
 /** Evidence for something other than a pass: a pass would keep it, so that is decided in the form. */
 const needsForm = (check: Check) => check.state !== 'passed' && check.evidence !== null;
 
+interface CheckMarkProps {
+  check: Check;
+  extra: string;
+  onToggle?: (press: Press) => void;
+  disabled: boolean;
+}
+
 /** The mark of a check. As a button it toggles: open or failed → passed, passed → open. */
-function CheckMark({ check, extra, onToggle, disabled }: { check: Check; extra: string; onToggle?: () => void; disabled: boolean }) {
+function CheckMark({ check, extra, onToggle, disabled }: CheckMarkProps) {
   const glyph = check.state === 'passed' ? <Icon name="check" size={12} /> : check.state === 'failed' ? '!' : null;
   if (onToggle === undefined) {
     return (
@@ -39,17 +56,71 @@ function CheckMark({ check, extra, onToggle, disabled }: { check: Check; extra: 
   );
 }
 
-export function CheckRow({ task, check, extra, ask }: { task: TaskDetail; check: Check; extra: string; ask: Ask }) {
-  const id = task.short_id;
+function RemoveCheck({ task, check, extra, ask }: CheckRowProps) {
+  const { store } = useStore();
+  async function send(): Promise<void> {
+    await store.task.write(task.id, 'check.remove', { ref: task.id, check_id: check.id }, guardOn(task, seen(check.id)));
+  }
+  return (
+    <PaneAsk
+      ask={ask}
+      label={`Remove check: ${excerpt(check.body)}${extra}`}
+      subject={seen(check.id)(task)}
+      method="check.remove"
+      verb="Remove check"
+      done="Removed the check."
+      send={send}
+    >
+      <p>
+        Remove this {check.state} check from #{task.short_id}
+        {check.evidence !== null && ', and its evidence'}? Undo does not bring it back.
+      </p>
+      <Quote text={check.evidence === null ? check.body : `${check.body}\n${check.evidence}`} />
+    </PaneAsk>
+  );
+}
+
+/** What the check says and what can be done with it, on one line. */
+function CheckLine({ check, extra, ask, marking, onMark }: Omit<CheckRowProps, 'task'> & { marking: ReturnType<typeof useDisclosure>; onMark: (press: Press) => void }) {
+  const { offers, writable } = useWrites();
+  const name = excerpt(check.body) + extra;
+  return (
+    <div className="pane-check-line">
+      <p className="pane-check-body">{check.body}</p>
+      <span className="item-acts">
+        {offers('check.set') && (
+          <ItemButton
+            icon="edit"
+            label={`Mark with evidence: ${name}`}
+            buttonRef={marking.opener}
+            expanded={marking.open}
+            disabled={!writable}
+            onClick={onMark}
+          />
+        )}
+        {offers('check.remove') && (
+          <ItemButton
+            icon="trash"
+            label={`Remove check: ${name}`}
+            danger
+            disabled={!writable}
+            onClick={(event) => ask.ask(check.id, 'That check', event)}
+          />
+        )}
+      </span>
+    </div>
+  );
+}
+
+export function CheckRow({ task, check, extra, ask }: CheckRowProps) {
   const { store } = useStore();
   const { offers, writable } = useWrites();
   const { error, run } = useWrite(task.id, `mark:${check.id}`);
   const [typed] = usePaneText(task, evidenceOf(check.id));
   const marking = useDisclosure(typed !== '');
-  const name = excerpt(check.body) + extra;
-  const openForm = marking.open ? marking.close : marking.toggle;
-  const toggle = () => {
-    if (needsForm(check)) return openForm();
+  const mark = (press: Press) => (marking.open ? marking.close() : marking.toggle(press));
+  const toggle = (press: Press) => {
+    if (needsForm(check)) return mark(press);
     void run(async () => {
       const params = { ref: task.id, check_id: check.id, state: check.state === 'passed' ? 'open' : 'passed' };
       await store.task.write(task.id, 'check.set', params, guardOn(task, seen(check.id)));
@@ -59,54 +130,12 @@ export function CheckRow({ task, check, extra, ask }: { task: TaskDetail; check:
     <li className="pane-check" data-item data-state={check.state}>
       <CheckMark check={check} extra={extra} disabled={!writable} onToggle={offers('check.set') ? toggle : undefined} />
       <div className="pane-check-text">
-        <div className="pane-check-line">
-          <p className="pane-check-body">{check.body}</p>
-          {offers('check.set') && (
-            <ItemButton
-              icon="edit"
-              label={`Mark with evidence: ${name}`}
-              buttonRef={marking.opener}
-              expanded={marking.open}
-              disabled={!writable}
-              onClick={openForm}
-            />
-          )}
-          {offers('check.remove') && (
-            <ItemButton
-              icon="trash"
-              label={`Remove check: ${name}`}
-              danger
-              disabled={!writable}
-              onClick={() => ask.ask(check.id, 'That check')}
-            />
-          )}
-        </div>
+        <CheckLine check={check} extra={extra} ask={ask} marking={marking} onMark={mark} />
         {check.state === 'failed' && <p className="pane-check-failed">failed</p>}
         {check.evidence !== null && <p className="pane-evidence">{check.evidence}</p>}
         <Refusal error={error} />
         {marking.open && <MarkForm task={task} check={check} extra={extra} focus={marking.byHand} onClose={marking.close} />}
-        {ask.key === check.id && (
-          <PaneAsk
-            ask={ask}
-            label={`Remove check: ${name}`}
-            subject={seen(check.id)(task)}
-            method="check.remove"
-            verb="Remove check"
-            done="Removed the check."
-            send={async () => {
-              await store.task.write(task.id, 'check.remove', { ref: task.id, check_id: check.id }, guardOn(task, seen(check.id)));
-            }}
-          >
-            <p>
-              Remove this {check.state} check from #{id}
-              {check.evidence !== null && ', and its evidence'}? Undo does not bring it back.
-            </p>
-            <p className="pane-ask-quote">
-              {check.body}
-              {check.evidence !== null && `\n${check.evidence}`}
-            </p>
-          </PaneAsk>
-        )}
+        {ask.key === check.id && <RemoveCheck task={task} check={check} extra={extra} ask={ask} />}
       </div>
     </li>
   );

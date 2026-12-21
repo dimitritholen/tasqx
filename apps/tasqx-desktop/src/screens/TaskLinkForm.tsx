@@ -1,93 +1,83 @@
-import { useRef } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { LinkAddResult, TaskDetail } from '../api/types';
+import type { Match } from '../state/paneFields';
 import { useStore } from '../state/store';
-import { isReference, taskRef } from '../state/taskRef';
-import { Icon } from '../ui/icons';
-import { Button, Field } from '../ui/primitives';
+import { Field } from '../ui/primitives';
 import { KINDS } from './linkKinds';
-import { searchSays } from './LinkMatches';
-import { PaneInput, usePaneText } from './PaneField';
-import { inlineKeys, useFieldFocus } from './paneFocus';
-import { tellApart } from './paneNames';
-import { NotTaken, Refusal } from './paneParts';
-import { useWrite, useWrites } from './paneWrites';
-import { useMatches } from './useMatches';
+import type { Kind } from './linkKinds';
+import { usePaneText } from './PaneField';
+import { useWrites } from './paneWrites';
+import { TargetForm } from './TargetForm';
 
 /**
  * Tying the task to something (#114): a dependency either way, or a stored
- * link to any node, read from this task's end. The other end is named by its
- * id or picked from what matches the words typed (D329).
+ * link to any node, read from this task's end (D329).
  */
 
-export function TaskLinkForm({
-  task,
-  autoFocus,
-  onEscape,
-  say,
-}: {
+/** How they relate: fixed when the form opens, and from then on only the reader changes it. */
+function useKind(task: TaskDetail): { kind: Kind; kinds: Kind[]; pick: (value: string) => void } {
+  const { offers } = useWrites();
+  const [typed] = usePaneText(task, 'link');
+  const [chosen, keep] = usePaneText(task, 'link-kind');
+  const offered = KINDS.filter(({ method }) => offers(method));
+  const [value, setValue] = useState(() => {
+    // With text beside it, it is the choice that text was typed under, whatever this daemon takes.
+    const known = KINDS.find((each) => each.value === chosen);
+    return (known !== undefined && (typed !== '' || offered.includes(known)) ? known : (offered[0] ?? KINDS[0]!)).value;
+  });
+  useEffect(() => {
+    if (chosen !== value) keep(value);
+  });
+  const kind = KINDS.find((each) => each.value === value)!;
+  return { kind, kinds: offered.includes(kind) ? offered : [kind, ...offered], pick: setValue };
+}
+
+export interface TaskLinkFormProps {
   task: TaskDetail;
   autoFocus: boolean;
   onEscape: () => void;
   say: (said: string | null) => void;
-}) {
-  const id = task.short_id;
+}
+
+export function TaskLinkForm({ task, autoFocus, onEscape, say }: TaskLinkFormProps) {
   const { store } = useStore();
-  const { offers, can, paused } = useWrites();
-  const { busy, error, run } = useWrite(task.id, 'link');
-  const [chosen, setKind] = usePaneText(task, 'link-kind');
-  const [text, setText] = usePaneText(task, 'link');
-  const offered = KINDS.filter(({ method }) => offers(method));
-  // What was chosen stays chosen on a daemon that no longer takes it, and then only reads.
-  const kind = KINDS.find(({ value }) => value === chosen) ?? offered[0] ?? KINDS[0]!;
-  const kinds = offered.includes(kind) ? offered : [kind, ...offered];
-  const enabled = can(kind.method);
+  const { writable } = useWrites();
+  const { kind, kinds, pick } = useKind(task);
   const isLink = kind.method === 'link.add';
-  const matches = useMatches(task, text, isLink);
-  const extras = tellApart((matches?.shown ?? []).map(({ shortId, title, node }) => ({ body: `${shortId ?? ''} ${title}`, detail: node.slice(-8) })));
-  const field = useFieldFocus(autoFocus);
-  const list = useRef<HTMLUListElement>(null);
 
-  /** `other` is a number or an id as it was typed, or the `type:<uuid>` of the match picked. */
-  async function send(other: number | string): Promise<void> {
-    if (!enabled) return;
+  async function send({ node }: Match): Promise<void> {
     say(null);
-    await run(async () => {
-      if (!isLink) {
-        const end = typeof other === 'string' ? other.replace(/^task:/, '') : other;
-        const ends = kind.value === 'blocks' ? { ref: end, depends_on: task.id } : { ref: task.id, depends_on: end };
-        await store.task.write(task.id, 'dependency.add', ends);
-      } else {
-        const [end, relation] = kind.value.split(':');
-        const self = `task:${task.id}`;
-        const ends = end === 'out' ? { from: self, to: other } : { from: other, to: self };
-        const link = await store.task.write<LinkAddResult>(task.id, 'link.add', { ...ends, relation });
-        if (!link.created) say('That link was there already.');
-      }
-      store.fields.sent(task.id, 'link', text);
-      field.current?.focus();
-    });
-  }
-
-  function submit(): void {
-    const typed = text.trim();
-    if (isReference(typed)) void send(taskRef(typed));
-    // Words name nothing for certain: the reader picks.
-    else list.current?.querySelector('button')?.focus();
+    if (!isLink) {
+      const other = node.replace(/^task:/, '');
+      const ends = kind.value === 'blocks' ? { ref: other, depends_on: task.id } : { ref: task.id, depends_on: other };
+      await store.task.write(task.id, 'dependency.add', ends);
+      return;
+    }
+    const [end, relation] = kind.value.split(':');
+    const self = `task:${task.id}`;
+    const ends = end === 'out' ? { from: self, to: node } : { from: node, to: self };
+    const link = await store.task.write<LinkAddResult>(task.id, 'link.add', { ...ends, relation });
+    if (!link.created) say('That link was there already.');
   }
 
   return (
-    <form
-      className="pane-add pane-link-form"
-      aria-label={`Link #${id}`}
-      onKeyDown={inlineKeys(onEscape)}
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
+    <TargetForm
+      task={task}
+      kind="link"
+      name={`Link #${task.short_id}`}
+      method={kind.method}
+      links={isLink}
+      label={isLink ? 'Task, document or project' : 'Task'}
+      placeholder={isLink ? '#12, or words to search for' : '#12, or words from its title'}
+      verb="Add"
+      doing="add it"
+      autoFocus={autoFocus}
+      onEscape={onEscape}
+      send={send}
     >
-      <Field label={`How #${id} relates`}>
-        <select value={kind.value} disabled={!enabled && offered.length === 0} onChange={(event) => setKind(event.target.value)}>
+      <Field label={`How #${task.short_id} relates`}>
+        <select value={kind.value} disabled={!writable} onChange={(event) => pick(event.target.value)}>
           {kinds.map(({ value, says }) => (
             <option key={value} value={value}>
               {says}
@@ -95,46 +85,6 @@ export function TaskLinkForm({
           ))}
         </select>
       </Field>
-      <PaneInput
-        field={field}
-        label={isLink ? 'Task, document or project' : 'Task'}
-        placeholder={!enabled ? paused : isLink ? '#12, or words to search for' : '#12, or words from its title'}
-        value={text}
-        enabled={enabled}
-        onChange={setText}
-        onSend={submit}
-      >
-        {isReference(text.trim()) && (
-          <Button size="sm" type="submit" disabled={!enabled} aria-busy={busy || undefined}>
-            Add
-          </Button>
-        )}
-      </PaneInput>
-      <NotTaken method={kind.method} />
-      {matches !== null && matches.shown.length > 0 && (
-        <ul ref={list} className="pane-list" aria-label="Matches">
-          {matches.shown.map((match, at) => (
-            <li key={match.node} className="pane-link">
-              <button
-                type="button"
-                className="pane-link-open"
-                aria-label={extras[at] === '' ? undefined : `${match.title}${extras[at]!}`}
-                disabled={!enabled}
-                onClick={() => void send(match.node)}
-              >
-                <Icon name={match.icon} size={14} />
-                <span className="pane-link-title">
-                  {match.shortId !== null && <span className="mono muted">#{match.shortId}</span>} {match.title}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="pane-hint" role="status">
-        {matches === null ? null : searchSays(matches, isLink)}
-      </p>
-      <Refusal error={error} />
-    </form>
+    </TargetForm>
   );
 }

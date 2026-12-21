@@ -8,14 +8,22 @@ export function excerpt(body: string): string {
   return line.length > EXCERPT ? `${line.slice(0, EXCERPT).trimEnd()}…` : line;
 }
 
+export interface Named {
+  body: string;
+  /** Tells two of them apart in words, if it can: when each was written. */
+  detail?: string;
+  id: string;
+}
+
 /**
  * What to add to each name so that no two controls share one: nothing where
- * the excerpt is its own, else its detail (when it was written, its place).
+ * the excerpt is its own, else its detail, else the end of its id. Never its
+ * place in the list, which is another item's after the next refresh.
  */
-export function tellApart(items: { body: string; detail: string }[]): string[] {
-  const names = items.map(({ body }) => excerpt(body));
+export function tellApart(items: Named[]): string[] {
   const twins = (at: number, all: string[]) => all.indexOf(all[at]!) !== all.lastIndexOf(all[at]!);
-  const detailed = items.map(({ detail }, at) => (twins(at, names) ? `, ${detail}` : ''));
-  const whole = names.map((name, at) => name + detailed[at]!);
-  return detailed.map((extra, at) => (twins(at, whole) ? `${extra}, ${at + 1}` : extra));
+  const names = items.map(({ body }) => excerpt(body));
+  const extras = items.map(({ detail }, at) => (detail !== undefined && twins(at, names) ? `, ${detail}` : ''));
+  const whole = names.map((name, at) => name + extras[at]!);
+  return items.map(({ id }, at) => (twins(at, whole) ? `${extras[at]!}, ${id.slice(-8)}` : extras[at]!));
 }

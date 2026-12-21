@@ -10,6 +10,7 @@ import { Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
 import { NO_PREFILL, setSelection } from './route';
 import type { Prefill } from './route';
+import { LeftForGoneTask } from './TaskLeft';
 import { splitTags } from './TaskTags';
 
 /**
@@ -113,7 +114,7 @@ function ConflictPanel({ draft, server }: { draft: TaskDraft; server: TaskDetail
         <Button size="sm" aria-pressed={comparing} onClick={() => setComparing(!comparing)}>
           Compare
         </Button>
-        <Button size="sm" disabled={!enabled} onClick={() => void store.edits.reloadDraft(draft.id)}>
+        <Button size="sm" disabled={!enabled} onClick={() => void store.edits.reload(draft.id)}>
           Reload
         </Button>
         <Button
@@ -122,7 +123,7 @@ function ConflictPanel({ draft, server }: { draft: TaskDraft; server: TaskDetail
           aria-busy={draft.saving || undefined}
           disabled={!enabled || current === undefined}
           title="Save your changes over the server's current version"
-          onClick={() => void store.edits.saveDraft(draft.id, current)}
+          onClick={() => void store.edits.save(draft.id, current)}
         >
           Retry
         </Button>
@@ -145,7 +146,7 @@ export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDe
 
   function onSubmit(event: FormEvent): void {
     event.preventDefault();
-    if (enabled && !conflicted && !draft.gone) void store.edits.saveDraft(draft.id);
+    if (enabled && !conflicted && !draft.gone) void store.edits.save(draft.id);
   }
 
   return (
@@ -173,8 +174,8 @@ export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDe
           key={field}
           field={field}
           value={draft.values[field]}
-          readOnly={!enabled}
-          onChange={(value) => store.edits.setDraftValue(draft.id, field, value)}
+          readOnly={!enabled || draft.gone}
+          onChange={(value) => store.edits.setValue(draft.id, field, value)}
         />
       ))}
 
@@ -184,10 +185,11 @@ export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDe
             Save
           </Button>
         )}
-        <Button size="sm" variant="ghost" onClick={() => store.edits.discardDraft(draft.id)}>
+        <Button size="sm" variant="ghost" onClick={() => store.edits.discard(draft.id)}>
           {draft.gone ? 'Discard draft' : 'Discard'}
         </Button>
       </div>
+      {draft.gone && <LeftForGoneTask sel={id} besides={draft.id} />}
       </div>
     </form>
   );
