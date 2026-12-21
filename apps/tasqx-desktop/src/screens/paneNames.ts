@@ -8,6 +8,14 @@ export function excerpt(body: string): string {
   return line.length > EXCERPT ? `${line.slice(0, EXCERPT).trimEnd()}…` : line;
 }
 
+const twins = (at: number, all: string[]) => all.indexOf(all[at]!) !== all.lastIndexOf(all[at]!);
+
+/** Names that are whole already, each made its own by its `id` where two are the same. */
+export function apart(items: { name: string; id: string }[]): string[] {
+  const names = items.map(({ name }) => name);
+  return items.map(({ name, id }, at) => (twins(at, names) ? `${name}, ${id}` : name));
+}
+
 export interface Named {
   body: string;
   /** Tells two of them apart in words, if it can: when each was written. */
@@ -21,7 +29,6 @@ export interface Named {
  * place in the list, which is another item's after the next refresh.
  */
 export function tellApart(items: Named[]): string[] {
-  const twins = (at: number, all: string[]) => all.indexOf(all[at]!) !== all.lastIndexOf(all[at]!);
   const names = items.map(({ body }) => excerpt(body));
   const extras = items.map(({ detail }, at) => (detail !== undefined && twins(at, names) ? `, ${detail}` : ''));
   const whole = names.map((name, at) => name + extras[at]!);

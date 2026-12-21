@@ -17,6 +17,7 @@ import { TargetForm } from './TargetForm';
 
 /** How they relate: fixed when the form opens, and from then on only the reader changes it. */
 function useKind(task: TaskDetail): { kind: Kind; kinds: Kind[]; pick: (value: string) => void } {
+  const { store } = useStore();
   const { offers } = useWrites();
   const [typed] = usePaneText(task, 'link');
   const [chosen, keep] = usePaneText(task, 'link-kind');
@@ -30,7 +31,11 @@ function useKind(task: TaskDetail): { kind: Kind; kinds: Kind[]; pick: (value: s
     if (chosen !== value) keep(value);
   });
   const kind = KINDS.find((each) => each.value === value)!;
-  return { kind, kinds: offered.includes(kind) ? offered : [kind, ...offered], pick: setValue };
+  const pick = (next: string) => {
+    setValue(next);
+    store.fields.touch(task.id, 'link');
+  };
+  return { kind, kinds: offered.includes(kind) ? offered : [kind, ...offered], pick };
 }
 
 export interface TaskLinkFormProps {

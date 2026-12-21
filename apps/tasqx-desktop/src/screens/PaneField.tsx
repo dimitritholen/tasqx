@@ -63,7 +63,8 @@ export function PaneInput({
     if (block ? !event.ctrlKey && !event.metaKey : event.shiftKey) return;
     event.preventDefault();
     event.stopPropagation();
-    onSend();
+    // Held down it is still the one press.
+    if (!event.repeat) onSend();
   }
   return (
     <div className="pane-field" data-off={enabled ? undefined : 'true'}>
@@ -104,7 +105,6 @@ export interface AddFieldProps {
 
 /** What is typed in it and the one write that sends it. */
 function useAdding({ task, kind, about, method, send, autoFocus }: AddFieldProps) {
-  const { store } = useStore();
   const { can, paused } = useWrites();
   const enabled = can(method);
   const [text, setText] = usePaneText(task, kind, about);
@@ -119,7 +119,6 @@ function useAdding({ task, kind, about, method, send, autoFocus }: AddFieldProps
       await send(value);
       // Its button goes with the text: the next one is typed in the field, not wherever focus falls.
       focusBack(form, field);
-      store.fields.sent(task.id, kind, text);
     });
     if (!sent) focusBack(form, field);
   }

@@ -1,30 +1,16 @@
 import { draftChanges, EDIT_LABELS } from '../state/edit';
 import type { EditField } from '../state/edit';
-import type { PaneText } from '../state/paneFields';
 import { useStore } from '../state/store';
-import { LeftText, typedFor } from './LeftText';
-import { excerpt } from './paneNames';
+import { leftName, LeftText, typedFor } from './LeftText';
+import { apart, excerpt } from './paneNames';
 
 /**
  * What was typed for a task that is gone, under the number it had (D329). The
  * number may be another task's by now: that text is neither lost nor its.
  */
 
-const FIELDS: Record<string, string> = {
-  tag: 'a tag',
-  check: 'a check',
-  note: 'an annotation',
-  link: 'what to link it to',
-  evidence: 'evidence for a check',
-  'edit-note': 'an edit of an annotation',
-  'move-note': 'where to move an annotation',
-};
-
-function saidOf({ task, kind, about }: PaneText): string {
-  const field = FIELDS[kind.split(':', 1)[0]!] ?? 'text';
-  const what = about === undefined ? field : `${field}, “${excerpt(about)}”`;
-  return `This was ${what} for #${task.shortId} “${excerpt(task.title)}”, which is gone.`;
-}
+/** Two tasks can have had the number, with the same title: a repeating one that was undone. */
+const tail = (task: string, kind = '') => `${task.slice(-8)}${kind.slice(-8)}`;
 
 /** `task` has the number now; `besides` is the one whose draft is on screen already. */
 export function LeftForGoneTask({ sel, task, besides }: { sel: number; task?: string; besides?: string }) {
@@ -32,25 +18,29 @@ export function LeftForGoneTask({ sel, task, besides }: { sel: number; task?: st
   const texts = typedFor(state.paneText, (text) => text.task.shortId === sel && text.task.id !== task);
   const drafts = Object.values(state.drafts).filter((draft) => draft.shortId === sel && draft.id !== task && draft.id !== besides);
   if (texts.length === 0 && drafts.length === 0) return null;
+  const left = [
+    ...drafts.map((draft) => ({
+      id: tail(draft.id),
+      name: `changes to #${sel} “${excerpt(draft.base.title)}”`,
+      were: 'These were',
+      text: Object.entries(draftChanges(draft))
+        .map(([field, value]) => `${EDIT_LABELS[field as EditField]}: ${value ?? '(none)'}`)
+        .join('\n'),
+      drop: () => store.edits.discard(draft.id),
+    })),
+    ...texts.map((typed) => ({
+      id: tail(typed.task.id, typed.kind),
+      name: `${leftName(typed)} for #${sel} “${excerpt(typed.task.title)}”`,
+      were: 'This was',
+      text: typed.text,
+      drop: () => store.fields.setText(typed.task.id, typed.kind, null),
+    })),
+  ];
+  const names = apart(left);
   return (
     <div className="pane-s" data-focus-group="left">
-      {drafts.map((draft) => (
-        <LeftText
-          key={draft.id}
-          said={`These were changes to #${sel} “${excerpt(draft.base.title)}”, which is gone.`}
-          text={Object.entries(draftChanges(draft))
-            .map(([field, value]) => `${EDIT_LABELS[field as EditField]}: ${value ?? '(none)'}`)
-            .join('\n')}
-          onDiscard={() => store.edits.discard(draft.id)}
-        />
-      ))}
-      {texts.map((text) => (
-        <LeftText
-          key={`${text.task.id}:${text.kind}`}
-          said={saidOf(text)}
-          text={text.text}
-          onDiscard={() => store.fields.setText(text.task.id, text.kind, null)}
-        />
+      {left.map(({ id, name, were, text, drop }, at) => (
+        <LeftText key={id} name={names[at]!} said={`${were} ${name}, which is gone.`} text={text} onDiscard={drop} />
       ))}
     </div>
   );

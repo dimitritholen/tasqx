@@ -2,11 +2,19 @@ import type { Check, TaskDetail } from '../api/types';
 import { guardOn } from '../state/openTask';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
-import { evidenceOf, seen } from './checkParts';
 import { PaneInput, usePaneText } from './PaneField';
 import { inlineKeys, useFieldFocus } from './paneFocus';
 import { NotTaken, Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
+
+/** What the reader sees of a check: marking or removing it is decided on this. */
+export const checkSeen = (id: string) => (task: TaskDetail) => {
+  const check = task.checks.find((each) => each.id === id);
+  return check === undefined ? undefined : JSON.stringify([check.body, check.state, check.evidence]);
+};
+
+/** The field a check's evidence is typed in. */
+export const evidenceOf = (check: string) => `evidence:${check}`;
 
 type State = Check['state'];
 
@@ -33,11 +41,9 @@ export function MarkForm({ task, check, extra, focus, onClose }: { task: TaskDet
   async function mark(state: State): Promise<void> {
     if (!enabled) return;
     const evidence = text.trim();
-    await run(async () => {
-      const params = { ref: task.id, check_id: check.id, state, ...(evidence === '' ? {} : { evidence }) };
-      await store.task.write(task.id, 'check.set', params, guardOn(task, seen(check.id)));
-      if (store.fields.sent(task.id, kind, text)) onClose();
-    });
+    const params = { ref: task.id, check_id: check.id, state, ...(evidence === '' ? {} : { evidence }) };
+    const sent = await run(async () => void (await store.task.write(task.id, 'check.set', params, guardOn(task, checkSeen(check.id)))));
+    if (sent && !store.fields.has(task.id, kind)) onClose();
   }
 
   return (

@@ -2,11 +2,12 @@ import { useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
 import type { Annotation, TaskDetail } from '../api/types';
+import { calendarDay } from '../state/due';
 import { guardOn } from '../state/openTask';
 import type { Match } from '../state/paneFields';
+import { relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
-import { NoteEditor } from './NoteEditor';
-import { EDIT, MOVE, NoteWhen, seen } from './noteParts';
+import { EDIT, NoteEditor, noteSeen } from './NoteEditor';
 import { PaneAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';
 import { usePaneText } from './PaneField';
@@ -17,6 +18,19 @@ import { Quote } from './Quote';
 import { TargetForm } from './TargetForm';
 
 /** One annotation: edited, moved to another task or removed where it stands (#112). */
+
+/** The field a move of an annotation has in the store, before its id. */
+export const MOVE = 'move-note:';
+
+export function NoteWhen({ iso, now, said = '' }: { iso: string; now: number; said?: string }) {
+  const at = Date.parse(iso);
+  return (
+    <span className="pane-when" title={relativeTime(iso, now).absolute}>
+      {said}
+      {Number.isNaN(at) ? iso : calendarDay(at, now)}
+    </span>
+  );
+}
 
 interface NoteProps {
   task: TaskDetail;
@@ -91,7 +105,7 @@ function RemoveNote({ task, note, name, ask }: NoteProps) {
   const { store } = useStore();
   async function send(): Promise<void> {
     const params = { ref: task.id, annotation_id: note.id };
-    await store.task.write(task.id, 'annotation.remove', params, guardOn(task, seen(note.id)));
+    await store.task.write(task.id, 'annotation.remove', params, guardOn(task, noteSeen(note.id)));
   }
   return (
     <PaneAsk

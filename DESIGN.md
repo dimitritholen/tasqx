@@ -19405,7 +19405,8 @@ write, the draft, the typed text, the question, the other end of a link and the
 detail an answer carries are all held and compared by UUID. A removal of a
 dependency is offered only once the other end's UUID is known. What was typed
 for a task that is gone is shown where its number was, named as that task's,
-to copy or to discard, and never in the fields of the task there now. All of it
+to copy or to discard, under the name of its field, and never in the fields of
+the task there now. All of it
 shows together: an edit form that was open stays, takes no more typing, and has
 the rest of the task's text under it.
 
@@ -19415,7 +19416,8 @@ way the pane shows what that is, by its title, before anything can be sent. The
 write carries its UUID. It is kept with the text, so a retry after a dropped
 connection means the same task, also when the number has moved on. An Enter that
 comes before the answer sends nothing: it puts the focus on the match, and the
-next Enter is the yes. A linked task is opened by its UUID as well: its number is
+next Enter is the yes. Held down it is still the first one: only a fresh press
+confirms. A linked task is opened by its UUID as well: its number is
 asked for at the press. The address holds a number, so between that answer and
 the read of the pane it could still change hands; the pane then shows the other
 task under its own title. While the graph has not answered, a dependency is
@@ -19441,10 +19443,17 @@ that names what it expects of the relation, which the API does not have.
 **One submit at a time for a task and a field.** What is out, and how it ended,
 is kept in the store by UUID and field, so closing and reopening the pane cannot
 send the same text twice. What is typed while a write is out is the next text and
-stays. For the edit form that means it is put on top of what was saved: the next
-save carries only what is still different, on the revision the save answered, so
-somebody else's change right after it is still a conflict. The answer to a
-question closes that question and no other, and is not said over another one.
+stays. Every edit has a number of its own; a write takes the number of the edit
+it sends, and its answer clears the text only while that is still the last
+edit. The text itself decides nothing: the same words typed again, the words the
+field began with, and another relation chosen beside the same `#3` are all new
+edits. An edit of something that exists, the edit form's fields and an
+annotation, is put on top of what was saved: the next save carries only what is
+still different, on the revision the save answered, so somebody else's change
+right after it is still a conflict. One place decides this for every field,
+`src/state/paneFields.ts`; `edit.ts` keeps the edit form to the same rule. The
+answer to a question closes the question that sent it and no other, also when the
+same item was asked about again meanwhile, and is not said over another one.
 
 **Only the newest read counts.** Reads of a task are numbered as they are sent; an
 answer or a failure of an older one is dropped, for the pane, the row and the

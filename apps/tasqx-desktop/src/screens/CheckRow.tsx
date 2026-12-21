@@ -2,8 +2,7 @@ import type { Check, TaskDetail } from '../api/types';
 import { guardOn } from '../state/openTask';
 import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
-import { evidenceOf, seen } from './checkParts';
-import { MarkForm } from './MarkForm';
+import { checkSeen, evidenceOf, MarkForm } from './MarkForm';
 import { PaneAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';
 import { usePaneText } from './PaneField';
@@ -59,13 +58,13 @@ function CheckMark({ check, extra, onToggle, disabled }: CheckMarkProps) {
 function RemoveCheck({ task, check, extra, ask }: CheckRowProps) {
   const { store } = useStore();
   async function send(): Promise<void> {
-    await store.task.write(task.id, 'check.remove', { ref: task.id, check_id: check.id }, guardOn(task, seen(check.id)));
+    await store.task.write(task.id, 'check.remove', { ref: task.id, check_id: check.id }, guardOn(task, checkSeen(check.id)));
   }
   return (
     <PaneAsk
       ask={ask}
       label={`Remove check: ${excerpt(check.body)}${extra}`}
-      subject={seen(check.id)(task)}
+      subject={checkSeen(check.id)(task)}
       method="check.remove"
       verb="Remove check"
       done="Removed the check."
@@ -128,7 +127,7 @@ export function CheckRow({ task, check, extra, ask }: CheckRowProps) {
     if (needsForm(check)) return mark(press);
     void run(async () => {
       const params = { ref: task.id, check_id: check.id, state: check.state === 'passed' ? 'open' : 'passed' };
-      await store.task.write(task.id, 'check.set', params, guardOn(task, seen(check.id)));
+      await store.task.write(task.id, 'check.set', params, guardOn(task, checkSeen(check.id)));
     });
   };
   return (

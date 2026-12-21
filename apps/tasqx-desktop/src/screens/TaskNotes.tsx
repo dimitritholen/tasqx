@@ -5,12 +5,12 @@ import { useStore } from '../state/store';
 import { useNow } from '../state/useNow';
 import { Button } from '../ui/primitives';
 import { LeftNote } from './LeftNote';
-import { typedFor } from './LeftText';
-import { EDIT, MOVE, NoteWhen } from './noteParts';
-import { NoteRow } from './NoteRow';
+import { leftName, typedFor } from './LeftText';
+import { EDIT } from './NoteEditor';
+import { MOVE, NoteRow, NoteWhen } from './NoteRow';
 import { useAsk } from './PaneAsk';
 import { AddField, usePaneText } from './PaneField';
-import { tellApart } from './paneNames';
+import { apart, tellApart } from './paneNames';
 import { PaneSection } from './paneParts';
 import { useWrites } from './paneWrites';
 
@@ -38,6 +38,7 @@ export function TaskNotes({ task, busy }: { task: TaskDetail; busy: boolean }) {
     ({ task: { id }, kind }) =>
       id === task.id && (kind.startsWith(EDIT) || kind.startsWith(MOVE)) && noteGone(task, kind.slice(kind.indexOf(':') + 1)),
   );
+  const leftNames = apart(left.map((each) => ({ name: leftName(each), id: each.kind.slice(-8) })));
   const some = task.annotations_total > 0 || task.annotations_removed.length > 0 || left.length > 0;
   // Without the last one it still has to say where that went.
   if (!some && ask.key === null && ask.said === null) return null;
@@ -45,8 +46,8 @@ export function TaskNotes({ task, busy }: { task: TaskDetail; busy: boolean }) {
   const extras = tellApart(notes.map(({ id, body, created }) => ({ id, body, detail: relativeTime(created, now).absolute })));
   return (
     <PaneSection name="notes" label="Annotations" count={task.annotations_total} said={ask.said}>
-      {left.map((each) => (
-        <LeftNote key={each.kind} task={task} left={each} />
+      {left.map((each, at) => (
+        <LeftNote key={each.kind} task={task} left={each} name={leftNames[at]!} />
       ))}
       <ul className="pane-list">
         {notes.map((note, at) => (

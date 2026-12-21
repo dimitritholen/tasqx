@@ -2,7 +2,7 @@ import { toApiError } from '../api/envelope';
 import type { TaskDetail } from '../api/types';
 import { draftChanges, editValues, newDraft, rebase, type EditField, type Saved, type TaskDraft } from './edit';
 import type { OpenTask } from './openTask';
-import { withKey, type PaneHost } from './paneFields';
+import { nextEdit, withKey, type PaneHost } from './paneFields';
 
 /** The edit forms in progress, in the store by the uuid of their task (D160, D329). */
 export class EditDrafts {
@@ -18,7 +18,8 @@ export class EditDrafts {
 
   setValue(id: string, field: EditField, value: string): void {
     const draft = this.get(id);
-    if (draft !== undefined) this.put({ ...draft, values: { ...draft.values, [field]: value } });
+    if (draft === undefined) return;
+    this.put({ ...draft, values: { ...draft.values, [field]: value }, edits: { ...draft.edits, [field]: nextEdit() } });
   }
 
   discard(id: string): void {

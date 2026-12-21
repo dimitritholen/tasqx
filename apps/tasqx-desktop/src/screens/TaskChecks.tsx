@@ -1,12 +1,12 @@
 import type { TaskDetail } from '../api/types';
 import { useStore } from '../state/store';
-import { evidenceOf } from './checkParts';
 import { CheckRow } from './CheckRow';
-import { LeftText, typedFor } from './LeftText';
+import { leftName, LeftText, typedFor } from './LeftText';
+import { evidenceOf } from './MarkForm';
 import { useAsk } from './PaneAsk';
 import { AddField, usePaneText } from './PaneField';
 import { useDisclosure } from './paneFocus';
-import { excerpt, tellApart } from './paneNames';
+import { apart, excerpt, tellApart } from './paneNames';
 import { AddButton, PaneSection } from './paneParts';
 import { useWrites } from './paneWrites';
 
@@ -26,6 +26,7 @@ export function TaskChecks({ task }: { task: TaskDetail }) {
     state.paneText,
     ({ task: { id }, kind }) => id === task.id && kind.startsWith(evidenceOf('')) && !task.checks.some((check) => kind === evidenceOf(check.id)),
   );
+  const leftNames = apart(left.map((each) => ({ name: leftName(each), id: each.kind.slice(-8) })));
   const extras = tellApart(task.checks.map(({ id, body }) => ({ id, body })));
   if (task.checks.length === 0 && !canAdd && !adding.open && left.length === 0 && ask.key === null && ask.said === null) return null;
   const passed = task.checks.filter((check) => check.state === 'passed').length;
@@ -37,9 +38,10 @@ export function TaskChecks({ task }: { task: TaskDetail }) {
       said={ask.said}
       action={canAdd && <AddButton label="Add a check" opens="check" adding={adding} />}
     >
-      {left.map(({ kind, text, about }) => (
+      {left.map(({ kind, text, about }, at) => (
         <LeftText
           key={kind}
+          name={leftNames[at]!}
           said={`This was evidence for a check that is gone: “${excerpt(about ?? '')}”.`}
           text={text}
           onDiscard={() => store.fields.setText(task.id, kind, null)}

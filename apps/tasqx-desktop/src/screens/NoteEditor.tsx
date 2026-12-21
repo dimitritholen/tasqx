@@ -3,12 +3,17 @@ import { guardOn } from '../state/openTask';
 import { paneKey } from '../state/paneFields';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
-import { EDIT, seen } from './noteParts';
 import { PaneInput } from './PaneField';
 import { inlineKeys, useFieldFocus } from './paneFocus';
 import { NotTaken, Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
 import { Quote } from './Quote';
+
+/** The field an edit of an annotation has in the store, before its id. */
+export const EDIT = 'edit-note:';
+
+/** What the reader sees of an annotation: changing or erasing it is decided on this. */
+export const noteSeen = (id: string) => (task: TaskDetail) => task.annotations.find((note) => note.id === id)?.body;
 
 export interface NoteEditorProps {
   task: TaskDetail;
@@ -25,16 +30,14 @@ function useNoteEdit({ task, note, onClose }: NoteEditorProps) {
   const enabled = can('annotation.update');
   const kind = EDIT + note.id;
   const { busy, error, run } = useWrite(task.id, kind);
-  const { text = note.body, base = note.body } = state.paneText[paneKey(task.id, kind)] ?? {};
   // Nothing typed yet: the field follows the note.
-  const untouched = text === base;
-  const shown = untouched ? note.body : text;
-  const changed = note.body !== base && note.body !== shown;
+  const { text: shown = note.body, base = note.body } = state.paneText[paneKey(task.id, kind)] ?? {};
+  // While our own save is out, a new body may well be that one.
+  const changed = !busy && note.body !== base && note.body !== shown;
 
   function type(value: string): void {
-    const from = untouched ? note.body : base;
     const name = { id: task.id, shortId: task.short_id, title: task.title };
-    store.fields.setText(task.id, kind, value === from ? null : { task: name, kind, text: value, base: from, about: from });
+    store.fields.setText(task.id, kind, { task: name, kind, text: value, base, about: base });
   }
 
   function discard(): void {
@@ -44,17 +47,11 @@ function useNoteEdit({ task, note, onClose }: NoteEditorProps) {
 
   /** Over the body now shown, and no other: the reader has seen that one. */
   async function save(): Promise<void> {
-    if (!enabled) return;
+    if (!enabled || busy) return;
     if (shown === note.body) return discard();
-    await run(async () => {
-      await store.task.write(
-        task.id,
-        'annotation.update',
-        { ref: task.id, annotation_id: note.id, body: shown },
-        guardOn(task, seen(note.id)),
-      );
-      if (store.fields.sent(task.id, kind, shown)) onClose();
-    });
+    const params = { ref: task.id, annotation_id: note.id, body: shown };
+    const sent = await run(async () => void (await store.task.write(task.id, 'annotation.update', params, guardOn(task, noteSeen(note.id)))));
+    if (sent && !store.fields.has(task.id, kind)) onClose();
   }
   return { enabled, busy, error, shown, changed, type, discard, save };
 }

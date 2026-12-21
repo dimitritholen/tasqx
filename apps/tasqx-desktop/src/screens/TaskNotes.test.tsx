@@ -118,11 +118,11 @@ describe('annotations in the task pane (#112)', () => {
     await it.user.keyboard(' mine');
     server.task = noted([NOTES[1]!], { _rev: 8, annotations_removed: [{ id: 'n1', removed: DETAIL.created }] });
     changed(it, 'annotation.remove');
-    const orphan = await within(pane()).findByRole('group', { name: 'Unsent text' });
+    const orphan = await within(pane()).findByRole('group', { name: /^Unsent text/ });
     expect(orphan).toHaveTextContent('was removed elsewhere');
     expect(orphan).toHaveTextContent('first finding mine');
-    await it.user.click(within(orphan).getByRole('button', { name: 'Add as a new annotation' }));
-    await waitFor(() => expect(within(pane()).queryByRole('group', { name: 'Unsent text' })).toBeNull());
+    await it.user.click(within(orphan).getByRole('button', { name: /^Add as a new annotation/ }));
+    await waitFor(() => expect(within(pane()).queryByRole('group', { name: /^Unsent text/ })).toBeNull());
     expect(it.transport.calls.find((call) => call.method === 'annotation.add')?.params).toEqual({ ref: 'uuid-2', body: 'first finding mine' });
   });
 
