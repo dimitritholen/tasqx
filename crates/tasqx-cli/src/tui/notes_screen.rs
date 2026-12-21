@@ -182,8 +182,7 @@ fn apply(be: &mut Backend, op: &Op) -> Result<String, ApiError> {
         } => {
             let changed = || {
                 ApiError::conflict(format!(
-                    "note #{short_id} changed since this screen read it, so it was not removed; \
-                     it is shown as it is now"
+                    "kept note #{short_id}: it changed since it was read"
                 ))
             };
             // The words are compared here because an import can change them
