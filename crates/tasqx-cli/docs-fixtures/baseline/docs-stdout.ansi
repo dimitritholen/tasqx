@@ -2122,7 +2122,11 @@ since ranking needs words to rank.</p>
 <div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>tasqx memory list</code></pre></div>
 <ul>
 <li>On a terminal this opens a full-screen browser: <code>j</code>/<code>k</code> move, <code>/</code> searches
-as you type, Enter reads the document beside the list, <code>q</code> leaves.</li>
+as you type, Enter opens the document, Esc goes back to the same row, <code>q</code>
+leaves. The document under the cursor shows how it starts: under its title,
+or in a pane beside the list from 96 columns up. An open document keeps its
+headings, step numbers, checkboxes and indentation. Its source, full ID and
+creation date come after the text.</li>
 <li>Piped, under <code>--json</code>, or with <code>--limit</code>/<code>--offset</code>, it prints one line per
 document instead — a screen would be the wrong answer to a pipe.</li>
 <li>Newest-modified first, paged the same way as <code>tasqx list</code>.</li>
@@ -2373,19 +2377,28 @@ tasqx notes --search exporter --all</code></pre></div><h4 id="wiki-notes--the-no
 notes, and the flags above decide where it opens: <code>--search</code> becomes the
 search you can edit, <code>--archived</code> and <code>--all</code> choose which notes it holds.
 Piped, or with <code>--json</code>, it prints the table.</p>
+<p>Every note is one line, except the one under the cursor: it shows more of its
+text, and under that its project. Enter opens it in place, with its line
+breaks and indentation as you typed them, and the notes around it stay on
+screen when there is room. Esc puts you back on the same note with the same
+search.</p>
 <div class="tw"><table class="grid"><thead><tr><th id="wiki-notes-tbl0-h0">Key</th><th id="wiki-notes-tbl0-h1">What it does</th></tr></thead><tbody>
 <tr><td data-label="Key" headers="wiki-notes-tbl0-h0"><code>j</code> / <code>k</code></td><td data-label="What it does" headers="wiki-notes-tbl0-h1">move down / up (the arrows too)</td></tr>
 <tr><td data-label="Key" headers="wiki-notes-tbl0-h0"><code>g</code> / <code>G</code></td><td data-label="What it does" headers="wiki-notes-tbl0-h1">first / last note</td></tr>
 <tr><td data-label="Key" headers="wiki-notes-tbl0-h0"><code>/</code></td><td data-label="What it does" headers="wiki-notes-tbl0-h1">search the notes' text, every word you type</td></tr>
 <tr><td data-label="Key" headers="wiki-notes-tbl0-h0">Enter</td><td data-label="What it does" headers="wiki-notes-tbl0-h1">read the note whole; a link is shown in full and never opened</td></tr>
-<tr><td data-label="Key" headers="wiki-notes-tbl0-h0">Esc</td><td data-label="What it does" headers="wiki-notes-tbl0-h1">clear the search; with none, leave (in a note, back to the list)</td></tr>
+<tr><td data-label="Key" headers="wiki-notes-tbl0-h0">Esc</td><td data-label="What it does" headers="wiki-notes-tbl0-h1">clear the search; with none, leave (in a note, back to the same row)</td></tr>
 <tr><td data-label="Key" headers="wiki-notes-tbl0-h0"><code>q</code></td><td data-label="What it does" headers="wiki-notes-tbl0-h1">leave (in a note, back to the list)</td></tr>
 <tr><td data-label="Key" headers="wiki-notes-tbl0-h0"><code>a</code></td><td data-label="What it does" headers="wiki-notes-tbl0-h1">archive the note, or bring an archived one back</td></tr>
 <tr><td data-label="Key" headers="wiki-notes-tbl0-h0"><code>t</code></td><td data-label="What it does" headers="wiki-notes-tbl0-h1">promote it to a task</td></tr>
 <tr><td data-label="Key" headers="wiki-notes-tbl0-h0"><code>m</code></td><td data-label="What it does" headers="wiki-notes-tbl0-h1">promote it to a memory doc</td></tr>
-<tr><td data-label="Key" headers="wiki-notes-tbl0-h0"><code>x</code></td><td data-label="What it does" headers="wiki-notes-tbl0-h1">remove it for good, after you answer <code>y</code></td></tr>
+<tr><td data-label="Key" headers="wiki-notes-tbl0-h0"><code>x</code></td><td data-label="What it does" headers="wiki-notes-tbl0-h1">ask to remove it for good; only <code>y</code> does it</td></tr>
 <tr><td data-label="Key" headers="wiki-notes-tbl0-h0"><code>l</code></td><td data-label="What it does" headers="wiki-notes-tbl0-h1">show only the notes holding a link, or all of them again</td></tr>
 </tbody></table></div>
+<p><code>x</code> asks its question next to the note, which stays readable, and names its
+number. Only a plain lowercase <code>y</code> removes that note. Every other key keeps it,
+does nothing else, and leaves <code>Kept note #3.</code> where the question was. If the
+note changes while the question is open, nothing is removed.</p>
 <p>Each change says what it did on the line above the keys, and a refusal is
 shown there too: a note someone changed after the browser read it is
 refused rather than overwritten, and the list is read again. A promoted note
