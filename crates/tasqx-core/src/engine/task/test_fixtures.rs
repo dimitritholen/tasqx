@@ -4,7 +4,7 @@ use super::*;
 
 /// Two tasks — #2 blocked by #1 — plus one annotation and one tag. It seeds
 /// no `token_usage` row: the third gated side table is covered by
-/// `report_summary_sums_token_measurements_per_group` (tests/increment.rs)
+/// `report_summary_sums_token_measurements_per_group` (tests/increment/reports.rs)
 /// and by the `EVERYTHING.statement_count() == SNAPSHOT_QUERY_COUNT` const
 /// assert in `snapshot_parts.rs`, not from here.
 pub(super) fn seeded() -> Engine {
