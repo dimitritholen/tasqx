@@ -10,66 +10,15 @@
 //! address is never touched.
 
 mod common;
+#[path = "common/world.rs"]
+mod world;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
-
-/// A per-test scratch world: a db for the daemon, a second db for `$TASQX_DB`
-/// (different on purpose — proving an answer came over the socket requires the
-/// env var to name a file the daemon has never seen), a unique socket and a
-/// fresh config dir.
-struct World {
-    daemon_db: PathBuf,
-    env_db: PathBuf,
-    sock: String,
-    config_dir: PathBuf,
-}
-
-fn world(tag: &str) -> World {
-    let dir = common::scratch(&format!("dvis-{tag}"));
-    let daemon_db = dir.join("daemon.db");
-    let env_db = dir.join("env.db");
-    let sock = if cfg!(windows) {
-        format!("tasqx-dvis-{tag}-{}", std::process::id())
-    } else {
-        dir.join("d.sock").to_string_lossy().into_owned()
-    };
-    let config_dir = dir.join("config");
-    std::fs::create_dir_all(&config_dir).expect("create config dir");
-    World {
-        daemon_db,
-        env_db,
-        sock,
-        config_dir,
-    }
-}
-
-/// Serve the daemon db on the world's socket from a background thread; the
-/// same in-thread pattern `tokens_recompute.rs` uses, with the same generous
-/// readiness budget (an instrumented coverage build is slow, not broken).
-fn start_daemon(w: &World) -> Arc<AtomicBool> {
-    let shutdown = Arc::new(AtomicBool::new(false));
-    let sd = shutdown.clone();
-    let db = w.daemon_db.to_string_lossy().into_owned();
-    let sk = w.sock.clone();
-    thread::spawn(move || {
-        let engine = tasqx_core::Engine::open(&db).expect("open daemon store");
-        tasqx_core::daemon::serve(engine, &sk, sd).expect("serve");
-    });
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < deadline {
-        if let Some(c) = tasqx_core::daemon::try_connect(&w.sock) {
-            drop(c);
-            return shutdown;
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-    panic!("daemon never became connectable at {}", w.sock);
-}
+use world::{start_daemon, via_daemon, world, World};
 
 /// The binary, in this world: `$TASQX_DB` names the env db (NOT the daemon's),
 /// `$TASQX_SOCK` names the world's socket, and the config dir is scratch.
@@ -597,15 +546,6 @@ fn lists(mut c: Command, title: &str) -> bool {
     String::from_utf8_lossy(&out.stdout).contains(title)
 }
 
-/// The daemon's own store, read through it with no `$TASQX_DB` in the way.
-fn via_daemon(w: &World) -> Command {
-    let mut c = Command::new(common::tasqx_exe());
-    c.env("TASQX_CONFIG_DIR", &w.config_dir)
-        .env("TASQX_SOCK", &w.sock)
-        .env_remove("TASQX_DB");
-    c
-}
-
 /// D204 case 1: `$TASQX_DB` naming the daemon's own store — spelled
 /// differently, so the canonical compare is what decides — routes through the
 /// daemon exactly as before, and says nothing: the variable IS in effect.
@@ -818,145 +758,5 @@ fn mcp_serve_says_an_ambient_socket_is_ignored() {
             .lines()
             .all(|l| serde_json::from_str::<serde_json::Value>(l).is_ok()),
         "stdout must carry only JSON-RPC: {stdout}"
-    );
-}
-
-/// A daemon store with one standing ruling, and what `initialize` packs from
-/// it in `dir`.
-fn ruled_store(w: &World, dir: &Path) -> String {
-    let engine = tasqx_core::Engine::open(&w.daemon_db.to_string_lossy()).expect("open");
-    let doc = serde_json::json!({ "title": "the daemon's rule", "body": "Its gist.",
-                                  "standing": true });
-    engine.memory_add(&doc).expect("standing doc");
-    let packed =
-        tasqx_core::mcp::handshake_instructions(&engine, Some(dir), tasqx_core::Scope::Read, None);
-    packed.expect("pack").text
-}
-
-/// D332: `tasqx mcp instructions` is a read like any other (D204): it prints
-/// the daemon's rulings, never the local store's, and `--socket` is honoured.
-#[test]
-fn mcp_instructions_reads_through_the_daemon() {
-    let w = world("mcpinstr");
-    let dir = w.config_dir.clone();
-    let want = ruled_store(&w, &dir);
-    let shutdown = start_daemon(&w);
-
-    let out = via_daemon(&w)
-        .env_remove("TASQX_SOCK")
-        .current_dir(&dir)
-        .args(["--socket", &w.sock, "--json", "mcp", "instructions"])
-        .output()
-        .expect("run");
-    let refused = via_daemon(&w)
-        .args(["--socket", &w.sock, "mcp", "serve"])
-        .output()
-        .expect("run");
-    shutdown.store(true, Ordering::Relaxed);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "{stderr}");
-    let got: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
-    assert_eq!(got["instructions"], want.as_str());
-    assert!(want.contains("the daemon's rule: Its gist."), "{want}");
-    assert_eq!(refused.status.code(), Some(2), "`serve` still refuses it");
-}
-
-/// D332: a daemon from before `memory.rulings` refuses it as an unknown
-/// method. The rulings are then read from the store that daemon names, in
-/// either scope; one that names none is refused, because any other file could
-/// hold another workspace's rulings.
-#[test]
-fn mcp_instructions_works_with_a_daemon_that_does_not_know_the_method() {
-    for (tag, named, scope) in [
-        ("olddaemon", true, "read"),
-        ("olddaemonw", true, "write"),
-        ("oldnameless", false, "read"),
-    ] {
-        let w = world(tag);
-        let dir = w.config_dir.clone();
-        ruled_store(&w, &dir);
-        let store = w.daemon_db.to_string_lossy().into_owned();
-        let old = tasqx_core::test_support::answering_daemon(&w.sock, move |method, params| {
-            let engine = tasqx_core::Engine::open(&store).expect("open");
-            match method {
-                "core.capabilities" if named => Ok(serde_json::json!({ "store": store })),
-                "core.capabilities" => Ok(serde_json::json!({ "api": "1" })),
-                "memory.rulings" => {
-                    tasqx_core::dispatch(&engine, "no.method", params).map_err(|mut e| {
-                        e.message = e.message.replace("no.method", method);
-                        e
-                    })
-                }
-                other => tasqx_core::dispatch(&engine, other, params),
-            }
-        })
-        .expect("bind");
-
-        let out = via_daemon(&w)
-            .current_dir(&dir)
-            .args(["mcp", "instructions", "--scope", scope])
-            .output()
-            .expect("run");
-        old.join().expect("the stand-in daemon");
-        let text = String::from_utf8_lossy(&out.stdout);
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        if named {
-            assert!(out.status.success(), "{tag}: {stderr}");
-            assert!(
-                text.contains("the daemon's rule: Its gist."),
-                "{tag}: {text}"
-            );
-        } else {
-            assert_eq!(out.status.code(), Some(2), "{tag}: {stderr}");
-            assert!(stderr.contains("too old"), "{tag}: {stderr}");
-        }
-    }
-}
-
-/// D332: the fallback only ever reads the store an old daemon names. A missing
-/// file is an error and stays missing, and one of an earlier schema is not
-/// migrated: that store is the daemon's.
-#[test]
-fn the_old_daemon_fallback_never_creates_or_migrates_a_store() {
-    let run = |tag: &str, prepare: &dyn Fn(&World)| {
-        let w = world(tag);
-        prepare(&w);
-        let store = w.daemon_db.to_string_lossy().into_owned();
-        let old =
-            tasqx_core::test_support::answering_daemon(&w.sock, move |method, _| match method {
-                "core.capabilities" => Ok(serde_json::json!({ "store": store })),
-                other => Err(tasqx_core::ApiError::bad_request(format!(
-                    "unknown method: {other}"
-                ))),
-            })
-            .expect("bind");
-        let out = via_daemon(&w)
-            .current_dir(&w.config_dir)
-            .args(["mcp", "instructions"])
-            .output()
-            .expect("run");
-        old.join().expect("the stand-in daemon");
-        (w, out)
-    };
-
-    let (w, out) = run("oldgone", &|_| {});
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success(), "{stderr}");
-    assert!(stderr.contains("cannot open store"), "{stderr}");
-    assert!(!w.daemon_db.exists(), "the fallback created the store");
-
-    // SQLite keeps `user_version` in bytes 60 to 63 of the file.
-    let header = |w: &World| std::fs::read(&w.daemon_db).expect("read the store");
-    let (w, _) = run("oldschema", &|w| {
-        let path = w.daemon_db.to_string_lossy();
-        drop(tasqx_core::Engine::open(&path).expect("open"));
-        let mut bytes = header(w);
-        bytes[60..64].copy_from_slice(&1u32.to_be_bytes());
-        std::fs::write(&w.daemon_db, bytes).expect("stamp");
-    });
-    assert_eq!(
-        header(&w)[60..64],
-        1u32.to_be_bytes(),
-        "the fallback migrated the daemon's store"
     );
 }

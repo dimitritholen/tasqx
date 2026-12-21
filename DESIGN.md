@@ -18754,7 +18754,8 @@ by another program was left behind where nothing named it; and a theme file
 that did not parse was previewed as the fallback theme and saved.
 `config_cmd::tests::cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files`
 checks the question against a real folder remote, byte for byte.
-### D332 — One method, `memory.rulings`, answers the standing rulings to every client, and every MCP answer is cut to the response budget (tasks #29, #164, #177; amends D157, D248, D252 and D253, extends D148 and D292)
+
+### D332 — One method, `memory.rulings`, answers the standing rulings to every client, and every MCP answer is cut to the response budget (tasks #29, #164, #177; amends D157, D241, D248, D252 and D253, extends D148 and D292)
 
 **Decision.**
 
@@ -18797,22 +18798,36 @@ checks the question against a real folder remote, byte for byte.
   filter, says when a name was shortened, and names the `tasqx api` call that
   answers every group, because a group too large for a tool has no other way
   back. An answer that fits is unchanged. The CLI and the JSON API answer every
-  group.
+  group. The names of the left-out groups take room too, so when they push the
+  answer over, the last kept groups go again. That can leave out a group that
+  would still have fitted by a few hundred bytes, which is accepted: the answer
+  says that groups were left out and how to read them.
 - *A write's echo leaves whole fields out, and never shortens one.* The largest
   text or list goes first until the answer fits. `response_cut` says that the
   call succeeded, names each field left out with its size or its number of
   entries, counts the failed checks among them, and gives the `tasqx api` call
-  that returns it.
+  that returns it. A write that moves or promotes names each id it wrote and
+  the one it came from, with a call for each. A completion's `unblocked` is in
+  no later read, so its count is given with the warning that the task's
+  `blocks` also lists the tasks that still wait. The `nulls_hint` (D325) is
+  part of what is fitted, and no room is kept free for one that does not come.
 - *A body is only ever cut to a prefix, and a prefix written back is refused.*
   `get_note` is cut by its serialized size as `get_memory` is (D305), and names
-  the `max_body_bytes` that reads it whole. The guards of D241 and D305 are as
-  they were. An annotation gets the note's guard where a default read cuts it,
-  past 16,384 bytes. Task titles, check texts and project descriptions are
-  never shortened, so they have nothing to guard.
+  the `max_body_bytes` that reads it whole. One function guards notes,
+  annotations and docs (amends D241): a body that is a strict prefix of the
+  stored one is a `conflict`, whatever cap it was read with, unless the call
+  says `replace_body: true`. A doc is also read in slices, so for a doc any
+  shorter body counts, as in D305. The refusal names the read that answers the
+  body whole, with the page of an annotation. `tasqx_note` and
+  `tasqx_annotate_task` take `replace_body` without listing it, because every
+  prompt pays for a listed argument and the refusal names it. Task titles,
+  check texts and project descriptions are never shortened, so they have
+  nothing to guard.
 - *A refusal keeps its code, its start and its end*, with the bytes left out
   named in between. So does a protocol error that quotes the client.
 - *A read with nothing left to cut is refused* (D292) and names the `tasqx api`
-  call that answers it. For a task it also counts the failed checks.
+  call that answers it, with the arguments that select the row, such as
+  `include_archived`. For a task it also counts the failed checks.
 - *D148's escape stands.* A caller who raises `max_body_bytes` past the default
   on a read is still answered as asked.
 - *`row_lever` compares serialized sizes*, the bytes of the text block.
@@ -18829,6 +18844,10 @@ A shortened text reads like the stored one. A note cut in the middle was
 written back unchanged and replaced 35,000 bytes with 8,219, with no undo. A
 field that is absent cannot be written back, and needs no marker, no second cut
 and no guard.
+
+A caller chooses the cap of a read, so no size tells a cut body from an edit. A
+guard that started at the default cap let an annotation of 1,109 bytes, read
+with `max_body_bytes: 128`, be replaced by its own first 128 bytes.
 
 There is one JSON API and every surface is its client, but the rulings had a
 second path. Only an MCP host could read them, so a hook, the desktop app or
@@ -18854,7 +18873,8 @@ the default project is used, as D235 already does for `stale_refs`.
 - *Answering the whole handshake from the engine.* Its text names MCP tools and
   depends on the server's scope, so it belongs to that transport.
 
-**Where:** `crates/tasqx-core/src/engine/rulings.rs`,
-`crates/tasqx-core/src/mcp/budget.rs`, `handshake_rulings_params` and
-`handshake_from_rulings` in `crates/tasqx-core/src/mcp.rs`, and
+**Where:** `crates/tasqx-core/src/engine/rulings.rs` and its `text.rs`,
+`budget.rs`, `echo.rs` and `cut_body.rs` in `crates/tasqx-core/src/mcp/`,
+`handshake_rulings_params` and `handshake_from_rulings` in
+`crates/tasqx-core/src/mcp.rs`, and
 `mcp_instructions` in `crates/tasqx-cli/src/serve.rs`.

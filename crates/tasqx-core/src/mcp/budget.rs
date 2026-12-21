@@ -1,7 +1,7 @@
 //! Fitting the answers that have no page of their own to
-//! [`RESPONSE_BUDGET_BYTES`] (D332): the two reports, what a write echoes back
-//! and what a refusal quotes. The paged and rendered reads are cut in
-//! `mcp.rs`.
+//! [`RESPONSE_BUDGET_BYTES`] (D332): the two reports and what a refusal
+//! quotes. What a write echoes back is fitted in `echo.rs`, a stored body in
+//! `cut_body.rs`, the paged and rendered reads in `mcp.rs`.
 //!
 //! The budget is about what the model reads, so it counts the decoded text
 //! blocks of an answer, a success and a refusal alike.
@@ -16,13 +16,14 @@ const OMITTED_NAMES_BYTES: usize = 4_096;
 /// A name longer than this is cut in `omitted_groups`.
 const OMITTED_NAME_BYTES: usize = 120;
 
-/// Kept free in an echo for what is added after it is fitted, such as the
-/// `nulls_hint` (D325).
-const ECHO_SLACK: usize = 512;
-
 /// The bytes of `v` as the JSON text block that carries it.
 pub(super) fn json_size(v: &Value) -> usize {
     serde_json::to_string(v).map_or(0, |s| s.len())
+}
+
+/// An id as a caller writes it: a string bare, a number as its digits.
+pub(super) fn plain(id: &Value) -> String {
+    id.as_str().map_or_else(|| id.to_string(), str::to_string)
 }
 
 /// `s` cut to at most `max` bytes on a character boundary.
@@ -191,72 +192,6 @@ pub(super) fn cut_middle(s: &str, cap: usize) -> String {
     format!("{head}…[{left_out} bytes left out]…{}", &s[from..])
 }
 
-/// A write's answer within `room` bytes. What does not fit is left out whole,
-/// the largest field first, and never shortened: a shortened body reads like
-/// the stored one, and written back it would replace it. `response_cut` names
-/// each field left out and the call that returns it, and says that the write
-/// landed, or an agent repeats it.
-pub(super) fn fit_echo(method: &str, mut echo: Value, room: usize) -> Value {
-    let room = room.saturating_sub(ECHO_SLACK);
-    if json_size(&echo) <= room {
-        return echo;
-    }
-    let back = read_back(method, &echo);
-    let mut left_out: Vec<String> = Vec::new();
-    while json_size(&echo) > room {
-        let Some(at) = largest_field(&echo) else {
-            break;
-        };
-        let (parent, key) = at.rsplit_once('/').unwrap_or_default();
-        let taken = echo
-            .pointer_mut(parent)
-            .and_then(Value::as_object_mut)
-            .and_then(|o| o.remove(key));
-        let Some(taken) = taken else { break };
-        left_out.push(format!(
-            "`{}` ({})",
-            at[1..].replace('/', "."),
-            described(&taken)
-        ));
-        echo["response_cut"] = json!(format!(
-            "The call succeeded and the store is whole. Left out of this answer to fit the \
-             {RESPONSE_BUDGET_BYTES}-byte response budget: {}. To read it, {back}.",
-            left_out.join(", ")
-        ));
-    }
-    echo
-}
-
-/// The JSON pointer of the largest string or list in `v`, looking into objects
-/// and never into a list.
-fn largest_field(v: &Value) -> Option<String> {
-    fn walk(v: &Value, at: &str, best: &mut Option<(usize, String)>) {
-        for (key, field) in v.as_object().into_iter().flatten() {
-            let at = format!("{at}/{key}");
-            if field.is_object() {
-                walk(field, &at, best);
-            } else if (field.is_string() || field.is_array()) && key != "response_cut" {
-                let size = json_size(field);
-                if best.as_ref().is_none_or(|(most, _)| size > *most) {
-                    *best = Some((size, at));
-                }
-            }
-        }
-    }
-    let mut best = None;
-    walk(v, "", &mut best);
-    best.map(|(_, at)| at)
-}
-
-/// What a left-out field held: a list's length and its failed checks, or a
-/// text's bytes.
-fn described(field: &Value) -> String {
-    match field {
-        Value::Array(rows) => format!("{} entries{}", rows.len(), failed_note(field)),
-        _ => format!("{} bytes", field.as_str().map_or(0, str::len)),
-    }
-}
-
 /// `, N of them failed`, for a list of checks that holds failed ones: a failed
 /// check is never left out without a word.
 pub(super) fn failed_note(checks: &Value) -> String {
@@ -264,19 +199,5 @@ pub(super) fn failed_note(checks: &Value) -> String {
     match rows.iter().filter(|c| c["state"] == "failed").count() {
         0 => String::new(),
         n => format!(", {n} of them failed"),
-    }
-}
-
-/// The call that returns whole what `method` wrote and answered with `echo`.
-fn read_back(method: &str, echo: &Value) -> String {
-    let id = || json!({ "id": echo["id"] });
-    match method.split('.').next() {
-        Some("project") => api_call("project.list", &json!({})),
-        Some("note") if method != "note.promote" => api_call("note.get", &id()),
-        Some("memory") => api_call("memory.get", &id()),
-        _ => {
-            let task = echo.pointer("/task/short_id").unwrap_or(&echo["short_id"]);
-            api_call("task.get", &json!({ "ref": task }))
-        }
     }
 }

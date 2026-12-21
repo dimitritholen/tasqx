@@ -67,3 +67,46 @@ pub fn pin_clock(at: &str) {
         "one binary, one pin"
     );
 }
+
+/// Every text block of a tool's answer, the bytes the response budget counts.
+pub fn text_of(result: &Value) -> String {
+    result["result"]["content"]
+        .as_array()
+        .map(|blocks| {
+            blocks
+                .iter()
+                .filter_map(|b| b["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n---\n")
+        })
+        .unwrap_or_default()
+}
+
+/// The last text block of a tool's answer, as JSON where it is JSON.
+pub fn json_of(result: &Value) -> Value {
+    let text = result["result"]["content"]
+        .as_array()
+        .and_then(|c| c.last())
+        .and_then(|b| b["text"].as_str())
+        .expect("a text block");
+    serde_json::from_str(text).unwrap_or(Value::String(text.to_string()))
+}
+
+/// The answers of the `tasqx api` calls that `text` names, each run as printed.
+pub fn all_recovered(e: &Engine, text: &str) -> Vec<Value> {
+    let run = |rest: &str| {
+        let (envelope, _) = rest.split_once("` to `tasqx api`").expect(text);
+        let envelope = &format!("{{{envelope}");
+        let answer = tasqx_core::handle_envelope(e, envelope);
+        assert_eq!(answer["ok"], true, "{envelope}: {answer}");
+        answer["result"].clone()
+    };
+    text.split("send `{").skip(1).map(run).collect()
+}
+
+/// The answer of the one `tasqx api` call that `text` names.
+pub fn recovered(e: &Engine, text: &str) -> Value {
+    let mut answers = all_recovered(e, text);
+    assert_eq!(answers.len(), 1, "one call: {text}");
+    answers.remove(0)
+}

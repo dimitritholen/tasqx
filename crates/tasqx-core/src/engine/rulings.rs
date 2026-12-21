@@ -3,7 +3,10 @@
 //! instructions` and `task.brief` read them through this method, so no surface
 //! packs rulings of its own.
 
+mod text;
+
 use super::*;
+use text::{entries, overflow_footer, overflow_notice, push_topical, standing_header};
 
 /// The byte budget of the rulings section packed without a `max_bytes` (#96,
 /// D157): header, entries and footer or warning. The section is charged on
@@ -69,140 +72,6 @@ impl Engine {
             "budget": budget,
         }))
     }
-}
-
-fn one_line(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// One standing or topical entry: `\n- title`, plus ` [stale_refs...]` and the
-/// first paragraph's gist (at most 240 bytes) when `with_gist`.
-fn ruling_entry(d: &SessionDoc, refs: &[String], with_gist: bool) -> String {
-    let title = one_line(&d.title);
-    let rest = crate::frontmatter::block(&d.body).map_or(d.body.as_str(), |(_, r)| r);
-    let para: Vec<&str> = rest
-        .lines()
-        .skip_while(|l| l.trim().is_empty())
-        .take_while(|l| !l.trim().is_empty())
-        .collect();
-    let mut gist = one_line(&para.join(" "));
-    if gist.len() > 240 {
-        let mut cut = 240;
-        while !gist.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        gist.truncate(cut);
-        gist.push('…');
-    }
-    // D235: cited code gone from this working tree is named, even on
-    // the title-only fallback, so a ruling about it is not followed blind.
-    // The title-only fallback counts them instead of naming them,
-    // so it stays a list of titles inside the budget.
-    let stale = match (refs.len(), with_gist) {
-        (0, _) => String::new(),
-        (_, true) => format!(" [stale_refs: {}]", refs.join(", ")),
-        (n, false) => format!(" [stale_refs: {n}]"),
-    };
-    if with_gist && !gist.is_empty() {
-        format!("\n- {title}{stale}: {gist}")
-    } else {
-        format!("\n- {title}{stale}")
-    }
-}
-
-/// The standing header; empty with nothing standing, so a topical-only section
-/// never reads as though it carried rulings (PR #48 review).
-fn standing_header(r: &SessionRulings) -> String {
-    const FOLLOW: &str = "Follow them: they were recorded by the user or an earlier \
-        session and hold until cleared.";
-    if r.standing.is_empty() {
-        return String::new();
-    }
-    match &r.project {
-        Some((name, source)) => {
-            format!("Standing rulings for project {name} ({source}). {FOLLOW}\n")
-        }
-        None => format!("Standing rulings (no project inferred, unscoped only). {FOLLOW}\n"),
-    }
-}
-
-/// The heading of the topical fill. When no standing header precedes it, it
-/// opens the section and carries the inference source that header would (#686).
-fn topical_header(r: &SessionRulings, name: &str) -> String {
-    let basis = match &r.project {
-        Some((_, source)) if r.standing.is_empty() => format!("{source}; "),
-        _ => String::new(),
-    };
-    format!("\n\nRecent notes for project {name} ({basis}context, not rulings):")
-}
-
-/// Topical fill (D157), appended to `out` while `out` stays within `limit`
-/// bytes. It sits under its own heading so it never reads as a ruling (PR #48
-/// review), and a section where nothing fit gains nothing.
-fn push_topical(out: &mut String, r: &SessionRulings, limit: usize) {
-    // Topical docs exist only when a project was inferred.
-    let name = r.project.as_ref().map_or("", |(n, _)| n.as_str());
-    let footer = |left: usize| match left {
-        0 => String::new(),
-        _ => format!("\n{left} more docs for project {name}; tasqx_search_memory reaches them."),
-    };
-    // Written with the first entry, and counted with it (PR #48 review), as
-    // each entry counts the footer that would follow it.
-    let mut heading = topical_header(r, name);
-    let mut left = r.topical_total;
-    for d in &r.topical {
-        let e = ruling_entry(d, &[], true);
-        if out.len() + heading.len() + e.len() + footer(left - 1).len() > limit {
-            break;
-        }
-        out.push_str(&heading);
-        heading.clear();
-        out.push_str(&e);
-        left -= 1;
-    }
-    // The previous entry reserved this footer's room; only when not even
-    // the first topical entry fit can it overflow, and then it is left off.
-    let f = footer(left);
-    if out.len() + f.len() <= limit {
-        out.push_str(&f);
-    }
-}
-
-/// The closing line of a bounded section that left `n` rulings out: the call
-/// that lists them.
-fn overflow_footer(r: &SessionRulings, n: usize) -> String {
-    let filter = match &r.project {
-        Some((p, _)) => format!(
-            r#"{{"project":{},"standing":true,"include_unscoped":true,"include_preview":true}}"#,
-            serde_json::to_string(p).unwrap_or_default()
-        ),
-        None => r#"{"standing":true,"unscoped_only":true,"include_preview":true}"#.into(),
-    };
-    format!(
-        "\n{n} more standing rulings do not fit this handshake. List them with \
-         tasqx_browse list_memory {filter} (page with next_offset), then get_memory for a body."
-    )
-}
-
-/// The whole bounded section when the project's name is so long that the
-/// header and [`overflow_footer`] cannot share the allowance: it names no
-/// project, and every ruling counts as omitted.
-fn overflow_notice(total: usize) -> String {
-    format!(
-        "{total} standing rulings do not fit this handshake. List them with \
-         tasqx_browse list_memory {{\"standing\":true,\"include_preview\":true}} (page with \
-         next_offset, then get_memory for a body); it lists every scope, so keep \
-         this project's rulings and the unscoped ones."
-    )
-}
-
-/// Every standing ruling as its entry, in rank order.
-fn entries(r: &SessionRulings, stale_refs: &[Vec<String>], with_gist: bool) -> Vec<String> {
-    r.standing
-        .iter()
-        .zip(stale_refs)
-        .map(|(d, refs)| ruling_entry(d, refs, with_gist))
-        .collect()
 }
 
 /// Which rulings are listed in `room` bytes, as `(index, with its gist)`.
