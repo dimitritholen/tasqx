@@ -665,7 +665,7 @@ pub(crate) fn filter_words() -> ArgValueCompleter {
 /// word and nothing else, so "is this the first word?" is not a question this
 /// seam can ask. If `clap_complete` ever passes a true word index, the `0` arm
 /// below becomes exact and
-/// `tests/completion.rs::a_report_group_by_is_offered_where_it_is_legal` is
+/// `tests/completion/filter_candidates.rs::a_report_group_by_is_offered_where_it_is_legal` is
 /// where that shows up.
 pub(crate) fn report_words() -> ArgValueCompleter {
     super::escaped_word_completer_at(|arg_index, word| {
@@ -1557,7 +1557,7 @@ mod tests {
     /// The `+` and `project:` arms are deliberately NOT driven here — they call
     /// `super::lookup`, which would open whatever store this developer's
     /// environment points at. They are proven end to end against a seeded store
-    /// in `tests/completion.rs`, through the real binary and the real callback
+    /// in `tests/completion/store_values.rs`, through the real binary and the real callback
     /// protocol, which is the only place that proof means anything.
     #[test]
     fn a_title_word_offers_nothing_and_a_bang_offers_priorities() {
@@ -1876,7 +1876,7 @@ mod tests {
     /// The store-free words below already prove the relation this test is about
     /// — including a value arm, via `status:`, whose vocabulary is compiled in.
     /// The tag arms are proven against a SEEDED store through the real binary in
-    /// `tests/completion.rs::a_filter_position_completes_the_shipped_grammar`,
+    /// `tests/completion/filter_candidates.rs::a_filter_position_completes_the_shipped_grammar`,
     /// which is the only place that proof means anything anyway.
     #[test]
     fn report_adds_to_the_filter_menu_rather_than_replacing_it() {

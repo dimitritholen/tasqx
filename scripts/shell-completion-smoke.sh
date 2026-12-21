@@ -3,7 +3,7 @@
 # Execute the REAL activation lines for zsh and fish, and drive the completion
 # they install against a seeded store.
 #
-# WHY THIS EXISTS, given that tests/completion.rs already has 2400 lines about
+# WHY THIS EXISTS, given that tests/completion/ already has 2400 lines about
 # these shells. Everything in there is a TEXT comparison or an assertion that a
 # registration was emitted and is non-empty. Neither proves the line WORKS. The
 # same feature already shipped a text-checked copy of these lines that a real
@@ -247,7 +247,7 @@ $(sed 's/^/      /' "$tmp/fish.err")"
 # flakier kind of test than the two above.
 #
 # What that leaves elvish with is what zsh and fish had until this script: text
-# comparison in tests/completion.rs, plus the registry guard that fails the build
+# comparison in tests/completion/registration.rs, plus the registry guard that fails the build
 # if clap gains or loses a shell. That is weaker, and the weakness is the report.
 run_elvish() {
   if have elvish; then
@@ -255,7 +255,7 @@ run_elvish() {
     say "  SKIP elvish: installed, but its completer lives in the interactive"
     say "       edit: namespace — a non-interactive elvish has no line editor to"
     say "       register into, so there is nothing to call. NOT COVERED here;"
-    say "       elvish rests on the text guards in tests/completion.rs."
+    say "       elvish rests on the text guards in tests/completion/registration.rs."
   else
     uncovered+=("elvish — not installed")
     say "  SKIP elvish: not installed. NOT COVERED here."

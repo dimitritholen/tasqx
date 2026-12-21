@@ -130,7 +130,7 @@ jobs:
 
   # Shell completion, EXECUTED rather than compared against a string.
   #
-  # tests/completion.rs is 2400 lines and every line of it about zsh, fish and
+  # tests/completion/ is 2400 lines and every line of it about zsh, fish and
   # elvish is a text comparison or an "a registration was emitted" check.
   # Neither proves the activation line works. This repo has the receipt: moving
   # completion off clap's generic `COMPLETE` variable (cf96c81) was a real

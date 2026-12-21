@@ -458,16 +458,15 @@ crates/tasqx-cli/src/work.rs	lines	82	tests::the_chooser_launches_the_id_it_show
 crates/tasqx-cli/src/work.rs	nesting	5	tests::a_held_enter_launches_nothing
 crates/tasqx-cli/src/work.rs	nesting	4	tests::two_sessions_ending_together_say_the_hint_once
 crates/tasqx-cli/tests/common/mod.rs	nesting	4	strip_sgr
-crates/tasqx-cli/tests/completion.rs	file	2359
-crates/tasqx-cli/tests/completion.rs	lines	72	a_callback_against_a_live_store_leaves_it_byte_identical_and_unmigrated
-crates/tasqx-cli/tests/completion.rs	lines	50	a_callback_against_an_absent_store_creates_nothing
-crates/tasqx-cli/tests/completion.rs	lines	50	a_filter_position_completes_the_shipped_grammar
-crates/tasqx-cli/tests/completion.rs	lines	43	a_report_group_by_is_offered_where_it_is_legal
-crates/tasqx-cli/tests/completion.rs	lines	45	a_tag_exclusion_clap_would_read_as_a_flag_is_never_offered
-crates/tasqx-cli/tests/completion.rs	lines	43	an_archived_project_is_offered_to_a_filter_and_withheld_from_a_write
-crates/tasqx-cli/tests/completion.rs	lines	64	every_offered_candidate_produces_the_command_it_promises
-crates/tasqx-cli/tests/completion.rs	lines	42	every_offered_filter_candidate_parses_as_a_filter
-crates/tasqx-cli/tests/completion.rs	lines	49	the_at_shapes_are_quoted_for_the_one_shell_that_eats_them
+crates/tasqx-cli/tests/completion/filter_candidates.rs	lines	50	a_filter_position_completes_the_shipped_grammar
+crates/tasqx-cli/tests/completion/filter_candidates.rs	lines	43	a_report_group_by_is_offered_where_it_is_legal
+crates/tasqx-cli/tests/completion/filter_candidates.rs	lines	43	an_archived_project_is_offered_to_a_filter_and_withheld_from_a_write
+crates/tasqx-cli/tests/completion/filter_candidates.rs	lines	42	every_offered_filter_candidate_parses_as_a_filter
+crates/tasqx-cli/tests/completion/filter_spelling.rs	lines	45	a_tag_exclusion_clap_would_read_as_a_flag_is_never_offered
+crates/tasqx-cli/tests/completion/filter_spelling.rs	lines	49	the_at_shapes_are_quoted_for_the_one_shell_that_eats_them
+crates/tasqx-cli/tests/completion/store_untouched.rs	lines	72	a_callback_against_a_live_store_leaves_it_byte_identical_and_unmigrated
+crates/tasqx-cli/tests/completion/store_untouched.rs	lines	50	a_callback_against_an_absent_store_creates_nothing
+crates/tasqx-cli/tests/completion/store_values.rs	lines	64	every_offered_candidate_produces_the_command_it_promises
 crates/tasqx-cli/tests/correlation_flags.rs	lines	42	start_and_done_record_the_correlation_they_were_given
 crates/tasqx-cli/tests/daemon_signals.rs	lines	47	sigterm_stops_the_daemon_and_removes_the_socket
 crates/tasqx-cli/tests/daemon_visibility.rs	file	762

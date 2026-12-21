@@ -514,7 +514,7 @@ pub(crate) fn db_path() -> Result<PathBuf, String> {
 /// nothing, and [`db_path`] creates the parent directory of `$TASQX_DB` and the
 /// platform data directory before it returns. A Tab press on a machine that has
 /// never run tasqx would therefore author `%APPDATA%\tasqx\tasqx\data\`, and
-/// `tests/completion.rs` asserts against the filesystem that it does not.
+/// `tests/completion/store_untouched.rs` asserts against the filesystem that it does not.
 ///
 /// Split off [`db_path`] rather than written beside it, because the two must
 /// agree about WHERE the store is or completion offers ids from a store no
