@@ -8,7 +8,7 @@ import { PaneAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';
 import { usePaneText } from './PaneField';
 import { useDisclosure } from './paneFocus';
-import type { Press } from './paneFocus';
+import type { Disclosure, Press } from './paneFocus';
 import { excerpt } from './paneNames';
 import { ItemButton, Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
@@ -80,8 +80,13 @@ function RemoveCheck({ task, check, extra, ask }: CheckRowProps) {
   );
 }
 
+interface CheckLineProps extends Omit<CheckRowProps, 'task'> {
+  marking: Disclosure;
+  onMark: (press: Press) => void;
+}
+
 /** What the check says and what can be done with it, on one line. */
-function CheckLine({ check, extra, ask, marking, onMark }: Omit<CheckRowProps, 'task'> & { marking: ReturnType<typeof useDisclosure>; onMark: (press: Press) => void }) {
+function CheckLine({ check, extra, ask, marking, onMark }: CheckLineProps) {
   const { offers, writable } = useWrites();
   const name = excerpt(check.body) + extra;
   return (

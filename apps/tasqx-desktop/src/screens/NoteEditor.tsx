@@ -10,30 +10,21 @@ import { NotTaken, Refusal } from './paneParts';
 import { useWrite, useWrites } from './paneWrites';
 import { Quote } from './Quote';
 
-/**
- * Editing in place. The text lives in the store with the body it started from,
- * so a note changed elsewhere meanwhile is shown beside it instead of written
- * over. Esc puts the form away and keeps the text; only Discard drops it.
- */
-export function NoteEditor({
-  task,
-  note,
-  name,
-  focus,
-  onClose,
-}: {
+export interface NoteEditorProps {
   task: TaskDetail;
   note: Annotation;
   name: string;
   focus: boolean;
   onClose: () => void;
-}) {
+}
+
+/** What is typed over the note, what it stands on, and the one write that saves it. */
+function useNoteEdit({ task, note, onClose }: NoteEditorProps) {
   const { state, store } = useStore();
   const { can } = useWrites();
   const enabled = can('annotation.update');
   const kind = EDIT + note.id;
   const { busy, error, run } = useWrite(task.id, kind);
-  const field = useFieldFocus(focus);
   const { text = note.body, base = note.body } = state.paneText[paneKey(task.id, kind)] ?? {};
   // Nothing typed yet: the field follows the note.
   const untouched = text === base;
@@ -65,12 +56,22 @@ export function NoteEditor({
       if (store.fields.sent(task.id, kind, shown)) onClose();
     });
   }
+  return { enabled, busy, error, shown, changed, type, discard, save };
+}
 
+/**
+ * Editing in place. The text lives in the store with the body it started from,
+ * so a note changed elsewhere meanwhile is shown beside it instead of written
+ * over. Esc puts the form away and keeps the text; only Discard drops it.
+ */
+export function NoteEditor(props: NoteEditorProps) {
+  const { enabled, busy, error, shown, changed, type, discard, save } = useNoteEdit(props);
+  const field = useFieldFocus(props.focus);
   return (
     <form
       className="pane-edit"
-      aria-label={`Edit annotation: ${name}`}
-      onKeyDown={inlineKeys(onClose)}
+      aria-label={`Edit annotation: ${props.name}`}
+      onKeyDown={inlineKeys(props.onClose)}
       onSubmit={(event) => {
         event.preventDefault();
         if (!changed) void save();
@@ -89,7 +90,7 @@ export function NoteEditor({
       {changed && (
         <div className="edit-notice" role="alert">
           <p>It was changed elsewhere while you were editing. Nothing of yours was saved. It now says:</p>
-          <Quote text={note.body} />
+          <Quote text={props.note.body} />
         </div>
       )}
       <Refusal error={changed && error?.code === 'conflict' ? null : error} />

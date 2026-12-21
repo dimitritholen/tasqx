@@ -142,8 +142,7 @@ export function focusBack(form: RefObject<HTMLElement | null>, field: RefObject<
 /** The press that opened something. */
 export type Press = { currentTarget: HTMLButtonElement };
 
-/** A thing that opens in place from a button: Esc or Close shuts it and focus goes back to the button. */
-export function useDisclosure(initial = false): {
+export interface Disclosure {
   open: boolean;
   /** Opened by a press, not found open: only then does it take focus. */
   byHand: boolean;
@@ -152,7 +151,10 @@ export function useDisclosure(initial = false): {
   /** With the press, focus goes back to the button that was pressed. */
   toggle: (press?: Press) => void;
   close: () => void;
-} {
+}
+
+/** A thing that opens in place from a button: Esc or Close shuts it and focus goes back to the button. */
+export function useDisclosure(initial = false): Disclosure {
   const [{ open, byHand }, set] = useState({ open: initial, byHand: false });
   const opener = useRef<HTMLButtonElement>(null);
   return {

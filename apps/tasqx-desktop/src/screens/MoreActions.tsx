@@ -7,14 +7,15 @@ import { useDisclosure } from './paneFocus';
 
 export type MenuItem = { label: string; danger?: boolean; run: () => void };
 
-/** The ••• menu: arrows move, Esc closes it alone, and focus goes back to its button. */
-export function MoreActions({ task, items, disabled }: { task: number; items: MenuItem[]; disabled: boolean }) {
-  const { open, opener, toggle, close } = useDisclosure();
+interface MenuProps {
+  label: string;
+  items: MenuItem[];
+  close: () => void;
+}
+
+function Menu({ label, items, close }: MenuProps) {
   const menu = useRef<HTMLDivElement>(null);
-  const shown = open && !disabled;
-  useEffect(() => {
-    if (shown) menu.current?.querySelector('button')?.focus();
-  }, [shown]);
+  useEffect(() => menu.current?.querySelector('button')?.focus(), []);
 
   function onKeyDown(event: KeyboardEvent): void {
     // Nothing typed at the menu is a command for the task behind it.
@@ -33,6 +34,38 @@ export function MoreActions({ task, items, disabled }: { task: number; items: Me
   }
 
   return (
+    <div className="pane-menu" role="menu" aria-label={label} ref={menu} onKeyDown={onKeyDown}>
+      {items.map((item) => (
+        <button
+          key={item.label}
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          className={cx('pane-menu-item', item.danger && 'pane-menu-danger')}
+          onClick={() => {
+            close();
+            item.run();
+          }}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export interface MoreActionsProps {
+  task: number;
+  items: MenuItem[];
+  disabled: boolean;
+}
+
+/** The ••• menu: arrows move, Esc closes it alone, and focus goes back to its button. */
+export function MoreActions({ task, items, disabled }: MoreActionsProps) {
+  const { open, opener, toggle, close } = useDisclosure();
+  const shown = open && !disabled;
+  const label = `More actions for #${task}`;
+  return (
     <div
       className="pane-more"
       onBlur={(event) => {
@@ -43,7 +76,7 @@ export function MoreActions({ task, items, disabled }: { task: number; items: Me
         ref={opener}
         type="button"
         className="icon-btn"
-        aria-label={`More actions for #${task}`}
+        aria-label={label}
         aria-haspopup="menu"
         aria-expanded={shown}
         disabled={disabled}
@@ -53,25 +86,7 @@ export function MoreActions({ task, items, disabled }: { task: number; items: Me
       >
         <Icon name="more" />
       </button>
-      {shown && (
-        <div className="pane-menu" role="menu" aria-label={`More actions for #${task}`} ref={menu} onKeyDown={onKeyDown}>
-          {items.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              className={cx('pane-menu-item', item.danger && 'pane-menu-danger')}
-              onClick={() => {
-                close();
-                item.run();
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {shown && <Menu label={label} items={items} close={close} />}
     </div>
   );
 }

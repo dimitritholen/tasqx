@@ -65,17 +65,7 @@ export function useAsk(
   };
 }
 
-export function PaneAsk({
-  ask,
-  label,
-  subject = '',
-  method,
-  verb,
-  keepLabel = 'Keep',
-  done,
-  send,
-  children,
-}: {
+export interface PaneAskProps {
   ask: Ask;
   /** The group's name: what is about to happen, to what. */
   label: string;
@@ -89,7 +79,9 @@ export function PaneAsk({
   done: string;
   send: () => Promise<string | void>;
   children: ReactNode;
-}) {
+}
+
+export function PaneAsk({ ask, label, subject = '', method, verb, keepLabel = 'Keep', done, send, children }: PaneAskProps) {
   const { can } = useWrites();
   const [read, setRead] = useState(subject);
   const keep = useRef<HTMLButtonElement>(null);
