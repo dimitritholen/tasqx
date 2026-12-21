@@ -59,14 +59,6 @@ pub(super) fn plain_task(e: &Engine) -> Value {
         .expect("add task")
 }
 
-/// Write a note on `r` and scrub it, so the task carries one D113 tombstone.
-///
-/// Every `task.get` case calls this, because `annotations_removed` is a frozen
-/// ARRAY SHAPE on every `task.get` answer and this suite fails a case whose
-/// fixture leaves such an array empty — an unchecked row shape is a freeze
-/// nobody is holding. It is also the only route to a tombstone: the row is
-/// written by `annotation.add` and emptied by `annotation.remove`, and nothing
-/// else in the API produces one.
 /// Record a closed PR on `r` (D239), so the `git_refs` row shape is checked:
 /// an empty array would leave every key under it unexamined.
 pub(super) fn pr_on(e: &Engine, r: i64) {
@@ -77,6 +69,14 @@ pub(super) fn pr_on(e: &Engine, r: i64) {
     .expect("git.event");
 }
 
+/// Write a note on `r` and scrub it, so the task carries one D113 tombstone.
+///
+/// Every `task.get` case calls this, because `annotations_removed` is a frozen
+/// ARRAY SHAPE on every `task.get` answer and this suite fails a case whose
+/// fixture leaves such an array empty — an unchecked row shape is a freeze
+/// nobody is holding. It is also the only route to a tombstone: the row is
+/// written by `annotation.add` and emptied by `annotation.remove`, and nothing
+/// else in the API produces one.
 pub(super) fn scrub_one(e: &Engine, r: i64) {
     let doomed = e
         .annotation_add(&json!({ "ref": r, "body": "pasted a secret by mistake" }))
