@@ -1,7 +1,15 @@
-//! The subcommands on this machine's own set-up: `theme`, `config`, `sync` and
-//! `mcp`.
+//! The verbs on this machine's own set-up: `theme`, `config`, `completions`
+//! and `setup`.
 
-use clap::Subcommand;
+use clap::{Args, Subcommand, ValueHint};
+
+/// Theme tools: list built-ins or preview a theme's roles (DESIGN.md §8).
+#[derive(Args)]
+#[command(after_help = crate::docs::cmddoc::after_help("theme"))]
+pub(crate) struct Theme {
+    #[command(subcommand)]
+    pub(crate) action: ThemeAction,
+}
 
 #[derive(Subcommand)]
 pub(crate) enum ThemeAction {
@@ -17,6 +25,14 @@ pub(crate) enum ThemeAction {
         /// Theme name: a built-in or a user file in the themes directory.
         name: String,
     },
+}
+
+/// Read and change tasqx settings (DESIGN.md §12-D25).
+#[derive(Args)]
+#[command(after_help = crate::docs::cmddoc::after_help("config"))]
+pub(crate) struct Config {
+    #[command(subcommand)]
+    pub(crate) action: ConfigAction,
 }
 
 #[derive(Subcommand)]
@@ -57,4 +73,46 @@ pub(crate) enum ConfigAction {
     Store,
     /// Edit settings on an interactive screen, previewing themes live.
     Edit,
+}
+
+/// Print the line that turns on Tab completion for tasqx.
+///
+/// It writes one line to stdout, so `tasqx completions bash >> ~/.bashrc`
+/// works.
+#[derive(Args)]
+#[command(after_help = crate::docs::cmddoc::after_help("completions"))]
+pub(crate) struct Completions {
+    /// Which shell (bash, elvish, fish, powershell, zsh). Detected from
+    /// $SHELL when omitted; on Windows nothing sets $SHELL, so name it.
+    // Not a `value_parser` over the five names: `pwsh` and `/usr/bin/zsh`
+    // must resolve through clap's own alias set, the way `$TASQX_COMPLETE`
+    // does (`complete::activation::resolve_shell`).
+    #[arg(add = crate::complete::activation::shells())]
+    pub(crate) shell: Option<String>,
+}
+
+/// Install the Claude Code, Codex and Gemini integrations: the MCP server and the bundled skills.
+///
+/// On a terminal it opens a checklist of what is installed: tick what you
+/// want and press enter. Piped, or with `--list`, it prints that list. The
+/// skills are compiled into this binary, and the MCP server is registered
+/// through each tool's own `mcp add`. Needs no store.
+#[derive(Args)]
+#[command(after_help = crate::docs::cmddoc::after_help("setup"))]
+pub(crate) struct Setup {
+    /// Print each item and its status, then exit.
+    #[arg(long)]
+    pub(crate) list: bool,
+    /// Install every item that is not installed, without the screen.
+    #[arg(long, conflicts_with = "list")]
+    pub(crate) yes: bool,
+    /// With --yes, also replace a skill file that differs from the bundled one.
+    #[arg(long, requires = "yes")]
+    pub(crate) force: bool,
+    /// Only this item (mcp, tasqx-workflow, retro, codex:mcp, gemini:tasqx-workflow, ...); repeat for more.
+    #[arg(long, value_name = "NAME")]
+    pub(crate) only: Vec<String>,
+    /// Treat DIR as the home directory, the one holding `.claude`, `.codex` and `.gemini`.
+    #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath)]
+    pub(crate) home: Option<std::path::PathBuf>,
 }
