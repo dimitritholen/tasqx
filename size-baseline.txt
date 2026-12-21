@@ -927,17 +927,16 @@ crates/tasqx-core/tests/conformance/errors.rs	lines	43	every_failure_answers_the
 crates/tasqx-core/tests/conformance/mcp_tools.rs	lines	81	every_mcp_tool_hands_back_the_frozen_result_of_its_method
 crates/tasqx-core/tests/conformance/mcp_tools.rs	nesting	5	every_mcp_tool_hands_back_the_frozen_result_of_its_method
 crates/tasqx-core/tests/conformance/vocabulary.rs	lines	49	check_field
-crates/tasqx-core/tests/daemon.rs	file	2071
-crates/tasqx-core/tests/daemon.rs	lines	65	a_codex_drift_warning_during_attribution_reaches_the_configured_logger
-crates/tasqx-core/tests/daemon.rs	lines	50	a_restarted_daemon_does_not_refire_an_already_reminded_reminder
-crates/tasqx-core/tests/daemon.rs	lines	43	an_idle_retirement_records_itself_where_the_options_said_to
-crates/tasqx-core/tests/daemon.rs	lines	103	attribution_does_not_run_when_the_opt_in_is_off
-crates/tasqx-core/tests/daemon.rs	lines	99	observe_a_reminder_holding_the_daemon
-crates/tasqx-core/tests/daemon.rs	lines	46	telemetry_arriving_holds_the_daemon_open_and_silence_then_releases_it
-crates/tasqx-core/tests/daemon.rs	lines	50	two_clients_concurrent_no_deadlock_and_ids_match
-crates/tasqx-core/tests/daemon.rs	nesting	4	subscribe_events
-crates/tasqx-core/tests/daemon.rs	nesting	4	subscriber_receives_push_after_in_daemon_mutation
-crates/tasqx-core/tests/daemon.rs	nesting	4	subscriber_receives_push_from_external_write
+crates/tasqx-core/tests/daemon/attribution.rs	lines	103	attribution_does_not_run_when_the_opt_in_is_off
+crates/tasqx-core/tests/daemon/idle_shutdown.rs	lines	99	observe_a_reminder_holding_the_daemon
+crates/tasqx-core/tests/daemon/idle_shutdown.rs	lines	46	telemetry_arriving_holds_the_daemon_open_and_silence_then_releases_it
+crates/tasqx-core/tests/daemon/push.rs	nesting	4	subscriber_receives_push_after_in_daemon_mutation
+crates/tasqx-core/tests/daemon/push.rs	nesting	4	subscriber_receives_push_from_external_write
+crates/tasqx-core/tests/daemon/records.rs	lines	65	a_codex_drift_warning_during_attribution_reaches_the_configured_logger
+crates/tasqx-core/tests/daemon/records.rs	lines	43	an_idle_retirement_records_itself_where_the_options_said_to
+crates/tasqx-core/tests/daemon/reminders.rs	lines	50	a_restarted_daemon_does_not_refire_an_already_reminded_reminder
+crates/tasqx-core/tests/daemon/support.rs	nesting	4	subscribe_events
+crates/tasqx-core/tests/daemon/transport.rs	lines	50	two_clients_concurrent_no_deadlock_and_ids_match
 crates/tasqx-core/tests/engine/annotation_remove.rs	lines	49	annotation_remove_redacts_the_original_add_event_so_event_list_and_export_stop_leaking_it
 crates/tasqx-core/tests/engine/annotation_remove.rs	lines	73	annotation_remove_scrubs_the_body_from_storage_not_merely_from_the_read_surface
 crates/tasqx-core/tests/engine/dependencies.rs	lines	72	every_blocked_reader_answers_from_the_same_predicate
