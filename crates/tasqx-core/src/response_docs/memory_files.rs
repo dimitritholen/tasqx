@@ -70,7 +70,7 @@ pub const R_MEMORY_REFRESH: &[FieldDoc] = &[
     f(
         "rekeyed",
         "array",
-        "Always present. Docs whose legacy source (a strict path-suffix of the key the file gets now, `README.md` for `repo/README.md`) was re-keyed to the D203 key `{id, from, to}`, whether or not the file changed. Bumps `rev`; `dry_run` reports without writing (D257).",
+        "Always present. Docs whose legacy source (a strict path-suffix of the key the file gets now, `README.md` for `repo/README.md`) was re-keyed to the D203 key, `{id, from, to}`, whether or not the file changed. Bumps `rev`; `dry_run` reports without writing (D257).",
     ),
     f(
         "rekey_blocked",

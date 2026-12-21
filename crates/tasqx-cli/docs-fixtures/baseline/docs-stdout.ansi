@@ -2057,6 +2057,10 @@ access does this by itself when its session starts.</p>
 folder and the path in it, such as <code>myapp/docs/adr/001.md</code>. If you import two clones
 with the same folder name, the second import is refused, and exits with 5. A git
 worktree is not a clone, and works.</p>
+<p><strong>Files outside a repository.</strong> A file that is not in a git repository, and not in the
+folder you run the command from, is known by its full path, such as <code>C:/notes/a.md</code>.
+Older versions stored this as <code>//?/C:/notes/a.md</code> on Windows. That is still the same
+document: importing the folder again updates it and makes no copy.</p>
 <h2 id="wiki-memory--tasqx-memory-add">tasqx memory add</h2>
 <p>Stores one document that you type:</p>
 <div class="term"><div class="cmdrow"><pre class="cmd"><code><span class="ln">tasqx memory add &quot;Deploy runbook&quot; &quot;Deploys go through the <span class="nb">blue-green</span> pipeline&quot;</span></code></pre></div></div><table class="grid"><thead><tr><th>Option</th><th>What it does</th></tr></thead><tbody>
