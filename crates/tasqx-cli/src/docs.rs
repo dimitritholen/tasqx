@@ -2136,10 +2136,9 @@ fn css() -> String {
 /// One captured screen as a standalone page: the site's terminal styling, a
 /// dark background, and nothing else — no header, no sidebar, no script.
 ///
-/// This is the README's rasterisation path (`scripts/snap.sh`). GitHub's
-/// markdown cannot carry a styled span, so those pictures stay raster — but
-/// they are rasterised from the SAME renderer the site reads, rather than from
-/// a second toolchain: `freeze` ignored SGR 39 and drew bold at normal weight,
+/// This is the page `scripts/snap.sh` rasterises when a screen is wanted as a
+/// picture, so the picture comes from the SAME renderer the site reads, rather
+/// than from a second toolchain: `freeze` ignored SGR 39 and drew bold at normal weight,
 /// so a picture taken that way disagreed with the bytes the binary printed
 /// (D149, and the two defects `ansi_html` has a unit test for).
 ///

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Rasterise ONE captured screen into a PNG: the README's pictures, and the way
-# to judge a screen as an image (docs/maintainers/terminal-style.md §13-14).
+# Rasterise ONE captured screen into a PNG, the way to judge a screen as an image
+# (docs/maintainers/terminal-style.md §13-14).
 #
 #   scripts/snap.sh <name> [scale]
 #

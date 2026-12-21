@@ -21,7 +21,6 @@ is a bug worth reporting.
 | `docs/site` | The `tasqx docs` site's own pages (overview, install, filters, …), rendered with the wiki and the guides. |
 | `docs/maintainers` | How the project itself is run: terminal house style, mutation testing, dependency policy, the Homebrew tap, building and signing the desktop app. |
 | `docs/brand` | The logo: icon, symbol and lockup, as SVG. |
-| `docs/img` | Screenshots and terminal recordings of tasqx screens. Since D290 the README embeds none of them; its one picture is the logo. |
 | `scripts/` | Release helpers, installer smoke tests and screen-capture tools. |
 | `.claude/` | Claude Code hooks (`gate.sh`, `guard.sh`), settings and repo-local skills. |
 

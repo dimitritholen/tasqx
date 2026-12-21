@@ -14,19 +14,17 @@ than from the store (docs/maintainers/terminal-style.md §14):
     TASQX_DB=$PWD/target/scratch.db TASQX=target/debug/tasqx \\
         scripts/snap.sh list                                  # → target/snaps
 
-The HTML report in docs/img/report.png is the one picture with no fixture behind
-it — it is a page, not a screen — so it is still rendered from this store
-directly, with the demo's own config so the machine's does not leak in, under
-the same pin and in UTC so the snapshot line does not quote a timezone:
+The HTML report has no fixture behind it (it is a page, not a screen), so to
+look at one, render it from this store directly, with the demo's own config so
+the machine's does not leak in, under the same pin and in UTC so the snapshot
+line does not quote a timezone:
 
     export TASQX_DB=$PWD/target/demo/tasks.db TASQX_CONFIG_DIR=$PWD/target/demo/config
-    TZ=UTC TASQX_NOW=2026-09-16T09:00:00Z tasqx --no-daemon report --html --out report.html
-    google-chrome --headless --hide-scrollbars --force-device-scale-factor=2 \\
-        --window-size=1200,760 --screenshot=docs/img/report.png file://$PWD/report.html
+    TZ=UTC TASQX_NOW=2026-09-16T09:00:00Z tasqx --no-daemon report --html --out target/report.html
 
-Why it exists: the README's screenshots have to come from somewhere, and a real
-store is somebody's actual work, which does not belong on a public landing
-page. Everything here is invented, and every date is relative to today, so the
+Why it exists: the guide's screens have to come from somewhere, and a real
+store is somebody's actual work, which does not belong on a public page.
+Everything here is invented, and every date is relative to today, so the
 pictures look current whenever they are regenerated.
 
 Set TASQX_NOW to an RFC 3339 instant (2026-09-16T09:00:00Z) and "today" becomes
@@ -257,8 +255,8 @@ DONE_CHECKS = [
 ]
 # How many finished tasks older than three weeks, per project, become
 # started-then-cancelled instead: DROPPED counts abandoned effort. They are
-# converted rather than added so no short id moves — a new task would take #62,
-# which the README tapes' own `add`s rely on.
+# converted rather than added so no short id moves — a new task would shift
+# the ids the capture manifests and the fixtures name.
 DROPPED = {"website": 2, "api": 1, "mobile": 2, "infra": 1}
 
 
