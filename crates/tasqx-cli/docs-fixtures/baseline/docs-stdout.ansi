@@ -432,10 +432,10 @@ written, which is the one thing editing <code>config.toml</code> by hand cannot 
 <code>default_project</code> is shown there but not editable — it lives in the store and is
 set with <code>tasqx use</code>. Piped or redirected, <code>config edit</code> refuses and exits 2
 instead of writing escape codes into your pipe; scripts should use <code>config set</code>.
-A Sync section sits below the settings: <code>c</code> connects a <code>tasqx-remote-*</code>
+A SYNC line sits below the settings: <code>c</code> connects a <code>tasqx-remote-*</code>
 connector found on <code>PATH</code> through a form (the connector's own fields, then the
 sync passphrase, twice), <code>s</code> runs <code>tasqx sync</code>, and <code>d</code> disconnects after
-confirming — the remote itself is untouched either way.</p>
+saying what that removes and what stays — the remote itself is untouched.</p>
 <div class="pagenav"><a class="next" href="#install"><span class="pn-k">Next</span><span class="pn-l">Install &amp; quickstart</span></a></div></section><section class="page" id="install"><h2>Install and quickstart</h2><p class="lead">tasqx is a single static binary with no runtime and no dynamic linking. Install
 it with a package manager, an installer script, or build it from source.</p><h3 id="h-with-a-package-manager">With a package manager</h3>
 <p>Updates then come from <code>brew upgrade tasqx</code> / <code>scoop update tasqx</code>, and brew
@@ -3245,19 +3245,27 @@ store, readable by you alone; it is never sent anywhere.</p>
 <p>Repeat <code>tasqx sync setup r2</code> with the same account/bucket/token and the same
 passphrase on every other machine that should join this remote.</p>
 <h3 id="wiki-syncing-between-machines--config-edit-s-sync-section"><code>config edit</code>'s Sync section</h3>
-<p><code>tasqx config edit</code> shows a Sync section below the settings: the connector in
-use, the last version synced and how long ago, and whether a passphrase is
-set up.</p>
+<p><code>tasqx config edit</code> shows a SYNC line below the settings: the connector in
+use, how long ago it last synced (or <code>never synced</code>), and the version. It says
+so when no passphrase is saved, and when a sync file is there but cannot be
+read.</p>
 <ul>
-<li><code>c</code> — connect: lists the <code>tasqx-remote-*</code> connectors found on your <code>PATH</code>,
-and once you pick one, shows its fields as a form (label, help text, a
-masked field for a secret), then the passphrase twice. This is the same
+<li><code>c</code> — connect: lists the <code>tasqx-remote-*</code> connectors found on your <code>PATH</code>
+and says what the highlighted one is for. Once you pick one, it shows its
+fields as a form (label, a masked field for a secret, and the help of the
+field you are in), then the passphrase twice. Tab and Shift+Tab move between
+the fields; Esc closes the form and drops what you typed. This is the same
 write <code>tasqx sync setup</code> makes — there's exactly one way "set up" happens
 either screen uses.</li>
 <li><code>s</code> — sync now: runs the same sync <code>tasqx sync</code> runs and reports one line.</li>
-<li><code>d</code> — disconnect: after a confirmation, removes this store's sync setup
-(the connector record and the passphrase file). The remote itself is
-untouched — another machine still synced to it keeps working.</li>
+<li><code>d</code> — disconnect: names the connector and the last sync, says what goes and
+what stays, and waits for <code>y</code> or <code>Y</code>; any other key keeps sync. It removes
+this store's sync setup (the connector record and the passphrase file). The
+remote itself is untouched — another machine still synced to it keeps
+working, and the snapshots in it still open only with that passphrase. What
+the connector saved for itself stays on this machine too: its settings in
+<code>remotes/&lt;name&gt;/</code> beside the store and, for <code>r2</code>, the Secret Access Key in
+your OS keyring.</li>
 </ul>
 <h3 id="wiki-syncing-between-machines--tasqx-sync">tasqx sync</h3><div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>tasqx sync
 tasqx sync --status</code></pre></div>
@@ -3363,7 +3371,7 @@ the daemon was passed over.</li>
 <h4 id="wiki-settings-and-themes--every-setting">Every setting</h4>
 <p><code>tasqx config list</code> prints these with their live value and source.</p>
 <div class="tw"><table class="grid"><thead><tr><th id="wiki-settings-and-themes-tbl1-h0">Setting</th><th id="wiki-settings-and-themes-tbl1-h1">Default</th><th id="wiki-settings-and-themes-tbl1-h2">What it does</th></tr></thead><tbody>
-<tr><td data-label="Setting" headers="wiki-settings-and-themes-tbl1-h0"><code>theme.name</code></td><td data-label="Default" headers="wiki-settings-and-themes-tbl1-h1"><code>nord</code></td><td data-label="What it does" headers="wiki-settings-and-themes-tbl1-h2">The terminal theme (<a href="#wiki-settings-and-themes--tasqx-theme">below</a>). Also <code>--theme</code> and <code>$TASQX_THEME</code></td></tr>
+<tr><td data-label="Setting" headers="wiki-settings-and-themes-tbl1-h0"><code>theme.name</code></td><td data-label="Default" headers="wiki-settings-and-themes-tbl1-h1"><code>slate</code></td><td data-label="What it does" headers="wiki-settings-and-themes-tbl1-h2">The terminal theme (<a href="#wiki-settings-and-themes--tasqx-theme">below</a>). Also <code>--theme</code> and <code>$TASQX_THEME</code></td></tr>
 <tr><td data-label="Setting" headers="wiki-settings-and-themes-tbl1-h0"><code>dashboard.enabled</code></td><td data-label="Default" headers="wiki-settings-and-themes-tbl1-h1"><code>true</code></td><td data-label="What it does" headers="wiki-settings-and-themes-tbl1-h2">A bare <code>tasqx</code> on a terminal opens the dashboard; <code>false</code> prints the list instead. <code>$TASQX_DASHBOARD</code> overrides it</td></tr>
 <tr><td data-label="Setting" headers="wiki-settings-and-themes-tbl1-h0"><code>dashboard.panels</code></td><td data-label="Default" headers="wiki-settings-and-themes-tbl1-h1"><code>tasks,projects,burndown,pulse,effort,tokens,activity</code></td><td data-label="What it does" headers="wiki-settings-and-themes-tbl1-h2">Which panels the dashboard draws, in tab order</td></tr>
 <tr><td data-label="Setting" headers="wiki-settings-and-themes-tbl1-h0"><code>dashboard.refresh</code></td><td data-label="Default" headers="wiki-settings-and-themes-tbl1-h1"><code>auto</code></td><td data-label="What it does" headers="wiki-settings-and-themes-tbl1-h2"><code>auto</code> re-reads on a timer, <code>manual</code> only on <code>r</code></td></tr>
