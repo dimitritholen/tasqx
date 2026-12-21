@@ -108,7 +108,7 @@ describe('editing a task', () => {
     await it.user.click(within(form()).getByRole('button', { name: 'Save' }));
 
     const alert = await within(form()).findByRole('alert');
-    expect(alert).toHaveTextContent('Changed elsewhere since you started editing (rev 7 → 8)');
+    expect(alert).toHaveTextContent(/This changed while you were editing\. .* \(rev 7 → 8\)/);
     expect(alert).toHaveTextContent('expected_rev 7 but task is at rev 8');
     const row = within(within(alert).getByRole('table', { name: 'Compare' })).getByRole('row', { name: /Title/ });
     expect(row).toHaveTextContent('Build it');
@@ -153,7 +153,7 @@ describe('editing a task', () => {
     it.transport.pushEvent({ op: 'modify', entity: 'task', entity_id: 'uuid-2', short_id: 2, _rev: 8 });
 
     const alert = await within(form()).findByRole('alert');
-    expect(alert).toHaveTextContent('Changed elsewhere since you started editing (rev 7 → 8)');
+    expect(alert).toHaveTextContent(/This changed while you were editing\. .* \(rev 7 → 8\)/);
     expect(within(alert).getByRole('row', { name: /Priority/ })).toHaveTextContent('L');
     expect(within(form()).getByLabelText('Title')).toHaveValue('Build it');
     expect(modifies(it)).toEqual([]);
@@ -168,7 +168,7 @@ describe('editing a task', () => {
     it.transport.pushEvent({ op: 'start', entity: 'task', entity_id: 'uuid-2', short_id: 2, _rev: 8 });
 
     const alert = await within(form()).findByRole('alert');
-    expect(alert).toHaveTextContent('Changed elsewhere since you started editing (rev 7 → 8)');
+    expect(alert).toHaveTextContent(/This changed while you were editing\. .* \(rev 7 → 8\)/);
     expect(within(form()).getByLabelText('Title')).toHaveValue('Build it');
     expect(modifies(it)).toEqual([]);
   });

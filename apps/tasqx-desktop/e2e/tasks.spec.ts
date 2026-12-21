@@ -74,7 +74,7 @@ test('a change made elsewhere mid-edit is shown, and Retry saves over it', async
   const form = inspector(page).getByRole('form', { name: `Edit #${id}` });
   await form.getByLabel('Title').fill('Mine');
   world.app.cli('modify', id, 'Theirs');
-  await expect(form.getByRole('alert')).toContainText('Changed elsewhere since you started editing');
+  await expect(form.getByRole('alert')).toContainText('This changed while you were editing');
   const compare = form.getByRole('table', { name: 'Compare' });
   await expect(compare.getByRole('row', { name: /Title/ })).toContainText('Mine');
   await expect(compare.getByRole('row', { name: /Title/ })).toContainText('Theirs');

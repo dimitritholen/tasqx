@@ -19487,10 +19487,15 @@ A write that got no answer, because the connection dropped or its 30 s ran out,
 may be saved. That is said at once, not after the read that follows. It is one
 fact, kept with the task (`unanswered` in the store) and with no field, form or
 question: closing, opening or discarding one does not end it, and another
-refusal does not hide it. It ends when a later write of the same thing is
-answered, or when the reader says they have checked, which touches no text. The
-pane's frame shows it beside whatever is open, with that button. Until then the
-comparison does not call the change unsaved.
+refusal does not hide it. It is a yes or no: only the reader ends it, by saying
+they have checked, which touches no text. No later write does, because what that
+one covered says nothing sure about the first. The pane's frame shows it beside
+whatever is open, with that button.
+
+Where what is stored moved on under an open form, the form says that it changed,
+and whether what is stored is the same as what is in the form. It does not say
+whose change it was or whether the reader's is saved, because the pane cannot
+know. The comparison and the annotation editor use the same words.
 
 **Only a deadline is a date.** Due without a time is that date in every time
 zone (D328). Scheduled and Wait are moments, and show the day they fall on here.

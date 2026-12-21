@@ -43,7 +43,7 @@ export function useWrites(): {
   };
 }
 
-/** Whether a write of this task got no answer, so that it may be saved. */
+/** Whether a write of this task got no answer and the reader has not checked it since. */
 export function useUnanswered(task: string): boolean {
   return useStore().state.unanswered[task] !== undefined;
 }

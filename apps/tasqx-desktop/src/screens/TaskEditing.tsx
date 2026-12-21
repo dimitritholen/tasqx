@@ -8,8 +8,8 @@ import { FORM } from '../state/editDrafts';
 import { paneKey } from '../state/paneFields';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
-import { outcome, Refusal } from './paneParts';
-import { useUnanswered, useWrites } from './paneWrites';
+import { changedMeanwhile, Refusal } from './paneParts';
+import { useWrites } from './paneWrites';
 import { FieldInput } from './taskFields';
 import { LeftForGoneTask } from './TaskLeft';
 
@@ -23,7 +23,7 @@ import { LeftForGoneTask } from './TaskLeft';
 function useFormWrite(id: string) {
   const { state } = useStore();
   const { busy = false, error = null } = state.paneWrites[paneKey(id, FORM)] ?? {};
-  return { busy, error, unanswered: useUnanswered(id) };
+  return { busy, error };
 }
 
 /** What a refused or overtaken save offers: the two versions side by side, Reload and Retry. */
@@ -31,15 +31,15 @@ function ConflictPanel({ draft, server }: { draft: TaskDraft; server: TaskDetail
   const { store } = useStore();
   const { can } = useWrites();
   const enabled = can('task.modify');
-  const { busy, error, unanswered } = useFormWrite(draft.id);
+  const { busy, error } = useFormWrite(draft.id);
   const [comparing, setComparing] = useState(true);
   const rows = compareRows(draft, server);
   const current = server?._rev;
+  const same = server === null ? null : rows.every((row) => row.yours === row.server);
   return (
     <Refusal error={error}>
       <p>
-        Changed elsewhere since you started editing (rev {draft.known} → {current ?? '?'}).{' '}
-        {outcome(unanswered)}
+        {changedMeanwhile(same)} (rev {draft.known} → {current ?? '?'})
       </p>
       {comparing && (
         <table className="compare-table" aria-label="Compare">
@@ -92,7 +92,7 @@ export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDe
   const { store } = useStore();
   const { can, paused } = useWrites();
   const enabled = can('task.modify');
-  const { busy, error, unanswered } = useFormWrite(draft.id);
+  const { busy, error } = useFormWrite(draft.id);
   const id = draft.shortId;
   const conflicted = !draft.gone && (draft.conflict || (!busy && isStale(draft, server)));
 
@@ -113,7 +113,7 @@ export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDe
       <div className="pane-b pane-fields">
       {draft.gone ? (
         <Refusal error={error}>
-          <p>Task #{id} was removed elsewhere. Your changes are kept below so you can copy them.{!unanswered && ` ${outcome(false)}`}</p>
+          <p>Task #{id} was removed elsewhere. Your changes are kept below so you can copy them.</p>
         </Refusal>
       ) : conflicted ? (
         <ConflictPanel draft={draft} server={server} />

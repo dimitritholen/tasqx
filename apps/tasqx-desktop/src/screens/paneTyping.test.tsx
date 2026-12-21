@@ -49,7 +49,7 @@ describe('typing on while Save is out', () => {
     await it.user.type(await saving(it), ' v2');
     server.task = { ...DETAIL, title: 'Theirs', _rev: 9 };
     await wire.release({ short_id: 2, _rev: 8, set: { title: 'First title' } });
-    expect(inPane().getByRole('alert')).toHaveTextContent('Changed elsewhere since you started editing (rev 8 → 9)');
+    expect(inPane().getByRole('alert')).toHaveTextContent('This changed while you were editing. What is stored now differs from what is in this form. (rev 8 → 9)');
     expect(inPane().getByLabelText('Title')).toHaveValue('First title v2');
   });
 });
