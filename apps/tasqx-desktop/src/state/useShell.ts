@@ -11,7 +11,7 @@ export const DASH = 'dash';
 
 export interface ShellFacts {
   cards: Cards;
-  /** The running tasks that can be named; `cards.active` says how many there are. */
+  /** The running tasks that can be named; `cards.active` says how many there are, and never fewer. */
   running: TaskRow[];
   /** The time to read them by, and whether it stands still: what is shown is then not the last word. */
   now: number;
@@ -35,5 +35,7 @@ export function useShell(): ShellFacts {
       ? { cards: set.cards, rows: set.tasks, stopped: fresh ? null : set.at }
       : { cards: selectCards(state), rows: state.tasks.data, stopped: pageStopped };
   const running = own.rows.filter((row) => row.status === 'active' && row.active_since !== null);
-  return { cards: own.cards, running, now: own.stopped ?? clock, stands: own.stopped !== null };
+  // The summary is read apart from the page: an older or failed one never hides a running row.
+  const active = Math.max(own.cards.active, running.length);
+  return { cards: { ...own.cards, active }, running, now: own.stopped ?? clock, stands: own.stopped !== null };
 }

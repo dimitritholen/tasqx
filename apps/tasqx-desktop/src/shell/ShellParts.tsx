@@ -81,7 +81,7 @@ export function RunningCard({
               className="icon-btn running-stop"
               aria-label={`Stop #${row.short_id}`}
               title={`Stop #${row.short_id}`}
-              disabled={!writable}
+              disabled={!writable || stands}
               onClick={() => onStop(row.short_id)}
             >
               <Icon name="stop" />

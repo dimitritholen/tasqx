@@ -283,8 +283,9 @@ describe('ConnectionController', () => {
     await controller.start();
     expect(controller.getState().offline).toBe(false);
 
+    // Since it went, not since the banner came.
     await vi.advanceTimersByTimeAsync(1000);
-    expect(controller.getState()).toMatchObject({ offline: true, offlineSince: Date.now() });
+    expect(controller.getState()).toMatchObject({ offline: true, offlineSince: Date.now() - 1000 });
 
     transport.failConnect = null;
     await vi.advanceTimersByTimeAsync(15_000);

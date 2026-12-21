@@ -30,7 +30,7 @@ test('a timer that cannot be named is counted and linked, never shown as "more" 
   expect(card).not.toHaveTextContent('more running');
 });
 
-test('when the time stands still the card says when it last saw the timer; offline its Stop is disabled', () => {
+test('when the time stands still the card says when it last saw the timer, and offers no Stop', () => {
   const seen = new Date();
   seen.setHours(16, 42, 0, 0);
   render(
@@ -39,7 +39,7 @@ test('when the time stands still the card says when it last saw the timer; offli
       active={1}
       now={seen.getTime()}
       stands
-      writable={false}
+      writable
       onStop={vi.fn()}
     />,
   );
