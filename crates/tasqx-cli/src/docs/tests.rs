@@ -86,10 +86,17 @@ fn it_is_one_document_with_its_style_and_script_inside() {
 /// ask a server for something. A link is followed by the reader, not the page.
 #[test]
 fn it_asks_no_server_for_anything() {
-    for asks in [
-        "src=", "srcset=", "@import", "url(", "<iframe", "<object", "fetch(", "XMLHttp",
-    ] {
+    for asks in ["@import", "url(", "<iframe", "<object", "fetch(", "XMLHttp"] {
         assert!(!doc().contains(asks), "`{asks}` can start a request");
+    }
+    // A picture is in the file itself, as a `data:` address.
+    for attr in ["src=", "srcset="] {
+        let inline = format!("{attr}\"data:image/webp;base64,");
+        assert_eq!(
+            doc().matches(attr).count(),
+            doc().matches(&inline).count(),
+            "`{attr}` can start a request"
+        );
     }
     let links = attribute(doc(), "<link rel=\"icon\" href=\"");
     assert_eq!(doc().matches("<link").count(), links.len());

@@ -5,6 +5,7 @@ use pulldown_cmark::{Options, Parser, Tag, TagEnd};
 
 use super::code;
 use super::links::resolve;
+use super::picture;
 use super::sources::Source;
 use crate::docs::generated::generated;
 use crate::docs::grid;
@@ -105,11 +106,7 @@ impl<'a> Renderer<'a> {
             }
             Tag::TableCell => self.table_cell(),
             Tag::BlockQuote(_) => self.html("<div class=\"note\">"),
-            Tag::Image { dest_url, .. } => panic!(
-                "{}: the image `{dest_url}` cannot be shown. The guide is one file; \
-                 show the terminal text in a fence instead",
-                self.source.file
-            ),
+            Tag::Image { dest_url, .. } => self.picture(&dest_url),
             other => self.out.push(Event::Start(other)),
         }
     }
@@ -233,6 +230,17 @@ impl<'a> Renderer<'a> {
     }
 
     /// Markup this module built itself, passed through as it is.
+    /// `![alt](dest)`: the alt text is the events up to the image's end.
+    fn picture(&mut self, dest: &str) {
+        let start = self.at;
+        while !matches!(self.events[self.at], Event::End(TagEnd::Image)) {
+            self.at += 1;
+        }
+        let alt = inline_text(&self.events[start..self.at]);
+        self.at += 1;
+        self.html(picture::html(self.source.file, dest, &alt));
+    }
+
     fn html(&mut self, markup: impl Into<String>) {
         self.out.push(Event::Html(CowStr::from(markup.into())));
     }
