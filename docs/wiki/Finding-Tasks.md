@@ -1,99 +1,93 @@
-# Finding Tasks
+# Find tasks
 
-Five commands answer "what's on my plate?", each from a different angle —
-plus a small filter language they all share.
+Five commands show your tasks, each in another way. All of them, except the last
+two, take the same [filters](#the-filter-language).
 
 ## tasqx list
 
-*Aliases: `ls`, `l`*
+Short names: `ls`, `l`.
 
-The task table. With no filter it shows your **working set**: open tasks you
-can actually act on right now (blocked and hidden-until-later tasks are left
-out).
+Shows a table of tasks. Without a filter you see the **working set**: the tasks you
+can work on now. Tasks that wait for another task, or for a later day, are not in it.
 
 | Command | What it does |
 |---|---|
 | `tasqx list` | The working set |
-| `tasqx list project:work +api` | Narrowed |
-| `tasqx list due.before:friday` | Deadline pressure only |
-| `tasqx list --sort due --limit 20` | Order by a key (`-due` for descending, repeat or comma-separate several); the default is `-urgency` |
-| `tasqx list --json --fields short_id,title,due` | Return only those fields; use it with `--json`, the human table is not projected |
-| `tasqx list --holder me` | Choose work as holder `me`: with `@working`, tasks someone else has claimed are left out |
+| `tasqx list project:work +api` | Every task in `work` with the tag `api` |
+| `tasqx list @working project:work` | Only the tasks in `work` you can do now |
+| `tasqx list due.before:friday` | Tasks due before Friday |
+| `tasqx list --sort due` | The earliest due date first. `-due` turns it around |
+| `tasqx list --limit 20` | Twenty rows |
+| `tasqx list --json --fields short_id,title,due` | Only these fields, as JSON |
+| `tasqx list --holder me` | The working set without tasks that [someone else claimed](Working-on-Tasks.md#tasqx-claim) |
 
-A list shows at most 100 rows. When more match, the head says so (`100 of 192
-tasks`) and a last line gives the command for the rest: `--offset 100` for the
-next page, `--limit 192` for all of them (`--limit` tops out at 10,000).
-`tasqx agenda` reads every match, so it is never cut.
+The most urgent task comes first, unless you use `--sort`.
 
-A bare `tasqx` in a pipe or script does the same thing; on an interactive
-terminal it opens the [dashboard](Dashboard-and-Live-View.md) instead.
+**Your own filter replaces the working set.** `tasqx list project:work` also shows
+blocked and finished tasks. A STATUS column says which ones. Add `@working` to leave
+them out.
+
+A list has at most 100 rows. If there are more, the last line gives the command for
+the next page and the command for all of them.
+
+In a script or a pipe, `tasqx` alone does the same as `tasqx list`. In a terminal it
+opens the [dashboard](Dashboard-and-Live-View.md).
 
 ## tasqx next
 
-The "what now" button. Prints the single most urgent task that isn't blocked.
+Shows the one task to do now: the most urgent task that nothing blocks.
 
 ```console
 tasqx next
 ```
 
-`--card` prints that task as the same 72-column box-drawn card `tasqx show
---card` draws, meant for pasting into a document rather than reading
-at a terminal; `--ascii` draws its borders with `+ - |`.
+Add a filter to look in one place: `tasqx next project:work`.
 
 ## tasqx agenda
 
-*Aliases: `ag`, `cal`*
+Short names: `ag`, `cal`.
 
-What's coming up, ordered by time and grouped by day — the calendar view of
-your tasks.
+Shows what is coming, day by day.
 
 | Command | What it does |
 |---|---|
 | `tasqx agenda` | The next 14 days |
-| `tasqx agenda --days 3` | Just the next few |
+| `tasqx agenda --days 3` | The next 3 days |
+| `tasqx agenda project:work` | Only this project |
 
-- Each task appears on the *earlier* of its due date and its scheduled date —
-  the first day it asks something of you — and the WHEN column says which of
-  the two that was.
-- Overdue tasks always show, no matter the window.
-- Tasks it can't place (no date, or past the horizon) are counted under the
-  table rather than silently dropped, with the exact command that would reach
-  them: the `--days` that reaches the furthest one, or `tasqx list` when it is
-  further out than `--days` goes.
-- Days are UTC days: a bare date is midnight UTC, so a day groups the same way
-  the store holds it.
+- A task is on the day it is due, or on its scheduled day if that comes first. The
+  WHEN column says which.
+- Late tasks are always at the top.
+- Tasks without a date, or after the last day shown, are counted below the table.
+  That line gives the command to see them.
+- A day runs from midnight to midnight UTC.
 
 ## tasqx show
 
-*Alias: `get`*
+Short name: `get`.
 
-One task, in full: description, tags, annotations, dependencies, whether it's
-blocked, and its revision number.
+Shows everything about one task: the status, the dates, the tags, the notes, the
+checks and the tasks it waits for.
 
 ```console
 tasqx show 42
 ```
 
-`--card` prints the task as a fixed 72-column box-drawn card instead of the
-usual screen — meant for pasting into a document, a chat reply or a pull
-request rather than reading at a terminal. `--ascii` draws its borders with
-`+ - |` for destinations that mangle box-drawing characters.
+`--card` draws the task in a box of 72 columns. Use it to paste a task into a chat or
+a pull request. `--ascii` draws the box with `+`, `-` and `|`, for places that cannot
+show the lines.
 
 ```console
 tasqx show 42 --card
 tasqx show 42 --card --ascii
 ```
 
-When an annotation was removed with
-[`tasqx unannotate`](Adding-and-Editing-Tasks.md#tasqx-unannotate), `show`
-prints one line per removed annotation under the history — a tombstone naming
-its id and when it was removed — and the box card's Notes row appends
-", N removed".
+`tasqx next` and `tasqx why` take `--card` too.
 
 ## tasqx why
 
-Every open task gets an urgency score, and the ordering of every list comes
-from it. `why` shows the arithmetic instead of asking you to trust it:
+Shows how tasqx worked out the urgency of a task. Every list is sorted by that
+number.
 
 <!-- fixture: why -->
 ```console
@@ -106,86 +100,49 @@ $ tasqx why 51
   urgency               12.2
 ```
 
-Each row names the input in the words the rest of the terminal uses — the
-priority letter, how the deadline reads on a list, how old the task is — and
-the last row is the score every list sorts by.
-
-Urgency is recomputed on every read, so the deadline row — and the total it
-feeds — climb as the due date approaches. The scores in any capture, including
-this one, are an illustration; the rows are the contract.
-
-If tasqx ranks something surprisingly high or low, this is where the answer
-is.
-
-`--card` prints the box card first, with this same arithmetic underneath
-it instead of the plain text header above; `--ascii` draws the card's borders
-with `+ - |`.
+Three things add up: the priority you gave, how close the due date is, and how old
+the task is. tasqx counts again each time you look, so the number rises as the due
+date comes closer.
 
 ## The filter language
 
-Everything that lists tasks (`list`, `agenda`, `pick`, `watch`, `report`,
-`export`) takes the same filter expressions:
+A filter says which tasks you want. `list`, `next`, `agenda`, `pick`, `watch`,
+`report`, `chart` and `export` all take one.
 
-| Filter | Matches |
+| Filter | Shows tasks that |
 |---|---|
-| `project:work` | In a project |
-| `proj:work` | The same as `project:` |
-| `status:pending` | By status: `triage`, `backlog`, `pending`, `active`, `done`, `cancelled` |
-| `priority:high` | By priority: `H`, `M`, `L`, or `high`, `medium`, `low` |
-| `+api` | Has a tag |
-| `-api` | Does NOT have a tag |
-| `due.before:friday` | Due before a date |
-| `due.after:monday` | Due after a date |
-| `completed.before:friday` | Finished before a date |
-| `completed.after:monday` | Finished after a date (pair it with `status:done`) |
-| `weekly review` | Title contains every word, any case |
-| `'"memory explorer"'` | Title contains the phrase |
-| `title:review` | The same, spelled as a key |
-| `status:any` | Every status, done and cancelled too (`status:all` is the same) |
-| `@working` | Pending or active and not blocked — what a bare `list` shows. `next`, `pick` and `list --holder` with `@working` also leave out a task someone else has claimed |
-| `@blocked` | Open, with a dependency that is not yet done or cancelled |
-| `@claimed` | Under a live claim, whoever holds it ([claims](Working-on-Tasks.md#tasqx-claim)) |
+| `project:work` or `proj:work` | Are in this project |
+| `+api` | Have this tag |
+| `-api` | Do not have this tag |
+| `priority:high` | Have this priority: `high`, `medium`, `low`, or `H`, `M`, `L` |
+| `status:pending` | Have this status: `triage`, `backlog`, `pending`, `active`, `done` or `cancelled` |
+| `status:any` or `status:all` | Have any status, finished tasks too |
+| `due.before:friday` | Are due before this date |
+| `due.after:monday` | Are due after this date |
+| `completed.before:friday` | Were finished before this date |
+| `completed.after:monday` | Were finished after this date |
+| `weekly review` | Have both words in the title |
+| `'"memory explorer"'` | Have this exact text in the title |
+| `title:review` | Have this text in part of the title, so `review` also finds `Reviewing` |
+| `@working` | You can work on now: pending or active, and not blocked |
+| `@blocked` | Wait for another task |
+| `@claimed` | Someone [has claimed](Working-on-Tasks.md#tasqx-claim) |
 
-A bare word is a title search, so `tasqx list weekly review` finds "Weekly
-planning review". A word that looks like a token but is not one — `remind:x`,
-`due.before:` with no value — is still refused. `%` and `_` in a word are plain
-characters.
-
-Combine with `and`, `or` and parentheses:
+Put a space between two filters to ask for both. Use `or` and brackets for a choice:
 
 ```console
 tasqx list "project:work and (+api or +ui)"
 ```
 
-**Values with spaces need quotes that actually reach tasqx** — so wrap the
-whole thing in single quotes (or backslash-escape it) to protect it from your
-shell. Inside the quotes, parentheses and the `and`/`or` keywords are ordinary
-characters too, as in a shell:
+**A name with a space** needs double quotes, and single quotes around the whole
+filter. The single quotes keep your shell from removing the double ones:
 
 ```console
 tasqx list 'project:"Home Renovation"'
 ```
 
-tasqx never guesses where a quoted value was supposed to end. If the shell
-eats your quotes, `project:Home Renovation` is the project `Home` plus the title
-word `Renovation`; a project that does not exist is refused by name, which is
-the signal to quote. `+needs paint` is the tag `needs` plus the word `paint`;
-when that matches nothing, `list` prints a `hint:` line naming `+"needs paint"`.
-The same rule is what lets you pass a whole expression as one argument:
-`tasqx list "+api or +web"` is the expression.
+A filter that tasqx cannot read stops with an error that names the part it does not
+know. So does a project that does not exist. A tag that no task has gives an empty
+list.
 
-`report` takes one axis, as its first word, and refuses `report project priority`;
-write `title:priority` to match that word in titles.
-
-`add` and `modify` do not refuse an unquoted multi-word value: it is either
-`not_found` (no project named by the leading word) or, when a project is named
-exactly that leading word, the task is filed there and the remainder is welded
-onto the title. `tasqx add "paint" project:Home Renovation` becomes project
-`Home`, title "paint Renovation". Quote it on both sides and this cannot
-happen: `tasqx add "paint" project:"Home Renovation"`.
-
-Write `\"` for a literal quote and `\\` for a literal backslash — a name
-holding a quote needs that form on both sides:
-`tasqx add "paint" project:"My \"Big\" Project"`.
-
-`due` is compared as an instant, not a calendar day.
+[Filter grammar](../site/filters.md) has the exact rules.

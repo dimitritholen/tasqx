@@ -1,4 +1,4 @@
-Capture a quick note: an idea, a URL to read later (maps to note.add, D241). Not a task: no urgency, no `@working`, no report.
+Capture a quick note: an idea, a URL to read later (maps to note.add). Not a task: no urgency, no `@working`, no report.
 
 `tasqx note <ID>` prints one note whole; `tasqx note <ID> <SUBVERB>` changes it. The subverb follows the id, so a note may open with any word, `edit` included.
 
@@ -21,7 +21,7 @@ Options:
           Print the raw JSON API result instead of the human table
 
       --theme <THEME>
-          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file (DESIGN.md §8)
+          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file
 
       --socket <SOCKET>
           Local socket / named-pipe address of a tasqx daemon. Overrides $TASQX_SOCK. When a daemon is reachable, one-shot commands route through it (single writer); otherwise they run in-process. A set $TASQX_DB naming a different store than that daemon's is refused. Also selects the address for `daemon` and `watch`

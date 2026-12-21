@@ -1,4 +1,4 @@
-Annotate a task (maps to annotation.add), correct one note in place with `--edit <annotation>` (maps to annotation.update, D165), or move it to another task with `--move <annotation> --to <task>` (maps to annotation.move, D211). A note is named by its full id, a unique prefix of 8+ characters, or the `[n]` position `tasqx show` prints
+Annotate a task (maps to annotation.add), correct one note in place with `--edit <annotation>` (maps to annotation.update), or move it to another task with `--move <annotation> --to <task>` (maps to annotation.move). A note is named by its full id, a unique prefix of 8+ characters, or the `[n]` position `tasqx show` prints
 
 Usage: tasqx annotate [OPTIONS] <REF> [TEXT]...
 
@@ -10,7 +10,7 @@ Options:
       --edit <ANNOTATION>  Replace the body of this annotation instead of adding one; its id, timestamp and position are kept
       --json               Print the raw JSON API result instead of the human table
       --move <ANNOTATION>  Move this annotation to the task named by `--to` instead of adding one; its id, text and timestamp are kept (maps to annotation.move, D211)
-      --theme <THEME>      Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file (DESIGN.md §8)
+      --theme <THEME>      Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file
       --socket <SOCKET>    Local socket / named-pipe address of a tasqx daemon. Overrides $TASQX_SOCK. When a daemon is reachable, one-shot commands route through it (single writer); otherwise they run in-process. A set $TASQX_DB naming a different store than that daemon's is refused. Also selects the address for `daemon` and `watch`
       --to <TASK>          The task `--move` sends the annotation to: short_id or UUID
       --no-daemon          Never route through a daemon; always run one-shot in-process (the pre-daemon behaviour). Escape hatch for scripts

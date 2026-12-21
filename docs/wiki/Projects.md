@@ -1,84 +1,78 @@
 # Projects
 
-A project in tasqx is just a name that groups tasks — `work`, `home`,
-`kitchen-remodel`. No folder is created, nothing appears on your disk. A task
-belongs to at most one project: `tasqx add` with no default project files it
-under none, and `tasqx modify --clear project` takes it out of one.
+A project is a name that keeps tasks together, such as `work` or `kitchen-remodel`.
+It makes no folder on your disk. A task is in one project, or in none.
 
 ## tasqx init
 
-Create a project.
+Makes a project.
 
 ```console
 tasqx init work
 tasqx init home --desc "Everything around the house"
 ```
 
-- If the store has no default project yet, the new one claims it. So on a fresh
-  install, `tasqx init work` is all the setup you need.
-- Creating a second project does *not* move the default. Use
-  [`tasqx use`](#tasqx-use) for that.
+The first project becomes your default: `tasqx add` puts new tasks there. A second
+project does not change the default. The command says which project is the default
+now.
 
 ## tasqx use
 
-Choose the default project — the one a bare `tasqx add` files tasks into.
-
-After this, `tasqx add ...` lands in `home`:
+Sets the default project.
 
 ```console
 tasqx use home
 ```
 
-- The project must already exist and not be archived.
-- `tasqx projects` marks the current default with a `*`.
+From now on `tasqx add` puts new tasks in `home`. The project must exist and must
+not be archived.
 
 ## tasqx projects
 
-List your projects.
+Lists your projects. A `*` marks the default.
 
 | Command | What it does |
 |---|---|
-| `tasqx projects` | The live ones, with the default marked `*` |
-| `tasqx projects --all` | Include archived ones |
-
-`--all` is the only way to see archived projects — without it the table shows
-only the projects that `add` and `use` will accept.
+| `tasqx projects` | The projects you use now |
+| `tasqx projects --all` | Archived projects too |
 
 ## tasqx archive
 
-Retire a project. Think shelf, not shredder: the tasks keep their history and
-stay in the store, the project just leaves the rotation.
+Puts a project away when you are finished with it. The tasks stay in your task file
+with their history.
 
 ```console
 tasqx archive kitchen-remodel
 ```
 
-Things to know before you archive:
+After that:
 
-- Once archived, no command will accept the project's name anymore — you can't
-  `use` it, and you can't `add` or `modify` a task into it.
-- If you archive the project that *is* your default, the default is cleared:
-  a bare `tasqx add` then has no home until you run `tasqx use` again. The
-  command tells you when this happened.
-- Tasks in an archived project are left out of `tasqx next` and of the
-  `@working` set — the dashboard's working list included — because those answer
-  "what should I do now". Name the project and they come back:
-  `tasqx next project:kitchen-remodel`. `list`, `report` and `agenda` still
-  show them. Only the `@working` part of a filter leaves them out, so
-  `@working or +x` still lists a pending `+x` task in an archived project.
-- `tasqx unarchive` is the way back. `tasqx undo` does not reverse an archive,
-  because archiving the default project also cleared the default, which the
-  log does not restore.
+- You cannot add a task to the project, move a task into it, or make it the default.
+- Its tasks are not in `tasqx next`, the working set or the dashboard's list. Name
+  the project to see them: `tasqx next project:kitchen-remodel`.
+- `tasqx report` still counts them, and `tasqx list status:pending` still shows
+  them.
+- If it was your default project, you have no default now. The command says so. Set
+  a new one with [`tasqx use`](#tasqx-use).
+
+`tasqx undo` does not take an archive back. Use `tasqx unarchive`.
 
 ## tasqx unarchive
 
-Put an archived project back into rotation.
+Brings an archived project back.
 
 ```console
 tasqx unarchive kitchen-remodel
 ```
 
-- The project's tasks never left, so nothing else is restored; the line says
-  how many open tasks are back in `next`.
-- A project that is not archived exits 5, an unknown name exits 4.
-- It does not point the default project back at it. `tasqx use` does that.
+The command says how many open tasks are back in `next`. It does not make the
+project your default again.
+
+A project that is not archived exits with 5. A name tasqx does not know exits
+with 4.
+
+## Take a task out of its project
+
+```console
+tasqx modify 42 --clear project
+```

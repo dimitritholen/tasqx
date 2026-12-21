@@ -1,35 +1,44 @@
 # Writing a connector
 
-`tasqx sync` keeps its remote behind an interface, not a library: a connector
-is a small standalone executable that speaks one JSON protocol on stdin and
-stdout. Point it at a database, an object store, an SFTP
-drop, whatever holds bytes for you — tasqx never links against it, and it
-never links against tasqx.
+[`tasqx sync`](../wiki/Syncing-Between-Machines.md) can use any place that holds a file.
+A connector is a small program that puts the file there and gets it back. You can write
+one in any language. tasqx starts it, sends JSON to it, and reads JSON from it.
+
+This page is for programmers.
 
 ## The protocol
 
-tasqx runs your executable once per verb. It writes one JSON request to its
-stdin, reads one JSON reply from its stdout, and judges you by the exit code:
-`0` is an answer, `2` means "push conflict" and nothing else, anything else is
-a failure whose stderr is shown to the person running `tasqx sync`. Every
-request and every reply carries `"protocol": 1` — the version this tasqx
-speaks; answering with anything else, or nothing, is treated as a protocol
-mismatch.
+tasqx starts your program once for each step. It writes one JSON request to stdin and
+reads one JSON reply from stdout. Every request and reply has `"protocol": 1`.
 
-| verb | request | reply |
+The exit code says how it went:
+
+| Exit code | Means |
+|---|---|
+| `0` | The reply is an answer |
+| `2` | Another computer pushed first. Only for `push` |
+| anything else | It failed. tasqx shows what you wrote to stderr |
+
+There are four steps:
+
+| Verb | Request | Reply |
 |---|---|---|
-| `describe` | — | `{name, version, protocol, fields: [{key, label, secret, help, help_url?}]}` |
+| `describe` | `{}` | `{name, version, protocol, fields: [{key, label, secret, help, help_url?}]}` |
 | `configure` | `{values: {key: string}}` | `{ok: true}` or `{ok: false, error}` |
 | `pull` | `{out_dir}` | `{snapshots: [{version, path}]}` |
 | `push` | `{in_path, expected_version: string \| null}` | `{version}` or `{conflict: true}` |
 
-These are copied straight from the request and reply types in `remote.rs`
-(the crate's `remote` module) — `Request`, `Description`, `Field`,
-`ConfigureReply`, `PullReply`, `Snapshot` and `PushReply` — so a mismatch
-here is a bug in this page, not a second source of truth.
+The types are in `crates/tasqx-core/src/remote.rs`.
 
-**`describe`** — say who you are and what you need. A real reply, spelled the
-way `tasqx-remote-dir` answers it:
+### describe
+
+Say who you are, and what you need to know from the user. tasqx sends:
+
+```json
+{"protocol": 1, "verb": "describe"}
+```
+
+`tasqx-remote-dir` answers:
 
 ```json
 {
@@ -41,38 +50,41 @@ way `tasqx-remote-dir` answers it:
       "key": "path",
       "label": "Folder",
       "secret": false,
-      "help": "An existing folder every machine can reach: a network share, or one Dropbox, Syncthing or iCloud Drive keeps in step."
+      "help": "An absolute path to a folder every machine can reach: a network share, or a folder Dropbox, iCloud Drive or Syncthing keeps in sync. Dedicate the folder to tasqx: keep nothing else in it."
     }
   ]
 }
 ```
 
-Every field needs a non-empty `key` and `label`; keys must be unique. Mark a
-field `secret: true` when it's a password or a token — tasqx then masks it
-while typing and refuses it on `sync setup --set`'s command line.
+Each field needs a `key` and a `label`. Two fields cannot have the same key. Use
+`secret: true` for a password. tasqx then hides it while the user types, and does not
+accept it on the command line.
 
-**`configure`** — validate the user's answers (by actually connecting to the
-remote, typically) and keep whatever you need to `pull`/`push` later, in your
-own state directory (below). A rejection is an *answer*, not a failure: exit
-0 with `{"ok": false, "error": "…"}`. tasqx stores none of these values
-itself.
+### configure
+
+Check the answers of the user, for example by connecting. Keep what you need in your
+[own folder](#state-directory). tasqx does not keep these values.
 
 ```json
 {"protocol": 1, "verb": "configure", "values": {"path": "/mnt/share/tasqx"}}
 ```
+
 ```json
 {"protocol": 1, "ok": true}
 ```
 
-**`pull`** — write every snapshot the remote holds into `out_dir` (created
-for you) and name each file, absolute or relative to `out_dir`; tasqx refuses
-a name that resolves outside it. An empty remote answers with an empty list.
-Normally there is exactly one; a connector may hand back more (a folder
-connector's conflict copies).
+If an answer is wrong, reply with `{"protocol": 1, "ok": false, "error": "…"}` and exit
+code 0.
+
+### pull
+
+Write every file that the remote has into `out_dir`, and name them. The folder already
+exists. A path outside it is refused.
 
 ```json
 {"protocol": 1, "verb": "pull", "out_dir": "/tmp/tasqx-sync-x1/pull"}
 ```
+
 ```json
 {
   "protocol": 1,
@@ -80,107 +92,87 @@ connector's conflict copies).
 }
 ```
 
-**`push`** — upload `in_path` if, and only if, the remote's current version
-equals `expected_version`; `null` means "only if the remote is empty". This
-is the whole conflict story: a real conditional write (S3-style
-`If-Match`/`If-None-Match`, a database row's own version column, a lock file
-plus a compare), not read-then-write with a gap in the middle. Losing the
-race answers `{"conflict": true}` and exit `2`, and changes nothing; the
-caller pulls, merges, and tries again.
+Normally there is one file. If the remote is empty, reply with an empty list. If a
+program such as Dropbox made a copy after a conflict, give both.
+
+### push
+
+Upload the file `in_path`, but only if the remote still has `expected_version`. `null`
+means: only if the remote is empty.
 
 ```json
 {"protocol": 1, "verb": "push", "in_path": "/tmp/tasqx-sync-x1/push/out.tqx", "expected_version": "3f9c2e…"}
 ```
+
 ```json
 {"protocol": 1, "version": "8a71b0…"}
 ```
 
-**The blob is opaque.** It is always sealed ciphertext by the time
-your connector sees it — you never need to parse or validate it, only store
-and hand back exactly the bytes you were given.
+If the remote has another version, change nothing. Reply with
+`{"protocol": 1, "conflict": true}` and exit code 2. tasqx then pulls, merges and tries
+again.
+
+Checking and writing must be one step, or two computers can overwrite each other. Use
+`If-Match` on an object store, a version column in a database, or a lock file.
+
+### The file is encrypted
+
+You never need to read the file. Give back exactly the bytes you got.
 
 ## On PATH, named `tasqx-remote-<name>`
 
-Build a binary named `tasqx-remote-<name>` (`.exe` on Windows) and put it on
-`PATH`, the way `git` finds `git-remote-<scheme>`. `tasqx sync setup <name>`
-and `tasqx config edit`'s connector picker both find it by searching every
-directory on `PATH` for that exact name — on Unix it also has to carry an
-execute bit, or it's treated as though it weren't there.
+Name your program `tasqx-remote-<name>`, or `tasqx-remote-<name>.exe` on Windows. Put it
+in a folder on your `PATH`. On macOS and Linux it must be executable. Then the user can
+choose it:
+
+```console
+tasqx sync setup <name>
+```
 
 ## State directory
 
-Every call carries `TASQX_REMOTE_STATE_DIR` in the environment: a directory
-of your own, created for you before the first call, where you keep whatever
-`configure` decided to save. It's scoped per store and per remote name
-(`remotes/<name>/` beside the store file), so two stores never share one, and
-it's created private to its owner (`0700` on Unix) — keep secrets in the OS
-keyring rather than a file there when you can; the state directory is meant
-as a fallback, not a vault. `tasqx-remote-r2` uses the keyring for its Secret
-Access Key and only a non-secret config in the state directory;
-`tasqx-remote-dir` has nothing secret to keep at all.
+`TASQX_REMOTE_STATE_DIR` names a folder for your program only. It exists before your
+program starts. Each task file has its own folder, and on macOS and Linux only the user
+can read it.
+
+Keep passwords in the keyring of the system, if you can. `tasqx-remote-r2` does this.
 
 ## Environment rules
 
-You inherit tasqx's environment — `HOME`, `PATH`, the keyring's session bus
-(`XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`), proxies, CA bundles,
-`SYSTEMROOT` on Windows, and any override you define yourself
-(`tasqx-remote-r2`'s own `TASQX_R2_SECRET_ACCESS_KEY`) — with one exception:
-every variable whose name starts with `TASQX_SYNC_` is stripped before you're
-run. Those are `tasqx sync`'s own secrets — the encryption passphrase and the
-`TASQX_SYNC_<KEY>` answers to your `secret` fields — and you're never meant
-to see them; a secret field's value reaches you exactly once, in the JSON
-`configure` request.
+Your program gets the same environment variables as tasqx, except the ones that start
+with `TASQX_SYNC_`. Those hold secrets of the sync itself. The answer to a `secret` field
+comes to you once, in `configure`.
 
 ## Timeouts
 
-The runner kills a call that runs too long: 120 seconds by default, except
-`pull` and `push`, which `tasqx sync` gives 10 minutes — a multi-megabyte
-snapshot on a slow link needs the room. Keep your own per-request timeout,
-if you have one, comfortably under that: `tasqx-remote-r2`'s HTTP timeout is
-540 seconds, held there by a unit test that compares it against the runner's
-constant.
+`pull` and `push` may take 10 minutes. The other steps may take 120 seconds. After that,
+tasqx stops your program. Give your own network calls a shorter limit.
 
 ## Testing against the conformance suite
 
-The suite every connector is held to lives behind a feature flag in the
-core crate, not copied into each connector: add it as a dev-dependency with
-`features = ["conformance"]`, same as both shipped connectors do, and call
-`run` on your own built binary.
+There is a test that checks whether your connector follows the protocol. It is written
+in Rust. Add it to your crate:
 
 ```toml
 [dev-dependencies]
-tasqx-core = { version = "0.16", features = ["conformance"] }
+tasqx-core = { version = "0.17", features = ["conformance"] }
 ```
 
-Then, in a test of your own, import `remote::conformance::{self, Setup}` off
-that dev-dependency, build a `Setup { program, work_dir, good, bad }` — the
-executable under test, a scratch directory the suite may fill, the values
-that configure an empty remote, and at least one value set `configure` must
-refuse — and call `conformance::run(&setup)`.
-`crates/tasqx-remote-dir/tests/conformance.rs` is a real, working copy of
-exactly that, `Setup` and all, ready to copy and point at your own binary.
-Run it the same way any other test runs: `cargo test -p tasqx-remote-dir`
-(or your own crate's name). The suite walks `describe`, `configure` with both
-good and bad values, an empty pull, a push-then-pull round trip, and a
-conflicting push, stopping at the first check that fails and naming it —
-everything goes through the same `Connector` runner tasqx itself uses, so a
-connector that passes is one tasqx can actually drive.
+In a test, make a `Setup` and call `run`. Both are in the module `remote::conformance`:
+
+| Field | What it holds |
+|---|---|
+| `program` | The path of your program |
+| `work_dir` | A folder that the test may fill |
+| `good` | Answers that connect to an empty remote |
+| `bad` | One or more sets of answers that `configure` must refuse |
+
+`crates/tasqx-remote-dir/tests/conformance.rs` is a complete example. The test stops at
+the first thing that is wrong, and names it.
 
 ## Two reference connectors
 
-Read `crates/tasqx-remote-dir/src/main.rs` first — the simplest connector
-that does something real, one setting (a folder path), content-addressed
-blobs, and its handling of the conflict copies a Dropbox/Syncthing/iCloud
-client leaves behind. `crates/tasqx-remote-r2/src/main.rs` is the other
-shape: a hand-rolled SigV4 signer over a cloud object store, a secret kept in
-the OS keyring instead of the state directory, and conditional PUT for
-compare-and-swap. Between the two they cover every decision this page
-describes in working code.
+- **`crates/tasqx-remote-dir`** keeps the file in a folder. Start with this one.
+- **`crates/tasqx-remote-r2`** keeps it in Cloudflare R2, with a password in the keyring.
 
-Both connectors are deliberately standalone: they depend on `tasqx-core`
-only as a dev-dependency (for the conformance suite) and each carries its
-own copies of the small helpers (`state_dir`, `private_dir`, `write_atomic`
-/ `write_atomic_from`, and SHA-256 hashing) rather than pulling `tasqx-core`
-in at runtime. Keeping those copies leaves each crate a self-contained
-example you can read or copy from top to bottom; a shared connector helper
-crate is only warranted if a third connector is added.
+Both are small, and do not need the rest of tasqx. You can copy one and change it.

@@ -1131,7 +1131,7 @@ pub const COMMAND_REF: &[CmdDoc] = &[
         verb: "note",
         aliases: &[],
         method: "note.add + get/update/remove/promote",
-        summary: "Jot down a quick note — an idea, a URL to read later — outside the backlog (D241).",
+        summary: "Jot down a quick note — an idea, a URL to read later — outside the backlog.",
         usage: "tasqx note <text…> [--project p] | tasqx note <id> [edit <text…>|archive|unarchive|rm|promote <task|memory> [--title t]]",
         examples: &[
             ex("tasqx note try the new tracing exporter"),
@@ -1167,7 +1167,7 @@ pub const COMMAND_REF: &[CmdDoc] = &[
         verb: "notes",
         aliases: &[],
         method: "note.list",
-        summary: "List your notes, newest first (D241).",
+        summary: "List your notes, newest first.",
         usage: "tasqx notes [--links] [--archived|--all] [--search <text>] [--project p]",
         examples: &[
             ex("tasqx notes"),

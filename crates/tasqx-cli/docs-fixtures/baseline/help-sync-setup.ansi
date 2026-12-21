@@ -16,7 +16,7 @@ Options:
           Answer one of the connector's questions without being asked (`--set path=/mnt/share/tasqx`); repeat for more. Required for every question when stdin is not a terminal. A secret is refused here, since argv lands in shell history and `ps`: answer it at the prompt, which does not echo, or in `TASQX_SYNC_<KEY>` (the key upper-cased, e.g. `TASQX_SYNC_SECRET_ACCESS_KEY`)
 
       --theme <THEME>
-          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file (DESIGN.md §8)
+          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file
 
       --socket <SOCKET>
           Local socket / named-pipe address of a tasqx daemon. Overrides $TASQX_SOCK. When a daemon is reachable, one-shot commands route through it (single writer); otherwise they run in-process. A set $TASQX_DB naming a different store than that daemon's is refused. Also selects the address for `daemon` and `watch`

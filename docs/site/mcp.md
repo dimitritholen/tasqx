@@ -1,13 +1,13 @@
 # The MCP server
 
-tasqx has an MCP server built in, so an AI agent reads and changes your tasks with no
-glue code. To connect a client, see
-[Connect your agent](../wiki/Connect-Your-Agent.md).
+An AI tool uses this server to read and change your tasks. To connect one, see
+[Connect your agent](../wiki/Connect-Your-Agent.md). This page is for people who build a
+client, or want to know what an agent sees.
 
-## It fails closed
+## Reading and writing
 
-The default is read-only. Write access is an explicit choice for this one local
-process. Scope is configuration, not a credential.
+Without an option the server can only read. `--scope write` lets it write too.
+`tasqx setup` connects your agent with write access.
 
 <!-- generated: mcp-scope -->
 
@@ -21,72 +21,68 @@ $ tasqx mcp serve --scope write
 tasqx mcp: serving over stdio (scope=write)
 ```
 
-## Refusing a write
+The scope is not a password. Anyone who can start tasqx on your computer can choose it.
 
-Ask a read-only server to write, and it refuses by name:
+### Refusing a write
+
+A read-only server does not list the tools that write. If an agent calls one anyway, it
+gets an error:
 
 ```console
 $ echo '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"tasqx_add_task","arguments":{"title":"nope"}}}' | tasqx mcp serve 2>/dev/null
-{"id":4,"jsonrpc":"2.0","result":{"content":[{"text":"error [bad_request]: tool `tasqx_add_task` requires write scope, but this MCP server is running read-only. This cannot be changed from a tool call: the operator must relaunch the server as `tasqx mcp serve --scope write`.","type":"text"}],"isError":true}}
+{"id":4,"jsonrpc":"2.0","result":{"content":[{"text":"error [bad_request]: tool `tasqx_add_task` requires write scope, but this MCP server is running read-only. This cannot be changed from a tool call: the operator must relaunch the server as `tasqx mcp serve --scope write`.","type":"text"}],"isError":true,"structuredContent":{"error":{"code":"bad_request","message":"tool `tasqx_add_task` requires write scope, but this MCP server is running read-only. This cannot be changed from a tool call: the operator must relaunch the server as `tasqx mcp serve --scope write`."}}}}
 ```
 
 ## Talking to it
 
-Newline-delimited JSON-RPC 2.0 on stdin and stdout. Diagnostics go to stderr only,
-so stdout carries nothing but responses.
+The server reads JSON-RPC 2.0 from stdin, one message on each line. It answers on
+stdout. Messages for a person go to stderr.
 
-The `initialize` result carries `instructions`: a workflow the host may put in the
-agent's system prompt, so the agent is told when to reach for tasqx and not only what
-it can call. It is a few paragraphs long, so it is left out of this example.
+The answer to `initialize` has a field `instructions`: a text of a few paragraphs that
+tells the agent how to work. This example leaves it out. `tasqx mcp instructions` prints
+it.
 
 <!-- generated: mcp-initialize -->
 
-A tool call answers with a text block that holds the result:
+The result of a tool is in a text block:
 
 ```console
 $ echo '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"tasqx_list_tasks","arguments":{"filter":"+api"}}}' | tasqx mcp serve 2>/dev/null
-{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"{\n  \"count\": 1,\n  \"next_offset\": null,\n  \"store_empty\": false,\n  \"tasks\": [\n    {\n      \"blocked\": false,\n      \"due\": \"2026-07-17T00:00:00Z\",\n      \"priority\": \"H\",\n      \"project\": \"work.tasqx\",\n      \"short_id\": 1,\n      \"status\": \"pending\",\n      \"tags\": [\n        \"api\",\n        \"release\"\n      ],\n      \"title\": \"Ship the v1 JSON API freeze\",\n      \"urgency\": 17.5\n    }\n  ],\n  \"total\": 1\n}","type":"text"}],"isError":false}}
+{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1,\"next_offset\":null,\"store_empty\":false,\"tasks\":[{\"blocked\":false,\"priority\":\"H\",\"project\":\"work\",\"short_id\":1,\"status\":\"pending\",\"tags\":[\"api\"],\"title\":\"Write the API guide\",\"urgency\":6.0}],\"total\":1}","type":"text"}],"isError":false}}
 ```
 
-## Wiring it into a client
+## Rules for a client
 
-Most MCP clients take a command and arguments. Pass the scope you want:
+- **Lists come in pages.** Send `limit` and `offset`. Go on with `next_offset` until it
+  is `null`.
+- **`null` means not sent,** for the arguments of a tool. Inside `set` it is different:
+  `"set": {"due": null}` empties the due date. The clearer way to empty a field is
+  `clear`: `"clear": ["due"]`. To take a document out of its project, send
+  `"project": ""`.
+- **Long answers are cut.** The answer then says how to read the rest.
+- **`tasqx_get_task` answers with text to read.** Send `include_json: true` to get the
+  JSON too, or `view: "card"` for a box to show to a person.
+- **The schemas are not strict schemas.** A client that needs strict ones has to convert
+  them. tasqx accepts the `null` values that such a client sends.
 
-```json
-{
-  "mcpServers": {
-    "tasqx": {
-      "command": "tasqx",
-      "args": ["mcp", "serve", "--scope", "write"]
-    }
-  }
-}
-```
+## Which tools are listed
 
-> **Note** Start an agent with the default read scope. Give it write once you have
-> watched what it does with read.
-
-## Listing fewer tools, or the old ones
-
-Tools are grouped by object and effect: a read tool never writes, and every permanent
-delete is `tasqx_remove`. `tasqx mcp serve --tools core` lists only the tools a work
-session uses, for a client that pays for every listed byte; the rest still answer.
-
-`tasqx mcp serve --legacy-tools` also lists the one-verb tools of earlier releases,
-each naming the tool and action that replaces it. Those old names answer either way;
-the changelog lists the few answers that changed. With `--tools core` as well, the old
-names are listed too, outside the core listing's budget.
+| Option | What is listed |
+|---|---|
+| none | The six tools that only read |
+| `--scope write` | All sixteen tools. `tasqx setup` registers the server this way |
+| `--scope write --tools core` | Ten tools, for a client that sends the whole list each time. The others still work |
+| `--scope write --legacy-tools` | Also thirty-five names of older releases, 51 in all. These names work without this option too |
 
 ## Every tool
 
-Each has its own page, with its arguments and a call. The annotations `readOnlyHint`
-and `destructiveHint` let a client judge a tool before it calls it.
+Each tool has its own page. `readOnlyHint` and `destructiveHint` say what a tool can do,
+so a client can ask the user before it calls one.
 
 <!-- generated: mcp-index -->
 
 ## What an agent cannot reach
 
-These methods have no tool, each for a reason. A person can still run them with
-`tasqx api`.
+These methods have no tool. You can still call them with `tasqx api`.
 
 <!-- generated: mcp-unexposed -->

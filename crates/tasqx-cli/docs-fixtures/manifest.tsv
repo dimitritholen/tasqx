@@ -65,12 +65,28 @@
 # What the first four commands print, each in a store nobody has used.
 first-init	pipe-new	74	-	init work	-	-
 first-init-slim	pipe-new	46	-	init work	-	-
-first-add	pipe-new	74	-	add "Ship the pricing page due:friday !high +web"	init work	-
-first-add-slim	pipe-new	46	-	add "Ship the pricing page due:friday !high +web"	init work	-
-first-next	pipe-new	74	-	next	init work; add "Ship the pricing page due:friday !high +web"	-
-first-next-slim	pipe-new	46	-	next	init work; add "Ship the pricing page due:friday !high +web"	-
-first-done	pipe-new	74	-	done 1	init work; add "Ship the pricing page due:friday !high +web"	-
-first-done-slim	pipe-new	46	-	done 1	init work; add "Ship the pricing page due:friday !high +web"	-
+first-add	pipe-new	74	-	add 'Ship the pricing page due:friday !high +web'	init work	-
+first-add-slim	pipe-new	46	-	add 'Ship the pricing page due:friday !high +web'	init work	-
+first-next	pipe-new	74	-	next	init work; add 'Ship the pricing page due:friday !high +web'	-
+first-next-slim	pipe-new	46	-	next	init work; add 'Ship the pricing page due:friday !high +web'	-
+first-done	pipe-new	74	-	done 1	init work; add 'Ship the pricing page due:friday !high +web'	-
+first-done-slim	pipe-new	46	-	done 1	init work; add 'Ship the pricing page due:friday !high +web'	-
+first-add-plain	pipe-new	74	-	add "Buy milk due:tomorrow"	init work; add 'Ship the pricing page due:friday !high +web'	-
+first-add-plain-slim	pipe-new	46	-	add "Buy milk due:tomorrow"	init work; add 'Ship the pricing page due:friday !high +web'	-
+first-add-flag	pipe-new	74	-	add "Renew the TLS certificate +ops" --due -1d	init work; add 'Ship the pricing page due:friday !high +web'; add "Buy milk due:tomorrow"	-
+first-add-flag-slim	pipe-new	46	-	add "Renew the TLS certificate +ops" --due -1d	init work; add 'Ship the pricing page due:friday !high +web'; add "Buy milk due:tomorrow"	-
+first-list	pipe-new	74	-	list	init work; add 'Ship the pricing page due:friday !high +web'; add "Buy milk due:tomorrow"; add "Renew the TLS certificate +ops" --due -1d	-
+first-list-slim	pipe-new	46	-	list	init work; add 'Ship the pricing page due:friday !high +web'; add "Buy milk due:tomorrow"; add "Renew the TLS certificate +ops" --due -1d	-
+first-why	pipe-new	74	-	why 1	init work; add 'Ship the pricing page due:friday !high +web'; add "Buy milk due:tomorrow"; add "Renew the TLS certificate +ops" --due -1d	-
+first-why-slim	pipe-new	46	-	why 1	init work; add 'Ship the pricing page due:friday !high +web'; add "Buy milk due:tomorrow"; add "Renew the TLS certificate +ops" --due -1d	-
+first-next-three	pipe-new	74	-	next	init work; add 'Ship the pricing page due:friday !high +web'; add "Buy milk due:tomorrow"; add "Renew the TLS certificate +ops" --due -1d	-
+first-next-three-slim	pipe-new	46	-	next	init work; add 'Ship the pricing page due:friday !high +web'; add "Buy milk due:tomorrow"; add "Renew the TLS certificate +ops" --due -1d	-
+first-start	pipe-new	74	-	start 1	init work; add 'Ship the pricing page due:friday !high +web'; add "Buy milk due:tomorrow"; add "Renew the TLS certificate +ops" --due -1d	-
+first-start-slim	pipe-new	46	-	start 1	init work; add 'Ship the pricing page due:friday !high +web'; add "Buy milk due:tomorrow"; add "Renew the TLS certificate +ops" --due -1d	-
+first-done-three	pipe-new	74	-	done 1	init work; add 'Ship the pricing page due:friday !high +web'; add "Buy milk due:tomorrow"; add "Renew the TLS certificate +ops" --due -1d	-
+first-done-three-slim	pipe-new	46	-	done 1	init work; add 'Ship the pricing page due:friday !high +web'; add "Buy milk due:tomorrow"; add "Renew the TLS certificate +ops" --due -1d	-
+first-repeat	pipe-new	74	-	done 1	init work; add "Water the plants" --due today --repeat "every 3 days"	-
+first-repeat-slim	pipe-new	46	-	done 1	init work; add "Water the plants" --due today --repeat "every 3 days"	-
 # --- CLI reference screens (#646) ---
 #
 # One per verb that the reference (crates/tasqx-cli/src/docs/cli_ref.rs) shows
@@ -123,6 +139,8 @@ triage-slim	pipe	46	-	triage	-	-
 #
 list	pipe	74	-	list	-	-
 list-slim	pipe	46	-	list	-	-
+list-or	pipe	74	-	list "(+docs or +ops) and status:pending"	-	-
+list-or-slim	pipe	46	-	list "(+docs or +ops) and status:pending"	-	-
 agenda	pipe	74	-	agenda	-	-
 agenda-slim	pipe	46	-	agenda	-	-
 next	pipe	74	-	next	-	-
@@ -143,6 +161,10 @@ report-outcomes	pipe	74	-	report --outcomes	-	-
 report-outcomes-slim	pipe	46	-	report --outcomes	-	-
 chart-burndown	pipe	74	-	chart burndown	-	-
 chart-burndown-slim	pipe	46	-	chart burndown	-	-
+chart-throughput	pipe	74	-	chart throughput	-	-
+chart-throughput-slim	pipe	46	-	chart throughput	-	-
+chart-heatmap	pipe	74	-	chart heatmap	-	-
+chart-heatmap-slim	pipe	46	-	chart heatmap	-	-
 memory-list	pipe	74	-	memory list	-	-
 memory-list-slim	pipe	46	-	memory list	-	-
 memory-search	pipe	74	-	memory search release canary	-	-

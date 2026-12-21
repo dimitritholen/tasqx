@@ -19,14 +19,14 @@ Commands:
   check        Acceptance criteria on a task (maps to check.add/set/remove)
   git          Record a PR event on the task its branch names (maps to git.event)
   cancel       Cancel a task (maps to task.cancel)
-  triage       The triage inbox, oldest first: proposals waiting to be accepted, declined or marked a duplicate, with the tool that filed each and the task it was found on (D238)
+  triage       The triage inbox, oldest first: proposals waiting to be accepted, declined or marked a duplicate, with the tool that filed each and the task it was found on
   accept       Accept a task in triage: it becomes pending (maps to task.triage)
   decline      Decline a task in triage: it is cancelled, the reason kept as a note (maps to task.triage)
   duplicate    Mark a task in triage a duplicate of another: it is cancelled, its notes move to the original and the two are linked (maps to task.triage)
   reopen       Reopen a done/cancelled task (maps to task.reopen)
   undo         Undo the last thing this store recorded (maps to event.revert)
   history      Show one task's recorded events, newest first (maps to event.list)
-  annotate     Annotate a task (maps to annotation.add), correct one note in place with `--edit <annotation>` (maps to annotation.update, D165), or move it to another task with `--move <annotation> --to <task>` (maps to annotation.move, D211). A note is named by its full id, a unique prefix of 8+ characters, or the `[n]` position `tasqx show` prints
+  annotate     Annotate a task (maps to annotation.add), correct one note in place with `--edit <annotation>` (maps to annotation.update), or move it to another task with `--move <annotation> --to <task>` (maps to annotation.move). A note is named by its full id, a unique prefix of 8+ characters, or the `[n]` position `tasqx show` prints
   unannotate   Permanently scrub one annotation's text by id (maps to annotation.remove)
   tag          Attach one or more tags to a task (maps to tag.add)
   untag        Remove one or more tags from a task (maps to tag.remove)
@@ -36,28 +36,28 @@ Commands:
   archive      Retire a project — out of rotation, tasks untouched (maps to project.archive)
   unarchive    Put an archived project back into rotation (maps to project.unarchive)
   projects     List projects (maps to project.list)
-  report       Grouped summary report (maps to report.summary), or a self-contained HTML review with `--html` (DESIGN.md §8)
-  chart        Native terminal charts from the event log (DESIGN.md §8)
-  theme        Theme tools: list built-ins or preview a theme's roles (DESIGN.md §8)
-  config       Read and change tasqx settings (DESIGN.md §12-D25)
-  note         Capture a quick note: an idea, a URL to read later (maps to note.add, D241). Not a task: no urgency, no `@working`, no report
-  notes        List notes, newest first (maps to note.list, D241)
-  memory       Memory: store and search knowledge docs + annotations (DESIGN.md §12-D41)
-  tokens       Token accounting maintenance (DESIGN.md §12-D50)
+  report       Grouped summary report (maps to report.summary), or a self-contained HTML review with `--html`
+  chart        Native terminal charts from the event log
+  theme        Theme tools: list built-ins or preview a theme's roles
+  config       Read and change tasqx settings
+  note         Capture a quick note: an idea, a URL to read later (maps to note.add). Not a task: no urgency, no `@working`, no report
+  notes        List notes, newest first (maps to note.list)
+  memory       Memory: store and search knowledge docs + annotations
+  tokens       Token accounting maintenance
   export       Export tasks as canonical JSON (maps to store.export)
   import       Import tasks from a file, or `-` for stdin (maps to store.import)
-  sync         Sync this store with its remote: pull, merge, push (D201)
+  sync         Sync this store with its remote: pull, merge, push
   next         Print the single highest-urgency unblocked task (the "what now" button)
-  dashboard    Open the dashboard: an overview screen over the working set, deadlines, blocked work, projects, burndown and token spend (DESIGN.md §12-D58)
+  dashboard    Open the dashboard: an overview screen over the working set, deadlines, blocked work, projects, burndown and token spend
   pick         Browse tasks on a full-screen list, and start one (maps to task.list, task.get, then task.start)
   work         Launch your agent CLI (claude or codex) bound to a task (maps to task.brief, task.claim, task.start, then task.stop and task.release)
   hook         The hook command `tasqx work` registers with the agent (no API call)
-  why          Explain a task's urgency breakdown (maps to task.get + the D1 formula)
+  why          Explain a task's urgency breakdown (maps to task.get + the urgency formula)
   api          stdio one-shot: read ONE JSON request envelope on stdin, write ONE response
-  daemon       Run the long-lived daemon: bind a local socket / named pipe and serve the JSON API to many concurrent clients, pushing live change notifications (DESIGN.md §2). Ctrl-C stops it cleanly
-  watch        Live view: connect to a daemon, subscribe, and re-render the working set on every `task.changed` push (DESIGN.md §6a). Needs a running daemon
+  daemon       Run the long-lived daemon: bind a local socket / named pipe and serve the JSON API to many concurrent clients, pushing live change notifications. Ctrl-C stops it cleanly
+  watch        Live view: connect to a daemon, subscribe, and re-render the working set on every `task.changed` push. Needs a running daemon
   board        Open a live kanban of your tasks in the browser; drag a card to change it
-  mcp          Bundled MCP server (DESIGN.md §7, §12-D7)
+  mcp          Bundled MCP server
   docs         Open the English user guide in your browser: one self-contained HTML file (inline CSS + JS, no external requests), generated from this binary
   about        Who made tasqx, where to find it, and what build this is. Prints the author, two links, this build's version and commit, and the store it would open. Needs no store and no network
   manual       Browse the complete manual in your terminal: a themed, navigable guide. `tasqx manual` prints the table of contents; `tasqx manual <command|topic>` opens that page, or both where a name is a command and a topic (`projects`, `daemon`). Needs no store and no network
@@ -66,7 +66,7 @@ Commands:
 
 Options:
       --json             Print the raw JSON API result instead of the human table
-      --theme <THEME>    Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file (DESIGN.md §8)
+      --theme <THEME>    Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file
       --socket <SOCKET>  Local socket / named-pipe address of a tasqx daemon. Overrides $TASQX_SOCK. When a daemon is reachable, one-shot commands route through it (single writer); otherwise they run in-process. A set $TASQX_DB naming a different store than that daemon's is refused. Also selects the address for `daemon` and `watch`
       --no-daemon        Never route through a daemon; always run one-shot in-process (the pre-daemon behaviour). Escape hatch for scripts
   -h, --help             Print help

@@ -97,7 +97,7 @@ async function oldLinksWithoutScript() {
 async function searchFinds() {
     await open("");
     for (const [words, wanted] of [
-        ["recurring", "Recurrence | Dates, Reminders and Recurrence"],
+        ["recurring", "Recurrence | Dates, reminders and recurrence"],
         ["snooze", "--wait | tasqx add"],
         ["due", "--due | tasqx add"],
         ["done", "tasqx done | Commands"],

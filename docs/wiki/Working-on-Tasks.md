@@ -1,323 +1,199 @@
-# Working on Tasks
+# Work on tasks
 
-The lifecycle: start, stop, done — with cancel, reopen, pick and undo around
-it. Nothing here destroys data; every change is recorded and reversible.
+Start a task, stop it, finish it. This page also covers what goes around that: what to
+read before you start, tasks that wait for each other, claims, and taking something
+back.
 
 ## tasqx brief
 
-Everything you need before starting a task, in one read.
+Shows what you need to know before you start a task.
 
 ```console
 tasqx brief 42
-tasqx brief 42 --memory-limit 3
 ```
 
-You get the task's own card, then two things `tasqx show` never carried:
+You get the task itself, and then:
 
-- **Depends on** — each prerequisite with **what it concluded**: its newest
-  annotation, printed under it. That is usually the single most useful thing to
-  read before picking work up, and it used to cost one `tasqx show` per
-  prerequisite.
-- **From memory** — documents and past annotations relevant to this task, found
-  under a query tasqx builds from the task's own title, tags and project. You
-  do not supply search terms, which matters because a guessed term that finds
-  nothing looks exactly like a store with nothing in it. Half the slots are
-  held for docs, so an imported ruling still reaches the page when a project's
-  own task notes share its words; annotations take the rest, and docs take the
-  whole page when more of them matched than that.
+- **Depends on**: the tasks this one waited for, each with its last note. That note
+  usually says how it ended.
+- **Blocks**: the tasks that wait for this one.
+- **From memory**: documents and earlier notes that fit this task. tasqx searches with
+  the title, the tags and the project of the task. You do not have to think of search
+  words.
 
-Memory is scoped to the task's project and stays scoped when that finds
-nothing — it will not quietly search everything instead. When you want wider,
-[`tasqx memory search`](Memory.md) is the read for it.
+The memory part looks only at the project of the task, and at documents without a
+project. To search everything, use
+[`tasqx memory search`](Memory.md#tasqx-memory-search).
 
-`tasqx show` is still the right command when you only want the task.
-
-`--card` works here too, and prints the same box-drawn card `tasqx show
---card` prints, followed by the brief's own **Depends on** / **Blocks** /
-**From memory** sections.
+`--memory-limit 3` shows at most three results. `--card` draws the task in a box, as
+[`tasqx show`](Finding-Tasks.md#tasqx-show) does.
 
 ## tasqx start
 
-*Alias: `s`*
+Short name: `s`.
 
-Mark a task active and start its timer.
-
-- `tasqx start 42 --keep`: keep other active tasks running too
+Marks a task as active and starts its clock.
 
 ```console
 tasqx start 42
+```
+
+Starting a task stops the one you were working on. Add `--keep` to let both run:
+
+```console
 tasqx start 42 --keep
 ```
 
-By default starting one task stops any other active one ("single-active") —
-`--keep` opts out.
+If an agent is working on a task, you cannot stop its clock this way. `start` then
+exits with 5 and tells you. Use `--keep`.
 
-That stays true for you at a shell. It stops being true across *sessions*: if
-an AI agent holds a running timer, starting a task from another session is
-refused rather than silently stopping their clock, because stopping it would
-leave the rest of their work untracked and tell only you about it. `--keep`
-runs both deliberately.
-
-The extra flags (`--client`, `--session-id`, `--transcript-path`) are for AI
-agents reporting who is doing the work; see
+`--client`, `--session-id` and `--transcript-path` are for agents. See
 [Token accounting](../guides/token-accounting.md).
-
-## tasqx claim
-
-Claim a task so other agents skip it. A claim is a lease: 30 minutes unless
-`--lease` names another length, at most 24 hours.
-
-- `tasqx claim 42 --holder builder-2`: hold #42 for builder-2
-- `tasqx claim 42 --holder builder-2 --lease 2h`: renew it for two hours
-
-```console
-tasqx claim 42 --holder builder-2
-```
-
-While the lease is live, anyone else's `claim`, `start`, `stop`, `done`,
-`cancel` or `modify` to cancelled on the task exits 5 naming the holder and when
-the lease runs out (`--force-claim` goes ahead and the log names whose claim it
-overrode; `done --force` is only for open dependencies), and starting another task
-leaves it running instead of stopping it. `tasqx next` skips it for anyone but
-the holder, and so does `tasqx pick`. `tasqx list` still shows it, with its
-holder and expiry: a list is a view, and only `list --holder <id> @working` —
-an agent choosing its own work — leaves other holders' claims out. `tasqx list @claimed` lists every live
-claim, and `tasqx show` names the holder and the expiry.
-
-Without `--holder` the shell holds the claim as `user`, and `tasqx next` from
-the same shell still shows it. `next`, `list` and `pick` take `--holder` to
-choose work as a named holder, and `start`, `done` and `cancel` take it to act
-on a task claimed under one (the timer itself stays the shell's):
-
-```console
-tasqx start 42 --holder builder-2
-```
-
-An AI agent on the MCP server holds it as its connection unless it names a
-stable `actor`. Nothing sweeps an expired lease: once it runs out, anyone may
-claim the task, and the log records that as a takeover.
-Claim, renew, release and takeover each land in the event log with the holder.
-
-## tasqx release
-
-Give a claim up. Only its holder can: a task with no claim, or someone else's,
-exits 5. `done` and `cancel` end a claim without it. `--force-claim` releases a claim
-someone else holds — one left by an agent that crashed or reconnected under a
-new id — and the log records it as forced. A claim whose lease has run out can
-be released by anyone, no `--force-claim` needed.
-
-```console
-tasqx release 42 --holder builder-2
-```
 
 ## tasqx stop
 
-*Alias: `st`*
+Short name: `st`.
 
-Pause an active task. The tracked time is kept.
+Stops the clock. The time so far is kept.
 
 ```console
 tasqx stop 42
 ```
 
-While a timer runs, `tracked` already counts it: `list`, `show`, `report` and
-the card all include the open interval up to the moment you ask.
+You do not have to stop a task to see its time. `tasqx show` and `tasqx report` count a
+running clock up to now.
 
 ## tasqx adjust
 
-Correct a task's tracked time when the clock was wrong — a timer left running
-over lunch, or work that never reached it.
+Corrects the time on a task, for example when the clock ran during lunch.
 
 ```console
 tasqx adjust 42 -2h25m --reason "idle gap"
 tasqx adjust 42 +30m --reason "forgot to start"
 ```
 
-- The reason is required and stays in the task's history with the correction.
-- It works on done tasks too, so `report --outcomes` calibration can be fixed
-  after the fact. A correction that would take the total below zero is refused.
-- `show` prints the net of every correction beside the total:
-  `tracked 2h30m (adjusted -2h25m)`.
-- `tasqx undo` takes the newest correction back.
+You must give a reason. It stays in the history of the task. You can also correct a
+finished task. The total cannot go below zero.
+
+`tasqx show` prints the total and the correction. `tasqx undo` takes the correction
+back.
 
 ## tasqx done
 
-*Aliases: `d`, `x`, `complete`*
+Short names: `d`, `x`, `complete`.
 
-Complete a task.
+Finishes a task and stops its clock.
 
 ```console
 tasqx done 42
 ```
 
-- If the task recurs, completing it spawns the next occurrence — the answer
-  shows it.
-- If other tasks were waiting on this one, they unblock now, and the answer
-  names them. Finishing work tells you what it made possible.
-- A task with dependencies still open is refused, naming them. `tasqx done 42
-  --force` completes it anyway; the override is recorded on the completion
-  and `tasqx report --outcomes` counts it under FORCED. Cancelling a blocked
-  task never needs the flag.
-- Report what the work cost with `--tool`, `--model` and `--input-tokens`,
-  `--output-tokens`, `--cache-read-tokens`, `--cache-creation-tokens` (or one
-  unsplit `--total-tokens`). Any count records a measurement; `--tool` and
-  `--model` alone still land on the completion.
+- If other tasks waited for this one, the command names them. You can start them now.
+- If the task repeats, the command makes the next one and shows it.
+- If the task still waits for another task, `done` refuses and names that task. Add
+  `--force` to finish it anyway. `tasqx report --outcomes` counts how often that
+  happens.
+
+An agent can say how many tokens the work took:
 
 ```console
 tasqx done 42 --tool claude-code --model claude-opus-5 --input-tokens 4200 --output-tokens 900
 ```
 
+There is also `--cache-read-tokens` and `--cache-creation-tokens`, or `--total-tokens`
+when only one number is known. Without a number, `done` prints a note that says so.
+You can ignore it when you did the work yourself.
+
 ## tasqx cancel
 
-*Aliases: `delete`, `del`, `rm`*
+Short names: `delete`, `del`, `rm`.
 
-Cancel a task. This is as close to "delete" as tasqx gets, on purpose: the
-task keeps its history, stays in the event log, and comes back with `reopen`.
+Stops a task that you will not do. The task and its history stay in your task file.
+`tasqx reopen` brings it back.
 
 ```console
 tasqx cancel 42
 ```
 
-If other tasks were waiting on the cancelled one, they're released — a dead
-prerequisite shouldn't block live work.
+Tasks that waited for this one no longer wait.
 
 ## tasqx reopen
 
-Bring a done or cancelled task back to pending.
+Makes a finished or cancelled task pending again.
 
 ```console
 tasqx reopen 42
 ```
 
-If open tasks depended on it, they become blocked again — the mirror image of
-what `done` unblocked. The answer names them.
+Open tasks that depend on it wait again. The command names them.
 
-## tasqx git
+## tasqx undo
 
-Record what happened to a task's pull request, and let the task follow it.
+Short name: `u`.
 
-```console
-tasqx git event opened --branch task/42-pricing --pr https://github.com/acme/web/pull/7
-tasqx git event merged --branch task/42-pricing --pr https://github.com/acme/web/pull/7 --sha 4f9c2e1
-tasqx git event closed --branch fix-typo --pr https://github.com/acme/web/pull/8 --task 43
-```
-
-A branch named `task/<id>-<slug>` names its task, whatever follows the id
-(`task/42-pricing-rebased` too); `--task` names it when the branch does not.
-
-- **opened** starts a pending task. It stops no other timer.
-- **merged** completes the task, with `Merged <pr> (<sha>)` as its delivery
-  note, but only when every check passed (or it has none) and nothing blocks
-  it. Otherwise the task stays open and a note names the checks that did not
-  pass.
-- **closed** adds a note and leaves the status alone.
-
-`tasqx show` lists the branch, the PR and the merge commit under `git`.
-Reporting `merged` again after the checks are fixed completes the task. A PR
-starts its task once: reporting `opened` again after you stopped it does
-nothing, and a task a merge completed that you reopened stays open. An event
-whose outcome already holds changes nothing, and so does one a recorded merge
-settled (`closed` after `merged`); both say why. When someone holds a claim on
-the task, the event acts as that holder.
-
-tasqx never asks GitHub, or any network. Something that watched the PR tells
-it: a script reading `gh pr view --json`, a CI step, a git hook.
-
-## tasqx triage
-
-Work you or an agent finds mid-task can be filed as a **proposal** instead of
-going straight into the backlog: `tasqx add … --triage` (an agent passes
-`status: "triage"`, or every MCP add lands there once `mcp.add_status` is
-`triage`). A proposal stays out of `@working`, `next` and the urgency ranking,
-and cannot be started or completed until it is accepted.
-`--discovered-from <id>` links it to the task it was found on.
+Takes back the last change.
 
 ```console
-tasqx triage
+tasqx undo
 ```
 
-lists the inbox oldest first, with the tool that filed each proposal and the
-task it was found on. `tasqx list status:triage` is the same set as a table.
-Settle each one with a single command, below.
+It prints what it took back. Read that line. A command that changed nothing is not
+recorded, so `undo` can reach further back than you think.
 
-## tasqx accept
+You can undo these twelve: `done`, `cancel`, `modify`, `tag`, `untag`, `stop`,
+`undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust` and `accept`.
+
+If the last change is another one, `undo` refuses and names the command to use
+instead. For example, `tasqx stop` takes back a `start`, and `tasqx cancel` takes back
+an `add`. `undo` does not skip it to reach an older change.
+
+- **After a `done`**, the task gets its old status back. If it was running, the clock
+  runs again. If the task repeats, the new task is removed too. When you already
+  changed that new task, or when the `done` recorded tokens, `undo` refuses.
+- **After a `modify`**, every field gets its old value back.
+- The history keeps both the change and the undo. There is no redo.
+
+## tasqx history
+
+Shows what happened to one task, the newest first.
 
 ```console
-tasqx accept 12
+tasqx history 42
 ```
 
-Makes the proposal pending — or backlog, while a future `wait` or `scheduled`
-still holds it. `tasqx undo` puts it back in triage.
-
-## tasqx decline
-
-```console
-tasqx decline 12 --reason "out of scope for this release"
-```
-
-Cancels the proposal and keeps the reason as a note. `tasqx undo` puts it back
-in triage; the note stays.
-
-## tasqx duplicate
-
-```console
-tasqx duplicate 12 --of 7
-```
-
-Cancels the proposal, moves its notes to the task it repeats, makes the tasks
-that waited on it wait on that one instead (unless that would close a loop) and
-links the two with `duplicates`. Undo does not take this one back; `tasqx
-reopen` brings the proposal back to triage, and the notes and dependents stay
-where they went.
-
-The dashboard's header, the HTML report and the desktop app count what is
-waiting in triage.
+Each line has the time in UTC, what was done, what changed, and who did it if that is
+known. You see the last 50 changes. `--limit 200` shows more.
 
 ## Dependencies
 
-"This can't start until that is finished." Dependencies turn a pile of tasks
-into an ordered plan: blocked tasks drop out of your working set, and
-finishing a task tells you what it just unblocked.
+Say that one task has to wait for another. The task that waits is **blocked**: it is
+not in `tasqx list` or `tasqx next` until the other task is finished.
 
 ### tasqx dep
 
-Make one task wait on another. The order is: *dependent first, prerequisite
-second*.
-
-Make task 2 wait on task 1:
+Makes one task wait for another. The task that waits comes first. Here task 2 waits
+for task 1:
 
 ```console
 tasqx dep 2 1
 ```
 
-Task 2 is now **blocked**: it disappears from `tasqx list`'s default working
-set and from `tasqx next`, because you can't act on it yet. It reappears the
-moment task 1 is done or cancelled — and `tasqx done 1` names it in the
-answer.
+When you finish or cancel task 1, task 2 comes back. `tasqx done 1` says so.
 
-Blocked work isn't invisible, though: the
-[dashboard](Dashboard-and-Live-View.md#tasqx-dashboard) keeps it on screen —
-its TASKS panel holds blocked rows alongside the rest and its header counts
-them — precisely because the default filter hides these tasks everywhere else.
+To see blocked tasks, use `tasqx list @blocked`. The
+[dashboard](Dashboard-and-Live-View.md#tasqx-dashboard) shows them too.
 
 ### tasqx undep
 
-Remove a dependency edge, same argument order as `dep`:
-
-Task 2 no longer waits on task 1:
+Task 2 no longer waits for task 1:
 
 ```console
 tasqx undep 2 1
 ```
 
-If that was the task's last unfinished prerequisite, it unblocks immediately.
-
 ### Building a chain
 
-Dependencies pay off when you break a feature into steps:
-
-- `tasqx dep 2 1`: migration waits on schema
-- `tasqx dep 3 2`: shipping waits on migration
+Split a large piece of work into steps, and put them in order:
 
 ```console
 tasqx add Design the schema
@@ -327,42 +203,19 @@ tasqx dep 2 1
 tasqx dep 3 2
 ```
 
-Now `tasqx next` walks you through the chain in order, one actionable task at
-a time — and an AI agent working through
-[MCP](Connect-Your-Agent.md) does exactly the same.
+`tasqx next` now gives you one step at a time, in the right order. An agent that works
+through [MCP](Connect-Your-Agent.md) sees the same order.
 
 ## tasqx pick
 
-*Aliases: `p`, `fzf`*
+Short names: `p`, `fzf`.
 
-A full-screen browser over your tasks, in the dashboard's rows: one line per
-task with its deadline, `blocked`, `! overdue` or a running clock at the right,
-and the selected task's whole title with its priority, urgency, estimate,
-tags and, when the list spans several projects, its project under it.
+Opens a full-screen list of your tasks. Read one, or start it.
 
 | Command | What it does |
 |---|---|
-| `tasqx pick` | Browse the working set |
-| `tasqx pick project:work` | Narrow the candidates first |
-
-| Key | What it does |
-|---|---|
-| `j`/`k` | move, as do the arrows; `g`/`G` jump to the ends |
-| `/` | search as you type, fuzzy-search style: `wac` finds "**W**rite **A**PI **c**onformance tests"; Enter or Esc keeps the filter, the header then says `filter applied`, and `/` edits it again |
-| `enter` | read that task's card, the one `tasqx show` prints (Esc goes back) |
-| `s` | start the task under the cursor, from the list or from its card |
-| `q` | leave; `esc` clears a search first, and only then leaves |
-
-The bar along the bottom names the keys that can do something where you are,
-so it is shorter on an empty list, on a card, and on a narrow terminal — the
-way out is named at every width. A search that matches nothing shows what you
-typed and the keys that undo it; taking it back returns to the task you were on.
-
-`s` is the only key that writes. A filter can list work that is done or
-cancelled, and `s` on such a row is refused on the key bar's own row with the
-screen still open.
-
-Captured on a terminal 74 columns wide, since this screen cannot be piped:
+| `tasqx pick` | Shows the working set |
+| `tasqx pick project:work` | Shows the tasks that match a [filter](Finding-Tasks.md#the-filter-language) |
 
 <!-- fixture: pick -->
 ```text
@@ -374,81 +227,142 @@ Captured on a terminal 74 columns wide, since this screen cannot be piped:
    #48 H Ship the v2 pricing page                                    ▶ 0s
 ```
 
-The key bar is the screen's bottom row, below the rest of the list:
+| Key | What it does |
+|---|---|
+| `j`, `k` or the arrows | Move down and up. `g` and `G` go to the first and last task |
+| `/` | Search. The letters only have to be in the right order: `wac` finds "Write API conformance tests" |
+| `enter` | Read the whole task. `esc` goes back |
+| `s` | Start the task |
+| `?` | Show all keys |
+| `q` | Leave |
 
-<!-- fixture: pick -->
-```text
- j/k move   / search   enter read   s start   ? keys   q leave
-```
+`s` is the only key that changes something. `esc` clears a search first, and leaves
+after that.
 
-A narrow window drops whole hints from the bar. `?` shows every key, the
-dropped ones included, on this screen and on every other full-screen view.
-When the help fits the window, any key closes it. When it is taller, `j`/`k`
-scroll it and `q` closes it. Either way the list is left as it was.
+`pick` needs a terminal. In a script, use `tasqx next` and `tasqx start`. Leaving
+without starting a task exits 0. If no task matches, `pick` exits with 4.
 
-`pick` needs a real terminal (it draws a screen), so in scripts use
-`tasqx next` to ask the same question and `tasqx start <ref>` to act on it.
+## tasqx claim
 
-Leaving without starting a task exits 0: reading your tasks and starting none
-of them is an ordinary way to use it, so `tasqx pick && …` and a prompt
-indicator survive `q`. A filter that matches no task still exits 4, and so
-does an empty working set: that is a question tasqx could not answer, not a
-session you ended.
-
-## tasqx undo
-
-*Alias: `u`*
-
-Take back the newest recorded change.
+Keeps a task for one agent, so that other agents leave it alone. You need this only
+when [several agents](Several-Agents.md) work at the same time.
 
 ```console
-tasqx undo
+tasqx claim 42 --holder builder-2
 ```
 
-`undo` is deliberately narrow, and honest about it:
+A claim ends by itself after 30 minutes. `--lease 2h` makes it two hours. The longest
+is 24 hours. Claim the task again to make it last longer.
 
-- Twelve operations are undoable: `done`, `cancel`, `modify`, `tag`, `stop`,
-  `untag`, `undep`, `annotate`, `annotate --edit`, `annotate --move`,
-  `adjust` and `accept`. Everything else is refused *by name*, with the command that does
-  take it back — undoing a `start` is `tasqx stop`, undoing an `archive` is
-  `tasqx unarchive`.
-- Undoing a **`done`** puts the task back in the status it left. If it was
-  running, the interval reopens and its time comes back off the total; criteria
-  the completion proved (an agent's `checks_passed`) go back to open. If completing it spawned
-  the next instance of a recurring task, that instance is removed too — but only
-  while nothing has touched it. Touch it (annotate it, change it, start it) and
-  undo refuses, naming it, rather than throw your work away. A completion that
-  also recorded a token measurement is refused too: a measurement is the record
-  of what a turn cost, and `undo` does not retract one.
-- Undoing a **`cancel`** puts back the status it left. Undoing a **`modify`**
-  puts back every field it changed, and the answer lists them, so a cleared
-  `project` is back and `due` is cleared again. Undoing a **`tag`** takes off
-  only the tags that call attached, not one the task already had.
-- A `modify` or `tag` written by an older tasqx did not record what it
-  replaced, so undo refuses those and says so; from this version on every one
-  does.
-- It reverses the newest *recorded* event, which is not always the last
-  command you typed: a command that changed nothing recorded nothing, so undo
-  reaches past it. That's why the answer names exactly what it undid — read it.
-- Undo appends its inverse to the event log rather than erasing anything, so
-  your history reads "X happened, then it was undone".
-- There is no redo.
-- `tasqx history <id>` shows that history for one task.
+While the claim is there, for everyone else:
 
-## tasqx history
+- `tasqx next` and `tasqx pick` skip the task.
+- `claim`, `start`, `stop`, `done` and `cancel` exit with 5. The error names the
+  holder and the time the claim ends. `--force-claim` goes on anyway, and the history
+  records that.
 
-See everything that happened to one task, newest first.
+`tasqx list` still shows the task. `tasqx list @claimed` shows every claimed task.
+
+To work on a task you claimed under a name, give the name each time:
 
 ```console
-tasqx history 42
-tasqx history 42 --limit 200
+tasqx start 42 --holder builder-2
 ```
 
-- One row per recorded event: when it happened (UTC), the operation, what it
-  changed, and who did it when the caller said.
-- Nothing is erased, so an undone `stop` reads as the `stop` and then the
-  `undo` that reverted it. An `adjust` shows its reason, a `reopen` the status
-  it left.
-- It shows the newest 50 events; `--limit` reaches further back, and a full
-  page ends with a line that says so.
-- `--json` prints the `event.list` result unchanged.
+Without `--holder`, the claim belongs to `user`, which is you in the terminal.
+
+## tasqx release
+
+Ends a claim before its time. `done` and `cancel` also end it.
+
+```console
+tasqx release 42 --holder builder-2
+```
+
+Only the holder can do this. Use `--force-claim` for a claim that a stopped agent left
+behind. When a claim is past its time, anyone can release it.
+
+## tasqx triage
+
+If you or an agent finds new work halfway through a task, you can file it as a
+**proposal**. A proposal is not in your lists until you accept it.
+
+```console
+tasqx add "Retry the flaky test" --triage --discovered-from 42
+```
+
+`--discovered-from` links the proposal to the task it was found on. To send every task
+an agent adds to triage, run `tasqx config set mcp.add_status triage`.
+
+`triage` lists the proposals, the oldest first:
+
+<!-- fixture: triage -->
+```console
+$ tasqx triage
+2 proposals in triage, oldest first — `tasqx accept|decline|duplicate <id>` settles one
+
+  #62  Retry the flaky checkout e2e test
+       2d ago · by claude-code 2.1 · found on #48 Ship the v2 pricing page
+  #63  Cache the pricing API response
+       yesterday · by claude-code 2.1 · found on #48 Ship the v2 pricing page
+```
+
+You cannot start or finish a proposal. First accept it, decline it, or mark it as a
+duplicate.
+
+## tasqx accept
+
+Makes a proposal a normal task.
+
+```console
+tasqx accept 12
+```
+
+## tasqx decline
+
+Cancels a proposal and keeps the reason as a note.
+
+```console
+tasqx decline 12 --reason "out of scope for this release"
+```
+
+## tasqx duplicate
+
+Says that a proposal repeats another task. Here proposal 12 repeats task 7:
+
+```console
+tasqx duplicate 12 --of 7
+```
+
+The proposal is cancelled. Its notes, and the tasks that wait for it, move to task 7.
+
+`tasqx undo` takes back `accept` and `decline`. It does not take back `duplicate`.
+`tasqx reopen 12` puts the proposal back in triage, but its notes stay with task 7.
+
+## tasqx git
+
+Lets a task follow its pull request. tasqx does not contact GitHub. A script, a git
+hook or a step in your CI tells it what happened:
+
+```console
+tasqx git event opened --branch task/42-pricing --pr https://github.com/acme/web/pull/7
+tasqx git event merged --branch task/42-pricing --pr https://github.com/acme/web/pull/7 --sha 4f9c2e1
+tasqx git event closed --branch fix-typo --pr https://github.com/acme/web/pull/8 --task 43
+```
+
+The task number comes from a branch name such as `task/42-pricing`. For another branch
+name, use `--task`.
+
+| Event | What it does |
+|---|---|
+| `opened` | Starts the task, if it is pending |
+| `merged` | Finishes the task, if every check passed and nothing blocks it |
+| `closed` | Adds a note |
+
+If `merged` cannot finish the task, it stays open and a note says why. Send `merged`
+again when that is solved.
+
+The same event twice does no harm. It does not start a task you stopped, and it does
+not finish a task you reopened.
+
+`tasqx show 42` lists the branch, the pull request and the commit.

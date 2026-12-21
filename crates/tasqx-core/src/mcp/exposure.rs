@@ -18,117 +18,112 @@
 /// A reason is not a formality. "Nobody asked for it" is a fine reason and is
 /// written as such; what is not allowed is an omission with nothing beside it.
 pub(super) const UNEXPOSED_METHODS: &[(&str, &str)] = &[
+    // D238
     (
         "task.triage_list",
-        "`tasqx_list_tasks` with `status:triage` already lists the inbox for an agent; the \
-         filing tool and origin task this adds are for the person settling it (D238).",
+        "`tasqx_list_tasks` with `status:triage` gives an agent the same tasks. \
+         Answering them is for a person.",
     ),
     (
         "core.capabilities",
-        "the MCP handshake already answers this question: `initialize` reports the protocol          revision and scope, and `tools/list` reports the surface. A second, differently          shaped capability document is a second thing to keep in sync.",
+        "`initialize` and `tools/list` already tell a client what the server can do.",
     ),
+    // D63
     (
         "event.list",
-        "the audit log is unbounded and has no paging, so exposing it would repeat the          `task.get` mistake D63 fixed. It needs the same limit/offset treatment before it          can be a tool; no client has asked for it yet.",
+        "The log can be very long, and this method cannot give it in pages.",
     ),
+    // D54
     (
         "event.revert",
-        "tasqx has an undo (D54) and an agent cannot reach it, which is the sharpest single          omission on this list. It stays off until the tool can show what it is about to          undo: `event.revert` acts on the last matching event, and its blast radius depends          on store state the calling agent has not read. A destructive one-shot whose effect          the caller cannot see is not a tool, it is a coin flip.",
+        "It takes back the last change, and an agent cannot see beforehand which one \
+         that is.",
     ),
+    // D239
     (
         "git.event",
-        "a PR event is reported by whatever watched the PR — the land skill reading `gh pr \
-         view`, a CI step, a git hook — through `tasqx git event` (D239). An agent that \
-         claimed a merge would be reporting a fact it has not seen; it completes a task with \
-         `tasqx_complete_task` and cites the merge as evidence.",
+        "A script or a git hook that sees the pull request reports it. An agent finishes \
+         a task with `tasqx_complete_task`.",
     ),
+    // D160
     (
         "graph.query",
-        "an agent already reaches the graph's ends: `tasqx_search_memory` returns the docs and \
-         annotations the inferred half would match, and `tasqx_get_task` returns a task's notes, \
-         checks and dependencies. What `graph.query` adds over those is a LAYOUT — nodes, edges \
-         and provenance to draw — and that is a desktop client's question (D160), not something \
-         a model gains by reading two hundred node objects into its context.",
+        "It is for drawing a graph. An agent finds the same documents, notes and tasks \
+         with `tasqx_search_memory` and `tasqx_get_task`.",
     ),
+    // D160
     (
         "link.add",
-        "D160's explicit links are a curation surface: an agent proposing edges between docs, \
-         tasks and decisions is exactly the noise the graph's inferred half already covers \
-         without persisting anything. A link is durable and shows as fact, so it stays a human \
-         act until a promotion flow exists for an agent to ask for one.",
+        "A link is made by a person. tasqx already finds related documents and tasks by \
+         itself.",
     ),
     (
         "link.list",
-        "nothing asks for it yet: an agent reaching the graph wants a node's neighbourhood with \
-         labels, which is `graph.query`'s job, not a page of endpoint ids it would then have to \
-         resolve one by one.",
+        "No agent has needed it. `graph.query` shows what is linked to a task.",
     ),
+    // D160
     (
         "link.remove",
-        "the corrective half of `link.add`, off for the same reason: an agent that cannot write \
-         an edge has nothing of its own to retract, and deleting a human's curated link \
-         unsupervised is a bigger foot-gun than the gap it closes (`token.remove`'s reasoning).",
+        "A link is made by a person, so a person removes it.",
     ),
     (
         "memory.import",
-        "it takes a batch of documents read off a filesystem, and the filesystem the CLI          reads is not the one an MCP client is on. `memory.add` is the per-document tool          that does reach across the wire.",
+        "It reads files on the computer where tasqx runs. An agent adds a document with \
+         `tasqx_memory`.",
     ),
+    // D180
     (
         "memory.refresh",
-        "the sweep re-reads the files `memory.import` recorded on THIS machine (D180), and the \
-         filesystem an MCP client is on is not that one — `memory.import`'s own reason, one \
-         method over. Keeping a server's own docs fresh is the server's job, reached by \
-         calling the engine, not an agent's to trigger across the wire.",
+        "The server does this by itself for the documents you imported.",
     ),
+    // D306, D332
     (
         "memory.rulings",
-        "an MCP session already has them: `initialize` and the `session` prompt carry this \
-         method's own answer (D306, D332). A tool would send the same bytes again and cost \
-         every prompt its `tools/list` entry.",
+        "An agent already gets these in `initialize` and in the `session` prompt.",
     ),
     (
         "otlp.status",
-        "an operator diagnostic for a machine-local, opt-in receiver (#18) — is telemetry \
-         reaching THIS daemon on THIS machine — not a fact about any task an agent is \
-         working. `tasqx config store` / a CLI verb is where a human checks it (#222).",
+        "It checks the token receiver of the daemon, which is for the person who set it \
+         up.",
     ),
+    // D215
     (
         "project.archive",
-        "retiring a project is a decision about the human's workspace, not about the work.          An agent asked to tidy the project list is being asked to make that decision on          their behalf, and the CLI is where it belongs.",
+        "Putting a project away is for you to decide.",
     ),
+    // D215
     (
         "project.unarchive",
-        "the other half of `project.archive`, and for the same reason: whether a project is in \
-         rotation is a decision about the human's workspace (D215), and the CLI is where it \
-         belongs.",
+        "Bringing a project back is for you to decide.",
     ),
+    // D22
     (
         "project.use",
-        "ruled out by D22: an agent has `project` on `task.add` and should name it, rather          than silently re-aiming the human's default for every later call, including the          human's own.",
+        "It would change your default project. An agent names the project when it adds a \
+         task.",
     ),
     (
         "reminder.fire",
-        "daemon-internal. Its `reminded` event is a dedupe key and a push surface, not a          thing a client asks for.",
+        "The daemon uses it to mark a reminder as sent, so that you get it only once.",
     ),
+    // D63, D66
     (
         "store.export",
-        "an agent cannot snapshot what it just wrote, and that is a real gap — but the          payload is the whole store, which is exactly the size problem D63 and D66 spent          two rounds on. It needs a filter and a budget before it is a tool rather than a          way to blow a client's limit in one call.",
+        "It answers with all your data at once, which is too much for an agent to read.",
     ),
     (
         "store.import",
-        "it overwrites, in bulk, from a document nobody has reviewed. The confirmation model          (§7) defers to the host's gate, and a host gate on a call whose diff nobody can see          is not a safeguard.",
+        "It can replace many tasks at once, and nobody would see beforehand which.",
     ),
+    // D167
     (
         "token.remove",
-        "the corrective half of `token.add` (#210), kept off although its other half is \
-         `tasqx_work` `add_tokens` (D167): an \
-         agent that reports a wrong count fixes it by reporting the right one, and a removal an \
-         agent could reach unsupervised on the ledger a lead reads for budget decisions is a \
-         bigger foot-gun than the gap it closes. A human runs `tasqx api token.remove` instead.",
+        "A count adds to the counts already there, so a second count does not correct a \
+         wrong one. A person removes a wrong count with `tasqx api` and token.remove.",
     ),
     (
         "tokens.recompute",
-        "a maintenance pass over the whole store's attribution. It is an operator action with          a runtime proportional to history, not a step in anybody's task.",
+        "It goes through the whole history, which is maintenance and not part of a task.",
     ),
 ];
 

@@ -28,6 +28,10 @@ where the binaries, checksums and installers are.
 
 ### Changed
 
+- **The text of the documentation is rewritten** (D335) in shorter, plainer
+  sentences. Every command, option and sample in it was run against this
+  version. [First tasks](docs/wiki/First-Tasks.md) is new to follow from top to
+  bottom, and `tasqx -h` no longer shows internal decision numbers.
 - **The dashboard's charts are redrawn** (D318). The burndown is a line over a
   round axis with dates, and shows scope beside open work. PULSE is three
   figures, each with its days as a small chart. PULSE and the header count what

@@ -36,7 +36,7 @@ pub(super) const LIFECYCLE: &str = r"
  │     │                  ^                          ^      │
  │     │ task.start       │ task.stop, or            │      │
  │     │ (pending only)   │ another task.start       │      │
- │     v                  │ without keep (D6)        │      │
+ │     v                  │ without keep             │      │
  │  ┌──────────────────────────┐                     │      │
  │  │          active          │                     │      │
  │  └──────────────────────────┘                     │      │

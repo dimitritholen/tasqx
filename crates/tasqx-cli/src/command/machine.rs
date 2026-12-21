@@ -3,7 +3,7 @@
 
 use clap::{Args, Subcommand, ValueHint};
 
-/// Theme tools: list built-ins or preview a theme's roles (DESIGN.md §8).
+/// Theme tools: list built-ins or preview a theme's roles.
 #[derive(Args)]
 #[command(after_help = crate::docs::cmddoc::after_help("theme"))]
 pub(crate) struct Theme {
@@ -27,7 +27,7 @@ pub(crate) enum ThemeAction {
     },
 }
 
-/// Read and change tasqx settings (DESIGN.md §12-D25).
+/// Read and change tasqx settings.
 #[derive(Args)]
 #[command(after_help = crate::docs::cmddoc::after_help("config"))]
 pub(crate) struct Config {

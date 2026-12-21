@@ -35,7 +35,7 @@ pub(crate) struct Brief {
     pub(crate) ascii: bool,
 }
 
-/// Explain a task's urgency breakdown (maps to task.get + the D1 formula).
+/// Explain a task's urgency breakdown (maps to task.get + the urgency formula).
 #[derive(Args)]
 #[command(after_help = crate::docs::cmddoc::after_help("why"))]
 pub(crate) struct Why {

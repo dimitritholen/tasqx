@@ -80,7 +80,7 @@ pub(crate) enum GitAction {
     },
 }
 
-/// Token accounting maintenance (DESIGN.md §12-D50).
+/// Token accounting maintenance.
 #[derive(Args)]
 #[command(after_help = crate::docs::cmddoc::after_help("tokens"))]
 pub(crate) struct Tokens {

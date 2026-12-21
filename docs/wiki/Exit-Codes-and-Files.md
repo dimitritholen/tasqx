@@ -1,7 +1,7 @@
 # Exit codes and files
 
-What a script can rely on: the number a command exits with, and where tasqx keeps
-its files.
+For scripts: the number a command ends with. And where tasqx keeps your tasks and
+settings.
 
 ## Exit codes
 
@@ -9,18 +9,38 @@ its files.
 
 ## Where your data lives
 
-| What | Where |
+All your tasks, notes and documents are in one file, `tasks.db`. It is a SQLite
+database.
+
+| System | Where `tasks.db` is |
 |---|---|
-| Store | `$TASQX_DB` if set, else the platform data dir: `%APPDATA%\tasqx\tasqx\data\tasks.db` on Windows (the doubled segment is what the `directories` crate produces from organization + application), `~/.local/share/tasqx/tasks.db` on Linux, `~/Library/Application Support/dev.tasqx.tasqx/tasks.db` on macOS |
-| Config | `$TASQX_CONFIG_DIR/config.toml`, else the platform config dir |
-| Themes | `$TASQX_CONFIG_DIR/themes/*.toml` |
-| Socket | `$TASQX_SOCK`, else a platform default (see [Daemon](The-Daemon.md#socket-addresses)) |
+| Windows | `%APPDATA%\tasqx\tasqx\data\tasks.db` |
+| Linux | `~/.local/share/tasqx/tasks.db` |
+| macOS | `~/Library/Application Support/dev.tasqx.tasqx/tasks.db` |
 
-> **Note** Point `$TASQX_DB` at a scratch file to try anything in this guide
-> without touching your real store. Every example below was run exactly that
-> way.
+This command prints the file you use now:
 
-The store is a SQLite file at `$TASQX_DB` if you set it, otherwise in your
-platform's data directory. `tasqx config store` tells you exactly which file a
-command would write to. Back it up any time with
-[`tasqx export`](Import-and-Export.md).
+```console
+tasqx config store
+```
+
+Your settings are in `config.toml`. Your own themes are in the folder `themes` next to
+it. `tasqx config path` prints where that is.
+
+You can put things somewhere else:
+
+| Variable | What it changes |
+|---|---|
+| `TASQX_DB` | The task file |
+| `TASQX_CONFIG_DIR` | The folder of `config.toml` and `themes` |
+| `TASQX_SOCK` | The address of the [daemon](The-Daemon.md#socket-addresses) |
+
+To try something without touching your own tasks, set `TASQX_DB` to a new file:
+
+```console
+TASQX_DB=test.db tasqx list
+```
+
+In PowerShell, run `$env:TASQX_DB = "test.db"` first.
+
+To make a copy of your tasks, use [`tasqx export`](Import-and-Export.md).

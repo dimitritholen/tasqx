@@ -35,18 +35,18 @@
 pub const GRAMMAR: &str = "\
 filter     := or_expr
 or_expr    := and_expr ( \"or\" and_expr )*
-and_expr   := term ( \"and\"? term )*        # juxtaposition = implicit AND
+and_expr   := term ( \"and\"? term )*        # a space between two terms means \"and\"
 term       := \"(\" or_expr \")\" | predicate
-predicate  := \"+\" VALUE                    # require tag; VALUE not empty, lowercased (D172)
-            | \"-\" VALUE                    # exclude tag; VALUE not empty, not starting with a dash, lowercased
-            | \"@working\"                   # status in {pending,active} AND not blocked; a chooser (next, pick, a list with an actor) also skips other holders' live claims (D236)
+predicate  := \"+\" VALUE                    # has this tag; VALUE not empty, lowercased
+            | \"-\" VALUE                    # does not have this tag; VALUE not empty, not starting with a dash, lowercased
+            | \"@working\"                   # pending or active, and not blocked; a chooser (next, pick, a list with an actor) also skips other holders' live claims
             | \"@blocked\" | \"+blocked\" | \"status:blocked\"   # the blocked flag
-            | \"@claimed\"                   # under a live claim, anyone's (D236)
+            | \"@claimed\"                   # under a live claim, anyone's
             | \"project:\" VALUE
-            | \"proj:\" VALUE                  # alias of project: (#229 item 5)
-            | \"status:\" VALUE                # `any` or `all` = every status, done and cancelled too (D210)
+            | \"proj:\" VALUE                  # the same as project:
+            | \"status:\" VALUE                # `any` or `all` = every status, done and cancelled too
             | \"priority:\" VALUE
-            | \"title:\" VALUE                 # substring of the title, case-insensitive (D210)
+            | \"title:\" VALUE                 # part of the title, in any case
             | WORD | QUOTED                    # a bare word or quoted phrase is \"title:\" of itself
             | \"due.before:\" DATE
             | \"due.after:\"  DATE

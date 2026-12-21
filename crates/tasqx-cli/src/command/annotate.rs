@@ -3,9 +3,9 @@
 use clap::Args;
 
 /// Annotate a task (maps to annotation.add), correct one note in place
-/// with `--edit <annotation>` (maps to annotation.update, D165), or move it
+/// with `--edit <annotation>` (maps to annotation.update), or move it
 /// to another task with `--move <annotation> --to <task>` (maps to
-/// annotation.move, D211). A note is named by its full id, a unique prefix
+/// annotation.move). A note is named by its full id, a unique prefix
 /// of 8+ characters, or the `[n]` position `tasqx show` prints.
 #[derive(Args)]
 #[command(after_help = crate::docs::cmddoc::after_help("annotate"))]

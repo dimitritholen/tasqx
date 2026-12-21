@@ -1,53 +1,66 @@
 # Install tasqx
 
-tasqx is a single static binary with no runtime and no dynamic linking. Install
-it with a package manager, an installer script, or build it from source.
+tasqx is one program, called `tasqx`. You use it in a terminal. It needs nothing
+else on your computer.
+
+Pick one of the ways below. Then [check that it works](#check-that-it-works).
 
 ## With a package manager
 
-Updates then come from `brew upgrade tasqx` / `scoop update tasqx`, and brew
-switches Tab completion on by itself. macOS and x86-64 Linux, with Homebrew
-(the formula has no ARM Linux build, so on 64-bit ARM Linux use the installer
-script below):
+### Homebrew
+
+For macOS and x86-64 Linux:
 
 ```console
 brew install dimitritholen/tasqx/tasqx
 ```
 
-Naming the formula in full taps the repository and trusts that one formula,
-which Homebrew 6 requires of every third-party tap. If you tapped it with
-`brew tap dimitritholen/tasqx` and want to install by the short name, trust it
-first:
+`brew upgrade tasqx` updates it later. Homebrew also turns on Tab completion.
+There is no Homebrew build for 64-bit ARM Linux. Use the installer script there.
+
+Use the full name, as above. Homebrew 6 trusts only the formula you name in full.
+If you ran `brew tap dimitritholen/tasqx` before and want to use the short name,
+trust the formula first:
 
 ```console
 brew trust --formula dimitritholen/tasqx/tasqx
 ```
 
-Windows, with Scoop:
+### Scoop
+
+For Windows:
 
 ```console
 scoop bucket add tasqx https://github.com/dimitritholen/scoop-tasqx
 scoop install tasqx
 ```
 
+`scoop update tasqx` updates it later.
+
 ## With the installer script
 
-macOS, x86-64 Linux and 64-bit ARM Linux (`aarch64`):
+For macOS, x86-64 Linux and 64-bit ARM Linux (`aarch64`):
 
 ```console
 curl -fsSL https://raw.githubusercontent.com/dimitritholen/tasqx/main/install.sh | sh
 ```
 
-Windows (the first statement makes older PowerShell able to download at all):
+For Windows, in PowerShell:
 
 ```console
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; irm https://raw.githubusercontent.com/dimitritholen/tasqx/main/install.ps1 | iex
 ```
 
-Prebuilt archives for Linux, macOS and Windows are also on the project's GitHub
-Releases page.
+The first part of that line lets an older PowerShell use a secure connection.
+
+Run the same line again to update. You can also download an archive for your system
+from the [releases page](https://github.com/dimitritholen/tasqx/releases) and put
+`tasqx` on your PATH yourself.
 
 ## Or build from source
+
+You need Rust 1.95 or newer, from `rustup.rs`. On Windows you also need the
+MSVC build tools.
 
 ```console
 git clone https://github.com/dimitritholen/tasqx.git
@@ -55,30 +68,56 @@ cd tasqx
 cargo install --path crates/tasqx-cli --force
 ```
 
-Requires Rust 1.95 or newer. On Windows the MSVC toolchain is discovered
-automatically — you do not need it on your PATH.
+## Check that it works
+
+Open a **new** terminal window and ask for the version:
+
+```console
+tasqx --version
+```
+
+It prints `tasqx`, a version number and the build it came from.
+
+If the terminal does not know `tasqx`, the folder it is in is not on your PATH. The
+script installs to `~/.local/bin`, or to `%LOCALAPPDATA%\Programs\tasqx\bin` on
+Windows. On macOS and Linux the script prints the line to add when this is so.
+
+Now do your [first tasks](First-Tasks.md). It takes a few minutes.
+
+## The desktop app
+
+Tasqx Desktop shows the same tasks in a window. It needs the `tasqx` program from
+this page. [Desktop app](Desktop-App.md) lists the installer for each system, and
+says what to do when your system warns about an unsigned file.
 
 ## The sync connectors
 
-Each release archive, the Homebrew formula and the Scoop manifest also carry
-`tasqx-remote-dir` and `tasqx-remote-r2`, the connectors [Syncing Between
-Machines](Syncing-Between-Machines.md) uses. `brew install` and `scoop install`
-put both on PATH for you; the curl/`irm` installers above only place `tasqx`
-itself, so a connector from the archive needs copying onto PATH by hand, or
-building it from source:
-`cargo install --path crates/tasqx-remote-dir` and
-`cargo install --path crates/tasqx-remote-r2`.
+You only need this to [use the same tasks on two
+machines](Syncing-Between-Machines.md). Sync uses a second small program:
+`tasqx-remote-dir` for a shared folder, or `tasqx-remote-r2` for Cloudflare R2.
+
+- **Homebrew and Scoop** install both.
+- **The installer script** installs only `tasqx`. Take the connector from the
+  release archive and put it on your PATH, or build it from the source folder:
+
+```console
+cargo install --path crates/tasqx-remote-dir
+cargo install --path crates/tasqx-remote-r2
+```
 
 ## Install fine print
 
-Both installer scripts pick the newest release, resolve your target triple,
-verify the archive against its published checksum, and put files only in the
-install directory: `~/.local/bin`, or `%LOCALAPPDATA%\Programs\tasqx\bin` on
-Windows. The Windows installer also adds that one directory to your user PATH,
-a setting outside it, and `-Uninstall` takes it back out. Neither touches a
-shell startup file unless you ask.
+### What the scripts do
 
-A pipe passes no arguments, so flags need the longer form:
+Both scripts find the newest release and download the archive for your system. They
+check it against the published checksum. Then they put `tasqx` in the install folder.
+
+The Windows script also adds that folder to your user PATH. Neither script changes
+your shell's startup file.
+
+### Options
+
+To pass an option you need a longer line. This one only prints what would happen:
 
 ```console
 curl -fsSL https://raw.githubusercontent.com/dimitritholen/tasqx/main/install.sh | sh -s -- --dry-run
@@ -88,28 +127,26 @@ curl -fsSL https://raw.githubusercontent.com/dimitritholen/tasqx/main/install.sh
 &([scriptblock]::Create((irm https://raw.githubusercontent.com/dimitritholen/tasqx/main/install.ps1))) -DryRun
 ```
 
-The rest are `--uninstall`/`-Uninstall` (which also takes out the completion
-block an older tasqx added to your shell's startup file) and `--help`/`-Help`; every switch also has an environment variable
-(`TASQX_UNINSTALL`, `TASQX_DRY_RUN`, …), `TASQX_VERSION` pins a tag, and
-`TASQX_INSTALL` moves the destination.
+| macOS, Linux | Windows | What it does |
+|---|---|---|
+| `--dry-run` | `-DryRun` | Prints what would happen and changes nothing |
+| `--uninstall` | `-Uninstall` | Removes the program. Your tasks stay |
+| `--help` | `-Help` | Lists the options |
 
-Honesty about what that buys you:
+These environment variables work too:
 
-- **The checksum is integrity, not provenance.** It catches a truncated
-  transfer or a corrupt CDN object; it is served from the same host as the
-  archive, so it proves nothing about who built it. Nothing here is signed.
-- **The binaries are unsigned.** On macOS the curl route goes *around*
-  Gatekeeper rather than passing it — that is why the install just works.
-- **The Linux build links your system glibc** (SQLite is bundled; there is no
-  other runtime). The floor is whatever GitHub's current `ubuntu-latest`
-  provides. There is no musl build — an older distro builds from source.
+| Variable | What it does |
+|---|---|
+| `TASQX_VERSION` | Installs this release, such as `v0.17.0`, instead of the newest |
+| `TASQX_INSTALL` | Installs into this folder |
+| `TASQX_DRY_RUN`, `TASQX_UNINSTALL`, `TASQX_HELP` | On Windows, the same as the options |
 
-All of it applies to the package-manager routes too: the Homebrew formula and
-the Scoop manifest are generated per release from the same published checksums
-and point at the same unsigned archives.
+### What the checksum does not prove
 
-## The desktop app
-
-Tasqx Desktop shows the same tasks in a window. It needs the CLI from this page.
-[Desktop app](Desktop-App.md) has the installer for each system, and how to get
-past the warning about an unsigned file.
+- **It does not say who built the file.** The checksum shows that the download is
+  complete. It comes from the same place as the archive.
+- **The programs are not signed.** This is also true for Homebrew and Scoop, which
+  download the same archives.
+- **Linux needs a recent glibc.** The program uses the glibc of your system, and is
+  built on a current Ubuntu. On an older distribution, or one with musl, build from
+  source.

@@ -21,7 +21,7 @@ Options:
           [possible values: all, docs, annotations]
 
       --theme <THEME>
-          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file (DESIGN.md §8)
+          Theme name (built-in slate|slate-light|nord|gruvbox|dracula|solarized|mono, or a user file). Overrides $TASQX_THEME and the config file
 
       --raw
           Treat the query as raw FTS5 syntax (prefix*, AND/OR, columns). Words only: it searches as `--mode lexical`, and the engine refuses it beside a mode that runs meaning

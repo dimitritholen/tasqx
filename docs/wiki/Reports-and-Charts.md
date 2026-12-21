@@ -1,116 +1,100 @@
-# Reports and Charts
+# Reports and charts
 
-What happened, what's left, and where the time and tokens went — in the
-terminal, or as an HTML page you can send to someone.
+See what is finished, what is left, and how much time and how many tokens it took. You
+can read it in the terminal, or make a web page to send to someone.
 
 ## tasqx report
 
-Summary counts, optionally grouped.
+Counts your tasks for each project:
+
+<!-- fixture: report -->
+```console
+$ tasqx report
+PROJECT  COUNT  EST  OVERDUE  TRACKED                TOKENS
+api         10  16h        0     4h15   cacheR 7.0M ~medium
+home         2    -        0        -                     -
+infra       11  15h        1     5h10   cacheR 2.8M ~medium
+mobile      16  18h        0     9h50   cacheR 7.7M ~medium
+website     18  38h        0    36h25   cacheR 2.4M ~medium
+
+TOTAL       57  87h        1    55h40  cacheR 20.1M ~medium
+
+TOKENS shows the largest of four buckets (cacheR/cacheW/in/out) by volume;
+--metrics tokens_in,tokens_out,tokens_cache_read,tokens_cache_creation or
+--html shows all four.
+```
 
 | Command | What it does |
 |---|---|
-| `tasqx report` | Totals |
-| `tasqx report project` | Grouped by project |
-| `tasqx report status` | Grouped by status (or `priority`) |
-| `tasqx report +urgent` | Any filter narrows the scope |
+| `tasqx report` | One line for each project |
+| `tasqx report status` | One line for each status |
+| `tasqx report priority` | One line for each priority |
+| `tasqx report project:work` | Only tasks that match a [filter](Finding-Tasks.md#the-filter-language) |
+| `tasqx report --since -7d` | Only the time and tokens of the last 7 days |
 
-The same numbers as one self-contained HTML file:
+EST is the estimate, and TRACKED is the time the clock ran.
+
+TOKENS shows the largest of four numbers: read from cache (`cacheR`), written to cache
+(`cacheW`), `in` or `out`. tasqx does not add them up, because they do not cost the
+same. See all four with:
+
+```console
+tasqx report --metrics tokens_in,tokens_out,tokens_cache_read,tokens_cache_creation
+```
+
+[Token accounting](../guides/token-accounting.md) explains where the numbers come from.
+
+### Grouping and what counts
+
+Finished tasks count. Cancelled tasks do not. To count them too, add `--all`, or ask for
+them:
+
+```console
+tasqx report --all
+tasqx report status:cancelled
+```
+
+If you give both a group and a filter, the group comes first:
+`tasqx report status project:work`.
+
+### The HTML report
+
+Makes one web page of a period:
 
 ```console
 tasqx report --html --out review.html
 ```
 
-The HTML report is a single file with inline styling and no external
-requests — it works from a mail attachment, a chat upload, or a USB stick.
-A filter scopes both modes identically, so the page and the terminal table
-always answer the same question.
-
-The page is a review of a period, the 7 days ending today unless you pick
-another:
+The period is the last 7 days, today included. Choose another with `--since` and
+`--until`:
 
 ```console
 tasqx report --html --since 2026-09-01 --until 2026-10-01 --out september.html
 ```
 
-| Section | What it answers |
+| Part of the page | What it shows |
 |---|---|
-| The band | Done, added, net backlog change, blocked and overdue in the period, each against the period before it, with a sparkline per 7 days and a one-line summary of the biggest change |
-| Standup | Done yesterday (tracked against estimate, unproven completions flagged), in progress and for how long, blocked and by which task, the next five and why each is next |
-| Projects | Open, done in the period and its change, median tracked ÷ estimate, tokens per completion and overdue, per project. Click a row and every section shows that project alone |
-| Net flow | Added and done per 7 days since the store started, the net change, and the open backlog under it |
-| Outcomes | How tracked time compared with the estimate, and what was reopened, cancelled or completed unproven — the same counts `report --outcomes` prints |
-| Find a task | A search over every task in scope; a task opens in an overlay with its dependencies by title |
+| The top | Tasks done, added, blocked and late, compared with the period before |
+| Standup | What was done yesterday, what is running, what is blocked, and the next five tasks |
+| Projects | One line for each project. Click it to see only that project |
+| Net flow | Tasks added and done for each 7 days |
+| Outcomes | How the work went. See [below](#tasqx-report---outcomes) |
+| Find a task | Search in every task of the report |
 
-Annotation bodies are not put in the file, because a report is meant to be
-shared and that is where client detail lives. `--with-notes` embeds the
-newest three per task behind a toggle. A filter that names one project
-(`tasqx report project:acme --html`) makes a page about that project alone,
-and a task it depends on elsewhere shows as "a task outside this report".
+The page is one file and loads nothing from the internet. You can send it by mail. It
+uses your [theme](Settings-and-Themes.md#tasqx-theme), or the one you name with
+`--theme`.
 
-`--all` adds cancelled tasks to the search. `--metrics` picks terminal
-columns and is refused with `--html`, and the page is always grouped by
-project, so `tasqx report status --html` is refused too.
+The text of your notes is not in the page, because you may send it to someone.
+`--with-notes` adds the last three notes of each task. `--all` adds cancelled tasks to
+the search.
 
-The TOKENS column names a group's largest bucket with that bucket's own count
-(`cacheR 1.2M`), or `-` when nothing was spent. The four buckets — in, out,
-cacheR (cache read) and cacheW (cache creation) — are never blended into one
-figure; `--json` and `report --html` carry the full split. They are filled by
-self-reported counts on `task.done` (the primary source, via `token.add` — see
-[`tasqx tokens`](../guides/token-accounting.md#tasqx-tokens)), falling back to
-parsing local AI-tool transcripts when `tokens.enabled = true`, or by the
-daemon's OTLP receiver when `otlp.enabled = true`
-([`tasqx daemon`](The-Daemon.md#tasqx-daemon)).
-
-### Grouping and what counts
-
-`tasqx report [group_by] [filter] [--all]` — group by `project` (default),
-`status`, or `priority`. Estimates total as ISO-8601 durations, which is why
-[`est:`](Dates-Reminders-and-Recurrence.md#estimates) is parsed at the edge rather
-than stored as opaque text.
-
-**What counts.** A report is an aggregation, so it leaves *cancelled* tasks out
-— tasqx has no hard delete, and without this every task you ever threw away
-would inflate your totals forever. *Done* tasks still count: completed work is
-real work, and it carries nearly all your tracked time. Two ways to override
-that: pass `--all` to count everything including cancelled, or name a status in
-the filter — `tasqx report status:cancelled` means what it says and is taken
-literally.
-
-```console
-$ tasqx report
-PROJECT               COUNT         EST  OVERDUE     TRACKED        TOKENS
-home                      1        PT0S        1        PT0S             -
-work.tasqx                3     PT5H30M        1        PT0S   cacheR 1.2M
-```
-
-```console
-$ tasqx report status
-STATUS                COUNT         EST  OVERDUE     TRACKED        TOKENS
-pending                   4     PT5H30M        2        PT0S   cacheR 1.2M
-```
-
-### The HTML report
-
-`tasqx report --html` emits a weekly review as one self-contained file — inline
-CSS, inline SVG charts, no external requests — themed from the same palette as
-your terminal. Exactly like the `tasqx docs` guide.
-
-```console
-$ tasqx report --html --out review.html
-Wrote self-contained HTML report → review.html
-```
-
-Without `--out` it writes to stdout. One small inline script does the
-clicking; the page reads fully without it.
-
-> **Note** Both HTML surfaces — this report and the `tasqx docs` guide — hold
-> the same line: no CDN, no web fonts, no
-> remote images, no scripts fetched from anywhere. Mail the file, commit it,
-> open it on a plane — it renders the same.
+Without `--out`, the page goes to the terminal. The page is always grouped by project,
+so `tasqx report status --html` is refused.
 
 ## tasqx report --outcomes
 
-`tasqx report` says what the work cost. `--outcomes` says how it went.
+Shows how finished work went.
 
 <!-- fixture: report-outcomes -->
 ```console
@@ -121,102 +105,114 @@ api           7     6     0/6     0/6     0/6  ×1.17 n3      1/7   1/2         
 
 | Column | What it counts |
 |---|---|
-| REWORK | Completions that were later reopened |
-| FORCED | Completions that overrode open blockers |
-| SILENT | Completions carrying no annotation |
-| UNBRIEFED | Completions of a task with no `tasqx brief`, and no `tasqx_start_task` that carried memory, on record |
-| CALIB | Median tracked-over-estimate, and how many completions had both |
-| DROPPED | Work that was started and then cancelled |
-| OVER | Completions that went past their token budget, of those that had one |
-| UNPROVEN | Completions with a check still open or failed, of those that had checks |
-| TOKENS | The largest token bucket, as everywhere else |
+| CLOSED | Tasks that were finished or cancelled |
+| DONE | Tasks that were finished |
+| REWORK | Finished tasks that were opened again |
+| FORCED | Tasks finished with `--force` while they still waited for another task |
+| SILENT | Finished tasks without a note |
+| CALIB | Real time compared with the estimate. `×1.17 n3` means 1.17 times the estimate, over 3 tasks |
+| DROPPED | Tasks that were started and then cancelled |
+| OVER | Tasks that used more than their token budget |
+| UNPROVEN | Finished tasks with a check that was open or failed |
+| UNBRIEFED | Finished tasks whose brief nobody read |
+| TOKENS | The same as in `tasqx report` |
 
-Every rate reads `count/n` rather than a percentage, deliberately: "3/12" and
-"3/3" are the same percentage and very different news, and a rate over three
-completions is not evidence of anything. Check the denominator before you act
-on the number.
+`1/7` means one of seven. Look at the second number too. One of three tells you much
+less than ten of thirty.
 
-The scope is tasks that **closed**, by the date they closed — so a completion
-that was later reopened still counts, which is the whole point of the REWORK
-column. Open work is invisible here; plain `tasqx report` is the view for work
-in flight. Group and filter as usual (`tasqx report --outcomes project`,
-`tasqx report --outcomes +api`), and window with `--since`/`--until`.
+Only closed tasks count here. You can group and filter as before:
+
+```console
+tasqx report --outcomes project --since -30d
+```
 
 ## tasqx chart
 
-Charts drawn right in the terminal, from the event log. A bare `tasqx chart`
-draws `throughput`.
+Draws a chart in the terminal.
 
-| Command | What it does |
+### Tasks added and done
+
+<!-- fixture: chart-throughput -->
+```console
+$ tasqx chart throughput
+weekly throughput   4-wk velocity 3.0 done/wk · WIP trending up
+
+  WEEK  ADD             DONE               NET
+  W27     2 ▄▄▄            3 ▄▄▄▄           -1
+  W28     5 ▄▄▄▄▄▄▄        2 ▄▄▄            +3
+  W29     5 ▄▄▄▄▄▄▄        5 ▄▄▄▄▄▄▄         0
+  W30     4 ▄▄▄▄▄▄         4 ▄▄▄▄▄▄          0
+  W31     1 ▄              5 ▄▄▄▄▄▄▄        -4
+  W32     4 ▄▄▄▄▄▄         2 ▄▄▄            +2
+  W33     7 ▄▄▄▄▄▄▄▄▄▄     3 ▄▄▄▄           +4
+  W34     5 ▄▄▄▄▄▄▄        1 ▄              +4
+  W35     6 ▄▄▄▄▄▄▄▄▄      3 ▄▄▄▄           +3
+  W36     5 ▄▄▄▄▄▄▄        4 ▄▄▄▄▄▄         +1
+  W37     2 ▄▄▄            4 ▄▄▄▄▄▄         -2
+  W38     2 ▄▄▄            1 ▄              +1  partial
+```
+
+Shows whether you finish as fast as you add. `tasqx chart` alone draws this one too.
+
+### Work left
+
+<!-- fixture: chart-burndown -->
+```console
+$ tasqx chart burndown
+remaining open · all tasks   17 left · up 5 over 30 days
+
+  18 ┤                                             ╭─────────╮        ╭────
+     │               ╭──────────────────╮   ╭──────╯         ╰────────╯
+     │ ───────╮    ╭─╯                  ╰───╯
+     │    ····╰────╯····
+     │                  ···············
+     │                                 ··············
+     │                                               ··············
+   0 ┤                                                             ········
+     └─────────────────────────────────────────────────────────────────────
+     18 Aug                                                         16 Sep
+```
+
+The line is the number of open tasks. The dotted line goes straight from the first day
+to zero, so you can compare.
+
+A finished task that you imported without its history counts as open from the day it
+was made to the day it was finished.
+
+### Busy days
+
+<!-- fixture: chart-heatmap -->
+```console
+$ tasqx chart heatmap
+Completions · last 12 weeks   ░░ 0  ▒▒ 1–2  ▓▓ 3–4  ██ 5+
+      Jun       Aug       Sep
+  Mon ▒▒░░▒▒▒▒░░░░▒▒░░░░▒▒▒▒░░
+      ░░░░▒▒░░▒▒▒▒░░░░░░▒▒▒▒▒▒
+  Wed ▒▒░░▒▒▒▒▒▒▒▒▒▒░░▒▒▒▒▒▒░░
+      ░░▒▒░░░░▒▒░░▒▒░░▒▒░░▒▒
+  Fri ▒▒▒▒░░▒▒▒▒░░░░▒▒░░░░░░
+      ░░░░▒▒░░▒▒░░░░░░▒▒░░░░
+  Sun ░░░░▒▒░░░░░░░░░░░░░░░░
+  ▸ 37 done · current streak 0 days · best 5
+```
+
+Each square is a day. The more tasks you finished, the stronger its colour.
+
+### Options
+
+| Chart | Option |
 |---|---|
-| `tasqx chart throughput` | Tasks added vs done, per week |
-| `tasqx chart heatmap` | GitHub-style activity calendar |
-| `tasqx chart burndown` | Open tasks over the last N days |
+| `throughput` | `--weeks 20`. The default is 12 |
+| `burndown` | `--days 90`. The default is 30 |
+| `heatmap` | `--weeks 20`, or `--year`. The default is 12 weeks |
 
-- **throughput** answers "am I finishing as fast as I'm adding?"
-- **heatmap** answers "when do I actually get things done?"
-- **burndown** answers "is the pile shrinking?" (`--days 30` widens the
-  window)
-
-Each takes the same filter DSL `list`/`report`/`agenda` do, so a chart can be
-scoped to one slice of the store:
+Every chart takes a filter:
 
 ```console
-tasqx chart burndown project:work
+tasqx chart burndown project:work +urgent
 ```
-
-only counts `work`'s own tasks and events — the whole store otherwise.
-`tasqx chart burndown --project work` is shorthand for the same thing;
-`project:work` on the filter is the more general form, since it combines with
-a second predicate (`tasqx chart burndown project:work +urgent`).
-
-The charts degrade cleanly from truecolor terminals down to no color at all.
-
-### Chart samples
-
-All three read the append-only event log, so they are history, not a snapshot —
-and they are pure reads that never touch your tasks.
-A finished task that was imported without its events is drawn on the burndown
-from its dates: open from the day it was created to the day it was completed.
-
-```console
-$ tasqx chart throughput --weeks 12
-Weekly throughput   added [#]  done [#]
-  W27  added   0   done   0   net   0
-  W28  added   0   done   0   net   0
-  W29  added ##########  5   done ##  1   net  +4
-  > 4-wk velocity 0.2 done/wk - WIP trending up
-```
-
-```console
-$ tasqx chart heatmap --weeks 4
-Completions - last 4 weeks   . 0  : 1-2  + 3-4  # 5+
-  Mon . . . . 
-      . . . . 
-  Wed . . . . 
-      . . . : 
-  Fri . . . . 
-      . . . . 
-  Sun . . . . 
-  > 1 done - current streak 1 days - best 1
-```
-
-```console
-$ tasqx chart burndown --days 7
-Remaining open - all tasks
-    4  ______#
-    0  2026-07-10 -> 2026-07-16
-  > 4 left - up 4 over 7 days
-```
-
-| Chart | Flags |
-|---|---|
-| `throughput` | `--weeks <n>` (default 12) |
-| `heatmap` | `--weeks <n>` (default 12), `--year` (52 weeks) |
-| `burndown` | `--days <n>` (default 30), `--project <p>` |
 
 ## tasqx why
 
-Not a report, but the same spirit: `tasqx why <ref>` breaks a task's urgency
-score into its components, so the ordering of every list stays explainable.
-See [Finding Tasks](Finding-Tasks.md#tasqx-why).
+`tasqx why 42` shows how the urgency of one task was worked out. See
+[Find tasks](Finding-Tasks.md#tasqx-why).
