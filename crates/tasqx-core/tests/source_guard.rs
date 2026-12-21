@@ -46,6 +46,35 @@ fn no_production_code_in_tasqx_core_calls_eprintln() {
     );
 }
 
+/// D332: the engine answers the API and knows no transport, so nothing in it
+/// names the MCP server, comments included. `mcp.rs` calls the engine.
+#[test]
+fn the_engine_never_names_the_mcp_module() {
+    let src = src();
+    let files: Vec<_> = rust_files(&src)
+        .into_iter()
+        .filter(|p| p.starts_with(src.join("engine")) || *p == src.join("engine.rs"))
+        .collect();
+    assert!(files.len() > 15, "only {} sources found", files.len());
+    let mut found = Vec::new();
+    for file in &files {
+        let text = std::fs::read_to_string(file).expect("read an engine source");
+        for (n, line) in text.lines().enumerate() {
+            if ["crate::mcp", "super::mcp", "McpServer"]
+                .iter()
+                .any(|needle| line.contains(needle))
+            {
+                found.push(format!("{}:{}: {line}", file.display(), n + 1));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "the engine reached up into the MCP server:\n{}",
+        found.join("\n")
+    );
+}
+
 #[test]
 fn every_daemon_and_otlp_thread_carries_the_daemon_sink() {
     let files = [src().join("daemon.rs"), src().join("otlp.rs")];

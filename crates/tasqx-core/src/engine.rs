@@ -31,6 +31,7 @@ pub use relationships::CHECK_STATES;
 pub use graph::{NodeType, LINK_RELATIONS};
 mod recur_dedupe;
 mod reports;
+mod rulings;
 pub mod task;
 mod tokens;
 mod transfer;
@@ -42,6 +43,7 @@ pub use memory::{
     SessionDoc, SessionRulings, MEMORY_MIN_SIMILARITY, MEMORY_SCOPES, MEMORY_SEARCH_MODES,
 };
 pub use notes::{NOTE_LIST_STATUSES, NOTE_PROMOTE_TARGETS, NOTE_STATUSES};
+pub use rulings::STANDING_RULINGS_BUDGET;
 pub use undo::{NOT_UNDOABLE, UNDOABLE_OPS};
 
 use std::cell::RefCell;
@@ -81,7 +83,7 @@ pub(crate) const DEFAULT_PROJECT_KEY: &str = "default_project";
 ///
 /// This is the source of truth: [`Engine::report_summary`] validates against it
 /// and builds its rejection message from it, and the MCP tool schema
-/// (`crate::mcp`) renders its JSON-Schema `enum` from it. Those two lists used
+/// renders its JSON-Schema `enum` from it. Those two lists used
 /// to be typed out separately, and the MCP one is what an agent reads to decide
 /// what it may send — so a drifted schema either forbids a valid axis forever
 /// or produces calls the engine rejects, with no test anywhere going red.

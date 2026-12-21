@@ -2708,8 +2708,8 @@ impl Engine {
     /// Else the store's default project, else none. Never a bare ancestor
     /// (D218, #810): `/home/runner/work/<repo>` must not be claimed by a
     /// project called `home` or `work`.
-    /// Not a dispatched method: its one reader is the MCP handshake. The
-    /// project alone is `Engine::session_project`.
+    /// The docs behind `memory.rulings` (D332), which is what a client calls.
+    /// The project alone is `Engine::session_project`.
     pub fn session_rulings(
         &self,
         workdir: Option<&std::path::Path>,

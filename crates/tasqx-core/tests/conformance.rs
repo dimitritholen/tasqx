@@ -1364,6 +1364,18 @@ const MISSING_DOC_ROW: &[Field] = &[
     req("origin_path", Ty::Str),
 ];
 
+/// D332: the packed standing rulings.
+const R_MEMORY_RULINGS: Shape = &[&[
+    nul("project", Ty::Str),
+    nul("inference", Ty::Str),
+    nul("section", Ty::Str),
+    req("shown", Ty::Int),
+    req("gist", Ty::Int),
+    req("omitted", Ty::Int),
+    req("bytes", Ty::Int),
+    req("budget", Ty::Int),
+]];
+
 const R_MEMORY_REFRESH: Shape = &[&[
     req("checked", Ty::Int),
     req_of("refreshed", Ty::Array, &[REFRESHED_DOC_ROW]),
@@ -2812,6 +2824,23 @@ fn cases() -> Vec<Case> {
                 json!({})
             },
             R_MEMORY_REFRESH,
+        ),
+        case(
+            "memory.rulings",
+            "one project ruling, for a directory named after the project",
+            |e| {
+                e.project_create(&json!({ "name": "home" }))
+                    .expect("project");
+                e.memory_add(&json!({
+                    "title": "Standing ruling",
+                    "body": "Quarterly key rotation.",
+                    "project": "home",
+                    "standing": true
+                }))
+                .expect("standing doc");
+                json!({ "workdir": "/no/such/home", "max_bytes": 1000 })
+            },
+            R_MEMORY_RULINGS,
         ),
         case(
             "memory.list",

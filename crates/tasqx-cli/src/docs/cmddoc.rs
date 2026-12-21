@@ -1338,7 +1338,7 @@ pub const COMMAND_REF: &[CmdDoc] = &[
     CmdDoc {
         verb: "mcp",
         aliases: &[],
-        method: "(subset)",
+        method: "memory.rulings + (subset)",
         summary: "Serve MCP over stdio with an operator-selected scope.",
         usage: "tasqx mcp serve [--scope read|write] [--tools full|core] [--legacy-tools] | tasqx mcp instructions [--scope read|write]",
         examples: &[
@@ -1351,6 +1351,7 @@ pub const COMMAND_REF: &[CmdDoc] = &[
             "Scope configures the local process; it is not authentication. Omitted scope is read-only.",
             "Sixteen tools, grouped by effect (D291): reads never share a tool with writes, and every permanent delete is `tasqx_remove`. `--tools core` lists only the ten a work session uses; `--legacy-tools` also lists the one-verb tools of earlier releases, each description naming its replacement. Every tool, alias or not, answers either way.",
             "`instructions` prints the handshake string for the current directory: what `initialize` sends, plus under `--scope write` the freshness line only the `session` prompt carries (D314). Then one line: rulings, shown, with gist, omitted, and bytes against the cap. `--json` gives instructions, project, inference, shown, gist, omitted, bytes and cap. Under `--scope write` it reports the freshness line from a dry sweep (\"would be refreshed\"), refreshing no docs and changing no data (opening the store migrates it, like any tasqx command); the docs are shown as stored, before that pending refresh, so a changed imported ruling can differ from what the `session` prompt shows once the session's sweep has run.",
+            "`instructions` reads through a running daemon like every other read; `serve` never does, and refuses --socket (D73, D332).",
         ],
         see_also: &["api", "daemon"],
         topic: Topic::Automation,

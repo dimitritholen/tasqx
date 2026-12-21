@@ -820,3 +820,95 @@ fn mcp_serve_says_an_ambient_socket_is_ignored() {
         "stdout must carry only JSON-RPC: {stdout}"
     );
 }
+
+/// A daemon store with one standing ruling, and what `initialize` packs from
+/// it in `dir`.
+fn ruled_store(w: &World, dir: &Path) -> String {
+    let engine = tasqx_core::Engine::open(&w.daemon_db.to_string_lossy()).expect("open");
+    let doc = serde_json::json!({ "title": "the daemon's rule", "body": "Its gist.",
+                                  "standing": true });
+    engine.memory_add(&doc).expect("standing doc");
+    let packed =
+        tasqx_core::mcp::handshake_instructions(&engine, Some(dir), tasqx_core::Scope::Read, None);
+    packed.expect("pack").text
+}
+
+/// D332: `tasqx mcp instructions` is a read like any other (D204): it prints
+/// the daemon's rulings, never the local store's, and `--socket` is honoured.
+#[test]
+fn mcp_instructions_reads_through_the_daemon() {
+    let w = world("mcpinstr");
+    let dir = w.config_dir.clone();
+    let want = ruled_store(&w, &dir);
+    let shutdown = start_daemon(&w);
+
+    let out = via_daemon(&w)
+        .env_remove("TASQX_SOCK")
+        .current_dir(&dir)
+        .args(["--socket", &w.sock, "--json", "mcp", "instructions"])
+        .output()
+        .expect("run");
+    let refused = via_daemon(&w)
+        .args(["--socket", &w.sock, "mcp", "serve"])
+        .output()
+        .expect("run");
+    shutdown.store(true, Ordering::Relaxed);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    let got: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert_eq!(got["instructions"], want.as_str());
+    assert!(want.contains("the daemon's rule: Its gist."), "{want}");
+    assert_eq!(refused.status.code(), Some(2), "`serve` still refuses it");
+}
+
+/// D332: a daemon from before `memory.rulings` refuses it as an unknown
+/// method. The rulings are then read from the store that daemon names, in
+/// either scope; one that names none is refused, because any other file could
+/// hold another workspace's rulings.
+#[test]
+fn mcp_instructions_works_with_a_daemon_that_does_not_know_the_method() {
+    for (tag, named, scope) in [
+        ("olddaemon", true, "read"),
+        ("olddaemonw", true, "write"),
+        ("oldnameless", false, "read"),
+    ] {
+        let w = world(tag);
+        let dir = w.config_dir.clone();
+        ruled_store(&w, &dir);
+        let store = w.daemon_db.to_string_lossy().into_owned();
+        let old = tasqx_core::test_support::answering_daemon(&w.sock, move |method, params| {
+            let engine = tasqx_core::Engine::open(&store).expect("open");
+            match method {
+                "core.capabilities" if named => Ok(serde_json::json!({ "store": store })),
+                "core.capabilities" => Ok(serde_json::json!({ "api": "1" })),
+                "memory.rulings" => {
+                    tasqx_core::dispatch(&engine, "no.method", params).map_err(|mut e| {
+                        e.message = e.message.replace("no.method", method);
+                        e
+                    })
+                }
+                other => tasqx_core::dispatch(&engine, other, params),
+            }
+        })
+        .expect("bind");
+
+        let out = via_daemon(&w)
+            .current_dir(&dir)
+            .args(["mcp", "instructions", "--scope", scope])
+            .output()
+            .expect("run");
+        old.join().expect("the stand-in daemon");
+        let text = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if named {
+            assert!(out.status.success(), "{tag}: {stderr}");
+            assert!(
+                text.contains("the daemon's rule: Its gist."),
+                "{tag}: {text}"
+            );
+        } else {
+            assert_eq!(out.status.code(), Some(2), "{tag}: {stderr}");
+            assert!(stderr.contains("too old"), "{tag}: {stderr}");
+        }
+    }
+}

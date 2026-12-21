@@ -18754,3 +18754,47 @@ by another program was left behind where nothing named it; and a theme file
 that did not parse was previewed as the fallback theme and saved.
 `config_cmd::tests::cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files`
 checks the question against a real folder remote, byte for byte.
+### D332 — One method, `memory.rulings`, answers the standing rulings to every client, and every MCP answer is cut to the response budget (tasks #29, #164, #177; amends D157, D248, D252 and D253, extends D148 and D292)
+
+**Decision.**
+
+- *The method.* `memory.rulings` takes `workdir` (the caller's directory),
+  `ref` (a task, D246) and `max_bytes`, all optional, and answers
+  `{project, inference, section, shown, gist, omitted, bytes, budget}`. It is
+  additive (D56).
+- *One packer.* The packing moved from `mcp.rs` to
+  `crates/tasqx-core/src/engine/rulings.rs`. Without `max_bytes` it is D157's
+  and D246's section: every ruling is listed, and gists go first past the
+  budget. With `max_bytes` it is D252's: a hard bound, with what does not fit
+  counted in `omitted` and named by a closing line. The texts did not change.
+- *Every reader goes through dispatch.* `initialize`, the `session` prompt,
+  `task.brief`'s `rulings_section` and `tasqx mcp instructions` all call the
+  method. The handshake keeps what is its own: the D141 text, the freshness
+  line and the cap. It asks for the rulings in the bytes those leave.
+- *The engine names no transport.* Nothing under `engine/` refers to the MCP
+  module, and a source test keeps it so.
+- *`tasqx mcp instructions` routes like every read* (D204), and takes
+  `--socket`. `mcp serve` still refuses it (D73). A daemon older than the
+  method refuses it as unknown. The CLI then reads the store that daemon names
+  (D74). When it names none the command is refused, because the local store
+  could hold another workspace's rulings.
+- *No MCP tool.* A session already has the text from the handshake and the
+  prompt, and a tool costs every prompt its `tools/list` entry.
+
+**Why.**
+There is one JSON API and every surface is its client, but the rulings had a
+second path. Only an MCP host could read them, so a hook, the desktop app or
+another tool could not, and the engine called its own transport layer to put
+them in a brief. `tasqx mcp instructions` read the local store while a daemon
+served another one, so the check on what a session is told could describe the
+wrong store.
+
+A directory whose path is not UTF-8 cannot be named in JSON. It is left out and
+the default project is used, as D235 already does for `stale_refs`.
+
+**Rejected.**
+
+- *Two methods, one per packing.* They differ only in what happens past the
+  limit, which is what a limit parameter says.
+- *Answering the whole handshake from the engine.* Its text names MCP tools and
+  depends on the server's scope, so it belongs to that transport.

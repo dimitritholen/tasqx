@@ -5,7 +5,7 @@ use super::*;
 /// How many tasks [`Engine::task_list`] returns when the caller names no
 /// `limit` at all (D110).
 ///
-/// Matches [`crate::mcp`]'s own `LIST_PAGE` — same number, same reasoning —
+/// Matches the MCP server's own `LIST_PAGE` — same number, same reasoning —
 /// but this is now the ONE place the default is decided. `mcp.rs`'s transport
 /// used to be the only surface bounding an unbounded `task.list`, which meant
 /// the CLI and `tasqx api` — a shell one-liner and the ambient socket, not an
@@ -4641,12 +4641,12 @@ impl Engine {
         // project is read off `workdir`, the caller's directory, as the MCP
         // handshake reads it off its own.
         if opt_bool(p, "rulings")? == Some(true) {
-            let workdir = opt_str_nonempty(p, "workdir")?.map(std::path::PathBuf::from);
-            out["rulings_section"] = json!(crate::mcp::McpServer::rulings_section(
-                self,
-                workdir.as_deref(),
-                Some(&json!(task.short_id)),
-            )?);
+            let params = json!({
+                "workdir": opt_str_nonempty(p, "workdir")?,
+                "ref": task.short_id,
+            });
+            let mut rulings = crate::dispatch::dispatch(self, "memory.rulings", &params)?;
+            out["rulings_section"] = rulings["section"].take();
         }
         // D227: the read is over, so the record is written outside the
         // snapshot (a deferred read cannot upgrade without risking

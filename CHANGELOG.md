@@ -46,6 +46,11 @@ where the binaries, checksums and installers are.
   touched. The key strip offers only the sync keys that can do something.
 - **A refused connect in `config edit` clears the secret fields** and keeps the
   others (D323). The message and the cursor go to the field it is about.
+- **`memory.rulings`: the standing rulings for any client** (D332). Until now
+  only an MCP session was handed them. The JSON API method takes the caller's
+  directory, and optionally a task and a byte limit, and answers the same text
+  the MCP handshake carries. `tasqx mcp instructions` now reads through a
+  running daemon like every other read, and accepts `--socket`.
 
 ### Fixed
 

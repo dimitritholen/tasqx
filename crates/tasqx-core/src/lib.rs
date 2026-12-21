@@ -180,6 +180,17 @@ pub mod test_support {
         crate::daemon::scripted_daemon(socket, conns, answer)
     }
 
+    /// A daemon of another version at `socket`: it accepts one connection and
+    /// answers each request's method and params with what `answer` returns.
+    pub fn answering_daemon(
+        socket: &str,
+        answer: impl Fn(&str, &serde_json::Value) -> Result<serde_json::Value, crate::ApiError>
+            + Send
+            + 'static,
+    ) -> std::io::Result<std::thread::JoinHandle<()>> {
+        crate::daemon::answering_daemon(socket, answer)
+    }
+
     /// [`Engine::otlp_ingest`](crate::Engine), which is `pub(crate)` because
     /// its argument type is: a default build cannot name `OtlpSample`.
     pub fn otlp_ingest(
