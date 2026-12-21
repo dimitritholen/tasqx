@@ -1014,16 +1014,16 @@ crates/tasqx-core/tests/concurrency.rs	file	692
 crates/tasqx-core/tests/concurrency.rs	lines	54	inherited_add_observes_a_racing_default_archive
 crates/tasqx-core/tests/concurrency.rs	lines	53	memory_refresh_reads_files_outside_its_transaction_and_refuses_a_doc_moved_meanwhile
 crates/tasqx-core/tests/concurrency.rs	lines	51	racing_starts_create_one_interval
-crates/tasqx-core/tests/conformance.rs	file	4331
+crates/tasqx-core/tests/conformance.rs	file	1429
 crates/tasqx-core/tests/conformance.rs	lines	1169	cases
-crates/tasqx-core/tests/conformance.rs	lines	49	check_field
-crates/tasqx-core/tests/conformance.rs	lines	42	documented_response_shapes_match_the_freeze
-crates/tasqx-core/tests/conformance.rs	lines	48	error_cases
-crates/tasqx-core/tests/conformance.rs	lines	43	every_failure_answers_the_frozen_error_envelope
-crates/tasqx-core/tests/conformance.rs	lines	81	every_mcp_tool_hands_back_the_frozen_result_of_its_method
-crates/tasqx-core/tests/conformance.rs	nesting	4	collect_optionals
-crates/tasqx-core/tests/conformance.rs	nesting	4	every_documented_field_carries_a_description
-crates/tasqx-core/tests/conformance.rs	nesting	5	every_mcp_tool_hands_back_the_frozen_result_of_its_method
+crates/tasqx-core/tests/conformance/coverage.rs	nesting	4	collect_optionals
+crates/tasqx-core/tests/conformance/documented.rs	lines	42	documented_response_shapes_match_the_freeze
+crates/tasqx-core/tests/conformance/documented.rs	nesting	4	every_documented_field_carries_a_description
+crates/tasqx-core/tests/conformance/errors.rs	lines	48	error_cases
+crates/tasqx-core/tests/conformance/errors.rs	lines	43	every_failure_answers_the_frozen_error_envelope
+crates/tasqx-core/tests/conformance/mcp_tools.rs	lines	81	every_mcp_tool_hands_back_the_frozen_result_of_its_method
+crates/tasqx-core/tests/conformance/mcp_tools.rs	nesting	5	every_mcp_tool_hands_back_the_frozen_result_of_its_method
+crates/tasqx-core/tests/conformance/vocabulary.rs	lines	49	check_field
 crates/tasqx-core/tests/daemon.rs	file	2071
 crates/tasqx-core/tests/daemon.rs	lines	65	a_codex_drift_warning_during_attribution_reaches_the_configured_logger
 crates/tasqx-core/tests/daemon.rs	lines	50	a_restarted_daemon_does_not_refire_an_already_reminded_reminder
