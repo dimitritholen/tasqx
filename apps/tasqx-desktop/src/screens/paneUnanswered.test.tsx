@@ -7,6 +7,8 @@ import { fails, graphEdge, graphNode, graphResult, taskDetail } from '../test/sc
 /** A write that got no answer is one fact of its task: whatever it was made in, and whatever is open now (D329). */
 
 const LOST = fails('transport_unavailable', 'socket closed');
+const DIFFERS = 'This changed while you were editing. What is stored now differs from what is in this form.';
+const SAME = 'This changed while you were editing. What is stored now is the same as what is in this form.';
 const OPEN = 'A change you made got no answer, so it may already be saved. Check before you try again.';
 
 const inPane = () => within(pane());
@@ -119,10 +121,10 @@ describe('a form', () => {
     changed(it);
     expect(await inPane().findByRole('table', { name: 'Compare' })).toBeInTheDocument();
     expect(inPane().getByText(OPEN)).toBeInTheDocument();
-    expect(inPane().getByText(/rev 7 → 8/)).toHaveTextContent('That may be your own change.');
-    expect(inPane().queryByText(/not saved/)).toBeNull();
+    expect(inPane().getByText(/rev 7 → 8/)).toHaveTextContent(DIFFERS);
 
     await haveChecked(it);
+    expect(inPane().getByText(/rev 7 → 8/)).toHaveTextContent(DIFFERS);
     expect(inPane().getByRole('table', { name: 'Compare' })).toBeInTheDocument();
     expect(inPane().getByLabelText('Title')).toHaveValue('Later title');
     await it.user.click(button('Retry'));
@@ -140,6 +142,84 @@ describe('a form', () => {
     expect(inPane().getByText(OPEN)).toBeInTheDocument();
     await haveChecked(it);
   });
+});
+
+describe('what is stored beside what is typed', () => {
+  /** A tag sent without an answer: whatever else changes now, this says nothing about it. */
+  async function tagLost() {
+    const { it, wire, server } = await having('tag.add');
+    await it.user.click(button('Add a tag'));
+    await it.user.keyboard('blue{Enter}');
+    await wire.release(LOST);
+    return { it, server };
+  }
+
+  it('is not said to be the reader\'s own change in the comparison', async () => {
+    const { it, server } = await tagLost();
+    await it.user.click(button('Edit'));
+    await retype(it, inPane().getByLabelText('Title'), 'Only typed');
+    server.task = { ...FULL, title: 'Theirs', _rev: 8 };
+    changed(it);
+    expect(await inPane().findByRole('row', { name: 'Title Only typed Theirs' })).toBeInTheDocument();
+    expect(inPane().getByText(/rev 7 → 8/)).toHaveTextContent(DIFFERS);
+    expect(inPane().queryByText(/your own change/)).toBeNull();
+  });
+
+  it('is not said to be the reader\'s own change in an annotation', async () => {
+    const { it, server } = await tagLost();
+    await it.user.click(button('Edit annotation: first finding'));
+    await retype(it, inPane().getByRole('textbox', { name: 'Annotation' }), 'Only typed');
+    server.task = { ...FULL, annotations: [note('n1', 'Theirs')], _rev: 8 };
+    changed(it);
+    expect(await inPane().findByText('Theirs')).toBeInTheDocument();
+    expect(inPane().getByText(DIFFERS, { exact: false })).toBeInTheDocument();
+    expect(inPane().queryByText(/your own change/)).toBeNull();
+  });
+
+  it('is said to be the same when it is, in the comparison', async () => {
+    const { it, wire, server } = await having('task.modify');
+    await it.user.click(button('Edit'));
+    await retype(it, inPane().getByLabelText('Title'), 'First title');
+    await it.user.click(button('Save'));
+    await wire.release(LOST);
+    server.task = { ...FULL, title: 'First title', _rev: 8 };
+    changed(it);
+    expect(await inPane().findByRole('row', { name: 'Title First title First title' })).toBeInTheDocument();
+    await haveChecked(it);
+    expect(inPane().getByText(/rev 7 → 8/)).toHaveTextContent(SAME);
+    expect(inPane().queryByText(/not saved/)).toBeNull();
+  });
+
+  it('is said to be the same when it is, in an annotation', async () => {
+    const { it, wire, server } = await having('annotation.update');
+    await it.user.click(button('Edit annotation: first finding'));
+    await retype(it, inPane().getByRole('textbox', { name: 'Annotation' }), 'Sent');
+    await it.user.click(button('Save'));
+    await wire.release(LOST);
+    server.task = { ...FULL, annotations: [note('n1', 'Sent')], _rev: 8 };
+    changed(it);
+    expect(await inPane().findByText(SAME)).toBeInTheDocument();
+    expect(inPane().getByRole('textbox', { name: 'Annotation' })).toHaveValue('Sent');
+    expect(button('Save')).toBeInTheDocument();
+  });
+});
+
+it('is not ended by a later save, of another field or of the same one', async () => {
+  const { it, wire, server } = await having('task.modify');
+  await typedOver(it);
+  await it.user.click(button('Discard'));
+  await wire.release(LOST);
+  for (const [label, rev] of [['Priority', 8], ['Title', 9]] as const) {
+    await it.user.click(button('Edit'));
+    if (label === 'Title') await retype(it, inPane().getByLabelText(label), 'Another');
+    else await it.user.selectOptions(inPane().getByLabelText('Priority'), 'H');
+    await it.user.click(button('Save'));
+    server.task = { ...FULL, _rev: rev };
+    await wire.release({ short_id: 2, _rev: rev });
+    expect(inPane().queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(inPane().getByText(OPEN)).toBeInTheDocument();
+  }
+  await haveChecked(it);
 });
 
 it('is a fact of its own task, still there when the reader comes back to it', async () => {

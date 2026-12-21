@@ -57,7 +57,7 @@ it('outlives Discard and reopening, before the deadline and after it', async () 
   expect(open()).toBe(true);
 });
 
-it('stays open through a refusal, and ends with a save that is answered or when the reader has read it', async () => {
+it('stays open through a refusal and a save that is answered, and ends when the reader has checked', async () => {
   const { transport, store, type, write, open } = await editing();
   void store.edits.save('uuid-2');
   await vi.advanceTimersByTimeAsync(30_000);
@@ -67,11 +67,9 @@ it('stays open through a refusal, and ends with a save that is answered or when 
   expect(write()).toMatchObject({ busy: false, error: { code: 'conflict' } });
   expect(open()).toBe(true);
   transport.script['task.modify'] = { short_id: 2, _rev: 9 };
-  // Another write that is answered says nothing of this one.
-  await store.fields.submitOnce('uuid-2', 'tag', () => Promise.resolve());
-  expect(open()).toBe(true);
   await store.edits.save('uuid-2', 8);
-  expect(open()).toBe(false);
+  expect(write()).toBeUndefined();
+  expect(open()).toBe(true);
 
   type('Again');
   transport.script['task.modify'] = silence;

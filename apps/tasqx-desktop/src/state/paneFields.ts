@@ -65,8 +65,8 @@ export interface FieldsState {
   paneText: Record<string, PaneText>;
   /** The writes that are out or were refused, by `paneKey`. */
   paneWrites: Record<string, PaneWrite>;
-  /** The fields of a task, by its uuid, whose last write got no answer and may be saved. */
-  unanswered: Record<string, string[]>;
+  /** The tasks, by uuid, of which a write got no answer: it may be saved, until the reader has checked. */
+  unanswered: Record<string, true>;
 }
 
 export const NO_FIELDS: FieldsState = { paneText: {}, paneWrites: {}, unanswered: {} };
@@ -136,40 +136,24 @@ export class PaneFields {
     try {
       this.landed(key, sent, await send());
       this.setWrite(key, null);
-      this.answered(task, field);
       return true;
     } catch (err) {
       const error = toApiError(err);
       const lost = maybeSaved(error);
-      if (lost) this.unanswered(task, field);
+      if (lost) this.setUnanswered(task, true);
       const dropped = this.host.read().paneWrites[key]?.dropped === true;
       this.setWrite(key, { busy: false, error: dropped || lost ? null : error });
       return false;
     }
   }
 
-  /**
-   * A write got no answer, so it may be saved. That is a fact of the task and
-   * of no field: nothing that is opened, closed or discarded ends it.
-   */
-  private unanswered(task: string, field: string): void {
-    const { [task]: fields = [] } = this.host.read().unanswered;
-    if (!fields.includes(field)) this.setUnanswered(task, [...fields, field]);
-  }
-
-  /** The daemon has answered a later write of the same thing. */
-  private answered(task: string, field: string): void {
-    const fields = this.host.read().unanswered[task];
-    if (fields?.includes(field) === true) this.setUnanswered(task, fields.filter((each) => each !== field));
-  }
-
-  /** The reader has looked what became of this task's unanswered writes. */
+  /** The reader has looked what became of this task's unanswered writes. Nothing else ends that. */
   checked(task: string): void {
-    this.setUnanswered(task, []);
+    this.setUnanswered(task, null);
   }
 
-  private setUnanswered(task: string, fields: string[]): void {
-    this.host.set({ unanswered: withKey(this.host.read().unanswered, task, fields.length === 0 ? null : fields) });
+  private setUnanswered(task: string, value: true | null): void {
+    this.host.set({ unanswered: withKey(this.host.read().unanswered, task, value) });
   }
 
   /** The edit that was sent is done. One made since stays, on what was read and never on what was only sent. */

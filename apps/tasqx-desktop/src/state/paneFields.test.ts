@@ -11,8 +11,8 @@ import { DashboardStore } from './store';
  * reader's side of it is one rule: typed text goes when its own save succeeded
  * and nothing was typed since, or when they discard it, and never otherwise.
  * Meanwhile a question is answered yes and closed, and its answer can get
- * lost: that is known of the task until a later one is answered or the reader
- * has checked, and touches no text.
+ * lost: that is known of the task until the reader has checked, whatever is
+ * answered later, and touches no text.
  * A failure names the seed that replays it.
  */
 
@@ -236,8 +236,7 @@ class Prompt {
     if (this.store.getState().paneWrites[`${id}:${this.field}`]?.busy === true) return;
     const send = async () => void (await this.store.task.write(id, 'annotation.remove', { ref: id, annotation_id: 'n' }));
     void this.store.fields.submitOnce(id, this.field, send).then((done) => {
-      if (done) this.unanswered.delete(id);
-      else this.unanswered.add(id);
+      if (!done) this.unanswered.add(id);
     });
   }
 

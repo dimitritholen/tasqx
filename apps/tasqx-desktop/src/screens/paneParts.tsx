@@ -25,8 +25,16 @@ export function Refusal({ error, children }: { error: ApiError | null; children?
   );
 }
 
-/** What became of the reader's own change, said where theirs and somebody else's meet. */
-export const outcome = (unanswered: boolean): string => (unanswered ? 'That may be your own change.' : 'What you typed is not saved.');
+/**
+ * Said where what is stored moved on under an open form. Not whose change it
+ * was, nor whether the reader's is saved: the pane cannot know. `same` is null
+ * while what is stored is not read.
+ */
+export function changedMeanwhile(same: boolean | null): string {
+  const changed = 'This changed while you were editing.';
+  if (same === null) return changed;
+  return `${changed} What is stored now ${same ? 'is the same as' : 'differs from'} what is in this form.`;
+}
 
 /**
  * That a write of the task got no answer. The pane's frame shows it, so it
