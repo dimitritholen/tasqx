@@ -40,6 +40,7 @@ mod spawn;
 mod start;
 mod stop;
 mod triage;
+mod triage_close;
 mod triage_list;
 mod unblock;
 
