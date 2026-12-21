@@ -59,7 +59,7 @@
 //!
 //! Everything above is structure — subcommands, flags, closed value sets — and
 //! needs no store. The half that does is [`lookup`], and it is the only way any
-//! provider in `complete/candidates.rs` may reach the user's data. It prefers a
+//! provider in `complete/candidates/` may reach the user's data. It prefers a
 //! reachable daemon, falls back to a strictly read-only open that cannot create
 //! or migrate anything, runs the whole thing inside [`LOOKUP_BUDGET`], catches
 //! panics, and answers `None` for every one of those failures. `$`[`NO_LOOKUP_VAR`]
@@ -214,7 +214,7 @@ const COMPLETE_VAR: &str = "TASQX_COMPLETE";
 ///
 /// So Tab-completing `@blocked` and pressing Enter listed EVERY task at exit 0
 /// — the silent-drop class, delivered by the menu. The candidate is emitted in
-/// its quoted spelling there instead; `candidates::token_shapes` owns its own
+/// its quoted spelling there instead; `filter_grammar::token_shapes` owns its own
 /// prefix filter, so it can match on the bare word and write the quoted one,
 /// which an `ArgValueCandidates` could not have done.
 ///
@@ -643,7 +643,7 @@ const RESTORE_PROBE_ANSWER: &str = "\u{7f}restored";
 // ---- the guarded lookup ----------------------------------------------------
 //
 // Everything below is *how* a candidate is fetched safely. *What* the
-// candidates are lives in `complete/candidates.rs`, and the split is the point:
+// candidates are lives in `complete/candidates/`, and the split is the point:
 // a provider author should not be able to reach the store except through
 // [`lookup`], because every property the failure-policy table promises — no
 // creation, no migration, no stderr, no hang, exit 0 — is enforced here and

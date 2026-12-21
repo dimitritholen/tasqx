@@ -148,7 +148,7 @@ pub(super) const SEEDED_TITLE: &str = "seeded task with a findable title";
 /// One of the projects has a SPACE in its name, and it is the point of the
 /// fixture rather than decoration: it is the value a completion candidate cannot
 /// deliver, because a shell inserts a candidate verbatim and then splits it.
-/// `candidates::deliverable_as_one_word` withholds it, and
+/// `shell_word::deliverable_as_one_word` withholds it, and
 /// `a_project_name_a_shell_would_split_is_never_offered` is what makes that a
 /// decision somebody can find rather than a name that quietly went missing.
 pub(super) fn seeded_values(label: &str) -> (std::path::PathBuf, String) {

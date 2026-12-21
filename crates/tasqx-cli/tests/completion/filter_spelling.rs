@@ -206,7 +206,7 @@ fn a_tag_exclusion_clap_would_read_as_a_flag_is_never_offered() {
 /// a time.
 ///
 /// Both are asserted against the SHIPPED menu rather than against the helper, so
-/// a gate that exists in `candidates.rs` and is not reached by the wiring fails
+/// a gate that exists in `candidates/` and is not reached by the wiring fails
 /// here.
 #[test]
 fn a_filter_candidate_the_parser_reads_differently_is_never_offered() {
