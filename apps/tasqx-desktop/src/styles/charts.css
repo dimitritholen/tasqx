@@ -34,6 +34,8 @@
 
 .chart-panel {
   display: grid;
+  /* No wider than the screen, whatever a drawing inside it measures. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   min-width: 0;
 }

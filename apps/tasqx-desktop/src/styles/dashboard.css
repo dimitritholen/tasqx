@@ -43,7 +43,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .card {
+  .card-row .card {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: auto auto 1fr;
@@ -53,29 +53,29 @@
     padding-top: var(--space-2);
   }
 
-  .card:not(.card-bleed) {
+  .card-row .card:not(.card-bleed) {
     padding: var(--space-2) var(--space-3);
   }
 
-  .card-bleed > .card-value {
+  .card-row .card-bleed > .card-value {
     padding-right: 0;
     padding-left: var(--space-3);
   }
 
-  .card-bleed > .card-label {
+  .card-row .card-bleed > .card-label {
     padding-left: 0;
   }
 
-  .card-facts,
-  .card .spark {
+  .card-row .card-facts,
+  .card-row .spark {
     grid-column: 1 / -1;
   }
 
-  .card-bleed > .card-facts {
+  .card-row .card-bleed > .card-facts {
     padding-left: var(--space-3);
   }
 
-  .card .spark {
+  .card-row .spark {
     align-self: end;
     height: 36px;
   }
