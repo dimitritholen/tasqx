@@ -30,11 +30,11 @@ use serde_json::Value;
 use super::api_ref::{
     describe, example, group_of, json_html, presence, response_json, tool_for, verbs_for,
 };
+use super::chrome::{page_close, page_open};
 use super::cli_ref::screen_cmd;
-use super::{
-    field_list, lead, note, p, page_close, page_open, pre_plain, ref_section, table_owned,
-    term_screen,
-};
+use super::parts::{lead, note, p, pre_plain, ref_section};
+use super::term::term_screen;
+use super::{grid::table_owned, params::field_list};
 use crate::html::esc;
 use tasqx_core::response_docs::{self as d, FieldDoc};
 use tasqx_core::urgency::{AGE_CAP, AGE_PER_DAY, DUE_RAMP_DAYS, PRIORITY_TERMS};
@@ -860,7 +860,7 @@ mod tests {
     /// the row's own closing `</div>`.
     fn rows_named<'a>(page: &'a str, field: &str) -> Vec<&'a str> {
         let needle = format!("<code class=\"fname\">{field}</code>");
-        page.split(super::super::FIELD_ROW)
+        page.split(super::super::params::FIELD_ROW)
             .skip(1)
             .map(|r| r.split("</dd></div>").next().unwrap_or(r))
             .filter(|r| r.contains(&needle))
@@ -1486,7 +1486,7 @@ mod tests {
             let fields = fields_html(o);
             assert!(!fields.contains("<table"), "`{}` fields are a table", o.id);
             assert_eq!(
-                fields.matches(super::super::FIELD_ROW).count(),
+                fields.matches(super::super::params::FIELD_ROW).count(),
                 field_rows(o).len(),
                 "`{}` renders a row per field",
                 o.id

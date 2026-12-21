@@ -451,8 +451,13 @@ fn the_shell_stripped_spelling_writes_but_does_not_read() {
 #[test]
 fn no_reading_surface_claims_write_read_symmetry() {
     let manual = std::fs::read_to_string("src/docs/manual.rs").expect("read manual.rs");
-    let docs = std::fs::read_to_string("src/docs.rs").expect("read docs.rs");
-    for (name, src) in [("manual.rs", &manual), ("docs.rs", &docs)] {
+    let guide = bin(&scratch("symmetry"), "symmetry.db")
+        .args(["docs", "--stdout"])
+        .output()
+        .expect("render the guide");
+    let guide = String::from_utf8(guide.stdout).expect("the guide is UTF-8");
+    assert!(guide.contains("</html>"), "the whole guide was rendered");
+    for (name, src) in [("manual.rs", &manual), ("the guide", &guide)] {
         assert!(
             !src.contains("create you can filter for") && !src.contains("can also filter for"),
             "{name} claims write/read symmetry that D38 narrowed — say which spelling works on both sides"

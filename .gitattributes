@@ -30,6 +30,7 @@
 # captured fixtures no Linux checkout could match.
 docs/** text=auto eol=lf
 crates/tasqx-cli/docs-fixtures/** text=auto eol=lf
+crates/tasqx-cli/src/docs/** text=auto eol=lf
 
 # The size baselines (DESIGN.md D333): the command that lowers them writes LF, so
 # a checkout that writes CRLF would show the whole file as changed.

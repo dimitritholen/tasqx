@@ -1794,7 +1794,7 @@ mod tests {
     /// on the top-level `Cli` and accepted by every verb — sat structurally
     /// outside it: `--no-daemon` could vanish, or gain a sibling, with every
     /// gate green. Their documented home is the guide's "Global flags" table
-    /// (`docs::GLOBAL_FLAGS`, which the Commands page renders); this binds
+    /// (`docs::verbs::GLOBAL_FLAGS`, which the Commands page renders); this binds
     /// that table to clap's own top-level argument list, both directions, so
     /// the table can neither omit a real global nor keep advertising a dead one.
     ///
@@ -1818,7 +1818,7 @@ mod tests {
             "the top-level Cli lost its global flags: {real:?}"
         );
 
-        let documented: Vec<&str> = crate::docs::GLOBAL_FLAGS
+        let documented: Vec<&str> = crate::docs::verbs::GLOBAL_FLAGS
             .iter()
             .flat_map(|(flag, _)| usage_flags(flag))
             .map(|tok| tok.trim_start_matches('-'))
@@ -2037,7 +2037,7 @@ mod tests {
     /// seven of the nine working sugar tokens and silently dropped `wait:`
     /// and `scheduled:`/`sched:` — the two with the largest behavioural
     /// consequence, since both park a new task in `backlog`. Bound to the
-    /// parser the same way `docs.rs`'s `documented_sugar_keys_match_the_parser`
+    /// parser the same way `docs/verbs/tests.rs`'s `documented_sugar_keys_match_the_parser`
     /// binds the HTML page, so a future alias the parser gains and this note
     /// does not name fails the build instead of rotting quietly a second time.
     #[test]

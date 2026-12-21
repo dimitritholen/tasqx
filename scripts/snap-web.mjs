@@ -60,7 +60,7 @@ const WIDTHS = [
 const THEMES = ["light", "dark"];
 const MAX_VIEWPORTS = 4;
 // The site's page-switch fade is `animation: fade 0.18s ease-out`
-// (crates/tasqx-cli/src/docs.rs, the `.page:target` rule). Waiting comfortably
+// (crates/tasqx-cli/src/docs/style/site.css, the `.page:target` rule). Waiting comfortably
 // past it avoids a half-transparent shot.
 const FADE_MS = 400;
 
@@ -262,7 +262,7 @@ async function main() {
 
         // The site is one HTML file: every `.page` section is already in the
         // DOM, and a click on a nav link (or setting `location.hash`) changes
-        // which one is visible (the stylesheet's `:target`, docs.rs). So this loads
+        // which one is visible (the stylesheet's `:target`, docs/style/site.css). So this loads
         // the file exactly once and then switches pages the same way a reader
         // does — by changing the hash — never re-navigating Chrome, which
         // would not even fire a fresh `Page.loadEventFired` for a same-document
@@ -271,7 +271,7 @@ async function main() {
         await navigate(cdp, fileUrl);
 
         // Page ids come from the site itself — `<section class="page" id="…">`
-        // is what crates/tasqx-cli/src/docs.rs::page_open emits for every page
+        // is what crates/tasqx-cli/src/docs/chrome.rs::page_open emits for every page
         // — so a new page in the site is picked up with no change here.
         if (anchors.length) {
             await shootAnchors(cdp);
@@ -481,7 +481,7 @@ async function gotoHash(cdp, id) {
 }
 
 // Forces the theme the way a reader's system does: the site follows
-// `prefers-color-scheme` and nothing else (crates/tasqx-cli/src/docs.rs::css),
+// `prefers-color-scheme` and nothing else (crates/tasqx-cli/src/docs/style.rs::css),
 // so the media feature is emulated rather than any attribute set.
 async function setTheme(cdp, mode) {
     await cdp.send("Emulation.setEmulatedMedia", {

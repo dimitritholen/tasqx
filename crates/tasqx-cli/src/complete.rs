@@ -682,7 +682,7 @@ const NO_LOOKUP_VAR: &str = "TASQX_NO_COMPLETE_LOOKUP";
 const LOOKUP_BUDGET: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// Overrides [`LOOKUP_BUDGET`], in whole milliseconds. Test scaffolding, not a
-/// switch, and named in `docs.rs`'s exception list as such.
+/// switch, and named in the exception list in `docs/generated/tests.rs` as such.
 ///
 /// `tests/completion/` drives the shipped binary as a subprocess and asks it
 /// WHAT it offers. The budget answers a different question and has its own

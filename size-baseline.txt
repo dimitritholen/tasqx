@@ -57,15 +57,6 @@ crates/tasqx-cli/src/config_cmd/themes.rs	nesting	4	theme_list
 crates/tasqx-cli/src/config_cmd/verb.rs	lines	47	render_config_table
 crates/tasqx-cli/src/config_cmd/verb.rs	lines	87	run_config
 crates/tasqx-cli/src/context/tests.rs	lines	62	a_config_test_under_an_inherited_marker_refuses_and_touches_nothing
-crates/tasqx-cli/src/docs.rs	file	4804
-crates/tasqx-cli/src/docs.rs	lines	65	tests::every_documented_project_is_one_a_documented_init_creates
-crates/tasqx-cli/src/docs.rs	lines	89	tests::every_env_var_is_either_a_registered_setting_or_a_named_exception
-crates/tasqx-cli/src/docs.rs	lines	82	tests::every_grid_cell_is_labelled_with_its_column_header
-crates/tasqx-cli/src/docs.rs	lines	50	tests::quickstart_output_never_shows_a_task_no_command_creates
-crates/tasqx-cli/src/docs.rs	lines	67	tests::the_ids_of_the_merged_site_pages_still_resolve
-crates/tasqx-cli/src/docs.rs	nesting	4	tests::every_documented_project_is_one_a_documented_init_creates
-crates/tasqx-cli/src/docs.rs	nesting	4	tests::every_env_var_is_either_a_registered_setting_or_a_named_exception
-crates/tasqx-cli/src/docs.rs	nesting	4	tests::every_grid_cell_is_labelled_with_its_column_header
 crates/tasqx-cli/src/docs/ansi_html.rs	file	594
 crates/tasqx-cli/src/docs/ansi_html.rs	lines	66	render
 crates/tasqx-cli/src/docs/ansi_html.rs	nesting	6	render
@@ -83,6 +74,8 @@ crates/tasqx-cli/src/docs/cmddoc.rs	file	2197
 crates/tasqx-cli/src/docs/cmddoc.rs	lines	44	tests::every_nested_subcommand_flag_is_documented_in_its_verbs_usage
 crates/tasqx-cli/src/docs/cmddoc.rs	nesting	4	tests::every_clap_flag_is_documented_in_its_verbs_usage
 crates/tasqx-cli/src/docs/cmddoc.rs	nesting	4	tests::every_nested_subcommand_flag_is_documented_in_its_verbs_usage
+crates/tasqx-cli/src/docs/generated/tests.rs	lines	89	every_env_var_is_either_a_registered_setting_or_a_named_exception
+crates/tasqx-cli/src/docs/generated/tests.rs	nesting	4	every_env_var_is_either_a_registered_setting_or_a_named_exception
 crates/tasqx-cli/src/docs/manual.rs	file	2151
 crates/tasqx-cli/src/docs/manual.rs	lines	93	command_section_after
 crates/tasqx-cli/src/docs/manual.rs	lines	106	shapes
@@ -116,6 +109,12 @@ crates/tasqx-cli/src/docs/obj_ref.rs	nesting	5	field_rows
 crates/tasqx-cli/src/docs/obj_ref.rs	nesting	5	tests::every_object_field_appears_on_exactly_one_object_page
 crates/tasqx-cli/src/docs/open.rs	file	399
 crates/tasqx-cli/src/docs/open.rs	lines	41	run_docs
+crates/tasqx-cli/src/docs/pages/tests.rs	lines	65	every_documented_project_is_one_a_documented_init_creates
+crates/tasqx-cli/src/docs/pages/tests.rs	lines	50	quickstart_output_never_shows_a_task_no_command_creates
+crates/tasqx-cli/src/docs/pages/tests.rs	lines	67	the_ids_of_the_merged_site_pages_still_resolve
+crates/tasqx-cli/src/docs/pages/tests.rs	nesting	4	every_documented_project_is_one_a_documented_init_creates
+crates/tasqx-cli/src/docs/tests.rs	lines	82	every_grid_cell_is_labelled_with_its_column_header
+crates/tasqx-cli/src/docs/tests.rs	nesting	4	every_grid_cell_is_labelled_with_its_column_header
 crates/tasqx-cli/src/entry.rs	lines	54	run
 crates/tasqx-cli/src/html.rs	file	2467
 crates/tasqx-cli/src/html.rs	lines	63	guard::parse_tag

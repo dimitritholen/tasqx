@@ -9,10 +9,10 @@
 //! |---|---|
 //! | the method list | `tasqx_core::PARAMS` |
 //! | each method's parameter NAMES | `tasqx_core::PARAMS` |
-//! | which of them are required | [`super::METHODS`], itself bound to the engine's own "missing required field" complaint |
+//! | which of them are required | [`super::methods::METHODS`], itself bound to the engine's own "missing required field" complaint |
 //! | each parameter's description and type | the MCP tool's `inputSchema`, when a tool maps to the method; [`PARAM_DOCS`] for the methods that have none |
 //! | the response shape | `tasqx_core::response_docs::result_shape`, held equal to the conformance freeze |
-//! | the CLI verb that reaches it | [`super::VERBS`] + `cmddoc`'s own summary |
+//! | the CLI verb that reaches it | [`super::verbs::VERBS`] + `cmddoc`'s own summary |
 //! | the MCP tool that reaches it, or why none does | `tasqx_core::mcp::tool_docs` / `unexposed_methods` |
 //!
 //! The one hand-written thing left is the EXAMPLE — and even there, most
@@ -29,15 +29,15 @@
 //! every method section below assumes them. They moved here verbatim when the
 //! per-method reference took the rest of the page.
 
+use super::grid::{table, table_owned};
+use super::params::{field_list, param_table, Param};
+use super::parts::{h3, lead, note, p, pre_plain, ref_section, tabs};
+use super::term::{capabilities_snippet, term_block, term_screen};
+use super::verbs::{verb_summary, VERBS};
+use super::{chrome::page_close, chrome::page_open, methods::METHODS, term::snippet};
+use crate::html::esc;
 use serde_json::Value;
 use std::borrow::Cow;
-
-use super::{
-    capabilities_snippet, field_list, h3, lead, note, p, page_close, page_open, param_table,
-    pre_plain, ref_section, snippet, table, table_owned, tabs, term_block, term_screen,
-    verb_summary, Param, METHODS, VERBS,
-};
-use crate::html::esc;
 
 // ============================================================================
 // The page
@@ -159,7 +159,7 @@ pub(super) fn page() -> String {
             ("JSON API", &error_envelopes),
             (
                 "CLI",
-                &super::soon(
+                &super::parts::soon(
                     "Coming in the CLI reference: the exit code every verb returns, verb by verb.",
                 ),
             ),
@@ -304,7 +304,7 @@ fn method_section(method: &str) -> String {
     )
 }
 
-/// The [`super::METHODS`] row for a method: `(required params, returns cell)`.
+/// The [`super::methods::METHODS`] row for a method: `(required params, returns cell)`.
 ///
 /// Panics for a method with no row, which cannot happen past
 /// `documented_methods_match_core_capabilities` — that guard holds the table
@@ -346,7 +346,7 @@ fn accepted_params(method: &str) -> &'static [&'static str] {
         .unwrap_or_else(|| panic!("`{method}` is not in tasqx_core::PARAMS"))
 }
 
-/// The names [`super::METHODS`] lists as required — the spelling the engine's
+/// The names [`super::methods::METHODS`] lists as required — the spelling the engine's
 /// "missing required field" complaint is checked against.
 fn required_params(method: &str) -> &'static [&'static str] {
     method_row(method).0
@@ -622,7 +622,7 @@ fn cli_tab(method: &str) -> String {
     out
 }
 
-/// Every verb whose [`super::VERBS`] row names this method.
+/// Every verb whose [`super::verbs::VERBS`] row names this method.
 ///
 /// The Method column is prose-ish by design — a verb that calls three methods
 /// says so — so it is read the way it is written: split on ` + `, and a part
@@ -2009,7 +2009,7 @@ const EXAMPLES: &[Example] = &[
 // The colours the JSON blocks use
 // ============================================================================
 
-/// Appended to the guide's stylesheet by `super::css`.
+/// Appended to the guide's stylesheet by `super::style::css`.
 ///
 /// Fixed colours, not theme variables, and for the reason `term_screen`'s
 /// container already carries: a `.snip` is dark in BOTH themes, so a palette
@@ -2321,7 +2321,7 @@ mod tests {
 
     /// The methods no CLI verb reaches are the eight we know about.
     ///
-    /// Read in both directions from [`super::VERBS`]' Method column, because
+    /// Read in both directions from [`super::verbs::VERBS`]' Method column, because
     /// that column is prose a human maintains: a mapping lost to a typo would
     /// otherwise print "no verb reaches this method" on a page under a verb
     /// that plainly does.
