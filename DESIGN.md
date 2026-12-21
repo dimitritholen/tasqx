@@ -18221,3 +18221,39 @@ store with a few hundred projects answered past the budget.
 `with_nulls_hint`, `in_roster_terms`, `paged_rows` and `row_lever` in
 `crates/tasqx-core/src/mcp.rs`, `crates/tasqx-core/src/engine/projects.rs`, and
 `crates/tasqx-core/tests/mcp_roster.rs`.
+### D327 — A client over the daemon's client limit reads why: the daemon keeps a refused connection open for up to 5 s, and a client whose send fails looks for the refusal before it reports the error (task #163; amends D296)
+
+**Decision.**
+The daemon still answers a client over the limit with one id-less `unavailable` envelope and runs
+nothing it sends. It no longer closes the connection right after. It reads and discards what the
+client sends until the client hangs up or 5 seconds have passed (`REFUSED_HOLD`). On Windows a
+nonblocking read cannot tell an empty pipe from a closed one, so there only the 5 seconds end it.
+At most 64 refused connections are held, and the oldest makes room.
+A connection that leaves the held set is closed at once, on every platform, whether or not the
+client read the refusal. On Windows that skips interprocess's linger pool, which waits for the
+client without a limit. A refusal still unread by then can be lost.
+The accept loop does this on its own tick with nonblocking streams, so a refused client costs no
+thread, no queue and no admission slot. One pass takes at most 16 KiB from each.
+In the client, a send that fails for any reason but its deadline is followed by a read of at most
+one second, and never past the request's deadline. If the daemon left a refusal, that is the error,
+`ConnectionRefused` with the daemon's message. If not, the send's own error stands. Either way the
+connection is spent, as it is after a timeout (D296).
+Only an id-less envelope with the code `unavailable` is a refusal. An id-less `bad_request` is not.
+A socket timeout that cannot be set because the peer has closed (`InvalidInput`) no longer ends the
+call. A call on a closed socket cannot block, so it needs no timeout. Any `InvalidInput` is read
+that way: should a kernel answer it for a live socket, that one call has no limit.
+A new client against an older daemon still waits out D296's deadline on Windows when its refused
+request is larger than the pipe's buffer. That is accepted, and restarting the daemon ends it.
+**Why:** the daemon wrote the refusal and closed, while a client sends before it reads. Whichever
+side was faster decided what the client saw. When the daemon won, Linux answered the send with a
+broken pipe, and macOS refused to set the timeout with `EINVAL`, though the refusal was already in
+the socket. On Windows the close waited for the client to read, so a request larger than the pipe's
+buffer left both sides waiting until D296's deadline, and the error then said the daemon might be
+wedged.
+Each half covers what the other cannot. The hold serves clients that are not `Conn`, such as the
+desktop app and older `tasqx` binaries. The client's read also finds the refusal of a daemon that is
+shutting down.
+Losing a refusal nobody read for 5 seconds is better than keeping its pipe: the client is over a
+limit that exists to bound what the daemon holds.
+**Where:** `crates/tasqx-core/src/daemon.rs` (`RefusedClients`, `discard_input`, `Bounded`,
+`closed_by_peer`, `Conn::refusal_behind`, `refusal`), and the tests beside them.

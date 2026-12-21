@@ -34,6 +34,11 @@ where the binaries, checksums and installers are.
   takes `limit` and `offset`, answers `total` and `next_offset`, and stays
   inside the response budget. The `project.list` method takes the same two
   parameters, and still answers every project when you name no `limit`.
+- **A command the daemon refuses because it already serves 64 clients says so**
+  (D327). The daemon closed the connection right after writing the reason, so
+  the command could fail with a broken pipe on Linux or an invalid argument on
+  macOS instead. On Windows a command that sent a long text waited 30 seconds
+  and then reported that the daemon did not answer.
 
 ## 0.17.0
 
