@@ -4,16 +4,16 @@
 use serde_json::json;
 
 use crate::backend::Backend;
-use crate::command::Command;
+use crate::command::{Check, Command, Git, Tokens};
 use crate::theme::Ctx;
 use crate::verbs::{run_check, run_git, run_note, run_notes, run_tokens};
 use crate::CmdOutcome;
 
 pub(super) fn evidence(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     match command {
-        Command::Check { action } => run_check(be, ctx, &action),
-        Command::Git { action } => run_git(be, ctx, &action),
-        Command::Tokens { action } => run_tokens(be, ctx, &action),
+        Command::Check(Check { action }) => run_check(be, ctx, &action),
+        Command::Git(Git { action }) => run_git(be, ctx, &action),
+        Command::Tokens(Tokens { action }) => run_tokens(be, ctx, &action),
         _ => unreachable!("not routed here"),
     }
 }

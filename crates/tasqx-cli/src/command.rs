@@ -5,6 +5,7 @@
 
 mod actions;
 mod annotate;
+mod evidence;
 mod lifecycle;
 mod links;
 mod list;
@@ -23,8 +24,9 @@ use clap::{Parser, Subcommand, ValueHint};
 
 use crate::VERSION;
 
-pub(crate) use actions::{CheckAction, GitAction, NoteAction, TokensAction};
+pub(crate) use actions::NoteAction;
 pub(crate) use annotate::{Annotate, Unannotate};
+pub(crate) use evidence::{Check, CheckAction, Git, GitAction, Tokens, TokensAction};
 pub(crate) use lifecycle::{Adjust, Cancel, Claim, Done, Release, Reopen, Start, Stop, Undo};
 pub(crate) use links::{Dep, Tag, Undep, Untag};
 pub(crate) use list::{Agenda, List, Next, Pick};
@@ -137,18 +139,8 @@ pub(super) enum Command {
     Done(Done),
     Show(Show),
     Brief(Brief),
-    /// Acceptance criteria on a task (maps to check.add/set/remove).
-    #[command(after_help = crate::docs::cmddoc::after_help("check"))]
-    Check {
-        #[command(subcommand)]
-        action: CheckAction,
-    },
-    /// Record a PR event on the task its branch names (maps to git.event).
-    #[command(after_help = crate::docs::cmddoc::after_help("git"))]
-    Git {
-        #[command(subcommand)]
-        action: GitAction,
-    },
+    Check(Check),
+    Git(Git),
     Cancel(Cancel),
     Triage(Triage),
     Accept(Accept),
@@ -228,12 +220,7 @@ pub(super) enum Command {
         #[command(subcommand)]
         action: MemoryAction,
     },
-    /// Token accounting maintenance (DESIGN.md §12-D50).
-    #[command(after_help = crate::docs::cmddoc::after_help("tokens"))]
-    Tokens {
-        #[command(subcommand)]
-        action: TokensAction,
-    },
+    Tokens(Tokens),
     /// Export tasks as canonical JSON (maps to store.export).
     #[command(after_help = crate::docs::cmddoc::after_help("export"))]
     Export {
