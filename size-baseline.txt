@@ -4,8 +4,7 @@
 # owner's approval.
 # After a split or a move: TASQX_SIZE_LOWER=1 cargo test -p tasqx-core --test size_limits
 # On a merge conflict here, see "Size limits" in CONTRIBUTING.md.
-apps/tasqx-desktop/src-tauri/src/lib.rs	file	1084
-apps/tasqx-desktop/src-tauri/src/lib.rs	lines	43	tests::impl ScratchDaemon::start
+apps/tasqx-desktop/src-tauri/src/connection/tests/fixtures.rs	lines	43	impl ScratchDaemon::start
 crates/tasqx-cli/src/about.rs	file	404
 crates/tasqx-cli/src/about.rs	lines	46	tests::the_title_and_the_labels_are_told_apart_in_every_theme
 crates/tasqx-cli/src/argv.rs	file	896

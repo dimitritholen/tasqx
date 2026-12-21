@@ -16941,7 +16941,7 @@ telling the user to start a daemon that had just answered.
 The host stays thin (D160), so it does not spawn a daemon.
 A spawned daemon would also pick a store for the user without asking, and it would outlive the
 window.
-**Where:** `apps/tasqx-desktop/src-tauri/src/lib.rs` (`DAEMON_NOT_RUNNING`, `open_failure`,
+**Where:** `apps/tasqx-desktop/src-tauri/src/connection.rs` (`DAEMON_NOT_RUNNING`, `open_failure`,
 `connect`), `apps/tasqx-desktop/src/api/envelope.ts`, `apps/tasqx-desktop/src/api/transport.ts`,
 `apps/tasqx-desktop/src/api/connection.ts`, `apps/tasqx-desktop/src/shell/OfflineBanner.tsx`,
 `apps/tasqx-desktop/src/App.tsx`, `apps/tasqx-desktop/src/styles/shell.css`; tests
@@ -17002,7 +17002,7 @@ undo the disconnect.
 The attempt tag exists because an emit happens outside the lock. A replaced connection's thread
 that already won its teardown can emit after the replacement is up, and an untagged close would tear
 the replacement down.
-**Where:** `apps/tasqx-desktop/src-tauri/src/pipe.rs`, `apps/tasqx-desktop/src-tauri/src/lib.rs`,
+**Where:** `apps/tasqx-desktop/src-tauri/src/pipe.rs`, `apps/tasqx-desktop/src-tauri/src/connection.rs`,
 `apps/tasqx-desktop/src-tauri/Cargo.toml`, `apps/tasqx-desktop/src/api/transport.ts`,
 `apps/tasqx-desktop/src/api/client.ts`,
 `.github/workflows/desktop.yml` (the host crate's `cargo test` step),

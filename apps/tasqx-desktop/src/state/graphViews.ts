@@ -8,7 +8,7 @@ import { DEFAULT_GRAPH_FILTERS, type GraphFilters, type GraphPins, type GraphReq
  * `appDataDir()/graph-views.json` on this machine and never in the tasqx
  * store (D160). The file is schema-1 JSON keyed by project and view name.
  *
- * The file itself is the Tauri host's (src-tauri/src/lib.rs: read, write a
+ * The file itself is the Tauri host's (src-tauri/src/graph_views.rs: read, write a
  * temp file then rename over, move a bad file aside); everything that decides
  * what a file MEANS is here, behind `ViewsStorage`, so the parse, the
  * corruption recovery and export/import run in a unit test against
@@ -165,7 +165,7 @@ export function importViews(file: ViewsFile, text: string): { ok: true; file: Vi
   return { ok: true, file: merged, count: parsed.file.views.length };
 }
 
-/** The Tauri host's three commands (src-tauri/src/lib.rs). */
+/** The Tauri host's three commands (src-tauri/src/graph_views.rs). */
 export const tauriViewsStorage: ViewsStorage = {
   read: () => invoke<string | null>('graph_views_read'),
   write: (text) => invoke<void>('graph_views_write', { contents: text }),
