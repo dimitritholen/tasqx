@@ -231,8 +231,8 @@ Opens a full-screen list of your tasks. Read one, or start it.
 |---|---|
 | `j`, `k` or the arrows | Move down and up. `g` and `G` go to the first and last task |
 | `/` | Search. The letters only have to be in the right order: `wac` finds "Write API conformance tests" |
-| `enter` | Read the whole task. `esc` goes back |
-| `s` | Start the task |
+| `enter` | Read the task under its own row. `j` and `k` scroll the text, `esc` puts the list back |
+| `s` | Start the task, from the list or while you read it |
 | `?` | Show all keys |
 | `q` | Leave |
 

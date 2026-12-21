@@ -52,12 +52,6 @@ impl Surface {
         ground(frame, area, self.canvas);
     }
 
-    /// Paint `rect` with the canvas again, for a box drawn after a `Clear`
-    /// reset its cells to the terminal's own ground.
-    pub(crate) fn paint_canvas_at(&self, frame: &mut ratatui::Frame, rect: ratatui::layout::Rect) {
-        ground(frame, rect, self.canvas);
-    }
-
     /// Paint one row of the key strip before its hints are drawn over it:
     /// the strip's background across the whole width, so the hints, drawn in
     /// `key` and `keys`, sit on one bar.

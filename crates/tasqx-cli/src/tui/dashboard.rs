@@ -8,7 +8,7 @@
 //!
 //! **Chrome is composited at screen level, not by the panels.** Each panel
 //! writes body text into its own rectangle and nothing else; every rule,
-//! corner, tee and vertical is drawn in one pass before any panel runs. That is
+//! corner, tee and vertical is drawn in one pass of its own. That is
 //! not an aesthetic preference — it is forced. [`model::layout`] partitions the
 //! width with no cells left over, so a column boundary has to be *stolen* from
 //! the column on its left, and the glyph at a boundary is a function of BOTH
@@ -22,7 +22,6 @@ mod app;
 mod charts;
 mod chrome;
 mod cues;
-mod detail;
 mod draw;
 mod focus;
 pub mod json;
@@ -30,6 +29,7 @@ mod keys;
 pub mod model;
 mod on_key;
 pub mod panels;
+mod reading;
 
 pub use app::{Action, App, WINDOW_CHOICES};
 pub use draw::render;

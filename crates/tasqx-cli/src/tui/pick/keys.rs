@@ -10,7 +10,7 @@ use crate::tui::list::Mode;
 use crate::tui::{self, Key};
 
 /// The table for the state the screen is in. Each state that has keys with
-/// nothing to act on — nothing listed, no search to clear, a card with
+/// nothing to act on — nothing listed, no search to clear, a text with
 /// nothing to scroll — has a table of its own, so the bar only names live
 /// keys (D62).
 pub(super) fn keys_for(app: &App) -> &'static [Key] {
@@ -23,7 +23,7 @@ pub(super) fn keys_for(app: &App) -> &'static [Key] {
         Mode::List => LIST_KEYS,
         Mode::Search if empty => SEARCH_EMPTY_KEYS,
         Mode::Search => SEARCH_KEYS,
-        Mode::Detail if app.card().len() > app.detail_rows() => DETAIL_KEYS,
+        Mode::Detail if app.max_scroll() > 0 => DETAIL_KEYS,
         Mode::Detail => DETAIL_FIT_KEYS,
     }
 }
@@ -48,7 +48,7 @@ pub(crate) const HELP: tui::help::Help = tui::help::Help {
             only: &[],
         },
         Section {
-            title: "On a task's card",
+            title: "Reading a task",
             keys: DETAIL_KEYS,
             only: &[],
         },
@@ -57,7 +57,7 @@ pub(crate) const HELP: tui::help::Help = tui::help::Help {
         (
             "enter",
             "reads the task under the cursor and never starts it; s starts it, \
-             from the list or from its card.",
+             from the list or while it is open.",
         ),
         (
             "search",

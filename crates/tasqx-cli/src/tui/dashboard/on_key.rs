@@ -37,54 +37,14 @@ impl App {
         // Ctrl-C is the exception and is handled above: it is never "close the
         // overlay", it is always "close the program".
         //
-        // The detail card is modal on exactly those terms, and is checked in
-        // the same place so the two can never be open at once.
+        // An open task is modal too, on its own keys: they scroll it or close
+        // it, and no other key reaches the list behind it (#228.11).
         if self.help.on_key(&key) {
             return None;
         }
-        // #228.11: the detail overlay used to close on ANY key, which made it
-        // impossible to scroll: `j` inside it closed the overlay instead of
-        // moving down, and every annotation was truncated to one line with no
-        // way to see the rest — usually the half of the answer to "why is
-        // this blocked" that mattered. Scrolling keys now stay inside the
-        // overlay; only esc, `q` and ctrl-c (handled above) leave it.
         if self.detail.is_some() {
-            self.detail_scroll = self.detail_scroll.min(self.detail_max.get());
-            return match key.code {
-                KeyCode::Char('j') | KeyCode::Down => {
-                    self.detail_scroll = self
-                        .detail_scroll
-                        .saturating_add(1)
-                        .min(self.detail_max.get());
-                    None
-                }
-                KeyCode::Char('k') | KeyCode::Up => {
-                    self.detail_scroll = self.detail_scroll.saturating_sub(1);
-                    None
-                }
-                KeyCode::PageDown => {
-                    self.detail_scroll = self
-                        .detail_scroll
-                        .saturating_add(10)
-                        .min(self.detail_max.get());
-                    None
-                }
-                KeyCode::PageUp => {
-                    self.detail_scroll = self.detail_scroll.saturating_sub(10);
-                    None
-                }
-                KeyCode::Esc | KeyCode::Char('q') => {
-                    self.detail = None;
-                    None
-                }
-                // The help opens over the card, and closing it comes back to
-                // the card where it was.
-                KeyCode::Char('?') => {
-                    self.help.open();
-                    None
-                }
-                _ => None,
-            };
+            self.reader_key(key.code);
+            return None;
         }
 
         match key.code {

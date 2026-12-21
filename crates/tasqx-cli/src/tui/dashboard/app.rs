@@ -1,9 +1,11 @@
 //! What the dashboard remembers between two draws, and what it asks its loop for.
 
-use std::cell::Cell;
 use std::collections::HashMap;
 
+use tasqx_core::markdown::TimeFormat;
+
 use super::model::{self, Dashboard, PanelId, Screen, Sort};
+use super::reading::Reading;
 use crate::tui::help;
 
 /// The burndown windows `w` cycles through, in days.
@@ -31,9 +33,8 @@ pub enum Action {
     /// and never made.
     ///
     /// Served inside the event loop like [`Action::Refresh`], not on the way
-    /// out like [`Action::Pick`]: the overlay is drawn on the screen it belongs
-    /// to, so tearing the terminal down for it would flicker the whole
-    /// dashboard to show one card.
+    /// out like [`Action::Pick`]: the text opens in the list it belongs to, so
+    /// tearing the terminal down for it would flicker the whole dashboard.
     ///
     /// `short_id` is only what the screen showed: the number can pass to
     /// another task while the row is still on screen (D320).
@@ -105,29 +106,18 @@ pub struct App {
     pub(super) auto_refresh: bool,
     /// The help screen `?` opens (D302).
     pub(super) help: help::State,
-    /// The open detail card, or nothing.
-    ///
-    /// State and not a flag, because the card is a fetch: the loop answers
-    /// [`Action::Detail`] by calling `task.get` and handing the result to
-    /// [`App::show_detail`]. Modal on the terms `?` established, and checked
-    /// beside `help` so the two cannot both be open.
-    pub(super) detail: Option<model::TaskDetail>,
-    /// #228.11: how far the detail overlay has scrolled. Every annotation
-    /// used to be cut to one line at the frame width and the overlay had no
-    /// way to see the rest — the exact fact the overlay exists to answer
-    /// ("why is this blocked") usually lives in the tail of an annotation,
-    /// past whatever fit. Reset to 0 on every open so a stale scroll position
-    /// from a previous task never carries over.
-    pub(super) detail_scroll: usize,
-    /// The furthest `detail_scroll` can usefully go, as of the last frame
-    /// drawn: without it `j` kept counting past the card's last line, and `k`
-    /// then had that many presses to undo before anything moved (D302).
-    pub(super) detail_max: Cell<usize>,
+    /// The open task, or nothing: the loop answers [`Action::Detail`] with a
+    /// `task.get`. Modal on the terms `?` established, and checked beside
+    /// `help` so the two cannot both take a key.
+    pub(super) detail: Option<Reading>,
     /// One transient line, shown in the footer instead of the key hints.
     pub(super) status: String,
     /// Whether the terminal has braille glyphs (D318). Set by the driver,
     /// which is what may look at the environment; the screen assumes it does.
     pub braille: bool,
+    /// How the open task spells its dates (`detail.time_format`), set by the
+    /// driver like `braille`.
+    pub time_format: TimeFormat,
 }
 
 impl App {
@@ -160,10 +150,9 @@ impl App {
             auto_refresh,
             help: help::State::default(),
             detail: None,
-            detail_scroll: 0,
-            detail_max: Cell::new(usize::MAX),
             status: String::new(),
             braille: true,
+            time_format: TimeFormat::Both,
         }
     }
 
@@ -210,27 +199,16 @@ impl App {
         self.auto_refresh
     }
 
+    #[cfg(test)]
+    pub fn auto_refresh_on(&mut self) {
+        self.auto_refresh = true;
+    }
+
     pub fn window_days(&self) -> usize {
         WINDOW_CHOICES[self.window].1
     }
 
-    /// Open the detail overlay on a card the loop has fetched.
-    ///
-    /// The state machine asked for it ([`Action::Detail`]) and the loop did the
-    /// I/O — the same division `Refresh` runs on, and the reason this module
-    /// still touches no backend.
-    pub fn show_detail(&mut self, card: model::TaskDetail) {
-        self.detail = Some(card);
-        self.detail_scroll = 0;
-        self.detail_max.set(usize::MAX);
-    }
-
-    #[cfg(test)]
-    pub fn detail_scroll(&self) -> usize {
-        self.detail_scroll
-    }
-
-    /// Tell the reader why the card they asked for never opened.
+    /// Tell the reader why the task they asked for never opened.
     ///
     /// A row can be gone by the time `⏎` reaches the store — auto-refresh redraws
     /// every five seconds and another terminal can finish the task in between —
@@ -240,16 +218,12 @@ impl App {
         self.status = message.into();
     }
 
-    #[cfg(test)]
-    pub fn detail_open(&self) -> bool {
-        self.detail.is_some()
-    }
-
     /// Replace the data after a refresh, keeping focus, slot and cursor.
     ///
     /// A screen that jumped back to the top on every interval would be
     /// unreadable with auto-refresh on.
     pub fn replace(&mut self, dash: Dashboard) {
         self.dash = dash;
+        self.close_if_unlisted();
     }
 }

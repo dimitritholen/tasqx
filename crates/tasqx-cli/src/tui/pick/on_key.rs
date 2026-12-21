@@ -1,4 +1,4 @@
-//! What each key does, in the list, the search and the card.
+//! What each key does, in the list, the search and the reader.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use serde_json::Value;
@@ -135,7 +135,7 @@ impl App {
     }
 
     fn detail_key(&mut self, key: KeyEvent) -> Option<Action> {
-        // Read, then start: the card is where the decision gets made.
+        // Read, then start: the text is where the decision gets made.
         if key.code == KeyCode::Char('s') {
             return self.start();
         }
@@ -143,12 +143,9 @@ impl App {
             self.help.open();
             return None;
         }
-        // The card is read again the next time it opens, so a failed read
-        // is retried and a card does not outlive the list around it.
-        if self
-            .ls
-            .detail_key(key, self.detail_rows(), self.max_scroll())
-        {
+        // The task is read again the next time it opens, so a failed read is
+        // retried and a text does not outlive the list around it.
+        if self.ls.detail_key(key, self.view(), self.max_scroll()) {
             self.detail = None;
         }
         None

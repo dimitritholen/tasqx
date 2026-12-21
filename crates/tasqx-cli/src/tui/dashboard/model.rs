@@ -21,7 +21,6 @@
 
 mod build;
 mod demand;
-mod detail;
 mod groups;
 mod layout;
 mod panel_id;
@@ -33,7 +32,6 @@ mod task;
 
 pub use build::{build, Sources};
 pub use demand::demand;
-pub use detail::TaskDetail;
 pub use groups::{group_tasks, Sort, TaskGroup, Tasks};
 pub use layout::{layout, METRICS};
 pub use panel_id::{PanelId, ACCEPTED_PANEL_NAMES, PANEL_NAMES, RETIRED_PANEL_NAMES};

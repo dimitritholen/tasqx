@@ -14,8 +14,8 @@
 //! [`App::wanted`] names the doc it needs and the caller answers with
 //! [`App::set_body`].
 
-mod body;
-mod draw;
+pub(crate) mod body;
+pub(crate) mod draw;
 mod keys;
 
 use std::collections::HashMap;

@@ -10,6 +10,8 @@ use crate::render::{self, TaskRow};
 use crate::theme::{Caps, Ctx, Theme};
 use crate::tui;
 use crate::tui::list::{KeyGate, ListState, Mode};
+use crate::tui::memo::Memo;
+use crate::tui::reader::Card;
 
 /// An intent for the caller to carry out. `App` performs nothing itself.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -40,13 +42,12 @@ pub struct App {
     /// How many projects the candidates span: past one, the selected row's
     /// context names its project (D312).
     pub(super) projects: usize,
-    /// Cursor, query, mode and scroll (the first card line the detail view
+    /// Cursor, query, mode and scroll (the first line of its text the reader
     /// shows); `matches` is in the store's `-urgency` order while there is no
     /// query.
     pub(super) ls: ListState,
-    /// The UUID of the task the card shows, and its `task.get` answer or why
-    /// it could not be read.
-    pub(super) detail: Option<(String, Result<Value, String>)>,
+    /// The task the reader shows, once the caller has answered for it.
+    pub(super) detail: Option<Card>,
     /// A sentence for the bottom row in place of the key bar, until the next
     /// key: why a key did nothing (`s` on a task that cannot start).
     pub(super) status: Option<String>,
@@ -60,30 +61,16 @@ pub struct App {
     /// through [`App::retime`].
     pub(super) now: Timestamp,
     /// `tasqx work`'s chooser (D245): Enter picks the task under the cursor
-    /// rather than opening its card.
+    /// rather than reading it.
     pub(super) choose: bool,
-    /// What a frame would otherwise rebuild on every draw (#36).
-    pub(super) memo: Memo,
+    /// `list`'s summary line for one width: it walks every candidate row, and
+    /// nothing it is built from changes between two frames (#36).
+    pub(super) summary: Memo<usize, String>,
     /// The help screen `?` opens (D302).
     pub(super) help: tui::help::State,
     /// Whether an Enter is the reader's or the keyboard's: asked in the
     /// chooser only (D320).
     pub(super) enter: KeyGate,
-}
-
-/// The painted card for one width, and `list`'s summary line
-/// for one width: each was rebuilt on every frame, the card up to four times
-/// (the scroll limit, the key table, the position and the draw), and the
-/// summary walks every candidate row. Rows, the theme and the screen's
-/// instant never change during a session, so the width is the whole key for
-/// the summary; `set_detail` empties the card, so another task and a re-read
-/// always show. The rows' own facts
-/// and columns (D312) do not depend on the width at all, so they are read
-/// once in [`App::new`].
-#[derive(Default)]
-pub(super) struct Memo {
-    pub(super) card: tui::memo::Memo<usize, Vec<String>>,
-    pub(super) summary: tui::memo::Memo<usize, String>,
 }
 
 impl App {
@@ -117,7 +104,7 @@ impl App {
             filter: render::san(filter),
             now,
             choose: false,
-            memo: Memo::default(),
+            summary: Memo::default(),
             help: tui::help::State::default(),
             enter: KeyGate::new(KeyCode::Enter),
         }
@@ -146,10 +133,12 @@ impl App {
     }
 
     /// The terminal's size, re-read before every frame so paging and the
-    /// card's width and scroll limit follow a resize.
+    /// reader's width and scroll limit follow a resize.
     pub fn observe(&mut self, width: u16, height: u16) {
+        let before = self.laid_out();
         self.ls.size = (width, height);
-        self.ls.scroll = self.ls.scroll.min(self.max_scroll());
+        let now = self.laid_out();
+        self.ls.scroll = tui::reader::anchor(self.ls.scroll, before, now);
     }
 
     pub fn rows(&self) -> &[Row] {
@@ -183,41 +172,62 @@ impl App {
         self.ls.matches.get(self.ls.cursor).map(|i| &self.rows[*i])
     }
 
-    /// The task whose card the screen needs and does not have: the one under
-    /// the cursor, once the card is open.
+    /// The task the reader needs and does not have: the one under the cursor,
+    /// once the reader is open.
     pub fn wanted(&self) -> Option<&Row> {
         if self.ls.mode != Mode::Detail {
             return None;
         }
         let row = self.selected()?;
-        match &self.detail {
-            Some((have, _)) if *have == row.id => None,
-            _ => Some(row),
-        }
+        self.card().is_none().then_some(row)
     }
 
-    /// The `task.get` answer for the task whose UUID is `id`, or the sentence saying why there is
-    /// none (the task can be gone by the time the key arrives).
+    /// The answer the reader shows, when it is the selected task's.
+    pub(super) fn card(&self) -> Option<&Card> {
+        let id = &self.selected()?.id;
+        self.detail.as_ref().filter(|c| c.id == *id)
+    }
+
+    /// The `task.get` answer for the task whose UUID is `id`, or the sentence
+    /// saying why there is none.
     pub fn set_detail(&mut self, id: &str, task: Result<Value, String>) {
-        // The error sentence is built from a store message, and it is painted
-        // through the same seam as everything else, so it is sanitised too.
-        self.detail = Some((id.to_string(), task.map_err(|why| render::san(&why))));
-        self.memo.card.clear();
+        self.detail = Some(Card::new(id, task));
         self.ls.scroll = self.ls.scroll.min(self.max_scroll());
     }
 
-    /// Task `short_id` turned out to be gone when the screen went to act on
-    /// it: back to the list, with a sentence saying so and what did not happen.
-    pub fn gone(&mut self, short_id: i64) {
+    /// The selected task turned out to be gone when the screen went to act on
+    /// it. It leaves the list, the row that took its place is selected, and a
+    /// sentence says what did not happen, so the next key acts on a row the
+    /// reader has seen marked.
+    pub fn gone(&mut self) {
+        let Some(at) = self.ls.selected() else {
+            return;
+        };
         let what = match (self.ls.mode, self.choose) {
             (_, true) => "launched",
-            // `s` on an open card, unless the card itself never came.
+            // `s` on an open task, unless its text itself never came.
             (Mode::Detail, false) if self.wanted().is_some() => "opened",
             _ => "started",
         };
+        self.status = Some(gone(self.rows[at].short_id, what));
         self.ls.mode = Mode::List;
         self.detail = None;
-        self.status = Some(gone(short_id, what));
+        self.drop_row(at);
+    }
+
+    /// Take row `at` out of the list, the cursor staying where it is.
+    fn drop_row(&mut self, at: usize) {
+        self.rows.remove(at);
+        self.table.remove(at);
+        self.facts.remove(at);
+        self.summary.clear();
+        let cursor = self.ls.cursor;
+        self.ls.rows_replaced(self.rows.len(), |_| None);
+        self.ls.matches.clear();
+        let rows = &self.rows;
+        self.ls
+            .refilter(rows.len(), |i, terms| rows[i].score(terms));
+        self.ls.cursor = cursor.min(self.ls.matches.len().saturating_sub(1));
     }
 
     /// Hear a key event before anything acts on it, `waited` being how long

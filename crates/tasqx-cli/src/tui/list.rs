@@ -18,6 +18,7 @@ use ratatui::text::Span;
 
 use crate::render;
 use crate::tui::fuzzy;
+use crate::tui::reader;
 use crate::tui::task_row::{cells, cut};
 
 /// Which keys the screen is listening to.
@@ -329,18 +330,12 @@ impl ListState {
     /// Every key on the detail view: scrolling, and the ways back. `true`
     /// when the key went back to the list.
     pub fn detail_key(&mut self, key: KeyEvent, page: usize, max: usize) -> bool {
-        match key.code {
-            KeyCode::Char('j') | KeyCode::Down => self.scroll = (self.scroll + 1).min(max),
-            KeyCode::Char('k') | KeyCode::Up => self.scroll = self.scroll.saturating_sub(1),
-            KeyCode::Char(' ') | KeyCode::PageDown => self.scroll = (self.scroll + page).min(max),
-            KeyCode::Char('b') | KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(page),
-            KeyCode::Char('g') | KeyCode::Home => self.scroll = 0,
-            KeyCode::Char('G') | KeyCode::End => self.scroll = max,
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Backspace | KeyCode::Left => {
-                self.mode = Mode::List;
-                return true;
-            }
-            _ => {}
+        if reader::goes_back(key.code) {
+            self.mode = Mode::List;
+            return true;
+        }
+        if let Some(to) = reader::scroll_key(key.code, self.scroll, page, max) {
+            self.scroll = to;
         }
         false
     }
