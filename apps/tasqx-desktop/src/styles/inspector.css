@@ -553,6 +553,37 @@ button.check-box::after {
   overflow-wrap: anywhere;
 }
 
+/* The question takes the row's whole width, under the link it is about. */
+.pane-link:has(.pane-ask) {
+  flex-wrap: wrap;
+  background: transparent;
+}
+
+.pane-link .pane-ask {
+  flex: 1 0 calc(100% - 2 * var(--space-2));
+  margin: var(--space-1) var(--space-2) var(--space-2);
+}
+
+.pane-link .item-btn {
+  margin-right: var(--space-2);
+}
+
+.pane-link-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.pane-link-form .field select {
+  width: 100%;
+  max-width: none;
+}
+
+.pane-edit .pane-hint,
+.pane-link-form .pane-hint {
+  margin: 0;
+}
+
 /* --- Annotations ----------------------------------------------------------- */
 .pane-note {
   padding: var(--space-2) 0;
@@ -649,6 +680,8 @@ button.check-box::after {
 @media (max-height: 560px) {
   .inspector > .task-pane {
     overflow: auto;
+    /* A control the focus scrolls to does not stop under the close button. */
+    scroll-padding-top: 44px;
   }
 
   .task-pane > .task-editor,

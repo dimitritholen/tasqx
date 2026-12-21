@@ -19453,6 +19453,14 @@ none is sent and cannot clear it, so a pass over a failure would carry the
 proof that it failed. A check that is not passed and has evidence is therefore
 marked in the form, which says whether the evidence stays or is replaced.
 
+**Links (#114)** come off where they are listed. A dependency is removed from
+the task it is stored on, whichever end is open, and a link by its own id, so a
+second link to the same document stays. One form adds both kinds, read from
+this task: blocked by, blocks, or any relation from either end. The other end
+is an id, or picked from the tasks, documents and projects that match the words
+typed; words alone never send anything. One end is always the open task. A link
+event re-reads the open task, whose own revision does not move.
+
 **Why.** The pane was the last part of the shell in the old look, with three
 input fields always open and a column of dashes. Two of its faults were
 measured on the old code: a note that had been written was shown as failed

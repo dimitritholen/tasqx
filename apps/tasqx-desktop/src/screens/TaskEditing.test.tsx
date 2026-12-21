@@ -306,8 +306,8 @@ describe('task actions', () => {
     await it.user.type(within(panel).getByLabelText('Add an annotation to #2'), 'looked at it{Enter}');
     await it.user.click(within(panel).getByRole('button', { name: 'Add a check' }));
     await it.user.type(within(panel).getByLabelText('New check'), 'it renders 50 rows{Enter}');
-    await it.user.click(within(panel).getByRole('button', { name: 'Add a blocker' }));
-    await it.user.type(within(panel).getByLabelText('New blocker'), '#1{Enter}');
+    await it.user.click(within(panel).getByRole('button', { name: 'Add a blocker or link' }));
+    await it.user.type(within(panel).getByLabelText('Task'), '#1{Enter}');
 
     await waitFor(() => expect(it.transport.countOf('dependency.add')).toBe(1));
     const writes = it.transport.calls.filter((call) => call.method !== 'task.get');
@@ -317,7 +317,7 @@ describe('task actions', () => {
       { method: 'check.add', params: { ref: 2, body: 'it renders 50 rows' } },
       { method: 'dependency.add', params: { ref: 2, depends_on: 1 } },
     ]);
-    await waitFor(() => expect(within(panel).getByLabelText('New blocker')).toHaveValue(''));
+    await waitFor(() => expect(within(panel).getByLabelText('Task')).toHaveValue(''));
   });
 
   it('offers no writes the daemon does not publish', async () => {

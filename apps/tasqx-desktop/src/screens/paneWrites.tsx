@@ -187,6 +187,11 @@ export function usePaneText(key: string): [string, (text: string | null) => void
   return [state.paneText[key]?.text ?? '', (text) => store.setPaneText(key, text === null ? null : { text })];
 }
 
+/** Ctrl, ⌘ or Alt is held: the window's or the system's key, never one of ours (D307). */
+export function isChord(event: KeyboardEvent): boolean {
+  return event.ctrlKey || event.metaKey || event.altKey;
+}
+
 /** Enter sends; Shift+Enter and an input method's Enter do not. */
 function sendsOnEnter(event: KeyboardEvent<HTMLElement>): boolean {
   return event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing;

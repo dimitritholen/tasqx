@@ -91,12 +91,13 @@ export const STALE_AFTER: Record<string, Record<string, readonly Stale[]>> = {
   },
   doc: {
     'memory.add': LOGGED,
-    'memory.remove': LOGGED,
-    'memory.update': LOGGED,
+    // The open task's pane names the docs it is linked to.
+    'memory.remove': ['open', 'activity'],
+    'memory.update': ['open', 'activity'],
   },
   link: {
-    'link.add': LOGGED,
-    'link.remove': LOGGED,
+    'link.add': ['open', 'activity'],
+    'link.remove': ['open', 'activity'],
   },
 };
 

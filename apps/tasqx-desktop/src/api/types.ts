@@ -310,7 +310,7 @@ export interface LinkAddResult extends Link {
 }
 
 /** The fixed relation registry `link.add` accepts (D160). */
-export const LINK_RELATIONS = ['references', 'supersedes', 'implements_decision', 'derived_from', 'contradicts'] as const;
+export const LINK_RELATIONS = ['references', 'supersedes', 'implements_decision', 'derived_from', 'contradicts', 'duplicates', 'pins'] as const;
 
 /** The four kinds of node `graph.query` projects. */
 export const GRAPH_NODE_TYPES = ['task', 'memory', 'annotation', 'project'] as const;

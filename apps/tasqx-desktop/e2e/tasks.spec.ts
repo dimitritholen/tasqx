@@ -217,9 +217,9 @@ test('a note, a check and a blocker are added from the inspector', async ({ page
   await check.click();
   await expect(panel.getByRole('button', { name: 'Reopen check: the suite is green' })).toBeVisible();
 
-  await panel.getByRole('button', { name: 'Add a blocker' }).click();
-  await panel.getByLabel('New blocker').fill('#1');
-  await panel.getByLabel('New blocker').press('Enter');
+  await panel.getByRole('button', { name: 'Add a blocker or link' }).click();
+  await panel.getByLabel('Task', { exact: true }).fill('#1');
+  await panel.getByLabel('Task', { exact: true }).press('Enter');
   await expect(panel.getByRole('region', { name: 'Linked' }).getByRole('button', { name: '#1 Alpha task blocked by' })).toBeVisible();
 
   const stored = world.app.json<{
@@ -258,7 +258,7 @@ test('a blocker link opens the blocking task', async ({ page }) => {
   world.app.cli('dep', String(id), '1');
   await world.app.open(page, `#/tasks?sel=${id}`);
   await page.keyboard.press('i');
-  await inspector(page).getByRole('region', { name: 'Linked' }).getByRole('button', { name: /#1 Alpha task/ }).click();
+  await inspector(page).getByRole('region', { name: 'Linked' }).getByRole('button', { name: /^#1 Alpha task/ }).click();
   await expect(inspector(page).getByRole('heading', { level: 2, name: 'Alpha task' })).toBeVisible();
   await expect(page).toHaveURL(/sel=1(&|$)/);
 });
@@ -317,6 +317,7 @@ test('an annotation changed in the terminal while it is edited is shown, not wri
   await expect(panel.getByRole('alert')).toContainText('theirs');
   await expect(panel.getByLabel('Annotation', { exact: true })).toHaveValue('mine');
   await panel.getByRole('button', { name: 'Save mine over it' }).click();
+  await expect(panel.getByRole('form', { name: /^Edit annotation/ })).toHaveCount(0);
   await expect(panel.getByText('mine', { exact: true })).toBeVisible();
   expect(world.app.json<{ annotations: { body: string }[] }>('show', id).annotations.map((each) => each.body)).toEqual(['mine']);
 });
@@ -348,6 +349,58 @@ test('a check is failed and passed with evidence, and removed, from the inspecto
   await panel.getByRole('button', { name: 'Remove check', exact: true }).click();
   await expect(panel.getByText('Removed the check.')).toBeVisible();
   expect(stored()).toEqual([]);
+});
+
+test('a blocker is removed from either end, and only that one (#114)', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await create(page, 'In the middle');
+  const id = await shownId(page);
+  world.app.cli('dep', id, '1');
+  world.app.cli('dep', id, '2');
+  world.app.cli('add', 'Waits for the middle', 'project:beta');
+  const last = String(world.app.json<{ tasks: { short_id: number }[] }>('list', 'title:"Waits for the middle"').tasks[0]!.short_id);
+  world.app.cli('dep', last, id);
+  const linked = inspector(page).getByRole('region', { name: 'Linked' });
+  const blockers = (ref: string) => world.app.json<{ depends_on: string[] }>('show', ref).depends_on.length;
+
+  await linked.getByRole('button', { name: /^Remove dependency: blocked by #1 / }).click();
+  await expect(linked.getByRole('group')).toContainText(`#${id} blocked by #1 Alpha task`);
+  await linked.getByRole('button', { name: 'Remove dependency', exact: true }).click();
+  await expect(linked.getByText('Removed the dependency.')).toBeVisible();
+  await expect(linked.getByRole('button', { name: /^#1 / })).toHaveCount(0);
+  await expect(linked.getByRole('button', { name: /^#2 / })).toBeVisible();
+  expect(blockers(id)).toBe(1);
+
+  await linked.getByRole('button', { name: `Remove dependency: blocks #${last} Waits for the middle` }).click();
+  await linked.getByRole('button', { name: 'Remove dependency', exact: true }).click();
+  await expect(linked.getByRole('button', { name: /Waits for the middle/ })).toHaveCount(0);
+  expect(blockers(last)).toBe(0);
+  expect(blockers(id)).toBe(1);
+});
+
+test('a link to a document found by its words is added and removed (#114)', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await create(page, 'Follows a ruling');
+  world.app.cli('memory', 'add', 'Zebra ruling', 'stripes run downward');
+  const linked = inspector(page).getByRole('region', { name: 'Linked' });
+  const links = () => world.app.json<{ links: { relation: string }[] }>('export').links.map((link) => link.relation);
+
+  await linked.getByRole('button', { name: 'Add a blocker or link' }).click();
+  await linked.getByRole('combobox').selectOption('implements');
+  const target = linked.getByLabel('Task, document or project');
+  await target.fill('zebra');
+  await expect(linked.getByRole('list', { name: 'Matches' }).getByRole('button', { name: 'Zebra ruling' })).toBeVisible();
+  await target.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(linked.getByRole('button', { name: 'Zebra ruling implements', exact: true })).toBeVisible();
+  await expect(target).toBeFocused();
+  expect(links()).toEqual(['implements_decision']);
+
+  await linked.getByRole('button', { name: 'Remove link: implements Zebra ruling' }).click();
+  await linked.getByRole('button', { name: 'Remove link', exact: true }).click();
+  await expect(linked.getByText('Removed the link.')).toBeVisible();
+  await expect(linked.getByRole('button', { name: 'Zebra ruling implements', exact: true })).toHaveCount(0);
+  expect(links()).toEqual([]);
 });
 
 test('the filter narrows the rows, and a bad one is refused in the daemon’s words', async ({ page }) => {

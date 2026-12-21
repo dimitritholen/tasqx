@@ -10,7 +10,7 @@ import { Button } from '../ui/primitives';
 import { PaneAsk, useAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';
 import { AddField, excerpt, ItemButton, PaneSection, Refusal, usePaneText, useWrite, useWrites } from './paneWrites';
-import { taskRef } from './TaskLinks';
+import { taskRef } from './TaskLinkForm';
 
 /**
  * The task's annotations, newest first: each edited, moved to another task or
