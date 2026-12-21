@@ -18739,5 +18739,5 @@ say because it sends the user to set up again. `dY` typed while a sync ran
 disconnected without anyone having read the question; a passphrase file locked
 by another program was left behind where nothing named it; and a theme file
 that did not parse was previewed as the fallback theme and saved.
-`tests::cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files`
+`config_cmd::tests::cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files`
 checks the question against a real folder remote, byte for byte.
