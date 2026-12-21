@@ -84,6 +84,14 @@ where the binaries, checksums and installers are.
   for an `.exe`, so it said no agent tool was found. An `.exe` on `PATH` still
   comes first.
 
+### Changed
+
+- **`tasqx setup` says what an item does before it writes anything** (D326). The
+  row under the cursor names what Enter does with it, the access it grants (write
+  access, for the MCP server) and where it goes. A line above the keys counts
+  what is checked and how much of it replaces something of yours. Enter with
+  nothing checked now stays on the screen.
+
 ## 0.17.0
 
 Sixteen MCP tools grouped by effect in place of forty-three one-verb tools,

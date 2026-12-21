@@ -18435,6 +18435,7 @@ terminal made up, so a quick second press after it is refused, which fails safe.
 And the gate ends with the screen: a launching Enter that is held on also answers
 the question which agent to run, when there is one.
 ### D326 — On Windows setup finds and runs a client that is only a `.cmd` shim, through the standard library's batch-file launch, and an `.exe` still wins (task #157; amends D159, D224 and D316)
+### D326 — On Windows setup finds and runs a client that is only a `.cmd` shim, through the standard library's batch-file launch, and an `.exe` still wins; the setup screen says what the focused item does, grants and writes before anything is written (tasks #157 and #79; amends D159, D224 and D316)
 
 **Decision.** On Windows a tool is on offer when `<bin>.exe` or `<bin>.cmd` is on `PATH`.
 
@@ -18455,6 +18456,25 @@ the question which agent to run, when there is one.
 installed that way, `tasqx setup --list` said no agent tool was found and told the reader to run the
 `npm install` they had already run; `--only codex:mcp` said `codex` was not on `PATH`.
 
+**The screen.** The checklist keeps D159's rules and says more:
+
+- *Consequence beside the choice.* The focused row opens a context band under it, the task row's
+  pattern (D312). It says what Enter does with the item as it is checked now, which access that
+  grants, and where it goes. An MCP registration names write access to every project; a skill says
+  it grants none. Replacing something of the user's is in `warn`, and for a skill says there is no
+  backup.
+- *Rows.* Items stand under their client's name, so a row drops the `codex:` that `--only` needs.
+  A state is a word: `not installed`, `installed`, `current` or `! differs`. The cursor is `▸`
+  (`>` in ASCII) and a check is `[x]`, so nothing rests on colour.
+- *Count.* The line over the strip says `4 of 7 checked`, then how many Enter replaces and how many
+  it installs. Space changes the check and this line only.
+- *Enter with nothing checked* says so and stays. It used to close the screen as if it had installed.
+- *Short windows* lose the blank lines first, then where the item goes, and then scroll, with the rows
+  on screen named. The state, the effect and the access stay at every size from 40x12 up; the few
+  words on what an item is give way first.
+- An MCP target reads "Claude Code's user config", not a file name: without `--home` an inherited
+  `CLAUDE_CONFIG_DIR` can move that file, and setup does not follow it (#155).
+
 **Rejected:** the first match in `PATH` order, as a shell would pick. It could switch a machine from
 its native client to a shim. **Rejected:** all of `PATHEXT`. The installers in use write `.exe` or
 `.cmd`, and `tasqx work` looks for the same two. **Rejected:** reading the shim to start `node`
@@ -18463,4 +18483,6 @@ directly, which would tie setup to npm's text.
 **Where:** `crates/tasqx-cli/src/setup.rs` (`find_in`, `program`, `command`; the test
 `a_shim_passes_every_argument_on_unchanged` sends spaces, quotes, percent signs and ampersands
 through a real shim), `crates/tasqx-cli/tests/setup.rs`
-(`home_keeps_every_registration_inside_it_for_npm_shims`).
+(`home_keeps_every_registration_inside_it_for_npm_shims`),
+`crates/tasqx-cli/src/tui/setup.rs` (`context`, `count_line`; the test
+`every_size_keeps_the_focused_row_its_state_and_its_consequence`).

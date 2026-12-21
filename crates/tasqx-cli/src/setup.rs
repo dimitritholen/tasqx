@@ -747,6 +747,12 @@ fn screen(ctx: &Ctx, home: &Home, items: &[&'static Item]) -> crate::CmdOutcome 
     let mut app = tui::setup::App::new(rows, at);
     let go = tui::with_terminal(|term| setup_loop(term, &mut tui::Crossterm, &mut app, ctx))
         .map_err(|e| ApiError::internal(format!("terminal error: {e}")))?;
+    finish(ctx, home, &app, go)
+}
+
+/// What the screen's answer does, once it has closed: `go` installs what is
+/// checked, and anything else writes nothing.
+fn finish(ctx: &Ctx, home: &Home, app: &tui::setup::App, go: bool) -> crate::CmdOutcome {
     if !go {
         return Ok((json!({ "items": [] }), String::new()));
     }
@@ -962,6 +968,49 @@ mod tests {
         assert!(!project.join("ran.txt").exists(), "{out:?}");
         assert!(!out.status.success(), "{out:?}");
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Task #79: Enter installs exactly what is checked, and every way out of
+    /// the screen leaves the home as it was, checks changed or not.
+    #[test]
+    fn enter_installs_what_is_checked_and_leaving_writes_nothing() {
+        let ctx = Ctx::new(crate::theme::load("mono", None), crate::theme::Caps::PLAIN);
+        let skills = || {
+            ITEMS
+                .iter()
+                .filter(|i| i.tool.id == "claude" && i.skill.is_some())
+        };
+        for (n, last) in [KeyCode::Enter, KeyCode::Char('q'), KeyCode::Esc]
+            .into_iter()
+            .enumerate()
+        {
+            let dir =
+                std::env::temp_dir().join(format!("tasqx-setup-screen-{}-{n}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let home = Home {
+                dir: dir.clone(),
+                given: true,
+            };
+            let rows = skills().map(|i| (i, status(i, &dir))).collect();
+            let mut app = tui::setup::App::new(rows, "~".into());
+            let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
+            // Uncheck the first, look around, then leave.
+            let mut input = Script::new().ch(' ').ch('j').key(Duration::ZERO, last);
+            let go = setup_loop(&mut term, &mut input, &mut app, &ctx).unwrap();
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "wrote early");
+            finish(&ctx, &home, &app, go).unwrap();
+            let installed: Vec<&str> = skills()
+                .filter(|i| status(i, &dir) == Status::Current)
+                .map(|i| i.name)
+                .collect();
+            if last == KeyCode::Enter {
+                assert_eq!(installed, ["retro"]);
+            } else {
+                assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "{last:?}");
+            }
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     /// Review round 1: under the floor the checklist shows only the warning,
