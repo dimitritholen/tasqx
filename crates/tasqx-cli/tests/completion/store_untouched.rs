@@ -195,7 +195,7 @@ fn schema_of(path: &std::path::Path) -> String {
 /// stay. That reads like a tripwire for a future SQLite, and it is one — but it
 /// is also the assertion in this test with the sharpest teeth, which was
 /// measured rather than expected. Swapping `Engine::open_read_only` for
-/// `Engine::open` in `complete::local_backend_at` leaves the database
+/// `Engine::open` in `complete::store_lookup::local_backend_at` leaves the database
 /// byte-identical AND the schema identical on an already-migrated store, because
 /// `migrate` is a no-op there: both assertions above stay green while a Tab press
 /// has quietly started taking a write lock on the user's live store. What it does
