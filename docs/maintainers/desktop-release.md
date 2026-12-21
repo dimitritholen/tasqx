@@ -1,21 +1,65 @@
 # Building and signing Tasqx Desktop
 
-Tasqx Desktop (`apps/tasqx-desktop`) ships **unsigned** for its first release
+Tasqx Desktop (`apps/tasqx-desktop`) ships **unsigned** for now
 (D230). CI builds the unsigned bundles for macOS, Windows and Linux; signing is a
 step a maintainer adds later with their own identities. This page covers both:
 building a bundle yourself from a clean clone, and the signing inputs the build
 reads when you have them.
 
-Nothing here tags, pushes or publishes. `.github/workflows/desktop.yml` runs
-with a read-only token and only uploads workflow artifacts; attaching a desktop
-bundle to a GitHub release is a decision for later and is not wired anywhere.
+## Installers on a release
+
+A `v*` tag starts two workflows (D334). `release.yml` publishes the release with
+the command-line files. `.github/workflows/desktop.yml` builds and checks the
+app on all three systems, and then:
+
+1. **name and hash the installers** gives the bundles their release names and
+   writes a `.sha256` beside each (`scripts/desktop-installers.sh`). It runs on
+   every run that builds, so a pull request rehearses it; the result is the
+   artifact `tasqx-desktop-installers`.
+2. **attach the installers to the release** waits for `release.yml` to publish,
+   uploads the files and puts the "Tasqx Desktop" section last in the notes
+   (`scripts/desktop-attach.sh`). It runs for a tag only and is the one job
+   whose token can write.
+
+A release carries these, each with its `.sha256`:
+
+- `tasqx-desktop-<tag>-windows-x64-setup.exe` and `…-windows-x64.msi`
+- `tasqx-desktop-<tag>-macos-arm64.dmg`
+- `tasqx-desktop-<tag>-linux-x64.AppImage`, `.deb` and `.rpm`
+
+All six come or none: one failing system holds back the rest. The CLI's release
+goes out either way. It says in its notes that the installers are not there yet,
+and that text stays until they are. The Desktop run is red.
+
+To repair a release:
+
+- **Only the attach job failed**, for example because `release.yml` was late:
+  re-run that job. The installers are kept for seven days.
+- **Anything else, or an older release**: run the workflow for the tag. It
+  builds that tag's commit and replaces files of the same name, so it is safe to
+  repeat. A rebuilt file has another checksum than the one it replaces.
+
+  ```console
+  gh workflow run desktop.yml --ref main -f tag=v1.2.3
+  ```
+
+  A manual run without a tag builds and publishes nothing.
+
+**Not covered.** `macos-latest` is Apple silicon, so there is no Intel Mac file.
+Building with `--target universal-apple-darwin` would give one `.dmg` for both.
+It costs a second compile of the app on the macOS runner and about twice the
+download, and nothing on that runner proves that the Intel half starts. CI
+installs and starts the `.msi`, the `setup.exe`, the `.dmg` and the `.deb`. The
+`.AppImage` and `.rpm` are built and never started. Turning on GitHub's
+immutable releases would stop the attach job, because a published release then
+takes no more files.
 
 ## Getting the CI bundles
 
 Every run of the **Desktop** workflow that builds uploads one artifact per
-runner: `tasqx-desktop-macos-latest`, `tasqx-desktop-windows-latest` and
+runner, with the bundles as Tauri names them: `tasqx-desktop-macos-latest`, `tasqx-desktop-windows-latest` and
 `tasqx-desktop-ubuntu-latest`. It builds on pull requests and pushes to `main`
-that touch `apps/tasqx-desktop`, `crates/tasqx-core`, `crates/tasqx-cli`, either
+that touch `apps/tasqx-desktop`, `crates/tasqx-core`, `crates/tasqx-cli`, a
 desktop script or the workflow, on every `v*` tag, and on demand:
 
 ```console
@@ -88,8 +132,8 @@ Output: `deb/*.deb`, `rpm/*.rpm` and `appimage/*.AppImage`.
 
 The build signs each platform for which it finds an identity, and leaves the
 rest unsigned. The inputs are environment variables locally and repository
-secrets in CI; on a `v*` tag `desktop.yml` passes the secrets of the same names
-through, and off a tag it passes none. A tag run with no secrets set still
+secrets in CI; in a run for a tag, `desktop.yml` passes the secrets of the same
+names through, and in any other it passes none. A tag run with no secrets set still
 passes and uploads unsigned bundles.
 
 | Variable / secret | What it holds |
@@ -171,6 +215,10 @@ launches under `Xvfb`; Windows installs the `.msi` with `msiexec`. On Windows
 the connection is checked by the suite only, because a named pipe has no
 `lsof` view.
 
+`scripts/desktop-setup-check.sh` does the same for the Windows `setup.exe`:
+install, start, uninstall, nothing left. It installs for the current user, and
+refuses to run where the app is already installed.
+
 ## End-to-end tests
 
 `apps/tasqx-desktop/e2e` drives the built frontend in Chromium with Playwright
@@ -220,7 +268,7 @@ tauri-driver and the native driver.
 
 The desktop app keeps no data of its own: tasks, memory and links live in the
 tasqx store the daemon serves (D160). Going back a version is installing the
-previous bundle over the current one, from that run's artifacts. Before trying a
+previous release's installer over the current one. Before trying a
 new build on a store you care about, `tasqx export > backup.json` gives you a
 copy, links included (D181), that `tasqx import backup.json` restores into a
 fresh store.

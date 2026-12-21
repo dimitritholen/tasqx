@@ -269,6 +269,11 @@ jobs:
           if ! grep -q '[^[:space:]]' release-notes.md; then
             echo "::warning::CHANGELOG.md has no '## ${VERSION}' section; publishing generated notes only"
           fi
+          # The desktop installers come later and from desktop.yml, which this
+          # release does not wait for (D334). Until they are attached the notes
+          # say so; without the text the release still goes out.
+          { echo; bash scripts/desktop-release-notes.sh pending "${GITHUB_REF_NAME}"; } \
+            >> release-notes.md || echo "::warning::no Tasqx Desktop section in the notes"
           gh release create "${GITHUB_REF_NAME}" dist/* install.sh install.ps1 \
             --verify-tag \
             --title "tasqx ${GITHUB_REF_NAME}" \

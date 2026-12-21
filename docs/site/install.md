@@ -45,7 +45,8 @@ Windows (the first statement makes older PowerShell able to download at all):
 ```
 
 Prebuilt archives for Linux, macOS and Windows are also on the project's GitHub
-Releases page.
+Releases page, and so are the installers of the
+[desktop app](../wiki/Getting-Started.md#the-desktop-app).
 
 ## Or build from source
 

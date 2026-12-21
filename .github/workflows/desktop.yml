@@ -5,11 +5,10 @@ name: Desktop
 # it: neither `cargo fmt --all` nor `cargo test --workspace` at the root reach
 # the host crate. This workflow is the only thing that builds it.
 #
-# Every run uploads the bundles as workflow artifacts, unsigned (D230). A
-# version tag is the one run that reads the signing secrets, and it passes
-# without them: the first desktop release ships unsigned, and a tag run on a
-# repository holding none of them uploads the same unsigned bundles a pull
-# request does.
+# Every run uploads the bundles as workflow artifacts, unsigned (D230). A run
+# for a version tag is the one that reads the signing secrets, and it passes
+# without them: on a repository holding none of them it uploads the same
+# unsigned bundles a pull request does.
 #
 # The three `desktop (<os>)` jobs are required checks on `main` (D280), so
 # `pull_request` carries no path filter: a workflow the filter skips posts no
@@ -21,9 +20,12 @@ name: Desktop
 # the one check GitHub posts then is named `desktop (${{ matrix.os }})`,
 # literally, which no rule requires.
 #
-# It publishes nothing. The token is read-only (`permissions` below) and no step
-# calls `gh release` or `git tag`, so even a tag run can only upload artifacts;
-# release.yml stays the one workflow that creates a GitHub release.
+# A run for a tag also puts the installers on that tag's GitHub release (D334):
+# the `v*` push itself, or a manual run that names a tag. Only the `attach` job
+# holds a token that can write, and it runs for nothing else; a pull request
+# goes as far as the `installers` job, which names and hashes the same files
+# with a read-only token. release.yml stays the one workflow that creates a
+# release, and it neither waits for this one nor fails with it.
 on:
   push:
     branches: [main]
@@ -36,22 +38,36 @@ on:
       - 'crates/tasqx-cli/**'
       - 'scripts/desktop-bundle.sh'
       - 'scripts/desktop-release-check.sh'
+      - 'scripts/desktop-setup-check.sh'
+      - 'scripts/desktop-installers.sh'
+      - 'scripts/desktop-attach.sh'
+      - 'scripts/desktop-release-notes.sh'
       - 'scripts/with-webview2-debug-port.ps1'
       - '.github/workflows/desktop.yml'
   pull_request:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Put installers on the release of this tag (v1.2.3), built from its commit. Empty: build only.'
+        type: string
+        default: ''
 
+# Read-only for every job; `attach` alone raises it.
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  # The tag this run is for, or empty. Untrusted text: a shell reads it from
+  # the environment, never through an expression in the script.
+  RELEASE_TAG: ${{ inputs.tag || github.ref_type == 'tag' && github.ref_name || '' }}
 
 # A second push to the same branch makes the first bundle build pointless, and
-# a Tauri bundle build is the most expensive job in this repo.
+# a Tauri bundle build is the most expensive job in this repo. Runs for one tag
+# queue instead, so none is stopped halfway through an upload.
 concurrency:
-  group: desktop-${{ github.ref }}
-  cancel-in-progress: true
+  group: desktop-${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+  cancel-in-progress: ${{ !(inputs.tag || github.ref_type == 'tag') }}
 
 defaults:
   run:
@@ -89,6 +105,10 @@ jobs:
             crates/tasqx-cli/**
             scripts/desktop-bundle.sh
             scripts/desktop-release-check.sh
+            scripts/desktop-setup-check.sh
+            scripts/desktop-installers.sh
+            scripts/desktop-attach.sh
+            scripts/desktop-release-notes.sh
             scripts/with-webview2-debug-port.ps1
             .github/workflows/desktop.yml
         # Only a listing known to be this event's revision, and complete, can
@@ -156,8 +176,12 @@ jobs:
       # `changes` skips; a failed or empty answer builds in full.
       DESKTOP: ${{ needs.changes.outputs.desktop != 'false' }}
     steps:
+      # A manual run that names a tag builds that tag's commit. `refs/tags/`
+      # keeps a branch of the same name out.
       - if: env.DESKTOP == 'true'
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
 
       # 22.13 is the first Node 22 with node:sqlite unflagged, which the
       # release smoke suite uses to downgrade its scratch store.
@@ -259,11 +283,11 @@ jobs:
         working-directory: apps/tasqx-desktop/src-tauri
         run: cargo test --no-fail-fast
 
-      # Tag runs only, and a no-op without the certificate: Tauri signs with a
+      # Runs for a tag only, and a no-op without the certificate: Tauri signs with a
       # thumbprint from the user's store, so the .pfx goes into the store here
       # and the thumbprint on to desktop-bundle.sh.
       - name: Import the Windows signing certificate
-        if: env.DESKTOP == 'true' && runner.os == 'Windows' && github.ref_type == 'tag'
+        if: env.DESKTOP == 'true' && runner.os == 'Windows' && env.RELEASE_TAG != ''
         shell: pwsh
         env:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
@@ -290,12 +314,12 @@ jobs:
         working-directory: .
         shell: bash
         env:
-          APPLE_CERTIFICATE: ${{ github.ref_type == 'tag' && secrets.APPLE_CERTIFICATE || '' }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ github.ref_type == 'tag' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
-          APPLE_SIGNING_IDENTITY: ${{ github.ref_type == 'tag' && secrets.APPLE_SIGNING_IDENTITY || '' }}
-          APPLE_ID: ${{ github.ref_type == 'tag' && secrets.APPLE_ID || '' }}
-          APPLE_PASSWORD: ${{ github.ref_type == 'tag' && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ github.ref_type == 'tag' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_CERTIFICATE: ${{ env.RELEASE_TAG != '' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ env.RELEASE_TAG != '' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ env.RELEASE_TAG != '' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ env.RELEASE_TAG != '' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ env.RELEASE_TAG != '' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ env.RELEASE_TAG != '' && secrets.APPLE_TEAM_ID || '' }}
         run: bash scripts/desktop-bundle.sh
 
       # `shell: bash` because on the Windows runner the default PowerShell
@@ -304,7 +328,10 @@ jobs:
       - name: Bundle check
         if: env.DESKTOP == 'true'
         shell: bash
-        run: ls -R src-tauri/target/release/bundle
+        run: |
+          ls -R src-tauri/target/release/bundle
+          # What the installers were built from, for the two jobs below.
+          git rev-parse HEAD > src-tauri/target/release/bundle/commit.txt
 
       - if: env.DESKTOP == 'true'
         uses: actions/upload-artifact@v4
@@ -312,6 +339,8 @@ jobs:
           name: tasqx-desktop-${{ matrix.os }}
           path: apps/tasqx-desktop/src-tauri/target/release/bundle
           retention-days: 7
+          # A re-run of a failed job uploads under the same name.
+          overwrite: true
 
       # The tauri-driver smoke (e2e/tauri, D304): the release binary the bundle
       # step left, launched through tauri-driver against a scratch daemon, must
@@ -372,3 +401,72 @@ jobs:
         working-directory: .
         shell: bash
         run: bash scripts/desktop-release-check.sh --no-suite
+
+      # The .msi is what the release checks install; the setup.exe is what the
+      # release notes name first. A tag older than this script has none.
+      - name: Setup.exe check
+        if: env.DESKTOP == 'true' && matrix.os == 'windows-latest' && hashFiles('scripts/desktop-setup-check.sh') != ''
+        working-directory: .
+        shell: bash
+        run: bash scripts/desktop-setup-check.sh
+
+  # Names and hashes what a release would carry, on every run that builds, so
+  # a pull request rehearses all of a release but the upload. `needs: build`
+  # means all three systems: every check above passed on this commit, or no
+  # installer goes further.
+  installers:
+    name: name and hash the installers
+    needs: [changes, build]
+    if: needs.changes.outputs.desktop != 'false'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      # The scripts of the workflow's own commit, also when a manual run built
+      # an older tag that had none.
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tasqx-desktop-*-latest
+          path: bundles
+      - name: Name and hash
+        run: bash scripts/desktop-installers.sh bundles installers
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tasqx-desktop-installers
+          path: installers
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  # The one job that can write, and only for a tag. Its two actions are pinned
+  # by commit because they run beside that token. When a check above failed it
+  # does not run: the run is red, and the release page keeps the notice
+  # release.yml put there that the installers are missing.
+  attach:
+    name: attach the installers to the release
+    needs: installers
+    if: github.event_name != 'pull_request' && (inputs.tag != '' || github.ref_type == 'tag')
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tasqx-desktop-installers
+          path: installers
+      # On a tag push the release is not there yet: release.yml publishes it
+      # after its own, slower builds. A manual run names a release that exists.
+      - name: Attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAIT_MINUTES: ${{ github.event_name == 'push' && '90' || '0' }}
+        run: bash scripts/desktop-attach.sh installers

@@ -111,6 +111,23 @@ Building from source needs Rust 1.95 or newer:
 and what the scripts promise are in the
 [install fine print](docs/wiki/Getting-Started.md#install-fine-print).
 
+#### The desktop app
+
+Tasqx Desktop is a window over the same tasks. It needs the CLI from above, with
+`tasqx daemon` running; without it the app shows Offline. Take one file from the
+[latest release](https://github.com/dimitritholen/tasqx/releases/latest):
+
+| System | File |
+|---|---|
+| Windows (x64) | `tasqx-desktop-<version>-windows-x64-setup.exe` |
+| macOS (Apple silicon) | `tasqx-desktop-<version>-macos-arm64.dmg` |
+| Linux (x64) | `tasqx-desktop-<version>-linux-x64.deb`, `.rpm` or `.AppImage` |
+
+The installers are not signed, so your system warns about them. On Windows
+choose **More info**, then **Run anyway**. On macOS close the message, then
+choose **Open Anyway** under System Settings, Privacy & Security. The steps are
+in [Getting Started](docs/wiki/Getting-Started.md#the-desktop-app).
+
 ### 2. Connect your agent
 
 One command registers the MCP server with each of Claude Code, Codex CLI and
