@@ -1,8 +1,9 @@
 //! The memory browser (D121): `tasqx memory list` on a terminal.
 //!
-//! A list of docs on the left and the body of the one under the cursor on the
-//! right; `/` filters as you type, with the same ranking `pick` uses; Enter
-//! opens the doc full-screen. The key bar on the bottom row is generated from
+//! A list of docs, one line each, with a preview of the one under the cursor:
+//! under its title, or in a pane beside the list on a wide screen (D322). `/`
+//! filters as you type, with the same ranking `pick` uses; Enter opens the doc
+//! full-screen, its source, ID and creation date after its body. The key bar on the bottom row is generated from
 //! the table for the mode the screen is in, so it cannot advertise a key the
 //! screen does not answer, or hide one it does.
 //!
@@ -23,19 +24,20 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
-use crate::columns::{self, Column};
 use crate::render;
 use crate::theme::{Caps, Theme};
 use crate::tui::list::{ListState, Mode};
-use crate::tui::{self, first_visible, fuzzy, line_at, rt_style, Hint, Key};
+use crate::tui::notes::{fit_units, range, window, Cols, Row, RowInk, Unit};
+use crate::tui::task_row;
+use crate::tui::{self, fuzzy, line_at, rt_style, Hint, Key};
 use tasqx_core::frontmatter;
 
 /// Below this the screen is not drawn and `memory list` prints its table.
 pub const MIN_WIDTH: u16 = 48;
 pub const MIN_HEIGHT: u16 = 10;
-/// Below this width there is no preview pane: the list needs about forty
-/// cells to tell docs apart, and a preview narrower than that wraps every
-/// sentence into a column of fragments.
+/// Below this width there is no preview pane and the preview opens under the
+/// selected title: the list needs about forty cells to tell docs apart, and a
+/// pane narrower than that wraps every sentence into a column of fragments.
 pub const PREVIEW_MIN_WIDTH: u16 = 96;
 
 /// The bonus a query term earns in each field: the title is what a doc is
@@ -60,7 +62,9 @@ pub struct Doc {
     source: String,
     updated: String,
     created: String,
-    summary: String,
+    /// What the doc says first: from the listed preview, then from the whole
+    /// body once it is read.
+    lead: String,
     /// Lowercased copies of title, project, source and preview, derived from
     /// the sanitised text so a query cannot match bytes the screen never draws.
     fields: [String; 4],
@@ -99,7 +103,7 @@ impl Doc {
         Some(total)
     }
 
-    /// `updated` and `created` arrive already spelled (`2d ago`): the screen
+    /// `updated` (`2d ago`) and `created` (a whole date) arrive spelled: the screen
     /// has no clock of its own, so a redraw cannot disagree with the list the
     /// caller measured.
     pub fn new(
@@ -114,8 +118,8 @@ impl Doc {
         let title = render::san(title);
         let project = render::san(project.unwrap_or(""));
         let source = render::san(source.unwrap_or(""));
+        let lead = lead_of(&render::san_multiline(preview));
         let preview = render::san(preview);
-        let summary = render::doc_summary(&render::san_multiline(preview.as_str()));
         let fields = [
             title.to_lowercase(),
             project.to_lowercase(),
@@ -129,7 +133,7 @@ impl Doc {
             source,
             updated,
             created,
-            summary,
+            lead,
             fields,
         }
     }
@@ -143,6 +147,9 @@ pub struct App {
     /// there is no query.
     ls: ListState,
     bodies: HashMap<String, String>,
+    /// The one project the list was asked for (`--project`), which the header
+    /// names.
+    scope: Option<String>,
     unicode: bool,
     /// The last body laid out, by (doc id, width) (#36): a frame wrapped the
     /// same body two or three times (the scroll limit, the position on the key
@@ -158,10 +165,17 @@ impl App {
             ls: ListState::new(docs.len()),
             docs,
             bodies: HashMap::new(),
+            scope: None,
             unicode,
             wrapped: Default::default(),
             help: tui::help::State::default(),
         }
+    }
+
+    /// The list holds only `project`'s docs, so the header says so.
+    pub fn scoped(mut self, project: Option<&str>) -> Self {
+        self.scope = project.map(render::san);
+        self
     }
 
     /// The terminal's size, re-read before every frame so paging and the
@@ -185,8 +199,11 @@ impl App {
     /// The body of `id`, sanitised on the way in and kept for the rest of the
     /// session, so moving back over a doc does not read it again.
     pub fn set_body(&mut self, id: &str, body: &str) {
-        self.bodies
-            .insert(id.to_string(), render::san_multiline(body));
+        let body = render::san_multiline(body);
+        if let Some(d) = self.docs.iter_mut().find(|d| d.id == id) {
+            d.lead = lead_of(&body);
+        }
+        self.bodies.insert(id.to_string(), body);
         self.wrapped.clear();
     }
 
@@ -216,9 +233,7 @@ impl App {
         let score = |i: usize, terms: &[&str]| docs[i].score(terms);
         match self.ls.mode {
             Mode::List => {
-                let handled = self
-                    .ls
-                    .list_key(key, ctrl, self.list_rows(), docs.len(), score);
+                let handled = self.ls.list_key(key, ctrl, self.page(), docs.len(), score);
                 return !handled && matches!(key.code, KeyCode::Esc | KeyCode::Char('q'));
             }
             Mode::Search => self.ls.search_key(key, ctrl, docs.len(), score),
@@ -231,17 +246,105 @@ impl App {
     }
 
     /// Rows the list gets: the frame less the header (which carries the
-    /// query), the blank line under it, the blank line above the key bar, and
-    /// the key bar.
+    /// query), the blank line under it, the list's label, the row that says
+    /// which docs are shown, and the key bar.
     fn list_rows(&self) -> usize {
-        (self.ls.size.1 as usize).saturating_sub(4).max(1)
+        (self.ls.size.1 as usize).saturating_sub(5).max(1)
     }
 
-    /// Rows the detail view's body gets: the frame less the title, the two
-    /// fact lines, the id line, a blank line, and the blank line and key bar
-    /// at the bottom.
+    /// Whether the preview has a pane beside the list.
+    fn has_pane(&self) -> bool {
+        self.ls.size.0 >= PREVIEW_MIN_WIDTH
+    }
+
+    /// The columns of the list: the whole width, or what the pane leaves.
+    fn cols(&self) -> Cols {
+        let w = self.ls.size.0 as usize;
+        Cols {
+            width: if self.has_pane() {
+                (w * 45 / 100).clamp(40, 72)
+            } else {
+                w
+            },
+            id_w: 0,
+            edge_w: self
+                .docs
+                .iter()
+                .map(|d| render::width(&d.updated))
+                .max()
+                .unwrap_or(0),
+        }
+    }
+
+    /// The selected title: whole, unless it takes more than three lines.
+    fn title_lines(&self, d: &Doc) -> Vec<String> {
+        task_row::title_lines(&d.title, self.cols().text_w(), 3, self.unicode)
+    }
+
+    /// The lines under the selected title where there is no pane: what the
+    /// doc says first, then the project it belongs to.
+    fn preview(&self, d: &Doc) -> Vec<Vec<Unit>> {
+        if self.has_pane() {
+            return Vec::new();
+        }
+        let room = self.cols().under_w();
+        // One line on a short list, so the neighbours keep most of it.
+        let most = if self.list_rows() < 14 { 1 } else { 2 };
+        let mut out: Vec<Vec<Unit>> = Vec::new();
+        if !d.lead.is_empty() {
+            let lead = task_row::title_lines(&d.lead, room, most, self.unicode);
+            out.extend(lead.into_iter().map(|l| vec![(l, "muted")]));
+        }
+        let project = if d.project.is_empty() {
+            ("no project".to_string(), "muted")
+        } else {
+            (d.project.clone(), "project")
+        };
+        out.push(fit_units(vec![project], room, self.unicode));
+        out
+    }
+
+    /// The first doc shown.
+    fn first(&self) -> usize {
+        let extra = self
+            .selected()
+            .map_or(0, |d| self.title_lines(d).len() + self.preview(d).len() - 1);
+        window(
+            self.ls.cursor,
+            self.ls.matches.len(),
+            self.list_rows(),
+            extra,
+        )
+    }
+
+    /// How far a page key moves: the docs shown beside the tallest
+    /// selection, so none is skipped between one page and the next.
+    fn page(&self) -> usize {
+        self.list_rows().saturating_sub(5).max(1)
+    }
+
+    /// How many projects the docs belong to.
+    fn projects(&self) -> usize {
+        let named = self.docs.iter().map(|d| d.project.as_str());
+        named
+            .filter(|p| !p.is_empty())
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+    }
+
+    /// The title over an open doc, whole unless it takes more than three lines.
+    fn detail_title(&self) -> Vec<String> {
+        self.selected().map_or_else(Vec::new, |d| {
+            task_row::title_lines(&d.title, self.detail_width(), 3, self.unicode)
+        })
+    }
+
+    /// Rows the open doc gets: the frame less the title, the facts line, a
+    /// blank line, and the blank line and key bar at the bottom.
     fn detail_rows(&self) -> usize {
-        (self.ls.size.1 as usize).saturating_sub(7).max(1)
+        (self.ls.size.1 as usize)
+            .saturating_sub(self.detail_title().len() + 4)
+            .max(1)
     }
 
     fn detail_width(&self) -> usize {
@@ -264,13 +367,62 @@ impl App {
         }))
     }
 
+    /// The body lines left out at `width`: a first heading that says the title
+    /// again right beside or under the title, and the blank after it.
+    fn opening(&self, width: usize) -> usize {
+        let Some(d) = self.selected() else { return 0 };
+        let body = self.body_lines(width);
+        let mut said = String::new();
+        let mut n = 0;
+        for line in body.iter() {
+            if !line.iter().any(|(i, _)| *i == Ink::Heading(1)) {
+                break;
+            }
+            let text: String = line.iter().map(|(_, t)| t.as_str()).collect();
+            join(&mut said, &text);
+            n += 1;
+        }
+        if n == 0 || !said.eq_ignore_ascii_case(d.title.trim()) {
+            return 0;
+        }
+        n + usize::from(body.get(n).is_some_and(Vec::is_empty))
+    }
+
+    /// What is known about the open doc, after its body: where it came from,
+    /// its whole ID and when it was created. Nothing here is cut.
+    fn about(&self) -> Vec<DocLine> {
+        let Some(d) = self.selected() else {
+            return Vec::new();
+        };
+        let width = self.detail_width();
+        let rule = if self.unicode { "─" } else { "-" };
+        let mut out = vec![Vec::new(), vec![(Ink::Quiet, rule.repeat(width))]];
+        for (key, value) in [
+            ("source", &d.source),
+            ("id", &d.id),
+            ("created", &d.created),
+        ] {
+            if value.is_empty() {
+                continue;
+            }
+            let words = words_of(&[(Ink::Quiet, value.clone())]);
+            let lead = (Ink::Label, render::pad(key, 9));
+            wrap(&mut out, words, width, lead, &" ".repeat(9));
+        }
+        out
+    }
+
+    /// The lines the reader scrolls over: the body and what follows it.
+    fn detail_len(&self) -> usize {
+        self.body_lines(self.detail_width()).len() - self.opening(self.detail_width())
+            + self.about().len()
+    }
+
     fn max_scroll(&self) -> usize {
         if self.ls.mode != Mode::Detail {
             return 0;
         }
-        self.body_lines(self.detail_width())
-            .len()
-            .saturating_sub(self.detail_rows())
+        self.detail_len().saturating_sub(self.detail_rows())
     }
 }
 
@@ -476,12 +628,29 @@ pub(crate) const HELP: tui::help::Help = tui::help::Help {
     )],
 };
 
-fn keys_for(mode: Mode) -> &'static [Key] {
-    match mode {
+/// The keys of the mode on screen, less `esc clear` with no search to clear,
+/// `enter` with no doc to open, and the scroll keys on a doc that fits.
+fn keys_for(app: &App) -> Vec<Key> {
+    let table = match app.ls.mode {
         Mode::List => LIST_KEYS,
         Mode::Search => SEARCH_KEYS,
         Mode::Detail => DETAIL_KEYS,
-    }
+    };
+    let fits = app.ls.mode == Mode::Detail && app.max_scroll() == 0;
+    table
+        .iter()
+        .filter(|k| match k.keys {
+            "j / k / down / up" | "space / b / pgdn / pgup" | "g / G / home / end" => !fits,
+            "esc" => !app.ls.query.is_empty(),
+            "enter" => app.selected().is_some(),
+            _ => true,
+        })
+        .map(|k| Key {
+            keys: k.keys,
+            help: k.help,
+            footer: k.footer.as_ref().map(|h| Hint { ..*h }),
+        })
+        .collect()
 }
 
 // ============================================================================
@@ -492,24 +661,47 @@ fn keys_for(mode: Mode) -> &'static [Key] {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ink {
     Text,
-    Heading,
-    /// A list bullet, or a frontmatter key.
+    /// A heading and its level, 1 to 6.
+    Heading(u8),
+    /// A list marker, or a frontmatter key.
     Label,
+    /// Words about the doc rather than in it, and a quote's bar.
+    Quiet,
     Code,
     Strong,
+    Emph,
 }
 
 pub type DocLine = Vec<(Ink, String)>;
 
+/// A block being read: its lines joined, the marker its first line opens
+/// with, and the cells its other lines hang under.
+struct Block {
+    lead: (Ink, String),
+    hang: String,
+    text: String,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Para,
+    Item,
+    Quote,
+}
+
 /// A body laid out in lines of at most `width` cells: markdown read lightly,
-/// never printed as its own syntax.
+/// never printed as its own syntax, and never cut.
 ///
 /// Frontmatter becomes `key  value` lines, which is how imported agent
-/// memories read instead of opening on `---` and `name:`. Headings are bold,
-/// bullets hang, fenced code keeps its lines, `code` and `**strong**` lose
-/// their markers and keep their emphasis. Anything else wraps as prose. It is
-/// deliberately not a markdown parser: a memory doc is notes, and the goal is
-/// that its syntax stops being noise, not that every construct renders.
+/// memories read instead of opening on `---` and `name:`. Heading levels look
+/// different from each other, a step keeps its number, an item its nesting
+/// and its checkbox, and wrapped lines hang under the text they belong to
+/// (D322). Fenced and indented code and tables keep their lines, `code`,
+/// `**strong**` and `*emphasis*` lose their markers and keep their emphasis.
+/// Anything else wraps as prose. It is deliberately not a markdown parser: a
+/// memory doc is notes, and the goal is that its syntax stops being noise,
+/// not that every construct renders.
 pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
     let width = width.max(8);
     let mut out: Vec<DocLine> = Vec::new();
@@ -538,59 +730,59 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
                 None => (Ink::Text, indent.clone()),
             };
             let words = words_of(&[(Ink::Text, (*v).to_string())]);
-            wrap(&mut out, words, width, lead, indent.clone(), unicode);
+            wrap(&mut out, words, width, lead, &indent);
         }
         out.push(Vec::new());
     }
-    let lines = rest.lines();
 
     // Consecutive lines are one block, as in markdown: a note wrapped at 80
     // columns in its source is still one paragraph, and a bullet's second
     // source line continues the bullet. Rendered line by line, the second
     // line of every bullet sat flush against the margin.
-    enum Block {
-        Para(String),
-        Bullet(String),
-    }
-    let marker = if unicode { "• " } else { "- " };
-    let flush = |out: &mut Vec<DocLine>, block: &mut Option<Block>| match block.take() {
-        Some(Block::Para(t)) => wrap(
-            out,
-            words_of(&inline(&t)),
-            width,
-            (Ink::Text, String::new()),
-            String::new(),
-            unicode,
-        ),
-        Some(Block::Bullet(t)) => wrap(
-            out,
-            words_of(&inline(&t)),
-            width,
-            (Ink::Label, marker.to_string()),
-            "  ".to_string(),
-            unicode,
-        ),
-        None => {}
-    };
-    let mut block: Option<Block> = None;
-    let mut fence = false;
-    let mut blank = true;
-    for raw in lines {
-        let trimmed = raw.trim();
-        if trimmed.starts_with("```") {
-            flush(&mut out, &mut block);
-            fence = !fence;
-            continue;
+    let flush = |out: &mut Vec<DocLine>, block: &mut Option<Block>| {
+        if let Some(b) = block.take() {
+            if !b.text.is_empty() || b.kind == Kind::Item {
+                wrap(out, words_of(&inline(&b.text)), width, b.lead, &b.hang);
+            }
         }
-        if fence {
-            out.push(vec![(
-                Ink::Code,
-                render::truncate(raw.trim_end(), width, unicode),
-            )]);
+    };
+    // Lines that keep their own breaks and spaces: code and table rows.
+    let literal = |out: &mut Vec<DocLine>, ink: Ink, line: &str| {
+        let lines = tui::notes::wrap_body(line, width);
+        out.extend(lines.into_iter().map(|l| vec![(ink, l)]));
+    };
+    // Nesting is indentation, and at 56 columns it may not eat the line.
+    let deepest = width / 3;
+    let mut block: Option<Block> = None;
+    // The fence that is open, and the list items that are: the column each
+    // one's text starts at in the source, and the column it is drawn at.
+    let mut fence: Option<&str> = None;
+    let mut items: Vec<(usize, usize)> = Vec::new();
+    let mut blank = true;
+    for raw in rest.lines() {
+        let raw = tui::notes::expand_tabs(raw);
+        let trimmed = raw.trim();
+        let indent = raw.len() - raw.trim_start().len();
+        if let Some(mark) = ["```", "~~~"].into_iter().find(|m| trimmed.starts_with(m)) {
+            if fence.is_none_or(|open| open == mark) {
+                flush(&mut out, &mut block);
+                fence = match fence {
+                    None => Some(mark),
+                    Some(_) => None,
+                };
+                continue;
+            }
+        }
+        if fence.is_some() {
+            if trimmed.is_empty() {
+                out.push(Vec::new());
+            } else {
+                literal(&mut out, Ink::Code, raw.trim_end());
+            }
             blank = false;
             continue;
         }
-        if trimmed.is_empty() || trimmed == "---" || trimmed == "***" {
+        if trimmed.is_empty() || matches!(trimmed, "---" | "***" | "___") {
             flush(&mut out, &mut block);
             if !blank {
                 out.push(Vec::new());
@@ -599,38 +791,89 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
             continue;
         }
         blank = false;
-        if trimmed.starts_with('#') {
+        if let Some((level, text)) = heading(trimmed) {
             flush(&mut out, &mut block);
-            let text = trimmed.trim_start_matches('#').trim();
-            let words = words_of(&[(Ink::Heading, text.to_string())]);
-            wrap(
-                &mut out,
-                words,
-                width,
-                (Ink::Heading, String::new()),
-                String::new(),
-                unicode,
-            );
-        } else if let Some(rest) = bullet(trimmed) {
+            items.clear();
+            let ink = Ink::Heading(level);
+            let spans: Vec<(Ink, String)> = inline(text)
+                .into_iter()
+                .map(|(i, t)| (if i == Ink::Code { i } else { ink }, t))
+                .collect();
+            wrap(&mut out, words_of(&spans), width, (ink, String::new()), "");
+            continue;
+        }
+        if trimmed.starts_with('|') {
             flush(&mut out, &mut block);
-            block = Some(Block::Bullet(rest.to_string()));
+            literal(&mut out, Ink::Text, raw.trim_end());
+            continue;
+        }
+        if let Some((marker, text)) = list_marker(trimmed, unicode) {
+            flush(&mut out, &mut block);
+            let at = indent.min(deepest);
+            let lead = format!("{}{marker}", " ".repeat(at));
+            let hang = render::width(&lead);
+            items.retain(|&(col, _)| col <= indent);
+            items.push((indent + trimmed.len() - text.len(), hang));
+            block = Some(Block {
+                lead: (Ink::Label, lead),
+                hang: " ".repeat(hang),
+                text: text.to_string(),
+                kind: Kind::Item,
+            });
+        } else if let Some(text) = trimmed.strip_prefix('>') {
+            let text = text.trim_start();
+            match &mut block {
+                Some(b) if b.kind == Kind::Quote => join(&mut b.text, text),
+                _ => {
+                    flush(&mut out, &mut block);
+                    let bar = if unicode { "│ " } else { "| " };
+                    block = Some(Block {
+                        lead: (Ink::Quiet, bar.to_string()),
+                        hang: bar.to_string(),
+                        text: text.to_string(),
+                        kind: Kind::Quote,
+                    });
+                }
+            }
         } else {
             // A bullet continues only on an indented line; a line back at
             // the margin ends it and opens a paragraph.
-            let indented = raw.starts_with(char::is_whitespace);
             match &mut block {
-                Some(Block::Bullet(t)) if indented => {
-                    t.push(' ');
-                    t.push_str(trimmed);
-                }
-                Some(Block::Para(t)) => {
-                    t.push(' ');
-                    t.push_str(trimmed);
-                }
+                Some(b) if b.kind != Kind::Item || indent > 0 => join(&mut b.text, trimmed),
                 _ => {
                     flush(&mut out, &mut block);
-                    block = Some(Block::Para(trimmed.to_string()));
+                    // It belongs to the item whose text it stands under.
+                    items.retain(|&(col, _)| col <= indent);
+                    let (text_col, drawn) = items.last().copied().unwrap_or((0, indent));
+                    // Four cells past the text it stands under is code.
+                    if indent >= text_col + 4 {
+                        literal(&mut out, Ink::Code, raw.trim_end());
+                        continue;
+                    }
+                    let hang = " ".repeat(drawn);
+                    block = Some(Block {
+                        lead: (Ink::Text, hang.clone()),
+                        hang,
+                        text: trimmed.to_string(),
+                        kind: Kind::Para,
+                    });
                 }
+            }
+        }
+        // Two spaces or a backslash at the end of a line break it there.
+        if raw.ends_with("  ") || raw.ends_with('\\') {
+            if let Some(b) = &mut block {
+                if b.text.ends_with('\\') {
+                    b.text.pop();
+                }
+                let (hang, kind) = (b.hang.clone(), b.kind);
+                flush(&mut out, &mut block);
+                block = Some(Block {
+                    lead: (Ink::Text, hang.clone()),
+                    hang,
+                    text: String::new(),
+                    kind: if kind == Kind::Item { Kind::Para } else { kind },
+                });
             }
         }
     }
@@ -641,34 +884,105 @@ pub fn doc_lines(body: &str, width: usize, unicode: bool) -> Vec<DocLine> {
     out
 }
 
-/// The text after a list marker (`- `, `* `, `+ `, `1. `), or `None`.
-fn bullet(line: &str) -> Option<&str> {
-    for m in ["- ", "* ", "+ "] {
-        if let Some(rest) = line.strip_prefix(m) {
-            return Some(rest);
-        }
+fn join(text: &mut String, more: &str) {
+    if !text.is_empty() {
+        text.push(' ');
     }
-    let digits = line.chars().take_while(char::is_ascii_digit).count();
-    if digits > 0 {
-        return line[digits..].strip_prefix(". ");
-    }
-    None
+    text.push_str(more);
 }
 
-/// `code` and `**strong**` spans, without their markers.
+/// A heading's level and text: one to six `#` and a space. `#42` is a task.
+fn heading(line: &str) -> Option<(u8, &str)> {
+    let level = line.chars().take_while(|&c| c == '#').count();
+    let text = &line[level..];
+    ((1..=6).contains(&level) && (text.is_empty() || text.starts_with(' ')))
+        .then(|| (level as u8, text.trim().trim_end_matches('#').trim_end()))
+}
+
+/// A list item's marker as it is drawn, and the text after it: a number as it
+/// was written, a checkbox, or a bullet.
+fn list_marker(line: &str, unicode: bool) -> Option<(String, &str)> {
+    if let Some(rest) = ["- ", "* ", "+ "].iter().find_map(|m| line.strip_prefix(m)) {
+        let rest = rest.trim_start();
+        for (typed, drawn) in [("[ ] ", "[ ] "), ("[x] ", "[x] "), ("[X] ", "[x] ")] {
+            if let Some(text) = rest.strip_prefix(typed) {
+                return Some((drawn.to_string(), text.trim_start()));
+            }
+        }
+        return Some(((if unicode { "• " } else { "- " }).to_string(), rest));
+    }
+    let digits = line.chars().take_while(char::is_ascii_digit).count();
+    let after = &line[digits..];
+    (digits > 0 && (after.starts_with(". ") || after.starts_with(") ")))
+        .then(|| (line[..digits + 2].to_string(), after[2..].trim_start()))
+}
+
+/// `code`, `**strong**` and `*emphasis*` spans, without their markers. A
+/// marker with no partner is text, and so is a `*` between two words or
+/// numbers.
 fn inline(text: &str) -> Vec<(Ink, String)> {
-    let mut out = Vec::new();
-    for (i, part) in text.split('`').enumerate() {
-        if i % 2 == 1 {
-            out.push((Ink::Code, part.to_string()));
+    let mut out: Vec<(Ink, String)> = Vec::new();
+    let mut plain = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(['`', '*']) {
+        let (before, from) = rest.split_at(at);
+        plain.push_str(before);
+        let prev = plain.chars().last().or_else(|| {
+            let (_, t) = out.last()?;
+            t.chars().last()
+        });
+        let Some((ink, inner, len)) = span(from, prev) else {
+            // Every marker is one ASCII byte. A run of them stays together.
+            let run = from.len() - from.trim_start_matches(&from[..1]).len();
+            plain.push_str(&from[..run]);
+            rest = &from[run..];
             continue;
+        };
+        if !plain.is_empty() {
+            out.push((Ink::Text, std::mem::take(&mut plain)));
         }
-        for (j, piece) in part.split("**").enumerate() {
-            let ink = if j % 2 == 1 { Ink::Strong } else { Ink::Text };
-            out.push((ink, piece.to_string()));
+        if ink == Ink::Code {
+            out.push((ink, inner.to_string()));
+        } else {
+            let nested = inline(inner);
+            out.extend(nested.into_iter().map(|(i, t)| match i {
+                Ink::Text => (ink, t),
+                i => (i, t),
+            }));
         }
+        rest = &from[len..];
+    }
+    plain.push_str(rest);
+    if !plain.is_empty() {
+        out.push((Ink::Text, plain));
     }
     out
+}
+
+/// The marked span `s` opens with, after the character `prev`: its ink, the
+/// text inside, and the bytes it takes with its markers.
+fn span(s: &str, prev: Option<char>) -> Option<(Ink, &str, usize)> {
+    if s.starts_with('`') {
+        let n = s.len() - s.trim_start_matches('`').len();
+        let end = s[n..].find(&s[..n])?;
+        return (end > 0).then(|| (Ink::Code, &s[n..n + end], end + 2 * n));
+    }
+    let (mark, ink) = if s.starts_with("**") {
+        ("**", Ink::Strong)
+    } else {
+        ("*", Ink::Emph)
+    };
+    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let space = |c: Option<char>| c.is_none_or(char::is_whitespace);
+    let n = mark.len();
+    let body = &s[n..];
+    if word(prev) || space(body.chars().next()) {
+        return None;
+    }
+    let end = body.match_indices(mark).map(|(i, _)| i).find(|&i| {
+        i > 0 && !space(body[..i].chars().last()) && !word(body[i + n..].chars().next())
+    })?;
+    Some((ink, &body[..end], end + 2 * n))
 }
 
 /// A word is one or more styled pieces with no whitespace between them, so
@@ -698,43 +1012,96 @@ fn words_of(spans: &[(Ink, String)]) -> Vec<Word> {
 }
 
 /// Greedy word wrap of styled words, the first line opened by `lead` and the
-/// rest by `indent`, so a bullet's continuation lines hang under its text.
-fn wrap(
-    out: &mut Vec<DocLine>,
-    words: Vec<Word>,
-    width: usize,
-    lead: (Ink, String),
-    indent: String,
-    unicode: bool,
-) {
-    let mut line: DocLine = vec![lead.clone()];
+/// rest by `hang`, so a bullet's continuation lines hang under its text. A
+/// word longer than a line, a link more often than not, goes on over as many
+/// lines as it needs.
+fn wrap(out: &mut Vec<DocLine>, words: Vec<Word>, width: usize, lead: (Ink, String), hang: &str) {
+    // A quote's bar runs down every line; an indent is only cells.
+    let hang_ink = if hang.trim().is_empty() {
+        Ink::Text
+    } else {
+        lead.0
+    };
+    let hang_w = render::width(hang);
     let mut used = render::width(&lead.1);
+    let mut line: DocLine = vec![lead];
     let mut empty = true;
     for word in words {
         let w: usize = word.iter().map(|(_, t)| render::width(t)).sum();
         if !empty && used + 1 + w > width {
             out.push(std::mem::take(&mut line));
-            line.push((Ink::Text, indent.clone()));
-            used = render::width(&indent);
+            line.push((hang_ink, hang.to_string()));
+            used = hang_w;
             empty = true;
         }
         if !empty {
-            line.push((Ink::Text, " ".to_string()));
+            // The space inside a span is the span's, or a heading's underline
+            // would stop at every word.
+            let ink = match (line.last(), word.first()) {
+                (Some((a, _)), Some((b, _))) if a == b => *a,
+                _ => Ink::Text,
+            };
+            line.push((ink, " ".to_string()));
             used += 1;
         }
-        if w > width.saturating_sub(used) {
-            // Longer than a whole line: cut, in the ink it opens with.
-            let text: String = word.iter().map(|(_, t)| t.as_str()).collect();
-            let cut = render::truncate(&text, width.saturating_sub(used), unicode);
-            used += render::width(&cut);
-            line.push((word[0].0, cut));
-        } else {
+        empty = false;
+        if used + w <= width {
             used += w;
             line.extend(word);
+            continue;
         }
-        empty = false;
+        for (ink, text) in word {
+            let mut piece = String::new();
+            for c in text.chars() {
+                let cw = render::width(c.encode_utf8(&mut [0; 4]));
+                if used + cw > width && used > hang_w {
+                    line.push((ink, std::mem::take(&mut piece)));
+                    out.push(std::mem::take(&mut line));
+                    line.push((hang_ink, hang.to_string()));
+                    used = hang_w;
+                }
+                piece.push(c);
+                used += cw;
+            }
+            line.push((ink, piece));
+        }
     }
     out.push(line);
+}
+
+/// What a doc says first, for the preview under its title: its frontmatter's
+/// description, else its first paragraph. A heading is passed over: more often
+/// than not it repeats the title.
+fn lead_of(body: &str) -> String {
+    const ENOUGH: usize = 400;
+    let (pairs, rest) = frontmatter::split(body);
+    let described = pairs.iter().find(|(k, _)| *k == Some("description"));
+    if let Some((_, d)) = described.filter(|(_, d)| !d.is_empty()) {
+        return render::san(d);
+    }
+    let mut out = String::new();
+    // Enough of the body for the preview, cut on a line: the list redraws on
+    // every key and a doc may be long.
+    let head = rest.char_indices().nth(4 * ENOUGH).map_or(rest, |(i, _)| {
+        let cut = &rest[..i];
+        cut.rfind('\n').map_or(cut, |n| &cut[..n])
+    });
+    for line in doc_lines(head, 1000, true) {
+        if line.is_empty() && !out.is_empty() {
+            break;
+        }
+        if line.iter().any(|(i, _)| matches!(i, Ink::Heading(_))) {
+            continue;
+        }
+        let text: String = line.into_iter().map(|(_, t)| t).collect();
+        if !text.trim().is_empty() {
+            join(&mut out, text.trim());
+        }
+    }
+    if out.is_empty() {
+        out = render::doc_summary(rest);
+    }
+    out
 }
 
 // ============================================================================
@@ -764,7 +1131,14 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     }
     match app.ls.mode {
         Mode::Detail => draw_detail(app, &sty, frame, area),
-        Mode::List | Mode::Search => draw_list(app, &sty, &surface, frame, area),
+        Mode::List | Mode::Search => {
+            let ink = RowInk {
+                theme,
+                caps,
+                surface: &surface,
+            };
+            draw_list(app, &ink, frame, area)
+        }
     }
 
     // The key bar: always the bottom row, always the table for the mode on
@@ -777,13 +1151,11 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     };
     // Where the reader is in a long doc: `tui::key_bar` measures it first,
     // so the hints give way to it (the one bar `pick`'s card uses too).
-    let position = (app.ls.mode == Mode::Detail).then(|| {
-        let total = app.body_lines(app.detail_width()).len();
-        (app.ls.scroll, app.detail_rows(), total)
-    });
+    let position =
+        (app.ls.mode == Mode::Detail).then(|| (app.ls.scroll, app.detail_rows(), app.detail_len()));
     surface.paint_strip(frame, foot);
     let spans = tui::key_bar(
-        keys_for(app.ls.mode),
+        &keys_for(app),
         area.width,
         position,
         surface.key,
@@ -794,10 +1166,19 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
 }
 
 fn ink_style(ink: Ink, sty: &dyn Fn(&str) -> RtStyle) -> RtStyle {
+    let plain = RtStyle::default();
     match ink {
-        Ink::Text => RtStyle::default(),
-        Ink::Heading | Ink::Strong => RtStyle::default().add_modifier(Modifier::BOLD),
+        Ink::Text => plain,
+        // Four looks that stay apart without colour: bold and underlined,
+        // bold, underlined, italic.
+        Ink::Heading(1) => sty("header").add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+        Ink::Heading(2) => sty("header").add_modifier(Modifier::BOLD),
+        Ink::Heading(3) => plain.add_modifier(Modifier::UNDERLINED),
+        Ink::Heading(_) => plain.add_modifier(Modifier::ITALIC),
+        Ink::Strong => plain.add_modifier(Modifier::BOLD),
+        Ink::Emph => plain.add_modifier(Modifier::ITALIC),
         Ink::Label => sty("table.label"),
+        Ink::Quiet => sty("muted"),
         Ink::Code => sty("accent"),
     }
 }
@@ -808,43 +1189,38 @@ fn doc_spans(line: &DocLine, sty: &dyn Fn(&str) -> RtStyle) -> Vec<Span<'static>
         .collect()
 }
 
-/// The facts line under a title: project, then when, printing only what the
-/// doc has.
-fn facts(doc: &Doc, created: bool, mid: &str, sty: &dyn Fn(&str) -> RtStyle) -> Vec<Span<'static>> {
-    let mut spans = Vec::new();
+/// The facts line over a body: the project, when it has one, and when the doc
+/// was updated.
+fn facts(
+    doc: &Doc,
+    room: usize,
+    unicode: bool,
+    sty: &dyn Fn(&str) -> RtStyle,
+) -> Vec<Span<'static>> {
+    let mut units = vec![(format!("updated {}", doc.updated), "table.label")];
     if !doc.project.is_empty() {
-        spans.push(Span::styled(doc.project.clone(), sty("project")));
-        spans.push(Span::styled(format!("  {mid}  "), sty("muted")));
+        units.insert(0, (doc.project.clone(), "project"));
     }
-    spans.push(Span::styled(
-        format!("updated {}", doc.updated),
-        sty("table.label"),
-    ));
-    if created && doc.created != doc.updated {
-        spans.push(Span::styled(
-            format!("  {mid}  created {}", doc.created),
-            sty("table.label"),
-        ));
+    let sep = if unicode { "  ·  " } else { "  -  " };
+    let mut spans = Vec::new();
+    for (text, role) in fit_units(units, room, unicode) {
+        if !spans.is_empty() {
+            spans.push(Span::styled(sep, sty("muted")));
+        }
+        spans.push(Span::styled(text, sty(role)));
     }
     spans
 }
 
-fn draw_list(
-    app: &App,
-    sty: &dyn Fn(&str) -> RtStyle,
-    surface: &tui::Surface,
-    frame: &mut Frame,
-    area: Rect,
-) {
-    let mid = if app.unicode { "·" } else { "-" };
-    let (w, x0, y0) = (area.width as usize, area.x, area.y);
-
+fn draw_head(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: Rect) {
     // One line: the name of the screen, then either what the list holds or
     // the query and how much of the list it kept (rule 8: say what the reader
     // cannot count, and only the facts that are there). The query lives here
     // rather than on a line of its own, so the list does not move when a
     // search opens and does not sit under empty rows when none is open.
     let total = app.docs.len();
+    let room = (area.width as usize).saturating_sub(1 + 6 + 3);
+    let scope = app.scope.as_ref().map(|p| format!("project {p}"));
     let mut head = vec![
         Span::raw(" "),
         Span::styled("memory".to_string(), sty("header")),
@@ -855,237 +1231,173 @@ fn draw_list(
         // never gives way (D124).
         head.extend(tui::search_spans(
             &tui::SearchLine {
-                filter: "",
+                filter: scope.as_deref().unwrap_or(""),
                 query: &app.ls.query,
                 searching: app.ls.mode == Mode::Search,
                 kept: app.ls.matches.len(),
                 total,
             },
-            w.saturating_sub(1 + 6 + 3),
+            room,
             sty("accent"),
             sty("muted"),
             app.unicode,
         ));
     } else {
-        let mut projects: Vec<&str> = app
-            .docs
-            .iter()
-            .map(|d| d.project.as_str())
-            .filter(|p| !p.is_empty())
-            .collect();
-        projects.sort_unstable();
-        projects.dedup();
         let mut facts = vec![format!(
             "{total} {}",
             if total == 1 { "doc" } else { "docs" }
         )];
-        if !projects.is_empty() {
-            let n = projects.len();
-            facts.push(format!(
-                "{n} {}",
-                if n == 1 { "project" } else { "projects" }
-            ));
+        match (scope, app.projects()) {
+            (Some(p), _) => facts.push(p),
+            (None, 0) => {}
+            (None, 1) => facts.push("1 project".to_string()),
+            (None, n) => facts.push(format!("{n} projects")),
         }
         if let Some(first) = app.docs.first() {
             facts.push(format!("newest {}", first.updated));
         }
+        let facts = facts.join(if app.unicode { " · " } else { " - " });
         head.push(Span::styled(
-            facts.join(&format!(" {mid} ")),
+            render::truncate(&facts, room, app.unicode),
             sty("table.label"),
         ));
     }
-    line_at(frame, area, y0, x0, head);
+    line_at(frame, area, area.y, area.x, head);
+}
 
-    let rows = app.list_rows();
-    let top = y0 + 2;
-    let preview = area.width >= PREVIEW_MIN_WIDTH;
-    let left = if preview {
-        (w * 45 / 100).clamp(40, 72)
-    } else {
-        w
-    };
-
-    if app.docs.is_empty() || app.ls.matches.is_empty() {
+/// The docs, one line each, and the one under the cursor opened: its whole
+/// title, and what it says first, under the title or, on a wide screen, in a
+/// pane beside the list.
+fn draw_list(app: &App, ink: &RowInk, frame: &mut Frame, area: Rect) {
+    let sty = |role: &str| ink.sty(role);
+    draw_head(app, &sty, frame, area);
+    let top = area.y + 2;
+    if app.ls.matches.is_empty() {
         let msg = if app.docs.is_empty() {
             "No memory docs yet. `tasqx memory add <title> <body>` stores one.".to_string()
+        } else if app.ls.mode == Mode::Search {
+            format!(
+                "Nothing matches {:?}. Backspace or ctrl-u edits the search.",
+                app.ls.query
+            )
         } else {
             format!("Nothing matches {:?}. Esc clears the search.", app.ls.query)
         };
-        line_at(
-            frame,
-            area,
-            top,
-            x0,
-            vec![Span::raw("   "), Span::styled(msg, sty("muted"))],
-        );
+        let msg = render::truncate(&msg, (area.width as usize).saturating_sub(4), app.unicode);
+        let spans = vec![Span::raw("   "), Span::styled(msg, sty("muted"))];
+        line_at(frame, area, top, area.x, spans);
         return;
     }
 
-    // Three cells of lead: a margin, the cursor, a space.
-    let budget = left.saturating_sub(4);
-    let updated_w = app
-        .docs
-        .iter()
-        .map(|d| render::width(&d.updated))
-        .max()
-        .unwrap_or(0);
-    let project_w = if preview {
-        0
-    } else {
-        app.docs
-            .iter()
-            .map(|d| render::width(&d.project))
-            .max()
-            .unwrap_or(0)
+    let c = app.cols();
+    let list = Rect {
+        width: c.width as u16,
+        ..area
     };
-    let title_w = app
-        .docs
-        .iter()
-        .map(|d| render::width(&d.title))
-        .max()
-        .unwrap_or(0);
-    let cw = columns::fit(
-        &[
-            Column::shrinks(title_w, 12),
-            Column::drops(project_w, 8),
-            Column::fixed(updated_w),
-        ],
-        budget,
-    );
-
-    let first = first_visible(app.ls.cursor, app.ls.matches.len(), rows);
-    for (n, &i) in app.ls.matches.iter().enumerate().skip(first).take(rows) {
-        let d = &app.docs[i];
+    let order = if app.ls.query.is_empty() {
+        "newest first"
+    } else {
+        "by match"
+    };
+    ink.label(frame, list, top, "DOCS", order);
+    let bottom = top + 1 + app.list_rows() as u16;
+    let first = app.first();
+    let mut y = top + 1;
+    let mut shown = 0;
+    for (n, &i) in app.ls.matches.iter().enumerate().skip(first) {
+        if y >= bottom {
+            break;
+        }
+        let doc = &app.docs[i];
         let on = n == app.ls.cursor;
-        let mark = match (on, app.unicode) {
-            (true, true) => "▸",
-            (true, false) => ">",
-            _ => " ",
+        shown += 1;
+        let text = if on {
+            app.title_lines(doc)
+        } else {
+            vec![render::truncate(&doc.title, c.text_w(), app.unicode)]
         };
-        let title = render::pad(&render::truncate(&d.title, cw[0], app.unicode), cw[0]);
-        let mut spans = vec![
-            Span::raw(" "),
-            Span::styled(mark.to_string(), sty("accent")),
-            Span::raw(" "),
-            Span::styled(
-                title,
-                if on {
-                    sty("accent").add_modifier(Modifier::BOLD)
-                } else {
-                    RtStyle::default()
-                },
-            ),
-        ];
-        if cw[1] > 0 {
-            spans.push(Span::raw("  "));
-            spans.push(Span::styled(
-                render::pad(&render::truncate(&d.project, cw[1], app.unicode), cw[1]),
-                sty("project"),
-            ));
-        }
-        spans.push(Span::raw("  "));
-        spans.push(Span::styled(d.updated.clone(), sty("table.label")));
-        let y = top + (n - first) as u16;
-        line_at(frame, area, y, x0, spans);
+        let row = Row {
+            id: "",
+            mark: "",
+            text: &text,
+            edge: &doc.updated,
+            on,
+            quiet: false,
+        };
+        y = ink.row(frame, list, y, &c, &row);
         if on {
-            let row = Rect::new(x0, y, (left as u16).min(area.width), 1);
-            surface.paint_selected(frame, row);
+            for units in app.preview(doc) {
+                ink.context(frame, list, y, c.indent(), units);
+                y += 1;
+            }
         }
     }
-
-    if !preview {
-        return;
+    if let Some(text) = range(first, shown, app.ls.matches.len(), app.unicode) {
+        let spans = vec![Span::raw(" "), Span::styled(text, sty("table.label"))];
+        line_at(frame, area, area.bottom() - 2, area.x, spans);
     }
+    if app.has_pane() {
+        draw_pane(app, &sty, frame, area, c.width as u16 + 1);
+    }
+}
+
+/// The body of the doc under the cursor beside the list. The title is not
+/// repeated: it stands whole on the row the pane belongs to.
+fn draw_pane(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: Rect, x: u16) {
     let Some(doc) = app.selected() else { return };
-    let px = x0 + left as u16 + 1;
-    let pw = w.saturating_sub(left + 4);
+    let (top, rows) = (area.y + 2, app.list_rows() + 1);
     let rule = if app.unicode { "│" } else { "|" };
     for r in 0..rows as u16 {
-        line_at(
-            frame,
-            area,
-            top + r,
-            px,
-            vec![Span::styled(rule.to_string(), sty("muted"))],
-        );
+        let spans = vec![Span::styled(rule, sty("card.frame"))];
+        line_at(frame, area, top + r, area.x + x, spans);
     }
-    let cx = px + 3;
-    let mut lines: Vec<Vec<Span<'static>>> = vec![
-        vec![Span::styled(
-            render::truncate(&doc.title, pw, app.unicode),
-            RtStyle::default().add_modifier(Modifier::BOLD),
-        )],
-        facts(doc, false, mid, sty),
-        Vec::new(),
-    ];
-    match app.doc_body(&doc.id, pw) {
+    let w = (area.width as usize).saturating_sub(x as usize + 4);
+    let mut lines = vec![facts(doc, w, app.unicode, sty), Vec::new()];
+    let room = rows - lines.len();
+    match app.doc_body(&doc.id, w) {
         Some(body) => {
-            lines.extend(body.iter().map(|l| doc_spans(l, sty)));
+            let body = &body[app.opening(w)..];
+            let fits = body.len() <= room;
+            let shown = if fits { room } else { room - 1 };
+            lines.extend(body.iter().take(shown).map(|l| doc_spans(l, sty)));
+            if !fits {
+                let more = format!("{} more lines", body.len() - shown);
+                lines.push(vec![Span::styled(more, sty("muted"))]);
+            }
         }
-        None => lines.push(vec![Span::styled(doc.summary.clone(), sty("muted"))]),
+        None => lines.push(vec![Span::styled(
+            render::truncate(&doc.lead, w, app.unicode),
+            sty("muted"),
+        )]),
     }
-    for (r, spans) in lines.into_iter().take(rows).enumerate() {
-        line_at(frame, area, top + r as u16, cx, spans);
+    for (r, spans) in lines.into_iter().enumerate() {
+        line_at(frame, area, top + r as u16, area.x + x + 3, spans);
     }
 }
 
 fn draw_detail(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: Rect) {
     let Some(doc) = app.selected() else { return };
-    let mid = if app.unicode { "·" } else { "-" };
-    let (x0, y0) = (area.x, area.y);
-    let width = app.detail_width();
-    line_at(
-        frame,
-        area,
-        y0,
-        x0,
-        vec![
-            Span::raw(" "),
-            Span::styled(
-                render::truncate(&doc.title, width, app.unicode),
-                sty("header"),
-            ),
-        ],
-    );
-    let mut fact_line = vec![Span::raw(" ")];
-    fact_line.extend(facts(doc, true, mid, sty));
-    line_at(frame, area, y0 + 1, x0, fact_line);
-    let label = |text: &str| Span::styled(render::pad(text, 8), sty("table.label"));
-    if !doc.source.is_empty() {
-        line_at(
-            frame,
-            area,
-            y0 + 2,
-            x0,
-            vec![
-                Span::raw(" "),
-                label("source"),
-                Span::styled(
-                    render::truncate(&doc.source, width.saturating_sub(8), app.unicode),
-                    sty("muted"),
-                ),
-            ],
-        );
+    let mut y = area.y;
+    for line in app.detail_title() {
+        let spans = vec![Span::raw(" "), Span::styled(line, sty("header"))];
+        line_at(frame, area, y, area.x, spans);
+        y += 1;
     }
-    line_at(
-        frame,
-        area,
-        y0 + 3,
-        x0,
-        vec![
-            Span::raw(" "),
-            label("id"),
-            Span::styled(doc.id.clone(), sty("muted")),
-        ],
-    );
-
-    let rows = app.detail_rows();
-    let top = y0 + 5;
-    let lines = app.body_lines(width);
-    for (r, line) in lines.iter().skip(app.ls.scroll).take(rows).enumerate() {
+    let mut spans = vec![Span::raw(" ")];
+    spans.extend(facts(doc, app.detail_width(), app.unicode, sty));
+    line_at(frame, area, y, area.x, spans);
+    y += 2;
+    let body = app.body_lines(app.detail_width());
+    let about = app.about();
+    let lines = body
+        .iter()
+        .skip(app.opening(app.detail_width()))
+        .chain(about.iter());
+    for line in lines.skip(app.ls.scroll).take(app.detail_rows()) {
         let mut spans = vec![Span::raw(" ")];
         spans.extend(doc_spans(line, sty));
-        line_at(frame, area, top + r as u16, x0, spans);
+        line_at(frame, area, y, area.x, spans);
+        y += 1;
     }
 }
 
@@ -1191,7 +1503,7 @@ mod tests {
         // position cannot both fit, which is the competition this is about.
         a.observe(44, 12);
         let bar = row(&draw(&a, 44, 12), 11);
-        let total = a.body_lines(a.detail_width()).len();
+        let total = a.detail_len();
         assert!(bar.trim_end().ends_with(&format!("of {total}")), "{bar}");
     }
 
@@ -1434,10 +1746,10 @@ mod tests {
         assert!(!screen.contains("Run the smoke tests"), "{screen}");
     }
 
-    /// Under the preview's width the list keeps the terminal, with the
-    /// project column it gave up to the preview back.
+    /// Under the pane's width the list keeps the terminal, and the selected
+    /// doc says its project under its title.
     #[test]
-    fn a_narrow_terminal_keeps_the_list_and_drops_the_preview() {
+    fn a_narrow_terminal_has_no_pane() {
         let mut a = app();
         a.set_body("a", "Run the smoke tests first.");
         a.observe(80, 24);
@@ -1446,11 +1758,8 @@ mod tests {
             !screen.contains('│'),
             "a preview rule at 80 columns:\n{screen}"
         );
-        assert!(!screen.contains("Run the smoke tests"), "{screen}");
-        assert!(
-            screen.contains("infra"),
-            "no project column without a preview:\n{screen}"
-        );
+        assert!(screen.contains("Run the smoke tests"), "{screen}");
+        assert_eq!(screen.matches("infra").count(), 1, "{screen}");
     }
 
     #[test]
@@ -1473,9 +1782,9 @@ mod tests {
             text[1].contains("The MCP server standard") && !text[1].contains('"'),
             "{text:?}"
         );
-        assert!(lines
+        assert!(lines.iter().any(|l| l
             .iter()
-            .any(|l| l.iter().any(|(ink, t)| *ink == Ink::Heading && t == "Why")));
+            .any(|(ink, t)| *ink == Ink::Heading(1) && t == "Why")));
     }
 
     /// CRLF regression: a Windows-authored doc's fence lines end `\r\n`
@@ -1643,12 +1952,12 @@ Next para.",
     fn the_list_starts_under_the_header_and_the_query_sits_on_it() {
         let mut a = app();
         let buf = draw(&a, 120, 30);
-        assert!(row(&buf, 2).contains("Deploy checklist"), "{}", all(&buf));
+        assert!(row(&buf, 3).contains("Deploy checklist"), "{}", all(&buf));
         a.on_key(press(KeyCode::Char('/')));
         typed(&mut a, "dep");
         let buf = draw(&a, 120, 30);
         assert!(row(&buf, 0).contains("/ dep"), "{}", row(&buf, 0));
-        assert!(row(&buf, 2).contains("Deploy checklist"), "{}", all(&buf));
+        assert!(row(&buf, 3).contains("Deploy checklist"), "{}", all(&buf));
     }
 
     /// A body is text an agent wrote, and D19's rule holds on this screen as
@@ -1693,5 +2002,303 @@ Next para.",
         term.draw(|f| render(&a, &th, &caps, f)).unwrap();
         let buf = term.backend().buffer().clone();
         crate::tui::testing::assert_slate_ground(&buf, marked(&buf), 0..40, 23);
+    }
+
+    fn text_of(lines: &[DocLine]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|l| l.iter().map(|(_, t)| t.as_str()).collect())
+            .collect()
+    }
+
+    /// Task #76: numbers, nesting and checkboxes are what a runbook says, so
+    /// they are read as they were written. Every step used to be a flat `•`.
+    #[test]
+    fn steps_keep_their_numbers_their_nesting_and_their_boxes() {
+        let body = "1. Freeze the branch.\n2. Export:\n   - pick the season\n     - not XLSX\n\n   and check it\n3) Compare\n- [x] done\n- [ ] not yet\n";
+        assert_eq!(
+            text_of(&doc_lines(body, 60, true)),
+            [
+                "1. Freeze the branch.",
+                "2. Export:",
+                "   • pick the season",
+                "     • not XLSX",
+                "",
+                "   and check it",
+                "3) Compare",
+                "[x] done",
+                "[ ] not yet",
+            ]
+        );
+    }
+
+    /// A step's second line hangs under its text, whatever its number's width.
+    #[test]
+    fn a_wrapped_step_hangs_under_its_text() {
+        let lines = doc_lines("10. Tag the release and tell the ticket office", 24, true);
+        assert_eq!(
+            text_of(&lines),
+            [
+                "10. Tag the release and",
+                "    tell the ticket",
+                "    office"
+            ]
+        );
+    }
+
+    /// Heading levels look different from each other without any colour.
+    #[test]
+    fn heading_levels_differ_without_colour() {
+        let mut a = app();
+        a.set_body("a", "# One\n\n## Two\n\n### Three\n\n#### Four\n\nplain");
+        a.on_key(press(KeyCode::Enter));
+        a.observe(80, 24);
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        let caps = crate::theme::Caps {
+            depth: crate::theme::ColorDepth::None,
+            ansi: true,
+            unicode: true,
+        };
+        let th = crate::theme::load("mono", None);
+        term.draw(|f| render(&a, &th, &caps, f)).unwrap();
+        let buf = term.backend().buffer().clone();
+        let looks: Vec<Modifier> = ["One", "Two", "Three", "Four", "plain"]
+            .iter()
+            .map(|w| {
+                let y = (0..24).find(|&y| row(&buf, y).trim() == *w);
+                buf[(1, y.unwrap_or_else(|| panic!("no {w}:\n{}", all(&buf))))].modifier
+            })
+            .collect();
+        for (i, x) in looks.iter().enumerate() {
+            assert!(!looks[..i].contains(x), "two levels look alike: {looks:?}");
+        }
+    }
+
+    /// A doc that fits has nothing to scroll, so its strip names no scroll key.
+    #[test]
+    fn a_doc_that_fits_offers_no_scroll_keys() {
+        let mut a = app();
+        a.set_body("a", "Short.");
+        a.on_key(press(KeyCode::Enter));
+        a.observe(80, 24);
+        let bar = row(&draw(&a, 80, 24), 23);
+        assert!(bar.contains("esc back") && !bar.contains("j/k"), "{bar}");
+        a.observe(80, 12);
+        a.set_body("a", &"Long.\n\n".repeat(30));
+        a.observe(80, 12);
+        assert!(row(&draw(&a, 80, 12), 11).contains("j/k scroll"));
+    }
+
+    /// The underline of a heading runs on between its words.
+    #[test]
+    fn a_heading_is_one_run() {
+        let lines = doc_lines("### Check the offline copy", 60, true);
+        assert!(
+            lines[0].iter().all(|(i, _)| *i == Ink::Heading(3)),
+            "{lines:?}"
+        );
+    }
+
+    /// The preview is the first paragraph, not the steps after it, and a body
+    /// that opens with its own title does not say it twice.
+    #[test]
+    fn the_preview_is_the_first_paragraph_and_never_the_title_again() {
+        let body = "# Deploy checklist\n\nRun this first.\n\n1. Tag it.\n";
+        assert_eq!(lead_of(body), "Run this first.");
+        assert_eq!(lead_of("# Only a heading\n"), "Only a heading");
+        let mut a = app();
+        a.set_body("a", body);
+        for enter in [false, true] {
+            if enter {
+                a.on_key(press(KeyCode::Enter));
+            }
+            a.observe(120, 24);
+            let screen = all(&draw(&a, 120, 24));
+            assert_eq!(screen.matches("Deploy checklist").count(), 1, "{screen}");
+        }
+    }
+
+    /// `#42` at the start of a line is a task, not a heading.
+    #[test]
+    fn a_hash_without_a_space_is_not_a_heading() {
+        assert_eq!(
+            text_of(&doc_lines("#42 is late", 60, true)),
+            ["#42 is late"]
+        );
+    }
+
+    /// The reader shows a doc whole: a code line or a link longer than the
+    /// screen goes on under itself. Both used to end in an ellipsis.
+    #[test]
+    fn nothing_in_a_body_is_cut() {
+        let url = format!("https://example.com/{}", "a".repeat(80));
+        let code = format!("    --out {}", "b".repeat(60));
+        let body = format!(
+            "See {url} first.\n\n```sh\n{code}\n```\n\n| a | {} |\n",
+            "c".repeat(60)
+        );
+        let lines = text_of(&doc_lines(&body, 40, true));
+        let flat: String = lines.iter().map(|l| l.trim()).collect();
+        assert!(flat.contains(&url), "{lines:?}");
+        assert!(flat.contains(&"b".repeat(60)), "{lines:?}");
+        assert!(flat.contains(&"c".repeat(60)), "{lines:?}");
+        assert!(lines.iter().all(|l| render::width(l) <= 40), "{lines:?}");
+        assert!(
+            lines.iter().any(|l| l.starts_with("    --out")),
+            "{lines:?}"
+        );
+    }
+
+    /// Indented code, a table and a quote keep their lines apart.
+    #[test]
+    fn a_table_a_quote_and_indented_code_keep_their_shape() {
+        let body = "Intro\n\n    let a = 1;\n\tlet b = 2;\n\n| Pier | Who |\n|---|---|\n| East | Noor |\n\n> Roll back\n> first.\n";
+        assert_eq!(
+            text_of(&doc_lines(body, 60, true)),
+            [
+                "Intro",
+                "",
+                "    let a = 1;",
+                "    let b = 2;",
+                "",
+                "| Pier | Who |",
+                "|---|---|",
+                "| East | Noor |",
+                "",
+                "│ Roll back first.",
+            ]
+        );
+    }
+
+    /// Markers go only where they are markers: arithmetic and a lone `**`
+    /// stay as typed.
+    #[test]
+    fn only_paired_markers_are_taken_out() {
+        let read = |s: &str| text_of(&doc_lines(s, 80, true)).join("");
+        assert_eq!(read("the *release* shift"), "the release shift");
+        assert_eq!(read("2*3*4 and 2**3 and `a*b`"), "2*3*4 and 2**3 and a*b");
+        assert_eq!(read("**`tasqx`** runs"), "tasqx runs");
+        assert_eq!(read("an `open tick"), "an `open tick");
+    }
+
+    const LONG: &str = "# Deploy checklist\n\nRun the smoke tests first, and only then tell the harbor office that the winter timetable is on its way to every display.\n\n1. one\n";
+
+    /// Task #76: only the selected doc is previewed, and neither its source
+    /// nor its ID is in the list at any size.
+    #[test]
+    fn only_the_selected_doc_is_previewed_and_the_list_names_no_source() {
+        for (w, h) in [(56, 16), (80, 24), (120, 36)] {
+            let mut a = app();
+            a.set_body("a", LONG);
+            a.observe(w, h);
+            let screen = all(&draw(&a, w, h));
+            assert!(screen.contains("Run the smoke tests first"), "{screen}");
+            assert!(!screen.contains("Write them for users"), "{screen}");
+            assert!(!screen.contains("docs/notes.md"), "{screen}");
+            assert!(
+                screen.contains("4 docs") && screen.contains("2d ago"),
+                "{screen}"
+            );
+        }
+        // Under the preview pane's width the preview opens under the title.
+        let mut a = app();
+        a.set_body("a", LONG);
+        a.observe(56, 16);
+        let buf = draw(&a, 56, 16);
+        let y = (0..16).find(|&y| row(&buf, y).contains("▸ Deploy checklist"));
+        assert!(
+            row(&buf, y.unwrap() + 1).contains("Run the smoke"),
+            "{}",
+            all(&buf)
+        );
+    }
+
+    /// The selected title is read whole, on the band, where its neighbours
+    /// are cut to a line.
+    #[test]
+    fn the_selected_title_wraps() {
+        let long = "Owner ruling: the offline timetable keeps the last update time on screen";
+        let mut a = App::new(
+            vec![doc("a", long, None, "x"), doc("b", long, None, "y")],
+            true,
+        );
+        a.observe(56, 16);
+        let screen = all(&draw(&a, 56, 16));
+        assert_eq!(screen.matches("on screen").count(), 1, "{screen}");
+        assert_eq!(screen.matches('…').count(), 1, "{screen}");
+    }
+
+    /// Source, whole ID and creation date come after the body, not before it.
+    #[test]
+    fn the_facts_about_a_doc_follow_its_body() {
+        let id = "db5b5fab-8f4d-4e27-9da1-494c73cf256d";
+        let source = "docs/operations/releases/ferry-release-checklist-winter-season-2026-2027.md";
+        for (w, h) in [(40, 12), (56, 16), (80, 24), (120, 36)] {
+            let mut d = doc(id, "Ferry release checklist", Some("harbor"), "x");
+            d.source = source.to_string();
+            let mut a = App::new(vec![d], true);
+            let steps: String = (1..=60).map(|n| format!("{n}. step {n}\n")).collect();
+            a.set_body(id, &format!("# Ferry release checklist\n\n{steps}"));
+            a.observe(w, h);
+            a.on_key(press(KeyCode::Enter));
+            a.observe(w, h);
+            let top = all(&draw(&a, w, h));
+            assert!(top.contains("1. step 1"), "{top}");
+            assert!(
+                !top.contains("db5b5fab") && !top.contains("operations"),
+                "{top}"
+            );
+            assert_eq!(top.matches("Ferry release checklist").count(), 1, "{top}");
+            // Every step is on some page on the way down.
+            let mut seen = top.clone();
+            for _ in 0..80 {
+                a.on_key(press(KeyCode::Char(' ')));
+                a.observe(w, h);
+                seen.push_str(&all(&draw(&a, w, h)));
+            }
+            for n in 1..=60 {
+                assert!(
+                    seen.contains(&format!("{n}. step {n} ")),
+                    "{w}x{h}: step {n}"
+                );
+            }
+            let end = draw(&a, w, h);
+            let joined: String = (0..h).map(|y| row(&end, y).trim().to_string()).collect();
+            assert!(joined.contains(id), "{}", all(&end));
+            assert!(joined.contains(source), "{}", all(&end));
+            assert!(joined.contains("9 Sep"), "{}", all(&end));
+        }
+    }
+
+    /// A list of one project says which: the rows do not.
+    #[test]
+    fn a_scoped_list_names_its_project() {
+        for (w, h) in [(56, 16), (120, 36)] {
+            let mut a = app().scoped(Some("infra"));
+            a.observe(w, h);
+            let head = row(&draw(&a, w, h), 0);
+            assert!(head.contains("4 docs · project infra"), "{head}");
+        }
+    }
+
+    /// Esc comes back to the same rows under the same search.
+    #[test]
+    fn esc_restores_the_filtered_list() {
+        for (w, h) in [(56, 16), (120, 36)] {
+            let mut a = app();
+            a.observe(w, h);
+            a.on_key(press(KeyCode::Char('/')));
+            typed(&mut a, "infra");
+            a.on_key(press(KeyCode::Enter));
+            a.on_key(press(KeyCode::Char('j')));
+            let id = a.selected().unwrap().id.clone();
+            a.set_body(&id, LONG);
+            let before = all(&draw(&a, w, h));
+            a.on_key(press(KeyCode::Enter));
+            a.observe(w, h);
+            a.on_key(press(KeyCode::Char('G')));
+            a.on_key(press(KeyCode::Esc));
+            assert_eq!(all(&draw(&a, w, h)), before);
+        }
     }
 }
