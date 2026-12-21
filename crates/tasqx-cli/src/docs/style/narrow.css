@@ -1,0 +1,76 @@
+@media (max-width: 80rem) {
+  .cols { grid-template-columns: minmax(0, 44rem); }
+  .toc { display: none; }
+  .start { display: flex; flex-direction: column; gap: 2.25rem; }
+  .start > * { width: 100%; margin: 0; }
+}
+@media screen and (max-width: 60rem) {
+  .wide { display: none; }
+  .slim { display: inline-block; }
+  .bar { padding: 0 0.25rem 0 1rem; }
+  .home { flex: 0 1 auto; padding: 0; border: 0; background: none; }
+  .version { display: none; }
+  .find { justify-content: center; width: 2.75rem; height: 2.75rem; margin-left: auto; padding: 0; border: 0;
+    background: none; color: var(--text); }
+  .find :is(span, kbd) { display: none; }
+  .find svg { width: 1.25rem; height: 1.25rem; }
+  .menu { display: block; }
+  .find[hidden] ~ .menu { margin-left: auto; }
+
+  /* The menu is the sidebar. With the script it covers the page and closes when
+     a row is chosen. Without it, it takes the top half until it is closed, and a
+     chosen page starts below it. */
+  .shell { display: block; }
+  #nav { display: none; position: static; height: auto; padding: 0.5rem 1rem 3rem; border: 0; }
+  .open-menu { overflow: hidden; }
+  .open-menu #nav { display: block; position: fixed; inset: 3.5rem 0 0; z-index: 19; }
+  @media (scripting: none) {
+    .bar:has(.menu[open]) ~ .shell { --top: calc(50vh + 4.75rem); }
+    .bar:has(.menu[open]) ~ .shell #nav { display: block; position: sticky; z-index: 19; height: 50vh;
+      border-bottom: 1px solid var(--line); }
+  }
+  #nav details { margin: 0; padding: 0.25rem 0; border-bottom: 1px solid var(--line2); }
+  #nav summary { display: flex; justify-content: space-between; align-items: center; min-height: 2.75rem;
+    color: var(--text); font-size: 1rem; }
+  #nav summary::after { content: ""; width: 0.5rem; height: 0.5rem; margin-right: 0.35rem; border: solid var(--muted);
+    border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  #nav details[open] > summary::after { transform: rotate(225deg); }
+  .navrow { padding: 0.6rem 0.75rem; font-size: 1rem; }
+  .sub .navrow { font-size: 0.9375rem; }
+
+  main { padding: 1.5rem 1rem 3.5rem; }
+  h1 { font-size: 1.75rem; }
+  #overview h1 { font-size: 1.875rem; }
+  .lead { margin-bottom: 1.25rem; font-size: 1.0625rem; }
+  .term pre { font-size: 0.75rem; }
+  .term .out { padding-inline: 0.7rem; }
+  .term .cmd { padding: 0.85rem 0.9rem; }
+  .copy { min-height: 2.5rem; }
+  .start-task .term .cmd { padding: 0.65rem 0.8rem; }
+  .start-task .term { margin-left: -1.6rem; }
+  .start-task .copy { min-height: 2.1rem; }
+  [role=tablist] { justify-content: space-between; gap: 0 0.5rem; }
+  [role=tab] { min-height: 2.75rem; }
+  .arch figcaption { display: block; }
+
+  /* A row of a table becomes a block. */
+  table, tbody, tr, td { display: block; }
+  .opts td:first-child, .opts.three td:nth-child(2) { width: auto; }
+  .grid thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .grid tr { padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
+  .grid td, .opts td { padding: 0; border: 0; overflow-wrap: anywhere; }
+  .grid td:first-child { font-weight: 600; }
+  .grid td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  .opts tr { padding: 0.65rem 0; border-top: 1px solid var(--line); }
+  .opts td:nth-child(2):empty { display: none; }
+
+  #s { width: calc(100vw - 1rem); margin: 0.5rem auto auto; }
+  #r { max-height: calc(100dvh - 8rem); }
+  #r small { max-width: 9rem; }
+  .sf span:not(#c) { display: none; }
+}
+/* A phone with text at twice the size: a name has to break to stay on screen. */
+@media screen and (max-width: 18rem) {
+  :not(pre) > code, .nb { display: inline-block; max-width: 100%; white-space: normal; }
+  :not(pre) > code, .nb, h1 { overflow-wrap: anywhere; }
+}

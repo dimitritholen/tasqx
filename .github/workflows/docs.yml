@@ -18,6 +18,7 @@ on:
       - 'README.md'
       - 'NOTICE'
       - '.claude/skills/**'
+      - 'scripts/docs-publish.sh'
       - '.github/workflows/docs.yml'
   workflow_dispatch:
 
@@ -41,13 +42,11 @@ jobs:
         # (dispatch.rs runs it before any backend exists), so nothing on this
         # runner is touched and no TASQX_DB is needed.
         run: |
-          mkdir -p site
-          target/release/tasqx docs --out site/index.html
-      - name: Disable Jekyll
-        # Pages runs Jekyll on the artifact by default, which ignores files and
-        # directories starting with `_` and would mangle the self-contained
-        # guide. `.nojekyll` turns that off.
-        run: touch site/.nojekyll
+          target/release/tasqx docs --out guide.html
+      - name: Add the link preview
+        # Its tags name an address, and the guide asks no server for anything,
+        # so only the published copy has them (DESIGN.md D335).
+        run: bash scripts/docs-publish.sh guide.html site https://dimitritholen.github.io/tasqx
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

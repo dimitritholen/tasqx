@@ -16,9 +16,11 @@
 [1;38;2;255;180;154m▌[0m 3 [38;2;167;186;197m[ ][0m The rate-limit ceiling is stated with its real number
 [1;38;2;255;180;154m▌[0m 4 [38;2;167;186;197m[ ][0m Reviewed by whoever ships 3.0
 [1;38;2;255;180;154m▌[0m
-[1;38;2;255;180;154m▌[0m [38;2;167;186;197m[1][0m Ruling: the guide ships WITH the 3.0 release, not after it. A migration note that lands a week
-[1;38;2;255;180;154m▌[0m     late is a support ticket that already happened.
-[1;38;2;255;180;154m▌[0m [38;2;167;186;197m[2][0m Blocked until the rate limit lands: the guide has to state the real ceiling, and quoting a
-[1;38;2;255;180;154m▌[0m     number that then changes is worse than waiting.
-[1;38;2;255;180;154m▌[0m [38;2;167;186;197m[3][0m Scope: the 2.x → 3.0 rename table, the auth change, and a worked example per SDK. Not the
-[1;38;2;255;180;154m▌[0m     reference — that generates itself.
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197m[1][0m Ruling: the guide ships WITH the 3.0 release, not after it. A
+[1;38;2;255;180;154m▌[0m     migration note that lands a week late is a support ticket that
+[1;38;2;255;180;154m▌[0m     already happened.
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197m[2][0m Blocked until the rate limit lands: the guide has to state the real
+[1;38;2;255;180;154m▌[0m     ceiling, and quoting a number that then changes is worse than
+[1;38;2;255;180;154m▌[0m     waiting.
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197m[3][0m Scope: the 2.x → 3.0 rename table, the auth change, and a worked
+[1;38;2;255;180;154m▌[0m     example per SDK. Not the reference — that generates itself.

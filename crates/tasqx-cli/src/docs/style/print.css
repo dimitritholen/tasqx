@@ -1,0 +1,16 @@
+/* On paper there is nothing to press and nothing to scroll: the page alone, with
+   all of its text. */
+@media print {
+  .skip, .bar, #nav, .toc, .pn, .copy, [role=tablist] { display: none !important; }
+  .shell, .cols { display: block; }
+  main { padding: 0; }
+  .term, .term pre, .arch { overflow: visible; }
+  .term pre { max-height: none; white-space: pre-wrap; overflow-wrap: anywhere; background: none; }
+  .wide { display: inline; }
+  .arch svg { min-width: 0; }
+  [role=tabpanel][hidden] { display: block !important; }
+  [role=tabpanel]::before { content: attr(data-title); font-weight: 600; }
+  tr, .cmdrow { break-inside: avoid; }
+  :is(h1, h2, h3) { break-after: avoid; }
+  span[id]:empty { display: none; }
+}

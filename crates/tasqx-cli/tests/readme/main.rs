@@ -11,8 +11,8 @@
 //!
 //! D162 made the README a pitch and moved the reference detail into the wiki.
 //! A guard follows its claim to its new home rather than leaving with it: the
-//! MCP roster is read out of `AI-Agents-and-Automation.md`, the activation
-//! lines out of `Shell-Completion.md`, the bare-`tasqx` condition out of
+//! MCP roster is read out of `Connect-Your-Agent.md`, the activation
+//! lines out of `Settings-and-Themes.md`, the bare-`tasqx` condition out of
 //! `Dashboard-and-Live-View.md`. The exit-code and retired-panel guards had a
 //! wiki twin already, and that twin now scans the README too (`tests/wiki`).
 

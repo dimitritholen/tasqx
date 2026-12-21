@@ -233,7 +233,8 @@ a project this store has never seen, takes the payload's.
 
 <!-- fixture: import-conflict-echo -->
 ```console
-note: project "api" kept its description here; the import's was "B's api description"
+note: project "api" kept its description here; the import's was "B's api
+      description"
 ```
 
 `tasqx import backup.json --dry-run` runs the whole import against this store
@@ -408,12 +409,6 @@ tasqx import b.json --merge
 ```
 
 Both stores now hold both sides' work.
-
-## tasqx sync
-
-The same merge, without carrying files around: each machine syncs with one
-shared remote. See [Syncing Between Machines](Syncing-Between-Machines.md) for
-setup, what merges and wins, secrets and headless use.
 
 ## Recipes
 

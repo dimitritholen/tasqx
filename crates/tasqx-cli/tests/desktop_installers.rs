@@ -114,7 +114,7 @@ fn only_v0_17_0_goes_without_the_setup_check() {
 #[test]
 fn the_download_texts_name_the_condition_and_the_way_around_fuse() {
     let flat = |path: &str| read(path).split_whitespace().collect::<Vec<_>>().join(" ");
-    let wiki = flat("docs/wiki/Getting-Started.md");
+    let wiki = flat("docs/wiki/Desktop-App.md");
     assert!(flat("README.md").contains("from a release whose notes list it"));
     assert!(wiki.contains("Use them once the \"Tasqx Desktop\" section of the release notes lists"));
     for text in [wiki, flat("scripts/desktop-release-notes.sh")] {

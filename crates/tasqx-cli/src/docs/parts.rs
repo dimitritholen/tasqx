@@ -5,43 +5,38 @@ use crate::html::esc;
 #[cfg(test)]
 mod tests;
 
-/// A lead paragraph, emitted as trusted HTML so it can carry `<code>`/`<em>` like
-/// the table cells already do. Every caller is a compile-time literal in this file
-/// and this page renders no store data, so there is no untrusted input to escape.
-/// Escaping here silently printed the tags as text instead. Note the contrast with
-/// `html.rs`, which renders task titles and must keep escaping them.
-pub(super) fn lead(text: &str) -> String {
-    format!("<p class=\"lead\">{text}</p>")
-}
-
-/// A section heading, anchored `h-` + its [`slug`].
-pub(super) fn h3(text: &str) -> String {
-    format!("<h3 id=\"h-{}\">{}</h3>", slug(text), esc(text))
-}
-
-/// A prose paragraph. **Trusted markup**: the argument is a literal in this file,
-/// never user input, so inline `<code>`/`<a>` are intentional. Nothing reaching
-/// these builders comes from the store or from argv.
 pub(super) fn p(html: &str) -> String {
     format!("<p>{html}</p>")
 }
 
+pub(super) fn lead(html: &str) -> String {
+    format!("<p class=\"lead\">{html}</p>")
+}
+
+/// A heading of a page, which its "On this page" list links to.
+pub(super) fn h2(id: &str, text: &str) -> String {
+    format!("<h2 id=\"{id}\">{}</h2>", esc(text))
+}
+
 pub(super) fn note(html: &str) -> String {
-    format!("<div class=\"callout note\"><span class=\"tag\">Note</span><p>{html}</p></div>")
+    format!("<div class=\"note\"><p>{html}</p></div>")
 }
 
-/// A preformatted block with no command line (grammar, config, JSON). Escaped.
+/// An identifier that links to its own page: `link("cli-add", "add")`.
+pub(super) fn code_link(id: &str, name: &str) -> String {
+    format!("<a href=\"#{id}\"><code>{}</code></a>", esc(name))
+}
+
+/// Text that is neither a command nor its output: a grammar, a synopsis, JSON.
 pub(super) fn pre_plain(text: &str) -> String {
-    format!("<pre class=\"plain\"><code>{}</code></pre>", esc(text))
+    format!(
+        "<div class=\"term\">{}</div>",
+        super::term::out_block(&esc(text))
+    )
 }
 
-/// The site's one slug: an ASCII letter or digit lowercased, anything else a
-/// `-` of its own.
-///
-/// Not collapsing, on purpose: it is the scheme every `#h-…` anchor already
-/// shipped under (`h-work-it--finish-it`), and those links are frozen. A
-/// caller that wants the readable spelling collapses the runs itself
-/// ([`param_table`]'s row ids).
+/// The id of a heading. **Frozen**: every dash is kept, so `a -- b` and `a b`
+/// are two ids.
 pub(super) fn slug(text: &str) -> String {
     text.chars()
         .map(|c| {
@@ -54,8 +49,8 @@ pub(super) fn slug(text: &str) -> String {
         .collect()
 }
 
-/// [`slug`] with each run of dashes collapsed and the ends trimmed:
-/// `--theme <name>` is `theme-name`, the id a parameter row has always carried.
+/// The id of a parameter's row: [`slug`] with the dashes run together, so
+/// `-p, --priority` is `p-priority`.
 pub(super) fn row_slug(name: &str) -> String {
     slug(name)
         .split('-')
@@ -64,60 +59,46 @@ pub(super) fn row_slug(name: &str) -> String {
         .join("-")
 }
 
-/// A two-column reference block: prose left, the code that goes with it right.
-///
-/// The shape every API reference the reader already knows uses, and the reason
-/// is the same one: the sentence explaining a call and the call itself are read
-/// together, not one after the other. `.ref-code` is `position: sticky` inside
-/// its own grid row, so the example stays put while its prose scrolls and is
-/// gone the moment the next section starts — a page-level sticky panel would
-/// instead show the previous section's code next to this one's words.
-///
-/// Under 60rem the grid collapses to one column and the code follows the prose,
-/// because two 20rem columns are worse than one of either.
-///
-/// `title` is escaped; `left_html` and `right_html` are trusted markup built by
-/// the helpers above, like every other builder in this file.
-pub(super) fn ref_section(id: &str, title: &str, left_html: &str, right_html: &str) -> String {
-    format!(
-        "<section class=\"ref\" id=\"{id}\">\
-           <div class=\"ref-main\"><h3 class=\"ref-h\" id=\"h-{id}\">{title}</h3>{left_html}</div>\
-           <div class=\"ref-code\">{right_html}</div>\
-         </section>",
-        title = esc(title),
-    )
-}
-
-/// A tab strip over alternative renderings of one thing: `(label, html)`.
-///
-/// The first tab is the one a fresh reader sees. After that the *label* — CLI,
-/// JSON API, MCP — is remembered in `localStorage` and applied to every strip
-/// on the page, so a reader who came for the JSON API is not re-choosing it in
-/// every section. It is a label and not an index on purpose: strips do not all
-/// carry the same tabs in the same order, and an index would land on whatever
-/// happened to be third.
-pub(super) fn tabs(panels: &[(&str, &str)]) -> String {
-    let mut strip = String::new();
-    let mut body = String::new();
-    for (i, (label, html)) in panels.iter().enumerate() {
-        let on = if i == 0 { " active" } else { "" };
-        let key = esc(label);
-        strip.push_str(&format!(
-            "<button class=\"tab{on}\" type=\"button\" data-tab=\"{key}\">{key}</button>"
-        ));
-        body.push_str(&format!(
-            "<div class=\"tabpanel{on}\" data-tab=\"{key}\">{html}</div>"
-        ));
+/// A description as the page's opening line and the rest under it: some are a
+/// paragraph, and a paragraph in the size of a lead is hard to read.
+pub(super) fn opening(html: &str) -> String {
+    let (first, rest) = split_sentence(html);
+    match rest {
+        "" => lead(first),
+        rest => format!("{}{}", lead(first), p(rest)),
     }
-    format!("<div class=\"tabs\"><div class=\"tabstrip\">{strip}</div>{body}</div>")
 }
 
-/// A tab panel for content that does not exist yet.
+/// The first sentence of a text, and the rest of it. Cut at a sentence rather
+/// than at a number of characters, so both halves are whole.
+pub(super) fn split_sentence(text: &str) -> (&str, &str) {
+    let ends = |i: &usize| !text[..*i].ends_with("incl") && !text[..*i].ends_with("e.g");
+    let mut stops = text.match_indices(". ").map(|(i, _)| i);
+    let cut = stops.find(ends).map_or(text.len(), |i| i + 1);
+    (text[..cut].trim(), text[cut..].trim())
+}
+
+/// Inline `code` spans out of a plain sentence, escaped.
 ///
-/// Marked with a class the script reads: a remembered tab label is *not*
-/// applied to a strip whose panel for that label is one of these. Otherwise one
-/// click on "JSON API" would turn every code column on the page into a promise,
-/// which reads as a broken page rather than an unfinished section.
-pub(super) fn soon(what: &str) -> String {
-    format!("<div class=\"soon\"><p>{}</p></div>", esc(what))
+/// The descriptions the reference pages render are written for other readers
+/// too: an agent (the MCP schemas), a terminal (`cmddoc`) and a Rust reader
+/// (`tasqx_core::response_docs`). All three spell an identifier in backticks.
+/// The code spans are added AFTER escaping, so nothing a description carries can
+/// become a tag.
+pub(super) fn describe(text: &str) -> String {
+    let escaped = esc(text);
+    let mut out = String::with_capacity(escaped.len());
+    let mut open = false;
+    for ch in escaped.chars() {
+        if ch == '`' {
+            out.push_str(if open { "</code>" } else { "<code>" });
+            open = !open;
+        } else {
+            out.push(ch);
+        }
+    }
+    if open {
+        out.push_str("</code>");
+    }
+    out
 }

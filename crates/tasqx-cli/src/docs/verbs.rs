@@ -187,58 +187,18 @@ pub(crate) const GLOBAL_FLAGS: [(&str, &str); 5] = [
     ),
 ];
 
-/// The `add` flag/sugar table the Commands page renders: `(flag, sugar, notes)`.
+/// What `add` and `modify` read inside a title, by the option each stands for.
 ///
-/// Single source, same reason as [`VERBS`]. The sugar column is the one place
-/// a reader learns every colon-key alias, and it is bound to the parser's own
-/// key table (`sugar::VALUE_KEYS`) the same way the `--clear` list is bound to
-/// `crate::CLEARABLE` — because an alias the parser gains and no page names is
-/// invisible, and one the parser drops leaves the page teaching a spelling
-/// that silently lands in the title.
-pub(super) const ADD_FIELDS: [(&str, &str, &str); 9] = [
-    (
-        "<code>--project &lt;p&gt;</code>",
-        "<code>project:</code>, <code>proj:</code>",
-        "Free-form dotted name.",
-    ),
-    (
-        "<code>--priority &lt;p&gt;</code> / <code>-p</code>",
-        "<code>!high</code>, <code>!h</code>",
-        "<code>H</code>, <code>M</code>, <code>L</code> (or high/medium/low).",
-    ),
-    (
-        "<code>--tag &lt;t&gt;</code> / <code>-t</code>",
-        "<code>+tag</code>",
-        "Repeatable.",
-    ),
-    (
-        "<code>--due &lt;d&gt;</code>",
-        "<code>due:</code>",
-        "<a href=\"#scheduling\">Natural language</a>.",
-    ),
-    (
-        "<code>--scheduled &lt;d&gt;</code>",
-        "<code>scheduled:</code>, <code>sched:</code>",
-        "When you plan to start.",
-    ),
-    (
-        "<code>--wait &lt;d&gt;</code>",
-        "<code>wait:</code>",
-        "Hide in the backlog until then.",
-    ),
-    (
-        "<code>--repeat &lt;r&gt;</code>",
-        "<code>repeat:</code>, <code>every:</code>, <code>recur:</code>",
-        "<a href=\"#scheduling\">Recurrence rule</a>.",
-    ),
-    (
-        "<code>--remind &lt;r&gt;</code>",
-        "<code>remind:</code>",
-        "<a href=\"#reminders\">Offset or absolute</a>.",
-    ),
-    (
-        "<code>--estimate &lt;e&gt;</code> / <code>-e</code>",
-        "<code>est:</code>, <code>estimate:</code>",
-        "<code>4h</code>, <code>90m</code>, <code>1h30m</code>, <code>2d</code>, or ISO <code>PT4H</code>.",
-    ),
+/// Bound to the parser's own key table by
+/// `documented_sugar_keys_match_the_parser`, so a spelling here parses.
+pub(super) const ADD_INLINE: [(&str, &[&str]); 9] = [
+    ("project", &["project:", "proj:"]),
+    ("priority", &["!high", "!h"]),
+    ("tag", &["+tag"]),
+    ("due", &["due:"]),
+    ("scheduled", &["scheduled:", "sched:"]),
+    ("wait", &["wait:"]),
+    ("repeat", &["repeat:", "every:", "recur:"]),
+    ("remind", &["remind:"]),
+    ("estimate", &["est:", "estimate:"]),
 ];

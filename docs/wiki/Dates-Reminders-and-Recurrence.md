@@ -111,7 +111,7 @@ error [bad_request]: could not parse duration: "soon" (try e.g. 4h, 90m, 1h30m, 
 
 The offset stays *symbolic*: move the due date and the reminder moves with it.
 
-Reminders fire only while [`tasqx daemon`](AI-Agents-and-Automation.md#tasqx-daemon)
+Reminders fire only while [`tasqx daemon`](The-Daemon.md#tasqx-daemon)
 is running. A task notifies you only if you gave it a `remind`; nothing else
 ever puts a task on the reminder heap.
 
@@ -150,7 +150,7 @@ $ tasqx show 1
 
 ### Who delivers them
 
-The [daemon](Dashboard-and-Live-View.md#running-it). It keeps an
+The [daemon](The-Daemon.md#running-it). It keeps an
 in-memory min-heap of upcoming reminder instants, rebuilt from the store on
 start and whenever a task changes. A one-shot `tasqx` command never fires
 anything — there would be nobody to fire it.

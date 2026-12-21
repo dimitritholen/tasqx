@@ -1,0 +1,4 @@
+[38;2;128;227;206m▌[0m [38;2;167;186;197m#50[0m  [1mRate-limit the /search endpoint[0m
+[38;2;128;227;206m▌[0m [1mannotated[0m   Ship it behind a flag; the
+[38;2;128;227;206m▌[0m             ceiling is 60 requests a minute
+[38;2;128;227;206m▌[0m             per key.

@@ -1,7 +1,7 @@
 //! The lists the wiki restates from the code: clearable fields, `memory`
 //! subcommands, exit codes and filter predicates.
 
-use super::support::{chunks, pages, pages_and_readme, read_text};
+use super::support::{chunks, pages, pages_and_readme, read_text, wiki_and_guides};
 use std::path::Path;
 
 /// Every exit code the CLI can leave with.
@@ -86,7 +86,7 @@ fn the_wiki_documents_every_memory_subcommand() {
         subs.len()
     );
 
-    let headings: Vec<String> = pages()
+    let headings: Vec<String> = wiki_and_guides()
         .iter()
         .flat_map(|(_, text)| {
             text.lines()

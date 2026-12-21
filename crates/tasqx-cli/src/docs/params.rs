@@ -1,4 +1,8 @@
-//! Parameter and field lists.
+//! Lists of options, parameters, arguments and response fields.
+
+use std::borrow::Cow;
+
+use tasqx_core::response_docs::FieldDoc;
 
 use super::parts::row_slug;
 use crate::html::esc;
@@ -7,90 +11,104 @@ use crate::html::esc;
 mod tests;
 
 /// One row of a [`param_table`].
+#[derive(Default)]
 pub(super) struct Param<'a> {
-    /// The parameter or flag, as the reader types it.
-    pub(super) name: &'a str,
-    /// Its shape — `string`, `&lt;name&gt;`, `bool` — in a muted mono badge.
-    pub(super) ty: &'a str,
+    /// The option or parameter, as the reader types it.
+    pub(super) name: Cow<'a, str>,
+    /// Its shape: `string`, `<name>`, `H|M|L`. Empty for a switch.
+    pub(super) ty: Cow<'a, str>,
     pub(super) required: bool,
-    /// The value assumed when it is omitted, when there is one to state.
-    pub(super) default: Option<&'a str>,
-    /// Trusted markup, like every other description in this file.
-    pub(super) html_desc: std::borrow::Cow<'a, str>,
+    /// The value assumed when it is left out, when there is one to state.
+    pub(super) default: Option<Cow<'a, str>>,
+    /// Trusted markup.
+    pub(super) html_desc: Cow<'a, str>,
+    /// How to write the same thing inside a task's title: `due:`.
+    pub(super) inline: &'a [&'a str],
 }
 
-/// A parameter list: one addressable row per parameter.
+/// A list with one addressable row per parameter: `id="<section>-<name>"`, so
+/// a link can name a single option, and `data-param`, which the search reads.
 ///
-/// Each row carries `id="<section>-<name>"`, so a section can link to a single
-/// parameter the way an API reference is actually quoted ("see `--socket`"),
-/// and `data-param`, which is what the sidebar search scans — a parameter is
-/// the thing a reader looks for by name, and it is not a heading.
-///
-/// `section` is the extra argument the id scheme needs: the row cannot know
-/// which block it was rendered into, and two sections may well both document a
-/// `--json`.
-pub(super) fn param_table(section: &str, rows: &[Param]) -> String {
-    let mut out = String::new();
-    for r in rows {
-        let name = esc(r.name);
-        let pill = if r.required {
-            "<span class=\"pill req\">required</span>"
-        } else {
-            "<span class=\"pill opt\">optional</span>"
-        };
-        let def = match r.default {
-            Some(d) => format!(
-                "<span class=\"pdef\">default <code>{}</code></span>",
-                esc(d)
-            ),
-            None => String::new(),
-        };
-        // `dt`/`dd` inside a `<div>` is a valid group in a `<dl>` (the div
-        // carries the id, target highlight and border; the list gives a
-        // screen reader "term, definition" instead of an anonymous pair of
-        // divs — PR #61 review).
-        out.push_str(&format!(
-            "<div class=\"param\" id=\"{section}-{slug}\" data-param=\"{name}\">\
-               <dt class=\"param-h\"><code class=\"pname\">{name}</code>\
-                 <span class=\"badge\">{ty}</span>{pill}{def}</dt>\
-               <dd class=\"param-d\">{desc}</dd>\
-             </div>",
-            slug = row_slug(r.name),
-            ty = esc(r.ty),
-            desc = r.html_desc,
-        ));
-    }
-    format!("<dl class=\"params\">{out}</dl>")
+/// A third column, for what to write in a task's title, is there when any row
+/// has something in it.
+pub(super) fn param_table(section: &str, what: &str, rows: &[Param]) -> String {
+    let inline = rows.iter().any(|r| !r.inline.is_empty());
+    let head = if inline { "<th>In the title</th>" } else { "" };
+    let body: String = rows.iter().map(|r| param_row(section, r, inline)).collect();
+    format!(
+        "<table class=\"opts{}\"><thead class=\"vh\"><tr><th>{what}</th>{head}\
+         <th>What it does</th></tr></thead><tbody>{body}</tbody></table>",
+        if inline { " three" } else { "" },
+    )
+}
+
+fn param_row(section: &str, r: &Param, inline: bool) -> String {
+    let name = esc(&r.name);
+    let ty = match r.ty.as_ref() {
+        "" => String::new(),
+        ty => format!(" <i>{}</i>", esc(ty)),
+    };
+    let required = if r.required { " <em>required</em>" } else { "" };
+    let spellings: String = r
+        .inline
+        .iter()
+        .map(|s| format!("<code>{s}</code>"))
+        .collect();
+    let inline = if inline {
+        format!("<td>{spellings}</td>")
+    } else {
+        String::new()
+    };
+    let default = r.default.as_ref().map_or(String::new(), |d| {
+        format!(" Default <code>{}</code>.", esc(d))
+    });
+    format!(
+        "<tr id=\"{section}-{slug}\" data-param=\"{name}\"><td><code>{name}</code>{ty}{required}</td>\
+         {inline}<td>{desc}{default}</td></tr>",
+        slug = row_slug(&r.name),
+        desc = r.html_desc,
+    )
 }
 
 /// The opening tag of one [`field_list`] row, which tests split a page on.
-pub(super) const FIELD_ROW: &str = "<div class=\"param field\">";
+pub(super) const FIELD_ROW: &str = "<tr class=\"field\">";
 
-/// A response field list: the [`param_table`] look for what comes back.
-///
-/// Each row is `(head, desc)`, both trusted markup — the head is the name, its
-/// type badge, presence pill and any variant label, the desc goes under them.
-/// A four-column table in the half-width reference column let a long field
-/// name push the description off the edge at every width; stacked, the name
-/// and the sentence each get the whole column. No id and no `data-param`: a
-/// response key is not what the sidebar search is for.
+/// What a response carries: rows of `(head, description)`, both trusted
+/// markup. The head is the key, its type and when it can be missing.
 pub(super) fn field_list(rows: &[(String, String)]) -> String {
-    let mut out = String::new();
-    for (head, desc) in rows {
-        out.push_str(&format!(
-            "{FIELD_ROW}<dt class=\"param-h\">{head}</dt><dd class=\"param-d\">{desc}</dd></div>"
-        ));
+    let body: String = rows
+        .iter()
+        .map(|(head, desc)| format!("{FIELD_ROW}<td>{head}</td><td>{desc}</td></tr>"))
+        .collect();
+    format!(
+        "<table class=\"opts\"><thead class=\"vh\"><tr><th>Field</th><th>What it holds</th></tr>\
+         </thead><tbody>{body}</tbody></table>"
+    )
+}
+
+/// The first cell of a [`field_list`] row: a response's key, its type, and
+/// whether a reader has to check for it. A row that says neither is always
+/// there and never `null`.
+pub(super) fn field_head(name: &str, f: &FieldDoc) -> String {
+    format!(
+        "<code class=\"fname\">{}</code> <i>{}</i>{}",
+        esc(name),
+        esc(f.ty),
+        presence(f.null_ok, f.optional),
+    )
+}
+
+fn presence(null_ok: bool, optional: bool) -> &'static str {
+    match (null_ok, optional) {
+        (_, true) => " <em>can be missing</em>",
+        (true, _) => " <em>can be null</em>",
+        _ => "",
     }
-    format!("<dl class=\"params\">{out}</dl>")
 }
 
 /// Split a `(flag, effect)` cell like `<code>--theme &lt;name&gt;</code>` into
-/// the plain name a [`Param`] row shows and the value shape its badge carries.
-///
-/// The alternative was a second table spelling the two halves out beside
-/// [`GLOBAL_FLAGS`], which the cmddoc guard already binds to clap — and a copy
-/// of a guarded list is exactly the drift this file exists to refuse. A flag
-/// with no value gets the badge `flag`, which is what it is.
+/// the name a [`Param`] row shows and the shape of its value, which is empty
+/// for a switch.
 pub(super) fn split_flag(cell: &str) -> (String, String) {
     let plain = cell
         .replace("<code>", "")
@@ -98,8 +116,8 @@ pub(super) fn split_flag(cell: &str) -> (String, String) {
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&amp;", "&");
-    match plain.find(" <") {
-        Some(i) => (plain[..i].to_string(), plain[i + 1..].to_string()),
-        None => (plain, "flag".to_string()),
+    match plain.split_once(" <") {
+        Some((name, shape)) => (name.to_string(), format!("<{shape}")),
+        None => (plain, String::new()),
     }
 }

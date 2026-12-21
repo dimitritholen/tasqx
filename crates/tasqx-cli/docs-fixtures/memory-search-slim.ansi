@@ -1,0 +1,14 @@
+[38;2;167;186;197m"release" "canary"[0m   [1m3 hits[0m
+
+release-process
+  [38;2;167;186;197meb864f1e-e68a-4d96-af89-597bd0d2d52e[0m[38;2;167;186;197m[0m
+    [38;2;167;186;197m…Cut the release branch on Monday, tag af…[0m
+Write the migration guide for SDK 3.0
+  [38;2;167;186;197mannotation on #51[0m[38;2;167;186;197m[0m
+    [38;2;167;186;197msome words  …the guide ships WITH the 3.0…[0m
+pricing-page-decisions
+  [38;2;167;186;197m0787b26d-9e2e-4be5-ab66-ec953102fad3[0m[38;2;167;186;197m[0m
+    [38;2;167;186;197msome words  …The release of v2 waits for …[0m
+
+some words marks a hit that has only some of
+the words

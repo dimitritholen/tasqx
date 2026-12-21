@@ -6,8 +6,8 @@ command, explained in plain language. Each page covers a group of
 commands that belong together; every command has its own heading, with its
 aliases next to it.
 
-New here? Start with **[Getting Started](Getting-Started.md)** — install, first
-task, and where to find help.
+New here? [Install tasqx](Getting-Started.md), then do your
+**[first tasks](First-Tasks.md)**.
 
 ## The commands, by what you're trying to do
 
@@ -60,7 +60,7 @@ task, and where to find help.
 | `undo` | Take back the last change | [Working on Tasks](Working-on-Tasks.md#tasqx-undo) |
 | `history` | See what happened to a task | [Working on Tasks](Working-on-Tasks.md#tasqx-history) |
 | `git` | Let a pull request start or complete its task | [Working on Tasks](Working-on-Tasks.md#tasqx-git) |
-| `dep` / `undep` | Say "this waits on that" | [Dependencies](Dependencies.md) |
+| `dep` / `undep` | Say "this waits on that" | [Working on Tasks](Working-on-Tasks.md#dependencies) |
 
 **See the bigger picture**
 
@@ -77,12 +77,12 @@ task, and where to find help.
 | Command | What it does | Page |
 |---|---|---|
 | `memory` | Store and search knowledge | [Memory](Memory.md) |
-| `setup` | Connect tasqx to Claude Code: MCP server and skills | [AI Agents and Automation](AI-Agents-and-Automation.md#tasqx-setup) |
-| `mcp` | The built-in server for AI agents | [AI Agents and Automation](AI-Agents-and-Automation.md#tasqx-mcp) |
-| `api` | Call the JSON API directly | [AI Agents and Automation](AI-Agents-and-Automation.md#tasqx-api) |
-| `hook` | The hook command `tasqx work` registers with the agent | [AI Agents and Automation](AI-Agents-and-Automation.md#tasqx-hook) |
-| `daemon` | A long-running server for live updates | [AI Agents and Automation](AI-Agents-and-Automation.md#tasqx-daemon) |
-| `tokens` | Repair AI token accounting | [AI Agents and Automation](AI-Agents-and-Automation.md#tasqx-tokens) |
+| `setup` | Connect tasqx to Claude Code: MCP server and skills | [Connect your agent](Connect-Your-Agent.md#tasqx-setup) |
+| `mcp` | The built-in server for AI agents | [Connect your agent](Connect-Your-Agent.md#tasqx-mcp) |
+| `api` | Call the JSON API directly | [Connect your agent](Connect-Your-Agent.md#tasqx-api) |
+| `hook` | The hook command `tasqx work` registers with the agent | [Several agents](Several-Agents.md#tasqx-hook) |
+| `daemon` | A long-running server for live updates | [The daemon](The-Daemon.md#tasqx-daemon) |
+| `tokens` | Repair AI token accounting | [Token accounting](../guides/token-accounting.md#tasqx-tokens) |
 
 **Housekeeping**
 
@@ -92,12 +92,17 @@ task, and where to find help.
 | `sync` | Merge this store with another machine's, over a shared remote | [Syncing Between Machines](Syncing-Between-Machines.md#tasqx-sync) |
 | `config` | Read and change settings | [Settings and Themes](Settings-and-Themes.md#tasqx-config) |
 | `theme` | Browse and pick a color theme | [Settings and Themes](Settings-and-Themes.md#tasqx-theme) |
-| `completions` | Turn on Tab completion | [Shell Completion](Shell-Completion.md) |
-| `manual` / `docs` | The built-in guides | [Getting Started](Getting-Started.md#getting-help) |
-| `about` | Who made it, and which build this is | [Getting Started](Getting-Started.md#tasqx-about) |
+| `completions` | Turn on Tab completion | [Settings and Themes](Settings-and-Themes.md#shell-completion) |
+| `manual` / `docs` | The built-in guides | [First tasks](First-Tasks.md#getting-help) |
+| `about` | Who made it, and which build this is | [First tasks](First-Tasks.md#tasqx-about) |
 
 ## Topic pages
 
+- [Desktop app](Desktop-App.md): the same tasks in a window.
+- [Connect your agent](Connect-Your-Agent.md): the MCP server, per client.
+- [Several agents](Several-Agents.md): claims, proposals and `tasqx work`.
+- [The daemon](The-Daemon.md): what needs it, and where it listens.
+- [Exit codes and files](Exit-Codes-and-Files.md): what a script can rely on.
 - [Dates, Reminders and Recurrence](Dates-Reminders-and-Recurrence.md) — how
   `due:friday`, `repeat:"every monday"` and `remind:-1h` work.
 - [Finding Tasks](Finding-Tasks.md#the-filter-language) — the filter language

@@ -1,0 +1,8 @@
+[38;2;255;180;154m▌[0m [38;2;167;186;197m#51[0m  [1mWrite the migration guide for SDK 3.0[0m
+[38;2;255;180;154m⊘[0m [1mnoted[0m   Merged
+[38;2;255;180;154m▌[0m         https://github.com/acme/api/pull/412
+[38;2;255;180;154m▌[0m         (4f9c2e1), but not completed: 2
+[38;2;255;180;154m▌[0m         checks not passed: open "The
+[38;2;255;180;154m▌[0m         rate-limit ceiling is stated with
+[38;2;255;180;154m▌[0m         its real number"; open "Reviewed by
+[38;2;255;180;154m▌[0m         whoever ships 3.0"; blocked by #50

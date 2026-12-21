@@ -1,2 +1,3 @@
 [38;2;128;227;206m▌[0m [38;2;167;186;197m#50[0m  [1mRate-limit the /search endpoint[0m
-[38;2;128;227;206m▌[0m [1mcheck added[0m   [38;2;167;186;197m0/1 passed[0m   1 [ ] p99 stays under 200ms at the new ceiling
+[38;2;128;227;206m▌[0m [1mcheck added[0m   [38;2;167;186;197m0/1 passed[0m   1 [ ] p99 stays under 200ms at the new
+[38;2;128;227;206m▌[0m                            ceiling

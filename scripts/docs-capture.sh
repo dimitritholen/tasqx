@@ -480,6 +480,21 @@ scrub() {
     ' "$1"
 }
 
+# A `pipe-new` row: a store nobody has used, after the commands in `$1` have run
+# in it, so the start page can show what a reader's own first commands print.
+new_store() {
+    local before=$1 steps step
+    db=$work/$name.db
+    config=$work/$name.config
+    mkdir -p "$config"
+    [ "$before" = "-" ] && return 0
+    IFS=';' read -r -a steps <<<"$before"
+    for step in "${steps[@]}"; do
+        eval "set -- $step"
+        capture_pipe color "$cols" "$db" - "$work/before" "$@" || return 1
+    done
+}
+
 names=()
 while IFS=$'\t' read -r name kind cols rows args keys stdin <&3 || [ -n "${name:-}" ]; do
     case "$name" in '' | '#'*) continue ;; esac
@@ -494,6 +509,13 @@ while IFS=$'\t' read -r name kind cols rows args keys stdin <&3 || [ -n "${name:
         config=$work/$name.config
         cp -R "$demo_config" "$config"
         ;;
+    pipe-new)
+        if ! new_store "$keys"; then
+            echo "docs-capture: a command before row '$name' failed; its output was:" >&2
+            cat "$work/before" >&2
+            exit 1
+        fi
+        ;;
     esac
     # The manifest is repository content, read by a repository script, so its
     # argument column is split by the shell that will run it — which is the only
@@ -502,7 +524,7 @@ while IFS=$'\t' read -r name kind cols rows args keys stdin <&3 || [ -n "${name:
     # be a second, worse quoting dialect to learn.
     eval "set -- $args"
     case "$kind" in
-    pipe | pipe-mut)
+    pipe | pipe-mut | pipe-new)
         if ! capture_pipe color "$cols" "$db" "$stdin" "$dest" "$@"; then
             echo "docs-capture: row '$name' exited nonzero; its output was:" >&2
             cat "$dest" >&2

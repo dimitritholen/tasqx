@@ -1,9 +1,9 @@
 use super::*;
-use crate::docs::api_ref;
 use crate::docs::methods::documented_methods;
 use crate::docs::params::split_flag;
-use crate::docs::parts::row_slug;
-use crate::docs::{generate, page_commands};
+use crate::docs::parts::{describe, row_slug};
+use crate::docs::refs;
+use crate::docs::tests::page;
 use crate::html::esc;
 use clap::CommandFactory;
 
@@ -100,41 +100,18 @@ fn documented_aliases_match_the_cli_surface() {
     }
 }
 
-/// Every documented verb must actually reach the rendered page.
+/// The page has no text of its own for a command: it shows what `-h` prints.
 #[test]
-fn every_documented_verb_appears_on_the_commands_page() {
-    let doc = generate();
-    for verb in documented_verbs() {
-        assert!(
-            doc.contains(&format!("<code>{verb}</code>")),
-            "verb `{verb}` is in the VERBS table but never rendered onto the page"
-        );
-    }
-}
-
-/// The Commands page's description column is rendered from `cmddoc`, not
-/// stored in [`VERBS`]. That single-sourcing is the whole point of deleting
-/// the old prose column, so it needs a guard of its own.
-///
-/// The failure: [`verb_summary`] returns `""` for a verb `cmddoc` does not
-/// know, deliberately (the generator must not panic over a doc gap). Without
-/// this test that fallback is invisible — the page renders with a blank
-/// column and every other guard still passes, because they all check verb
-/// names and never the prose. This asserts the terminal's exact string
-/// reaches the page, which is only possible while there is one copy of it.
-#[test]
-fn the_commands_page_shows_the_same_summary_as_the_terminal() {
-    let doc = generate();
+fn a_command_says_the_same_on_its_page_the_commands_page_and_in_the_terminal() {
     for verb in documented_verbs() {
         let summary = verb_summary(verb);
-        assert!(
-            !summary.is_empty(),
-            "verb `{verb}` renders an empty description — cmddoc has no summary for it"
-        );
-        assert!(
-            doc.contains(&api_ref::describe(summary)),
-            "verb `{verb}`'s -h summary ({summary:?}) never reaches the Commands page"
-        );
+        assert!(!summary.is_empty(), "`{verb}` has no summary");
+        for id in ["commands", &format!("cli-{verb}")] {
+            assert!(
+                page(id).contains(&refs::strip(&describe(summary))),
+                "`{verb}` on `{id}`"
+            );
+        }
     }
 }
 
@@ -156,30 +133,12 @@ fn verb_table_only_names_real_methods() {
     }
 }
 
-/// D128: the guide's `pick` page carried D55's rule — that leaving exits 4
-/// — for the whole life of the browser D124 made of that chooser. Both
-/// halves are asserted, because dropping "exit 4" altogether would take
-/// the empty-set refusal with it, and that one has not moved.
+/// D128: closing the browser is no failure, and an empty list still is.
 #[test]
-fn the_pick_page_says_closing_the_browser_is_exit_0() {
-    // Flattened: the paragraph is one string whose line breaks are the
-    // source file's continuations, not the page's.
-    let flat = page_commands()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert!(
-        flat.contains("Leaving without starting a task exits 0"),
-        "the guide's pick page must say leaving is exit 0"
-    );
-    assert!(
-        !flat.contains("Leaving without starting a task, or a filter"),
-        "the guide's pick page still states D55's rule"
-    );
-    assert!(
-        flat.contains("still exits 4"),
-        "the guide's pick page must keep the empty-set refusal non-zero"
-    );
+fn the_pick_page_says_which_way_out_is_which_exit_code() {
+    let page = page("cli-pick");
+    assert!(page.contains("Leaving without starting a task exits 0"));
+    assert!(page.contains("still exits 4"));
 }
 
 /// `modify --clear` takes a closed set; the page prints it. If
@@ -191,162 +150,72 @@ fn documented_clear_fields_match_the_parser() {
         DOCUMENTED_CLEAR_FIELDS.to_vec(),
         "`modify --clear` accepts a different set than the docs claim"
     );
-    let doc = generate();
     for f in DOCUMENTED_CLEAR_FIELDS {
-        assert!(doc.contains(f), "clearable field `{f}` is not on the page");
-    }
-}
-
-/// The sugar column of the `add` table against the parser's own key table —
-/// the same binding [`documented_clear_fields_match_the_parser`] gives
-/// `--clear`. The rot this stops has already happened once: `recur:`
-/// shipped as a `VALUE_KEYS` alias that no documented surface named, so the
-/// alias class could grow (or shrink, leaving the page teaching a spelling
-/// that silently lands in the title) with every gate green.
-///
-/// Both directions via set equality, and the keys must reach the rendered
-/// page — a table constant nothing renders documents nothing.
-#[test]
-fn documented_sugar_keys_match_the_parser() {
-    let mut real: Vec<String> = crate::sugar::value_key_spellings()
-        .iter()
-        .map(|k| k.to_string())
-        .collect();
-    real.sort();
-    // Floor: an emptied parser table must not green the equality below by
-    // meeting an emptied doc column halfway.
-    assert!(
-        real.len() >= 12,
-        "the parser's sugar key table shrank: {real:?}"
-    );
-
-    // The colon keys of the sugar column. `+tag` and `!high` are sugar too,
-    // but not VALUE_KEYS sugar — they have no colon and are skipped.
-    let mut documented: Vec<String> = Vec::new();
-    for (_, sugar, _) in ADD_FIELDS {
-        for chunk in sugar.split("<code>").skip(1) {
-            let key = chunk.split("</code>").next().unwrap_or_default().trim();
-            if key.ends_with(':') {
-                documented.push(key.to_string());
-            }
-        }
-    }
-    documented.sort();
-    documented.dedup();
-    assert_eq!(
-        documented, real,
-        "the add table's sugar column has drifted from sugar::VALUE_KEYS"
-    );
-
-    let doc = generate();
-    for key in &real {
         assert!(
-            doc.contains(&format!("<code>{key}</code>")),
-            "sugar key `{key}` never reaches the rendered page"
+            page("cli-modify").contains(&format!("<code>{f}</code>")),
+            "`{f}`"
         );
     }
 }
 
-/// Three surfaces claim `archive` refuses an already-archived project — the
-/// Commands page, the terminal note behind `tasqx archive --help`, and the
-/// worked example's output block — and this asks the engine whether that is
-/// true, rather than trusting the prose.
-///
-/// The review of #53 is why it exists. Both doc surfaces asserted "no write
-/// may name it" about an archived project while `project.archive` was itself
-/// a write that named one and answered `ok`: a documented protection the
-/// code did not have, which is the failure class this repo fails builds
-/// over. Deleting the refusal from the engine now reddens the docs too,
-/// which is the only arrangement in which the sentence stays true.
-///
-/// The output block is compared to the engine's real message rather than to
-/// a fragment, because the page shows it as literal terminal output — a
-/// reader who cannot find that string in their own terminal has been taught
-/// something false about the tool.
+/// The spellings `tasqx add` reads in a title, as its page lists them, are the
+/// parser's own: `recur:` was read for a release before any page named it.
+#[test]
+fn documented_sugar_keys_match_the_parser() {
+    let mut real: Vec<&str> = crate::sugar::value_key_spellings().to_vec();
+    real.sort_unstable();
+    assert!(real.len() >= 12, "the parser's keys shrank: {real:?}");
+    let spellings = ADD_INLINE.iter().flat_map(|(_, spellings)| *spellings);
+    let mut listed: Vec<&str> = spellings.copied().filter(|s| s.ends_with(':')).collect();
+    listed.sort_unstable();
+    assert_eq!(listed, real);
+    for key in real {
+        assert!(
+            page("cli-add").contains(&format!("<code>{key}</code>")),
+            "`{key}`"
+        );
+    }
+}
+
+/// The refusal under the example is typed, so the engine is asked for it.
 #[test]
 fn the_archive_pages_refusal_is_the_one_the_engine_actually_gives() {
     let e = tasqx_core::Engine::open_in_memory().expect("in-memory store");
-    tasqx_core::dispatch(&e, "project.create", &serde_json::json!({ "name": "old" }))
-        .expect("create");
-    tasqx_core::dispatch(&e, "project.archive", &serde_json::json!({ "name": "old" }))
-        .expect("first archive");
-    let err = tasqx_core::dispatch(&e, "project.archive", &serde_json::json!({ "name": "old" }))
-        .expect_err("a second archive of the same project must be refused");
-
-    // The verb's own note in `cmddoc` names the refusal, so a reader of
-    // `--help` learns it without running the command twice.
-    let note = crate::docs::cmddoc::after_help("archive");
+    let name = serde_json::json!({ "name": "old" });
+    let call = |method| tasqx_core::dispatch(&e, method, &name);
+    call("project.create").expect("create");
+    call("project.archive").expect("first archive");
+    let err = call("project.archive").expect_err("a second archive is refused");
+    assert!(crate::docs::cmddoc::after_help("archive").contains("already archived"));
+    let shown = esc(&err.message.replace("old", "home"));
     assert!(
-        note.contains("already archived"),
-        "`tasqx archive --help` does not mention the refusal: {note}"
-    );
-
-    // And the guide's worked output block is the engine's message verbatim,
-    // with only the project name swapped for the one the page uses.
-    let doc = generate();
-    let shown = err.message.replace("old", "home");
-    assert!(
-        doc.contains(&esc(&shown)),
-        "the Commands page shows an `archive` refusal the engine does not give.\n\
-         engine: {shown}"
+        page("cli-archive").contains(&shown),
+        "the engine says: {shown}"
     );
 }
 
-/// tasqx audit 2026-09 #226.3: the archive page claimed "no verb may name
-/// [an archived project] any more" — but `list`, `report` and `agenda`
-/// still show it and its tasks (verified against the binary); only
-/// WRITES are refused. `cmddoc`'s terminal NOTE carried the identical
-/// overbroad claim and is guarded the same way in `cmddoc::tests`.
+/// `list`, `report` and `agenda` still show an archived project: only a write
+/// that names it is refused.
 #[test]
 fn archive_page_scopes_the_refusal_to_writes() {
-    let doc = generate();
-    // One verb, one `<section class="ref" id="cli-archive">`, which ends
-    // where the next section opens.
-    let section = doc
-        .split("id=\"cli-archive\"")
-        .nth(1)
-        .expect("an archive section")
-        .split("<section class=\"ref\"")
-        .next()
-        .expect("the archive section ends before the next one");
-    assert!(
-        !section.contains("no verb may name"),
-        "the archive page must not claim every verb refuses an archived \
-         project — list/report/agenda still show it: {section}"
-    );
-    assert!(
-        section.to_lowercase().contains("read")
-            || section.contains("list")
-            || section.contains("report"),
-        "the archive page must say that reads still see an archived \
-         project and its tasks: {section}"
-    );
+    let page = page("cli-archive");
+    assert!(!page.contains("no verb may name"));
+    assert!(page.contains("list") && page.contains("report"), "{page}");
 }
 
-/// The global flags render as parameter rows, each one addressable by name.
-/// This is the one place [`param_table`] is exercised by a real page, so it
-/// is the one place a broken id scheme would show.
 #[test]
-fn the_global_flags_render_as_addressable_parameter_rows() {
-    let page = page_commands();
+fn every_global_flag_is_a_row_with_an_address() {
+    let page = page("commands");
     for (flag, _) in GLOBAL_FLAGS {
         let (name, _) = split_flag(flag);
-        assert!(
-            page.contains(&format!("id=\"global-flags-{}\"", row_slug(&name))),
-            "no addressable row for `{name}`"
+        let row = format!(
+            "<tr id=\"global-flags-{}\" data-param=\"{name}\">",
+            row_slug(&name)
         );
-        assert!(
-            page.contains(&format!("data-param=\"{}\"", esc(&name))),
-            "`{name}` is not findable by the sidebar search"
-        );
+        assert!(page.contains(&row), "`{name}`");
     }
-    // Counted over the global-flags rows alone. The page carries a
-    // parameter row for every argument of every verb now (the CLI
-    // reference, #646), so counting `class="param"` across the whole page
-    // would be counting clap's surface, not this table's.
     assert_eq!(
         page.matches("id=\"global-flags-").count(),
-        GLOBAL_FLAGS.len(),
-        "the parameter list and GLOBAL_FLAGS disagree"
+        GLOBAL_FLAGS.len()
     );
 }

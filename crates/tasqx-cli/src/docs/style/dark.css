@@ -1,0 +1,9 @@
+/* slate, the terminal theme, carried over to the page. See light.css. */
+color-scheme: dark;
+--canvas: #101b22; --side: #0b141a; --panel: #14222a; --raised: #1a2a33; --hover: #172731; --input: #0d171d;
+--text: #ebeff0; --muted: #a7bac5; --acc: #80e3ce; --focus: #8ec5f2;
+--line: #1f313b; --line2: #2c4350; --ctl: #6a8291;
+--sel: #9ce7d4; --onsel: #0c2424; --ctx: #1a353d; --onctx: #c1e8e3; --strip: #1d2c37; --onstrip: #d8e2e7; --accbg: #80e3ce; --onacc: #0c2424; --shade: rgb(5 9 12 / 55%);
+--term: #0b141a; --tfg: #ebeff0; --ta: #80e3ce; --tm: #a7bac5; --td: #ffb49a; --ty: #f4cf82; --tp: #8cc8f0; --tg: #c4b2f5; --tf: #5d7380; --tk: #d8e2e7; --tc: #c1e8e3; --tx: #0c2424;
+--h1: #077665; --h2: #2f9986; --h3: #5cbfab; --h4: #89ecd6; --gk: #1d2c37; --gc: #1a353d; --gx: #9ce7d4;
+--logo-loop: #80e3ce; --logo-ink: #ebeff0;

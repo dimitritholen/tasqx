@@ -78,7 +78,7 @@ pub(super) const STORE: &[Row] = &[
         "<code>{tasks, projects, dropped_projects, docs, dropped_docs, notes, dropped_notes, \
          links, dropped_links, events, dropped_events, default_project, \
          dropped_dependencies}</code>. Notes are scoped like docs (D241). \
-         <code>events</code> is the whole audit log except the bookkeeping rows a `store.import` \
+         <code>events</code> is the whole audit log except the bookkeeping rows a <code>store.import</code> \
          itself writes. An unfiltered export carries \
          every project/doc/link/event (D12) but a removed doc's history before its removal \
          (D197), counted in <code>dropped_events</code>; any \

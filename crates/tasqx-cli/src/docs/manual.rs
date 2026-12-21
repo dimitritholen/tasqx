@@ -570,19 +570,17 @@ fn unknown(name: &str) -> String {
 /// its `## ` heading and `""` standing for the page's opening above the first
 /// one. No sections named means the whole page.
 ///
-/// The wiki is the one copy of this prose: the site renders the same files,
+/// The files are the one copy of this prose: the site renders them too,
 /// so the terminal and the browser cannot tell a reader two different things.
 fn topic_source(t: Topic) -> &'static [(&'static str, &'static [&'static str])] {
     match t {
-        Topic::GettingStarted => &[(
-            "Getting-Started.md",
-            &[
-                "",
-                "The whole loop is four commands",
-                "Getting help",
-                "Where your data lives",
-            ],
-        )],
+        Topic::GettingStarted => &[
+            (
+                "First-Tasks.md",
+                &["", "The whole loop is four commands", "Getting help"],
+            ),
+            ("Exit-Codes-and-Files.md", &["Where your data lives"]),
+        ],
         Topic::Projects => &[("Projects.md", &[])],
         Topic::Capturing => &[(
             "Adding-and-Editing-Tasks.md",
@@ -615,24 +613,21 @@ fn topic_source(t: Topic) -> &'static [(&'static str, &'static [&'static str])] 
             ("Settings-and-Themes.md", &["tasqx theme"]),
         ],
         Topic::Daemon => &[
-            ("AI-Agents-and-Automation.md", &["tasqx daemon"]),
-            ("Dashboard-and-Live-View.md", &["The daemon", "tasqx watch"]),
+            ("The-Daemon.md", &[]),
+            ("Dashboard-and-Live-View.md", &["tasqx watch"]),
         ],
-        Topic::Automation => &[(
-            "AI-Agents-and-Automation.md",
-            &[
-                "",
-                "tasqx setup",
-                "tasqx mcp",
-                "tasqx api",
-                "One rule for anything automated",
-            ],
-        )],
-        Topic::JsonApi => &[(
-            "AI-Agents-and-Automation.md",
-            &["tasqx api", "tasqx tokens"],
-        )],
-        Topic::Completion => &[("Shell-Completion.md", &[])],
+        Topic::Automation => &[
+            (
+                "Connect-Your-Agent.md",
+                &["", "tasqx setup", "tasqx mcp", "tasqx api"],
+            ),
+            ("Several-Agents.md", &["One rule for anything automated"]),
+        ],
+        Topic::JsonApi => &[
+            ("Connect-Your-Agent.md", &["tasqx api"]),
+            ("token-accounting.md", &["tasqx tokens"]),
+        ],
+        Topic::Completion => &[("Settings-and-Themes.md", &["Shell completion"])],
     }
 }
 

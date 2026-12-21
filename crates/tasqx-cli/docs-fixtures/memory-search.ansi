@@ -4,7 +4,7 @@ release-process  [38;2;167;186;197mdocs/release.md[0m  [38;2;167;186;197meb86
     [38;2;167;186;197m…Cut the release branch on Monday, tag after the canary has run…[0m
 Write the migration guide for SDK 3.0  [38;2;167;186;197mannotation on #51[0m
     [38;2;167;186;197msome words  …the guide ships WITH the 3.0 release, not after it. A…[0m
-pricing-page-decisions  [38;2;167;186;197mnotes/pricing.md[0m  [38;2;167;186;197m0787b26d-9e2e-4be5-ab66-ec953102fad3[0m
+pricing-page-decisions  [38;2;167;186;197m0787b26d-9e2e-4be5-ab66-ec953102fad3[0m
     [38;2;167;186;197msome words  …The release of v2 waits for legal to sign off the new…[0m
 
 some words marks a hit that has only some of the words

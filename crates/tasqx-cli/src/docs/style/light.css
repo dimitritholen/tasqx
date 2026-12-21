@@ -1,0 +1,10 @@
+/* slate-light, the terminal theme, carried over to the page. The names from
+   --term on are a screen's own colours; ansi_html.rs names them. */
+color-scheme: light;
+--canvas: #ffffff; --side: #ecf1f1; --panel: #f6f8f8; --raised: #ffffff; --hover: #e8efef; --input: #ffffff;
+--text: #101b22; --muted: #4a5d68; --acc: #0f6b5b; --focus: #1f5fa8;
+--line: #dce4e6; --line2: #bfcdd1; --ctl: #748891;
+--sel: #bdede1; --onsel: #0c2424; --ctx: #e1f4ef; --onctx: #1d4a44; --strip: #e3eaec; --onstrip: #2a3a44; --accbg: #17806d; --onacc: #ffffff; --shade: rgb(5 9 12 / 55%);
+--term: #f6f8f8; --tfg: #172321; --ta: #0c685b; --tm: #53635f; --td: #b23a1e; --ty: #8a5a00; --tp: #1d5d92; --tg: #6b44a8; --tf: #7d8c88; --tk: #26343a; --tc: #1f3d3a; --tx: #0c2424;
+--h1: #4c9b8c; --h2: #277a6c; --h3: #055a4f; --h4: #003b32; --gk: #e3e9ec; --gc: #dcefe9; --gx: #9ce7d4;
+--logo-loop: #17806d; --logo-ink: #101b22;

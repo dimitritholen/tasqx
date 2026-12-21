@@ -254,7 +254,7 @@ keeps the id — no permanent loss, and nothing stale left in the index.
 
 ## Why this matters for AI agents
 
-An agent connected over [MCP](AI-Agents-and-Automation.md) reaches this same
+An agent connected over [MCP](Connect-Your-Agent.md) reaches this same
 store — searching works even on a read-only connection. Feed it your ADRs and
 runbooks with `memory import`, and past decisions surface while the agent
 works. And because annotations are indexed too, an agent that documents its

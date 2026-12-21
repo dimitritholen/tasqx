@@ -1,0 +1,48 @@
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197m#51[0m  [1mWrite the migration guide for SDK 3.0[0m
+[1;38;2;255;180;154m▌[0m
+[1;38;2;255;180;154m▌[0m [1;38;2;255;180;154m⊘ blocked[0m[1;38;2;255;180;154m by #50 · Rate-limit the /search endpoint[0m
+[1;38;2;255;180;154m▌[0m
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197mstatus[0m      pending
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197murgency[0m     [38;2;244;207;130mM[0m [1;38;2;255;180;154m▄▄▄▄[0m[38;2;167;186;197m[0m [1;38;2;255;180;154m12.2[0m
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197mproject[0m     api
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197mdue[0m         [1mMon (in 5 days)[0m   [38;2;167;186;197mestimate[0m    5h
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197mtags[0m        +docs
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197mcreated[0m     16 Aug (31 days ago)
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197mmodified[0m    16 Aug (31 days ago)
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197mrev[0m         1
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197mgit[0m         branch
+[1;38;2;255;180;154m▌[0m             task/51-sdk-migration-guide ·
+[1;38;2;255;180;154m▌[0m             open
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197mgit[0m         pr
+[1;38;2;255;180;154m▌[0m             https://github.com/acme/api/pull/412
+[1;38;2;255;180;154m▌[0m             · open
+[1;38;2;255;180;154m▌[0m
+[1;38;2;255;180;154m▌[0m 1 [x] Every renamed symbol has a row in the
+[1;38;2;255;180;154m▌[0m       table
+[1;38;2;255;180;154m▌[0m 2 [x] One worked example per SDK (js, py,
+[1;38;2;255;180;154m▌[0m       go)
+[1;38;2;255;180;154m▌[0m 3 [38;2;167;186;197m[ ][0m The rate-limit ceiling is stated with
+[1;38;2;255;180;154m▌[0m       its real number
+[1;38;2;255;180;154m▌[0m 4 [38;2;167;186;197m[ ][0m Reviewed by whoever ships 3.0
+[1;38;2;255;180;154m▌[0m
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197m[1][0m Ruling: the guide ships WITH the 3.0
+[1;38;2;255;180;154m▌[0m     release, not after it. A migration note
+[1;38;2;255;180;154m▌[0m     that lands a week late is a support
+[1;38;2;255;180;154m▌[0m     ticket that already happened.
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197m[2][0m Blocked until the rate limit lands: the
+[1;38;2;255;180;154m▌[0m     guide has to state the real ceiling, and
+[1;38;2;255;180;154m▌[0m     quoting a number that then changes is
+[1;38;2;255;180;154m▌[0m     worse than waiting.
+[1;38;2;255;180;154m▌[0m [38;2;167;186;197m[3][0m Scope: the 2.x → 3.0 rename table, the
+[1;38;2;255;180;154m▌[0m     auth change, and a worked example per
+[1;38;2;255;180;154m▌[0m     SDK. Not the reference — that generates
+[1;38;2;255;180;154m▌[0m     itself.
+
+[38;2;167;186;197mDEPENDS ON[0m
+  [38;2;128;227;206m#50[0m  Rate-limit the /search endpoint  [38;2;167;186;197mpending[0m
+
+[38;2;167;186;197mFROM MEMORY[0m
+  [38;2;167;186;197mDocs — 1 of 1[0m
+    release-process  [38;2;167;186;197mdocs/release.md[0m  [38;2;167;186;197m[api][0m
+      [38;2;167;186;197mdescription How an SDK release is cut,[0m
+      [38;2;167;186;197mtagged and announced Cut the…[0m

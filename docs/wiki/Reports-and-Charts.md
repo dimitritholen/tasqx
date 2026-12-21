@@ -56,10 +56,10 @@ The TOKENS column names a group's largest bucket with that bucket's own count
 cacheR (cache read) and cacheW (cache creation) — are never blended into one
 figure; `--json` and `report --html` carry the full split. They are filled by
 self-reported counts on `task.done` (the primary source, via `token.add` — see
-[`tasqx tokens`](AI-Agents-and-Automation.md#tasqx-tokens)), falling back to
+[`tasqx tokens`](../guides/token-accounting.md#tasqx-tokens)), falling back to
 parsing local AI-tool transcripts when `tokens.enabled = true`, or by the
 daemon's OTLP receiver when `otlp.enabled = true`
-([`tasqx daemon`](AI-Agents-and-Automation.md#tasqx-daemon)).
+([`tasqx daemon`](The-Daemon.md#tasqx-daemon)).
 
 ### Grouping and what counts
 

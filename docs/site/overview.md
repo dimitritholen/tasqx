@@ -1,68 +1,110 @@
-# What tasqx is
+# A task manager for you and your coding agent
 
-tasqx is the organiser for your AI: a backlog, a memory and a brief for your
-coding agent, and a fast, terminal-first task manager for you. It is a headless
-Rust core engine that exposes one stable, versioned JSON API — and every surface
-you touch (the CLI, the MCP server, the HTML report, this guide) is a client of
-that one contract.
+Your tasks, notes and decisions are in one SQLite file on your own disk. You use
+the terminal or the desktop app. Claude Code, Codex CLI, Gemini CLI and other MCP
+clients work on the same list. No account, no cloud.
 
-## The five ideas that shape everything else
+<!-- open: start -->
 
-| Principle | What it means for you |
+<!-- open: start-task -->
+
+## Your first task
+
+1. Create a project. The first one becomes your default.
+
+   <!-- fixture: first-init -->
+   ```console
+   $ tasqx init work
+   ```
+
+2. Add a task. Due date, priority and tag go inside the title.
+
+   <!-- fixture: first-add -->
+   ```console
+   $ tasqx add "Ship the pricing page due:friday !high +web"
+   ```
+
+3. Ask what to do now.
+
+   <!-- fixture: first-next -->
+   ```console
+   $ tasqx next
+   ```
+
+4. Finish it.
+
+   <!-- fixture: first-done -->
+   ```console
+   $ tasqx done 1
+   ```
+
+<!-- close -->
+
+<!-- open: start-install -->
+
+## Install
+
+<!-- open: tabs -->
+
+### Homebrew
+
+```console
+brew install dimitritholen/tasqx/tasqx
+```
+
+macOS and x86-64 Linux. On 64-bit ARM Linux, use the script.
+
+### Scoop
+
+```console
+scoop bucket add tasqx https://github.com/dimitritholen/scoop-tasqx
+scoop install tasqx
+```
+
+Windows.
+
+### Script
+
+```console
+curl -fsSL https://raw.githubusercontent.com/dimitritholen/tasqx/main/install.sh | sh
+```
+
+macOS and Linux. The PowerShell line for Windows is on
+[the Install page](../wiki/Getting-Started.md#with-the-installer-script).
+
+### Desktop app
+
+Installers for Windows, macOS on Apple silicon and Linux are on the
+[releases page](https://github.com/dimitritholen/tasqx/releases). They are not
+signed, so [your system asks before it opens them](../wiki/Desktop-App.md#the-first-start).
+
+<!-- close -->
+
+<!-- close -->
+
+<!-- open: start-agent -->
+
+## Connect your agent
+
+```console
+tasqx setup
+```
+
+Finds Claude Code, Codex CLI and Gemini CLI on your PATH, registers the MCP server
+and installs the skills. [Any other client](../wiki/Connect-Your-Agent.md#tasqx-mcp)
+takes one block of JSON.
+
+<!-- close -->
+
+<!-- close -->
+
+## Read next
+
+| If you want to | Read |
 |---|---|
-| Fast | One-shot commands open SQLite, do the work, and exit. No daemon required, no warmup. |
-| Local-first | Your data is one SQLite file on your disk. No account, no cloud, works offline forever. |
-| One API | The CLI does nothing you cannot do over JSON. Every verb below names the method it calls. |
-| AI-native | The same typed API drives a bundled MCP server, so an agent is a first-class user. |
-| Honest | Every command speaks human text and `--json`. Exit codes are contract, not decoration. |
-
-## How the pieces fit
-
-The core is a plain Rust library. The CLI links it and calls functions
-in-process — no IPC on the hot path. The JSON API is a thin envelope over that
-*same* dispatch layer, so "call a function" and "send a JSON command" run
-identical code. There is exactly one dispatch table.
-
-<!-- generated: architecture -->
-
-## Every mutation is logged, in the same transaction
-
-Adding, modifying, completing — each writes its row to an append-only `events`
-table inside the *same* SQLite transaction as the change itself. The log cannot
-drift from the data, because there is no window in which one exists without the
-other. That is what makes [charts](Reports-and-Charts.md#tasqx-chart), [reminder dedupe](Dates-Reminders-and-Recurrence.md#it-fires-exactly-once),
-and sync possible without a migration.
-
-## Where your data lives
-
-| What | Where |
-|---|---|
-| Store | `$TASQX_DB` if set, else the platform data dir: `%APPDATA%\tasqx\tasqx\data\tasks.db` on Windows (the doubled segment is what the `directories` crate produces from organization + application), `~/.local/share/tasqx/tasks.db` on Linux, `~/Library/Application Support/dev.tasqx.tasqx/tasks.db` on macOS |
-| Config | `$TASQX_CONFIG_DIR/config.toml`, else the platform config dir |
-| Themes | `$TASQX_CONFIG_DIR/themes/*.toml` |
-| Socket | `$TASQX_SOCK`, else a platform default (see [Daemon](Dashboard-and-Live-View.md#socket-addresses)) |
-
-> **Note** Point `$TASQX_DB` at a scratch file to try anything in this guide
-> without touching your real store. Every example below was run exactly that
-> way.
-
-## Settings
-
-`tasqx config list` shows every setting with the layer that supplied it.
-Resolution order is the CLI flag, then the `TASQX_*` environment variable, then
-`config.toml`, then the built-in default.
-
-<!-- generated: settings -->
-
-`tasqx config edit` opens the same settings on a full-screen editor: up and down
-move, enter toggles a switch or opens a theme picker, escape leaves. Moving
-through the theme list repaints the screen in that theme *before* anything is
-written, which is the one thing editing `config.toml` by hand cannot do. A theme
-file that does not parse is refused there with its reason.
-`default_project` is shown there but not editable — it lives in the store and is
-set with `tasqx use`. Piped or redirected, `config edit` refuses and exits 2
-instead of writing escape codes into your pipe; scripts should use `config set`.
-A SYNC line sits below the settings: `c` connects a `tasqx-remote-*`
-connector found on `PATH` through a form (the connector's own fields, then the
-sync passphrase, twice), `s` runs `tasqx sync`, and `d` disconnects after
-saying what that removes and what stays — the remote itself is untouched.
+| Give your agent access | [Connect your agent](../wiki/Connect-Your-Agent.md) |
+| Use a window instead of the terminal | [Desktop app](../wiki/Desktop-App.md) |
+| Know every command and option | [Commands](commands.md) |
+| Ask precise questions of your list | [Filter grammar](filters.md) |
+| Say "friday" or "every 3 days" | [Dates and reminders](../wiki/Dates-Reminders-and-Recurrence.md) |
+| Use the same tasks on two machines | [Sync between machines](../wiki/Syncing-Between-Machines.md) |

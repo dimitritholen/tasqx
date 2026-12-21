@@ -11,9 +11,14 @@ where the binaries, checksums and installers are.
 - **Every release carries installers for the desktop app** (D334): Windows,
   macOS on Apple silicon, and Linux, each with a `.sha256`. They are not signed,
   so your system warns about them;
-  [Getting Started](docs/wiki/Getting-Started.md#the-desktop-app) says which file
+  [Desktop app](docs/wiki/Desktop-App.md#get-the-installer) says which file
   to take and how to go past the warning. The app needs the tasqx CLI with
   `tasqx daemon` running.
+- **The documentation is a new site** (D335), at the same address and in
+  `tasqx docs`. A sidebar lists every page, each command and each JSON API method
+  has a page, and the search covers all text and says where each result is.
+  Screens fit a phone. Links to the old pages still work. It is still one file
+  that works offline.
 - **The dashboard has an ACTIVITY panel** (D318): tasks done per day as a
   calendar heatmap, beside PROJECTS on a wide window and on `7` on a narrow
   one. If you set `dashboard.panels` yourself, add `activity` to see it.

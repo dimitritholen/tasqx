@@ -3,44 +3,6 @@
 tasqx ships an MCP server, so an agent reads and mutates your tasks through the same
 core API your shell uses. No glue code, no scraping `--json` output.
 
-## Wire it up
-
-For Claude Code, Codex CLI and Gemini CLI, one command sets up the server and
-installs the `tasqx-workflow` and `retro` skills for each tool it finds on
-your PATH:
-
-```console
-tasqx setup
-```
-
-It's a checklist screen — Space toggles an item, Enter installs what's
-ticked, `--yes` installs everything not yet present without the screen. Run
-it again later and it shows what's already in place. To wire up only the
-server by hand:
-
-```console
-claude mcp add --scope user tasqx -- tasqx mcp serve --scope write
-codex mcp add tasqx -- tasqx mcp serve --scope write
-gemini mcp add --scope user tasqx tasqx -- mcp serve --scope write
-```
-
-Any other MCP client takes the same command/args shape:
-
-```json
-{
-  "mcpServers": {
-    "tasqx": {
-      "command": "tasqx",
-      "args": ["mcp", "serve", "--scope", "write"]
-    }
-  }
-}
-```
-
-Leave off `--scope write` and the server is read-only: the write tools are not just
-refused, they are absent from the tool list, so the agent cannot even try. Start
-read-only; grant write once you have watched what the agent does with read.
-
 ## Shelling out: always spell the verb
 
 An agent that runs shell commands must write `tasqx list`, never a bare `tasqx`.
@@ -113,27 +75,6 @@ open is not refused; it is counted, and `tasqx_report` `outcomes` reports the co
 
 `depends_on` on `tasqx_add_task` (or `tasqx_modify_task` `depend`) lets the agent decompose a feature itself: capture subtasks
 with `tasqx_add_task`, wire the order, then work the chain.
-
-## Several agents, proposals and notes
-
-- **Claims.** With more than one agent on a store, `tasqx_start_task` with `claim: true` and
-  `tasqx_work` `release` when done: a claimed task leaves the other agents'
-  `next` and `@working`, and `@claimed` lists what is held. See
-  [Working on Tasks](../wiki/Working-on-Tasks.md#tasqx-claim).
-- **Proposals.** `tasqx config set mcp.add_status triage` makes a task an
-  agent adds over MCP without naming a `status` a proposal that waits for your
-  `tasqx triage`, `accept`, `decline` or `duplicate`. See [Working on Tasks](../wiki/Working-on-Tasks.md#tasqx-triage).
-- **Duplicates.** `tasqx_add_task` returns `similar`, the open tasks in the same
-  project that read like the new one; look before adding another.
-- **Notes.** `tasqx_note` captures a thought that is not yet
-  a task or a memory doc. See [Notes](../wiki/Notes.md).
-- **Pull requests.** A CI step, hook or script that calls `tasqx git event`
-  starts or completes the task a PR names; tasqx does not watch GitHub itself.
-  See [Working on Tasks](../wiki/Working-on-Tasks.md#tasqx-git).
-- **Stale rulings.** A memory hit carries `stale_refs`, the files and symbols
-  it cites that the checkout no longer has. See [Memory](../wiki/Memory.md).
-- **Setup.** `tasqx setup --list` shows what is installed and `--yes --only retro`
-  installs one item without the checklist. See [AI Agents and Automation](../wiki/AI-Agents-and-Automation.md).
 
 ## Give the agent memory
 

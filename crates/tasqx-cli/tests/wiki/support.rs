@@ -107,9 +107,9 @@ pub(super) fn wiki_and_guides() -> Vec<(String, String)> {
         .filter(|p| p.extension().is_some_and(|x| x == "md"))
         .collect();
     guides.sort();
-    // Floor: seven guides shipped when this guard was written.
+    // Floor: the worked guides became one page of examples (D335).
     assert!(
-        guides.len() >= 7,
+        guides.len() >= 6,
         "docs/guides holds only {} .md pages",
         guides.len()
     );

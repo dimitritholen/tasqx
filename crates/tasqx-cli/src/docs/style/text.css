@@ -1,0 +1,33 @@
+h1, h2, h3 { margin: 0; font-family: var(--disp); font-weight: 620; text-wrap: balance; }
+h1 { margin-bottom: 0.75rem; font-size: 2.125rem; line-height: 1.2; letter-spacing: -0.015em; }
+h2 { margin: 3rem 0 0.75rem; font-size: 1.375rem; line-height: 1.3; letter-spacing: -0.008em; }
+h3 { margin: 1.75rem 0 0.5rem; font-size: 1.0625rem; line-height: 1.4; }
+p, ul, ol { margin: 0 0 1rem; }
+ul, ol { padding-left: 1.25rem; }
+li { margin: 0 0 0.4rem; }
+li::marker { color: var(--muted); }
+li > p { margin-bottom: 0.4rem; }
+.lead { margin-bottom: 1.75rem; color: var(--muted); font-size: 1.125rem; line-height: 1.55; }
+code, .nb { white-space: nowrap; }
+code.long, pre code { white-space: inherit; }
+:is(p, li, td, h2, h3) > code, a > code { padding: 0.08em 0.2em; border-radius: 4px; background: var(--panel); font-size: 0.875em; }
+:is(h2, h3) > code { padding: 0; background: none; font-size: 0.92em; }
+td:first-child > code, td > a > code { padding: 0; background: none; }
+.note { margin: 0 0 1.25rem; padding: 0.75rem 1rem; border-radius: 8px; background: var(--ctx); color: var(--onctx); }
+.note p:last-child { margin: 0; }
+.note :is(a, code) { padding: 0; background: none; color: inherit; }
+.lead > code { padding: 0; background: none; }
+.path { margin: 1.25rem 0 0.4rem; color: var(--muted); }
+.names { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding: 0; list-style: none; }
+.names li { margin: 0; }
+
+.arch { margin: 0 0 1.25rem; padding: 0.9rem; border: 1px solid var(--line2); border-radius: 8px; overflow-x: auto; }
+.arch svg { display: block; width: 100%; min-width: 36rem; height: auto; }
+.arch figcaption { display: none; position: sticky; left: 0; margin: 0 0 0.5rem; color: var(--muted); font-size: 0.8125rem; }
+.arch .wire path { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.arch .head path { fill: var(--muted); }
+.arch rect { fill: var(--panel); stroke: var(--line2); stroke-width: 1.5; }
+.arch rect.hub { stroke: var(--acc); stroke-width: 2; }
+.arch text { fill: var(--text); font: 600 13px var(--ui); text-anchor: middle; }
+.arch text.sub { fill: var(--muted); font-size: 11px; font-weight: 400; }
+.arch text.hub { fill: var(--acc); }

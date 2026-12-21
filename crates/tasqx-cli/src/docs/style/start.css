@@ -1,0 +1,24 @@
+/* The start page: a first task on the left, the ways to install on the right. */
+#overview .cols { grid-template-columns: minmax(0, 66rem); }
+#overview h1 { max-width: 46rem; font-size: 2.5rem; line-height: 1.12; letter-spacing: -0.022em; }
+#overview .lead, #overview .text > .grid { max-width: 46rem; }
+.start { display: grid; grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 26.5rem); gap: 0 3rem; align-items: start; }
+.start-task { grid-area: 1 / 1 / 3 / 2; }
+.start h2 { margin: 0 0 0.6rem; font-size: 1.25rem; }
+.start-agent { margin-top: 1.5rem; }
+:is(.start-install, .start-agent) p { color: var(--muted); font-size: 0.875rem; }
+:is(.start-install, .start-agent) .term { margin-bottom: 0.6rem; }
+.start-task ol { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.start-task li { position: relative; margin: 0 0 1rem; padding-left: 1.6rem; counter-increment: step; }
+.start-task li::before { content: counter(step); position: absolute; left: 0; color: var(--acc); font-weight: 600; }
+.start-task li p { margin: 0 0 0.3rem; }
+.start-task .term { margin: 0; }
+.start-task .cmd { padding: 0.35rem 0.8rem; }
+.start-task .copy { min-height: 1.6rem; margin: 0.1rem 0.3rem; }
+.start-task .out { padding: 0.45rem 0.8rem 0.55rem; }
+
+/* The script turns the headings in here into tabs. */
+[role=tablist] { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: 0.9rem; border-bottom: 1px solid var(--line2); }
+[role=tab] { min-height: 2.25rem; margin-bottom: -1px; padding: 0; border: 0; border-bottom: 2px solid transparent;
+  background: none; color: var(--muted); font-size: 0.875rem; white-space: nowrap; }
+[role=tab][aria-selected=true] { border-color: var(--accbg); color: var(--text); font-weight: 600; }

@@ -295,8 +295,9 @@ under `NO_COLOR` it is the only emphasis left. `ansi_html` has a unit test for
 each; that is what made the second toolchain retirable.
 
 A width the manifest does not carry is a manifest change, not a `snap.sh` flag:
-`list-narrow` is `list` at 80 columns, and a width you are judging gets a row
-the same way — added while you work on it, kept if the site should show it.
+a screen the guide shows has a row at 74 columns, the width of its text, and one
+named `-slim` at 46, what a phone holds. A width you are judging gets a row the
+same way: added while you work on it, kept if the site should show it.
 
 Judging the whole generated site — every page, not one terminal screen — is a
 different job, and `scripts/snap-web.mjs` is for that: it reads the page ids
@@ -305,8 +306,8 @@ and shoots each one at a desktop and a mobile width in both themes. Headless
 Chrome on macOS floors `--window-size` at 500px, so a 390px screenshot taken
 that way is a cropped 500px layout wearing the right number — the script
 drives Chrome over CDP (the DevTools protocol) instead, which has no such
-floor, and switches theme by clicking the site's own header button so the page
-runs its own `applyTheme`/`localStorage` code rather than a stand-in for it.
+floor, and switches theme by emulating the reader's system setting, which is
+all the site follows.
 
 ```console
 $ cargo build -p tasqx-cli
@@ -319,6 +320,16 @@ Output lands in `target/snaps/site/` (gitignored): a viewport screenshot and a
 full-page one (capped at four viewport heights) per page/width/theme, plus one
 `report.json` listing, per page and width, any element overflowing the
 viewport and any console error the page threw.
+
+Whether the guide *works* is a third job. `scripts/docs-check.mjs` opens it in
+the same Chrome and does what a reader does: follows an old link with scripts
+off, searches, opens a tab, uses the menu on a phone, reads at twice the text
+size, prints. CI runs it; run it yourself after a change to the guide's
+stylesheet or script:
+
+```console
+$ node scripts/docs-check.mjs target/site.html
+```
 
 ## 15. The fixtures the documentation ships
 
