@@ -88,7 +88,7 @@ export async function loadBaseline(client: ApiClient, store: DashboardStore): Pr
 }
 
 /** A filter the daemon cannot parse, or one naming something it does not hold. */
-function isRefusedQuery(err: unknown): boolean {
+export function isRefusedQuery(err: unknown): err is ApiError {
   return err instanceof ApiError && (err.code === 'bad_request' || err.code === 'not_found');
 }
 
