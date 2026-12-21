@@ -18780,8 +18780,18 @@ checks the question against a real folder remote, byte for byte.
   could hold another workspace's rulings.
 - *No MCP tool.* A session already has the text from the handshake and the
   prompt, and a tool costs every prompt its `tools/list` entry.
+- *A report over MCP that passes the budget keeps the groups that fit*, the
+  first in its own order, and adds three keys: `groups_omitted` counts the
+  rest, `omitted_groups` names them within 4,096 bytes, and `groups_hint` says
+  how to read them (name them in `filter`, or send fewer `metrics`). A group
+  over the budget on its own is left out and never hides the ones after it. An
+  answer that fits is unchanged. The CLI and the JSON API answer every group.
 
 **Why.**
+A report is an aggregate over groups, not a list, so it had no page and no
+bound, and `outcomes` by project over a few hundred projects passed the budget
+several times over.
+
 There is one JSON API and every surface is its client, but the rulings had a
 second path. Only an MCP host could read them, so a hook, the desktop app or
 another tool could not, and the engine called its own transport layer to put
@@ -18796,5 +18806,7 @@ the default project is used, as D235 already does for `stale_refs`.
 
 - *Two methods, one per packing.* They differ only in what happens past the
   limit, which is what a limit parameter says.
+- *Paging the reports.* It needs new properties in `tools/list`, which every
+  prompt pays for, and `filter` and `metrics` already narrow a report.
 - *Answering the whole handshake from the engine.* Its text names MCP tools and
   depends on the server's scope, so it belongs to that transport.
