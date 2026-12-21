@@ -50,11 +50,37 @@ async function hold(page: Page, method: string) {
   return calls;
 }
 
-test('a task that takes the number of the one in the pane gets nothing that was meant for the other', async ({ page }) => {
-  // A task that comes back and is then taken back is the one way a number is let go.
+/** A task whose number `giveAway` lets go of and gives to another: one that comes back, and is then taken back, is the only way. */
+function passing(): { id: string; giveAway: () => void } {
   const first = world.app.json<{ short_id: number }>('add', 'Goes away', '--due', 'tomorrow', '--repeat', 'every 3 days').short_id;
   world.app.cli('done', String(first));
   const id = String(first + 1);
+  function giveAway(): void {
+    const like = world.app.json<{ tasks: Shown[] }>('export').tasks.find((task) => task.short_id === 1);
+    world.app.cli('undo');
+    const file = join(world.app.daemon.scratch, `reuse-${randomUUID()}.json`);
+    writeFileSync(file, JSON.stringify([{ ...like, id: randomUUID(), short_id: Number(id), title: 'Has its number now' }]));
+    world.app.cli('import', file);
+    expect(show(id).title).toBe('Has its number now');
+  }
+  return { id, giveAway };
+}
+
+/** Text at twice its size, as a system setting would make it. */
+async function doubleText(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    const now = getComputedStyle(root);
+    const sizes = [...document.styleSheets]
+      .flatMap((sheet) => [...sheet.cssRules])
+      .flatMap((rule) => (rule instanceof CSSStyleRule ? [...rule.style] : []))
+      .filter((name) => name.startsWith('--fs-'));
+    for (const name of new Set(sizes)) root.style.setProperty(name, `${2 * parseFloat(now.getPropertyValue(name))}px`);
+  });
+}
+
+test('a task that takes the number of the one in the pane gets nothing that was meant for the other', async ({ page }) => {
+  const { id, giveAway } = passing();
   await world.app.open(page, `#/tasks?sel=${id}`);
   await page.keyboard.press('i');
   await expect(inspector(page).getByRole('heading', { level: 2, name: 'Goes away' })).toBeVisible();
@@ -62,13 +88,7 @@ test('a task that takes the number of the one in the pane gets nothing that was 
   const field = panel.getByLabel('Add an annotation');
   await field.fill('meant for the first one');
 
-  const like = world.app.json<{ tasks: Shown[] }>('export').tasks.find((task) => task.short_id === 1);
-  world.app.cli('undo');
-  const file = join(world.app.daemon.scratch, `reuse-${randomUUID()}.json`);
-  writeFileSync(file, JSON.stringify([{ ...like, id: randomUUID(), short_id: Number(id), title: 'Has its number now' }]));
-  world.app.cli('import', file);
-  expect(show(id).title).toBe('Has its number now');
-
+  giveAway();
   await page.evaluate(() => (location.hash = '#/tasks?sel=1'));
   await expect(panel.getByRole('heading', { level: 2, name: 'First task' })).toBeVisible();
   await page.evaluate((sel) => (location.hash = `#/tasks?sel=${sel}`), id);
@@ -82,6 +102,51 @@ test('a task that takes the number of the one in the pane gets nothing that was 
   await expect(field).toHaveValue('');
   await expect(panel.getByRole('region', { name: 'Annotations' }).getByText('for the second')).toBeVisible();
   expect(bodies(id)).toEqual(['for the second']);
+});
+
+test('an annotation and a dependency on their way to a number do not land on the task that takes it', async ({ page }) => {
+  const id = await opened(page, 'Has something to give');
+  world.app.cli('annotate', id, 'for one task only');
+  const panel = inspector(page);
+  const send = async (method: string, press: () => Promise<void>) => {
+    const target = passing();
+    await press();
+    await page.keyboard.type(`#${target.id}`);
+    await expect(panel.getByRole('button', { name: `#${target.id} Goes away` })).toBeVisible();
+    const calls = await hold(page, method);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => calls.count).toBe(1);
+    target.giveAway();
+    calls.release();
+    await expect(panel.getByRole('alert').filter({ hasText: 'not_found' })).toBeVisible();
+    return target.id;
+  };
+  const moved = await send('annotation.move', () => panel.getByRole('button', { name: 'Move annotation: for one task only', exact: true }).click());
+  expect(bodies(moved)).toEqual([]);
+  expect(bodies(id)).toEqual(['for one task only']);
+  await page.keyboard.press('Escape');
+
+  await send('dependency.add', () => panel.getByRole('button', { name: 'Add a blocker or link' }).click());
+  expect(world.app.json<{ depends_on: number[] }>('show', id).depends_on).toEqual([]);
+});
+
+test('what is typed while a save is on its way is still there after it, and saves on top', async ({ page }) => {
+  const id = await opened(page, 'As it was');
+  const panel = inspector(page);
+  await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+  const field = panel.getByLabel('Title', { exact: true });
+  await field.fill('First title');
+  const calls = await hold(page, 'task.modify');
+  await field.press('Enter');
+  await expect.poll(() => calls.count).toBe(1);
+  await field.fill('Second title');
+  calls.release();
+  await expect.poll(() => show(id).title).toBe('First title');
+  await expect(panel.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-busy', 'true');
+  await expect(field).toHaveValue('Second title');
+  await field.press('Enter');
+  await expect(panel.getByRole('heading', { level: 2, name: 'Second title' })).toBeVisible();
+  expect(show(id).title).toBe('Second title');
 });
 
 test('an annotation that changes while its removal is on the way is not erased, and is asked about again', async ({ page }) => {
@@ -137,15 +202,7 @@ for (const size of [
     await page.keyboard.press('i');
     const panel = inspector(page);
     await expect(panel.getByRole('heading', { level: 2 })).toBeVisible();
-    await page.evaluate(() => {
-      const root = document.documentElement;
-      const now = getComputedStyle(root);
-      const sizes = [...document.styleSheets]
-        .flatMap((sheet) => [...sheet.cssRules])
-        .flatMap((rule) => (rule instanceof CSSStyleRule ? [...rule.style] : []))
-        .filter((name) => name.startsWith('--fs-'));
-      for (const name of new Set(sizes)) root.style.setProperty(name, `${2 * parseFloat(now.getPropertyValue(name))}px`);
-    });
+    await doubleText(page);
 
     const inside = async (name: string) => {
       const button = (await panel.getByRole('button', { name, exact: true }).boundingBox())!;
@@ -170,3 +227,31 @@ for (const size of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   });
 }
+
+test('a tag without a break in it leaves its × in the pane at 200% text, and a finger can hit it', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 640, height: 480 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const tag = 'a-tag-that-goes-on-and-on-without-a-single-place-to-break-it-anywhere';
+  const id = world.app.json<{ short_id: number }>('add', 'Has a long tag').short_id;
+  world.app.cli('tag', String(id), `+${tag}`);
+  await world.app.open(page, `#/tasks?sel=${id}`);
+  const panel = inspector(page);
+  await page.keyboard.press('i');
+  await expect(panel.getByRole('heading', { level: 2, name: 'Has a long tag' })).toBeVisible();
+  await doubleText(page);
+
+  const remove = panel.getByRole('button', { name: `Remove tag +${tag}` });
+  await remove.scrollIntoViewIfNeeded();
+  const pane = (await panel.boundingBox())!;
+  const box = (await remove.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(pane.x + pane.width);
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(32);
+  // Beside its label the tag would be a sliver: it has the pane's width under it.
+  const label = (await panel.getByText('Tags', { exact: true }).boundingBox())!;
+  const name = (await panel.getByText(`+${tag}`, { exact: true }).boundingBox())!;
+  expect(name.y).toBeGreaterThanOrEqual(label.y + label.height);
+  expect(name.width).toBeGreaterThan(pane.width / 2);
+  await remove.tap();
+  await expect(panel.getByRole('button', { name: 'Keep', exact: true })).toBeInViewport();
+  await context.close();
+});

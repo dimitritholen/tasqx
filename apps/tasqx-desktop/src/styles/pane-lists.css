@@ -176,11 +176,13 @@ button.check-box::after {
   margin: var(--space-1) var(--space-2) var(--space-2);
 }
 
+/* On the first line, also when a question stands under it. */
 .pane-link .item-acts {
+  top: var(--space-1);
   margin-right: var(--space-1);
 }
 
-.pane-link:hover .item-acts {
+.pane-link:hover:not(:has(.pane-ask)) .item-acts {
   background: var(--bg-hover);
 }
 

@@ -82,63 +82,64 @@ function CopyTask({ task }: { task: TaskDetail }) {
   );
 }
 
+interface ActionProps {
+  label: string;
+  icon: IconName;
+  /** Its one-key command, shown on it. */
+  letter?: string;
+  primary?: boolean;
+  busy?: boolean;
+  focus?: string;
+  onPress: () => void;
+}
+
+function Action({ label, icon, letter, primary = false, busy = false, focus, onPress }: ActionProps) {
+  const { writable } = useWrites();
+  return (
+    <Button
+      size="sm"
+      variant={primary ? 'primary' : 'secondary'}
+      disabled={!writable}
+      aria-busy={busy || undefined}
+      data-focus={focus}
+      data-pane-key={letter}
+      aria-keyshortcuts={letter}
+      onClick={onPress}
+    >
+      <Icon name={icon} size={14} />
+      {label}
+      {letter !== undefined && writable && (
+        <kbd className="kbd" aria-hidden="true">
+          {letter}
+        </kbd>
+      )}
+    </Button>
+  );
+}
+
 /** Edit, the timer and the lifecycle, each shown only if the daemon publishes it. */
 function TaskActions({ task, more: items }: { task: TaskDetail; more: MenuItem[] }) {
   const { store } = useStore();
   const { offers, writable } = useWrites();
   const { busy, error } = useWrite(task.id, 'actions');
   const id = task.short_id;
-  const kbd = (key: string) =>
-    writable && (
-      <kbd className="kbd" aria-hidden="true">
-        {key}
-      </kbd>
-    );
-  const action = (method: string, label: string, icon: IconName, key?: string, primary = false) =>
-    offers(method) && (
-      <Button
-        key={method}
-        size="sm"
-        variant={primary ? 'primary' : 'secondary'}
-        disabled={!writable}
-        aria-busy={busy || undefined}
-        data-pane-key={key}
-        aria-keyshortcuts={key}
-        onClick={() => void store.task.press(task.id, method)}
-      >
-        <Icon name={icon} size={14} />
-        {label}
-        {key !== undefined && kbd(key)}
-      </Button>
-    );
+  const action = (method: string, looks: Omit<ActionProps, 'onPress' | 'busy'>) =>
+    offers(method) && <Action key={method} {...looks} busy={busy} onPress={() => void store.task.press(task.id, method)} />;
 
   return (
     <div data-focus-group="actions">
       <div className="pane-actions">
         {isClosed(task) ? (
-          action('task.reopen', 'Reopen', 'play', undefined, true)
+          action('task.reopen', { label: 'Reopen', icon: 'play', primary: true })
         ) : (
           <>
             {task.active_since === null
-              ? action('task.start', `Start #${id}`, 'play', 's')
-              : action('task.stop', `Stop #${id}`, 'stop', 's')}
-            {action('task.done', 'Done', 'check', 'd', true)}
+              ? action('task.start', { label: `Start #${id}`, icon: 'play', letter: 's' })
+              : action('task.stop', { label: `Stop #${id}`, icon: 'stop', letter: 's' })}
+            {action('task.done', { label: 'Done', icon: 'check', letter: 'd', primary: true })}
           </>
         )}
-        {offers('task.modify') && (
-          <Button
-            size="sm"
-            disabled={!writable}
-            data-focus="edit"
-            data-pane-key="e"
-            aria-keyshortcuts="e"
-            onClick={() => store.edits.open(task)}
-          >
-            <Icon name="edit" size={14} />
-            Edit
-            {kbd('e')}
-          </Button>
-        )}
+        {offers('task.modify') && <Action label="Edit" icon="edit" letter="e" focus="edit" onPress={() => store.edits.open(task)} />}
         {items.length > 0 && <MoreActions task={id} items={items} disabled={!writable} />}
       </div>
       {!writable && <p className="pane-paused">Paused while offline · reading still works</p>}

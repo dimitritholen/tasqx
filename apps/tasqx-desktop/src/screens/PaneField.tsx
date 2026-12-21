@@ -24,6 +24,22 @@ export function usePaneText(task: TaskDetail, kind: string, about?: string): [st
   ];
 }
 
+export interface PaneInputProps {
+  field: RefObject<HTMLTextAreaElement | null>;
+  label: string;
+  value: string;
+  placeholder?: string;
+  enabled: boolean;
+  block?: boolean;
+  rows?: number;
+  /** The one-key command that focuses this field. */
+  shortcut?: string;
+  onChange: (text: string) => void;
+  onSend?: () => void;
+  /** What stands at its end: a button, a key. */
+  children?: ReactNode;
+}
+
 /**
  * The one text field. Enter sends, Shift+Enter breaks the line and an input
  * method's Enter does neither; in a `block`, where a line break is common,
@@ -41,21 +57,7 @@ export function PaneInput({
   onChange,
   onSend,
   children,
-}: {
-  field: RefObject<HTMLTextAreaElement | null>;
-  label: string;
-  value: string;
-  placeholder?: string;
-  enabled: boolean;
-  block?: boolean;
-  rows?: number;
-  /** The one-key command that focuses this field. */
-  shortcut?: string;
-  onChange: (text: string) => void;
-  onSend?: () => void;
-  /** What stands at its end: a button, a key. */
-  children?: ReactNode;
-}) {
+}: PaneInputProps) {
   function onKeyDown(event: KeyboardEvent): void {
     if (onSend === undefined || event.key !== 'Enter' || event.nativeEvent.isComposing) return;
     if (block ? !event.ctrlKey && !event.metaKey : event.shiftKey) return;
@@ -82,24 +84,7 @@ export function PaneInput({
   );
 }
 
-/**
- * One field that adds a thing. What was typed is cleared only once the daemon
- * took it, belongs to this task alone, and survives closing the pane, a
- * refresh, an outage and a daemon that no longer takes it.
- */
-export function AddField({
-  task,
-  kind,
-  about,
-  method,
-  label,
-  placeholder,
-  verb = 'Add',
-  send,
-  shortcut,
-  onEscape,
-  autoFocus = false,
-}: {
+export interface AddFieldProps {
   task: TaskDetail;
   kind: string;
   about?: string;
@@ -115,13 +100,16 @@ export function AddField({
   /** Close the field; without it Esc leaves the field as any text field (D307). */
   onEscape?: () => void;
   autoFocus?: boolean;
-}) {
+}
+
+/** What is typed in it and the one write that sends it. */
+function useAdding({ task, kind, about, method, send, autoFocus }: AddFieldProps) {
   const { store } = useStore();
   const { can, paused } = useWrites();
   const enabled = can(method);
   const [text, setText] = usePaneText(task, kind, about);
   const { busy, error, run } = useWrite(task.id, kind);
-  const field = useFieldFocus(autoFocus);
+  const field = useFieldFocus(autoFocus === true);
   const form = useRef<HTMLFormElement>(null);
 
   async function submit(): Promise<void> {
@@ -135,7 +123,17 @@ export function AddField({
     });
     if (!sent) focusBack(form, field);
   }
+  return { enabled, paused, text, setText, busy, error, field, form, submit };
+}
 
+/**
+ * One field that adds a thing. What was typed is cleared only once the daemon
+ * took it, belongs to this task alone, and survives closing the pane, a
+ * refresh, an outage and a daemon that no longer takes it.
+ */
+export function AddField(props: AddFieldProps) {
+  const { shortcut, onEscape } = props;
+  const { enabled, paused, text, setText, busy, error, field, form, submit } = useAdding(props);
   return (
     <form
       ref={form}
@@ -148,8 +146,8 @@ export function AddField({
     >
       <PaneInput
         field={field}
-        label={label}
-        placeholder={enabled ? placeholder : paused}
+        label={props.label}
+        placeholder={enabled ? props.placeholder : paused}
         value={text}
         enabled={enabled}
         shortcut={shortcut}
@@ -158,7 +156,7 @@ export function AddField({
       >
         {text.trim() !== '' ? (
           <Button size="sm" type="submit" disabled={!enabled} aria-busy={busy || undefined}>
-            {verb}
+            {props.verb ?? 'Add'}
           </Button>
         ) : (
           shortcut !== undefined &&
@@ -169,7 +167,7 @@ export function AddField({
           )
         )}
       </PaneInput>
-      <NotTaken method={method} />
+      <NotTaken method={props.method} />
       <Refusal error={error} />
     </form>
   );

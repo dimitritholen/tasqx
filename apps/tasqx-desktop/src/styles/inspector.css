@@ -1,6 +1,5 @@
-/* The task pane (D329): one head that says which task this is and what can be
-   done, then ruled sections. The other inspectors keep `.inspector-*` in
-   screens.css. Every length follows the approved design's pane. */
+/* The task pane's frame and head (D329), and how they fold on a short window.
+   The other inspectors keep `.inspector-*` in screens.css. */
 
 .inspector:has(> .task-pane) {
   padding: 0;
@@ -19,7 +18,6 @@
   padding-right: 0;
 }
 
-/* Focus falls back here only when nothing better is left; the pane's edge already shows it. */
 .task-pane:focus-visible,
 .pane-h h2:focus-visible {
   outline-offset: calc(-1 * var(--focus-width));
@@ -35,7 +33,6 @@
   min-height: 0;
 }
 
-/* The one line that stays where the head cannot: only on a short pane, below. */
 .pane-bar {
   display: none;
 }
@@ -49,7 +46,6 @@
   background: var(--bg-panel);
 }
 
-/* The shell's close button sits at the end of this line. */
 .pane-crumbs {
   display: flex;
   align-items: center;
@@ -91,7 +87,6 @@
   font: 600 var(--fs-pane-title) / 1.3 var(--font-display);
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
-  /* A title can be a paragraph; the head must leave room to read below it. */
   max-height: calc(4 * 1.3em);
   overflow: auto;
 }
@@ -148,7 +143,6 @@
   margin-top: var(--space-3);
 }
 
-/* Tighter than a button elsewhere, so a four-digit id still leaves all four on one line. */
 .pane-actions .btn {
   gap: 5px;
   padding: 0 var(--space-2);
@@ -161,12 +155,12 @@
   }
 }
 
-.pane-h .edit-notice {
+.pane-h .edit-notice,
+.pane-paused {
   margin-top: var(--space-2);
 }
 
 .pane-paused {
-  margin-top: var(--space-2);
   color: var(--text-warn);
   font: var(--fs-label) var(--font-mono);
 }

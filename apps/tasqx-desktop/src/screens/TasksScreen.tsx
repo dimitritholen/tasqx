@@ -13,7 +13,7 @@ import { isPlainConjunction, NO_PREFILL, prefillOf, setFilter, setPage, setSelec
 import type { Prefill } from './route';
 import { pressPaneKey } from './paneFocus';
 import { useWrites } from './paneWrites';
-import { NewTaskForm } from './TaskEditing';
+import { NewTaskForm } from './NewTaskForm';
 import { TaskTable } from './TaskTable';
 import { SAVED_VIEWS, viewOf } from './views';
 

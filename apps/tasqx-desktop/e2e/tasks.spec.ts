@@ -220,6 +220,7 @@ test('a note, a check and a blocker are added from the inspector', async ({ page
 
   await panel.getByRole('button', { name: 'Add a blocker or link' }).click();
   await panel.getByLabel('Task', { exact: true }).fill('#1');
+  await expect(panel.getByRole('list', { name: 'Matches' }).getByRole('button', { name: '#1 Alpha task' })).toBeVisible();
   await panel.getByLabel('Task', { exact: true }).press('Enter');
   await expect(panel.getByRole('region', { name: 'Linked' }).getByRole('button', { name: '#1 Alpha task blocked by' })).toBeVisible();
 
@@ -292,6 +293,7 @@ test('an annotation is edited, moved to another task and removed from the inspec
 
   await panel.getByRole('button', { name: 'Move annotation: belongs elsewhere', exact: true }).click();
   await panel.getByLabel('Move to task').fill('#2');
+  await expect(panel.getByRole('list', { name: 'Matches' }).getByRole('button', { name: /^#2 / })).toBeVisible();
   await panel.getByLabel('Move to task').press('Enter');
   await expect(panel.getByText(/^Moved to #2 /)).toBeVisible();
   expect(bodies(id)).toEqual(['first finding, corrected']);

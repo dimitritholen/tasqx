@@ -4,6 +4,7 @@ import type { ApiError } from '../api/envelope';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
 import { cx } from '../ui/primitives';
+import type { Disclosure } from './paneFocus';
 import { useWrites } from './paneWrites';
 
 /** What the sections of the task pane are built of (D329). */
@@ -33,25 +34,20 @@ export function NotTaken({ method }: { method: string }) {
   return <p className="pane-hint">The daemon now connected does not take this. What you typed is kept.</p>;
 }
 
-/**
- * One block of the pane: its label, an optional count and action, and a line
- * that says what a write did where the row that would have said it is gone.
- */
-export function PaneSection({
-  name,
-  label,
-  count,
-  action,
-  said,
-  children,
-}: {
+export interface PaneSectionProps {
   name: string;
   label: string;
   count?: string | number;
   action?: ReactNode;
   said?: ReactNode;
   children: ReactNode;
-}) {
+}
+
+/**
+ * One block of the pane: its label, an optional count and action, and a line
+ * that says what a write did where the row that would have said it is gone.
+ */
+export function PaneSection({ name, label, count, action, said, children }: PaneSectionProps) {
   return (
       <section className="pane-s" aria-labelledby={`pane-${name}`} data-focus-group={name}>
         <div className="pane-label">
@@ -69,17 +65,7 @@ export function PaneSection({
   );
 }
 
-/** A small icon button on an item; its name says which item. */
-export function ItemButton({
-  icon,
-  label,
-  buttonRef,
-  opens,
-  expanded,
-  disabled,
-  danger,
-  onClick,
-}: {
+export interface ItemButtonProps {
   icon: IconName;
   label: string;
   buttonRef?: RefObject<HTMLButtonElement | null>;
@@ -89,7 +75,10 @@ export function ItemButton({
   disabled: boolean;
   danger?: boolean;
   onClick: MouseEventHandler<HTMLButtonElement>;
-}) {
+}
+
+/** A small icon button on an item; its name says which item. */
+export function ItemButton({ icon, label, buttonRef, opens, expanded, disabled, danger, onClick }: ItemButtonProps) {
   return (
     <button
       ref={buttonRef}
@@ -104,5 +93,27 @@ export function ItemButton({
     >
       <Icon name={icon} size={14} />
     </button>
+  );
+}
+
+export interface AddButtonProps {
+  label: string;
+  opens: string;
+  adding: Disclosure;
+}
+
+/** The "+" that opens the form of a section in place. */
+export function AddButton({ label, opens, adding }: AddButtonProps) {
+  const { writable } = useWrites();
+  return (
+    <ItemButton
+      icon="plus"
+      label={label}
+      opens={opens}
+      buttonRef={adding.opener}
+      expanded={adding.open}
+      disabled={!writable}
+      onClick={adding.toggle}
+    />
   );
 }

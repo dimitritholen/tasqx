@@ -7,7 +7,7 @@ import { useAsk } from './PaneAsk';
 import { AddField, usePaneText } from './PaneField';
 import { useDisclosure } from './paneFocus';
 import { excerpt, tellApart } from './paneNames';
-import { ItemButton, PaneSection } from './paneParts';
+import { AddButton, PaneSection } from './paneParts';
 import { useWrites } from './paneWrites';
 
 /**
@@ -17,7 +17,7 @@ import { useWrites } from './paneWrites';
 
 export function TaskChecks({ task }: { task: TaskDetail }) {
   const { state, store } = useStore();
-  const { offers, writable } = useWrites();
+  const { offers } = useWrites();
   const [typed] = usePaneText(task, 'check');
   const adding = useDisclosure(typed !== '');
   const ask = useAsk(task.id, 'check', (key) => !task.checks.some((check) => check.id === key));
@@ -35,19 +35,7 @@ export function TaskChecks({ task }: { task: TaskDetail }) {
       label="Checks"
       count={task.checks.length === 0 ? undefined : `${passed}/${task.checks.length}`}
       said={ask.said}
-      action={
-        canAdd && (
-          <ItemButton
-            icon="plus"
-            label="Add a check"
-            opens="check"
-            buttonRef={adding.opener}
-            expanded={adding.open}
-            disabled={!writable}
-            onClick={adding.toggle}
-          />
-        )
-      }
+      action={canAdd && <AddButton label="Add a check" opens="check" adding={adding} />}
     >
       {left.map(({ kind, text, about }) => (
         <LeftText

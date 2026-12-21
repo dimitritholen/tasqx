@@ -6,7 +6,7 @@ import { useAsk } from './PaneAsk';
 import { usePaneText } from './PaneField';
 import { useDisclosure } from './paneFocus';
 import { tellApart } from './paneNames';
-import { ItemButton, PaneSection, Refusal } from './paneParts';
+import { AddButton, PaneSection, Refusal } from './paneParts';
 import { useWrites } from './paneWrites';
 import { TaskLinkForm } from './TaskLinkForm';
 import { useTaskGraph } from './useTaskGraph';
@@ -30,19 +30,7 @@ export function TaskLinks({ task }: { task: TaskDetail }) {
       label="Linked"
       count={rows.length === 0 ? undefined : rows.length}
       said={ask.said}
-      action={
-        canAdd && (
-          <ItemButton
-            icon="plus"
-            label="Add a blocker or link"
-            opens="link"
-            buttonRef={adding.opener}
-            expanded={adding.open}
-            disabled={!writable}
-            onClick={adding.toggle}
-          />
-        )
-      }
+      action={canAdd && <AddButton label="Add a blocker or link" opens="link" adding={adding} />}
     >
       {rows.length > 0 && (
         <ul className="pane-list">

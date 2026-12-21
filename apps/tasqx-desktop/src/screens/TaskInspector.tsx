@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { ReactNode, RefObject } from 'react';
+import type { RefObject } from 'react';
 
+import type { ApiError } from '../api/envelope';
+import type { TaskDetail } from '../api/types';
+import type { TaskDraft } from '../state/edit';
 import { useStore } from '../state/store';
 import { EmptyState, ErrorState, Skeleton } from '../ui/primitives';
 import { useFocusKeeper } from './paneFocus';
@@ -34,6 +37,22 @@ function LoadingPane({ id }: { id: number }) {
   );
 }
 
+function GonePane({ sel, error }: { sel: number; error: ApiError }) {
+  return (
+    <>
+      <EmptyState
+        title={`No task #${sel}`}
+        message={
+          <>
+            It was removed elsewhere, or never existed. <span className="mono">{error.code}</span> {error.message}
+          </>
+        }
+      />
+      <LeftForGoneTask sel={sel} />
+    </>
+  );
+}
+
 /** Opening the form puts focus in its first field; leaving it gives focus back to Edit. */
 function useEditFocus(root: RefObject<HTMLElement | null>, sel: string | number | null, editing: boolean): void {
   const was = useRef({ sel, editing });
@@ -47,8 +66,32 @@ function useEditFocus(root: RefObject<HTMLElement | null>, sel: string | number 
   }, [editing, root, sel]);
 }
 
-export function TaskInspector() {
+interface PaneContentProps {
+  /** The task that has the selected number, once it is read. */
+  task: TaskDetail | null;
+  draft: TaskDraft | undefined;
+  root: RefObject<HTMLElement | null>;
+}
+
+/** What the pane shows of the selection: its edit, itself, or why there is neither. */
+function PaneContent({ task, draft, root }: PaneContentProps) {
   const { state, store } = useStore();
+  const { loading, error } = state.selected;
+  const { sel } = state.route;
+  if (sel === null) return <EmptyState title="Nothing selected" message="Pick a row to see its details here." />;
+  // A draft outlives a failed read, a reconnect and a deleted task: only the user lets it go.
+  if (draft !== undefined) return <TaskEditor draft={draft} server={draft.gone ? null : task} />;
+  // Asking again cannot bring a task back, and it takes no more actions; one
+  // that only left the list still answers and is shown as it is now (D307).
+  if (error?.code === 'not_found') return <GonePane sel={sel} error={error} />;
+  if (error !== null) return <ErrorState title={`Could not load #${sel}`} error={error} onRetry={() => void store.selectTask(sel)} />;
+  if (task === null) return <LoadingPane id={sel} />;
+  // Keyed on the task: a refusal or an open field never carries over to the next one.
+  return <TaskView key={task.id} task={task} loading={loading} root={root} />;
+}
+
+export function TaskInspector() {
+  const { state } = useStore();
   const { data, loading, error } = state.selected;
   const { sel } = state.route;
   const root = useRef<HTMLDivElement>(null);
@@ -66,37 +109,6 @@ export function TaskInspector() {
   }, [subject]);
 
   const waiting = sel !== null && draft === undefined && error === null && task === null;
-  let content: ReactNode;
-  if (sel === null) {
-    content = <EmptyState title="Nothing selected" message="Pick a row to see its details here." />;
-  } else if (draft !== undefined) {
-    // A draft outlives a failed read, a reconnect and a deleted task: only the
-    // user lets it go.
-    content = <TaskEditor draft={draft} server={draft.gone ? null : task} />;
-  } else if (error?.code === 'not_found') {
-    // Asking again cannot bring a task back, and it takes no more actions; one
-    // that only left the list still answers and is shown as it is now (D307).
-    content = (
-      <>
-        <EmptyState
-          title={`No task #${sel}`}
-          message={
-            <>
-              It was removed elsewhere, or never existed. <span className="mono">{error.code}</span> {error.message}
-            </>
-          }
-        />
-        <LeftForGoneTask sel={sel} />
-      </>
-    );
-  } else if (error !== null) {
-    content = <ErrorState title={`Could not load #${sel}`} error={error} onRetry={() => void store.selectTask(sel)} />;
-  } else if (task === null) {
-    content = <LoadingPane id={sel} />;
-  } else {
-    // Keyed on the task: a refusal or an open field never carries over to the next one.
-    content = <TaskView key={task.id} task={task} loading={loading} root={root} />;
-  }
   return (
     <div
       ref={root}
@@ -114,7 +126,7 @@ export function TaskInspector() {
           <span className="pane-bar-title">{task?.title ?? draft?.base.title}</span>
         </div>
       )}
-      {content}
+      <PaneContent task={task} draft={draft} root={root} />
     </div>
   );
 }
