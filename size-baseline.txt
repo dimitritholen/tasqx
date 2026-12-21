@@ -204,15 +204,7 @@ crates/tasqx-cli/src/theme/rgb.rs	args	6	sqdist
 crates/tasqx-cli/src/theme/template.rs	lines	95	from_template
 crates/tasqx-cli/src/theme/user_file.rs	lines	46	merge
 crates/tasqx-cli/src/theme/user_file/tests.rs	lines	59	a_theme_file_parses_to_the_same_overlay_on_one_parser
-crates/tasqx-cli/src/tui.rs	file	2400
-crates/tasqx-cli/src/tui.rs	lines	85	painted_line
-crates/tasqx-cli/src/tui.rs	lines	42	search_spans
-crates/tasqx-cli/src/tui.rs	lines	53	testing::assert_table_agrees
-crates/tasqx-cli/src/tui.rs	lines	41	tests::a_real_signal_reaches_the_restore_before_the_process_would_die
-crates/tasqx-cli/src/tui.rs	args	6	key_bar
-crates/tasqx-cli/src/tui.rs	nesting	4	basic_sgr
-crates/tasqx-cli/src/tui.rs	nesting	4	painted_line
-crates/tasqx-cli/src/tui.rs	nesting	4	tests::every_role_crosses_into_the_screen_as_the_style_it_was_painted
+crates/tasqx-cli/src/tui/basic_sgr.rs	nesting	4	basic_sgr
 crates/tasqx-cli/src/tui/browser.rs	file	523
 crates/tasqx-cli/src/tui/browser.rs	lines	43	impl RowInk<'_>::row
 crates/tasqx-cli/src/tui/browser.rs	lines	53	wrap_line
@@ -287,6 +279,7 @@ crates/tasqx-cli/src/tui/help.rs	lines	57	draw
 crates/tasqx-cli/src/tui/help.rs	lines	62	lines
 crates/tasqx-cli/src/tui/help.rs	args	6	draw
 crates/tasqx-cli/src/tui/help.rs	nesting	4	tests::every_word_is_reachable_by_scrolling_down_to_the_floor
+crates/tasqx-cli/src/tui/key_bar.rs	args	6	key_bar
 crates/tasqx-cli/src/tui/list.rs	file	598
 crates/tasqx-cli/src/tui/list.rs	lines	115	tests::a_repeated_enter_is_told_from_a_second_press
 crates/tasqx-cli/src/tui/list.rs	args	7	no_match
@@ -333,6 +326,11 @@ crates/tasqx-cli/src/tui/pick/tests.rs	nesting	4	the_chooser_says_launch_before_
 crates/tasqx-cli/src/tui/pick_screen.rs	file	738
 crates/tasqx-cli/src/tui/pick_screen.rs	lines	52	tests::a_number_that_passed_to_another_task_is_neither_read_nor_started
 crates/tasqx-cli/src/tui/pick_screen.rs	lines	47	tests::a_running_clock_read_from_a_reopened_store_moves_at_every_redraw
+crates/tasqx-cli/src/tui/printed.rs	lines	85	painted_line
+crates/tasqx-cli/src/tui/printed.rs	nesting	4	painted_line
+crates/tasqx-cli/src/tui/printed/tests.rs	nesting	4	every_role_crosses_into_the_screen_as_the_style_it_was_painted
+crates/tasqx-cli/src/tui/restore/tests.rs	lines	41	a_real_signal_reaches_the_restore_before_the_process_would_die
+crates/tasqx-cli/src/tui/search_line.rs	lines	42	search_spans
 crates/tasqx-cli/src/tui/settings.rs	file	480
 crates/tasqx-cli/src/tui/settings/keys.rs	file	370
 crates/tasqx-cli/src/tui/settings/keys/tests.rs	lines	52	the_strip_offers_what_can_run_and_drops_whole_hints
@@ -372,6 +370,7 @@ crates/tasqx-cli/src/tui/task_row.rs	lines	89	lines
 crates/tasqx-cli/src/tui/task_row.rs	lines	99	wrap
 crates/tasqx-cli/src/tui/task_row.rs	args	6	lines
 crates/tasqx-cli/src/tui/task_row.rs	nesting	4	wrap
+crates/tasqx-cli/src/tui/testing/key_table.rs	lines	53	assert_table_agrees
 crates/tasqx-cli/src/verbs/add.rs	lines	54	run_add
 crates/tasqx-cli/src/verbs/annotate.rs	args	6	run_annotate
 crates/tasqx-cli/src/verbs/chart.rs	lines	67	run_chart
