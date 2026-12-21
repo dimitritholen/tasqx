@@ -72,7 +72,7 @@ pub(super) struct View {
 type Row = (Line<'static>, Style);
 
 /// `watch` answers one key. It reads none: the terminal turns this one into
-/// the interrupt that [`super::watch_screen`] handles.
+/// the interrupt that `super::watch_screen` handles.
 const KEYS: &[Key] = &[Key {
     keys: "ctrl-c",
     help: "stop watching",

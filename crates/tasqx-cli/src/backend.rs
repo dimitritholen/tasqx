@@ -439,7 +439,7 @@ pub(crate) fn store_location(
 /// #184: decide whether `api`/`mcp serve` should note an ambient `$TASQX_SOCK`
 /// they are never going to route through. Pure — every fact about the world is
 /// passed in — so the decision is unit-testable without a socket, a process or
-/// a real store; the caller ([`crate::serve::note_ambient_socket_if_unused`])
+/// a real store; the caller ([`crate::serve::ambient_socket::note_ambient_socket_if_unused`])
 /// owns the env reads and the probe connection.
 ///
 /// D73 keeps `$TASQX_SOCK` ambient (never refused) on these verbs: an exported

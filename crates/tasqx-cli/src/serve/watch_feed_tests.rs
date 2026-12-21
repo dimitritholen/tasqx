@@ -9,7 +9,8 @@ use tasqx_core::daemon;
 use tasqx_core::test_support::{scripted_daemon, set_reply_deadline};
 
 use super::watch::Update;
-use super::{watch_draws, watch_feed, watch_first, watch_reconnect};
+use super::watch_connection::{watch_feed, watch_first, watch_reconnect};
+use super::watch_run::watch_draws;
 
 fn socket(label: &str) -> String {
     let name = format!("tasqx-watch-{label}-{}", std::process::id());
