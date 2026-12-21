@@ -149,14 +149,12 @@ crates/tasqx-cli/src/render/reports.rs	lines	76	tokens_recompute
 crates/tasqx-cli/src/render/reports/tests.rs	file	955
 crates/tasqx-cli/src/render/reports/tests.rs	lines	57	project_archived_says_what_open_work_it_leaves_behind
 crates/tasqx-cli/src/render/reports/tests.rs	lines	53	tokens_recompute_lists_changes_and_names_apply_only_on_dry_run
-crates/tasqx-cli/src/render/table.rs	file	1225
-crates/tasqx-cli/src/render/table.rs	lines	46	impl TaskCols::fit
-crates/tasqx-cli/src/render/table.rs	lines	48	row_line
-crates/tasqx-cli/src/render/table.rs	lines	64	table_summary
-crates/tasqx-cli/src/render/table.rs	lines	60	task_table_filtered
-crates/tasqx-cli/src/render/table.rs	lines	49	triage_inbox
-crates/tasqx-cli/src/render/table/tests.rs	file	1342
+crates/tasqx-cli/src/render/table/cols.rs	lines	46	impl TaskCols::fit
+crates/tasqx-cli/src/render/table/list.rs	lines	60	task_table_filtered
+crates/tasqx-cli/src/render/table/row.rs	lines	48	row_line
+crates/tasqx-cli/src/render/table/summary.rs	lines	64	table_summary
 crates/tasqx-cli/src/render/table/tests.rs	lines	85	the_house_style_doc_still_describes_the_screens
+crates/tasqx-cli/src/render/table/triage.rs	lines	49	triage_inbox
 crates/tasqx-cli/src/render/why.rs	file	380
 crates/tasqx-cli/src/render/why.rs	lines	111	next_task
 crates/tasqx-cli/src/render/why.rs	lines	66	why_terms
