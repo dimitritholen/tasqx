@@ -51,6 +51,14 @@ where the binaries, checksums and installers are.
   directory, and optionally a task and a byte limit, and answers the same text
   the MCP handshake carries. `tasqx mcp instructions` now reads through a
   running daemon like every other read, and accepts `--socket`.
+- **`tasqx mcp selftest` smoke-tests the MCP server against what is known of
+  your AI client** (D331). It works one task through the server on a temporary
+  store, and says per client (Claude Code, Codex, Gemini CLI, Cursor) whether it
+  would reject a tool, whether the instructions are expected to reach the model,
+  and how large the tool list is. Where no source says, it answers `unknown`.
+  It works offline and does not touch your store. `--client` picks one client,
+  `--json` adds the source of every rule, and the exit code is 1 when a client
+  fails.
 
 ### Fixed
 

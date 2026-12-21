@@ -46,6 +46,8 @@ AI tools like Claude Code connect to external systems.
   bytes against the 2,800-byte cap); `--json` gives the same as fields. Take
   `--scope write` to see the write-scoped text. It reads through a running
   daemon like any other read.
+- `tasqx mcp selftest`: check that your AI client will accept the server; see
+  [below](#checking-your-client)
 
 ```console
 tasqx mcp serve
@@ -124,6 +126,42 @@ and `nulls_hint` in the answer lists the fields that kept their value.
 The tool schemas are not OpenAI strict schemas. A host that wants strict mode
 has to convert them itself: closed objects, every key required, and the optional
 ones nullable. tasqx accepts the null-filled calls that result.
+
+### Checking your client
+
+```console
+tasqx mcp selftest
+tasqx mcp selftest --client codex
+```
+
+This is a smoke test. It starts the server the way a client does, on a temporary
+store, and works one task through it: add, next, brief, start, annotate,
+complete. It then compares the tool list with what is known about Claude Code,
+Codex, Gemini CLI and Cursor. `--client` names one of them (`claude`, `codex`,
+`gemini`, `cursor`) and can be repeated.
+
+It checks which schema keywords the tools use; the values of keywords are not
+validated. It uses no network, starts no AI client, and does not read or write
+your store, config or daemon. So a `pass` means nothing known stands in the way.
+It does not show that the client on your machine is set up.
+
+| Column | Says |
+| --- | --- |
+| `RESULT` | `pass`, `fail`, or `unknown` when some rule has no source or the client was never tested |
+| `SCHEMAS` | whether anything known makes the client reject a tool: `accepted`, `rejected` or `unknown` |
+| `LOOP` | whether the task was finished over MCP |
+| `INSTRUCTIONS` | whether the server's instructions are `expected` to reach the model; `cut` or `missing` when what the loop needs is lost; otherwise `unknown` |
+| `TESTED` | the day of the last test with the real client |
+
+Below the table, each client has the size of the tool list it was sent, in bytes
+and estimated tokens (bytes divided by four), the condition its instructions
+depend on, such as a character limit or a trusted folder, and the version that was
+tested. A narrow terminal drops columns from the right. `--json` gives
+everything, with the source and date of each rule.
+
+The exit code is 0 for `pass` and `unknown`, 1 when a client fails, and 130
+after Ctrl+C, which also removes the temporary store. Closing the window or
+killing the process can leave a `tasqx-selftest-*` directory in the temp folder.
 
 Every list pages the same way: pass `limit` and `offset`, and read on from
 `next_offset` until it is null.

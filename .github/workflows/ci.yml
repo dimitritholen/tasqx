@@ -189,6 +189,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y tmux
       - run: cargo build -p tasqx-cli
+      # Red when a tool changes into one a known AI client rejects, or when a
+      # task can no longer be finished over MCP (D331). A step here and not a
+      # job: it takes under a second once the binary is built.
+      - run: target/debug/tasqx mcp selftest
       - run: TASQX=target/debug/tasqx scripts/docs-capture.sh --check
       - run: TASQX=target/debug/tasqx scripts/docs-capture.sh --dir=crates/tasqx-cli/docs-fixtures/baseline --check
 

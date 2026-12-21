@@ -813,7 +813,7 @@ pub(crate) fn mcp_stdio_loop(
 }
 
 /// What one capped read of stdin produced; a `Line`'s bytes are in the buffer.
-enum StdinLine {
+pub(crate) enum StdinLine {
     Eof,
     Line,
     TooLong,
@@ -822,7 +822,7 @@ enum StdinLine {
 /// Read up to and including the next `\n` into `buf` as raw bytes, so a line
 /// that is not UTF-8 is still a line. Past `max` bytes the rest of the line is
 /// consumed and dropped, and the answer is `TooLong`.
-fn read_capped_line(
+pub(crate) fn read_capped_line(
     reader: &mut impl BufRead,
     buf: &mut Vec<u8>,
     max: usize,
