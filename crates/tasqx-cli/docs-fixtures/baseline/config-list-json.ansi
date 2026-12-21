@@ -17,12 +17,12 @@
       "value": "true"
     },
     {
-      "default": "tasks,projects,burndown,pulse,effort,tokens",
+      "default": "tasks,projects,burndown,pulse,effort,tokens,activity",
       "home": "config.toml",
       "key": "dashboard.panels",
       "source": "config.toml",
       "summary": "Panels the dashboard draws; membership is visibility, position is focus and tab order.",
-      "value": "tasks,projects,burndown,pulse,effort"
+      "value": "tasks,projects,burndown,pulse,effort,activity"
     },
     {
       "default": "auto",
