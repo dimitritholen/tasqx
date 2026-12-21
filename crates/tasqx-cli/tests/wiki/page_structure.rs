@@ -1,8 +1,8 @@
 //! Every verb has a section, every link resolves and Home reaches every page.
 
-use super::support::{pages, wiki_dir};
+use super::support::{pages, wiki_and_guides, wiki_dir};
 
-/// Every CLI verb must have a heading in the wiki.
+/// Every CLI verb must have a heading in the wiki or a guide.
 ///
 /// The verb list comes from clap via [`tasqx_cli::subcommand_names`], the same
 /// derivation the `--json` contract guard uses (D30), so a verb joins this
@@ -26,7 +26,7 @@ fn every_cli_verb_has_a_wiki_heading() {
         verbs.len()
     );
 
-    let headings: Vec<String> = pages()
+    let headings: Vec<String> = wiki_and_guides()
         .iter()
         .flat_map(|(_, text)| {
             text.lines()
@@ -43,7 +43,7 @@ fn every_cli_verb_has_a_wiki_heading() {
             headings
                 .iter()
                 .any(|h| *h == exact || h.starts_with(&prefixed)),
-            "no wiki page has a `tasqx {verb}` heading. A visitor told the wiki \
+            "no page has a `tasqx {verb}` heading. A visitor told the wiki \
              explains every command looks this verb up and finds nothing — add \
              a section (heading `## tasqx {verb}`) to the page it belongs on, \
              and its row to Home.md."

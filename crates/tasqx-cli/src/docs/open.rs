@@ -275,38 +275,37 @@ mod tests {
         assert!(page.starts_with("<!doctype html>"), "not a whole document");
         assert!(page.contains("<meta charset=\"utf-8\">"), "no charset");
         assert!(
-            page.contains("<pre class=\"term\">"),
+            page.contains("<pre class=\"out\">"),
             "the screen is not rendered by ansi_html"
         );
         // The dark palette, from DARK_VARS — a terminal is dark in both site
         // themes, and the picture has no switch to offer.
         assert!(
-            page.contains("--term-bg: #1b1e24;"),
-            "the dark terminal token is missing, so the page is not DARK_VARS"
+            page.contains("color-scheme: dark;"),
+            "the page is not DARK_VARS"
         );
         assert!(
             !page.contains("color-scheme: light;"),
             "the light palette reached a picture of a terminal"
         );
-        // RULES, reused rather than copied: `pre.term`'s own rule is the one
-        // line that proves the site's stylesheet is what styles this.
+        // The site's own rules, not a copy of them.
         assert!(
-            page.contains("pre.term { margin: 0;"),
-            "the site's pre.term rule is not in the page"
+            page.contains(include_str!("style/terminal.css")),
+            "the site's terminal rules are not in the page"
         );
         // …with the three overrides that make it a screenshot.
         assert!(page.contains("width: max-content"), "not content-sized");
         assert!(page.contains("overflow: visible"), "the block can scroll");
-        for absent in ["<script", "header class=\"top\"", "id=\"nav", "<aside"] {
+        for absent in ["<script", "<header", "id=\"nav", "<aside"] {
             assert!(
                 !page.contains(absent),
                 "the standalone screen page carries `{absent}` — it must be the \
                  screen and nothing else"
             );
         }
-        // Colour survives the trip: the fixture's SGR is inline `color:#…`.
+        // Colour survives the trip: the capture's SGR became classes.
         assert!(
-            page.contains("color:#"),
+            page.contains("<span class=\""),
             "the screen rendered colourless, so the picture would be grey"
         );
     }
@@ -359,7 +358,7 @@ mod tests {
         let written = std::fs::read_to_string(&path).expect("the page was written");
         assert_eq!(value["screen"], "report");
         assert_eq!(value["bytes"].as_u64(), Some(written.len() as u64));
-        assert!(written.contains("<pre class=\"term\">"));
+        assert!(written.contains("<pre class=\"out\">"));
         assert!(text.contains(&path.display().to_string()), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
     }

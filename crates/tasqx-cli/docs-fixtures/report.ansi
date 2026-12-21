@@ -7,5 +7,6 @@
 
 [38;2;167;186;197mTOTAL[0m       57  87h        [38;2;244;207;130m1[0m    55h40  cacheR 20.1M ~medium
 
-[38;2;167;186;197mTOKENS shows the largest of four buckets (cacheR/cacheW/in/out) by volume; --metrics[0m
-[38;2;167;186;197mtokens_in,tokens_out,tokens_cache_read,tokens_cache_creation or --html shows all four.[0m
+[38;2;167;186;197mTOKENS shows the largest of four buckets (cacheR/cacheW/in/out) by volume;[0m
+[38;2;167;186;197m--metrics tokens_in,tokens_out,tokens_cache_read,tokens_cache_creation or[0m
+[38;2;167;186;197m--html shows all four.[0m

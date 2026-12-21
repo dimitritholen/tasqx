@@ -70,9 +70,9 @@ List your notes, newest first.
 $ tasqx notes
 2 notes
 
-ID  NOTE                                                                          PROJECT  ADDED
-2   idea: a dark-mode toggle in the docs header                                            yesterday
-1   read https://www.rfc-editor.org/rfc/rfc9457 before the error-format chan…  ↗  api      2d ago
+ID  NOTE                                                PROJECT  ADDED
+2   idea: a dark-mode toggle in the docs header                  yesterday
+1   read https://www.rfc-editor.org/rfc/rfc9457 be…  ↗  api      2d ago
 ```
 
 Each line has the note's number, its first line, `↗` (`L` without Unicode)

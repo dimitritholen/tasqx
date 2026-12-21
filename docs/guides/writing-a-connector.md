@@ -2,7 +2,7 @@
 
 `tasqx sync` keeps its remote behind an interface, not a library: a connector
 is a small standalone executable that speaks one JSON protocol on stdin and
-stdout (DESIGN.md D198). Point it at a database, an object store, an SFTP
+stdout. Point it at a database, an object store, an SFTP
 drop, whatever holds bytes for you — tasqx never links against it, and it
 never links against tasqx.
 

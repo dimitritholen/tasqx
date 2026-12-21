@@ -183,7 +183,7 @@ cannot contain a space — `tasqx tag 42 "needs paint"` is refused; write
 tasqx is folded into this form the first time it is opened (spaces become
 hyphens, duplicates merge), and each task it touched gets a `tag.normalize`
 event naming every `from` → `to` it applied — `event.list` with that task's
-`ref` shows them (see [`tasqx api`](AI-Agents-and-Automation.md#tasqx-api)).
+`ref` shows them (see [`tasqx api`](Connect-Your-Agent.md#tasqx-api)).
 
 ## tasqx untag
 

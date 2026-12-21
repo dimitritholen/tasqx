@@ -1,0 +1,16 @@
+[38;2;167;186;197mSETTING               VALUE[0m
+theme.name            slate
+dashboard.enabled     true
+dashboard.panels      tasks,projects,burndown…
+dashboard.refresh     auto
+dashboard.window      week
+tokens.enabled        false
+otlp.enabled          false
+otlp.port             4318
+board.port            0
+daemon.idle_timeout   0
+default_project       website
+mcp.add_status        pending
+detail.time_format    both
+work.agent            (unset)
+work.codex_hook_hint  true

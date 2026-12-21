@@ -1,0 +1,23 @@
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 600; }
+td { vertical-align: top; }
+
+.grid { margin: 0 0 1.25rem; font-size: 0.875rem; line-height: 1.5; }
+.grid th { padding: 0.4rem 1.25rem 0.4rem 0; border-bottom: 1px solid var(--ctl); color: var(--muted); font-size: 0.8125rem; }
+.grid td { padding: 0.55rem 1.25rem 0.55rem 0; border-bottom: 1px solid var(--line); }
+.grid :is(th, td):last-child { padding-right: 0; }
+
+/* Options, parameters and fields. */
+.opts { margin: 0 0 1.25rem; border-bottom: 1px solid var(--line); font-size: 0.875rem; line-height: 1.5; }
+.opts td { padding: 0.55rem 1rem 0.55rem 0; border-top: 1px solid var(--line); }
+.opts td:last-child { padding-right: 0; }
+.opts td:first-child { width: 15rem; }
+.opts.three td:nth-child(2) { width: 9rem; }
+.opts td:first-child code { padding: 0; background: none; font-weight: 600; white-space: normal; }
+.opts.three td:nth-child(2) code { display: inline-block; margin: 0 0.2rem 0.2rem 0; }
+.opts i { color: var(--muted); font: 400 0.8125rem var(--mono); }
+.opts td:first-child em { color: var(--muted); font-size: 0.8125rem; font-style: normal; }
+.opts tr:target { background: var(--ctx); }
+
+.usage { margin: 0 0 1.5rem; padding: 0.7rem 0.9rem; border-radius: 8px; background: var(--panel); font-size: 0.875rem;
+  line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }

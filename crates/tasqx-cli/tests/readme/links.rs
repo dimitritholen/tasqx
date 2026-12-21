@@ -62,13 +62,13 @@ fn readme_relative_links_point_at_files_that_exist() {
             guides += 1;
         }
     }
-    // Floors: the seven worked guides plus the wiki, the license and the three
+    // Floors: the six guides plus the wiki, the license and the three
     // project documents. A scan that finds fewer has lost links, not gained
     // tidiness — move these on purpose or not at all, in either direction: a
     // floor left behind when a guide is added is a guide that can silently
     // vanish again.
     assert!(
-        guides >= 7,
+        guides >= 6,
         "the README links only {guides} guides under docs/guides/"
     );
     assert!(checked >= 7, "the link scan checked only {checked} paths");

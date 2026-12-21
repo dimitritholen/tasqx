@@ -22,7 +22,7 @@
   agenda       What is coming up, when — `list` ordered by time.
   next         The one highest-urgency unblocked task.
   dashboard    Open the overview screen, or ask for its panels as data.
-  pick         Browse tasks on a full-screen list: read one, search them, start one.
+  pick         Browse tasks on a full-screen list: read one, search them,…
   work         Launch your agent CLI (claude or codex) bound to a task.
   hook         The hook command `tasqx work` registers with the agent.
   show         Show one task in full detail.
@@ -41,7 +41,7 @@
   duplicate    Mark a proposal in triage a duplicate of another task.
   undo         Take back the last thing this store recorded.
   history      Show what happened to one task, newest first.
-  annotate     Attach a timestamped note to a task, correct one, or move it.
+  annotate     Attach a timestamped note to a task, correct one, or move …
   unannotate   Permanently scrub one annotation's text.
   tag          Attach tags to a task.
   untag        Remove tags from a task.
@@ -54,27 +54,27 @@
   check        Acceptance criteria on a task: add, mark, drop.
   git          Let a pull request start or complete its task.
   brief        Everything needed before starting a task, in one read.
-  report       Summary counts, or outcomes, optionally grouped, as text or HTML.
+  report       Summary counts, or outcomes, optionally grouped, as text o…
   chart        Render throughput, heatmap, or burndown charts.
   theme        List or preview terminal themes.
   config       Read and change tasqx settings.
-  memory       Store and search knowledge: docs, patterns, and your task annotations (D41).
-  note         Jot down a quick note — an idea, a URL to read later — outside the backlog (D241).
+  memory       Store and search knowledge: docs, patterns, and your task …
+  note         Jot down a quick note — an idea, a URL to read later — out…
   notes        List your notes, newest first (D241).
-  tokens       Record token spend after the fact, or repair stored attribution (D50, D167).
+  tokens       Record token spend after the fact, or repair stored attrib…
   export       Dump tasks as canonical JSON.
   import       Load tasks from a JSON file or stdin.
   sync         Sync this store with its remote: pull, merge, push.
   api          One JSON envelope in on stdin → one out on stdout.
   daemon       Long-lived single-writer server.
   watch        Live-updating task view.
-  board        Live kanban in your browser: drag a card to change the task.
+  board        Live kanban in your browser: drag a card to change the tas…
   mcp          Serve MCP over stdio with an operator-selected scope.
   docs         Open the exhaustive browser guide (self-contained HTML).
   about        Who made tasqx, where to find it, and what build this is.
   manual       Browse the complete guide in your terminal.
   completions  Turn on Tab completion for your shell.
-  setup        Install the Claude Code, Codex and Gemini integrations: the MCP server and the bundl…
+  setup        Install the Claude Code, Codex and Gemini integrations: th…
 
 ▸ Jump to a topic or command:  tasqx manual <name>
 ▸ Full browser guide:          tasqx docs

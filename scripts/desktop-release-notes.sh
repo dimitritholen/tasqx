@@ -15,7 +15,7 @@ set -euo pipefail
 mode="${1:-}"
 tag="${2:-}"
 repo="https://github.com/dimitritholen/tasqx"
-guide="$repo/blob/main/docs/wiki/Getting-Started.md#the-desktop-app"
+guide="$repo/blob/main/docs/wiki/Desktop-App.md"
 if [ -z "$tag" ] || { [ "$mode" != pending ] && [ "$mode" != ready ]; }; then
     echo "usage: $0 pending|ready <tag>" >&2
     exit 2

@@ -62,8 +62,8 @@ session is not measured rather than another one counted. When a session from bef
 its previous completion, that `done` names nothing, so the earlier sessions are
 still measured; the Codex session finished inside the launch is then not. A
 reopened task completed again by the agent's MCP `tasqx_complete_task`, which
-names the client alone, can count the earlier cycle's Codex usage a second time
-(a known limit, tracked in #4203).
+names the client alone, can count the earlier cycle's Codex usage a second time.
+This is a known limit.
 
 Given a session id, Claude Code and Codex read only the matching session's
 transcript, so another session running at the same time is not counted. When a
@@ -162,3 +162,43 @@ The one verb in the API built to delete measurement rows, so the dry-run
 default is the safety, not a convenience. It parses transcripts and runs
 in-process only — a daemon refuses it over the socket; stop the daemon and run
 `tasqx --no-daemon tokens recompute`.
+
+## tasqx tokens
+
+Maintenance for token accounting — the feature that answers "what did agent
+work on this backlog actually cost?"
+
+Agents self-report token counts when completing a task (that's the primary
+channel — only the agent knows which task a conversation served). A
+log-parsing fallback fills gaps by reading session transcripts, and it
+*refuses* to guess: a sample claimed by two tasks' time windows is dropped
+rather than attributed to the wrong one.
+
+| Command | What it does |
+|---|---|
+| `tasqx tokens add 602 --total 37898` | Record a count that arrived after completion, as one unsplit number |
+| `tasqx tokens add 602 --in 18400 --out 2600` | The same, split into buckets |
+| `tasqx tokens recompute` | Dry run: shows what would change, writes nothing |
+| `tasqx tokens recompute --apply` | Actually rewrite the log-parse attributions |
+
+Stop any running daemon before `--apply` — this one runs strictly in-process.
+
+Where the numbers surface: the task table's TOKENS column, the dashboard's
+TOKENS panel, and the HTML report's header tiles — always as separate buckets
+(input, output, cache read, cache creation), never a misleading blended total.
+A count reported as one number stays one number, shown as `total (unsplit)`.
+What each confidence grade means, and why a self-report is `medium`, is in the
+[token accounting guide](#how-much-to-trust-a-figure).
+
+### Token accounting
+
+When an agent (or script) drives the CLI instead of MCP, the same reporting
+travels as flags on `start` and `done`:
+
+```console
+tasqx start 42 --client 'claude-code 2.1' --session-id $SID
+tasqx done 42 --client 'claude-code 2.1' --session-id $SID
+```
+
+`--client` selects the transcript parser; without these flags no transcript is
+ever read and the task simply reports zero tokens.

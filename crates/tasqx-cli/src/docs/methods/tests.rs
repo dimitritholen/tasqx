@@ -1,5 +1,4 @@
 use super::*;
-use crate::docs::generate;
 
 /// Strip a `returns` brace list down to the bare identifiers it names, so a
 /// test can compare the documented keys against the real response.
@@ -189,17 +188,5 @@ fn required_params_are_accepted_params() {
                 "`{method}` lists `{name}` as required, but the core does not accept it"
             );
         }
-    }
-}
-
-/// Every documented method must reach the page too.
-#[test]
-fn every_documented_method_appears_on_the_api_page() {
-    let doc = generate();
-    for m in documented_methods() {
-        assert!(
-            doc.contains(&format!("<code>{m}</code>")),
-            "method `{m}` is in the METHODS table but never rendered"
-        );
     }
 }

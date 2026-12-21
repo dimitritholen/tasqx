@@ -1,48 +1,142 @@
 //! Terminal blocks: a command, what it printed, and the captured screens.
 
+use super::ansi_html;
+use super::fixtures;
 use crate::html::esc;
 
 #[cfg(test)]
 mod tests;
 
-/// A command + its real output. Both are **escaped** — they are verbatim terminal
-/// text, and an unescaped `<` in a snippet would be markup rather than a character.
+/// A command and its typed output, both plain text. No output, no second half.
 pub(super) fn snippet(cmd: &str, output: &str) -> String {
     let out = if output.is_empty() {
         String::new()
     } else {
-        format!("<pre class=\"out\"><code>{}</code></pre>", esc(output))
+        out_block(&esc(output))
     };
+    block(cmd, &out)
+}
+
+/// A command and the screen captured under `name`.
+pub(super) fn term_screen(cmd: &str, name: &str) -> String {
+    block(cmd, &out_block(&captured(name)))
+}
+
+/// The screen captured under `name`, with no command above it.
+pub(super) fn term_screen_bare(name: &str) -> String {
+    format!("<div class=\"term\">{}</div>", out_block(&captured(name)))
+}
+
+/// A command and an answer that is already markup.
+pub(super) fn block(cmd: &str, out: &str) -> String {
+    let lines: Vec<String> = cmd
+        .lines()
+        .map(|l| format!("<span class=\"ln\">{}</span>", unbroken(l)))
+        .collect();
     format!(
-        "<div class=\"snip\">\
-           <div class=\"snip-h\"><span class=\"dollar\">$</span><button class=\"copy\" type=\"button\">Copy</button></div>\
-           <pre class=\"cmd\"><code>{}</code></pre>{out}\
-         </div>",
-        esc(cmd),
+        "<div class=\"term\"><div class=\"cmdrow\"><pre class=\"cmd\"><code>{}</code></pre></div>{out}</div>",
+        lines.join("\n")
     )
 }
 
-/// The `core.capabilities` handshake, as this build would really answer it.
+/// A command as markup, with its options kept whole: a browser may break a line
+/// after any hyphen, and `--` at the end of one line reads as an option. A
+/// `[--due d]` of a synopsis is one option too, spaces and all.
+pub(super) fn unbroken(command: &str) -> String {
+    let mut pieces: Vec<String> = Vec::new();
+    let mut open = false;
+    for word in command.split(' ') {
+        match pieces.last_mut() {
+            Some(group) if open => group.push_str(&format!(" {word}")),
+            _ => pieces.push(word.to_string()),
+        }
+        let group = pieces.last().expect("a word was just put in");
+        open = group.starts_with('[') && !group.contains(']');
+    }
+    let whole = |s: &str| s.contains(['-', ' ']) && s.len() <= LONGEST_WHOLE;
+    pieces
+        .iter()
+        .map(|s| match whole(s) {
+            true => format!("<span class=\"nb\">{}</span>", esc(s)),
+            false => esc(s),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The longest piece of a command that a phone has room for on one line.
+const LONGEST_WHOLE: usize = 32;
+
+/// What a command printed, as markup. A long sentence or a line of JSON wraps
+/// where there is no room for it, and the text a reader copies stays one line.
+pub(super) fn out_block(html: &str) -> String {
+    let class = match (is_table(&plain(html), PHONE), html.starts_with('{')) {
+        (true, _) => "out",
+        (false, true) => "out json line",
+        (false, false) => "out line",
+    };
+    format!("<pre class=\"{class}\"><code>{html}</code></pre>")
+}
+
+/// The columns a phone has room for.
+const PHONE: usize = 46;
+
+/// Whether `text` has rows wider than `columns` that wrapping would take apart:
+/// more than one, each with a gap between its cells.
+fn is_table(text: &str, columns: usize) -> bool {
+    let rows = text.lines().map(str::trim).filter(|l| l.contains("  "));
+    rows.filter(|l| l.chars().count() > columns).count() > 1
+}
+
+/// A captured screen as markup. A screen with a `-slim` twin carries both: the
+/// page shows the wide one, and a phone the one captured at a phone's width.
 ///
-/// Derived from [`tasqx_core::capabilities`] instead of pasted, and the reason
-/// is a bug this page shipped: when `tag.remove` was added (D52) the pasted copy
-/// stayed at twenty-nine methods with no `tag.remove` in either `methods` or
-/// `params`. Nothing went red — [`documented_methods_match_core_capabilities`]
-/// compares the [`METHODS`] *table* to the real report and never looks at this
-/// string. So the one section headed "do not guess what a build supports — ask
-/// it" was itself guessing, and an API author reading it would have written a
-/// client that never calls `tag.remove`. A literal that no test can falsify has
-/// to stop being a literal; nothing short of deriving it can rot again.
-///
-/// `default_project` is the single substituted value. The real answer depends on
-/// whichever store the reader happens to have open, and the rest of the page is
-/// written against an example store whose default project is `work.tasqx` — so
-/// printing this machine's answer would be less true, not more.
+/// # Panics
+/// When nothing was captured under `name`.
+pub(super) fn captured(name: &str) -> String {
+    let wide = fixtures::screen(name).unwrap_or_else(|| {
+        panic!(
+            "no captured screen named {name:?}; add a row to \
+             crates/tasqx-cli/docs-fixtures/manifest.tsv and re-run \
+             scripts/docs-capture.sh"
+        )
+    });
+    match fixtures::screen(&format!("{name}-slim")) {
+        Some(slim) => format!(
+            "{}{}",
+            at_width("wide", wide, 74),
+            at_width("slim", slim, PHONE)
+        ),
+        None => ansi_html::render(wide),
+    }
+}
+
+/// One capture. A terminal wraps a sentence longer than its width, so the page
+/// does too; the rows of a table would come apart, so a table scrolls.
+fn at_width(class: &str, screen: &str, columns: usize) -> String {
+    let html = ansi_html::render(screen);
+    let text = plain(&html);
+    if is_table(&text, columns) {
+        return format!("<span class=\"{class}\">{html}</span>");
+    }
+    let width = |l: &str| l.trim_end().chars().count();
+    let longest = text.lines().map(width).max().unwrap_or(0);
+    let longest = longest.min(columns);
+    format!("<span class=\"{class} wrap\" style=\"--w:{longest}ch\">{html}</span>")
+}
+
+/// The text of rendered markup, without its tags.
+fn plain(html: &str) -> String {
+    html.split('<')
+        .map(|piece| piece.split_once('>').map_or(piece, |(_, text)| text))
+        .collect()
+}
+
+/// `core.capabilities` as the API answers it, with a store and a default
+/// project that belong to nobody's machine.
 pub(super) fn capabilities_snippet() -> String {
     let mut caps = tasqx_core::capabilities();
     caps["default_project"] = serde_json::Value::String("work.tasqx".into());
-    // D74: like `default_project`, `store` belongs to the reader's machine —
-    // the page shows a plausible one rather than this build's.
     caps["store"] = serde_json::Value::String("~/.local/share/tasqx/tasks.db".into());
     serde_json::to_string(&serde_json::json!({
         "tasqx": "1",
@@ -51,64 +145,4 @@ pub(super) fn capabilities_snippet() -> String {
         "result": caps,
     }))
     .expect("a serde_json::Value always serialises")
-}
-
-/// A terminal block: the palette of a terminal, and a copy button.
-///
-/// [`snippet`] is the shape for *a command and the output it really produced*.
-/// This is the shape for terminal text that is not that pair — the invocation
-/// on its own in a code column, next to the prose describing it. `html_inner`
-/// is trusted markup; callers pass [`esc`]aped terminal text.
-pub(super) fn term_block(html_inner: &str) -> String {
-    // The button rides in a strip above the text, the same shape [`snippet`]
-    // uses, rather than floating over the first line: a long line scrolling
-    // under a translucent button is unreadable exactly where it matters.
-    format!(
-        "<div class=\"termbox\"><div class=\"snip-h\">\
-           <button class=\"copy\" type=\"button\">Copy</button></div>\
-         <pre class=\"term\"><code>{html_inner}</code></pre></div>"
-    )
-}
-
-/// A captured screen, placed: the command that produced it, then the real
-/// output — a fixture from `crates/tasqx-cli/docs-fixtures` rendered by
-/// [`crate::docs::ansi_html::render`], which is text and not a picture (D149).
-///
-/// ONE call, because #646 and #647 place one of these per verb and per method
-/// and the wrapper is not decoration. `pre.term` sets a colour and a padding
-/// and no background: a rendered screen dropped into the page bare would sit on
-/// the CARD background, which is white in light mode, where `--term-fg`'s pale
-/// grey is unreadable. The container is what carries `background:
-/// var(--term-bg)` — dark in BOTH themes — the border, the rounded corners and
-/// the block's own horizontal scroll, and `.snip` is the one that also has a
-/// place to put the command line, so the table underneath can never be read as
-/// the output of whatever command happened to be quoted above it.
-///
-/// Panics when `name` is not a captured screen, which is a build-time mistake:
-/// the manifest, the directory and the embedded list are already held equal by
-/// a test in [`crate::docs::fixtures`], so a name that misses is a typo here.
-pub(super) fn term_screen(cmd: &str, name: &str) -> String {
-    format!(
-        "<div class=\"snip\"><div class=\"snip-h\"><span class=\"dollar\">$</span></div>\
-           <pre class=\"cmd\"><code>{}</code></pre>{}</div>",
-        esc(cmd),
-        captured(name),
-    )
-}
-
-/// [`term_screen`] with no command above it: a screen whose page prose has
-/// already said what produced it.
-pub(super) fn term_screen_bare(name: &str) -> String {
-    format!("<div class=\"snip\">{}</div>", captured(name))
-}
-
-pub(super) fn captured(name: &str) -> String {
-    let screen = crate::docs::fixtures::screen(name).unwrap_or_else(|| {
-        panic!(
-            "no captured screen named {name:?}; add a row to \
-             crates/tasqx-cli/docs-fixtures/manifest.tsv and re-run \
-             scripts/docs-capture.sh"
-        )
-    });
-    crate::docs::ansi_html::render(screen)
 }

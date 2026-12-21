@@ -4,8 +4,11 @@
 [38;2;140;200;240mmobile[0m       15    13    [38;2;244;207;130m2/13[0m    0/13    0/13  ×1.35 n2     2/15   1/3       1/3      13/13  cacheR 7.7M ~medium
 [38;2;140;200;240mwebsite[0m      15    13    [38;2;167;186;197m0/13[0m    1/13    2/13  ×1.58 n9     2/15   0/2       0/5      13/13  cacheR 2.4M ~medium
 
-[38;2;167;186;197mREWORK / FORCED / SILENT / DROPPED / OVER / UNPROVEN / UNBRIEFED read count over the completions or[0m
-[38;2;167;186;197mclosings they were counted against — a rate with no denominator beside it is not a rate. OVER counts[0m
-[38;2;167;186;197monly the completions that had a budget and UNPROVEN only those that had acceptance criteria.[0m
-[38;2;167;186;197mUNBRIEFED counts completions of a task no brief or memory-carrying start was ever read for. CALIB is[0m
-[38;2;167;186;197mthe median tracked-over-estimate ratio and the number of completions carrying both figures.[0m
+[38;2;167;186;197mREWORK / FORCED / SILENT / DROPPED / OVER / UNPROVEN / UNBRIEFED read[0m
+[38;2;167;186;197mcount over the completions or closings they were counted against — a rate[0m
+[38;2;167;186;197mwith no denominator beside it is not a rate. OVER counts only the[0m
+[38;2;167;186;197mcompletions that had a budget and UNPROVEN only those that had acceptance[0m
+[38;2;167;186;197mcriteria. UNBRIEFED counts completions of a task no brief or[0m
+[38;2;167;186;197mmemory-carrying start was ever read for. CALIB is the median[0m
+[38;2;167;186;197mtracked-over-estimate ratio and the number of completions carrying both[0m
+[38;2;167;186;197mfigures.[0m

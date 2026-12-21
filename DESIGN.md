@@ -1365,30 +1365,34 @@ stick, or an air-gapped box identically.
 | `tasqx docs --no-open` | Write the temp file, print the path. |
 | `tasqx docs --stdout` | Write the HTML to stdout. |
 
-**Pages**, each a `<section id>` shown one at a time by the stylesheet's `:target` — the page the
+**Pages**, each a `<section id>` shown one at a time by the stylesheet's `:target`: the page the
 hash names, or the page holding the heading or row it names, or the first page when it names
-neither.
-Every page of prose is a markdown file rendered at generation time: `docs/site` (overview, install &
-quickstart, filter grammar), then the wiki and the guides — one sidebar page per topic, so
-scheduling, reminders, the daemon, export & import and themes are sections of the wiki pages that
-cover them, and their old page ids and `#h-…` heading ids stay as anchors inside those pages; the
-commands, JSON API, MCP and object pages are generated references.
+neither. A sidebar lists them in groups, in reading order; on a narrow window it is behind a menu.
+There is a page per topic, per command, per JSON API method, per MCP tool and per object (**D335**).
+The topics are markdown files rendered at generation time, from `docs/site`, `docs/wiki` and
+`docs/guides`; the other pages are generated from the code.
 Light or dark follows `prefers-color-scheme`, with no switch of the page's own (**D226**).
+A search over the text of the document runs in the page.
 
-**Three properties the tests hold** (`docs.rs`):
+**Three properties the tests hold** (`docs/tests.rs`):
 
 - **Self-contained.**
-  No `http://`/`https://`/`src=`/`<link>`/`@import`/`url(`; every `href` is an in-page anchor.
+  Nothing in the file can start a request: no `src=`, no `@import`, no `url(`, and the one `<link>`
+  is the icon, inside its own address (`data:`). A reader can follow a link to this project's pages
+  on GitHub; every other `href` is an anchor of the document, and it exists.
 - **Hash-driven navigation, never the History API.**
   `history.pushState` throws a `SecurityError` on a `file://` document (origin `null`) — which is
   exactly how `tasqx docs` opens the guide.
   Navigation is the hash and CSS `:target`, which works on that transport with no script at all, and
   is what makes anchors genuinely cross-linkable and the back button real.
 - **No doc drift.**
-  The Commands and JSON API pages render *from* the `VERBS` / `METHODS` tables, and those tables are
-  asserted equal to clap's own subcommand list (names *and* aliases), `core.capabilities`'s method
-  list, and `main::CLEARABLE`.
+  The command, method and tool pages render *from* the `VERBS` / `METHODS` tables, clap's own
+  arguments and the MCP roster, and those tables are asserted equal to clap's own subcommand list
+  (names *and* aliases), `core.capabilities`'s method list, and `main::CLEARABLE`.
   A verb or method cannot ship undocumented.
+
+**An id is frozen once it shipped.** Text that moves to another page leaves its old id there as an
+anchor, a row in `docs/ids/moved.tsv`, and a test holds every id that ever shipped to that.
 
 ---
 
@@ -13708,6 +13712,9 @@ named.
 
 ### D226 — The guide's prose has one copy: markdown under `docs/`, read by the site and by `tasqx manual`; pages switch by CSS `:target`; one slug (task #733; amends D149(e), D123)
 
+(**Amended by D335**: other pages, a page per command and method, and `docs/style/` and
+`docs/markdown/` as folders of small files.)
+
 **Decision:** (a) The eight hand-built pages (overview, install, filters, scheduling, reminders,
 daemon, data, themes) are `docs/site/<id>.md`, rendered by `docs/markdown.rs` with the wiki and the
 guides.
@@ -19582,3 +19589,70 @@ to link to; the button copies `#55` and the title. **Rejected: hiding empty
 sections behind the menu.** The `+` is where the thing will appear. **Rejected:
 sending the number and letting the daemon resolve it.** The daemon resolves it
 when the write lands, which can be after the number went to another task.
+
+### D335 — The guide is a site with a sidebar, a page per command, method, tool and object, and a search over its own text (task #190; amends §8a, D149 and D226)
+
+**Decision.**
+
+- **Pages.** A sidebar lists every page in groups, in the order a new reader
+  needs them: start, use it, with an agent, reference. A command, a JSON API
+  method, an MCP tool and an object each have a page of their own. The JSON API
+  was one page with every method on it. Each page has one title, a first
+  sentence that says what it is, and a link to the page before and after it.
+- **Old addresses.** Every id that ever shipped still leads to its text. What
+  moved is a row in `docs/ids/moved.tsv`; the list only grows. `frozen.txt` is
+  read from the old guide itself, so an id is dropped only with its reason. An
+  old id of a table's column leads to that table, or to the text if it is gone.
+- **Search.** It reads the pages, headings and options of the document itself,
+  so there is no index to keep. Every word must match. A result says where it
+  is, so ten results called `due` can be told apart, and words the guide does
+  not use lead to the ones it does (`snooze` to `--wait`). `scripts/docs-check.mjs`
+  searches in a real browser in CI: the tests that ran the script over markup
+  passed while a tab stayed closed and an old result stayed open.
+- **Screens** are captured at 74 columns, the width of the text column, and once
+  more at 46 for a phone. The page shows the one that fits. The dashboard needs
+  56 and the browsers 48. Sentences, JSON and commands wrap, and a command never
+  inside an option. A table or a drawing that still does not fit scrolls, with a
+  shadow at the edge it goes on at.
+- **Colours** are those of `slate` and `slate-light` (D301), for the page and
+  for the screens on it, so a light page shows light screens. Text is at least
+  4.5:1 on its ground.
+- **Requests.** Still one file that asks no server for anything. The logo is
+  inline, the icon is a `data:` address, no font comes along. New: the guide
+  links to this project on GitHub. A link asks for nothing until someone follows
+  it, and the installers and the source are there.
+- **Link preview.** The published copy alone gets the tags and the picture a
+  chat shows for a link, from `scripts/docs-publish.sh`, because they have to
+  name an address.
+- **No numbers of ours.** The site leaves out decision numbers, sections of this
+  file and issue numbers, also in text it shares with `-h` and the MCP server,
+  where they stay. A command without a captured screen no longer explains why.
+- **Text that moved.** Completion is part of the settings, dependencies part of
+  working on tasks, the worked examples are one page. The desktop app has a page
+  of its own, with the installers of D334 on it.
+- **Without the script** the pages, their addresses, the menu and the marked row
+  still work. The rules for that row are inside `@media (scripting: none)`: one
+  selector per page, tried on every row, was half of the time the guide took to
+  open.
+- **On paper** a page prints whole: no bars, no scroll boxes, every tab.
+
+**Why.** Everything about one method was reachable only by scrolling through all
+of them, the search found nothing for "recurring" and could not tell its results
+apart, and half of the screens were cut off on a phone. The page looked like no
+part of tasqx: it still wore the theme that was the default before D301.
+
+**Rejected:** a start page with the parts as tiles and no sidebar, and one long
+page per part with a table of contents. The first costs a step on every move,
+the second is what this replaces. **Rejected:** a script that scales a screen
+down to fit, which gives text nobody can read. **Rejected:** a picture of a
+screen in place of its text (D330 stands).
+
+**Accepted cost.** A screen is in the file twice.
+Without the script there is no search and no copy button.
+
+**Where:** `crates/tasqx-cli/src/docs.rs` and `crates/tasqx-cli/src/docs/`
+(`pages.rs` the order, `chrome.rs` the frame, `cli_ref`, `api_ref`, `mcp_ref`,
+`obj_ref`, `markdown`, `ids`, `refs.rs`, `style/`),
+`crates/tasqx-cli/docs-fixtures/manifest.tsv`, `docs/`,
+`.github/workflows/docs.yml`, `scripts/docs-publish.sh`, `scripts/docs-check.mjs`,
+`scripts/chrome.mjs`.

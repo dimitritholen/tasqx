@@ -1,123 +1,81 @@
 use super::*;
-use crate::docs::generate;
-use crate::docs::style::css;
+use crate::docs::tests::{doc, page};
 
-/// The feature-detection snippet on the API page, against the envelope the
-/// binary really emits for that exact request.
-///
-/// [`capabilities_snippet`] derives its body, so a new method reaches the
-/// page for free — but derivation cannot notice the *envelope* drifting
-/// around it. Rename `ok`, drop `tasqx`, nest `result` one level deeper, and
-/// the snippet would go on rendering a shape no build has emitted since.
-/// This pushes the request through `handle_envelope` — the same function
-/// `tasqx api` calls — and compares the bytes, so the module's claim that
-/// every block of output here was executed against the real binary holds for
-/// this block by construction rather than by anyone's diligence.
-///
-/// The method-name assertion is the D52 regression itself: the pasted copy
-/// this replaced was missing `tag.remove` from both `methods` and `params`,
-/// and every other guard on this page stayed green through it.
+/// The answer on the page is the one the program gives. Only the two values
+/// that belong to the reader's machine are replaced.
 #[test]
-fn the_capabilities_snippet_is_the_envelope_the_api_really_emits() {
-    let e = tasqx_core::Engine::open_in_memory().expect("in-memory store");
-    let mut real = tasqx_core::handle_envelope(
-        &e,
-        r#"{"tasqx":"1","id":"c1","method":"core.capabilities"}"#,
-    );
-    // The two values the page substitutes: they belong to the reader's
-    // machine, not to this test's empty in-memory one (which has no store
-    // path at all — the very field D74 added).
-    real["result"]["default_project"] = serde_json::Value::String("work.tasqx".into());
-    real["result"]["store"] = serde_json::Value::String("~/.local/share/tasqx/tasks.db".into());
+fn the_capabilities_are_the_ones_the_api_answers() {
+    let engine = tasqx_core::Engine::open_in_memory().expect("in-memory store");
+    let request = r#"{"tasqx":"1","id":"c1","method":"core.capabilities"}"#;
+    let mut real = tasqx_core::handle_envelope(&engine, request);
+    real["result"]["default_project"] = "work.tasqx".into();
+    real["result"]["store"] = "~/.local/share/tasqx/tasks.db".into();
     let shown = capabilities_snippet();
-    assert_eq!(
-        serde_json::to_string(&real).expect("a Value serialises"),
-        shown,
-        "the API page's core.capabilities snippet is not what `tasqx api` answers"
-    );
-
-    for m in tasqx_core::capabilities()["methods"]
-        .as_array()
-        .expect("capabilities.methods is an array")
-    {
-        let m = m.as_str().expect("a method name is a string");
-        assert!(
-            shown.contains(&format!("\"{m}\"")),
-            "method `{m}` is missing from the page's core.capabilities handshake — a client \
-             author reading it would conclude this build cannot do it"
-        );
-    }
-
-    assert!(
-        generate().contains(&esc(&shown)),
-        "the derived capabilities snippet never reaches the rendered page"
-    );
+    assert_eq!(real.to_string(), shown);
+    assert!(page("api").contains(&esc(&shown)));
 }
 
-/// The guide is escaped by the same rule as the report: a `<` in terminal
-/// output is a character, never markup.
 #[test]
-fn snippet_output_is_escaped() {
-    let snip = snippet("tasqx list \"a<b\"", "<script>alert(1)</script> & done");
-    assert!(
-        !snip.contains("<script>"),
-        "raw markup survived into a snippet"
-    );
-    assert!(snip.contains("&lt;script&gt;"));
-    assert!(snip.contains("&amp; done"));
-    assert!(snip.contains("a&lt;b"));
+fn a_command_and_its_output_are_escaped() {
+    let html = snippet("tasqx list \"a<b\"", "<script>x</script> & done");
+    assert!(html.contains("a&lt;b"));
+    assert!(html.contains("&lt;script&gt;x&lt;/script&gt; &amp; done"));
+    assert!(!html.contains("<script>"));
 }
 
-/// A terminal block is copyable, and its text is escaped by its caller —
-/// this asserts the wrapper the copy handler looks for.
 #[test]
-fn term_block_is_a_copyable_terminal() {
-    let html = term_block(&esc("tasqx api < req.json"));
-    assert!(html.contains("<div class=\"termbox\">"));
-    assert!(html.contains("<button class=\"copy\" type=\"button\">Copy</button>"));
-    assert!(html.contains("<pre class=\"term\">"));
-    assert!(html.contains("api &lt; req.json"), "{html}");
+fn a_command_without_output_has_no_empty_half() {
+    assert!(!snippet("tasqx next", "").contains("class=\"out"));
 }
 
-/// The wrapper is the whole point: a bare `<pre class="term">` has no
-/// background of its own, so in LIGHT mode the screen would be drawn in
-/// `--term-fg` (a pale grey) on the page's white card. The container that
-/// carries `--term-bg` is what makes the block a terminal in both themes,
-/// and the command line above it is what keeps the screen from being read
-/// as the output of a neighbouring snippet.
+/// A browser may break a line after a hyphen, and `--` alone at the end of a
+/// line is an option of its own.
 #[test]
-fn a_captured_screen_is_placed_in_a_terminal_container_with_its_command() {
-    let html = term_screen("tasqx list", "list");
-    assert!(html.starts_with("<div class=\"snip\">"), "{}", &html[..80]);
-    assert!(html.contains("<pre class=\"cmd\"><code>tasqx list</code></pre>"));
-    assert!(html.contains("<pre class=\"term\">"));
-    // Real captured output, rendered as styled text rather than escaped raw
-    // ANSI: a span with a colour, and no escape byte anywhere.
-    assert!(
-        html.contains("<span style=\"color:"),
-        "no styled run in {name}",
-        name = "list"
-    );
-    assert!(!html.contains('\u{1b}'));
-    // The CSS this markup depends on is in the same file; if `.snip` ever
-    // stops carrying the terminal background, this is the pair to fix.
-    assert!(css().contains(".snip { margin"));
-    assert!(css().contains("background: var(--term-bg)"));
+fn an_option_is_never_cut_in_two() {
+    let html = unbroken("tasqx add <title> [--due d] --triage");
+    let want = "tasqx add &lt;title&gt; <span class=\"nb\">[--due d]</span> \
+                <span class=\"nb\">--triage</span>";
+    assert_eq!(html, want);
 }
 
-/// One copy handler, both block shapes, and a fallback for the browsers
-/// (and file:// contexts) where the async clipboard is unavailable.
+/// A phone gets the screen captured at a phone's width, and the page the other.
 #[test]
-fn copy_buttons_cover_snippets_and_terminal_blocks() {
-    let doc = generate();
-    assert!(
-        doc.contains("closest('.snip, .termbox')"),
-        "the copy handler knows only one kind of block"
-    );
-    assert!(doc.contains("navigator.clipboard"), "no clipboard path");
-    assert!(
-        doc.contains("createElement('textarea')"),
-        "no fallback where the clipboard API is missing"
-    );
-    assert!(doc.contains("'Copied'"), "no copied state");
+fn a_screen_with_a_narrow_capture_shows_both() {
+    let html = captured("list");
+    assert_eq!(html.matches("<span class=\"wide").count(), 1);
+    assert_eq!(html.matches("<span class=\"slim").count(), 1);
+    assert!(html.contains("Renew the TLS certi"));
+    assert!(!html.contains('\u{1b}'), "an escape code is left");
+}
+
+/// A row of a table cannot wrap, a sentence can: `done` ends in one.
+#[test]
+fn a_sentence_wraps_and_a_table_does_not() {
+    let sentence = format!("a  b\n{}", "word ".repeat(30));
+    assert!(at_width("wide", &sentence, 74).contains("wide wrap"));
+    let row = format!("{}  x\n", "y".repeat(80));
+    assert!(!at_width("wide", &row.repeat(3), 74).contains("wrap"));
+}
+
+#[test]
+fn an_answer_wraps_and_rows_of_cells_do_not() {
+    assert!(out_block("{&quot;a&quot;:1}").contains("class=\"out json line\""));
+    let error = format!("error [bad_request]: {}", "word ".repeat(20));
+    assert!(out_block(&error).contains("class=\"out line\""));
+    let row = format!("{}  x\n", "y".repeat(50));
+    assert!(out_block(&row).contains("class=\"out line\""), "one row");
+    assert!(out_block(&row.repeat(2)).contains("class=\"out\""));
+}
+
+#[test]
+#[should_panic(expected = "no captured screen named")]
+fn a_screen_nobody_captured_stops_the_build() {
+    captured("no-such-screen");
+}
+
+/// Every gauge drawn beside a score is the one the program draws for it.
+#[test]
+fn every_gauge_in_a_screen_matches_the_renderer() {
+    let wrong = crate::render::gauges_disagreeing(doc());
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

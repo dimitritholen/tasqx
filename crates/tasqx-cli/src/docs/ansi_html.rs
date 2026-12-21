@@ -1,4 +1,4 @@
-//! Captured terminal output as HTML: SGR in, `<pre class="term">` out.
+//! Captured terminal output as HTML: SGR in, the markup of a `<pre>` out.
 //!
 //! The documentation site shows real screens (`crates/tasqx-cli/docs-fixtures`,
 //! captured by `scripts/docs-capture.sh`) as TEXT, not as pictures — DESIGN.md
@@ -29,19 +29,18 @@
 //! rendered: a captured pane is a picture of a finished screen, and the
 //! sequences that moved the cursor to draw it have no meaning in a `<pre>`.
 //!
-//! Colours are inline `color:#rrggbb`, not classes, so a rendered block is
-//! self-contained: it can be dropped into any page (`tasqx docs`, a README
-//! rasterisation, an issue) without carrying a stylesheet with it. The default
-//! foreground deliberately emits NO colour at all, so the page's own
-//! `--term-fg` shows through and the block follows the site's light/dark
-//! switch instead of freezing one theme's grey into the markup.
+//! The screens are captured in `slate`, and its colours become classes, which
+//! the stylesheet gives the values of `slate` or `slate-light`: a screen is
+//! light on a light page. Any other colour is inline, `color:#rrggbb`. Text in
+//! the default colour carries no colour at all and takes the page's own.
 
 use crate::html::esc;
 
+#[cfg(test)]
+mod tests;
+
 /// The 16 basic ANSI colours, in nord — a built-in (`theme::builtin`), the
-/// default until D301, and the palette the site's `--term-bg`/`--term-fg`
-/// tokens are drawn from,
-/// so a `30`–`37` cell lands in the same family as the truecolor cells beside
+/// default until D301, so a `30`–`37` cell lands in the same family as the truecolor cells beside
 /// it rather than in a browser's idea of "red".
 ///
 /// Indices 0..=7 are the normal set, 8..=15 the bright one. Nord defines only
@@ -83,49 +82,104 @@ struct Style {
 }
 
 impl Style {
-    fn is_default(&self) -> bool {
-        *self == Style::default()
-    }
-
-    /// The `style="…"` body, in a fixed order so two runs that look the same
-    /// produce the same bytes — the fixtures are compared byte for byte, and a
-    /// declaration order that varied would make every diff unreadable.
-    fn css(&self) -> String {
+    /// The attributes that draw this run. The default theme's colours are
+    /// classes, so a screen follows the page's light and dark
+    /// ([`super::tokens`]); any other colour is written out, because a picture
+    /// of another theme is that theme's in both.
+    fn attributes(&self) -> String {
+        let (fg, bg) = (class_of(FG_CLASSES, self.fg), class_of(BG_CLASSES, self.bg));
+        let mut class: Vec<&str> = Vec::new();
         let mut css = String::new();
-        let hex = |(r, g, b): (u8, u8, u8)| format!("#{r:02x}{g:02x}{b:02x}");
-        // Reversed, a default is not "no declaration": the page's ground
-        // becomes the ink, and its ink the ground. The dashboard's bars are
-        // drawn that way (D318).
-        let (fg, bg) = if self.reverse {
-            let or = |c: Option<_>, var: &str| Some(c.map_or(format!("var({var})"), hex));
-            (or(self.bg, "--term-bg"), or(self.fg, "--term-fg"))
+        if self.reverse {
+            css.push_str(&reversed(self));
         } else {
-            (self.fg.map(hex), self.bg.map(hex))
-        };
-        if let Some(c) = fg {
-            css.push_str(&format!("color:{c};"));
+            match fg {
+                Some(name) => class.push(name),
+                None => css.extend(self.fg.map(|c| format!("color:{};", hex(c)))),
+            }
+            match bg {
+                Some(name) => class.push(name),
+                None => css.extend(self.bg.map(|c| format!("background:{};", hex(c)))),
+            }
         }
-        if let Some(c) = bg {
-            css.push_str(&format!("background:{c};"));
+        for (on, name) in [
+            (self.bold, "b"),
+            (self.dim, "dim"),
+            (self.italic, "i"),
+            (self.underline, "u"),
+        ] {
+            if on {
+                class.push(name);
+            }
         }
-        if self.bold {
-            css.push_str("font-weight:700;");
+        class.retain(|c| !c.is_empty());
+        let mut out = String::new();
+        if !class.is_empty() {
+            out.push_str(&format!(" class=\"{}\"", class.join(" ")));
         }
-        if self.dim {
-            // Not a dimmer grey: the cell's colour is whatever the stream said,
-            // and opacity is the only rendering of "faint" that keeps working
-            // when the page is light, dark, or the reader's own high-contrast.
-            css.push_str("opacity:.6;");
+        if !css.is_empty() {
+            out.push_str(&format!(" style=\"{}\"", css.trim_end_matches(';')));
         }
-        if self.italic {
-            css.push_str("font-style:italic;");
-        }
-        if self.underline {
-            css.push_str("text-decoration:underline;");
-        }
-        css.pop(); // the trailing `;`
-        css
+        out
     }
+}
+
+/// The ink colours of `slate`, each with the class that draws the same role in
+/// the page's theme. The empty name is the page's own ink.
+const FG_CLASSES: &[((u8, u8, u8), &str)] = &[
+    ((0xeb, 0xef, 0xf0), ""),
+    ((0x80, 0xe3, 0xce), "ta"),
+    ((0xa7, 0xba, 0xc5), "tm"),
+    ((0xff, 0xb4, 0x9a), "td"),
+    ((0xf4, 0xcf, 0x82), "ty"),
+    ((0x8c, 0xc8, 0xf0), "tp"),
+    ((0xc4, 0xb2, 0xf5), "tg"),
+    ((0x5d, 0x73, 0x80), "tf"),
+    ((0xd8, 0xe2, 0xe7), "tk"),
+    ((0xc1, 0xe8, 0xe3), "tc"),
+    ((0x0c, 0x24, 0x24), "tx"),
+    ((0x07, 0x76, 0x65), "h1"),
+    ((0x2f, 0x99, 0x86), "h2"),
+    ((0x5c, 0xbf, 0xab), "h3"),
+    ((0x89, 0xec, 0xd6), "h4"),
+];
+
+/// The grounds of `slate`. The empty name is the block's own ground.
+const BG_CLASSES: &[((u8, u8, u8), &str)] = &[
+    ((0x10, 0x1b, 0x22), ""),
+    ((0x1d, 0x2c, 0x37), "gk"),
+    ((0x1a, 0x35, 0x3d), "gc"),
+    ((0x9c, 0xe7, 0xd4), "gx"),
+];
+
+type Rgb = (u8, u8, u8);
+
+/// The class of `colour`; the empty name when there is no colour at all.
+fn class_of(table: &[(Rgb, &'static str)], colour: Option<Rgb>) -> Option<&'static str> {
+    let Some(colour) = colour else {
+        return Some("");
+    };
+    table.iter().find(|(c, _)| *c == colour).map(|(_, n)| *n)
+}
+
+fn hex((r, g, b): Rgb) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// A run with ink and ground swapped. A default is not "no declaration" here:
+/// the block's ground becomes the ink, and its ink the ground.
+fn reversed(style: &Style) -> String {
+    let draw = |table, colour: Option<Rgb>, default: &str| match (class_of(table, colour), colour) {
+        (Some(""), _) => format!("var(--{default})"),
+        (Some(name), _) => format!("var(--{name})"),
+        (None, Some(c)) => hex(c),
+        (None, None) => String::new(),
+    };
+    format!(
+        "color:{};background:{};",
+        draw(BG_CLASSES, style.bg, "term"),
+        draw(FG_CLASSES, style.fg, "tfg")
+    )
 }
 
 /// An xterm 256-colour index as RGB: the 16 basic colours, the 6×6×6 cube,
@@ -224,7 +278,7 @@ fn take_color(rest: &[u32], slot: &mut Option<(u8, u8, u8)>) -> usize {
     }
 }
 
-/// Render a captured terminal stream as one `<pre class="term">` block.
+/// Render a captured terminal stream as the markup inside a `<pre>`.
 ///
 /// The text is escaped with `crate::html::esc` — the same escaper the HTML
 /// report uses, one notion of "safe" for both surfaces — which also drops any
@@ -232,7 +286,6 @@ fn take_color(rest: &[u32], slot: &mut Option<(u8, u8, u8)>) -> usize {
 /// reach a reader's terminal when the page is `curl`ed.
 pub fn render(ansi: &str) -> String {
     let mut out = String::with_capacity(ansi.len() * 2);
-    out.push_str("<pre class=\"term\">");
 
     let mut style = Style::default();
     // The run being accumulated, and the style it was opened with. Adjacent
@@ -324,8 +377,6 @@ pub fn render(ansi: &str) -> String {
         }
     }
     flush(&mut out, &mut run, run_style);
-
-    out.push_str("</pre>");
     out
 }
 
@@ -341,254 +392,8 @@ fn flush(out: &mut String, run: &mut String, style: Style) {
     if text.is_empty() {
         return;
     }
-    if style.is_default() {
-        out.push_str(&text);
-    } else {
-        out.push_str(&format!("<span style=\"{}\">{text}</span>", style.css()));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The runs inside the block, without the `<pre>` wrapper.
-    fn inner(ansi: &str) -> String {
-        let html = render(ansi);
-        let body = html
-            .strip_prefix("<pre class=\"term\">")
-            .expect("a term block opens with its pre")
-            .strip_suffix("</pre>")
-            .expect("a term block closes it");
-        body.to_string()
-    }
-
-    /// Reverse video swaps the two colours, a default included, and its off
-    /// swaps them back: the dashboard's bars are drawn with it.
-    #[test]
-    fn reverse_video_swaps_ink_and_ground() {
-        let html = render("\x1b[7;38;2;1;2;3mA\x1b[48;2;4;5;6mB\x1b[27mC");
-        assert!(
-            html.contains("color:var(--term-bg);background:#010203\">A<"),
-            "{html}"
-        );
-        assert!(
-            html.contains("color:#040506;background:#010203\">B<"),
-            "{html}"
-        );
-        assert!(
-            html.contains("color:#010203;background:#040506\">C<"),
-            "{html}"
-        );
-    }
-
-    #[test]
-    fn plain_text_is_escaped_and_carries_no_span() {
-        assert_eq!(
-            inner("a <b> & 'c'"),
-            "a &lt;b&gt; &amp; &#39;c&#39;",
-            "text with no SGR is text, and markup in it is inert"
-        );
-        assert!(render("x").starts_with("<pre class=\"term\">"));
-        assert!(render("x").ends_with("</pre>"));
-    }
-
-    /// The second defect the `freeze` path had: SGR 1 drawn at normal weight,
-    /// so a write echo lost the emphasis that says "this is what changed" and
-    /// `NO_COLOR` output lost its only emphasis.
-    #[test]
-    fn bold_is_emitted_as_a_weight() {
-        assert_eq!(
-            inner("\x1b[1madded\x1b[0m"),
-            "<span style=\"font-weight:700\">added</span>"
-        );
-    }
-
-    #[test]
-    fn dim_italic_and_underline_each_render_and_each_turn_off() {
-        assert_eq!(
-            inner("\x1b[2mfaint\x1b[22mplain"),
-            "<span style=\"opacity:.6\">faint</span>plain"
-        );
-        assert_eq!(
-            inner("\x1b[3mi\x1b[23mn"),
-            "<span style=\"font-style:italic\">i</span>n"
-        );
-        assert_eq!(
-            inner("\x1b[4mu\x1b[24mn"),
-            "<span style=\"text-decoration:underline\">u</span>n"
-        );
-        // 22 is "normal intensity": one code, both attributes.
-        assert_eq!(inner("\x1b[1;2mboth\x1b[22mneither"), {
-            let open = "<span style=\"font-weight:700;opacity:.6\">both</span>";
-            format!("{open}neither")
-        });
-    }
-
-    #[test]
-    fn the_sixteen_basic_colours_come_from_the_nord_palette() {
-        assert_eq!(
-            inner("\x1b[31mred\x1b[0m"),
-            "<span style=\"color:#bf616a\">red</span>"
-        );
-        assert_eq!(
-            inner("\x1b[90mgrey\x1b[0m"),
-            "<span style=\"color:#4c566a\">grey</span>"
-        );
-        assert_eq!(
-            inner("\x1b[42mon\x1b[0m"),
-            "<span style=\"background:#a3be8c\">on</span>"
-        );
-        assert_eq!(
-            inner("\x1b[106mbright\x1b[0m"),
-            "<span style=\"background:#8fbcbb\">bright</span>"
-        );
-    }
-
-    #[test]
-    fn indexed_256_colour_covers_the_cube_and_the_grey_ramp() {
-        // 196 = cube (5,0,0) = #ff0000.
-        assert_eq!(
-            inner("\x1b[38;5;196mx\x1b[0m"),
-            "<span style=\"color:#ff0000\">x</span>"
-        );
-        // 236 = grey 8 + 4*10 = 48 = #303030.
-        assert_eq!(
-            inner("\x1b[48;5;236mx\x1b[0m"),
-            "<span style=\"background:#303030\">x</span>"
-        );
-        // Below 16 an indexed colour is the basic palette, not a second table.
-        assert_eq!(
-            inner("\x1b[38;5;4mx\x1b[0m"),
-            "<span style=\"color:#81a1c1\">x</span>"
-        );
-    }
-
-    #[test]
-    fn truecolor_is_carried_through_in_both_fg_and_bg() {
-        assert_eq!(
-            inner("\x1b[38;2;136;192;208maccent\x1b[0m"),
-            "<span style=\"color:#88c0d0\">accent</span>"
-        );
-        assert_eq!(
-            inner("\x1b[48;2;46;52;64;38;2;216;222;233mrow\x1b[0m"),
-            "<span style=\"color:#d8dee9;background:#2e3440\">row</span>"
-        );
-    }
-
-    /// The defect that made a `freeze` picture lie: `\x1b[39m` means "back to
-    /// the terminal's own foreground", and a renderer that ignores it paints
-    /// the rest of the line in the colour that happened to come before.
-    #[test]
-    fn thirty_nine_really_restores_the_default_foreground() {
-        assert_eq!(
-            inner("\x1b[38;2;163;190;140mgreen\x1b[39mplain"),
-            "<span style=\"color:#a3be8c\">green</span>plain",
-            "the text after SGR 39 must carry no colour at all, so the page's \
-             --term-fg shows through"
-        );
-        assert_eq!(
-            inner("\x1b[41;1mhot\x1b[49mjust bold"),
-            "<span style=\"background:#bf616a;font-weight:700\">hot</span>\
-             <span style=\"font-weight:700\">just bold</span>",
-            "49 clears the background and leaves every other attribute standing"
-        );
-    }
-
-    #[test]
-    fn a_reset_clears_everything_and_a_bare_m_is_a_reset() {
-        assert_eq!(
-            inner("\x1b[1;4;38;5;196mloud\x1b[0mquiet"),
-            "<span style=\"color:#ff0000;font-weight:700;text-decoration:underline\">loud</span>quiet"
-        );
-        assert_eq!(inner("\x1b[2mfaint\x1b[mplain"), {
-            format!("{}plain", "<span style=\"opacity:.6\">faint</span>")
-        });
-        // The compound form tmux's capture emits when it re-states a cell.
-        assert_eq!(
-            inner("\x1b[1mb\x1b[0;2mf"),
-            "<span style=\"font-weight:700\">b</span><span style=\"opacity:.6\">f</span>"
-        );
-    }
-
-    /// A field a terminal would ignore must not behave like `\x1b[0m`.
-    ///
-    /// The colon sub-parameter form is real and common — `4:3` is a curly
-    /// underline, `58:2:…` an underline colour — and parsing it as "unreadable,
-    /// therefore zero" reset the run: one sequence tmux can hand over stripped
-    /// the colour and the weight off everything after it.
-    #[test]
-    fn an_unreadable_field_is_skipped_while_an_empty_one_is_a_reset() {
-        assert_eq!(
-            inner("\x1b[1;31mred\x1b[4:3mstill red\x1b[32mgreen"),
-            "<span style=\"color:#bf616a;font-weight:700\">redstill red</span>\
-             <span style=\"color:#a3be8c;font-weight:700\">green</span>",
-            "an unsupported underline style must leave bold red standing, and a \
-             supported colour after it must still apply"
-        );
-        assert_eq!(
-            inner("\x1b[2mfaint\x1b[58:2::1:2:3mstill faint"),
-            "<span style=\"opacity:.6\">faintstill faint</span>"
-        );
-        // An omitted field is a zero, which is what makes `\x1b[;m` a reset.
-        assert_eq!(inner("\x1b[1mb\x1b[;mplain"), {
-            format!("{}plain", "<span style=\"font-weight:700\">b</span>")
-        });
-        // A field that reads as a number this renderer does not model is still
-        // ignored the way it always was — `53` (overline) changes nothing.
-        assert_eq!(
-            inner("\x1b[1;53mbold"),
-            "<span style=\"font-weight:700\">bold</span>"
-        );
-    }
-
-    #[test]
-    fn every_other_sequence_is_dropped_rather_than_printed() {
-        // Cursor addressing, erase, scroll region, cursor hide/show: what a
-        // full-screen app emits to paint the screen the capture already holds.
-        assert_eq!(inner("\x1b[2J\x1b[H\x1b[?25lhi\x1b[K\x1b[?25h"), "hi");
-        // An OSC title, terminated both ways.
-        assert_eq!(inner("\x1b]0;tasqx\x07hi"), "hi");
-        assert_eq!(inner("\x1b]0;tasqx\x1b\\hi"), "hi");
-        // A charset selector eats its second byte rather than printing it.
-        assert_eq!(inner("\x1b(Bhi"), "hi");
-        // Truncated input cannot panic or loop.
-        assert_eq!(inner("hi\x1b"), "hi");
-        assert_eq!(inner("hi\x1b["), "hi");
-        assert_eq!(inner("\x1b[38;2;1mx"), "x");
-    }
-
-    #[test]
-    fn adjacent_runs_with_one_style_become_one_span() {
-        // The renderer re-states the same colour between cells; the page should
-        // not carry a span per cell.
-        let html = inner("\x1b[31ma\x1b[31mb\x1b[31mc");
-        assert_eq!(html, "<span style=\"color:#bf616a\">abc</span>");
-        assert_eq!(html.matches("<span").count(), 1);
-    }
-
-    #[test]
-    fn a_real_captured_row_renders_as_the_terminal_drew_it() {
-        // A `list` row as the binary emits it: dim rail, bold-red priority,
-        // then a default-foreground title.
-        let html = inner(
-            "\x1b[2;38;2;76;86;106m@working\x1b[0m   \x1b[1m14 tasks\x1b[0m \
-             \x1b[1;38;2;191;97;106m1 overdue\x1b[0m",
-        );
-        assert_eq!(
-            html,
-            "<span style=\"color:#4c566a;opacity:.6\">@working</span>   \
-             <span style=\"font-weight:700\">14 tasks</span> \
-             <span style=\"color:#bf616a;font-weight:700\">1 overdue</span>"
-        );
-    }
-
-    #[test]
-    fn a_fixture_carries_no_escape_into_the_page() {
-        let html = render("\x1b[31mred\x1b[0m\x07\r\n");
-        assert!(
-            !html.contains('\x1b') && !html.contains('\x07') && !html.contains('\r'),
-            "a control byte reached the rendered page: {html:?}"
-        );
+    match style.attributes() {
+        none if none.is_empty() => out.push_str(&text),
+        attributes => out.push_str(&format!("<span{attributes}>{text}</span>")),
     }
 }

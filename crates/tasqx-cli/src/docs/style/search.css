@@ -1,0 +1,22 @@
+dialog { max-width: none; max-height: none; padding: 0; border: 0; color: inherit; }
+#s { width: min(42rem, calc(100vw - 2rem)); margin: 4.25rem auto auto 20rem; border: 1px solid var(--line2);
+  border-radius: 12px; overflow: hidden; background: var(--raised); color: var(--text); }
+#s::backdrop { background: var(--shade); }
+#q { display: block; width: 100%; height: 3.25rem; padding: 0 1rem; border: 0; border-bottom: 1px solid var(--line2);
+  outline: 0; background: none; color: var(--text); font: 1.0625rem var(--ui); }
+#q::placeholder { color: var(--muted); opacity: 1; }
+#r { max-height: min(30rem, calc(100vh - 11rem)); margin: 0; padding: 0.4rem; overflow-y: auto; list-style: none; }
+#r li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; margin: 0; padding: 0.45rem 0.7rem;
+  border-radius: 6px; cursor: pointer; }
+#r b { font-weight: 600; overflow-wrap: anywhere; }
+#r small { max-width: 18rem; overflow: hidden; color: var(--muted); font-size: 0.8125rem; text-overflow: ellipsis; white-space: nowrap; }
+#r p { grid-column: 1 / -1; margin: 0; overflow: hidden; color: var(--muted); font-size: 0.8125rem; line-height: 1.45;
+  text-overflow: ellipsis; white-space: nowrap; }
+#r .none { cursor: default; }
+#r .none p { white-space: normal; }
+#r [aria-selected=true] { background: var(--sel); color: var(--onsel); }
+#r [aria-selected=true] :is(p, small) { color: inherit; }
+mark { background: none; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 0.2em; }
+.sf { display: flex; gap: 1.1rem; padding: 0.5rem 1rem; background: var(--strip); color: var(--onstrip); font-size: 0.8125rem; }
+.sf kbd { padding: 0; background: none; }
+#c { margin-left: auto; }

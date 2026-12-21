@@ -60,7 +60,7 @@ runs both deliberately.
 
 The extra flags (`--client`, `--session-id`, `--transcript-path`) are for AI
 agents reporting who is doing the work; see
-[AI Agents and Automation](AI-Agents-and-Automation.md#token-accounting).
+[Token accounting](../guides/token-accounting.md).
 
 ## tasqx claim
 
@@ -273,6 +273,64 @@ where they went.
 The dashboard's header, the HTML report and the desktop app count what is
 waiting in triage.
 
+## Dependencies
+
+"This can't start until that is finished." Dependencies turn a pile of tasks
+into an ordered plan: blocked tasks drop out of your working set, and
+finishing a task tells you what it just unblocked.
+
+### tasqx dep
+
+Make one task wait on another. The order is: *dependent first, prerequisite
+second*.
+
+Make task 2 wait on task 1:
+
+```console
+tasqx dep 2 1
+```
+
+Task 2 is now **blocked**: it disappears from `tasqx list`'s default working
+set and from `tasqx next`, because you can't act on it yet. It reappears the
+moment task 1 is done or cancelled — and `tasqx done 1` names it in the
+answer.
+
+Blocked work isn't invisible, though: the
+[dashboard](Dashboard-and-Live-View.md#tasqx-dashboard) keeps it on screen —
+its TASKS panel holds blocked rows alongside the rest and its header counts
+them — precisely because the default filter hides these tasks everywhere else.
+
+### tasqx undep
+
+Remove a dependency edge, same argument order as `dep`:
+
+Task 2 no longer waits on task 1:
+
+```console
+tasqx undep 2 1
+```
+
+If that was the task's last unfinished prerequisite, it unblocks immediately.
+
+### Building a chain
+
+Dependencies pay off when you break a feature into steps:
+
+- `tasqx dep 2 1`: migration waits on schema
+- `tasqx dep 3 2`: shipping waits on migration
+
+```console
+tasqx add Design the schema
+tasqx add Write the migration
+tasqx add Ship it
+tasqx dep 2 1
+tasqx dep 3 2
+```
+
+Now `tasqx next` walks you through the chain in order, one actionable task at
+a time — and an AI agent working through
+[MCP](Connect-Your-Agent.md) does exactly the same.
+
 ## tasqx pick
 
 *Aliases: `p`, `fzf`*
@@ -304,23 +362,23 @@ typed and the keys that undo it; taking it back returns to the task you were on.
 cancelled, and `s` on such a row is refused on the key bar's own row with the
 screen still open.
 
-Captured on a terminal 120 columns wide, since this screen cannot be piped:
+Captured on a terminal 74 columns wide, since this screen cannot be piped:
 
 <!-- fixture: pick -->
 ```text
  pick   @working   14 tasks · 1 overdue · 1 due today · ▶ #48 running
 
- TASKS                                                                                                       by urgency
- ▸ #47 H Renew the TLS certificate for api.example.dev                                                        ! overdue
+ TASKS                                                         by urgency
+ ▸ #47 H Renew the TLS certificate for api.example.dev          ! overdue
          18.1  ·  1h estimate  ·  +ops  ·  due 2d ago  ·  infra
-   #48 H Ship the v2 pricing page                                                                                  ▶ 0s
+   #48 H Ship the v2 pricing page                                    ▶ 0s
 ```
 
 The key bar is the screen's bottom row, below the rest of the list:
 
 <!-- fixture: pick -->
 ```text
- j/k move   / search   enter read   s start   g/G ends   ? keys   q leave
+ j/k move   / search   enter read   s start   ? keys   q leave
 ```
 
 A narrow window drops whole hints from the bar. `?` shows every key, the

@@ -20,7 +20,7 @@ fn ticked(s: &str) -> Vec<String> {
 /// roster lived in the README itself until D162 moved it there.
 #[test]
 fn the_agents_page_mcp_tool_roster_matches_the_server() {
-    const PAGE: &str = "AI-Agents-and-Automation.md";
+    const PAGE: &str = "Connect-Your-Agent.md";
     let page = wiki(PAGE);
     let roster = tasqx_core::mcp::tool_roster();
     // Floor: fifteen tools shipped; a shrunken roster greening the loops below
@@ -182,8 +182,8 @@ fn both_documents_carry_the_activation_lines_and_targets_the_binary_prints() {
             "`tasqx completions {shell}` reported no line to compare against"
         );
 
-        let page = wiki("Shell-Completion.md");
-        for (name, text) in [("Shell-Completion.md", &page), ("the manual", &manual)] {
+        let page = wiki("Settings-and-Themes.md");
+        for (name, text) in [("Settings-and-Themes.md", &page), ("the manual", &manual)] {
             assert!(
                 text.contains(line),
                 "{name} does not carry the {shell} activation line the binary \

@@ -126,7 +126,7 @@ whose notes list it under "Tasqx Desktop":
 | Fedora, openSUSE (x64) | `linux-x64.rpm` |
 
 The files are not signed, so Windows and macOS warn about them.
-[Getting Started](docs/wiki/Getting-Started.md#the-desktop-app) shows how to go
+[Desktop app](docs/wiki/Desktop-App.md) shows how to go
 past that, the install command for each Linux, and what it means when the newest
 release does not list its installers yet.
 
@@ -159,9 +159,9 @@ Any other MCP client takes this shape in its config:
 ```
 
 A bare `tasqx mcp serve` is read-only; `--scope write` lets the agent add,
-complete and remember. [`tasqx setup`](docs/wiki/AI-Agents-and-Automation.md#tasqx-setup)
-and [every MCP tool](docs/wiki/AI-Agents-and-Automation.md#tasqx-mcp) are on the
-AI Agents and Automation page.
+complete and remember. [`tasqx setup`](docs/wiki/Connect-Your-Agent.md#tasqx-setup)
+and [every MCP tool](docs/wiki/Connect-Your-Agent.md#tasqx-mcp) are on
+the same page.
 
 ### 3. Everyday commands
 
@@ -178,7 +178,7 @@ tasqx memory search release process               # find a decision again
 
 Every verb answers `-h` with examples, and `tasqx manual` is the full guide in
 your terminal. [Memory](docs/wiki/Memory.md#tasqx-memory-search) and
-[Getting Started](docs/wiki/Getting-Started.md#the-whole-loop-is-four-commands)
+[First tasks](docs/wiki/First-Tasks.md#the-whole-loop-is-four-commands)
 go further.
 
 ## Learn more
@@ -191,9 +191,7 @@ The worked guides each end with commands you can paste:
 - [Driving tasqx from an AI agent](docs/guides/ai-agent-workflow.md)
 - [Giving an agent memory in any client](docs/guides/agent-starter-prompt.md)
 - [A self-improving agent](docs/guides/self-improving-agent.md)
-- [Feature development](docs/guides/feature-development.md)
-- [Personal task management](docs/guides/personal-gtd.md)
-- [Standups and reports](docs/guides/standup-reporting.md)
+- [A feature, your own tasks, a standup](docs/guides/examples.md)
 - [Token accounting](docs/guides/token-accounting.md)
 - [Writing a connector](docs/guides/writing-a-connector.md)
 

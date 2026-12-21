@@ -18,7 +18,7 @@ is a bug worth reporting.
 | `crates/tasqx-remote-r2` | Remote connector binary that keeps store snapshots in a Cloudflare R2 bucket. |
 | `apps/tasqx-desktop` | The Tauri + React desktop app: its own npm project and separate Cargo workspace (`src-tauri/`), built by `.github/workflows/desktop.yml`. |
 | `docs/wiki`, `docs/guides` | User documentation. Drift guards in `crates/tasqx-cli/tests/` check both. |
-| `docs/site` | The `tasqx docs` site's own pages (overview, install, filters, …), rendered with the wiki and the guides. |
+| `docs/site` | The `tasqx docs` site's own pages (overview, filters, the start of each reference), rendered with the wiki and the guides. |
 | `docs/maintainers` | How the project itself is run: terminal house style, mutation testing, dependency policy, the Homebrew tap, building and signing the desktop app. |
 | `docs/brand` | The logo: icon, symbol and lockup, as SVG. |
 | `scripts/` | Release helpers, installer smoke tests and screen-capture tools. |
