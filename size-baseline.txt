@@ -179,14 +179,13 @@ crates/tasqx-cli/src/setup/tests.rs	lines	49	a_shim_passes_every_argument_on_unc
 crates/tasqx-cli/src/setup/tests.rs	lines	56	each_tool_is_given_its_home_only_when_home_is_named
 crates/tasqx-cli/src/sugar.rs	lines	71	parse_add
 crates/tasqx-cli/src/sugar.rs	nesting	4	parse_add
-crates/tasqx-cli/src/sync.rs	file	1570
-crates/tasqx-cli/src/sync.rs	lines	58	collect_values
-crates/tasqx-cli/src/sync.rs	lines	50	setup
-crates/tasqx-cli/src/sync.rs	lines	42	without_secrets
-crates/tasqx-cli/src/sync.rs	args	6	apply_setup
-crates/tasqx-cli/src/sync.rs	nesting	4	same_store
-crates/tasqx-cli/src/sync.rs	nesting	4	without_secrets
+crates/tasqx-cli/src/sync/answers.rs	lines	58	collect_values
+crates/tasqx-cli/src/sync/connector.rs	lines	42	without_secrets
+crates/tasqx-cli/src/sync/connector.rs	nesting	4	without_secrets
 crates/tasqx-cli/src/sync/seal.rs	file	307
+crates/tasqx-cli/src/sync/setup.rs	lines	50	setup
+crates/tasqx-cli/src/sync/setup.rs	args	6	apply_setup
+crates/tasqx-cli/src/sync/snapshots.rs	nesting	4	same_store
 crates/tasqx-cli/src/tests/command_line.rs	lines	43	docs_flags_parse
 crates/tasqx-cli/src/tests/command_line.rs	lines	71	modify_flags_accept_leading_hyphen_values
 crates/tasqx-cli/src/tests/command_line.rs	nesting	4	every_documented_example_parses
