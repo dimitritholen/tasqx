@@ -1742,3 +1742,6 @@ pub(crate) fn render_config_table(ctx: &Ctx, rows: &[Value]) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests;
