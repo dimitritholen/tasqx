@@ -360,7 +360,7 @@ Every argument is optional:
 - `tasqx work` without a ref opens the [`pick`](Getting-Started.md) browser on
   what `tasqx next` would answer, under the heading `CHOOSE A TASK TO LAUNCH`.
   Enter launches the marked task; while you type a search, Enter only ends the
-  typing. Tasks someone has claimed and tasks that are already running are left
+  typing, and it takes a second press to launch: holding the key down does not. Tasks someone has claimed and tasks that are already running are left
   out.
 - Without `--agent`, tasqx uses the agent you chose last time. If only one is
   installed, it uses that one. Otherwise it asks once, with the default under

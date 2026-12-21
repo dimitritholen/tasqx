@@ -2197,3 +2197,97 @@ fn enter_in_the_choosers_search_launches_nothing_yet() {
         Some(Action::Start { short_id: id })
     );
 }
+
+// ---- found by the review of D320 --------------------------------------------
+
+/// A query is measured in the cells ratatui draws (D312's rule): a lam-alef
+/// pair is two there and one to `unicode-width`, so a long Arabic query hid the
+/// state and the count, or panicked while it was being cut. Neither state may
+/// lose its caret, its words or its count, whatever is typed.
+#[test]
+fn a_query_in_any_script_keeps_the_caret_the_state_and_the_count() {
+    for piece in ["لا", "中文", "é", "a", "👩‍🚀"] {
+        for n in [1, 9, 19, 20, 27, 28, 33, 60] {
+            let query = piece.repeat(n);
+            let mut a = app();
+            search(&mut a, &query);
+            for w in [40, 56, 80] {
+                let kept = a.matches().len();
+                let what = format!("{piece:?} x {n} at {w}");
+                let text = all_text(&draw(&a, w, 16));
+                let head = text.lines().next().unwrap();
+                assert!(head.contains('▏'), "{what}: {head}");
+                assert!(
+                    head.ends_with(&format!("{kept} of 4 match")),
+                    "{what}: {head}"
+                );
+                let mut b = app();
+                search(&mut b, &query);
+                b.on_key(press(KeyCode::Enter));
+                let text = all_text(&draw(&b, w, 16));
+                let head = text.lines().next().unwrap();
+                assert!(
+                    head.ends_with(&format!("applied · {kept} of 4")),
+                    "{what}: {head}"
+                );
+                if kept == 0 {
+                    let said = text.lines().nth(2).unwrap();
+                    assert!(said.ends_with("\"."), "{what}: {said}");
+                    assert!(text.contains("esc   show all 4 tasks"), "{what}: {text}");
+                }
+            }
+        }
+    }
+}
+
+/// Down to the smallest window a screen draws in (D285), an applied filter
+/// shows the key that clears it, beside what acts and the way out.
+#[test]
+fn an_applied_filter_names_its_way_out_at_every_width() {
+    for w in 40..=120 {
+        for choose in [false, true] {
+            for query in ["api", "zzqx"] {
+                let mut a = app();
+                if choose {
+                    a = a.choosing(None);
+                }
+                a.observe(w, 12);
+                search(&mut a, query);
+                a.on_key(press(KeyCode::Enter));
+                let bar = line_at(&draw(&a, w, 12), 11);
+                let acts = match (query, choose) {
+                    ("zzqx", _) => "esc clear",
+                    (_, true) => "enter launch",
+                    (_, false) => "s start",
+                };
+                for hint in ["esc clear", acts, "q leave"] {
+                    assert!(bar.contains(hint), "{w} {query}: no {hint:?}: {bar}");
+                }
+            }
+        }
+    }
+}
+
+/// Windows reports AltGr as Ctrl+Alt, so a character that needs it is text in
+/// the search (task #168), while plain Ctrl chords stay chords and the list
+/// takes neither for a command.
+#[test]
+fn an_altgr_character_types_and_a_ctrl_chord_does_not() {
+    let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    let mut a = app();
+    search(&mut a, "a");
+    for c in ['@', '\\', '{', '}', '[', ']', '|', '€', 'ś'] {
+        a.on_key(KeyEvent::new(KeyCode::Char(c), altgr));
+    }
+    assert_eq!(a.ls.query, "a@\\{}[]|€ś");
+    a.on_key(ctrl('x'));
+    assert_eq!(
+        a.ls.query, "a@\\{}[]|€ś",
+        "a control chord typed its letter"
+    );
+    a.on_key(ctrl('u'));
+    assert_eq!(a.ls.query, "");
+    assert_eq!(a.on_key(ctrl('c')), Some(Action::Cancel));
+    let mut a = app();
+    assert_eq!(a.on_key(KeyEvent::new(KeyCode::Char('s'), altgr)), None);
+}

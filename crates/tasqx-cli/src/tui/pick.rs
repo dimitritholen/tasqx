@@ -47,7 +47,7 @@ use tasqx_core::markdown::TimeFormat;
 use crate::render::{self, TaskRow};
 use crate::theme::{Caps, Ctx, Theme};
 use crate::tui::help::Section;
-use crate::tui::list::{no_match, ListState, Mode};
+use crate::tui::list::{no_match, EnterGate, ListState, Mode};
 use crate::tui::{self, first_visible, fuzzy, rt_style, Hint, Key};
 
 /// One candidate task: the `task.list` row as the store sent it, for
@@ -60,7 +60,11 @@ use crate::tui::{self, first_visible, fuzzy, rt_style, Hint, Key};
 /// commands go through; [`painted_line`](tui::painted_line) then honours only
 /// the painter's own escapes.
 pub struct Row {
+    /// What the screen shows, and what the reader and the agent call the task.
     pub short_id: i64,
+    /// The task's UUID: what a read, a start or a launch acts on (D320). A
+    /// short id can pass to another task while the screen is open.
+    pub id: String,
     /// Sanitised: the scrollback line after `s` names the task by it.
     pub title: String,
     task: Value,
@@ -106,6 +110,7 @@ impl Row {
         ];
         Row {
             short_id,
+            id: text("id"),
             title,
             task,
             fields,
@@ -124,6 +129,12 @@ impl Row {
 /// title, project, tags): the thing with a name outranks incidental metadata
 /// (audit #203).
 const FIELD_WEIGHT: [i64; 4] = [250, 250, 50, 50];
+
+/// What is said when a task shown on this screen is no longer in the store:
+/// `done` names what therefore did not happen.
+pub(crate) fn gone(short_id: i64, done: &str) -> String {
+    format!("#{short_id} no longer exists; nothing {done}")
+}
 
 /// An intent for the caller to carry out. `App` performs nothing itself.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -178,6 +189,8 @@ pub struct App {
     memo: Memo,
     /// The help screen `?` opens (D302).
     help: tui::help::State,
+    /// Whether an Enter is the reader's or the keyboard's (D320).
+    enter: EnterGate,
 }
 
 /// The painted card for one (task id, rev, width), and `list`'s summary line
@@ -228,6 +241,7 @@ impl App {
             choose: false,
             memo: Memo::default(),
             help: tui::help::State::default(),
+            enter: EnterGate::default(),
         }
     }
 
@@ -236,6 +250,7 @@ impl App {
     /// listed (`tasqx next`'s answer).
     pub fn choosing(mut self, preselect: Option<i64>) -> Self {
         self.choose = true;
+        self.enter.arm();
         if let Some(i) = preselect.and_then(|id| self.rows.iter().position(|r| r.short_id == id)) {
             self.ls.cursor = i;
         }
@@ -313,6 +328,27 @@ impl App {
         self.ls.scroll = self.ls.scroll.min(self.max_scroll());
     }
 
+    /// Task `short_id` turned out to be gone when the screen went to act on
+    /// it: back to the list, with a sentence saying so and what did not happen.
+    pub fn gone(&mut self, short_id: i64) {
+        let what = match (self.ls.mode, self.choose) {
+            (_, true) => "launched",
+            // `s` on an open card, unless the card itself never came.
+            (Mode::Detail, false) if self.wanted().is_some() => "opened",
+            _ => "started",
+        };
+        self.ls.mode = Mode::List;
+        self.detail = None;
+        self.status = Some(gone(short_id, what));
+    }
+
+    /// Hear a key event before anything acts on it, `waited` being how long
+    /// the loop waited for it. Every event, also a release and a key the
+    /// screen does not answer: [`EnterGate`] tells a held Enter by them.
+    pub fn hear(&mut self, key: &KeyEvent, waited: std::time::Duration) {
+        self.enter.hear(key, waited);
+    }
+
     /// Fold one key into the state.
     ///
     /// Only presses count: Windows reports a release for every key, and
@@ -321,7 +357,12 @@ impl App {
         if key.kind != KeyEventKind::Press {
             return None;
         }
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        // Typing, AltGr's Ctrl+Alt is how a character arrives (task #168).
+        let ctrl = if self.ls.mode == Mode::Search && !self.help.is_open() {
+            tui::ctrl_chord(&key)
+        } else {
+            key.modifiers.contains(KeyModifiers::CONTROL)
+        };
         self.status = None;
         // Ctrl-C leaves from any state, mid-query included: a modal screen that
         // traps the conventional interrupt is how a TUI ends up killed from
@@ -376,6 +417,21 @@ impl App {
     }
 
     fn list_key(&mut self, key: KeyEvent, ctrl: bool) -> Option<Action> {
+        // A held Enter that applied the search must not go on to act on the
+        // match: that takes a press of its own (D320).
+        if key.code == KeyCode::Enter && self.enter.repeated() {
+            self.status = self.selected().map(|row| {
+                let again = "Let go of enter, then press it again";
+                let to = if self.choose { "launch" } else { "read" };
+                let full = format!("{again} to {to} #{}", row.short_id);
+                if full.len() + 2 <= self.ls.size.0 as usize {
+                    full
+                } else {
+                    again.to_string()
+                }
+            });
+            return None;
+        }
         if self.choose && key.code == KeyCode::Enter {
             return self.start();
         }
@@ -621,7 +677,8 @@ pub const LIST_KEYS: &[Key] = &[
 ];
 
 /// The list's keys with a search kept: Esc clears it first, and the strip
-/// keeps saying so on a narrow window, ahead of how to move (D320).
+/// says so down to the smallest window (D285), beside what acts and the way
+/// out, ahead of how to move (D320).
 pub const LIST_FILTERED_KEYS: &[Key] = &[
     Key {
         keys: "j / k / down / up",
@@ -689,7 +746,7 @@ pub const LIST_FILTERED_KEYS: &[Key] = &[
         footer: Some(Hint {
             keys: "esc",
             word: "clear",
-            rank: 2,
+            rank: 1,
         }),
     },
     tui::help::HELP_KEY,
@@ -722,7 +779,7 @@ pub const LIST_EMPTY_KEYS: &[Key] = &[
         footer: Some(Hint {
             keys: "esc",
             word: "clear",
-            rank: 4,
+            rank: 1,
         }),
     },
     tui::help::HELP_KEY,
@@ -842,7 +899,7 @@ pub const CHOOSE_FILTERED_KEYS: &[Key] = &[
         footer: Some(Hint {
             keys: "esc",
             word: "clear",
-            rank: 2,
+            rank: 1,
         }),
     },
     Key {

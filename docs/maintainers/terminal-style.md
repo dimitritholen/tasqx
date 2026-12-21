@@ -547,7 +547,9 @@ Closing help must consume the key, even if it is also a command.
 
 - **Search.** In `/ ferry▏`, typing edits the query. The highlighted row
   is the candidate. Enter or Esc keeps the filter, removes the caret and puts
-  `filter applied` beside the count (`DESIGN.md` D320). Esc in the list clears it. For zero matches keep the query visible,
+  `filter applied` beside the count (`DESIGN.md` D320). Esc in the list clears
+  it, and the strip says so at every width. A held Enter only ends the typing:
+  acting takes a second press. For zero matches keep the query visible,
   offer Backspace to edit and Ctrl+U to clear while typing, and hide start.
 - **Read or launch.** Dashboard `s` sorts. In `pick`, Enter reads and `s`
   starts from either list or detail. In the `work` chooser say
