@@ -905,7 +905,11 @@ fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
     }
 
     // The labels go on top of the rules they interrupt.
+    // Every title in the accent, so the panels read as named places; focus is
+    // the `▸` and the bold, which survive NO_COLOR. The bold goes through the
+    // theme, which drops it where a depth would draw it under 4.5:1.
     let accent = rt_style(theme.role("accent"), caps);
+    let focus = rt_style(theme.role("accent").bold(), caps);
     for p in &screen.panels {
         let id = if p.id == PanelId::Slot {
             app.focus
@@ -918,13 +922,7 @@ fn draw_chrome(screen: &Screen, app: &App, theme: &Theme, caps: &Caps, frame: &m
         let avail = (p.x + p.w).saturating_sub(x0 + 1);
         let cut = render::truncate(&label, avail as usize, caps.unicode);
         let used = render::width(&cut) as u16;
-        // Every title in the accent, so the panels read as named places;
-        // focus is the `▸` and the bold, which survive NO_COLOR.
-        let style = if focused {
-            accent.add_modifier(ratatui::style::Modifier::BOLD)
-        } else {
-            accent
-        };
+        let style = if focused { focus } else { accent };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(cut, style))),
             Rect::new(x0, p.y, avail, 1),

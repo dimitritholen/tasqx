@@ -752,7 +752,7 @@ $ tasqx pick                           # then: / api enter
  TASKS                                                                       by urgency
    #55   Add OpenAPI examples for every endpoint
  ▸ #47   Renew the TLS certificate for api.example.dev                        ! overdue
-         H  ·  18.1  ·  1h estimate  ·  +ops  ·  due 2d ago  ·  infra
+         18.1  ·  1h estimate  ·  +ops  ·  due 2d ago  ·  infra
    #50   Rate-limit the /search endpoint                                            Sat
    #56   Accessibility pass on the signup flow                                   28 Sep
 
@@ -1231,19 +1231,19 @@ bg     = "#2e3440"
 fg     = "#d8dee9"
 accent = "#88c0d0"
 warn   = "#ebcb8b"
-danger = "#bf616a"
-muted  = "#4c566a"
+danger = "#c5656c"
+muted  = "#9aa5bb"
 
 [roles]
 header       = { fg = "accent", bold = true }
-project      = { fg = "#81a1c1", dim  = true }
+project      = { fg = "#81a1c1" }
 tag          = { fg = "#b48ead" }
 priority.H   = { fg = "danger", bold = true }
 priority.M   = { fg = "warn" }
 priority.L   = { fg = "muted" }
 overdue      = { fg = "danger", bold = true }
 timer.active = { fg = "#a3be8c" }
-urgency.ramp = ["#8a8a8a", "#ebcb8b", "#bf616a"]   # quiet → warn → danger, one band per anchor (D119)
+urgency.ramp = ["#8a8a8a", "#ebcb8b", "#c5656c"]   # quiet → warn → danger, one band per anchor (D119)
 surface.selected = { fg = "#0c2424", bg = "#9ce7d4", bold = true }   # a role may set bg (D301)
 ```
 
@@ -1253,7 +1253,7 @@ Detection is automatic and layered; the same render pipeline emits different esc
 
 | Environment | Detection | Behavior |
 |---|---|---|
-| **Truecolor** | `COLORTERM=truecolor`; or, with `COLORTERM` unset, a Windows console with VT and no `TERM`, or `WT_SESSION` with `TERM` unset or `xterm-256color` (D317) | Full 24-bit palette + gradients. |
+| **Truecolor** | `COLORTERM=truecolor`; or, with `COLORTERM` unset, a Windows console with VT (Windows 10 1703 or later) and no `TERM`, or `WT_SESSION` with `TERM` unset or `xterm-256color` (D317) | Full 24-bit palette + gradients. |
 | **256-color** | `TERM=*-256color` | Palette quantized to nearest xterm-256. |
 | **16-color / basic** | `TERM=xterm`, `linux` | Roles map to the 8/16 ANSI set; gradients collapse to 3 buckets. |
 | **`NO_COLOR` set** | env present | Zero SGR color; layout, box-drawing, and **bold/underline** carry meaning. |
@@ -17870,8 +17870,8 @@ draw one task row, `tui::task_row`.
 - **The selected row** wraps its whole title in the title column, at most
   half the list's height, with the last kept line ellipsized; a word wider
   than the column breaks on a grapheme boundary. One context line follows on
-  `surface.context`: priority, urgency, estimate and tags, plus the date when
-  the edge says something else. For a running task it is
+  `surface.context`: urgency, estimate and tags, plus the date when the edge
+  says something else (its priority too, until D317). For a running task it is
   `Running 12m · since 11:48 UTC · due today 17:00 · 2h`. The line first
   shortens units (`2h estimate` to `2h`, `due today 17:00` to `due 17:00`),
   then drops whole ones, and is cut only after that. In `pick`, whose rows
@@ -17976,11 +17976,16 @@ runs fake CLIs that resolve their homes by each tool's own rule).
 **Decision.**
 
 - *Detection.* With `COLORTERM` unset, two streams are truecolor: a Windows
-  console with VT on and no `TERM`, and a terminal with `WT_SESSION` set whose
+  console with VT on and no `TERM`, on Windows 10 1703 (build 15063) or
+  later, and a terminal with `WT_SESSION` set whose
   `TERM` is unset or `xterm-256color` (Git Bash or WSL inside Windows
-  Terminal). Anything stated wins: `NO_COLOR`, `TERM=dumb`, a `TERM` or
-  `COLORTERM` naming another depth, and a console that refuses VT, which stays
-  16 colours and ASCII. Both hints speak only for a stream that is a terminal,
+  Terminal). `NO_COLOR` and `TERM=dumb` win over both, and so does a console
+  that refuses VT, which stays 16 colours and ASCII. Any other `TERM`, and any
+  non-empty `COLORTERM`, switches the inference off and leaves the depth to
+  the older rules: `truecolor` or `24bit` in `COLORTERM`, else `256color` in
+  `TERM`, else 16. So `COLORTERM=256color` on its own gives 16 colours, not
+  256. An older console (Windows 10 1607, Server 2016) takes VT but rounds
+  RGB to its 16 colours itself, so it keeps the 16-colour profile. Both hints speak only for a stream that is a terminal,
   so a pipe forced with `TASQX_FORCE_COLOR` keeps the profile `TERM` and
   `COLORTERM` give it, and a capture is the same bytes in any terminal. A
   multiplexer's `TERM` (`tmux-256color`, `screen-256color`) keeps 256 colours.
@@ -17990,19 +17995,31 @@ runs fake CLIs that resolve their homes by each tool's own rule).
   colours.
 - *Dashboard.* Every panel title is in the accent, the focused one bold as
   well as marked `▸`, and the rules around them recede into `card.frame`.
+  That bold goes through `Style::bold_at`, so slate-light at 16 colours drops
+  it. PULSE's trend word is `warn` when slower, `muted` when steady and
+  `timer.active` when faster; it was the running timer's mint for all three.
 - *Task row.* The priority letter sits in the gap between the ID and the
   title, in its `priority.*` colour. The gap was three blank cells, so no
   title loses room; `pick` and the `work` chooser draw the same row. The ID
   stays quiet: tinted by urgency, it took the same coral and amber as the
   letter beside it, and the two read as one.
-- *Context line.* The selected task's priority, urgency (in its ramp band)
-  and tags keep their own colours on `surface.context`, each read on that
+- *Context line.* It no longer names the priority: the letter beside the ID
+  does, and the six cells go to the tags and the deadline. The selected task's
+  urgency (in its ramp band) and tags keep their own colours on `surface.context`, each read on that
   band (`Theme::role_on`, `Theme::ramp_on`): 4.5:1 in the built-ins at every
   depth, and a theme file's colour that falls under it takes the band's own
   words. The mint band under the title still replaces every colour.
-- *Themes that paint no ground* (`nord` and the others) keep their palettes.
-  The titles, rules, priority letter and context signals follow the same roles
-  there, and the context line's other words stay `muted`.
+- *Themes that paint no ground* (`nord` and the others) follow the same roles,
+  and the context line's other words stay `muted` there. No role with a colour
+  is faint any more, and in `mono` only the frame and the chart's ideal line
+  are. Windows Terminal draws faint at half the colour, so nord's secondary
+  words came to 1.3:1 on a dark profile and solarized's to 1.5:1, and `mono`'s
+  to 3.4:1 in Campbell's own colours. `muted` rises to `#9aa5bb` in nord,
+  `#a89984` in gruvbox, `#8c9cce` in dracula and `#839496` in solarized, which
+  read at 4.5:1 on a dark profile and on the theme's own background. Nord's
+  danger is `#c5656c`, solarized's `#e8504c` and its tags `#8a8ed8`, for 4.5:1
+  on a dark profile. These themes are for a dark terminal; `slate-light` is
+  the one for a light one.
 - *Bold at 16 colours.* A bold a depth drops (`Style::bold_at`) is also taken
   off the words the style is laid over. Slate's band dropped its own bold but
   kept the title's, and Windows Terminal draws bold black as dark grey, so the
@@ -18020,4 +18037,5 @@ the inference is about the console engine, not one terminal's name.
 `theme::tests::a_windows_console_without_term_or_colorterm_is_truecolor` pins
 the detection, and
 `dashboard::tests::the_default_theme_puts_each_signal_in_its_own_colour` the
-screen.
+screen. `theme::tests::every_builtins_words_read_as_the_terminal_shows_them`
+holds every built-in to 4.5:1 with faint counted in.

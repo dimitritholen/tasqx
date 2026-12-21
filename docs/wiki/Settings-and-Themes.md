@@ -71,7 +71,7 @@ is `tasqx --theme dracula list`, and `$TASQX_THEME` sets it per environment.
 `slate` and `slate-light` paint their own ground in the full-screen views: a
 slate (or off-white) canvas, a mint band under the selected row and a key strip
 along the bottom. Pick `slate-light` on a light terminal. The others draw on
-your terminal's own background; `nord` was the default before `slate`.
+your terminal's own background and are made for a dark one; `nord` was the default before `slate`.
 
 ### Themes
 

@@ -228,8 +228,6 @@ struct Signals {
     /// The words with no signal of their own: `muted` on the canvas, the
     /// band's own words on it.
     plain: Style,
-    /// `priority.H`, `priority.M` and `priority.L`.
-    priority: [Style; 3],
     /// One style per urgency band, quiet first, read as
     /// [`Theme::ramp_band`] reads them; empty when the theme has no ramp.
     ramp: Vec<Style>,
@@ -267,18 +265,8 @@ impl Signals {
                 Some(b) => rt_style(theme.role(b), caps),
                 None => role("muted"),
             },
-            priority: [role("priority.H"), role("priority.M"), role("priority.L")],
             ramp,
             tag: role("tag"),
-        }
-    }
-
-    fn priority(&self, p: &str) -> Style {
-        match p {
-            "H" => self.priority[0],
-            "M" => self.priority[1],
-            "L" => self.priority[2],
-            _ => self.plain,
         }
     }
 
@@ -297,6 +285,8 @@ impl Signals {
 pub(crate) struct Look {
     muted: Style,
     accent: Style,
+    /// `priority.H`, `priority.M` and `priority.L`, for the letter.
+    priority: [Style; 3],
     /// The signals on the canvas, and on the selected task's context band.
     canvas: Signals,
     band: Signals,
@@ -317,6 +307,7 @@ impl Look {
         Look {
             muted: role("muted"),
             accent,
+            priority: [role("priority.H"), role("priority.M"), role("priority.L")],
             chosen: if caps.ansi {
                 accent.add_modifier(ratatui::style::Modifier::BOLD)
             } else {
@@ -328,6 +319,15 @@ impl Look {
             running: role("timer.active"),
             canvas: Signals::of(theme, caps, None),
             band: Signals::of(theme, caps, Some("surface.context")),
+        }
+    }
+
+    fn priority(&self, letter: Option<&str>) -> Style {
+        match letter {
+            Some("H") => self.priority[0],
+            Some("M") => self.priority[1],
+            Some("L") => self.priority[2],
+            _ => self.plain,
         }
     }
 }
@@ -608,10 +608,7 @@ pub(crate) fn lines(
                     render::pad(&format!("#{}", f.short_id), id_w + 1),
                     if marked { look.accent } else { look.muted },
                 ),
-                Span::styled(
-                    letter.unwrap_or(" ").to_string(),
-                    look.canvas.priority(letter.unwrap_or("")),
-                ),
+                Span::styled(letter.unwrap_or(" ").to_string(), look.priority(letter)),
                 Span::raw(" ".repeat(ID_GAP - 2)),
             ]
         } else {
@@ -644,7 +641,6 @@ pub(crate) fn lines(
                 spans.push(sep.clone());
             }
             let style = match kind {
-                Kind::Priority => on.priority(&text),
                 Kind::Urgency => on.urgency(f.urgency),
                 Kind::Tags => on.tag,
                 Kind::Plain => on.plain,
@@ -676,7 +672,6 @@ struct Unit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Plain,
-    Priority,
     Urgency,
     Tags,
 }
@@ -704,8 +699,9 @@ impl Facts {
 ///
 /// A running task says how long this run has gone and since when, then its
 /// deadline and estimate: the three numbers a work block is checked against.
-/// Any other says its priority, urgency, estimate and tags — the columns the
-/// unselected rows leave out — and its date when the edge says something else.
+/// Any other says its urgency, estimate and tags — the columns the unselected
+/// rows leave out — and its date when the edge says something else. Its
+/// priority is the letter beside the ID, so it is not said again (task #153).
 #[cfg(test)]
 pub(crate) fn context(f: &Facts, room: usize, project: bool, unicode: bool) -> String {
     context_units(f, room, project, unicode)
@@ -746,17 +742,9 @@ fn context_units(f: &Facts, room: usize, project: bool, unicode: bool) -> Vec<(S
             units.push(unit("blocked".to_string(), None, 1));
         }
     } else {
-        if let Some(p) = &f.priority {
-            let kind = if f.priority_letter().is_some() {
-                Kind::Priority
-            } else {
-                Kind::Plain
-            };
-            units.push(of(kind, unit(p.clone(), None, 1)));
-        }
         units.push(of(
             Kind::Urgency,
-            unit(format!("{:.1}", f.urgency), None, 2),
+            unit(format!("{:.1}", f.urgency), None, 1),
         ));
         if let Some(e) = &f.estimate {
             units.push(unit(format!("{e} estimate"), Some(e.clone()), 3));
@@ -899,7 +887,8 @@ mod tests {
 
     /// #65: an unselected row is one line, the title cut to its column and
     /// the edge whole at the right; the selected row wraps the whole title
-    /// and puts priority, urgency, estimate and tags under it.
+    /// and puts urgency, estimate and tags under it. The priority stays the
+    /// letter beside the ID and is not said twice (task #153).
     #[test]
     fn only_the_selected_row_wraps_and_its_context_follows() {
         let now = at("2026-09-16T12:00:00Z");
@@ -929,7 +918,7 @@ mod tests {
             [
                 "> #42 H Keep the last ferry timetable available offline when     today 17:00",
                 "        the harbor connection drops                            ",
-                "        H  -  13.5  -  2h estimate  -  +mobile +offline",
+                "        13.5  -  2h estimate  -  +mobile +offline",
             ]
         );
         assert_eq!(height(&f, true, &fit), 3);
@@ -1174,13 +1163,13 @@ mod tests {
         let f = Facts::from_json(&ferry(), at("2026-09-16T12:00:00Z"));
         assert_eq!(
             context(&f, 60, false, true),
-            "H  ·  13.5  ·  2h estimate  ·  +mobile +offline"
+            "13.5  ·  2h estimate  ·  +mobile +offline"
         );
         assert_eq!(
             context(&f, 40, false, true),
-            "H  ·  13.5  ·  2h  ·  +mobile +offline"
+            "13.5  ·  2h  ·  +mobile +offline"
         );
-        assert_eq!(context(&f, 20, false, true), "H  ·  13.5  ·  2h");
+        assert_eq!(context(&f, 20, false, true), "13.5  ·  2h");
         let mut v = ferry();
         v["active_since"] = json!("2026-09-16T11:48:00Z");
         let f = Facts::from_json(&v, at("2026-09-16T12:00:00Z"));
@@ -1200,8 +1189,8 @@ mod tests {
         assert!(!context(&f, 200, false, true).contains("harbor"));
         assert_eq!(
             context(&f, 200, true, true),
-            "H  ·  13.5  ·  2h estimate  ·  +mobile +offline  ·  harbor"
+            "13.5  ·  2h estimate  ·  +mobile +offline  ·  harbor"
         );
-        assert_eq!(context(&f, 20, true, true), "H  ·  13.5  ·  2h");
+        assert_eq!(context(&f, 20, true, true), "13.5  ·  2h");
     }
 }

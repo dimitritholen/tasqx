@@ -620,6 +620,10 @@ pub fn rt_style(s: crate::theme::Style, caps: &Caps) -> ratatui::style::Style {
     // printed plain (D124).
     if s.dim && caps.depth != ColorDepth::None {
         out = out.add_modifier(Modifier::DIM);
+    } else {
+        // Taken off what the style is laid over as well: a word drawn on
+        // `mono`'s faint rule kept the rule's faint (task #153).
+        out = out.remove_modifier(Modifier::DIM);
     }
     if s.underline {
         out = out.add_modifier(Modifier::UNDERLINED);
