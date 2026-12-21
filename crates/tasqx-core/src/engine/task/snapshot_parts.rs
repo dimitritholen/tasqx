@@ -24,7 +24,7 @@ use super::*;
 /// CAVEAT a follow-up should close: a gated-away part arrives as an EMPTY
 /// collection, indistinguishable from a task that genuinely has none. Making
 /// that unrepresentable means changing `TaskSnapshot` itself (it lives in
-/// `engine.rs`), so for now the rule is enforced by call site: only pass a
+/// `engine/snapshot.rs`), so for now the rule is enforced by call site: only pass a
 /// narrow variant from a reader that never touches the gated fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::engine) struct SnapshotParts {

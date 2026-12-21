@@ -159,9 +159,9 @@ const MAX_VALUE_CANDIDATES: usize = 200;
 ///
 /// Archived projects are excluded, and the reason is what the RECEIVING command
 /// does rather than what `project.list` defaults to: `add`, `modify`, `use` and
-/// `archive` all refuse an archived project outright (`engine.rs`,
-/// `engine/projects.rs`), so offering one would be a menu entry whose only
-/// outcome is an error. It is also the set `tasqx projects` shows, so the shell
+/// `archive` all refuse an archived project outright
+/// (`engine/project_lookup.rs`, `engine/projects.rs`), so offering one would be
+/// a menu entry whose only outcome is an error. It is also the set `tasqx projects` shows, so the shell
 /// and the tool answer "which projects are there" the same way.
 ///
 /// `archive` is the fifth attachment site, and it briefly WAS an exception to

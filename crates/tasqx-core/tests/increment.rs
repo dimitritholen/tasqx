@@ -903,7 +903,7 @@ fn report_summary_excludes_cancelled_by_default() {
     let e = engine_with_one_task_per_status();
     // `tracked_total` is deliberately absent: elapsed time is 0s in a fresh
     // fixture, so it would assert nothing here. Its D24 behaviour is pinned by
-    // engine.rs::report_summary_tracked_total_drops_cancelled_but_keeps_done,
+    // engine/tests/tracked_time.rs::report_summary_tracked_total_drops_cancelled_but_keeps_done,
     // which forges `tracked_seconds` directly.
     let g = report(&e, json!({ "metrics": ["count", "est_total"] }));
     assert_eq!(g["count"], 3, "pending+active+done, not the cancelled one");
