@@ -59,6 +59,7 @@ crates/tasqx-cli/src/config_cmd/tests.rs	file	784
 crates/tasqx-cli/src/config_cmd/tests.rs	lines	42	a_paste_never_moves_or_submits_the_form
 crates/tasqx-cli/src/config_cmd/tests.rs	lines	61	cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files
 crates/tasqx-cli/src/config_cmd/tests.rs	lines	71	the_form_submit_writes_the_same_state_and_key_file_as_sync_setup
+crates/tasqx-cli/src/context/tests.rs	lines	62	a_config_test_under_an_inherited_marker_refuses_and_touches_nothing
 crates/tasqx-cli/src/docs.rs	file	4804
 crates/tasqx-cli/src/docs.rs	lines	65	tests::every_documented_project_is_one_a_documented_init_creates
 crates/tasqx-cli/src/docs.rs	lines	89	tests::every_env_var_is_either_a_registered_setting_or_a_named_exception
@@ -118,6 +119,7 @@ crates/tasqx-cli/src/docs/obj_ref.rs	nesting	5	field_rows
 crates/tasqx-cli/src/docs/obj_ref.rs	nesting	5	tests::every_object_field_appears_on_exactly_one_object_page
 crates/tasqx-cli/src/docs/open.rs	file	399
 crates/tasqx-cli/src/docs/open.rs	lines	41	run_docs
+crates/tasqx-cli/src/entry.rs	lines	54	run
 crates/tasqx-cli/src/html.rs	file	2467
 crates/tasqx-cli/src/html.rs	lines	63	guard::parse_tag
 crates/tasqx-cli/src/html.rs	lines	62	guard::violations
@@ -140,15 +142,8 @@ crates/tasqx-cli/src/html/tests.rs	file	809
 crates/tasqx-cli/src/html/tests.rs	lines	109	fixture
 crates/tasqx-cli/src/html/tests.rs	lines	41	next_ranks_by_the_exported_urgency_and_keeps_the_reason
 crates/tasqx-cli/src/html/tests.rs	args	7	impl Fx::task
-crates/tasqx-cli/src/lib.rs	file	4781
+crates/tasqx-cli/src/lib.rs	file	979
 crates/tasqx-cli/src/lib.rs	lines	641	execute
-crates/tasqx-cli/src/lib.rs	lines	54	run
-crates/tasqx-cli/src/lib.rs	lines	62	tests::a_config_test_under_an_inherited_marker_refuses_and_touches_nothing
-crates/tasqx-cli/src/lib.rs	lines	42	tests::a_rewritten_theme_file_under_the_same_name_reloads
-crates/tasqx-cli/src/lib.rs	lines	41	tests::ambient_socket_note_is_silent_without_a_live_divergent_store
-crates/tasqx-cli/src/lib.rs	lines	43	tests::docs_flags_parse
-crates/tasqx-cli/src/lib.rs	lines	71	tests::modify_flags_accept_leading_hyphen_values
-crates/tasqx-cli/src/lib.rs	nesting	4	tests::every_documented_example_parses
 crates/tasqx-cli/src/render.rs	file	397
 crates/tasqx-cli/src/render/agenda.rs	file	562
 crates/tasqx-cli/src/render/agenda.rs	lines	62	agenda_select
@@ -245,6 +240,11 @@ crates/tasqx-cli/src/sync.rs	args	6	apply_setup
 crates/tasqx-cli/src/sync.rs	nesting	4	same_store
 crates/tasqx-cli/src/sync.rs	nesting	4	without_secrets
 crates/tasqx-cli/src/sync/seal.rs	file	307
+crates/tasqx-cli/src/tests/command_line.rs	lines	43	docs_flags_parse
+crates/tasqx-cli/src/tests/command_line.rs	lines	71	modify_flags_accept_leading_hyphen_values
+crates/tasqx-cli/src/tests/command_line.rs	nesting	4	every_documented_example_parses
+crates/tasqx-cli/src/tests/settings_screen.rs	lines	42	a_rewritten_theme_file_under_the_same_name_reloads
+crates/tasqx-cli/src/tests/store_location.rs	lines	41	ambient_socket_note_is_silent_without_a_live_divergent_store
 crates/tasqx-cli/src/theme.rs	file	3536
 crates/tasqx-cli/src/theme.rs	lines	95	from_template
 crates/tasqx-cli/src/theme.rs	lines	73	load_file

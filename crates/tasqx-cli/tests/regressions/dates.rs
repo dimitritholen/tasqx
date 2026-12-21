@@ -256,7 +256,7 @@ fn a_completed_bound_selects_by_when_a_task_was_finished() {
 ///
 /// Both spellings of the same request are driven: the `due:` sugar the CLI
 /// parses itself and the `--due` flag, because they reach `parse_when` from two
-/// different places in `lib.rs` and a fix wired into one would leave the other
+/// different places in `verbs/` and a fix wired into one would leave the other
 /// leaking. And `scheduled`, because it is a third call site of the same
 /// function on the same command.
 #[test]

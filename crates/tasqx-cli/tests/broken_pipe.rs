@@ -11,7 +11,7 @@
 //! stdin reaches EOF, so the test can close the read end of stdout *before*
 //! the response write happens, with no timing involved. The same `emit_via`
 //! seam now carries every other site; the watch loop's exit-on-closed-pipe
-//! behaviour is unit-tested at that seam in `lib.rs`.
+//! behaviour is unit-tested at that seam in `output.rs`.
 
 mod common;
 
