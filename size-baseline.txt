@@ -357,13 +357,12 @@ crates/tasqx-cli/src/tui/setup.rs	lines	43	tests::the_focused_item_says_its_effe
 crates/tasqx-cli/src/tui/setup.rs	args	6	body_lines
 crates/tasqx-cli/src/tui/setup.rs	nesting	4	tests::a_message_leaves_the_count_and_the_range_visible
 crates/tasqx-cli/src/tui/setup.rs	nesting	5	tests::every_size_keeps_the_focused_row_its_state_and_its_consequence
-crates/tasqx-cli/src/tui/task_row.rs	file	1262
-crates/tasqx-cli/src/tui/task_row.rs	lines	88	context_units
-crates/tasqx-cli/src/tui/task_row.rs	lines	46	impl Facts::from_json
-crates/tasqx-cli/src/tui/task_row.rs	lines	89	lines
-crates/tasqx-cli/src/tui/task_row.rs	lines	99	wrap
-crates/tasqx-cli/src/tui/task_row.rs	args	6	lines
-crates/tasqx-cli/src/tui/task_row.rs	nesting	4	wrap
+crates/tasqx-cli/src/tui/task_row/context.rs	lines	88	context_units
+crates/tasqx-cli/src/tui/task_row/draw.rs	lines	89	lines
+crates/tasqx-cli/src/tui/task_row/draw.rs	args	6	lines
+crates/tasqx-cli/src/tui/task_row/facts.rs	lines	46	impl Facts::from_json
+crates/tasqx-cli/src/tui/task_row/title.rs	lines	99	wrap
+crates/tasqx-cli/src/tui/task_row/title.rs	nesting	4	wrap
 crates/tasqx-cli/src/tui/testing/key_table.rs	lines	53	assert_table_agrees
 crates/tasqx-cli/src/verbs/add.rs	lines	54	run_add
 crates/tasqx-cli/src/verbs/annotate.rs	args	6	run_annotate
