@@ -3,14 +3,14 @@ import type { ReactNode } from 'react';
 
 import { useConnection } from '../api';
 import type { TaskDetail } from '../api/types';
-import { calendarDay, elapsed } from '../state/due';
+import { dueDay, elapsed, isOverdue } from '../state/due';
 import { paneKey } from '../state/paneFields';
 import { durationMs, formatDuration, relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
 import { useNow } from '../state/useNow';
 import { cx } from '../ui/primitives';
 import { useWrites } from './paneWrites';
-import { isOverdue, When } from './TaskTable';
+import { When } from './TaskTable';
 import { TaskTags } from './TaskTags';
 
 /** The task's facts, and the clock they are read by (D329). */
@@ -56,7 +56,7 @@ function DateFact({
   return (
     <Fact label={label}>
       <span className={cx('mono', danger && 'cell-danger')} title={absolute}>
-        {Number.isNaN(at) ? iso : calendarDay(at, now)}
+        {Number.isNaN(at) ? iso : dueDay(iso, now)}
       </span>
       {!past && !Number.isNaN(at) && <span className="muted"> · {relative}</span>}
     </Fact>

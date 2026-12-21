@@ -15,8 +15,9 @@ import { currentTheme, nextTheme, setTheme, useTheme } from './shell/theme';
 import { UpdateNotice } from './shell/UpdateNotice';
 import { useUpdateCheckOnStart } from './shell/updates';
 import { attachEvents } from './state/events';
-import { DashboardStore, selectCards, StoreContext, useStore } from './state/store';
-import type { DashboardState } from './state/store';
+import { DashboardStore, StoreContext, useStore } from './state/store';
+import type { Cards, DashboardState } from './state/store';
+import { useShell } from './state/useShell';
 import { version } from '../package.json';
 import {
   ChartsScreen,

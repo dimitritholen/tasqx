@@ -15,6 +15,9 @@ import shell from './shell.css?raw';
 /** The task pane's styles are four files: its frame, its sections, their lists and their controls. */
 const inspector = pane + lists + controls + head;
 
+/** The dashboard's and the Charts screen's sheets (D328). */
+const charts = viz + marks + dashboard + chartsScreen;
+
 test('body sits on the canvas and uses the UI font at body size', () => {
   expect(base).toMatch(/body\s*\{[^}]*background:\s*var\(--color-canvas\)/);
   expect(base).toMatch(/body\s*\{[^}]*color:\s*var\(--color-text\)/);
@@ -27,7 +30,7 @@ test('keyboard focus is a 2px focus.ring outline with 2px offset, never the acce
     /\*:focus-visible\s*\{[^}]*outline:\s*var\(--focus-width\) solid var\(--focus-ring\)[^}]*outline-offset:\s*var\(--focus-offset\)/,
   );
   // Focus and selection must read apart: nothing draws focus in the accent.
-  for (const sheet of [base, charts, components, keystrip, screens, shell, inspector]) expect(sheet).not.toMatch(/outline:[^;]*--(?:color|bg|text)-accent/);
+  for (const sheet of [base, charts, components, inspector, keystrip, screens, shell]) expect(sheet).not.toMatch(/outline:[^;]*--(?:color|bg|text)-accent/);
 });
 
 test('the app root never scrolls horizontally', () => {

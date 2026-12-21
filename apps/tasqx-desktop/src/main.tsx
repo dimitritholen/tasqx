@@ -8,14 +8,14 @@ import './styles/components.css';
 import './styles/shell.css';
 import './styles/keystrip.css';
 import './styles/screens.css';
-import './styles/viz.css';
-import './styles/marks.css';
-import './styles/dashboard.css';
-import './styles/charts.css';
 import './styles/pane.css';
 import './styles/pane-lists.css';
 import './styles/pane-controls.css';
 import './styles/inspector.css';
+import './styles/viz.css';
+import './styles/marks.css';
+import './styles/dashboard.css';
+import './styles/charts.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('index.html is missing #root');

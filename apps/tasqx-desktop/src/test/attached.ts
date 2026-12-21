@@ -27,7 +27,7 @@ function script(extra: Script = {}): Script {
         : taskList(PAGE, { total: 2 }),
     'report.summary': SUMMARY,
     'task.get': (params: Record<string, unknown>) =>
-      taskDetail({ short_id: Number(params['ref']), title: 'Refetched', _rev: 9 }),
+      taskDetail({ short_id: Number(String(params['ref']).replace('uuid-', '')), title: 'Refetched', _rev: 9 }),
     ...extra,
   };
 }
@@ -49,6 +49,14 @@ export async function live(extra: Script = {}): Promise<{
   expect(controller.getState().status).toBe('live');
   transport.clearCalls();
   return { transport, store, controller, detach };
+}
+
+/** Select a task the daemon answers as `detail`; its next answer is the script's again. */
+export async function opened({ transport, store }: { transport: ScriptedTransport; store: DashboardStore }, detail: TaskDetail): Promise<void> {
+  const next = transport.script['task.get'];
+  transport.script['task.get'] = detail;
+  await store.selectTask(detail.short_id);
+  transport.script['task.get'] = next;
 }
 
 /** Let the handler's own promises settle; events are delivered synchronously. */
@@ -83,7 +91,7 @@ export function daemon(rows: TaskDetail[]): { tasks: Map<number, TaskDetail>; sc
             ? taskList([...tasks.values()].filter((row) => row.status === 'done'))
             : taskList(open()),
       'task.get': (params: Record<string, unknown>) =>
-        tasks.get(Number(params['ref'])) ?? fails('not_found', `no task with short id ${String(params['ref'])}`),
+        tasks.get(Number(String(params['ref']).replace('uuid-', ''))) ?? fails('not_found', `no task with short id ${String(params['ref'])}`),
     },
   };
 }
