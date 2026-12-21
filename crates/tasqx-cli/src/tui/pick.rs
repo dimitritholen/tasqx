@@ -47,7 +47,7 @@ use tasqx_core::markdown::TimeFormat;
 use crate::render::{self, TaskRow};
 use crate::theme::{Caps, Ctx, Theme};
 use crate::tui::help::Section;
-use crate::tui::list::{ListState, Mode};
+use crate::tui::list::{no_match, ListState, Mode};
 use crate::tui::{self, first_visible, fuzzy, rt_style, Hint, Key};
 
 /// One candidate task: the `task.list` row as the store sent it, for
@@ -575,7 +575,7 @@ pub const LIST_KEYS: &[Key] = &[
         help: "read the task under the cursor",
         footer: Some(Hint {
             keys: "enter",
-            word: "open",
+            word: "read",
             rank: 2,
         }),
     },
@@ -620,7 +620,8 @@ pub const LIST_KEYS: &[Key] = &[
     },
 ];
 
-/// The list's keys with a search kept: Esc clears it first.
+/// The list's keys with a search kept: Esc clears it first, and the strip
+/// keeps saying so on a narrow window, ahead of how to move (D320).
 pub const LIST_FILTERED_KEYS: &[Key] = &[
     Key {
         keys: "j / k / down / up",
@@ -628,7 +629,7 @@ pub const LIST_FILTERED_KEYS: &[Key] = &[
         footer: Some(Hint {
             keys: "j/k",
             word: "move",
-            rank: 2,
+            rank: 3,
         }),
     },
     Key {
@@ -638,10 +639,10 @@ pub const LIST_FILTERED_KEYS: &[Key] = &[
     },
     Key {
         keys: "/",
-        help: "change the search",
+        help: "edit the search",
         footer: Some(Hint {
             keys: "/",
-            word: "search",
+            word: "edit",
             rank: 3,
         }),
     },
@@ -650,7 +651,7 @@ pub const LIST_FILTERED_KEYS: &[Key] = &[
         help: "read the task under the cursor",
         footer: Some(Hint {
             keys: "enter",
-            word: "open",
+            word: "read",
             rank: 2,
         }),
     },
@@ -688,7 +689,7 @@ pub const LIST_FILTERED_KEYS: &[Key] = &[
         footer: Some(Hint {
             keys: "esc",
             word: "clear",
-            rank: 4,
+            rank: 2,
         }),
     },
     tui::help::HELP_KEY,
@@ -708,10 +709,10 @@ pub const LIST_FILTERED_KEYS: &[Key] = &[
 pub const LIST_EMPTY_KEYS: &[Key] = &[
     Key {
         keys: "/",
-        help: "change the search",
+        help: "edit the search",
         footer: Some(Hint {
             keys: "/",
-            word: "search",
+            word: "edit",
             rank: 2,
         }),
     },
@@ -809,7 +810,7 @@ pub const CHOOSE_FILTERED_KEYS: &[Key] = &[
         footer: Some(Hint {
             keys: "j/k",
             word: "move",
-            rank: 2,
+            rank: 3,
         }),
     },
     Key {
@@ -819,10 +820,10 @@ pub const CHOOSE_FILTERED_KEYS: &[Key] = &[
     },
     Key {
         keys: "/",
-        help: "change the search",
+        help: "edit the search",
         footer: Some(Hint {
             keys: "/",
-            word: "search",
+            word: "edit",
             rank: 2,
         }),
     },
@@ -841,7 +842,7 @@ pub const CHOOSE_FILTERED_KEYS: &[Key] = &[
         footer: Some(Hint {
             keys: "esc",
             word: "clear",
-            rank: 3,
+            rank: 2,
         }),
     },
     Key {
@@ -1100,7 +1101,8 @@ pub(crate) const HELP: tui::help::Help = tui::help::Help {
         (
             "search",
             "/ opens the search line, where every letter types. enter or esc \
-             keeps the filter; esc in the list then clears it.",
+             keeps the filter, and the header says it is applied; / then edits \
+             it and esc clears it.",
         ),
     ],
 };
@@ -1216,12 +1218,13 @@ fn draw_list(
     // — or the query and how much of the list it kept. The query lives here
     // rather than on a line of its own, so the list does not move when a
     // search opens (the memory browser's lesson).
+    let name = "pick";
     let mut head = vec![
         Span::raw(" "),
-        Span::styled("pick", sty("header")),
+        Span::styled(name, sty("header")),
         Span::raw("   "),
     ];
-    let lead_w = 1 + 4 + 3;
+    let lead_w = 1 + name.len() + 3;
     if app.ls.mode == Mode::Search || !app.ls.query.is_empty() {
         // The memory browser's search line too: one function fits both.
         head.extend(tui::search_spans(
@@ -1232,7 +1235,7 @@ fn draw_list(
                 kept: app.ls.matches.len(),
                 total: app.rows.len(),
             },
-            w.saturating_sub(lead_w),
+            w.saturating_sub(lead_w + 1),
             sty("accent"),
             sty("muted"),
             unicode,
@@ -1244,28 +1247,24 @@ fn draw_list(
     tui::line_at(frame, area, area.y, area.x, head);
 
     if app.ls.matches.is_empty() {
-        // Each mode names the key that does it there: in the search Esc
-        // keeps the filter, so it may not be the key this sentence offers.
-        let msg = if app.rows.is_empty() {
-            "Nothing to pick.".to_string()
-        } else if app.ls.mode == Mode::Search {
-            format!(
-                "Nothing matches {:?}. Backspace or ctrl-u edits the search.",
-                app.ls.query
-            )
+        let lines = if app.rows.is_empty() {
+            let msg = render::truncate("Nothing to pick.", w.saturating_sub(3), unicode);
+            vec![vec![Span::raw("   "), Span::styled(msg, sty("muted"))]]
         } else {
-            format!("Nothing matches {:?}. Esc clears the search.", app.ls.query)
+            let n = app.rows.len();
+            no_match(
+                &app.ls.query,
+                app.ls.mode == Mode::Search,
+                &format!("{n} {}", if n == 1 { "task" } else { "tasks" }),
+                w,
+                sty("accent"),
+                sty("muted"),
+                unicode,
+            )
         };
-        // Cut to the width with an ellipsis rather than by the frame, which
-        // would stop it mid-word (rule 2: a line under a record is cut).
-        let msg = render::truncate(&msg, w.saturating_sub(3), unicode);
-        tui::line_at(
-            frame,
-            area,
-            area.y + 2,
-            area.x,
-            vec![Span::raw("   "), Span::styled(msg, sty("muted"))],
-        );
+        for (y, line) in (area.y + 2..).zip(lines) {
+            tui::line_at(frame, area, y, area.x, line);
+        }
         return;
     }
 

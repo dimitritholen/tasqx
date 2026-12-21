@@ -548,7 +548,7 @@ tasqx [GLOBAL-FLAGS] [VERB] [REF...] [ARGS / FILTER] [--flags]
 | `unarchive` | — | `tasqx unarchive old` (D215) — puts an archived project back into rotation; not archived → exit 5, unknown → exit 4. |
 | `archive` | — | `tasqx archive old` — takes a project out of rotation; the tasks are untouched and `projects --all` still lists it. Unknown → exit 4, already archived → exit 5. Archiving the *current default* clears the default, and the printed line says which of the two happened (D22). |
 | `tag`/`untag` | — | `tasqx tag 42 blocking` / `tasqx untag 42 blocking`. A tag is written the same way as in `add`/`modify` sugar — `+api` and `api` name one tag — and untagging a tag the task does not have is exit 4 that removes nothing (D52). The bare-ref form `tasqx 42 +blocking` is deferred with ref-first dispatch (**D260**). |
-| `pick` | `p`, `fzf` | `tasqx pick [filter]` — the task browser (**D124**): the dashboard's task row on a full screen (**D312**), `/` for a fuzzy search (subsequence, per field, a term found whole ranking first), enter to read a task's `show` card, and one key with an effect: `s` **starts** the task under the cursor. Leaving without starting one exits 0 — a browser you close is not a failed run (**D128**) — while a filter matching nothing still exits 4, having started nothing either way. It needs a terminal on stdin *and* stdout, so it refuses in a pipe (exit 2) rather than being composable — see D55 for why that killed the "print the ref" form the mockup drew. |
+| `pick` | `p`, `fzf` | `tasqx pick [filter]` — the task browser (**D124**): the dashboard's task row on a full screen (**D312**), `/` for a fuzzy search (subsequence, per field, a term found whole ranking first; typed and applied read differently, **D320**), enter to read a task's `show` card, and one key with an effect: `s` **starts** the task under the cursor. Leaving without starting one exits 0 — a browser you close is not a failed run (**D128**) — while a filter matching nothing still exits 4, having started nothing either way. It needs a terminal on stdin *and* stdout, so it refuses in a pipe (exit 2) rather than being composable — see D55 for why that killed the "print the ref" form the mockup drew. |
 | `agenda` | `ag`, `cal` | `tasqx agenda [filter] [--days N]` — `list` ordered by time and grouped by day. Each task sits on the EARLIER of its `due` and `scheduled`; overdue first, always; 14 days ahead by default. Tasks with neither date, and tasks past the horizon, are counted under the table rather than dropped (D53). |
 | `undo` | `u` | Reverses the newest event by appending a compensating one — the log is never rewritten. Twelve operations are undoable (`done`, `cancel` — `decline` included, `modify`, `tag`, `stop`, `untag`, `undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust`, `accept`; D215, D238); every other one exits 5 naming itself and the verb that does take it back. No ref, and no redo (D54). |
 
@@ -747,16 +747,16 @@ captured from the binary through tmux at 88 columns)**
 
 ```console
 $ tasqx pick                           # then: / api enter
- pick   @working   / api   4 of 14 match
+ pick   @working   / api   filter applied · 4 of 14
 
- TASKS                                                                       by urgency
+ TASKS                                                                         by match
    #55   Add OpenAPI examples for every endpoint
  ▸ #47   Renew the TLS certificate for api.example.dev                        ! overdue
          18.1  ·  1h estimate  ·  +ops  ·  due 2d ago  ·  infra
    #50   Rate-limit the /search endpoint                                            Sat
    #56   Accessibility pass on the signup flow                                   28 Sep
 
- j/k move   / search   enter open   s start   g/G ends   esc clear   ? keys   q leave
+ j/k move   / edit   enter read   s start   g/G ends   esc clear   ? keys   q leave
 ```
 Each row is the dashboard's task row (**D312**): the id, the title and one right
 edge for the deadline, `blocked`, `! overdue` or the running clock, and the
@@ -18349,3 +18349,35 @@ draws all of them over an empty, a one-day, an idle, a busy and an absurdly
 large store at every size, and
 `theme::tests::the_heatmaps_steps_are_told_apart_in_every_builtin` holds the
 ramp.
+### D320 — A search is typed or applied and says which, a query that matches nothing can be taken back whole (task #70; amends D124's search line and key bar)
+
+**Decision.**
+
+- *Typed.* `/ ferry▏   5 of 14 match`: the slash, the query and the caret in
+  `accent`, the count live. The arrows move the candidate, and Enter and Esc
+  only end the typing.
+- *Applied.* `/ ferry   filter applied · 5 of 14`: no caret, the query in the
+  terminal's foreground. A row too narrow for the whole query says `applied`
+  instead of `filter applied`, and cuts the query's head before either. `/`
+  edits the same query, and Esc clears it. Spaces alone filter nothing, so
+  leaving the search on them applies no filter.
+- *One line for every screen.* `tui::search_spans` draws both states for
+  `pick`, the memory browser and the notes browser, and `list::no_match` draws
+  the empty result. The memory and notes browsers take the empty result up in
+  their own tasks.
+- *The task the reader was on.* While a query drops it, the highlight is the
+  best match, and it goes back as soon as an edited query lists that task
+  again. Moving to a match, or keeping the filter on one, makes that match the
+  reader's task. Nothing remembered is ever acted on: with no match there is no
+  selection, so Enter and `s` do nothing.
+- *No match.* The query as typed, in quotes, then one key per line:
+  `backspace`, `ctrl-w` and `ctrl-u` while typing, `/` and `esc` once applied.
+  A narrow window cuts the query, never the words around it.
+- *The strip.* `enter read` in `pick`, not `open`. With a filter applied the
+  slash reads `/ edit`, and `esc clear` outranks `j/k move`, so 56 columns
+  still show how to get rid of the filter.
+
+**Why.** The two states differed by one caret and the slash's colour, and in
+`mono` by the caret alone. After a query matched nothing, Backspace brought the list
+back with the first row highlighted, and `s` or Enter then acted on a task the
+reader had not chosen.

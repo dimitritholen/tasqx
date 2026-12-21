@@ -519,7 +519,7 @@ read. At 80×24 the filtered task stays on row 5 while its annotation opens
 underneath it.
 
 ```text
-  / ferry    ·    filter applied
+  / ferry   filter applied · 2 of 14
     #53 M Check ferry fares against the ticket office
   > #42 H Keep the last ferry timetable available offline when     today 17:00
           the harbor connection drops
@@ -546,8 +546,8 @@ drawn from the same key table as the strip.
 Closing help must consume the key, even if it is also a command.
 
 - **Search.** In `/ ferry▏`, typing edits the query. The highlighted row
-  is the candidate. Enter or Esc keeps the filter and removes the caret.
-  Esc in the list clears it. For zero matches keep the query visible,
+  is the candidate. Enter or Esc keeps the filter, removes the caret and puts
+  `filter applied` beside the count (`DESIGN.md` D320). Esc in the list clears it. For zero matches keep the query visible,
   offer Backspace to edit and Ctrl+U to clear while typing, and hide start.
 - **Read or launch.** Dashboard `s` sorts. In `pick`, Enter reads and `s`
   starts from either list or detail. In the `work` chooser say

@@ -290,14 +290,15 @@ tags and, when the list spans several projects, its project under it.
 | Key | What it does |
 |---|---|
 | `j`/`k` | move, as do the arrows; `g`/`G` jump to the ends |
-| `/` | search as you type, fuzzy-search style: `wac` finds "**W**rite **A**PI **c**onformance tests"; Enter or Esc keeps the filter |
-| `enter` | open that task's card, the one `tasqx show` prints (Esc goes back) |
+| `/` | search as you type, fuzzy-search style: `wac` finds "**W**rite **A**PI **c**onformance tests"; Enter or Esc keeps the filter, the header then says `filter applied`, and `/` edits it again |
+| `enter` | read that task's card, the one `tasqx show` prints (Esc goes back) |
 | `s` | start the task under the cursor, from the list or from its card |
 | `q` | leave; `esc` clears a search first, and only then leaves |
 
 The bar along the bottom names the keys that can do something where you are,
 so it is shorter on an empty list, on a card, and on a narrow terminal — the
-way out is named at every width.
+way out is named at every width. A search that matches nothing shows what you
+typed and the keys that undo it; taking it back returns to the task you were on.
 
 `s` is the only key that writes. A filter can list work that is done or
 cancelled, and `s` on such a row is refused on the key bar's own row with the
@@ -319,7 +320,7 @@ The key bar is the screen's bottom row, below the rest of the list:
 
 <!-- fixture: pick -->
 ```text
- j/k move   / search   enter open   s start   g/G ends   ? keys   q leave
+ j/k move   / search   enter read   s start   g/G ends   ? keys   q leave
 ```
 
 A narrow window drops whole hints from the bar. `?` shows every key, the

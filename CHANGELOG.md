@@ -23,6 +23,15 @@ where the binaries, checksums and installers are.
   keep readable rows on a wide window, which the task list gives up when it is
   long.
   `chart.*` and `heat.*` are new theme roles.
+### Changed
+
+- **A search says whether you are typing it or have applied it** (D320). In
+  `pick`, `memory list` and `notes`, a search you keep now reads `filter
+  applied · 5 of 14` on the header, where only a missing caret told it from one
+  you were typing. In `pick`, a search that matches nothing shows what you
+  typed and the keys that undo it, and taking it back returns to the task you
+  were on instead of the first row. The key bar says `enter read` and, with a
+  filter applied, `/ edit`.
 
 ### Fixed
 
