@@ -263,12 +263,11 @@ crates/tasqx-cli/src/tui/dashboard/tests/history.rs	lines	43	days_nobody_recorde
 crates/tasqx-cli/src/tui/dashboard/tests/panel_text.rs	lines	71	a_project_name_is_measured_against_its_summary_in_cells_not_bytes
 crates/tasqx-cli/src/tui/dashboard/tests/task_rows.rs	lines	47	the_selected_task_shows_its_whole_title_deadline_and_context
 crates/tasqx-cli/src/tui/dashboard/tests/task_rows.rs	args	6	tasks_body_in
-crates/tasqx-cli/src/tui/dashboard_screen.rs	file	1131
-crates/tasqx-cli/src/tui/dashboard_screen.rs	lines	104	dashboard_session
-crates/tasqx-cli/src/tui/dashboard_screen.rs	lines	57	tests::moving_refreshing_and_returning_from_pick_write_no_tracking_event
-crates/tasqx-cli/src/tui/dashboard_screen.rs	lines	49	tests::pick_and_notes_open_on_the_dashboards_own_terminal
-crates/tasqx-cli/src/tui/dashboard_screen.rs	args	6	dashboard_active
-crates/tasqx-cli/src/tui/dashboard_screen.rs	args	7	dashboard_session
+crates/tasqx-cli/src/tui/dashboard_screen/gate.rs	args	6	dashboard_active
+crates/tasqx-cli/src/tui/dashboard_screen/session.rs	lines	104	dashboard_session
+crates/tasqx-cli/src/tui/dashboard_screen/session.rs	args	7	dashboard_session
+crates/tasqx-cli/src/tui/dashboard_screen/tests.rs	lines	57	moving_refreshing_and_returning_from_pick_write_no_tracking_event
+crates/tasqx-cli/src/tui/dashboard_screen/tests.rs	lines	49	pick_and_notes_open_on_the_dashboards_own_terminal
 crates/tasqx-cli/src/tui/help.rs	file	530
 crates/tasqx-cli/src/tui/help.rs	lines	57	draw
 crates/tasqx-cli/src/tui/help.rs	lines	62	lines
