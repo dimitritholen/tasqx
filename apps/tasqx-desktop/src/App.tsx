@@ -15,7 +15,7 @@ import { currentTheme, nextTheme, setTheme, useTheme } from './shell/theme';
 import { UpdateNotice } from './shell/UpdateNotice';
 import { useUpdateCheckOnStart } from './shell/updates';
 import { attachEvents } from './state/events';
-import { DashboardStore, selectCards, selectRow, StoreContext, useStore } from './state/store';
+import { DashboardStore, selectCards, StoreContext, useStore } from './state/store';
 import type { DashboardState } from './state/store';
 import { version } from '../package.json';
 import {
@@ -142,10 +142,7 @@ function ConnectedApp() {
             now={now}
             stands={stands}
             writable={state.status === 'live'}
-            onStop={(shortId) => {
-              const row = selectRow(dashboard, shortId);
-              if (row !== undefined) void store.task.press(row.id, 'task.stop');
-            }}
+            onStop={(id) => void store.task.press(id, 'task.stop')}
           />
         }
         connection={<ConnectionLine state={state} />}

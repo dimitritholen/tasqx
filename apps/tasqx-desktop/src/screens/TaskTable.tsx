@@ -354,9 +354,7 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
                   held.current = { id: row.short_id, at };
                   setFocused(at);
                 }}
-                onBlur={() => {
-                  held.current = null;
-                }}
+                onBlur={() => void (held.current = null)}
               >
                 <span className="cell-rail" role="gridcell">
                   <Rail row={row} now={now} />
