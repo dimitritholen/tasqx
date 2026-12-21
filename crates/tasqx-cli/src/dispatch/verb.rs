@@ -2,7 +2,7 @@
 //! its flags into one call.
 
 use crate::backend::Backend;
-use crate::command::{Cli, Command};
+use crate::command::{Cli, Command, Memory};
 use crate::config_cmd::run_config;
 use crate::dispatch::{capture, lifecycle, read, records, store};
 use crate::exit::Exit;
@@ -51,7 +51,7 @@ fn route(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
         C::Sync { .. } => store::transfer(command, be, ctx),
         C::Check { .. } | C::Git { .. } => records::evidence(command, be, ctx),
         C::Tokens { .. } => records::evidence(command, be, ctx),
-        C::Memory { action } => run_memory(be, ctx, &action),
+        C::Memory(Memory { action }) => run_memory(be, ctx, &action),
         C::Note { .. } | C::Notes { .. } => records::notes(command, be, ctx),
         C::Config { .. } | C::Work { .. } | C::Chart { .. } => unreachable!("handled above"),
         C::Theme { .. } | C::Docs { .. } | C::Watch { .. } => unreachable!("handled above"),

@@ -30,7 +30,7 @@ pub(crate) use lifecycle::{Adjust, Cancel, Claim, Done, Release, Reopen, Start, 
 pub(crate) use links::{Dep, Tag, Undep, Untag};
 pub(crate) use list::{Agenda, List, Next, Pick};
 pub(crate) use machine::{ConfigAction, McpAction, SyncAction, ThemeAction};
-pub(crate) use memory::MemoryAction;
+pub(crate) use memory::{Memory, MemoryAction};
 pub(crate) use notes::{Note, NoteAction, Notes};
 pub(crate) use projects::{Archive, Init, Projects, Unarchive, Use};
 pub(crate) use report::{Chart, ChartKind, Dashboard, Report};
@@ -175,12 +175,7 @@ pub(super) enum Command {
     },
     Note(Note),
     Notes(Notes),
-    /// Memory: store and search knowledge docs + annotations (DESIGN.md §12-D41).
-    #[command(after_help = crate::docs::cmddoc::after_help("memory"))]
-    Memory {
-        #[command(subcommand)]
-        action: MemoryAction,
-    },
+    Memory(Memory),
     Tokens(Tokens),
     /// Export tasks as canonical JSON (maps to store.export).
     #[command(after_help = crate::docs::cmddoc::after_help("export"))]
