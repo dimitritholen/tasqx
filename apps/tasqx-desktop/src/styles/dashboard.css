@@ -160,6 +160,36 @@
   white-space: nowrap;
 }
 
+.activity-task {
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: none;
+  color: var(--text-accent);
+  cursor: pointer;
+}
+
+/* Close to the number: the sentence cuts what hangs lower. */
+.activity-task:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* The sentence cuts what sticks out of it, so the ring is drawn inside. */
+.activity-task:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+/* There from the start, so that what comes in it is read out; out of the flow, so that it leaves no gap. */
+.activity-said:empty {
+  position: absolute;
+}
+
+.activity-said:not(:empty) {
+  padding: var(--space-2) 0;
+  color: var(--text-muted);
+}
+
 .activity-group summary {
   border-radius: var(--radius-chip);
   cursor: pointer;

@@ -2,7 +2,7 @@ import type { ApiClient } from '../api/client';
 import { OPEN_FILTER } from '../api/baseline';
 import { ApiError } from '../api/envelope';
 import type { EventListResult, EventRow, ProjectListResult, TaskListResult, TaskRow } from '../api/types';
-import { unnamedTasks } from './activity';
+import { tasksToAsk } from './activity';
 import type { TaskName } from './activity';
 import { isOverdue } from './due';
 import { addDays, completedSince, firstDay, lastDays, WEEK_DAYS } from './days';
@@ -122,8 +122,8 @@ export interface ActivityData {
   tasks: Map<string, TaskName>;
 }
 
-/** The tail of the log, and the short id of every task in it (task 104). `known` spares a read. */
-export async function loadActivity(client: ApiClient, known: ReadonlyMap<string, TaskName>): Promise<ActivityData> {
+/** The tail of the log, and the short id of every task in it (task 104). `known` spares a read, except for the `doubted`: not there when someone opened them. */
+export async function loadActivity(client: ApiClient, known: ReadonlyMap<string, TaskName>, doubted?: ReadonlySet<string>): Promise<ActivityData> {
   const { events } = await client.request<EventListResult>('event.list', { limit: ACTIVITY_LIMIT });
   // Only the tail's own names are kept: a window open for weeks holds twenty of them, not every task it saw.
   const tasks = new Map(
@@ -133,12 +133,13 @@ export async function loadActivity(client: ApiClient, known: ReadonlyMap<string,
     }),
   );
   await Promise.all(
-    unnamedTasks(events, tasks).map(async (id) => {
+    tasksToAsk(events, tasks, doubted).map(async (id) => {
       try {
         tasks.set(id, (await client.request<{ short_id: number }>('task.get', { ref: id, annotations_limit: 0 })).short_id);
       } catch (err) {
         // Gone is an answer; any other failure is said, and asked again next time.
-        tasks.set(id, (err as { code?: string }).code === 'not_found' ? null : 'unread');
+        if ((err as { code?: string }).code === 'not_found') tasks.set(id, null);
+        else if (!tasks.has(id)) tasks.set(id, 'unread');
       }
     }),
   );

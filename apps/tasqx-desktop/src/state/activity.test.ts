@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 import { STALE_AFTER } from '../api/changes';
 import type { EventRow } from '../api/types';
-import { activityItems, activityLine, unnamedTasks } from './activity';
+import { activityItems, activityLine, tasksToAsk } from './activity';
 
 const UUID = '019b4075-1111-7000-8000-000000000001';
 const ev = (op: string, payload: EventRow['payload'] = null, entity = 'task'): EventRow => ({
@@ -76,8 +76,18 @@ describe('activityItems', () => {
 
 it('asks once for each task it cannot name yet', () => {
   const named = { ...ev('import', { short_id: 9 }), entity_id: 'x' };
-  expect(unnamedTasks([ev('add'), ev('done'), named, ev('create', null, 'project')], new Map())).toEqual([UUID]);
-  expect(unnamedTasks([ev('add')], new Map([[UUID, null]]))).toEqual([]);
+  expect(tasksToAsk([ev('add'), ev('done'), named, ev('create', null, 'project')], new Map())).toEqual([UUID]);
+  expect(tasksToAsk([ev('add')], new Map([[UUID, null]]))).toEqual([]);
+});
+
+it('asks again for every task in a tail with an undo in it, and for one that is doubted', () => {
+  const named = { ...ev('add', { short_id: 9 }), entity_id: 'x' };
+  expect(tasksToAsk([ev('undo'), named], NAMES.tasks)).toEqual([UUID, 'x']);
+  expect(tasksToAsk([ev('done'), named], NAMES.tasks, new Set(['x']))).toEqual(['x']);
+});
+
+it('a task that is gone is not named by the number its event was written with', () => {
+  expect(activityLine(ev('add', { short_id: 9 }), { ...NONE, tasks: new Map([[UUID, null]]) })).toMatchObject({ text: 'Added a removed task', task: null });
 });
 
 it('the screens never cut a uuid down to its timestamp again', () => {

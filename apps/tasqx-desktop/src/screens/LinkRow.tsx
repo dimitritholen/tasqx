@@ -10,7 +10,7 @@ import { PaneAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';
 import { ItemButton } from './paneParts';
 import { useWrites } from './paneWrites';
-import { setSelection } from './route';
+import { selectFound, setSelection } from './route';
 
 /** Whether both ends, as they are now, still say what the question said. */
 function stillSays(row: Neighbour, open: TaskDetail, other: TaskDetail): boolean {
@@ -60,8 +60,8 @@ export function LinkRow({ task, row, extra, graph, ask }: { task: TaskDetail; ro
     if (row.node !== null && graph !== null && row.node.type !== 'task') return openGraphNode(store, graph, row.node);
     if (row.id === null) return void (row.shortId !== null && setSelection(row.shortId));
     try {
-      const shortId = await store.taskShortId(row.id);
-      if (store.getState().route.sel === task.short_id) setSelection(shortId);
+      const found = await store.task.find(row.id);
+      if (store.getState().route.sel === task.short_id) selectFound(store, found);
     } catch (err) {
       ask.say(toApiError(err).code === 'not_found' ? `${name} is gone.` : `${name} could not be opened.`);
     }

@@ -2,10 +2,11 @@ import { useEffect } from 'react';
 
 import { useConnection } from '../api';
 import { pageKey, refreshPage } from '../api/baseline';
+import type { TaskDetail } from '../api/types';
 import { updateQuery, useRoute } from '../shell/router';
 import type { Query, Route } from '../shell/router';
 import { DEFAULT_ROUTE, useStore } from '../state/store';
-import type { RouteState } from '../state/store';
+import type { DashboardStore, RouteState } from '../state/store';
 import { useNow } from '../state/useNow';
 import { filterOf, filterQuery } from './views';
 
@@ -133,6 +134,12 @@ export function setPage(page: number): void {
 
 export function setSelection(shortId: number | null): void {
   updateQuery({ sel: shortId === null ? null : String(shortId) });
+}
+
+/** Select a task that was just found by its uuid: the pane shows that very answer, whoever has its number next (D329). */
+export function selectFound(store: DashboardStore, task: TaskDetail): void {
+  store.showTask(task);
+  setSelection(task.short_id);
 }
 
 /**
