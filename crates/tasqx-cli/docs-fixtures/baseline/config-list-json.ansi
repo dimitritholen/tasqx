@@ -13,23 +13,23 @@
       "home": "config.toml",
       "key": "dashboard.enabled",
       "source": "default",
-      "summary": "Open the dashboard when `tasqx` is run bare on a terminal (D58).",
+      "summary": "Open the dashboard when `tasqx` is run bare on a terminal.",
       "value": "true"
     },
     {
-      "default": "tasks,projects,burndown,pulse,effort,tokens,activity",
+      "default": "tasks,projects,burndown,pulse,effort,tokens",
       "home": "config.toml",
       "key": "dashboard.panels",
       "source": "config.toml",
-      "summary": "Panels the dashboard draws; membership is visibility, position is focus and tab order (D58).",
-      "value": "tasks,projects,burndown,pulse,effort,activity"
+      "summary": "Panels the dashboard draws; membership is visibility, position is focus and tab order.",
+      "value": "tasks,projects,burndown,pulse,effort"
     },
     {
       "default": "auto",
       "home": "config.toml",
       "key": "dashboard.refresh",
       "source": "default",
-      "summary": "Whether the dashboard re-reads on a timer, or only on `r` (D58).",
+      "summary": "Whether the dashboard re-reads on a timer, or only on `r`.",
       "value": "auto"
     },
     {
@@ -37,7 +37,7 @@
       "home": "config.toml",
       "key": "dashboard.window",
       "source": "default",
-      "summary": "The burndown window the dashboard opens on; `w` cycles it live (D58).",
+      "summary": "The burndown window the dashboard opens on; `w` cycles it live.",
       "value": "week"
     },
     {
@@ -45,7 +45,7 @@
       "home": "config.toml",
       "key": "tokens.enabled",
       "source": "default",
-      "summary": "Allow the daemon to attribute AI token usage by parsing local tool transcripts (#17).",
+      "summary": "Allow the daemon to attribute AI token usage by parsing local tool transcripts.",
       "value": "false"
     },
     {
@@ -53,7 +53,7 @@
       "home": "config.toml",
       "key": "otlp.enabled",
       "source": "default",
-      "summary": "Run a local OTLP/HTTP receiver in the daemon to ingest token telemetry from AI tools (#18).",
+      "summary": "Run a local OTLP/HTTP receiver in the daemon to ingest token telemetry from AI tools.",
       "value": "false"
     },
     {
@@ -77,7 +77,7 @@
       "home": "config.toml",
       "key": "daemon.idle_timeout",
       "source": "default",
-      "summary": "Minutes with no clients and no work after which `tasqx daemon` exits by itself; 0 stays up until Ctrl-C (D5).",
+      "summary": "Minutes with no clients and no work after which `tasqx daemon` exits by itself; 0 stays up until Ctrl-C.",
       "value": "0"
     },
     {
@@ -93,7 +93,7 @@
       "home": "config.toml",
       "key": "mcp.add_status",
       "source": "default",
-      "summary": "Status a task added over MCP takes when the call names none: `triage` holds agent proposals out of @working until `tasqx accept` (D238).",
+      "summary": "Status a task added over MCP takes when the call names none: `triage` holds agent proposals out of @working until `tasqx accept`.",
       "value": "pending"
     },
     {
@@ -109,7 +109,7 @@
       "home": "config.toml",
       "key": "work.agent",
       "source": "default",
-      "summary": "The agent CLI `tasqx work` launches when `--agent` is not given; unset, it asks once and remembers (D245).",
+      "summary": "The agent CLI `tasqx work` launches when `--agent` is not given; unset, it asks once and remembers.",
       "value": ""
     },
     {
@@ -117,7 +117,7 @@
       "home": "config.toml",
       "key": "work.codex_hook_hint",
       "source": "default",
-      "summary": "Whether `tasqx work` says, the next time codex skips its untrusted hook, how to trust it; it is set false once said (D256).",
+      "summary": "Whether `tasqx work` says, the next time codex skips its untrusted hook, how to trust it; it is set false once said.",
       "value": "true"
     }
   ]
