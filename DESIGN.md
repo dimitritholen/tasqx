@@ -585,7 +585,7 @@ Fuzzy verb *correction* — a prompt on ambiguity, auto-correct on a unique pref
 | `tasqx adjust <ref> <delta> --reason <text>` | `task.adjust_tracked` | Signed correction (`-2h25m`, `+30m`) to tracked time, any status; below zero or an empty reason is exit 2. Undoable (D166). |
 | `tasqx undo` | `event.revert` | No params. Appends the inverse of the **newest** event, over the closed set of twelve ops in `UNDOABLE_OPS` — `stop`, `done`, `cancel`, `modify`, `tag.add`, `tag.remove`, `dependency.remove`, `annotation.add`, `annotation.update`, `annotation.move`, `adjust_tracked`, `accept` (D54, D165, D166, D211, D215, D238); anything else is `conflict` (exit 5) naming the way back, and an empty log is exit 4 (D54). |
 | `tasqx export` / `import` | `store.export` / `store.import` | Canonical JSON round-trip. |
-| `tasqx sync` / `sync --status` / `sync setup <connector>` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock` (D337). |
+| `tasqx sync` / `sync --status` / `sync setup <connector>` | `store.import` + `store.export` | Pulls from the store's one remote, merges every snapshot with `merge: true`, exports and pushes, three attempts on conflict; the connector runs client-side (D198, D201). `--status` and `setup` read and write only `<store>.sync.json` beside the store. `sync`, `setup` and `config edit`'s disconnect run one at a time under `<store>.sync.lock` and the connector's `remotes/<name>.lock`, and a setup keeps the journal `<store>.sync.setup` (D337). |
 | `tasqx api < req.json` | *(raw)* | Passthrough: one envelope in, one out. |
 
 > **Color legend for the mockups below:** headers **bold cyan**, urgency-hot values **red/orange**,
@@ -19692,6 +19692,101 @@ those three screens.
 `.github/workflows/docs.yml`, `scripts/docs-publish.sh`, `scripts/docs-check.mjs`,
 `scripts/chrome.mjs`.
 
+### D337 — A store's sync, setup and disconnect hold the store's lock and then the connector's, run one at a time, and a setup keeps a journal that puts back what was there when it fails or is killed; a connector dies with the tasqx that runs it, and another folder or bucket starts with no last sync (task #178; amends D198, D201 and D323)
+
+**Ruling.**
+
+- **Two locks, one order.** `tasqx sync`, `sync setup` (and the connect form of
+  `config edit`, which runs the same write) and `config edit`'s disconnect hold
+  the operating system's exclusive lock on `<store>.sync.lock` for all they do,
+  and then the lock on `remotes/<name>.lock`, beside the folder the connector
+  keeps its settings in. That folder is shared by every store in the directory
+  that syncs through `<name>` (#229), so the second lock covers what the first
+  cannot. Always the store's first, then the connector's, never the other way.
+  A sync holds both through its pull, merge and push; a disconnect takes the
+  connector's when the state names one. A lock goes with its process, however
+  it ends, so none is ever stale. The lock files stay, empty: one removed while
+  another process waits on it would let two processes hold locks on two
+  different files.
+- **How long a disconnect waits, and what it says.** Each lock is waited for up
+  to 5 seconds (`sync::lock::WAIT`), then the command is refused with a
+  retryable `conflict` (exit 5, `data.retryable`, as D269's busy store) that
+  changes nothing: "sync: another tasqx is syncing, setting up or disconnecting
+  this store's sync and did not finish within 5 seconds, so nothing was
+  disconnected; try again once it has". For the connector's lock the holder is
+  "a store that shares the `<name>` connector's settings with this one". A sync
+  says "nothing was synced", a setup "nothing was set up". The settings screen
+  shows the disconnect's refusal on its SYNC line, as it shows any other.
+- **A setup keeps a journal.** With both locks held and the state read (one
+  that cannot be read stops it with nothing changed), setup writes
+  `<store>.sync.setup`, 0600: the connector's name, the files directly in
+  `remotes/<name>`, the key file and the state file, each as it was or absent.
+  Then the steps run in one order — the connector's `configure`, the key, the
+  state — and the record is removed only when the last one succeeded. Putting
+  back is one path for every case: each file is compared with the record and
+  written (or removed) only when it differs, each on its own, so a write that
+  reported an error after its rename is put back like one that succeeded, and
+  one file that cannot be put back does not stop the others. A failed step puts
+  back at once; the record is removed only when everything is back, and
+  otherwise stays, and the error says the next sync or setup tries again.
+- **A killed setup is put back next time.** `sync`, setup and disconnect, once
+  they hold the store's lock, look for the record. When one is there, they take
+  that connector's lock, put back from it and remove it, before anything else.
+  A record that does not parse is an error naming it.
+- **A connector dies with the tasqx that runs it** (amends D198). On Windows the
+  connector is put in a job object that kills what is in it when its last
+  handle closes, and only tasqx holds that handle; on Linux it asks for
+  `SIGKILL` when the thread that started it ends (`PR_SET_PDEATHSIG`), and
+  `exec::run` waits on that thread. So a connector cannot write the settings or
+  the remote after the locks of the tasqx that started it are gone.
+- **Another folder or bucket starts fresh.** Setup keeps the last synced version
+  and time only when the connector has the same name and its files are byte
+  for byte what they were before `configure`, which is what the same folder or
+  bucket set up again leaves. Otherwise the new state has neither.
+
+**Why.** Disconnect removed the key and the state while a sync in another
+process was in its push, and that sync then wrote the state back: a store that
+looked connected with no passphrase. Setup told the connector its new settings
+before it read the old state or wrote the key, so a corrupt state or a key file
+held by another program left the connector pointing at the new folder under the
+old state. Only the connector's name was compared, so a store moved to another
+folder kept the old folder's version and date. The review of the first fix
+found what one lock per store left open: a rollback that overwrote another
+store's setup in the shared connector folder, a key or state write that failed
+after its rename and was not put back, a setup killed between two writes, and a
+connector that went on writing after its tasqx was killed.
+
+**Rejected:** SQLite's own lock, which the store already has. A sync merges
+through `store.import`, through the daemon when one runs, and that needs the
+write lock itself; held across a sync it would block the sync's own merge and
+every other writer for the length of a transfer. **Rejected:** a lock file made
+with `create_new`, like `tasqx-remote-dir`'s push lock. A crashed process leaves
+it behind, and telling a stale one from a slow one takes a timeout. **Rejected:**
+waiting as long as a sync can take. A transfer may run for minutes, and the
+settings screen waits in the foreground. **Rejected:** putting back only what a
+step reported writing. A write can fail after its rename, and a killed process
+reports nothing.
+
+**Accepted cost.**
+
+- A secret a connector keeps outside its folder (`r2`'s Secret Access Key in
+  the OS keyring) is not put back; going back to the old bucket can take its
+  credentials again.
+- While a setup runs, the record holds the old passphrase, in a 0600 file beside
+  the key file that held it.
+- On macOS nothing ties a connector to tasqx, and on Windows nothing does for the
+  moment between starting it and putting it in its job (task #232).
+- On a file system whose locks do not reach other machines (some network
+  shares), two machines that share one store file are not kept apart; a store
+  is meant to be opened from one machine.
+
+**Where:** `crates/tasqx-cli/src/sync/lock.rs`, `sync/journal.rs`,
+`sync/setup.rs` (`apply_setup`), `sync.rs` (`run`),
+`crates/tasqx-cli/src/config_cmd/sync_section.rs` (`disconnect_sync`),
+`crates/tasqx-core/src/exec/owned.rs`; tests in `sync/journal/tests.rs`,
+`crates/tasqx-cli/tests/sync/held.rs` and
+`crates/tasqx-cli/src/config_cmd/tests/during_sync.rs`.
+
 ### D338 — Ids made by one process climb through a step back of up to a second, from one source, and start again from the clock past that (D59, D142)
 
 **Decision.** `clock::uuid_v7` makes every UUIDv7 in the workspace, from one
@@ -20012,64 +20107,3 @@ agent using the CLI gets the hint from `--json`; a pipe is not an agent.
 **Where:** `crates/tasqx-cli/src/render/echo/project.rs` (`record`, `clause`),
 `crates/tasqx-cli/src/verbs/lifecycle.rs`, `crates/tasqx-cli/src/render/echo/notes.rs`,
 `crates/tasqx-cli/src/docs/style/terminal.css`, `docs/style/print.css`.
-### D337 — A store's sync, setup and disconnect hold one lock and run one at a time; a setup that fails puts back what was there, and one to another folder or bucket starts with no last sync (task #178; amends D201 and D323)
-
-**Ruling.**
-
-- **One lock per store.** `tasqx sync`, `sync setup` (and the connect form of
-  `config edit`, which runs the same write) and `config edit`'s disconnect each
-  hold the operating system's exclusive lock on `<store>.sync.lock` from before
-  they read `<store>.sync.json` until they are done with it. A sync holds it
-  through its pull, merge and push. The lock goes with the process, however it
-  ends, so no lock is ever stale. The file stays, empty, after a disconnect: one
-  removed while another process waits on it would let two processes hold locks
-  on two different files.
-- **How long a disconnect waits, and what it says.** Each of the three waits up
-  to 5 seconds (`sync::lock::WAIT`) for another one of the same store to end,
-  then is refused with a retryable `conflict` (exit 5, `data.retryable`, as
-  D269's busy store) that changes nothing: "sync: another tasqx is syncing,
-  setting up or disconnecting this store's sync and did not finish within 5
-  seconds, so nothing was disconnected; try again once it has". A sync says
-  "nothing was synced", a setup "nothing was set up". The settings screen shows
-  the disconnect's refusal on its SYNC line, as it shows any other.
-- **A setup that fails puts back what was there.** Setup reads the state file,
-  the key file and the connector's own files (those directly in
-  `remotes/<name>/`) before it changes anything, so a state file or key file
-  that cannot be read stops it with nothing changed. When `configure`, the key
-  write or the state write fails after that, the connector's files go back as
-  they were, and the key too when it had already been replaced. When putting
-  back fails as well, the error says so and to run `tasqx sync setup <name>`
-  again with the settings and passphrase that were there.
-- **Another folder or bucket starts fresh.** Setup keeps the last synced version
-  and time only when the connector has the same name and its files are
-  byte for byte what they were before `configure`, which is what the same folder
-  or bucket set up again leaves. Otherwise the new state has neither.
-
-**Why.** Disconnect removed the key and the state while a sync in another
-process was in its push, and that sync then wrote the state back: a store that
-looked connected with no passphrase. Setup told the connector its new settings
-before it read the old state or wrote the key, so a corrupt state or a key file
-held by another program left the connector pointing at the new folder under the
-old state. And because only the connector's name was compared, a store moved to
-another folder kept the old folder's version and date.
-
-**Rejected:** SQLite's own lock, which the store already has. A sync merges
-through `store.import`, through the daemon when one runs, and that needs the
-write lock itself; held across a sync it would block the sync's own merge and
-every other writer for the length of a transfer. **Rejected:** a lock file made
-with `create_new`, like `tasqx-remote-dir`'s push lock. A crashed process leaves
-it behind, and telling a stale one from a slow one takes a timeout. **Rejected:**
-waiting as long as a sync can take. A transfer may run for minutes, and the
-settings screen waits in the foreground.
-
-**Accepted cost.** A secret a connector keeps outside its folder (`r2`'s Secret
-Access Key in the OS keyring) is not put back by a failed setup. On a file
-system whose locks do not reach other machines (some network shares), two
-machines that share one store file are not kept apart; a store is meant to be
-opened from one machine.
-
-**Where:** `crates/tasqx-cli/src/sync/lock.rs`, `sync/previous.rs`,
-`sync/setup.rs` (`apply_setup`), `sync.rs` (`run`),
-`crates/tasqx-cli/src/config_cmd/sync_section.rs` (`disconnect_sync`); tests in
-`crates/tasqx-cli/tests/sync/held.rs` and
-`crates/tasqx-cli/src/config_cmd/tests/during_sync.rs`.

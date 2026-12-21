@@ -52,8 +52,8 @@ use crate::theme::Ctx;
 
 mod answers;
 mod connector;
+mod journal;
 mod lock;
-mod previous;
 mod prompt;
 mod run_loop;
 mod seal;
@@ -79,10 +79,11 @@ fn io_error(what: String) -> impl FnOnce(std::io::Error) -> ApiError {
 /// `tasqx sync`.
 pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
     let store = store_path(be)?;
-    let _lock = SyncLock::take(&store, "nothing was synced")?;
+    let _lock = SyncLock::store(&store, "nothing was synced")?;
     let Some(name) = read_state(&state_path(&store))?.map(|s| s.connector) else {
         return Err(not_set_up());
     };
+    let _connector = SyncLock::connector(&store, &name, "nothing was synced")?;
     let Some(passphrase) = read_key(&key_path(&store))? else {
         return Err(ApiError::bad_request(format!(
             "sync: this store has no sync passphrase, so its snapshots cannot be encrypted \

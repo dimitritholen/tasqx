@@ -122,16 +122,29 @@ pub(super) fn submit_sync_setup(
 /// says so, and there is nothing here that could reach it: no connector is
 /// even resolved.
 ///
-/// It holds the store's `sync::SyncLock`, so it waits up to `sync::lock::WAIT`
-/// for a sync or a setup of this store to end and is refused after that (D337):
-/// removed while a sync ran, the state file came back when it ended.
+/// It holds the store's `sync::SyncLock` and the connector's, so it waits up to
+/// `sync::lock::WAIT` for a sync or a setup to end and is refused after that
+/// (D337): removed while a sync ran, the state file came back when it ended. A
+/// setup left halfway is put back first.
 ///
 /// The passphrase goes first and a failure stops it there, so the record that
 /// names the connection is the last thing left: what was not finished is still
 /// on the SYNC line, and `d` finishes it.
 pub(super) fn disconnect_sync(be: &mut Backend) -> Result<(), ApiError> {
     let store = sync::store_path(be)?;
-    let _lock = sync::SyncLock::take(&store, "nothing was disconnected")?;
+    const REFUSED: &str = "nothing was disconnected";
+    let _store_lock = sync::SyncLock::store(&store, REFUSED)?;
+    // A state that cannot be read names no connector, and is removed all the
+    // same (D323).
+    let name = sync::read_state(&sync::state_path(&store)).ok().flatten();
+    let _connector_lock = match name {
+        Some(state) => Some(sync::SyncLock::connector(
+            &store,
+            &state.connector,
+            REFUSED,
+        )?),
+        None => None,
+    };
     for path in [sync::key_path(&store), sync::state_path(&store)] {
         if let Err(e) = std::fs::remove_file(&path) {
             if e.kind() != std::io::ErrorKind::NotFound {

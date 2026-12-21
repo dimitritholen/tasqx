@@ -114,8 +114,8 @@ fn a_setup_over_a_corrupt_state_leaves_the_connector_where_it_was() {
 fn a_setup_that_cannot_write_the_key_leaves_the_previous_connection_working() {
     let world = World::new("locked-key");
     let a = synced_machine(&world);
-    let (state, key) = (std::fs::read(a.state_file()).unwrap(), a.key_file());
-    let Some(hold) = KeyHold::new(&key) else {
+    let state = std::fs::read(a.state_file()).unwrap();
+    let Some(hold) = Hold::new(&a.key_file()) else {
         eprintln!("skipped: this user can replace a file nothing should let it replace");
         return;
     };
@@ -126,6 +126,41 @@ fn a_setup_that_cannot_write_the_key_leaves_the_previous_connection_working() {
     assert!(err.contains("tasks.db.sync.key"), "{err}");
     assert_eq!(connector_folder(&a), world.remote().display().to_string());
     assert_eq!(std::fs::read(a.state_file()).unwrap(), state);
+    let synced = a.json(&["sync"]);
+    assert_eq!(
+        synced["pushed"], true,
+        "the old connection still syncs: {synced}"
+    );
+}
+
+/// Review round 1: a state write that fails after the key was replaced left
+/// the new passphrase under the old connection, and its next sync could not
+/// open the old folder's snapshot.
+#[test]
+fn a_setup_that_cannot_write_the_state_puts_the_passphrase_back() {
+    let world = World::new("locked-state");
+    let mut a = synced_machine(&world);
+    let (state, key) = (
+        std::fs::read(a.state_file()).unwrap(),
+        std::fs::read(a.key_file()).unwrap(),
+    );
+    let Some(hold) = Hold::new(&a.state_file()) else {
+        eprintln!("skipped: this user can replace a file nothing should let it replace");
+        return;
+    };
+
+    a.passphrase = "another passphrase altogether";
+    let (code, _, err) = set_up_at(&a, &world.root.join("elsewhere"));
+    drop(hold);
+    assert_ne!(code, 0, "{err}");
+    assert!(err.contains("tasks.db.sync.json"), "{err}");
+    assert_eq!(
+        std::fs::read(a.key_file()).unwrap(),
+        key,
+        "the old passphrase"
+    );
+    assert_eq!(std::fs::read(a.state_file()).unwrap(), state);
+    assert_eq!(connector_folder(&a), world.remote().display().to_string());
     let synced = a.json(&["sync"]);
     assert_eq!(
         synced["pushed"], true,
@@ -155,46 +190,46 @@ fn connecting_to_another_folder_starts_without_the_last_sync() {
     assert_eq!(fresh["synced_at"], Value::Null, "{fresh}");
 }
 
-/// The key file held so it can be read and not replaced, as an editor or a
-/// virus scanner holds a file on Windows. On Unix the key becomes a link to a
-/// file in a read-only directory, since a write lands on the file behind a
-/// link. `None` when this user can write there anyway (root).
+/// A file held so it can be read and not replaced, as an editor or a virus
+/// scanner holds one on Windows. On Unix it becomes a link to a file in a
+/// read-only directory, since a write lands on the file behind a link. `None`
+/// when this user can write there anyway (root).
 #[cfg(windows)]
-struct KeyHold {
+struct Hold {
     _file: std::fs::File,
 }
 
 #[cfg(windows)]
-impl KeyHold {
-    fn new(key: &Path) -> Option<KeyHold> {
+impl Hold {
+    fn new(path: &Path) -> Option<Hold> {
         use std::os::windows::fs::OpenOptionsExt;
         const FILE_SHARE_READ: u32 = 1;
         let file = std::fs::OpenOptions::new()
             .read(true)
             .share_mode(FILE_SHARE_READ)
-            .open(key)
+            .open(path)
             .unwrap();
-        Some(KeyHold { _file: file })
+        Some(Hold { _file: file })
     }
 }
 
 #[cfg(unix)]
-struct KeyHold {
-    key: PathBuf,
+struct Hold {
+    path: PathBuf,
     dir: PathBuf,
 }
 
 #[cfg(unix)]
-impl KeyHold {
-    fn new(key: &Path) -> Option<KeyHold> {
+impl Hold {
+    fn new(path: &Path) -> Option<Hold> {
         use std::os::unix::fs::PermissionsExt;
-        let dir = key.with_file_name("held");
+        let dir = path.with_file_name("held");
         std::fs::create_dir(&dir).unwrap();
-        std::fs::rename(key, dir.join("key")).unwrap();
-        std::os::unix::fs::symlink(dir.join("key"), key).unwrap();
+        std::fs::rename(path, dir.join("file")).unwrap();
+        std::os::unix::fs::symlink(dir.join("file"), path).unwrap();
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let hold = KeyHold {
-            key: key.to_path_buf(),
+        let hold = Hold {
+            path: path.to_path_buf(),
             dir,
         };
         std::fs::write(hold.dir.join("probe"), "")
@@ -204,11 +239,11 @@ impl KeyHold {
 }
 
 #[cfg(unix)]
-impl Drop for KeyHold {
+impl Drop for Hold {
     fn drop(&mut self) {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o755));
-        let _ = std::fs::remove_file(&self.key);
-        let _ = std::fs::rename(self.dir.join("key"), &self.key);
+        let _ = std::fs::remove_file(&self.path);
+        let _ = std::fs::rename(self.dir.join("file"), &self.path);
     }
 }

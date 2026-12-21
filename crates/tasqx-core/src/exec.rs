@@ -16,10 +16,12 @@
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
+
+mod owned;
 
 /// How much stderr is held in memory: its last this-many bytes.
 pub(crate) const STDERR_KEPT: usize = 64 * 1024;
@@ -191,15 +193,8 @@ const DRAIN_GRACE: Duration = Duration::from_secs(2);
 /// protocol.
 pub(crate) fn run(cmd: &mut Command, stdin: &[u8], limits: &Limits) -> Result<Output, ExecError> {
     let program = PathBuf::from(cmd.get_program());
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|source| ExecError::Spawn {
-            program: program.clone(),
-            source,
-        })?;
+    // Kept until the child is reaped, which every return below does first.
+    let (mut child, _tie) = owned::spawn(cmd, &program)?;
     let started = Instant::now();
 
     // Stdin on its own thread: a child that answers before reading all of it

@@ -63,7 +63,8 @@ harness = false
 [target.'cfg(windows)'.dependencies]
 # Interprocess exposes no named-pipe I/O timeouts. CancelIoEx lets the bounded
 # connection watchdog interrupt blocking reads/writes on shutdown or deadline.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_IO"] }
+# Job objects tie a connector to the tasqx that runs it (exec/owned.rs, D337).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_IO", "Win32_System_JobObjects"] }
 
 [target.'cfg(unix)'.dependencies]
 # `libc::sockaddr_un` gives the platform's real `sun_path` capacity (108 on

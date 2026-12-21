@@ -1,0 +1,259 @@
+//! A setup's journal (D337): what was there before a setup changed anything,
+//! so that one which fails, or is killed, halfway is put back whole.
+//!
+//! `<store>.sync.setup` is written before the first change and holds the
+//! connector's name, the files directly in its folder `remotes/<name>`, the
+//! key file and the state file, each as it was (or absent). The steps then
+//! run in one order — the connector's `configure`, the key, the state — and
+//! the record is removed only once the last of them succeeded. A step that
+//! fails puts back from the record; so does the next sync, setup or
+//! disconnect of the store when it finds a record left by a process that was
+//! killed. Putting back compares each file with the record and writes only one
+//! that differs, so a write that failed after its rename is put back too, and
+//! one that never happened costs nothing.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+use tasqx_core::{remote, ApiError};
+
+use super::connector::remote_error;
+use super::io_error;
+use super::lock::SyncLock;
+use super::state::{journal_path, key_path, read_if_present, state_path};
+
+/// A file's bytes, `None` when it was not there.
+type Saved = Option<Vec<u8>>;
+
+/// What one setup found before it changed anything.
+struct Record {
+    connector: String,
+    files: BTreeMap<String, Vec<u8>>,
+    key: Saved,
+    state: Saved,
+}
+
+/// A setup under way: its record is on disk until [`Journal::finish`].
+pub(super) struct Journal {
+    store: PathBuf,
+    record: Record,
+}
+
+impl Journal {
+    /// Read what is there now and write it down, before any change. A file
+    /// that cannot be read, or a record that cannot be written, stops the
+    /// setup with nothing changed.
+    pub(super) fn begin(store: &Path, name: &str) -> Result<Journal, ApiError> {
+        let record = Record {
+            files: files_in(&connector_dir(store, name)?)?,
+            connector: name.to_string(),
+            key: read_if_present(&key_path(store))?,
+            state: read_if_present(&state_path(store))?,
+        };
+        let path = journal_path(store);
+        let body = format!("{:#}\n", record.to_json());
+        tasqx_core::atomic_file::write_atomic(&path, body.as_bytes(), Some(0o600))
+            .map_err(io_error(format!("cannot write {}", path.display())))?;
+        let store = store.to_path_buf();
+        Ok(Journal { store, record })
+    }
+
+    /// Whether the connector's files are what they were: the same folder or
+    /// bucket set up again.
+    pub(super) fn connector_unchanged(&self) -> Result<bool, ApiError> {
+        let dir = connector_dir(&self.store, &self.record.connector)?;
+        Ok(files_in(&dir)? == self.record.files)
+    }
+
+    /// A step failed: put back what the record holds and answer `failed`, with
+    /// what could not be put back when something could not.
+    pub(super) fn fail(&self, failed: ApiError) -> ApiError {
+        match roll_back(&self.store, &self.record) {
+            Ok(()) => failed,
+            Err(why) => ApiError {
+                message: format!(
+                    "{}. What was there could not all be put back ({why}); the next `tasqx \
+                     sync` or setup of this store tries again",
+                    failed.message
+                ),
+                ..failed
+            },
+        }
+    }
+
+    /// Every step succeeded: the record goes. One that cannot be removed would
+    /// undo this setup later, so the setup is failed and put back now.
+    pub(super) fn finish(self) -> Result<(), ApiError> {
+        let path = journal_path(&self.store);
+        remove_if_present(&path).map_err(|e| self.fail(e))
+    }
+}
+
+/// Put back a setup that a killed process left halfway, when there is one.
+/// The store's lock is held; this takes the connector's for as long as it
+/// takes.
+pub(super) fn recover(store: &Path, refused: &str) -> Result<(), ApiError> {
+    let path = journal_path(store);
+    let Some(bytes) = read_if_present(&path)? else {
+        return Ok(());
+    };
+    let record = Record::from_json(&bytes).ok_or_else(|| {
+        ApiError::internal(format!(
+            "sync: {} is not a valid setup record; remove it and run `tasqx sync setup` again",
+            path.display()
+        ))
+    })?;
+    let _connector = SyncLock::connector(store, &record.connector, refused)?;
+    roll_back(store, &record).map_err(|why| {
+        ApiError::internal(format!(
+            "sync: a setup of this store stopped halfway, and putting back the connection from \
+             before it failed ({why}), so {refused}; {} holds what is put back",
+            path.display()
+        ))
+    })
+}
+
+/// Put back each file the record holds, each on its own, and remove the
+/// record once all of them are back. The failures, joined, when any.
+fn roll_back(store: &Path, record: &Record) -> Result<(), String> {
+    let mut failed = Vec::new();
+    match connector_dir(store, &record.connector) {
+        Ok(dir) => failed.extend(restore_files(&dir, &record.files)),
+        Err(e) => failed.push(e.message),
+    }
+    let own = [
+        (key_path(store), &record.key),
+        (state_path(store), &record.state),
+    ];
+    for (path, saved) in own {
+        failed.extend(restore(&path, saved.as_deref()).err().map(|e| e.message));
+    }
+    if failed.is_empty() {
+        failed.extend(
+            remove_if_present(&journal_path(store))
+                .err()
+                .map(|e| e.message),
+        );
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(failed.join("; "))
+    }
+}
+
+/// Put the connector's folder back to `files`: those it holds now and did not
+/// then go, and each of `files` is put back. The failures.
+fn restore_files(dir: &Path, files: &BTreeMap<String, Vec<u8>>) -> Vec<String> {
+    let mut failed = Vec::new();
+    match files_in(dir) {
+        Ok(now) => {
+            let extra = now.keys().filter(|name| !files.contains_key(*name));
+            for name in extra {
+                failed.extend(remove_if_present(&dir.join(name)).err().map(|e| e.message));
+            }
+        }
+        Err(e) => failed.push(e.message),
+    }
+    for (name, bytes) in files {
+        failed.extend(
+            restore(&dir.join(name), Some(bytes))
+                .err()
+                .map(|e| e.message),
+        );
+    }
+    failed
+}
+
+/// Make `path` hold `saved` (absent when `None`), writing only when it differs.
+fn restore(path: &Path, saved: Option<&[u8]>) -> Result<(), ApiError> {
+    if read_if_present(path).ok().as_ref().map(Option::as_deref) == Some(saved) {
+        return Ok(());
+    }
+    match saved {
+        None => remove_if_present(path),
+        Some(bytes) => tasqx_core::atomic_file::write_atomic(path, bytes, Some(0o600))
+            .map_err(io_error(format!("cannot write {}", path.display()))),
+    }
+}
+
+fn connector_dir(store: &Path, name: &str) -> Result<PathBuf, ApiError> {
+    remote::state_dir(store, name).map_err(remote_error)
+}
+
+/// The regular files directly in `dir`, by name; none when it does not exist.
+/// A name that is not UTF-8 cannot be written down, so it stops the setup.
+fn files_in(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, ApiError> {
+    let cannot = |e| io_error(format!("cannot read {}", dir.display()))(e);
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(cannot(e)),
+    };
+    let mut files = BTreeMap::new();
+    for entry in entries {
+        let path = entry.map_err(cannot)?.path();
+        if path.is_file() {
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_str()
+                .ok_or_else(|| {
+                    ApiError::internal(format!("sync: {} has no UTF-8 name", path.display()))
+                })?;
+            files.insert(name.to_string(), std::fs::read(&path).map_err(cannot)?);
+        }
+    }
+    Ok(files)
+}
+
+fn remove_if_present(path: &Path) -> Result<(), ApiError> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(io_error(format!("cannot remove {}", path.display()))(e))
+        }
+        _ => Ok(()),
+    }
+}
+
+impl Record {
+    fn to_json(&self) -> Value {
+        json!({
+            "connector": self.connector,
+            "files": self.files,
+            "key": self.key,
+            "state": self.state,
+        })
+    }
+
+    fn from_json(bytes: &[u8]) -> Option<Record> {
+        let v: Value = serde_json::from_slice(bytes).ok()?;
+        let saved = |v: &Value| match v {
+            Value::Null => Some(None),
+            v => bytes_of(v).map(Some),
+        };
+        let files = v.get("files")?.as_object()?.iter();
+        Some(Record {
+            connector: v
+                .get("connector")?
+                .as_str()
+                .filter(|c| remote::is_valid_name(c))?
+                .into(),
+            files: files
+                .map(|(k, v)| Some((k.clone(), bytes_of(v)?)))
+                .collect::<Option<_>>()?,
+            key: saved(v.get("key")?)?,
+            state: saved(v.get("state")?)?,
+        })
+    }
+}
+
+/// A JSON array of bytes, as `json!` writes a `Vec<u8>`.
+fn bytes_of(v: &Value) -> Option<Vec<u8>> {
+    let each = |b: &Value| b.as_u64().and_then(|b| u8::try_from(b).ok());
+    v.as_array()?.iter().map(each).collect()
+}
+
+#[cfg(test)]
+mod tests;
