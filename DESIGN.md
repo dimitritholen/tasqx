@@ -19389,9 +19389,14 @@ about which task the controls under it belonged to. A fact the task does not
 have is left out, not drawn as a dash, and the revision and the time of the last
 change are not facts a reader asks for. A row's own actions show on hover and
 on focus, and always where the pointer is a finger; the `+` of a section and
-the × of a tag always show. The pane's frame is `src/styles/inspector.css`, its
-sections `src/styles/pane.css`; the Memory, Notes and Graph inspectors keep the
-shared `.inspector-*` rules.
+the × of a tag always show. Hidden, a row's actions take no width from its text;
+shown, they lie over the end of its first line. When the pane is narrower than
+20 em of its own text, a fact stands under its label instead of beside it. A
+title or a quote that does not fit fades out at the end, and is then a stop for
+the keyboard to scroll it. The pane's frame is `src/styles/inspector.css`, its
+sections `pane.css`, their lists `pane-lists.css` and the controls
+`pane-controls.css`; the Memory, Notes and Graph inspectors keep the shared
+`.inspector-*` rules.
 
 **A task is its UUID; the number is only shown and typed.** A number can come to
 mean another task: undo takes back the successor of a recurring task, and an
@@ -19400,23 +19405,50 @@ write, the draft, the typed text, the question, the other end of a link and the
 detail an answer carries are all held and compared by UUID. A removal of a
 dependency is offered only once the other end's UUID is known. What was typed
 for a task that is gone is shown where its number was, named as that task's,
-to copy or to discard, and never in the fields of the task there now.
+to copy or to discard, and never in the fields of the task there now. All of it
+shows together: an edit form that was open stays, takes no more typing, and has
+the rest of the task's text under it.
+
+**A number that is typed is looked up before it is used.** Where an annotation
+goes, what blocks and what is linked are named by an id or by words, and either
+way the pane shows what that is, by its title, before anything can be sent. The
+write carries its UUID. It is kept with the text, so a retry after a dropped
+connection means the same task, also when the number has moved on. An Enter that
+comes before the answer sends nothing: it puts the focus on the match, and the
+next Enter is the yes. A linked task is opened by its UUID as well: its number is
+asked for at the press. The address holds a number, so between that answer and
+the read of the pane it could still change hands; the pane then shows the other
+task under its own title. While the graph has not answered, a dependency is
+known by its number only, and opens by it.
 
 **A removal removes what the reader saw, or nothing.** `annotation.remove` and
 `check.remove` take an optional `expected_rev`, compared inside the write's
 transaction like `annotation.update`'s; without it both do what they did (D56).
 A refusal is read again: while the item still reads the same the removal is sent
-again on the new revision, and otherwise the question is asked again. A
-dependency is guarded by the revision of the task it is stored on. A daemon from
-before the parameter gets a read just before the write. That leaves a small gap,
-between that read and the write, which only a newer daemon closes.
+again on the new revision, and otherwise the question is asked again. A daemon
+from before the parameter gets a read just before the write. That leaves a small
+gap, between that read and the write, which only a newer daemon closes.
+
+A dependency has no id and no revision of its own. Before one is removed both
+its ends are read again, and have to say what the question said: the same two
+tasks, the same title, still blocked or no longer. The write is guarded by the
+revision of the task the dependency is stored on, and after a refusal both ends
+are looked at again. Finishing or renaming the blocker does not move that
+revision, so the daemon cannot refuse for it: what happens to the blocker
+between that last read and the write is not seen. Closing that takes a write
+that names what it expects of the relation, which the API does not have.
 
 **One submit at a time for a task and a field.** What is out, and how it ended,
 is kept in the store by UUID and field, so closing and reopening the pane cannot
-send the same text twice.
+send the same text twice. What is typed while a write is out is the next text and
+stays. For the edit form that means it is put on top of what was saved: the next
+save carries only what is still different, on the revision the save answered, so
+somebody else's change right after it is still a conflict. The answer to a
+question closes that question and no other, and is not said over another one.
 
 **Only the newest read counts.** Reads of a task are numbered as they are sent; an
-answer or a failure of an older one is dropped. All of the pane's reads and
+answer or a failure of an older one is dropped, for the pane, the row and the
+edit form alike. All of the pane's reads and
 writes go through `src/state/openTask.ts`, one path for each. "Show older"
 asks for a longer list, not for the next page, because an annotation added in
 between would move the pages.
@@ -19442,7 +19474,8 @@ annotations as were loaded.
 **Offline the pane keeps its shape.** The controls the daemon offered when last
 seen stay, disabled; text fields keep their text and take no more. The same
 holds for an open form or question when the daemon that comes back no longer
-has its method. A run time
+has its method: a link form keeps the relation it was opened on, is read-only
+while that is not taken, and only the reader picks another. A run time
 stops at the moment the daemon was last heard, `Ran 12m by 16:42`.
 
 **Keys and focus.** `e` presses Edit and `a` goes to the annotation field, with
@@ -19453,8 +19486,8 @@ When the focused control goes away (its item was removed here or elsewhere, a
 link opened another task, the daemon went), focus goes to the item now in its
 place, else to its section, else to the title. Opening the edit form focuses
 its first field, and leaving it gives focus back to Edit. Something opened in
-place closes on its own Esc, from any control in it, and gives focus to what
-opened it. Esc closes and never erases: the text is there when it is opened
+place closes on its own Esc, from any control in it, and gives focus to the
+button that was pressed. Esc closes and never erases: the text is there when it is opened
 again.
 
 **Anything that destroys asks in place, and names what goes.** One control,
@@ -19498,7 +19531,7 @@ the task it is stored on, whichever end is open, and a link by its own id, so a
 second link to the same document stays. One form adds both kinds, read from
 this task: blocked by, blocks, or any relation from either end. The other end
 is an id, or picked from the tasks, documents and projects that match the words
-typed; words alone never send anything. One end is always the open task. A link
+typed; neither words nor a number alone ever sends anything. One end is always the open task. A link
 event re-reads the open task, whose own revision does not move. The matches say
 how many there are beyond those shown, and one search that fails does not hide
 what the others found.
@@ -19510,4 +19543,6 @@ when the re-read failed, and a refresh folded away the older notes being read.
 
 **Rejected: a "Copy link" button, as the mockup has.** The app has no address
 to link to; the button copies `#55` and the title. **Rejected: hiding empty
-sections behind the menu.** The `+` is where the thing will appear.
+sections behind the menu.** The `+` is where the thing will appear. **Rejected:
+sending the number and letting the daemon resolve it.** The daemon resolves it
+when the write lands, which can be after the number went to another task.
