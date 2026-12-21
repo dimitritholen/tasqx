@@ -1,5 +1,5 @@
 import { loadBaseline, PAGE_SIZE } from '../api/baseline';
-import { ConnectionController } from '../api/connection';
+import { ConnectionController, type ConnectionDeps } from '../api/connection';
 import type { TaskDetail } from '../api/types';
 import { attachEvents } from '../state/events';
 import { DashboardStore } from '../state/store';
@@ -32,7 +32,8 @@ function script(extra: Script = {}): Script {
   };
 }
 
-export async function live(extra: Script = {}): Promise<{
+/** `heartbeatMs: 0` is for a test that crosses days: the probe, twice a second, is all such a test would spend its time on. */
+export async function live(extra: Script = {}, deps: Pick<ConnectionDeps, 'heartbeatMs'> = {}): Promise<{
   transport: ScriptedTransport;
   store: DashboardStore;
   controller: ConnectionController;
@@ -41,6 +42,7 @@ export async function live(extra: Script = {}): Promise<{
   const transport = new ScriptedTransport(script(extra));
   const store = new DashboardStore();
   const controller = new ConnectionController({
+    ...deps,
     transport,
     loadBaseline: (client) => loadBaseline(client, store),
   });
