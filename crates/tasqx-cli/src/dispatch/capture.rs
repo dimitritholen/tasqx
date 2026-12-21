@@ -2,7 +2,7 @@
 //! and notes.
 
 use crate::backend::Backend;
-use crate::command::{Add, Command, Dep, Modify, Tag, Undep, Untag};
+use crate::command::{Add, Annotate, Command, Dep, Modify, Tag, Unannotate, Undep, Untag};
 use crate::theme::Ctx;
 use crate::verbs::{
     self, run_add, run_annotate, run_dep, run_modify, run_tag, run_unannotate, ModifyArgs,
@@ -127,17 +127,17 @@ pub(super) fn link(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome 
 
 pub(super) fn annotate(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     match command {
-        Command::Annotate {
+        Command::Annotate(Annotate {
             r#ref,
             edit,
             move_,
             to,
             text,
-        } => run_annotate(be, ctx, r#ref, edit, move_.zip(to), text),
-        Command::Unannotate {
+        }) => run_annotate(be, ctx, r#ref, edit, move_.zip(to), text),
+        Command::Unannotate(Unannotate {
             r#ref,
             annotation_id,
-        } => run_unannotate(be, ctx, r#ref, annotation_id),
+        }) => run_unannotate(be, ctx, r#ref, annotation_id),
         _ => unreachable!("not routed here"),
     }
 }
