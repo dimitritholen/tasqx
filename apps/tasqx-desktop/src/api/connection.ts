@@ -1,3 +1,4 @@
+import { staleAfter } from './changes';
 import { ApiClient } from './client';
 import { ApiError, isGapEvent, isTaskChangedEvent, type EventFrame } from './envelope';
 import type { Transport } from './transport';
@@ -59,21 +60,6 @@ const MAX_RESYNC_REASONS = 20;
  * entity rather than guessing what the event meant.
  */
 const APPLY_OPS = new Set(['add', 'update', 'start', 'stop', 'annotate']);
-
-/**
- * Every `op` the daemon writes to `events` (the `insert_event` calls in
- * crates/tasqx-core/src/engine). An op outside it means the stream speaks a
- * vocabulary this build cannot interpret, so the view is rebuilt from the
- * baseline rather than patched (D160).
- * ponytail: hand-kept copy; a new daemon op costs one resync per event until it is added here.
- */
-export const KNOWN_OPS = new Set([
-  'add', 'adjust_tracked', 'annotation.add', 'annotation.move', 'annotation.remove', 'annotation.update',
-  'archive', 'cancel', 'check.add', 'check.remove', 'check.set', 'create', 'dependency.add',
-  'dependency.remove', 'done', 'import', 'link.add', 'link.remove', 'memory.add', 'memory.remove',
-  'memory.update', 'modify', 'note.add', 'note.promote', 'note.remove', 'note.update', 'reminded', 'reopen', 'start', 'stop', 'store.import', 'tag.add',
-  'tag.normalize', 'tag.remove', 'token.add', 'token.remove', 'tokens.attributed', 'unarchive', 'undo', 'use',
-]);
 
 export function retryDelay(attempt: number): number {
   return RETRY_LADDER[attempt] ?? RETRY_CEILING;
@@ -342,7 +328,9 @@ export class ConnectionController {
       return;
     }
     const { entity_id: key, _rev: rev, op } = event.data;
-    if (!KNOWN_OPS.has(op)) {
+    // A stream that speaks a vocabulary this build cannot interpret is not
+    // patched from: the view is rebuilt from the baseline (D160).
+    if (staleAfter(event.data) === undefined) {
       this.resync(`unknown operation ${op}`);
       return;
     }

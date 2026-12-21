@@ -194,7 +194,7 @@ describe('editing a task', () => {
     await it.user.click(within(form()).getByRole('button', { name: 'Discard draft' }));
 
     expect(within(inspector()).queryByRole('form')).toBeNull();
-    expect(within(inspector()).getByText('Could not load #2')).toBeInTheDocument();
+    expect(within(inspector()).getByText('No task #2')).toBeInTheDocument();
   });
 
   it('a reconnect mid-edit keeps the draft and shows what changed while away', async () => {

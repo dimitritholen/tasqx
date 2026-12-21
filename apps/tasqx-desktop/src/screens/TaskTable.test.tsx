@@ -56,6 +56,26 @@ describe('TaskTable', () => {
     expect(within(railOf(2)).queryByRole('img')).not.toBeInTheDocument();
   });
 
+  it('focus on a row that leaves the list goes to the row in its place, then to the screen (D307)', async () => {
+    const it = await live(baselineScript(taskList([1, 2, 3].map((id) => taskRow({ short_id: id })))));
+    const row = (id: number) => document.querySelector<HTMLElement>(`[data-short-id="${id}"]`);
+    row(2)!.focus();
+    act(() => it.store.setTasks(taskList([1, 3].map((id) => taskRow({ short_id: id }))), 0));
+    expect(row(3)).toHaveFocus();
+    act(() => it.store.setTasks(taskList([taskRow({ short_id: 1 })]), 0));
+    expect(row(1)).toHaveFocus();
+    act(() => it.store.setTasks(taskList([]), 0));
+    expect(document.getElementById('main-content')).toHaveFocus();
+  });
+
+  it('a list that changes while focus is elsewhere takes no focus', async () => {
+    const it = await live(baselineScript(taskList([1, 2].map((id) => taskRow({ short_id: id })))), '#/tasks');
+    document.querySelector<HTMLElement>('[data-short-id="2"]')!.focus();
+    screen.getByLabelText('Filter').focus();
+    act(() => it.store.setTasks(taskList([taskRow({ short_id: 1 })]), 0));
+    expect(screen.getByLabelText('Filter')).toHaveFocus();
+  });
+
   it('renders one page of rows as a grid that counts the whole result', async () => {
     await live(baselineScript(PAGE));
 

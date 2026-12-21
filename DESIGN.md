@@ -18088,11 +18088,8 @@ A filter, sort or page change whose read comes back empty closes the pane and
 clears the selection; a link that opens on a task outside its page keeps it.
 Only the newest `task.list` read's answer lands, so an empty page for an
 older query never closes the pane under a newer one, and a failed read
-closes nothing. Every task event re-reads the status counts, once per
-burst, because the top bar and the running card show them and a start
-stops whatever was running. It does so whatever revision the row holds: the
-row may have been read after the counts were. The newest of those reads
-wins as well, the baseline's own report included. The store keeps the page
+closes nothing. The newest read of
+the counts wins as well, the baseline's own included. The store keeps the page
 query and the task it last asked for, answered or not, and the window reads
 when the address wants another: a filter or selection changed during a sync
 is read once on return to live, and a refused one is not asked again. A page
@@ -18102,10 +18099,26 @@ because a retry would be refused the same way for ever. Either refusal shows
 once, under the filter field in the daemon's words, with the rows that stay
 labelled as the last result that loaded and no Retry.
 
+One table, `STALE_AFTER` in `src/api/changes.ts`, says what each event op makes
+out of date: the page with its total, the counts, the open task, the projects,
+the notes. An op is listed by everything its write can reach, not by the task
+its event names, because completing a task unblocks others and undoing a
+recurring completion deletes the next one, and neither logs an event for them.
+A change can move a task on or off the page, so the page is read again, never
+patched row by row; an op outside the table repeats the baseline. A burst costs
+one read of each thing, and events that never pause still refresh every two
+seconds. A test holds the table to the engine's own list of ops.
+
+The open task stays open when it leaves the list, completed or not. When it no
+longer exists the pane says so, in the daemon's words and with nothing to act
+on, and a draft of it can only be copied or discarded. Focus on a row that
+leaves goes to the row in its place, and a last page left empty gives way to
+the one before it.
+
 A refresh belongs to what caused it, never to what is on screen when it runs:
-an event re-reads the task it names, and a reload repeats the query last asked
-for, answered or not. An answer, or a failure, reaches the inspector only
-while the task it was read for is still the one selected.
+a reload repeats the query last asked for, answered or not, and an answer, or a
+failure, reaches the inspector only while the task it was read for is still
+the one selected.
 
 The no-match state offers a new task carrying the filter's one plain
 `project:` and its plain `+tags`, and nothing else, and only from a filter
@@ -18145,4 +18158,6 @@ columns by its own width instead, so the pane never pushes it off screen.
 
 **Amends D160:** the palette table, the 240/360 px widths, the 1100 px pane
 breakpoint and the accent focus ring give way to the tokens, widths and ring
-above, and the offline "banner" is the four regions; Stop stays.
+above, and the offline "banner" is the four regions; Stop stays. Its revision
+rule now spares only the open task's own read: a page has no revision, and one
+whose rows are current can still list a task that has left it.
