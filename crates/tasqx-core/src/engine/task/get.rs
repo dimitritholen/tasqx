@@ -242,7 +242,6 @@ impl Engine {
         Ok(sum)
     }
 
-    /// The short_id of the task a recurrence spawned `task_id` from (D170).
     /// The predecessor's short id (D170) and the stored claim (D236), live or
     /// not, in one read of the task's row.
     #[allow(clippy::type_complexity)]
