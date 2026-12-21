@@ -1,69 +1,22 @@
 import { useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent } from 'react';
 
-import { useConnection } from '../api';
-import { ApiError } from '../api/envelope';
-import type { Check, TaskDetail } from '../api/types';
+import type { TaskDetail } from '../api/types';
 import { compareRows, EDIT_FIELDS, EDIT_LABELS, isStale } from '../state/edit';
 import type { EditField, TaskDraft } from '../state/edit';
 import { useStore } from '../state/store';
 import { Button, Field } from '../ui/primitives';
+import { Refusal, useWrite, useWrites } from './paneWrites';
 import { NO_PREFILL, setSelection } from './route';
 import type { Prefill } from './route';
 
 /**
- * The inspector's writes (#694, D160). The edit form saves through the store's
- * draft, which carries the revision it was read at; the one-click actions take
- * no `expected_rev` in the API, so they are sent as they are and the task is
- * re-read after each. Every refusal is shown in the daemon's own words.
+ * The two forms that write a task's fields (#694, D160): editing one, which
+ * saves through the store's draft and carries the revision it was read at, and
+ * making one. Every refusal is shown in the daemon's own words.
  */
 
 const DATE_HINT = 'today, fri, +3d, 2026-10-12';
-
-/** Whether the connected daemon publishes a method; the UI offers nothing it does not. */
-export function useSupports(): (method: string) => boolean {
-  const { client } = useConnection();
-  return (method) => client.supports(method);
-}
-
-function toError(err: unknown): ApiError {
-  return err instanceof ApiError ? err : new ApiError('internal', err instanceof Error ? err.message : String(err));
-}
-
-/** `code message`, as ErrorState spells it. */
-function Refusal({ error, children }: { error: ApiError | null; children?: ReactNode }) {
-  if (error === null && children === undefined) return null;
-  return (
-    <div className="edit-notice" role="alert">
-      {children}
-      {error !== null && (
-        <p>
-          <span className="mono">{error.code}</span> {error.message}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** A busy flag and the last refusal around one async write. */
-function useWrite(): { busy: boolean; error: ApiError | null; run: (write: () => Promise<void>) => Promise<boolean> } {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-  async function run(write: () => Promise<void>): Promise<boolean> {
-    setBusy(true);
-    setError(null);
-    try {
-      await write();
-      return true;
-    } catch (err) {
-      setError(toError(err));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-  return { busy, error, run };
-}
 
 const PRIORITIES = [
   { value: '', label: 'None' },
@@ -79,13 +32,23 @@ function useProjectNames(current: string): string[] {
   return current === '' || names.includes(current) ? names : [current, ...names];
 }
 
-function FieldInput({ field, value, onChange }: { field: EditField; value: string; onChange: (value: string) => void }) {
+function FieldInput({
+  field,
+  value,
+  readOnly,
+  onChange,
+}: {
+  field: EditField;
+  value: string;
+  readOnly: boolean;
+  onChange: (value: string) => void;
+}) {
   const projects = useProjectNames(field === 'project' ? value : '');
   if (field === 'priority' || field === 'project') {
     const options = field === 'priority' ? PRIORITIES : [{ value: '', label: 'None' }, ...projects.map((name) => ({ value: name, label: name }))];
     return (
       <Field label={EDIT_LABELS[field]}>
-        <select value={value} onChange={(event) => onChange(event.target.value)}>
+        <select value={value} disabled={readOnly} onChange={(event) => onChange(event.target.value)}>
           {options.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
@@ -98,7 +61,14 @@ function FieldInput({ field, value, onChange }: { field: EditField; value: strin
   const hint = field === 'title' ? undefined : `${field === 'estimate' ? '2h, 45m, PT1H30M' : DATE_HINT} — empty clears it`;
   return (
     <Field label={EDIT_LABELS[field]} hint={hint}>
-      <input type="text" value={value} spellCheck={field === 'title'} autoComplete="off" onChange={(event) => onChange(event.target.value)} />
+      <input
+        type="text"
+        value={value}
+        readOnly={readOnly}
+        spellCheck={field === 'title'}
+        autoComplete="off"
+        onChange={(event) => onChange(event.target.value)}
+      />
     </Field>
   );
 }
@@ -106,6 +76,7 @@ function FieldInput({ field, value, onChange }: { field: EditField; value: strin
 /** What a refused or overtaken save offers: the two versions side by side, Reload and Retry. */
 function ConflictPanel({ draft, server }: { draft: TaskDraft; server: TaskDetail | null }) {
   const { store } = useStore();
+  const { writable } = useWrites();
   const [comparing, setComparing] = useState(true);
   const rows = compareRows(draft, server);
   const current = server?._rev;
@@ -139,14 +110,14 @@ function ConflictPanel({ draft, server }: { draft: TaskDraft; server: TaskDetail
         <Button size="sm" aria-pressed={comparing} onClick={() => setComparing(!comparing)}>
           Compare
         </Button>
-        <Button size="sm" onClick={() => void store.reloadDraft(draft.shortId)}>
+        <Button size="sm" disabled={!writable} onClick={() => void store.reloadDraft(draft.shortId)}>
           Reload
         </Button>
         <Button
           size="sm"
           variant="primary"
-          loading={draft.saving}
-          disabled={current === undefined}
+          aria-busy={draft.saving || undefined}
+          disabled={!writable || current === undefined}
           title="Save your changes over the server's current version"
           onClick={() => void store.saveDraft(draft.shortId, current)}
         >
@@ -164,20 +135,25 @@ function ConflictPanel({ draft, server }: { draft: TaskDraft; server: TaskDetail
  */
 export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDetail | null }) {
   const { store } = useStore();
+  const { writable } = useWrites();
   const id = draft.shortId;
   const conflicted = !draft.gone && (draft.conflict || (!draft.saving && isStale(draft, server)));
 
   function onSubmit(event: FormEvent): void {
     event.preventDefault();
-    if (!conflicted && !draft.gone) void store.saveDraft(id);
+    if (writable && !conflicted && !draft.gone) void store.saveDraft(id);
   }
 
   return (
-    <form className="inspector-panel task-editor" aria-label={`Edit #${id}`} onSubmit={onSubmit}>
-      <header className="inspector-header">
-        <h2 className="inspector-title">Edit #{id}</h2>
+    <form className="task-editor" aria-label={`Edit #${id}`} onSubmit={onSubmit}>
+      <header className="pane-h">
+        <div className="pane-crumbs">#{id}</div>
+        <h2 data-focus="title" tabIndex={-1}>
+          Edit #{id}
+        </h2>
+        {!writable && <p className="pane-paused">Paused while offline · what you typed is kept</p>}
       </header>
-
+      <div className="pane-b pane-fields">
       {draft.gone ? (
         <Refusal error={draft.error}>
           <p>Task #{id} was removed elsewhere. Your changes are kept below so you can copy them; nothing was saved.</p>
@@ -189,12 +165,18 @@ export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDe
       )}
 
       {EDIT_FIELDS.map((field) => (
-        <FieldInput key={field} field={field} value={draft.values[field]} onChange={(value) => store.setDraftValue(id, field, value)} />
+        <FieldInput
+          key={field}
+          field={field}
+          value={draft.values[field]}
+          readOnly={!writable}
+          onChange={(value) => store.setDraftValue(id, field, value)}
+        />
       ))}
 
       <div className="edit-buttons">
         {!conflicted && !draft.gone && (
-          <Button type="submit" variant="primary" size="sm" loading={draft.saving}>
+          <Button type="submit" variant="primary" size="sm" disabled={!writable} aria-busy={draft.saving || undefined}>
             Save
           </Button>
         )}
@@ -202,124 +184,8 @@ export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDe
           {draft.gone ? 'Discard draft' : 'Discard'}
         </Button>
       </div>
+      </div>
     </form>
-  );
-}
-
-/** Edit, the timer and the lifecycle, each offered only if the daemon publishes it. */
-export function TaskActions({ task }: { task: TaskDetail }) {
-  const { store } = useStore();
-  const supports = useSupports();
-  const { busy, error, run } = useWrite();
-  const id = task.short_id;
-  const closed = task.status === 'done' || task.status === 'cancelled';
-  const act = (method: string) => () => void run(() => store.taskAction(id, method));
-
-  const buttons: ReactNode[] = [];
-  if (supports('task.modify')) {
-    buttons.push(
-      <Button key="edit" size="sm" onClick={() => store.editTask(id)}>
-        Edit
-      </Button>,
-    );
-  }
-  if (!closed && task.active_since !== null && supports('task.stop')) {
-    buttons.push(<Button key="stop" size="sm" disabled={busy} onClick={act('task.stop')}>Stop</Button>);
-  } else if (!closed && supports('task.start')) {
-    buttons.push(<Button key="start" size="sm" disabled={busy} onClick={act('task.start')}>Start</Button>);
-  }
-  if (closed && supports('task.reopen')) {
-    buttons.push(<Button key="reopen" size="sm" disabled={busy} onClick={act('task.reopen')}>Reopen</Button>);
-  } else if (!closed && supports('task.done')) {
-    buttons.push(<Button key="done" size="sm" variant="primary" disabled={busy} onClick={act('task.done')}>Done</Button>);
-  }
-  if (buttons.length === 0) return null;
-  return (
-    <>
-      <div className="edit-buttons">{buttons}</div>
-      <Refusal error={error} />
-    </>
-  );
-}
-
-/** A check's glyph as a toggle: open or failed → passed, passed → open. */
-export function CheckToggle({ taskRef, check, glyph }: { taskRef: number; check: Check; glyph: string }) {
-  const { store } = useStore();
-  const supports = useSupports();
-  const { busy, run } = useWrite();
-  if (!supports('check.set')) {
-    return (
-      <span className="mono check-glyph" aria-label={check.state}>
-        {glyph}
-      </span>
-    );
-  }
-  const next = check.state === 'passed' ? 'open' : 'passed';
-  return (
-    <button
-      type="button"
-      className="link-btn mono check-glyph"
-      aria-label={`${next === 'passed' ? 'Mark passed' : 'Reopen check'}: ${check.body}`}
-      disabled={busy}
-      onClick={() => void run(() => store.taskAction(taskRef, 'check.set', { check_id: check.id, state: next }))}
-    >
-      {glyph}
-    </button>
-  );
-}
-
-/** One line in, Enter or Add to send; cleared only once the daemon took it. */
-function QuickAdd({ label, placeholder, send }: { label: string; placeholder: string; send: (text: string) => Promise<void> }) {
-  const [text, setText] = useState('');
-  const { busy, error, run } = useWrite();
-
-  async function onSubmit(event: FormEvent): Promise<void> {
-    event.preventDefault();
-    const value = text.trim();
-    if (value === '' || busy) return;
-    if (await run(() => send(value))) setText('');
-  }
-
-  return (
-    <form className="quick-add" onSubmit={(event) => void onSubmit(event)}>
-      <Field label={label}>
-        <input type="text" value={text} placeholder={placeholder} autoComplete="off" onChange={(event) => setText(event.target.value)} />
-      </Field>
-      <Button size="sm" type="submit" loading={busy} disabled={text.trim() === ''}>
-        Add
-      </Button>
-      <Refusal error={error} />
-    </form>
-  );
-}
-
-/** `#12` or `12` is a short id; anything else goes to the daemon as written. */
-function taskRef(text: string): number | string {
-  const bare = text.replace(/^#/, '');
-  return /^\d+$/.test(bare) ? Number(bare) : bare;
-}
-
-/** A note, a check and a blocker — the three things a task gains in a day. */
-export function QuickAdds({ task }: { task: TaskDetail }) {
-  const { store } = useStore();
-  const supports = useSupports();
-  const id = task.short_id;
-  return (
-    <section className="inspector-section quick-adds" aria-label="Add to this task">
-      {supports('annotation.add') && (
-        <QuickAdd label="Add a note" placeholder="What happened" send={(body) => store.taskAction(id, 'annotation.add', { body })} />
-      )}
-      {supports('check.add') && (
-        <QuickAdd label="Add a check" placeholder="What done means" send={(body) => store.taskAction(id, 'check.add', { body })} />
-      )}
-      {supports('dependency.add') && (
-        <QuickAdd
-          label="Add a blocker"
-          placeholder="#12"
-          send={(text) => store.taskAction(id, 'dependency.add', { depends_on: taskRef(text) })}
-        />
-      )}
-    </section>
   );
 }
 

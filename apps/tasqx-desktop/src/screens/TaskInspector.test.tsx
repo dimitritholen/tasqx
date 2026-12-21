@@ -70,19 +70,18 @@ describe('TaskInspector', () => {
 
     const panel = inspector();
     expect(within(panel).getByRole('heading', { name: 'Build the dashboard' })).toBeInTheDocument();
-    expect(within(panel).getByText('#2')).toHaveClass('mono');
-    expect(within(panel).getByText('active')).toHaveClass('pill');
+    expect(within(panel).getByText('#2')).toBeInTheDocument();
     expect(within(panel).getByText('tasqx')).toBeInTheDocument();
-    expect(within(panel).getByText('7')).toHaveClass('mono');
+    expect(within(panel).getByText(/rev 7/)).toHaveClass('mono');
 
-    const blockedBy = within(panel).getByRole('region', { name: 'Blocked by' });
-    expect(within(blockedBy).getByRole('button', { name: '#1' })).toHaveAttribute('title', 'Wire the client');
-    expect(within(panel).getByRole('region', { name: 'Blocks' })).toHaveTextContent('#9');
+    const linked = within(panel).getByRole('region', { name: 'Linked' });
+    expect(within(linked).getByRole('button', { name: /#1 Wire the client blocked by/ })).toBeInTheDocument();
+    expect(within(linked).getByRole('button', { name: /#9 blocks/ })).toBeInTheDocument();
     // #5 is in depends_on but already done: it is not blocking anything.
-    expect(within(blockedBy).queryByRole('button', { name: '#5' })).toBeNull();
+    expect(within(linked).getByRole('button', { name: /#5/ })).toHaveTextContent('was blocked by');
 
     // Clicking a blocker opens that task rather than navigating away.
-    await it.user.click(within(blockedBy).getByRole('button', { name: '#1' }));
+    await it.user.click(within(linked).getByRole('button', { name: /#1 / }));
     await waitFor(() => expect(window.location.hash).toContain('sel=1'));
     expect(it.transport.calls.at(-1)).toMatchObject({ method: 'task.get', params: { ref: 1 } });
   });
@@ -115,12 +114,14 @@ describe('TaskInspector', () => {
     expect(due?.firstElementChild).toHaveClass('cell-danger');
   });
 
-  it('spells each check state as its glyph and keeps the evidence beside it', async () => {
+  it('marks each check state, says failed in words, and keeps the evidence beside it (D329)', async () => {
     await live(baselineScript(PAGE, { 'task.get': DETAIL }), '#/tasks?sel=2');
 
     const checks = within(inspector()).getByRole('region', { name: 'Checks' });
     const items = within(checks).getAllByRole('listitem');
-    expect(items.map((item) => item.textContent?.slice(0, 3))).toEqual(['[x]', '[ ]', '[!]']);
+    expect(items.map((item) => within(item).getByRole('img').getAttribute('aria-label'))).toEqual(['passed', 'open', 'failed']);
+    expect(items[2]).toHaveTextContent('failed');
+    expect(within(checks).getByRole('heading')).toHaveTextContent('Checks 1/3');
     expect(items[0]).toHaveTextContent('TaskTable.test.tsx');
   });
 
@@ -142,7 +143,7 @@ describe('TaskInspector', () => {
     await live(baselineScript(PAGE, { 'task.get': DETAIL }), '#/tasks?sel=2');
 
     const notes = within(inspector()).getByRole('region', { name: /Annotations/ });
-    expect(within(notes).getByRole('heading')).toHaveTextContent('Annotations (3)');
+    expect(within(notes).getByRole('heading')).toHaveTextContent('Annotations 3');
     const bodies = within(notes)
       .getAllByRole('listitem')
       .map((item) => item.textContent ?? '');

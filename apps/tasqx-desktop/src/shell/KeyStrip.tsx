@@ -9,9 +9,10 @@ import { cx } from '../ui/primitives';
 /**
  * One key the focused mode answers, as the strip and the ? sheet show it.
  * `write` keys change the store, so they leave the strip while writes are
- * paused; `esc` hints move to the front at the window floor.
+ * paused; `esc` hints move to the front at the window floor; `sheet` keys are
+ * listed on the ? sheet only.
  */
-export type KeyHint = { keys: string; label: string; write?: boolean; esc?: boolean };
+export type KeyHint = { keys: string; label: string; write?: boolean; esc?: boolean; sheet?: boolean };
 
 /** The mode that leads the strip when one is active: SEARCH, KEYS, READ-ONLY. */
 export type StripMode = { label: string; warn?: boolean };

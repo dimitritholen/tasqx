@@ -389,9 +389,7 @@
 }
 
 .task-editor,
-.new-task,
-.quick-add,
-.quick-adds {
+.new-task {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -403,22 +401,6 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-panel);
   background: var(--color-panel);
-}
-
-.quick-add {
-  align-self: stretch;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-2);
-}
-
-.quick-add .field {
-  flex: 1 1 200px;
-}
-
-.quick-add .edit-notice {
-  flex-basis: 100%;
 }
 
 .edit-buttons {
@@ -466,8 +448,4 @@
 
 .compare-clash th {
   color: var(--color-danger);
-}
-
-button.check-glyph:enabled {
-  cursor: pointer;
 }

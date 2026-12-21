@@ -267,7 +267,7 @@ describe('task actions', () => {
       await it.user.click(await within(inspector()).findByRole('button', { name }));
     };
 
-    for (const name of ['Start', 'Stop', 'Done', 'Reopen']) await press(name);
+    for (const name of ['Start #2', 'Stop #2', 'Done', 'Reopen']) await press(name);
     await within(inspector()).findByRole('button', { name: 'Done' });
 
     const writes = it.transport.calls.filter((call) => call.method !== 'task.get');
@@ -277,7 +277,7 @@ describe('task actions', () => {
       { method: 'task.done', params: { ref: 2 } },
       { method: 'task.reopen', params: { ref: 2 } },
     ]);
-    expect(within(inspector()).getByText('11')).toHaveClass('mono');
+    expect(within(inspector()).getByText(/rev 11/)).toHaveClass('mono');
   });
 
   it('shows a refused action verbatim', async () => {
@@ -303,9 +303,11 @@ describe('task actions', () => {
     const panel = inspector();
 
     await it.user.click(within(panel).getByRole('button', { name: 'Mark passed: the grid renders' }));
-    await it.user.type(within(panel).getByLabelText('Add a note'), 'looked at it{Enter}');
-    await it.user.type(within(panel).getByLabelText('Add a check'), 'it renders 50 rows{Enter}');
-    await it.user.type(within(panel).getByLabelText('Add a blocker'), '#1{Enter}');
+    await it.user.type(within(panel).getByLabelText('Add an annotation to #2'), 'looked at it{Enter}');
+    await it.user.click(within(panel).getByRole('button', { name: 'Add a check' }));
+    await it.user.type(within(panel).getByLabelText('New check'), 'it renders 50 rows{Enter}');
+    await it.user.click(within(panel).getByRole('button', { name: 'Add a blocker' }));
+    await it.user.type(within(panel).getByLabelText('New blocker'), '#1{Enter}');
 
     await waitFor(() => expect(it.transport.countOf('dependency.add')).toBe(1));
     const writes = it.transport.calls.filter((call) => call.method !== 'task.get');
@@ -315,14 +317,14 @@ describe('task actions', () => {
       { method: 'check.add', params: { ref: 2, body: 'it renders 50 rows' } },
       { method: 'dependency.add', params: { ref: 2, depends_on: 1 } },
     ]);
-    await waitFor(() => expect(within(panel).getByLabelText('Add a blocker')).toHaveValue(''));
+    await waitFor(() => expect(within(panel).getByLabelText('New blocker')).toHaveValue(''));
   });
 
   it('offers no writes the daemon does not publish', async () => {
     await live(baselineScript(PAGE, { 'task.get': DETAIL }), '#/tasks?sel=2');
     const panel = inspector();
-    for (const name of ['Edit', 'Start', 'Done']) expect(within(panel).queryByRole('button', { name })).toBeNull();
-    expect(within(panel).queryByLabelText('Add a note')).toBeNull();
+    for (const name of [/Edit/, /Start/, /Done/, /Add/, /More/]) expect(within(panel).queryByRole('button', { name })).toBeNull();
+    expect(within(panel).queryByLabelText(/Add an annotation/)).toBeNull();
   });
 });
 

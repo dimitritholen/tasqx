@@ -27,7 +27,7 @@ import { Button, EmptyState, ErrorState, Field, Pill } from '../ui/primitives';
  * to it. An annotation needs its task's short id; the task is usually on
  * screen, and is asked for (`task.get` by uuid) when it is not.
  */
-export async function openGraphNode(store: DashboardStore, data: GraphData, node: GraphNodeRow): Promise<void> {
+export async function openGraphNode(store: DashboardStore, data: Pick<GraphData, 'nodes'>, node: GraphNodeRow): Promise<void> {
   const [, uuid] = splitNodeId(node.id);
   switch (node.type) {
     case 'task':

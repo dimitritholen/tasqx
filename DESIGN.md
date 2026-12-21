@@ -18179,6 +18179,9 @@ fault. **Rejected: lightening the shell to win back its first layout.** The
 fonts and container queries that cost it are the design. **Rejected: a horizontal scroller for narrow widths.** The table drops
 columns by its own width instead, so the pane never pushes it off screen.
 
+**Amended by D329:** in the pane, `e` edits and `a` annotates; `d` and `s` press
+its own buttons; and focus follows what took the place of a control that went.
+
 **Amends D160:** the palette table, the 240/360 px widths, the 1100 px pane
 breakpoint and the accent focus ring give way to the tokens, widths and ring
 above, and the offline "banner" is the four regions; Stop stays. Its revision
@@ -19374,3 +19377,53 @@ Most events are about tasks that are not on it.
 `src/state/{history,days,open,due,charts,chartSet,activity,panels,liveReads,events}.ts`,
 `src/api/{baseline,changes,filter}.ts`, all under `apps/tasqx-desktop`; tests beside them and
 in `e2e/{dashboard,dashboard-layout,charts,contrast}.spec.ts`.
+### D329 — The desktop's task pane is one head and ruled sections, and it keeps what was typed, where the reader was and what the daemon said (tasks #107, #109, #112, #113, #114; amends D307's keyboard contract)
+
+**Decision.** The pane's head says which task this is, how it stands and what
+can be done, and stays put while the sections under it scroll: facts, checks,
+linked, Git, annotations, and a field for the next annotation. Under 560 px of
+window height there is no room for a fixed head, so the whole pane scrolls and
+only its close button stays. A fact the task does not have is left out, not
+drawn as a dash. The styles are `src/styles/inspector.css`; the Memory, Notes
+and Graph inspectors keep the shared `.inspector-*` rules.
+
+**Linked is one list.** A dependency and a stored link are both "what this task
+is tied to", so each is a row with its title and, in words, how it reads from
+here: `blocked by`, `blocks`, `implements`, `superseded by`. A blocker that is
+done stays and reads `was blocked by`. Ids come from `task.get`; titles and
+stored links from one `graph.query` a step deep, asked again when the task is
+read again. When that read fails the ids stay and the failure is said beside
+them.
+
+**A write is said once, and truly.** A write that landed is never shown as
+failed because the read after it did: it would be pressed again. One whose
+connection dropped says it may or may not have landed. While a write is out
+its button is busy, not disabled, because a disabled button loses the focus.
+
+**Typed text belongs to a task and a field.** It lives in the store, beside the
+edit drafts, so looking at another task, closing the pane, a refresh or an
+outage cannot lose it or send it to another task. A refresh also reads as many
+annotations as were loaded.
+
+**Offline the pane keeps its shape.** The controls the daemon offered when last
+seen stay, disabled; text fields keep their text and take no more. A run time
+stops at the moment the daemon was last heard, `Ran 12m by 16:42`.
+
+**Keys and focus.** `e` presses Edit and `a` goes to the annotation field, with
+focus in the pane or on the row of the task it shows. In the pane `d` and `s`
+press the pane's own buttons, so a refusal is shown where the button's is. The
+buttons show these keys; the strip does not repeat them, the `?` sheet does.
+When the focused control goes away (its item was removed here or elsewhere, a
+link opened another task, the daemon went), focus goes to the item now in its
+place, else to its section, else to the title. Opening the edit form focuses
+its first field, and leaving it gives focus back to Edit. Something opened in
+place closes on its own Esc and gives focus to what opened it.
+
+**Why.** The pane was the last part of the shell in the old look, with three
+input fields always open and a column of dashes. Two of its faults were
+measured on the old code: a note that had been written was shown as failed
+when the re-read failed, and a refresh folded away the older notes being read.
+
+**Rejected: a "Copy link" button, as the mockup has.** The app has no address
+to link to; the button copies `#55` and the title. **Rejected: hiding empty
+sections behind the menu.** The `+` is where the thing will appear.
