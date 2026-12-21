@@ -15,14 +15,27 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The binary with `--home <dir>/home`, its store and config inside `dir`.
-fn bin(dir: &Path) -> Command {
+/// The variables that move a tool's config past `HOME`.
+const OVERRIDES: [&str; 3] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME"];
+
+/// The binary with its store and config inside `dir` and none of `OVERRIDES`
+/// inherited: an agent host exports them for its own sessions, and a fake CLI
+/// that follows one would write that host's real config.
+fn setup_bin(dir: &Path) -> Command {
     std::fs::create_dir_all(dir.join("nopath")).unwrap();
     stub_claude(&dir.join("nopath"));
     let mut c = common::bin(&dir.join("cfg"), &dir.join("tasks.db"));
-    c.env("PATH", dir.join("nopath"))
-        .args(["setup", "--home"])
-        .arg(dir.join("home"));
+    for var in OVERRIDES {
+        c.env_remove(var);
+    }
+    c.env("PATH", dir.join("nopath")).arg("setup");
+    c
+}
+
+/// `setup_bin` with `--home <dir>/home`.
+fn bin(dir: &Path) -> Command {
+    let mut c = setup_bin(dir);
+    c.arg("--home").arg(dir.join("home"));
     c
 }
 
@@ -607,5 +620,230 @@ fn codex_and_gemini_skills_go_under_their_own_directories() {
         assert_eq!(code, 2, "{name}: {err}");
         assert!(!dir.join("home/.codex/skills/retro").exists());
         assert!(!dir.join("home/.gemini/skills/retro").exists());
+    }
+}
+
+/// Where a fake CLI on Windows writes, each by the real tool's own rule:
+/// Codex follows `CODEX_HOME` (which must exist) and otherwise the known
+/// folder, never `USERPROFILE`; Claude Code follows `CLAUDE_CONFIG_DIR` and
+/// Gemini `GEMINI_CLI_HOME`, else `USERPROFILE`. `<dir>/real` stands in for
+/// the known folder. Each call appends its argv to `<dir>/<name>-calls.txt`.
+#[cfg(windows)]
+const FAKE_CLI_RS: &str = r##"
+use std::{env, fs, io::Write, path::PathBuf, process::exit};
+fn main() {
+    let exe = env::current_exe().unwrap();
+    let name = exe.file_stem().unwrap().to_str().unwrap().to_string();
+    let dir = exe.parent().unwrap().parent().unwrap().to_path_buf();
+    let args: Vec<String> = env::args().skip(1).collect();
+    let mut calls = fs::OpenOptions::new().create(true).append(true)
+        .open(dir.join(format!("{name}-calls.txt"))).unwrap();
+    writeln!(calls, "{}", args.join(" ")).unwrap();
+    let var = |k: &str| env::var_os(k).map(PathBuf::from);
+    let profile = || var("USERPROFILE").unwrap();
+    let file = match name.as_str() {
+        "codex" => match var("CODEX_HOME") {
+            Some(h) if !h.is_dir() => { eprintln!("CODEX_HOME {h:?} does not exist"); exit(1) }
+            Some(h) => h.join("config.toml"),
+            None => dir.join("real/.codex/config.toml"),
+        },
+        "claude" => var("CLAUDE_CONFIG_DIR").unwrap_or_else(profile).join(".claude.json"),
+        _ => var("GEMINI_CLI_HOME").unwrap_or_else(profile).join(".gemini/settings.json"),
+    };
+    let text = match (args[1].as_str(), name.as_str()) {
+        ("remove", _) => "",
+        (_, "codex") => "[mcp_servers.tasqx]\ncommand = \"tasqx\"\nargs = [\"mcp\", \"serve\", \"--scope\", \"write\"]\n",
+        _ => r#"{"mcpServers":{"tasqx":{"command":"tasqx","args":["mcp","serve","--scope","write"]}}}"#,
+    };
+    // Whatever setup passes on, a fake never writes outside its scratch.
+    let file = std::path::absolute(file).unwrap();
+    if !file.starts_with(&dir) { eprintln!("outside the scratch: {file:?}"); exit(3) }
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, text).unwrap();
+}
+"##;
+
+/// A PATH holding only [`FAKE_CLI_RS`], once under each tool's name: `on_path`
+/// and `Command` both want a real `.exe` here, so a script cannot stand in.
+#[cfg(windows)]
+fn fake_exes(dir: &Path) -> PathBuf {
+    static BUILT: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let exe = BUILT.get_or_init(|| {
+        let at = scratch("fakecli");
+        std::fs::write(at.join("fake.rs"), FAKE_CLI_RS).unwrap();
+        // The rustc beside the cargo that runs this test, else the one on PATH.
+        let rustc = std::env::var_os("CARGO")
+            .map(|c| Path::new(&c).with_file_name("rustc.exe"))
+            .filter(|p| p.is_file())
+            .unwrap_or_else(|| "rustc".into());
+        let out = Command::new(rustc)
+            .args(["--edition", "2021", "-o", "fake.exe", "fake.rs"])
+            .current_dir(&at)
+            .output()
+            .expect("run rustc");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        std::fs::read(at.join("fake.exe")).unwrap()
+    });
+    let bin_dir = dir.join("bin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    for name in ["claude", "codex", "gemini"] {
+        std::fs::write(bin_dir.join(format!("{name}.exe")), exe).unwrap();
+    }
+    bin_dir
+}
+
+/// The three config files under `home`, each filled with a marker.
+#[cfg(windows)]
+fn real_configs(home: &Path) -> Vec<(PathBuf, String)> {
+    [
+        ".codex/config.toml",
+        ".claude.json",
+        ".gemini/settings.json",
+    ]
+    .iter()
+    .map(|f| {
+        let (path, text) = (home.join(f), format!("the owner's own {f}"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &text).unwrap();
+        (path, text)
+    })
+    .collect()
+}
+
+/// Task #141 (D316): on Windows `--home` did not reach the CLIs setup runs.
+/// Codex finds its home through the known-folder API and Claude Code through
+/// an inherited `CLAUDE_CONFIG_DIR`, so both registered tasqx in the real
+/// config. Run with the tools' own variables unset, then pointing at the real
+/// config, then with `--force`, whose `mcp remove` must stay inside as well.
+#[cfg(windows)]
+#[test]
+fn home_keeps_every_registration_inside_it_on_windows() {
+    for inherited in [false, true] {
+        for item in ["codex:mcp", "mcp", "gemini:mcp"] {
+            let dir = scratch("isolated");
+            let path = fake_exes(&dir);
+            let real = dir.join("real");
+            let owned = real_configs(&real);
+            let setup = |flags: &[&str]| {
+                let mut c = bin(&dir);
+                c.env("PATH", &path);
+                for (var, at) in [
+                    ("CODEX_HOME", real.join(".codex")),
+                    ("CLAUDE_CONFIG_DIR", real.clone()),
+                    ("GEMINI_CLI_HOME", real.clone()),
+                ] {
+                    if inherited {
+                        c.env(var, at);
+                    }
+                }
+                run(c.args(flags).args(["--only", item]))
+            };
+            let untouched = || {
+                for (path, text) in &owned {
+                    assert_eq!(
+                        &std::fs::read_to_string(path).unwrap(),
+                        text,
+                        "{item}, inherited {inherited}: wrote {}",
+                        path.display()
+                    );
+                }
+            };
+
+            let (code, out, err) = setup(&["--yes"]);
+            untouched();
+            assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
+            // Setup reads back what the tool wrote, so both used one home.
+            let (_, out, _) = setup(&["--list"]);
+            let line = row(&out, item);
+            assert!(
+                line.contains("installed") && !line.contains("not installed"),
+                "{item}, inherited {inherited}: {out}"
+            );
+
+            // A read-only registration, so `--force` removes and then adds.
+            let own = dir.join("home").join(match item {
+                "codex:mcp" => ".codex/config.toml",
+                "mcp" => ".claude.json",
+                _ => ".gemini/settings.json",
+            });
+            let text = std::fs::read_to_string(&own).unwrap();
+            std::fs::write(&own, text.replace("write", "read")).unwrap();
+            let (code, out, err) = setup(&["--yes", "--force"]);
+            untouched();
+            assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
+            assert!(row(&out, item).contains("updated"), "{out}");
+            let name = item.strip_suffix(":mcp").unwrap_or("claude");
+            let calls = std::fs::read_to_string(dir.join(format!("{name}-calls.txt"))).unwrap();
+            let verbs: Vec<&str> = calls
+                .lines()
+                .map(|l| l.split(' ').nth(1).unwrap())
+                .collect();
+            assert_eq!(verbs, ["add", "remove", "add"], "{calls}");
+        }
+    }
+}
+
+/// A relative `--home` reaches the tools as the absolute directory it names.
+#[cfg(windows)]
+#[test]
+fn a_relative_home_is_the_same_home_for_the_tool_on_windows() {
+    let dir = scratch("relative");
+    let path = fake_exes(&dir);
+    let owned = real_configs(&dir.join("real"));
+    let (code, out, err) = run(setup_bin(&dir)
+        .current_dir(&dir)
+        .env("PATH", &path)
+        .args(["--home", "home", "--yes"])
+        .args(["--only", "codex:mcp", "--only", "mcp"]));
+    assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
+    for f in [".codex/config.toml", ".claude.json"] {
+        assert!(dir.join("home").join(f).is_file(), "{f}: {out}");
+    }
+    for (path, text) in &owned {
+        assert_eq!(&std::fs::read_to_string(path).unwrap(), text);
+    }
+}
+
+/// The same leak on Linux and macOS (D316): there `HOME` moves all three
+/// tools, unless a variable that outranks it is inherited.
+#[cfg(unix)]
+#[test]
+fn an_inherited_config_directory_does_not_outrank_home() {
+    let dir = scratch("inherited");
+    let tools = [
+        ("claude", "CLAUDE_CONFIG_DIR"),
+        ("codex", "CODEX_HOME"),
+        ("gemini", "GEMINI_CLI_HOME"),
+    ];
+    let mut homes = Vec::new();
+    for (name, var) in tools {
+        let seen = dir.join(format!("{name}-override.txt"));
+        let then = format!("printf '%s' \"${{{var}-unset}}\" > '{}'", seen.display());
+        homes.push((fake_cli(&dir, name, &then).2, seen));
+    }
+    let real = dir.join("real");
+    let (code, out, err) = run(bin(&dir)
+        .env("PATH", dir.join("bin"))
+        .env("CODEX_HOME", &real)
+        .env("CLAUDE_CONFIG_DIR", &real)
+        .env("GEMINI_CLI_HOME", &real)
+        .args(["--yes", "--only", "mcp"])
+        .args(["--only", "codex:mcp", "--only", "gemini:mcp"]));
+    assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
+    for (home, seen) in homes {
+        assert_eq!(
+            std::fs::read_to_string(home).unwrap(),
+            dir.join("home").display().to_string()
+        );
+        assert_eq!(
+            std::fs::read_to_string(&seen).unwrap(),
+            "unset",
+            "{}",
+            seen.display()
+        );
     }
 }
