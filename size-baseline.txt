@@ -852,12 +852,11 @@ crates/tasqx-core/src/mcp/tools/task_reads.rs	lines	68	list_tasks
 crates/tasqx-core/src/mcp/tools/task_reads.rs	lines	43	next
 crates/tasqx-core/src/mcp/tools/task_writes.rs	lines	90	add_task
 crates/tasqx-core/src/mcp/tools/time_and_claims.rs	lines	53	start_timer
-crates/tasqx-core/src/memory_doc.rs	file	1144
-crates/tasqx-core/src/memory_doc.rs	lines	52	extract_refs
-crates/tasqx-core/src/memory_doc.rs	lines	111	tests::extract_refs_reads_source_and_backticked_paths
-crates/tasqx-core/src/memory_doc.rs	lines	98	tests::verify_refs_flags_renamed_files_and_removed_symbols
-crates/tasqx-core/src/memory_doc.rs	lines	46	verify_doc_refs
-crates/tasqx-core/src/memory_doc.rs	nesting	4	code_spans
+crates/tasqx-core/src/memory_doc/refs.rs	lines	52	extract_refs
+crates/tasqx-core/src/memory_doc/refs.rs	nesting	4	code_spans
+crates/tasqx-core/src/memory_doc/refs_tests.rs	lines	111	extract_refs_reads_source_and_backticked_paths
+crates/tasqx-core/src/memory_doc/verify.rs	lines	46	verify_doc_refs
+crates/tasqx-core/src/memory_doc/verify_tests.rs	lines	98	verify_refs_flags_renamed_files_and_removed_symbols
 crates/tasqx-core/src/otlp/logs.rs	lines	68	sample_from_record
 crates/tasqx-core/src/otlp/logs.rs	nesting	4	samples_from_otlp_logs
 crates/tasqx-core/src/otlp/receiver.rs	nesting	4	accept_loop
