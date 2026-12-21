@@ -53,12 +53,12 @@ describe('what an event makes out of date (D307)', () => {
     const server = daemon([taskDetail({ short_id: 1, status: 'done' }), taskDetail({ short_id: 2 })]);
     const { store, transport, detach } = await live(server.script);
     await store.selectTask(2);
-    store.editTask(2);
-    store.setDraftValue(2, 'title', 'My edit');
+    store.edits.open(store.getState().selected.data!);
+    store.edits.setValue('uuid-2', 'title', 'My edit');
     server.tasks.delete(2);
     transport.pushEvent({ entity: 'task', op: 'undo', short_id: 1, _rev: 7 });
     await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
-    expect(store.getState().drafts[2]).toMatchObject({ gone: true, values: { title: 'My edit' } });
+    expect(store.getState().drafts['uuid-2']).toMatchObject({ gone: true, values: { title: 'My edit' } });
     detach();
   });
 

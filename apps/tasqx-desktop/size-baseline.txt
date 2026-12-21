@@ -28,14 +28,10 @@ src/screens/NotesScreen.tsx	lines	104	NoteRows
 src/screens/ProjectsScreen.tsx	lines	73	ProjectsScreen
 src/screens/ReportsScreen.tsx	lines	66	ReportsScreen
 src/screens/SkyChart.tsx	lines	62	SkyChart
-src/screens/TaskEditing.test.tsx	file	420
-src/screens/TaskEditing.tsx	file	412
-src/screens/TaskEditing.tsx	lines	82	NewTaskForm
-src/screens/TaskInspector.tsx	lines	61	TaskInspector
-src/screens/TaskTable.tsx	file	388
-src/screens/TaskTable.tsx	lines	148	TaskTable
+src/screens/TaskTable.tsx	file	387
+src/screens/TaskTable.tsx	lines	147	TaskTable
 src/screens/TasksScreen.tsx	file	406
-src/screens/TasksScreen.tsx	lines	127	TasksScreen
+src/screens/TasksScreen.tsx	lines	126	TasksScreen
 src/shell/AppShell.tsx	file	416
 src/shell/AppShell.tsx	lines	289	AppShell
 src/shell/CommandPalette.tsx	lines	87	CommandPalette
@@ -48,10 +44,9 @@ src/state/due.test.ts	params	5	at
 src/state/graph.ts	file	453
 src/state/graph.ts	lines	56	syncGraphModel
 src/state/graph.ts	params	6	applyGraphFilters > graph.forEachEdge
-src/state/store.ts	file	980
+src/state/store.ts	file	827
 src/state/store.ts	lines	46	runMemoryQuery
-src/styles/components.css	file	473
-src/styles/screens.css	file	1341
+src/styles/components.css	file	451
+src/styles/screens.css	file	1320
 src/styles/shell.css	file	922
-src/test/scripted.ts	file	432
 vite-plugins/daemonBridge.ts	lines	64	attachEvents

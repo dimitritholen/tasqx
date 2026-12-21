@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 import type { TaskDetail } from '../api/types';
-import { calendarDay, clock, elapsed } from '../state/due';
+import { clock, dueDay, elapsed, isOverdue } from '../state/due';
 import { relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
@@ -15,7 +15,7 @@ import { useWrite, useWrites } from './paneWrites';
 import { useOverflow } from './Quote';
 import { isClosed } from './TaskCancel';
 import { usePaneClock } from './TaskFacts';
-import { isOverdue, UrgencyMeter } from './TaskTable';
+import { UrgencyMeter } from './TaskTable';
 
 /** The top of the task pane: which task, how it stands and what can be done (D329). */
 
@@ -42,7 +42,6 @@ function StateChips({ task }: { task: TaskDetail }) {
   const { now, since } = usePaneClock();
   const started = task.active_since === null ? NaN : Date.parse(task.active_since);
   const running = !isClosed(task) && !Number.isNaN(started);
-  const due = task.due === null ? NaN : Date.parse(task.due);
   const late = isOverdue(task, now);
   return (
     <div className="pane-state">
@@ -54,9 +53,9 @@ function StateChips({ task }: { task: TaskDetail }) {
         <Chip>{task.status}</Chip>
       )}
       {task.blocked && !isClosed(task) && <Chip tone="blocked">blocked</Chip>}
-      {!isClosed(task) && !Number.isNaN(due) && (
+      {!isClosed(task) && task.due !== null && (
         <Chip tone={late ? 'warn' : undefined} icon="calendar" title={relativeTime(task.due).absolute}>
-          due {late ? relativeTime(task.due, now).relative : calendarDay(due, now)}
+          due {late ? relativeTime(task.due, now).relative : dueDay(task.due, now)}
         </Chip>
       )}
       <span className="chip">
