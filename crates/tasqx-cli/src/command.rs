@@ -122,7 +122,7 @@ fn similarity_parser(s: &str) -> Result<f64, String> {
 ///
 /// These exist because the attribution engine builds its candidate set only from
 /// events carrying `client`, `session_id` or `transcript_path`
-/// (the "carrying correlation" guard in `attribution::correlated_done_scan`; a
+/// (the "carrying correlation" guard in `done_scan::correlated_done_scan`; a
 /// done event with none of the three falls back to the session ids on the
 /// task's starts, D247): without them on either a CLI-driven task is never
 /// attributed and silently measures zero. Every one is

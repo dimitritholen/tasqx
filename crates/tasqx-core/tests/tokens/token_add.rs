@@ -255,7 +255,7 @@ fn a_replayed_self_report_with_the_same_idempotency_key_is_a_no_op() {
     assert_eq!(count(&e, "SELECT COUNT(*) FROM token_usage"), 2);
 }
 
-/// #208: `attribution.rs`'s `self_reported` check runs BEFORE a later
+/// #208: `attribution/compute.rs`'s `self_reported` check runs BEFORE a later
 /// `token.add`, so it protects the wrong direction — a self-report accepted
 /// on a task the automated pipeline already banked (log-parse or otel)
 /// silently doubles the ledger, with no warning and no way to remove either

@@ -264,7 +264,7 @@ pub(super) fn bank_live(e: &Engine, sid: &serde_json::Value, transcript: &std::p
 /// Serialises the tests that override `$HOME`/`$CLAUDE_CONFIG_DIR`/
 /// `$USERPROFILE` to isolate `locate_transcripts_by_task_call`'s filesystem
 /// scan from a developer's real `~/.claude` — the same hazard, and the same
-/// fix, `attribution.rs`'s own `DISCOVERY_ENV` guards against.
+/// fix, `attribution/tests.rs`'s own `DISCOVERY_ENV` guards against.
 pub(super) static LOCATE_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Points every one of Claude Code's default root candidates at `dir` for the

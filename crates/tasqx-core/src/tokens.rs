@@ -66,7 +66,7 @@ pub const TOKEN_SOURCES: [&str; 3] = [SOURCE_LOG_PARSE, SOURCE_OTEL, SOURCE_SELF
 /// The samples provably belong to this task: an explicit `transcript_path` was
 /// parsed *and* the completion's session id was confirmed against that file, or
 /// buffered OTLP samples matched the session id outright. See
-/// `attribution::confidence_for` for the exact rule.
+/// `attribution::result::confidence_for` for the exact rule.
 pub const CONFIDENCE_HIGH: &str = "high";
 
 /// Plausible but unproven — either an agent's self-report, or an explicit
