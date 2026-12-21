@@ -193,6 +193,53 @@ describe('attachEvents', () => {
     detach();
   });
 
+  it('re-reads the task an event changed, not the one selected when the refresh fires (D307)', async () => {
+    // Codex review round 4, finding 1: #1 was stopped, the user clicked #2
+    // inside the debounce, and #2 was read instead: row 1 stayed running.
+    const { transport, store, detach } = await live({
+      'task.get': (params: Record<string, unknown>) =>
+        taskDetail({ short_id: Number(params['ref']), title: `Read ${String(params['ref'])}`, _rev: 5 }),
+    });
+    await store.selectTask(1);
+    transport.clearCalls();
+
+    transport.pushEvent({ entity: 'task', op: 'stop', short_id: 1, _rev: 6 });
+    await store.selectTask(2);
+    transport.clearCalls();
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+
+    expect(transport.calls.filter((call) => call.method === 'task.get').map((call) => call.params['ref'])).toEqual([1]);
+    expect(store.getState().tasks.data[0]?.title).toBe('Read 1');
+    expect(store.getState().selected.data?.short_id).toBe(2);
+    detach();
+  });
+
+  it('re-reads every open task an event changed inside one burst (D307)', async () => {
+    const { transport, store, detach } = await live();
+    await store.selectTask(1);
+    transport.pushEvent({ entity: 'task', op: 'stop', short_id: 1, _rev: 10 });
+    await store.selectTask(2);
+    transport.pushEvent({ entity: 'task', op: 'start', short_id: 2, _rev: 10 });
+    transport.clearCalls();
+    await vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS);
+
+    expect(transport.calls.filter((call) => call.method === 'task.get').map((call) => call.params['ref'])).toEqual([1, 2]);
+    detach();
+  });
+
+  it('a row re-read that lands after its task was opened reaches the inspector too (D307)', async () => {
+    const answers: ((value: unknown) => void)[] = [];
+    const { transport, store, detach } = await live({ 'task.get': () => new Promise((resolve) => answers.push(resolve)) });
+    transport.pushEvent({ entity: 'task', op: 'stop', short_id: 2, _rev: 6 });
+    void store.selectTask(2);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    // The selection's own read is still out; the event's answer is the newer copy.
+    answers[0]!(taskDetail({ short_id: 2, title: 'Stopped', _rev: 6 }));
+    await settle();
+    expect(store.getState().selected.data?.title).toBe('Stopped');
+    detach();
+  });
+
   it('a burst of events for the open task re-reads it once', async () => {
     const { transport, store, detach } = await live();
     await store.selectTask(1);
