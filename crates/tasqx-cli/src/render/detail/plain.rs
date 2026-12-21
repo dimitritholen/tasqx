@@ -4,8 +4,8 @@ use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::render::detail::card::task_detail_card;
-use crate::render::detail::rows::{annotation_base, detail_rows, DetailField};
-use crate::render::detail::values::CheckNumbers;
+use crate::render::detail::rows::{detail_rows, DetailField};
+use crate::render::detail::values::{annotation_base, CheckNumbers};
 use crate::render::s;
 use crate::theme::Ctx;
 

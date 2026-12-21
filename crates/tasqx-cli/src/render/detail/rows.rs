@@ -3,9 +3,10 @@
 use jiff::Timestamp;
 use serde_json::Value;
 
+use crate::render::detail::facts::{blocker_names, budget_value, tokens_value, tracked_value};
 use crate::render::detail::status::{status_cell, status_is_unrecognized};
 use crate::render::detail::values::{duration_value, instant_value};
-use crate::render::{s, san, san_multiline, token_figures};
+use crate::render::{s, san, san_multiline};
 use crate::theme::Ctx;
 
 /// Which fact a detail row names, so each layout can map the same row set to
@@ -42,19 +43,6 @@ pub(crate) struct DetailRow {
 /// that checked label presence only against an all-fields fixture, so a
 /// condition drifting in one layout passed it. A row that renders in one
 /// layout and not the other is unrepresentable now.
-/// How many notes lie before the first one `result` carries (D211): the notes
-/// are numbered 1-based, oldest first, and `task.get` hands back the newest
-/// page, so a paged answer must not renumber its first row as 1. The number
-/// is what `annotate --edit`, `unannotate` and `annotate --move` take.
-pub(super) fn annotation_base(result: &Value) -> usize {
-    let n = |k: &str| result.get(k).and_then(Value::as_u64).unwrap_or(0) as usize;
-    let on_page = result
-        .get("annotations")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    n("annotations_total").saturating_sub(n("annotations_offset") + on_page)
-}
-
 pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<DetailRow> {
     // `detail.time_format` (D49's "on the one retreat", now reaching `show` —
     // see `Ctx::with_time_format`), read through the same pure formatters
@@ -119,40 +107,11 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
         .and_then(Value::as_bool)
         .unwrap_or(false);
     if blocked {
-        let empty = Vec::new();
-        let blockers: Vec<String> = result
-            .get("unmet_blockers")
-            .and_then(Value::as_array)
-            .unwrap_or(&empty)
-            .iter()
-            .map(|b| {
-                let sid = b.get("short_id").and_then(Value::as_i64).unwrap_or(0);
-                let title = san(b.get("title").and_then(Value::as_str).unwrap_or(""));
-                if title.is_empty() {
-                    format!("#{sid}")
-                } else {
-                    format!("#{sid} · {title}")
-                }
-            })
-            .collect();
-        let named = if blockers.is_empty() {
-            // An older core, or a caller that trimmed the field: the edge is
-            // still in `depends_on`.
-            result
-                .get("depends_on")
-                .and_then(Value::as_array)
-                .map(|d| {
-                    d.iter()
-                        .filter_map(Value::as_i64)
-                        .map(|n| format!("#{n}"))
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })
-                .unwrap_or_default()
-        } else {
-            blockers.join(", ")
-        };
-        row("blocked", DetailField::Blocked, format!("by {named}"));
+        row(
+            "blocked",
+            DetailField::Blocked,
+            format!("by {}", blocker_names(result)),
+        );
     }
     // D122 (rule 5): priority sits in the urgency cell it modifies, as in
     // `list`, rather than on a row of its own describing a number two rows
@@ -208,15 +167,7 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
     // reading, but "tracked PT0S" on the many tasks that were never timed is
     // noise on the detail of every one of them. Shown from the first tracked
     // second onward, which is when the number starts meaning something.
-    let tracked = s(result, "tracked");
-    if !tracked.is_empty() && tracked != "PT0S" {
-        // D166: the net of the `adjust` corrections inside the total, signed.
-        let adj = s(result, "tracked_adjustment");
-        let value = match adj.strip_prefix('-') {
-            _ if adj.is_empty() || adj == "PT0S" => fmt_d(&tracked),
-            Some(m) => format!("{} (adjusted -{})", fmt_d(&tracked), fmt_d(m)),
-            None => format!("{} (adjusted +{})", fmt_d(&tracked), fmt_d(&adj)),
-        };
+    if let Some(value) = tracked_value(ctx, result, now) {
         row("tracked", DetailField::Plain, value);
     }
     if let Some(tags) = result.get("tags").and_then(Value::as_array) {
@@ -263,22 +214,8 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
     // below already says what was spent. Sits above `created` for the reason
     // `tracked` sits where it does: it is a fact about the work, not about the
     // row's bookkeeping.
-    if let Some(budget) = result.get("budget_tokens").and_then(Value::as_i64) {
-        let fresh = result
-            .get("fresh_tokens")
-            .and_then(Value::as_i64)
-            .unwrap_or(0);
-        let over = result.get("over").and_then(Value::as_bool).unwrap_or(false);
-        row(
-            "budget",
-            DetailField::Plain,
-            format!(
-                "{} / {} fresh{}",
-                crate::tokens::compact(fresh),
-                crate::tokens::compact(budget),
-                if over { " — over" } else { "" }
-            ),
-        );
+    if let Some(value) = budget_value(result) {
+        row("budget", DetailField::Plain, value);
     }
     // Always rendered, unconditionally — the same rule D49 states for
     // `tasqx_get_task`: `status`, `priority`, `project`, `created`, `modified`
@@ -305,35 +242,8 @@ pub(crate) fn detail_rows(ctx: &Ctx, result: &Value, now: Timestamp) -> Vec<Deta
     // zeroes on every one of them is noise. Totals, not per-measurement rows —
     // the detail view answers "what did this task cost", and `--json` carries
     // the individual measurements for anyone who needs them.
-    if let Some(tokens) = result.get("tokens").and_then(Value::as_array) {
-        if !tokens.is_empty() {
-            let sum = |key: &str| -> u64 {
-                tokens
-                    .iter()
-                    .filter_map(|m| m.get(key).and_then(Value::as_u64))
-                    .fold(0u64, u64::saturating_add)
-            };
-            // #217: the sum above blends every measurement's counts together
-            // with no way back to which row contributed what, so the WORST
-            // confidence across them is appended — the one fact a reader
-            // needs to know before budgeting against this total. Silent when
-            // every measurement is `high`: a marker on the common case would
-            // train the reader to stop noticing it.
-            let worst_confidence = tasqx_core::tokens::worst_confidence(
-                tokens
-                    .iter()
-                    .filter_map(|m| m.get("confidence").and_then(Value::as_str)),
-            );
-            let confidence_suffix = match worst_confidence {
-                Some(c) if c != tasqx_core::tokens::CONFIDENCE_HIGH => format!(" [{c} confidence]"),
-                _ => String::new(),
-            };
-            row(
-                "tokens",
-                DetailField::Plain,
-                format!("{}{confidence_suffix}", token_figures(sum)),
-            );
-        }
+    if let Some(value) = tokens_value(result) {
+        row("tokens", DetailField::Plain, value);
     }
     // D239: where the work went — the branch, the PR, the merge commit.
     for line in tasqx_core::markdown::git_ref_lines(result) {

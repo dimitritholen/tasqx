@@ -4,9 +4,10 @@ use jiff::Timestamp;
 use serde_json::Value;
 use tasqx_core::filter::overdue_at;
 
-use crate::render::detail::rows::{annotation_base, detail_rows, DetailField};
+use crate::render::detail::card_blocks::{annotation_lines, check_lines};
+use crate::render::detail::rows::{detail_rows, DetailField};
 use crate::render::detail::status::{rail_role, status_is_unrecognized};
-use crate::render::detail::values::CheckNumbers;
+use crate::render::detail::values::{annotation_base, CheckNumbers};
 use crate::render::detail::wrap::wrap_words;
 use crate::render::{field_ts, s, status_is_open, urgency_meter, urgency_scale, width};
 use crate::theme::Ctx;
@@ -255,33 +256,8 @@ pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> Str
     // paints it, a long one wrapped under itself and its evidence under it.
     if !checks.is_empty() {
         push(&mut out, String::new());
-        let cw = avail.saturating_sub(4 + numbers.0 + 1).max(10);
-        let mut at = 0;
-        for (mark, body) in &checks {
-            let evidence = mark.trim().is_empty();
-            let lead = numbers.lead(mark, &mut at);
-            // Each source line wraps on its own, as the plain layout keeps
-            // them, and an empty one is still a row so its marker shows.
-            let lines = body.split('\n').flat_map(|l| {
-                let w = wrap_words(l, cw);
-                if w.is_empty() {
-                    vec![String::new()]
-                } else {
-                    w
-                }
-            });
-            for (j, line) in lines.enumerate() {
-                if j == 0 && !evidence {
-                    let role = match *mark {
-                        "[x]" => "ok",
-                        "[!]" => "danger",
-                        _ => "muted",
-                    };
-                    push(&mut out, format!("{lead}{} {line}", ctx.paint(role, mark)));
-                } else {
-                    push(&mut out, format!("{}    {line}", " ".repeat(numbers.0 + 1)));
-                }
-            }
+        for line in check_lines(ctx, &checks, &numbers, avail) {
+            push(&mut out, line);
         }
     }
 
@@ -290,39 +266,8 @@ pub(crate) fn task_detail_card(ctx: &Ctx, result: &Value, now: Timestamp) -> Str
     // hanging indent, wrapped at the terminal width.
     if !annotations.is_empty() {
         push(&mut out, String::new());
-        let base = annotation_base(result);
-        // The widest marker sets the hanging indent, so a page that crosses
-        // 9 -> 10 keeps its text in one column.
-        let mw = format!("[{}]", base + annotations.len()).len();
-        let aw = avail.saturating_sub(mw + 1).max(10);
-        for (i, body) in annotations.iter().enumerate() {
-            let marker = format!("{:<mw$}", format!("[{}]", base + i + 1));
-            // #76.2: `wrap_words` reflows on `str::split_whitespace`, which
-            // reads a `\n` as just another space — so a markdown annotation
-            // (headers, a table, a list) came out as one run-on paragraph,
-            // its line breaks gone. Each of the AUTHOR'S OWN lines is now
-            // wrapped on its own; only a line too wide for the terminal still
-            // gets `wrap_words`'s reflow, and a blank line (a paragraph
-            // break) still prints as one.
-            let mut first = true;
-            for src_line in body.split('\n') {
-                if src_line.is_empty() {
-                    push(&mut out, String::new());
-                    first = false;
-                    continue;
-                }
-                for line in wrap_words(src_line, aw) {
-                    if first {
-                        push(
-                            &mut out,
-                            format!("{} {line}", ctx.paint("card.label", &marker)),
-                        );
-                        first = false;
-                    } else {
-                        push(&mut out, format!("{} {line}", " ".repeat(mw)));
-                    }
-                }
-            }
+        for line in annotation_lines(ctx, &annotations, annotation_base(result), avail) {
+            push(&mut out, line);
         }
     }
     out
