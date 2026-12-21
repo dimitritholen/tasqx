@@ -12,6 +12,7 @@ mod commands;
 mod field_merge;
 mod git;
 mod graph;
+mod guarded;
 mod memory;
 mod merge_removals;
 mod notes;
@@ -509,8 +510,7 @@ impl Engine {
     /// their IMMEDIATE transaction so validation and the eventual write share
     /// one serialized snapshot.
     fn resolve_ref_on(&self, conn: &Connection, p: &Value) -> Result<Task, ApiError> {
-        let r = ref_param(p)?;
-        self.resolve_ref_value_on(conn, r)
+        self.resolve_ref_value_on(conn, ref_param(p)?)
     }
 
     /// Resolve any JSON ref value (int short_id, numeric string, or UUID string)
