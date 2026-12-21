@@ -1114,7 +1114,6 @@ crates/tasqx-core/tests/mcp_roster/nulls.rs	lines	187	a_null_for_every_unused_pr
 crates/tasqx-core/tests/mcp_roster/outcome_tools.rs	lines	60	complete_task_takes_positions_and_an_annotation_that_becomes_the_delivery_note
 crates/tasqx-core/tests/mcp_roster/outcome_tools.rs	lines	48	modify_task_clears_fields_named_in_clear_and_lists_tracked
 crates/tasqx-core/tests/mcp_roster/pages.rs	lines	42	the_project_list_pages_like_every_other_list
-crates/tasqx-core/tests/mcp_roster/parity.rs	lines	271	every_action_leaves_the_same_events_and_answer_as_the_tool_it_replaces
 crates/tasqx-core/tests/mcp_write_back.rs	lines	41	the_start_of_a_short_body_is_refused_unless_it_is_said_to_replace
 crates/tasqx-core/tests/memory.rs	file	5016
 crates/tasqx-core/tests/memory.rs	lines	77	a_standing_doc_is_stored_flipped_with_a_rev_bump_and_listed_by_the_flag
