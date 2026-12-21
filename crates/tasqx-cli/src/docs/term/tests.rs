@@ -10,6 +10,7 @@ fn the_capabilities_are_the_ones_the_api_answers() {
     let mut real = tasqx_core::handle_envelope(&engine, request);
     real["result"]["default_project"] = "work.tasqx".into();
     real["result"]["store"] = "~/.local/share/tasqx/tasks.db".into();
+    real["result"]["store_id"] = "019f5a10-0000-7000-8000-000000000001".into();
     let shown = capabilities_snippet();
     assert_eq!(real.to_string(), shown);
     assert!(page("api").contains(&esc(&shown)));

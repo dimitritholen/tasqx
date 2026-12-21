@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { useConnection } from '../api';
 import type { ApiClient } from '../api/client';
 import type { ApiError } from '../api/envelope';
-import { paneKey } from '../state/paneFields';
+import { FORM, paneKey } from '../state/paneFields';
 import { useStore } from '../state/store';
 
 /**
@@ -69,4 +69,23 @@ export function useWrite(
   // A refusal that was on screen has been read; one that came after the pane closed has not.
   useEffect(() => () => store.fields.settle(task, field), [field, store, task]);
   return { busy, error, clear: () => store.fields.settle(task, field), run: (write) => store.fields.submitOnce(task, field, write) };
+}
+
+/**
+ * A form outside the task pane: what is typed in it is kept in the store under
+ * `owner`, for the store open now, and its write clears only what it sent
+ * (D329, D336). `name` is what it makes; `blank` is what it holds before
+ * anything is typed; `verbatim` are the fields stored with their whitespace.
+ */
+export function useForm<Field extends string>(owner: string, name: string, blank: Record<Field, string>, verbatim?: NoInfer<Field>[]) {
+  const { state, store } = useStore();
+  const { fields } = store;
+  return {
+    ...useWrite(owner, FORM),
+    values: (state.forms[paneKey(owner, FORM)]?.values ?? blank) as Record<Field, string>,
+    type: (field: Field, value: string) => fields.typeForm(owner, { name, blank, verbatim }, field, value),
+    drop: () => fields.discard(owner, FORM),
+    /** Whether something is still typed in it, asked now rather than at the last render. */
+    isTyped: () => fields.hasForm(owner),
+  };
 }

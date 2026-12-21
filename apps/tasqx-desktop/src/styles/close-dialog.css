@@ -1,0 +1,80 @@
+/* The question before the window closes (D336), on the palette's backdrop. */
+.close-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 480px;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 140px);
+  padding: var(--space-5);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-overlay);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-overlay);
+}
+
+.close-dialog h2 {
+  font: 600 var(--fs-title) var(--font-display);
+}
+
+/* The list scrolls when it is long; the answers never leave the window. */
+.close-dialog-body {
+  display: flex;
+  min-height: 0;
+}
+
+.close-dialog-lost {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+
+.close-dialog-lost ul + h3 {
+  margin-top: var(--space-4);
+}
+
+.close-dialog-lost h3 {
+  margin-bottom: var(--space-1);
+  color: var(--text-muted);
+  font: 600 var(--fs-meta) var(--font-ui);
+}
+
+.close-dialog-lost li {
+  overflow-wrap: anywhere;
+}
+
+.close-dialog-lost li + li {
+  margin-top: var(--space-2);
+}
+
+/* Enough of the text to know it by. */
+.close-dialog-text {
+  display: -webkit-box;
+  margin-top: var(--space-half);
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--text-warn);
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--text-muted);
+  white-space: pre-line;
+}
+
+.close-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.close-dialog-refused {
+  color: var(--text-warn);
+}
+
+/* Over the screen, for a write no pane speaks of (D336). */
+.unanswered-notice {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-4);
+}

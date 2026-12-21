@@ -43,7 +43,10 @@ export class DevHttpTransport implements Transport {
     if (session === null) {
       throw new ApiError('transport_unavailable', 'transport unavailable: not connected');
     }
-    const res = await fetch(`/__tasqx/send?session=${session}`, { method: 'POST', body: line });
+    // A fetch that failed may have been taken by the bridge before it did.
+    const res = await fetch(`/__tasqx/send?session=${session}`, { method: 'POST', body: line }).catch((err: unknown) => {
+      throw new ApiError('transport_unavailable', `transport unavailable: ${err instanceof Error ? err.message : String(err)}`);
+    });
     if (!res.ok) {
       throw new ApiError('transport_unavailable', `transport unavailable: ${res.status}`);
     }

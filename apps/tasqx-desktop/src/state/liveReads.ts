@@ -75,6 +75,13 @@ export class LiveReads {
     if (this.held.has(slot)) this.put(slot, { ...this.get(slot), fresh: false, error: null });
   }
 
+  /** Another store is open (D336): nothing held is its answer, and no read on its way lands. */
+  forget(): void {
+    for (const slot of this.running.keys()) this.drop(slot);
+    this.held.clear();
+    for (const listener of [...this.listeners]) listener();
+  }
+
   /** Re-run `rerun` on every event that makes `kind` stale, until the result is called. */
   watch(kind: Stale, rerun: () => void): () => void {
     const entry = { kind, rerun };

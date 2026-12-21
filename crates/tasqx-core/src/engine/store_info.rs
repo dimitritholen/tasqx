@@ -11,7 +11,7 @@ impl Engine {
     /// in-process it names the caller's own file, and through a daemon it
     /// names the daemon's file — the one answer D47 established no client
     /// could compute for itself. Null only for an in-memory store, which has
-    /// no path to name.
+    /// no path to name. `store_id` names the store itself (D336).
     pub fn capabilities(&self) -> Result<Value, ApiError> {
         let mut v = crate::dispatch::capabilities();
         v["default_project"] = match self.default_project()? {
@@ -22,6 +22,11 @@ impl Engine {
             Some(p) if !p.is_empty() => Value::String(p.to_string()),
             _ => Value::Null,
         };
+        // D336: which store this is, also where it has no path or shares one
+        // with a store it was imported from. Null only on a read-only open of
+        // a store no writer has opened since it was introduced.
+        v["store_id"] =
+            get_config(&self.conn, storage::STORE_ID_KEY)?.map_or(Value::Null, Value::String);
         Ok(v)
     }
 

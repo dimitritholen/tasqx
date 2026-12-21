@@ -129,7 +129,7 @@ describe('DashboardStore memory', () => {
     expect(store.getState().memorySelection).toBeNull();
   });
 
-  it('addMemoryAnnotation and removeMemoryAnnotation re-read the open task', async () => {
+  it('a write to the task open in Memory re-reads it', async () => {
     const { transport, store } = await connected({
       'core.capabilities': MEMORY_CAPABILITIES,
       'task.get': taskDetail({ short_id: 5, title: 'Ship it', annotations_total: 1 }),
@@ -140,11 +140,11 @@ describe('DashboardStore memory', () => {
     await store.selectMemoryAnnotation('a1', 5);
     transport.clearCalls();
 
-    await store.addMemoryAnnotation(5, 'noted');
+    await store.memoryTask.annotate('uuid-5', 'noted');
     expect(transport.methods).toEqual(['annotation.add', 'task.get']);
 
     transport.clearCalls();
-    await store.removeMemoryAnnotation(5, 'a2');
+    await store.memoryTask.removeAnnotation('uuid-5', 'a2');
     expect(transport.methods).toEqual(['annotation.remove', 'task.get']);
   });
 

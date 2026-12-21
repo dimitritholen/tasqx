@@ -138,6 +138,7 @@ pub(super) fn capabilities_snippet() -> String {
     let mut caps = tasqx_core::capabilities();
     caps["default_project"] = serde_json::Value::String("work.tasqx".into());
     caps["store"] = serde_json::Value::String("~/.local/share/tasqx/tasks.db".into());
+    caps["store_id"] = serde_json::Value::String("019f5a10-0000-7000-8000-000000000001".into());
     serde_json::to_string(&serde_json::json!({
         "tasqx": "1",
         "id": "c1",

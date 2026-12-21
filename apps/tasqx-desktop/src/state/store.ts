@@ -22,7 +22,6 @@ import type {
 } from '../api/types';
 import {
   applyMemoryFilters,
-  DEFAULT_MEMORY_FILTERS,
   MEMORY_PAGE,
   rowFromHit,
   rowFromListRow,
@@ -33,8 +32,10 @@ import { noteListParams, NOTES_PAGE, type NoteFilters } from './notes';
 import { graphDataOf, graphQueryParams, mergeGraphData, promoteInGraphData } from './graph';
 import type { TaskDraft } from './edit';
 import { EditDrafts } from './editDrafts';
-import { ANNOTATIONS_PAGE, OpenTask } from './openTask';
-import { NO_FIELDS, PaneFields, type FieldsState, type PaneHost } from './paneFields';
+import { MemoryTask, taskGet } from './memoryTask';
+import { OpenTask } from './openTask';
+import { PaneFields, type FieldsState, type PaneHost } from './paneFields';
+import { afterSwitch, idle, idleMemoryDetail, initialState } from './initialState';
 import type { GraphData, GraphPins, GraphRequest } from './graph';
 import { LiveReads } from './liveReads';
 import { OPEN_STATUSES } from './open';
@@ -106,6 +107,8 @@ export interface MemoryDetail {
   doc: MemoryDoc | null;
   task: TaskDetail | null;
   links: Link[];
+  /** The task is known to be gone: nothing can be added to it. */
+  gone?: boolean;
 }
 
 /** `note.list`'s answer for the filters it was read with; null filters before the first read. */
@@ -119,10 +122,6 @@ export interface NoteResults {
 
 /** What the Graph inspector shows: one node or one edge of the loaded neighbourhood. */
 export type GraphSelection = { kind: 'node'; id: string } | { kind: 'edge'; id: string } | null;
-
-function idleMemoryDetail(): MemoryDetail {
-  return { doc: null, task: null, links: [] };
-}
 
 export interface DashboardState extends FieldsState {
   route: RouteState;
@@ -162,34 +161,6 @@ export type SliceKey =
   | 'notes'
   | 'graph';
 
-function idle<T>(data: T): Slice<T> {
-  return { data, loading: false, error: null };
-}
-
-function initialState(): DashboardState {
-  return {
-    route: DEFAULT_ROUTE,
-    projects: idle<Project[]>([]),
-    tasks: idle<TaskRow[]>([]),
-    taskPage: { total: 0, offset: 0, next_offset: null, store_empty: false, query: null, at: null },
-    summary: idle<SummaryData>({ report: null, blocked: 0, completed: 0, working: 0, nextMoment: null }),
-    selected: idle<TaskDetail | null>(null),
-    memoryResults: idle<MemoryResults>({ rows: [], matched: null, storeEmpty: false, filters: DEFAULT_MEMORY_FILTERS }),
-    memorySelection: null,
-    memoryDetail: idle<MemoryDetail>(idleMemoryDetail()),
-    notes: idle<NoteResults>({ notes: [], total: 0, nextOffset: null, filters: null }),
-    selectedNote: null,
-    noteNotice: null,
-    graph: idle<GraphData | null>(null),
-    graphRequest: null,
-    graphSelection: null,
-    graphPins: {},
-    graphFocus: null,
-    drafts: {},
-    ...NO_FIELDS,
-  };
-}
-
 export class DashboardStore {
   private state = initialState();
   private client: ApiClient | null = null;
@@ -215,16 +186,28 @@ export class DashboardStore {
   private graphSeq = 0;
   /** The same guard for `note.list`. */
   private notesSeq = 0;
-  private readonly paneHost: PaneHost = { read: () => this.state, set: (patch) => this.set(patch) };
+  private readonly paneHost: PaneHost = { read: () => this.state, set: (patch) => this.set(patch), forget: () => this.forget() };
   /** What was typed in the task pane, and the write each of its fields has out. */
   readonly fields = new PaneFields(this.paneHost);
   readonly edits: EditDrafts = new EditDrafts(this.paneHost, this.fields, () => this.task);
+  /** The task of the annotation open in Memory: its older notes and its writes. */
+  readonly memoryTask = new MemoryTask({ read: () => this.state, client: () => this.client, detail: (patch) => this.setSlice('memoryDetail', patch) });
   /** The selected task: its reads and its writes. */
   readonly task: OpenTask = new OpenTask(
     { ...this.paneHost, client: () => this.client, patchRow: (row) => this.patchRow(row) },
     this.fields,
     this.edits,
   );
+
+  /** Another store is open (D336): what was read from the one before goes, in one step; the reads on their way to it land nowhere. */
+  private forget(): void {
+    this.set(afterSwitch(this.state));
+    this.reads.forget();
+    this.task.forget();
+    Object.assign(this.asked, { page: null, sel: null, notes: null });
+    [this.memorySeq, this.graphSeq, this.notesSeq] = [this.memorySeq + 1, this.graphSeq + 1, this.notesSeq + 1];
+    for (const [key, seq] of this.readSeq) this.readSeq.set(key, seq + 1);
+  }
 
   getState(): DashboardState {
     return this.state;
@@ -238,6 +221,7 @@ export class DashboardStore {
   /** The connection hands its client over when the baseline starts. */
   attach(client: ApiClient | null): void {
     this.client = client;
+    this.fields.watch(client);
   }
 
   getRoute(): RouteState {
@@ -414,27 +398,12 @@ export class DashboardStore {
       const links = await this.readLinks(client, `annotation:${id}`);
       this.setSlice('memoryDetail', { data: { doc: null, task, links }, loading: false, error: null });
     } catch (err) {
-      this.fail('memoryDetail', err);
+      this.memoryTask.failed(taskRef, err);
     }
   }
 
   clearMemorySelection(): void {
     this.set({ memorySelection: null, memoryDetail: idle(idleMemoryDetail()) });
-  }
-
-  /** Append the next page of the open annotation's owning task's notes. */
-  async loadOlderMemoryAnnotations(): Promise<void> {
-    const current = this.state.memoryDetail.data.task;
-    const client = this.client;
-    if (current === null || client === null || current.annotations_next_offset === null) return;
-    this.startLoading('memoryDetail');
-    try {
-      const next = await taskGet(client, current.short_id, current.annotations_next_offset);
-      const merged = { ...next, annotations: [...current.annotations, ...next.annotations] };
-      this.setSlice('memoryDetail', { data: { ...this.state.memoryDetail.data, task: merged }, loading: false, error: null });
-    } catch (err) {
-      this.fail('memoryDetail', err);
-    }
   }
 
   /** `memory.add`; the caller re-runs its query to bring the new doc into view. */
@@ -448,18 +417,6 @@ export class DashboardStore {
     if (this.state.memorySelection?.kind === 'doc' && this.state.memorySelection.id === id) {
       this.clearMemorySelection();
     }
-  }
-
-  /** `annotation.add` on the open annotation's owning task, then re-reads it. */
-  async addMemoryAnnotation(taskRef: number, body: string): Promise<void> {
-    await this.requireClient().request('annotation.add', { ref: taskRef, body });
-    await this.refreshMemoryTask(taskRef);
-  }
-
-  /** `annotation.remove`; the task re-read shows the tombstone (D113) in its place. */
-  async removeMemoryAnnotation(taskRef: number, annotationId: string): Promise<void> {
-    await this.requireClient().request('annotation.remove', { ref: taskRef, annotation_id: annotationId });
-    await this.refreshMemoryTask(taskRef);
   }
 
   /** `note.list` for the Notes screen; a superseded answer drops itself, as runMemoryQuery's does. */
@@ -558,7 +515,7 @@ export class DashboardStore {
 
   async addNote(body: string): Promise<Note> {
     const note = await this.requireClient().request<Note>('note.add', { body });
-    await this.reloadNotes();
+    void this.reloadNotes();
     return note;
   }
 
@@ -588,13 +545,6 @@ export class DashboardStore {
     await this.requireClient().request('note.remove', { id: note.id });
     if (this.state.selectedNote?.id === note.id) this.set({ selectedNote: null });
     await this.reloadNotes();
-  }
-
-  private async refreshMemoryTask(taskRef: number): Promise<void> {
-    const current = this.state.memoryDetail.data;
-    if (this.client === null || current.task === null || current.task.short_id !== taskRef) return;
-    const task = await taskGet(this.client, taskRef);
-    this.setSlice('memoryDetail', { data: { ...current, task }, loading: false, error: null });
   }
 
   /**
@@ -754,15 +704,6 @@ export class DashboardStore {
 export function splitNodeId(nodeId: string): [string, string] {
   const at = nodeId.indexOf(':');
   return at < 0 ? ['', nodeId] : [nodeId.slice(0, at), nodeId.slice(at + 1)];
-}
-
-/** The Memory reader's `task.get`: one page of a task's annotations. The pane's reads are `OpenTask`'s. */
-function taskGet(client: ApiClient, shortId: number, annotationsOffset?: number): Promise<TaskDetail> {
-  return client.request<TaskDetail>('task.get', {
-    ref: shortId,
-    annotations_limit: ANNOTATIONS_PAGE,
-    ...(annotationsOffset === undefined ? {} : { annotations_offset: annotationsOffset }),
-  });
 }
 
 export function selectRow(state: DashboardState, shortId: number): TaskRow | undefined {

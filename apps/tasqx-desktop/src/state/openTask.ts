@@ -61,6 +61,13 @@ export class OpenTask {
   // --- Reads -----------------------------------------------------------------
 
   /** The task the pane shows, unless the selection has moved on from it. */
+  /** Another store is open (D336): no copy is of it, and no read on its way lands. */
+  forget(): void {
+    [this.paneRead, this.asked] = [++this.reads, { task: '', size: 0 }];
+    this.rowRead.clear();
+    this.copies.clear();
+  }
+
   private open(): TaskDetail | null {
     const { route, selected } = this.host.read();
     return selected.data !== null && selected.data.short_id === route.sel ? selected.data : null;
@@ -217,12 +224,13 @@ export class OpenTask {
     const compared = guard !== undefined && client.supportsParam(method, 'expected_rev');
     let rev = guard?.rev ?? 0;
     if (guard !== undefined && !compared) {
-      const now = await this.refreshById(guard.id);
+      const now = await this.fields.comparing(id, () => this.refreshById(guard.id));
       if (now._rev !== rev && !guard.same(now)) throw new ApiError('conflict', 'it changed since it was read');
     }
     for (;;) {
       try {
         const result = await client.request<T>(method, compared ? { ...params, expected_rev: rev } : params);
+        this.fields.acknowledge(id);
         await this.reread(id);
         return result;
       } catch (err) {
@@ -231,11 +239,12 @@ export class OpenTask {
           void this.reread(guard?.id ?? id);
           throw err;
         }
-        // After a refusal too: `not_found` and `conflict` mean the pane is behind.
-        const now = await this.reread(guard?.id ?? id);
-        if (guard !== undefined && guard.id !== id) await this.reread(id);
-        const again = compared && toApiError(err).code === 'conflict' && now !== null && now._rev > rev && guard.same(now);
-        if (!again) throw err;
+        // The pane catches up after a refusal too: `not_found` and `conflict` mean it is behind.
+        // Only a conflict may be sent again, so only that waits for the read; refused is answered.
+        const retry = compared && toApiError(err).code === 'conflict';
+        const now = retry ? await this.reread(guard.id) : (void this.reread(guard?.id ?? id), null);
+        if (guard !== undefined && guard.id !== id) void this.reread(id);
+        if (!retry || now === null || now._rev <= rev || !guard.same(now)) throw err;
         rev = now._rev;
       }
     }

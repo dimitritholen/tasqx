@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { expect, inspector, scratchApp, test } from './harness';
+import { expect, hold, inspector, scratchApp, test } from './harness';
 
 /** The task pane never writes to another task or item than the one it showed, and never loses text (D329). */
 
@@ -34,20 +34,6 @@ async function opened(page: Page, title: string): Promise<string> {
   await page.keyboard.press('i');
   await expect(inspector(page).getByRole('heading', { level: 2, name: title })).toBeVisible();
   return id;
-}
-
-/** Holds the next request for `method` until it is let go; `count` is how many were sent. */
-async function hold(page: Page, method: string) {
-  let release = () => {};
-  const held = new Promise<void>((done) => (release = done));
-  const calls = { count: 0, release };
-  await page.route('**/__tasqx/send**', async (route) => {
-    if (!(route.request().postData() ?? '').includes(`"method":"${method}"`)) return route.fallback();
-    calls.count += 1;
-    await held;
-    return route.continue();
-  });
-  return calls;
 }
 
 /** A task whose number `giveAway` lets go of and gives to another: one that comes back, and is then taken back, is the only way. */

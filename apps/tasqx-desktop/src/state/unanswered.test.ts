@@ -1,7 +1,7 @@
-import { ApiClient } from '../api/client';
+import { ApiClient, type LostListener } from '../api/client';
+import { ApiError } from '../api/envelope';
 import { EDIT_CAPABILITIES, fails, ScriptedTransport, taskDetail } from '../test/scripted';
-import { FORM } from './editDrafts';
-import { paneKey } from './paneFields';
+import { FORM, paneKey } from './paneFields';
 import { DashboardStore } from './store';
 
 /** A write that gets no answer: its outcome stays open, and is known at its own deadline (D329). */
@@ -78,4 +78,21 @@ it('stays open through a refusal and a save that is answered, and ends when the 
   store.fields.checked('uuid-2');
   expect(open()).toBe(false);
   expect(store.getState().drafts['uuid-2']?.values.title).toBe('Again');
+});
+
+it('is kept for the store whose connection it went out on, also when another store is open by the time it is told', async () => {
+  const transport = new ScriptedTransport({ 'core.capabilities': { ...EDIT_CAPABILITIES, store: '/a.db', store_id: 'a' } });
+  const client = new ApiClient(transport);
+  await client.connect();
+  const store = new DashboardStore();
+  store.attach(client);
+  store.fields.onStore(client, await client.loadCapabilities());
+  const sentOn = client.connection;
+  await client.connect();
+  store.fields.onStore(client, { ...(await client.loadCapabilities()), store: '/b.db', store_id: 'b' });
+  // The client tells of a write that went out on the first connection only now that the second is open.
+  const { lostListeners } = client as unknown as { lostListeners: Set<LostListener> };
+  for (const listener of lostListeners) listener(new ApiError('transport_unavailable', 'gone'), 'note.add', {}, sentOn);
+  expect(store.getState().unanswered).toEqual({});
+  expect(Object.values(store.getState().elsewhere).map(({ label, unanswered }) => [label, unanswered])).toEqual([['for /a.db', { 'note.add': 'a note' }]]);
 });

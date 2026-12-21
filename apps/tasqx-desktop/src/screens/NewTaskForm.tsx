@@ -3,8 +3,8 @@ import type { FormEvent } from 'react';
 
 import { useStore } from '../state/store';
 import { Button, Field } from '../ui/primitives';
-import { Refusal, Unanswered } from './paneParts';
-import { useWrite } from './paneWrites';
+import { Refusal } from './paneParts';
+import { useForm } from './paneWrites';
 import { NO_PREFILL, setSelection } from './route';
 import type { Prefill } from './route';
 import { DATE_HINT, PRIORITIES, useProjectNames } from './taskFields';
@@ -17,17 +17,19 @@ export interface NewTaskFormProps {
   prefill?: Prefill;
 }
 
+const blank = ({ project = '', tags }: Prefill) => ({ title: '', project, priority: '', due: '', tags: tags.map((tag) => `+${tag}`).join(' ') });
+
+/** Whom the form belongs to while there is no task yet. */
+export const NEW_TASK = 'new';
+
 /** What is typed and the write that makes the task of it. */
 function useNewTask({ onClose, onCreated, prefill = NO_PREFILL }: NewTaskFormProps) {
   const { store } = useStore();
-  const [values, setValues] = useState({
-    title: '',
-    project: prefill.project ?? '',
-    priority: '',
-    due: '',
-    tags: prefill.tags.map((tag) => `+${tag}`).join(' '),
-  });
-  const { busy, error, run } = useWrite('new', 'task');
+  const [start] = useState(() => blank(prefill));
+  const { values, type, drop, isTyped, busy, error, run } = useForm(NEW_TASK, 'a new task', start);
+
+  // Left half typed on an earlier visit: it is there again, but the reader came for the screen.
+  const [resumed] = useState(isTyped);
 
   async function onSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -40,25 +42,30 @@ function useNewTask({ onClose, onCreated, prefill = NO_PREFILL }: NewTaskFormPro
     if (tags.length > 0) fields['tags'] = tags;
     let created = 0;
     if (await run(async () => void (created = (await store.task.create(fields)).short_id))) {
-      onClose();
       setSelection(created);
+      // What was typed since is the next task: the form stays with it, and so does the reader.
+      if (isTyped()) return;
+      onClose();
       onCreated?.(created);
     }
   }
+  const cancel = () => {
+    drop();
+    onClose();
+  };
 
-  const change = (key: keyof typeof values) => (event: { target: { value: string } }) =>
-    setValues({ ...values, [key]: event.target.value });
-  return { values, change, busy, error, onSubmit };
+  const change = (key: keyof typeof values) => (event: { target: { value: string } }) => type(key, event.target.value);
+  return { values, change, busy, error, onSubmit, cancel, resumed };
 }
 
 /** The Tasks screen's create form: a title and the three fields people set first. */
 export function NewTaskForm(props: NewTaskFormProps) {
-  const { values, change, busy, error, onSubmit } = useNewTask(props);
+  const { values, change, busy, error, onSubmit, cancel, resumed } = useNewTask(props);
   const projects = useProjectNames(values.project);
   return (
     <form className="new-task" aria-label="New task" onSubmit={(event) => void onSubmit(event)}>
       <Field label="Title">
-        <input type="text" value={values.title} autoComplete="off" autoFocus onChange={change('title')} />
+        <input type="text" value={values.title} autoComplete="off" autoFocus={!resumed} onChange={change('title')} />
       </Field>
       <Field label="Project">
         <select value={values.project} onChange={change('project')}>
@@ -89,12 +96,11 @@ export function NewTaskForm(props: NewTaskFormProps) {
         <Button type="submit" variant="primary" size="sm" loading={busy} disabled={values.title.trim() === ''}>
           Create
         </Button>
-        <Button size="sm" variant="ghost" onClick={props.onClose}>
+        <Button size="sm" variant="ghost" onClick={cancel}>
           Cancel
         </Button>
       </div>
       <Refusal error={error} />
-      <Unanswered task="new" />
     </form>
   );
 }

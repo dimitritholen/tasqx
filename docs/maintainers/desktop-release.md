@@ -265,7 +265,9 @@ flake to fix. A failed CI run uploads its traces as the
 
 `e2e/tauri` is a smoke test of the real app: tauri-driver launches the release
 binary against a scratch daemon and checks that it goes live and shows the
-daemon's task. It runs on Windows and Linux only. tauri-driver has no macOS
+daemon's task. On Windows it also closes the window: with nothing typed, over
+typed text, and while the page hangs. The other checks run on Windows and Linux
+only. tauri-driver has no macOS
 backend, because WKWebView has no WebDriver, so there is no smoke on macOS and
 the test skips there. To run it locally, build the binary with
 `npx tauri build --no-bundle`, install `tauri-driver` with

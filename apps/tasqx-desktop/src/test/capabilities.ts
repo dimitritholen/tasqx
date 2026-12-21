@@ -15,6 +15,7 @@ export const SCRIPTED_CAPABILITIES: Capabilities = {
   features: [],
   default_project: null,
   store: '/tmp/scripted/tasks.db',
+  store_id: 'scripted-store',
 };
 
 /** `SCRIPTED_CAPABILITIES` plus the Memory Explorer's methods (#692). */

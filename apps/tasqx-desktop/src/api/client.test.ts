@@ -9,6 +9,7 @@ const CAPS: Capabilities = {
   features: ['events'],
   default_project: 'tasqx',
   store: '/tmp/tasks.db',
+  store_id: 'client-test-store',
 };
 
 function at<T>(items: readonly T[], index: number): T {

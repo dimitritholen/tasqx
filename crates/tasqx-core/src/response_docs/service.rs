@@ -72,6 +72,7 @@ pub const R_CORE_CAPABILITIES: &[FieldDoc] = &[
     f("features", "array", "The optional features this build carries."),
     n("default_project", "string", "The store's default project, or null."),
     n("store", "string", "The store file this engine answers from (D74) — the caller's own in-process, the daemon's over a socket. Null in memory."),
+    n("store_id", "string", "A random id made with the store and kept in it: an import gets its own, a copy of the file keeps it, so a store is told by this and `store` together (D336). Null only for an older store opened read-only."),
 ];
 
 /// `otlp.status`'s result.

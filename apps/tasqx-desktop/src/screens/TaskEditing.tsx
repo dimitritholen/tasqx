@@ -4,7 +4,7 @@ import type { FormEvent } from 'react';
 import type { TaskDetail } from '../api/types';
 import { compareRows, EDIT_FIELDS, isStale } from '../state/edit';
 import type { TaskDraft } from '../state/edit';
-import { FORM } from '../state/editDrafts';
+import { FORM } from '../state/paneFields';
 import { paneKey } from '../state/paneFields';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';

@@ -7,6 +7,8 @@ import type { MemoryFilters } from '../state/memory';
 import { useStore } from '../state/store';
 import { Button, EmptyState, Field } from '../ui/primitives';
 import { MemoryList } from './MemoryList';
+import { Refusal } from './paneParts';
+import { useForm } from './paneWrites';
 
 /**
  * The Memory Explorer: filter bar, results list, and the `memory.add` form —
@@ -30,41 +32,38 @@ const STANDING_OPTIONS: { value: MemoryFilters['standing']; label: string }[] = 
   { value: 'not_standing', label: 'Not standing' },
 ];
 
-function AddDocForm({ onAdded, onCancel }: { onAdded: () => void; onCancel: () => void }) {
+/** Whom the form for a new document belongs to. */
+const MEMORY_DOC = 'memory-document';
+
+/** `onAdded` hears whether more was typed since: that is the next document. */
+function AddDocForm({ onAdded, onCancel }: { onAdded: (more: boolean) => void; onCancel: () => void }) {
   const { state, store } = useStore();
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
-  const [project, setProject] = useState('');
-  const [standing, setStanding] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const form = useForm(MEMORY_DOC, 'a memory document', { title: '', body: '', project: '', standing: '' }, ['body']);
+  const { values, type, busy, error } = form;
+  const { title, body, project, standing } = values;
 
   async function onSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
     if (title.trim() === '' || body.trim() === '') return;
-    setBusy(true);
-    try {
-      await store.addMemoryDoc({
-        title: title.trim(),
-        body,
-        ...(project !== '' ? { project } : {}),
-        standing,
-      });
-      onAdded();
-    } finally {
-      setBusy(false);
-    }
+    const fields = { title: title.trim(), body, ...(project !== '' ? { project } : {}), standing: standing !== '' };
+    if (await form.run(async () => void (await store.addMemoryDoc(fields)))) onAdded(form.isTyped());
+  }
+
+  function cancel(): void {
+    form.drop();
+    onCancel();
   }
 
   return (
     <form className="memory-add-form" onSubmit={(event) => void onSubmit(event)}>
       <Field label="Title">
-        <input type="text" value={title} onChange={(event) => setTitle(event.target.value)} />
+        <input type="text" value={title} onChange={(event) => type('title', event.target.value)} />
       </Field>
       <Field label="Body">
-        <textarea rows={4} value={body} onChange={(event) => setBody(event.target.value)} />
+        <textarea rows={4} value={body} onChange={(event) => type('body', event.target.value)} />
       </Field>
       <Field label="Project" hint="Leave blank for global knowledge">
-        <select value={project} onChange={(event) => setProject(event.target.value)}>
+        <select value={project} onChange={(event) => type('project', event.target.value)}>
           <option value="">Unscoped</option>
           {state.projects.data.map((item) => (
             <option value={item.name} key={item.id}>
@@ -74,17 +73,18 @@ function AddDocForm({ onAdded, onCancel }: { onAdded: () => void; onCancel: () =
         </select>
       </Field>
       <label>
-        <input type="checkbox" checked={standing} onChange={(event) => setStanding(event.target.checked)} /> Standing
+        <input type="checkbox" checked={standing !== ''} onChange={(event) => type('standing', event.target.checked ? 'yes' : '')} /> Standing
         ruling
       </label>
       <div className="memory-add-actions">
         <Button size="sm" type="submit" loading={busy} disabled={title.trim() === '' || body.trim() === ''}>
           Add document
         </Button>
-        <Button size="sm" variant="ghost" onClick={onCancel} type="button">
+        <Button size="sm" variant="ghost" onClick={cancel} type="button">
           Cancel
         </Button>
       </div>
+      <Refusal error={error} />
     </form>
   );
 }
@@ -93,7 +93,7 @@ export function MemoryScreen() {
   const { state, store } = useStore();
   const { state: connection } = useConnection();
   const [filters, setFilters] = useState<MemoryFilters>(DEFAULT_MEMORY_FILTERS);
-  const [showAdd, setShowAdd] = useState(false);
+  const [showAdd, setShowAdd] = useState(() => store.fields.hasForm(MEMORY_DOC));
   const live = connection.status === 'live';
 
   function patch(partial: Partial<MemoryFilters>): void {
@@ -208,8 +208,8 @@ export function MemoryScreen() {
 
       {showAdd ? (
         <AddDocForm
-          onAdded={() => {
-            setShowAdd(false);
+          onAdded={(more) => {
+            setShowAdd(more);
             runNow();
           }}
           onCancel={() => setShowAdd(false)}

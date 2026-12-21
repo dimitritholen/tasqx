@@ -1,5 +1,4 @@
-import { draftChanges, EDIT_LABELS } from '../state/edit';
-import type { EditField } from '../state/edit';
+import { changesText } from '../state/edit';
 import { useStore } from '../state/store';
 import { leftName, LeftText, typedFor } from './LeftText';
 import { apart, excerpt } from './paneNames';
@@ -23,9 +22,7 @@ export function LeftForGoneTask({ sel, task, besides }: { sel: number; task?: st
       id: tail(draft.id),
       name: `changes to #${sel} “${excerpt(draft.base.title)}”`,
       were: 'These were',
-      text: Object.entries(draftChanges(draft))
-        .map(([field, value]) => `${EDIT_LABELS[field as EditField]}: ${value ?? '(none)'}`)
-        .join('\n'),
+      text: changesText(draft),
       drop: () => store.edits.discard(draft.id),
     })),
     ...texts.map((typed) => ({
