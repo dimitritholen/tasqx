@@ -25,6 +25,7 @@ mod config_cmd;
 mod docs;
 mod html;
 mod render;
+mod selftest;
 mod serve;
 mod setup;
 mod sugar;
@@ -608,6 +609,12 @@ fn execute(cli: Cli) -> Exit {
                 "`mcp serve` hosts MCP over stdio against an in-process \
                  engine; it is not a socket client",
             ),
+            Some(Command::Mcp {
+                action: McpAction::Selftest { .. },
+            }) => Some(
+                "`mcp selftest` starts servers of its own on temporary stores, \
+                 never through a daemon",
+            ),
             Some(Command::Chart { .. }) | Some(Command::Report { html: true, .. }) => Some(
                 "charts and the HTML report render from a direct local read \
                  of the store, never through a daemon",
@@ -640,6 +647,10 @@ fn execute(cli: Cli) -> Exit {
                     open_backend(cli.socket.as_deref(), cli.no_daemon)
                         .and_then(|mut be| mcp_instructions(&mut be, scope)),
                 );
+            }
+            // Its own child serves; this process opens no store and reads no config.
+            if let McpAction::Selftest { client } = action {
+                return Exit::Out(selftest::run(cli.theme.as_deref(), client));
             }
             let exit = Exit::self_framed("mcp", cli.json);
             run_mcp(action);

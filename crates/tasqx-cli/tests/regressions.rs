@@ -4473,6 +4473,7 @@ fn an_explicit_socket_on_a_verb_that_cannot_honour_it_is_refused_not_ignored() {
     for args in [
         &["--socket", "tasqx-reg-inert", "api"][..],
         &["--socket", "tasqx-reg-inert", "mcp", "serve"][..],
+        &["--socket", "tasqx-reg-inert", "mcp", "selftest"][..],
         &["--socket", "tasqx-reg-inert", "chart", "burndown"][..],
         &["--socket", "tasqx-reg-inert", "report", "--html"][..],
     ] {

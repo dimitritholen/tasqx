@@ -150,6 +150,7 @@ help-memory-import	pipe	100	-	memory import --help	-	-
 help-note-promote	pipe	100	-	note 1 promote --help	-	-
 help-tokens-add	pipe	100	-	tokens add --help	-	-
 help-tokens-recompute	pipe	100	-	tokens recompute --help	-	-
+help-mcp-selftest	pipe	100	-	mcp selftest --help	-	-
 help-mcp-serve	pipe	100	-	mcp serve --help	-	-
 
 # --- --json, for read verbs ../manifest.tsv only shows in the human table

@@ -2071,6 +2071,18 @@ pub(super) enum McpAction {
         #[arg(long, default_value = "read", value_parser = ["read", "write"])]
         scope: String,
     },
+    /// Smoke-test, offline, this server against what is known of each AI client
+    /// (D331): the schema keywords it rejects or changes, the size of the tool list,
+    /// whether `instructions` are expected to reach the model, and one task taken
+    /// from add to complete over stdio. The values of schema keywords are not
+    /// validated. Works on a temporary store: yours, your config and your daemon are
+    /// not read. Exits 1 when a client fails; `unknown` means no source says, and is
+    /// not a failure.
+    Selftest {
+        /// Only this client; repeat for more. Every client when left out.
+        #[arg(long, value_parser = crate::selftest::IDS)]
+        client: Vec<String>,
+    },
 }
 
 #[cfg(test)]

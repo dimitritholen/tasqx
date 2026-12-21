@@ -1614,7 +1614,7 @@ None is a prerequisite for the v1 contract freeze; all are additive.
 | **CLI** | `pick`, `agenda`, `undo`, `next`, `why`, `tag`/`untag`, `archive`, native charts, shell completions, `brief`, the one read an agent makes before starting work (**D136**), and `report --outcomes`, the second method under the `report` verb (**D137**) — with completions switched on by adding the line `tasqx completions <shell>` prints, which tasqx never writes for you (**D223**, overruling D57's note and `--install`). Plus `dashboard` (`dash`), and with it the conditional meaning of a bare `tasqx`: the screen when a human is watching, the working-set table everywhere else (**D58**). And `tasqx about`, the credits screen: who made it, two links, the build this binary was made from and the store it would open — CLI-only, with no API method (**D127**). And `show --card`/`brief --card`, the fixed-width box-drawn document rendering of one task, Unicode borders regardless of terminal capability and `--ascii` for the fallback (**D146**). And `tasqx setup`, which registers the MCP server with Claude Code, Codex and Gemini CLI and installs the skills this binary carries, from a checklist screen or `--yes` (**D159**, extended by **D224**). |
 | **Distribution** | Prebuilt archives for five targets on a tag — `aarch64-linux` is **D259**'s, added on a reporter and built on a native arm64 runner — plus a `completions/` directory inside each one and a generated Homebrew formula that switches completion on at install time (**D57**, `docs/maintainers/homebrew-tap.md`). The tap and the Scoop bucket exist (`dimitritholen/homebrew-tasqx`, `dimitritholen/scoop-tasqx`), each filled per release by its generator (`scripts/brew-formula.sh`, `scripts/scoop-manifest.sh`) and merged only after that repo's own CI has installed the result for real; the README leads with them, and a package manager the reader already has outranks the script (**D77**). On top of those archives, `install.sh` and `install.ps1` are the **universal** install route (**D61**, narrowed by D77): a one-liner served raw from `raw.githubusercontent.com` that resolves one host triple, verifies the published `.sha256` and unpacks into a per-user directory, with re-running it as the update path — which is not the self-update D10 forbids, because the binary still never writes to itself. The archives are **not signed**: D10 required notarization and Authenticode, D61 narrows that to deferred, and the consequence ships with the route — on macOS it bypasses Gatekeeper rather than passing it, on Windows it is what SmartScreen is built to interrupt. Signing is scheduled work, not a decided absence. Each GitHub release leads with its version's `CHANGELOG.md` section, ahead of the generated commit list (**D130**). |
 | **Presentation** | Cascading theme system + built-ins; burndown/heatmap/throughput; self-contained HTML report, leading with a period's change and a standup, scoped per project on one inline script (**D116**, **D212**; D48 slices 4 and 6 — the theme-derived chart palette and the token API delta — remain open). The shared `list`/`agenda` table reads as one screen rather than a grid of equal weights (**D117**): a state rail at the left edge, priority folded into the urgency cell, calendar dates, one rule, and a summary line in place of a count. Its urgency gauge and ramp colour read one absolute scale in three bands, the same on `list`, `agenda` and the dashboard (**D119**). Every table is fitted to the terminal by the same `columns::fit` — `list`, `agenda`, `projects`, `config list`, `report`, `memory list`, `theme list`, `theme show`, and the head line of each `memory search` record — and a number never gives way to make a row fit (**D120**); after a drop the survivors get the freed cells back (**D125**). `memory list` on a terminal is a browser with a live preview and a search, and a one-line-per-doc table everywhere else (**D121**). `projects`, `report`, `theme list` and `theme show` read the same way (#346, under D117 and D120), and `memory search` prints one two-line record per hit whose handle opens it, the id for a doc and the task for an annotation (**D125**). `show`, `add`'s echo, `next` and `why` spell dates as calendar days, say each fact once, and explain themselves (**D122**). `tasqx about` credits its author and states this build, the store it would open and that its clock is UTC (**D132**), in labelled rows whose values — URLs, a path — are copied text and so may overflow rather than be cut (**D127**). Every write echo — `add` and the eighteen verbs after it — is one card in `add`'s voice: the task it named, then what happened and what changed in bold, then `list`'s facts, fitted to the terminal (**D126**). `tasqx manual` is a screen of that style too: a table of contents of two fitted tables with no index numbers, pages that wrap prose to a measure and never cut what a reader copies, and a name that is both a verb and a topic opening both of its pages (**D123**). `pick` is the task browser: the dashboard's task row, whose selection carries its whole title and context and whose running task carries this run's clock (**D312**), a `/` search, `show`'s card on Enter and `s` to start (**D124**); closing it without starting anything exits 0, because a browser you close is not a failed run (**D128**). The `tui` module (D26) carries the shared terminal lifecycle; `pick` and the dashboard (**D58**) are screens on it, not second foundations. The dashboard's panels use the semantic theme roles; `chart.ideal`, the one of D80's five new roles built so far (**D80**), defaults into an existing role, so every shipped `themes/*.toml` remains complete for it. `slate` is the default theme and `slate-light` its light sibling; every colour a screen paints is a role, backgrounds included, and every text role of a built-in that paints its own ground reads at 4.5:1 or better (**D301**). |
-| **MCP** | `tasqx mcp serve` with the §7 tools over stdio, scoped read/write per **D7**. Responses are bounded: `task.get` pages its history and drops the duplicate block (D63, D66, D72), still a transport-only bound — and since **D148** that bound holds for EVERY answer rather than being waived by an explicit `annotations_limit`, with a body over `max_body_bytes` cut in the response and marked with its real size and the call that reads it whole. `task.list` pages its rows and reports what it withheld (D70) — that page's DEFAULT now lives in the engine itself (**D110**), reachable by `tasqx api`/the CLI too, not only by this transport; since **D292** every paged read is cut to the byte budget, an explicit `limit` included, with `next_offset` naming the rest, and since **D325** `project.list` is one of them. Since **D305** a re-cut page keeps every key it does not recompute, D186's `rulings` included, and `tasqx_get_memory` cuts a doc body to the budget and names the `next_body_offset` that reads on. `task.get`/`task.brief` answer the D146 box card, fenced as a rendered block, when called with `view: "card"`, and since **D151** answer the rendered view ALONE unless `include_json: true` asks for the machine block beside it — the byte budget holds for that view-only answer too. `tasqx_complete_task` takes the same `view: "card"` and answers the closing card of the task as completed ahead of its unchanged JSON (**D153**), so the re-read that used to follow every completion is gone. Memory reads are cut to what an agent reads — the brief's five-hit page, `rank` and the list's preview both opt-in (**D154**). The roster itself is bounded too: since **D155** a tool description carries the contract and the D-number that names its ruling, never the reasoning behind it, with 800 bytes per description, and since **D291** sixteen tools whose whole `tools/list` a guard holds under 26 KB (the `--tools core` profile under 15 KB) — the cost a client that does not defer tool schemas pays on every prompt. |
+| **MCP** | `tasqx mcp serve` with the §7 tools over stdio, scoped read/write per **D7**. Responses are bounded: `task.get` pages its history and drops the duplicate block (D63, D66, D72), still a transport-only bound — and since **D148** that bound holds for EVERY answer rather than being waived by an explicit `annotations_limit`, with a body over `max_body_bytes` cut in the response and marked with its real size and the call that reads it whole. `task.list` pages its rows and reports what it withheld (D70) — that page's DEFAULT now lives in the engine itself (**D110**), reachable by `tasqx api`/the CLI too, not only by this transport; since **D292** every paged read is cut to the byte budget, an explicit `limit` included, with `next_offset` naming the rest, and since **D325** `project.list` is one of them. Since **D305** a re-cut page keeps every key it does not recompute, D186's `rulings` included, and `tasqx_get_memory` cuts a doc body to the budget and names the `next_body_offset` that reads on. `task.get`/`task.brief` answer the D146 box card, fenced as a rendered block, when called with `view: "card"`, and since **D151** answer the rendered view ALONE unless `include_json: true` asks for the machine block beside it — the byte budget holds for that view-only answer too. `tasqx_complete_task` takes the same `view: "card"` and answers the closing card of the task as completed ahead of its unchanged JSON (**D153**), so the re-read that used to follow every completion is gone. Memory reads are cut to what an agent reads — the brief's five-hit page, `rank` and the list's preview both opt-in (**D154**). The roster itself is bounded too: since **D155** a tool description carries the contract and the D-number that names its ruling, never the reasoning behind it, with 800 bytes per description, and since **D291** sixteen tools whose whole `tools/list` a guard holds under 26 KB (the `--tools core` profile under 15 KB) — the cost a client that does not defer tool schemas pays on every prompt. `tasqx mcp selftest` smoke-tests the listing and one worked task against the known rules of four clients, offline (**D331**). |
 | **Notifications** | ✅ Daemon-heap path (§9a), `Notifier` + log backend; no native OS notification (**D261**). ⏳ OS-scheduler (no-daemon) path across all three OSes — deferred, §9b. |
 
 A phase table is read as a checklist, so a line in it that contradicts a §12 ruling
@@ -18232,6 +18232,7 @@ store with a few hundred projects answered past the budget.
 `with_nulls_hint`, `in_roster_terms`, `paged_rows` and `row_lever` in
 `crates/tasqx-core/src/mcp.rs`, `crates/tasqx-core/src/engine/projects.rs`, and
 `crates/tasqx-core/tests/mcp_roster.rs`.
+
 ### D327 — A client over the daemon's client limit reads why: the daemon keeps a refused connection open for up to 5 s, and a client whose send fails looks for the refusal before it reports the error (task #163; amends D296)
 
 **Decision.**
@@ -18653,6 +18654,7 @@ title alone does not say whose it is (D265).
 `serve::watch::tests::between_two_frames_only_half_a_wide_glyph_is_ever_blanked`
 plays a frame one glyph at a time and holds every cell to the old frame, the
 new one, or the orphaned half of a wide glyph.
+
 ### D323 — In `config edit` the mode owns the screen: a setting's help stands under it, a value shown is a value in force, and the disconnect question says what stays as well as what goes (tasks #77, #78 and #132, the approved TUI design of D278; amends D26 and D233)
 
 **Decision.**
@@ -18878,3 +18880,86 @@ the default project is used, as D235 already does for `stale_refs`.
 `handshake_rulings_params` and `handshake_from_rulings` in
 `crates/tasqx-core/src/mcp.rs`, and
 `mcp_instructions` in `crates/tasqx-cli/src/serve.rs`.
+
+### D331 — `tasqx mcp selftest` smoke-tests the server against each client's known rules, offline, and says `unknown` where no source does (task #44; extends D292, D325)
+
+**Decision.**
+
+- *What it does.* `tasqx mcp selftest [--client claude|codex|gemini|cursor]`
+  starts this binary's own `mcp serve --scope write` as a child and speaks
+  `initialize`, `tools/list` and `tools/call` over stdio. It works one task: add,
+  next, brief, start, annotate, complete, then reads it back. The server decides
+  whether a call is right. Every client gets its own server. Codex and Gemini CLI
+  get the handshake their source shows; Claude Code and Cursor a generic one.
+  Without `--client` it runs all four.
+- *What it is not.* It is not a JSON Schema validator. It checks which keywords
+  a schema uses, and the values of keywords are not validated. The report and
+  the docs say so.
+- *The form comes first.* For every client a run fails when `initialize` does not
+  declare the tools capability or answers a revision the client is not known to
+  take, when a message is not JSON-RPC 2.0, or when the list has a `nextCursor`.
+  A tool is rejected when it has no name, no `inputSchema` with an object root,
+  `properties` that are not an object, `required` that is not a list of names, an
+  `outputSchema` that breaks the same rules, or a local `$ref` whose
+  target is missing (one with percent escapes is not judged).
+- *Rules are data with a source.* Each rule in `selftest/clients.rs` names vendor
+  docs, client source, vendor staff, the MCP specification or our own smoke
+  test, with the date it was read, and says no more than that source. What no
+  source covers is `unknown`, never accepted.
+- *Verdicts.* `fail` is a rejected tool, a broken loop, or instructions that lack
+  what the loop needs, and exits 1. `unknown` exits 0 and is not counted as a
+  pass. A keyword the client drops, such as `minimum` in Codex, is reported and
+  is not a failure. That the schemas are not OpenAI strict is D325's ruling and
+  not a finding.
+- *Instructions* count when they name the tools of the loop and those names
+  survive the client's cut. The best answer is `expected`, with its condition:
+  the default limit it was measured against for Claude Code, a version for Codex,
+  a trusted folder for Gemini CLI.
+- *Two clients are `unknown` today.* No source says how Gemini takes `minimum`
+  and `maximum` in a function declaration: its docs list them for structured
+  output and for the `parameters` field, and Gemini CLI sends
+  `parametersJsonSchema`. For Cursor only the form is known, from a staff reply,
+  and it was never tested.
+- *What it leaves alone.* The child gets paths into one temporary directory and
+  nothing else of the caller's environment (`SystemRoot` apart, on Windows). The
+  path is made absolute first, and one that is not valid Unicode is refused: the
+  server would not see it and would open the user's own store. `--socket` is
+  refused, as for `mcp serve` (D73).
+- *It always ends.* One 30 s deadline covers the whole exchange and kills the
+  child, so a blocked write ends too. A line is read up to 1 MiB, the child's log
+  up to its last 4 KiB. Ctrl+C ends the children, removes the directories and
+  exits 130, on every platform. Closing the window or killing the process can
+  leave a `tasqx-selftest-*` directory in the temp folder.
+- *CI.* One step in the existing `docs-fixtures` job runs it for all clients. It
+  is red when a client would reject a tool. An integration test pins the four
+  verdicts, so a new keyword that turns Claude Code or Codex `unknown` is red in
+  the test job.
+
+**Why.**
+Clients reject a tool list in silence: one bad schema costs Gemini CLI and Cursor
+the whole list. The schema guard of D292 and D325 holds our own subset and names
+no client, so nothing said which client a change would break. Real clients
+cannot run in CI without accounts and a network.
+
+**Limits.**
+It shows that the server works over the wire and that nothing known stands in a
+client's way, not that the client on this machine is configured. The rules age;
+the dates say how old each one is. The Claude Code test of 2026-12-20 did not
+record its patch version, and the tool list has changed slightly since. On that
+day a Codex build of unrecorded version answered that it had no instructions,
+against the 0.179.0 source and a request log of a day later; that was not
+explained.
+
+**Rejected.**
+
+- *Starting the real client.* It needs an account, a network and the user's
+  config.
+- *Validating schemas or arguments.* A partial validator refused calls the server
+  accepts and passed calls it would refuse.
+- *Counting an untested client or an uncovered keyword as passing.* That is the
+  claim the command exists to avoid.
+- *A new required check.* A step in an existing job is enough.
+
+**Where:** `crates/tasqx-cli/src/selftest.rs`, and under `selftest/`:
+`clients.rs` (the rules), `rules.rs`, `exchange.rs`, `served.rs`, `report.rs` and
+`screen.rs`; `crates/tasqx-cli/tests/mcp_selftest.rs`.
