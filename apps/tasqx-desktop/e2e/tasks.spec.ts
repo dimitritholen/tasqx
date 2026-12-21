@@ -271,6 +271,56 @@ test('an annotation the CLI writes shows up in the open inspector', async ({ pag
   await expect(inspector(page).getByText('written from the terminal')).toBeVisible();
 });
 
+test('an annotation is edited, moved to another task and removed from the inspector (#112)', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await create(page, 'Holds notes');
+  const id = await shownId(page);
+  world.app.cli('annotate', id, 'first finding');
+  world.app.cli('annotate', id, 'belongs elsewhere');
+  const panel = inspector(page);
+  const bodies = (ref: string) => world.app.json<{ annotations: { body: string }[] }>('show', ref).annotations.map((note) => note.body);
+
+  await panel.getByRole('button', { name: 'Edit annotation: first finding' }).click();
+  const form = panel.getByRole('form', { name: 'Edit annotation: first finding' });
+  await expect(form.getByLabel('Annotation', { exact: true })).toBeFocused();
+  await form.getByLabel('Annotation', { exact: true }).fill('first finding, corrected');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(panel.getByText('first finding, corrected')).toBeVisible();
+  expect(bodies(id)).toEqual(['first finding, corrected', 'belongs elsewhere']);
+
+  await panel.getByRole('button', { name: 'Move annotation: belongs elsewhere', exact: true }).click();
+  await panel.getByLabel('Move to task').fill('#2');
+  await panel.getByLabel('Move to task').press('Enter');
+  await expect(panel.getByText(/^Moved to #2 /)).toBeVisible();
+  expect(bodies(id)).toEqual(['first finding, corrected']);
+  expect(bodies('2')).toContain('belongs elsewhere');
+
+  await panel.getByRole('button', { name: 'Remove annotation: first finding, corrected' }).click();
+  const ask = panel.getByRole('group', { name: /Remove annotation/ });
+  await expect(ask).toContainText('first finding, corrected');
+  await expect(ask).toContainText('erased for good');
+  await ask.getByRole('button', { name: 'Remove annotation' }).click();
+  await expect(panel.getByText('Removed the annotation.')).toBeVisible();
+  expect(bodies(id)).toEqual([]);
+});
+
+test('an annotation changed in the terminal while it is edited is shown, not written over (#112)', async ({ page }) => {
+  await world.app.open(page, '#/tasks');
+  await create(page, 'Contested note');
+  const id = await shownId(page);
+  world.app.cli('annotate', id, 'as it was');
+  const panel = inspector(page);
+  await panel.getByRole('button', { name: 'Edit annotation: as it was' }).click();
+  await panel.getByLabel('Annotation', { exact: true }).fill('mine');
+  world.app.cli('annotate', id, '--edit', '1', 'theirs');
+  await expect(panel.getByRole('alert')).toContainText('theirs');
+  await expect(panel.getByLabel('Annotation', { exact: true })).toHaveValue('mine');
+  await panel.getByRole('button', { name: 'Save mine over it' }).click();
+  await expect(panel.getByText('mine', { exact: true })).toBeVisible();
+  expect(world.app.json<{ annotations: { body: string }[] }>('show', id).annotations.map((each) => each.body)).toEqual(['mine']);
+});
+
 test('the filter narrows the rows, and a bad one is refused in the daemon’s words', async ({ page }) => {
   await world.app.open(page, '#/tasks');
   const filter = page.getByLabel('Filter');

@@ -494,11 +494,28 @@ export class DashboardStore {
   /**
    * `taskAction` against the copy on screen: where the daemon takes one, the
    * write carries that copy's revision, so what changed after the reader
-   * decided refuses it instead of being written over (D329).
+   * decided refuses it instead of being written over (D329). The revision is
+   * the whole task's, so a refusal can be about something else on it: a newer
+   * copy that `same` still holds for is written to without asking.
    */
-  guardedAction<T = unknown>(task: TaskDetail, method: string, params: Record<string, unknown> = {}): Promise<T> {
-    const guard = this.client?.supportsParam(method, 'expected_rev') === true ? { expected_rev: task._rev } : {};
-    return this.taskAction<T>(task.short_id, method, { ...params, ...guard });
+  async guardedAction<T = unknown>(
+    task: TaskDetail,
+    method: string,
+    params: Record<string, unknown> = {},
+    same: (now: TaskDetail) => boolean = () => false,
+  ): Promise<T> {
+    let read = task;
+    for (;;) {
+      const guard = this.client?.supportsParam(method, 'expected_rev') === true ? { expected_rev: read._rev } : {};
+      try {
+        return await this.taskAction<T>(task.short_id, method, { ...params, ...guard });
+      } catch (err) {
+        const now = this.state.selected.data;
+        const newer = now !== null && now.id === task.id && now._rev > read._rev;
+        if (!(err instanceof ApiError) || err.code !== 'conflict' || !newer || !same(now)) throw err;
+        read = now;
+      }
+    }
   }
 
   /** `task.add`; the caller selects the new task, events bring it onto the page. */
