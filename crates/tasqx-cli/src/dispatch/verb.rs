@@ -55,7 +55,7 @@ fn route(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
         C::Note { .. } | C::Notes { .. } => records::notes(command, be, ctx),
         C::Config { .. } | C::Work { .. } | C::Chart { .. } => unreachable!("handled above"),
         C::Theme { .. } | C::Docs { .. } | C::Watch { .. } => unreachable!("handled above"),
-        C::Board { .. } | C::Api | C::Daemon { .. } => unreachable!("handled above"),
+        C::Board { .. } | C::Api(_) | C::Daemon { .. } => unreachable!("handled above"),
         C::Mcp { .. } | C::Hook { .. } | C::About { .. } => unreachable!("handled above"),
         C::Manual { .. } | C::Completions { .. } => unreachable!("handled above"),
         C::Setup { .. } => unreachable!("handled above"),

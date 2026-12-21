@@ -3,7 +3,7 @@
 use clap::Parser;
 use serde_json::{json, Value};
 
-use crate::command::{Cli, Command, McpAction};
+use crate::command::{Cli, Command, Mcp, McpAction};
 use crate::serve::{mcp_stdio_loop, watch_stream_line, MCP_MAX_LINE_BYTES};
 
 /// #249: the daemon announces a congested subscriber's loss with a gap
@@ -41,9 +41,9 @@ fn mcp_serve_takes_an_explicit_scope_with_a_read_only_default() {
     ] {
         let cli = Cli::try_parse_from(args).expect("explicit MCP scope should parse");
         match cli.command.expect("mcp command") {
-            Command::Mcp {
+            Command::Mcp(Mcp {
                 action: McpAction::Serve { scope, .. },
-            } => {
+            }) => {
                 assert_eq!(scope, expected);
             }
             _ => panic!("expected mcp serve"),
@@ -70,14 +70,14 @@ fn mcp_serve_takes_legacy_tools_and_a_tool_profile() {
     ] {
         let cli = Cli::try_parse_from(args).expect("mcp serve flags should parse");
         match cli.command.expect("mcp command") {
-            Command::Mcp {
+            Command::Mcp(Mcp {
                 action:
                     McpAction::Serve {
                         legacy_tools,
                         tools,
                         ..
                     },
-            } => {
+            }) => {
                 assert_eq!(legacy_tools, legacy);
                 assert_eq!(tools, profile);
             }

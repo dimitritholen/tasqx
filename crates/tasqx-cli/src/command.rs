@@ -14,6 +14,7 @@ mod notes;
 mod parsers;
 mod projects;
 mod report;
+mod servers;
 mod shared_args;
 mod show;
 mod task;
@@ -30,11 +31,12 @@ pub(crate) use evidence::{Check, CheckAction, Git, GitAction, Tokens, TokensActi
 pub(crate) use lifecycle::{Adjust, Cancel, Claim, Done, Release, Reopen, Start, Stop, Undo};
 pub(crate) use links::{Dep, Tag, Undep, Untag};
 pub(crate) use list::{Agenda, List, Next, Pick};
-pub(crate) use machine::{ConfigAction, McpAction, ThemeAction};
+pub(crate) use machine::{ConfigAction, ThemeAction};
 pub(crate) use memory::{Memory, MemoryAction};
 pub(crate) use notes::{Note, NoteAction, Notes};
 pub(crate) use projects::{Archive, Init, Projects, Unarchive, Use};
 pub(crate) use report::{Chart, ChartKind, Dashboard, Report};
+pub(crate) use servers::{Api, Board, Daemon, Mcp, McpAction, Watch};
 pub(crate) use shared_args::{CorrelationArgs, SelfReportArgs};
 pub(crate) use show::{Brief, History, Show, Why};
 pub(crate) use task::{Add, Modify};
@@ -229,55 +231,11 @@ pub(super) enum Command {
         agent: String,
     },
     Why(Why),
-    /// stdio one-shot: read ONE JSON request envelope on stdin, write ONE response.
-    #[command(after_help = crate::docs::cmddoc::after_help("api"))]
-    Api,
-    /// Run the long-lived daemon: bind a local socket / named pipe and serve the
-    /// JSON API to many concurrent clients, pushing live change notifications
-    /// (DESIGN.md §2). Ctrl-C stops it cleanly.
-    #[command(after_help = crate::docs::cmddoc::after_help("daemon"))]
-    Daemon {
-        /// Store path for the daemon's single Engine (default: $TASQX_DB or the
-        /// platform data dir). The socket address comes from the global
-        /// `--socket` / $TASQX_SOCK / the platform default.
-        #[arg(long, value_name = "PATH", value_hint = ValueHint::FilePath)]
-        db: Option<String>,
-    },
-    /// Live view: connect to a daemon, subscribe, and re-render the working set
-    /// on every `task.changed` push (DESIGN.md §6a). Needs a running daemon.
-    #[command(after_help = crate::docs::cmddoc::after_help("watch"))]
-    Watch {
-        /// Filter DSL (default: the working set).
-        // Hyphen-tolerant via the `argv` pre-pass so `-tag` is typable; see
-        // `List::filter`.
-        #[arg(add = crate::complete::candidates::filter_words())]
-        filter: Vec<String>,
-    },
-    /// Open a live kanban of your tasks in the browser; drag a card to change it.
-    ///
-    /// Serves one self-contained page on 127.0.0.1 behind a secret token, and
-    /// updates it from the daemon's pushes. Needs a running daemon. A drag
-    /// starts, stops, completes, reopens or cancels a task, or sets its
-    /// priority; `--scope read` serves the same board with every write refused.
-    #[command(after_help = crate::docs::cmddoc::after_help("board"))]
-    Board {
-        /// Port to bind on 127.0.0.1 (default: `board.port`, else a free one).
-        #[arg(long, value_name = "PORT", value_parser = clap::value_parser!(u16).range(1..))]
-        port: Option<u16>,
-        /// Print the URL but do not launch a browser.
-        #[arg(long)]
-        no_open: bool,
-        /// `write` lets a drag change tasks; `read` refuses every write
-        /// server-side (a wall screen or a standup display).
-        #[arg(long, default_value = "write", value_parser = ["read", "write"])]
-        scope: String,
-    },
-    /// Bundled MCP server (DESIGN.md §7, §12-D7).
-    #[command(after_help = crate::docs::cmddoc::after_help("mcp"))]
-    Mcp {
-        #[command(subcommand)]
-        action: McpAction,
-    },
+    Api(Api),
+    Daemon(Daemon),
+    Watch(Watch),
+    Board(Board),
+    Mcp(Mcp),
     /// Open the English user guide in your browser: one self-contained HTML file
     /// (inline CSS + JS, no external requests), generated from this binary.
     ///
@@ -402,7 +360,7 @@ impl Command {
         match self {
             Command::List(List { filter, .. })
             | Command::Export(Export { filter, .. })
-            | Command::Watch { filter }
+            | Command::Watch(Watch { filter })
             | Command::Pick(Pick { filter, .. })
             | Command::Next(Next { filter, .. })
             // `..` because `agenda` carries `--days` beside its tail; the dash

@@ -17,7 +17,7 @@ use tasqx_core::ApiError;
 
 use crate::backend::open_backend;
 use crate::code_str;
-use crate::command::{Cli, Command, McpAction, Report};
+use crate::command::{Cli, Command, Mcp, McpAction, Report};
 use crate::context::build_ctx;
 use crate::exit::Exit;
 
@@ -86,19 +86,19 @@ pub(crate) fn execute(cli: Cli) -> Exit {
 fn inert_socket(cli: &Cli) -> Option<ApiError> {
     cli.socket.as_ref()?;
     let why = match &cli.command {
-        Some(Command::Api) => {
+        Some(Command::Api(_)) => {
             "`api` answers one envelope from stdin against an in-process \
              engine; it is not a socket client"
         }
-        Some(Command::Mcp {
+        Some(Command::Mcp(Mcp {
             action: McpAction::Serve { .. },
-        }) => {
+        })) => {
             "`mcp serve` hosts MCP over stdio against an in-process \
              engine; it is not a socket client"
         }
-        Some(Command::Mcp {
+        Some(Command::Mcp(Mcp {
             action: McpAction::Selftest { .. },
-        }) => {
+        })) => {
             "`mcp selftest` starts servers of its own on temporary stores, \
              never through a daemon"
         }
