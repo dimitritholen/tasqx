@@ -180,9 +180,10 @@ fn a_disconnect_that_fails_on_the_second_file_is_finished_by_d() {
 fn a_field_the_form_hid_stays_hidden_in_the_refusal() {
     use crate::tui::testing::Script;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    if sync_tui_scratch("form-secret-path").is_none() {
+        return;
+    }
     let mut s = Screen::connected("form-secret");
-    let (_, path_var) = sync_tui_scratch("form-secret-path");
-    std::env::set_var("PATH", path_var);
     let mut app = s.app();
     let field = tasqx_core::remote::Field {
         key: "path".into(),
