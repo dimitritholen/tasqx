@@ -18677,17 +18677,55 @@ new one, or the orphaned half of a wide glyph.
   cleared. `describe` carries no purpose, so `config edit` describes the two
   connectors tasqx ships and says of any other only that it is not one of them;
   the protocol is unchanged. Choosing a connector on a connected store says
-  that it takes the place of the current one.
+  that it takes the place of the current one. The list holds only what
+  `Connector::find` would run: the platform's suffix and a valid name.
+- *A key counts at the screen it was pressed at.* Keys typed before the
+  disconnect question was drawn, or while a sync or a connector was being
+  waited for, are dropped; Ctrl-C among them still leaves. A held key acts
+  once where it saves, answers or starts something: the Windows console
+  reports a repeat as another press, told apart by the release that did not
+  come. Outside the form a key with Ctrl or Alt is not its letter.
+- *A theme that cannot be drawn cannot be chosen.* A file that is gone or is
+  not valid TOML is said with its reason in the list, the screen stays in the
+  saved theme, and neither Enter nor `config set` takes it. A file with only
+  some roles dropped is still used (D46).
+- *Where in the list.* The range stands on a row of its own above the keys, as
+  in `watch`. An open list always holds the value in force with its `current`
+  label and the candidate, whatever else has to go. The strip names the sync
+  keys that can do something in the state sync is in.
 - *The form.* The focused field has the cursor, a caret and its help; its last
   field's strip reads `enter connect`. A long path keeps its end in view, with
-  the whole of it underneath. ctrl+alt with a character types it, because that
-  is how Windows reports AltGr.
-- *Disconnecting* names the connector and the last sync, then four facts taken
-  from `disconnect_sync`: the store's sync record and saved passphrase go; the
-  remote is not touched; the tasks stay; and so does what the connector saved
-  itself, which is `remotes/<name>/` and, for `r2`, the secret in the OS
-  keyring. It adds that the snapshots open only with that passphrase. `y` and
-  `Y` confirm, as before.
+  the whole of it underneath. ctrl+alt with a character types it, `c` as well,
+  because that is how Windows reports AltGr. A paste goes into the focused
+  field as text, never as keys, and is refused whole when it holds a control
+  character. Where the terminal has no paste event (Windows) characters with a
+  line break, a tab or an escape among them are taken for one when they come
+  faster than a key in 10 ms, counted over all the time they can have come in:
+  a stall delivers slowly typed keys at once.
+- *A refused connect* keeps the public fields and clears the secret ones, which
+  replaces D233's rule that nothing typed is lost. The message and the cursor
+  go to the field it is about: the only one, or the only one it names by key or
+  label, since the protocol answers with a sentence. Otherwise the message
+  stands above the keys.
+- *What a connector says is untrusted.* Control characters go out of its
+  labels, help, versions and errors. The secret values it was sent go out of
+  its refusal, its stderr and its malformed replies, on the screen and in
+  `--json`; one of under four characters withholds the message. `Debug` of the
+  form and its actions prints no typed value.
+- *Disconnecting* names the connector, the last sync and the target, then four
+  facts taken from `disconnect_sync`: the store's sync record and saved
+  passphrase go; the remote is not touched; the tasks stay; and so does what
+  the connector saved itself, which is the folder setting for `dir`, and the
+  settings and the Secret Access Key in the OS keyring for `r2`. The target is
+  the folder, or the bucket, object key and account, read from
+  `remotes/<name>/config.json`; of any other connector it says that it does not
+  tell tasqx. It adds that the snapshots open only with that passphrase. `y`
+  and `Y` confirm, without Ctrl or Alt, and only once every line of the
+  question was on screen; in a window too small for it `j` and `k` scroll.
+- *Half a disconnect is visible.* The passphrase is removed first and the
+  record that names the connection last, so a failure leaves the connection
+  listed. A passphrase with no record is `saved passphrase left`, and `d`
+  removes it.
 
 **Why.** `dashboard.panels` ran into its source as `effortconfig.toml`. The
 theme list had two cursors, and the connector list and the disconnect question
@@ -18697,6 +18735,9 @@ credential, which a person who disconnects to take a machine out of use needs
 to know. Removing those as well would need a verb the connector protocol
 (D198) does not have, so the screen says it instead. A corrupt
 `<store>.sync.json` read as "not set up", which D201's own reader refuses to
-say because it sends the user to set up again.
+say because it sends the user to set up again. `dY` typed while a sync ran
+disconnected without anyone having read the question; a passphrase file locked
+by another program was left behind where nothing named it; and a theme file
+that did not parse was previewed as the fallback theme and saved.
 `tests::cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files`
 checks the question against a real folder remote, byte for byte.

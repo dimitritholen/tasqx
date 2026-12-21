@@ -181,7 +181,7 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("TASQX_DASHBOARD"),
         flag: None,
         choices: Choices::Free,
-        summary: "Open the dashboard when `tasqx` is run bare on a terminal (D58).",
+        summary: "Open the dashboard when `tasqx` is run bare on a terminal.",
     },
     Setting {
         key: "dashboard.panels",
@@ -200,7 +200,7 @@ pub const SETTINGS: &[Setting] = &[
         flag: None,
         choices: Choices::ManyOf(&crate::tui::dashboard::model::ACCEPTED_PANEL_NAMES),
         summary: "Panels the dashboard draws; membership is visibility, position is \
-                  focus and tab order (D58).",
+                  focus and tab order.",
     },
     Setting {
         key: "dashboard.refresh",
@@ -210,7 +210,7 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
         flag: None,
         choices: Choices::OneOf(&["auto", "manual"]),
-        summary: "Whether the dashboard re-reads on a timer, or only on `r` (D58).",
+        summary: "Whether the dashboard re-reads on a timer, or only on `r`.",
     },
     Setting {
         key: "dashboard.window",
@@ -224,7 +224,7 @@ pub const SETTINGS: &[Setting] = &[
         // trusting two lists to stay in step — the comment on that const has
         // promised this since D58 and had nothing behind it until now.
         choices: Choices::OneOf(&["week", "14d", "30d"]),
-        summary: "The burndown window the dashboard opens on; `w` cycles it live (D58).",
+        summary: "The burndown window the dashboard opens on; `w` cycles it live.",
     },
     Setting {
         key: "tokens.enabled",
@@ -235,7 +235,7 @@ pub const SETTINGS: &[Setting] = &[
         flag: None,
         choices: Choices::Free,
         summary:
-            "Allow the daemon to attribute AI token usage by parsing local tool transcripts (#17).",
+            "Allow the daemon to attribute AI token usage by parsing local tool transcripts.",
     },
     Setting {
         key: "otlp.enabled",
@@ -246,7 +246,7 @@ pub const SETTINGS: &[Setting] = &[
         flag: None,
         choices: Choices::Free,
         summary:
-            "Run a local OTLP/HTTP receiver in the daemon to ingest token telemetry from AI tools (#18).",
+            "Run a local OTLP/HTTP receiver in the daemon to ingest token telemetry from AI tools.",
     },
     Setting {
         key: "otlp.port",
@@ -278,7 +278,7 @@ pub const SETTINGS: &[Setting] = &[
         flag: None,
         choices: Choices::Free,
         summary: "Minutes with no clients and no work after which `tasqx daemon` exits by itself; \
-                  0 stays up until Ctrl-C (D5).",
+                  0 stays up until Ctrl-C.",
     },
     Setting {
         key: "default_project",
@@ -300,7 +300,7 @@ pub const SETTINGS: &[Setting] = &[
         flag: None,
         choices: Choices::OneOf(&["pending", "triage"]),
         summary: "Status a task added over MCP takes when the call names none: `triage` holds \
-                  agent proposals out of @working until `tasqx accept` (D238).",
+                  agent proposals out of @working until `tasqx accept`.",
     },
     Setting {
         key: "detail.time_format",
@@ -323,7 +323,7 @@ pub const SETTINGS: &[Setting] = &[
         flag: Some("--agent"),
         choices: Choices::OneOf(crate::work::AGENTS),
         summary: "The agent CLI `tasqx work` launches when `--agent` is not given; \
-                  unset, it asks once and remembers (D245).",
+                  unset, it asks once and remembers.",
     },
     Setting {
         key: "work.codex_hook_hint",
@@ -336,7 +336,7 @@ pub const SETTINGS: &[Setting] = &[
         flag: None,
         choices: Choices::Free,
         summary: "Whether `tasqx work` says, the next time codex skips its untrusted hook, \
-                  how to trust it; it is set false once said (D256).",
+                  how to trust it; it is set false once said.",
     },
 ];
 
@@ -1015,6 +1015,22 @@ pub fn clear_value(dir: Option<&std::path::Path>, s: &Setting) -> Result<bool, A
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A summary is help a user reads, in `config edit`, `config list` and the
+    /// docs: a decision or task number tells them nothing (D323).
+    #[test]
+    fn no_setting_help_names_a_decision_or_a_task() {
+        for s in SETTINGS {
+            let numbered = s
+                .summary
+                .split(|c: char| !(c.is_ascii_alphanumeric() || c == '#'))
+                .any(|w| {
+                    w.strip_prefix(['D', '#'])
+                        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+                });
+            assert!(!numbered, "{}: {}", s.key, s.summary);
+        }
+    }
 
     /// D9's chain is flag > env > config.toml > default. Before this registry it
     /// existed in exactly one place (`theme::resolve_name`) and every other

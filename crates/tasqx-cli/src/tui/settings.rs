@@ -11,6 +11,7 @@
 //! the caller can reload the theme every frame and the user sees a theme before
 //! committing to it. A config file can never do that.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -71,8 +72,12 @@ pub enum Mode {
     SyncConfirmDisconnect,
 }
 
+/// What stands for a typed value in `Debug` output. A form holds secrets, and
+/// a panic message or a stray debug print must not carry them (D323).
+const TYPED: &str = "<typed>";
+
 /// One connector field, plus what the user has typed into it.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct SyncField {
     pub key: String,
     pub label: String,
@@ -82,10 +87,20 @@ pub struct SyncField {
     pub value: String,
 }
 
+impl std::fmt::Debug for SyncField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SyncField")
+            .field("key", &self.key)
+            .field("secret", &self.secret)
+            .field("value", &TYPED)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The connect form's state: the connector's own fields (from `describe`),
 /// then the sync passphrase, asked twice exactly as the terminal prompt
 /// asks it (D202, D233) — so a typo is caught here before it is ever sent anywhere.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct SyncForm {
     pub connector: String,
     pub fields: Vec<SyncField>,
@@ -93,9 +108,24 @@ pub struct SyncForm {
     pub passphrase: String,
     pub passphrase_again: String,
     /// The connector's own `ok: false` error, or a local check (empty/
-    /// mismatched passphrase) — shown inline, with the form kept open, never
-    /// dropping what was already typed.
+    /// mismatched passphrase) — shown inline, with the form kept open.
     pub error: Option<String>,
+    /// The field `error` is about, when that is known: it is said there.
+    pub error_at: Option<usize>,
+}
+
+impl std::fmt::Debug for SyncForm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SyncForm")
+            .field("connector", &self.connector)
+            .field("fields", &self.fields)
+            .field("cursor", &self.cursor)
+            .field("passphrase", &TYPED)
+            .field("passphrase_again", &TYPED)
+            .field("error", &self.error)
+            .field("error_at", &self.error_at)
+            .finish()
+    }
 }
 
 impl SyncForm {
@@ -117,6 +147,62 @@ impl SyncForm {
             passphrase: String::new(),
             passphrase_again: String::new(),
             error: None,
+            error_at: None,
+        }
+    }
+
+    /// Say what is wrong with field `at`, there, with the cursor on it.
+    fn refuse(&mut self, at: usize, message: impl Into<String>) {
+        self.cursor = at;
+        self.error = Some(message.into());
+        self.error_at = Some(at);
+    }
+
+    /// `text` at the end of the focused field, whole or not at all.
+    fn enter(&mut self, text: &str) {
+        if text.chars().any(char::is_control) {
+            self.refuse(
+                self.cursor,
+                "Not entered: the text holds a line break, a tab or another control character.",
+            );
+            return;
+        }
+        let i = self.cursor;
+        self.value_mut(i).push_str(text);
+        self.error = None;
+        self.error_at = None;
+    }
+
+    /// The field a connector's refusal is about. The protocol answers with a
+    /// sentence (D198), so it is known when there is one field to be wrong,
+    /// or the sentence names exactly one, by its key or else by its label.
+    fn blamed(&self, message: &str) -> Option<usize> {
+        if self.fields.len() == 1 {
+            return Some(0);
+        }
+        let said = message.to_lowercase();
+        let names = |word: &str| {
+            let word = word.to_lowercase();
+            let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+            !word.is_empty()
+                && said.match_indices(&word).any(|(at, _)| {
+                    !part(said[..at].chars().next_back())
+                        && !part(said[at + word.len()..].chars().next())
+                })
+        };
+        let only = |named: &dyn Fn(&SyncField) -> bool| {
+            let mut hits = (0..self.fields.len()).filter(|&i| named(&self.fields[i]));
+            hits.next().filter(|_| hits.next().is_none())
+        };
+        only(&|f| names(&f.key)).or_else(|| only(&|f| names(&f.label)))
+    }
+
+    /// Drop every secret typed, keeping the rest for another try.
+    fn forget_secrets(&mut self) {
+        for i in 0..self.len() {
+            if self.is_secret(i) {
+                self.value_mut(i).clear();
+            }
         }
     }
 
@@ -167,6 +253,9 @@ impl SyncForm {
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct SyncInfo {
     pub connector: Option<String>,
+    /// Where that connector keeps the snapshots, when tasqx can tell: the
+    /// folder, or the bucket and object key. Never a secret.
+    pub target: Option<String>,
     /// [`crate::sync::short_version`]'s eight characters, never the whole
     /// thing — this is a screen a person reads, not a script.
     pub version: Option<String>,
@@ -178,10 +267,13 @@ pub struct SyncInfo {
     /// there and unreadable is not "not set up": saying so would send the
     /// reader to connect again over a setup that may only need its file fixed.
     pub problem: Option<String>,
+    /// A saved passphrase with no connection beside it: a disconnect or a
+    /// connect stopped halfway. `d` removes it.
+    pub key_left: bool,
 }
 
 /// An intent for the caller to carry out. `App` never writes anything itself.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Action {
     /// Persist `value` for `key` through `config::write_value`, then report the
     /// re-resolved result back via [`App::refresh`].
@@ -210,6 +302,89 @@ pub enum Action {
     SyncDisconnect,
 }
 
+impl std::fmt::Debug for Action {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Action::Save { key, value } => f
+                .debug_struct("Save")
+                .field("key", key)
+                .field("value", value)
+                .finish(),
+            Action::Quit => f.write_str("Quit"),
+            Action::SyncListConnectors => f.write_str("SyncListConnectors"),
+            Action::SyncDescribe { name } => {
+                f.debug_struct("SyncDescribe").field("name", name).finish()
+            }
+            Action::SyncSubmit { name, values, .. } => f
+                .debug_struct("SyncSubmit")
+                .field("name", name)
+                .field("keys", &values.keys())
+                .field("values", &TYPED)
+                .field("passphrase", &TYPED)
+                .finish(),
+            Action::SyncNow => f.write_str("SyncNow"),
+            Action::SyncDisconnect => f.write_str("SyncDisconnect"),
+        }
+    }
+}
+
+/// How much of the disconnect question has been on screen. The frame fills it
+/// in, as it does the help's scroll bound, because only the frame knows how
+/// the words wrapped; until one was drawn nothing has been read, and `y` has
+/// nothing to answer.
+#[derive(Default)]
+struct Question {
+    scroll: Cell<usize>,
+    /// The width the lines were wrapped at, how many there are, how many of
+    /// them from the top have been shown, and the furthest scroll.
+    width: Cell<u16>,
+    total: Cell<usize>,
+    read: Cell<usize>,
+    max: Cell<usize>,
+}
+
+impl Question {
+    /// The question was laid out in `total` lines of `width`. Laid out anew, it
+    /// starts at its top and is read again: other lines are off screen now.
+    fn laid_out(&self, width: u16, total: usize) {
+        let before = (self.width.replace(width), self.total.replace(total));
+        if before != (width, total) {
+            self.scroll.set(0);
+            self.read.set(0);
+        }
+    }
+
+    /// `height` lines from `start` were on screen.
+    fn saw(&self, start: usize, height: usize) {
+        let total = self.total.get();
+        // Only what follows on from what was read: a jump has skipped lines.
+        if start <= self.read.get() {
+            self.read
+                .set(self.read.get().max((start + height).min(total)));
+        }
+        self.max.set(total.saturating_sub(height));
+    }
+
+    fn is_read(&self) -> bool {
+        self.total.get() > 0 && self.read.get() >= self.total.get()
+    }
+}
+
+/// Whether `key` is Ctrl-C, which leaves from every mode. Not with Alt:
+/// ctrl+alt is AltGr on Windows, and with it `c` is a character like any other.
+pub(crate) fn interrupts(key: &KeyEvent) -> bool {
+    key.kind == KeyEventKind::Press
+        && key.code == KeyCode::Char('c')
+        && key.modifiers.contains(KeyModifiers::CONTROL)
+        && !key.modifiers.contains(KeyModifiers::ALT)
+}
+
+/// Whether Ctrl or Alt is down, which makes a key another key than its letter.
+fn chorded(key: &KeyEvent) -> bool {
+    key.modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+}
+
 pub struct App {
     pub rows: Vec<Row>,
     pub selected: usize,
@@ -234,6 +409,9 @@ pub struct App {
     pub sync: SyncInfo,
     /// The help screen `?` opens (D302).
     help: help::State,
+    question: Question,
+    /// Why the theme under the cursor cannot be used, when it cannot.
+    problem: Option<String>,
 }
 
 impl App {
@@ -261,6 +439,54 @@ impl App {
             theme_row,
             sync,
             help: help::State::default(),
+            question: Question::default(),
+            problem: None,
+        }
+    }
+
+    /// The theme under the cursor of the open theme list.
+    pub fn candidate_theme(&self) -> Option<&str> {
+        match self.mode {
+            Mode::Pick { cursor } if self.theme_row == Some(self.selected) => {
+                self.row().choices.get(cursor).map(String::as_str)
+            }
+            _ => None,
+        }
+    }
+
+    /// Why that theme cannot be used, or `None` when it can. The caller knows:
+    /// it reads the file.
+    pub fn candidate_problem(&mut self, why: Option<String>) {
+        self.problem = why;
+    }
+
+    /// Whether the disconnect question is open.
+    pub fn is_asking(&self) -> bool {
+        self.mode == Mode::SyncConfirmDisconnect
+    }
+
+    /// Whether keys type into a field.
+    pub fn is_typing(&self) -> bool {
+        matches!(self.mode, Mode::SyncForm(_))
+    }
+
+    /// Whether `key` asks for something, so that holding it down must not ask
+    /// again: it writes, answers, or starts a sync.
+    pub fn acts_once(&self, key: &KeyEvent) -> bool {
+        match key.code {
+            KeyCode::Enter => true,
+            KeyCode::Char(c) => {
+                !self.is_typing() && matches!(c.to_ascii_lowercase(), 'y' | 's' | 'd' | 'c')
+            }
+            _ => false,
+        }
+    }
+
+    /// Pasted text goes into the focused field of the form, and nowhere else:
+    /// it is never read as keys.
+    pub fn paste(&mut self, text: &str) {
+        if let Mode::SyncForm(form) = &mut self.mode {
+            form.enter(text);
         }
     }
 
@@ -301,12 +527,12 @@ impl App {
     /// to edit `config.toml`.
     pub fn preview_theme(&self) -> Option<&str> {
         let i = self.theme_row?;
-        if self.selected == i {
-            if let Mode::Pick { cursor } = self.mode {
-                return self.rows[i].choices.get(cursor).map(String::as_str);
-            }
+        match self.candidate_theme() {
+            // One that cannot be drawn is not previewed: the loader's fallback
+            // would pass for it.
+            Some(name) if self.problem.is_none() => Some(name),
+            _ => Some(self.rows[i].value.as_str()),
         }
-        Some(self.rows[i].value.as_str())
     }
 
     /// The candidate list of the selected row (empty when it has none).
@@ -328,7 +554,7 @@ impl App {
             return None;
         }
         // Ctrl-C is an unconditional exit at every level, including mid-edit.
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+        if interrupts(&key) {
             return Some(Action::Quit);
         }
         // Open, the help takes every other key and acts on nothing behind it.
@@ -346,6 +572,11 @@ impl App {
             self.help.open();
             return None;
         }
+        // No binding outside the form has Ctrl or Alt in it, and Ctrl+S must
+        // not sync because `s` does.
+        if chorded(&key) && !self.is_typing() && !self.is_asking() {
+            return None;
+        }
         match &self.mode {
             Mode::Browse => self.on_key_browse(key.code),
             Mode::Pick { cursor } => {
@@ -354,7 +585,7 @@ impl App {
             }
             Mode::SyncPick { .. } => self.on_key_sync_pick(key.code),
             Mode::SyncForm(_) => self.on_key_sync_form(key),
-            Mode::SyncConfirmDisconnect => self.on_key_sync_confirm(key.code),
+            Mode::SyncConfirmDisconnect => self.on_key_sync_confirm(key),
         }
     }
 
@@ -394,14 +625,15 @@ impl App {
             }
             KeyCode::Char('d') => {
                 match (&self.sync.connector, &self.sync.problem) {
-                    (Some(_), _) => {
+                    (None, Some(why)) => self.warn(why.clone()),
+                    (None, None) if !self.sync.key_left => self.warn("sync is not set up"),
+                    _ => {
                         // The question owns the screen: a result left over
                         // from before it is not part of it.
                         self.status.clear();
+                        self.question = Question::default();
                         self.mode = Mode::SyncConfirmDisconnect;
                     }
-                    (None, Some(why)) => self.warn(why.clone()),
-                    (None, None) => self.warn("sync is not set up"),
                 }
                 None
             }
@@ -463,6 +695,7 @@ impl App {
                 let i = form.cursor;
                 form.value_mut(i).pop();
                 form.error = None;
+                form.error_at = None;
                 None
             }
             // Windows reports AltGr as ctrl+alt, and on a German or Belgian
@@ -471,12 +704,10 @@ impl App {
                 if !key.modifiers.contains(KeyModifiers::CONTROL)
                     || key.modifiers.contains(KeyModifiers::ALT) =>
             {
-                let i = form.cursor;
-                form.value_mut(i).push(c);
-                form.error = None;
+                form.enter(c.encode_utf8(&mut [0; 4]));
                 None
             }
-            KeyCode::Enter => {
+            KeyCode::Enter if !chorded(&key) => {
                 if form.cursor < last {
                     form.cursor += 1;
                     return None;
@@ -485,15 +716,18 @@ impl App {
                 // before a single byte reaches a connector, exactly like the
                 // terminal prompt's own two checks (`collect_passphrase`).
                 if form.passphrase.is_empty() {
-                    form.error =
-                        Some("the sync passphrase must have at least one character".to_string());
+                    form.refuse(
+                        last - 1,
+                        "The sync passphrase must have at least one character.",
+                    );
                     return None;
                 }
                 if form.passphrase != form.passphrase_again {
-                    form.error = Some("the two passphrases differ".to_string());
+                    form.refuse(last, "The two passphrases differ.");
                     return None;
                 }
                 form.error = None;
+                form.error_at = None;
                 let values: BTreeMap<String, String> = form
                     .fields
                     .iter()
@@ -511,16 +745,37 @@ impl App {
         }
     }
 
-    fn on_key_sync_confirm(&mut self, code: KeyCode) -> Option<Action> {
-        match code {
-            KeyCode::Char('y') | KeyCode::Char('Y') => Some(Action::SyncDisconnect),
+    /// `y` answers only what has been on screen to its end. Every key that is
+    /// not `y`, or not only `y`, keeps sync.
+    fn on_key_sync_confirm(&mut self, key: KeyEvent) -> Option<Action> {
+        let max = self.question.max.get();
+        let at = self.question.scroll.get().min(max);
+        match key.code {
+            KeyCode::Char('y' | 'Y') if !chorded(&key) => {
+                if self.question.is_read() {
+                    self.say("disconnecting…");
+                    return Some(Action::SyncDisconnect);
+                }
+                self.warn("read to the end first: j shows more");
+            }
+            KeyCode::Char('j') | KeyCode::Down if max > 0 && !chorded(&key) => {
+                self.question.scroll.set((at + 1).min(max));
+                self.status.clear();
+            }
+            KeyCode::Char('k') | KeyCode::Up if max > 0 && !chorded(&key) => {
+                self.question.scroll.set(at.saturating_sub(1));
+                self.status.clear();
+            }
             _ => {
                 self.mode = Mode::Browse;
-                let name = self.sync.connector.clone().unwrap_or_default();
-                self.say(format!("kept sync through {name}"));
-                None
+                let kept = match &self.sync.connector {
+                    Some(name) => format!("kept sync through {name}"),
+                    None => "kept the saved passphrase".to_string(),
+                };
+                self.say(kept);
             }
         }
+        None
     }
 
     /// The connector names found on PATH, or the explanation why there are
@@ -556,14 +811,25 @@ impl App {
         self.say(format!("connected to {name}; s syncs now"));
     }
 
-    /// The connector's own `ok: false`, or a transport failure reaching it:
-    /// shown INLINE, with the form kept open and everything already typed
-    /// still in it — the one thing this screen must not do is throw a
-    /// half-filled form away over a rejection the user can probably fix.
-    pub fn sync_setup_failed(&mut self, message: String) {
+    /// The connector's own `ok: false` (`refused`), or a failure reaching it:
+    /// shown INLINE, with the form kept open and its public fields as typed —
+    /// the one thing this screen must not do is throw a half-filled form away
+    /// over a rejection the user can probably fix. The secrets are cleared:
+    /// they have been handed over, and are not kept for a second try. A
+    /// refusal stands at the field it is about, when it says which.
+    pub fn sync_setup_failed(&mut self, message: String, refused: bool) {
         self.status.clear();
         if let Mode::SyncForm(form) = &mut self.mode {
-            form.error = Some(message);
+            form.forget_secrets();
+            match form.blamed(&message).filter(|_| refused) {
+                Some(at) => form.refuse(at, message),
+                None => {
+                    // The first thing to type again.
+                    form.cursor = (0..form.len()).find(|&i| form.is_secret(i)).unwrap_or(0);
+                    form.error = Some(message);
+                    form.error_at = None;
+                }
+            }
         }
     }
 
@@ -593,9 +859,16 @@ impl App {
     /// The disconnect could not remove a file. `info` is what the store says
     /// now: the first file may be gone while the second is not.
     pub fn sync_disconnect_failed(&mut self, info: SyncInfo, message: String) {
+        let left = match (&info.connector, info.key_left) {
+            (Some(_), _) if has_key(&info) => "nothing was removed",
+            (Some(_), _) => "this store's sync record is still there",
+            (None, _) => "the saved passphrase is still there",
+        };
+        self.warn(format!(
+            "not disconnected: {left}, d tries again. {message}"
+        ));
         self.sync = info;
         self.mode = Mode::Browse;
-        self.warn(format!("not fully disconnected: {message}"));
     }
 
     /// Enter on the selected row: toggle, open a picker, or explain why not.
@@ -642,6 +915,8 @@ impl App {
 
     fn on_key_pick(&mut self, code: KeyCode, cursor: usize) -> Option<Action> {
         let last = self.candidates().len().saturating_sub(1);
+        // What was said was about the value left behind.
+        self.status.clear();
         match code {
             KeyCode::Up | KeyCode::Char('k') => {
                 self.mode = Mode::Pick {
@@ -667,6 +942,10 @@ impl App {
             }
             KeyCode::Enter => {
                 let value = self.candidates().get(cursor)?.clone();
+                if self.problem.is_some() {
+                    self.warn(format!("not saved: {value} cannot be used"));
+                    return None;
+                }
                 self.mode = Mode::Browse;
                 Some(self.save(value))
             }
@@ -724,6 +1003,8 @@ struct Look<'a> {
     /// than the glyph where colour is gone.
     chosen: Style,
     unicode: bool,
+    /// Whether the window has lines to spare ([`ROOMY`]).
+    roomy: bool,
 }
 
 impl Look<'_> {
@@ -763,6 +1044,10 @@ struct Listing {
     entry: Range<usize>,
     /// The line with the marker, inside `entry`.
     mark: usize,
+    /// The line each entry starts at.
+    at: Vec<usize>,
+    /// The first line to draw, where no marker decides it.
+    from: Option<usize>,
 }
 
 impl Listing {
@@ -771,7 +1056,31 @@ impl Listing {
             lines: Vec::new(),
             entry: 0..0,
             mark: 0,
+            at: Vec::new(),
+            from: None,
         }
+    }
+
+    /// The next line pushed starts an entry.
+    fn begin(&mut self) -> usize {
+        self.at.push(self.lines.len());
+        self.lines.len()
+    }
+
+    /// Which entries `height` lines show, when that is not all of them.
+    fn range(&self, height: usize, unicode: bool) -> Option<String> {
+        let start = self.start(height);
+        let first = self.at.iter().filter(|&&l| l < start).count();
+        let end = self.at.iter().filter(|&&l| l < start + height).count();
+        let dash = if unicode { "–" } else { "-" };
+        (end - first < self.at.len()).then(|| {
+            let from = if first + 1 < end {
+                format!("{}{dash}", first + 1)
+            } else {
+                String::new()
+            };
+            format!("{from}{end} of {}", self.at.len())
+        })
     }
 
     fn push(&mut self, spans: Vec<Span<'static>>, ground: Ground) {
@@ -781,13 +1090,14 @@ impl Listing {
     /// `text` under the line just pushed, wrapped into `width` cells from
     /// `indent`.
     fn explain(&mut self, text: &str, indent: usize, width: u16, look: &Look) {
+        self.explain_in(look.context, text, indent, width, look);
+    }
+
+    fn explain_in(&mut self, style: Style, text: &str, indent: usize, width: u16, look: &Look) {
         let room = (width as usize).saturating_sub(indent + 1);
         for line in wrap_body(&look.spell(text), room) {
             self.push(
-                vec![
-                    Span::raw(" ".repeat(indent)),
-                    Span::styled(line, look.context),
-                ],
+                vec![Span::raw(" ".repeat(indent)), Span::styled(line, style)],
                 Ground::Context,
             );
         }
@@ -796,6 +1106,9 @@ impl Listing {
     /// The first line to draw in `height`: the marked line is always inside,
     /// and so is the whole of its entry when that fits.
     fn start(&self, height: usize) -> usize {
+        if let Some(from) = self.from {
+            return from.min(self.lines.len().saturating_sub(height));
+        }
         let start = first_visible(self.mark, self.lines.len(), height)
             .max(self.entry.end.saturating_sub(height));
         if self.entry.len() <= height {
@@ -856,32 +1169,51 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
             sty("accent")
         },
         unicode: caps.unicode,
+        roomy: frame.area().height >= ROOMY,
     };
     let area = frame.area();
     let settings = matches!(app.mode, Mode::Browse | Mode::Pick { .. });
-    let gap = u16::from(area.height >= ROOMY);
+    let gap = u16::from(look.roomy);
 
     // What just happened, or what went wrong: whole, above the Sync line. A
     // half-drawn "set it with `tas" is worse than no message.
     let (said, trouble) = match &app.mode {
-        Mode::SyncForm(SyncForm { error: Some(e), .. }) => (e.as_str(), true),
+        // An error that is about a field is said at the field.
+        Mode::SyncForm(SyncForm {
+            error: Some(e),
+            error_at: None,
+            ..
+        }) => (e.as_str(), true),
         _ => (app.status.as_str(), app.trouble),
     };
     let mut said = wrap_body(&look.spell(said), (area.width as usize).saturating_sub(4));
     said.truncate(area.height as usize / 2);
 
-    let [head, _, body, _, said_area, sync_area, strip] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Length(gap),
-        Constraint::Min(1),
-        Constraint::Length(gap),
-        Constraint::Length(said.len() as u16),
-        // The Sync line belongs to the settings list. Connecting and
-        // disconnecting say how sync stands in their own words.
-        Constraint::Length(u16::from(settings)),
-        Constraint::Length(1),
-    ])
-    .areas(area);
+    // The row above the keys says which part of a list is on screen, as the
+    // approved design and `watch` have it. A window with room keeps it blank
+    // when everything fits, so nothing moves; a short one gives it to the list.
+    let areas = |range: u16| -> [Rect; 8] {
+        Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Length(gap),
+            Constraint::Min(1),
+            Constraint::Length(gap),
+            Constraint::Length(said.len() as u16),
+            // The Sync line belongs to the settings list. Connecting and
+            // disconnecting say how sync stands in their own words.
+            Constraint::Length(u16::from(settings)),
+            Constraint::Length(range),
+            Constraint::Length(1),
+        ])
+        .areas(area)
+    };
+    let mut at = areas(gap);
+    let mut page = page_of(app, &look, at[2]);
+    if gap == 0 && page.range.is_some() {
+        at = areas(1);
+        page = page_of(app, &look, at[2]);
+    }
+    let [head, _, body, _, said_area, sync_area, range_area, strip] = at;
 
     frame.render_widget(
         Paragraph::new(Line::from(vec![
@@ -892,34 +1224,20 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         head,
     );
 
-    let mut position = None;
-    match &app.mode {
-        Mode::Browse | Mode::Pick { .. } => {
-            let [labels, list] =
-                Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(body);
-            position = draw_settings(app, &look, frame, labels, list);
-        }
-        Mode::SyncPick { names, cursor } => {
-            connector_list(&app.sync, names, *cursor, body.width, &look).draw(frame, body, &look)
-        }
-        Mode::SyncForm(form) => {
-            let mut list = body;
-            if gap > 0 {
-                let what = replaces(&app.sync, &form.connector)
-                    .unwrap_or_else(|| connector_purpose(&form.connector).0);
-                let lines = wrap_body(&what, (body.width as usize).saturating_sub(4));
-                let [top, _, rest] = Layout::vertical([
-                    Constraint::Length(lines.len() as u16),
-                    Constraint::Length(1),
-                    Constraint::Min(1),
-                ])
-                .areas(body);
-                draw_words(frame, top, lines, sty("muted"));
-                list = rest;
-            }
-            form_list(form, list.width, &look).draw(frame, list, &look)
-        }
-        Mode::SyncConfirmDisconnect => draw_confirm(&app.sync, &look, frame, body),
+    let [top, list] = Layout::vertical([
+        Constraint::Length(page.top.len() as u16),
+        Constraint::Min(1),
+    ])
+    .areas(body);
+    frame.render_widget(Paragraph::new(page.top), top);
+    if app.is_asking() {
+        let height = list.height as usize;
+        let start = page.list.start(height);
+        app.question.saw(start, height);
+    }
+    page.list.draw(frame, list, &look);
+    if let Some(range) = page.range {
+        draw_words(frame, range_area, vec![range], sty("muted"));
     }
 
     draw_words(
@@ -939,13 +1257,14 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         );
     }
     // The strip: the table for the mode on screen, as every other screen
-    // draws it (D62, D302).
+    // draws it (D62, D302). Chosen after the page is drawn, which is what
+    // tells whether the question has been read.
     surface.paint_strip(frame, strip);
     frame.render_widget(
         Paragraph::new(Line::from(key_bar(
-            keys_for(&app.mode),
+            keys_for(app),
             area.width,
-            position,
+            None,
             surface.key,
             surface.keys,
             caps.unicode,
@@ -954,13 +1273,58 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     );
 }
 
+/// What the mode puts between the title and the footer: lines that stay, the
+/// list that scrolls under them, and which part of it is on screen.
+struct Page {
+    top: Vec<Line<'static>>,
+    list: Listing,
+    range: Option<String>,
+}
+
+/// The mode's page, laid out for `area`.
+fn page_of(app: &App, look: &Look, area: Rect) -> Page {
+    let height = area.height as usize;
+    let page = |list: Listing, top: Vec<Line<'static>>| Page {
+        range: list.range(height.saturating_sub(top.len()).max(1), look.unicode),
+        top,
+        list,
+    };
+    match &app.mode {
+        Mode::Browse | Mode::Pick { .. } => settings_page(app, look, area),
+        Mode::SyncPick { names, cursor } => page(
+            connector_list(&app.sync, names, *cursor, area.width, look),
+            Vec::new(),
+        ),
+        Mode::SyncForm(form) => {
+            let mut top = Vec::new();
+            if look.roomy {
+                let what = replaces(&app.sync, &form.connector)
+                    .unwrap_or_else(|| connector_purpose(&form.connector).0);
+                let room = (area.width as usize).saturating_sub(4);
+                top = words(wrap_body(&what, room), (look.sty)("muted"));
+                top.push(Line::raw(""));
+            }
+            page(form_list(form, area.width, look), top)
+        }
+        Mode::SyncConfirmDisconnect => {
+            let mut list = question_list(&app.sync, area.width, height, look);
+            app.question.laid_out(area.width, list.lines.len());
+            list.from = Some(app.question.scroll.get());
+            page(list, Vec::new())
+        }
+    }
+}
+
 /// Lines of plain words from the column the list's own words start in.
-fn draw_words(frame: &mut Frame, area: Rect, lines: Vec<String>, style: Style) {
-    let lines: Vec<Line> = lines
+fn words(lines: Vec<String>, style: Style) -> Vec<Line<'static>> {
+    lines
         .into_iter()
         .map(|l| Line::from(vec![Span::raw("   "), Span::styled(l, style)]))
-        .collect();
-    frame.render_widget(Paragraph::new(lines), area);
+        .collect()
+}
+
+fn draw_words(frame: &mut Frame, area: Rect, lines: Vec<String>, style: Style) {
+    frame.render_widget(Paragraph::new(words(lines, style)), area);
 }
 
 /// What the title line says after the screen's name: what is being done, and
@@ -971,6 +1335,9 @@ fn screen_fact(app: &App) -> String {
         Mode::Pick { .. } => {
             let row = app.row();
             match app.preview_theme() {
+                _ if app.problem.is_some() => {
+                    format!("cannot use {}", app.candidate_theme().unwrap_or_default())
+                }
                 Some(name) if app.theme_row == Some(app.selected) && !held_by_flag(row) => {
                     format!("previewing {name}")
                 }
@@ -1008,21 +1375,16 @@ fn editable(row: &Row) -> bool {
     row.setting.home != Home::Store && (row.setting.kind == Kind::Bool || !row.choices.is_empty())
 }
 
-/// The settings, their values and the layer each came from; answers which of
-/// them are on screen, for the strip.
+/// The settings, their values and the layer each came from.
 ///
 /// The columns are fitted by [`columns::fit`] to the rows about to be drawn.
 /// The value column was a fixed 22 cells that `render::pad` never cut, so a
 /// panel list ran into its own source: `effortconfig.toml` (#132). A value is
 /// cut only when the window cannot hold it, and a source is whole or absent;
 /// the selected row then says both in full underneath.
-fn draw_settings(
-    app: &App,
-    look: &Look,
-    frame: &mut Frame,
-    labels: Rect,
-    area: Rect,
-) -> Option<(usize, usize, usize)> {
+fn settings_page(app: &App, look: &Look, area: Rect) -> Page {
+    // The labels take the first line.
+    let height = (area.height as usize).saturating_sub(1).max(1);
     let sty = look.sty;
     const HEADS: [&str; 3] = ["SETTING", "VALUE", "SOURCE"];
     let widest = |head: &str, cell: fn(&Row) -> &str| {
@@ -1058,13 +1420,11 @@ fn draw_settings(
     let label = sty("table.label");
     let mut head = vec![Span::raw("   ")];
     head.extend(cells(HEADS, [label; 3]));
-    frame.render_widget(Paragraph::new(Line::from(head)), labels);
 
     let mut list = Listing::new();
-    let mut at = Vec::with_capacity(app.rows.len());
+    let mut picked = None;
     for (i, row) in app.rows.iter().enumerate() {
-        let first = list.lines.len();
-        at.push(first);
+        let first = list.begin();
         let selected = i == app.selected;
         // One marker on the screen: with the values open it is on a value,
         // and the setting they belong to is only bold.
@@ -1117,24 +1477,46 @@ fn draw_settings(
         match app.mode {
             Mode::Pick { cursor } => {
                 list.explain(&pick_help(app), 5, area.width, look);
-                let name_w = row.choices.iter().map(|c| render::width(c)).max();
-                for (j, cand) in row.choices.iter().enumerate() {
+                // The setting's own line, with the value in force, and two
+                // values stay on screen however much is said above them.
+                let most = first + height.saturating_sub(2).max(1);
+                if list.lines.len() > most {
+                    list.lines.truncate(most);
+                    if let Some((last, _)) = list.lines.last_mut() {
+                        last.push_span(Span::raw(if look.unicode { "…" } else { "..." }));
+                    }
+                }
+                let current = row.choices.iter().position(|c| *c == row.value);
+                let room = height.saturating_sub(list.lines.len() - first);
+                let shown = values_shown(cursor, current, row.choices.len(), room);
+                if shown.len() < row.choices.len() {
+                    picked = Some(format!("{} of {}", cursor + 1, row.choices.len()));
+                }
+                const CURRENT: &str = "current";
+                let longest = row.choices.iter().map(|c| render::width(c)).max();
+                // The label never gives way to a long name.
+                let taken = 7 + columns::GAP + CURRENT.len() + 1;
+                let name_w = longest
+                    .unwrap_or(0)
+                    .min((area.width as usize).saturating_sub(taken));
+                for j in shown {
                     let on = j == cursor;
                     if on {
                         list.mark = list.lines.len();
                     }
+                    let name = render::truncate(&row.choices[j], name_w, look.unicode);
                     // The value in force keeps its label wherever the cursor
                     // goes, so a preview is never read as the saved one.
-                    let current = if *cand == row.value { "current" } else { "" };
+                    let label = if Some(j) == current { CURRENT } else { "" };
                     list.push(
                         vec![
                             Span::raw("     "),
                             Span::styled(look.marker(on), sty("accent")),
                             Span::styled(
-                                render::pad(cand, name_w.unwrap_or(0) + columns::GAP),
+                                render::pad(&name, name_w + columns::GAP),
                                 if on { look.chosen } else { Style::default() },
                             ),
-                            Span::styled(current, sty("muted")),
+                            Span::styled(label, sty("muted")),
                         ],
                         if on { Ground::Selected } else { Ground::Plain },
                     );
@@ -1151,18 +1533,46 @@ fn draw_settings(
         }
         list.entry = first..list.lines.len();
     }
-    let height = area.height as usize;
-    let start = list.start(height);
-    let first = at.iter().filter(|&&l| l < start).count();
-    let shown = at.iter().filter(|&&l| l < start + height).count() - first;
-    list.draw(frame, area, look);
-    (app.mode == Mode::Browse).then_some((first, shown, at.len()))
+    Page {
+        top: vec![Line::from(head)],
+        range: if app.mode == Mode::Browse {
+            list.range(height, look.unicode)
+        } else {
+            picked
+        },
+        list,
+    }
+}
+
+/// Which of `len` values an open list draws in `room` lines: those around the
+/// cursor, and always the one in force, at the end it lies beyond.
+fn values_shown(cursor: usize, current: Option<usize>, len: usize, room: usize) -> Vec<usize> {
+    let window = |room: usize| {
+        let start = first_visible(cursor, len, room);
+        start..(start + room).min(len)
+    };
+    let room = room.max(1);
+    match current {
+        Some(c) if room > 1 && !window(room).contains(&c) => {
+            let near = window(room - 1);
+            if near.contains(&c) {
+                return near.collect();
+            }
+            let mut shown: Vec<usize> = near.chain([c]).collect();
+            shown.sort_unstable();
+            shown
+        }
+        _ => window(room).collect(),
+    }
 }
 
 /// What is said over an open list of values: what Enter and Esc come to.
 fn pick_help(app: &App) -> String {
     let row = app.row();
     let saved = shown_value(row);
+    if let (Some(why), Some(name)) = (&app.problem, app.candidate_theme()) {
+        return format!("{name} cannot be used: {why}. {saved} stays.");
+    }
     if app.theme_row != Some(app.selected) {
         return row.setting.summary.to_string();
     }
@@ -1181,17 +1591,25 @@ fn pick_help(app: &App) -> String {
     format!("Nothing is saved until Enter. Esc goes back to {saved}.")
 }
 
-/// The keys of the mode on screen.
-fn keys_for(mode: &Mode) -> &'static [Key] {
-    match mode {
-        Mode::Browse => BROWSE_KEYS,
+/// The keys the strip names: those that do something in the mode, and in the
+/// state sync is in, on screen.
+fn keys_for(app: &App) -> &'static [Key] {
+    match &app.mode {
+        Mode::Browse => match (&app.sync.connector, &app.sync.problem) {
+            (Some(_), _) => CONNECTED_KEYS,
+            (None, Some(_)) => UNREADABLE_KEYS,
+            (None, None) if app.sync.key_left => KEY_LEFT_KEYS,
+            (None, None) => NOT_CONNECTED_KEYS,
+        },
+        Mode::Pick { .. } if app.problem.is_some() => PICK_BROKEN_KEYS,
         Mode::Pick { .. } => PICK_KEYS,
         Mode::SyncPick { .. } => SYNC_PICK_KEYS,
         // On the last field Enter submits, and the strip says so before the
         // keystroke.
         Mode::SyncForm(form) if form.cursor + 1 == form.len() => FORM_LAST_KEYS,
         Mode::SyncForm(_) => FORM_KEYS,
-        Mode::SyncConfirmDisconnect => CONFIRM_KEYS,
+        Mode::SyncConfirmDisconnect if app.question.is_read() => CONFIRM_KEYS,
+        Mode::SyncConfirmDisconnect => CONFIRM_UNREAD_KEYS,
     }
 }
 
@@ -1202,76 +1620,119 @@ const LEAVE_NOW: Key = Key {
     footer: None,
 };
 
-/// The settings list's keys.
-pub const BROWSE_KEYS: &[Key] = &[
-    Key {
-        keys: "j / k / down / up",
-        help: "move down / up",
-        footer: Some(Hint {
-            keys: "j/k",
-            word: "move",
-            rank: 2,
-        }),
-    },
-    Key {
+const MOVE: Key = Key {
+    keys: "j / k / down / up",
+    help: "move down / up",
+    footer: Some(Hint {
+        keys: "j/k",
+        word: "move",
+        rank: 4,
+    }),
+};
+
+const EDIT: Key = Key {
+    keys: "enter",
+    help: "change the setting under the cursor: flip a yes/no, or open its values",
+    footer: Some(Hint {
         keys: "enter",
-        help: "change the setting under the cursor: flip a yes/no, or open its values",
-        footer: Some(Hint {
-            keys: "enter",
-            word: "edit",
-            rank: 0,
-        }),
-    },
-    Key {
+        word: "edit",
+        rank: 0,
+    }),
+};
+
+const CONNECT: Key = Key {
+    keys: "c",
+    help: "connect sync: choose a connector found on PATH",
+    footer: Some(Hint {
         keys: "c",
-        help: "connect sync: choose a connector found on PATH",
-        footer: Some(Hint {
-            keys: "c",
-            word: "connect",
-            rank: 3,
-        }),
-    },
-    Key {
+        word: "connect",
+        rank: 2,
+    }),
+};
+
+/// [`CONNECT`] on a store that is connected, where it is the rarer wish.
+const CONNECT_ANEW: Key = Key {
+    keys: "c",
+    help: "connect sync anew, in place of the connection there is",
+    footer: Some(Hint {
+        keys: "c",
+        word: "connect",
+        rank: 5,
+    }),
+};
+
+const SYNC: Key = Key {
+    keys: "s",
+    help: "sync now, the same as `tasqx sync`",
+    footer: Some(Hint {
         keys: "s",
-        help: "sync now, the same as `tasqx sync`",
-        footer: Some(Hint {
-            keys: "s",
-            word: "sync",
-            rank: 4,
-        }),
-    },
-    Key {
+        word: "sync",
+        rank: 2,
+    }),
+};
+
+const DISCONNECT: Key = Key {
+    keys: "d",
+    help: "disconnect sync, after asking",
+    footer: Some(Hint {
         keys: "d",
-        help: "disconnect sync, after asking",
-        footer: Some(Hint {
-            keys: "d",
-            word: "disconnect",
-            rank: 5,
-        }),
-    },
+        word: "disconnect",
+        rank: 3,
+    }),
+};
+
+const QUIT: Key = Key {
+    keys: "q / esc / ctrl-c",
+    help: "leave",
+    footer: Some(Hint {
+        keys: "q",
+        word: "quit",
+        rank: 0,
+    }),
+};
+
+/// The settings list's keys, all of them, for the help. The strip names the
+/// ones the state of sync leaves something to do ([`keys_for`]).
+pub const BROWSE_KEYS: &[Key] = &[MOVE, EDIT, CONNECT, SYNC, DISCONNECT, help::HELP_KEY, QUIT];
+
+const NOT_CONNECTED_KEYS: &[Key] = &[MOVE, EDIT, CONNECT, help::HELP_KEY, QUIT];
+const CONNECTED_KEYS: &[Key] = &[
+    MOVE,
+    EDIT,
+    SYNC,
+    DISCONNECT,
+    CONNECT_ANEW,
     help::HELP_KEY,
-    Key {
-        keys: "q / esc / ctrl-c",
-        help: "leave",
-        footer: Some(Hint {
-            keys: "q",
-            word: "quit",
-            rank: 0,
-        }),
-    },
+    QUIT,
 ];
+const KEY_LEFT_KEYS: &[Key] = &[MOVE, EDIT, DISCONNECT, CONNECT, help::HELP_KEY, QUIT];
+/// A sync record that cannot be read: a sync, a connect and a disconnect all
+/// need it first, and say so when they are asked for.
+const UNREADABLE_KEYS: &[Key] = &[MOVE, EDIT, help::HELP_KEY, QUIT];
+
+const PICK_MOVE: Key = Key {
+    keys: "j / k / down / up",
+    help: "move through the values; a theme previews as you move",
+    footer: Some(Hint {
+        keys: "j/k",
+        word: "preview",
+        rank: 1,
+    }),
+};
+
+const PICK_CLOSE: Key = Key {
+    keys: "q / esc",
+    help: "close the list, saving nothing",
+    footer: Some(Hint {
+        keys: "esc",
+        word: "cancel",
+        rank: 0,
+    }),
+};
 
 /// The keys of a setting's open list of values.
 pub const PICK_KEYS: &[Key] = &[
-    Key {
-        keys: "j / k / down / up",
-        help: "move through the values; a theme previews as you move",
-        footer: Some(Hint {
-            keys: "j/k",
-            word: "preview",
-            rank: 1,
-        }),
-    },
+    PICK_MOVE,
     Key {
         keys: "enter",
         help: "save the value under the cursor",
@@ -1282,17 +1743,12 @@ pub const PICK_KEYS: &[Key] = &[
         }),
     },
     help::HELP_KEY,
-    Key {
-        keys: "q / esc",
-        help: "close the list, saving nothing",
-        footer: Some(Hint {
-            keys: "esc",
-            word: "cancel",
-            rank: 0,
-        }),
-    },
+    PICK_CLOSE,
     LEAVE_NOW,
 ];
+
+/// [`PICK_KEYS`] on a theme that cannot be saved.
+const PICK_BROKEN_KEYS: &[Key] = &[PICK_MOVE, help::HELP_KEY, PICK_CLOSE, LEAVE_NOW];
 
 /// The keys of the connector list `c` opens.
 pub const SYNC_PICK_KEYS: &[Key] = &[
@@ -1422,6 +1878,30 @@ pub const CONFIRM_KEYS: &[Key] = &[
     LEAVE_NOW,
 ];
 
+/// [`CONFIRM_KEYS`] while part of the question has not been on screen yet: `y`
+/// is not named because it does not answer.
+pub const CONFIRM_UNREAD_KEYS: &[Key] = &[
+    Key {
+        keys: "j / k / down / up",
+        help: "read the rest of the question; y answers once all of it was shown",
+        footer: Some(Hint {
+            keys: "j/k",
+            word: "read on",
+            rank: 0,
+        }),
+    },
+    Key {
+        keys: "esc / n",
+        help: "cancel and keep sync as it is",
+        footer: Some(Hint {
+            keys: "esc",
+            word: "cancel",
+            rank: 0,
+        }),
+    },
+    LEAVE_NOW,
+];
+
 /// What `?` shows on the settings screen (D302).
 pub(crate) const HELP: help::Help = help::Help {
     screen: "settings",
@@ -1462,7 +1942,9 @@ pub(crate) const HELP: help::Help = help::Help {
         (
             "sync",
             "the SYNC line says how sync stands. c connects, s syncs now, d \
-             disconnects after asking; disconnecting never touches the remote.",
+             disconnects after asking; disconnecting never touches the remote. \
+             In a window too small for the whole question, j reads on, and y \
+             answers once its end was shown.",
         ),
     ],
 };
@@ -1477,18 +1959,26 @@ const SYNC_LABEL: &str = "SYNC  ";
 fn sync_facts(sync: &SyncInfo, room: usize, mid: &str, unicode: bool) -> String {
     let mut facts: Vec<String> = Vec::new();
     match (&sync.connector, &sync.problem) {
+        (None, None) if sync.key_left => facts.extend([
+            "saved passphrase left".to_string(),
+            "d removes it".to_string(),
+        ]),
         (None, None) => facts.extend(["not set up".to_string(), "c connects".to_string()]),
         (None, Some(why)) => facts.push(format!("unreadable: {why}")),
         (Some(name), problem) => {
             facts.push(name.clone());
-            facts.push(last_sync(sync));
-            if let Some(why) = problem {
-                facts.push(format!("passphrase unreadable: {why}"));
+            // Before the date: it is what keeps the next sync from working.
+            if problem.is_some() {
+                facts.push("passphrase unreadable".to_string());
             } else if !sync.encrypted {
-                facts.push("no passphrase saved, c connects again".to_string());
+                facts.push("no passphrase saved".to_string());
             }
+            facts.push(last_sync(sync));
             if let Some(v) = &sync.version {
                 facts.push(format!("version {v}"));
+            }
+            if let Some(why) = problem {
+                facts.push(why.clone());
             }
         }
     }
@@ -1561,7 +2051,7 @@ fn connector_list(
     );
     for (i, name) in names.iter().enumerate() {
         let on = i == cursor;
-        let first = list.lines.len();
+        let first = list.begin();
         list.push(
             vec![
                 Span::raw(" "),
@@ -1623,7 +2113,7 @@ fn form_list(form: &SyncForm, width: u16, look: &Look) -> Listing {
     let mut list = Listing::new();
     for i in 0..form.len() {
         let on = i == form.cursor;
-        let first = list.lines.len();
+        let first = list.begin();
         let typed = if form.is_secret(i) {
             mask.repeat(form.value(i).chars().count())
         } else {
@@ -1652,6 +2142,9 @@ fn form_list(form: &SyncForm, width: u16, look: &Look) -> Listing {
             ],
             if on { Ground::Selected } else { Ground::Plain },
         );
+        if let Some(e) = form.error.as_deref().filter(|_| form.error_at == Some(i)) {
+            list.explain_in((look.sty)("warn"), e, 5, width, look);
+        }
         if on {
             if !form.is_secret(i) && render::width(&typed) > room {
                 list.explain(&format!("Value: {typed}"), 5, width, look);
@@ -1668,99 +2161,114 @@ fn form_list(form: &SyncForm, width: u16, look: &Look) -> Listing {
 /// removes `<store>.sync.json` and `<store>.sync.key` and resolves no
 /// connector. So the remote keeps its snapshots, and the connector keeps what
 /// `configure` had it save: its state directory (`remotes/<name>/`) and, for
-/// `r2`, the secret in the OS keyring.
+/// `r2`, the secret in the OS keyring. What that is, and where the snapshots
+/// are, tasqx knows of the two connectors it ships. The protocol (D198) has no
+/// verb that says either, so of any other connector the question says that.
 fn confirm_body(sync: &SyncInfo) -> Vec<(&'static str, String)> {
-    let name = sync.connector.as_deref().unwrap_or_default();
-    let mut target = format!("{name}, {}", last_sync(sync));
-    if let Some(v) = &sync.version {
-        target.push_str(&format!(" (version {v})"));
-    }
-    let has_key = sync.encrypted || sync.problem.is_some();
-    vec![
-        ("Connected", target),
-        (
-            "Removes",
-            if has_key {
-                "this store's sync record and its saved passphrase".to_string()
-            } else {
-                "this store's sync record; no passphrase is saved".to_string()
-            },
-        ),
-        (
-            "Remote",
-            "not touched: every snapshot in it stays".to_string(),
-        ),
-        (
-            "Keeps",
-            format!(
-                "your tasks, and what the {name} connector saved on this machine: its settings \
-                 and any credential"
+    let remote = (
+        "Remote",
+        "not touched: every snapshot in it stays".to_string(),
+    );
+    let Some(name) = sync.connector.as_deref() else {
+        return vec![
+            (
+                "Removes",
+                "the saved passphrase of a connection that is gone, and nothing else".to_string(),
             ),
+            remote,
+            ("Keeps", "your tasks".to_string()),
+        ];
+    };
+    let mut connected = format!("{name}, {}", last_sync(sync));
+    if let Some(v) = &sync.version {
+        connected.push_str(&format!(" (version {v})"));
+    }
+    let target = match (&sync.target, name) {
+        (Some(target), _) => target.clone(),
+        (None, "dir" | "r2") => format!("not known: the settings of {name} cannot be read"),
+        (None, _) => format!("not known: the {name} connector does not tell tasqx"),
+    };
+    let removes = if has_key(sync) {
+        "this store's sync record and its saved passphrase"
+    } else {
+        "this store's sync record; no passphrase is saved"
+    };
+    let keeps = match name {
+        "dir" => "your tasks, and on this machine the folder setting of the dir connector".into(),
+        "r2" => "your tasks, and on this machine the settings of the r2 connector and, if it \
+                 saved one, the Secret Access Key in the OS keyring"
+            .into(),
+        _ => format!(
+            "your tasks, and what the {name} connector saved on this machine, which can \
+             include a credential"
         ),
+    };
+    vec![
+        ("Connected", connected),
+        ("Target", target),
+        ("Removes", removes.to_string()),
+        remote,
+        ("Keeps", keeps),
     ]
 }
 
-/// The disconnect question. Blank lines go first when the window is short;
-/// a question longer than the window still ends in an ellipsis, never in a
-/// line that looks like the last.
-fn draw_confirm(sync: &SyncInfo, look: &Look, frame: &mut Frame, area: Rect) {
+/// Whether there is a passphrase to remove: one that is there and cannot be
+/// read is one.
+fn has_key(sync: &SyncInfo) -> bool {
+    sync.encrypted || sync.problem.is_some() || sync.key_left
+}
+
+/// The disconnect question, line by line. Its blank lines go when the window
+/// is short; what still does not fit is scrolled, and answered only once all
+/// of it was on screen ([`Question`]).
+fn question_list(sync: &SyncInfo, width: u16, height: usize, look: &Look) -> Listing {
     const LABEL_W: usize = 9 + columns::GAP;
-    let name = sync.connector.as_deref().unwrap_or_default();
-    let room = (area.width as usize).saturating_sub(4);
-    let (plain, muted) = (Style::default(), (look.sty)("table.label"));
-    let line = |spans: Vec<Span<'static>>| {
-        let mut all = vec![Span::raw("   ")];
-        all.extend(spans);
-        Line::from(all)
+    let room = (width as usize).saturating_sub(4);
+    let plain = Style::default();
+    let warn = (look.sty)("warn").patch(if look.chosen.add_modifier.contains(Modifier::BOLD) {
+        plain.add_modifier(Modifier::BOLD)
+    } else {
+        plain
+    });
+    let asked = match &sync.connector {
+        Some(name) => format!("Disconnect this store from {name}?"),
+        None => "Remove the saved passphrase?".to_string(),
     };
-    let mut lines = vec![
-        line(vec![Span::styled(
-            render::truncate(
-                &format!("Disconnect this store from {name}?"),
-                room,
-                look.unicode,
-            ),
-            (look.sty)("warn").patch(if look.chosen.add_modifier.contains(Modifier::BOLD) {
-                Style::default().add_modifier(Modifier::BOLD)
-            } else {
-                plain
-            }),
-        )]),
-        Line::raw(""),
-    ];
+    let mut lines = words(wrap_body(&asked, room), warn);
+    lines.push(Line::raw(""));
     for (label, text) in confirm_body(sync) {
         for (n, text) in wrap_body(&text, room.saturating_sub(LABEL_W))
             .into_iter()
             .enumerate()
         {
             let label = if n == 0 { label } else { "" };
-            lines.push(line(vec![
-                Span::styled(render::pad(label, LABEL_W), muted),
+            lines.push(Line::from(vec![
+                Span::raw("   "),
+                Span::styled(render::pad(label, LABEL_W), (look.sty)("table.label")),
                 Span::styled(text, plain),
             ]));
         }
     }
-    if sync.encrypted {
+    if has_key(sync) {
         lines.push(Line::raw(""));
-        for text in wrap_body(
-            "The snapshots open only with this passphrase. Be sure you know it before it is \
-             removed here.",
-            room,
-        ) {
-            lines.push(line(vec![Span::styled(text, plain)]));
-        }
+        lines.extend(words(
+            wrap_body(
+                "The snapshots open only with this passphrase. Be sure you know it before it is \
+                 removed here.",
+                room,
+            ),
+            plain,
+        ));
     }
-    let height = area.height as usize;
     if lines.len() > height {
         lines.retain(|l| l.width() > 0);
     }
-    if lines.len() > height {
-        lines.truncate(height);
-        if let Some(last) = lines.last_mut() {
-            last.push_span(Span::raw(if look.unicode { " …" } else { " ..." }));
-        }
+    let mut list = Listing::new();
+    for line in lines {
+        list.begin();
+        list.lines.push((line, Ground::Plain));
     }
-    frame.render_widget(Paragraph::new(lines), area);
+    list
 }
 
 #[cfg(test)]
@@ -2737,8 +3245,9 @@ mod tests {
             panic!("left the form");
         };
         assert!(form.error.as_deref().unwrap().contains("character"));
+        assert_eq!(form.error_at, Some(1), "said at the passphrase field");
+        assert_eq!(form.cursor, 1, "with the cursor on it");
 
-        a.on_key(press(KeyCode::Up)); // back to the passphrase field
         for c in "correct horse".chars() {
             a.on_key(press(KeyCode::Char(c)));
         }
@@ -2770,10 +3279,11 @@ mod tests {
         );
     }
 
-    /// A connector's own `ok: false` is shown INLINE and the form is kept
-    /// open with everything already typed still in it.
+    /// A connector's own `ok: false` is shown INLINE, at the field it is
+    /// about, and the form is kept open with its public fields as typed. What
+    /// is secret is cleared: it was handed over, and is not kept (D323).
     #[test]
-    fn a_rejected_setup_keeps_the_form_open_with_the_error_inline() {
+    fn a_rejected_setup_keeps_the_form_open_with_the_error_at_the_field() {
         let mut a = app();
         a.on_key(press(KeyCode::Char('c')));
         a.sync_names_found(vec!["dir".to_string()]);
@@ -2782,7 +3292,16 @@ mod tests {
         for c in "relative/dir".chars() {
             a.on_key(press(KeyCode::Char(c)));
         }
-        a.sync_setup_failed("dir refused these settings: is not an absolute path".to_string());
+        for _ in 0..2 {
+            a.on_key(press(KeyCode::Tab));
+            for c in "correct horse".chars() {
+                a.on_key(press(KeyCode::Char(c)));
+            }
+        }
+        a.sync_setup_failed(
+            "dir refused these settings: is not an absolute path".to_string(),
+            true,
+        );
         let Mode::SyncForm(form) = &a.mode else {
             panic!("the form must stay open on a rejection");
         };
@@ -2791,6 +3310,56 @@ mod tests {
             "nothing typed is lost"
         );
         assert!(form.error.as_ref().unwrap().contains("absolute"));
+        assert_eq!((form.cursor, form.error_at), (0, Some(0)));
+        assert_eq!((&*form.passphrase, &*form.passphrase_again), ("", ""));
+        for (w, h) in [(40, 12), (56, 16), (80, 24)] {
+            let buf = draw_at(&a, w, h);
+            let folder = row_of(&buf, "▸ PATH");
+            assert!(
+                row_of(&buf, "refused these") == folder + 1,
+                "{w}x{h}: not at the field:\n{}",
+                all_text(&buf)
+            );
+        }
+    }
+
+    /// With more than one field, the one the message names, by its key or its
+    /// label, gets it. When it names none, or two, or was no refusal at all,
+    /// it stands above the keys and the cursor goes to the first thing that
+    /// has to be typed again.
+    #[test]
+    fn an_error_stands_at_the_field_it_names_and_nowhere_when_it_names_none() {
+        let try_with = |message: &str, refused: bool| {
+            let mut a = app();
+            a.sync_form_ready(
+                "r2".into(),
+                vec![
+                    field("account_id", false),
+                    field("bucket", false),
+                    field("secret_access_key", true),
+                ],
+            );
+            if let Mode::SyncForm(form) = &mut a.mode {
+                for i in 0..form.len() {
+                    *form.value_mut(i) = format!("typed{i}");
+                }
+            }
+            a.sync_setup_failed(message.into(), refused);
+            let Mode::SyncForm(form) = &a.mode else {
+                panic!("left the form")
+            };
+            assert_eq!(form.fields[0].value, "typed0");
+            assert_eq!(form.fields[1].value, "typed1");
+            assert_eq!(form.fields[2].value, "", "a secret was kept");
+            assert_eq!((&*form.passphrase, &*form.passphrase_again), ("", ""));
+            (form.cursor, form.error_at)
+        };
+        assert_eq!(try_with("bucket is empty", true), (1, Some(1)));
+        assert_eq!(try_with("no such BUCKET", true), (1, Some(1)));
+        assert_eq!(try_with("buckets are full", true), (2, None));
+        assert_eq!(try_with("account_id or bucket", true), (2, None));
+        assert_eq!(try_with("HTTP 403", true), (2, None));
+        assert_eq!(try_with("bucket: the program crashed", false), (2, None));
     }
 
     /// A successful setup replaces the Sync section and closes the form.
@@ -2806,7 +3375,7 @@ mod tests {
             version: None,
             synced_relative: None,
             encrypted: true,
-            problem: None,
+            ..SyncInfo::default()
         });
         assert_eq!(a.mode, Mode::Browse);
         assert_eq!(a.sync.connector.as_deref(), Some("dir"));
@@ -2831,7 +3400,7 @@ mod tests {
                 version: Some("abcd1234".to_string()),
                 synced_relative: Some("today".to_string()),
                 encrypted: true,
-                problem: None,
+                ..SyncInfo::default()
             },
             "synced, pushed abcd1234".to_string(),
         );
@@ -2855,7 +3424,8 @@ mod tests {
         assert_eq!(a.mode, Mode::Browse);
         assert_eq!(a.sync.connector.as_deref(), Some("dir"), "nothing changed");
 
-        a.mode = Mode::SyncConfirmDisconnect;
+        a.on_key(press(KeyCode::Char('d')));
+        draw(&a);
         assert_eq!(
             a.on_key(press(KeyCode::Char('y'))),
             Some(Action::SyncDisconnect)
@@ -2972,6 +3542,15 @@ mod tests {
             }
             "confirm" => {
                 a.on_key(press(KeyCode::Char('d')));
+                draw(&a);
+            }
+            // The same question where it does not fit, with its first lines
+            // read and one below the first at the top.
+            "confirm unread" => {
+                a.on_key(press(KeyCode::Char('d')));
+                draw_at(&a, 40, 12);
+                a.on_key(press(KeyCode::Char('j')));
+                draw_at(&a, 40, 12);
             }
             m => panic!("no mode {m}"),
         }
@@ -2984,20 +3563,26 @@ mod tests {
     /// printable keys, and the question, which answers every key.
     #[test]
     fn every_mode_s_key_table_and_its_handler_agree() {
-        let state = |a: &App| format!("{}|{:?}|{}|{}", a.selected, a.mode, a.status, a.help_open());
+        let state = |a: &App| {
+            (
+                (a.selected, a.mode.clone(), a.status.clone()),
+                (a.help_open(), a.question.scroll.get()),
+            )
+        };
         use crate::tui::testing::Input;
         for (mode, table, input) in [
-            ("browse", BROWSE_KEYS, Input::Keys),
+            ("browse", CONNECTED_KEYS, Input::Keys),
             ("pick", PICK_KEYS, Input::Keys),
             ("sync pick", SYNC_PICK_KEYS, Input::Keys),
             ("form", FORM_KEYS, Input::Text),
             ("form end", FORM_LAST_KEYS, Input::Text),
             ("confirm", CONFIRM_KEYS, Input::Any),
+            ("confirm unread", CONFIRM_UNREAD_KEYS, Input::Any),
         ] {
             let a = in_mode(mode);
             let names = |t: &[Key]| t.iter().map(|k| k.keys).collect::<Vec<_>>();
             assert_eq!(
-                names(keys_for(&a.mode)),
+                names(keys_for(&a)),
                 names(table),
                 "{mode}: the fixture is not in the mode this table is for"
             );
@@ -3011,43 +3596,61 @@ mod tests {
     }
 
     /// #35: the strip names j/k and q, from the table, and a narrow window
-    /// drops whole hints, never half a word.
+    /// drops whole hints, never half a word. It offers what the state of sync
+    /// leaves to do and nothing else, and keeps one sync key at 56 columns
+    /// (D323); the help keeps them all.
     #[test]
-    fn the_strip_is_the_browse_table_and_drops_whole_hints() {
-        let a = app();
-        let strip = |w: u16| {
-            let mut term = Terminal::new(TestBackend::new(w, 20)).unwrap();
-            let th = theme::load("nord", None);
-            term.draw(|f| render(&a, &th, &caps(), f)).unwrap();
-            line_at(term.backend().buffer(), 19)
+    fn the_strip_offers_what_can_run_and_drops_whole_hints() {
+        let connected = SyncInfo {
+            connector: Some("dir".into()),
+            ..SyncInfo::default()
         };
-        let wide = strip(120);
-        for hint in [
-            "j/k move",
-            "enter edit",
-            "c connect",
-            "s sync",
-            "d disconnect",
-            "? keys",
-            "q quit",
+        let key_left = SyncInfo {
+            key_left: true,
+            ..SyncInfo::default()
+        };
+        let unreadable = SyncInfo {
+            problem: Some("why".into()),
+            ..SyncInfo::default()
+        };
+        let sync_hints = ["c connect", "s sync", "d disconnect"];
+        for (sync, offered, first) in [
+            (SyncInfo::default(), &sync_hints[..1], "c connect"),
+            (connected, &sync_hints[..], "s sync"),
+            (key_left, &["c connect", "d disconnect"][..], "c connect"),
+            (unreadable, &[][..], "enter edit"),
         ] {
-            assert!(wide.contains(hint), "{hint:?} missing from {wide:?}");
-        }
-        for w in [40u16, 56, 60, 80] {
-            let narrow = strip(w);
-            assert!(
-                narrow.contains("q quit") && narrow.contains("enter edit"),
-                "{w}: {narrow:?}"
-            );
-            // The range on the right is a number, not a hint.
-            let hints = narrow.split(|c: char| c.is_ascii_digit()).next().unwrap();
-            let words: Vec<&str> = hints.split_whitespace().collect();
-            for pair in words.chunks(2) {
-                let hint = pair.join(" ");
+            let mut a = app();
+            a.sync = sync;
+            let strip = |w: u16| line_at(&draw_at(&a, w, 20), 19);
+            let wide = strip(120);
+            for hint in ["j/k move", "enter edit", "? keys", "q quit"] {
+                assert!(wide.contains(hint), "{hint:?} missing from {wide:?}");
+            }
+            for hint in sync_hints {
+                assert_eq!(wide.contains(hint), offered.contains(&hint), "{wide:?}");
+            }
+            for w in [40u16, 56, 60, 80] {
+                let narrow = strip(w);
                 assert!(
-                    wide.contains(&hint),
-                    "{w}: {hint:?} is not a whole hint: {narrow:?}"
+                    narrow.contains("q quit") && narrow.contains("enter edit"),
+                    "{w}: {narrow:?}"
                 );
+                assert!(w < 56 || narrow.contains(first), "{w}: {narrow:?}");
+                let words: Vec<&str> = narrow.split_whitespace().collect();
+                for pair in words.chunks(2) {
+                    let hint = pair.join(" ");
+                    assert!(
+                        wide.contains(&hint),
+                        "{w}: {hint:?} is not a whole hint: {narrow:?}"
+                    );
+                }
+            }
+            let mut a = app();
+            a.on_key(press(KeyCode::Char('?')));
+            let help = one_line(&draw_at(&a, 100, 40));
+            for says in ["sync now", "disconnect sync", "connect sync"] {
+                assert!(help.contains(says), "{help}");
             }
         }
     }
@@ -3182,11 +3785,32 @@ mod tests {
                     "{w}x{h} {}: {said}",
                     s.key
                 );
-                assert!(
-                    line_at(&buf, h - 2).starts_with("   SYNC  not set up"),
-                    "{w}x{h}: {}",
-                    line_at(&buf, h - 2)
-                );
+                // The Sync line, the range on a row of its own, the keys.
+                let sync = row_of(&buf, "   SYNC  not set up");
+                let range = line_at(&buf, h - 2);
+                assert!(!line_at(&buf, h - 1).contains(" of "), "{w}x{h}");
+                if h >= ROOMY || range.contains(" of ") {
+                    assert_eq!(sync, h - 3, "{w}x{h}: {range:?}");
+                } else {
+                    assert_eq!(sync, h - 2, "{w}x{h}: {range:?}");
+                }
+                let shown = (0..h)
+                    .filter(|&y| {
+                        let line = line_at(&buf, y);
+                        a.rows.iter().any(|r| {
+                            line[..].starts_with(&format!("   {} ", r.setting.key))
+                                || line.starts_with(&format!(" ▸ {} ", r.setting.key))
+                        })
+                    })
+                    .count();
+                if shown < a.rows.len() {
+                    assert!(
+                        range.trim().ends_with(&format!(" of {}", a.rows.len())),
+                        "{w}x{h}: {shown} rows shown and {range:?}"
+                    );
+                } else {
+                    assert!(!range.contains(" of "), "{w}x{h}: {range:?}");
+                }
                 a.on_key(press(KeyCode::Down));
             }
         }
@@ -3383,7 +4007,7 @@ mod tests {
                     version: synced.as_ref().map(|_| "abcd1234".into()),
                     synced_relative: synced.clone(),
                     encrypted: true,
-                    problem: None,
+                    ..SyncInfo::default()
                 };
                 a.sync_now_failed("the link dropped".into());
                 a.on_key(press(KeyCode::Char('d')));
@@ -3395,9 +4019,9 @@ mod tests {
                 for says in [
                     "Disconnect this store from dir?",
                     last,
-                    "sync record and its saved passphrase",
+                    "store's sync record and its saved passphrase",
                     "not touched",
-                    "what the dir connector saved",
+                    "the folder setting of the dir connector",
                     "open only with this passphrase",
                     "y/Y disconnect",
                     "esc cancel",
@@ -3451,7 +4075,7 @@ mod tests {
             version: Some("abcd1234".into()),
             synced_relative: Some("today".into()),
             encrypted: true,
-            problem: None,
+            ..SyncInfo::default()
         };
         let fit = |room| sync_facts(&sync, room, "  ·  ", true);
         assert_eq!(fit(60), "dir  ·  synced today  ·  version abcd1234");
@@ -3480,6 +4104,367 @@ mod tests {
                     .unwrap();
                 let text = all_text(term.backend().buffer());
                 assert!(text.is_ascii(), "{mode} {w}x{h}:\n{text}");
+            }
+        }
+    }
+
+    // ---- D323, review round 1 -----------------------------------------------
+
+    fn chord(c: char, mods: KeyModifiers) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), mods)
+    }
+
+    /// Ctrl+Y is not `y`: neither with Ctrl nor with Alt does a key of the
+    /// question, the list or a picker do what its letter does.
+    #[test]
+    fn a_key_with_ctrl_or_alt_is_not_its_letter() {
+        let both = KeyModifiers::CONTROL | KeyModifiers::ALT;
+        for mods in [KeyModifiers::CONTROL, KeyModifiers::ALT, both] {
+            for c in ['y', 'Y'] {
+                let mut a = in_mode("confirm");
+                assert_eq!(a.on_key(chord(c, mods)), None, "{mods:?}+{c}");
+                assert_eq!(a.mode, Mode::Browse);
+            }
+            for c in ['s', 'd', 'j', 'q'] {
+                let mut a = in_mode("browse");
+                let at = a.selected;
+                assert_eq!(a.on_key(chord(c, mods)), None, "{mods:?}+{c}");
+                assert_eq!((a.selected, &a.mode), (at, &Mode::Browse), "{mods:?}+{c}");
+            }
+            for mode in ["browse", "pick", "sync pick", "form end"] {
+                let mut a = in_mode(mode);
+                let before = a.mode.clone();
+                assert_eq!(a.on_key(KeyEvent::new(KeyCode::Enter, mods)), None);
+                assert_eq!(a.mode, before, "{mode}: {mods:?}+enter");
+            }
+        }
+        let mut a = in_mode("confirm");
+        assert_eq!(
+            a.on_key(chord('Y', KeyModifiers::SHIFT)),
+            Some(Action::SyncDisconnect)
+        );
+    }
+
+    /// A question that was never drawn has no answer.
+    #[test]
+    fn a_question_nobody_saw_is_not_answered() {
+        let mut a = in_mode("browse");
+        a.on_key(press(KeyCode::Char('d')));
+        assert_eq!(a.on_key(press(KeyCode::Char('y'))), None);
+        assert!(a.is_asking());
+    }
+
+    fn connected(name: &str) -> SyncInfo {
+        SyncInfo {
+            connector: Some(name.into()),
+            encrypted: true,
+            ..SyncInfo::default()
+        }
+    }
+
+    /// At the floor the question does not fit: `y` does nothing until every
+    /// line of it was on screen, the strip does not offer it, and scrolling
+    /// back does not take it away again. A new width wraps the words anew, so
+    /// the reading starts over.
+    #[test]
+    fn y_answers_only_once_every_consequence_was_on_screen() {
+        for name in ["dir", "r2", "harbor"] {
+            let mut a = app();
+            a.sync = connected(name);
+            a.sync.target = Some("/srv/machines/shared/everyone/harbor/tasqx".into());
+            a.on_key(press(KeyCode::Char('d')));
+            let mut seen = String::new();
+            let mut steps = 0;
+            loop {
+                let buf = draw_at(&a, 40, 12);
+                let text = one_line(&buf);
+                let end = text.contains("removed here.");
+                assert_eq!(text.contains("y/Y disconnect"), end, "{name}: {text}");
+                assert_eq!(text.contains("j/k read on"), !end, "{name}: {text}");
+                assert!(text.contains(" of "), "{name}: no range: {text}");
+                seen.push_str(&text);
+                if end {
+                    break;
+                }
+                assert_eq!(a.on_key(press(KeyCode::Char('y'))), None, "{name}: {text}");
+                assert!(a.is_asking() && a.status.contains("read to the end"));
+                a.on_key(press(KeyCode::Char('j')));
+                steps += 1;
+                assert!(steps < 40, "{name}: the end never came");
+            }
+            assert!(steps > 0, "{name} fits, so this proves nothing");
+            for says in ["Connected", "Target", "Removes", "Remote", "Keeps"] {
+                assert!(seen.contains(says), "{name}: {says}");
+            }
+            a.on_key(press(KeyCode::Char('k')));
+            draw_at(&a, 40, 12);
+            assert!(a.question.is_read(), "scrolling back unread it");
+            draw_at(&a, 41, 12);
+            assert_eq!(a.on_key(press(KeyCode::Char('y'))), None, "a new width");
+            for _ in 0..40 {
+                a.on_key(press(KeyCode::Down));
+                draw_at(&a, 41, 12);
+            }
+            assert_eq!(
+                a.on_key(press(KeyCode::Char('y'))),
+                Some(Action::SyncDisconnect)
+            );
+            assert_eq!(a.status, "disconnecting…");
+        }
+    }
+
+    /// The question names where the snapshots are, or says that it cannot, and
+    /// what each connector keeps on this machine.
+    #[test]
+    fn the_question_names_the_target_and_what_each_connector_keeps() {
+        let ask = |sync: SyncInfo| {
+            let mut a = app();
+            a.sync = sync;
+            a.on_key(press(KeyCode::Char('d')));
+            one_line(&draw_at(&a, 100, 30))
+        };
+        let with = |name: &str, target: &str| SyncInfo {
+            target: Some(target.into()),
+            ..connected(name)
+        };
+        let dir = ask(with("dir", "/srv/tasqx-sync"));
+        assert!(dir.contains("Target /srv/tasqx-sync"), "{dir}");
+        assert!(
+            dir.contains("the folder setting of the dir connector"),
+            "{dir}"
+        );
+        assert!(
+            !dir.contains("credential") && !dir.contains("keyring"),
+            "{dir}"
+        );
+
+        let r2 = ask(with("r2", "bucket b, object key o, account a"));
+        assert!(
+            r2.contains("Target bucket b, object key o, account a"),
+            "{r2}"
+        );
+        assert!(r2.contains("Secret Access Key in the OS keyring"), "{r2}");
+
+        let other = ask(connected("harbor"));
+        let says = "not known: the harbor connector does not tell tasqx";
+        assert!(other.contains(says), "{other}");
+        assert!(other.contains("can include a credential"), "{other}");
+        let gone = ask(connected("dir"));
+        assert!(
+            gone.contains("the settings of dir cannot be read"),
+            "{gone}"
+        );
+    }
+
+    /// A passphrase file that is there and cannot be read is still one that is
+    /// removed, so the question warns of it; and the Sync line says it before
+    /// the date, where a narrow window keeps it.
+    #[test]
+    fn a_passphrase_that_cannot_be_read_is_said_and_still_warned_of() {
+        let mut a = app();
+        a.sync = SyncInfo {
+            encrypted: false,
+            problem: Some("tasks.db.sync.key: stream did not contain valid UTF-8".into()),
+            synced_relative: Some("2d ago".into()),
+            ..connected("dir")
+        };
+        let text = one_line(&draw_at(&a, 56, 16));
+        assert!(text.contains("SYNC dir · passphrase unreadable"), "{text}");
+        a.on_key(press(KeyCode::Char('d')));
+        let text = one_line(&draw_at(&a, 80, 24));
+        assert!(text.contains("open only with this passphrase"), "{text}");
+        assert!(text.contains("and its saved passphrase"), "{text}");
+    }
+
+    /// A disconnect that stopped halfway leaves something: the screen says
+    /// what, and `d` is still there to finish it.
+    #[test]
+    fn a_half_finished_disconnect_says_what_is_left_and_d_finishes_it() {
+        let mut a = in_mode("confirm");
+        a.sync_disconnect_failed(connected("dir"), "the key is in use".into());
+        let nothing = "not disconnected: nothing was removed, d tries again. the key is in use";
+        assert_eq!(a.status, nothing);
+        let record = SyncInfo {
+            encrypted: false,
+            ..connected("dir")
+        };
+        a.sync_disconnect_failed(record, "why".into());
+        assert!(a.status.contains("this store's sync record is still there"));
+
+        let left = SyncInfo {
+            key_left: true,
+            ..SyncInfo::default()
+        };
+        a.sync_disconnect_failed(left, "why".into());
+        assert!(a.status.contains("the saved passphrase is still there"));
+        a.status.clear();
+        let text = one_line(&draw_at(&a, 56, 16));
+        assert!(
+            text.contains("saved passphrase left · d removes it"),
+            "{text}"
+        );
+        assert!(!text.contains("not set up"), "{text}");
+        a.on_key(press(KeyCode::Char('d')));
+        let text = one_line(&draw_at(&a, 56, 16));
+        assert!(text.contains("Remove the saved passphrase?"), "{text}");
+        assert!(text.contains("open only with this passphrase"), "{text}");
+        assert_eq!(
+            a.on_key(press(KeyCode::Char('y'))),
+            Some(Action::SyncDisconnect)
+        );
+    }
+
+    /// Nothing that holds what was typed prints it.
+    #[test]
+    fn debug_output_holds_no_typed_value() {
+        let mut a = app();
+        a.sync_form_ready("x".into(), vec![field("path", false), field("token", true)]);
+        if let Mode::SyncForm(form) = &mut a.mode {
+            for i in 0..form.len() {
+                *form.value_mut(i) = "hunter2".into();
+            }
+            form.cursor = form.len() - 1;
+            let field = format!("{:?} {:#?}", form.fields[1], form);
+            assert!(
+                !field.contains("hunter2") && field.contains("token"),
+                "{field}"
+            );
+        }
+        let mode = format!("{:?} {:#?}", a.mode, a.mode);
+        assert!(!mode.contains("hunter2"), "{mode}");
+        let action = a.on_key(press(KeyCode::Enter)).expect("submits");
+        let said = format!("{action:?} {action:#?}");
+        assert!(
+            !said.contains("hunter2") && said.contains("SyncSubmit"),
+            "{said}"
+        );
+    }
+
+    /// Pasted text goes into the focused field, whole. One with a control
+    /// character goes nowhere, and says so; outside the form a paste is
+    /// nothing.
+    #[test]
+    fn a_paste_is_text_for_the_focused_field_and_nothing_else() {
+        let typed = |a: &App| match &a.mode {
+            Mode::SyncForm(f) => (f.fields[0].value.clone(), f.passphrase.clone(), f.cursor),
+            m => panic!("left the form: {m:?}"),
+        };
+        let mut a = app();
+        a.sync_form_ready("dir".into(), vec![field("path", false)]);
+        a.paste("/srv/q?yd 日本 🦀");
+        assert_eq!(typed(&a), ("/srv/q?yd 日本 🦀".into(), String::new(), 0));
+        for bad in ["one\ntwo", "one\ttwo", "\x1b", "a\u{9b}31m", "\r\n"] {
+            a.paste(bad);
+            assert_eq!(typed(&a), ("/srv/q?yd 日本 🦀".into(), String::new(), 0));
+            let text = one_line(&draw_at(&a, 80, 24));
+            assert!(text.contains("Not entered: the text holds"), "{text}");
+        }
+        a.on_key(press(KeyCode::Char('x')));
+        assert!(!one_line(&draw_at(&a, 80, 24)).contains("Not entered"));
+
+        for mode in ["browse", "pick", "sync pick", "confirm"] {
+            let mut a = in_mode(mode);
+            let before = a.mode.clone();
+            a.paste("yqd\n");
+            assert_eq!(a.mode, before, "{mode}");
+        }
+    }
+
+    /// AltGr is ctrl+alt on Windows, for every character: `c` too, which was
+    /// taken for Ctrl-C and closed the screen.
+    #[test]
+    fn ctrl_alt_c_is_a_character_and_ctrl_c_still_leaves() {
+        let mut a = app();
+        a.sync_form_ready("dir".into(), vec![field("path", false)]);
+        let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+        assert_eq!(a.on_key(chord('c', altgr)), None);
+        let Mode::SyncForm(form) = &a.mode else {
+            panic!("left the form");
+        };
+        assert_eq!(form.fields[0].value, "c");
+        assert_eq!(
+            a.on_key(chord('c', KeyModifiers::CONTROL)),
+            Some(Action::Quit)
+        );
+    }
+
+    /// A theme whose file is broken is not previewed and not saved: the picker
+    /// says why, the screen keeps the saved theme, and the list stays open.
+    #[test]
+    fn a_broken_theme_is_refused_in_the_picker_with_its_reason() {
+        for (w, h) in [(40, 12), (56, 16), (80, 24)] {
+            let mut a = app();
+            a.rows[0].choices.insert(1, "broken".into());
+            a.on_key(press(KeyCode::Enter));
+            a.on_key(press(KeyCode::Down));
+            assert_eq!(a.candidate_theme(), Some("broken"));
+            a.candidate_problem(Some("not valid TOML: line 3".into()));
+            assert_eq!(a.preview_theme(), Some(theme::DEFAULT_THEME));
+            let text = one_line(&draw_at(&a, w, h));
+            assert!(text.contains("cannot use broken"), "{w}x{h}: {text}");
+            assert!(!text.contains("previewing"), "{text}");
+            assert!(!text.contains("enter save"), "{text}");
+            assert!(w < 56 || text.contains("not valid TOML: line 3"), "{text}");
+
+            assert_eq!(a.on_key(press(KeyCode::Enter)), None, "it was saved");
+            assert!(matches!(a.mode, Mode::Pick { .. }));
+            assert_eq!(a.status, "not saved: broken cannot be used");
+            a.on_key(press(KeyCode::Down));
+            a.candidate_problem(None);
+            assert!(a.status.is_empty());
+            assert!(matches!(
+                a.on_key(press(KeyCode::Enter)),
+                Some(Action::Save { .. })
+            ));
+        }
+    }
+
+    /// The value in force stays in the open list, with its label, at every
+    /// size, wherever the cursor is and however long a name is; the cursor is
+    /// on screen too, and the values stay in order.
+    #[test]
+    fn the_open_list_always_shows_the_value_in_force() {
+        for (w, h) in [(40, 12), (56, 16), (60, 20), (80, 24)] {
+            for current in [0, 4, 11] {
+                let mut a = app();
+                let mut choices: Vec<String> = (0..12).map(|i| format!("theme-{i:02}")).collect();
+                choices[7] = format!("theme-07-{}", "x".repeat(75));
+                a.rows[0].value = choices[current].clone();
+                a.rows[0].choices = choices;
+                a.on_key(press(KeyCode::Enter));
+                for _ in 0..12 {
+                    a.on_key(press(KeyCode::Up));
+                }
+                for at in 0..12 {
+                    let buf = draw_at(&a, w, h);
+                    let text = all_text(&buf);
+                    let line = |needle: &str| row_of(&buf, needle);
+                    let now = line_at(&buf, line("  current"));
+                    let name = format!("theme-{current:02}");
+                    assert!(now.contains(&name), "{w}x{h} at {at}:\n{text}");
+                    assert!(
+                        line_at(&buf, line("     ▸ ")).contains(&format!("theme-{at:02}")),
+                        "{w}x{h} at {at}:\n{text}"
+                    );
+                    let own = text.lines().filter(|l| l.starts_with("     "));
+                    let mut shown: Vec<usize> = Vec::new();
+                    for l in own {
+                        let l = l.trim_start_matches([' ', '▸']);
+                        // Not the help, which names the value too: `theme-04.`
+                        if let Some(n) = l
+                            .strip_prefix("theme-")
+                            .filter(|n| !n[2..].starts_with('.'))
+                        {
+                            shown.push(n[..2].parse().unwrap());
+                        }
+                    }
+                    assert!(shown.is_sorted() && shown.len() >= 2, "{shown:?}\n{text}");
+                    if shown.len() < 12 {
+                        let range = format!("{} of 12", at + 1);
+                        assert!(line_at(&buf, h - 2).contains(&range), "{text}");
+                    }
+                    a.on_key(press(KeyCode::Down));
+                }
             }
         }
     }

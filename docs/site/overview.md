@@ -57,7 +57,8 @@ Resolution order is the CLI flag, then the `TASQX_*` environment variable, then
 `tasqx config edit` opens the same settings on a full-screen editor: up and down
 move, enter toggles a switch or opens a theme picker, escape leaves. Moving
 through the theme list repaints the screen in that theme *before* anything is
-written, which is the one thing editing `config.toml` by hand cannot do.
+written, which is the one thing editing `config.toml` by hand cannot do. A theme
+file that does not parse is refused there with its reason.
 `default_project` is shown there but not editable — it lives in the store and is
 set with `tasqx use`. Piped or redirected, `config edit` refuses and exits 2
 instead of writing escape codes into your pipe; scripts should use `config set`.

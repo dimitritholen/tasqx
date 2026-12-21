@@ -508,14 +508,18 @@ Closing help must consume the key, even if it is also a command.
   headings and ordered steps. Put source and ID after the text.
 - **Settings** (built, D323). Separate key, value and source even for a long
   panel list. Mark the saved theme with `current` and give only the preview
-  candidate the cursor. Enter saves and Esc cancels.
+  candidate the cursor; both stay on screen at every size. Refuse a theme that
+  cannot be drawn, with its reason. Put the range on the row above the keys.
+  Enter saves and Esc cancels.
 - **Sync** (built, D323). Replace setting help with the connector's purpose,
-  then the required fields and focused field's help. Mask secrets. Explain
-  before disconnecting that local sync state and any saved passphrase are
-  cleared, that remote data stays untouched, and that the connector keeps
-  what it saved itself. Show `y/Y disconnect   Esc cancel`:
-  both lowercase `y` and uppercase `Y` confirm. Ctrl+C quits settings. All
-  other keys cancel the disconnect and return to browsing.
+  then the required fields and focused field's help. Mask secrets. Put a
+  refusal at the field it is about and clear the secrets. Explain before
+  disconnecting which folder or bucket it is, that local sync state and any
+  saved passphrase are cleared, that remote data stays untouched, and what the
+  connector keeps. Show `y/Y disconnect   Esc cancel`: both lowercase `y` and
+  uppercase `Y` confirm, once all of it was on screen. Until then show
+  `j/k read on   Esc cancel`. Ctrl+C quits settings. All other keys cancel the
+  disconnect and return to browsing.
 - **Setup.** Keep the cursor separate from the checkboxes. Show the target,
   installation status, checked count and access granted, including MCP
   write access when applicable. Space toggles. Enter installs the selection.

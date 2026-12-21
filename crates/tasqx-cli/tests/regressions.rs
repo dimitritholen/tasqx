@@ -422,6 +422,20 @@ fn a_broken_user_theme_file_is_marked_and_never_silently_substituted() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("broken"), "{err}");
 
+    // Nor can it be chosen: it was saved, and every later command drew
+    // another theme under its name (D323).
+    for set in [
+        &["config", "set", "theme.name", "broken"][..],
+        &["theme", "set", "broken"],
+    ] {
+        let out = bin("broken-theme", &dir).args(set).output().expect("set");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{set:?}: {err}");
+        assert!(err.contains("cannot be used"), "{set:?}: {err}");
+        let kept = std::fs::read_to_string(dir.join("config.toml")).unwrap_or_default();
+        assert!(!kept.contains("broken"), "{set:?} saved it: {kept}");
+    }
+
     // `--theme broken` (the render path) must warn on stderr, the way an
     // unknown NAME already does — but must still run the command; a broken
     // theme must never block a task capture.

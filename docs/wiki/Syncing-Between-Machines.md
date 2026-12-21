@@ -76,18 +76,24 @@ read.
   and says what the highlighted one is for. Once you pick one, it shows its
   fields as a form (label, a masked field for a secret, and the help of the
   field you are in), then the passphrase twice. Tab and Shift+Tab move between
-  the fields; Esc closes the form and drops what you typed. This is the same
+  the fields; Esc closes the form and drops what you typed. Pasted text goes
+  into the field you are in, and is refused if it holds a line break or a tab.
+  If the connector refuses your settings, the message stands at the field it is
+  about; the secret fields are cleared and the others kept. This is the same
   write `tasqx sync setup` makes — there's exactly one way "set up" happens
   either screen uses.
 - `s` — sync now: runs the same sync `tasqx sync` runs and reports one line.
-- `d` — disconnect: names the connector and the last sync, says what goes and
-  what stays, and waits for `y` or `Y`; any other key keeps sync. It removes
+- `d` — disconnect: names the connector, the last sync and the folder or
+  bucket, says what goes and what stays, and waits for `y` or `Y`; any other
+  key keeps sync. In a window too small for the whole question, `j` and `k`
+  scroll it, and `y` answers once you have seen the end. It removes
   this store's sync setup (the connector record and the passphrase file). The
   remote itself is untouched — another machine still synced to it keeps
   working, and the snapshots in it still open only with that passphrase. What
   the connector saved for itself stays on this machine too: its settings in
   `remotes/<name>/` beside the store and, for `r2`, the Secret Access Key in
-  your OS keyring.
+  your OS keyring. If a file cannot be removed, the SYNC line says what is
+  left, and `d` tries again.
 
 ## tasqx sync
 
