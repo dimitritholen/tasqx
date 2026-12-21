@@ -1,7 +1,7 @@
 use tasqx_core::memory_doc::import_source;
 
-/// A private directory per test, same formula `config.rs`'s own test
-/// module uses: named per test so cargo's parallel threads cannot share
+/// A private directory per test, same formula `config/tests.rs`
+/// uses: named per test so cargo's parallel threads cannot share
 /// one tree and race on its contents.
 fn temp_dir(tag: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("tasqx-verbs-{tag}-{}", std::process::id()));

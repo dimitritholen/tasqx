@@ -599,7 +599,7 @@ impl Filter {
     ///
     /// # What it is for, and why a bare "does it parse?" is not enough
     ///
-    /// This is the read-side twin of `cli/sugar.rs`'s `parsed_value_of`, and it
+    /// This is the read-side twin of `cli/sugar/partial.rs`'s `parsed_value_of`, and it
     /// exists for one caller: the shell completion in `tasqx-cli`, which
     /// composes a candidate out of a prefix from [`VALUE_PREFIXES`] and a value
     /// out of the user's store and must not offer one this parser reads

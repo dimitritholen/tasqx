@@ -180,7 +180,7 @@ fn closed_value_sets_reach_the_shell() {
 
 /// A `ValueHint` is the only thing that makes a path arg completable: without
 /// one, clap's engine takes the `ValueHint::Unknown` arm and offers NOTHING —
-/// not a wrong answer, no answer. `command.rs`'s drift guard keeps the hints
+/// not a wrong answer, no answer. `command/tests.rs`'s drift guard keeps the hints
 /// attached; this proves a hint actually produces filenames through the binary.
 #[test]
 fn a_path_arg_completes_real_filenames() {
