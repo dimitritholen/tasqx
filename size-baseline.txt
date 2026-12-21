@@ -610,22 +610,21 @@ crates/tasqx-core/src/engine/git.rs	lines	69	import_refs
 crates/tasqx-core/src/engine/git.rs	lines	55	upsert_ref
 crates/tasqx-core/src/engine/git.rs	args	7	upsert_ref
 crates/tasqx-core/src/engine/git.rs	nesting	4	impl Engine::git_event_as_git
-crates/tasqx-core/src/engine/graph.rs	file	1960
-crates/tasqx-core/src/engine/graph.rs	lines	48	graph_filters
-crates/tasqx-core/src/engine/graph.rs	lines	121	impl Engine::expand_graph
-crates/tasqx-core/src/engine/graph.rs	lines	72	impl Engine::expand_projects
-crates/tasqx-core/src/engine/graph.rs	lines	79	impl Engine::graph_orphans
-crates/tasqx-core/src/engine/graph.rs	lines	110	impl Engine::graph_query
-crates/tasqx-core/src/engine/graph.rs	lines	71	impl Engine::graph_search_match
-crates/tasqx-core/src/engine/graph.rs	lines	61	impl Engine::link_add
-crates/tasqx-core/src/engine/graph.rs	lines	73	impl Engine::link_list
-crates/tasqx-core/src/engine/graph.rs	lines	134	impl Engine::load_graph_nodes
-crates/tasqx-core/src/engine/graph.rs	lines	42	impl Engine::parse_node_ref_on
-crates/tasqx-core/src/engine/graph.rs	args	6	graph_answer
-crates/tasqx-core/src/engine/graph.rs	args	6	insert_link
-crates/tasqx-core/src/engine/graph.rs	nesting	5	impl Engine::expand_graph
-crates/tasqx-core/src/engine/graph.rs	nesting	4	impl Engine::expand_projects
-crates/tasqx-core/src/engine/graph.rs	nesting	4	impl Engine::graph_query
+crates/tasqx-core/src/engine/graph/answer.rs	args	6	graph_answer
+crates/tasqx-core/src/engine/graph/expand.rs	lines	121	impl Engine::expand_graph
+crates/tasqx-core/src/engine/graph/expand.rs	lines	72	impl Engine::expand_projects
+crates/tasqx-core/src/engine/graph/expand.rs	nesting	5	impl Engine::expand_graph
+crates/tasqx-core/src/engine/graph/expand.rs	nesting	4	impl Engine::expand_projects
+crates/tasqx-core/src/engine/graph/graph_params.rs	lines	48	graph_filters
+crates/tasqx-core/src/engine/graph/graph_query.rs	lines	110	impl Engine::graph_query
+crates/tasqx-core/src/engine/graph/graph_query.rs	nesting	4	impl Engine::graph_query
+crates/tasqx-core/src/engine/graph/inferred.rs	lines	71	impl Engine::graph_search_match
+crates/tasqx-core/src/engine/graph/link_add.rs	lines	61	impl Engine::link_add
+crates/tasqx-core/src/engine/graph/link_list.rs	lines	73	impl Engine::link_list
+crates/tasqx-core/src/engine/graph/link_rows.rs	args	6	insert_link
+crates/tasqx-core/src/engine/graph/load.rs	lines	134	impl Engine::load_graph_nodes
+crates/tasqx-core/src/engine/graph/node_ref.rs	lines	42	impl Engine::parse_node_ref_on
+crates/tasqx-core/src/engine/graph/selects.rs	lines	79	impl Engine::graph_orphans
 crates/tasqx-core/src/engine/memory.rs	file	3892
 crates/tasqx-core/src/engine/memory.rs	lines	48	impl Engine::hit_row
 crates/tasqx-core/src/engine/memory.rs	lines	52	impl Engine::memory_add
