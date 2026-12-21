@@ -951,11 +951,10 @@ crates/tasqx-core/tests/engine/undo_refusals.rs	lines	46	undo_refuses_an_operati
 crates/tasqx-core/tests/engine/undo_refusals.rs	lines	51	undo_refuses_to_restore_a_dependency_edge_that_would_close_a_cycle
 crates/tasqx-core/tests/git_event.rs	file	894
 crates/tasqx-core/tests/git_event.rs	nesting	4	concurrent_merge_reports_from_two_processes_write_one_note
-crates/tasqx-core/tests/graph.rs	file	1493
-crates/tasqx-core/tests/graph.rs	lines	46	a_stale_expected_rev_is_a_conflict_on_a_task_and_on_a_doc
-crates/tasqx-core/tests/graph.rs	lines	43	every_node_spelling_resolves_to_the_same_stable_id
-crates/tasqx-core/tests/graph.rs	lines	48	inferred_edges_are_off_by_default_and_carry_a_confidence_when_on
-crates/tasqx-core/tests/graph.rs	lines	42	the_caps_truncate_and_a_repeat_is_byte_identical
+crates/tasqx-core/tests/graph/inferred_edges.rs	lines	48	inferred_edges_are_off_by_default_and_carry_a_confidence_when_on
+crates/tasqx-core/tests/graph/link_add.rs	lines	46	a_stale_expected_rev_is_a_conflict_on_a_task_and_on_a_doc
+crates/tasqx-core/tests/graph/link_add.rs	lines	43	every_node_spelling_resolves_to_the_same_stable_id
+crates/tasqx-core/tests/graph/query_limits.rs	lines	42	the_caps_truncate_and_a_repeat_is_byte_identical
 crates/tasqx-core/tests/increment/blank_strings.rs	lines	49	a_blank_required_string_is_refused_at_every_door
 crates/tasqx-core/tests/increment/blank_strings.rs	lines	44	a_store_already_holding_a_blank_title_still_reads_and_exports
 crates/tasqx-core/tests/increment/default_project.rs	lines	46	a_default_left_pointing_at_an_archived_project_by_old_code_is_repaired_on_open
