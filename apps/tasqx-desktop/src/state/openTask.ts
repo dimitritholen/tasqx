@@ -1,7 +1,9 @@
 import type { ApiClient } from '../api/client';
 import { ApiError, toApiError } from '../api/envelope';
 import type { Annotation, TaskDetail } from '../api/types';
-import { draftChanges, newDraft, type EditField, type TaskDraft } from './edit';
+import { oldest } from './annotations';
+import type { EditDrafts } from './editDrafts';
+import type { PaneFields, PaneHost } from './paneFields';
 import type { DashboardState } from './store';
 
 /**
@@ -18,33 +20,6 @@ import type { DashboardState } from './store';
  */
 export const ANNOTATIONS_PAGE = 20;
 
-/** A task as text was typed for it: enough to say which one it was once it is gone. */
-export interface TaskName {
-  id: string;
-  shortId: number;
-  title: string;
-}
-
-/** What someone typed into one field of the pane. */
-export interface PaneText {
-  task: TaskName;
-  /** Which field: `tag`, `note`, `evidence:<check>`. */
-  kind: string;
-  text: string;
-  /** What the thing it edits said when they began. */
-  base?: string;
-  /** What it is about, in words, for when that is gone. */
-  about?: string;
-}
-
-/** A write that is out, or the refusal the last one got. */
-export interface PaneWrite {
-  busy: boolean;
-  error: ApiError | null;
-}
-
-export const paneKey = (task: string, kind: string): string => `${task}:${kind}`;
-
 /** What a write that destroys or replaces something was decided on. */
 export interface Guard {
   /** The task whose revision the daemon compares. */
@@ -60,23 +35,8 @@ export function guardOn(task: TaskDetail, seen: (task: TaskDetail) => string | u
   return { id: task.id, rev: task._rev, same: (now) => shown !== undefined && seen(now) === shown };
 }
 
-/** The oldest annotation of a page; the daemon pages by the UUIDv7 `id` (D142). */
-function oldest(annotations: Annotation[]): string | undefined {
-  return annotations.reduce<string | undefined>((min, { id }) => (min === undefined || id < min ? id : min), undefined);
-}
-
-/** Known to be off this task, removed or moved. One that is only not loaded yet is neither. */
-export function noteGone(task: TaskDetail, note: string): boolean {
-  if (task.annotations.some(({ id }) => id === note)) return false;
-  if (task.annotations_next_offset === null || task.annotations_removed.some(({ id }) => id === note)) return true;
-  const reach = oldest(task.annotations);
-  return reach !== undefined && reach < note;
-}
-
 /** What this needs of the store it is part of. */
-export interface TaskHost {
-  read: () => DashboardState;
-  set: (patch: Partial<DashboardState>) => void;
+export interface TaskHost extends PaneHost {
   client: () => ApiClient | null;
   /** Put a task's newest copy on the page, if it is on it. */
   patchRow: (task: TaskDetail) => void;
@@ -91,7 +51,11 @@ export class OpenTask {
   /** How far back "Show older" was asked to go, so that a refresh that overtakes it goes there too. */
   private asked = { task: '', size: 0 };
 
-  constructor(private readonly host: TaskHost) {}
+  constructor(
+    private readonly host: TaskHost,
+    private readonly fields: PaneFields,
+    private readonly edits: EditDrafts,
+  ) {}
 
   // --- Reads -----------------------------------------------------------------
 
@@ -114,7 +78,7 @@ export class OpenTask {
       if (read !== this.paneRead) return;
       if (error.code !== 'not_found') return this.show({ loading: false, error });
       this.show({ data: null, loading: false, error });
-      for (const draft of Object.values(this.host.read().drafts)) if (draft.shortId === shortId) this.setDraft({ ...draft, gone: true });
+      for (const draft of Object.values(this.host.read().drafts)) if (draft.shortId === shortId) this.edits.setDraft({ ...draft, gone: true });
     }
   }
 
@@ -189,7 +153,7 @@ export class OpenTask {
       this.rowRead.set(task.id, read);
       this.host.patchRow(task);
       const draft = this.host.read().drafts[task.id];
-      if (draft?.gone === true) this.setDraft({ ...draft, gone: false });
+      if (draft?.gone === true) this.edits.setDraft({ ...draft, gone: false });
     }
     if (read < this.paneRead) return;
     const { sel } = this.host.read().route;
@@ -205,7 +169,7 @@ export class OpenTask {
   /** The task is gone. Its number may be another task's by now, so the pane asks. */
   private lost(id: string, read: number): void {
     const draft = this.host.read().drafts[id];
-    if (draft !== undefined) this.setDraft({ ...draft, gone: true });
+    if (draft !== undefined) this.edits.setDraft({ ...draft, gone: true });
     if (read === this.paneRead && this.open()?.id === id) void this.load(this.host.read().route.sel);
   }
 
@@ -252,34 +216,9 @@ export class OpenTask {
     }
   }
 
-  /**
-   * Run `send` unless the last one for this task and field is still out, also
-   * when the pane was closed and opened in between: the same intent is not
-   * sent twice. Its refusal waits under the same key until it has been read.
-   */
-  async once(task: string, field: string, send: () => Promise<void>): Promise<boolean> {
-    const key = paneKey(task, field);
-    if (this.host.read().paneWrites[key]?.busy === true) return false;
-    this.setWrite(key, { busy: true, error: null });
-    try {
-      await send();
-      this.setWrite(key, null);
-      return true;
-    } catch (err) {
-      this.setWrite(key, { busy: false, error: toApiError(err) });
-      return false;
-    }
-  }
-
-  /** Let a refusal go; a write that is out stays known. */
-  settle(task: string, field: string): void {
-    const key = paneKey(task, field);
-    if (this.host.read().paneWrites[key]?.busy === false) this.setWrite(key, null);
-  }
-
   /** Start, stop, done or reopen, from the pane, a row or the running card: one of them at a time. */
   press(id: string, method: string): Promise<boolean> {
-    return this.once(id, 'actions', async () => void (await this.write(id, method, { ref: id })));
+    return this.fields.once(id, 'actions', async () => void (await this.write(id, method, { ref: id })));
   }
 
   /** `task.add`; the caller selects the new task, events bring it onto the page. */
@@ -287,84 +226,9 @@ export class OpenTask {
     return this.client().request<{ short_id: number }>('task.add', fields);
   }
 
-  private setWrite(key: string, value: PaneWrite | null): void {
-    this.host.set({ paneWrites: withKey(this.host.read().paneWrites, key, value) });
-  }
-
-  // --- What was typed --------------------------------------------------------
-
-  /** Keep, or with null drop, one pane field's text. */
-  setText(task: string, kind: string, value: PaneText | null): void {
-    this.host.set({ paneText: withKey(this.host.read().paneText, paneKey(task, kind), value) });
-  }
-
-  /** Drop a field's text once it was sent. Typed on meanwhile, it is the next one, and stays. */
-  sent(task: string, kind: string, text: string): boolean {
-    if ((this.host.read().paneText[paneKey(task, kind)]?.text ?? '') !== text) return false;
-    this.setText(task, kind, null);
-    return true;
-  }
-
-  /** Open an editor on `task`, as last read; an existing draft is kept. */
-  edit(task: TaskDetail): void {
-    if (this.host.read().drafts[task.id] === undefined) this.setDraft(newDraft(task));
-  }
-
-  setDraftValue(id: string, field: EditField, value: string): void {
-    const draft = this.host.read().drafts[id];
-    if (draft !== undefined) this.setDraft({ ...draft, values: { ...draft.values, [field]: value } });
-  }
-
-  discardDraft(id: string): void {
-    this.host.set({ drafts: withKey(this.host.read().drafts, id, null) });
-  }
-
-  /** Reload: let the draft go and show the server's copy, or why it cannot be shown. */
-  async reloadDraft(id: string): Promise<void> {
-    const shortId = this.host.read().drafts[id]?.shortId;
-    this.discardDraft(id);
-    if (shortId === this.host.read().route.sel) await this.load(shortId);
-  }
-
-  /**
-   * `task.modify` with the fields the user moved, against the draft's own base
-   * unless the user chose to write over the revision the conflict showed them.
-   * Only a success drops the draft and moves the task (re-read, never patched
-   * from the draft); any refusal keeps every keystroke and records the
-   * daemon's words.
-   */
-  async saveDraft(id: string, overRev?: number): Promise<void> {
-    const draft = this.host.read().drafts[id];
-    if (draft === undefined || draft.saving) return;
-    const set = draftChanges(draft);
-    if (Object.keys(set).length === 0) return this.discardDraft(id);
-    this.setDraft({ ...draft, saving: true, error: null });
-    try {
-      await this.write(id, 'task.modify', { ref: id, set }, { id, rev: overRev ?? draft.baseRev, same: () => false });
-    } catch (err) {
-      const error = toApiError(err);
-      const now = this.host.read().drafts[id];
-      if (now !== undefined) this.setDraft({ ...now, saving: false, error, conflict: now.conflict || error.code === 'conflict' });
-      return;
-    }
-    this.discardDraft(id);
-  }
-
-  private setDraft(draft: TaskDraft): void {
-    this.host.set({ drafts: withKey(this.host.read().drafts, draft.id, draft) });
-  }
-
   private client(): ApiClient {
     const client = this.host.client();
     if (client === null) throw new ApiError('transport_unavailable', 'transport unavailable: not connected');
     return client;
   }
-}
-
-/** A copy of `record` with `key` set, or with null without it. */
-function withKey<T>(record: Record<string, T>, key: string, value: T | null): Record<string, T> {
-  const next = { ...record };
-  if (value === null) delete next[key];
-  else next[key] = value;
-  return next;
 }

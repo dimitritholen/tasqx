@@ -1,0 +1,231 @@
+/* The task pane's lists (D329): checks, what the task is linked to, annotations. */
+
+/* --- Checks --------------------------------------------------------------- */
+.pane-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: var(--space-1) 0;
+}
+
+.check-box {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: var(--space-half);
+  padding: 0;
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-chip);
+  background: var(--bg-input);
+  color: var(--text-warn);
+  font: 700 var(--fs-label) / 1 var(--font-mono);
+}
+
+button.check-box:enabled {
+  cursor: pointer;
+}
+
+/* The mark is 16px as designed; the target around it is 24px. */
+button.check-box {
+  position: relative;
+}
+
+button.check-box::after {
+  position: absolute;
+  inset: calc(-1 * var(--space-1));
+  content: '';
+}
+
+.check-box:hover:enabled {
+  border-color: var(--border-control-hover);
+}
+
+.check-box:active:enabled {
+  background: var(--bg-selected-context);
+}
+
+.check-box[data-state='passed'] {
+  border-color: var(--bg-accent);
+  background: var(--bg-accent);
+  color: var(--text-on-accent);
+}
+
+.check-box[data-state='failed'] {
+  border-color: var(--text-warn);
+  background: var(--bg-warn-soft);
+}
+
+.check-box:disabled {
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.pane-check-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pane-check[data-state='passed'] .pane-check-body {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.pane-check-failed {
+  color: var(--text-warn);
+  font: var(--fs-label) / 1.6 var(--font-mono);
+}
+
+.pane-evidence {
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+  white-space: pre-wrap;
+}
+
+.pane-check-line {
+  display: flex;
+  align-items: flex-start;
+}
+
+.pane-check-line .pane-check-body {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The buttons are taller than a line of text; the row keeps the line's height. */
+.pane-check-line .item-btn {
+  margin: -2px 0;
+}
+
+/* --- Linked --------------------------------------------------------------- */
+.pane-link {
+  display: flex;
+  align-items: center;
+  margin: 0 calc(-1 * var(--space-2));
+  border-radius: var(--radius-control);
+}
+
+.pane-link:hover {
+  background: var(--bg-hover);
+}
+
+.pane-link-open {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  min-width: 0;
+  /* The icon has a column of its own, so what wraps stays under the title. */
+  padding: 6px var(--space-2) 6px calc(14px + 2 * var(--space-2));
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pane-link-open:active {
+  background: var(--bg-selected-context);
+}
+
+.pane-link-open:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.pane-link-open svg {
+  position: absolute;
+  top: calc(6px + (1lh - 14px) / 2);
+  left: var(--space-2);
+  color: var(--text-muted);
+}
+
+.pane-link-title {
+  flex: 1 1 8em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pane-kind {
+  flex: none;
+  color: var(--text-muted);
+  font: var(--fs-label) var(--font-mono);
+}
+
+.pane-git {
+  color: var(--text-muted);
+  font: var(--fs-meta) / 1.6 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* The question takes the row's whole width, under the link it is about. */
+.pane-link:has(.pane-ask) {
+  flex-wrap: wrap;
+  background: transparent;
+}
+
+.pane-link .pane-ask {
+  flex: 1 0 calc(100% - 2 * var(--space-2));
+  margin: var(--space-1) var(--space-2) var(--space-2);
+}
+
+.pane-link .item-btn {
+  margin-right: var(--space-2);
+}
+
+.pane-link-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.pane-link-form .field select {
+  width: 100%;
+  max-width: none;
+}
+
+.pane-edit .pane-hint,
+.pane-link-form .pane-hint {
+  margin: 0;
+}
+
+/* --- Annotations ----------------------------------------------------------- */
+.pane-note {
+  padding: var(--space-2) 0;
+  border-top: var(--border-width) solid var(--border-subtle);
+}
+
+.pane-note:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.pane-when {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--text-muted);
+  font: var(--fs-label) / 1.6 var(--font-mono);
+}
+
+.pane-item-head {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+.pane-item-head .pane-when {
+  flex: 1;
+  margin: 0;
+}
+
+.pane-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}

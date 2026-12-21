@@ -1,5 +1,5 @@
-import { useEffect, useMemo } from 'react';
-import type { RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent, RefObject } from 'react';
 
 import { useRoute } from '../shell/router';
 import { useShortcuts } from '../shell/shortcuts';
@@ -114,4 +114,56 @@ export function usePaneKeys(root: RefObject<HTMLElement | null>, task: string): 
     return [bind('e', true), bind('a', true), ...(screen === 'tasks' ? [] : [bind('s', false), bind('d', false)])];
   }, [root, screen, task]);
   useShortcuts(bindings);
+}
+
+/** Ctrl, ⌘ or Alt is held: the window's or the system's key, never one of ours (D307). */
+function isChord(event: KeyboardEvent): boolean {
+  return event.ctrlKey || event.metaKey || event.altKey;
+}
+
+/**
+ * The keys of a form or a question that opened in place, for all of it and not
+ * only its text field: Esc dismisses it alone, and a bare letter on one of its
+ * buttons is not a command for the task behind it.
+ */
+export function inlineKeys(onEscape: () => void): (event: KeyboardEvent) => void {
+  return (event) => {
+    if (event.key === 'Tab' || isChord(event)) return;
+    event.stopPropagation();
+    if (event.key === 'Escape') onEscape();
+  };
+}
+
+/** A thing that opens in place from a button: Esc or Close shuts it and focus goes back to the button. */
+export function useDisclosure(initial = false): {
+  open: boolean;
+  /** Opened by a press, not found open: only then does it take focus. */
+  byHand: boolean;
+  opener: RefObject<HTMLButtonElement | null>;
+  toggle: () => void;
+  close: () => void;
+} {
+  const [{ open, byHand }, set] = useState({ open: initial, byHand: false });
+  const opener = useRef<HTMLButtonElement>(null);
+  return {
+    open,
+    byHand,
+    opener,
+    toggle: () => set((was) => ({ open: !was.open, byHand: true })),
+    close: () => {
+      set({ open: false, byHand: false });
+      opener.current?.focus();
+    },
+  };
+}
+
+/** Focus `field`, at the end of what is in it, once its form was opened by hand. */
+export function useFieldFocus(wanted: boolean): RefObject<HTMLTextAreaElement | null> {
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!wanted || field.current === null) return;
+    field.current.focus();
+    field.current.setSelectionRange(field.current.value.length, field.current.value.length);
+  }, [wanted]);
+  return field;
 }

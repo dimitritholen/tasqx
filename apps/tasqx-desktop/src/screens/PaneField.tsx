@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
 
 import type { TaskDetail } from '../api/types';
-import { paneKey } from '../state/openTask';
-import type { PaneText } from '../state/openTask';
+import { paneKey } from '../state/paneFields';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
-import { inlineKeys, NotTaken, Refusal, useWrite, useWrites } from './paneWrites';
+import { inlineKeys, useFieldFocus } from './paneFocus';
+import { NotTaken, Refusal } from './paneParts';
+import { useWrite, useWrites } from './paneWrites';
 
 /** The task pane's text fields (D329): how they send, and how what is in them is never lost. */
 
@@ -19,7 +20,7 @@ export function usePaneText(task: TaskDetail, kind: string, about?: string): [st
   const name = { id: task.id, shortId: task.short_id, title: task.title };
   return [
     state.paneText[paneKey(task.id, kind)]?.text ?? '',
-    (text) => store.task.setText(task.id, kind, text === null || text === '' ? null : { task: name, kind, text, about }),
+    (text) => store.fields.setText(task.id, kind, text === null || text === '' ? null : { task: name, kind, text, about }),
   ];
 }
 
@@ -81,17 +82,6 @@ export function PaneInput({
   );
 }
 
-/** Focus `field`, at the end of what is in it, once its form was opened by hand. */
-export function useFieldFocus(wanted: boolean): RefObject<HTMLTextAreaElement | null> {
-  const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (!wanted || field.current === null) return;
-    field.current.focus();
-    field.current.setSelectionRange(field.current.value.length, field.current.value.length);
-  }, [wanted]);
-  return field;
-}
-
 /**
  * One field that adds a thing. What was typed is cleared only once the daemon
  * took it, belongs to this task alone, and survives closing the pane, a
@@ -141,7 +131,7 @@ export function AddField({
       await send(value);
       // Its button goes with the text: the next one is typed in the field, not wherever focus falls.
       if (form.current?.contains(document.activeElement) === true) field.current?.focus();
-      store.task.sent(task.id, kind, text);
+      store.fields.sent(task.id, kind, text);
     });
     if (!sent && form.current?.contains(document.activeElement) === true) field.current?.focus();
   }
@@ -183,48 +173,4 @@ export function AddField({
       <Refusal error={error} />
     </form>
   );
-}
-
-/** Copies a text and says so for as long as it takes to read. */
-export function useCopy(): [said: string, copy: (text: string) => void] {
-  const [said, setSaid] = useState('');
-  useEffect(() => {
-    if (said === '') return;
-    const timer = setTimeout(() => setSaid(''), 2000);
-    return () => clearTimeout(timer);
-  }, [said]);
-  return [
-    said,
-    (text) =>
-      void navigator.clipboard.writeText(text).then(
-        () => setSaid('Copied'),
-        () => setSaid('Could not copy'),
-      ),
-  ];
-}
-
-/** Text whose target is gone: nothing to send it to, and still the reader's to copy or let go. */
-export function LeftText({ said, text, onDiscard, children }: { said: string; text: string; onDiscard: () => void; children?: ReactNode }) {
-  const [copied, copy] = useCopy();
-  return (
-    <div className="edit-notice" role="group" aria-label="Unsent text" data-item>
-      <p>{said} You typed:</p>
-      <p className="pane-ask-quote">{text}</p>
-      <div className="edit-buttons">
-        {children}
-        <Button size="sm" onClick={() => copy(text)}>
-          Copy
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onDiscard}>
-          Discard
-        </Button>
-        <span role="status">{copied}</span>
-      </div>
-    </div>
-  );
-}
-
-/** What was typed, on the fields of this task that `mine` picks; not what only stands there unchanged. */
-export function typedFor(texts: Record<string, PaneText>, mine: (text: PaneText) => boolean): PaneText[] {
-  return Object.values(texts).filter((text) => text.text !== text.base && text.kind !== 'link-kind' && mine(text));
 }

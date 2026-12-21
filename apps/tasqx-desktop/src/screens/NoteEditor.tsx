@@ -1,0 +1,112 @@
+import type { Annotation, TaskDetail } from '../api/types';
+import { guardOn } from '../state/openTask';
+import { paneKey } from '../state/paneFields';
+import { useStore } from '../state/store';
+import { Button } from '../ui/primitives';
+import { EDIT, seen } from './noteParts';
+import { PaneInput } from './PaneField';
+import { inlineKeys, useFieldFocus } from './paneFocus';
+import { NotTaken, Refusal } from './paneParts';
+import { useWrite, useWrites } from './paneWrites';
+
+/**
+ * Editing in place. The text lives in the store with the body it started from,
+ * so a note changed elsewhere meanwhile is shown beside it instead of written
+ * over. Esc puts the form away and keeps the text; only Discard drops it.
+ */
+export function NoteEditor({
+  task,
+  note,
+  name,
+  focus,
+  onClose,
+}: {
+  task: TaskDetail;
+  note: Annotation;
+  name: string;
+  focus: boolean;
+  onClose: () => void;
+}) {
+  const { state, store } = useStore();
+  const { can } = useWrites();
+  const enabled = can('annotation.update');
+  const kind = EDIT + note.id;
+  const { busy, error, run } = useWrite(task.id, kind);
+  const field = useFieldFocus(focus);
+  const { text = note.body, base = note.body } = state.paneText[paneKey(task.id, kind)] ?? {};
+  // Nothing typed yet: the field follows the note.
+  const untouched = text === base;
+  const shown = untouched ? note.body : text;
+  const changed = note.body !== base && note.body !== shown;
+
+  function type(value: string): void {
+    const from = untouched ? note.body : base;
+    const name = { id: task.id, shortId: task.short_id, title: task.title };
+    store.fields.setText(task.id, kind, value === from ? null : { task: name, kind, text: value, base: from, about: from });
+  }
+
+  function discard(): void {
+    store.fields.setText(task.id, kind, null);
+    onClose();
+  }
+
+  /** Over the body now shown, and no other: the reader has seen that one. */
+  async function save(): Promise<void> {
+    if (!enabled) return;
+    if (shown === note.body) return discard();
+    await run(async () => {
+      await store.task.write(
+        task.id,
+        'annotation.update',
+        { ref: task.id, annotation_id: note.id, body: shown },
+        guardOn(task, seen(note.id)),
+      );
+      if (store.fields.sent(task.id, kind, shown)) onClose();
+    });
+  }
+
+  return (
+    <form
+      className="pane-edit"
+      aria-label={`Edit annotation: ${name}`}
+      onKeyDown={inlineKeys(onClose)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!changed) void save();
+      }}
+    >
+      <PaneInput
+        field={field}
+        label="Annotation"
+        value={shown}
+        enabled={enabled}
+        block
+        onChange={type}
+        onSend={() => void (changed || save())}
+      />
+      <NotTaken method="annotation.update" />
+      {changed && (
+        <div className="edit-notice" role="alert">
+          <p>It was changed elsewhere while you were editing. Nothing of yours was saved. It now says:</p>
+          <p className="pane-ask-quote">{note.body}</p>
+        </div>
+      )}
+      <Refusal error={changed && error?.code === 'conflict' ? null : error} />
+      <div className="edit-buttons">
+        <Button
+          size="sm"
+          variant="primary"
+          type={changed ? 'button' : 'submit'}
+          disabled={!enabled}
+          aria-busy={busy || undefined}
+          onClick={changed ? () => void save() : undefined}
+        >
+          {changed ? 'Save mine over it' : 'Save'}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={discard}>
+          {changed ? 'Use theirs' : 'Discard'}
+        </Button>
+      </div>
+    </form>
+  );
+}

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { useConnection } from '../api';
 import type { TaskDetail } from '../api/types';
 import { calendarDay, elapsed } from '../state/due';
-import { paneKey } from '../state/openTask';
+import { paneKey } from '../state/paneFields';
 import { durationMs, formatDuration, relativeTime } from '../state/relative';
 import { useStore } from '../state/store';
 import { useNow } from '../state/useNow';

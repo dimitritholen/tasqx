@@ -1,10 +1,10 @@
 import type { TaskDetail } from '../api/types';
 import { draftChanges, EDIT_LABELS } from '../state/edit';
 import type { EditField } from '../state/edit';
-import type { PaneText } from '../state/openTask';
+import type { PaneText } from '../state/paneFields';
 import { useStore } from '../state/store';
-import { LeftText, typedFor } from './PaneField';
-import { excerpt } from './paneWrites';
+import { LeftText, typedFor } from './LeftText';
+import { excerpt } from './paneNames';
 
 /**
  * What was typed for a task that is gone, under the number it had (D329). The
@@ -42,7 +42,7 @@ export function LeftForGoneTask({ sel, task }: { sel: number; task: TaskDetail |
           text={Object.entries(draftChanges(draft))
             .map(([field, value]) => `${EDIT_LABELS[field as EditField]}: ${value ?? '(none)'}`)
             .join('\n')}
-          onDiscard={() => store.task.discardDraft(draft.id)}
+          onDiscard={() => store.edits.discardDraft(draft.id)}
         />
       ))}
       {texts.map((text) => (
@@ -50,7 +50,7 @@ export function LeftForGoneTask({ sel, task }: { sel: number; task: TaskDetail |
           key={`${text.task.id}:${text.kind}`}
           said={saidOf(text)}
           text={text.text}
-          onDiscard={() => store.task.setText(text.task.id, text.kind, null)}
+          onDiscard={() => store.fields.setText(text.task.id, text.kind, null)}
         />
       ))}
     </div>

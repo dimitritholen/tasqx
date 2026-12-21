@@ -3,7 +3,9 @@ import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import { PaneAsk, useAsk } from './PaneAsk';
 import { AddField, usePaneText } from './PaneField';
-import { ItemButton, useDisclosure, useWrites } from './paneWrites';
+import { useDisclosure } from './paneFocus';
+import { ItemButton } from './paneParts';
+import { useWrites } from './paneWrites';
 
 /** The task's tags, added and removed one at a time (`tag.add`, `tag.remove`; #107). */
 

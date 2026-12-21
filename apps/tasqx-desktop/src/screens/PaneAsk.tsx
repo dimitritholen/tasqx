@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { Button } from '../ui/primitives';
-import { inlineKeys, NotTaken, Refusal, useWrite, useWrites } from './paneWrites';
+import { inlineKeys } from './paneFocus';
+import { NotTaken, Refusal } from './paneParts';
+import { useWrite, useWrites } from './paneWrites';
 
 /**
  * The one way the task pane asks before it destroys something (D329): in
