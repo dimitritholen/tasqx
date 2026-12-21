@@ -92,7 +92,7 @@ the two views cannot name one day two ways (D133).
 first. Never dropped by the width fit. Not drawn at all when no row has one.
 
 The screens with a cursor — the dashboard's TASKS, `pick` and the `work`
-chooser — carry the same states in their row's right edge instead (`DESIGN.md`
+chooser — and `watch`, which has none (D321), carry the same states in their row's right edge instead (`DESIGN.md`
 D312): `▶ 12m` for this run's clock, `blocked`, `! overdue`. The edge is
 reserved at the widest any row needs, so it is never what the width cuts, and
 the words keep the states apart in monochrome.
@@ -204,7 +204,7 @@ so nothing less important survives it.
 
 ## 10. Facts counted over the rows on screen say so
 
-When the frame is bounded (`serve::bound_to_viewport`, `--limit`), name both
+When the frame is bounded (`--limit`), name both
 numbers: `44 tasks · 20 shown`. A fact counted over twenty rows must never read
 as a claim about forty-four.
 
@@ -487,6 +487,8 @@ Closing help must consume the key, even if it is also a command.
   `Running 12m  ·  due 17:00  ·  2h`.
 - **Watch.** Show a read-only queue with deadlines and a visible range
   when rows fall below the fold. Omit the cursor and editing commands.
+  Built (`DESIGN.md` D321): `pick`'s layout with `live` in the header, the
+  range above the strip and `ctrl-c stop` in it.
 
 ### Show the consequence beside the choice
 

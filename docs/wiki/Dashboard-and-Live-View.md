@@ -21,7 +21,7 @@ a browser.
 | `tasqx config edit` | settings, previewing a theme as you move over it |
 | `tasqx memory list` | your docs, with the one under the cursor beside them |
 | `tasqx notes` | your notes: read, archive, promote or remove one |
-| `tasqx watch` | a table repainted on every change (needs a daemon) |
+| `tasqx watch` | your queue, redrawn on every change (needs a daemon) |
 
 `tasqx list` never opens a screen. It is the verb that always prints the
 table, on a terminal and through a pipe alike.
@@ -125,8 +125,13 @@ tasqx watch: no daemon reachable at nope
 hint: start one with `tasqx daemon` (add `--socket nope` to match)
 ```
 
-On a terminal it fills the window, follows it when you resize it, and writes
-only when something on it changed. Through a pipe it prints the table once and
+On a terminal it fills the window and follows it when you resize it: the
+filter and a summary at the top, then one line per task, most urgent first,
+with its running clock, `blocked`, `! overdue` or its deadline at the right.
+When the queue is longer than the window, the line above the bottom says which
+part you see (`1–11 of 44`). The top right says `live`, or `reconnecting…`
+while the daemon is away; the last tasks stay on screen until it is back.
+Through a pipe it prints the table once and
 then streams one line per event — so it composes with everything else in your
 shell:
 

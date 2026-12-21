@@ -1694,7 +1694,7 @@ a browser.</p>
 <tr><td data-label="Command" headers="wiki-dashboard-and-live-view-tbl0-h0"><code>tasqx config edit</code></td><td data-label="What it opens" headers="wiki-dashboard-and-live-view-tbl0-h1">settings, previewing a theme as you move over it</td></tr>
 <tr><td data-label="Command" headers="wiki-dashboard-and-live-view-tbl0-h0"><code>tasqx memory list</code></td><td data-label="What it opens" headers="wiki-dashboard-and-live-view-tbl0-h1">your docs, with the one under the cursor beside them</td></tr>
 <tr><td data-label="Command" headers="wiki-dashboard-and-live-view-tbl0-h0"><code>tasqx notes</code></td><td data-label="What it opens" headers="wiki-dashboard-and-live-view-tbl0-h1">your notes: read, archive, promote or remove one</td></tr>
-<tr><td data-label="Command" headers="wiki-dashboard-and-live-view-tbl0-h0"><code>tasqx watch</code></td><td data-label="What it opens" headers="wiki-dashboard-and-live-view-tbl0-h1">a table repainted on every change (needs a daemon)</td></tr>
+<tr><td data-label="Command" headers="wiki-dashboard-and-live-view-tbl0-h0"><code>tasqx watch</code></td><td data-label="What it opens" headers="wiki-dashboard-and-live-view-tbl0-h1">your queue, redrawn on every change (needs a daemon)</td></tr>
 </tbody></table></div>
 <p><code>tasqx list</code> never opens a screen. It is the verb that always prints the
 table, on a terminal and through a pipe alike.</p>
@@ -1788,8 +1788,14 @@ stops it. It needs a running daemon and will never auto-spawn one — it hints
 instead:</p>
 <div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>tasqx watch --socket nope</code></pre><pre class="out"><code>tasqx watch: no daemon reachable at nope
 hint: start one with `tasqx daemon` (add `--socket nope` to match)</code></pre></div>
-<p>On a terminal it clears the screen and repaints the table. Through a pipe it
-streams one line per event instead — so it composes with everything else in your
+<p>On a terminal it fills the window and follows it when you resize it: the
+filter and a summary at the top, then one line per task, most urgent first,
+with its running clock, <code>blocked</code>, <code>! overdue</code> or its deadline at the right.
+When the queue is longer than the window, the line above the bottom says which
+part you see (<code>1–11 of 44</code>). The top right says <code>live</code>, or <code>reconnecting…</code>
+while the daemon is away; the last tasks stay on screen until it is back.
+Through a pipe it prints the table once and
+then streams one line per event — so it composes with everything else in your
 shell:</p>
 <div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>tasqx watch --socket tasqx-docsdemo | cat
 # ... meanwhile, in another shell:

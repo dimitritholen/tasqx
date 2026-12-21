@@ -788,7 +788,7 @@ pub(crate) struct Summary<'a> {
 /// what they cannot see at a glance is how much of the list is late, due
 /// before the day is out, running, or stuck behind something else. Those four
 /// are counted over the rows ON SCREEN, which is why a bounded result
-/// (`serve::bound_to_viewport`, `--limit`) names both numbers: `count` is the
+/// (`--limit`) names both numbers: `count` is the
 /// store's answer and stays true, and a fact counted over twenty rows must not
 /// be read as a claim about forty-four.
 ///

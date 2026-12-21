@@ -179,6 +179,7 @@ fn queue(n: i64) -> Value {
 
 fn view(result: Value) -> View {
     View {
+        filter: "@working".into(),
         result,
         note: None,
         read: at(NOW),
@@ -314,7 +315,6 @@ fn a_window_that_changes_size_is_drawn_again_at_that_size() {
     );
     assert_eq!(screen.cells, fresh.cells, "\n{}", screen.text());
     let text = screen.text();
-    assert!(text.contains("#1 ") || text.contains(" 1 "), "{text}");
     assert!(text.contains("task 1 "), "the hottest row is on: {text}");
 }
 
@@ -431,4 +431,219 @@ fn a_style_is_one_sequence_that_starts_from_nothing() {
         .bg(Color::Indexed(9));
     assert_eq!(sgr(s), "\x1b[0;38;5;200;101m");
     assert_eq!(sgr(Style::default().fg(Color::Reset)), "\x1b[0m");
+}
+
+/// The screen one frame leaves at `w` x `h`.
+fn drawn(ctx: &Ctx, v: &View, w: u16, h: u16) -> Vec<String> {
+    let mut s = Screen::new(w.into(), h.into());
+    s.feed(&frame(ctx, v, at(NOW), (w, h)), |_| {});
+    s.lines()
+}
+
+/// Four tasks, one for each thing the right edge can say.
+fn harbor() -> Value {
+    let task = |id: i64, title: &str, more: Value| {
+        let mut t = json!({
+            "short_id": id, "urgency": (50 - id) as f64, "priority": "H", "title": title,
+            "project": "harbor", "tags": ["mobile"], "status": "pending"
+        });
+        t.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        t
+    };
+    let tasks = json!([
+        task(
+            38,
+            "Correct Sunday departures at East Pier",
+            json!({ "due": "2026-09-14T00:00:00Z" })
+        ),
+        task(
+            41,
+            "Recheck transfer times at North Quay",
+            json!({ "status": "active", "active_since": "2026-09-16T08:48:00Z" })
+        ),
+        task(
+            42,
+            "Keep the last ferry timetable available offline when the harbor connection drops",
+            json!({ "due": "2026-09-16T17:00:00Z" })
+        ),
+        task(
+            47,
+            "Check ferry fares against the ticket office",
+            json!({ "blocked": true })
+        ),
+    ]);
+    json!({ "count": 4, "total": 4, "next_offset": Value::Null, "tasks": tasks })
+}
+
+/// Task #73: the frame says what is watched, that it is live, and the order,
+/// and each row keeps its ID and title and spends the right edge on the one
+/// thing that is exceptional about it. No row carries a cursor.
+#[test]
+fn the_queue_says_its_scope_its_state_and_its_order() {
+    for (w, h) in [(56, 16), (80, 24), (120, 36)] {
+        let lines = drawn(&slate(), &view(harbor()), w, h);
+        let all = lines.join("\n");
+        assert!(lines[0].starts_with(" watch   @working   4 tasks"), "{all}");
+        assert!(lines[0].ends_with(" live"), "{all}");
+        assert_eq!(lines[1], "", "{all}");
+        assert!(lines[2].starts_with(" TASKS "), "{all}");
+        assert!(lines[2].ends_with(" by urgency"), "{all}");
+        for (row, id, title, edge) in [
+            (3, "#38 H ", "Correct Sunday departures", "! overdue"),
+            (4, "#41 H ", "Recheck transfer times", "▶ 12m"),
+            (5, "#42 H ", "Keep the last ferry time", "today 17:00"),
+            (6, "#47 H ", "Check ferry fares", "blocked"),
+        ] {
+            let l = &lines[row];
+            assert!(l.starts_with(&format!("   {id}{title}")), "{all}");
+            assert!(l.ends_with(&format!("  {edge}")), "{all}");
+        }
+        assert!(
+            !all.contains('▸'),
+            "a cursor on a screen with no keys: {all}"
+        );
+        assert!(
+            lines[usize::from(h) - 1].starts_with(" ctrl-c stop"),
+            "{all}"
+        );
+        assert_eq!(lines[usize::from(h) - 2], "", "nothing is hidden: {all}");
+    }
+}
+
+/// Task #73: a queue longer than the window says which part of it is on
+/// screen, on a line of its own between the last row and the way out.
+#[test]
+fn a_queue_past_the_fold_says_how_much_of_it_shows() {
+    for (w, h, last) in [(56u16, 16u16, 11), (80, 24, 19), (120, 36, 31)] {
+        let lines = drawn(&slate(), &view(queue(44)), w, h);
+        let all = lines.join("\n");
+        let h = usize::from(h);
+        assert!(lines[h - 3].contains(&format!("#{last} ")), "{all}");
+        assert_eq!(lines[h - 2], format!(" 1–{last} of 44"), "{all}");
+        assert!(lines[h - 1].starts_with(" ctrl-c stop"), "{all}");
+        assert!(lines[0].contains("44 tasks"), "{all}");
+    }
+    // A page the engine cut (D110) is a part of the whole, not the whole.
+    let mut cut = queue(100);
+    cut["total"] = json!(192);
+    let lines = drawn(&slate(), &view(cut), 80, 24);
+    assert_eq!(lines[22], " 1–19 of 192");
+}
+
+/// A side pane is short: chrome goes before the last task does, and the way
+/// out stays until there is one line left.
+#[test]
+fn a_short_pane_drops_chrome_before_tasks() {
+    for h in 1..=8u16 {
+        let lines = drawn(&slate(), &view(queue(44)), 56, h);
+        let all = lines.join("\n");
+        assert!(all.contains("#1 "), "{h} rows: {all}");
+        assert_eq!(
+            lines[usize::from(h) - 1].contains("ctrl-c stop"),
+            h > 1,
+            "{all}"
+        );
+        assert_eq!(all.contains(" of 44"), h > 1, "{h} rows: {all}");
+    }
+}
+
+/// A lost daemon and a dropped push are said in words on the line above the
+/// keys, the range stays, and the header stops claiming to be live.
+#[test]
+fn a_view_that_is_not_live_says_so_and_from_when_it_is() {
+    let mut v = view(queue(44));
+    v.lost = true;
+    let lines = drawn(&slate(), &v, 80, 24);
+    assert!(lines[0].ends_with(" reconnecting…"), "{}", lines[0]);
+    assert_eq!(
+        lines[22],
+        " 1–19 of 44   connection lost; tasks as of 09:00 UTC"
+    );
+    let mut v = view(queue(3));
+    v.note = Some("3 event(s) dropped while this view was not keeping up".into());
+    let lines = drawn(&slate(), &v, 56, 16);
+    assert_eq!(
+        lines[14],
+        " 3 event(s) dropped while this view was not keeping up"
+    );
+}
+
+/// An empty answer names the question, so it is not read as an empty store.
+#[test]
+fn an_empty_queue_names_the_filter() {
+    let mut v = view(queue(0));
+    v.filter = "project:atlas".into();
+    let all = drawn(&slate(), &v, 80, 24).join("\n");
+    assert!(all.contains("No tasks match project:atlas."), "{all}");
+    assert!(all.contains("ctrl-c stop"), "{all}");
+}
+
+/// Without Unicode every glyph has an ASCII spelling, and without colour the
+/// words still carry the state.
+#[test]
+fn an_ascii_terminal_gets_ascii() {
+    let mut ctx = slate();
+    ctx.caps.unicode = false;
+    ctx.caps.depth = ColorDepth::None;
+    let mut v = view(harbor());
+    v.lost = true;
+    for v in [&v, &view(harbor())] {
+        for line in drawn(&ctx, v, 56, 16) {
+            assert!(line.is_ascii(), "{line}");
+        }
+    }
+    let mut long = harbor();
+    long["total"] = json!(9);
+    assert!(drawn(&ctx, &view(long), 56, 16)[14].contains("1-4 of 9"));
+}
+
+/// The clock of a running task moves without a push, and that is the only
+/// thing that makes a quiet pane write.
+#[test]
+fn a_running_clock_moves_without_a_push() {
+    let (tx, rx) = mpsc::channel();
+    let mut tx = Some(tx);
+    let times = ["09:00:00", "09:00:30", "09:01:00"];
+    let mut n = 0;
+    let mut wrote = Vec::new();
+    follow(
+        &slate(),
+        view(harbor()),
+        &rx,
+        || (80, 24),
+        || {
+            let t = at(&format!("2026-09-16T{}Z", times[n.min(2)]));
+            n += 1;
+            if n > 2 {
+                tx = None;
+            }
+            t
+        },
+        |b| {
+            wrote.push(b.to_string());
+            true
+        },
+    )
+    .unwrap();
+    assert_eq!(wrote.len(), 2, "12m, then 13m");
+    assert!(wrote[0].contains("▶ 12m") && wrote[1].contains("▶ 13m"));
+}
+
+/// The ground is the theme's from edge to edge, the strip on its own band.
+#[test]
+fn slate_paints_the_whole_window() {
+    let mut s = Screen::new(56, 16);
+    s.feed(&frame(&slate(), &view(harbor()), at(NOW), (56, 16)), |_| {});
+    for (y, row) in s.cells.iter().enumerate() {
+        let bg = if y == 15 {
+            "48;2;29;44;55"
+        } else {
+            "48;2;16;27;34"
+        };
+        for (x, (_, sgr)) in row.iter().enumerate() {
+            assert!(sgr.contains(bg), "({x},{y}) is drawn in {sgr:?}");
+        }
+    }
 }
