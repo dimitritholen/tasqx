@@ -3,7 +3,8 @@
 
 use crate::backend::open_backend;
 use crate::command::{
-    About, Board, Cli, Command, Daemon, Docs, Hook, Manual, Mcp, McpAction, Watch,
+    About, Board, Cli, Command, Completions, Daemon, Docs, Hook, Manual, Mcp, McpAction, Setup,
+    Theme, Watch,
 };
 use crate::config_cmd::run_theme;
 use crate::docs::open::{run_docs, run_manual};
@@ -59,7 +60,7 @@ pub(super) fn unthemed(cli: &Cli) -> Option<Exit> {
         // ordinary `CmdOutcome` contract, and the deliberate opposite of the
         // silence `complete::intercept` keeps on the Tab path. `complete.rs`'s
         // module doc names this verb as the exemption.
-        Command::Completions { shell } => {
+        Command::Completions(Completions { shell }) => {
             Some(Exit::Out(complete::activation::run(shell.as_deref())))
         }
         _ => None,
@@ -89,7 +90,7 @@ fn mcp(cli: &Cli, action: &McpAction) -> Exit {
 pub(super) fn themed(cli: &Cli, ctx: &Ctx) -> Option<Exit> {
     match cli.command.as_ref()? {
         // `theme` needs no store; handle it before opening the engine.
-        Command::Theme { action } => Some(Exit::Out(run_theme(ctx, action))),
+        Command::Theme(Theme { action }) => Some(Exit::Out(run_theme(ctx, action))),
         Command::About(About { notices }) => Some(about(cli.json, ctx, *notices)),
         // `manual` needs the themed Ctx but no store and no network; dispatch it
         // here beside `theme`, before the engine is ever opened.
@@ -138,13 +139,13 @@ fn about(json: bool, ctx: &Ctx, notices: bool) -> Exit {
 /// `pick`'s reason in [`super::screens`]: asking what setup would install must
 /// not create a database on a machine where tasqx has never run.
 fn setup(json: bool, ctx: &Ctx, command: &Command) -> Exit {
-    let Command::Setup {
+    let Command::Setup(Setup {
         list,
         yes,
         force,
         only,
         home,
-    } = command
+    }) = command
     else {
         unreachable!("routed by `themed`")
     };

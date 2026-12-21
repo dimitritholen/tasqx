@@ -23,7 +23,7 @@ mod task;
 mod transfer;
 mod triage;
 
-use clap::{Parser, Subcommand, ValueHint};
+use clap::{Parser, Subcommand};
 
 use crate::VERSION;
 
@@ -34,7 +34,7 @@ pub(crate) use guide::{About, Docs, Manual};
 pub(crate) use lifecycle::{Adjust, Cancel, Claim, Done, Release, Reopen, Start, Stop, Undo};
 pub(crate) use links::{Dep, Tag, Undep, Untag};
 pub(crate) use list::{Agenda, List, Next, Pick};
-pub(crate) use machine::{ConfigAction, ThemeAction};
+pub(crate) use machine::{Completions, Config, ConfigAction, Setup, Theme, ThemeAction};
 pub(crate) use memory::{Memory, MemoryAction};
 pub(crate) use notes::{Note, NoteAction, Notes};
 pub(crate) use projects::{Archive, Init, Projects, Unarchive, Use};
@@ -168,18 +168,8 @@ pub(super) enum Command {
     Projects(Projects),
     Report(Report),
     Chart(Chart),
-    /// Theme tools: list built-ins or preview a theme's roles (DESIGN.md §8).
-    #[command(after_help = crate::docs::cmddoc::after_help("theme"))]
-    Theme {
-        #[command(subcommand)]
-        action: ThemeAction,
-    },
-    /// Read and change tasqx settings (DESIGN.md §12-D25).
-    #[command(after_help = crate::docs::cmddoc::after_help("config"))]
-    Config {
-        #[command(subcommand)]
-        action: ConfigAction,
-    },
+    Theme(Theme),
+    Config(Config),
     Note(Note),
     Notes(Notes),
     Memory(Memory),
@@ -202,44 +192,8 @@ pub(super) enum Command {
     About(About),
 
     Manual(Manual),
-    /// Print the line that turns on Tab completion for tasqx.
-    ///
-    /// It writes one line to stdout, so `tasqx completions bash >> ~/.bashrc`
-    /// works.
-    #[command(after_help = crate::docs::cmddoc::after_help("completions"))]
-    Completions {
-        /// Which shell (bash, elvish, fish, powershell, zsh). Detected from
-        /// $SHELL when omitted; on Windows nothing sets $SHELL, so name it.
-        // Not a `value_parser` over the five names: `pwsh` and `/usr/bin/zsh`
-        // must resolve through clap's own alias set, the way `$TASQX_COMPLETE`
-        // does (`complete::activation::resolve_shell`).
-        #[arg(add = crate::complete::activation::shells())]
-        shell: Option<String>,
-    },
-    /// Install the Claude Code, Codex and Gemini integrations: the MCP server and the bundled skills.
-    ///
-    /// On a terminal it opens a checklist of what is installed: tick what you
-    /// want and press enter. Piped, or with `--list`, it prints that list. The
-    /// skills are compiled into this binary, and the MCP server is registered
-    /// through each tool's own `mcp add`. Needs no store.
-    #[command(after_help = crate::docs::cmddoc::after_help("setup"))]
-    Setup {
-        /// Print each item and its status, then exit.
-        #[arg(long)]
-        list: bool,
-        /// Install every item that is not installed, without the screen.
-        #[arg(long, conflicts_with = "list")]
-        yes: bool,
-        /// With --yes, also replace a skill file that differs from the bundled one.
-        #[arg(long, requires = "yes")]
-        force: bool,
-        /// Only this item (mcp, tasqx-workflow, retro, codex:mcp, gemini:tasqx-workflow, ...); repeat for more.
-        #[arg(long, value_name = "NAME")]
-        only: Vec<String>,
-        /// Treat DIR as the home directory, the one holding `.claude`, `.codex` and `.gemini`.
-        #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath)]
-        home: Option<std::path::PathBuf>,
-    },
+    Completions(Completions),
+    Setup(Setup),
 }
 
 impl Command {
