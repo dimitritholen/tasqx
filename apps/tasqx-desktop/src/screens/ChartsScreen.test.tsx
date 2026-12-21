@@ -15,14 +15,14 @@ const ROWS = [
   taskRow({ short_id: 4, id: 'u4', title: 'Write the docs', status: 'pending', project: 'beta', tags: ['docs'], created: ago(1) }),
 ];
 
-const ev = (id: string, entity_id: string, op: string, days: number, payload = {}) => ({ id, entity: 'task', entity_id, op, payload, ts: ago(days), actor: null });
+const ev = (id: string, entity_id: string, did: { op: string; days: number; payload?: object }) => ({ id, entity: 'task', entity_id, op: did.op, payload: did.payload ?? {}, ts: ago(did.days), actor: null });
 const EVENTS = [
-  ev('e0', 'u1', 'add', 6, { status: 'pending' }),
-  ev('e0b', 'u2', 'add', 6, { status: 'pending' }),
-  ev('e0c', 'u3', 'add', 6, { status: 'pending' }),
-  ev('e4', 'u4', 'add', 1, { status: 'pending' }),
-  ev('e3', 'u1', 'done', 2, { from: 'pending' }),
-  ev('e2', 'u2', 'start', 3),
+  ev('e0', 'u1', { op: 'add', days: 6, payload: { status: 'pending' } }),
+  ev('e0b', 'u2', { op: 'add', days: 6, payload: { status: 'pending' } }),
+  ev('e0c', 'u3', { op: 'add', days: 6, payload: { status: 'pending' } }),
+  ev('e4', 'u4', { op: 'add', days: 1, payload: { status: 'pending' } }),
+  ev('e3', 'u1', { op: 'done', days: 2, payload: { from: 'pending' } }),
+  ev('e2', 'u2', { op: 'start', days: 3 }),
 ].reverse().sort((a, b) => b.ts.localeCompare(a.ts));
 
 function script() {
@@ -105,7 +105,7 @@ describe('ChartsScreen', () => {
   });
 
   it('says that removed tasks are left out, also when nothing else is there to draw', async () => {
-    const gone = [ev('g1', 'gone', 'add', 3, { status: 'pending' })];
+    const gone = [ev('g1', 'gone', { op: 'add', days: 3, payload: { status: 'pending' } })];
     await live({ ...script(), 'task.list': taskList([]), 'event.list': { count: 1, events: gone } }, '#/charts');
     expect(await screen.findByText('No open or finished work in the last 8 weeks.')).toBeInTheDocument();
     expect(screen.getByText('1 removed task is left out.')).toBeInTheDocument();

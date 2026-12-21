@@ -9,6 +9,7 @@ import viz from './viz.css?raw';
 import components from './components.css?raw';
 import screens from './screens.css?raw';
 import shell from './shell.css?raw';
+import keystrip from './keystrip.css?raw';
 
 /** Body of the first rule whose selector contains `header`, braces balanced. */
 function body(source: string, header: string): string {
@@ -322,6 +323,7 @@ test.each([
   ['base.css', base],
   ['components.css', components],
   ['shell.css', shell],
+  ['keystrip.css', keystrip],
   ['screens.css', screens],
   ['charts.css', chartsScreen],
   ['dashboard.css', dashboard],
