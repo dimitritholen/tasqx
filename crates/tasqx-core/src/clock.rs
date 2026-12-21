@@ -5,9 +5,9 @@
 //! relative filter resolves against, the daemon's event and reminder clocks —
 //! and every time-ordered id through [`uuid_v7`], because a UUIDv7 is a clock
 //! read wearing an id's clothes. The workspace `clippy.toml` forbids
-//! `jiff::Timestamp::now`, `jiff::Zoned::now` and `uuid::Uuid::now_v7`
-//! everywhere else (`clippy::disallowed_methods`, allowed only on [`now`] and
-//! [`uuid_v7`]), because the value of a single door is exactly that nothing
+//! `jiff::Timestamp::now`, `jiff::Zoned::now`, `uuid::Uuid::now_v7` and
+//! `uuid::Uuid::new_v7` everywhere else (`clippy::disallowed_methods`, allowed
+//! only on [`now`] and the mint behind [`uuid_v7`]), because the value of a single door is exactly that nothing
 //! walks around it.
 //!
 //! # `TASQX_NOW`
@@ -77,37 +77,86 @@ pub fn now() -> Timestamp {
 /// one-second margin `event_id_floor` carries is sized for a millisecond tick
 /// between two reads, not for a clock disagreement measured in months.
 ///
-/// Unpinned, this is `Uuid::now_v7()` exactly — same call, same process-global
-/// context, so nothing about ordinary ids changes.
-#[allow(clippy::disallowed_methods)]
+/// **An id is above every id this process made before it** (D338), on any
+/// thread, also when two share a millisecond or the clock stepped back between
+/// them by up to a second, counted from the last id given, so small steps
+/// back add up. A clock further back than that starts the ids
+/// again from the time it reads, so a clock that was years ahead does not date
+/// every later id in the future; that step may reorder ids within the process.
+/// Pinned and unpinned ids come from one source. Another process has a source
+/// of its own: between processes the order follows the clock.
 pub fn uuid_v7() -> uuid::Uuid {
-    match pin_from_env() {
-        Ok(Some(pin)) => v7_at(pin),
-        _ => uuid::Uuid::now_v7(),
+    uuid_v7_and_now().0
+}
+
+/// [`uuid_v7`] and the instant the clock read for it, which the id carries
+/// unless it is held up to a second ahead (D338). An event stores this instant
+/// as its `ts`, so its `id` and `ts` come from one reading and a clock that
+/// moves between two reads cannot put the row outside its own `from` window.
+pub fn uuid_v7_and_now() -> (uuid::Uuid, Timestamp) {
+    static IDS: std::sync::Mutex<IdSource> = std::sync::Mutex::new(IdSource::new());
+    v7_at(&IDS, now)
+}
+
+/// How far back, in milliseconds, the clock may step while ids keep climbing
+/// (D338), measured from the last id this source gave, so small steps that add
+/// up past it reset too. One second: the replay of the CI failure steps back
+/// 1 ms, a time sync steps by a fraction of a second, and it is the margin `storage::event_id_floor` already allows
+/// between an event's `id` and its `ts`.
+const HOLD_MILLIS: u64 = 1_000;
+
+/// The one source of ids: `uuid`'s counter, and the highest millisecond it has
+/// given, which `uuid` does not let us read or bound.
+#[derive(Debug)]
+struct IdSource {
+    context: uuid::ContextV7,
+    last_millis: u64,
+}
+
+impl IdSource {
+    const fn new() -> Self {
+        IdSource {
+            context: uuid::ContextV7::new(),
+            last_millis: 0,
+        }
     }
 }
 
-/// [`uuid_v7`] at a given instant — the pinned half, split out because the
-/// environment is process-global and a test that set it would set it for every
-/// other test in the binary.
+/// The next id of `ids`, and the instant `clock` read for it, split out so a
+/// test can set the clock and use a source of its own.
 ///
-/// The counter comes from a shared [`uuid::ContextV7`] of our own, which is what
-/// keeps a burst of ids monotonic within the process. That matters more under a
-/// pin than without one: D142 orders annotations and measurements by `id` alone,
-/// and with the clock frozen EVERY id in the run falls inside one millisecond,
-/// so the counter is the whole order. The remaining bits stay random, as `uuid`
-/// fills them.
-fn v7_at(pin: Timestamp) -> uuid::Uuid {
-    // `Mutex<ContextV7>` is what `uuid`'s own `now_v7` uses behind
-    // `shared_context_v7`, which is `pub(crate)` there; this is the same shape,
-    // owned here. `ContextV7::new` is `const`, so the static needs no lazy.
-    static PINNED: std::sync::Mutex<uuid::ContextV7> =
-        std::sync::Mutex::new(uuid::ContextV7::new());
+/// The clock is read under the lock, so the reading that decides a reset is
+/// never older than the last id: a thread paused between reading the clock and
+/// minting cannot take an old reading for a step back. A reading at or below
+/// the last millisecond, by at most [`HOLD_MILLIS`], keeps that millisecond
+/// and moves the counter up by one. A reading further back gets a fresh counter
+/// at the time it reads.
+#[allow(clippy::disallowed_methods)]
+fn v7_at(
+    ids: &std::sync::Mutex<IdSource>,
+    clock: impl FnOnce() -> Timestamp,
+) -> (uuid::Uuid, Timestamp) {
+    let mut ids = ids
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let at = clock();
     // Saturating rather than panicking: a pin before 1970 is nonsense, but
     // minting an id is not where nonsense should abort a write.
-    let seconds = u64::try_from(pin.as_second()).unwrap_or(0);
-    let subsec_nanos = u32::try_from(pin.subsec_nanosecond()).unwrap_or(0);
-    uuid::Uuid::new_v7(uuid::Timestamp::from_unix(&PINNED, seconds, subsec_nanos))
+    let seconds = u64::try_from(at.as_second()).unwrap_or(0);
+    let subsec_nanos = u32::try_from(at.subsec_nanosecond()).unwrap_or(0);
+    if unix_millis(seconds, subsec_nanos) + HOLD_MILLIS < ids.last_millis {
+        ids.context = uuid::ContextV7::new();
+    }
+    let ts = uuid::Timestamp::from_unix(&ids.context, seconds, subsec_nanos);
+    let (seconds, subsec_nanos) = ts.to_unix();
+    ids.last_millis = unix_millis(seconds, subsec_nanos);
+    (uuid::Uuid::new_v7(ts), at)
+}
+
+fn unix_millis(seconds: u64, subsec_nanos: u32) -> u64 {
+    seconds
+        .saturating_mul(1_000)
+        .saturating_add(u64::from(subsec_nanos / 1_000_000))
 }
 
 /// `TASQX_NOW` as this process sees it — the validation door the CLI calls
@@ -156,66 +205,4 @@ pub fn pinned(raw: Option<&str>) -> Result<Option<Timestamp>, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_unset_or_blank_pin_leaves_the_wall_clock_alone() {
-        assert_eq!(pinned(None), Ok(None));
-        assert_eq!(pinned(Some("")), Ok(None));
-        assert_eq!(pinned(Some("   ")), Ok(None));
-    }
-
-    #[test]
-    fn a_pinned_instant_is_the_instant_it_names() {
-        let ts = pinned(Some("2026-09-16T09:00:00Z")).unwrap().unwrap();
-        assert_eq!(ts.to_string(), "2026-09-16T09:00:00Z");
-        // Whitespace comes free with `VAR=$(date ...)` in a capture script.
-        assert_eq!(pinned(Some("  2026-09-16T09:00:00Z\n")).unwrap(), Some(ts));
-        // An offset spelling names the same instant as its UTC one.
-        assert_eq!(pinned(Some("2026-09-16T11:00:00+02:00")).unwrap(), Some(ts));
-    }
-
-    /// The error text is the CLI's to print — it exits 2 on it — so it names
-    /// the variable and quotes the value it could not read.
-    #[test]
-    fn an_unparsable_pin_is_an_error_that_quotes_the_value() {
-        for bad in ["tomorrow", "2026-09-16", "2026-09-16 09:00:00", "now"] {
-            assert_eq!(
-                pinned(Some(bad)).unwrap_err(),
-                format!("tasqx: TASQX_NOW is not an RFC 3339 instant: {bad}"),
-                "{bad:?}"
-            );
-        }
-    }
-
-    /// A pinned id carries the PIN's millisecond, and a burst of them still
-    /// climbs.
-    ///
-    /// Both halves matter and they pull against each other. The first is the
-    /// fix: `event_id_floor` derives the `event.list {from}` bound from a `ts`
-    /// instant and compares it to `id`, so an id minted off the wall clock while
-    /// `ts` follows a future pin sorts below its own window and the row vanishes
-    /// from a bounded read. The second is what a naive fix would have broken:
-    /// with the clock frozen, every id in the run shares one millisecond, so
-    /// without a counter their order would be the order of their random bits —
-    /// and D142 orders annotations and measurements by `id` alone.
-    #[test]
-    fn a_pinned_id_carries_the_pin_and_a_burst_of_them_still_climbs() {
-        let pin: Timestamp = "2030-01-01T00:00:00Z".parse().unwrap();
-        let ids: Vec<String> = (0..64).map(|_| v7_at(pin).to_string()).collect();
-
-        // The first 48 bits of a v7 are the Unix milliseconds, hex, MSB first.
-        let want = format!("{:012x}", pin.as_millisecond());
-        let head = |id: &str| id[..8].to_string() + &id[9..13];
-        assert_eq!(head(&ids[0]), want, "{} does not carry the pin", ids[0]);
-
-        for pair in ids.windows(2) {
-            assert!(
-                pair[0] < pair[1],
-                "ids minted inside one pinned millisecond are not ordered: {pair:?}"
-            );
-        }
-        assert_eq!(head(ids.last().unwrap()), want, "the 64th id drifted");
-    }
-}
+mod tests;

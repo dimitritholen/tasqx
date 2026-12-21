@@ -7,4 +7,8 @@ disallowed-methods = [
     { path = "jiff::Timestamp::now", reason = "use clock::now (TASQX_NOW)" },
     { path = "jiff::Zoned::now", reason = "use clock::now (TASQX_NOW)" },
     { path = "uuid::Uuid::now_v7", reason = "use clock::uuid_v7 (TASQX_NOW)" },
+    { path = "uuid::Uuid::new_v7", reason = "use clock::uuid_v7, the one source of ids (D338)" },
+    { path = "uuid::NonNilUuid::new_v7", reason = "use clock::uuid_v7, the one source of ids (D338)" },
+    { path = "uuid::NonNilUuid::now_v7", reason = "use clock::uuid_v7, the one source of ids (D338)" },
+    { path = "uuid::Builder::from_unix_timestamp_millis", reason = "use clock::uuid_v7, the one source of ids (D338); a fixed boundary id allows this by name" },
 ]

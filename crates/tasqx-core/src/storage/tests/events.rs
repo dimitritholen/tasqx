@@ -84,6 +84,9 @@ fn the_event_from_bound_seeks_the_primary_key_rather_than_scanning() {
 /// beating it beats every real one. That a real write lands inside its own
 /// window is asserted end to end instead, in the CLI's
 /// `an_event_written_under_a_future_pin_is_inside_its_own_window`.
+///
+/// It builds reference ids at fixed instants, which is not minting (D338).
+#[allow(clippy::disallowed_methods)]
 #[test]
 fn the_event_id_floor_sorts_below_an_id_minted_at_that_instant() {
     let ms: u64 = 1_800_000_000_000;
@@ -106,6 +109,8 @@ fn the_event_id_floor_sorts_below_an_id_minted_at_that_instant() {
 /// The margin is deliberate: `insert_event` reads the clock twice, so an
 /// id can trail its own row's `ts` across a millisecond tick. Flooring
 /// exactly would exclude that row.
+/// It builds reference ids at fixed instants, which is not minting (D338).
+#[allow(clippy::disallowed_methods)]
 #[test]
 fn the_event_id_floor_leaves_a_margin_below_the_instant_it_is_given() {
     let ts = Timestamp::from_millisecond(1_800_000_000_000).unwrap();
@@ -123,6 +128,8 @@ fn the_event_id_floor_leaves_a_margin_below_the_instant_it_is_given() {
 /// The pre-epoch guard: a `from` before 1970 must not wrap the unsigned
 /// millisecond conversion into an enormous timestamp, which would floor
 /// *above* every real event and return an empty page at `ok: true`.
+/// It builds reference ids at fixed instants, which is not minting (D338).
+#[allow(clippy::disallowed_methods)]
 #[test]
 fn an_instant_before_the_epoch_floors_to_the_bottom_rather_than_wrapping() {
     let ts = Timestamp::from_millisecond(-10_000).unwrap();

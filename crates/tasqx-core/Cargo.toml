@@ -39,7 +39,7 @@ serde_json = { workspace = true }
 # the dependency graph — `crates/tasqx-cli` already builds this exact version
 # for the same reason — so the lockfile gains nothing by naming it here too.
 unicode-width = "0.2.2"
-uuid = { version = "1.23.5", features = ["v7", "v5"] }
+uuid = { version = "1.29.3", features = ["v7", "v5"] }
 
 [dev-dependencies]
 tasqx-core = { path = ".", features = ["test-support"] }

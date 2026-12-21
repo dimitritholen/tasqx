@@ -4172,14 +4172,20 @@ An index on `ts` would only have made the wrong answer fast.
 (`SEARCH … USING INDEX sqlite_autoindex_events_1 (id>?)`, asserted) with nothing new to maintain.
 
 **`from` is a lower bound, not an exact filter, and the margin is the contract.**
-`storage::insert_event` reads the clock **twice** — `Uuid::now_v7()` for `id`, then `now()` for
-`ts`, with a `payload.to_string()` between them — so a write that straddles a millisecond tick lands
-a row whose `ts` is ahead of the instant inside its own `id`.
+`storage::insert_event` read the clock **twice** — `clock::uuid_v7()` for `id`, then `now()` for
+`ts`, with a `payload.to_string()` between them — so a write that straddled a millisecond tick landed
+a row whose `ts` was ahead of the instant inside its own `id`.
+Since D338 both come from one reading, `clock::uuid_v7_and_now`, but the `id` may be held up to a
+second ahead of that reading when the clock stepped back, the over-inclusive way. A larger step
+back, and any step between processes, orders by the clock instead.
 Flooring the range exactly would exclude a row whose `ts` is inside the window: an under-inclusion,
 the direction that loses data.
 The floor therefore leans one second the over-inclusive way, and `from` promises "no events older
-than roughly this instant" rather than exactness the store cannot deliver from two clock reads.
-Every consumer buckets by `ts` anyway, so over-inclusion costs nothing.
+than roughly this instant" rather than exactness the store cannot deliver.
+Every consumer buckets by `ts` anyway, so over-inclusion costs nothing in a page with room for every
+row. **It costs a place on a limited page (D338):** after a step back of exactly a second, a row
+held a second ahead of its `ts` is admitted below the window and can take the only place of
+`{from, limit: 1}`, so the newer row in the window is not on that page.
 
 **Counting `reopen` changes `tasqx chart burndown`, which is why it is a ruling.**
 `chart::burndown` documents its own simplification — reopen events ignored, first close wins — and
@@ -8746,8 +8752,17 @@ A test that passes on three targets and fails on the fastest one is the shape th
 the fault is in the query, and the slow machines were only hiding it.
 
 **Why `id` is the right key and not merely a workaround.**
-It is UUIDv7, so it carries the creation instant in its high bits; `uuid`'s `now_v7` guarantees
-ordering within a process, which is where a burst of annotations comes from.
+It is UUIDv7, so it carries the creation instant in its high bits; `clock::uuid_v7` guarantees
+ordering within a process (D338), which is where a burst of annotations comes from, through any step
+back of the clock of up to a second.
+The hold is measured from the last id this process gave, so small steps back that add up past a
+second count as a larger one.
+A larger step back starts the ids again from the clock, so a note written while the clock was ahead
+sorts after the ones written once it was corrected, also within one process.
+Between processes the order follows the clock.
+**So a note's number can change under a reader (D338).** After a step back of more than a second,
+a new note can sort before one already shown, and an `annotation.update`, `move` or `remove` by
+the position seen before acts on the new note.
 It is unique, which `created` never was — several annotations genuinely share a timestamp, and a
 window whose tie order differs between two queries pages inconsistently, showing one row twice and
 skipping another.
@@ -19656,6 +19671,69 @@ Without the script there is no search and no copy button.
 `crates/tasqx-cli/docs-fixtures/manifest.tsv`, `docs/`,
 `.github/workflows/docs.yml`, `scripts/docs-publish.sh`, `scripts/docs-check.mjs`,
 `scripts/chrome.mjs`.
+
+### D338 — Ids made by one process climb through a step back of up to a second, from one source, and start again from the clock past that (D59, D142)
+
+**Decision.** `clock::uuid_v7` makes every UUIDv7 in the workspace, from one
+counter behind a mutex, pinned (`TASQX_NOW`) or not. Clippy refuses
+`Uuid::new_v7`, `Uuid::now_v7`, their `NonNilUuid` twins and
+`Builder::from_unix_timestamp_millis` elsewhere. `storage::event_id_floor`,
+which builds a fixed boundary rather than an id, and the storage tests' reference
+ids allow it by name. `uuid` is at least 1.29.3.
+
+- **Same millisecond, or the clock back by up to one second.** The id keeps the
+  last millisecond and the counter goes up by one, so it is above every id the
+  process made before it, on any thread. The second is measured from the last
+  id given, not from the clock's earlier readings, so small steps back that add
+  up past it count as one larger step. The clock is read under the source's
+  lock, so a thread paused between its reading and its id cannot pass an old
+  reading off as a step back.
+- **One reading per event.** An event's `id` and `ts` come from the same clock
+  reading (`clock::uuid_v7_and_now`), so a clock that steps back and forward
+  between two reads cannot put the row below a `from` derived from its own
+  `ts`.
+- **The clock back by more than a second.** The ids start again from the time
+  the clock reads, with a fresh counter. A clock that was years ahead and was
+  corrected therefore does not date every later id in the future. This step
+  can put a later id of the same process below an earlier one: what was written
+  while the clock was wrong keeps its id, and sorts after what follows.
+- **Between processes** the order follows the clock.
+
+**What it costs.**
+
+- **Note numbers.** After a step back of more than a second, a new note can sort
+  before one already shown. An `annotation.update`, `move` or `remove` by the
+  position seen before then acts on the new note.
+- **Limited event pages.** After a step back of up to a second, a held event's
+  `id` is up to a second ahead of its `ts`. `event.list {from, limit}` can admit
+  it from below the window and give it a place a newer event in the window would
+  have had. A row written while the clock was years ahead keeps the first place
+  of the newest page.
+
+**Why one second.** The replay of the CI failure steps back 1 ms. The step the
+runner took is inferred from the id prefixes, which is all the run logged. A time
+sync steps the clock by a fraction of a second. A second is also the margin `event_id_floor` already
+allows between an event's `id` and its `ts`, so a held id is never further from
+its own time than the store already accepts.
+
+**Why.** Notes and events are ordered by id alone. Two notes swapped places in a
+CI run: the first got an id at millisecond 999, the second at 001 of the same
+second. `uuid` 1.23 kept the later second when the clock stepped back over the
+edge of a second but took the larger fraction: readings of 02.000, 01.999 and
+02.001 give ids at 02.999 and then 02.001, the prefixes the run logged. The run
+logged no clock readings, so that is a sequence that explains it, not a record
+of what the runner did. 1.27 fixed it, and 1.29.1 more of the same counter.
+
+**Rejected:** holding the order through any step back, as `uuid` alone does.
+After a clock years ahead, the process kept minting future ids, so a note
+written later by another process sorted first and took position 1, and the
+newest page of `event.list` showed the corrected write above a later one.
+**Rejected:** starting from the newest id in the store, for an order between
+processes. It costs a read per process, and one id from a clock years ahead would
+hold every later process there.
+
+**Where:** `crates/tasqx-core/src/clock.rs`, `clippy.toml`,
+`crates/tasqx-core/src/storage/events.rs`, `crates/tasqx-core/tests/id_order.rs`.
 
 ### D339 — A done task's last close is dated by its `completed`, so one imported without its history is open until that day (task #170; amends D60)
 

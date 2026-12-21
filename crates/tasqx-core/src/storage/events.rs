@@ -6,7 +6,6 @@ use std::collections::HashSet;
 use jiff::Timestamp;
 use rusqlite::{params, Connection, Transaction};
 
-use crate::datetime::now;
 use crate::error::ApiError;
 use crate::types::Entity;
 
@@ -25,16 +24,19 @@ pub fn insert_event(
     op: &str,
     payload: &serde_json::Value,
 ) -> Result<(), ApiError> {
+    // One clock reading for `id` and `ts` (D338), so a clock that moves
+    // between two reads cannot put the row outside its own `from` window.
+    let (id, at) = crate::clock::uuid_v7_and_now();
     tx.execute(
         "INSERT INTO events (id, entity, entity_id, op, payload, ts, actor) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
-            crate::clock::uuid_v7().to_string(),
+            id.to_string(),
             entity.as_str(),
             entity_id,
             op,
             payload.to_string(),
-            now(),
+            at.to_string(),
             ACTOR
                 .with_borrow(|a| a.clone())
                 .as_deref()
@@ -93,28 +95,32 @@ pub(crate) fn as_actor<T>(actor: Option<String>, f: impl FnOnce() -> T) -> T {
 /// index-served with no second index to write on every insert.
 ///
 /// **The one-second margin is not slack, it is the contract.** [`insert_event`]
-/// reads the clock *twice* — `crate::clock::uuid_v7()` for `id`, then `now()`
-/// for `ts`, with a `payload.to_string()` between them — so a row whose write
-/// straddles a millisecond tick has `ts` one millisecond ahead of the instant
-/// inside its own `id`. Flooring exactly would then exclude a row whose `ts` is
-/// inside the window: an under-inclusion, the direction that loses data. A
-/// second of margin swamps that gap by six orders of magnitude, and
-/// over-inclusion is free because every consumer buckets by `ts` anyway.
+/// takes `id` and `ts` from one clock reading, `crate::clock::uuid_v7_and_now`
+/// (D338). It read the clock twice before, so a row whose write straddled a
+/// millisecond tick had `ts` one millisecond ahead of the instant inside its
+/// own `id`, and a clock that stepped back and forward between the two reads
+/// put the row below a floor derived from its own `ts`. Flooring exactly would
+/// exclude such a row: an under-inclusion, the direction that loses data.
 ///
-/// The margin is sized for that tick and nothing larger, which is why both
-/// reads must come off the same clock. They did not, once: `id` was minted by
+/// Both must come off the same clock. They did not, once: `id` was minted by
 /// `Uuid::now_v7()` from the wall clock while `ts` followed `TASQX_NOW`, so a
 /// pin ahead of today put every freshly written `id` a pin's distance BELOW a
 /// floor derived from its own `ts`, and a bounded `event.list` dropped rows the
-/// same command had just written (D149).
+/// same command had just written (D149). A clock that steps back by up to a
+/// second leaves `id` up to a second ahead of `ts` (D338). That only
+/// over-includes, but over-inclusion is not free on a limited page: a held row
+/// can take a place a newer row in the window would have had.
 ///
 /// So `from` is a **lower bound, not a filter**: it promises no events older
 /// than roughly that instant, not exactly the events at or after it. Callers
-/// that need exactness do not exist, and the store cannot offer it from two
-/// clock reads.
+/// that need exactness do not exist, and the store cannot offer it while an
+/// `id` may be held ahead of its `ts`.
 ///
 /// The low bytes are all zero deliberately — any non-zero counter or random
 /// suffix would sort above part of the boundary millisecond and drop it.
+/// Not an id of a row, so not minted by `clock::uuid_v7`: a fixed boundary,
+/// which is why it may build a v7 itself (D338).
+#[allow(clippy::disallowed_methods)]
 pub fn event_id_floor(ts: Timestamp) -> String {
     let millis = ts
         .as_millisecond()
