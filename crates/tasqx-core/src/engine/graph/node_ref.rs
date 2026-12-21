@@ -20,7 +20,7 @@ impl Engine {
     ///
     /// An unrecognized prefix or a string that is none of these is a
     /// `bad_request`; a well-formed reference naming nothing is a `not_found`
-    /// quoting it back. That split is `require_uuid_shape`'s (engine/memory.rs)
+    /// quoting it back. That split is `require_uuid_shape`'s (engine/memory/get.rs)
     /// and exists for the same reason: exit 2 and exit 4 let a script branch
     /// without parsing JSON, so "you typed it wrong" and "it is not here" must
     /// not share one.
@@ -170,7 +170,7 @@ pub(in crate::engine) fn node_exists(
 }
 
 /// A node id that can only ever be a uuid must LOOK like one before the store
-/// is asked — `require_uuid_shape`'s rule (engine/memory.rs), extended to the
+/// is asked — `require_uuid_shape`'s rule (engine/memory/get.rs), extended to the
 /// three prefixes that mint nothing else.
 fn require_node_uuid(ty: NodeType, id: &str, whole: &str) -> Result<(), ApiError> {
     match Uuid::parse_str(id).is_ok() {
