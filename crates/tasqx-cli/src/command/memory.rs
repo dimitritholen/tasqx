@@ -1,8 +1,16 @@
-//! The subcommands of `memory`.
+//! The verb `memory` and its subcommands.
 
-use clap::{Subcommand, ValueHint};
+use clap::{Args, Subcommand, ValueHint};
 
 use crate::command::parsers::{mode_parser, scope_parser, similarity_parser};
+
+/// Memory: store and search knowledge docs + annotations (DESIGN.md §12-D41).
+#[derive(Args)]
+#[command(after_help = crate::docs::cmddoc::after_help("memory"))]
+pub(crate) struct Memory {
+    #[command(subcommand)]
+    pub(crate) action: MemoryAction,
+}
 
 #[derive(Subcommand)]
 pub(crate) enum MemoryAction {

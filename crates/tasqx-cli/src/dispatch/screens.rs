@@ -6,7 +6,7 @@ use std::process::exit;
 use tasqx_core::ApiError;
 
 use crate::backend::Backend;
-use crate::command::{Cli, Command, MemoryAction, Notes};
+use crate::command::{Cli, Command, Memory, MemoryAction, Notes};
 use crate::exit::Exit;
 use crate::output::emit;
 use crate::theme::Ctx;
@@ -165,7 +165,7 @@ fn wants_dashboard(cli: &Cli, ctx: &Ctx, window: &Window) -> bool {
 ///
 /// `Some` holds the project it opens on.
 fn memory_browser<'a>(cli: &'a Cli, ctx: &Ctx, window: &Window) -> Option<Option<&'a str>> {
-    let Some(Command::Memory {
+    let Some(Command::Memory(Memory {
         action:
             MemoryAction::List {
                 limit,
@@ -175,7 +175,7 @@ fn memory_browser<'a>(cli: &'a Cli, ctx: &Ctx, window: &Window) -> Option<Option
                 include_unscoped,
                 unscoped_only,
             },
-    }) = &cli.command
+    })) = &cli.command
     else {
         return None;
     };
