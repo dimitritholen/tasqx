@@ -2180,3 +2180,111 @@ fn a_report_stays_in_the_budget_with_huge_names_many_groups_and_a_huge_filter() 
     assert!(text_of(&got).contains("`filter`"), "{got}");
     assert!(text_of(&got).len() < 1_000);
 }
+
+/// Task #177: a write that echoes what it stored, and a refusal that quotes
+/// what it was sent, both passed the budget. Each is cut in the answer only,
+/// says so, and keeps the ids and the words an agent acts on (D332).
+#[test]
+fn an_echo_or_a_refusal_never_passes_the_budget() {
+    let e = engine();
+    ok(&e, "task.add", json!({ "title": "one" }));
+    let server = McpServer::new(&e, Scope::Write);
+    let answer = |tool: &str, args: Value| {
+        let got = call(&server, 1, tool, args);
+        let size = match is_error(&got) {
+            // A refusal is said twice, in the text and in `structuredContent`.
+            true => serde_json::to_string(&got["result"]).unwrap().len(),
+            false => text_of(&got).len(),
+        };
+        assert!(size <= 24_576, "{tool} answered {size} B");
+        got
+    };
+
+    let name = format!("x{}", "é".repeat(13_000));
+    let got = answer("tasqx_project", json!({ "name": name }));
+    assert_eq!(got["result"]["isError"], false, "{got}");
+    let out = json_of(&got);
+    assert!(out["name"].as_str().unwrap().starts_with("xé"), "{out}");
+    let note = out["response_cut"].as_str().unwrap();
+    assert!(note.contains("succeeded"), "{note}");
+    let stored = ok(&e, "project.list", json!({}));
+    assert_eq!(stored["projects"][0]["name"], name.as_str());
+
+    let got = answer(
+        "tasqx_modify_task",
+        json!({ "ref": "1", "action": "😺".repeat(6_500) }),
+    );
+    assert!(is_error(&got), "{got}");
+    let error = &got["result"]["structuredContent"]["error"];
+    assert_eq!(error["code"], "bad_request");
+    for text in [text_of(&got).as_str(), error["message"].as_str().unwrap()] {
+        assert!(text.contains("bytes left out"), "{text}");
+        assert!(text.contains("set_check"), "the accepted actions: {text}");
+    }
+
+    // A body whose bytes double on the wire, in a list, in a view and in a
+    // refusal of the engine's own.
+    let quotes = "\"\n".repeat(20_000);
+    let long = "w".repeat(30_000);
+    let checks: Vec<String> = (0..2_000).map(|i| format!("criterion {i}")).collect();
+    let got = answer(
+        "tasqx_add_task",
+        json!({ "title": "many", "checks": checks }),
+    );
+    assert_eq!(json_of(&got)["short_id"], 2, "{got}");
+    let got = answer("tasqx_annotate_task", json!({ "ref": "1", "body": quotes }));
+    let id = json_of(&got)["annotation"]["id"].as_str().map(str::len);
+    assert_eq!(id, Some(36), "the note's id survives the cut: {got}");
+    let read = ok(&e, "task.get", json!({ "ref": 1 }));
+    assert_eq!(read["annotations"][0]["body"], quotes.as_str());
+    let got = answer("tasqx_note", json!({ "action": "add", "body": quotes }));
+    let note_id = json_of(&got)["short_id"].to_string();
+    answer(
+        "tasqx_browse",
+        json!({ "action": "get_note", "id": note_id }),
+    );
+    answer("tasqx_add_task", json!({ "title": long, "priority": "H" }));
+    answer("tasqx_next", json!({}));
+    answer("tasqx_next", json!({ "include_json": true }));
+    answer("tasqx_start_task", json!({ "ref": "3" }));
+    answer("tasqx_complete_task", json!({ "ref": "3", "view": "card" }));
+    assert!(is_error(&answer(
+        "tasqx_list_tasks",
+        json!({ "filter": long })
+    )));
+    assert!(is_error(&answer("tasqx_get_task", json!({ "ref": long }))));
+    assert!(is_error(&answer(
+        "tasqx_add_task",
+        json!({ (long.clone()): 1 })
+    )));
+
+    // A protocol error quotes the name it does not know.
+    for msg in [
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": long } }),
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/get", "params": { "name": long } }),
+        json!({ "jsonrpc": "2.0", "id": 1, "method": long }),
+    ] {
+        let got = server.handle_message(&msg).unwrap();
+        assert!(got["error"]["code"].is_i64(), "{got}");
+        assert!(got.to_string().len() < 3_000, "{}", got.to_string().len());
+    }
+}
+
+/// From PR #443: which field makes a project row too large is decided on
+/// serialized bytes, the ones the budget counts. 15,000 newlines weigh more
+/// than 16,000 letters.
+#[test]
+fn an_oversized_project_row_blames_the_field_that_serializes_larger() {
+    let e = engine();
+    let project = json!({ "name": "n".repeat(16_000), "description": "\n".repeat(15_000) });
+    ok(&e, "project.create", project);
+    let server = McpServer::new(&e, Scope::Read);
+    let args = json!({ "action": "list_projects" });
+    let got = call(&server, 1, "tasqx_browse", args);
+    assert!(is_error(&got), "{got}");
+    assert!(
+        text_of(&got).contains("its `description`"),
+        "{}",
+        text_of(&got)
+    );
+}

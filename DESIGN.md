@@ -18786,11 +18786,24 @@ checks the question against a real folder remote, byte for byte.
   how to read them (name them in `filter`, or send fewer `metrics`). A group
   over the budget on its own is left out and never hides the ones after it. An
   answer that fits is unchanged. The CLI and the JSON API answer every group.
+- *Every tool answer passes one last check.* Whatever its own path did not fit
+  is cut there, from both ends inwards, with the bytes left out named in place.
+  A write's echo then carries `response_cut`, which says that the call
+  succeeded and that the store holds every byte. A refusal keeps its code, its
+  start and its end, and is measured with both copies of its message. A
+  protocol error that quotes the client is cut the same way.
+- *D148's escape stands.* A caller who raises `max_body_bytes` past the default
+  on a read is still answered as asked.
+- *`row_lever` compares serialized sizes*, the bytes the budget counts.
 
 **Why.**
 A report is an aggregate over groups, not a list, so it had no page and no
 bound, and `outcomes` by project over a few hundred projects passed the budget
 several times over.
+
+The other answers were bounded one path at a time, so a write echoing a long
+name and a refusal quoting a long argument had no bound at all. A check at the
+one exit covers the next path too.
 
 There is one JSON API and every surface is its client, but the rulings had a
 second path. Only an MCP host could read them, so a hook, the desktop app or
@@ -18806,7 +18819,14 @@ the default project is used, as D235 already does for `stale_refs`.
 
 - *Two methods, one per packing.* They differ only in what happens past the
   limit, which is what a limit parameter says.
+- *Refusing an oversized echo.* The write has already landed, and an agent
+  that reads an error repeats it.
 - *Paging the reports.* It needs new properties in `tools/list`, which every
   prompt pays for, and `filter` and `metrics` already narrow a report.
 - *Answering the whole handshake from the engine.* Its text names MCP tools and
   depends on the server's scope, so it belongs to that transport.
+
+**Where:** `crates/tasqx-core/src/engine/rulings.rs`,
+`crates/tasqx-core/src/mcp/budget.rs`, `handshake_rulings_params` and
+`handshake_from_rulings` in `crates/tasqx-core/src/mcp.rs`, and
+`mcp_instructions` in `crates/tasqx-cli/src/serve.rs`.
