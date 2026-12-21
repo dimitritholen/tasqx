@@ -629,11 +629,19 @@ fn wait_for_op_within(rx: &mpsc::Receiver<Value>, op: &str, within: Duration) ->
 /// Time is not slept for — the reminder is set to an instant already long past,
 /// so it is ripe the moment the scheduler sees it. The only wait is on the push
 /// itself, with a timeout, exactly as the other daemon tests do.
+///
+/// The store is in memory, because the push follows a commit the reminder
+/// thread makes, and on a file store that commit waits on the disk (#143). On a
+/// loaded Windows runner a store open in the same process took 15 s while this
+/// test's 5 s wait ran out, with no `could not record reminder` line logged:
+/// the push was late behind an fsync, not lost. What this test pins is the
+/// push itself, and an in-memory store keeps the disk out of it. Reminders
+/// that survive a restart need a file, and the restart test below keeps one.
 #[test]
 fn subscriber_receives_a_reminded_push_when_a_reminder_ripens() {
-    let (db, sock) = unique_target();
+    let (_, sock) = unique_target();
     let collector: Arc<Collecting> = Arc::new(Collecting::default());
-    let shutdown = start_daemon_with_notifier(&db, &sock, collector.clone());
+    let shutdown = start_daemon_with_notifier(":memory:", &sock, collector.clone());
     let rx = subscribe_events(&sock);
 
     let mut writer = daemon::try_connect(&sock).expect("connect writer");
@@ -672,7 +680,6 @@ fn subscriber_receives_a_reminded_push_when_a_reminder_ripens() {
     assert_eq!(collector.titles(), vec!["ripe now".to_string()]);
 
     shutdown.store(true, Ordering::Relaxed);
-    let _ = std::fs::remove_file(&db);
 }
 
 /// Dedupe across a daemon **restart** (§9): a reminder already delivered must not
