@@ -57,22 +57,21 @@ crates/tasqx-cli/src/docs/ansi_html.rs	lines	64	render
 crates/tasqx-cli/src/docs/ansi_html.rs	nesting	6	render
 crates/tasqx-cli/src/docs/cmddoc.rs	file	1354
 crates/tasqx-cli/src/docs/cmddoc/tests/clap_surface.rs	lines	43	every_nested_subcommand_flag_is_documented_in_its_verbs_usage
-crates/tasqx-cli/src/docs/manual.rs	file	2144
-crates/tasqx-cli/src/docs/manual.rs	lines	93	command_section_after
-crates/tasqx-cli/src/docs/manual.rs	lines	106	shapes
-crates/tasqx-cli/src/docs/manual.rs	lines	53	table
-crates/tasqx-cli/src/docs/manual.rs	lines	75	tests::section_headings_sit_one_step_under_the_page_title
-crates/tasqx-cli/src/docs/manual.rs	lines	50	tests::usage_breaks_between_arguments_and_keeps_every_one
-crates/tasqx-cli/src/docs/manual.rs	lines	47	toc
-crates/tasqx-cli/src/docs/manual.rs	lines	53	topic_source
-crates/tasqx-cli/src/docs/manual.rs	nesting	5	shapes
-crates/tasqx-cli/src/docs/manual.rs	nesting	4	tests::a_toc_description_is_cut_only_where_the_terminal_cannot_hold_it
-crates/tasqx-cli/src/docs/manual.rs	nesting	4	tests::every_page_fits_the_terminal_except_what_is_copied
-crates/tasqx-cli/src/docs/manual.rs	nesting	4	tests::inline_code_is_never_split_across_lines
-crates/tasqx-cli/src/docs/manual.rs	nesting	4	tests::kept_row_lines
-crates/tasqx-cli/src/docs/manual.rs	nesting	4	tests::section_headings_sit_one_step_under_the_page_title
-crates/tasqx-cli/src/docs/manual.rs	nesting	5	tests::usage_breaks_between_arguments_and_keeps_every_one
-crates/tasqx-cli/src/docs/manual.rs	nesting	5	tests::usage_lines_are_filled_before_they_break
+crates/tasqx-cli/src/docs/manual/command_page.rs	lines	93	command_section_after
+crates/tasqx-cli/src/docs/manual/shapes.rs	lines	106	shapes
+crates/tasqx-cli/src/docs/manual/shapes.rs	nesting	5	shapes
+crates/tasqx-cli/src/docs/manual/tests/emphasis.rs	lines	75	section_headings_sit_one_step_under_the_page_title
+crates/tasqx-cli/src/docs/manual/tests/emphasis.rs	nesting	4	section_headings_sit_one_step_under_the_page_title
+crates/tasqx-cli/src/docs/manual/tests/fit.rs	nesting	4	a_toc_description_is_cut_only_where_the_terminal_cannot_hold_it
+crates/tasqx-cli/src/docs/manual/tests/fit.rs	nesting	4	every_page_fits_the_terminal_except_what_is_copied
+crates/tasqx-cli/src/docs/manual/tests/fit.rs	nesting	4	inline_code_is_never_split_across_lines
+crates/tasqx-cli/src/docs/manual/tests/fit.rs	nesting	4	kept_row_lines
+crates/tasqx-cli/src/docs/manual/tests/usage_and_examples.rs	lines	50	usage_breaks_between_arguments_and_keeps_every_one
+crates/tasqx-cli/src/docs/manual/tests/usage_and_examples.rs	nesting	5	usage_breaks_between_arguments_and_keeps_every_one
+crates/tasqx-cli/src/docs/manual/tests/usage_and_examples.rs	nesting	5	usage_lines_are_filled_before_they_break
+crates/tasqx-cli/src/docs/manual/toc.rs	lines	47	toc
+crates/tasqx-cli/src/docs/manual/topic_page.rs	lines	53	table
+crates/tasqx-cli/src/docs/manual/topic_source.rs	lines	53	topic_source
 crates/tasqx-cli/src/docs/open.rs	file	398
 crates/tasqx-cli/src/docs/open.rs	lines	41	run_docs
 crates/tasqx-cli/src/entry.rs	lines	54	run

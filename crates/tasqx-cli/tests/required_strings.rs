@@ -448,16 +448,38 @@ fn the_shell_stripped_spelling_writes_but_does_not_read() {
 /// Neither reading surface may go back to claiming plain write/read symmetry.
 /// Cheap, and it catches a well-meaning copy edit that restores the old
 /// sentence without restoring the old behaviour.
+/// The source of `tasqx manual`: `src/docs/manual.rs` and every `.rs` file
+/// under `src/docs/manual/`. Panics when the folder holds none, so a move of
+/// the manual leaves this guard red rather than reading nothing.
+fn manual_source() -> String {
+    let mut src = std::fs::read_to_string("src/docs/manual.rs").expect("read manual.rs");
+    let mut dirs = vec![std::path::PathBuf::from("src/docs/manual")];
+    let mut files = 0;
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).expect("read the manual's folder") {
+            let path = entry.expect("a folder entry").path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                src.push_str(&std::fs::read_to_string(&path).expect("read a manual file"));
+                files += 1;
+            }
+        }
+    }
+    assert!(files > 0, "src/docs/manual/ holds no .rs file");
+    src
+}
+
 #[test]
 fn no_reading_surface_claims_write_read_symmetry() {
-    let manual = std::fs::read_to_string("src/docs/manual.rs").expect("read manual.rs");
+    let manual = manual_source();
     let guide = bin(&scratch("symmetry"), "symmetry.db")
         .args(["docs", "--stdout"])
         .output()
         .expect("render the guide");
     let guide = String::from_utf8(guide.stdout).expect("the guide is UTF-8");
     assert!(guide.contains("</html>"), "the whole guide was rendered");
-    for (name, src) in [("manual.rs", &manual), ("the guide", &guide)] {
+    for (name, src) in [("src/docs/manual", &manual), ("the guide", &guide)] {
         assert!(
             !src.contains("create you can filter for") && !src.contains("can also filter for"),
             "{name} claims write/read symmetry that D38 narrowed — say which spelling works on both sides"
