@@ -402,16 +402,16 @@ fn only_the_generated_section_of_the_notes_changes() {
             format!("a\n{ready}\n{full}"),
         ),
         (
-            format!("a\n\n## Tasqx Desktop\n\nby hand"),
+            "a\n\n## Tasqx Desktop\n\nby hand".to_string(),
             format!("a\n\n{ready}"),
         ),
         // The other form of a heading, over one line and over two.
         (
-            format!("a\n\n## Tasqx Desktop\n\nby hand\n\nDeployment\n----------\nkeep"),
+            "a\n\n## Tasqx Desktop\n\nby hand\n\nDeployment\n----------\nkeep".to_string(),
             format!("a\n\n{ready}\nDeployment\n----------\nkeep"),
         ),
         (
-            format!("a\n\n## Tasqx Desktop\n\nby hand\n\nTwo\r\nlines\r\n===\r\nkeep"),
+            "a\n\n## Tasqx Desktop\n\nby hand\n\nTwo\r\nlines\r\n===\r\nkeep".to_string(),
             format!("a\n\n{ready}\nTwo\r\nlines\r\n===\r\nkeep"),
         ),
         ("a".to_string(), format!("a\n\n{ready}")),
