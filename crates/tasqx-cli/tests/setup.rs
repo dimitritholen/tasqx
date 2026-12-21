@@ -278,7 +278,9 @@ fn an_unknown_only_name_exits_2_naming_the_valid_ones() {
 /// joined, as one line of `<name>-calls.txt` and its working directory as one of
 /// `<name>-cwd.txt`, and writes the `$HOME` it saw to `<name>-home.txt`, then
 /// runs the shell line `then`. Unless that exits, `mcp add` and `mcp remove`
-/// rewrite the tool's own config, never one outside `dir`.
+/// rewrite the tool's own config, never one outside `dir`. `dir` counts in both
+/// its spellings: where the temp directory is behind a link, as macOS's `/var`
+/// is, a tool given a path relative to its own directory sees the resolved one.
 #[cfg(unix)]
 fn fake_cli(dir: &Path, name: &str, then: &str) -> (PathBuf, PathBuf, PathBuf) {
     let bin_dir = dir.join("bin");
@@ -302,16 +304,46 @@ fn fake_cli(dir: &Path, name: &str, then: &str) -> (PathBuf, PathBuf, PathBuf) {
         &script,
         &format!(
             "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\npwd -P >> '{}'\nprintf '%s' \"$HOME\" > '{}'\n{then}\n\
-             f=\"{file}\"\ncase \"$f\" in '{}'/*) ;; *) echo \"outside the scratch: $f\" >&2; exit 3;; esac\n\
+             f=\"{file}\"\ncase \"$f\" in '{}'/*|'{}'/*) ;; *) echo \"outside the scratch: $f\" >&2; exit 3;; esac\n\
              /bin/mkdir -p \"${{f%/*}}\"\n\
              if [ \"$2\" = add ]; then printf '%s\\n' '{added}' > \"$f\"; else printf '%s\\n' '{removed}' > \"$f\"; fi\n",
             calls.display(),
             dir.join(format!("{name}-cwd.txt")).display(),
             home.display(),
-            dir.display()
+            dir.display(),
+            dir.canonicalize().unwrap().display()
         ),
     );
     (bin_dir, calls, home)
+}
+
+/// The fakes' own guard: a config outside the scratch is refused and not
+/// written, and one inside is written, under either spelling of both.
+#[cfg(unix)]
+#[test]
+fn a_fake_client_writes_nothing_outside_its_scratch() {
+    let dir = scratch("guard");
+    let other = scratch("guardother");
+    for name in ["claude", "codex", "gemini"] {
+        let (bin_dir, ..) = fake_cli(&dir, name, "");
+        let add = |home: &Path| {
+            let mut c = Command::new(bin_dir.join(name));
+            for var in OVERRIDES {
+                c.env_remove(var);
+            }
+            run(c.args(["mcp", "add"]).env("HOME", home))
+        };
+        for home in [other.clone(), other.canonicalize().unwrap()] {
+            let (code, _, err) = add(&home);
+            assert_eq!(code, 3, "{name}: {err}");
+            assert!(err.contains("outside the scratch"), "{err}");
+        }
+        for home in [dir.clone(), dir.canonicalize().unwrap()] {
+            let (code, _, err) = add(&home);
+            assert_eq!(code, 0, "{name}: {err}");
+        }
+    }
+    assert_eq!(std::fs::read_dir(&other).unwrap().count(), 0);
 }
 
 /// Every call to `name` ran inside `<dir>/home`, not where setup was started.

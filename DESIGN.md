@@ -18444,7 +18444,7 @@ press. A press let go within 20 milliseconds is not told from a release the
 terminal made up, so a quick second press after it is refused, which fails safe.
 And the gate ends with the screen: a launching Enter that is held on also answers
 the question which agent to run, when there is one.
-### D326 — On Windows setup finds and runs a client that is only a `.cmd` shim, through the standard library's batch-file launch, and an `.exe` still wins (task #157; amends D159, D224 and D316)
+
 ### D326 — On Windows setup finds and runs a client that is only a `.cmd` shim, through the standard library's batch-file launch, and an `.exe` still wins; the setup screen says what the focused item does, grants and writes before anything is written (tasks #157 and #79; amends D159, D224 and D316)
 
 **Decision.** On Windows a tool is on offer when `<bin>.exe` or `<bin>.cmd` is on `PATH`.
