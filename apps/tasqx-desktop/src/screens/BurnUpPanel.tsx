@@ -1,19 +1,21 @@
+import { useConnection } from '../api';
 import { ApiError } from '../api/envelope';
 import { BurnUpChart } from '../charts/BurnUpChart';
 import { PanelError } from '../charts/PanelError';
 import type { ChartSet } from '../state/chartSet';
 import { calendarDay } from '../state/due';
 import type { BurnDay } from '../state/history';
-import type { Read } from '../state/liveReads';
+import type { LiveRead } from '../state/useLiveRead';
 import { Button, Panel, Skeleton } from '../ui/primitives';
 import { QUARTER, setWeeks } from './chartsRoute';
 
-export type FlowRead = Read<ChartSet> & { retry: () => void };
+export type FlowRead = LiveRead<ChartSet>;
 
 /** The burn-up, or why there is none. `days` is null when they cannot all be drawn: a part is never drawn as the whole. */
 export function BurnUpPanel({
   days,
-  set,
+  events,
+  at,
   read,
   first,
   weeks,
@@ -21,7 +23,8 @@ export function BurnUpPanel({
   note,
 }: {
   days: BurnDay[] | null;
-  set: ChartSet;
+  events: ChartSet['events'];
+  at: number;
   read: FlowRead;
   first: number;
   weeks: number;
@@ -35,14 +38,16 @@ export function BurnUpPanel({
       // A task is drawn where it is now; which project it was in on an earlier day is not replayed.
       actions={<span className="panel-side">{scope === null ? 'all projects' : `the tasks now in ${scope}`}</span>}
     >
-      {days !== null ? <BurnUp days={days} at={set.at} weeks={weeks} note={note} /> : <NoHistory events={set.events} read={read} first={first} weeks={weeks} />}
+      {days !== null ? <BurnUp days={days} at={at} weeks={weeks} note={note} /> : <NoHistory events={events} read={read} first={first} weeks={weeks} />}
     </Panel>
   );
 }
 
 function NoHistory({ events, read, first, weeks }: { events: ChartSet['events']; read: FlowRead; first: number; weeks: number }) {
-  const error = events instanceof ApiError ? events : read.error;
-  if (error !== null && !read.loading)
+  const { status } = useConnection().state;
+  // Told to try again, the old failure is no longer the answer.
+  const error = read.error ?? (events instanceof ApiError && read.fresh ? events : null);
+  if (error !== null)
     return (
       <PanelError
         title="Could not load the history"
@@ -55,7 +60,7 @@ function NoHistory({ events, read, first, weeks }: { events: ChartSet['events'];
     return (
       <div className="viz-loading" aria-busy="true">
         <Skeleton />
-        <p>Reading the event log for {weeks} weeks…</p>
+        <p>{status === 'live' ? `Reading the event log for ${weeks} weeks…` : `Not connected: the event log of these ${weeks} weeks was not read yet.`}</p>
       </div>
     );
   // Cut short: which days are whole cannot be told, so none is drawn.

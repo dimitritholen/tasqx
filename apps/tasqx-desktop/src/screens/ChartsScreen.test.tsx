@@ -124,6 +124,59 @@ describe('ChartsScreen', () => {
     expect(await screen.findByRole('img', { name: /Treemap/ })).toBeInTheDocument();
   });
 
+  it('a range draws only its own events: while they load, and when they do not come, it says so', async () => {
+    let next: (() => unknown) | null = null;
+    const base = script();
+    const it = await live({ ...base, 'event.list': () => (next === null ? base['event.list'] : next()) }, '#/charts');
+    await screen.findByRole('slider', { name: /^Burn-up/ });
+    let fail: () => void = () => undefined;
+    next = () => new Promise((done) => (fail = () => done(fails('internal', 'disk full'))));
+    await it.user.click(screen.getByRole('button', { name: 'Quarter' }));
+
+    expect(await screen.findByText('Reading the event log for 13 weeks…')).toBeInTheDocument();
+    expect(screen.queryByRole('slider', { name: /^Burn-up/ })).toBeNull();
+    // The tasks are every range's, so what is counted from them stays, marked with its age.
+    expect(screen.getByRole('group', { name: 'Median lead time' })).toHaveTextContent('4d');
+    expect(screen.getByText(/^as of \d\d:\d\d · reading again$/)).toBeInTheDocument();
+
+    await act(async () => fail());
+    expect(await screen.findByRole('alert')).toHaveTextContent(/event\.list entity=task .* → internal: disk full/);
+    expect(screen.queryByRole('slider', { name: /^Burn-up/ })).toBeNull();
+  });
+
+  it('a range whose tasks do not come draws nothing of the range before it either', async () => {
+    let down = false;
+    const base = script();
+    const list = base['task.list'] as (params: Record<string, unknown>) => unknown;
+    const it = await live({ ...base, 'task.list': (params: Record<string, unknown>) => (down && params['limit'] === 10_000 ? fails('internal', 'disk full') : list(params)) }, '#/charts');
+    await screen.findByRole('slider', { name: /^Burn-up/ });
+    down = true;
+    await it.user.click(screen.getByRole('button', { name: 'Quarter' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('internal: disk full');
+    expect(screen.queryByRole('slider', { name: /^Burn-up/ })).toBeNull();
+  });
+
+  it('time stops with the connection: a meter cannot pass its limit offline', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      const near = taskRow({ short_id: 2, id: 'u2', status: 'active', created: ago(6), active_since: ago(0), estimate: 'PT1H', tracked: 'PT50M' });
+      const it = await live({ ...script(), 'task.list': taskList([near]) }, '#/charts');
+      const meter = () => screen.getByRole('meter', { name: /#2 against its estimate/ }).getAttribute('aria-valuetext');
+      await waitFor(() => expect(meter()).toBe('50m of 1h 0m'));
+      await act(async () => void vi.advanceTimersByTime(5 * 60_000));
+      expect(meter()).toBe('55m of 1h 0m');
+      await act(async () => {
+        await it.controller.stop();
+      });
+      await act(async () => void vi.advanceTimersByTime(60 * 60_000));
+      // As it was when it was read, which is the time the screen then gives.
+      expect(meter()).toBe('50m of 1h 0m');
+      expect(screen.getByText(/^as of \d\d:\d\d$/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('follows the daemon: an event re-reads the tasks and the history once (task 159)', async () => {
     const it = await live(script(), '#/charts');
     await screen.findByRole('slider', { name: /^Burn-up/ });

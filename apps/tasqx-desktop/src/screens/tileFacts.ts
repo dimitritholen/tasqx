@@ -20,8 +20,8 @@ export type TileFacts = {
 };
 
 /** Why the days before today cannot be drawn, or null when they can: a part is never drawn as the whole (D328). */
-export function historyGap({ cut, events }: DashSet): string | null {
-  if (cut) return 'too many tasks for a trend';
+export function historyGap({ cards, events }: DashSet): string | null {
+  if (cards === null) return 'too many tasks for a trend';
   if (events instanceof ApiError) return 'history did not load';
   return events.cut ? 'too many changes for a trend' : null;
 }
@@ -37,7 +37,7 @@ function openFacts(set: DashSet, days: number[]): TileFacts {
 /** What each tile says under its figure. Every fact comes from the set the figure was counted in. */
 export function tileFacts(set: DashSet | undefined, now: number): Partial<Record<CardId, TileFacts>> {
   if (set === undefined) return {};
-  if (set.cut) return { open: { gap: historyGap(set)! }, completed: { gap: historyGap(set)! } };
+  if (set.cards === null) return { open: { gap: historyGap(set)! }, completed: { gap: historyGap(set)! } };
   const { tasks, at } = set;
   const days = lastDays(at, PANEL_DAYS);
   const first = (rows: TaskRow[], key: (row: TaskRow) => number) =>

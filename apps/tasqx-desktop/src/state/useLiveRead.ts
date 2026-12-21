@@ -6,15 +6,17 @@ import type { ApiClient } from '../api/client';
 import type { Read } from './liveReads';
 import { useStore } from './store';
 
+export type LiveRead<T> = Read<T> & { retry: () => void };
+
 /**
- * One read kept in step with the daemon while the component is mounted: read
- * on mount, on every return to live and on each event of its kind. `load` may
- * be a new function each render; the key says which read it is.
+ * One slot kept in step with the daemon while the component is mounted: read
+ * on mount, on every return to live, when the question changes and on each
+ * event of its kind. `load` may be a new function each render; `question` says
+ * what it asks.
  */
-export function useLiveRead<T>(key: string, kind: Stale, load: (client: ApiClient) => Promise<T>): Read<T> & { retry: () => void } {
-  const { store } = useStore();
+export function useLiveRead<T>(slot: string, question: string, kind: Stale, load: (client: ApiClient) => Promise<T>): LiveRead<T> {
+  const { reads } = useStore().store;
   const { state, client } = useConnection();
-  const { reads } = store;
   const live = state.status === 'live';
   const latest = useRef(load);
   useEffect(() => {
@@ -23,24 +25,30 @@ export function useLiveRead<T>(key: string, kind: Stale, load: (client: ApiClien
 
   useEffect(() => {
     if (!live) return;
-    const run = () => void reads.run(key, () => latest.current(client));
+    const run = () => void reads.run(slot, () => latest.current(client));
     run();
     const unwatch = reads.watch(kind, run);
     return () => {
       unwatch();
-      reads.drop(key);
+      reads.drop(slot);
     };
-  }, [client, key, kind, live, reads]);
+  }, [client, kind, live, question, reads, slot]);
 
-  const read = useHeld<T>(key);
-  const retry = useCallback(() => void reads.run(key, () => latest.current(client), true), [client, key, reads]);
+  const read = useHeld<T>(slot);
+  const retry = useCallback(() => {
+    reads.drop(slot);
+    void reads.run(slot, () => latest.current(client));
+  }, [client, reads, slot]);
   return useMemo(() => ({ ...read, retry }), [read, retry]);
 }
 
-/** What a read holds, without asking for it. */
-export function useHeld<T>(key: string): Read<T> {
+/** What a slot holds, without asking for it. */
+export function useHeld<T>(slot: string): Read<T> {
   const { reads } = useStore().store;
   const subscribe = useCallback((onChange: () => void) => reads.subscribe(onChange), [reads]);
-  const snapshot = useCallback(() => reads.get<T>(key), [key, reads]);
+  const snapshot = useCallback(() => reads.get<T>(slot), [reads, slot]);
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
+
+/** The clock a set is drawn by: its own once it is not fresh, so nothing runs on in what the daemon may have stopped (D328). */
+export const drawnAt = ({ data, fresh }: Read<{ at: number }>, now: number): number => (data === undefined || fresh ? now : data.at);

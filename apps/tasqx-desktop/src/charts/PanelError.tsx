@@ -1,6 +1,9 @@
 import { useState } from 'react';
 
+import { useConnection } from '../api';
 import type { ApiError } from '../api/envelope';
+import { clock } from '../state/due';
+import type { LiveRead } from '../state/useLiveRead';
 import { Icon } from '../ui/icons';
 import { Button } from '../ui/primitives';
 
@@ -41,18 +44,30 @@ export function PanelError({ title, asked, error, onRetry }: { title: string; as
 }
 
 /** What is shown is the last good answer, and a newer one could not be read. */
-export function StaleNote({ error, from, onRetry }: { error: ApiError | null; /** When what is shown was read. */ from?: string; onRetry: () => void }) {
+export function StaleNote({ error, at, onRetry }: { error: ApiError | null; /** When what is shown was read. */ at: number; onRetry: () => void }) {
   if (error === null) return null;
   return (
     <p className="stale-note" role="status">
       <Icon name="alert" />
       <span title={error.message}>
-        Could not refresh: {error.code}
-        {from !== undefined && `. Shown as it was at ${from}`}
+        Could not refresh: {error.code}. Shown as it was at {clock(at)}
       </span>
       <button type="button" className="link-btn" onClick={onRetry}>
         Try again
       </button>
+    </p>
+  );
+}
+
+/** Beside a set that is not the daemon's last word: when it was read, and whether a newer one failed or is on its way (D328). */
+export function SetAge({ read, at }: { read: LiveRead<unknown>; at: number }) {
+  const { status } = useConnection().state;
+  if (read.error !== null) return <StaleNote error={read.error} at={at} onRetry={read.retry} />;
+  if (read.fresh) return null;
+  return (
+    <p className="as-of">
+      as of {clock(at)}
+      {status === 'live' && ' · reading again'}
     </p>
   );
 }

@@ -9,7 +9,7 @@ function deferred<T>() {
 }
 
 describe('LiveReads', () => {
-  it('has one read in flight per key and one waiting behind it, whatever comes in between', async () => {
+  it('has one read in flight per slot and one waiting behind it, whatever comes in between', async () => {
     const reads = new LiveReads();
     const answers = [deferred<number>(), deferred<number>()];
     const asked: string[] = [];
@@ -23,7 +23,7 @@ describe('LiveReads', () => {
     expect(reads.get('k').data).toBe(1);
     answers[1]!.resolve(2);
     await done;
-    expect(reads.get('k')).toEqual({ data: 2, loading: false, error: null });
+    expect(reads.get('k')).toEqual({ data: 2, fresh: true, error: null });
   });
 
   it('a read whose screen has gone lands nowhere, and does not hold up the next one', async () => {
@@ -37,36 +37,25 @@ describe('LiveReads', () => {
     expect(reads.get('k').data).toBe(2);
   });
 
-  it('marks what it holds as from an earlier visit once the screen left, until a new answer lands', async () => {
+  it('what it holds is no longer fresh once the screen left, until a new answer lands', async () => {
     const reads = new LiveReads();
     await reads.run('k', async () => 1);
-    expect(reads.get('k').left).toBeUndefined();
+    expect(reads.get('k')).toEqual({ data: 1, fresh: true, error: null });
     reads.drop('k');
-    expect(reads.get('k')).toMatchObject({ data: 1, left: true });
+    expect(reads.get('k')).toEqual({ data: 1, fresh: false, error: null });
     await reads.run('k', () => Promise.reject(new ApiError('internal', 'disk full')));
-    expect(reads.get('k').left).toBe(true);
+    expect(reads.get('k')).toMatchObject({ data: 1, fresh: false, error: { code: 'internal' } });
+    reads.drop('k');
+    expect(reads.get('k').error).toBeNull();
     await reads.run('k', async () => 2);
-    expect(reads.get('k').left).toBeUndefined();
+    expect(reads.get('k')).toEqual({ data: 2, fresh: true, error: null });
   });
 
   it('keeps what it had when a later read fails, and says what went wrong', async () => {
     const reads = new LiveReads();
     await reads.run('k', async () => 1);
     await reads.run('k', () => Promise.reject(new ApiError('internal', 'disk full')));
-    expect(reads.get('k')).toMatchObject({ data: 1, loading: false, error: { code: 'internal', message: 'disk full' } });
-  });
-
-  it('is loading only until it has something to show, or when asked again by hand', async () => {
-    const reads = new LiveReads();
-    const answer = deferred<number>();
-    const first = reads.run('k', () => answer.promise);
-    expect(reads.get('k').loading).toBe(true);
-    answer.resolve(1);
-    await first;
-    void reads.run('k', () => new Promise(() => undefined));
-    expect(reads.get('k')).toMatchObject({ data: 1, loading: false });
-    void reads.run('k', () => new Promise(() => undefined), true);
-    expect(reads.get('k').loading).toBe(true);
+    expect(reads.get('k')).toMatchObject({ data: 1, error: { code: 'internal', message: 'disk full' } });
   });
 
   it('an event re-reads what is on screen for its kind, and nothing that has left it', () => {

@@ -1,27 +1,27 @@
 import { ApiError } from '../api/envelope';
 import type { Stale } from '../api/changes';
 
-/** What a read holds: its last answer survives a failure and a lost connection (D307's warm copy). */
+/** What a slot holds: its last answer survives a failure and a lost connection (D307's warm copy). */
 export interface Read<T> {
   data: T | undefined;
-  loading: boolean;
+  /** Whether `data` answers what the screen asks now. False on return to a screen, after another question and offline, until an answer lands. */
+  fresh: boolean;
   error: ApiError | null;
-  /** The screen left since this was read, so it may be older than what else is known. */
-  left?: true;
 }
 
-const NOTHING_YET: Read<never> = { data: undefined, loading: true, error: null };
+const NOTHING_YET: Read<never> = { data: undefined, fresh: false, error: null };
 
-/** A key's read in flight, and the one to do after it. */
+/** A slot's read in flight, and the one to do after it. */
 interface Turn {
   queued: (() => Promise<unknown>) | null;
   done: Promise<void>;
 }
 
 /**
- * The bounded reads a screen makes for itself (D328): kept by key, so a screen
- * left and come back to shows what it had while it reads again, and re-read
- * while on screen when an event makes their kind stale.
+ * The bounded reads a screen makes for itself (D328). A slot holds one answer,
+ * so a screen left and come back to shows what it had while it reads again and
+ * nothing piles up; while on screen it is re-read when an event makes its kind
+ * stale.
  */
 export class LiveReads {
   private readonly held = new Map<string, Read<unknown>>();
@@ -34,55 +34,41 @@ export class LiveReads {
     return () => this.listeners.delete(listener);
   }
 
-  get<T>(key: string): Read<T> {
-    return (this.held.get(key) as Read<T> | undefined) ?? NOTHING_YET;
+  get<T>(slot: string): Read<T> {
+    return (this.held.get(slot) as Read<T> | undefined) ?? NOTHING_YET;
   }
 
   /**
-   * Read `key` again: one read is in flight at a time and at most one waits
-   * behind it, so events that never pause cannot pile reads up. `asked`: the
-   * user pressed Try again, so it shows as loading whatever is held.
+   * Fill `slot`: one read is in flight at a time and at most one waits behind
+   * it, so events that never pause cannot pile reads up.
    */
-  run<T>(key: string, load: () => Promise<T>, asked = false): Promise<void> {
-    if (asked) this.put(key, { ...this.get(key), loading: true, error: null });
-    const turn = this.running.get(key);
+  run<T>(slot: string, load: () => Promise<T>): Promise<void> {
+    const turn = this.running.get(slot);
     if (turn !== undefined) {
       turn.queued = load;
       return turn.done;
     }
     const next: Turn = { queued: load, done: Promise.resolve() };
-    this.running.set(key, next);
-    next.done = this.take(key, next);
+    this.running.set(slot, next);
+    next.done = this.take(slot, next);
     return next.done;
   }
 
-  private async take(key: string, turn: Turn): Promise<void> {
+  private async take(slot: string, turn: Turn): Promise<void> {
     while (turn.queued !== null) {
-      const load = turn.queued;
+      const answer = turn.queued().then((data) => ({ data, fresh: true, error: null }), (err: unknown) => ({ error: asApiError(err) }));
       turn.queued = null;
-      let read: Read<unknown>;
-      try {
-        read = { data: await load(), loading: false, error: null };
-      } catch (err) {
-        const error = err instanceof ApiError ? err : new ApiError('internal', err instanceof Error ? err.message : String(err));
-        read = { ...this.get(key), loading: false, error };
-      }
-      if (this.running.get(key) !== turn) return;
-      this.put(key, read);
+      const landed = await answer;
+      if (this.running.get(slot) !== turn) return;
+      this.put(slot, { ...this.get(slot), ...landed });
     }
-    this.running.delete(key);
+    this.running.delete(slot);
   }
 
-  /** The screen left, or the daemon did: an answer still on its way lands nowhere. */
-  drop(key: string): void {
-    this.running.delete(key);
-    const held = this.held.get(key);
-    if (held?.data !== undefined && held.left !== true) this.put(key, { ...held, left: true });
-  }
-
-  /** Hold what another read brought along. */
-  keep(key: string, data: unknown): void {
-    this.put(key, { data, loading: false, error: null });
+  /** What is held no longer answers the question: the screen left, asks another one, was told to try again, or the daemon is gone. An answer still on its way lands nowhere. */
+  drop(slot: string): void {
+    this.running.delete(slot);
+    if (this.held.has(slot)) this.put(slot, { ...this.get(slot), fresh: false, error: null });
   }
 
   /** Re-run `rerun` on every event that makes `kind` stale, until the result is called. */
@@ -96,8 +82,10 @@ export class LiveReads {
     for (const entry of [...this.watched]) if (entry.kind === kind) entry.rerun();
   }
 
-  private put(key: string, value: Read<unknown>): void {
-    this.held.set(key, value);
+  private put(slot: string, value: Read<unknown>): void {
+    this.held.set(slot, value);
     for (const listener of [...this.listeners]) listener();
   }
 }
+
+const asApiError = (err: unknown): ApiError => (err instanceof ApiError ? err : new ApiError('internal', err instanceof Error ? err.message : String(err)));

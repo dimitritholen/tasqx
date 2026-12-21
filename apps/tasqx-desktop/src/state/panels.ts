@@ -1,20 +1,19 @@
 import type { ApiClient } from '../api/client';
 import { OPEN_FILTER } from '../api/baseline';
 import { ApiError } from '../api/envelope';
-import type { EventListResult, EventRow, TaskListResult, TaskRow } from '../api/types';
+import type { EventListResult, EventRow, ProjectListResult, TaskListResult, TaskRow } from '../api/types';
 import { unnamedTasks } from './activity';
 import type { TaskName } from './activity';
 import { isOverdue } from './due';
-import { addDays, completedSince, isIn, lastDays, lastSpan, WEEK_DAYS } from './days';
+import { addDays, completedSince, isIn, lastSpan, WEEK_DAYS } from './days';
 import { isOpen } from './open';
 import type { Cards } from './store';
 
 /**
- * What the dashboard draws (D328), as one set: the tasks its tiles and panels
- * count, and the events of the same days. It lands whole or not at all, so no
- * figure is from an older read than the one beside it. The tasks are one
- * `task.list`, bounded by that call's own ceiling; a set that reached it says
- * so, and then nothing is counted from its rows.
+ * What the dashboard draws (D328), as one set: the queue, the tiles and the
+ * panels come from one `task.list`, with the events of the same days read just
+ * before it. It lands whole or not at all, so no figure is from an older read
+ * than the one beside it.
  */
 
 /** The days the dashboard looks back over: the last seven and the seven before them. */
@@ -26,6 +25,8 @@ export const ACTIVITY_LIMIT = 20;
 
 const DASH_FIELDS = [
   'id', 'short_id', 'title', 'status', 'project', 'due', 'blocked', 'urgency', 'active_since', 'created', 'completed',
+  // The queue's rows show these as well.
+  'priority', 'tags', 'estimate', 'wait',
 ];
 
 /** The events of a window; `cut` when the read came back full, so there may be more than is held. */
@@ -59,40 +60,62 @@ export async function eventsOrError(client: ApiClient, from: number, replacesWho
 export interface DashSet {
   /** When the daemon had answered: what is late and which day is today go by this, not by a clock that has moved on. */
   at: number;
-  /** Open, proposed, cancelled, and finished in the last PANEL_DAYS days. */
+  /** Open, proposed, cancelled, and finished in the last PANEL_DAYS days, in the queue's order. */
   tasks: TaskRow[];
-  cut: boolean;
+  /** The working set, in the same order. */
+  queue: TaskRow[];
+  /** Null when the tasks came back full: nothing is counted from a part of them. */
+  cards: Cards | null;
+  storeEmpty: boolean;
   events: Events | ApiError;
 }
 
-export async function loadDash(client: ApiClient, replacesWhole: boolean): Promise<DashSet> {
-  const first = lastDays(Date.now(), PANEL_DAYS)[0]!;
-  const [list, events] = await Promise.all([
-    client.request<TaskListResult>('task.list', {
-      filter: `${OPEN_FILTER} or status:triage or status:cancelled or ${completedSince(first)}`,
-      fields: DASH_FIELDS,
-      limit: READ_LIMIT,
-    }),
-    // From the day before, where a replay of the first day starts.
-    eventsOrError(client, addDays(first, -1), replacesWhole),
+/**
+ * Events first and tasks last: two answers cannot be one revision, but every
+ * change the events tell of is then in the tasks, and one that lands between
+ * them is pushed, which reads both again.
+ */
+export async function loadDash(client: ApiClient, sort: string[], replacesWhole: boolean): Promise<DashSet> {
+  // From the day before, where a replay of the first day starts.
+  const from = addDays(lastSpan(Date.now(), PANEL_DAYS).from, -1);
+  const [events, { projects }] = await Promise.all([
+    eventsOrError(client, from, replacesWhole),
+    client.request<ProjectListResult>('project.list', { include_archived: true }),
   ]);
-  return { at: Date.now(), tasks: list.tasks, cut: list.next_offset !== null, events };
+  const { tasks, next_offset, store_empty } = await client.request<TaskListResult>('task.list', {
+    filter: `${OPEN_FILTER} or status:triage or status:cancelled or ${completedSince(from)}`,
+    fields: DASH_FIELDS,
+    sort,
+    limit: READ_LIMIT,
+  });
+  const at = Date.now();
+  const queue = workingOf(tasks, new Set(projects.filter((project) => project.archived).map((project) => project.name)));
+  return { at, tasks, queue, cards: next_offset === null ? countCards(tasks, queue.length, at) : null, storeEmpty: store_empty, events };
+}
+
+/** `@working` as the daemon reads it (`Filter::shelve` in core): ready to work on, and not in an archived project. */
+function workingOf(tasks: TaskRow[], archived: ReadonlySet<string>): TaskRow[] {
+  return tasks.filter(
+    (task) => (task.status === 'pending' || task.status === 'active') && !task.blocked && !(task.project !== null && archived.has(task.project)),
+  );
 }
 
 /** The counts of a whole set, by the daemon's own rules, so a tile and what is drawn under it are one reading. */
-export function countCards({ tasks, at }: DashSet): Omit<Cards, 'working'> {
+function countCards(tasks: TaskRow[], working: number, at: number): Cards {
   const count = (test: (task: TaskRow) => boolean) => tasks.filter(test).length;
   return {
-    open: count((task) => isOpen(task)),
+    open: count(isOpen),
     active: count((task) => task.status === 'active'),
     overdue: count((task) => isOverdue(task, at)),
     blocked: count((task) => task.blocked),
     triage: count((task) => task.status === 'triage'),
     completed: count((task) => isIn(task.completed, lastSpan(at, WEEK_DAYS))),
+    working,
   };
 }
 
 export interface ActivityData {
+  at: number;
   events: EventRow[];
   /** What each task in the tail is called, for the events that do not say. */
   tasks: Map<string, TaskName>;
@@ -118,5 +141,5 @@ export async function loadActivity(client: ApiClient, known: ReadonlyMap<string,
       }
     }),
   );
-  return { events, tasks };
+  return { at: Date.now(), events, tasks };
 }
