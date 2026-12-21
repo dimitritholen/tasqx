@@ -1,0 +1,120 @@
+import type { EventRow } from '../api/types';
+import type { IconName } from '../ui/icons';
+
+/**
+ * The event log as sentences (task 104, D328). An event names its task by
+ * uuid only, and the first characters of a UUIDv7 are its timestamp, so a task
+ * is named by its short id or not at all.
+ */
+
+export interface Names {
+  /** Task uuid to short id; null when the daemon no longer has the task. */
+  tasks: ReadonlyMap<string, number | null>;
+  projects: ReadonlyMap<string, string>;
+}
+
+/** What each op did, and to what: `%` is the subject. An op not here is spelled out. */
+const SENTENCES: Record<string, Record<string, [sentence: string, icon: IconName]>> = {
+  task: {
+    add: ['Added %', 'plus'],
+    accept: ['Accepted %', 'check'],
+    adjust_tracked: ['Adjusted the time on %', 'edit'],
+    'annotation.add': ['Annotated %', 'notes'],
+    'annotation.move': ['Moved a note to %', 'notes'],
+    'annotation.remove': ['Removed a note from %', 'notes'],
+    'annotation.update': ['Edited a note on %', 'notes'],
+    briefed: ['Briefed an agent on %', 'memory'],
+    cancel: ['Cancelled %', 'close'],
+    'check.add': ['Added a check to %', 'tasks'],
+    'check.remove': ['Removed a check from %', 'tasks'],
+    'check.set': ['Set a check on %', 'tasks'],
+    claim: ['Claimed %', 'tasks'],
+    'dependency.add': ['Added a blocker to %', 'graph'],
+    'dependency.remove': ['Removed a blocker from %', 'graph'],
+    done: ['Done %', 'check'],
+    duplicate: ['Marked % a duplicate', 'close'],
+    'git.ref': ['Linked git to %', 'graph'],
+    import: ['Imported %', 'plus'],
+    modify: ['Changed %', 'edit'],
+    release: ['Released %', 'tasks'],
+    reminded: ['Reminded about %', 'alert'],
+    renew: ['Renewed the claim on %', 'tasks'],
+    reopen: ['Reopened %', 'refresh'],
+    start: ['Started %', 'play'],
+    stop: ['Stopped %', 'stop'],
+    'tag.add': ['Tagged %', 'edit'],
+    'tag.normalize': ['Tidied the tags of %', 'edit'],
+    'tag.remove': ['Untagged %', 'edit'],
+    takeover: ['Took over %', 'tasks'],
+    'token.add': ['Counted tokens on %', 'reports'],
+    'token.remove': ['Removed a token count from %', 'reports'],
+    'tokens.attributed': ['Attributed tokens to %', 'reports'],
+    undo: ['Undid a change to %', 'refresh'],
+  },
+  project: {
+    archive: ['Archived %', 'projects'],
+    create: ['Created %', 'projects'],
+    import: ['Imported %', 'projects'],
+    unarchive: ['Unarchived %', 'projects'],
+    use: ['Made % the default', 'projects'],
+  },
+  note: {
+    import: ['Imported %', 'notes'],
+    'note.add': ['Captured %', 'notes'],
+    'note.promote': ['Promoted %', 'notes'],
+    'note.remove': ['Removed %', 'notes'],
+    'note.update': ['Edited %', 'notes'],
+  },
+  doc: {
+    'memory.add': ['Remembered %', 'memory'],
+    'memory.remove': ['Forgot %', 'memory'],
+    'memory.update': ['Updated %', 'memory'],
+  },
+  link: {
+    'link.add': ['Linked two items', 'graph'],
+    'link.remove': ['Removed a link', 'graph'],
+  },
+};
+
+const word = (payload: EventRow['payload'], key: string): string | undefined => {
+  const value = payload?.[key];
+  return typeof value === 'string' ? value : undefined;
+};
+
+/** The short id an event or the names give its task; undefined while it is still being read. */
+function shortId(event: EventRow, names: Names): number | null | undefined {
+  const own = event.payload?.['short_id'];
+  return typeof own === 'number' ? own : names.tasks.get(event.entity_id);
+}
+
+function subject(event: EventRow, names: Names): string {
+  const { entity, payload } = event;
+  if (entity === 'project') {
+    const name = word(payload, 'name') ?? names.projects.get(event.entity_id);
+    return name === undefined ? 'a project' : `project ${name}`;
+  }
+  if (entity === 'doc') return word(payload, 'title') ?? 'a memory doc';
+  const id = shortId(event, names);
+  if (entity === 'note') return typeof id === 'number' ? `note #${id}` : 'a note';
+  if (entity !== 'task') return `a ${entity}`;
+  if (id === null) return 'a removed task';
+  return id === undefined ? 'a task' : `#${id}`;
+}
+
+/** `Changed #3: due, title`: which fields a modify wrote. */
+function fields(event: EventRow): string {
+  if (event.entity !== 'task' || event.op !== 'modify') return '';
+  const names = Object.keys(event.payload ?? {}).filter((key) => key !== 'before');
+  return names.length === 0 ? '' : `: ${names.join(', ')}`;
+}
+
+export function activityLine(event: EventRow, names: Names): { text: string; icon: IconName } {
+  const [sentence, icon] = SENTENCES[event.entity]?.[event.op] ?? [`${event.op} %`, 'edit'];
+  return { text: sentence.replace('%', () => subject(event, names)) + fields(event), icon };
+}
+
+/** The tasks these events are about that nothing names yet, each once. */
+export function unnamedTasks(events: EventRow[], tasks: Names['tasks']): string[] {
+  const unknown = events.filter((event) => event.entity === 'task' && shortId(event, { tasks, projects: new Map() }) === undefined);
+  return [...new Set(unknown.map((event) => event.entity_id))];
+}

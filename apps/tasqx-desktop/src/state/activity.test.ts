@@ -1,0 +1,64 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { STALE_AFTER } from '../api/changes';
+import type { EventRow } from '../api/types';
+import { activityLine, unnamedTasks } from './activity';
+
+const UUID = '019b4075-1111-7000-8000-000000000001';
+const ev = (op: string, payload: EventRow['payload'] = null, entity = 'task'): EventRow => ({
+  id: 'e', entity, entity_id: UUID, op, payload, ts: '2026-12-21T10:00:00Z', actor: null,
+});
+const NAMES = { tasks: new Map([[UUID, 6]]), projects: new Map([[UUID, 'alpha']]) };
+const NONE = { tasks: new Map(), projects: new Map() };
+
+describe('activityLine', () => {
+  it.each([
+    ['done', null, 'Done #6'],
+    ['start', null, 'Started #6'],
+    ['annotation.add', { body: 'x' }, 'Annotated #6'],
+    ['modify', { due: null, title: 'x', before: { title: 'y' } }, 'Changed #6: due, title'],
+    ['cancel', { from: 'pending' }, 'Cancelled #6'],
+  ])('%s reads as a sentence that names the task by its short id', (op, payload, line) => {
+    expect(activityLine(ev(op, payload), NAMES).text).toBe(line);
+  });
+
+  it('a task that no longer exists is said to be gone, never named by its uuid (task 104)', () => {
+    const gone = { ...NONE, tasks: new Map([[UUID, null]]) };
+    expect(activityLine(ev('add'), gone).text).toBe('Added a removed task');
+  });
+
+  it('a task whose id is still being read is a task, not a timestamp', () => {
+    expect(activityLine(ev('add'), NONE).text).toBe('Added a task');
+  });
+
+  it('names a note, a project and a memory doc by what they are called', () => {
+    expect(activityLine(ev('note.add', { short_id: 4 }, 'note'), NONE).text).toBe('Captured note #4');
+    expect(activityLine(ev('create', { name: 'beta' }, 'project'), NONE).text).toBe('Created project beta');
+    expect(activityLine(ev('archive', null, 'project'), NAMES).text).toBe('Archived project alpha');
+    expect(activityLine(ev('memory.add', { title: 'Ruling' }, 'doc'), NONE).text).toBe('Remembered Ruling');
+  });
+
+  it('has words for every op this build knows, and spells out one it does not', () => {
+    for (const [entity, ops] of Object.entries(STALE_AFTER)) {
+      for (const op of Object.keys(ops)) {
+        const { text } = activityLine(ev(op, null, entity), NAMES);
+        expect(text, `${entity} ${op}`).toMatch(/^[A-Z]/);
+        expect(text, `${entity} ${op}`).not.toContain(UUID.slice(0, 8));
+        expect(text, `${entity} ${op}`).not.toMatch(/[a-z][._][a-z]/);
+      }
+    }
+    expect(activityLine(ev('teleport'), NAMES).text).toBe('teleport #6');
+  });
+});
+
+it('asks once for each task it cannot name yet', () => {
+  const named = { ...ev('import', { short_id: 9 }), entity_id: 'x' };
+  expect(unnamedTasks([ev('add'), ev('done'), named, ev('create', null, 'project')], new Map())).toEqual([UUID]);
+  expect(unnamedTasks([ev('add')], new Map([[UUID, null]]))).toEqual([]);
+});
+
+it('the screens never cut a uuid down to its timestamp again', () => {
+  const source = readFileSync(resolve(process.cwd(), 'src/screens/DashboardScreen.tsx'), 'utf8');
+  expect(source).not.toMatch(/entity_id\.slice/);
+});
