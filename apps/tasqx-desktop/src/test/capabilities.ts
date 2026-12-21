@@ -44,7 +44,7 @@ export const MEMORY_CAPABILITIES: Capabilities = {
   },
 };
 
-/** `SCRIPTED_CAPABILITIES` plus the Notes screen's methods (D241, #928; dispatch.rs PARAMS). */
+/** `SCRIPTED_CAPABILITIES` plus the Notes screen's methods (D241, #928; dispatch/params). */
 export const NOTE_CAPABILITIES: Capabilities = {
   ...SCRIPTED_CAPABILITIES,
   methods: [...SCRIPTED_CAPABILITIES.methods, 'note.add', 'note.list', 'note.get', 'note.update', 'note.remove', 'note.promote'],
