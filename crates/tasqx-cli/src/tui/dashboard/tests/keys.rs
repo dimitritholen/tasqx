@@ -5,8 +5,9 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, 
 use super::{
     all_panels, all_text, app, caps, dash, draw_at, harbor, harbor_app, key, settle, task_rows,
 };
-use crate::tui::dashboard::model::PanelId;
-use crate::tui::dashboard::{model, rule_label, Action, App, WINDOW_CHOICES};
+use crate::tui::dashboard::chrome::rule_label;
+use crate::tui::dashboard::model::{self, PanelId};
+use crate::tui::dashboard::{Action, App, WINDOW_CHOICES};
 
 #[test]
 fn q_and_esc_and_ctrl_c_all_quit_but_help_closes_first() {

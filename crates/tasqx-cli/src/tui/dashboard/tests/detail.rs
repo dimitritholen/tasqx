@@ -4,7 +4,8 @@ use ratatui::crossterm::event::KeyCode;
 use serde_json::json;
 
 use super::{all_panels, all_text, app, blocked_card, caps, draw_at, key};
-use crate::tui::dashboard::{model, App, DETAIL_KEYS};
+use crate::tui::dashboard::keys::DETAIL_KEYS;
+use crate::tui::dashboard::{model, App};
 
 /// `task.get` brings strings the dashboard has never held before, and every one
 /// of them is sanitised where it is constructed (D19).

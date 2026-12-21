@@ -9,10 +9,11 @@ use super::{
     all_panels, all_text, ascii_caps, caps, chart_body, chart_store, chart_stores, harbor_in, key,
     rgb, strings, CHARTS,
 };
-use crate::theme;
-use crate::theme::{Caps, ColorDepth};
+use crate::render;
+use crate::theme::{self, Caps, ColorDepth};
+use crate::tui::dashboard::chrome::interior;
 use crate::tui::dashboard::model::{Dashboard, PanelId};
-use crate::tui::dashboard::{interior, render, App};
+use crate::tui::dashboard::{render, App};
 
 /// A chart draws to whatever rectangle it is given: no line is wider or taller
 /// than the panel at any size from a sliver to a full screen, none is blank
