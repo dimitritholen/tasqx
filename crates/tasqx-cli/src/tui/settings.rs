@@ -12,10 +12,11 @@
 //! committing to it. A config file can never do that.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
@@ -25,7 +26,9 @@ use crate::config::{self, Choices, Home, Kind, Setting};
 use crate::render;
 use crate::theme::{Caps, Theme};
 use crate::tui::help::{self, Section};
-use crate::tui::{first_visible, key_bar, rt_style, Hint, Key};
+use crate::tui::notes::wrap_body;
+use crate::tui::task_row::Ground;
+use crate::tui::{first_visible, key_bar, rt_style, Hint, Key, Surface};
 use tasqx_core::remote;
 
 /// One editable line: a registry entry plus what it currently resolves to.
@@ -63,8 +66,8 @@ pub enum Mode {
     /// (D201), collected here off this form instead (D233).
     SyncForm(SyncForm),
     /// `d` (disconnect): confirm before removing `<store>.sync.json` and
-    /// `<store>.sync.key`. The remote itself is untouched, which the render
-    /// side says so the confirm text does not have to be taken on faith.
+    /// `<store>.sync.key`. The question names what goes and that the
+    /// remote is not touched ([`confirm_body`]).
     SyncConfirmDisconnect,
 }
 
@@ -207,8 +210,16 @@ pub struct App {
     pub rows: Vec<Row>,
     pub selected: usize,
     pub mode: Mode,
-    /// The last thing that happened, shown in the footer. Empty at startup.
+    /// The last thing that happened, shown above the Sync line. Empty at
+    /// startup.
     pub status: String,
+    /// Whether `status` reports something that did not work, for its colour.
+    /// The words say it too.
+    trouble: bool,
+    /// The value of the `Save` the caller is performing. The row keeps what
+    /// is in force until [`App::refresh`] reports the write, so a failed one
+    /// never leaves a value on screen that is not on disk.
+    saving: Option<String>,
     /// Index of the row whose values are themes, if any. Resolved once from
     /// `Choices::Themes` so neither `on_key` nor `preview_theme` has to test a
     /// setting key by name.
@@ -241,6 +252,8 @@ impl App {
             selected: 0,
             mode: Mode::Browse,
             status: String::new(),
+            trouble: false,
+            saving: None,
             theme_row,
             sync,
             help: help::State::default(),
@@ -250,6 +263,26 @@ impl App {
     #[cfg(test)]
     fn help_open(&self) -> bool {
         self.help.is_open()
+    }
+
+    fn say(&mut self, message: impl Into<String>) {
+        self.status = message.into();
+        self.trouble = false;
+    }
+
+    /// [`App::say`], for what did not work.
+    pub fn warn(&mut self, message: impl Into<String>) {
+        self.status = message.into();
+        self.trouble = true;
+    }
+
+    /// The `Save` for the selected row, remembered until its result is in.
+    fn save(&mut self, value: String) -> Action {
+        self.saving = Some(value.clone());
+        Action::Save {
+            key: self.row().setting.key,
+            value,
+        }
     }
 
     fn row(&self) -> &Row {
@@ -323,18 +356,8 @@ impl App {
 
     fn on_key_browse(&mut self, code: KeyCode) -> Option<Action> {
         match code {
-            // #228.8: a save/cancel status ("saved tokens.enabled = false")
-            // used to sit in the description's row for the rest of the
-            // session, so moving to a different setting kept showing the OLD
-            // one's status against the NEW one's key — actively misleading,
-            // not just stale. The description is what makes this screen
-            // better than `config list`; it must track the cursor.
-            // #228.8: a save/cancel status ("saved tokens.enabled = false")
-            // used to sit in the description's row for the rest of the
-            // session, so moving to a different setting kept showing the OLD
-            // one's status against the NEW one's key — actively misleading,
-            // not just stale. The description is what makes this screen
-            // better than `config list`; it must track the cursor.
+            // #228.8: a move clears the status, or the OLD setting's result
+            // would be read against the NEW one's row.
             KeyCode::Up | KeyCode::Char('k') => {
                 self.selected = self.selected.saturating_sub(1);
                 self.status.clear();
@@ -356,21 +379,20 @@ impl App {
             }
             KeyCode::Char('s') => {
                 if self.sync.connector.is_none() {
-                    self.status = "sync is not set up; press c to connect".to_string();
+                    self.warn("sync is not set up; press c to connect");
                     None
                 } else {
-                    self.status = "syncing…".to_string();
+                    self.say("syncing…");
                     Some(Action::SyncNow)
                 }
             }
             KeyCode::Char('d') => {
                 if self.sync.connector.is_none() {
-                    self.status = "sync is not set up".to_string();
-                    None
+                    self.warn("sync is not set up");
                 } else {
                     self.mode = Mode::SyncConfirmDisconnect;
-                    None
                 }
+                None
             }
             _ => None,
         }
@@ -392,11 +414,12 @@ impl App {
             }
             KeyCode::Esc | KeyCode::Char('q') => {
                 self.mode = Mode::Browse;
-                self.status = "cancelled".to_string();
+                self.say("nothing connected");
                 None
             }
             KeyCode::Enter => {
                 let name = names.get(*cursor)?.clone();
+                self.say(format!("asking {name} what it needs…"));
                 Some(Action::SyncDescribe { name })
             }
             _ => None,
@@ -409,7 +432,7 @@ impl App {
     fn on_key_sync_form(&mut self, key: KeyEvent) -> Option<Action> {
         if key.code == KeyCode::Esc {
             self.mode = Mode::Browse;
-            self.status = "cancelled".to_string();
+            self.say("nothing connected; what you typed is gone");
             return None;
         }
         let Mode::SyncForm(form) = &mut self.mode else {
@@ -458,10 +481,12 @@ impl App {
                     .iter()
                     .map(|f| (f.key.clone(), f.value.clone()))
                     .collect();
+                let (name, passphrase) = (form.connector.clone(), form.passphrase.clone());
+                self.say(format!("connecting to {name}…"));
                 Some(Action::SyncSubmit {
-                    name: form.connector.clone(),
+                    name,
                     values,
-                    passphrase: form.passphrase.clone(),
+                    passphrase,
                 })
             }
             _ => None,
@@ -473,7 +498,8 @@ impl App {
             KeyCode::Char('y') | KeyCode::Char('Y') => Some(Action::SyncDisconnect),
             _ => {
                 self.mode = Mode::Browse;
-                self.status = "cancelled".to_string();
+                let name = self.sync.connector.clone().unwrap_or_default();
+                self.say(format!("kept sync through {name}"));
                 None
             }
         }
@@ -484,8 +510,7 @@ impl App {
     /// could not act on.
     pub fn sync_names_found(&mut self, names: Vec<String>) {
         if names.is_empty() {
-            self.status =
-                "no tasqx-remote-* connector found on PATH (install one first)".to_string();
+            self.warn("no tasqx-remote-* connector found on PATH (install one first)");
             return;
         }
         self.mode = Mode::SyncPick { names, cursor: 0 };
@@ -493,6 +518,7 @@ impl App {
 
     /// The chosen connector's own fields, ready for the form.
     pub fn sync_form_ready(&mut self, name: String, fields: Vec<remote::Field>) {
+        self.status.clear();
         self.mode = Mode::SyncForm(SyncForm::new(name, fields));
     }
 
@@ -500,7 +526,7 @@ impl App {
     /// Browse, the same as any other failed action on this screen.
     pub fn sync_describe_failed(&mut self, message: String) {
         self.mode = Mode::Browse;
-        self.status = format!("not connected: {message}");
+        self.warn(format!("not connected: {message}"));
     }
 
     /// The connector accepted the form and the write landed: the new Sync
@@ -509,7 +535,7 @@ impl App {
         let name = info.connector.clone().unwrap_or_default();
         self.sync = info;
         self.mode = Mode::Browse;
-        self.status = format!("connected to {name}");
+        self.say(format!("connected to {name}; s syncs now"));
     }
 
     /// The connector's own `ok: false`, or a transport failure reaching it:
@@ -517,6 +543,7 @@ impl App {
     /// still in it — the one thing this screen must not do is throw a
     /// half-filled form away over a rejection the user can probably fix.
     pub fn sync_setup_failed(&mut self, message: String) {
+        self.status.clear();
         if let Mode::SyncForm(form) = &mut self.mode {
             form.error = Some(message);
         }
@@ -528,13 +555,13 @@ impl App {
     /// through.
     pub fn sync_now_done(&mut self, info: SyncInfo, one_line: String) {
         self.sync = info;
-        self.status = one_line;
+        self.say(one_line);
     }
 
     /// `tasqx sync` itself failed: the Sync section is untouched (nothing
     /// landed), and the failure is the status.
     pub fn sync_now_failed(&mut self, message: String) {
-        self.status = format!("sync failed: {message}");
+        self.warn(format!("sync failed: {message}"));
     }
 
     /// Both files are gone (or never existed) and the Sync section reports
@@ -542,7 +569,7 @@ impl App {
     pub fn sync_disconnected(&mut self) {
         self.sync = SyncInfo::default();
         self.mode = Mode::Browse;
-        self.status = "disconnected (the remote itself is untouched)".to_string();
+        self.say("disconnected; the remote itself is untouched");
     }
 
     /// Enter on the selected row: toggle, open a picker, or explain why not.
@@ -553,7 +580,7 @@ impl App {
         // is not editable here, and the explanation is the registry's one
         // wording, so it matches what `config set` says.
         if s.home == Home::Store {
-            self.status = config::store_home_message(s);
+            self.warn(config::store_home_message(s));
             return None;
         }
         if s.kind == Kind::Bool {
@@ -562,11 +589,7 @@ impl App {
             } else {
                 "true"
             };
-            self.rows[self.selected].value = next.to_string();
-            return Some(Action::Save {
-                key: s.key,
-                value: next.to_string(),
-            });
+            return Some(self.save(next.to_string()));
         }
         if !self.candidates().is_empty() {
             // Open on the current value so the first thing the user sees is
@@ -587,7 +610,7 @@ impl App {
         // Str + Free entry" reasoning missed.
         // Say where to set it instead of doing nothing, because a silent no-op
         // on Enter reads as a broken screen.
-        self.status = format!("no inline editor for {} — use `tasqx config set`", s.key);
+        self.warn(format!("not changed here: {}", set_with(s)));
         None
     }
 
@@ -611,17 +634,15 @@ impl App {
             // the user unsure whether the theme they were previewing got saved.
             KeyCode::Esc | KeyCode::Char('q') => {
                 self.mode = Mode::Browse;
-                self.status = "cancelled".to_string();
+                let row = self.row();
+                let kept = format!("kept {} = {}", row.setting.key, shown_value(row));
+                self.say(kept);
                 None
             }
             KeyCode::Enter => {
                 let value = self.candidates().get(cursor)?.clone();
                 self.mode = Mode::Browse;
-                self.rows[self.selected].value = value.clone();
-                Some(Action::Save {
-                    key: self.row().setting.key,
-                    value,
-                })
+                Some(self.save(value))
             }
             _ => None,
         }
@@ -639,19 +660,22 @@ impl App {
         };
         row.value = value.clone();
         row.source = source.clone();
-        self.status = if source == "config.toml" {
-            format!("saved {key} = {value}")
+        let written = self.saving.take().unwrap_or_else(|| value.clone());
+        if source == "config.toml" {
+            self.say(format!("saved {key} = {value}"));
         } else {
-            format!("saved {key} = {value}, but {source} still wins")
-        };
+            self.warn(format!(
+                "saved {written} to config.toml, but {source} still wins: {key} = {value}"
+            ));
+        }
     }
 
     /// Report a failed `Save`. The write is the one part that can fail for
     /// reasons the state machine cannot see (an unparseable `config.toml`, a
-    /// read-only directory), and swallowing it would leave the screen showing a
-    /// value that is not on disk.
+    /// read-only directory). The row still shows what is in force.
     pub fn report_error(&mut self, message: String) {
-        self.status = format!("not saved: {message}");
+        self.saving = None;
+        self.warn(format!("not saved: {message}"));
     }
 }
 
@@ -659,249 +683,460 @@ impl App {
 // Rendering
 // ============================================================================
 
+/// From this many rows the screen spends blank lines between its parts;
+/// below it they go to the list.
+const ROOMY: u16 = 20;
+
+/// The styles one frame draws in, resolved once.
+struct Look<'a> {
+    sty: &'a dyn Fn(&str) -> Style,
+    surface: &'a Surface,
+    /// The words under the selected line: the context band's own, or `muted`
+    /// under a theme that paints no ground.
+    context: Style,
+    /// The selected line's words: accent and bold, so it is marked by more
+    /// than the glyph where colour is gone.
+    chosen: Style,
+    unicode: bool,
+}
+
+impl Look<'_> {
+    fn marker(&self, on: bool) -> &'static str {
+        match (on, self.unicode) {
+            (false, _) => "  ",
+            (true, true) => "▸ ",
+            (true, false) => "> ",
+        }
+    }
+
+    fn mid(&self) -> &'static str {
+        if self.unicode {
+            "  ·  "
+        } else {
+            "  -  "
+        }
+    }
+
+    /// Our own sentences on a terminal that has no Unicode.
+    fn spell(&self, text: &str) -> String {
+        if self.unicode {
+            text.to_string()
+        } else {
+            text.replace('…', "...").replace('—', "-")
+        }
+    }
+}
+
+/// A list as lines, each with the ground it takes, and where the reader is in
+/// it. Tracked in LINES because the entries are not one line each: the
+/// selected one says more under itself, and an open list of values stands
+/// under its setting.
+struct Listing {
+    lines: Vec<(Line<'static>, Ground)>,
+    /// The entry being read, from its first line to its last.
+    entry: Range<usize>,
+    /// The line with the marker, inside `entry`.
+    mark: usize,
+}
+
+impl Listing {
+    fn new() -> Self {
+        Listing {
+            lines: Vec::new(),
+            entry: 0..0,
+            mark: 0,
+        }
+    }
+
+    fn push(&mut self, spans: Vec<Span<'static>>, ground: Ground) {
+        self.lines.push((Line::from(spans), ground));
+    }
+
+    /// `text` under the line just pushed, wrapped into `width` cells from
+    /// `indent`.
+    fn explain(&mut self, text: &str, indent: usize, width: u16, look: &Look) {
+        let room = (width as usize).saturating_sub(indent + 1);
+        for line in wrap_body(&look.spell(text), room) {
+            self.push(
+                vec![
+                    Span::raw(" ".repeat(indent)),
+                    Span::styled(line, look.context),
+                ],
+                Ground::Context,
+            );
+        }
+    }
+
+    /// The first line to draw in `height`: the marked line is always inside,
+    /// and so is the whole of its entry when that fits.
+    fn start(&self, height: usize) -> usize {
+        let start = first_visible(self.mark, self.lines.len(), height)
+            .max(self.entry.end.saturating_sub(height));
+        if self.entry.len() <= height {
+            start.min(self.entry.start)
+        } else {
+            start.min(self.mark)
+        }
+    }
+
+    fn draw(self, frame: &mut Frame, area: Rect, look: &Look) {
+        let start = self.start(area.height as usize);
+        let shown = self.lines.into_iter().skip(start);
+        for (y, (line, ground)) in (area.y..area.bottom()).zip(shown) {
+            let row = Rect {
+                y,
+                height: 1,
+                ..area
+            };
+            frame.render_widget(Paragraph::new(line), row);
+            match ground {
+                Ground::Selected => look.surface.paint_selected(frame, row),
+                Ground::Context => look.surface.paint_context(frame, row),
+                Ground::Plain => {}
+            }
+        }
+    }
+}
+
 /// Draw the whole screen. Decides nothing: every choice was already made in
 /// `App`, and every colour comes from `theme` at `caps`' real depth.
+///
+/// The mode owns the screen: its title, its list or question, what is said
+/// under the selected line, and its keys. The settings' help used to stay in
+/// the footer whatever was open, so the connector list and the disconnect
+/// question stood over a sentence about the terminal theme (#78).
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let sty = |role: &str| rt_style(theme.role(role), caps);
-    let surface = crate::tui::Surface::of(theme, caps);
+    let surface = Surface::of(theme, caps);
     surface.paint_canvas(frame);
-    if crate::tui::too_small(
-        frame,
-        crate::tui::FLOOR,
-        rt_style(theme.role("warn"), caps),
-        caps.unicode,
-    ) {
+    if crate::tui::too_small(frame, crate::tui::FLOOR, sty("warn"), caps.unicode) {
         return;
     }
     if app.help.is_open() {
         help::draw(frame, &HELP, &app.help, &sty, &surface, caps.unicode);
         return;
     }
+    let look = Look {
+        sty: &sty,
+        surface: &surface,
+        context: if theme.role("surface.context").bg.is_some() {
+            surface.context
+        } else {
+            sty("muted")
+        },
+        chosen: if caps.ansi {
+            sty("accent").add_modifier(Modifier::BOLD)
+        } else {
+            sty("accent")
+        },
+        unicode: caps.unicode,
+    };
     let area = frame.area();
-    // The footer gets five lines, not two: `store_home_message` is ~130
-    // characters and the summaries are not much shorter, so a single-line
-    // detail area truncated the one sentence that tells the user what to do
-    // instead — "set it with `tas" is worse than no message at all. The fifth
-    // is the Sync section's own one-line status (#884): a fixed line rather
-    // than a row in the registry list, because it is not a registered
-    // setting and its three keys (`c`/`s`/`d`) act outside the row picker's
-    // Enter/toggle vocabulary.
-    let [head, body, foot] = Layout::vertical([
-        Constraint::Length(2),
+    let settings = matches!(app.mode, Mode::Browse | Mode::Pick { .. });
+    let gap = u16::from(area.height >= ROOMY);
+
+    // What just happened, or what went wrong: whole, above the Sync line. A
+    // half-drawn "set it with `tas" is worse than no message.
+    let (said, trouble) = match &app.mode {
+        Mode::SyncForm(SyncForm { error: Some(e), .. }) => (e.as_str(), true),
+        _ => (app.status.as_str(), app.trouble),
+    };
+    let mut said = wrap_body(&look.spell(said), (area.width as usize).saturating_sub(4));
+    said.truncate(area.height as usize / 2);
+
+    let [head, _, body, _, said_area, sync_area, strip] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(gap),
         Constraint::Min(1),
-        Constraint::Length(5),
+        Constraint::Length(gap),
+        Constraint::Length(said.len() as u16),
+        // The Sync line belongs to the settings list. Connecting and
+        // disconnecting say how sync stands in their own words.
+        Constraint::Length(u16::from(settings)),
+        Constraint::Length(1),
     ])
     .areas(area);
-    let [detail_area, sync_area, help_area] = Layout::vertical([
-        Constraint::Min(1),
-        Constraint::Length(1),
-        Constraint::Length(1),
-    ])
-    .areas(foot);
 
-    let marker = if caps.unicode { "▸" } else { ">" };
-    let rule = if caps.unicode { "─" } else { "-" };
-
-    // --- header --------------------------------------------------------------
-    let title = Line::from(vec![
-        Span::styled("tasqx settings", sty("header")),
-        Span::raw("   "),
-        Span::styled(
-            format!("theme: {}", app.preview_theme().unwrap_or("-")),
-            sty("accent"),
-        ),
-    ]);
     frame.render_widget(
-        Paragraph::new(vec![
-            title,
-            Line::styled(rule.repeat(area.width as usize), sty("muted")),
-        ]),
+        Paragraph::new(Line::from(vec![
+            Span::styled(" tasqx settings", sty("header")),
+            Span::raw("   "),
+            Span::styled(screen_fact(app), sty("accent")),
+        ])),
         head,
     );
 
-    // --- rows ----------------------------------------------------------------
-    // `anchor` is the index, among the lines below, of the one carrying the
-    // marker — the row in Browse, the candidate under the picker cursor in
-    // Pick. It is tracked in LINE space rather than row space because the rows
-    // are not uniform height: an open picker inserts one line per candidate
-    // under a single row, so a window computed over `app.selected` would put
-    // the marker back off screen the moment the picker opened.
-    // Measured from the rows about to be drawn, plus two cells of separator.
-    // Both columns used to be `format!("{:<18}")` / `{:<22}`, which is the exact
-    // pair of mistakes `render::pad` exists to end: a MINIMUM width with no gap
-    // after it, padded by CHAR COUNT rather than display width. An 18-character
-    // key therefore butted straight against its value — `detail.time_formatboth`
-    // — and a value holding any wide or combining character mis-aligned every
-    // column to its right.
-    //
-    // The columns are fitted to the window by `columns::fit`. The value column
-    // was a fixed 22 cells that `pad` never cut, so a panel list ran into its
-    // own source: `effortconfig.toml`. A value is cut only when the window
-    // cannot hold it, and a source is whole or absent.
+    let mut position = None;
     match &app.mode {
-        Mode::SyncPick { names, cursor } => {
-            render_sync_pick(names, *cursor, &sty, &surface, caps, body, frame)
-        }
-        Mode::SyncForm(form) => render_sync_form(form, &sty, &surface, caps, body, frame),
-        Mode::SyncConfirmDisconnect => render_sync_confirm(&app.sync, &sty, body, frame),
         Mode::Browse | Mode::Pick { .. } => {
-            let widest = |cell: fn(&Row) -> &str| {
-                app.rows
-                    .iter()
-                    .map(|r| render::width(cell(r)))
-                    .max()
-                    .unwrap_or(0)
-            };
-            let source_w = widest(|r| &r.source);
-            let cols = columns::fit(
-                &[
-                    Column::fixed(widest(|r| r.setting.key)),
-                    // `(unset)` is what an empty value draws as.
-                    Column::shrinks(widest(|r| &r.value).max("(unset)".len()), 12),
-                    Column::drops(source_w, source_w),
-                ],
-                (area.width as usize).saturating_sub(2),
-            );
-            let gap = " ".repeat(columns::GAP);
-            let mut lines: Vec<Line> = Vec::new();
-            let mut anchor = 0usize;
-            for (i, row) in app.rows.iter().enumerate() {
-                let selected = i == app.selected;
-                if selected {
-                    anchor = lines.len();
-                }
-                let shown = if row.value.is_empty() {
-                    "(unset)"
-                } else {
-                    row.value.as_str()
-                };
-                // A store-homed row, or one with nothing `begin_edit` can do with
-                // Enter (no bool to toggle, no closed choice set to pick from — the
-                // free-form Toml scalars like `otlp.port`), is dimmed so "shown but
-                // not editable here" reads before the user presses Enter on it, not
-                // only after (the muted `Line` returned by `begin_edit` on that press).
-                let has_inline_editor = row.setting.home != Home::Store
-                    && (row.setting.kind == Kind::Bool || !row.choices.is_empty());
-                let value_style = if !has_inline_editor {
-                    sty("muted")
-                } else if selected {
-                    sty("accent")
-                } else {
-                    ratatui::style::Style::default()
-                };
-                lines.push(Line::from(vec![
-                    Span::styled(
-                        if selected {
-                            format!("{marker} ")
-                        } else {
-                            "  ".to_string()
-                        },
-                        sty("accent"),
-                    ),
-                    Span::styled(render::pad(row.setting.key, cols[0]), sty("project")),
-                    Span::raw(gap.clone()),
-                    Span::styled(
-                        render::pad(&render::truncate(shown, cols[1], caps.unicode), cols[1]),
-                        value_style,
-                    ),
-                    Span::raw(gap.clone()),
-                    Span::styled(
-                        if cols[2] > 0 {
-                            row.source.clone()
-                        } else {
-                            String::new()
-                        },
-                        sty("muted"),
-                    ),
-                ]));
-
-                // The inline picker sits directly under its own row, so the value being
-                // previewed and the list it came from are never separated on screen.
-                if selected {
-                    if let Mode::Pick { cursor } = &app.mode {
-                        for (j, cand) in row.choices.iter().enumerate() {
-                            let at = j == *cursor;
-                            if at {
-                                anchor = lines.len();
-                            }
-                            lines.push(Line::from(vec![
-                                Span::raw("      "),
-                                Span::styled(
-                                    if at {
-                                        format!("{marker} ")
-                                    } else {
-                                        "  ".to_string()
-                                    },
-                                    sty("warn"),
-                                ),
-                                Span::styled(
-                                    cand.clone(),
-                                    if at { sty("warn") } else { sty("muted") },
-                                ),
-                            ]));
-                        }
-                    }
-                }
-            }
-            let height = body.height as usize;
-            let start = first_visible(anchor, lines.len(), height);
-            let visible: Vec<Line> = lines.into_iter().skip(start).take(height).collect();
-            frame.render_widget(Paragraph::new(visible), body);
-            // The band sits on the line with the marker: the selected row, or
-            // the candidate the picker is previewing.
-            if anchor >= start && anchor - start < height {
-                let y = body.y + (anchor - start) as u16;
-                surface.paint_selected(
-                    frame,
-                    Rect {
-                        y,
-                        height: 1,
-                        ..body
-                    },
-                );
-            }
+            let [labels, list] =
+                Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(body);
+            position = draw_settings(app, &look, frame, labels, list);
         }
+        Mode::SyncPick { names, cursor } => {
+            connector_list(names, *cursor, &look).draw(frame, body, &look)
+        }
+        Mode::SyncForm(form) => form_list(form, body.width, &look).draw(frame, body, &look),
+        Mode::SyncConfirmDisconnect => draw_confirm(&app.sync, &look, frame, body),
     }
 
-    // --- footer --------------------------------------------------------------
-    let detail = match &app.mode {
-        Mode::SyncForm(form) if app.status.is_empty() => Line::styled(
-            form.error.clone().unwrap_or_else(|| sync_field_help(form)),
-            sty(if form.error.is_some() {
-                "warn"
-            } else {
-                "muted"
-            }),
-        ),
-        _ if app.status.is_empty() => {
-            Line::styled(app.rows[app.selected].setting.summary, sty("muted"))
-        }
-        _ => Line::styled(app.status.clone(), sty("warn")),
-    };
-    frame.render_widget(
-        Paragraph::new(detail).wrap(ratatui::widgets::Wrap { trim: true }),
-        detail_area,
+    draw_words(
+        frame,
+        said_area,
+        said,
+        sty(if trouble { "warn" } else { "accent" }),
     );
-    frame.render_widget(
-        Paragraph::new(Line::styled(sync_status_line(&app.sync), sty("muted"))),
-        sync_area,
-    );
+    if settings {
+        let room = (area.width as usize).saturating_sub(SYNC_LABEL.len() + 4);
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(format!("   {SYNC_LABEL}"), sty("table.label")),
+                Span::raw(sync_facts(&app.sync, room, look.mid(), caps.unicode)),
+            ])),
+            sync_area,
+        );
+    }
     // The strip: the table for the mode on screen, as every other screen
-    // draws it (D62, D302). It was a hand-written line per mode that said
-    // `up/down` though j/k move, never named `q`, and was cut mid-word on a
-    // narrow terminal.
-    surface.paint_strip(frame, help_area);
+    // draws it (D62, D302).
+    surface.paint_strip(frame, strip);
     frame.render_widget(
         Paragraph::new(Line::from(key_bar(
             keys_for(&app.mode),
             area.width,
-            None,
+            position,
             surface.key,
             surface.keys,
             caps.unicode,
         ))),
-        help_area,
+        strip,
     );
+}
+
+/// Lines of plain words from the column the list's own words start in.
+fn draw_words(frame: &mut Frame, area: Rect, lines: Vec<String>, style: Style) {
+    let lines: Vec<Line> = lines
+        .into_iter()
+        .map(|l| Line::from(vec![Span::raw("   "), Span::styled(l, style)]))
+        .collect();
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// What the title line says after the screen's name: what is being done, and
+/// for a theme being tried, which one the screen is drawn in.
+fn screen_fact(app: &App) -> String {
+    match &app.mode {
+        Mode::Browse => String::new(),
+        Mode::Pick { .. } => {
+            let row = app.row();
+            match app.preview_theme() {
+                Some(name) if app.theme_row == Some(app.selected) && !held_by_flag(row) => {
+                    format!("previewing {name}")
+                }
+                _ => format!("choosing {}", row.setting.key),
+            }
+        }
+        Mode::SyncPick { .. } => "connect sync".to_string(),
+        Mode::SyncForm(form) => format!("connect {}", form.connector),
+        Mode::SyncConfirmDisconnect => "disconnect sync".to_string(),
+    }
+}
+
+/// Whether the row's value came off this run's command line. `--theme` also
+/// outranks a preview, so with it the screen does not change under the cursor.
+fn held_by_flag(row: &Row) -> bool {
+    row.setting.flag == Some(row.source.as_str())
+}
+
+fn shown_value(row: &Row) -> &str {
+    if row.value.is_empty() {
+        "(unset)"
+    } else {
+        &row.value
+    }
+}
+
+/// Where to set a setting this screen has no editor for.
+fn set_with(s: &Setting) -> String {
+    format!("set it with `tasqx config set {} <value>`", s.key)
+}
+
+/// Whether Enter does something to the row: a yes/no to flip, or a closed set
+/// of values to choose from.
+fn editable(row: &Row) -> bool {
+    row.setting.home != Home::Store && (row.setting.kind == Kind::Bool || !row.choices.is_empty())
+}
+
+/// The settings, their values and the layer each came from; answers which of
+/// them are on screen, for the strip.
+///
+/// The columns are fitted by [`columns::fit`] to the rows about to be drawn.
+/// The value column was a fixed 22 cells that `render::pad` never cut, so a
+/// panel list ran into its own source: `effortconfig.toml` (#132). A value is
+/// cut only when the window cannot hold it, and a source is whole or absent;
+/// the selected row then says both in full underneath.
+fn draw_settings(
+    app: &App,
+    look: &Look,
+    frame: &mut Frame,
+    labels: Rect,
+    area: Rect,
+) -> Option<(usize, usize, usize)> {
+    let sty = look.sty;
+    const HEADS: [&str; 3] = ["SETTING", "VALUE", "SOURCE"];
+    let widest = |head: &str, cell: fn(&Row) -> &str| {
+        app.rows
+            .iter()
+            .map(|r| render::width(cell(r)))
+            .chain([render::width(head)])
+            .max()
+            .unwrap_or(0)
+    };
+    let source_w = widest(HEADS[2], |r| &r.source);
+    let cols = columns::fit(
+        &[
+            Column::fixed(widest(HEADS[0], |r| r.setting.key)),
+            Column::shrinks(widest(HEADS[1], shown_value), 12),
+            Column::drops(source_w, source_w),
+        ],
+        // A margin and the marker on the left, a margin on the right.
+        (area.width as usize).saturating_sub(4),
+    );
+    let cells = |texts: [&str; 3], styles: [Style; 3]| {
+        let mut spans = Vec::new();
+        for ((text, w), style) in texts.iter().zip(&cols).zip(styles) {
+            if *w > 0 {
+                let cut = render::truncate(text, *w, look.unicode);
+                spans.push(Span::styled(render::pad(&cut, *w), style));
+                spans.push(Span::raw(" ".repeat(columns::GAP)));
+            }
+        }
+        spans
+    };
+
+    let label = sty("table.label");
+    let mut head = vec![Span::raw("   ")];
+    head.extend(cells(HEADS, [label; 3]));
+    frame.render_widget(Paragraph::new(Line::from(head)), labels);
+
+    let mut list = Listing::new();
+    let mut at = Vec::with_capacity(app.rows.len());
+    for (i, row) in app.rows.iter().enumerate() {
+        let first = list.lines.len();
+        at.push(first);
+        let selected = i == app.selected;
+        // One marker on the screen: with the values open it is on a value,
+        // and the setting they belong to is only bold.
+        let marked = selected && app.mode == Mode::Browse;
+        let key = if marked {
+            look.chosen
+        } else if selected {
+            sty("header")
+        } else {
+            sty("project")
+        };
+        // Dimmed where Enter changes nothing, so it reads before the press.
+        let value = match (marked, editable(row)) {
+            (true, _) => look.chosen,
+            (false, true) => Style::default(),
+            (false, false) => sty("muted"),
+        };
+        let mut spans = vec![
+            Span::raw(" "),
+            Span::styled(look.marker(marked), sty("accent")),
+        ];
+        spans.extend(cells(
+            [row.setting.key, shown_value(row), &row.source],
+            [key, value, sty("muted")],
+        ));
+        list.push(
+            spans,
+            if marked {
+                Ground::Selected
+            } else {
+                Ground::Plain
+            },
+        );
+        if !selected {
+            continue;
+        }
+        list.mark = first;
+        if render::width(shown_value(row)) > cols[1] {
+            // A list breaks after a comma, never inside a name.
+            let whole = format!("Value: {}", row.value);
+            let room = (area.width as usize).saturating_sub(6);
+            let pieces = whole.split_inclusive(',').map(|p| ("", p));
+            for line in render::wrap_pieces(pieces, room) {
+                list.explain(&line, 5, area.width, look);
+            }
+        }
+        if cols[2] == 0 {
+            list.explain(&format!("Source: {}", row.source), 5, area.width, look);
+        }
+        match app.mode {
+            Mode::Pick { cursor } => {
+                list.explain(&pick_help(app), 5, area.width, look);
+                let name_w = row.choices.iter().map(|c| render::width(c)).max();
+                for (j, cand) in row.choices.iter().enumerate() {
+                    let on = j == cursor;
+                    if on {
+                        list.mark = list.lines.len();
+                    }
+                    // The value in force keeps its label wherever the cursor
+                    // goes, so a preview is never read as the saved one.
+                    let current = if *cand == row.value { "current" } else { "" };
+                    list.push(
+                        vec![
+                            Span::raw("     "),
+                            Span::styled(look.marker(on), sty("accent")),
+                            Span::styled(
+                                render::pad(cand, name_w.unwrap_or(0) + columns::GAP),
+                                if on { look.chosen } else { Style::default() },
+                            ),
+                            Span::styled(current, sty("muted")),
+                        ],
+                        if on { Ground::Selected } else { Ground::Plain },
+                    );
+                }
+            }
+            _ => {
+                let s = row.setting;
+                let mut text = s.summary.to_string();
+                if !editable(row) && s.home != Home::Store {
+                    text.push_str(&format!(" Not changed here: {}.", set_with(s)));
+                }
+                list.explain(&text, 5, area.width, look);
+            }
+        }
+        list.entry = first..list.lines.len();
+    }
+    let height = area.height as usize;
+    let start = list.start(height);
+    let first = at.iter().filter(|&&l| l < start).count();
+    let shown = at.iter().filter(|&&l| l < start + height).count() - first;
+    list.draw(frame, area, look);
+    (app.mode == Mode::Browse).then_some((first, shown, at.len()))
+}
+
+/// What is said over an open list of values: what Enter and Esc come to.
+fn pick_help(app: &App) -> String {
+    let row = app.row();
+    let saved = shown_value(row);
+    if app.theme_row != Some(app.selected) {
+        return row.setting.summary.to_string();
+    }
+    if held_by_flag(row) {
+        return format!(
+            "No preview: {} holds this run in {saved}. Enter saves to config.toml, for later runs.",
+            row.source
+        );
+    }
+    if row.setting.env.is_some() && row.source.starts_with('$') {
+        return format!(
+            "Nothing is saved until Enter, and {} still wins after it. Esc goes back to {saved}.",
+            row.source
+        );
+    }
+    format!("Nothing is saved until Enter. Esc goes back to {saved}.")
 }
 
 /// The keys of the mode on screen.
@@ -1047,26 +1282,46 @@ pub const SYNC_PICK_KEYS: &[Key] = &[
     LEAVE_NOW,
 ];
 
+const FORM_NEXT: Key = Key {
+    keys: "tab / down",
+    help: "the next field",
+    footer: Some(Hint {
+        keys: "tab",
+        word: "next",
+        rank: 1,
+    }),
+};
+
+const FORM_BACK: Key = Key {
+    keys: "S-tab / up",
+    help: "the previous field",
+    footer: Some(Hint {
+        keys: "S-tab",
+        word: "back",
+        rank: 3,
+    }),
+};
+
+const FORM_ERASE: Key = Key {
+    keys: "backspace",
+    help: "delete the last character of the field",
+    footer: None,
+};
+
+const FORM_CLOSE: Key = Key {
+    keys: "esc",
+    help: "close the form, connecting nothing and dropping what was typed",
+    footer: Some(Hint {
+        keys: "esc",
+        word: "cancel",
+        rank: 0,
+    }),
+};
+
 /// The connector form's keys: every other character types into the field.
 pub const FORM_KEYS: &[Key] = &[
-    Key {
-        keys: "tab / down",
-        help: "the next field",
-        footer: Some(Hint {
-            keys: "tab",
-            word: "next",
-            rank: 1,
-        }),
-    },
-    Key {
-        keys: "S-tab / up",
-        help: "the previous field",
-        footer: Some(Hint {
-            keys: "S-tab",
-            word: "back",
-            rank: 3,
-        }),
-    },
+    FORM_NEXT,
+    FORM_BACK,
     Key {
         keys: "enter",
         help: "the next field; on the last one, connect",
@@ -1076,20 +1331,8 @@ pub const FORM_KEYS: &[Key] = &[
             rank: 0,
         }),
     },
-    Key {
-        keys: "backspace",
-        help: "delete the last character of the field",
-        footer: None,
-    },
-    Key {
-        keys: "esc",
-        help: "close the form, connecting nothing",
-        footer: Some(Hint {
-            keys: "esc",
-            word: "cancel",
-            rank: 0,
-        }),
-    },
+    FORM_ERASE,
+    FORM_CLOSE,
     LEAVE_NOW,
 ];
 
@@ -1097,7 +1340,7 @@ pub const FORM_KEYS: &[Key] = &[
 pub const CONFIRM_KEYS: &[Key] = &[
     Key {
         keys: "y / Y",
-        help: "disconnect: remove this store's sync state and saved passphrase",
+        help: "disconnect: remove this store's sync record and saved passphrase",
         footer: Some(Hint {
             keys: "y/Y",
             word: "disconnect",
@@ -1151,172 +1394,226 @@ pub(crate) const HELP: help::Help = help::Help {
             "enter",
             "flips a yes/no setting and saves it; on a setting with a fixed set \
              of values it opens the list, where enter saves. A dimmed row has no \
-             editor here: set it with `tasqx config set`.",
+             editor here, and says how to set it when it is selected.",
         ),
         (
             "sync",
-            "the line above the strip says how sync stands. c connects, s syncs \
-             now, d disconnects; the remote itself is never touched.",
+            "the SYNC line says how sync stands. c connects, s syncs now, d \
+             disconnects after asking; disconnecting never touches the remote.",
         ),
     ],
 };
 
-/// The Sync section's one line: the connector, its short version, when this
-/// store last synced through it, and whether it is encrypted — the same
-/// facts `tasqx sync --status` reports, kept to one line here because it sits
-/// permanently in the footer rather than filling the screen.
-fn sync_status_line(sync: &SyncInfo) -> String {
-    let Some(name) = &sync.connector else {
-        return "sync: not set up — c to connect".to_string();
-    };
-    let mut line = format!("sync: {name}");
-    if let Some(v) = &sync.version {
-        line.push_str(&format!(", v{v}"));
+const SYNC_LABEL: &str = "SYNC  ";
+
+/// The Sync line's words: the connector, when this store last synced through
+/// it, what is wrong with the setup, and the version — the facts `tasqx sync
+/// --status` reports. It carries its own label and stands apart from the
+/// list, because it is not a setting and has keys of its own (`c`, `s`, `d`).
+/// Facts go from the right until the line fits in `room`.
+fn sync_facts(sync: &SyncInfo, room: usize, mid: &str, unicode: bool) -> String {
+    let mut facts: Vec<String> = Vec::new();
+    match &sync.connector {
+        None => facts.extend(["not set up".to_string(), "c connects".to_string()]),
+        Some(name) => {
+            facts.push(name.clone());
+            facts.push(last_sync(sync));
+            if !sync.encrypted {
+                facts.push("no passphrase saved, c connects again".to_string());
+            }
+            if let Some(v) = &sync.version {
+                facts.push(format!("version {v}"));
+            }
+        }
     }
+    while facts.len() > 1 && render::width(&facts.join(mid)) > room {
+        facts.pop();
+    }
+    render::truncate(&facts.join(mid), room, unicode)
+}
+
+fn last_sync(sync: &SyncInfo) -> String {
     match &sync.synced_relative {
-        Some(t) => line.push_str(&format!(", synced {t}")),
-        None => line.push_str(", never synced"),
-    }
-    if !sync.encrypted {
-        line.push_str(" — no passphrase set, run c again");
-    }
-    line
-}
-
-/// The focused field's help text, and where to read more, as one line —
-/// exactly what the terminal prompt (`sync setup`'s own `ask`) prints ahead
-/// of the label, just drawn in the footer instead of above the input.
-fn sync_field_help(form: &SyncForm) -> String {
-    let Some(f) = form.fields.get(form.cursor) else {
-        return "the passphrase encrypts every snapshot before it leaves this machine".to_string();
-    };
-    match &f.help_url {
-        Some(url) => format!("{}  ({url})", f.help),
-        None => f.help.clone(),
+        Some(when) => format!("synced {when}"),
+        None => "never synced".to_string(),
     }
 }
 
-fn render_sync_pick(
-    names: &[String],
-    cursor: usize,
-    sty: &dyn Fn(&str) -> Style,
-    surface: &crate::tui::Surface,
-    caps: &Caps,
-    area: Rect,
-    frame: &mut Frame,
-) {
-    let marker = if caps.unicode { "▸" } else { ">" };
-    let mut lines = vec![
-        Line::styled("Connect: choose a connector found on PATH", sty("header")),
-        Line::raw(""),
-    ];
+/// The connectors found on PATH.
+fn connector_list(names: &[String], cursor: usize, look: &Look) -> Listing {
+    let mut list = Listing::new();
+    list.push(
+        vec![Span::styled(
+            "   CONNECTORS ON PATH",
+            (look.sty)("table.label"),
+        )],
+        Ground::Plain,
+    );
     for (i, name) in names.iter().enumerate() {
-        let here = i == cursor;
-        let spans = vec![
-            Span::styled(
-                if here {
-                    format!("{marker} ")
-                } else {
-                    "  ".to_string()
-                },
-                sty("accent"),
-            ),
-            Span::styled(
-                name.clone(),
-                if here {
-                    sty("accent")
-                } else {
-                    Style::default()
-                },
-            ),
-        ];
-        lines.push(Line::from(if here {
-            crate::tui::band(spans, surface.selected, area.width as usize)
-        } else {
-            spans
-        }));
+        let on = i == cursor;
+        let first = list.lines.len();
+        list.push(
+            vec![
+                Span::raw(" "),
+                Span::styled(look.marker(on), (look.sty)("accent")),
+                Span::styled(
+                    name.clone(),
+                    if on { look.chosen } else { Style::default() },
+                ),
+            ],
+            if on { Ground::Selected } else { Ground::Plain },
+        );
+        if on {
+            list.mark = first;
+            list.entry = first..list.lines.len();
+        }
     }
-    frame.render_widget(Paragraph::new(lines), area);
+    list
 }
 
-fn render_sync_form(
-    form: &SyncForm,
-    sty: &dyn Fn(&str) -> Style,
-    surface: &crate::tui::Surface,
-    caps: &Caps,
-    area: Rect,
-    frame: &mut Frame,
-) {
-    let marker = if caps.unicode { "▸" } else { ">" };
-    let mask = if caps.unicode { "•" } else { "*" };
-    let mut lines = vec![Line::styled(
-        format!("Connect: {}", form.connector),
-        sty("header"),
-    )];
-    lines.push(Line::raw(""));
+/// The help for the field under the cursor, and where to read more: what the
+/// terminal prompt (`sync setup`'s own `ask`) prints ahead of the label.
+fn field_help(form: &SyncForm) -> String {
+    match form.fields.get(form.cursor) {
+        Some(SyncField {
+            help,
+            help_url: Some(url),
+            ..
+        }) => format!("{help}\nRead more: {url}"),
+        Some(f) => f.help.clone(),
+        None if form.cursor == form.fields.len() => {
+            "Encrypts every snapshot before it leaves this machine. Every machine on this \
+             remote needs the same one; it is saved beside the store."
+                .to_string()
+        }
+        None => "The same passphrase once more, so a typo is caught here.".to_string(),
+    }
+}
+
+/// The connect form: every field in one column, a caret in the focused one
+/// and its help underneath.
+fn form_list(form: &SyncForm, width: u16, look: &Look) -> Listing {
+    let mask = if look.unicode { "•" } else { "*" };
+    let caret = if look.unicode { "▏" } else { "_" };
+    let label_w = (0..form.len())
+        .map(|i| render::width(form.label(i)))
+        .max()
+        .unwrap_or(0)
+        // A connector names its own fields; one long name must not push the
+        // values off the screen.
+        .min(width as usize / 2);
+    // Margin, marker, label, gap; then the value, a caret and a margin.
+    let room = (width as usize).saturating_sub(3 + label_w + columns::GAP + 2);
+    let mut list = Listing::new();
     for i in 0..form.len() {
-        let here = i == form.cursor;
-        let shown = if form.is_secret(i) {
+        let on = i == form.cursor;
+        let first = list.lines.len();
+        let typed = if form.is_secret(i) {
             mask.repeat(form.value(i).chars().count())
         } else {
             form.value(i).to_string()
         };
-        let spans = vec![
-            Span::styled(
-                if here {
-                    format!("{marker} ")
-                } else {
-                    "  ".to_string()
-                },
-                sty("accent"),
-            ),
-            Span::styled(format!("{}: ", form.label(i)), sty("project")),
-            Span::styled(
-                shown,
-                if here {
-                    sty("accent")
-                } else {
-                    Style::default()
-                },
-            ),
-        ];
-        lines.push(Line::from(if here {
-            crate::tui::band(spans, surface.selected, area.width as usize)
-        } else {
-            spans
-        }));
+        // The end of a long value: where the typing is, and the folder a path
+        // names.
+        let mut value = render::tail_fit(&typed, room, look.unicode);
+        if on {
+            value.push_str(caret);
+        }
+        let label = render::truncate(form.label(i), label_w, look.unicode);
+        list.push(
+            vec![
+                Span::raw(" "),
+                Span::styled(look.marker(on), (look.sty)("accent")),
+                Span::styled(
+                    render::pad(&label, label_w + columns::GAP),
+                    if on {
+                        look.chosen
+                    } else {
+                        (look.sty)("project")
+                    },
+                ),
+                Span::styled(value, if on { look.chosen } else { Style::default() }),
+            ],
+            if on { Ground::Selected } else { Ground::Plain },
+        );
+        if on {
+            list.explain(&field_help(form), 5, width, look);
+            list.mark = first;
+            list.entry = first..list.lines.len();
+        }
     }
-    frame.render_widget(
-        Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: true }),
-        area,
-    );
+    list
 }
 
-fn render_sync_confirm(
-    sync: &SyncInfo,
-    sty: &dyn Fn(&str) -> Style,
-    area: Rect,
-    frame: &mut Frame,
-) {
-    let name = sync.connector.as_deref().unwrap_or("");
-    let lines = vec![
-        Line::styled(format!("Disconnect from {name}?"), sty("header")),
-        Line::raw(""),
-        Line::styled(
-            "This removes this store's sync state and passphrase. The remote itself is \
-             untouched.",
-            sty("muted"),
+fn confirm_body(sync: &SyncInfo) -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "Connected",
+            format!(
+                "{}, {}",
+                sync.connector.as_deref().unwrap_or_default(),
+                last_sync(sync)
+            ),
         ),
-        Line::raw(""),
-        Line::styled(
-            "y or Y disconnects. Any other key cancels and goes back to the settings.",
-            sty("accent"),
+        (
+            "Removes",
+            "this store's sync state and passphrase".to_string(),
         ),
+        ("Remote", "untouched".to_string()),
+    ]
+}
+
+/// The disconnect question. Blank lines go first when the window is short;
+/// a question longer than the window still ends in an ellipsis, never in a
+/// line that looks like the last.
+fn draw_confirm(sync: &SyncInfo, look: &Look, frame: &mut Frame, area: Rect) {
+    const LABEL_W: usize = 9 + columns::GAP;
+    let name = sync.connector.as_deref().unwrap_or_default();
+    let room = (area.width as usize).saturating_sub(4);
+    let (plain, muted) = (Style::default(), (look.sty)("table.label"));
+    let line = |spans: Vec<Span<'static>>| {
+        let mut all = vec![Span::raw("   ")];
+        all.extend(spans);
+        Line::from(all)
+    };
+    let mut lines = vec![
+        line(vec![Span::styled(
+            render::truncate(
+                &format!("Disconnect this store from {name}?"),
+                room,
+                look.unicode,
+            ),
+            (look.sty)("warn").patch(if look.chosen.add_modifier.contains(Modifier::BOLD) {
+                Style::default().add_modifier(Modifier::BOLD)
+            } else {
+                plain
+            }),
+        )]),
+        Line::raw(""),
     ];
-    frame.render_widget(
-        Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: true }),
-        area,
-    );
+    for (label, text) in confirm_body(sync) {
+        for (n, text) in wrap_body(&text, room.saturating_sub(LABEL_W))
+            .into_iter()
+            .enumerate()
+        {
+            let label = if n == 0 { label } else { "" };
+            lines.push(line(vec![
+                Span::styled(render::pad(label, LABEL_W), muted),
+                Span::styled(text, plain),
+            ]));
+        }
+    }
+    let height = area.height as usize;
+    if lines.len() > height {
+        lines.retain(|l| l.width() > 0);
+    }
+    if lines.len() > height {
+        lines.truncate(height);
+        if let Some(last) = lines.last_mut() {
+            last.push_span(Span::raw(if look.unicode { " …" } else { " ..." }));
+        }
+    }
+    frame.render_widget(Paragraph::new(lines), area);
 }
 
 #[cfg(test)]
@@ -1374,13 +1671,13 @@ mod tests {
         // the user's real theme directory would make this test depend on the
         // machine it runs on.
         let th = theme::load(name, None);
-        // Tall enough for the whole registry plus the chrome (2 header, 4
-        // footer). A fixed 16 made this helper fail the day a tenth setting was
+        // Tall enough for the whole registry, the selected row's own help and
+        // the chrome. A fixed 16 made this helper fail the day a tenth setting was
         // added — which says nothing about the screen, and hides what the tests
         // using it actually assert. Every test using this helper is therefore
         // asserting about an UNSCROLLED screen; the two that pin the window
         // itself call `draw_at` with a deliberately short terminal instead.
-        let rows = config::SETTINGS.len() as u16 + 8;
+        let rows = config::SETTINGS.len() as u16 + 12;
         let mut term = Terminal::new(TestBackend::new(70, rows)).unwrap();
         term.draw(|f| render(app, &th, &caps(), f)).unwrap();
         term.backend().buffer().clone()
@@ -1502,6 +1799,11 @@ mod tests {
                 value: expected.into()
             }
         );
+        assert_eq!(
+            a.rows[a.selected].value, before,
+            "the row shows what is in force until the write is in"
+        );
+        a.refresh(key, expected.into(), "config.toml".into());
         assert_eq!(
             a.rows[a.selected].value, expected,
             "the screen must show what it saved"
@@ -1736,6 +2038,9 @@ mod tests {
             Some(Action::Quit),
             "ctrl-c must escape the picker too"
         );
+        for mode in ["sync pick", "form", "confirm"] {
+            assert_eq!(in_mode(mode).on_key(ctrl_c), Some(Action::Quit), "{mode}");
+        }
     }
 
     /// A write that lands in `config.toml` while `$TASQX_THEME` still outranks
@@ -1758,15 +2063,20 @@ mod tests {
         assert!(a.status.contains("$TASQX_THEME"), "{}", a.status);
     }
 
-    /// A failed write must be visible. The screen has already optimistically
-    /// flipped the row, so silence would leave it showing a value that is not on
-    /// disk and will vanish on the next run.
+    /// A failed write must be visible, and the row must go on showing what is
+    /// in force: it was flipped before the write, so a refused one left a value
+    /// on screen that was not on disk (D323).
     #[test]
     fn a_failed_write_is_shown_rather_than_swallowed() {
         let mut a = app();
+        a.on_key(press(KeyCode::Enter));
+        a.on_key(press(KeyCode::Down));
+        a.on_key(press(KeyCode::Enter)).expect("a save");
         a.report_error("config.toml is not valid TOML".into());
         assert!(a.status.starts_with("not saved:"), "{}", a.status);
         assert!(a.status.contains("not valid TOML"), "{}", a.status);
+        assert_eq!(a.rows[0].value, theme::DEFAULT_THEME);
+        assert_eq!(a.preview_theme(), Some(theme::DEFAULT_THEME));
     }
 
     // ---- rendering ----------------------------------------------------------
@@ -1855,7 +2165,7 @@ mod tests {
             choices: Vec::new(),
         });
 
-        let buf = draw_at(&a, 100, config::SETTINGS.len() as u16 + 9);
+        let buf = draw_at(&a, 100, config::SETTINGS.len() as u16 + 13);
         for key in config::SETTINGS
             .iter()
             .map(|s| s.key)
@@ -1898,7 +2208,7 @@ mod tests {
             choices: Vec::new(),
         });
 
-        let buf = draw_at(&a, 100, config::SETTINGS.len() as u16 + 9);
+        let buf = draw_at(&a, 100, config::SETTINGS.len() as u16 + 13);
         // The source column is last, so its start is where every earlier column
         // has finished. `rfind`, because a VALUE may also read "default".
         let source_x = |key: &str| {
@@ -1934,13 +2244,13 @@ mod tests {
         let second = a.rows[1].setting.key;
 
         let before = draw(&a);
-        assert!(line_at(&before, row_of(&before, first)).starts_with('▸'));
-        assert!(!line_at(&before, row_of(&before, second)).starts_with('▸'));
+        assert!(line_at(&before, row_of(&before, first)).starts_with(" ▸"));
+        assert!(!line_at(&before, row_of(&before, second)).starts_with(" ▸"));
 
         a.on_key(press(KeyCode::Down));
         let after = draw(&a);
-        assert!(line_at(&after, row_of(&after, second)).starts_with('▸'));
-        assert!(!line_at(&after, row_of(&after, first)).starts_with('▸'));
+        assert!(line_at(&after, row_of(&after, second)).starts_with(" ▸"));
+        assert!(!line_at(&after, row_of(&after, first)).starts_with(" ▸"));
     }
 
     /// Every row is reachable on a terminal too short to hold the registry.
@@ -1967,7 +2277,7 @@ mod tests {
             let key = a.rows[a.selected].setting.key;
             let text = all_text(&draw_at(&a, w, h));
             assert!(
-                text.lines().any(|l| l.starts_with('▸') && l.contains(key)),
+                text.lines().any(|l| l.starts_with(" ▸") && l.contains(key)),
                 "after {n} Down the marker on {key} was not drawn at {w}x{h}:\n{text}"
             );
         }
@@ -2017,7 +2327,7 @@ mod tests {
             // looser needle while the candidate `both` is off screen — which
             // is exactly how this assertion first passed against a broken
             // window.
-            let want = format!("      ▸ {name}");
+            let want = format!("     ▸ {name}");
             let text = all_text(&draw_at(&a, w, h));
             assert!(
                 text.lines().any(|l| l.starts_with(&want)),
@@ -2067,8 +2377,8 @@ mod tests {
         assert_eq!(a.preview_theme(), Some(next));
         // The title carries the `header` role, which differs between the two.
         let y = row_of(&on_first, "tasqx settings");
-        let first_fg = on_first[(0, y)].fg;
-        let next_fg = on_next[(0, y)].fg;
+        let first_fg = on_first[(1, y)].fg;
+        let next_fg = on_next[(1, y)].fg;
         assert_eq!(
             first_fg,
             rt_style(theme::load(first, None).role("header"), &caps())
@@ -2088,7 +2398,7 @@ mod tests {
         );
         // The header also names the theme being previewed, in words.
         assert!(
-            all_text(&on_next).contains(&format!("theme: {next}")),
+            all_text(&on_next).contains(&format!("previewing {next}")),
             "{}",
             all_text(&on_next)
         );
@@ -2419,7 +2729,7 @@ mod tests {
         a.sync.encrypted = true;
         let buf = draw(&a);
         let text = all_text(&buf);
-        assert!(text.contains("sync: dir"), "{text}");
+        assert!(text.contains("SYNC  dir"), "{text}");
         assert!(text.contains("abcd1234"), "{text}");
         assert!(text.contains("today"), "{text}");
 
@@ -2432,7 +2742,7 @@ mod tests {
         }
         let buf = draw(&a);
         let text = all_text(&buf);
-        assert!(text.contains("Connect: dir"), "{text}");
+        assert!(text.contains("connect dir"), "{text}");
         assert!(
             !text.contains("s3cret"),
             "a secret value must never be drawn: {text}"
@@ -2442,7 +2752,7 @@ mod tests {
         a.mode = Mode::SyncConfirmDisconnect;
         let buf = draw(&a);
         let text = all_text(&buf);
-        assert!(text.contains("Disconnect from dir?"), "{text}");
+        assert!(text.contains("Disconnect this store from dir?"), "{text}");
         assert!(text.contains("untouched"), "{text}");
     }
 
@@ -2503,6 +2813,11 @@ mod tests {
                 a.on_key(press(KeyCode::Char('c')));
                 a.sync_names_found(vec!["dir".into()]);
                 a.sync_form_ready("dir".into(), vec![field("path", false)]);
+                a.on_key(press(KeyCode::Tab));
+                a.on_key(press(KeyCode::Char('x')));
+            }
+            "form end" => {
+                a = in_mode("form");
                 a.on_key(press(KeyCode::Tab));
                 a.on_key(press(KeyCode::Char('x')));
             }
@@ -2574,7 +2889,9 @@ mod tests {
                 narrow.contains("q quit") && narrow.contains("enter edit"),
                 "{w}: {narrow:?}"
             );
-            let words: Vec<&str> = narrow.split_whitespace().collect();
+            // The range on the right is a number, not a hint.
+            let hints = narrow.split(|c: char| c.is_ascii_digit()).next().unwrap();
+            let words: Vec<&str> = hints.split_whitespace().collect();
             for pair in words.chunks(2) {
                 let hint = pair.join(" ");
                 assert!(
@@ -2622,6 +2939,8 @@ mod tests {
         assert!(!f.help_open(), "in the form ? is a character");
     }
 
+    // ---- D323: values, sources, previews and sync at the point of action ----
+
     const SIZES: [(u16, u16); 4] = [(56, 16), (60, 20), (80, 24), (120, 36)];
     const FIVE_PANELS: &str = "tasks,projects,burndown,pulse,effort";
 
@@ -2636,6 +2955,17 @@ mod tests {
         a.rows[i].value = value.to_string();
         a.rows[i].source = "config.toml".to_string();
         a
+    }
+
+    fn one_line(buf: &Buffer) -> String {
+        all_text(buf)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn markers(buf: &Buffer) -> usize {
+        all_text(buf).matches('▸').count()
     }
 
     /// #132: `effortconfig.toml`. On every row, selected or not, the value and
@@ -2659,6 +2989,155 @@ mod tests {
                     }
                     a.on_key(press(KeyCode::Down));
                 }
+            }
+        }
+    }
+
+    /// #77: what a narrow row leaves out is said in full under it: the value
+    /// that was cut and, where no source fits, the source.
+    #[test]
+    fn the_selected_row_says_what_its_columns_could_not() {
+        let mut a = with_panels(FIVE_PANELS);
+        a.on_key(press(KeyCode::Down));
+        a.on_key(press(KeyCode::Down));
+        let narrow = draw_at(&a, 56, 16);
+        let row = line_at(&narrow, row_of(&narrow, "▸ dashboard.panels"));
+        assert!(row.contains('…'), "{row}");
+        assert!(one_line(&narrow).contains(&format!("Value: {FIVE_PANELS}")));
+        let floor = one_line(&draw_at(&a, 40, 20));
+        assert!(floor.contains("Source: config.toml"), "{floor}");
+        // Room for both: neither is said twice.
+        let wide = one_line(&draw_at(&a, 120, 36));
+        assert!(
+            !wide.contains("Value: ") && !wide.contains("Source: "),
+            "{wide}"
+        );
+    }
+
+    /// #77: the help is the selected setting's, directly under it, and moves
+    /// with the selection; the Sync line is a line of its own.
+    #[test]
+    fn the_help_stands_under_the_selected_setting_and_sync_apart() {
+        for (w, h) in SIZES {
+            let mut a = app();
+            for i in 0..a.rows.len() {
+                let buf = draw_at(&a, w, h);
+                let s = a.rows[i].setting;
+                let y = row_of(&buf, &format!("▸ {}", s.key));
+                let first: Vec<&str> = s.summary.split_whitespace().take(3).collect();
+                let said = one_line(&buf);
+                assert!(said.contains(&first.join(" ")), "{w}x{h} {}: {said}", s.key);
+                assert!(
+                    (y + 1..y + 6).any(|y| line_at(&buf, y).contains(first[0])),
+                    "{w}x{h} {}: {said}",
+                    s.key
+                );
+                assert!(
+                    line_at(&buf, h - 2).starts_with("   SYNC  not set up"),
+                    "{w}x{h}: {}",
+                    line_at(&buf, h - 2)
+                );
+                a.on_key(press(KeyCode::Down));
+            }
+        }
+    }
+
+    /// #77: while a theme is being tried only the candidate has the cursor,
+    /// the saved theme keeps its own `current` label, and slate stands beside
+    /// a user's own theme. Esc puts the saved colours back, cell for cell.
+    #[test]
+    fn a_theme_preview_has_one_cursor_and_changes_nothing_until_enter() {
+        for (w, h) in SIZES {
+            let mut a = app();
+            a.rows[0].choices.push("harbor".to_string());
+            let before = draw_at(&a, w, h);
+            a.on_key(press(KeyCode::Enter));
+            for next in theme::BUILTINS.iter().skip(1) {
+                assert_eq!(a.on_key(press(KeyCode::Down)), None, "a move saves nothing");
+                let buf = draw_at(&a, w, h);
+                assert_eq!(markers(&buf), 1, "{}", all_text(&buf));
+                assert!(line_at(&buf, row_of(&buf, "▸")).contains(next));
+                let label = line_at(&buf, row_of(&buf, "current"));
+                assert_eq!(
+                    label.split_whitespace().collect::<Vec<_>>(),
+                    [theme::DEFAULT_THEME, "current"]
+                );
+                assert!(line_at(&buf, 0).contains(&format!("previewing {next}")));
+                assert_eq!(a.rows[0].value, theme::DEFAULT_THEME);
+            }
+            assert!(one_line(&draw_at(&a, w, h)).contains("Nothing is saved until Enter"));
+            a.on_key(press(KeyCode::Esc));
+            assert!(a.status.contains("kept theme.name = slate"), "{}", a.status);
+            a.status.clear();
+            assert_eq!(draw_at(&a, w, h), before, "esc must restore the screen");
+        }
+    }
+
+    /// `--theme` outranks a preview, so the screen must not say it previews.
+    #[test]
+    fn a_theme_held_by_a_flag_is_not_said_to_preview() {
+        let mut a = app();
+        a.rows[0].source = "--theme".to_string();
+        a.on_key(press(KeyCode::Enter));
+        a.on_key(press(KeyCode::Down));
+        let text = one_line(&draw_at(&a, 80, 24));
+        assert!(!text.contains("previewing"), "{text}");
+        assert!(
+            text.contains("No preview: --theme holds this run"),
+            "{text}"
+        );
+    }
+
+    /// The value Enter wrote is the one named, not the one that still wins.
+    #[test]
+    fn a_shadowed_save_names_what_was_written_and_what_wins() {
+        let mut a = app();
+        a.on_key(press(KeyCode::Enter));
+        a.on_key(press(KeyCode::Down));
+        a.on_key(press(KeyCode::Enter));
+        a.refresh("theme.name", "mono".into(), "$TASQX_THEME".into());
+        assert_eq!(
+            a.status,
+            "saved slate-light to config.toml, but $TASQX_THEME still wins: theme.name = mono"
+        );
+    }
+
+    /// The Sync line drops whole facts from the right, never half a word.
+    #[test]
+    fn the_sync_line_drops_whole_facts() {
+        let sync = SyncInfo {
+            connector: Some("dir".into()),
+            version: Some("abcd1234".into()),
+            synced_relative: Some("today".into()),
+            encrypted: true,
+        };
+        let fit = |room| sync_facts(&sync, room, "  ·  ", true);
+        assert_eq!(fit(60), "dir  ·  synced today  ·  version abcd1234");
+        assert_eq!(fit(30), "dir  ·  synced today");
+        assert_eq!(fit(10), "dir");
+    }
+
+    /// No Unicode, no `…`, `·` or `▏` either, in any mode.
+    #[test]
+    fn every_mode_is_ascii_on_an_ascii_terminal() {
+        let ascii = Caps {
+            depth: ColorDepth::Ansi16,
+            ansi: true,
+            unicode: false,
+        };
+        for mode in ["browse", "pick", "sync pick", "form", "form end", "confirm"] {
+            let mut a = in_mode(mode);
+            if mode == "browse" {
+                a.warn(config::store_home_message(
+                    config::find("default_project").unwrap(),
+                ));
+            }
+            for (w, h) in [(40, 12), (56, 16), (80, 24)] {
+                let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+                term.draw(|f| render(&a, &theme::load("slate", None), &ascii, f))
+                    .unwrap();
+                let text = all_text(term.backend().buffer());
+                assert!(text.is_ascii(), "{mode} {w}x{h}:\n{text}");
             }
         }
     }
