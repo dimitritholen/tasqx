@@ -2,7 +2,7 @@
 //! the same ones.
 
 use super::App;
-use crate::tui::browser::{moves_only, SEARCH_KEYS};
+use crate::tui::browser::{usable_keys, SEARCH_KEYS};
 use crate::tui::list::Mode;
 use crate::tui::{self, Hint, Key};
 
@@ -166,18 +166,5 @@ pub(super) fn keys_for(app: &App) -> Vec<Key> {
         Mode::Detail => app.max_scroll() > 0,
         _ => app.ls.matches.len() > 1,
     };
-    table
-        .iter()
-        .filter(|k| match k.keys {
-            keys if moves_only(keys) => moves,
-            "esc" => !app.ls.query.is_empty(),
-            "enter" => app.selected().is_some(),
-            _ => true,
-        })
-        .map(|k| Key {
-            keys: k.keys,
-            help: k.help,
-            footer: k.footer.as_ref().map(|h| Hint { ..*h }),
-        })
-        .collect()
+    usable_keys(table, moves, app.selected().is_some(), &app.ls.query)
 }

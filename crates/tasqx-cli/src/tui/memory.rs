@@ -219,7 +219,12 @@ impl App {
         if key.kind != KeyEventKind::Press {
             return false;
         }
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        // Typing, AltGr's Ctrl+Alt is how a character arrives (task #168).
+        let ctrl = if self.ls.mode == Mode::Search {
+            tui::ctrl_chord(&key)
+        } else {
+            key.modifiers.contains(KeyModifiers::CONTROL)
+        };
         if ctrl && key.code == KeyCode::Char('c') {
             return true;
         }

@@ -18981,6 +18981,10 @@ not fit, and the key strip. Both draw their rows with one kit in `tui::browser`
 - *Keys.* The strip leaves out a key with nothing to act on: `enter` without a
   row, `esc clear` without a search, the scroll keys when the text fits, the
   movement keys in a list of one. The header keeps the project while searching.
+- *Search is D320's.* An applied filter, a query that matches nothing and AltGr
+  read as they do in `pick` (#70, #168). With a filter applied, `enter open`
+  and `esc clear` stay in the strip down to 40 columns. When the notes are read
+  again, the place a query dropped follows its note by id (`rows_replaced`).
 - *A note opens in place.* Enter expands the body under its own row, in the
   list, with the neighbours above it when there is room for them. The row keeps
   the note's first line; its state joins the facts. The body keeps trailing
@@ -19001,7 +19005,10 @@ not fit, and the key strip. Both draw their rows with one kit in `tui::browser`
   (`tui::shows`), and input is dropped until none has come for 120 ms after
   that frame (`tui::fresh_answer`), so a burst such as `xyxy` removes nothing.
   A resize or a reload needs a new frame. Below the size that holds the
-  question, nothing can be removed.
+  question, nothing can be removed. `work`'s `EnterGate` (D320) is not this: it
+  tells a held Enter from a second press on a screen already drawn, for as long
+  as the key is down, and lets every other key through. Here any key typed too
+  early must go, and Enter is no answer.
 - *The words are held too (#166).* `note.remove` takes an optional
   `expected_rev`, compared in the transaction that deletes, and the browser
   sends it. An import can replace a note's words under the same `_rev`, so the

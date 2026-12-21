@@ -11,8 +11,8 @@ use super::{App, Show};
 use crate::render;
 use crate::theme::{Caps, Theme};
 use crate::tui::browser::{key_strip, range, Row, RowInk};
-use crate::tui::list::Mode;
-use crate::tui::{self, line_at, rt_style, task_row, Hint, Key};
+use crate::tui::list::{no_match, Mode};
+use crate::tui::{self, line_at, rt_style, task_row};
 
 /// Draw the screen. Decides nothing: `App` made every choice.
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
@@ -62,41 +62,14 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
 
     let position = (app.ls.mode == Mode::Detail && app.confirm.is_none())
         .then(|| (app.ls.scroll, app.reader().body, app.body_lines().len()));
-    // `a` is named for what it will do to the note under the cursor.
-    let unarchive = app.selected().is_some_and(|n| n.archived);
-    let keys: Vec<Key> = app
-        .keys()
-        .into_iter()
-        .map(|k| Key {
-            keys: k.keys,
-            help: k.help,
-            footer: k.footer.as_ref().map(|h| Hint {
-                word: if k.keys == "a" && unarchive {
-                    "unarchive"
-                } else {
-                    h.word
-                },
-                ..*h
-            }),
-        })
-        .collect();
-    key_strip(frame, area, &surface, &keys, position, app.unicode);
+    key_strip(frame, area, &surface, &app.keys(), position, app.unicode);
 }
 
 /// What the list holds, in words: the question asked (rule 8), and only the
 /// parts of it that narrow anything.
 fn question(app: &App) -> String {
     let mid = if app.unicode { " · " } else { " - " };
-    let n = app.ls.matches.len();
-    let what = match app.filter.show {
-        Show::Open => "open ",
-        Show::Archived => "archived ",
-        Show::All => "",
-    };
-    let mut parts = vec![format!(
-        "{n} {what}{}",
-        if n == 1 { "note" } else { "notes" }
-    )];
+    let mut parts = vec![counted(app, app.ls.matches.len())];
     if app.filter.links {
         parts.push("with a link".to_string());
     }
@@ -106,6 +79,16 @@ fn question(app: &App) -> String {
     parts.join(mid)
 }
 
+/// `n` notes of the kind this list holds: `3 open notes`.
+fn counted(app: &App, n: usize) -> String {
+    let what = match app.filter.show {
+        Show::Open => "open ",
+        Show::Archived => "archived ",
+        Show::All => "",
+    };
+    format!("{n} {what}{}", if n == 1 { "note" } else { "notes" })
+}
+
 fn draw_head(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: Rect) {
     let mut head = vec![
         Span::raw(" "),
@@ -113,7 +96,6 @@ fn draw_head(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: 
         Span::raw("   "),
     ];
     if app.ls.mode == Mode::Search || !app.ls.query.is_empty() {
-        let total = app.notes.iter().filter(|n| app.shown(n)).count();
         let project = app.filter.project.as_ref();
         let project = project.map_or_else(String::new, |p| format!("project {}", render::san(p)));
         head.extend(tui::search_spans(
@@ -122,7 +104,7 @@ fn draw_head(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: 
                 query: &app.ls.query,
                 searching: app.ls.mode == Mode::Search,
                 kept: app.ls.matches.len(),
-                total,
+                total: app.total(),
             },
             (area.width as usize).saturating_sub(1 + 5 + 3),
             sty("accent"),
@@ -142,21 +124,29 @@ fn draw_list(app: &App, ink: &RowInk, frame: &mut Frame, area: Rect) -> Option<S
     let unicode = app.unicode;
     let top = area.y + 2;
     if app.ls.matches.is_empty() {
-        let msg = if app.ls.mode == Mode::Search && !app.ls.query.is_empty() {
-            format!(
-                "Nothing matches {:?}. Backspace or ctrl-u edits the search.",
-                app.ls.query
+        let total = app.total();
+        let lines = if total > 0 {
+            no_match(
+                &app.ls.query,
+                app.ls.mode == Mode::Search,
+                &counted(app, total),
+                area.width as usize,
+                ink.sty("accent"),
+                ink.sty("muted"),
+                unicode,
             )
-        } else if !app.ls.query.is_empty() {
-            format!("Nothing matches {:?}. Esc clears the search.", app.ls.query)
-        } else if app.filter.links {
-            "No notes here hold a link. l shows them all.".to_string()
         } else {
-            "No notes here. `tasqx note <text…>` captures one.".to_string()
+            let msg = if app.filter.links {
+                "No notes here hold a link. l shows them all."
+            } else {
+                "No notes here. `tasqx note <text…>` captures one."
+            };
+            let msg = render::truncate(msg, (area.width as usize).saturating_sub(4), unicode);
+            vec![vec![Span::raw("   "), Span::styled(msg, ink.sty("muted"))]]
         };
-        let msg = render::truncate(&msg, (area.width as usize).saturating_sub(4), unicode);
-        let spans = vec![Span::raw("   "), Span::styled(msg, ink.sty("muted"))];
-        line_at(frame, area, top, area.x, spans);
+        for (y, line) in (top..).zip(lines) {
+            line_at(frame, area, y, area.x, line);
+        }
         return None;
     }
 

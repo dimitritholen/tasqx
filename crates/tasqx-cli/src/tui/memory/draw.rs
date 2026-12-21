@@ -11,7 +11,7 @@ use super::{App, Doc};
 use crate::render;
 use crate::theme::{Caps, Theme};
 use crate::tui::browser::{fit_units, key_strip, range, Row, RowInk};
-use crate::tui::list::Mode;
+use crate::tui::list::{no_match, Mode};
 use crate::tui::{self, line_at, rt_style, task_row};
 
 /// Draw the screen. Decides nothing: `App` made every choice.
@@ -104,6 +104,11 @@ fn facts(
     spans
 }
 
+/// `4 docs`.
+fn counted(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "doc" } else { "docs" })
+}
+
 fn draw_head(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: Rect) {
     // One line: the name of the screen, then either what the list holds or
     // the query and how much of the list it kept (rule 8: say what the reader
@@ -135,10 +140,7 @@ fn draw_head(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: 
             app.unicode,
         ));
     } else {
-        let mut facts = vec![format!(
-            "{total} {}",
-            if total == 1 { "doc" } else { "docs" }
-        )];
+        let mut facts = vec![counted(total)];
         match (scope, app.projects()) {
             (Some(p), _) => facts.push(p),
             (None, 0) => {}
@@ -165,19 +167,24 @@ fn draw_list(app: &App, ink: &RowInk, frame: &mut Frame, area: Rect) {
     draw_head(app, &sty, frame, area);
     let top = area.y + 2;
     if app.ls.matches.is_empty() {
-        let msg = if app.docs.is_empty() {
-            "No memory docs yet. `tasqx memory add <title> <body>` stores one.".to_string()
-        } else if app.ls.mode == Mode::Search {
-            format!(
-                "Nothing matches {:?}. Backspace or ctrl-u edits the search.",
-                app.ls.query
-            )
+        let lines = if app.docs.is_empty() {
+            let msg = "No memory docs yet. `tasqx memory add <title> <body>` stores one.";
+            let msg = render::truncate(msg, (area.width as usize).saturating_sub(4), app.unicode);
+            vec![vec![Span::raw("   "), Span::styled(msg, sty("muted"))]]
         } else {
-            format!("Nothing matches {:?}. Esc clears the search.", app.ls.query)
+            no_match(
+                &app.ls.query,
+                app.ls.mode == Mode::Search,
+                &counted(app.docs.len()),
+                area.width as usize,
+                sty("accent"),
+                sty("muted"),
+                app.unicode,
+            )
         };
-        let msg = render::truncate(&msg, (area.width as usize).saturating_sub(4), app.unicode);
-        let spans = vec![Span::raw("   "), Span::styled(msg, sty("muted"))];
-        line_at(frame, area, top, area.x, spans);
+        for (y, line) in (top..).zip(lines) {
+            line_at(frame, area, y, area.x, line);
+        }
         return;
     }
 

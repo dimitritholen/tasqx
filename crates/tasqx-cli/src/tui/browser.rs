@@ -64,13 +64,40 @@ pub const SEARCH_KEYS: &[Key] = &[
     },
 ];
 
-/// Whether a row of a key table only moves: with nowhere to go, the strip
-/// leaves it out.
-pub(crate) fn moves_only(keys: &str) -> bool {
-    matches!(
-        keys,
-        "j / k / down / up" | "space / b / pgdn / pgup" | "g / G / home / end" | "up / down"
-    )
+/// The rows of `table` with something to act on, for the strip: no movement
+/// where there is nowhere to go (`moves`), no `enter` without an item
+/// (`some`), and no `esc clear` without a search. With one applied, opening an
+/// item and clearing the search are named at every width, and `/` edits it
+/// (D320).
+pub(crate) fn usable_keys(table: &[Key], moves: bool, some: bool, query: &str) -> Vec<Key> {
+    let filtered = !query.is_empty();
+    table
+        .iter()
+        .filter(|k| match k.keys {
+            "j / k / down / up"
+            | "space / b / pgdn / pgup"
+            | "g / G / home / end"
+            | "up / down" => moves,
+            "enter" => some,
+            "esc" => filtered,
+            _ => true,
+        })
+        .map(|k| {
+            let hint = |h: &Hint| match k.keys {
+                "esc" | "enter" if filtered => Hint { rank: 0, ..*h },
+                "/" if filtered => Hint {
+                    word: "edit",
+                    rank: 2,
+                    ..*h
+                },
+                _ => Hint { ..*h },
+            };
+            Key {
+                footer: k.footer.as_ref().map(hint),
+                ..*k
+            }
+        })
+        .collect()
 }
 
 /// The key bar: always the bottom row of `area`, `position` measured first so
@@ -397,6 +424,15 @@ pub(crate) mod testing {
 
     pub(crate) fn press(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    /// `c` as Windows reports it when the layout needs AltGr for it.
+    pub(crate) fn altgr(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL | KeyModifiers::ALT)
+    }
+
+    pub(crate) fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
     }
 
     pub(crate) fn row(buf: &Buffer, y: u16) -> String {

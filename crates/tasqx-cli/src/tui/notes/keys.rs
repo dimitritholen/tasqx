@@ -2,7 +2,7 @@
 
 use super::removal::CONFIRM_KEYS;
 use super::App;
-use crate::tui::browser::{moves_only, SEARCH_KEYS};
+use crate::tui::browser::{usable_keys, SEARCH_KEYS};
 use crate::tui::list::Mode;
 use crate::tui::{self, Hint, Key};
 
@@ -249,7 +249,7 @@ impl App {
     /// The key table for what is on screen, less `a` and the promote keys on
     /// a promoted note, and less every key with nothing to act on: the bar
     /// never offers a key that would do nothing.
-    pub(super) fn keys(&self) -> Vec<&'static Key> {
+    pub(super) fn keys(&self) -> Vec<Key> {
         let table = match (self.confirm.is_some(), self.ls.mode) {
             (true, _) => CONFIRM_KEYS,
             (_, Mode::List) => LIST_KEYS,
@@ -262,16 +262,19 @@ impl App {
             Mode::Detail => self.max_scroll() > 0,
             _ => self.ls.matches.len() > 1,
         };
-        table
-            .iter()
-            .filter(|k| match k.keys {
-                keys if moves_only(keys) => moves,
-                "a" | "t" | "m" => some && !promoted,
-                "x" => some,
-                "enter" => some,
-                "esc" => !self.ls.query.is_empty(),
-                _ => true,
-            })
-            .collect()
+        let mut keys = usable_keys(table, moves, some, &self.ls.query);
+        keys.retain(|k| match k.keys {
+            "a" | "t" | "m" => some && !promoted,
+            "x" => some,
+            _ => true,
+        });
+        // `a` is named for what it will do to the note under the cursor.
+        if self.selected().is_some_and(|n| n.archived) {
+            let a = keys.iter_mut().find(|k| k.keys == "a");
+            if let Some(hint) = a.and_then(|k| k.footer.as_mut()) {
+                hint.word = "unarchive";
+            }
+        }
+        keys
     }
 }
