@@ -19256,15 +19256,22 @@ and is late once that UTC day has ended; a deadline with a time is late when it 
 `due.before:now (due.before:0d or due.after:0d)`, which says the same in the filter
 language: `0d` is today's midnight, and only a deadline exactly there is not late yet.
 Time makes a task late without an event, so the app sets one timer for the next
-deadline, the UTC day's end or the local day's end, and reads the counts again.
+deadline, the UTC day's end or the local day's end, and reads the counts again. A late
+row says so first, also when it is blocked, running or waiting, and its age counts from
+the deadline.
 
 **Running time is the daemon's.** `tracked` already contains the running interval; the
 screen adds only the time since that answer.
 
-**The past is replayed, never sampled, and today is not replayed.** `src/state/history.ts`
-starts at each task's current status and undoes its later events, as D60 does for the
-CLI. The last day is the status now, so a trend ends on the number its tile shows. The
-dashboard and Charts use that one replay.
+**The past is drawn from what is known, and today is the status now.** In
+`src/state/history.ts` a task's log is usable when it ends in the status the task has
+now, or when nothing says the task changed in the days drawn. Such a task is walked back
+through its events, as D60 does for the CLI. Any other task counts from its created and
+completed dates. Charts says in one line how many tasks that is and how many removed ones
+are left out; the dashboard's Open tile says "trend approximate" in its accessible name
+and the reason in its tooltip. The last day is the status now, so a trend ends on the
+number its tile shows. An imported log that lacks events, but still ends in the right
+status, cannot be told from a whole one.
 
 **The burn-up counts tasks, not completions.** Done is the number of tasks in scope that
 are done at the end of a day; scope less done is always the open work. A task finished
@@ -19274,26 +19281,25 @@ of scope, unless it was reopened and finished again since: then it counts from t
 completion. With a project chosen, the chart is about the tasks now in that project, and
 says so: the log is not replayed for moves between projects.
 
-**A trend is whole or not there.** When the task read or the event read was cut or
-failed, no trend is drawn and one line says why; the current figures stay. Clock skew,
-purged tasks and imports without their history are not reconstructed: the chart draws
-what the log supports and its note says how many tasks that leaves unexplained. The
-store keeps no daily overdue or blocked counts (task #172) and no week goal or
+**A cut or failed read draws no trend,** and one line says why; the figures of today stay.
+The store keeps no daily overdue or blocked counts (task #172) and no week goal or
 running-task limit (task #171); those tiles show the worst task instead of a trend.
 
 **A week is the last 7 local calendar days, today included,** compared with the 7 before.
-`weekStart` is the one boundary for the tile, the sidebar, the list both open ("Done,
-last 7 days") and the weekly blocks on Charts. The TUI's `DONE 7d` has the same length
-but counts UTC days, so the two can differ around midnight. The average line on done per
-day leaves today out, since today is not over, and the panel says so.
+`src/state/days.ts` makes every such window, with both of its ends, so a completion dated
+in the future is in none. The list it opens is the view "Done, last 7 days" and not two
+fixed dates, so it moves with the day. The TUI's `DONE 7d` has the same length but counts
+UTC days, so the two can differ around midnight. The average on done per day leaves today
+out, since today is not over.
 
-**Figures that belong together change together.** The dashboard's tiles, bars and trends
-come from one set, Charts from another. The previous complete set stays until the new
-one is whole; when a read fails it stays too, marked with the time it is from. A set
-left from an earlier visit counts only while it agrees with the summary, which kept
-following the daemon; if not, the tiles show the summary until the new set lands. Per query
-one read is in flight and at most one waits (`src/state/liveReads.ts`), so a burst of
-events costs two reads. `STALE_AFTER` gains two kinds: `charts`, for what changes a
+**Figures that belong together change together.** The dashboard's queue, tiles, project
+bars, sidebar counts and done per day come from one set. A set reads the events first and
+the tasks last, and is read again when an event arrived in between; two calls cannot be
+one revision, and this goes no further. Coming back to a screen shows the set it had,
+marked with its time until the new one lands. On Charts another range keeps the tasks and
+never the events: it shows that it is loading, or why it failed. A screen holds one set,
+one read is in flight for it and at most one waits (`src/state/liveReads.ts`), so a burst
+of events costs two reads. `STALE_AFTER` gains two kinds: `charts`, for what changes a
 task's status, project, dates or existence, and `activity`, for every event.
 
 **A tile opens exactly what it counted.** Open is backlog, pending and active, so a
@@ -19305,16 +19311,18 @@ when something is blocked.
 week is columns and lead time is points: no line is drawn between days that were not
 measured. A heatmap square grows with its level as well as changing colour. Today's
 column has an edge. A chart is one Tab stop that the arrow keys step through, with its
-value read out and the numbers in a table under it; the tiles hold no focusable chart,
-and their values are in the tables on Charts. Axis labels thin out when text is larger.
-`e2e/contrast.spec.ts` measures the marks as they are drawn, blends included. The chart
-switch is a tab list, and the key strip names the day arrows only while a chart has focus.
+value read out and the numbers in a table under it; the pointer shows its own point and
+leaves the one the keys chose. The key strip shows the arrows of the chart that has the
+focus: days, or on the calendar weeks and days. The tiles hold no focusable chart, and
+their values are in the tables on Charts. Axis labels thin out when text is larger.
+`e2e/contrast.spec.ts` measures every mark as it is drawn, blends included.
 
 **Layout.** The queue is a preview of 8 rows at every width, with "All N tasks" under it
-and no scroll of its own; it sits beside the panels at `wide`, where done per day is in
-sight at 1280x800. Flow opens first on Charts and replaces the cumulative flow diagram;
-an old `?chart=cfd` address lands on it. A store with no task at all gets first steps
-in place of six zeros.
+and no scroll of its own. At `wide` it sits beside the panels, and at 1280x800 done per
+day and the start of the activity are in sight; at 640x480 two tasks are. The blocked and
+late marks follow the count they are part of. Flow opens first on Charts and replaces the
+cumulative flow diagram; an old `?chart=cfd` address lands on it. A store with no task at
+all gets first steps in place of six zeros.
 
 **An activity row names its task by short id.** The event log carries the uuid, and
 the old panel cut it to eight characters, which for a UUIDv7 is a timestamp and equal
@@ -19325,11 +19333,13 @@ for every task made in the same minute. An unknown uuid is asked for through
 up. **Rejected: a read per panel**, which this decision first had: after one event the
 tiles and the bars could show different moments. **Rejected: counting every
 completion**: a task finished twice made done larger than the work there was, and the
-gap no longer the open work. **Rejected: resolving names from the loaded page alone.**
+gap no longer the open work. **Rejected: no chart when some logs are not whole**, which
+this decision first had: one imported task took the chart away from all the others.
+**Rejected: resolving names from the loaded page alone.**
 Most events are about tasks that are not on it.
 
 **Where:** `src/screens/DashboardScreen.tsx`, `src/screens/ChartsScreen.tsx`,
 `src/screens/FlowView.tsx`, `src/charts/`,
-`src/state/{history,due,charts,activity,panels,liveReads,events}.ts`,
-`src/api/{baseline,changes}.ts`, all under `apps/tasqx-desktop`; tests beside them and
-in `e2e/dashboard.spec.ts`, `e2e/charts.spec.ts` and `e2e/contrast.spec.ts`.
+`src/state/{history,days,open,due,charts,chartSet,activity,panels,liveReads,events}.ts`,
+`src/api/{baseline,changes,filter}.ts`, all under `apps/tasqx-desktop`; tests beside them and
+in `e2e/{dashboard,dashboard-layout,charts,contrast}.spec.ts`.
