@@ -1,3 +1,19 @@
+#[cfg(windows)]
+use std::ffi::OsStr;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::agent_tools::*;
+use super::child_process::*;
+use super::install::*;
+use super::mcp_config::*;
+#[cfg(windows)]
+use super::on_path::*;
+use super::register::*;
+use super::screen::*;
+use super::status::*;
+use super::tables::*;
 use super::*;
 use crate::tui::testing::{Recording, Script};
 use ratatui::crossterm::event::KeyCode;
