@@ -22,7 +22,7 @@ impl Engine {
         // Checked, not `as i64`: a value above i64::MAX wrapped negative, and
         // SQLite reads a negative LIMIT as UNLIMITED — the exact opposite of
         // the bound the caller asked for, handed back at `ok: true`. Same
-        // wording as `memory.search` (engine/memory.rs), which already gated
+        // wording as `memory.search` (engine/memory/search_params.rs), which already gated
         // this; the two page-size parameters must not disagree.
         let limit = i64::try_from(opt_u64(p, "limit")?.unwrap_or(50)).map_err(|_| {
             ApiError::bad_request(format!(

@@ -6,7 +6,7 @@ use super::*;
 /// above 2^63 wrapped negative, and SQLite reads a negative LIMIT as
 /// UNLIMITED — so the one parameter whose whole job is to bound a page
 /// silently returned the entire audit log at `ok: true`. `memory.search`
-/// already rejects the same input (engine/memory.rs), so the two surfaces
+/// already rejects the same input (engine/memory/search_params.rs), so the two surfaces
 /// must agree on what an out-of-range page size means.
 #[test]
 fn event_list_rejects_a_limit_past_i64_max_instead_of_unbounding_the_page() {

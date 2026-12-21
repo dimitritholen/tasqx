@@ -36,7 +36,7 @@ fn offenders(files: &[std::path::PathBuf], needle: &str) -> Vec<String> {
 fn no_production_code_in_tasqx_core_calls_eprintln() {
     let files: Vec<_> = rust_files(&src())
         .into_iter()
-        .filter(|p| p.file_name().is_none_or(|n| n != "tests.rs"))
+        .filter(|p| !is_test_source(p))
         .collect();
     assert!(files.len() > 15, "only {} sources found", files.len());
     let found = offenders(&files, "eprintln!");
@@ -76,12 +76,13 @@ fn the_engine_never_names_the_mcp_module() {
     );
 }
 
-/// A `tests.rs`, or a file in a folder `tests`: loaded only under `cfg(test)`,
-/// which the file itself does not say.
+/// A `tests.rs`, a `<topic>_tests.rs`, or a file in a folder `tests`: loaded
+/// only under `cfg(test)`, which the file itself does not say.
 fn is_test_source(path: &Path) -> bool {
     path.ancestors().any(|p| {
-        p.file_name()
-            .is_some_and(|n| n == "tests" || n == "tests.rs")
+        p.file_name().is_some_and(|n| {
+            n == "tests" || n == "tests.rs" || n.to_string_lossy().ends_with("_tests.rs")
+        })
     })
 }
 
