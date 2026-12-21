@@ -407,10 +407,11 @@ fn launch(be: &mut Backend, ctx: &Ctx, target: &Target, agent: &'static str) -> 
             .map_err(|e| gone_or(e, c.short_id, "launched"))?,
     };
     // Every write below goes by the UUID, so a number that passes to another
-    // task before or during the session cannot redirect one (D320). The short
-    // id is what the agent and the reader are told.
+    // task before or during the session cannot redirect one (D320), and so do
+    // the commands a failed cleanup prints, which are typed later still. The
+    // short id is what the agent is told.
     let sid = brief["task"]["short_id"].as_i64().unwrap_or(0);
-    let id = brief["task"]["id"].clone();
+    let id = brief["task"]["id"].as_str().unwrap_or_default().to_string();
     let program = on_path(agent)
         .ok_or_else(|| ApiError::not_found(format!("`{agent}` is not on PATH"), None))?;
 
@@ -484,9 +485,7 @@ fn launch(be: &mut Backend, ctx: &Ctx, target: &Target, agent: &'static str) -> 
     if let Some(file) = &sessions {
         codex_env.push(("TASQX_WORK_SESSIONS", file.into()));
         // The uuid, not the short id: a short id is only unique in one store.
-        if let Some(uuid) = id.as_str() {
-            codex_env.push(("TASQX_WORK_TASK_UUID", uuid.into()));
-        }
+        codex_env.push(("TASQX_WORK_TASK_UUID", id.clone().into()));
         if let Some(cwd) = &workdir {
             codex_env.push(("TASQX_WORK_CWD", cwd.into()));
         }
@@ -525,14 +524,14 @@ fn launch(be: &mut Backend, ctx: &Ctx, target: &Target, agent: &'static str) -> 
     reconnect(be);
     let params = json!({ "ref": id, "actor": actor });
     if was_started {
-        let fix = format!("tasqx stop {sid} --holder {actor}");
+        let fix = format!("tasqx stop {id} --holder {actor}");
         cleanup(be, "task.stop", &params, &fix);
         if let (Some(file), Some(since), Some(cwd)) = (&sessions, since, &workdir) {
             let ids = codex_sessions(file, cwd, since);
-            record_sessions(be, &params, sid, &ids);
+            record_sessions(be, &params, &ids);
         }
     }
-    let fix = format!("tasqx release {sid} --holder {actor}");
+    let fix = format!("tasqx release {id} --holder {actor}");
     cleanup(be, "task.release", &params, &fix);
     let _ = std::fs::remove_file(&path);
     if let Some(file) = &sessions {
@@ -590,9 +589,9 @@ fn codex_sessions(
 
 /// Each id on a start of the task, where D247's fallback finds the session's
 /// rollout by it; what was not recorded is said on stderr.
-fn record_sessions(be: &mut Backend, params: &Value, sid: i64, ids: &[String]) {
+fn record_sessions(be: &mut Backend, params: &Value, ids: &[String]) {
     for id in ids {
-        if let Some(why) = record_session(be, params, sid, id) {
+        if let Some(why) = record_session(be, params, id) {
             eprintln!(
                 "tasqx: warning: codex session {id} was not recorded ({why}); its tokens will \
                  not be measured"
@@ -605,7 +604,7 @@ fn record_sessions(be: &mut Backend, params: &Value, sid: i64, ids: &[String]) {
 /// already stopped, so no time is added; `keep`, so no other clock is
 /// stopped. `None` when recorded, or refused because the agent closed the
 /// task; otherwise why it was not recorded.
-fn record_session(be: &mut Backend, params: &Value, sid: i64, id: &str) -> Option<String> {
+fn record_session(be: &mut Backend, params: &Value, id: &str) -> Option<String> {
     let mut start = params.clone();
     start["session_id"] = json!(id);
     start["client"] = json!("codex");
@@ -616,7 +615,8 @@ fn record_session(be: &mut Backend, params: &Value, sid: i64, id: &str) -> Optio
         Ok(v) if v["already_running"] == true => Some("the task's clock is still running".into()),
         Ok(_) => {
             let fix = format!(
-                "tasqx stop {sid} --holder {}",
+                "tasqx stop {} --holder {}",
+                params["ref"].as_str().unwrap_or(""),
                 params["actor"].as_str().unwrap_or("")
             );
             // The two calls read separate clocks and a stop may be delayed,
@@ -1107,7 +1107,7 @@ mod tests {
         )
         .unwrap();
         let params = json!({ "ref": 1, "actor": "work:codex:1" });
-        let why = record_session(&mut be, &params, 1, "x-real");
+        let why = record_session(&mut be, &params, "x-real");
         assert_eq!(why.as_deref(), Some("the task's clock is still running"));
         let t = be.call("task.get", &json!({ "ref": "1" })).unwrap();
         assert_eq!(
@@ -1390,8 +1390,8 @@ mod tests {
             // Whether a release follows every repeat, as some terminals make up.
             for made_up in [false, true] {
                 for (w, said) in [
-                    (80, "Let go of enter, then press it again to launch #1"),
-                    (40, "Let go of enter, then press it again "),
+                    (80, "Wait a moment, then press enter again to launch #1"),
+                    (40, "Wait a moment, then press enter again "),
                 ] {
                     let mut keys = query.chars().fold(Script::new(), Script::ch);
                     for n in 0..40 {
@@ -1412,6 +1412,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Round 2 of the review: with Enter still down, `j` and the next Enter
+    /// launched. On a terminal that reports releases only letting go counts,
+    /// and there the message says so. A release that never came (the window
+    /// lost the focus) costs a refusal, not the chooser.
+    #[test]
+    fn another_key_does_not_free_an_enter_that_is_still_down() {
+        use crate::tui::pick_screen::tests::text_of;
+        use crate::tui::testing::{Recording, Script};
+        use ratatui::crossterm::event::KeyCode::{Char, Enter};
+        let ms = std::time::Duration::from_millis;
+        let mut be = Backend::Local(Engine::open_in_memory().unwrap());
+        for t in ["ferry fares", "ferry deck"] {
+            be.call("task.add", &json!({ "title": t })).unwrap();
+        }
+        let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
+        let mut app = chooser(&mut be, &ctx).unwrap();
+        let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
+        let mut keys = "/ferry"
+            .chars()
+            .fold(Script::new(), |s, c| s.tap(ms(90), Char(c)))
+            .key(ms(90), Enter)
+            .tap(ms(90), Char('j'))
+            .key(ms(90), Enter);
+        let end = pick_loop(&mut term, &mut keys, &mut be, &mut app);
+        assert!(end.is_err(), "launched {end:?}");
+        let text = text_of(&app, 80, 24);
+        let said = "Let go of enter, then press it again to launch #";
+        assert!(text.contains(said), "{text}");
+        // That release is lost too: the next press after a pause launches.
+        let mut again = Script::new().key(ms(1300), Enter);
+        let end = pick_loop(&mut term, &mut again, &mut be, &mut app).unwrap();
+        assert!(end.is_some());
     }
 
     /// The chooser offers only what the launch can claim and start: no task

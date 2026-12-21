@@ -189,7 +189,8 @@ pub struct App {
     memo: Memo,
     /// The help screen `?` opens (D302).
     help: tui::help::State,
-    /// Whether an Enter is the reader's or the keyboard's (D320).
+    /// Whether an Enter is the reader's or the keyboard's: asked in the
+    /// chooser only (D320).
     enter: EnterGate,
 }
 
@@ -417,13 +418,17 @@ impl App {
     }
 
     fn list_key(&mut self, key: KeyEvent, ctrl: bool) -> Option<Action> {
-        // A held Enter that applied the search must not go on to act on the
-        // match: that takes a press of its own (D320).
-        if key.code == KeyCode::Enter && self.enter.repeated() {
+        // A held Enter that applied the search must not go on to launch an
+        // agent on the match: that takes a press of its own (D320). In `pick`
+        // Enter only reads, so it is never refused.
+        if self.choose && key.code == KeyCode::Enter && self.enter.repeated() {
             self.status = self.selected().map(|row| {
-                let again = "Let go of enter, then press it again";
-                let to = if self.choose { "launch" } else { "read" };
-                let full = format!("{again} to {to} #{}", row.short_id);
+                let again = if self.enter.reports_releases() {
+                    "Let go of enter, then press it again"
+                } else {
+                    "Wait a moment, then press enter again"
+                };
+                let full = format!("{again} to launch #{}", row.short_id);
                 if full.len() + 2 <= self.ls.size.0 as usize {
                     full
                 } else {

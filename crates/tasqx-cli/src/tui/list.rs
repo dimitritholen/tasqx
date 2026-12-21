@@ -33,17 +33,18 @@ pub enum Mode {
 
 /// Tells an Enter the reader pressed from one the keyboard repeated (D320).
 ///
-/// The Enter that applies a search is also the key that then launches or
-/// opens, and a held key repeats. Windows reports every repeat as an ordinary
+/// In `work`'s chooser the Enter that applies a search is also the key that
+/// then launches an agent, and a held key repeats. Windows reports every repeat as an ordinary
 /// press, so the event kind says nothing; what tells them apart is that a held
 /// key is not let go. After any Enter, the next one is the reader's own when:
 ///
 /// - Enter was seen to be let go in between; or
 /// - the pause since is longer than any keyboard's repeat
 ///   ([`FIRST_REPEAT`](Self::FIRST_REPEAT) after the press itself,
-///   [`NEXT_REPEAT`](Self::NEXT_REPEAT) after a repeat), unless this terminal
-///   reports releases and reported none: then it is still held; or
-/// - another key was pressed in between.
+///   [`NEXT_REPEAT`](Self::NEXT_REPEAT) after a repeat). That also lets the
+///   reader back in when the release went to another window; or
+/// - another key was pressed in between, on a terminal that has not shown it
+///   reports releases. Where it has, Enter can still be down under that key.
 ///
 /// Some terminals make up a release right behind every press, repeats
 /// included. Such a pair arrives together, where a finger takes longer, so a
@@ -65,11 +66,12 @@ pub struct EnterGate {
 #[derive(Default)]
 struct SinceEnter {
     waited: Duration,
-    /// A release came at all, made up or not.
-    released: bool,
     /// A release came that a finger made.
     let_go: bool,
+    /// That Enter repeated the one before it with no other key in between, so
+    /// the keyboard is past its first, longer delay.
     was_repeat: bool,
+    other_key: bool,
 }
 
 impl EnterGate {
@@ -96,26 +98,28 @@ impl EnterGate {
                 let by_hand = waited >= Self::LET_GO;
                 self.reports_releases |= by_hand;
                 if let (KeyCode::Enter, Some(since)) = (key.code, &mut self.since) {
-                    since.released = true;
                     since.let_go |= by_hand;
                 }
             }
             _ if key.code != KeyCode::Enter => {
-                self.since = None;
+                match &mut self.since {
+                    Some(since) if self.reports_releases => since.other_key = true,
+                    since => *since = None,
+                }
                 self.repeated = false;
             }
             _ => {
+                let other_key = self.since.as_ref().is_some_and(|since| since.other_key);
                 self.repeated = self.since.as_ref().is_some_and(|since| {
-                    let pause = if since.was_repeat {
+                    let pause = if since.was_repeat && !since.other_key {
                         Self::NEXT_REPEAT
                     } else {
                         Self::FIRST_REPEAT
                     };
-                    let still_down = self.reports_releases && !since.released;
-                    !since.let_go && (still_down || since.waited < pause)
+                    !since.let_go && since.waited < pause
                 });
                 self.since = Some(SinceEnter {
-                    was_repeat: self.repeated,
+                    was_repeat: self.repeated && !other_key,
                     ..SinceEnter::default()
                 });
             }
@@ -125,6 +129,12 @@ impl EnterGate {
     /// Whether the Enter just heard is a repeat of an earlier one.
     pub fn repeated(&self) -> bool {
         self.repeated
+    }
+
+    /// Whether this terminal has reported a real release, so letting go is
+    /// what the reader is asked for rather than a pause.
+    pub fn reports_releases(&self) -> bool {
+        self.reports_releases
     }
 }
 
@@ -441,9 +451,44 @@ mod tests {
                 false,
             ),
             (
-                "held longer than any pause, once releases are known",
-                &[('x', 0), ('u', 60), ('d', 0), ('d', 5000)],
+                "held a second before repeating, once releases are known",
+                &[('x', 0), ('u', 60), ('d', 0), ('d', 1000)],
                 true,
+            ),
+            (
+                "another key while Enter is down, once releases are known",
+                &[('x', 0), ('u', 60), ('d', 0), ('x', 90), ('d', 90)],
+                true,
+            ),
+            (
+                "the same, held into a new query",
+                &[
+                    ('x', 0),
+                    ('u', 60),
+                    ('d', 0),
+                    ('d', 33),
+                    ('x', 90),
+                    ('d', 90),
+                    ('d', 1000),
+                ],
+                true,
+            ),
+            (
+                "let go in another window, then pressed after a pause",
+                &[('x', 0), ('u', 60), ('d', 0), ('d', 1300)],
+                false,
+            ),
+            (
+                "let go in another window, then two taps",
+                &[
+                    ('x', 0),
+                    ('u', 60),
+                    ('d', 0),
+                    ('d', 200),
+                    ('u', 60),
+                    ('d', 80),
+                ],
+                false,
             ),
             // A release made up behind every press, as ConPTY does for the
             // keys it reads out of a byte stream.

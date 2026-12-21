@@ -482,10 +482,24 @@ fn through_a_daemon_the_agent_gets_the_socket_and_cleanup_survives_a_lost_connec
 /// finish the job, instead of leaving the timer running in silence.
 #[test]
 fn a_cleanup_that_cannot_reach_the_store_names_stop_and_release() {
-    let (_s, out, _) = work_through_a_lost_daemon("daemon-gone", false);
+    let (s, out, _) = work_through_a_lost_daemon("daemon-gone", false);
     let err = stderr(&out);
-    assert!(err.contains("tasqx stop 1"), "{err}");
-    assert!(err.contains("tasqx release 1"), "{err}");
+    // By UUID: by the time it is typed, #1 can be another task (D320).
+    let task = s.task("1");
+    let id = task["id"].as_str().expect("id");
+    let holder = task["claimed_by"]
+        .as_str()
+        .expect("the claim is still held");
+    let stop = format!("tasqx stop {id} --holder {holder}");
+    let release = format!("tasqx release {id} --holder {holder}");
+    assert!(err.contains(&stop), "{err}");
+    assert!(err.contains(&release), "{err}");
+    // And they do finish the job, as printed.
+    s.ok(&["stop", id, "--holder", holder]);
+    s.ok(&["release", id, "--holder", holder]);
+    let task = s.task("1");
+    assert_eq!(task["status"], "pending", "{task}");
+    assert!(task["claimed_by"].is_null(), "{task}");
 }
 
 /// An agent that closes the task itself leaves nothing to stop or release:
