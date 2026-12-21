@@ -3,34 +3,30 @@ import { ApiError } from '../api/envelope';
 import { BurnUpChart } from '../charts/BurnUpChart';
 import { PanelError } from '../charts/PanelError';
 import type { ChartSet } from '../state/chartSet';
+import { lastSpan, WEEK_DAYS } from '../state/days';
 import { calendarDay } from '../state/due';
-import type { BurnDay } from '../state/history';
+import type { Burn, BurnDay } from '../state/history';
 import type { LiveRead } from '../state/useLiveRead';
 import { Button, Panel, Skeleton } from '../ui/primitives';
 import { QUARTER, setWeeks } from './chartsRoute';
+import { unloggedNote } from './unloggedNote';
 
 export type FlowRead = LiveRead<ChartSet>;
 
-/** The burn-up, or why there is none. `days` is null when they cannot all be drawn: a part is never drawn as the whole. */
-export function BurnUpPanel({
-  days,
-  events,
-  at,
-  read,
-  first,
-  weeks,
-  scope,
-  note,
-}: {
-  days: BurnDay[] | null;
+interface BurnUpProps {
+  burn: Burn | null;
   events: ChartSet['events'];
   at: number;
   read: FlowRead;
-  first: number;
   weeks: number;
+  /** What the scope is called, or null for every project. */
   scope: string | null;
-  note: string | null;
-}) {
+}
+
+/** The burn-up, or why there is none. `burn` is null when its days cannot all be drawn: a part is never drawn as the whole. */
+export function BurnUpPanel({ burn, events, at, read, weeks, scope }: BurnUpProps) {
+  // Which project a removed task was in cannot be told, so only the whole store can miss one.
+  const note = burn && unloggedNote({ ...burn, removed: scope === null ? burn.removed : 0 });
   return (
     <Panel
       title="Burn-up"
@@ -38,12 +34,13 @@ export function BurnUpPanel({
       // A task is drawn where it is now; which project it was in on an earlier day is not replayed.
       actions={<span className="panel-side">{scope === null ? 'all projects' : `the tasks now in ${scope}`}</span>}
     >
-      {days !== null ? <BurnUp days={days} at={at} weeks={weeks} note={note} /> : <NoHistory events={events} read={read} first={first} weeks={weeks} />}
+      {burn !== null ? <BurnUp days={burn.days} at={at} weeks={weeks} /> : <NoHistory events={events} at={at} read={read} weeks={weeks} />}
+      {note !== null && <p className="panel-none">{note}.</p>}
     </Panel>
   );
 }
 
-function NoHistory({ events, read, first, weeks }: { events: ChartSet['events']; read: FlowRead; first: number; weeks: number }) {
+function NoHistory({ events, at, read, weeks }: Pick<BurnUpProps, 'events' | 'at' | 'read' | 'weeks'>) {
   const { status } = useConnection().state;
   // Told to try again, the old failure is no longer the answer.
   const error = read.error ?? (events instanceof ApiError && read.fresh ? events : null);
@@ -51,7 +48,7 @@ function NoHistory({ events, read, first, weeks }: { events: ChartSet['events'];
     return (
       <PanelError
         title="Could not load the history"
-        asked={`event.list entity=task from=${new Date(first).toISOString().slice(0, 10)}`}
+        asked={`event.list entity=task from=${new Date(lastSpan(at, weeks * WEEK_DAYS).from).toISOString().slice(0, 10)}`}
         error={error}
         onRetry={read.retry}
       />
@@ -72,7 +69,7 @@ function NoHistory({ events, read, first, weeks }: { events: ChartSet['events'];
   );
 }
 
-function BurnUp({ days, at, weeks, note }: { days: BurnDay[]; at: number; weeks: number; note: string | null }) {
+function BurnUp({ days, at, weeks }: { days: BurnDay[]; at: number; weeks: number }) {
   const started = days.findIndex((day) => day.scope > 0);
   const last = days.at(-1)!;
   if (started < 0) return <p className="panel-none">No open or finished work in the last {weeks} weeks.</p>;
@@ -84,7 +81,6 @@ function BurnUp({ days, at, weeks, note }: { days: BurnDay[]; at: number; weeks:
         {drawn
           ? `Scope is every task there was to finish; the gap down to done is open work. A task counts as done on each day that ends with it done, from its last completion on, starting ${calendarDay(days[0]!.day, at)}.`
           : `One day of history in these ${weeks} weeks: today’s figures are here, and the chart starts tomorrow.`}
-        {note !== null && ` ${note}`}
       </p>
       <p className="viz-legend">
         <span>
@@ -94,7 +90,7 @@ function BurnUp({ days, at, weeks, note }: { days: BurnDay[]; at: number; weeks:
           <i className="swatch swatch-mint" aria-hidden="true" /> done {last.done}
         </span>
         <span className="viz-legend-sum">
-          open {last.active + last.waiting}: {last.active} active, {last.waiting} waiting
+          open {last.active + last.notStarted}: {last.active} active, {last.notStarted} not started
         </span>
       </p>
       {drawn ? <BurnUpChart days={days} now={at} /> : weeks < QUARTER && <Button onClick={() => setWeeks(QUARTER)}>Show the quarter</Button>}

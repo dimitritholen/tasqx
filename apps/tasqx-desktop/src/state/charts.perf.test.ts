@@ -65,7 +65,7 @@ it('replays 10,000 events into a quarter of burn-up days within 200 ms', () => {
   }));
   const now = Date.UTC(2026, 10, 10);
   const ms = bestOf(3, () => {
-    expect(burnUp(tasks, events, lastDays(now, 91))).toHaveLength(91);
+    expect(burnUp(tasks, events, lastDays(now, 91)).days).toHaveLength(91);
   });
   expect(ms).toBeLessThan(200 * SLACK);
 });

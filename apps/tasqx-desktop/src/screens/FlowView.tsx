@@ -9,9 +9,8 @@ import { trackedAgainstEstimate } from '../state/chartSet';
 import type { ChartSet } from '../state/chartSet';
 import { lastDays, WEEK_DAYS } from '../state/days';
 import { elapsed } from '../state/due';
-import { accountFor, burnUp, dailyCounts } from '../state/history';
+import { burnUp, dailyCounts } from '../state/history';
 import { Panel } from '../ui/primitives';
-import { accountOf } from './account';
 import { BurnUpPanel } from './BurnUpPanel';
 import type { FlowRead } from './BurnUpPanel';
 import { SelectButton } from './ChartViews';
@@ -42,18 +41,12 @@ interface FlowProps {
 
 export function FlowView({ set, events, tasks, scope, weeks, now, read, onSelect }: FlowProps) {
   const { at } = set;
-  const first = lastDays(at, weeks * WEEK_DAYS)[0]!;
   const whole = events === undefined || events instanceof ApiError || events.cut ? null : events.rows;
-  const days = useMemo(() => (whole === null ? null : burnUp(tasks, whole, lastDays(at, weeks * WEEK_DAYS))), [at, tasks, weeks, whole]);
-  const note = useMemo(
-    // Which project a removed task was in cannot be told, so only the whole store can miss one.
-    () => (whole === null ? null : accountOf(accountFor(tasks, whole, first, scope === null ? set.tasks : undefined))),
-    [first, scope, set, tasks, whole],
-  );
+  const burn = useMemo(() => (whole === null ? null : burnUp(tasks, whole, lastDays(at, weeks * WEEK_DAYS))), [at, tasks, weeks, whole]);
   return (
     <div className="flow">
-      <BurnUpPanel days={days} events={events} at={at} read={read} first={first} weeks={weeks} scope={scope} note={note} />
-      <FlowFigures tasks={tasks} days={days} weeks={weeks} at={at} />
+      <BurnUpPanel burn={burn} events={events} at={at} read={read} weeks={weeks} scope={scope} />
+      <FlowFigures tasks={tasks} days={burn?.days ?? null} weeks={weeks} at={at} />
       <Finished tasks={tasks} at={at} />
       <Limits tasks={tasks} at={at} now={now} onSelect={onSelect} />
     </div>

@@ -6,6 +6,7 @@ import { burnUp, dailyCounts } from '../state/history';
 import { PANEL_DAYS } from '../state/panels';
 import type { DashSet } from '../state/panels';
 import type { CardId } from './cards';
+import { unloggedNote } from './unloggedNote';
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
 const since = (at: string | null) => (at === null ? Number.NaN : Date.parse(at));
@@ -17,27 +18,31 @@ export type TileFacts = {
   trend?: { series: number[]; tone: 'mint' | 'sky'; shape: 'steps' | 'columns' };
   /** Why there is no trend where one belongs. */
   gap?: string;
+  /** Why the trend is approximate, where it is. */
+  approximate?: string;
 };
 
-/** Why the days before today cannot be drawn, or null when they can: a part is never drawn as the whole (D328). */
-export function historyGap({ cards, events }: DashSet): string | null {
-  if (cards === null) return 'too many tasks for a trend';
+/** Why the days before today cannot be drawn: a part is never drawn as the whole (D328). */
+function gapOf(events: DashSet['events']): string | null {
   if (events instanceof ApiError) return 'history did not load';
   return events.cut ? 'too many changes for a trend' : null;
 }
 
-/** Open work at the end of each day, by the same replay as the burn-up on Charts; today is the tile's own count. */
-function openFacts(set: DashSet, days: number[]): TileFacts {
-  const gap = historyGap(set);
-  if (gap !== null || set.events instanceof ApiError) return { gap: gap ?? undefined };
-  const series = burnUp(set.tasks, set.events.rows, days).map((day) => day.active + day.waiting);
-  return { caption: `${signed(series.at(-1)! - series[0]!)} in ${PANEL_DAYS} days`, trend: { series, tone: 'sky', shape: 'steps' } };
+/** Open work at the end of each day, by the same count as the burn-up on Charts; today is the tile's own. */
+function openFacts({ tasks, events }: DashSet, days: number[]): TileFacts {
+  const gap = gapOf(events);
+  if (gap !== null || events instanceof ApiError) return { gap: gap ?? undefined };
+  const burn = burnUp(tasks, events.rows, days);
+  const series = burn.days.map((day) => day.active + day.notStarted);
+  return { caption: `${signed(series.at(-1)! - series[0]!)} in ${PANEL_DAYS} days`, trend: { series, tone: 'sky', shape: 'steps' }, approximate: unloggedNote(burn) ?? undefined };
 }
+
+const TOO_MANY: TileFacts = { gap: 'too many tasks for a trend' };
 
 /** What each tile says under its figure. Every fact comes from the set the figure was counted in. */
 export function tileFacts(set: DashSet | undefined, now: number): Partial<Record<CardId, TileFacts>> {
   if (set === undefined) return {};
-  if (set.cards === null) return { open: { gap: historyGap(set)! }, completed: { gap: historyGap(set)! } };
+  if (set.cards === null) return { open: TOO_MANY, completed: TOO_MANY };
   const { tasks, at } = set;
   const days = lastDays(at, PANEL_DAYS);
   const first = (rows: TaskRow[], key: (row: TaskRow) => number) =>
