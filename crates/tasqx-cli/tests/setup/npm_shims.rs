@@ -68,6 +68,41 @@ fn a_home_cmd_cannot_start_in_is_refused_for_a_shim() {
     }
 }
 
+/// That refusal comes before the config under such a home is read (task #211).
+/// What a server that is not there answers differs from one lookup to the next,
+/// and a config that could not be read hid the reason. The broken one here is
+/// on this machine, so the order shows without a network. An `.exe` can start
+/// there, and still says what is wrong with the file.
+#[cfg(windows)]
+#[test]
+fn a_home_cmd_cannot_start_in_is_refused_before_its_config_is_read() {
+    let dir = scratch("uncfirst");
+    for bin_dir in ["npm", "exe"] {
+        std::fs::create_dir_all(dir.join(bin_dir)).unwrap();
+    }
+    std::fs::write(dir.join("npm/codex.cmd"), "@echo ran> \"%~dp0ran.txt\"\r\n").unwrap();
+    std::fs::write(dir.join("exe/codex.exe"), b"").unwrap();
+    let config = dir.join("home/.codex/config.toml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    std::fs::write(&config, "not a config").unwrap();
+    let home = format!(r"\\?\{}", dir.join("home").display());
+    for (client, says, not) in [
+        ("npm", "cmd.exe cannot start in", "cannot be read"),
+        ("exe", "cannot be read", "cmd.exe cannot start in"),
+    ] {
+        for flags in [&["--yes"][..], &["--yes", "--force"]] {
+            let (code, _, err) = run(setup_bin(&dir)
+                .env("PATH", dir.join(client))
+                .args(["--home", &home, "--only", "codex:mcp"])
+                .args(flags));
+            assert_eq!(code, 1, "{client}: {err}");
+            assert!(err.contains(says) && !err.contains(not), "{client}: {err}");
+        }
+    }
+    assert!(!dir.join("npm/ran.txt").exists());
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), "not a config");
+}
+
 /// Task #157: a client that is only a `.cmd` on `PATH` is on offer, and the
 /// argv it registers with is the one an `.exe` gets, word for word.
 #[cfg(windows)]

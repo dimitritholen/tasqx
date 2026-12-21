@@ -164,6 +164,10 @@ where the binaries, checksums and installers are.
   `--force`. Comments in Gemini's `settings.json` are accepted, and
   `CLAUDE_CONFIG_DIR` and `GEMINI_CLI_HOME` are followed when you give no
   `--home`.
+- **`tasqx setup` always says why a step failed.** On Windows, with `--home` on
+  a network share, it could say `codex:mcp  failed: ;` and give no reason. A
+  home where a client installed through npm cannot start is now refused before
+  setup reads anything under it.
 - **`tasqx setup` reports a registration that did not arrive** (D326). It reads
   the client's config back after `mcp add` and fails when the server is not
   there within 2 seconds. If a replacement fails, it says whether your old

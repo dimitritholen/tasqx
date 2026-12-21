@@ -18478,7 +18478,9 @@ the question which agent to run, when there is one.
   works. The message names the path and says to install the client in another folder.
 - *Home.* D316 holds: the shim, and the `node` it starts, get the same variables, the same directory
   and the same absolute `PATH`. A home whose path has no drive letter, such as a network share, is
-  refused for a shim, because `cmd.exe` cannot start there.
+  refused for a shim, because `cmd.exe` cannot start there. The refusal comes before the config under
+  that home is read, also when it already holds the registration: what Windows answers for a share
+  that is not there differs from one lookup to the next (task #211).
 - *Empty `PATH` entries never count,* neither when setup looks for a client nor in the `PATH` it hands
   on (D316). Without one, and without `--home`, `PATH` is not set again: setting it would change the
   order Windows looks in for a bare name.

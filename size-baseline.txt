@@ -218,12 +218,10 @@ crates/tasqx-cli/src/serve/watch/tests.rs	file	881
 crates/tasqx-cli/src/serve/watch/tests.rs	lines	44	a_dropped_count_is_kept_until_a_frame_has_said_it
 crates/tasqx-cli/src/serve/watch/tests.rs	lines	63	between_two_frames_only_half_a_wide_glyph_is_ever_blanked
 crates/tasqx-cli/src/serve/watch/tests.rs	nesting	5	between_two_frames_only_half_a_wide_glyph_is_ever_blanked
-crates/tasqx-cli/src/setup.rs	file	1504
-crates/tasqx-cli/src/setup.rs	lines	53	install
-crates/tasqx-cli/src/setup.rs	lines	48	list
+crates/tasqx-cli/src/setup.rs	file	1084
 crates/tasqx-cli/src/setup.rs	lines	47	register_mcp
-crates/tasqx-cli/src/setup.rs	lines	49	tests::a_shim_passes_every_argument_on_unchanged
-crates/tasqx-cli/src/setup.rs	lines	56	tests::each_tool_is_given_its_home_only_when_home_is_named
+crates/tasqx-cli/src/setup/tests.rs	lines	49	a_shim_passes_every_argument_on_unchanged
+crates/tasqx-cli/src/setup/tests.rs	lines	56	each_tool_is_given_its_home_only_when_home_is_named
 crates/tasqx-cli/src/sugar.rs	lines	71	parse_add
 crates/tasqx-cli/src/sugar.rs	nesting	4	parse_add
 crates/tasqx-cli/src/sync.rs	file	1570
@@ -403,7 +401,7 @@ crates/tasqx-cli/src/tui/settings/sync_page.rs	lines	51	form_list
 crates/tasqx-cli/src/tui/settings/sync_page.rs	lines	47	question_list
 crates/tasqx-cli/src/tui/settings/tests.rs	lines	42	enter_on_a_bool_toggles_and_asks_for_exactly_that_value_to_be_saved
 crates/tasqx-cli/src/tui/settings/tests.rs	lines	46	in_mode
-crates/tasqx-cli/src/tui/setup.rs	file	1117
+crates/tasqx-cli/src/tui/setup.rs	file	1116
 crates/tasqx-cli/src/tui/setup.rs	lines	79	body_lines
 crates/tasqx-cli/src/tui/setup.rs	lines	75	context
 crates/tasqx-cli/src/tui/setup.rs	lines	54	count_line
