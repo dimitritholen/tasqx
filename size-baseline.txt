@@ -131,9 +131,9 @@ crates/tasqx-cli/src/render/echo/tests.rs	nesting	4	without_unicode_every_echo_i
 crates/tasqx-cli/src/render/echo/undone.rs	lines	158	undone
 crates/tasqx-cli/src/render/history.rs	lines	85	history
 crates/tasqx-cli/src/render/history.rs	args	6	history
-crates/tasqx-cli/src/render/memory.rs	file	549
+crates/tasqx-cli/src/render/memory.rs	file	547
 crates/tasqx-cli/src/render/memory.rs	lines	263	memory_hits
-crates/tasqx-cli/src/render/memory.rs	lines	76	memory_table
+crates/tasqx-cli/src/render/memory.rs	lines	69	memory_table
 crates/tasqx-cli/src/render/memory.rs	nesting	4	memory_hits
 crates/tasqx-cli/src/render/memory/tests.rs	file	759
 crates/tasqx-cli/src/render/notes.rs	lines	114	notes_table
@@ -279,9 +279,8 @@ crates/tasqx-cli/src/tui/memory/body.rs	lines	199	doc_lines
 crates/tasqx-cli/src/tui/memory/body.rs	lines	48	wrap
 crates/tasqx-cli/src/tui/memory/body.rs	nesting	4	doc_lines
 crates/tasqx-cli/src/tui/memory/body.rs	nesting	4	wrap
-crates/tasqx-cli/src/tui/memory/draw.rs	file	301
-crates/tasqx-cli/src/tui/memory/draw.rs	lines	74	draw_list
-crates/tasqx-cli/src/tui/memory/tests.rs	file	710
+crates/tasqx-cli/src/tui/memory/draw.rs	lines	72	draw_list
+crates/tasqx-cli/src/tui/memory/tests.rs	file	701
 crates/tasqx-cli/src/tui/memory/tests.rs	lines	54	every_key_in_the_tables_does_something
 crates/tasqx-cli/src/tui/memory_screen.rs	lines	63	run_memory_screen
 crates/tasqx-cli/src/tui/memory_screen.rs	lines	41	tests::the_screen_opens_only_for_a_person_at_a_terminal

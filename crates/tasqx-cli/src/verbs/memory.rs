@@ -150,7 +150,7 @@ pub(crate) fn run_memory(be: &mut Backend, ctx: &Ctx, action: &MemoryAction) -> 
                 params["unscoped_only"] = json!(true);
             }
             let result = be.call("memory.list", &params)?;
-            let text = render::memory_table(ctx, &result, crate::clock::now());
+            let text = render::memory_list(ctx, &result, &params, crate::clock::now());
             Ok((result, text))
         }
         MemoryAction::Update {

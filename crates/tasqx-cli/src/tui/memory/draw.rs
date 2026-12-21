@@ -14,6 +14,9 @@ use crate::tui::browser::{fit_units, key_strip, range, Row, RowInk};
 use crate::tui::list::{no_match, Mode};
 use crate::tui::{self, line_at, rt_style, task_row};
 
+mod head;
+use head::{counted, draw_head};
+
 /// Draw the screen. Decides nothing: `App` made every choice.
 pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     let sty = |role: &str| rt_style(theme.role(role), caps);
@@ -104,59 +107,14 @@ fn facts(
     spans
 }
 
-/// `4 docs`.
-fn counted(n: usize) -> String {
-    format!("{n} {}", if n == 1 { "doc" } else { "docs" })
-}
-
-fn draw_head(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: Rect) {
-    // One line: the name of the screen, then either what the list holds or
-    // the query and how much of the list it kept (rule 8: say what the reader
-    // cannot count, and only the facts that are there). The query lives here
-    // rather than on a line of its own, so the list does not move when a
-    // search opens and does not sit under empty rows when none is open.
-    let total = app.docs.len();
-    let room = (area.width as usize).saturating_sub(1 + 6 + 3);
-    let scope = app.scope.as_ref().map(|p| format!("project {p}"));
-    let mut head = vec![
-        Span::raw(" "),
-        Span::styled("memory".to_string(), sty("header")),
-        Span::raw("   "),
-    ];
-    if app.ls.mode == Mode::Search || !app.ls.query.is_empty() {
-        // `pick`'s search line too: one function fits both, and the count
-        // never gives way (D124).
-        head.extend(tui::search_spans(
-            &tui::SearchLine {
-                filter: scope.as_deref().unwrap_or(""),
-                query: &app.ls.query,
-                searching: app.ls.mode == Mode::Search,
-                kept: app.ls.matches.len(),
-                total,
-            },
-            room,
-            sty("accent"),
-            sty("muted"),
-            app.unicode,
-        ));
-    } else {
-        let mut facts = vec![counted(total)];
-        match (scope, app.projects()) {
-            (Some(p), _) => facts.push(p),
-            (None, 0) => {}
-            (None, 1) => facts.push("1 project".to_string()),
-            (None, n) => facts.push(format!("{n} projects")),
-        }
-        if let Some(first) = app.docs.first() {
-            facts.push(format!("newest {}", first.updated));
-        }
-        let facts = facts.join(if app.unicode { " · " } else { " - " });
-        head.push(Span::styled(
-            render::truncate(&facts, room, app.unicode),
-            sty("table.label"),
-        ));
-    }
-    line_at(frame, area, area.y, area.x, head);
+/// What a list without docs says, wrapped to `width` so the command that adds
+/// one stays whole (task #217).
+fn nothing_stored(app: &App, width: usize, muted: RtStyle) -> Vec<Vec<Span<'static>>> {
+    let msg = render::DocFilter::of_project(app.scope.as_deref()).nothing_found();
+    render::wrap_words(&msg, width.saturating_sub(4))
+        .into_iter()
+        .map(|line| vec![Span::raw("   "), Span::styled(line, muted)])
+        .collect()
 }
 
 /// The docs, one line each, and the one under the cursor opened: its whole
@@ -168,9 +126,7 @@ fn draw_list(app: &App, ink: &RowInk, frame: &mut Frame, area: Rect) {
     let top = area.y + 2;
     if app.ls.matches.is_empty() {
         let lines = if app.docs.is_empty() {
-            let msg = "No memory docs yet. `tasqx memory add <title> <body>` stores one.";
-            let msg = render::truncate(msg, (area.width as usize).saturating_sub(4), app.unicode);
-            vec![vec![Span::raw("   "), Span::styled(msg, sty("muted"))]]
+            nothing_stored(app, area.width as usize, sty("muted"))
         } else {
             no_match(
                 &app.ls.query,
