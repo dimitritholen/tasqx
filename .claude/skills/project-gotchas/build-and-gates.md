@@ -11,3 +11,9 @@
 - Cause: the Tauri CLI rewrites the manifest with other line endings than the checkout's.
 - Fix: `git checkout -- apps/tasqx-desktop/src-tauri/Cargo.toml` after the build, before committing.
 - Source: Tauri CLI 2 on Windows, tasqx task #133, 2026-12-20.
+
+## A TUI colour test fails when the shell exports `NO_COLOR`
+- Symptom: `cargo test --workspace` fails on `tui::tests::a_16_colour_frame_reaches_the_terminal_as_basic_sgr` only, on a tree that CI passes.
+- Cause: the terminal backend honours `NO_COLOR` and writes the frame without colour. A script that exports it for readable Playwright or Vitest output passes it on to cargo.
+- Fix: set `NO_COLOR=1` on the one command that needs it, never with `export` in a script that also runs the Rust gates.
+- Source: tasqx task #107, 2026-12-21, `crates/tasqx-cli/src/tui.rs`.
