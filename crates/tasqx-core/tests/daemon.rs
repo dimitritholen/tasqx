@@ -79,7 +79,7 @@ impl Collecting {
     fn wait_for(&self, title: &str) {
         let (_seen, waited) = self
             .arrived
-            .wait_timeout_while(self.seen.lock().unwrap(), Duration::from_secs(5), |seen| {
+            .wait_timeout_while(self.seen.lock().unwrap(), SLOW_NOT_BROKEN, |seen| {
                 !seen.iter().any(|n| n.title == title)
             })
             .unwrap();
@@ -131,9 +131,9 @@ fn start_daemon_with_options(
     shutdown
 }
 
-/// How long a daemon gets to come up or to stop. Healthy runs need a few
-/// milliseconds, so the budget costs nothing when things work — but it used to
-/// be a hard 2s, which the coverage job's instrumented build on a busy CI
+/// How long a daemon gets to come up, to stop or to push an event. Healthy
+/// runs need a fraction of a second, so the budget costs nothing when things
+/// work — but it used to be a hard 2s, which the coverage job's instrumented build on a busy CI
 /// runner overran on 2026-07-21 with the daemon code untouched. A generous
 /// wall-clock budget makes "slow" and "broken" distinguishable; only "broken"
 /// should be red.
@@ -470,7 +470,7 @@ fn subscriber_receives_push_after_in_daemon_mutation() {
     let short_id = ok(&added).get("short_id").and_then(Value::as_i64).unwrap();
 
     let evt = rx
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(SLOW_NOT_BROKEN)
         .expect("no task.changed push arrived");
     assert_eq!(evt.get("event"), Some(&json!("task.changed")));
     let data = evt.get("data").unwrap();
@@ -520,7 +520,7 @@ fn subscriber_receives_push_from_external_write() {
     drop(external);
 
     let evt = rx
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(SLOW_NOT_BROKEN)
         .expect("external write not detected");
     assert_eq!(evt.get("event"), Some(&json!("task.changed")));
     assert_eq!(
@@ -561,7 +561,7 @@ fn reads_after_a_write_push_nothing_until_the_next_write() {
         .unwrap();
     let second_id = ok(&second).get("short_id").and_then(Value::as_i64).unwrap();
     let next = rx
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(SLOW_NOT_BROKEN)
         .expect("the second write's push");
     assert_eq!(
         (next["data"]["op"].clone(), next["data"]["short_id"].clone()),
@@ -593,17 +593,18 @@ fn subscribe_events(sock: &str) -> mpsc::Receiver<Value> {
 }
 
 /// Wait for a `task.changed` push carrying `op`, ignoring the others.
+///
+/// The budget was 5 s, but a `reminded` or `tokens.attributed` push follows a
+/// commit a background thread makes, and on a file store that commit waits on
+/// the disk: a loaded Windows runner took 7 to 15 s over a store open (#143,
+/// #156).
 fn wait_for_op(rx: &mpsc::Receiver<Value>, op: &str) -> Value {
-    wait_for_op_within(rx, op, Duration::from_secs(5))
+    wait_for_op_within(rx, op, SLOW_NOT_BROKEN)
 }
 
-/// [`wait_for_op`] on a stated budget, for the waits where the push follows a
-/// background loop rather than the call that was just made. Five seconds is ten
-/// attribution ticks and twenty-five reminder ticks, which is ample on an idle
-/// machine and not obviously ample under an instrumented coverage build on a
-/// loaded runner — and a liveness budget that is too small does not make a test
-/// stricter, it makes it a coin toss. Same reasoning, and same generosity, as
-/// the connect deadline in `start_daemon_with_options`.
+/// [`wait_for_op`] on a stated budget, for a wait that also has to cover a
+/// reminder set in the future. A liveness budget that is too small does not
+/// make a test stricter, it makes it a coin toss.
 fn wait_for_op_within(rx: &mpsc::Receiver<Value>, op: &str, within: Duration) -> Value {
     let deadline = std::time::Instant::now() + within;
     loop {
@@ -632,9 +633,9 @@ fn wait_for_op_within(rx: &mpsc::Receiver<Value>, op: &str, within: Duration) ->
 ///
 /// The store is in memory, because the push follows a commit the reminder
 /// thread makes, and on a file store that commit waits on the disk (#143). On a
-/// loaded Windows runner a store open in the same process took 15 s while this
-/// test's 5 s wait ran out, with no `could not record reminder` line logged:
-/// the push was late behind an fsync, not lost. What this test pins is the
+/// loaded Windows runner a store open in the same process took 15 s while the
+/// 5 s this test then waited ran out, with no `could not record reminder` line
+/// logged: the push was late behind an fsync, not lost. What this test pins is the
 /// push itself, and an in-memory store keeps the disk out of it. Reminders
 /// that survive a restart need a file, and the restart test below keeps one.
 #[test]
