@@ -1,7 +1,7 @@
 //! The flags of the verbs that only read tasks.
 
 use crate::backend::Backend;
-use crate::command::{Agenda, Command, List, Next, Pick};
+use crate::command::{Agenda, Brief, Command, History, List, Next, Pick, Show, Why};
 use crate::theme::Ctx;
 use crate::tui::dashboard_screen::run_dashboard_json;
 use crate::tui::pick_screen::run_pick;
@@ -46,15 +46,15 @@ pub(super) fn choose(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcom
 
 pub(super) fn one_task(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     match command {
-        Command::Show { r#ref, card, ascii } => run_show(be, ctx, r#ref, card, ascii),
-        Command::Brief {
+        Command::Show(Show { r#ref, card, ascii }) => run_show(be, ctx, r#ref, card, ascii),
+        Command::Brief(Brief {
             r#ref,
             memory_limit,
             card,
             ascii,
-        } => run_brief(be, ctx, r#ref, memory_limit, card, ascii),
-        Command::Why { r#ref, card, ascii } => run_why(be, ctx, r#ref, card, ascii),
-        Command::History { r#ref, limit } => run_history(be, ctx, r#ref, limit),
+        }) => run_brief(be, ctx, r#ref, memory_limit, card, ascii),
+        Command::Why(Why { r#ref, card, ascii }) => run_why(be, ctx, r#ref, card, ascii),
+        Command::History(History { r#ref, limit }) => run_history(be, ctx, r#ref, limit),
         _ => unreachable!("not routed here"),
     }
 }
