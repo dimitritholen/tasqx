@@ -1867,7 +1867,11 @@ mod tests {
         assert!(joined.contains(&url), "{}", all(&buf));
         // Its row is one line; the text under it is the note.
         assert!(!row(&buf, 3).contains(&url));
-        assert!((4..23).all(|y| !row(&buf, y).contains('…')), "{}", all(&buf));
+        assert!(
+            (4..23).all(|y| !row(&buf, y).contains('…')),
+            "{}",
+            all(&buf)
+        );
     }
 
     #[test]
