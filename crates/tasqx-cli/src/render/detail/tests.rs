@@ -12,7 +12,7 @@ use crate::theme;
 use crate::theme::{Caps, Ctx};
 
 /// audit #143: `detail.time_format` is wired to the MCP `tasqx_get_task`
-/// renderer only (`serve.rs`'s `McpServer::with_time_format`) — `show`
+/// renderer only (`serve/mcp.rs`'s `McpServer::with_time_format`) — `show`
 /// rendered byte-identical output under `iso`/`relative`/`both`, always the
 /// raw ISO instant and the raw ISO-8601 duration.
 #[test]
