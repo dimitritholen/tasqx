@@ -1002,12 +1002,11 @@ crates/tasqx-core/tests/board.rs	lines	56	each_panel_edit_lands_attributed_and_a
 crates/tasqx-core/tests/board.rs	lines	46	panel_writes_bump_the_rev_by_one_and_undo_at_that_rev
 crates/tasqx-core/tests/board.rs	lines	47	start_daemon
 crates/tasqx-core/tests/board.rs	nesting	4	open_stream
-crates/tasqx-core/tests/brief.rs	file	1253
-crates/tasqx-core/tests/brief.rs	lines	46	a_cross_project_doc_and_the_tasks_own_note_are_both_excluded_and_a_surviving_hit_names_its_project
-crates/tasqx-core/tests/brief.rs	lines	43	a_derived_doc_hit_carries_stale_after_an_on_disk_edit
-crates/tasqx-core/tests/brief.rs	lines	69	a_ruling_survives_a_hundred_sibling_notes_that_share_the_tasks_words
-crates/tasqx-core/tests/brief.rs	lines	44	memory_rulings_answers_the_briefs_section_and_max_bytes_is_a_hard_bound
-crates/tasqx-core/tests/brief.rs	lines	68	the_brief_finds_by_meaning_and_still_excludes_the_tasks_own_notes
+crates/tasqx-core/tests/brief/page.rs	lines	43	a_derived_doc_hit_carries_stale_after_an_on_disk_edit
+crates/tasqx-core/tests/brief/page.rs	lines	69	a_ruling_survives_a_hundred_sibling_notes_that_share_the_tasks_words
+crates/tasqx-core/tests/brief/query.rs	lines	68	the_brief_finds_by_meaning_and_still_excludes_the_tasks_own_notes
+crates/tasqx-core/tests/brief/rulings.rs	lines	44	memory_rulings_answers_the_briefs_section_and_max_bytes_is_a_hard_bound
+crates/tasqx-core/tests/brief/scope.rs	lines	46	a_cross_project_doc_and_the_tasks_own_note_are_both_excluded_and_a_surviving_hit_names_its_project
 crates/tasqx-core/tests/budget.rs	args	6	spend
 crates/tasqx-core/tests/claim.rs	file	840
 crates/tasqx-core/tests/concurrency.rs	file	692
