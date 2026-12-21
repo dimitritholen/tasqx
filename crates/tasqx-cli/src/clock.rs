@@ -105,7 +105,7 @@ mod tests {
     /// The parse itself belongs to the engine (`tasqx_core::clock::pinned`, and
     /// tested there); what this crate owns is that the value `about` reports is
     /// the value the clock would use, and that a bad one exits 2 — the latter
-    /// driven through the real binary in `tests/regressions.rs`.
+    /// driven through the real binary in `tests/regressions/clock_pin.rs`.
     #[test]
     fn the_reported_pin_is_the_instant_the_clock_would_use() {
         let want: jiff::Timestamp = "2026-09-16T09:00:00Z".parse().unwrap();

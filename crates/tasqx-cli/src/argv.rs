@@ -616,7 +616,7 @@ mod tests {
     }
 
     /// Documents the rule. The guard that matters is the e2e one in
-    /// `tests/regressions.rs`: this test builds the argv split itself and so
+    /// `tests/regressions/argv.rs`: this test builds the argv split itself and so
     /// would agree with a wrong split.
     #[test]
     fn only_single_dash_tokens_after_a_filter_command_are_escaped() {

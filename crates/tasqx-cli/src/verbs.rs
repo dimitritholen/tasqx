@@ -3097,7 +3097,7 @@ mod import_source_tests {
     // fallback reads the process-global current directory, and mutating it
     // inside this test binary could break any other test reading a relative
     // path while it holds. `memory_import_source_outside_a_git_tree_is_relative_to_cwd`
-    // in `tests/regressions.rs` proves the same case through a subprocess,
+    // in `tests/regressions/memory_import_source.rs` proves the same case through a subprocess,
     // which owns its cwd exclusively.
 
     /// The THIRD branch — neither a git work tree nor under the cwd — is

@@ -1,0 +1,304 @@
+//! Tables stay aligned, fit the terminal and hedge a cut word only when they
+//! should.
+
+use super::support::{bin, fresh_config_dir};
+
+/// The truncation hedge fired when truncation was IMPOSSIBLE.
+///
+/// `tasqx add task project:Zzz` has nothing after the `project:` token, so the
+/// tokenizer cut nothing off — `Zzz` is exactly what the user typed. Answering
+/// it with "that is only the part before the first space, so a name with spaces
+/// must be quoted" describes a cut that did not happen, and sends the user
+/// hunting for a longer project name that never existed. The hedge is right
+/// only when a following word could have been swallowed.
+///
+/// Driven through the real binary and in BOTH argument orders, because the
+/// distinguishing fact is a token's POSITION in argv, which is precisely what a
+/// hand-built Vec in a unit test would encode rather than test.
+#[test]
+fn the_truncation_hedge_only_fires_when_a_word_could_have_been_cut() {
+    let dir = fresh_config_dir("cut-hedge");
+    let hedge = "must be quoted";
+
+    // Nothing follows the token: no cut was possible, so no hedge.
+    let out = bin("cut-hedge", &dir)
+        .args(["add", "task", "project:Zzz"])
+        .output()
+        .expect("run");
+    let err = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        err.contains("no project named"),
+        "expected the not-found error, got: {err}"
+    );
+    assert!(
+        !err.contains(hedge),
+        "nothing followed `project:Zzz`, so nothing could have been cut: {err}"
+    );
+    assert!(
+        err.contains("tasqx init"),
+        "the create-it advice is the whole point of the message: {err}"
+    );
+
+    // A word DOES follow: the tokenizer may well have eaten it, so hedge.
+    let out = bin("cut-hedge", &dir)
+        .args(["add", "project:Zzz", "more"])
+        .output()
+        .expect("run");
+    let err = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        err.contains(hedge),
+        "`more` could have been the rest of the name, so the hedge must stay: {err}"
+    );
+
+    // Same shape, other order: the trailing word is the title, not a fragment
+    // candidate only when it precedes. `project:` first must still hedge.
+    let out = bin("cut-hedge", &dir)
+        .args(["add", "project:Zzz", "big", "job"])
+        .output()
+        .expect("run");
+    let err = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        err.contains(hedge),
+        "two following words, still a possible cut: {err}"
+    );
+
+    // Quoted whole: no hedge regardless of what follows.
+    let out = bin("cut-hedge", &dir)
+        .args(["add", "project:\"Zzz\"", "more"])
+        .output()
+        .expect("run");
+    let err = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        !err.contains(hedge),
+        "a quoted name is whole by construction: {err}"
+    );
+}
+
+/// P3a: the terminal table padded and truncated by CHAR COUNT, so a CJK or
+/// emoji title shifted every column to its right and `tasqx list` stopped being
+/// a table.
+///
+/// This drives the REAL BINARY rather than the renderer, because the finding is
+/// about bytes reaching a terminal: the titles travel through argv, through the
+/// store, through JSON and back out through the render path, and a unit test
+/// that hands the renderer a `Value` skips every one of those. Width is measured
+/// with `unicode_width` directly rather than through the CLI's own helper, so a
+/// wrong width function cannot make its own output look right.
+#[test]
+fn the_task_table_stays_aligned_when_a_title_is_not_ascii() {
+    use unicode_width::UnicodeWidthStr;
+
+    let dir = fresh_config_dir("wide-table");
+    let run = |args: &[&str]| {
+        bin("wide-table", &dir)
+            .args(args)
+            .output()
+            .expect("run tasqx")
+    };
+    run(&["init", "work"]);
+
+    // One entry per way a char count and a cell count can disagree: two-cell
+    // ideographs, a zero-cell combining mark, a five-char/two-cell emoji ZWJ
+    // sequence, and a two-char/two-cell skin-tone cluster. Plus a CJK title long
+    // enough that it MUST be truncated, which is where a char-counting truncate
+    // overflowed the column by 33 cells.
+    let titles = [
+        "plain ascii",
+        "\u{6f22}\u{5b57}\u{30c6}\u{30b9}\u{30c8}",
+        "e\u{301}accent",
+        "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f466} family",
+        "\u{1f44d}\u{1f3fd} thumb",
+        &"\u{4e2d}\u{6587}".repeat(30),
+    ];
+    for t in titles {
+        let out = run(&["add", t]);
+        assert!(
+            out.status.success(),
+            "add {t:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    let out = run(&["list"]);
+    let stdout = String::from_utf8(out.stdout).expect("UTF-8");
+    // Summary, blank, header — the three lines `render::task_table` draws
+    // before its first row.
+    const CHROME: usize = 3;
+    let rows: Vec<&str> = stdout.lines().skip(CHROME).take(titles.len()).collect();
+    assert_eq!(
+        rows.len(),
+        titles.len(),
+        "expected one row per task:\n{stdout}"
+    );
+
+    // Every task carries the same project, due and tags, so the rows differ
+    // ONLY in the title — equal display width is exactly "the title column held
+    // its 36 cells". The header is included: a table whose rows agree with each
+    // other but not with their own column labels is still misaligned.
+    let want = rows[0].width();
+    for (row, title) in rows.iter().zip(titles) {
+        assert_eq!(
+            row.width(),
+            want,
+            "row for {title:?} is {} cells, not {want}:\n{stdout}",
+            row.width()
+        );
+    }
+    let header = stdout.lines().nth(CHROME - 1).expect("header");
+    let project_col = header.find("PROJECT").expect("PROJECT header");
+    let project_col = header[..project_col].width();
+    for (row, title) in rows.iter().zip(titles) {
+        let at = row
+            .find("work")
+            .unwrap_or_else(|| panic!("no project cell for {title:?}"));
+        assert_eq!(
+            row[..at].width(),
+            project_col,
+            "the PROJECT column moved for {title:?}:\n{stdout}"
+        );
+    }
+}
+
+/// P3b: `tasqx why` printed `age  -0.00`. The age term is
+/// `(age_days * 0.01).min(1.0)` over `age_days = (-age).max(0.0)`, and a task
+/// created inside the second the clock is read has `age == 0.0` — so the
+/// negation hands `max` two zeros that compare equal and it is free to return
+/// the `-0.0`, which the multiply carries and `{:.2}` faithfully prints,
+/// telling the reader a term subtracted urgency when it contributed none.
+///
+/// The unit test in `render` is the one that can SCHEDULE the value; this is the
+/// end-to-end backstop over the whole path, on the input that produced it in the
+/// original report — a task created a moment ago.
+#[test]
+fn why_prints_no_negative_zero_component() {
+    let dir = fresh_config_dir("why-negzero");
+    let run = |args: &[&str]| {
+        bin("why-negzero", &dir)
+            .args(args)
+            .output()
+            .expect("run tasqx")
+    };
+    run(&["init", "work"]);
+    run(&["add", "fresh"]);
+
+    let out = run(&["why", "1"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("age"),
+        "no age component to check:\n{stdout}"
+    );
+    assert!(
+        !stdout.contains("-0"),
+        "a component rendered as negative zero:\n{stdout}"
+    );
+}
+
+/// #352: every table `tasqx` prints fits the terminal it is printed on.
+///
+/// `projects` laid itself out with `format!("{:<7}  {:<24}  {:<9}  {}")` and an
+/// unbounded DESCRIPTION, `config list` sized to its content and never to the
+/// terminal, `report` read the width but kept every numeric column at a fixed
+/// 10 or 12 cells and so still overflowed at 60, and the memory records
+/// printed a fixed-length snippet whatever the width. A terminal wraps an
+/// over-long row, and a wrapped row destroys the alignment of every column at
+/// once, the failure `TaskCols::fit` exists to prevent in `list`.
+///
+/// Every violation is collected before failing, so one red run names all the
+/// surfaces rather than the first.
+#[test]
+fn every_table_fits_a_sixty_column_terminal() {
+    use unicode_width::UnicodeWidthStr;
+
+    // The tag is this long on purpose. `theme list` names the directory it read
+    // user themes from, and a path is one unbreakable word, so whether the line
+    // fit sixty columns was decided by the length of the machine's temp dir:
+    // the guard held on Linux (`/tmp/…`) and failed on the Windows and macOS
+    // runners (`C:\Users\RUNNER~1\AppData\Local\Temp\…`, `/var/folders/…`).
+    // That is the fixture measuring the tmp dir rather than the renderer. A tag
+    // wider than the terminal on its own puts the path past sixty cells
+    // everywhere, so the guard now bites on every platform or on none.
+    let tag = "narrow-tables-in-a-config-dir-whose-path-no-sixty-column-terminal-can-hold";
+    let dir = fresh_config_dir(tag);
+    let run = |args: &[&str]| {
+        bin(tag, &dir)
+            .env("COLUMNS", "60")
+            .args(args)
+            .output()
+            .expect("run tasqx")
+    };
+    let long = "a description long enough that no sixty-column terminal \
+                could hold it on one line beside the rest of its row";
+    for args in [
+        &["init", "reporting-redesign-for-width", "--desc", long][..],
+        &["init", "second"],
+        &["add", "estimate me", "est:4h"],
+        &[
+            "memory",
+            "add",
+            "A memory title long enough to overflow a narrow terminal by itself",
+            long,
+            "--source",
+            "docs/some/deeply/nested/path/to/a/source-file.md",
+        ],
+        // The task `next` hands out: overdue and H, with a title, a project
+        // and tags that cannot all share one sixty-column line.
+        &[
+            "add",
+            "A task title long enough that next has to cut it on a narrow terminal",
+            "--project",
+            "reporting-redesign-for-width",
+            "due:yesterday",
+            "!high",
+            "+alpha",
+            "+beta",
+        ],
+    ] {
+        let out = run(args);
+        assert!(
+            out.status.success(),
+            "seeding `{}` failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    // A user theme, so `theme list` draws FROM and names the directory it read
+    // them from, which is the line that can run past the terminal.
+    std::fs::create_dir_all(dir.join("themes")).unwrap();
+    std::fs::write(
+        dir.join("themes").join("ocean.toml"),
+        "name = \"ocean\"\nextends = \"nord\"\n",
+    )
+    .unwrap();
+
+    let mut over = Vec::new();
+    for args in [
+        &["projects"][..],
+        &["config", "list"],
+        &["report"],
+        &["memory", "list"],
+        &["memory", "search", "memory"],
+        &["theme", "list"],
+        &["theme", "show"],
+        // Not tables, but the prose under them ran past 60 (#346): the
+        // agenda's undated note is the one this store produces.
+        &["agenda"],
+        &["next"],
+    ] {
+        let out = run(args);
+        assert!(out.status.success(), "`tasqx {}` failed", args.join(" "));
+        let text = String::from_utf8(out.stdout).expect("UTF-8");
+        for line in text.lines().filter(|l| l.width() > 60) {
+            over.push(format!(
+                "tasqx {} ({}): {line}",
+                args.join(" "),
+                line.width()
+            ));
+        }
+    }
+    assert!(
+        over.is_empty(),
+        "lines wider than a 60-column terminal:\n{}",
+        over.join("\n")
+    );
+}
