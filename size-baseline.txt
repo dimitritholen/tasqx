@@ -850,7 +850,6 @@ crates/tasqx-core/src/mcp/prepare.rs	lines	65	impl McpServer<'_>::prepare_args
 crates/tasqx-core/src/mcp/present.rs	lines	45	impl McpServer<'_>::present_ok
 crates/tasqx-core/src/mcp/present.rs	lines	51	impl McpServer<'_>::rendered
 crates/tasqx-core/src/mcp/roots.rs	lines	49	impl McpServer<'_>::take_response
-crates/tasqx-core/src/mcp/roster.rs	file	625
 crates/tasqx-core/src/mcp/roster/resolve.rs	lines	92	impl Facade::map_arg
 crates/tasqx-core/src/mcp/roster/resolve.rs	lines	41	impl Facade::resolve
 crates/tasqx-core/src/mcp/roster/schema.rs	lines	88	impl Facade::build_schema
