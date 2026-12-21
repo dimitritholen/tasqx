@@ -37,12 +37,12 @@ describe('a number that becomes another task’s', () => {
     expect(calls(it, 'tag.remove')).toEqual([{ ref: 'uuid-2', tags: ['launch'] }]);
     expect(composer()).toHaveValue('');
     expect(inPane().queryByRole('group', { name: 'Remove tag +launch' })).toBeNull();
-    const left = inPane().getByRole('group', { name: 'Unsent text' });
+    const left = inPane().getByRole('group', { name: /^Unsent text/ });
     expect(left).toHaveTextContent('This was an annotation for #2 “Ship the pricing page”, which is gone.');
     expect(left).toHaveTextContent('about the pricing page');
-    await it.user.click(within(left).getByRole('button', { name: 'Copy' }));
+    await it.user.click(within(left).getByRole('button', { name: /^Copy/ }));
     expect(await navigator.clipboard.readText()).toBe('about the pricing page');
-    await it.user.click(within(left).getByRole('button', { name: 'Discard' }));
+    await it.user.click(within(left).getByRole('button', { name: /^Discard/ }));
     expect(inPane().queryByText('about the pricing page')).toBeNull();
   });
 
@@ -55,7 +55,7 @@ describe('a number that becomes another task’s', () => {
     changed(it, 'undo');
     await waitFor(() => expect(title()).toHaveTextContent('Renew the certificate'));
     expect(inPane().queryByLabelText('Title')).toBeNull();
-    expect(inPane().getByRole('group', { name: 'Unsent text' })).toHaveTextContent('Title: Ship the pricing page v2');
+    expect(inPane().getByRole('group', { name: /^Unsent text/ })).toHaveTextContent('Title: Ship the pricing page v2');
   });
 
   it('keeps the text of a task that is gone with nothing in its place', async () => {
@@ -65,7 +65,7 @@ describe('a number that becomes another task’s', () => {
     it.transport.script['task.get'] = fails('not_found', 'no task 2');
     changed(it, 'undo');
     expect(await inPane().findByText('No task #2')).toBeInTheDocument();
-    expect(inPane().getByRole('group', { name: 'Unsent text' })).toHaveTextContent('half a thought');
+    expect(inPane().getByRole('group', { name: /^Unsent text/ })).toHaveTextContent('half a thought');
   });
 
   it('links the one that was picked, not whoever has its number', async () => {
@@ -84,11 +84,29 @@ describe('removing what the reader saw', () => {
   const noted = (body: string, rev: number): TaskDetail => ({ ...DETAIL, annotations: [note('n1', body)], annotations_total: 1, _rev: rev });
   const checked = (state: 'open' | 'failed', rev: number): TaskDetail => ({ ...DETAIL, checks: [check('c1', 'it loads', state)], _rev: rev });
   const items = [
-    ['an annotation', 'annotation.remove', 'Remove annotation', 'Remove annotation: read this', { annotation_id: 'n1' }, noted('read this', 7), noted('written since', 8), 'written since'],
-    ['a check', 'check.remove', 'Remove check', 'Remove check: it loads', { check_id: 'c1' }, checked('open', 7), checked('failed', 8), 'Remove this failed check'],
-  ] as const;
+    {
+      what: 'an annotation',
+      method: 'annotation.remove',
+      verb: 'Remove annotation',
+      opener: 'Remove annotation: read this',
+      params: { annotation_id: 'n1' },
+      before: noted('read this', 7),
+      after: noted('written since', 8),
+      now: 'written since',
+    },
+    {
+      what: 'a check',
+      method: 'check.remove',
+      verb: 'Remove check',
+      opener: 'Remove check: it loads',
+      params: { check_id: 'c1' },
+      before: checked('open', 7),
+      after: checked('failed', 8),
+      now: 'Remove this failed check',
+    },
+  ];
 
-  it.each(items)('%s changed on the way there stays, and is asked about again', async (_what, method, verb, opener, params, before, after, now) => {
+  it.each(items)('$what changed on the way there stays, and is asked about again', async ({ method, verb, opener, params, before, after, now }) => {
     const { script, server } = daemon({
       [method]: () => {
         server.task = after;
@@ -106,7 +124,7 @@ describe('removing what the reader saw', () => {
     expect(calls(it, method)).toEqual([{ ref: 'uuid-2', ...params, expected_rev: 7 }]);
   });
 
-  it.each(items)('%s is read again just before, on a daemon that cannot compare', async (_what, method, verb, opener, params, before, after) => {
+  it.each(items)('$what is read again just before, on a daemon that cannot compare', async ({ method, verb, opener, params, before, after }) => {
     const { script, server } = daemon({ [method]: { short_id: 2 } });
     const known = script['core.capabilities'] as typeof EDIT_CAPABILITIES;
     script['core.capabilities'] = { ...known, params: { ...known.params, [method]: ['ref', ...Object.keys(params)] } };
@@ -268,10 +286,10 @@ describe('what Esc and a vanished target do to typed text', () => {
     await it.user.keyboard('200 in 40 ms');
     server.task = { ...DETAIL, checks: [], _rev: 8 };
     changed(it, 'check.remove');
-    const left = await inPane().findByRole('group', { name: 'Unsent text' });
+    const left = await inPane().findByRole('group', { name: /^Unsent text/ });
     expect(left).toHaveTextContent('This was evidence for a check that is gone: “it loads”.');
     expect(left).toHaveTextContent('200 in 40 ms');
-    await it.user.click(within(left).getByRole('button', { name: 'Discard' }));
+    await it.user.click(within(left).getByRole('button', { name: /^Discard/ }));
     expect(inPane().queryByText('200 in 40 ms')).toBeNull();
   });
 });

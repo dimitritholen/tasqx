@@ -42,7 +42,7 @@ async function hold(page: Page, method: string) {
   const held = new Promise<void>((done) => (release = done));
   const calls = { count: 0, release };
   await page.route('**/__tasqx/send**', async (route) => {
-    if (!(route.request().postData() ?? '').includes(`"method":"${method}"`)) return route.continue();
+    if (!(route.request().postData() ?? '').includes(`"method":"${method}"`)) return route.fallback();
     calls.count += 1;
     await held;
     return route.continue();
@@ -254,4 +254,46 @@ test('a tag without a break in it leaves its × in the pane at 200% text, and a 
   await remove.tap();
   await expect(panel.getByRole('button', { name: 'Keep', exact: true })).toBeInViewport();
   await context.close();
+});
+
+test('the first text of an annotation, typed again while a save is out, is the next edit of it', async ({ page }) => {
+  const id = await opened(page, 'Has a note to edit');
+  world.app.cli('annotate', id, 'Original body');
+  const panel = inspector(page);
+  await panel.getByRole('button', { name: 'Edit annotation: Original body' }).click();
+  const field = panel.getByRole('textbox', { name: 'Annotation', exact: true });
+  const save = panel.getByRole('button', { name: 'Save', exact: true });
+  await field.fill('Sent body');
+  const update = await hold(page, 'annotation.update');
+  await save.click();
+  await expect.poll(() => update.count).toBe(1);
+  await field.fill('Original body');
+  update.release();
+  await expect(save).not.toHaveAttribute('aria-busy', 'true');
+  await expect(field).toHaveValue('Original body');
+  expect(bodies(id)).toEqual(['Sent body']);
+  await save.click();
+  await expect(field).toHaveCount(0);
+  expect(bodies(id)).toEqual(['Original body']);
+});
+
+test('an Enter held down through the lookup of a number confirms nothing', async ({ page }) => {
+  await opened(page, 'Gets no blocker by accident');
+  const panel = inspector(page);
+  const lookup = await hold(page, 'task.get');
+  const add = await hold(page, 'dependency.add');
+  add.release();
+  await panel.getByRole('button', { name: 'Add a blocker or link' }).click();
+  await panel.getByRole('textbox', { name: 'Task', exact: true }).fill('#1');
+  await page.keyboard.down('Enter');
+  await expect.poll(() => lookup.count).toBeGreaterThan(0);
+  lookup.release();
+  const match = panel.getByRole('button', { name: '#1 First task' });
+  await expect(match).toBeFocused();
+  for (let repeat = 0; repeat < 3; repeat++) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(match).toBeFocused();
+  expect(add.count).toBe(0);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => add.count).toBe(1);
 });

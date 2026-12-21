@@ -34,6 +34,8 @@ export interface TaskDraft {
   baseRev: number;
   base: EditValues;
   values: EditValues;
+  /** The last edit of each field that was typed in, by `nextEdit`. */
+  edits: Partial<Record<EditField, number>>;
   saving: boolean;
   /** The last save's failure, verbatim. */
   error: ApiError | null;
@@ -51,7 +53,7 @@ export function editValues(task: TaskDetail): EditValues {
 
 export function newDraft(task: TaskDetail): TaskDraft {
   const base = editValues(task);
-  return { id: task.id, shortId: task.short_id, baseRev: task._rev, base, values: base, saving: false, error: null, conflict: false, gone: false };
+  return { id: task.id, shortId: task.short_id, baseRev: task._rev, base, values: base, edits: {}, saving: false, error: null, conflict: false, gone: false };
 }
 
 /** The `set` a save sends: only the fields the user moved, `''` as a clear. */
@@ -71,9 +73,9 @@ export interface Saved {
 }
 
 /**
- * The draft on top of what was just saved: what was typed after `sent` went
+ * The draft on top of what was just saved: a field typed in after `sent` went
  * out is still to be saved, the rest is as the daemon stored it. Null when
- * nothing was typed since.
+ * nothing is left to save.
  */
 export function rebase(now: TaskDraft, sent: TaskDraft, saved: Saved): TaskDraft | null {
   const base = { ...sent.base };
@@ -81,7 +83,7 @@ export function rebase(now: TaskDraft, sent: TaskDraft, saved: Saved): TaskDraft
   for (const field of EDIT_FIELDS) {
     const stored = saved.set?.[field];
     if (stored !== undefined) base[field] = stored ?? '';
-    if (values[field] === sent.values[field]) values[field] = base[field];
+    if (now.edits[field] === undefined || now.edits[field] === sent.edits[field]) values[field] = base[field];
   }
   const next = { ...now, baseRev: saved._rev, base, values, saving: false, error: null, conflict: false };
   return Object.keys(draftChanges(next)).length === 0 ? null : next;

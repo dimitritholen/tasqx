@@ -2,7 +2,7 @@ import { act, fireEvent, waitFor, within } from '@testing-library/react';
 
 import type { TaskDetail } from '../api/types';
 import type { Harness } from '../test/harness';
-import { button, calls, changed, check, comeBackWith, daemon, DETAIL, goOffline, held, note, open, pane, title } from '../test/pane';
+import { button, calls, changed, check, comeBackWith, composer, daemon, DETAIL, goOffline, held, note, open, pane, title } from '../test/pane';
 import { fails, graphNode, graphResult, taskDetail } from '../test/scripted';
 
 /**
@@ -164,11 +164,11 @@ describe('a task that went while it had an edit and an annotation in progress', 
     it.transport.script['task.get'] = fails('not_found', 'no task 2');
     changed(it, 'undo');
     expect(await inPane().findByText(/^Task #2 was removed elsewhere/)).toBeInTheDocument();
-    expect(inPane().getByRole('group', { name: 'Unsent text' })).toHaveTextContent('half a thought');
+    expect(inPane().getByRole('group', { name: /^Unsent text/ })).toHaveTextContent('half a thought');
     expect(inPane().getByLabelText('Title')).toHaveAttribute('readonly');
     expect(inPane().getByLabelText('Priority')).toBeDisabled();
     await it.user.click(button('Discard draft'));
-    expect(inPane().getByRole('group', { name: 'Unsent text' })).toHaveTextContent('half a thought');
+    expect(inPane().getByRole('group', { name: /^Unsent text/ })).toHaveTextContent('half a thought');
   });
 });
 
@@ -271,6 +271,161 @@ describe('an answer that comes when the next question is up', () => {
     await waitFor(() => expect(inPane().queryByRole('button', { name: 'Remove tag +alpha' })).toBeNull());
     expect(inPane().getByRole('group', { name: 'Remove tag +beta' })).toBeInTheDocument();
     expect(inPane().queryByText('Removed +alpha.')).toBeNull();
+  });
+});
+
+describe('what is typed while the write before it is out', () => {
+  async function retype(it: Harness, field: HTMLElement, text: string): Promise<void> {
+    await it.user.clear(field);
+    await it.user.type(field, text);
+  }
+
+  it('is an edit of the annotation, also when it is the text it started with', async () => {
+    const wire = held();
+    const { script, server } = daemon({ 'annotation.update': wire.answer });
+    server.task = { ...DETAIL, annotations: [note('n1', 'Original')], annotations_total: 1 };
+    const it = await open(script);
+    await it.user.click(button('Edit annotation: Original'));
+    const field = inPane().getByRole('textbox', { name: 'Annotation' });
+    await retype(it, field, 'Sent');
+    await it.user.click(button('Save'));
+    await retype(it, field, 'Original');
+    await it.user.click(button('Save'));
+    server.task = { ...server.task, annotations: [note('n1', 'Sent')], _rev: 8 };
+    await wire.release({ short_id: 2 });
+    expect(inPane().getByRole('textbox', { name: 'Annotation' })).toHaveValue('Original');
+    expect(inPane().queryByRole('alert')).toBeNull();
+
+    await it.user.click(button('Save'));
+    expect(calls(it, 'annotation.update').at(-1)).toEqual({ ref: 'uuid-2', annotation_id: 'n1', body: 'Original', expected_rev: 8 });
+    server.task = { ...server.task, annotations: [note('n1', 'Original')], _rev: 9 };
+    await wire.release({ short_id: 2 });
+    await waitFor(() => expect(inPane().queryByRole('textbox', { name: 'Annotation' })).toBeNull());
+  });
+
+  it.each([true, false])('is the next link, also with the same text under another relation (typed again: %s)', async (again) => {
+    const wire = held();
+    const { script } = daemon({ 'dependency.add': wire.answer, 'link.add': { id: 'l1', created: true } });
+    const it = await open(script);
+    await it.user.click(button('Add a blocker or link'));
+    await it.user.keyboard('#3');
+    await inPane().findByRole('button', { name: '#3 Task 3' });
+    await it.user.keyboard('{Enter}');
+    await waitFor(() => expect(wire.waiting()).toBe(1));
+    await it.user.selectOptions(inPane().getByRole('combobox'), 'references');
+    const field = inPane().getByRole('textbox', { name: 'Task, document or project' });
+    if (again) await retype(it, field, '#3');
+    await wire.release({ short_id: 2 });
+    expect(field).toHaveValue('#3');
+    expect(calls(it, 'link.add')).toEqual([]);
+  });
+
+  it('is the next annotation, also when it is the same one', async () => {
+    const wire = held();
+    const { script } = daemon({ 'annotation.add': wire.answer });
+    const it = await open(script);
+    const field = composer();
+    await it.user.type(field, 'same{Enter}');
+    await retype(it, field, 'same');
+    await wire.release({ short_id: 2 });
+    expect(field).toHaveValue('same');
+  });
+
+  it('is the next evidence, and its form stays', async () => {
+    const wire = held();
+    const { script, server } = daemon({ 'check.set': wire.answer });
+    server.task = { ...DETAIL, checks: [check('c1', 'it loads')] };
+    const it = await open(script);
+    await it.user.click(button('Mark with evidence: it loads'));
+    const field = inPane().getByRole('textbox', { name: 'Evidence' });
+    await it.user.type(field, 'same');
+    await it.user.click(button('Passed'));
+    await retype(it, field, 'same');
+    await wire.release({ short_id: 2 });
+    expect(inPane().getByRole('textbox', { name: 'Evidence' })).toHaveValue('same');
+  });
+
+  it('is an edit of the task’s field, also when it is what was sent', async () => {
+    const wire = held();
+    const { script, server } = daemon({ 'task.modify': wire.answer });
+    const it = await open(script);
+    await it.user.click(button('Edit'));
+    const field = inPane().getByLabelText(/^Estimate/);
+    await it.user.type(field, '120m');
+    await it.user.click(button('Save'));
+    await retype(it, field, '120m');
+    server.task = { ...DETAIL, estimate: '2h', _rev: 8 };
+    await wire.release({ short_id: 2, _rev: 8, set: { estimate: '2h' } });
+    expect(inPane().getByLabelText(/^Estimate/)).toHaveValue('120m');
+  });
+});
+
+describe('an Enter that was held down', () => {
+  it('confirms nothing it brought into view: only a fresh press does', async () => {
+    const { script } = daemon({ 'dependency.add': { short_id: 2 } });
+    const it = await open(script);
+    await it.user.click(button('Add a blocker or link'));
+    await it.user.keyboard('#3');
+    const field = inPane().getByRole('textbox', { name: 'Task' });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    const match = await inPane().findByRole('button', { name: '#3 Task 3' });
+    await waitFor(() => expect(match).toHaveFocus());
+    // A browser presses the button unless its keydown is prevented.
+    expect(fireEvent.keyDown(match, { key: 'Enter', repeat: true })).toBe(false);
+    fireEvent.keyDown(field, { key: 'Enter', repeat: true });
+    expect(calls(it, 'dependency.add')).toEqual([]);
+    expect(fireEvent.keyDown(match, { key: 'Enter' })).toBe(true);
+    await it.user.keyboard('{Enter}');
+    await waitFor(() => expect(calls(it, 'dependency.add')).toHaveLength(1));
+  });
+});
+
+describe('a question asked again about the same item', () => {
+  async function askedTwice() {
+    const wire = held();
+    const { script, server } = daemon({ 'tag.remove': wire.answer });
+    server.task = { ...DETAIL, tags: ['alpha'] };
+    const it = await open(script);
+    await it.user.click(button('Remove tag +alpha'));
+    await it.user.click(button('Remove tag'));
+    await it.user.click(button('Keep'));
+    await it.user.click(button('Remove tag +alpha'));
+    return { wire, server };
+  }
+
+  it('is not answered by the reply to the first', async () => {
+    const { wire, server } = await askedTwice();
+    server.task = { ...DETAIL, tags: ['alpha'], _rev: 9 };
+    await wire.release({ short_id: 2 });
+    expect(inPane().getByRole('group', { name: 'Remove tag +alpha' })).toBeInTheDocument();
+    expect(inPane().queryByText('Removed +alpha.')).toBeNull();
+  });
+
+  it('goes with the item, and says that it was removed here', async () => {
+    const { wire, server } = await askedTwice();
+    server.task = { ...DETAIL, tags: [], _rev: 8 };
+    await wire.release({ short_id: 2 });
+    expect(inPane().queryByRole('group', { name: 'Remove tag +alpha' })).toBeNull();
+    expect(inPane().getByText('Removed +alpha.')).toBeInTheDocument();
+  });
+});
+
+describe('texts left by a task that is gone', () => {
+  it('each name their field, and so do their Copy and Discard', async () => {
+    const { script } = daemon();
+    const it = await open(script);
+    await it.user.type(composer(), 'half a thought');
+    await it.user.click(button('Add a blocker or link'));
+    await it.user.keyboard('#6');
+    it.transport.script['task.get'] = fails('not_found', 'no task 2');
+    changed(it, 'undo');
+    await inPane().findByText('No task #2');
+    for (const what of ['an annotation', 'what to link it to']) {
+      const name = `${what} for #2 “Ship the pricing page”`;
+      const left = within(inPane().getByRole('group', { name: `Unsent text: ${name}` }));
+      expect(left.getByRole('button', { name: `Copy ${name}` })).toBeInTheDocument();
+      expect(left.getByRole('button', { name: `Discard ${name}` })).toBeInTheDocument();
+    }
   });
 });
 
