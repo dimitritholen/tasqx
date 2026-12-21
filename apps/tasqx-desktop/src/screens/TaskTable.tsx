@@ -7,7 +7,7 @@ import type { TaskDetail, TaskRow } from '../api/types';
 import { usePane } from '../shell/pane';
 import { dueCell, dueDay, elapsed, URGENCY_FULL, urgencyBand, urgencyCells } from '../state/due';
 import { relativeTime } from '../state/relative';
-import { useNow, usePageNow } from '../state/useNow';
+import { useNow, usePageStopped } from '../state/useNow';
 import { useStore } from '../state/store';
 import { cx, EmptyState, ErrorState, Pill, Skeleton } from '../ui/primitives';
 import type { Status } from '../ui/primitives';
@@ -224,8 +224,9 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const { limit, own } = preview ?? {};
-  const clock = usePageNow(useNow(30_000));
-  const now = own?.now ?? clock;
+  const clock = useNow(30_000);
+  const stopped = usePageStopped();
+  const now = own?.now ?? stopped ?? clock;
   const { data, error, loading } = own === undefined ? state.tasks : { data: own.rows, error: null, loading: false };
   const rows = useMemo(() => data.slice(0, limit), [data, limit]);
   const { sel, sort } = state.route;

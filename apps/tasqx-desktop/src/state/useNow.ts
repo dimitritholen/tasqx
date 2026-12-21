@@ -26,13 +26,13 @@ export function useNow(everyMs: number): number {
 }
 
 /**
- * The clock for the page's rows (D328). It stands once they are not the
- * daemon's last word: at their own read when a later one failed, and offline
- * at the last moment the daemon was heard.
+ * When the clock of the page's rows stopped, or null while it runs (D328). It
+ * stops once they are not the daemon's last word: at their own read when a
+ * later one failed, and offline at the last moment the daemon was heard.
  */
-export function usePageNow(now: number): number {
+export function usePageStopped(): number | null {
   const { status, offlineSince } = useConnection().state;
   const { tasks, taskPage } = useStore().state;
-  if (tasks.error !== null) return taskPage.at ?? now;
-  return status === 'live' ? now : (offlineSince ?? now);
+  if (tasks.error !== null) return taskPage.at;
+  return status === 'live' ? null : offlineSince;
 }

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 
 import { REFRESH_DEBOUNCE_MS } from '../state/debounce';
 import { baselineScript, live, SUMMARY } from '../test/harness';
@@ -86,6 +86,16 @@ describe('a clock stands still once what it is drawn from is not the last word',
     expect(row()).toHaveTextContent('▶ 1h 10m');
     expect(screen.getByRole('button', { name: /^1 Running/ })).toHaveAccessibleDescription(/#2 · 1h 10m/);
     expect(card()).toHaveTextContent(/Last seen \d\d:\d\d1h 10m/);
+  });
+
+  it('and the sidebar says so at once, not at the next tick', async () => {
+    for (const hash of ['#/dashboard', '#/tasks']) {
+      const it = await live(script({}), hash);
+      await waitFor(() => expect(card()).toHaveTextContent('Running · 1'));
+      await act(async () => it.controller.stop());
+      expect(card(), hash).toHaveTextContent(/Last seen \d\d:\d\d50m/);
+      cleanup();
+    }
   });
 
   it('after Stop: the rows of Tasks and the sidebar', async () => {

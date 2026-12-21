@@ -3,8 +3,8 @@ import { useRoute } from '../shell/router';
 import type { DashSet } from './panels';
 import { selectCards, useStore } from './store';
 import type { Cards } from './store';
-import { drawnAt, useHeld } from './useLiveRead';
-import { useNow, usePageNow } from './useNow';
+import { useHeld } from './useLiveRead';
+import { useNow, usePageStopped } from './useNow';
 
 /** The slot the dashboard's set is held in. */
 export const DASH = 'dash';
@@ -28,10 +28,12 @@ export function useShell(): ShellFacts {
   const { state } = useStore();
   const { screen } = useRoute();
   const clock = useNow(30_000);
-  const pageNow = usePageNow(clock);
-  const held = useHeld<DashSet>(DASH);
-  const cards = screen === 'dashboard' ? held.data?.cards : null;
-  const own = cards ? { cards, rows: held.data!.tasks, now: drawnAt(held, clock) } : { cards: selectCards(state), rows: state.tasks.data, now: pageNow };
+  const pageStopped = usePageStopped();
+  const { data: set, fresh } = useHeld<DashSet>(DASH);
+  const own =
+    screen === 'dashboard' && set?.cards
+      ? { cards: set.cards, rows: set.tasks, stopped: fresh ? null : set.at }
+      : { cards: selectCards(state), rows: state.tasks.data, stopped: pageStopped };
   const running = own.rows.filter((row) => row.status === 'active' && row.active_since !== null);
-  return { cards: own.cards, running, now: own.now, stands: own.now < clock };
+  return { cards: own.cards, running, now: own.stopped ?? clock, stands: own.stopped !== null };
 }
