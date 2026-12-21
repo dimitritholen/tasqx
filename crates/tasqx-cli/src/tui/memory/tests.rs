@@ -3,7 +3,7 @@
 use super::body::lead_of;
 use super::keys::{DETAIL_KEYS, LIST_KEYS};
 use super::*;
-use crate::tui::browser::testing::{all, assert_slate, press, row};
+use crate::tui::browser::testing::{all, altgr, assert_slate, ctrl, press, row};
 use crate::tui::browser::SEARCH_KEYS;
 use ratatui::buffer::Buffer;
 use ratatui::style::Modifier;
@@ -636,5 +636,75 @@ fn esc_restores_the_filtered_list() {
         a.on_key(press(KeyCode::Char('G')));
         a.on_key(press(KeyCode::Esc));
         assert_eq!(all(&draw(&a, w, h)), before);
+    }
+}
+
+/// #168: AltGr arrives as Ctrl and Alt together, and types its character in
+/// the search. Ctrl alone stays a chord, and in the list so does the pair.
+#[test]
+fn an_altgr_character_types_in_the_search_and_a_ctrl_chord_does_not() {
+    let mut a = app();
+    a.on_key(press(KeyCode::Char('/')));
+    for c in "@\\{}[]|\u{20ac}\u{15b}".chars() {
+        a.on_key(altgr(c));
+    }
+    assert_eq!(a.ls.query, "@\\{}[]|\u{20ac}\u{15b}");
+    a.on_key(ctrl('x'));
+    assert_eq!(a.ls.query.chars().count(), 9, "ctrl-x was typed");
+    a.on_key(ctrl('u'));
+    assert_eq!(a.ls.query, "");
+    assert!(a.on_key(ctrl('c')), "ctrl-c did not leave");
+    let mut a = app();
+    a.on_key(altgr('/'));
+    assert_eq!(
+        a.ls.mode,
+        Mode::List,
+        "a chord in the list opened the search"
+    );
+}
+
+/// D320: a query that matches nothing is quoted with the keys that recover,
+/// and taking it back returns to the same row.
+#[test]
+fn a_query_that_matches_nothing_says_how_to_get_back() {
+    for (w, h) in [(40, 12), (56, 16), (80, 24)] {
+        let mut a = app();
+        a.observe(w, h);
+        a.on_key(press(KeyCode::Char('j')));
+        let on = a.selected().unwrap().id.clone();
+        a.on_key(press(KeyCode::Char('/')));
+        for c in "zzqx".chars() {
+            a.on_key(press(KeyCode::Char(c)));
+        }
+        let text = all(&draw(&a, w, h));
+        for want in ["Nothing matches \"zzqx\".", "ctrl-w", "show all 4 docs"] {
+            assert!(text.contains(want), "{w}: no {want}\n{text}");
+        }
+        a.on_key(press(KeyCode::Enter));
+        let text = all(&draw(&a, w, h));
+        assert!(text.contains("applied \u{b7} 0 of 4"), "{text}");
+        assert!(text.contains("esc") && !text.contains("ctrl-w"), "{text}");
+        a.on_key(press(KeyCode::Esc));
+        assert_eq!(a.selected().unwrap().id, on, "the place was lost");
+    }
+}
+
+/// With a filter applied the strip keeps the way out of it, what Enter does
+/// and the way out of the screen, down to the smallest window (D320).
+#[test]
+fn an_applied_filter_keeps_esc_clear_in_the_strip() {
+    for w in [40, 56, 80, 120] {
+        let mut a = app();
+        a.observe(w, 16);
+        a.on_key(press(KeyCode::Char('/')));
+        a.on_key(press(KeyCode::Char('e')));
+        a.on_key(press(KeyCode::Enter));
+        let bar = row(&draw(&a, w, 16), 15);
+        for want in ["enter open", "esc clear", "q quit"] {
+            assert!(bar.contains(want), "{w}: {bar}");
+        }
+        a.on_key(press(KeyCode::Esc));
+        let bar = row(&draw(&a, w, 16), 15);
+        assert!(!bar.contains("clear") && !bar.contains("/ edit"), "{bar}");
     }
 }

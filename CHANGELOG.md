@@ -26,10 +26,11 @@ where the binaries, checksums and installers are.
 - **A search says whether you are typing it or have applied it** (D320). In
   `pick`, `memory list` and `notes`, a search you keep now reads `filter
   applied · 5 of 14` on the header, where only a missing caret told it from one
-  you were typing. In `pick`, a search that matches nothing shows what you
-  typed and the keys that undo it, and taking it back returns to the task you
-  were on instead of the first row. The key bar says `enter read` and, with a
-  filter applied, `/ edit`.
+  you were typing. In all three, a search that matches nothing shows what you
+  typed and the keys that undo it, and taking it back returns to the item you
+  were on instead of the first row. With a filter applied the key bar says
+  `/ edit`, and `esc clear` stays in a narrow window. In `pick` it says `enter
+  read`.
 - **`tasqx work` says that Enter launches before you press it** (D320). Its
   chooser is titled `work`, with `CHOOSE A TASK TO LAUNCH` over the tasks. It
   used to carry `pick`'s name and heading.
@@ -80,7 +81,7 @@ where the binaries, checksums and installers are.
   They went by its number, which can pass to another task while the screen is
   open. A task that is gone is now reported, and nothing is started. The
   commands `tasqx work` prints when it cannot clean up name the task by UUID.
-- **AltGr characters can be typed in `pick`'s search on Windows** (D320), such
+- **AltGr characters can be typed in a screen's search on Windows** (D320), such
   as `@`, `\` and `{` on many European layouts.
 - **A long search in Arabic or Chinese no longer hides the count** (D320) on a
   narrow window, or breaks the screen.

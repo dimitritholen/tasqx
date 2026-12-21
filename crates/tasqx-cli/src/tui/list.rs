@@ -226,10 +226,6 @@ impl ListState {
     /// are `len`. `find` answers where the row at an old index is now, by its
     /// ID, or `None` when that item is gone; an index alone would hand the
     /// remembered place to whatever sits there after the reload.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "notes::reload takes it in task #74")
-    )]
     pub fn rows_replaced(&mut self, len: usize, find: impl FnOnce(usize) -> Option<usize>) {
         self.held = self.held.and_then(|(i, _)| Some((find(i)?, len)));
     }

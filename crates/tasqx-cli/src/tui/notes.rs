@@ -284,6 +284,10 @@ impl App {
     pub fn reload(&mut self, notes: Vec<Note>) {
         let held = self.selected().map(|n| n.id.clone());
         let at = self.ls.cursor;
+        let old = |i: usize| self.notes.get(i).map(|n| &n.id);
+        self.ls.rows_replaced(notes.len(), |i| {
+            notes.iter().position(|n| Some(&n.id) == old(i))
+        });
         self.notes = notes;
         self.wrapped.clear();
         self.refilter();
@@ -328,6 +332,11 @@ impl App {
         status && (!self.filter.links || n.links)
     }
 
+    /// How many notes there are with no query.
+    fn total(&self) -> usize {
+        self.notes.iter().filter(|n| self.shown(n)).count()
+    }
+
     /// The notes the filter and the query keep, newest first, the cursor on
     /// the note it was on. Every word of the query must occur in the body,
     /// ignoring case: `--search`'s plain match, not a ranking (D241).
@@ -352,7 +361,12 @@ impl App {
         if key.kind != KeyEventKind::Press {
             return Outcome::Stay;
         }
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        // Typing, AltGr's Ctrl+Alt is how a character arrives (task #168).
+        let ctrl = if self.ls.mode == Mode::Search {
+            tui::ctrl_chord(&key)
+        } else {
+            key.modifiers.contains(KeyModifiers::CONTROL)
+        };
         if ctrl && key.code == KeyCode::Char('c') {
             return Outcome::Quit;
         }
