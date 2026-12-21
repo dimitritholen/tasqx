@@ -59,6 +59,17 @@ where the binaries, checksums and installers are.
   It works offline and does not touch your store. `--client` picks one client,
   `--json` adds the source of every rule, and the exit code is 1 when a client
   fails.
+### Changed
+
+- **The notes browser previews the selected note and opens it in place**
+  (D322). The other notes stay one line each. `x` asks its question next to
+  the note, only a plain `y` removes, and `Kept note #N.` says so when you
+  keep it.
+- **The memory browser previews the selected document at every width** (D322):
+  under its title, or beside the list from 96 columns up. An open document
+  keeps its step numbers, nesting and checkboxes, heading levels look
+  different from each other, long lines wrap instead of being cut, and the
+  source, full ID and creation date come after the text.
 
 ### Fixed
 
@@ -178,6 +189,9 @@ where the binaries, checksums and installers are.
   leave. A queue over several projects names each task's project from 120
   columns, or narrower when every title fits beside it. The gauge and tags are
   in `tasqx list`. Its piped output is unchanged.
+- **A refresh can no longer change which note a removal takes** (D322). The
+  notes browser held a row number while it asked, so a list read again under
+  the question could put another note there. It now holds the note.
 
 ## 0.17.0
 

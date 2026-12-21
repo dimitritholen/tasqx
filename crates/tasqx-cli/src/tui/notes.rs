@@ -2,9 +2,15 @@
 //! from the dashboard.
 //!
 //! One line per note, newest first, with the memory browser's keys (D121):
-//! `/` filters as you type, Enter opens a note whole. On top of those, the
-//! writes a note takes: `a` archives or brings one back, `t` and `m` promote
-//! it, `x` removes it after a y/n, `l` keeps the notes holding a link.
+//! `/` filters as you type, Enter opens a note whole. The note under the
+//! cursor shows one line more of itself and a line of facts, and Enter reads
+//! it where it stands, its text verbatim (D322). On top of those, the writes a
+//! note takes: `a` archives or brings one back, `t` and `m` promote it, `x`
+//! removes it after a y/n, `l` keeps the notes holding a link.
+//!
+//! A removal cannot be undone, so its question holds the note it was asked
+//! about by id and rev ([`Asked`]), never by row: whatever the list does
+//! underneath, y removes that note as it was shown, or nothing.
 //!
 //! Same shape as the memory browser: a pure [`App`] that folds keys into
 //! state, and a [`render`] that decides nothing. A write is the one thing the
@@ -21,10 +27,10 @@ use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 use serde_json::Value;
 
-use crate::columns::{self, Column};
 use crate::render;
 use crate::theme::{Caps, Theme};
 use crate::tui::list::{ListState, Mode};
+use crate::tui::task_row;
 use crate::tui::{self, first_visible, line_at, rt_style, Hint, Key};
 
 /// Which notes the list holds, as `--archived` and `--all` ask.
@@ -67,6 +73,87 @@ pub struct Note {
 }
 
 impl Note {
+    fn handle(&self) -> String {
+        format!("#{}", self.short_id)
+    }
+
+    /// The word the right edge says instead of the age: a note that is no
+    /// longer open, said in a word because a quieter colour says nothing in
+    /// monochrome.
+    fn state(&self) -> Option<&'static str> {
+        match (&self.promoted, self.archived) {
+            (Some(_), _) => Some("promoted"),
+            (None, true) => Some("archived"),
+            (None, false) => None,
+        }
+    }
+
+    fn edge(&self) -> &str {
+        self.state().unwrap_or(&self.added)
+    }
+
+    /// The first two lines of the note's text, each at most `w` cells: its
+    /// first line, wrapped, and when that takes one line the next one that
+    /// says anything.
+    fn preview(&self, w: usize, unicode: bool) -> Vec<String> {
+        let mut out = task_row::title_lines(&self.first, w, 2, unicode);
+        if out.len() < 2 {
+            let mut said = self.body.lines().filter(|l| !l.trim().is_empty());
+            if let Some(line) = said.nth(1) {
+                out.extend(task_row::title_lines(&render::san(line), w, 1, unicode));
+            }
+        }
+        out
+    }
+
+    /// The facts under the preview, whole ones that fit `room` cells: where
+    /// it was filed, that it holds a link, how much there is to read. A note
+    /// whose edge says its state says when it was added here.
+    fn facts(&self, room: usize, unicode: bool) -> Vec<Unit> {
+        let mut units = vec![self.project_fact()];
+        if let Some(to) = &self.promoted {
+            units.push((format!("promoted to {to}"), "muted"));
+        }
+        if self.state().is_some() {
+            units.push((format!("added {}", self.added), "muted"));
+        }
+        if self.links {
+            units.push(("holds a link".to_string(), "muted"));
+        }
+        let lines = self.body.trim_end().lines().count();
+        if lines > 1 {
+            units.push((format!("{lines} lines"), "muted"));
+        }
+        fit_units(units, room, unicode)
+    }
+
+    /// The reader's ID line: the state in words, then where the note is
+    /// filed and that it holds a link. The age has the edge.
+    fn heading(&self, room: usize, unicode: bool) -> String {
+        let state = match (&self.promoted, self.archived) {
+            (Some(to), _) => format!("promoted to {to}"),
+            (None, true) => "archived".to_string(),
+            (None, false) => "open".to_string(),
+        };
+        let mut units = vec![(state, "muted"), self.project_fact()];
+        if self.links {
+            units.push(("holds a link".to_string(), "muted"));
+        }
+        let words: Vec<String> = fit_units(units, room, unicode)
+            .into_iter()
+            .map(|(t, _)| t)
+            .collect();
+        words.join(if unicode { "  ·  " } else { "  -  " })
+    }
+
+    fn project_fact(&self) -> Unit {
+        if self.project.is_empty() {
+            ("no project".to_string(), "muted")
+        } else {
+            (self.project.clone(), "project")
+        }
+    }
+
     /// From one `note.list` row. `added` arrives spelled (`2d ago`): the
     /// screen has no clock of its own.
     pub fn new(v: &Value, added: String) -> Self {
@@ -127,6 +214,20 @@ pub enum Outcome {
     Do(Op),
 }
 
+/// The note an open question is about, as it was shown when `x` was pressed.
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct Asked {
+    id: String,
+    short_id: i64,
+    rev: i64,
+}
+
+impl Asked {
+    fn is(&self, n: &Note) -> bool {
+        self.id == n.id && self.rev == n.rev
+    }
+}
+
 /// The state of the screen.
 pub struct App {
     notes: Vec<Note>,
@@ -134,7 +235,10 @@ pub struct App {
     /// Cursor, query, mode and scroll; `matches` is newest first.
     ls: ListState,
     /// `x` was pressed on this note and the screen waits for y or n.
-    confirm: Option<usize>,
+    confirm: Option<Asked>,
+    /// The note a declined removal left alone, said in the question's place
+    /// until the next key.
+    kept: Option<Asked>,
     /// The line above the key bar: what the last write did, or why not.
     echo: Option<(String, bool)>,
     unicode: bool,
@@ -151,6 +255,7 @@ impl App {
             filter,
             ls,
             confirm: None,
+            kept: None,
             echo: None,
             unicode,
             help: tui::help::State::default(),
@@ -186,6 +291,24 @@ impl App {
                 }
             }
         }
+        self.kept = None;
+        // A question outlives a reload only while the note it is about is
+        // still under the cursor and still reads as it did.
+        if let Some(asked) = self.confirm.take() {
+            if self.selected().is_some_and(|n| asked.is(n)) {
+                self.confirm = Some(asked);
+            } else {
+                self.refuse_removal(&asked);
+            }
+        }
+    }
+
+    fn refuse_removal(&mut self, asked: &Asked) {
+        let id = asked.short_id;
+        self.echo = Some((
+            format!("Note #{id} changed or left the list; nothing was removed"),
+            true,
+        ));
     }
 
     /// What a write did (`Ok`), or the refusal (`Err`), for the echo line.
@@ -238,16 +361,18 @@ impl App {
         // and tmux sends esc+key as alt).
         let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
         self.echo = None;
-        if let Some(i) = self.confirm.take() {
-            let n = &self.notes[i];
-            if plain && key.code == KeyCode::Char('y') {
-                return Outcome::Do(Op::Remove {
-                    id: n.id.clone(),
-                    short_id: n.short_id,
-                    rev: n.rev,
-                });
+        self.kept = None;
+        if let Some(asked) = self.confirm.take() {
+            // Not `plain`: a y typed with shift held is not the y the
+            // question asked for either.
+            if key.code != KeyCode::Char('y') || !key.modifiers.is_empty() {
+                self.kept = Some(asked);
+            } else if self.selected().is_some_and(|n| asked.is(n)) {
+                let Asked { id, short_id, rev } = asked;
+                return Outcome::Do(Op::Remove { id, short_id, rev });
+            } else {
+                self.refuse_removal(&asked);
             }
-            self.echo = Some((format!("Kept note #{}", n.short_id), false));
             return Outcome::Stay;
         }
         // Open, the help takes every other key and acts on nothing behind it.
@@ -273,7 +398,7 @@ impl App {
         };
         match self.ls.mode {
             Mode::List => {
-                let page = self.list_rows();
+                let page = self.page();
                 if !self.ls.list_key(key, ctrl, page, len, score) {
                     return match key.code {
                         KeyCode::Esc | KeyCode::Char('q') => Outcome::Quit,
@@ -283,7 +408,7 @@ impl App {
             }
             Mode::Search => self.ls.search_key(key, ctrl, len, score),
             Mode::Detail => {
-                let (page, max) = (self.detail_rows(), self.max_scroll());
+                let (page, max) = (self.reader().body, self.max_scroll());
                 self.ls.detail_key(key, page, max);
             }
         }
@@ -316,7 +441,7 @@ impl App {
         let (id, short_id, rev) = (n.id.clone(), n.short_id, n.rev);
         Some(match code {
             KeyCode::Char('x') => {
-                self.confirm = Some(i);
+                self.confirm = Some(Asked { id, short_id, rev });
                 Outcome::Stay
             }
             // The key bar offers neither `a` nor a promote on a promoted
@@ -347,20 +472,92 @@ impl App {
         })
     }
 
-    /// The frame less the header, the blank under it, the echo line and the
-    /// key bar.
+    /// The frame less the header, the blank under it, the list's label, the
+    /// echo line and the key bar.
     fn list_rows(&self) -> usize {
-        (self.ls.size.1 as usize).saturating_sub(4).max(1)
-    }
-
-    /// The frame less the title, the facts, a blank, the echo line and the
-    /// key bar.
-    fn detail_rows(&self) -> usize {
         (self.ls.size.1 as usize).saturating_sub(5).max(1)
     }
 
+    /// The columns of this list, as wide as the widest note in the whole of
+    /// it, so nothing moves sideways while the reader scrolls or searches.
+    fn cols(&self) -> Cols {
+        let (mut id_w, mut edge_w) = (0, 0);
+        for n in self.notes.iter().filter(|n| self.shown(n)) {
+            id_w = id_w.max(render::width(&n.handle()));
+            // The reader's edge says the age, whatever the row's says.
+            edge_w = edge_w
+                .max(render::width(n.edge()))
+                .max(render::width(&n.added));
+        }
+        Cols {
+            width: self.ls.size.0 as usize,
+            id_w,
+            edge_w,
+        }
+    }
+
+    /// What stands under the note while a removal is asked or declined.
+    fn answer_rows(&self) -> usize {
+        match (&self.confirm, &self.kept) {
+            (Some(_), _) => 2,
+            (None, Some(_)) => 1,
+            (None, None) => 0,
+        }
+    }
+
+    /// The lines the selected note's preview takes over its first: one more
+    /// of text at most, and the facts.
+    fn preview_rows(&self) -> usize {
+        self.selected()
+            .map_or(0, |n| n.preview(self.cols().text_w(), self.unicode).len())
+    }
+
+    /// The first note shown, when the selected one takes `extra` lines more.
+    fn first_with(&self, extra: usize) -> usize {
+        window(
+            self.ls.cursor,
+            self.ls.matches.len(),
+            self.list_rows(),
+            extra,
+        )
+    }
+
+    fn first(&self) -> usize {
+        self.first_with(self.preview_rows() + self.answer_rows())
+    }
+
+    /// How far a page key moves: the notes shown beside the tallest
+    /// selection, so no note is skipped between one page and the next.
+    fn page(&self) -> usize {
+        self.list_rows().saturating_sub(2).max(1)
+    }
+
+    /// Where the reader opens the note: on the row it has in the list, moved
+    /// up only as far as its text needs. A text longer than the list leaves
+    /// one neighbour above it where there is room for one.
+    fn reader(&self) -> Reader {
+        let rows = self.list_rows();
+        let row = self.ls.cursor - self.first_with(self.preview_rows());
+        let need = 1 + self.body_lines().len();
+        let above = row.min(
+            rows.saturating_sub(need)
+                .max(usize::from(rows >= ROOM_FOR_A_NEIGHBOUR)),
+        );
+        // A blank line between the text and the question under it.
+        let answer = match self.answer_rows() {
+            0 => 0,
+            n => n + 1,
+        };
+        Reader {
+            above,
+            body: (need - 1)
+                .min(rows.saturating_sub(above + 1 + answer))
+                .max(1),
+        }
+    }
+
     fn detail_width(&self) -> usize {
-        (self.ls.size.0 as usize).saturating_sub(2).max(8)
+        self.cols().under_w().max(8)
     }
 
     fn body_lines(&self) -> Vec<String> {
@@ -373,11 +570,12 @@ impl App {
         if self.ls.mode != Mode::Detail {
             return 0;
         }
-        self.body_lines().len().saturating_sub(self.detail_rows())
+        self.body_lines().len().saturating_sub(self.reader().body)
     }
 
     /// The key table for what is on screen, less `a` and the promote keys on
-    /// a promoted note: the bar never offers a write the note cannot take.
+    /// a promoted note, and less every key with nothing to act on: the bar
+    /// never offers a key that would do nothing.
     fn keys(&self) -> Vec<&'static Key> {
         let table = match (self.confirm.is_some(), self.ls.mode) {
             (true, _) => CONFIRM_KEYS,
@@ -386,11 +584,45 @@ impl App {
             (_, Mode::Detail) => DETAIL_KEYS,
         };
         let promoted = self.selected().is_some_and(|n| n.promoted.is_some());
+        let some = self.selected().is_some();
         table
             .iter()
-            .filter(|k| !(promoted && matches!(k.keys, "a" | "t" | "m")))
+            .filter(|k| match k.keys {
+                "a" | "t" | "m" => some && !promoted,
+                "x" => some,
+                "enter" => some,
+                "esc" => !self.ls.query.is_empty(),
+                _ => true,
+            })
             .collect()
     }
+}
+
+/// The list height from which a note too long for it keeps one neighbour
+/// above it.
+const ROOM_FOR_A_NEIGHBOUR: usize = 14;
+
+/// Where the open note stands in the list: the neighbours above its ID line
+/// and the lines of text under it.
+struct Reader {
+    above: usize,
+    body: usize,
+}
+
+/// `line` with each tab as the spaces to its next stop, four cells apart: the
+/// frame drops control characters, so a tab-indented line read flush left.
+pub(crate) fn expand_tabs(line: &str) -> std::borrow::Cow<'_, str> {
+    if !line.contains('\t') {
+        return line.into();
+    }
+    let mut out = String::with_capacity(line.len() + 8);
+    for (i, part) in line.split('\t').enumerate() {
+        if i > 0 {
+            out.push_str(&" ".repeat(4 - render::width(&out) % 4));
+        }
+        out.push_str(part);
+    }
+    out.into()
 }
 
 /// A body in lines of at most `width` cells, verbatim (D241): its own line
@@ -409,7 +641,8 @@ pub fn wrap_body(body: &str, width: usize) -> Vec<String> {
         // the word fits behind it, spent when the word wraps.
         let mut gap = String::new();
         let mut at_start = true;
-        let mut rest = raw;
+        let raw = expand_tabs(raw);
+        let mut rest: &str = &raw;
         while !rest.is_empty() {
             let ws = rest.starts_with(char::is_whitespace);
             let end = rest
@@ -662,7 +895,6 @@ pub const DETAIL_KEYS: &[Key] = &[
     },
 ];
 
-/// While `x` waits for an answer.
 /// What `?` shows in the notes browser (D302).
 pub(crate) const HELP: tui::help::Help = tui::help::Help {
     screen: "notes",
@@ -701,19 +933,20 @@ pub(crate) const HELP: tui::help::Help = tui::help::Help {
     ],
 };
 
+/// While `x` waits for an answer.
 pub const CONFIRM_KEYS: &[Key] = &[
     Key {
         keys: "y",
-        help: "remove the note",
+        help: "remove the note for good",
         footer: Some(Hint {
             keys: "y",
-            word: "remove",
+            word: "remove permanently",
             rank: 0,
         }),
     },
     Key {
         keys: "n / esc",
-        help: "keep it",
+        help: "keep it, as any other key does",
         footer: Some(Hint {
             keys: "n",
             word: "keep",
@@ -721,6 +954,188 @@ pub const CONFIRM_KEYS: &[Key] = &[
         }),
     },
 ];
+
+// ============================================================================
+// The row the notes and memory lists draw
+// ============================================================================
+
+/// The columns of one list, laid out as the task row's are (D312): a margin,
+/// the cursor cell, the ID when the list has one, the text, and the right
+/// edge.
+#[derive(Clone, Copy)]
+pub(crate) struct Cols {
+    pub width: usize,
+    /// 0 for a list whose rows carry no ID.
+    pub id_w: usize,
+    pub edge_w: usize,
+}
+
+impl Cols {
+    /// Where the text starts, and everything under it.
+    pub(crate) fn indent(&self) -> usize {
+        3 + if self.id_w > 0 { self.id_w + 3 } else { 0 }
+    }
+
+    /// The text's room: two cells before the edge, one of margin after it.
+    pub(crate) fn text_w(&self) -> usize {
+        self.width
+            .saturating_sub(self.indent() + self.edge_w + 3)
+            .max(1)
+    }
+
+    /// The room of a line under the row.
+    pub(crate) fn under_w(&self) -> usize {
+        self.width.saturating_sub(self.indent() + 1)
+    }
+}
+
+/// The first row shown of `len`, one line each, when the one under the cursor
+/// takes `extra` lines more: the whole of it is always inside `rows`.
+pub(crate) fn window(cursor: usize, len: usize, rows: usize, extra: usize) -> usize {
+    first_visible(cursor, len, rows.saturating_sub(extra).max(1))
+}
+
+/// A fact and the role it is drawn in.
+pub(crate) type Unit = (String, &'static str);
+
+/// Whole units, separated, dropped from the end until they fit `room`; the
+/// first is cut rather than dropped.
+pub(crate) fn fit_units(mut units: Vec<Unit>, room: usize, unicode: bool) -> Vec<Unit> {
+    let used = |u: &[Unit]| -> usize {
+        u.iter().map(|(t, _)| render::width(t)).sum::<usize>() + 5 * u.len().saturating_sub(1)
+    };
+    while units.len() > 1 && used(&units) > room {
+        units.pop();
+    }
+    if let Some((first, _)) = units.first_mut() {
+        *first = render::truncate(first, room, unicode);
+    }
+    units
+}
+
+/// What a list needs to draw its rows.
+pub(crate) struct RowInk<'a> {
+    pub theme: &'a Theme,
+    pub caps: &'a Caps,
+    pub surface: &'a tui::Surface,
+}
+
+/// One row: its ID (empty for none), the mark beside it, its lines of text
+/// and the word at its right edge.
+pub(crate) struct Row<'a> {
+    pub id: &'a str,
+    pub mark: &'a str,
+    pub text: &'a [String],
+    pub edge: &'a str,
+    pub on: bool,
+    /// Drawn quietly: a neighbour of the note being read, or a note that is
+    /// no longer open. The words say which; the colour only recedes.
+    pub quiet: bool,
+}
+
+impl RowInk<'_> {
+    pub(crate) fn sty(&self, role: &str) -> RtStyle {
+        rt_style(self.theme.role(role), self.caps)
+    }
+
+    /// `role` as it reads on the context band, or on the canvas under a
+    /// theme that paints no band.
+    fn on_band(&self, role: &str) -> RtStyle {
+        const BAND: &str = "surface.context";
+        rt_style(
+            match self.theme.role(BAND).bg {
+                None => self.theme.role(role),
+                Some(_) if role == "muted" => self.theme.role(BAND),
+                Some(_) => self.theme.role_on(role, BAND),
+            },
+            self.caps,
+        )
+    }
+
+    /// The list's label line, as `pick` draws its own: what the rows are and
+    /// their order.
+    pub(crate) fn label(&self, frame: &mut Frame, area: Rect, y: u16, what: &str, order: &str) {
+        let gap = (area.width as usize)
+            .saturating_sub(2 + render::width(what) + render::width(order))
+            .max(1);
+        let spans = vec![
+            Span::styled(format!(" {what}"), self.sty("table.label")),
+            Span::raw(" ".repeat(gap)),
+            Span::styled(order.to_string(), self.sty("table.label")),
+        ];
+        line_at(frame, area, y, area.x, spans);
+    }
+
+    /// Draws the row from `y` and returns the row under it. The selected one
+    /// lies on the mint band, continuation lines and all.
+    pub(crate) fn row(&self, frame: &mut Frame, area: Rect, y: u16, c: &Cols, row: &Row) -> u16 {
+        let accent = self.sty("accent");
+        let marker = match (row.on, self.caps.unicode) {
+            (true, true) => " ▸ ",
+            (true, false) => " > ",
+            _ => "   ",
+        };
+        let words = match (row.on, row.quiet) {
+            (true, _) => accent.add_modifier(Modifier::BOLD),
+            (false, true) => self.sty("muted"),
+            (false, false) => RtStyle::default(),
+        };
+        let quiet = if row.on { accent } else { self.sty("muted") };
+        for (i, text) in row.text.iter().enumerate() {
+            let mut spans = Vec::new();
+            if i == 0 {
+                spans.push(Span::styled(marker, accent));
+                if c.id_w > 0 {
+                    spans.push(Span::styled(render::pad(row.id, c.id_w + 1), quiet));
+                    spans.push(Span::styled(render::pad(row.mark, 2), accent));
+                }
+            } else {
+                spans.push(Span::raw(" ".repeat(c.indent())));
+            }
+            spans.push(Span::styled(render::pad(text, c.text_w()), words));
+            if i == 0 {
+                let pad = c.edge_w.saturating_sub(render::width(row.edge));
+                spans.push(Span::raw(" ".repeat(2 + pad)));
+                spans.push(Span::styled(row.edge.to_string(), quiet));
+            }
+            let y = y + i as u16;
+            line_at(frame, area, y, area.x, spans);
+            if row.on {
+                let band = Rect::new(area.x, y, area.width, 1);
+                self.surface.paint_selected(frame, band);
+            }
+        }
+        y + row.text.len() as u16
+    }
+
+    /// One quieter line under the selected row, on the context band.
+    pub(crate) fn context(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        y: u16,
+        indent: usize,
+        units: Vec<Unit>,
+    ) {
+        let sep = if self.caps.unicode { "  ·  " } else { "  -  " };
+        let mut spans = vec![Span::raw(" ".repeat(indent))];
+        for (n, (text, role)) in units.into_iter().enumerate() {
+            if n > 0 {
+                spans.push(Span::styled(sep, self.on_band("muted")));
+            }
+            spans.push(Span::styled(text, self.on_band(role)));
+        }
+        line_at(frame, area, y, area.x, spans);
+        let band = Rect::new(area.x, y, area.width, 1);
+        self.surface.paint_context(frame, band);
+    }
+}
+
+/// `1–8 of 14`, or nothing while the whole list is on screen.
+pub(crate) fn range(first: usize, shown: usize, len: usize, unicode: bool) -> Option<String> {
+    let dash = if unicode { "–" } else { "-" };
+    (shown < len).then(|| format!("{}{dash}{} of {len}", first + 1, first + shown))
+}
 
 // ============================================================================
 // Rendering
@@ -747,39 +1162,29 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         tui::help::draw(frame, &HELP, &app.help, &sty, &surface, caps.unicode);
         return;
     }
-    match app.ls.mode {
-        Mode::Detail => draw_detail(app, &sty, frame, area),
-        Mode::List | Mode::Search => draw_list(app, &sty, &surface, frame, area),
-    }
+    let ink = RowInk {
+        theme,
+        caps,
+        surface: &surface,
+    };
+    draw_head(app, &sty, frame, area);
+    let shown = draw_list(app, &ink, frame, area);
 
-    // The echo: a question waiting on y/n, what a write did, or why not.
-    let echo = match (app.confirm, &app.echo) {
-        (Some(i), _) => Some((
-            format!(
-                "Remove note #{} for good? y removes it, n keeps it",
-                app.notes[i].short_id
-            ),
-            sty("warn"),
-        )),
-        (None, Some((text, true))) => Some((text.clone(), sty("danger"))),
-        (None, Some((text, false))) => Some((
+    // Over the key bar: what a write did, or why not, else which notes these
+    // are when the list goes on.
+    let line = match &app.echo {
+        Some((text, true)) => Some((text.clone(), sty("danger"))),
+        Some((text, false)) => Some((
             text.clone(),
             RtStyle::default().add_modifier(Modifier::BOLD),
         )),
-        (None, None) => None,
+        None => shown.map(|s| (s, sty("table.label"))),
     };
-    if let Some((text, style)) = echo {
+    if let Some((text, style)) = line {
         let room = (area.width as usize).saturating_sub(2);
-        line_at(
-            frame,
-            area,
-            area.bottom() - 2,
-            area.x,
-            vec![
-                Span::raw(" "),
-                Span::styled(render::truncate(&text, room, app.unicode), style),
-            ],
-        );
+        let text = render::truncate(&text, room, app.unicode);
+        let spans = vec![Span::raw(" "), Span::styled(text, style)];
+        line_at(frame, area, area.bottom() - 2, area.x, spans);
     }
 
     let foot = Rect {
@@ -788,7 +1193,7 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         ..area
     };
     let position = (app.ls.mode == Mode::Detail && app.confirm.is_none())
-        .then(|| (app.ls.scroll, app.detail_rows(), app.body_lines().len()));
+        .then(|| (app.ls.scroll, app.reader().body, app.body_lines().len()));
     // `a` is named for what it will do to the note under the cursor.
     let unarchive = app.selected().is_some_and(|n| n.archived);
     let keys: Vec<Key> = app
@@ -842,20 +1247,12 @@ fn question(app: &App) -> String {
     parts.join(mid)
 }
 
-fn draw_list(
-    app: &App,
-    sty: &dyn Fn(&str) -> RtStyle,
-    surface: &tui::Surface,
-    frame: &mut Frame,
-    area: Rect,
-) {
-    let (w, x0, y0) = (area.width as usize, area.x, area.y);
+fn draw_head(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: Rect) {
     let mut head = vec![
         Span::raw(" "),
         Span::styled("notes".to_string(), sty("header")),
         Span::raw("   "),
     ];
-    let asked = question(app);
     if app.ls.mode == Mode::Search || !app.ls.query.is_empty() {
         let total = app.notes.iter().filter(|n| app.shown(n)).count();
         head.extend(tui::search_spans(
@@ -866,160 +1263,144 @@ fn draw_list(
                 kept: app.ls.matches.len(),
                 total,
             },
-            w.saturating_sub(1 + 5 + 3),
+            (area.width as usize).saturating_sub(1 + 5 + 3),
             sty("accent"),
             sty("muted"),
             app.unicode,
         ));
     } else {
-        head.push(Span::styled(asked, sty("table.label")));
+        head.push(Span::styled(question(app), sty("table.label")));
     }
-    line_at(frame, area, y0, x0, head);
+    line_at(frame, area, area.y, area.x, head);
+}
 
-    let top = y0 + 2;
+/// The notes, the one under the cursor opened by a preview or, in the
+/// reader, by its whole text. Returns which notes are shown, when the list
+/// goes on past them.
+fn draw_list(app: &App, ink: &RowInk, frame: &mut Frame, area: Rect) -> Option<String> {
+    let unicode = app.unicode;
+    let top = area.y + 2;
     if app.ls.matches.is_empty() {
-        let msg = if !app.ls.query.is_empty() {
+        let msg = if app.ls.mode == Mode::Search && !app.ls.query.is_empty() {
+            format!(
+                "Nothing matches {:?}. Backspace or ctrl-u edits the search.",
+                app.ls.query
+            )
+        } else if !app.ls.query.is_empty() {
             format!("Nothing matches {:?}. Esc clears the search.", app.ls.query)
         } else if app.filter.links {
             "No notes here hold a link. l shows them all.".to_string()
         } else {
             "No notes here. `tasqx note <text…>` captures one.".to_string()
         };
-        line_at(
-            frame,
-            area,
-            top,
-            x0,
-            vec![Span::raw("   "), Span::styled(msg, sty("muted"))],
-        );
-        return;
+        let msg = render::truncate(&msg, (area.width as usize).saturating_sub(4), unicode);
+        let spans = vec![Span::raw("   "), Span::styled(msg, ink.sty("muted"))];
+        line_at(frame, area, top, area.x, spans);
+        return None;
     }
 
-    let rows: Vec<&Note> = app.ls.matches.iter().map(|&i| &app.notes[i]).collect();
-    let widest = |f: fn(&Note) -> usize| rows.iter().map(|n| f(n)).max().unwrap_or(0);
-    let id_w = widest(|n| n.short_id.to_string().len());
-    let link_w = widest(|n| usize::from(n.links));
-    let project_w = widest(|n| render::width(&n.project));
-    let added_w = widest(|n| render::width(&n.added));
-    let cw = columns::fit(
-        &[
-            Column::fixed(id_w),
-            Column::shrinks(widest(|n| render::width(&n.first)), 12),
-            Column::fixed(link_w),
-            Column::drops(project_w, 8),
-            // A day cut to `yesterd…` is no day: whole or not at all.
-            Column::drops(added_w, added_w),
-        ],
-        // A margin, the cursor and a space.
-        w.saturating_sub(4),
-    );
-
-    let mark_link = if app.unicode { "↗" } else { "L" };
-    let page = app.list_rows();
-    let first = first_visible(app.ls.cursor, rows.len(), page);
-    for (n, note) in rows.iter().enumerate().skip(first).take(page) {
-        let on = n == app.ls.cursor;
-        let mark = match (on, app.unicode) {
-            (true, true) => "▸",
-            (true, false) => ">",
-            _ => " ",
-        };
-        // An archived note under `--all` recedes, as on the table.
-        let text_style = match (on, note.archived) {
-            (true, _) => sty("accent").add_modifier(Modifier::BOLD),
-            (false, true) => sty("muted"),
-            (false, false) => RtStyle::default(),
-        };
-        let mut spans = vec![
-            Span::raw(" "),
-            Span::styled(mark.to_string(), sty("accent")),
-            Span::raw(" "),
-            Span::styled(render::pad(&note.short_id.to_string(), cw[0]), sty("muted")),
-            Span::raw("  "),
-            Span::styled(
-                render::pad(&render::truncate(&note.first, cw[1], app.unicode), cw[1]),
-                text_style,
-            ),
-        ];
-        let mut cell = |text: &str, width: usize, style: RtStyle| {
-            if width > 0 {
-                spans.push(Span::raw("  "));
-                spans.push(Span::styled(
-                    render::pad(&render::truncate(text, width, app.unicode), width),
-                    style,
-                ));
-            }
-        };
-        cell(
-            if note.links { mark_link } else { "" },
-            cw[2],
-            sty("accent"),
-        );
-        cell(&note.project, cw[3], sty("project"));
-        cell(&note.added, cw[4], sty("table.label"));
-        let y = top + (n - first) as u16;
-        line_at(frame, area, y, x0, spans);
-        if on {
-            surface.paint_selected(
-                frame,
-                Rect {
-                    y,
-                    height: 1,
-                    ..area
-                },
-            );
+    ink.label(frame, area, top, "NOTES", "newest first");
+    let c = app.cols();
+    let reading = app.ls.mode == Mode::Detail;
+    let first = if reading {
+        app.ls.cursor - app.reader().above
+    } else {
+        app.first()
+    };
+    let bottom = top + 1 + app.list_rows() as u16;
+    let mut y = top + 1;
+    let mut shown = 0;
+    let mark = if unicode { "↗" } else { "L" };
+    for (n, &i) in app.ls.matches.iter().enumerate().skip(first) {
+        if y >= bottom {
+            break;
         }
+        let note = &app.notes[i];
+        let on = n == app.ls.cursor;
+        shown += 1;
+        let text = match (on, reading) {
+            (true, true) => vec![note.heading(c.text_w(), unicode)],
+            (true, false) => note.preview(c.text_w(), unicode),
+            (false, _) => vec![render::truncate(&note.first, c.text_w(), unicode)],
+        };
+        let row = Row {
+            id: &note.handle(),
+            mark: if note.links { mark } else { "" },
+            text: &text,
+            edge: if on && reading {
+                &note.added
+            } else {
+                note.edge()
+            },
+            on,
+            quiet: note.archived || reading,
+        };
+        y = ink.row(frame, area, y, &c, &row);
+        if !on {
+            continue;
+        }
+        if reading {
+            y = draw_body(app, frame, area, y, c.indent());
+        } else {
+            let facts = note.facts(c.under_w(), unicode);
+            ink.context(frame, area, y, c.indent(), facts);
+            y += 1;
+        }
+        if app.answer_rows() > 0 {
+            // Under the text being read, a blank line sets the answer apart.
+            y = draw_answer(app, ink, frame, area, y + u16::from(reading), c.indent());
+        }
+        // And one before the next neighbour of a note being read.
+        y += u16::from(reading);
     }
+    range(first, shown, app.ls.matches.len(), unicode).filter(|_| !reading)
 }
 
-fn draw_detail(app: &App, sty: &dyn Fn(&str) -> RtStyle, frame: &mut Frame, area: Rect) {
-    let Some(note) = app.selected() else { return };
-    let mid = if app.unicode { "  ·  " } else { "  -  " };
-    let (x0, y0) = (area.x, area.y);
-    line_at(
-        frame,
-        area,
-        y0,
-        x0,
-        vec![
-            Span::raw(" "),
-            Span::styled(format!("note #{}", note.short_id), sty("header")),
-        ],
-    );
-    let mut facts = vec![Span::raw(" ")];
-    let mut fact = |text: String, role: &str| {
-        if facts.len() > 1 {
-            facts.push(Span::styled(mid.to_string(), sty("muted")));
-        }
-        facts.push(Span::styled(text, sty(role)));
-    };
-    if !note.project.is_empty() {
-        fact(note.project.clone(), "project");
-    }
-    fact(format!("added {}", note.added), "table.label");
-    match &note.promoted {
-        Some(to) => fact(format!("promoted to {to}"), "table.label"),
-        None if note.archived => fact("archived".to_string(), "table.label"),
-        None => {}
-    }
-    line_at(frame, area, y0 + 1, x0, facts);
-
-    let top = y0 + 3;
-    for (r, line) in app
-        .body_lines()
+/// The note's text as it was written, from the line it is scrolled to.
+fn draw_body(app: &App, frame: &mut Frame, area: Rect, y: u16, indent: usize) -> u16 {
+    let lines = app.body_lines();
+    let shown = lines
         .into_iter()
         .skip(app.ls.scroll)
-        .take(app.detail_rows())
-        .enumerate()
-    {
-        line_at(
-            frame,
-            area,
-            top + r as u16,
-            x0,
-            vec![Span::raw(" "), Span::raw(line)],
-        );
+        .take(app.reader().body);
+    let mut y = y;
+    for line in shown {
+        let spans = vec![Span::raw(" ".repeat(indent)), Span::raw(line)];
+        line_at(frame, area, y, area.x, spans);
+        y += 1;
     }
+    y
+}
+
+/// The question a removal asks, under the note it is about, or that the note
+/// was kept. Returns the row under it.
+fn draw_answer(
+    app: &App,
+    ink: &RowInk,
+    frame: &mut Frame,
+    area: Rect,
+    y: u16,
+    indent: usize,
+) -> u16 {
+    let danger = ink.sty("danger");
+    let lines = match (&app.confirm, &app.kept) {
+        (Some(a), _) => vec![
+            Span::styled(format!("Remove note #{} for good?", a.short_id), danger),
+            Span::styled("This cannot be undone.", danger),
+        ],
+        (None, Some(k)) => vec![Span::styled(
+            format!("Kept note #{}.", k.short_id),
+            RtStyle::default().add_modifier(Modifier::BOLD),
+        )],
+        (None, None) => Vec::new(),
+    };
+    let mut y = y;
+    for span in lines {
+        let spans = vec![Span::raw(" ".repeat(indent)), span];
+        line_at(frame, area, y, area.x, spans);
+        y += 1;
+    }
+    y
 }
 
 #[cfg(test)]
@@ -1262,9 +1643,9 @@ mod tests {
                 if detail {
                     a.on_key(press(KeyCode::Enter));
                 }
-                let before = (a.confirm, a.filter.links);
+                let before = (a.confirm.clone(), a.filter.links);
                 assert_eq!(a.on_key(key), Outcome::Stay, "{key:?} acted");
-                assert_eq!((a.confirm, a.filter.links), before, "{key:?} acted");
+                assert_eq!((a.confirm.clone(), a.filter.links), before, "{key:?} acted");
             }
         }
         let mut a = app();
@@ -1442,7 +1823,8 @@ mod tests {
                 a.ls.query.clone(),
                 a.ls.scroll,
                 a.filter.links,
-                a.confirm,
+                a.confirm.clone(),
+                a.kept.clone(),
                 a.echo.clone(),
                 a.help.is_open(),
             )
@@ -1474,8 +1856,8 @@ mod tests {
         let a = app();
         let buf = draw(&a, 100, 24);
         assert!(row(&buf, 0).contains("3 open notes"), "{}", row(&buf, 0));
-        assert!(row(&buf, 2).contains("▸ 4"), "{}", all(&buf));
-        assert!(row(&buf, 3).contains('↗'), "{}", all(&buf));
+        assert!(row(&buf, 3).contains("▸ #4"), "{}", all(&buf));
+        assert!(row(&buf, 5).contains('↗'), "{}", all(&buf));
         assert!(row(&buf, 23).contains("quit"), "{}", row(&buf, 23));
     }
 
@@ -1510,5 +1892,312 @@ mod tests {
         term.draw(|f| render(&a, &th, &caps, f)).unwrap();
         let buf = term.backend().buffer().clone();
         crate::tui::testing::assert_slate_ground(&buf, marked(&buf), 0..40, 23);
+    }
+
+    /// The packing list the study's reader is checked with: indentation, runs
+    /// of spaces, a blank line and a link longer than any line.
+    const PACKING: &str = "Packing list\n  - charger\n      Sunday    08:10   10:40\n\n\
+        https://docs.example.org/harbor/field-tests/2026-12/airplane-mode-protocol?section=before\
+        -departure&revision=14#checklist\nAsk Noor.";
+
+    /// Fourteen open notes, #14 first; #11 is the packing list and #10 has a
+    /// first line no width here shows whole.
+    fn inbox() -> App {
+        let v = (1..=14)
+            .rev()
+            .map(|n| match n {
+                11 => note(11, PACKING, "open", None),
+                10 => note(
+                    10,
+                    &"The East Pier display is wrong ".repeat(8),
+                    "open",
+                    None,
+                ),
+                _ => note(n, &format!("short note {n}"), "open", None),
+            })
+            .collect();
+        App::new(v, Filter::default(), true)
+    }
+
+    fn at(mut a: App, w: u16, h: u16, keys: &[KeyCode]) -> (App, String) {
+        a.observe(w, h);
+        for k in keys {
+            a.on_key(press(*k));
+            a.observe(w, h);
+        }
+        let text = all(&draw(&a, w, h));
+        (a, text)
+    }
+
+    /// The screen row that shows `what`.
+    fn y_of(text: &str, what: &str) -> usize {
+        text.lines()
+            .position(|l| l.contains(what))
+            .unwrap_or_else(|| panic!("no {what:?} in\n{text}"))
+    }
+
+    const J: KeyCode = KeyCode::Char('j');
+    const X: KeyCode = KeyCode::Char('x');
+    const N: KeyCode = KeyCode::Char('n');
+
+    /// Task #74: the note under the cursor shows more of itself, its
+    /// neighbours keep one line each, and its ID and the count stay.
+    #[test]
+    fn only_the_selected_note_is_previewed() {
+        for (w, h) in [(56, 16), (80, 24), (120, 36)] {
+            let (_, text) = at(inbox(), w, h, &[J, J, J]);
+            assert!(text.contains("14 open notes"), "{text}");
+            let y = y_of(&text, "\u{25b8} #11");
+            assert!(
+                text.lines().nth(y).unwrap().contains("Packing list"),
+                "{text}"
+            );
+            assert!(
+                text.lines().nth(y + 1).unwrap().contains("- charger"),
+                "{text}"
+            );
+            assert_eq!(y_of(&text, "#12"), y - 1, "{text}");
+            let long = text.lines().filter(|l| l.contains("East Pier")).count();
+            assert_eq!(long, 1, "a neighbour took a second line:\n{text}");
+            assert!(
+                text.contains("6 lines") && text.contains("holds a link"),
+                "{text}"
+            );
+        }
+    }
+
+    /// A selected note at the end of a list longer than the screen shows all
+    /// of its preview, and the row over the keys says which notes are shown.
+    #[test]
+    fn the_last_note_shows_its_whole_preview_and_the_range() {
+        let (_, text) = at(inbox(), 56, 16, &[KeyCode::Char('G')]);
+        let y = y_of(&text, "\u{25b8} #1 ");
+        assert!(text.lines().nth(y + 1).unwrap().contains("api"), "{text}");
+        assert!(text.lines().nth(14).unwrap().contains("of 14"), "{text}");
+    }
+
+    /// Enter opens the note where it stands: the ID line keeps its row and
+    /// the count its place, and the body under it is the note's own text.
+    #[test]
+    fn enter_reads_the_note_in_its_place_and_esc_puts_the_list_back() {
+        for (w, h) in [(80, 24), (120, 36)] {
+            let mut a = inbox();
+            for c in ['/', 'a'] {
+                a.on_key(ch(c));
+            }
+            a.on_key(press(KeyCode::Enter));
+            let (a, before) = at(a, w, h, &[J, J, J]);
+            let (a, text) = at(a, w, h, &[KeyCode::Enter]);
+            assert!(text.contains("of 14 match"), "{text}");
+            let (_, after) = at(a, w, h, &[KeyCode::Esc]);
+            assert_eq!(before, after);
+        }
+        let (_, list) = at(inbox(), 80, 24, &[J, J, J]);
+        let (_, text) = at(inbox(), 80, 24, &[J, J, J, KeyCode::Enter]);
+        assert_eq!(y_of(&list, "\u{25b8} #11"), y_of(&text, "\u{25b8} #11"));
+        let col = |s: &str| {
+            let l = text.lines().nth(y_of(&text, s)).unwrap();
+            l.find(s).unwrap()
+        };
+        assert_eq!(col("- charger"), col("Packing list") + 2, "{text}");
+        assert!(text.contains("    Sunday    08:10   10:40"), "{text}");
+        let y = y_of(&text, "\u{25b8} #11");
+        let head = text.lines().nth(y).unwrap();
+        assert!(head.contains("open") && head.contains("2d ago"), "{text}");
+    }
+
+    /// The whole note can be read at the smallest reviewed size.
+    #[test]
+    fn a_long_note_scrolls_to_its_last_line_at_56_columns() {
+        let (_, top) = at(inbox(), 56, 16, &[J, J, J, KeyCode::Enter]);
+        let (_, end) = at(
+            inbox(),
+            56,
+            16,
+            &[J, J, J, KeyCode::Enter, KeyCode::Char('G')],
+        );
+        assert!(top.contains("Packing list"), "{top}");
+        assert!(end.contains("Ask Noor."), "{end}");
+        assert!(end.contains("#11"), "the ID scrolled away:\n{end}");
+    }
+
+    /// A tab is indentation too. The frame drops control characters, so a
+    /// tab-indented snippet read as flush left.
+    #[test]
+    fn a_tab_keeps_its_indentation() {
+        assert_eq!(wrap_body("if x:\n\tgo\tnow", 40), ["if x:", "    go  now"]);
+    }
+
+    /// Task #75: the question names the note and what cannot be undone,
+    /// under the note's own text, and the strip carries the two answers.
+    #[test]
+    fn the_question_stands_beside_the_note_it_is_about() {
+        for (w, h) in [(40, 12), (56, 16), (80, 24), (120, 36)] {
+            for keys in [
+                &[J, J, J, X][..],
+                &[KeyCode::Char('G'), X],
+                &[J, J, J, KeyCode::Enter, X],
+                &[J, J, J, KeyCode::Enter, KeyCode::Char('G'), X],
+            ] {
+                let (a, text) = at(inbox(), w, h, keys);
+                let id = a.selected().unwrap().short_id;
+                let y = y_of(&text, &format!("\u{25b8} #{id}"));
+                let q = y_of(&text, &format!("Remove note #{id} for good?"));
+                assert!(q > y, "{text}");
+                assert!(
+                    text.lines()
+                        .nth(q + 1)
+                        .unwrap()
+                        .contains("This cannot be undone."),
+                    "{text}"
+                );
+                let bar = text.lines().last().unwrap();
+                assert!(
+                    bar.contains("y remove permanently") && bar.contains("n keep"),
+                    "{text}"
+                );
+                assert!(!bar.contains("archive"), "{text}");
+            }
+        }
+    }
+
+    /// Only a plain lowercase y removes. Every other key keeps the note, says
+    /// so in the question's place, and does nothing else.
+    #[test]
+    fn every_key_but_a_plain_y_keeps_the_note_and_goes_no_further() {
+        let none = KeyModifiers::NONE;
+        for open in [false, true] {
+            for (code, m) in [
+                (KeyCode::Char('n'), none),
+                (KeyCode::Esc, none),
+                (KeyCode::Char('Y'), KeyModifiers::SHIFT),
+                (KeyCode::Char('Y'), none),
+                (KeyCode::Char('y'), KeyModifiers::SHIFT),
+                (KeyCode::Char('y'), KeyModifiers::ALT),
+                (KeyCode::Char('y'), KeyModifiers::CONTROL),
+                (KeyCode::Char('q'), none),
+                (KeyCode::Char('j'), none),
+                (KeyCode::Char('a'), none),
+                (KeyCode::Char('x'), none),
+                (KeyCode::Char('?'), none),
+                (KeyCode::Enter, none),
+            ] {
+                let mut keys = vec![J, J, J];
+                keys.extend(open.then_some(KeyCode::Enter));
+                let (mut a, _) = at(inbox(), 80, 24, &keys);
+                let mode = a.ls.mode;
+                a.on_key(ch('x'));
+                assert_eq!(a.on_key(KeyEvent::new(code, m)), Outcome::Stay, "{code:?}");
+                assert_eq!((a.ls.mode, a.ls.scroll), (mode, 0), "{code:?} went through");
+                assert_eq!(a.selected().unwrap().short_id, 11, "{code:?} moved");
+                assert!(!a.help.is_open(), "{code:?} went through");
+                let text = all(&draw(&a, 80, 24));
+                assert!(text.contains("Kept note #11."), "{code:?}\n{text}");
+                assert!(!text.contains("for good?"), "{code:?}\n{text}");
+                assert!(text.lines().last().unwrap().contains("archive"), "{text}");
+                // A y after the receipt answers no question.
+                assert_eq!(a.on_key(ch('y')), Outcome::Stay, "{code:?} left it open");
+            }
+        }
+    }
+
+    /// Esc in the reader after a cancelled removal goes back to the row.
+    #[test]
+    fn a_cancelled_removal_in_the_reader_returns_to_the_same_row() {
+        let (_, before) = at(inbox(), 80, 24, &[J, J, J]);
+        let (_, after) = at(
+            inbox(),
+            80,
+            24,
+            &[J, J, J, KeyCode::Enter, X, N, KeyCode::Esc],
+        );
+        assert_eq!(before, after);
+    }
+
+    /// Task #75, the one that must never fail: rows that change under an open
+    /// question cannot turn the y on another note. Whatever arrives, y
+    /// removes the note that was asked about, as it was shown, or nothing.
+    #[test]
+    fn a_refresh_under_the_question_never_removes_another_note() {
+        let asked = Outcome::Do(Op::Remove {
+            id: "uuid-3".into(),
+            short_id: 3,
+            rev: 30,
+        });
+        let open = |s: &[i64]| -> Vec<Note> {
+            s.iter()
+                .map(|&n| note(n, &format!("note {n}"), "open", None))
+                .collect()
+        };
+        let mut edited = open(&[4, 3, 2]);
+        edited[1].rev = 31;
+        let mut filed = open(&[4, 3, 2]);
+        filed[1].archived = true;
+        for (name, fresh, y) in [
+            ("rows above it", open(&[9, 8, 7, 4, 3, 2]), asked.clone()),
+            ("another order", open(&[2, 3, 4]), asked.clone()),
+            ("its neighbours gone", open(&[3]), asked.clone()),
+            ("the note gone", open(&[4, 2, 1]), Outcome::Stay),
+            ("every note gone", open(&[]), Outcome::Stay),
+            ("the note edited", edited, Outcome::Stay),
+            ("the note archived out of view", filed, Outcome::Stay),
+        ] {
+            for reader in [false, true] {
+                let mut a = App::new(open(&[4, 3, 2]), Filter::default(), true);
+                a.observe(80, 24);
+                a.on_key(ch('j'));
+                if reader {
+                    a.on_key(press(KeyCode::Enter));
+                }
+                a.on_key(ch('x'));
+                let again = fresh
+                    .iter()
+                    .map(|n| {
+                        let mut c = note(n.short_id, &n.body, "open", None);
+                        (c.rev, c.archived) = (n.rev, n.archived);
+                        c
+                    })
+                    .collect();
+                a.reload(again);
+                let text = all(&draw(&a, 80, 24));
+                assert_eq!(
+                    text.contains("Remove note #3 for good?"),
+                    y != Outcome::Stay,
+                    "{name}: the question and the answer disagree\n{text}"
+                );
+                if y == Outcome::Stay {
+                    assert!(text.contains("nothing was removed"), "{name}\n{text}");
+                }
+                assert_eq!(a.on_key(ch('y')), y, "{name}, reader {reader}");
+            }
+        }
+    }
+
+    /// An archived note says so in a word, not only by a quieter colour.
+    #[test]
+    fn an_archived_note_says_so_on_its_row() {
+        let a = app_with(Filter {
+            show: Show::All,
+            ..Filter::default()
+        });
+        let (_, text) = at(a, 80, 24, &[]);
+        let row = text.lines().nth(y_of(&text, "#1 ")).unwrap();
+        assert!(row.contains("promoted"), "{text}");
+    }
+
+    /// With nothing on screen to act on, the strip offers no key that acts.
+    #[test]
+    fn an_empty_list_offers_no_action() {
+        let (_, text) = at(
+            inbox(),
+            120,
+            36,
+            &[KeyCode::Char('/'), KeyCode::Char('%'), KeyCode::Enter],
+        );
+        let bar = text.lines().last().unwrap();
+        for word in ["open", "archive", "task", "memory", "remove"] {
+            assert!(!bar.contains(word), "{bar}");
+        }
+        assert!(bar.contains("clear") && bar.contains("quit"), "{bar}");
     }
 }
