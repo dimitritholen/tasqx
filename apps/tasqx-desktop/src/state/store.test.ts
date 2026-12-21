@@ -227,7 +227,8 @@ describe('DashboardStore', () => {
     });
 
     expect(selectCards(store.getState())).toMatchObject({
-      open: 7,
+      // The running ones are open work too, as every project's count has it (D328).
+      open: 10,
       active: 3,
       overdue: 3,
       blocked: 6,

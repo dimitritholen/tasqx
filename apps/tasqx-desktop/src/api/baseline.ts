@@ -26,6 +26,9 @@ export const BLOCKED_FILTER = '@blocked';
 /** The card counts this window and opens it: the count is the read's `total`. */
 export const COMPLETED_FILTER = 'completed.after:-7d';
 
+/** Every open task, running and blocked ones too: what the Open tile counts and opens (D328). */
+export const OPEN_FILTER = 'status:pending or status:active or status:backlog';
+
 /** The one page request shape, so the baseline and a refresh cannot diverge. */
 export function pageParams(route: RouteState): Record<string, unknown> {
   return {

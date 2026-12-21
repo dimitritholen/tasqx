@@ -296,20 +296,9 @@ export function TaskTable({ label, empty }: { label: string; empty?: ReactNode }
   }
   if (!skeleton && rows.length === 0) {
     if (empty !== undefined) return <>{empty}</>;
-    // A table without a screen of its own (the dashboard's working set) still
-    // tells an empty store from a filter that excludes everything.
-    return state.taskPage.store_empty ? (
-      <EmptyState
-        title="No tasks yet"
-        message={
-          <>
-            Add one with <span className="mono">tasqx add</span>; agents add theirs through MCP.
-          </>
-        }
-      />
-    ) : (
-      <EmptyState title="Nothing in this list" message="The store has tasks; this filter excludes all of them." />
-    );
+    // The dashboard answers an empty store itself (D328), so a table without a
+    // screen of its own is only ever empty because of its filter.
+    return <EmptyState title="Nothing in this list" message="The store has tasks; this filter excludes all of them." />;
   }
 
   return (

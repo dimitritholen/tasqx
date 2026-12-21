@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
 
 import type { TaskRow } from '../api/types';
-import { CFD_STATUSES, DAG_NODE, estimateMinutes, urgencyOpacity } from '../state/charts';
-import type { Cfd, DagLayout, TreeNode } from '../state/charts';
+import { DAG_NODE, estimateMinutes, urgencyOpacity } from '../state/charts';
+import type { DagLayout, TreeNode } from '../state/charts';
 
 /**
- * The three SVG charts of the Charts screen (#741). Each is a figure: the
+ * The dependency graph and the treemap of the Charts screen (#741). Each is a figure: the
  * drawing carries a title, and the same numbers sit in a data table under it,
- * which is also how a keyboard reaches a treemap or CFD cell. Colours come
+ * which is also how a keyboard reaches a treemap cell. Colours come
  * from the status tokens through the `chart-*` classes in screens.css.
  */
 
@@ -20,11 +20,13 @@ const detail = (task: TaskRow) =>
 export function Figure({ id, title, children, table }: { id: string; title: string; children: ReactNode; table: ReactNode }) {
   return (
     <figure className="chart" aria-labelledby={`${id}-cap`}>
-      <figcaption id={`${id}-cap`}>{title}</figcaption>
+      <figcaption className="sr-only" id={`${id}-cap`}>
+        {title}
+      </figcaption>
       {children}
-      <details className="chart-data">
+      <details className="viz-data chart-data">
         <summary>Data table</summary>
-        {table}
+        <div className="viz-data-scroll">{table}</div>
       </details>
     </figure>
   );
@@ -84,7 +86,7 @@ export function DagChart({ layout, onSelect }: { layout: DagLayout; onSelect(sho
             <path
               key={`${edge.from}-${edge.to}`}
               d={edge.path}
-              className={edge.critical ? 'dag-edge dag-critical' : edge.blockerOpen ? 'dag-edge dag-open' : 'dag-edge'}
+              className={['dag-edge', edge.blockerOpen && 'dag-open', edge.critical && 'dag-critical'].filter(Boolean).join(' ')}
               markerEnd="url(#dag-arrow)"
             />
           ))}
@@ -109,7 +111,7 @@ export function DagChart({ layout, onSelect }: { layout: DagLayout; onSelect(sho
               <rect width={w} height={h} rx={6} className="dag-box" />
               <rect width={4} height={h} rx={2} className="dag-rail" />
               <text x={10} y={19}>
-                {label(task).slice(0, 34)}
+                {cut(label(task), 34)}
               </text>
             </g>
           ))}
@@ -120,6 +122,10 @@ export function DagChart({ layout, onSelect }: { layout: DagLayout; onSelect(sho
 }
 
 // ---- Treemap --------------------------------------------------------------
+
+/** `text` in at most `chars` characters, ending in … when some of it is gone. */
+export const cut = (text: string, chars: number): string =>
+  text.length <= chars ? text : `${text.slice(0, Math.max(0, chars - 1)).trimEnd()}…`;
 
 const TREE = { width: 1000, height: 600 } as const;
 
@@ -189,117 +195,23 @@ export function TreemapChart({
               >
                 <title>{task ? detail(task) : `${n.name} · ${n.value} min est · ${[...walk(n)].filter(([l]) => l.task).length} tasks`}</title>
               </rect>
-              {!task && (
+              {!task && cw > 28 && (
                 <text x={4} y={12} className="chart-key">
-                  {n.name}
+                  {cut(n.name, Math.floor((cw - 4) / 7))}
                 </text>
               )}
-              {task && cw > 60 && ch > 14 && (
-                <text x={3} y={11} className="tree-label">
-                  {n.name.slice(0, Math.floor(cw / 7))}
-                </text>
+              {task && cw > 60 && ch > 20 && (
+                <>
+                  <rect x={1} y={1} width={cw - 2} height={15} className="tree-band" />
+                  <text x={4} y={12} className="tree-label">
+                    {cut(n.name, Math.floor((cw - 6) / 6.5))}
+                  </text>
+                </>
               )}
             </g>
           );
         })}
       </svg>
-    </Figure>
-  );
-}
-
-// ---- CFD ------------------------------------------------------------------
-
-const CFD = { width: 1000, height: 400, top: 20, right: 20, bottom: 30, left: 40 } as const;
-
-export function CfdChart({ cfd }: { cfd: Cfd }) {
-  const { rows } = cfd;
-  const [t0, t1] = [rows[0]!.ts, rows[rows.length - 1]!.ts];
-  const peak = Math.max(1, ...rows.map((r) => CFD_STATUSES.reduce((s, k) => s + r.counts[k], 0)));
-  const step = Math.pow(10, Math.floor(Math.log10(peak))) * (peak / Math.pow(10, Math.floor(Math.log10(peak))) > 5 ? 2 : 1);
-  const top = Math.ceil(peak / step) * step;
-  const x = (ts: number) => CFD.left + ((ts - t0) / Math.max(1, t1 - t0)) * (CFD.width - CFD.left - CFD.right);
-  const y = (v: number) => CFD.height - CFD.bottom - (v / top) * (CFD.height - CFD.top - CFD.bottom);
-  const fmt = (ts: number) =>
-    new Date(ts).toLocaleString(undefined, cfd.bucket === 'hour' ? { month: 'short', day: 'numeric', hour: '2-digit' } : { month: 'short', day: 'numeric' });
-  const title = `Cumulative flow: tasks by status from ${fmt(t0)} to ${fmt(t1)}`;
-
-  // Step-after: hold each row's value until the next row's time.
-  const steps = (pts: (readonly [number, number])[]) =>
-    pts.flatMap(([ts, v], i) => (i === 0 ? [`${x(ts)},${v}`] : [`${x(ts)},${pts[i - 1]![1]}`, `${x(ts)},${v}`]));
-  // Bottom band first; each edge is the running total up to a status.
-  const total = (row: Cfd['rows'][number], upto: number) => CFD_STATUSES.slice(0, upto).reduce((s, name) => s + row.counts[name], 0);
-  const path = (k: number) => {
-    const upper = steps(rows.map((r) => [r.ts, y(total(r, k + 1))] as const));
-    const lower = steps(rows.map((r) => [r.ts, y(total(r, k))] as const)).reverse();
-    return `M${[...upper, ...lower].join('L')}Z`;
-  };
-  const xTicks = Array.from({ length: 6 }, (_, i) => t0 + ((t1 - t0) * i) / 5);
-  const yTicks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
-
-  return (
-    <Figure
-      id="cfd"
-      title={title}
-      table={
-        <table aria-label="Tasks by status over time">
-          <thead>
-            <tr>
-              <th scope="col">{cfd.bucket === 'hour' ? 'Hour' : 'Day'}</th>
-              {CFD_STATUSES.map((k) => (
-                <th key={k} scope="col">
-                  {k}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.ts}>
-                <td>{fmt(r.ts)}</td>
-                {CFD_STATUSES.map((k) => (
-                  <td key={k}>{r.counts[k]}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      }
-    >
-      <svg viewBox={`0 0 ${CFD.width} ${CFD.height}`} role="img" aria-label={title} className="chart-svg">
-        <title>{title}</title>
-        {CFD_STATUSES.map((key, k) => (
-          <path key={key} d={path(k)} className="cfd-band" data-status={key} />
-        ))}
-        {rows.map((r, i) => (
-          <rect
-            key={r.ts}
-            x={x(r.ts)}
-            y={CFD.top}
-            width={Math.max(1, (i + 1 < rows.length ? x(rows[i + 1]!.ts) : CFD.width - CFD.right) - x(r.ts))}
-            height={CFD.height - CFD.top - CFD.bottom}
-            className="cfd-hover"
-          >
-            <title>{`${fmt(r.ts)}\n${CFD_STATUSES.map((k) => `${k} ${r.counts[k]}`).join(' · ')}`}</title>
-          </rect>
-        ))}
-        {yTicks.map((v) => (
-          <text key={`y${v}`} x={CFD.left - 6} y={y(v) + 3} textAnchor="end" className="chart-key">
-            {v}
-          </text>
-        ))}
-        {xTicks.map((ts) => (
-          <text key={`x${ts}`} x={x(ts)} y={CFD.height - 10} textAnchor="middle" className="chart-key">
-            {fmt(ts)}
-          </text>
-        ))}
-      </svg>
-      <ul className="chart-legend" aria-label="Legend">
-        {CFD_STATUSES.map((k) => (
-          <li key={k}>
-            <span className="chart-swatch cfd-band" data-status={k} aria-hidden="true" /> {k}
-          </li>
-        ))}
-      </ul>
     </Figure>
   );
 }

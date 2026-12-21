@@ -10,7 +10,7 @@ const world = scratchApp((seed) => {
   seed.cli('add', 'Lay the base', 'project:alpha', 'est:2h'); // #1
   seed.cli('add', 'Build on it', 'project:alpha', '+ui'); // #2
   seed.cli('dep', '2', '1');
-  // #3's life spread over three days, so the CFD has history to draw.
+  // #3's life spread over three days, so the flow has history to draw.
   seed.cliAt(3, 'add', 'Beta work', 'project:beta');
   seed.cliAt(2, 'start', '3');
   seed.cliAt(1, 'done', '3');
@@ -31,13 +31,13 @@ async function dataTable(page: Page, name: string) {
 
 test('the DAG draws the dependency and lists it', async ({ page }) => {
   await world.app.open(page, '#/charts');
-  await chart(page, /^DAG/);
+  await chart(page, /^Dependencies/);
   const table = await dataTable(page, 'Dependencies');
   await expect(table.getByRole('row').filter({ hasText: '#1 Lay the base' })).toContainText('#2 Build on it');
 });
 
 test('a DAG node opens its task in the inspector', async ({ page }) => {
-  await world.app.open(page, '#/charts');
+  await world.app.open(page, '#/charts?chart=dag');
   await page.getByRole('button', { name: /^#2 Build on it,/ }).click();
   await expect(inspector(page).getByRole('heading', { level: 2, name: 'Build on it' })).toBeVisible();
 });
@@ -67,12 +67,17 @@ test('the project filter scopes a chart', async ({ page }) => {
   await expect(table.getByRole('row').filter({ hasText: 'Lay the base' })).toHaveCount(0);
 });
 
-test('the CFD counts tasks by status over time', async ({ page }) => {
+test('the flow replays each day from the events', async ({ page }) => {
   await world.app.open(page, '#/charts');
-  await chart(page, /^CFD/);
-  await expect(page.getByText(/\d+ status changes, by /)).toBeVisible();
-  const table = await dataTable(page, 'Tasks by status over time');
-  await expect(table.getByRole('row').nth(1)).toBeVisible();
+  const chart = page.getByRole('slider', { name: /^Burn-up/ });
+  await expect(chart).toHaveAccessibleName(/to today: 1 done, 2 open$/);
+  await chart.focus();
+  // #3 was added three days ago, started a day later and done yesterday.
+  const said = [/today, scope 3, done 1, active 0, waiting 2$/, /scope 1, done 1, active 0, waiting 0$/, /scope 1, done 0, active 1, waiting 0$/, /scope 1, done 0, active 0, waiting 1$/, /scope 0,/];
+  for (const words of said) {
+    await expect(chart).toHaveAttribute('aria-valuetext', words);
+    await page.keyboard.press('ArrowLeft');
+  }
 });
 
 test('the Sky lists every task in its data table', async ({ page }) => {
@@ -81,4 +86,14 @@ test('the Sky lists every task in its data table', async ({ page }) => {
   const table = await dataTable(page, 'Tasks');
   await expect(table.getByRole('button', { name: '#1 Lay the base' })).toBeVisible();
   await expect(table.getByRole('button', { name: '#2 Build on it' })).toBeVisible();
+});
+
+// Last on purpose: it finishes a task in the store every test here shares.
+test('the flow follows a task the CLI finishes, without a refresh', async ({ page }) => {
+  await world.app.open(page, '#/charts');
+  const chart = page.getByRole('slider', { name: /^Burn-up/ });
+  await expect(chart).toHaveAccessibleName(/1 done, 2 open$/);
+  world.app.cli('done', '1');
+  await expect(chart).toHaveAccessibleName(/2 done, 1 open$/);
+  await expect(page.getByRole('slider', { name: /^Done per day over 26 weeks, 2 in all$/ })).toBeVisible();
 });

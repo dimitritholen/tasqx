@@ -1,6 +1,7 @@
 import type { EventRow } from '../api/types';
 import { taskRow } from '../test/scripted';
-import { buildCfd, buildDag, buildTreemap, layoutDag, layoutTreemap } from './charts';
+import { buildDag, buildTreemap, layoutDag, layoutTreemap } from './charts';
+import { burnUp, lastDays } from './history';
 
 /**
  * The charts at the size of a large real store (the prototype's 738 tasks and
@@ -51,7 +52,7 @@ it('lays out a 1,000-task treemap within 100 ms', () => {
   expect(ms).toBeLessThan(100 * SLACK);
 });
 
-it('replays 10,000 events into a CFD within 200 ms', () => {
+it('replays 10,000 events into a quarter of burn-up days within 200 ms', () => {
   const events: EventRow[] = Array.from({ length: 10_000 }, (_, i) => ({
     id: `e${i}`,
     entity: 'task',
@@ -61,9 +62,9 @@ it('replays 10,000 events into a CFD within 200 ms', () => {
     ts: new Date(Date.UTC(2026, 8, 1) + i * 600_000).toISOString(),
     actor: null,
   }));
-  const ids = new Set(tasks.map((t) => t.id));
+  const now = Date.UTC(2026, 10, 10);
   const ms = bestOf(3, () => {
-    expect(buildCfd(events, ids).rows.length).toBeGreaterThan(10);
+    expect(burnUp(tasks, events, lastDays(now, 91))).toHaveLength(91);
   });
   expect(ms).toBeLessThan(200 * SLACK);
 });

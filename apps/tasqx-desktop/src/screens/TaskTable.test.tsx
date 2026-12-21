@@ -222,14 +222,6 @@ describe('TaskTable', () => {
     expect(rowCount()).toBe(1);
   });
 
-  it('says the store is empty rather than that nothing matched', async () => {
-    await live(baselineScript(taskList([], { store_empty: true })));
-
-    const empty = screen.getByText('No tasks yet').closest('.empty-state');
-    expect(empty).toHaveTextContent('Add one with tasqx add');
-    expect(within(empty as HTMLElement).getByText('tasqx add')).toHaveClass('mono');
-  });
-
   it('says nothing matched when the store has tasks but this filter finds none', async () => {
     await live(baselineScript(taskList([])));
     expect(screen.getByText('Nothing in this list')).toBeInTheDocument();

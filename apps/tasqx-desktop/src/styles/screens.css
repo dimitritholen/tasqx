@@ -17,24 +17,39 @@
 .card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-half);
   min-width: 0;
-  padding: var(--panel-pad);
-  border: var(--border-width) solid var(--color-border);
+  /* Room for the trend and the captions before they load, so nothing jumps. */
+  min-height: 132px;
+  padding: var(--space-3) var(--space-4);
+  overflow: hidden;
+  border: var(--border-width) solid var(--border-subtle);
   border-radius: var(--radius-panel);
-  background: var(--color-panel);
+  background: var(--bg-panel);
   text-align: left;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 
+/* A trend runs to the edges of its tile, so the text keeps the padding (D328). */
+.card-bleed {
+  padding-right: 0;
+  padding-bottom: 0;
+  padding-left: 0;
+}
+
+.card-bleed > :not(.spark) {
+  padding-right: var(--space-4);
+  padding-left: var(--space-4);
+}
+
 .card:hover {
-  background: var(--color-elevated);
-  border-color: var(--color-muted);
+  background: var(--bg-hover);
+  border-color: var(--border-control);
 }
 
 .card:active {
-  background: var(--color-border);
+  background: var(--border-subtle);
 }
 
 .card:focus-visible {
@@ -45,17 +60,48 @@
 .card-value {
   min-width: 0;
   overflow: hidden;
-  font-size: var(--text-title);
-  font-weight: 600;
+  font: 600 var(--fs-figure) var(--font-display);
+  line-height: 1.25;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
+.card-value-active {
+  color: var(--text-accent);
+}
+
+.card-value-overdue {
+  color: var(--text-warn);
+}
+
+.card-value-blocked {
+  color: var(--text-blocked);
+}
+
 .card-label {
   min-width: 0;
-  font-size: var(--text-secondary);
+  color: var(--text-muted);
   /* A label is read, not clipped: it wraps before it truncates (D307). */
   overflow-wrap: anywhere;
+}
+
+.card-facts {
+  display: grid;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-label);
+}
+
+.card-caption {
+  font: var(--fs-label) var(--font-mono);
+}
+
+.card-lead {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Six tiles need room; under 900px of content they stack three by two. */
@@ -643,32 +689,6 @@
   font-family: var(--font-mono);
 }
 
-/* --- Dashboard body ---------------------------------------------------- */
-.activity-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.activity-item {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) auto;
-  gap: var(--space-2);
-  align-items: center;
-  height: var(--row-secondary);
-  white-space: nowrap;
-}
-
-.activity-op {
-  color: var(--color-muted);
-  font-size: var(--text-secondary);
-}
-
-.activity-entity {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* --- Projects ---------------------------------------------------------- */
 .project-list {
   display: flex;
@@ -1133,16 +1153,6 @@
 }
 
 /* --- Charts ------------------------------------------------------------ */
-.chart-modes {
-  display: flex;
-  gap: var(--space-1);
-}
-
-.chart-modes .btn[aria-pressed='true'] {
-  border-color: var(--color-accent);
-  color: var(--color-text);
-}
-
 .chart-toggle {
   display: inline-flex;
   align-items: center;
@@ -1158,12 +1168,6 @@
   --chart-done: color-mix(in srgb, var(--status-done) 45%, var(--color-canvas));
   --chart-cancelled: var(--color-border);
   margin: 0;
-}
-
-.chart figcaption {
-  margin-bottom: var(--space-2);
-  color: var(--color-muted);
-  font-size: var(--text-secondary);
 }
 
 .chart-scroll {
@@ -1193,32 +1197,6 @@
   font-size: var(--text-secondary);
 }
 
-.chart-data {
-  margin-top: var(--space-2);
-  overflow: auto;
-  max-height: 320px;
-}
-
-.chart-data summary {
-  cursor: pointer;
-  color: var(--color-muted);
-}
-
-.chart-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.chart-swatch {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-}
-
 [data-status='triage'] {
   --chart-fill: var(--chart-triage);
 }
@@ -1238,21 +1216,6 @@
   --chart-fill: var(--chart-cancelled);
 }
 
-.cfd-band {
-  fill: var(--chart-fill, var(--color-border));
-  background: var(--chart-fill);
-  opacity: 0.85;
-}
-
-.cfd-hover {
-  fill: transparent;
-}
-
-.cfd-hover:hover {
-  fill: var(--color-text);
-  fill-opacity: 0.08;
-}
-
 .tree-project {
   fill: var(--color-panel);
   stroke: var(--color-border);
@@ -1268,10 +1231,15 @@
   cursor: pointer;
 }
 
-.chart svg .tree-label {
-  stroke: var(--color-canvas);
-  stroke-width: 2px;
-  paint-order: stroke;
+/* A title reads on its own band: a leaf's fill runs from faint to solid, and no
+   one text colour holds on all of it. */
+.tree-band {
+  fill: var(--color-panel);
+  pointer-events: none;
+}
+
+.tree-label {
+  pointer-events: none;
 }
 
 .dag-box {
@@ -1299,12 +1267,13 @@
 }
 
 .dag-open {
-  stroke: var(--status-blocked);
+  stroke: var(--viz-amber);
+  stroke-dasharray: 5 3;
 }
 
 .dag-critical {
-  stroke: var(--status-warning);
-  stroke-width: 2.5;
+  stroke: var(--viz-sky);
+  stroke-width: 3;
 }
 
 .chart-arrow {

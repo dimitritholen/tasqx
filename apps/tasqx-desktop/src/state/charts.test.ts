@@ -1,6 +1,7 @@
-import { buildCfd, buildDag, buildSky, SKY_STAR_CAP, buildTreemap, criticalPath, estimateMinutes, layoutDag, layoutTreemap } from './charts';
+import { buildDag, buildSky, SKY_STAR_CAP, buildTreemap, criticalPath, estimateMinutes, layoutDag, layoutTreemap, loadHistory, EVENT_LIMIT, trackedAgainstEstimate } from './charts';
+import { addDays, startOfDay } from './history';
 import type { TreeNode } from './charts';
-import type { EventRow } from '../api/types';
+import type { ApiClient } from '../api/client';
 import { taskRow } from '../test/scripted';
 
 const t = (short_id: number, status: string, depends_on: number[] = [], extra = {}) =>
@@ -94,66 +95,39 @@ describe('treemap', () => {
   });
 });
 
-describe('cfd', () => {
-  const ev = (entity_id: string, op: string, ts: string, payload: unknown = {}): EventRow => ({
-    id: `${entity_id}${op}${ts}`,
-    entity: 'task',
-    entity_id,
-    op,
-    payload: payload as Record<string, unknown>,
-    ts,
-    actor: null,
+describe('the flow chart reads', () => {
+  const day = startOfDay(new Date(2026, 11, 1).getTime());
+  const client = (count: number, oldest: string) =>
+    ({
+      request: async () => ({ count, events: Array.from({ length: count }, (_, at) => ({ id: String(at), ts: at === count - 1 ? oldest : new Date(2026, 11, 20).toISOString() })) }),
+    }) as unknown as ApiClient;
+
+  test('a read with room to spare holds the whole window', async () => {
+    expect(await loadHistory(client(3, new Date(2026, 11, 2).toISOString()), day)).toMatchObject({ from: day, cut: false });
   });
-  const events = [
-    ev('b', 'start', '2026-09-01T11:30:00Z'),
-    ev('a', 'add', '2026-09-01T10:00:00Z', { status: 'backlog' }),
-    ev('b', 'add', '2026-09-01T10:10:00Z'),
-    ev('a', 'modify', '2026-09-01T12:00:00Z', { set: { status: 'pending' } }),
-    ev('b', 'done', '2026-09-01T13:00:00Z'),
-    ev('c', 'add', '2026-09-01T13:05:00Z'),
-    ev('c', 'cancel', '2026-09-01T14:00:00Z'),
-    ev('c', 'tag.add', '2026-09-01T14:30:00Z'),
+
+  test('a full read starts at the first day a replay can be sure of, never at a day it holds half of', async () => {
+    const oldest = new Date(2026, 11, 9, 14);
+    expect(await loadHistory(client(EVENT_LIMIT, oldest.toISOString()), day)).toMatchObject({
+      from: addDays(startOfDay(oldest.getTime()), 2),
+      cut: true,
+    });
+  });
+});
+
+test('time against the estimate counts a running timer, and leaves out what has no limit or no time on it', () => {
+  const now = Date.parse('2026-12-21T12:00:00Z');
+  const rows = [
+    t(1, 'active', [], { estimate: 'PT1H', tracked: 'PT30M', active_since: '2026-12-21T11:00:00Z' }),
+    t(2, 'pending', [], { estimate: 'P1D', tracked: 'PT6H' }),
+    t(3, 'pending', [], { tracked: 'PT6H' }),
+    t(4, 'pending', [], { estimate: 'PT6H' }),
+    t(5, 'done', [], { estimate: 'PT1H', tracked: 'PT6H' }),
   ];
-
-  test('replays events in time order into one count row per hour', () => {
-    const cfd = buildCfd(events, new Set(['a', 'b', 'c']));
-    expect(cfd.bucket).toBe('hour');
-    expect(cfd.rows).toHaveLength(5);
-    const last = cfd.rows[cfd.rows.length - 1]!.counts;
-    expect(last).toEqual({ triage: 0, backlog: 0, pending: 1, active: 0, done: 1, cancelled: 1 });
-    expect(cfd.rows[0]!.counts).toEqual({ triage: 0, backlog: 1, pending: 1, active: 0, done: 0, cancelled: 0 });
-  });
-
-  test('only the given tasks count, and events that change no status are skipped', () => {
-    const cfd = buildCfd(events, new Set(['a']));
-    expect(cfd.rows.at(-1)!.counts).toEqual({ triage: 0, backlog: 0, pending: 1, active: 0, done: 0, cancelled: 0 });
-    expect(cfd.used).toBe(2);
-  });
-
-  test('triage is a band: accept leaves it, a reopened proposal goes back to it (D238)', () => {
-    const cfd = buildCfd(
-      [
-        ev('p', 'add', '2026-09-01T10:00:00Z', { status: 'triage' }),
-        ev('q', 'add', '2026-09-01T10:01:00Z', { status: 'triage' }),
-        ev('p', 'accept', '2026-09-01T11:00:00Z', { from: 'triage' }),
-        ev('q', 'cancel', '2026-09-01T12:00:00Z', { from: 'triage' }),
-        ev('q', 'reopen', '2026-09-01T13:00:00Z', { from: 'cancelled', to: 'triage' }),
-      ],
-      new Set(['p', 'q']),
-    );
-    expect(cfd.rows[0]!.counts.triage).toBe(2);
-    expect(cfd.rows[1]!.counts).toMatchObject({ triage: 1, pending: 1 });
-    expect(cfd.rows.at(-1)!.counts).toMatchObject({ triage: 1, pending: 1, cancelled: 0 });
-  });
-
-  test('a span past three days buckets by day', () => {
-    const cfd = buildCfd(
-      [ev('a', 'add', '2026-09-01T10:00:00Z'), ev('a', 'start', '2026-09-08T10:00:00Z')],
-      new Set(['a']),
-    );
-    expect(cfd.bucket).toBe('day');
-    expect(cfd.rows).toHaveLength(2);
-  });
+  expect(trackedAgainstEstimate(rows, now).map(({ task, tracked, estimate }) => [task.short_id, tracked / 3600, estimate / 3600])).toEqual([
+    [1, 1.5, 1],
+    [2, 6, 24],
+  ]);
 });
 
 describe('sky', () => {

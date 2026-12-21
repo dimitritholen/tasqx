@@ -1,5 +1,6 @@
 import type { ApiClient } from '../api/client';
 import type { EventListResult, EventRow, TaskListResult, TaskRow } from '../api/types';
+import { addDays, startOfDay } from './history';
 
 /**
  * The data behind the Charts screen (#741): pure transforms from the rows
@@ -14,19 +15,18 @@ export const isOpen = (task: TaskRow): boolean => !OPEN_STATUSES_NOT.includes(ta
 /** The fields every chart needs, and nothing else; `depends_on` is the DAG's. */
 export const CHART_TASK_FIELDS = [
   'id', 'short_id', 'title', 'status', 'priority', 'project', 'estimate', 'urgency', 'tags', 'due', 'depends_on',
+  'created', 'completed', 'tracked', 'active_since',
 ];
 /** task.list's own ceiling (MAX_TASK_LIST_LIMIT); a bigger store pages. */
 export const TASK_PAGE = 10_000;
-/** The newest this many task events feed the CFD; more is reported as cut. */
+/** The newest this many task events feed the flow chart; what they do not reach is not drawn. */
 export const EVENT_LIMIT = 10_000;
 
 const DEFAULT_ESTIMATE = 30;
 
 /** `PT1H30M` / `P1DT2H` to minutes; 30 when absent, unreadable or zero. */
 export function estimateMinutes(iso: string | null | undefined): number {
-  const m = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/.exec(iso ?? '');
-  const minutes = m ? Number(m[1] ?? 0) * 1440 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0) : 0;
-  return minutes > 0 ? minutes : DEFAULT_ESTIMATE;
+  return Math.round(seconds(iso) / 60) || DEFAULT_ESTIMATE;
 }
 
 /** Every task in the store (done and cancelled included), paged past the ceiling. */
@@ -40,10 +40,43 @@ export async function loadChartTasks(client: ApiClient): Promise<TaskRow[]> {
   }
 }
 
-/** The newest EVENT_LIMIT task events; `cut` says older history was left out. */
-export async function loadTaskEvents(client: ApiClient): Promise<{ events: EventRow[]; cut: boolean }> {
-  const { events } = await client.request<EventListResult>('event.list', { entity: 'task', limit: EVENT_LIMIT });
-  return { events, cut: events.length >= EVENT_LIMIT };
+export interface History {
+  events: EventRow[];
+  /**
+   * The first local day whose events are all here. A read that came back full
+   * may have left out the older part of its last day, so that day is not one.
+   */
+  from: number;
+  /** The read came back full, so `from` is later than what was asked for. */
+  cut: boolean;
+}
+
+/** Task events since the day before `day`, which is where a replay of `day` starts. */
+export async function loadHistory(client: ApiClient, day: number): Promise<History> {
+  const from = new Date(addDays(day, -1)).toISOString();
+  const { events } = await client.request<EventListResult>('event.list', { entity: 'task', from, limit: EVENT_LIMIT });
+  if (events.length < EVENT_LIMIT) return { events, from: day, cut: false };
+  const oldest = events.reduce((least, event) => Math.min(least, Date.parse(event.ts)), Number.POSITIVE_INFINITY);
+  return { events, from: Math.max(day, addDays(startOfDay(oldest), 2)), cut: true };
+}
+
+/** Open tasks with an estimate and time on them, the furthest along first; a running timer counts. */
+export function trackedAgainstEstimate(tasks: TaskRow[], now: number): { task: TaskRow; tracked: number; estimate: number }[] {
+  return tasks
+    .filter((task) => isOpen(task) && task.status !== 'triage' && task.estimate !== null)
+    .map((task) => {
+      const running = task.active_since === null ? 0 : Math.max(0, now - Date.parse(task.active_since)) / 1000;
+      return { task, tracked: seconds(task.tracked) + running, estimate: seconds(task.estimate) };
+    })
+    .filter(({ tracked, estimate }) => tracked > 0 && estimate > 0)
+    .sort((a, b) => b.tracked / b.estimate - a.tracked / a.estimate || a.task.short_id - b.task.short_id);
+}
+
+/** An ISO 8601 duration of weeks, days and time, in seconds; 0 for none. */
+export function seconds(iso: string | null | undefined): number {
+  const m = /^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(iso ?? '');
+  const [weeks, days, hours, minutes, secs] = [1, 2, 3, 4, 5].map((at) => Number(m?.[at] ?? 0)) as [number, number, number, number, number];
+  return (((weeks * 7 + days) * 24 + hours) * 60 + minutes) * 60 + secs;
 }
 
 // ---- DAG ------------------------------------------------------------------
@@ -295,83 +328,6 @@ export function layoutTreemap(root: TreeNode, width: number, height: number): Tr
 
 /** Fill opacity from urgency: big-and-cold blocks read dark. */
 export const urgencyOpacity = (urgency: number): number => 0.35 + Math.min(1, urgency / 12) * 0.65;
-
-// ---- CFD ------------------------------------------------------------------
-
-/** Bottom band first. `triage` (D238) is a proposal not yet accepted. */
-export const CFD_STATUSES = ['triage', 'backlog', 'pending', 'active', 'done', 'cancelled'] as const;
-export type CfdStatus = (typeof CFD_STATUSES)[number];
-export type CfdCounts = Record<CfdStatus, number>;
-export interface CfdRow {
-  /** Epoch ms of the bucket's last event. */
-  ts: number;
-  counts: CfdCounts;
-}
-export interface Cfd {
-  rows: CfdRow[];
-  bucket: 'hour' | 'day';
-  /** How many events changed a status. */
-  used: number;
-}
-
-/** The status an event leaves its task in, or null when it does not set one. */
-export function statusAfter(event: EventRow): string | null {
-  const payload = event.payload ?? {};
-  switch (event.op) {
-    case 'add':
-      return typeof payload['status'] === 'string' ? payload['status'] : 'pending';
-    case 'start':
-      return 'active';
-    case 'stop':
-    case 'accept':
-      return 'pending';
-    case 'reopen':
-      // D238: a reopened proposal goes back to triage, and the event says so.
-      return typeof payload['to'] === 'string' ? payload['to'] : 'pending';
-    case 'done':
-      return 'done';
-    case 'cancel':
-      return 'cancelled';
-    case 'modify': {
-      const set = payload['set'];
-      const status = typeof set === 'object' && set !== null ? (set as Record<string, unknown>)['status'] : null;
-      return typeof status === 'string' ? status : null;
-    }
-    default:
-      return null;
-  }
-}
-
-const DAY = 86_400_000;
-
-/** Replay `events` for the tasks in `ids` into per-bucket counts by status. */
-export function buildCfd(events: EventRow[], ids: Set<string>): Cfd {
-  const own = events
-    .filter((e) => e.entity === 'task' && ids.has(e.entity_id) && statusAfter(e) !== null)
-    .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
-  const first = own.length ? Date.parse((own[0] as EventRow).ts) : 0;
-  const last = own.length ? Date.parse((own[own.length - 1] as EventRow).ts) : 0;
-  const bucket = last - first > 3 * DAY ? 'day' : 'hour';
-  const cut = bucket === 'day' ? 10 : 13;
-  const state = new Map<string, string>();
-  const counts: CfdCounts = { triage: 0, backlog: 0, pending: 0, active: 0, done: 0, cancelled: 0 };
-  const bump = (status: string | undefined, by: number) => {
-    if (status !== undefined && status in counts) counts[status as CfdStatus] += by;
-  };
-  const rows: CfdRow[] = [];
-  let key = '';
-  for (const e of own) {
-    bump(state.get(e.entity_id), -1);
-    const status = statusAfter(e) as string;
-    state.set(e.entity_id, status);
-    bump(status, 1);
-    const row = { ts: Date.parse(e.ts), counts: { ...counts } };
-    if (e.ts.slice(0, cut) === key) rows[rows.length - 1] = row;
-    else rows.push(row);
-    key = e.ts.slice(0, cut);
-  }
-  return { rows, bucket, used: own.length };
-}
 
 // ---- Sky ------------------------------------------------------------------
 

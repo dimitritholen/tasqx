@@ -1,142 +1,145 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 
 import { useConnection } from '../api';
-import type { ApiError } from '../api/envelope';
-import type { EventRow, TaskRow } from '../api/types';
+import type { TaskRow } from '../api/types';
+import { PanelError, StaleNote } from '../charts/PanelError';
 import { updateQuery, useRoute } from '../shell/router';
+import type { Query } from '../shell/router';
+import { useShortcuts } from '../shell/shortcuts';
 import { useTheme } from '../shell/theme';
+import { buildDag, buildSky, buildTreemap, isOpen, layoutDag, layoutTreemap, loadChartTasks } from '../state/charts';
 import { useStore } from '../state/store';
-import {
-  buildCfd,
-  buildDag,
-  buildSky,
-  buildTreemap,
-  isOpen,
-  layoutDag,
-  layoutTreemap,
-  loadChartTasks,
-  loadTaskEvents,
-} from '../state/charts';
-import { EmptyState, ErrorState, Field, Skeleton } from '../ui/primitives';
-import { CfdChart, DagChart, Figure, SelectButton, TreemapChart } from './ChartViews';
+import { useLiveRead } from '../state/useLiveRead';
+import { useNow } from '../state/useNow';
+import { EmptyState, Skeleton } from '../ui/primitives';
+import { DagChart, Figure, SelectButton, TreemapChart } from './ChartViews';
+import { FlowView, QUARTER } from './FlowView';
 import { hasWebGL } from './GraphCanvas';
 import type { SkyColors } from './SkyChart';
 
 /**
- * The Charts screen (#741): dependency DAG, treemap and cumulative flow, read
- * through `task.list` and `event.list` only. Mode, project and the include-done
+ * The Charts screen (#741, restyled in D328): flow, dependencies, shape and
+ * sky, read through `task.list` and `event.list` only and kept in step with
+ * the daemon's events. The tab, the project, the weeks and the include-done
  * switch live in the hash query like every other screen's state, so a chart is
- * a link. The events are read once, when the CFD is first opened.
+ * a link.
  */
 
 export const CHART_MODES = [
-  { id: 'dag', label: 'DAG', hint: 'order' },
-  { id: 'treemap', label: 'Treemap', hint: 'shape' },
-  { id: 'cfd', label: 'CFD', hint: 'velocity' },
+  { id: 'dag', label: 'Dependencies', hint: 'DAG' },
+  { id: 'treemap', label: 'Shape', hint: 'treemap' },
+  { id: 'flow', label: 'Flow', hint: 'burn-up' },
   { id: 'sky', label: 'Sky', hint: '3D' },
 ] as const;
 type Mode = (typeof CHART_MODES)[number]['id'];
+/** What the screen opens on; the address leaves it out. */
+const FIRST: Mode = 'flow';
+
+/** An unknown tab, and the flow's old name, are the first one. */
+export const modeOf = (query: Query): Mode => CHART_MODES.find((mode) => mode.id === query['chart'])?.id ?? FIRST;
+const openMode = (id: Mode) => updateQuery({ chart: id === FIRST ? null : id });
+
+const RANGES = [
+  { weeks: 4, label: '4 weeks' },
+  { weeks: 8, label: '8 weeks' },
+  { weeks: QUARTER, label: 'Quarter' },
+];
+const DEFAULT_WEEKS = 8;
+const weeksOf = (query: Query): number => RANGES.find((range) => String(range.weeks) === query['weeks'])?.weeks ?? DEFAULT_WEEKS;
+const setWeeks = (weeks: number) => updateQuery({ weeks: weeks === DEFAULT_WEEKS ? null : String(weeks) });
 
 const ALL = '*';
 const NONE = '(none)';
+const scopeOf = (project: string) => (project === ALL ? 'all projects' : project === NONE ? 'no project' : project);
+
+/** The Charts line in the top bar: what is in the picture. */
+export function ChartsSummary({ query }: { query: Query }) {
+  return (
+    <>
+      <span>{scopeOf(query['project'] ?? ALL)}</span>
+      {modeOf(query) === 'flow' && <span className="summary-drop">{RANGES.find((range) => range.weeks === weeksOf(query))!.label.toLowerCase()}</span>}
+    </>
+  );
+}
 
 export function ChartsScreen() {
-  const { state: connection, client } = useConnection();
-  const live = connection.status === 'live';
+  const { state: connection } = useConnection();
   const { query } = useRoute();
   const { store } = useStore();
+  const now = useNow(60_000);
   const select = (shortId: number) => void store.selectTask(shortId);
-  const mode: Mode = CHART_MODES.find((m) => m.id === query['chart'])?.id ?? 'dag';
+  const mode = modeOf(query);
+  const weeks = weeksOf(query);
   const project = query['project'] ?? ALL;
   const includeDone = query['done'] === '1';
+  const read = useLiveRead('chart-tasks', 'charts', loadChartTasks);
+  const tasks = read.data;
+  useShortcuts(useMemo(() => CHART_MODES.map(({ id }, at) => ({ keys: String(at + 1), run: () => openMode(id) })), []));
 
-  const [tasks, setTasks] = useState<TaskRow[] | null>(null);
-  const [events, setEvents] = useState<{ events: EventRow[]; cut: boolean } | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (!live) return;
-    let current = true;
-    loadChartTasks(client)
-      .then((rows) => current && (setTasks(rows), setError(null)))
-      .catch((err: unknown) => current && setError(err as ApiError));
-    return () => {
-      current = false;
-    };
-  }, [live, client, attempt]);
-
-  const wantEvents = mode === 'cfd';
-  useEffect(() => {
-    if (!live || !wantEvents) return;
-    let current = true;
-    loadTaskEvents(client)
-      .then((result) => current && (setEvents(result), setError(null)))
-      .catch((err: unknown) => current && setError(err as ApiError));
-    return () => {
-      current = false;
-    };
-  }, [live, client, wantEvents, attempt]);
-
-  const projects = useMemo(
-    () => [...new Set((tasks ?? []).map((t) => t.project ?? NONE))].sort(),
-    [tasks],
-  );
-  const scoped = useMemo(
-    () => (tasks ?? []).filter((t) => project === ALL || (t.project ?? NONE) === project),
-    [tasks, project],
-  );
-  const shown = useMemo(() => scoped.filter((t) => includeDone || isOpen(t)), [scoped, includeDone]);
+  const projects = useMemo(() => {
+    const named = new Set((tasks ?? []).map((task) => task.project ?? NONE));
+    // The chosen one stays on the list while its tasks load, or once it has none.
+    if (project !== ALL) named.add(project);
+    return [...named].sort();
+  }, [project, tasks]);
+  const scoped = useMemo(() => (tasks ?? []).filter((task) => project === ALL || (task.project ?? NONE) === project), [tasks, project]);
+  const shown = useMemo(() => scoped.filter((task) => includeDone || isOpen(task)), [scoped, includeDone]);
 
   function body() {
-    if (!live) return <EmptyState title="Not connected" message="Connect to the tasqx daemon to draw the charts." />;
-    if (error !== null)
-      return <ErrorState title="Could not load the charts" error={error} onRetry={() => setAttempt((n) => n + 1)} />;
-    if (tasks === null || (wantEvents && events === null)) return <Skeleton />;
+    if (tasks === undefined) {
+      if (read.error !== null && !read.loading)
+        return <PanelError title="Could not load the charts" asked="task.list" error={read.error} onRetry={read.retry} />;
+      if (connection.status === 'disconnected')
+        return <EmptyState title="Not connected" message="Connect to the tasqx daemon to draw the charts." />;
+      return (
+        <div className="viz-loading" aria-busy="true">
+          <Skeleton />
+          <p>Reading the tasks…</p>
+        </div>
+      );
+    }
     if (mode === 'dag') return <Dag tasks={shown} onSelect={select} />;
     if (mode === 'treemap') return <Treemap tasks={shown} onSelect={select} />;
     if (mode === 'sky') return <Sky tasks={shown} onSelect={select} />;
-    return <Cfd tasks={scoped} events={events as { events: EventRow[]; cut: boolean }} />;
+    return <FlowView tasks={scoped} scope={scopeOf(project)} weeks={weeks} now={now} onWeeks={setWeeks} onSelect={select} />;
   }
 
   return (
-    <div className="screen screen-wide">
-      <p className="screen-lede">Order, shape and velocity of the work.</p>
-      <div className="report-controls">
-        <div role="group" aria-label="Chart" className="chart-modes">
-          {CHART_MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className="btn"
-              aria-pressed={m.id === mode}
-              onClick={() => updateQuery({ chart: m.id === 'dag' ? null : m.id })}
-            >
-              {m.label} <span className="muted">{m.hint}</span>
-            </button>
-          ))}
-        </div>
-        <Field label="Project">
-          <select value={project} onChange={(e) => updateQuery({ project: e.target.value === ALL ? null : e.target.value })}>
-            <option value={ALL}>All projects</option>
-            {projects.map((p) => (
-              <option key={p} value={p}>
-                {p}
+    <div className="screen screen-wide charts">
+      <div role="group" aria-label="Chart" className="chart-tabs">
+        {CHART_MODES.map((item, at) => (
+          <button key={item.id} type="button" className="chart-tab" aria-pressed={item.id === mode} aria-keyshortcuts={String(at + 1)} onClick={() => openMode(item.id)}>
+            {item.label} <span className="chart-hint">{item.hint}</span>
+          </button>
+        ))}
+      </div>
+      <div className="chart-controls">
+        <label className="chart-project">
+          Project
+          <select value={project} onChange={(event) => updateQuery({ project: event.target.value === ALL ? null : event.target.value })}>
+            <option value={ALL}>All</option>
+            {projects.map((name) => (
+              <option key={name} value={name}>
+                {name}
               </option>
             ))}
           </select>
-        </Field>
-        {mode !== 'cfd' && (
+        </label>
+        {mode === 'flow' ? (
+          <div role="group" aria-label="Time" className="segments">
+            {RANGES.map((range) => (
+              <button key={range.weeks} type="button" aria-pressed={range.weeks === weeks} onClick={() => setWeeks(range.weeks)}>
+                {range.label}
+              </button>
+            ))}
+          </div>
+        ) : (
           <label className="chart-toggle">
-            <input
-              type="checkbox"
-              checked={includeDone}
-              onChange={(e) => updateQuery({ done: e.target.checked ? '1' : null })}
-            />{' '}
-            Include done
+            <input type="checkbox" checked={includeDone} onChange={(event) => updateQuery({ done: event.target.checked ? '1' : null })} /> Include done
           </label>
         )}
       </div>
+      {tasks !== undefined && <StaleNote error={read.error} onRetry={read.retry} />}
       {body()}
     </div>
   );
@@ -148,7 +151,14 @@ function Dag({ tasks, onSelect }: { tasks: TaskRow[]; onSelect(shortId: number):
     return <EmptyState title="No dependencies" message="No task in this selection depends on, or blocks, another." />;
   return (
     <>
-      <p className="muted">Red edges: the blocker is still open. Yellow: the critical path.</p>
+      <p className="viz-legend">
+        <span>
+          <i className="edge-key edge-key-open" aria-hidden="true" /> dashed: the blocker is still open
+        </span>
+        <span>
+          <i className="edge-key edge-key-critical" aria-hidden="true" /> thick: the longest chain of open work
+        </span>
+      </p>
       <DagChart layout={layout} onSelect={onSelect} />
     </>
   );
@@ -159,22 +169,8 @@ function Treemap({ tasks, onSelect }: { tasks: TaskRow[]; onSelect(shortId: numb
   if (tasks.length === 0) return <EmptyState title="No tasks" message="Nothing to draw for this selection." />;
   return (
     <>
-      <p className="muted">Area is the estimate (30 min when none); darker is more urgent.</p>
+      <p className="viz-says">Area is the estimate, or 30 minutes when there is none. The stronger the colour, the more urgent.</p>
       <TreemapChart root={root} onSelect={onSelect} />
-    </>
-  );
-}
-
-function Cfd({ tasks, events }: { tasks: TaskRow[]; events: { events: EventRow[]; cut: boolean } }) {
-  const cfd = useMemo(() => buildCfd(events.events, new Set(tasks.map((t) => t.id))), [tasks, events]);
-  if (cfd.rows.length < 2) return <EmptyState title="Not enough history" message="Fewer than two status changes for this selection." />;
-  return (
-    <>
-      <p className="muted">
-        {cfd.used} status changes, by {cfd.bucket}.
-        {events.cut && ' Only the newest events were read; older history is cut.'}
-      </p>
-      <CfdChart cfd={cfd} />
     </>
   );
 }
@@ -211,7 +207,7 @@ function Sky({ tasks, onSelect }: { tasks: TaskRow[]; onSelect(shortId: number):
   const title = `Sky: ${tasks.length} tasks around ${data.nodes.length - tasks.length} project stars`;
   return (
     <>
-      <p className="muted">Stars are projects; size is urgency. Red particles run from an open blocker to what it blocks.</p>
+      <p className="viz-says">Stars are projects; a task is bigger the more urgent it is. Moving dots run from an open blocker to what it blocks.</p>
       <Figure
         id="sky"
         title={title}
