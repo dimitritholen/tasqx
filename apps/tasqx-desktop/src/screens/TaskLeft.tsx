@@ -16,7 +16,7 @@ const tail = (task: string, kind = '') => `${task.slice(-8)}${kind.slice(-8)}`;
 export function LeftForGoneTask({ sel, task, besides }: { sel: number; task?: string; besides?: string }) {
   const { state, store } = useStore();
   const texts = typedFor(state.paneText, (text) => text.task.shortId === sel && text.task.id !== task);
-  const drafts = Object.values(state.drafts).filter((draft) => draft.shortId === sel && draft.id !== task && draft.id !== besides);
+  const drafts = Object.values(state.drafts).filter((draft) => draft.shortId === sel && ![task, besides].includes(draft.id) && Object.keys(draft.edits).length > 0);
   if (texts.length === 0 && drafts.length === 0) return null;
   const left = [
     ...drafts.map((draft) => ({

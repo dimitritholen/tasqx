@@ -48,6 +48,7 @@ export class OpenTask {
   private paneRead = 0;
   /** The same per task, for its row on the page. */
   private readonly rowRead = new Map<string, number>();
+  private readonly copies = new Map<string, TaskDetail>();
   /** How far back "Show older" was asked to go, so that a refresh that overtakes it goes there too. */
   private asked = { task: '', size: 0 };
 
@@ -63,6 +64,11 @@ export class OpenTask {
   private open(): TaskDetail | null {
     const { route, selected } = this.host.read();
     return selected.data !== null && selected.data.short_id === route.sel ? selected.data : null;
+  }
+
+  /** What the newest read of a task said. */
+  newest(id: string): TaskDetail | undefined {
+    return this.copies.get(id);
   }
 
   /** Read whichever task has the selected number now. */
@@ -152,8 +158,9 @@ export class OpenTask {
   private land(task: TaskDetail, read: number): void {
     if ((this.rowRead.get(task.id) ?? 0) <= read) {
       this.rowRead.set(task.id, read);
+      this.copies.set(task.id, task);
       this.host.patchRow(task);
-      this.edits.setGone(task.id, false);
+      this.edits.read(task);
     }
     if (read < this.paneRead) return;
     const { sel } = this.host.read().route;
@@ -172,7 +179,7 @@ export class OpenTask {
    */
   private lost(id: string, read: number): void {
     if ((this.rowRead.get(id) ?? 0) > read) return;
-    this.edits.setGone(id, true);
+    this.edits.gone(id);
     if (read === this.paneRead && this.open()?.id === id) void this.loadByNumber(this.host.read().route.sel);
   }
 

@@ -19441,17 +19441,25 @@ between that last read and the write is not seen. Closing that takes a write
 that names what it expects of the relation, which the API does not have.
 
 **One submit at a time for a task and a field.** What is out, and how it ended,
-is kept in the store by UUID and field, so closing and reopening the pane cannot
-send the same text twice. What is typed while a write is out is the next text and
-stays. Every edit has a number of its own; a write takes the number of the edit
-it sends, and its answer clears the text only while that is still the last
-edit. The text itself decides nothing: the same words typed again, the words the
-field began with, and another relation chosen beside the same `#3` are all new
-edits. An edit of something that exists, the edit form's fields and an
-annotation, is put on top of what was saved: the next save carries only what is
-still different, on the revision the save answered, so somebody else's change
-right after it is still a conflict. One place decides this for every field,
-`src/state/paneFields.ts`; `edit.ts` keeps the edit form to the same rule. The
+is kept in the store by UUID and field, outside the text itself, so neither
+Discard nor closing and reopening the pane lets a second write out beside the
+first. The edit form is one such field.
+
+An edit ends in two ways only: its own save succeeded and nothing was typed
+since, or the user discards it. Every edit has a number of its own; a write
+takes the number of the edit it sends, and its answer ends that edit and no
+later one. No text is compared to decide this: the same words typed again, the
+words the field began with, and another relation chosen beside the same `#3`
+are all edits, and a refusal, a refresh or somebody else's change ends none of
+them. A field typed back to what it said is therefore still sent by Save.
+
+What an edit is compared with is only ever a body and a revision that were read
+from the daemon. An answer to a write moves the revision the next save expects,
+never backwards, and nothing else; what is stored now comes from the read after
+it. So somebody else's change right after a save, or before its answer arrives,
+is shown beside the edit, and an answer to a form that was discarded says
+nothing about the one opened since. One place holds this for every field,
+`src/state/paneFields.ts`; `editDrafts.ts` puts the edit form on it. The
 answer to a question closes the question that sent it and no other, also when the
 same item was asked about again meanwhile, and is not said over another one.
 

@@ -1,13 +1,17 @@
 import { toApiError } from '../api/envelope';
 import type { TaskDetail } from '../api/types';
-import { draftChanges, editValues, newDraft, rebase, type EditField, type Saved, type TaskDraft } from './edit';
+import { draftChanges, newDraft, onTop, type EditField, type TaskDraft } from './edit';
 import type { OpenTask } from './openTask';
-import { nextEdit, withKey, type PaneHost } from './paneFields';
+import { nextEdit, paneKey, withKey, type PaneFields, type PaneHost } from './paneFields';
+
+/** The field the form's one write is known under. */
+export const FORM = 'form';
 
 /** The edit forms in progress, in the store by the uuid of their task (D160, D329). */
 export class EditDrafts {
   constructor(
     private readonly host: PaneHost,
+    private readonly fields: PaneFields,
     private readonly task: () => OpenTask,
   ) {}
 
@@ -24,6 +28,7 @@ export class EditDrafts {
 
   discard(id: string): void {
     this.host.set({ drafts: withKey(this.host.read().drafts, id, null) });
+    this.fields.discard(id, FORM);
   }
 
   /** Let the draft go and show the server's copy, or why it cannot be shown. */
@@ -34,43 +39,58 @@ export class EditDrafts {
   }
 
   /**
-   * `task.modify` with the fields the user moved, against the draft's own base
-   * unless the user chose to write over the revision the conflict showed them.
-   * A refusal keeps every keystroke and records the daemon's words. A success
-   * drops the draft, or keeps what was typed since on top of what was saved.
+   * `task.modify` with the fields the user typed in, against the revision they
+   * know unless they chose to write over the one the conflict showed them. A
+   * refusal keeps every keystroke and the daemon's words.
    */
   async save(id: string, overRev?: number): Promise<void> {
     const sent = this.get(id);
-    if (sent === undefined || sent.saving) return;
+    if (sent === undefined) return;
     const set = draftChanges(sent);
     if (Object.keys(set).length === 0) return this.discard(id);
-    // Written over what the conflict showed: that is what the other fields are now.
-    const { data } = this.host.read().selected;
-    const base = data?.id === id && data._rev === overRev ? editValues(data) : sent.base;
-    this.put({ ...sent, saving: true, error: null });
-    try {
-      const guard = { id, rev: overRev ?? sent.baseRev, same: () => false };
-      const saved = await this.task().write<Saved>(id, 'task.modify', { ref: id, set }, guard);
-      const now = this.get(id);
-      const next = now === undefined ? null : rebase(now, { ...sent, base }, saved);
-      if (next === null) this.discard(id);
-      else this.put(next);
-    } catch (err) {
-      const error = toApiError(err);
-      const now = this.get(id);
-      if (now !== undefined) this.put({ ...now, saving: false, error, conflict: now.conflict || error.code === 'conflict' });
-    }
+    await this.fields.submitOnce(id, FORM, async () => {
+      try {
+        const guard = { id, rev: overRev ?? sent.known, same: () => false };
+        const { _rev } = await this.task().write<{ _rev: number }>(id, 'task.modify', { ref: id, set }, guard);
+        this.landed(sent, _rev);
+      } catch (err) {
+        const now = this.get(id);
+        const dropped = this.host.read().paneWrites[paneKey(id, FORM)]?.dropped === true;
+        if (now !== undefined && !dropped && toApiError(err).code === 'conflict') this.put({ ...now, conflict: true });
+        throw err;
+      }
+    });
   }
 
-  /** Whether the task still exists: without it the form only shows what was typed. */
-  setGone(id: string, gone: boolean): void {
+  /** What was sent is saved. With nothing typed since, that ends the form; one opened since only learns the revision. */
+  private landed(sent: TaskDraft, rev: number): void {
+    const now = this.get(sent.id);
+    if (now === undefined) return;
+    const typed = Object.entries(now.edits);
+    const left = typed.filter(([field, edit]) => edit !== sent.edits[field as EditField]);
+    if (typed.length > 0 && left.length === 0) return this.discard(sent.id);
+    this.put({ ...now, edits: Object.fromEntries(left), known: Math.max(now.known, rev), conflict: false });
+    const newest = this.task().newest(sent.id);
+    if (newest !== undefined) this.read(newest);
+  }
+
+  /** The newest copy of the task. The one their own save made is what they edit now; any other is shown beside it. */
+  read(task: TaskDetail): void {
+    const draft = this.get(task.id);
+    if (draft === undefined) return;
+    const own = task._rev === draft.known && draft.baseRev !== draft.known;
+    if (own || draft.gone) this.put({ ...(own ? onTop(draft, task) : draft), gone: false });
+  }
+
+  /** The task no longer exists: the form only shows what was typed. */
+  gone(id: string): void {
     const draft = this.get(id);
-    if (draft !== undefined && draft.gone !== gone) this.put({ ...draft, gone });
+    if (draft !== undefined && !draft.gone) this.put({ ...draft, gone: true });
   }
 
   /** Nothing answers to this number, so no task it was typed for has it any more. */
   numberGone(shortId: number): void {
-    for (const draft of Object.values(this.host.read().drafts)) if (draft.shortId === shortId) this.setGone(draft.id, true);
+    for (const draft of Object.values(this.host.read().drafts)) if (draft.shortId === shortId) this.gone(draft.id);
   }
 
   private get(id: string): TaskDraft | undefined {

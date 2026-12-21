@@ -57,7 +57,7 @@ export function useWrite(
   busy: boolean;
   error: ApiError | null;
   clear: () => void;
-  run: (write: () => Promise<void>) => Promise<boolean>;
+  run: (write: () => Promise<string | void>) => Promise<boolean>;
 } {
   const { state, store } = useStore();
   const { busy = false, error = null } = state.paneWrites[paneKey(task, field)] ?? {};

@@ -4,6 +4,8 @@ import type { FormEvent } from 'react';
 import type { TaskDetail } from '../api/types';
 import { compareRows, EDIT_FIELDS, isStale } from '../state/edit';
 import type { TaskDraft } from '../state/edit';
+import { FORM } from '../state/editDrafts';
+import { paneKey } from '../state/paneFields';
 import { useStore } from '../state/store';
 import { Button } from '../ui/primitives';
 import { Refusal } from './paneParts';
@@ -17,18 +19,26 @@ import { LeftForGoneTask } from './TaskLeft';
  * shown in the daemon's own words.
  */
 
+/** The form's one write, which outlives the draft. */
+function useFormWrite(id: string) {
+  const { state } = useStore();
+  const { busy = false, error = null } = state.paneWrites[paneKey(id, FORM)] ?? {};
+  return { busy, error };
+}
+
 /** What a refused or overtaken save offers: the two versions side by side, Reload and Retry. */
 function ConflictPanel({ draft, server }: { draft: TaskDraft; server: TaskDetail | null }) {
   const { store } = useStore();
   const { can } = useWrites();
   const enabled = can('task.modify');
+  const { busy, error } = useFormWrite(draft.id);
   const [comparing, setComparing] = useState(true);
   const rows = compareRows(draft, server);
   const current = server?._rev;
   return (
-    <Refusal error={draft.error}>
+    <Refusal error={error}>
       <p>
-        Changed elsewhere since you started editing (rev {draft.baseRev} → {current ?? '?'}). Nothing of yours was
+        Changed elsewhere since you started editing (rev {draft.known} → {current ?? '?'}). Nothing of yours was
         saved.
       </p>
       {comparing && (
@@ -61,7 +71,7 @@ function ConflictPanel({ draft, server }: { draft: TaskDraft; server: TaskDetail
         <Button
           size="sm"
           variant="primary"
-          aria-busy={draft.saving || undefined}
+          aria-busy={busy || undefined}
           disabled={!enabled || current === undefined}
           title="Save your changes over the server's current version"
           onClick={() => void store.edits.save(draft.id, current)}
@@ -82,8 +92,9 @@ export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDe
   const { store } = useStore();
   const { can, paused } = useWrites();
   const enabled = can('task.modify');
+  const { busy, error } = useFormWrite(draft.id);
   const id = draft.shortId;
-  const conflicted = !draft.gone && (draft.conflict || (!draft.saving && isStale(draft, server)));
+  const conflicted = !draft.gone && (draft.conflict || (!busy && isStale(draft, server)));
 
   function onSubmit(event: FormEvent): void {
     event.preventDefault();
@@ -101,13 +112,13 @@ export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDe
       </header>
       <div className="pane-b pane-fields">
       {draft.gone ? (
-        <Refusal error={draft.error}>
+        <Refusal error={error}>
           <p>Task #{id} was removed elsewhere. Your changes are kept below so you can copy them; nothing was saved.</p>
         </Refusal>
       ) : conflicted ? (
         <ConflictPanel draft={draft} server={server} />
       ) : (
-        <Refusal error={draft.error} />
+        <Refusal error={error} />
       )}
 
       {EDIT_FIELDS.map((field) => (
@@ -122,7 +133,7 @@ export function TaskEditor({ draft, server }: { draft: TaskDraft; server: TaskDe
 
       <div className="edit-buttons">
         {!conflicted && !draft.gone && (
-          <Button type="submit" variant="primary" size="sm" disabled={!enabled} aria-busy={draft.saving || undefined}>
+          <Button type="submit" variant="primary" size="sm" disabled={!enabled} aria-busy={busy || undefined}>
             Save
           </Button>
         )}

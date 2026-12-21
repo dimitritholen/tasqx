@@ -70,7 +70,7 @@ export function LeftText({ name, said, text, onDiscard, children }: LeftTextProp
   );
 }
 
-/** What was typed, on the fields of this task that `mine` picks; not what only stands there unchanged. */
+/** What was typed, on the fields of this task that `mine` picks. */
 export function typedFor(texts: Record<string, PaneText>, mine: (text: PaneText) => boolean): PaneText[] {
-  return Object.values(texts).filter((text) => text.text !== text.base && text.kind !== 'link-kind' && mine(text));
+  return Object.values(texts).filter((text) => text.kind !== 'link-kind' && mine(text));
 }
