@@ -1408,8 +1408,8 @@ pub(crate) mod testing {
         for k in table {
             for tok in k.keys.split(" / ").map(str::trim) {
                 let ev = match tok {
-                    "1-6" => {
-                        out.extend(('1'..='6').map(|c| (c.to_string(), plain(KeyCode::Char(c)))));
+                    "1-7" => {
+                        out.extend(('1'..='7').map(|c| (c.to_string(), plain(KeyCode::Char(c)))));
                         continue;
                     }
                     "enter" => plain(KeyCode::Enter),

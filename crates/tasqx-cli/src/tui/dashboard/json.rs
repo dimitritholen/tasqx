@@ -46,11 +46,11 @@ use super::model::{Dashboard, PanelId, Task};
 /// `tasqx list`) rather than assuming the list it got was complete.
 const ROW_CAP: usize = 20;
 
-/// The panels this document writes a payload for — four of the screen's six.
+/// The panels this document writes a payload for — four of the screen's seven.
 ///
-/// `pulse` and `effort` have no `want(…)` block in [`document`]: both are
-/// derived in the screen's own model for drawing, and neither has ever been
-/// serialised. So `--panels pulse,effort` is a valid request that answers with
+/// `pulse`, `effort` and `activity` have no `want(…)` block in [`document`]:
+/// they are derived in the screen's own model for drawing, and none of them has ever been
+/// serialised. So `--panels pulse,effort,activity` is a valid request that answers with
 /// the envelope and nothing else.
 ///
 /// **What this guarantees**: asked for a set of panels, [`document`] writes a
@@ -329,7 +329,7 @@ mod tests {
 
     /// [`PAYLOAD_PANELS`] must be exactly the panel keys [`document`] writes.
     ///
-    /// Asked for all six panels, the document carries four. The guide and the
+    /// Asked for all seven panels, the document carries four. The guide and the
     /// wiki both state that count, and both used to state the screen's
     /// instead — a number that read as derived because it was, from the wrong
     /// table. This binds the declared list to the emitted one, so adding a

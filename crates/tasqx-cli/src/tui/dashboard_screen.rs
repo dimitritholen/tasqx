@@ -319,6 +319,7 @@ pub(crate) fn run_dashboard(be: &mut Backend, ctx: &Ctx) -> Result<Option<String
     let days = dashboard_window_days();
     let (data, mark) = marked_data(be, days)?;
     let mut app = App::new(data, dashboard_panels(), days, dashboard_auto_refresh());
+    app.braille = crate::theme::draws_braille();
 
     // ONE terminal session for the whole visit (D58, #31). `p` and `N` used
     // to close it, let `pick` or the notes browser open their own, and open it

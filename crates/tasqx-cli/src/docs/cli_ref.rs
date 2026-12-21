@@ -834,8 +834,8 @@ fn extra_prose(verb: &str) -> String {
                 "<code>--json</code> is not the screen in text: the screen has {} panels, and the \
                  document carries a payload for {} of them ({}), beside the <code>status</code> \
                  header it always writes and a <code>panels</code> array naming what was asked \
-                 for. The other two are drawn from the screen's own model, so \
-                 <code>--panels pulse,effort</code> is a valid request that answers with no panel \
+                 for. The other three are drawn from the screen's own model, so \
+                 <code>--panels pulse,effort,activity</code> is a valid request that answers with no panel \
                  payload at all.",
                 crate::tui::dashboard::model::PANEL_NAMES.len(),
                 crate::tui::dashboard::json::PAYLOAD_PANELS.len(),

@@ -276,7 +276,7 @@ pub fn dashboard_panel_names() -> Vec<&'static str> {
 /// Deliberately separate from [`dashboard_panel_names`]: the screen's roster
 /// and the document's are different tables and different lengths, and prose
 /// that counts "panels" has to say which one it means. Pinning the `--json`
-/// sentence to the screen's six was the second wrong number that claim had.
+/// sentence to the screen's roster was the second wrong number that claim had.
 pub fn dashboard_json_panel_names() -> Vec<&'static str> {
     tui::dashboard::json::PAYLOAD_PANELS.to_vec()
 }

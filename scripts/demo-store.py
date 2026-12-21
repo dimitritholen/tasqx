@@ -517,7 +517,7 @@ def main():
     # Token spend is recorded on finished work only, for `report --outcomes`;
     # nothing in the working set has spent any, so the dashboard's TOKENS panel
     # would be space a screenshot has better uses for.
-    run("config", "set", "dashboard.panels", "tasks,projects,burndown,pulse,effort")
+    run("config", "set", "dashboard.panels", "tasks,projects,burndown,pulse,effort,activity")
     print(OUT)
 
 

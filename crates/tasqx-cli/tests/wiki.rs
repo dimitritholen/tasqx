@@ -377,8 +377,8 @@ fn every_wiki_exit_code_roster_names_every_code() {
 
 /// The dashboard page must say what `--json` actually carries.
 ///
-/// The screen has six panels and the document writes a payload for four:
-/// `pulse` and `effort` have no `want(…)` block in `json::document`, so
+/// The screen has seven panels and the document writes a payload for four:
+/// `pulse`, `effort` and `activity` have no `want(…)` block in `json::document`, so
 /// `--panels pulse,effort` answers with an envelope and nothing else. A page
 /// that calls the document "all panels" sends a script author looking for two
 /// keys that are never written.
@@ -403,7 +403,7 @@ fn the_dashboard_page_says_what_the_json_document_carries() {
 
     // The claim lives in ONE chunk, and that chunk has to carry it whole.
     // Asserting the names appear somewhere on the page passed with the entire
-    // bullet deleted, because the six-panel sentence above already names all
+    // bullet deleted, because the seven-panel sentence above already names all
     // four — the page said nothing about `--json` and the guard was green.
     let claim = chunks(&text)
         .into_iter()

@@ -18,6 +18,7 @@
 //! what the ladder cannot afford — `Borders::ALL` costs two rows each, where
 //! this costs three for the whole screen.
 
+mod charts;
 pub mod json;
 pub mod model;
 pub mod panels;
@@ -144,6 +145,9 @@ pub struct App {
     detail_max: Cell<usize>,
     /// One transient line, shown in the footer instead of the key hints.
     status: String,
+    /// Whether the terminal has braille glyphs (D318). Set by the driver,
+    /// which is what may look at the environment; the screen assumes it does.
+    pub braille: bool,
 }
 
 impl App {
@@ -179,6 +183,7 @@ impl App {
             detail_scroll: 0,
             detail_max: Cell::new(usize::MAX),
             status: String::new(),
+            braille: true,
         }
     }
 
@@ -628,6 +633,7 @@ fn panel_of_digit(d: u8) -> Option<PanelId> {
         PanelId::Pulse,
         PanelId::Effort,
         PanelId::Tokens,
+        PanelId::Activity,
     ]
     .into_iter()
     .find(|p| p.digit() == Some(d))
@@ -794,6 +800,7 @@ pub(crate) fn narrow_cues(
     }
     let metrics: Vec<u8> = model::METRICS
         .iter()
+        .chain(&[PanelId::Activity])
         .filter(|id| has(**id))
         .filter_map(|id| id.digit())
         .collect();
@@ -1064,6 +1071,7 @@ pub(crate) fn draw_panel(p: &Placement, app: &App, theme: &Theme, caps: &Caps, f
         },
         theme,
         caps,
+        app.braille,
     );
     frame.render_widget(Paragraph::new(lines), inner);
 }
@@ -1449,9 +1457,9 @@ const CTRL_C: Key = Key {
 /// inside the TUI.
 pub const KEYS: &[Key] = &[
     Key {
-        keys: "1-6",
+        keys: "1-7",
         help: "focus a panel (on a narrow window, show it in the list's place)",
-        // No strip hint (D313): a fixed `1-6` offers digits the configuration
+        // No strip hint (D313): a fixed `1-7` offers digits the configuration
         // may leave out. Each panel's title carries its own number, and a
         // narrow window's closing rule names the ones that work.
         footer: None,
@@ -1512,7 +1520,7 @@ pub const KEYS: &[Key] = &[
     },
     Key {
         keys: "w",
-        help: "cycle the burndown window",
+        help: "cycle the days the charts cover",
         footer: Some(Hint {
             keys: "w",
             word: "window",
@@ -1637,7 +1645,7 @@ pub(crate) const HELP: help::Help = help::Help {
     notes: &[
         (
             "panels",
-            "1 tasks, 2 projects, 3 burndown, 4 pulse, 5 effort, 6 tokens. A narrow \
+            "1 tasks, 2 projects, 3 burndown, 4 pulse, 5 effort, 6 tokens, 7 activity. A narrow \
              window shows one at a time: a number or tab puts its panel in the \
              list's place.",
         ),
@@ -1650,7 +1658,7 @@ pub(crate) const HELP: help::Help = help::Help {
             "refresh",
             "r reads the store now. With auto-refresh on (R, and the strip says \
              which) the screen checks for changes every few seconds; w changes \
-             the burndown window and reads again.",
+             the days the burndown and the pulse cover, and reads again.",
         ),
         (
             "enter",

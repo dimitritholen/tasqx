@@ -142,6 +142,7 @@ fn all_panels() -> Vec<PanelId> {
         PanelId::Pulse,
         PanelId::Effort,
         PanelId::Tokens,
+        PanelId::Activity,
     ]
 }
 
@@ -241,8 +242,9 @@ fn a_narrow_frame_is_one_full_width_rectangle_the_panels_take_turns_in() {
     }
 }
 
-/// On a wide frame the list is on top at the full width, PROJECTS under it at
-/// the full width, and the metrics side by side under that (D313).
+/// On a wide frame the list is on top at the full width, PROJECTS under it
+/// with ACTIVITY beside it, and the metrics side by side under that (D313,
+/// D318).
 #[test]
 fn a_wide_frame_stacks_the_list_projects_and_the_metrics_band() {
     for (w, h) in [(96u16, 28u16), (120, 36), (200, 60)] {
@@ -252,7 +254,10 @@ fn a_wide_frame_stacks_the_list_projects_and_the_metrics_band() {
         let tasks = screen.placement(PanelId::Tasks).unwrap();
         let projects = screen.placement(PanelId::Projects).unwrap();
         assert_eq!((tasks.x, tasks.y, tasks.w), (0, 1, w), "{w}x{h}");
-        assert_eq!((projects.x, projects.w), (0, w), "{w}x{h}");
+        let activity = screen.placement(PanelId::Activity).unwrap();
+        assert_eq!((projects.x, projects.w), (0, activity.x), "{w}x{h}");
+        assert_eq!(activity.x + activity.w, w, "{w}x{h}");
+        assert_eq!((activity.y, activity.h), (projects.y, projects.h));
         assert_eq!(projects.y, tasks.y + tasks.h, "{w}x{h}");
         let band: Vec<&Placement> = METRICS
             .iter()
@@ -263,32 +268,47 @@ fn a_wide_frame_stacks_the_list_projects_and_the_metrics_band() {
             assert_eq!(m.y, projects.y + projects.h, "{w}x{h}: {:?}", m.id);
             assert_eq!(m.h, band[0].h, "{w}x{h}: one band, one height");
             assert_eq!(m.x, x, "{w}x{h}: {:?} follows its neighbour", m.id);
-            assert!(m.w >= 24, "{w}x{h}: {:?} is {} cells", m.id, m.w);
+            assert!(m.w >= 20, "{w}x{h}: {:?} is {} cells", m.id, m.w);
             x += m.w;
         }
         assert_eq!(x, w, "{w}x{h}: the band covers the width");
     }
 }
 
-/// The list grows before anything under it, and what is under it keeps a
-/// floor the list cannot take.
+/// The charts get the rows they read at while the list keeps 45% of the frame
+/// (D318); past that the list grows before anything under it.
 #[test]
 fn the_list_takes_the_rows_first_and_the_bands_keep_their_floor() {
     let screen = layout(120, 36, &all_panels(), PanelId::Tasks, ANY).unwrap();
     let body = |id| screen.placement(id).unwrap().body().3;
-    assert_eq!(body(PanelId::Projects), 3);
-    assert_eq!(body(PanelId::Burndown), 3);
+    assert_eq!(body(PanelId::Activity), 9);
+    assert_eq!(body(PanelId::Burndown), 7);
     assert_eq!(
         body(PanelId::Tasks),
-        33 - 3 * 2 - 3,
+        33 - 3 - 9 - 7,
         "the rest is the list's"
     );
+
+    // Where the list's share leaves less than both charts want, the metrics
+    // come before the heatmap, and nothing under the list goes below its
+    // floor.
+    let screen = layout(120, 28, &all_panels(), PanelId::Tasks, ANY).unwrap();
+    let body = |id| screen.placement(id).unwrap().body().3;
+    assert_eq!(body(PanelId::Burndown), 7);
+    assert!((3..9).contains(&body(PanelId::Activity)));
+    assert!(body(PanelId::Tasks) + 1 >= (25 * 9u16).div_ceil(20));
+
+    // A tall frame gives the metrics more and the list the rest.
+    let screen = layout(120, 70, &all_panels(), PanelId::Tasks, ANY).unwrap();
+    let body = |id| screen.placement(id).unwrap().body().3;
+    assert_eq!(body(PanelId::Burndown), 12);
+    assert_eq!(body(PanelId::Tasks), 67 - 3 - 9 - 12);
 
     // A short list hands the rest down, top to bottom, and what nobody can
     // fill goes back to the list so the bands still end on the closing rule.
     let small: &dyn Fn(PanelId) -> u16 = &|id| match id {
         PanelId::Tasks => 10,
-        PanelId::Projects => 2,
+        PanelId::Projects | PanelId::Activity => 2,
         _ => 9,
     };
     let screen = layout(120, 36, &all_panels(), PanelId::Tasks, small).unwrap();
@@ -322,7 +342,11 @@ fn a_focused_band_is_served_first_but_never_past_half_the_frame() {
 fn the_wide_rung_drops_bands_from_the_bottom_rather_than_overflowing() {
     let placed = wide(120, 9, &all_panels(), PanelId::Tasks, ANY);
     let ids: Vec<PanelId> = placed.iter().map(|p| p.id).collect();
-    assert_eq!(ids, vec![PanelId::Tasks, PanelId::Projects], "{placed:?}");
+    assert_eq!(
+        ids,
+        vec![PanelId::Tasks, PanelId::Projects, PanelId::Activity],
+        "{placed:?}"
+    );
     assert!(wide(120, 3, &all_panels(), PanelId::Tasks, ANY).is_empty());
 }
 

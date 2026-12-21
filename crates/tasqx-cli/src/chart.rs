@@ -793,22 +793,57 @@ pub fn burndown(
     days_n: usize,
     anchor: Date,
 ) -> Vec<RemainingPoint> {
+    burndown_with_scope(result, members, &Default::default(), days_n, anchor).0
+}
+
+/// [`burndown`], and the scope beside it: on each day, the tasks open that day
+/// plus those finished since the window opened (D318). So scope less open is
+/// the work done in the window, on every day of it, and a cancelled task
+/// leaves the scope the day it is cancelled.
+///
+/// `done_on` is the day each done task was completed, by id, from the same
+/// `task.list` the members come from. The event log cannot answer it alone: an
+/// imported done task has no `done` event.
+pub fn burndown_with_scope(
+    result: &Value,
+    members: &[Member],
+    done_on: &std::collections::HashMap<&str, Date>,
+    days_n: usize,
+    anchor: Date,
+) -> (Vec<RemainingPoint>, Vec<u32>) {
     let days_n = days_n.max(1);
-
     let moves = lifecycle_moves(result, members);
-
     let start = anchor.saturating_sub(((days_n - 1) as i64).days());
-    let mut out = Vec::with_capacity(days_n);
+    let day_of = |at: &Timestamp| at.to_zoned(TimeZone::UTC).date();
+    let mut open = Vec::with_capacity(days_n);
+    let mut scope = Vec::with_capacity(days_n);
     let mut d = start;
     for _ in 0..days_n {
-        let remaining = members
-            .iter()
-            .filter(|m| open_on(m, d, moves.get(m.id.as_str()).map(Vec::as_slice)))
-            .count() as u32;
-        out.push(RemainingPoint { date: d, remaining });
+        let (mut remaining, mut finished) = (0u32, 0u32);
+        for m in members {
+            let mine = moves.get(m.id.as_str()).map(Vec::as_slice);
+            if open_on(m, d, mine) {
+                remaining += 1;
+                continue;
+            }
+            // Closed that day. In scope when it was finished in the window
+            // and still is, or closed in it and reopened later.
+            let mine = mine.unwrap_or_default();
+            let reopened = mine.iter().any(|(at, _)| day_of(at) > d);
+            let counts = if reopened {
+                mine.iter().any(|(at, _)| (start..=d).contains(&day_of(at)))
+            } else {
+                done_on
+                    .get(m.id.as_str())
+                    .is_some_and(|on| (start..=d).contains(on))
+            };
+            finished += u32::from(counts);
+        }
+        open.push(RemainingPoint { date: d, remaining });
+        scope.push(remaining + finished);
         d = d.saturating_add(1i64.days());
     }
-    out
+    (open, scope)
 }
 
 /// Each member's close/reopen events, ascending — the replay [`open_on`]

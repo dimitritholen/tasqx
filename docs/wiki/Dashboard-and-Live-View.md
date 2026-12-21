@@ -31,9 +31,9 @@ table, on a terminal and through a pipe alike.
 *Alias: `dash`*
 
 A full-screen overview of everything: your tasks, your projects, a burndown,
-recent activity, effort and token spend — six panels (`tasks`, `projects`,
-`burndown`, `pulse`, `effort`, `tokens`) over one snapshot, with a header that
-counts what matters
+recent activity, effort and token spend — seven panels (`tasks`, `projects`,
+`burndown`, `pulse`, `effort`, `tokens`, `activity`) over one snapshot, with a
+header that counts what matters
 (`17 open · 1 active · 2 overdue · 3 blocked · 8 done/week`).
 
 | Command | What it does |
@@ -61,14 +61,30 @@ counts what matters
   urgency, estimate and tags. For a running task that line says
   `Running 12m`, since when, its deadline and its estimate.
 - `--json` is not the screen in text. The document carries a payload for four
-  of the six panels — `tasks`, `projects`, `burndown` and `tokens` — beside the
+  of the seven panels — `tasks`, `projects`, `burndown` and `tokens` — beside the
   `status` header it always writes and a `panels` array naming what you asked
-  for. `pulse` and `effort` are drawn from the screen's own model, so
-  `tasqx --json dashboard --panels pulse,effort` is a valid request that
-  answers with no panel payload at all.
+  for. `pulse`, `effort` and `activity` are drawn from the screen's own model,
+  so `tasqx --json dashboard --panels pulse,effort,activity` is a valid request
+  that answers with no panel payload at all.
+- The charts say what they know and leave out what they don't:
+  - **Burndown** draws open work as a solid line and its scope (open, plus what
+    got done since the window's first day) as a dotted one above it. The space
+    between them is what got done.
+  - **Pulse** is three figures, each with how it moved and its days as a small
+    chart: tasks done in seven days, tasks open, and the median time from
+    creation to done over fourteen days.
+  - **Projects** and **effort** compare projects with a bar each: open tasks,
+    and the estimate left on them. A project with no estimate says `no est`.
+  - **Activity** is tasks done per day, a week per column and a weekday per
+    row, up to a year. A dot is a day nothing was done; a brighter square is a
+    busier day. In a low panel each row is a run of days instead.
+  - Days before your first task are blank, not zero.
+- On a terminal without braille (the Linux console, the old Windows console
+  window) the burndown is a solid area. Without colour, or with too few to keep
+  the steps apart, the activity squares become `░▒▓█`.
 - The task list always gets the full width. On a wide window (96×28 and
-  up) projects sit under it, with burndown, pulse, effort and tokens side by
-  side under those. On a narrow one the list fills the screen, and `2`–`6`
+  up) projects and activity sit under it, with burndown, pulse, effort and tokens
+  side by side under those. On a narrow one the list fills the screen, and `2`–`7`
   (or Tab) show each other panel in its place, `1` brings the list back. The
   bottom line then says which rows of the list are on screen and which
   numbers open what. On projects, the most urgent tasks of the project under

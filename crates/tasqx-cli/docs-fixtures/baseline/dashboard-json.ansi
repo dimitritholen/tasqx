@@ -39,7 +39,8 @@
     "projects",
     "burndown",
     "pulse",
-    "effort"
+    "effort",
+    "activity"
   ],
   "projects": {
     "rows": [

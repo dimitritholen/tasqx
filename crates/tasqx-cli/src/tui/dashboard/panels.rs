@@ -10,11 +10,12 @@
 //! cell is exactly the artefact `unicode-truncate` exists to prevent. Widths are
 //! measured in CELLS via `render::width`, never in chars.
 
+use jiff::civil::Date;
+use jiff::ToSpan;
 use ratatui::layout::Size;
 use ratatui::style::Style as RtStyle;
 use ratatui::text::{Line, Span};
 
-use crate::chart;
 use crate::render;
 use crate::theme::{Caps, Theme};
 use crate::tokens;
@@ -23,6 +24,7 @@ use crate::tui::{first_visible, rt_style};
 
 use tasqx_core::markdown::dur_compact;
 
+use super::charts;
 use super::model::{self, Dashboard, PanelId, Sort, StatusBar, TaskGroup};
 
 /// Where the reader is in this panel, and whether this panel is the one they
@@ -79,11 +81,16 @@ struct Styles {
     overdue: RtStyle,
     active: RtStyle,
     project: RtStyle,
-    /// The burndown's reference line. Its own role (D80) rather than `muted`,
-    /// so a theme can pull the ideal apart from the data without also
-    /// repainting every dim label on the screen.
-    chart_ideal: RtStyle,
+    /// The charts' own colours (`theme::CHART_ROLES`, D318).
+    chart_open: RtStyle,
+    chart_scope: RtStyle,
+    chart_done: RtStyle,
+    chart_time: RtStyle,
+    /// An axis, or a seam between tiles.
+    frame: RtStyle,
     plain: RtStyle,
+    /// The one figure of a tile or a line that is read first.
+    strong: RtStyle,
     /// The selected row's band (`surface.selected`, D301): empty under a
     /// theme that paints no ground, so the glyph stays the whole cursor.
     selected: RtStyle,
@@ -100,8 +107,13 @@ fn styles(theme: &Theme, caps: &Caps) -> Styles {
         overdue: rt_style(theme.role("overdue"), caps),
         active: rt_style(theme.role("timer.active"), caps),
         project: rt_style(theme.role("project"), caps),
-        chart_ideal: rt_style(theme.role("chart.ideal"), caps),
+        chart_open: rt_style(theme.role("chart.open"), caps),
+        chart_scope: rt_style(theme.role("chart.scope"), caps),
+        chart_done: rt_style(theme.role("chart.done"), caps),
+        chart_time: rt_style(theme.role("chart.time"), caps),
+        frame: rt_style(theme.role("card.frame"), caps),
         plain: RtStyle::default(),
+        strong: rt_style(theme.role("card.strong"), caps),
         selected: rt_style(theme.role("surface.selected"), caps),
         context: rt_style(theme.role("surface.context"), caps),
     }
@@ -111,11 +123,36 @@ fn styles(theme: &Theme, caps: &Caps) -> Styles {
 ///
 /// An empty body reads as a hung screen — the rule `pick` states in its own
 /// tests. Every panel here answers, even when the answer is "nothing".
-fn empty(text: &str, s: &Styles, cells: u16, unicode: bool) -> Vec<Line<'static>> {
-    vec![Line::from(Span::styled(
-        render::truncate(text, cells as usize, unicode),
-        s.muted,
-    ))]
+///
+/// Wrapped when the panel is narrower than the sentence and has the rows for
+/// it, so the end of the answer is not lost; cut with an ellipsis otherwise.
+fn empty(text: &str, ctx: &PanelCtx) -> Vec<Line<'static>> {
+    let text = if ctx.unicode() {
+        text.to_string()
+    } else {
+        text.replace('—', "-")
+    };
+    let mut rows: Vec<String> = Vec::new();
+    for word in text.split(' ') {
+        match rows.last_mut() {
+            Some(r) if render::width(r) + 1 + render::width(word) <= ctx.w => {
+                r.push(' ');
+                r.push_str(word);
+            }
+            _ => rows.push(word.to_string()),
+        }
+    }
+    if rows.len() > ctx.height as usize {
+        rows = vec![text];
+    }
+    rows.iter()
+        .map(|r| {
+            Line::from(Span::styled(
+                render::truncate(r, ctx.w, ctx.unicode()),
+                ctx.s.muted,
+            ))
+        })
+        .collect()
 }
 
 /// Everything a panel body needs to know about the frame it draws into, as
@@ -129,6 +166,8 @@ struct PanelCtx<'a> {
     height: u16,
     theme: &'a Theme,
     caps: &'a Caps,
+    /// Whether the terminal has braille glyphs (`theme::draws_braille`).
+    braille: bool,
 }
 
 impl PanelCtx<'_> {
@@ -145,6 +184,7 @@ pub fn body(
     cursor: Cursor,
     theme: &Theme,
     caps: &Caps,
+    braille: bool,
 ) -> Vec<Line<'static>> {
     let Size { width, height } = size;
     let ctx = PanelCtx {
@@ -153,6 +193,7 @@ pub fn body(
         height,
         theme,
         caps,
+        braille,
     };
     let mut lines = match id {
         PanelId::Tasks => tasks_body(dash, &ctx, cursor),
@@ -161,6 +202,7 @@ pub fn body(
         PanelId::Effort => effort_body(dash, &ctx),
         PanelId::Burndown => burndown_body(dash, &ctx),
         PanelId::Tokens => tokens_body(dash, &ctx),
+        PanelId::Activity => activity_body(dash, &ctx),
         PanelId::Slot => Vec::new(),
     };
     lines.truncate(height as usize);
@@ -234,12 +276,7 @@ fn tasks_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'sta
     let (s, w, height, unicode) = (&ctx.s, ctx.w, ctx.height, ctx.unicode());
     let t = &dash.tasks;
     if t.total == 0 {
-        return empty(
-            "nothing open — everything is done or waiting",
-            s,
-            w as u16,
-            unicode,
-        );
+        return empty("nothing open — everything is done or waiting", ctx);
     }
 
     // The drawn body is headings and rows interleaved, but the CURSOR walks
@@ -412,11 +449,131 @@ fn group_heading(g: &TaskGroup, s: &Styles, w: usize, unicode: bool) -> Line<'st
     ])
 }
 
+/// The columns PROJECTS draws, measured once over every project, so the name,
+/// the bar and the figures stand at the same cells on every row, on screen or
+/// not (D318, style D).
+struct ProjectCols {
+    name: usize,
+    bar: usize,
+    open: usize,
+    overdue: usize,
+    time: usize,
+    top: usize,
+}
+
+/// Where the bar and the cells after it sit in [`ProjectCols::row`].
+const BAR_SPANS: std::ops::Range<usize> = 3..5;
+
+fn width_of(spans: &[Span<'static>]) -> usize {
+    spans.iter().map(|sp| render::width(&sp.content)).sum()
+}
+
+impl ProjectCols {
+    fn of(rows: &[model::ProjectRow], w: usize, unicode: bool) -> Self {
+        let widest = |f: &dyn Fn(&model::ProjectRow) -> String| {
+            rows.iter().map(|r| render::width(&f(r))).max().unwrap_or(0)
+        };
+        let (open, late) = (widest(&Self::open), widest(&|r| Self::overdue(r, unicode)));
+        let mut c = ProjectCols {
+            name: 0,
+            bar: 0,
+            open,
+            overdue: late,
+            time: match widest(&Self::time) {
+                0 => 0,
+                n => n + render::width(mid(unicode)),
+            },
+            top: rows.iter().map(|r| r.open).max().unwrap_or(0),
+        };
+        // The cursor, the default's star, a space either side of the bar and
+        // one before the panel's rule, as the list keeps.
+        let free = |c: &ProjectCols| w.saturating_sub(6 + c.open + c.overdue + c.time);
+        // The times are the first to go: they are the one column EFFORT also
+        // speaks for, and a bar shorter than this compares nothing.
+        if free(&c) < 24 {
+            c.time = 0;
+        }
+        if free(&c) == 0 {
+            c.overdue = 0;
+        }
+        let left = free(&c);
+        let names = rows.iter().map(|r| r.name().unwrap_or("(none)"));
+        (c.name, c.bar) = name_and_bar(names, left);
+        c
+    }
+
+    fn open(r: &model::ProjectRow) -> String {
+        format!("{} open", r.open)
+    }
+
+    fn overdue(r: &model::ProjectRow, unicode: bool) -> String {
+        match r.overdue {
+            0 => String::new(),
+            n => format!("{}{n} overdue", mid(unicode)),
+        }
+    }
+
+    // Estimate and tracked come from `report.summary` and stay there:
+    // deriving them locally would fork D24's scope rule, which is the thing
+    // that decides whether cancelled work counts.
+    fn time(r: &model::ProjectRow) -> String {
+        if r.tracked_secs == 0 && r.est_secs == 0 {
+            return String::new();
+        }
+        format!(
+            "{}/{}",
+            dur_compact(r.tracked_secs),
+            dur_compact(r.est_secs)
+        )
+    }
+
+    fn row(
+        &self,
+        r: &model::ProjectRow,
+        on: bool,
+        s: &Styles,
+        unicode: bool,
+    ) -> Vec<Span<'static>> {
+        let (fill, left) = charts::bar(r.open as f64, self.top as f64, self.bar, unicode);
+        let star = if r.is_default { "*" } else { " " };
+        // Only the words take the style: an underline over the padding ran
+        // down the column as a row of blanks to fill in.
+        let late = match self.overdue {
+            0 => String::new(),
+            _ => Self::overdue(r, unicode),
+        };
+        let gap = " ".repeat(self.overdue - render::width(&late));
+        let (sep, late) = late.split_at(late.find(|c: char| c.is_ascii_digit()).unwrap_or(0));
+        let time = match Self::time(r) {
+            t if t.is_empty() || self.time == 0 => String::new(),
+            t => format!("{}{t:>1$}", mid(unicode), self.time - 3),
+        };
+        vec![
+            cursor_cell(on, s, unicode),
+            Span::styled(star.to_string(), s.accent),
+            Span::styled(
+                cell(r.name().unwrap_or("(none)"), self.name, unicode),
+                if r.archived { s.muted } else { s.project },
+            ),
+            Span::styled(format!(" {fill}"), s.chart_open),
+            Span::raw(" ".repeat(left + 1)),
+            Span::styled(
+                format!("{:>1$}", Self::open(r), self.open),
+                if r.open > 0 { s.plain } else { s.muted },
+            ),
+            Span::styled(sep.to_string(), s.muted),
+            Span::styled(late.to_string(), s.overdue),
+            Span::raw(gap),
+            Span::styled(render::pad(&time, self.time), s.muted),
+        ]
+    }
+}
+
 fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'static>> {
     let (s, w, height, unicode) = (&ctx.s, ctx.w, ctx.height, ctx.unicode());
     let rows = &dash.projects.rows;
     if rows.is_empty() {
-        return empty("no projects yet — tasqx init <name>", s, w as u16, unicode);
+        return empty("no projects yet — tasqx init <name>", ctx);
     }
     // Focused, the panel also lists the most urgent open tasks of the project
     // under the cursor (D313): which project to work in is half a decision
@@ -437,50 +594,26 @@ fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'
     };
     let visible = (height as usize).saturating_sub(reserve).max(1);
     let (start, room, hidden) = window(cursor.row, rows.len(), visible);
+    let cols = ProjectCols::of(rows, w, unicode);
     let mut out: Vec<Line<'static>> = rows
         .iter()
         .enumerate()
         .skip(start)
         .take(room)
         .map(|(n, r)| {
-            let star = if r.is_default { "*" } else { " " };
-            let name = r.name().unwrap_or("(none)");
-            let mut tail = if r.overdue > 0 {
-                format!("{} open · {} overdue", r.open, r.overdue)
-            } else {
-                format!("{} open", r.open)
-            };
-            // Estimate and tracked come from `report.summary` and stay there:
-            // deriving them locally would fork D24's scope rule, which is the
-            // thing that decides whether cancelled work counts.
-            if r.tracked_secs > 0 || r.est_secs > 0 {
-                let extra = format!(
-                    " · {}/{}",
-                    dur_compact(r.tracked_secs),
-                    dur_compact(r.est_secs)
-                );
-                if render::width(&tail) + render::width(&extra) + 6 <= w {
-                    tail.push_str(&extra);
-                }
-            }
             let on = cursor.shown && n == cursor.row;
-            let spans = vec![
-                cursor_cell(on, s, unicode),
-                Span::styled(star.to_string(), s.accent),
-                Span::styled(
-                    render::truncate(name, w.saturating_sub(render::width(&tail) + 4), unicode),
-                    if r.archived { s.muted } else { s.project },
-                ),
-                Span::styled(
-                    format!(" {tail}"),
-                    if r.overdue > 0 { s.overdue } else { s.muted },
-                ),
-            ];
-            Line::from(if on {
-                crate::tui::band(spans, s.selected, w)
-            } else {
-                spans
-            })
+            let mut spans = cols.row(r, on, s, unicode);
+            if on {
+                // The bar keeps its own colour on its own ground: in the
+                // band's text colour it was a hole in the band.
+                let after = spans.split_off(BAR_SPANS.end);
+                let bar = spans.split_off(BAR_SPANS.start);
+                let end = w.saturating_sub(width_of(&spans) + width_of(&bar));
+                spans = crate::tui::band(spans, s.selected, 0);
+                spans.extend(bar);
+                spans.extend(crate::tui::band(after, s.selected, end));
+            }
+            Line::from(spans)
         })
         .collect();
 
@@ -539,162 +672,12 @@ fn projects_body(dash: &Dashboard, ctx: &PanelCtx, cursor: Cursor) -> Vec<Line<'
     out
 }
 
-/// The PULSE panel: how the work is MOVING, where the list says what it is.
-///
-/// Four sentences, not a table. Each answers a question the list cannot —
-/// whether things are getting finished, how long they take, what has been
-/// sitting untouched, and whether the pile is growing — and none of them is a
-/// row of anything, so the panel has a height rather than a length.
-fn pulse_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
-    let (s, w, unicode) = (&ctx.s, ctx.w, ctx.unicode());
-    let p = &dash.pulse;
-    let mid = if unicode { " · " } else { " - " };
-    let arrow = if unicode { "→" } else { "->" };
-    let span = |t: String, st: RtStyle| Span::styled(t, st);
-
-    let days = |d: f64| -> String {
-        if d < 1.0 {
-            format!("{}h", (d * 24.0).round() as i64)
-        } else {
-            format!("{d:.1}d")
-        }
-    };
-
-    // Every row comes in forms from the sentence down to the bare figures, and
-    // the first that fits is drawn (D313): a metric column can be 23 cells, and
-    // a sentence clipped there loses the figure or the trend at its end, which
-    // is the part a reader came for. Labels go before values do.
-    let [d7, d14, d30] = p.done;
-    let mut out = vec![first_fit(
-        vec![
-            vec![
-                span("done ".into(), s.muted),
-                span(format!("{d7} "), s.plain),
-                span(format!("7d{mid}"), s.muted),
-                span(format!("{d14} "), s.plain),
-                span(format!("14d{mid}"), s.muted),
-                span(format!("{d30} "), s.plain),
-                span("30d".into(), s.muted),
-            ],
-            vec![
-                span("done ".into(), s.muted),
-                span(format!("{d7}/{d14}/{d30}"), s.plain),
-                span(" 7/14/30d".into(), s.muted),
-            ],
-            vec![
-                span(format!("{d7}/{d14}/{d30}"), s.plain),
-                span(" done".into(), s.muted),
-            ],
-        ],
-        w,
-        unicode,
-    )];
-
-    // The trend word compares the fortnight against the whole history, which is
-    // the comparison a reader is making anyway — "is this getting faster" has
-    // no answer from one number.
-    match (p.cycle_days, p.cycle_days_recent) {
-        (Some(all), Some(recent)) => {
-            let (word, style) = if recent < all * 0.9 {
-                ("faster", s.active)
-            } else if recent > all * 1.1 {
-                ("slower", s.warn)
-            } else {
-                ("steady", s.muted)
-            };
-            let (all, recent) = (days(all), days(recent));
-            let trend = |t: &str| span(t.to_string(), style);
-            out.push(first_fit(
-                vec![
-                    vec![
-                        span(
-                            format!("cycle {all} median{mid}{recent} last 14d, "),
-                            s.muted,
-                        ),
-                        trend(word),
-                    ],
-                    vec![
-                        span(format!("cycle {all}{mid}14d {recent} "), s.muted),
-                        trend(word),
-                    ],
-                    vec![
-                        span(format!("cycle {all}{arrow}{recent} "), s.muted),
-                        trend(word),
-                    ],
-                    vec![span(format!("{all}{arrow}{recent} "), s.muted), trend(word)],
-                ],
-                w,
-                unicode,
-            ));
-        }
-        (Some(all), None) => out.push(first_fit(
-            vec![
-                vec![span(format!("cycle {} median", days(all)), s.muted)],
-                vec![span(format!("cycle {}", days(all)), s.muted)],
-            ],
-            w,
-            unicode,
-        )),
-        _ => {}
-    }
-
-    if let Some((id, age)) = p.oldest {
-        let head = |label: &str| {
-            vec![
-                span(label.to_string(), s.muted),
-                span(format!("#{id}"), s.accent),
-                span(format!(" {age}d"), s.muted),
-            ]
-        };
-        let ge = if unicode { "≥" } else { ">=" };
-        let with = |label: &str, tail: String| {
-            let mut v = head(label);
-            v.push(span(tail, s.warn));
-            v
-        };
-        let n = p.untouched;
-        let forms = if n > 0 {
-            vec![
-                with("oldest ", format!("{mid}{n} untouched {ge}14d")),
-                with("oldest ", format!("{mid}{n} idle {ge}14d")),
-                with("", format!("{mid}{n} idle {ge}14d")),
-                with("", format!("{mid}{n} idle")),
-                head("oldest "),
-                head(""),
-            ]
-        } else {
-            vec![head("oldest "), head("")]
-        };
-        out.push(first_fit(forms, w, unicode));
-    }
-
-    // Growing is the state worth colouring: a backlog that is shrinking needs
-    // no attention drawn to it.
-    let (figure, style) = if p.churn > 0 {
-        (format!("+{}", p.churn), s.warn)
-    } else if p.churn < 0 {
-        (format!("{}", p.churn), s.active)
-    } else {
-        ("flat".to_string(), s.muted)
-    };
-    out.push(first_fit(
-        vec![
-            vec![span(format!("scope {figure} over the window"), style)],
-            vec![span(format!("scope {figure}"), style)],
-        ],
-        w,
-        unicode,
-    ));
-    out
-}
-
 /// The first of `forms` that fits in `w` cells, longest form first; the last,
 /// clipped with an ellipsis, when none does.
 fn first_fit(forms: Vec<Vec<Span<'static>>>, w: usize, unicode: bool) -> Line<'static> {
-    let width = |f: &[Span<'static>]| f.iter().map(|sp| render::width(&sp.content)).sum::<usize>();
     let mut last = Vec::new();
     for f in forms {
-        if width(&f) <= w {
+        if width_of(&f) <= w {
             return Line::from(f);
         }
         last = f;
@@ -717,154 +700,818 @@ fn first_fit(forms: Vec<Vec<Span<'static>>>, w: usize, unicode: bool) -> Line<'s
     Line::from(out)
 }
 
-/// The EFFORT panel: what the open work will cost, beside what it has cost.
+/// The unit words and joins every chart spells the same way.
+fn mid(unicode: bool) -> &'static str {
+    if unicode {
+        " · "
+    } else {
+        " - "
+    }
+}
+
+/// `text` cut to `cells` and padded out to them, so what follows starts at
+/// the same column on every row.
+fn cell(text: &str, cells: usize, unicode: bool) -> String {
+    render::pad(&render::truncate(text, cells, unicode), cells)
+}
+
+/// The longest a bar gets: past this the eye has to travel to its value.
+const BAR_MAX: usize = 60;
+
+/// `(name, bar)`: how `free` cells are split between a name column and the
+/// bars beside it.
 ///
-/// The estimate is summed over OPEN rows, which is the number a reader is
-/// after. `report.summary`'s `est_total` counts finished work too (D24's
-/// scope), so it answers "how much was ever estimated" — a different and much
-/// larger question.
+/// The name gets the longest of the whole panel, not of the rows on screen, so
+/// scrolling moves nothing: up to 24 cells, or whatever is left once the bar
+/// has all it wants, and never the third the bar needs to compare anything.
+fn name_and_bar<'a>(names: impl Iterator<Item = &'a str>, free: usize) -> (usize, usize) {
+    let longest = names.map(render::width).max().unwrap_or(0);
+    let cap = 24.max(free.saturating_sub(BAR_MAX));
+    let name = longest
+        .min(cap)
+        .min(free - free.div_ceil(3))
+        .max(1)
+        .min(free);
+    (name, (free - name).min(BAR_MAX))
+}
+
+/// How long the work is going to take, one bar per project (D318).
+///
+/// The bar and its value are the ESTIMATE of the open work, and nothing else.
+/// They were the larger of the estimate and the tracked time, so a bar did
+/// not say which of the two it was. A project nobody estimated says so.
 fn effort_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
-    let (s, w, height, unicode) = (&ctx.s, ctx.w, ctx.height, ctx.unicode());
+    let (s, w, height, unicode) = (&ctx.s, ctx.w, ctx.height as usize, ctx.unicode());
     let e = &dash.effort;
     if e.by_project.is_empty() {
-        return empty("nothing estimated or tracked yet", s, w as u16, unicode);
+        return empty("nothing estimated or tracked yet", ctx);
     }
-    let mid = if unicode { " · " } else { " - " };
-    let mut out = vec![Line::from(vec![
-        Span::styled(dur_compact(e.est_open_secs), s.plain),
-        Span::styled(" est left".to_string(), s.muted),
-        Span::styled(mid.to_string(), s.muted),
-        Span::styled(dur_compact(e.tracked_secs), s.plain),
-        // "on it", not "tracked": both numbers are scoped to the OPEN rows, so
-        // this is time already spent on the work that REMAINS — not the store's
-        // lifetime total, which is what `report.summary` reports and what
-        // PROJECTS shows per row.
-        Span::styled(" tracked on it".to_string(), s.muted),
-    ])];
+    let sp = |t: String, st: RtStyle| Span::styled(t, st);
+    let (est, spent) = (dur_compact(e.est_open_secs), dur_compact(e.tracked_secs));
+    // "on it", not "tracked": both numbers are scoped to the OPEN rows, so
+    // this is time already spent on the work that REMAINS — not the store's
+    // lifetime total, which is what `report.summary` reports and what
+    // PROJECTS shows per row.
+    let head = |left: &str, on: &str| {
+        vec![
+            sp(est.clone(), s.strong),
+            sp(format!("{left}{}", mid(unicode)), s.muted),
+            sp(spent.clone(), s.plain),
+            sp(on.to_string(), s.muted),
+        ]
+    };
+    let mut out = vec![first_fit(
+        vec![
+            head(" est left", " tracked on it"),
+            head(" est left", " tracked"),
+            head(" left", " spent"),
+            vec![sp(est.clone(), s.strong), sp(" est left".into(), s.muted)],
+        ],
+        w,
+        unicode,
+    )];
 
+    let value = |est: i64| match est {
+        0 => "no est".to_string(),
+        n => dur_compact(n),
+    };
     // A bar per project, scaled to the biggest — the comparison is between
-    // projects, and an absolute scale would draw every row the same length on a
-    // store where nothing is estimated in days.
-    let top = e
-        .by_project
+    // projects, and an absolute scale would draw every row the same length on
+    // a store where nothing is estimated in days.
+    let rows = &e.by_project;
+    let top = rows.iter().map(|r| r.1).max().unwrap_or(0) as f64;
+    let val_w = rows
         .iter()
-        .map(|(_, est, tracked)| est.max(tracked))
+        .map(|r| render::width(&value(r.1)))
         .max()
-        .copied()
-        .unwrap_or(1)
-        .max(1);
-    let bar_w = 8usize;
-    let name_w = w.saturating_sub(bar_w + 12).clamp(6, 20);
-    for (name, est, tracked) in e
-        .by_project
-        .iter()
-        .take((height as usize).saturating_sub(1))
-    {
-        let filled = ((*est.max(tracked) as f64 / top as f64) * bar_w as f64).round() as usize;
-        let filled = filled.max(1).min(bar_w);
-        let glyph = if unicode { "▄" } else { "#" };
-        let track = if unicode { "▁" } else { "." };
+        .unwrap_or(0);
+    let name_of = |n: &Option<String>| n.clone().unwrap_or_else(|| "(none)".into());
+    let names: Vec<String> = rows.iter().map(|r| name_of(&r.0)).collect();
+    let free = w.saturating_sub(val_w + 2);
+    let (name_w, bar_w) = name_and_bar(names.iter().map(String::as_str), free);
+    let room = height.saturating_sub(1);
+    let shown = if rows.len() > room && room > 1 {
+        room - 1
+    } else {
+        rows.len().min(room)
+    };
+    for (r, name) in rows.iter().zip(&names).take(shown) {
+        let (fill, left) = charts::bar(r.1 as f64, top, bar_w, unicode);
         out.push(Line::from(vec![
-            Span::styled(
-                render::pad(
-                    &render::truncate(name.as_deref().unwrap_or("(none)"), name_w, unicode),
-                    name_w,
-                ),
-                s.project,
+            sp(cell(name, name_w, unicode), s.project),
+            sp(format!(" {fill}"), s.chart_time),
+            sp(
+                format!("{}{:>val_w$}", " ".repeat(left + 1), value(r.1)),
+                if r.1 > 0 { s.plain } else { s.muted },
             ),
-            Span::styled(format!(" {}", glyph.repeat(filled)), s.accent),
-            Span::styled(track.repeat(bar_w - filled), s.muted),
-            Span::styled(format!(" {}", dur_compact(*est.max(tracked))), s.muted),
         ]));
     }
+    out.extend(
+        (room > 1)
+            .then(|| more_line(rows.len() - shown, s, w, unicode))
+            .flatten(),
+    );
     out
 }
 
-/// The BURNDOWN panel: the same step line the standalone `tasqx chart
-/// burndown` draws, over whatever rows the panel was given.
+/// The BURNDOWN panel: open work as a line, its scope as a dotted one above
+/// it, over a y axis of round values and a time axis (D318, style A). The
+/// space between the two is what got done.
 ///
-/// It used to carry its own sparkline — a third implementation of the idea,
-/// with its own glyph table and its own ASCII fallback, next to the one in
-/// `chart.rs` and the one in `render_burndown`. Three copies of a bad chart is
-/// how a panel and the command it mirrors end up disagreeing about the same
-/// week. The GEOMETRY is shared now (`chart::plot_step_line`) and the painting
-/// is not, which is the right seam: where a line goes is universal, and
-/// ratatui spans and ANSI escapes are not.
+/// The figures under the plot are the key as well: each is written beside the
+/// mark its line is drawn with. Without braille the open work is a solid area
+/// (style G).
 fn burndown_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
-    let (s, w, height, unicode) = (&ctx.s, ctx.w, ctx.height, ctx.unicode());
-    let series = &dash.burndown.series;
-    if series.is_empty() {
-        return empty("no history in this window", s, w as u16, unicode);
-    }
-    let max = series.iter().map(|p| p.remaining).max().unwrap_or(1).max(1);
-    let last = series.last().map(|p| p.remaining).unwrap_or(0);
-    let first = series.first().map(|p| p.remaining).unwrap_or(0);
-    let net = i64::from(last) - i64::from(first);
-
-    // One row goes to the footer, and one more to the clipped warning when
-    // there is one. A plot floored at two rows still shows a direction; at one
-    // it is the sparkline again.
-    // Below four rows the warning has no line of its own: two plot rows and the
-    // footer fill the panel, so the footer opens with a short `clipped` instead.
-    // A partial history drawn without either would read as the whole one.
-    let warn_line = dash.burndown.truncated && height >= 4;
-    let reserved = 1 + usize::from(warn_line);
-    let plot_rows = (height as usize).saturating_sub(reserved).clamp(2, 12);
-    let gutter = format!("{max}").len();
-    let plot_cols = (w.saturating_sub(gutter + 2)).max(4);
-
-    let g = chart::LineGlyphs::new(unicode);
-    let values: Vec<u32> = series.iter().map(|p| p.remaining).collect();
-    let mut grid = chart::plot_step_line(&values, plot_rows, plot_cols, max, &g);
-    chart::lay_ideal(&mut grid, first, plot_rows, plot_cols, max, &g);
-
-    // The axis glyphs go through `unicode` like every other one. Hard-coding
-    // them here is the exact trap the ASCII test exists to catch: box-drawing
-    // bytes on a legacy console are mojibake, and mojibake in a grid misaligns
-    // every column to its right.
-    let (tick, spine, foot) = if unicode {
-        ('┤', '│', '┴')
-    } else {
-        ('|', '|', '+')
+    let (s, w, height, unicode) = (&ctx.s, ctx.w, ctx.height as usize, ctx.unicode());
+    let b = &dash.burndown;
+    let n = b.series.len();
+    let Some(from) = b.known_from.filter(|k| *k < n) else {
+        return empty("no tasks yet — the line starts with the first", ctx);
     };
+    let sp = |t: String, st: RtStyle| Span::styled(t, st);
+    let known = |v: Vec<u32>| -> Vec<Option<u32>> {
+        v.into_iter()
+            .enumerate()
+            .map(|(i, v)| (i >= from).then_some(v))
+            .collect()
+    };
+    let open = known(b.series.iter().map(|p| p.remaining).collect());
+    let scope = known(b.scope.clone());
+    let (now, whole) = (open[n - 1].unwrap_or(0), scope[n - 1].unwrap_or(0));
+    let grown = i64::from(whole) - i64::from(scope[from].unwrap_or(0));
+    let done = whole.saturating_sub(now);
+    let dots = charts::Dots::of(unicode, ctx.braille);
+    let (solid, dotted) = dots.keys();
+    let m = mid(unicode);
+    let num = |n: u32| charts::count(u64::from(n));
 
-    let mut out: Vec<Line<'static>> = Vec::new();
-    for (y, row) in grid.iter().enumerate() {
-        let (label, mark) = if y == 0 {
-            (format!("{max:>gutter$}"), tick)
-        } else if y == plot_rows - 1 {
-            (format!("{:>gutter$}", 0), tick)
-        } else {
-            (" ".repeat(gutter), spine)
-        };
-        let mut spans = vec![Span::styled(format!("{label}{mark}"), s.muted)];
-        for (is_ideal, part) in chart::split_runs(row.iter().copied(), g.ideal) {
-            spans.push(Span::styled(
-                part,
-                if is_ideal { s.chart_ideal } else { s.accent },
-            ));
-        }
-        out.push(Line::from(spans));
-    }
-    let mid = if unicode { " · " } else { " - " };
-    let lead = format!("{}{foot} ", " ".repeat(gutter));
-    let marker = if dash.burndown.truncated && !warn_line {
-        format!("clipped{mid}")
+    // A partial history drawn without saying so would read as the whole one.
+    let clipped = if b.truncated {
+        format!("clipped{m}")
     } else {
         String::new()
     };
-    let rest = format!("{} days{mid}now {last}{mid}net {net:+}", dash.burndown.days);
-    let room = w.saturating_sub(render::width(&lead) + render::width(&marker));
-    out.push(Line::from(vec![
-        Span::styled(lead, s.muted),
-        Span::styled(marker, s.warn),
-        Span::styled(render::truncate(&rest, room, unicode), s.muted),
-    ]));
-    if warn_line {
-        out.push(Line::from(Span::styled(
-            render::truncate("window clipped — history may be incomplete", w, unicode),
-            s.warn,
-        )));
+    let figures = |parts: usize| {
+        let mut v = vec![
+            sp(clipped.clone(), s.warn),
+            sp(solid.into(), s.chart_open),
+            sp(" open ".into(), s.muted),
+            sp(num(now), s.strong),
+        ];
+        if parts > 0 {
+            v.extend([
+                sp("  ".into(), s.muted),
+                sp(dotted.into(), s.chart_scope),
+                sp(" scope ".into(), s.muted),
+                sp(num(whole), s.plain),
+            ]);
+        }
+        if parts > 2 && grown != 0 {
+            v.push(sp(format!(" {grown:+}"), s.muted));
+        }
+        if parts > 1 {
+            v.push(sp(format!("{m}done {}", num(done)), s.muted));
+        }
+        v
+    };
+    let mut foot = first_fit((0..4).rev().map(figures).collect(), w, unicode);
+    if height < 2 {
+        return vec![foot];
+    }
+
+    // The time axis joins the plot's corner, so it costs one row; a panel of
+    // three rows spends that row on the plot.
+    let dated = height >= 4;
+    let rows = height - 1 - usize::from(dated);
+    let max = scope.iter().chain(&open).flatten().max().copied();
+    let (top, ticks) = charts::axis(max.unwrap_or(0), rows);
+    let labels: Vec<(usize, String)> = ticks
+        .iter()
+        .map(|t| (charts::row_of(*t, top, rows), charts::count(*t)))
+        .collect();
+    let gutter = labels.iter().map(|l| l.1.len()).max().unwrap_or(1);
+    let cols = w.saturating_sub(gutter + 1);
+    let grid = charts::plot(&open, &scope, top, rows, cols, dots);
+
+    let (tick, spine, corner, rule) = if unicode {
+        ('┤', '│', '└', "─")
+    } else {
+        ('+', '|', '+', "-")
+    };
+    let mut out: Vec<Line<'static>> = Vec::new();
+    for (y, row) in grid.iter().enumerate() {
+        // The top label wins a row two of them want, on a plot of one row.
+        let label = labels.iter().rev().find(|l| l.0 == y);
+        let mut spans = vec![
+            sp(
+                format!("{:>gutter$}", label.map_or("", |l| l.1.as_str())),
+                s.muted,
+            ),
+            sp(
+                if label.is_some() { tick } else { spine }.to_string(),
+                s.frame,
+            ),
+        ];
+        for run in row.chunk_by(|a, b| a.1 == b.1) {
+            let style = match run[0].1 {
+                charts::Ink::Open => s.chart_open,
+                charts::Ink::Scope => s.chart_scope,
+                charts::Ink::Blank => s.muted,
+            };
+            spans.push(sp(run.iter().map(|c| c.0).collect(), style));
+        }
+        out.push(Line::from(spans));
+    }
+    // The days before the store's first task are blank, and the blank says
+    // why where it has the room.
+    let blank = cols * from / n.saturating_sub(1).max(1);
+    if from > 0 {
+        let since = render::calendar_date(b.series[from].date, dash.today);
+        let note = [format!("no tasks before {since}"), "no tasks yet".into()]
+            .into_iter()
+            .find(|t| render::width(t) + 2 < blank);
+        if let Some(note) = note {
+            let y = rows / 2;
+            let lead = (blank - render::width(&note)) / 2;
+            let rest: String = grid[y][lead + render::width(&note)..blank]
+                .iter()
+                .map(|c| c.0)
+                .collect();
+            let line = &mut out[y];
+            let after: Vec<Span<'static>> = {
+                let mut left = blank;
+                line.spans
+                    .split_off(2)
+                    .into_iter()
+                    .filter_map(|run| {
+                        let len = run.content.chars().count();
+                        let skip = left.min(len);
+                        left -= skip;
+                        (skip < len)
+                            .then(|| sp(run.content.chars().skip(skip).collect(), run.style))
+                    })
+                    .collect()
+            };
+            line.spans
+                .push(sp(format!("{}{note}{rest}", " ".repeat(lead)), s.muted));
+            line.spans.extend(after);
+        }
+    }
+    if dated {
+        let start = render::calendar_date(b.series[0].date, dash.today);
+        let fixed = gutter + 1;
+        let ends = render::width(&start) + "today".len() + 2;
+        let line = w.saturating_sub(fixed + ends);
+        out.push(Line::from(if line >= 1 {
+            vec![
+                sp(format!("{}{corner}", " ".repeat(gutter)), s.frame),
+                sp(format!("{start} "), s.muted),
+                sp(rule.repeat(line), s.frame),
+                sp(" today".into(), s.muted),
+            ]
+        } else {
+            vec![sp(
+                format!("{}{corner}{}", " ".repeat(gutter), rule.repeat(cols)),
+                s.frame,
+            )]
+        }));
+    }
+    // The figures start under the plot when they fit there.
+    if foot.width() + gutter < w {
+        foot.spans.insert(0, sp(" ".repeat(gutter + 1), s.muted));
+    }
+    out.push(foot);
+    out
+}
+
+/// One stat tile: what it counts, the figure, how it moved, and its days.
+struct Tile {
+    label: &'static [&'static str],
+    figure: String,
+    /// How the figure moved, longest spelling first; the first that fits is
+    /// drawn, and none is when the tile only has room for the figure.
+    delta: Vec<String>,
+    delta_style: RtStyle,
+    days: Vec<Option<f64>>,
+    floor: f64,
+    ink: RtStyle,
+}
+
+impl Tile {
+    fn label(&self, w: usize) -> &'static str {
+        let fits = |l: &&&str| render::width(l) <= w;
+        self.label
+            .iter()
+            .find(fits)
+            .or(self.label.last())
+            .copied()
+            .unwrap_or("")
+    }
+
+    fn delta(&self, w: usize) -> &str {
+        let used = render::width(&self.figure) + 1;
+        self.delta
+            .iter()
+            .find(|d| used + render::width(d) <= w)
+            .map_or("", String::as_str)
+    }
+
+    /// The figure and its delta, exactly `w` cells.
+    fn value(&self, w: usize, s: &Styles, unicode: bool) -> Vec<Span<'static>> {
+        let delta = self.delta(w);
+        let figure = render::truncate(&self.figure, w, unicode);
+        let used = render::width(&figure) + usize::from(!delta.is_empty()) + render::width(delta);
+        vec![
+            Span::styled(figure, s.strong),
+            Span::styled(
+                format!("{}{delta}", if delta.is_empty() { "" } else { " " }),
+                self.delta_style,
+            ),
+            Span::raw(" ".repeat(w.saturating_sub(used))),
+        ]
+    }
+}
+
+/// A length of time in days, as a tile spells it: `45m`, `19h`, `3.2d`, `47d`.
+fn span_of(days: f64) -> String {
+    let minutes = (days * 1440.0).round();
+    if minutes < 60.0 {
+        format!("{minutes:.0}m")
+    } else if days < 1.0 {
+        format!("{:.0}h", (days * 24.0).round())
+    } else if days < 10.0 {
+        format!("{days:.1}d")
+    } else {
+        format!("{}d", charts::count(days.round() as u64))
+    }
+}
+
+fn pulse_tiles(dash: &Dashboard, s: &Styles, unicode: bool) -> [Tile; 3] {
+    let p = &dash.pulse;
+    let (up, down) = if unicode { ("↑", "↓") } else { ("+", "-") };
+    let arrow = |rising: bool| if rising { up } else { down };
+    let gap = if unicode { " " } else { "" };
+    let floats = |v: &[Option<u32>]| v.iter().map(|n| n.map(f64::from)).collect::<Vec<_>>();
+
+    let week = p.done[0];
+    let (delta, delta_style) = match p.done_before {
+        None => (vec!["first weeks".into()], s.muted),
+        Some(was) if was == week => (vec!["same as before".into(), "same".into()], s.muted),
+        Some(0) => (vec!["none before".into()], s.muted),
+        Some(was) => {
+            let rising = week > was;
+            let pct = (week.abs_diff(was) as f64 / was as f64 * 100.0).round() as u64;
+            let pct = if pct > 999 {
+                ">999%".to_string()
+            } else {
+                format!("{pct}%")
+            };
+            let a = arrow(rising);
+            (
+                vec![
+                    format!("{a}{gap}{pct} on the week before"),
+                    format!("{a}{gap}{pct}"),
+                    format!("{a}{pct}"),
+                    a.to_string(),
+                ],
+                if rising { s.chart_done } else { s.muted },
+            )
+        }
+    };
+    let done = Tile {
+        label: &["DONE 7d", "DONE"],
+        figure: charts::count(week as u64),
+        delta,
+        delta_style,
+        days: floats(&p.done_days),
+        floor: 0.0,
+        ink: s.chart_done,
+    };
+
+    let mut last = p.open_days.iter().rev().copied();
+    let delta = match (last.next().flatten(), last.next().flatten()) {
+        (Some(now), Some(was)) if now == was => vec!["no change today".into(), "steady".into()],
+        (Some(now), Some(was)) => {
+            let by = i64::from(now) - i64::from(was);
+            vec![format!("{by:+} today"), format!("{by:+}")]
+        }
+        _ => vec!["first day".into()],
+    };
+    let open_days = floats(&p.open_days);
+    let open = Tile {
+        label: &["OPEN"],
+        figure: charts::count(dash.status.open as u64),
+        delta,
+        delta_style: s.muted,
+        floor: open_days.iter().flatten().copied().fold(f64::MAX, f64::min),
+        days: open_days,
+        ink: s.chart_open,
+    };
+
+    // The trend compares the fortnight against the whole history, which is
+    // the comparison a reader is making anyway — "is this getting faster" has
+    // no answer from one number.
+    let (figure, delta, delta_style) = match (p.cycle_days, p.cycle_days_recent) {
+        (Some(all), Some(recent)) => {
+            // Work finished in the fortnight only: there is no "before" yet.
+            let first = p.done[1] as u64 >= dash.activity.done.iter().map(|n| u64::from(*n)).sum();
+            let (word, mark, style) = if first {
+                ("first weeks", "", s.muted)
+            } else if recent < all * 0.9 {
+                ("faster", down, s.active)
+            } else if recent > all * 1.1 {
+                ("slower", up, s.warn)
+            } else {
+                ("steady", "flat", s.muted)
+            };
+            (
+                span_of(recent),
+                if first {
+                    vec![word.to_string()]
+                } else {
+                    vec![
+                        format!("{word}, was {}", span_of(all)),
+                        word.to_string(),
+                        mark.to_string(),
+                    ]
+                },
+                style,
+            )
+        }
+        (Some(all), None) => (
+            span_of(all),
+            vec!["none in 14d".into(), "old".into()],
+            s.muted,
+        ),
+        _ => ("-".to_string(), vec!["none done".into()], s.muted),
+    };
+    let cycle = Tile {
+        label: &["CYCLE median 14d", "CYCLE 14d", "CYCLE"],
+        figure,
+        delta,
+        delta_style,
+        days: p.cycle_by_day.clone(),
+        floor: 0.0,
+        ink: s.chart_time,
+    };
+    [done, open, cycle]
+}
+
+/// The narrowest a tile gets before the three stand under one another.
+const TILE_MIN: usize = 7;
+
+/// The PULSE panel: how the work is MOVING, where the list says what it is.
+///
+/// Three stat tiles side by side (D318, style E): done, open and cycle time,
+/// each a figure, how it moved, and its days in one row of eighth blocks over
+/// the burndown's own window. Then the facts that are not a series, while
+/// there are rows for them. Too narrow or too low for tiles, each is a line.
+fn pulse_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
+    let (s, w, height, unicode) = (&ctx.s, ctx.w, ctx.height as usize, ctx.unicode());
+    let tiles = pulse_tiles(dash, s, unicode);
+    let mut out: Vec<Line<'static>> = Vec::new();
+    // Two seams, one cell each, with a space either side when there is room.
+    let pad = if w >= 3 * (TILE_MIN + 1) + 6 { " " } else { "" };
+    let seams = 2 * (1 + 2 * pad.len());
+    let tw = w.saturating_sub(seams) / 3;
+    if tw >= TILE_MIN && height >= 3 {
+        let bar = if unicode { "│" } else { "|" };
+        for row in 0..3 {
+            let mut spans = Vec::new();
+            for (i, t) in tiles.iter().enumerate() {
+                if i > 0 {
+                    spans.push(Span::styled(format!("{pad}{bar}{pad}"), s.frame));
+                }
+                spans.extend(match row {
+                    0 => vec![Span::styled(cell(t.label(tw), tw, unicode), s.muted)],
+                    1 => t.value(tw, s, unicode),
+                    _ => vec![Span::styled(
+                        charts::spark(&t.days, t.floor, tw, unicode),
+                        t.ink,
+                    )],
+                });
+            }
+            out.push(Line::from(spans));
+        }
+    } else {
+        let label_w = 6.min(w);
+        let value_w = w.saturating_sub(label_w).min(12);
+        let spark_w = w.saturating_sub(label_w + value_w + 1);
+        for t in &tiles {
+            let mut spans = vec![Span::styled(
+                cell(t.label(label_w - 1), label_w, unicode),
+                s.muted,
+            )];
+            spans.extend(t.value(value_w, s, unicode));
+            spans.push(Span::raw(" ".repeat(usize::from(spark_w > 0))));
+            spans.push(Span::styled(
+                charts::spark(&t.days, t.floor, spark_w, unicode),
+                t.ink,
+            ));
+            out.push(Line::from(spans));
+        }
+    }
+    let facts = pulse_facts(dash, s, w, unicode);
+    if height > out.len() + facts.len() {
+        out.push(Line::default());
+    }
+    out.extend(facts);
+    out
+}
+
+/// What the tiles do not carry: what has been left lying, whether the pile
+/// grows, and the longer counts. Every line comes in forms from the sentence
+/// down to the bare figures, and the first that fits is drawn: labels go
+/// before values do (D313).
+fn pulse_facts(dash: &Dashboard, s: &Styles, w: usize, unicode: bool) -> Vec<Line<'static>> {
+    let p = &dash.pulse;
+    let m = mid(unicode);
+    let span = |t: String, st: RtStyle| Span::styled(t, st);
+    let mut out = Vec::new();
+    if let Some((id, age)) = p.oldest {
+        let head = |label: &str| {
+            vec![
+                span(label.to_string(), s.muted),
+                span(format!("#{id}"), s.accent),
+                span(format!(" {age}d"), s.muted),
+            ]
+        };
+        let ge = if unicode { "≥" } else { ">=" };
+        let with = |label: &str, tail: String| {
+            let mut v = head(label);
+            v.push(span(tail, s.warn));
+            v
+        };
+        let n = p.untouched;
+        let forms = if n > 0 {
+            vec![
+                with("oldest ", format!("{m}{n} untouched {ge}14d")),
+                with("oldest ", format!("{m}{n} idle {ge}14d")),
+                with("", format!("{m}{n} idle {ge}14d")),
+                with("", format!("{m}{n} idle")),
+                head("oldest "),
+                head(""),
+            ]
+        } else {
+            vec![head("oldest "), head("")]
+        };
+        out.push(first_fit(forms, w, unicode));
+    }
+    // Growing is the state worth colouring: a backlog that is shrinking needs
+    // no attention drawn to it.
+    let (figure, style) = match p.churn {
+        0 => ("flat".to_string(), s.muted),
+        n => (format!("{n:+}"), if n > 0 { s.warn } else { s.active }),
+    };
+    let days = dash.burndown.days;
+    let backlog = |tail: String| {
+        vec![
+            span("backlog ".into(), s.muted),
+            span(figure.clone(), style),
+            span(tail, s.muted),
+        ]
+    };
+    out.push(first_fit(
+        vec![
+            backlog(format!(" over the last {days} days")),
+            backlog(format!(" in {days}d")),
+            backlog(String::new()),
+        ],
+        w,
+        unicode,
+    ));
+    let [_, d14, d30] = p.done;
+    out.push(first_fit(
+        vec![
+            vec![
+                span("done ".into(), s.muted),
+                span(d14.to_string(), s.plain),
+                span(format!(" in 14d{m}"), s.muted),
+                span(d30.to_string(), s.plain),
+                span(" in 30d".into(), s.muted),
+            ],
+            vec![
+                span("done ".into(), s.muted),
+                span(format!("{d14}/{d30}"), s.plain),
+                span(" 14/30d".into(), s.muted),
+            ],
+            vec![
+                span(format!("{d14}/{d30}"), s.plain),
+                span(" done".into(), s.muted),
+            ],
+        ],
+        w,
+        unicode,
+    ));
+    out
+}
+
+/// How a day on the heatmap is drawn. Nothing done is a dot; work is a square
+/// in the ramp's colour where the terminal keeps the steps apart, else a glyph
+/// of its own per step, so no step rests on a colour nobody can see (D318).
+struct Heat {
+    colour: Option<[RtStyle; 4]>,
+    unicode: bool,
+    muted: RtStyle,
+    done: RtStyle,
+}
+
+impl Heat {
+    fn of(ctx: &PanelCtx) -> Self {
+        let steps = if ctx.unicode() {
+            ctx.theme.heat(ctx.caps.depth)
+        } else {
+            None
+        };
+        Heat {
+            colour: steps.map(|h| h.map(|st| rt_style(st, ctx.caps))),
+            unicode: ctx.unicode(),
+            muted: ctx.s.muted,
+            done: ctx.s.chart_done,
+        }
+    }
+
+    fn step(&self, step: usize) -> Span<'static> {
+        if let (Some(c), 1..) = (&self.colour, step) {
+            return Span::styled("■", c[step - 1]);
+        }
+        let glyphs = if self.unicode {
+            ["·", "░", "▒", "▓", "█"]
+        } else {
+            [".", ":", "+", "*", "#"]
+        };
+        Span::styled(glyphs[step], if step == 0 { self.muted } else { self.done })
+    }
+}
+
+/// The ACTIVITY panel: tasks done per day as a calendar (D318, style F).
+///
+/// A column is a week and a row a weekday, newest week on the right, as many
+/// weeks as fit up to a year. Below seven rows a calendar has no room for its
+/// weekdays, so each row is a run of days instead, two weeks or more, led by
+/// the date it starts on. A day before the store's first task is left blank:
+/// nothing was recorded, which is not a day of nothing done.
+fn activity_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
+    let (s, w, height, unicode) = (&ctx.s, ctx.w, ctx.height as usize, ctx.unicode());
+    let a = &dash.activity;
+    let Some(since) = a.since else {
+        return empty("nothing done yet — finished tasks show here", ctx);
+    };
+    let heat = Heat::of(ctx);
+    let today = dash.today;
+    let weekday = today.weekday().to_monday_zero_offset() as i64;
+    let age_of = |d: Date| -> i64 {
+        today
+            .since((jiff::Unit::Day, d))
+            .map_or(0, |s| i64::from(s.get_days()))
+    };
+    let first_age = age_of(since);
+    // `None` for a day to come or one before the record.
+    let count = |ago: i64| -> Option<u32> {
+        (0..=first_age)
+            .contains(&ago)
+            .then(|| a.done.get(ago as usize).copied())
+            .flatten()
+    };
+    let date = |ago: i64| today.saturating_sub(ago.days());
+    let day = |ago: i64, top: u32| match count(ago) {
+        Some(n) => heat.step(charts::heat_step(n, top)),
+        None => Span::raw(" "),
+    };
+
+    let calendar = height >= 7 && w >= 24;
+    let side = calendar && height < 9;
+    // A strip's date gives way to its days: a week is thirteen cells.
+    let lead = match (calendar, w) {
+        (true, _) => 4,
+        (false, 20..) => 7,
+        (false, _) => 0,
+    };
+    let per_side = if side { 8 } else { 0 };
+    let cells = w.saturating_sub(lead + per_side).div_ceil(2);
+    let most = model::ACTIVITY_DAYS / 7;
+    // The first day on screen, as days ago. Both arrangements start on a
+    // Monday and end on the Sunday of this week.
+    let rows = height.saturating_sub(1).max(1);
+    let per_row = (cells / 7).max(1);
+    // A year where it was recorded, and half a year at least: a wide panel
+    // over a young store would be mostly a blank it has nothing to say about.
+    let known = (first_age + 6 - weekday).max(0) as usize / 7 + 1;
+    let weeks = if calendar {
+        cells.min(most).min(known.max(26))
+    } else {
+        (per_row * rows).min(most)
+    };
+    let oldest = weekday + 7 * (weeks as i64 - 1);
+    let on_screen = (0..=oldest).filter_map(count);
+    let top = charts::heat_top(on_screen.clone());
+    let total: u64 = on_screen.clone().map(u64::from).sum();
+    let best = on_screen.max().unwrap_or(0);
+
+    let mut out: Vec<Line<'static>> = Vec::new();
+    if calendar {
+        if height >= 8 {
+            out.push(Line::from(Span::styled(
+                format!(
+                    "{}{}",
+                    " ".repeat(lead),
+                    months(weeks, w - lead, oldest, &date)
+                ),
+                s.muted,
+            )));
+        }
+        const DAYS: [&str; 7] = ["Mon", "", "Wed", "", "Fri", "", "Sun"];
+        const KEY: [&str; 5] = ["more", "", "", "", "less"];
+        for (r, name) in DAYS.iter().enumerate() {
+            let mut spans = vec![Span::styled(cell(name, lead, unicode), s.muted)];
+            for c in 0..weeks as i64 {
+                if c > 0 {
+                    spans.push(Span::raw(" "));
+                }
+                spans.push(day(oldest - 7 * c - r as i64, top));
+            }
+            if let Some(word) = KEY.get(r.wrapping_sub(1)).filter(|_| side) {
+                spans.push(Span::styled(format!("  {word:<4} "), s.muted));
+                spans.push(heat.step(5 - r));
+            }
+            out.push(Line::from(spans));
+        }
+    } else {
+        for r in 0..weeks.div_ceil(per_row) {
+            let start = oldest - (7 * per_row * r) as i64;
+            let label = render::calendar_date(date(start), today);
+            let label = if lead == 7 { label } else { String::new() };
+            let mut spans = vec![Span::styled(cell(&label, lead, unicode), s.muted)];
+            for i in 0..(7 * per_row) as i64 {
+                if i > 0 {
+                    spans.push(Span::raw(" "));
+                }
+                spans.push(day(start - i, top));
+            }
+            out.push(Line::from(spans));
+        }
+    }
+    if side || out.len() >= height {
+        return out;
+    }
+
+    let m = mid(unicode);
+    let legend = |tail: String| {
+        let mut v = vec![Span::styled(cell("", lead, unicode) + "less ", s.muted)];
+        for i in 0..5 {
+            v.push(heat.step(i));
+            v.push(Span::raw(" "));
+        }
+        v.push(Span::styled(format!("more{tail}"), s.muted));
+        v
+    };
+    let total = charts::count(total);
+    let when = if first_age < oldest {
+        format!("since {}", render::calendar_date(since, today))
+    } else {
+        format!("in {weeks} weeks")
+    };
+    let bare: Vec<Span<'static>> = legend(String::new())
+        .into_iter()
+        .enumerate()
+        .map(|(i, sp)| {
+            if i == 0 {
+                Span::styled("less ", s.muted)
+            } else {
+                sp
+            }
+        })
+        .collect();
+    out.push(first_fit(
+        vec![
+            legend(format!("{m}{total} done {when}{m}most in a day {best}")),
+            legend(format!("{m}{total} done {when}")),
+            legend(format!("{m}{total} done")),
+            legend(String::new()),
+            bare,
+        ],
+        w,
+        unicode,
+    ));
+    out
+}
+
+/// The month names over the calendar's columns, each at the first week that
+/// starts in it. A name that would run into the next, or past `room`, is left
+/// out: only the month cut off at either edge can.
+fn months(weeks: usize, room: usize, oldest: i64, date: &dyn Fn(i64) -> Date) -> String {
+    let month = |c: usize| date(oldest - 7 * c as i64).month();
+    let starts: Vec<usize> = (0..weeks)
+        .filter(|c| *c == 0 || month(*c) != month(c - 1))
+        .collect();
+    let mut out = String::new();
+    for (i, c) in starts.iter().enumerate() {
+        let next = starts.get(i + 1).map_or(room + 1, |n| n * 2);
+        if c * 2 + 3 >= next {
+            continue;
+        }
+        out.push_str(&" ".repeat(c * 2 - out.len()));
+        out.push_str(tasqx_core::datetime::month_abbrev(month(*c)).unwrap_or(""));
     }
     out
 }
@@ -873,9 +1520,24 @@ fn tokens_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
     let (s, w, height, unicode) = (&ctx.s, ctx.w, ctx.height, ctx.unicode());
     let rows = &dash.tokens.rows;
     if rows.is_empty() {
-        return empty("no token spend attributed yet", s, w as u16, unicode);
+        return empty("no token spend attributed yet", ctx);
     }
-    let visible = (height as usize).saturating_sub(1).max(1);
+    let height = height as usize;
+    // The four buckets, never summed into one number and never priced (D48),
+    // on as many lines as they need: cut, the line would lose the two a
+    // reader pays most for.
+    let mut legend: Vec<String> = Vec::new();
+    for (i, (_, short, _)) in tokens::BUCKETS.iter().enumerate() {
+        let part = format!("{short} {}", tokens::compact(dash.tokens.totals[i]));
+        match legend.last_mut() {
+            Some(l) if render::width(l) + 3 + render::width(&part) <= w || height < 4 => {
+                l.push_str(mid(unicode));
+                l.push_str(&part);
+            }
+            _ => legend.push(part),
+        }
+    }
+    let visible = height.saturating_sub(legend.len()).max(1);
     let mut out: Vec<Line<'static>> = rows
         .iter()
         .take(visible)
@@ -885,17 +1547,11 @@ fn tokens_body(dash: &Dashboard, ctx: &PanelCtx) -> Vec<Line<'static>> {
             Line::from(Span::styled(split_row(name, &total, w, unicode), s.project))
         })
         .collect();
-    // The four buckets, never summed into one number and never priced (D48).
-    let legend = tokens::BUCKETS
-        .iter()
-        .enumerate()
-        .map(|(i, (_, short, _))| format!("{short} {}", tokens::compact(dash.tokens.totals[i])))
-        .collect::<Vec<_>>()
-        .join(" · ");
-    out.push(Line::from(Span::styled(
-        render::truncate(&legend, w, unicode),
-        s.muted,
-    )));
+    out.extend(
+        legend
+            .iter()
+            .map(|l| Line::from(Span::styled(render::truncate(l, w, unicode), s.muted))),
+    );
     out
 }
 

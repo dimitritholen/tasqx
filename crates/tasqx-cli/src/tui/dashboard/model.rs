@@ -436,7 +436,32 @@ pub struct Pulse {
     pub untouched: usize,
     /// Opened minus closed over the burndown's own window: is the pile growing.
     pub churn: i64,
+    /// Completions in the seven days before the last seven, what `done[0]` is
+    /// compared with. `None` when the store is younger than that fortnight:
+    /// a comparison with days that were never recorded is a made-up one.
+    pub done_before: Option<usize>,
+    /// One value per day of the burndown's window, oldest first, `None` for a
+    /// day before the store's first task: completions, tasks open at the end
+    /// of the day, and the day's median cycle time (`None` too when nothing
+    /// was finished that day).
+    pub done_days: Vec<Option<u32>>,
+    pub open_days: Vec<Option<u32>>,
+    pub cycle_by_day: Vec<Option<f64>>,
 }
+
+/// Tasks done per day, for the heatmap (D318).
+#[derive(Clone, Debug, Default)]
+pub struct Activity {
+    /// Completions by age: index 0 is today, 1 yesterday, [`ACTIVITY_DAYS`]
+    /// of them.
+    pub done: Vec<u32>,
+    /// The day of the store's first task. A day before it was never recorded,
+    /// which is not the same as a day nothing was done. `None`: no tasks.
+    pub since: Option<Date>,
+}
+
+/// How far back [`Activity`] goes: 53 weeks, the most the heatmap draws.
+pub const ACTIVITY_DAYS: usize = 53 * 7;
 
 /// What the open work is going to COST, and what it has cost.
 #[derive(Clone, Debug, Default)]
@@ -476,6 +501,11 @@ pub struct Projects {
 #[derive(Clone, Debug, Default)]
 pub struct Burndown {
     pub series: Vec<chart::RemainingPoint>,
+    /// The scope on each day of `series`: open, plus done since its first day.
+    pub scope: Vec<u32>,
+    /// The first day of `series` the store has anything to say about; the days
+    /// before it are missing, not zero. `None`: the store holds no task.
+    pub known_from: Option<usize>,
     pub days: usize,
     /// The event page came back full, so the window may be incomplete.
     pub truncated: bool,
@@ -555,6 +585,7 @@ pub struct Dashboard {
     pub tasks: Tasks,
     pub pulse: Pulse,
     pub effort: Effort,
+    pub activity: Activity,
 }
 
 // ============================================================================
@@ -647,7 +678,7 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
             .filter(|t| t.completed.is_some_and(|c| c.as_second() >= since(days)))
             .count()
     };
-    let median = |mut v: Vec<f64>| -> Option<f64> {
+    fn median(mut v: Vec<f64>) -> Option<f64> {
         if v.is_empty() {
             return None;
         }
@@ -658,7 +689,7 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
         } else {
             v[mid]
         })
-    };
+    }
     let cycle_of = |from: i64| -> Option<f64> {
         median(
             all.iter()
@@ -673,7 +704,52 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
         .filter(|t| t.status.is_open())
         .min_by_key(|t| t.created)
         .map(|t| (t.short_id, (now.as_second() - t.created.as_second()) / day));
-    let pulse = Pulse {
+    // The first day the store knows anything about: a day before it draws as
+    // missing on every chart, never as a zero nobody recorded.
+    let utc = |t: Timestamp| t.to_zoned(TimeZone::UTC).date();
+    let age = |d: Date| -> i64 {
+        today
+            .since((jiff::Unit::Day, d))
+            .map_or(0, |s| i64::from(s.get_days()))
+    };
+    let since_day = all
+        .iter()
+        .map(|t| t.completed.map_or(t.created, |c| c.min(t.created)))
+        .min()
+        .map(utc);
+    // Every completion's age in days and cycle time, read once for the charts.
+    let mut done = vec![0u32; ACTIVITY_DAYS];
+    let mut cycles: Vec<Vec<f64>> = vec![Vec::new(); burndown_days.max(1)];
+    for t in &all {
+        let Some(c) = t.completed else { continue };
+        let Ok(at) = usize::try_from(age(utc(c))) else {
+            continue;
+        };
+        if let Some(n) = done.get_mut(at) {
+            *n += 1;
+        }
+        if let Some(v) = cycles.get_mut(at) {
+            v.push((c.as_second() - t.created.as_second()) as f64 / day as f64);
+        }
+    }
+    let known = |ago: usize| since_day.is_some_and(|s| age(s) >= ago as i64);
+    let window = 0..burndown_days.max(1);
+    let done_days = window
+        .clone()
+        .rev()
+        .map(|ago| known(ago).then(|| done[ago]))
+        .collect();
+    let cycle_by_day = cycles.into_iter().rev().map(median).collect();
+    let done_before = known(14).then(|| done_in(14) - done_in(7));
+    let activity = Activity {
+        done,
+        since: since_day,
+    };
+    let mut pulse = Pulse {
+        done_before,
+        done_days,
+        open_days: Vec::new(),
+        cycle_by_day,
         done: [done_in(7), done_in(14), done_in(30)],
         cycle_days: cycle_of(i64::MIN / 2),
         cycle_days_recent: cycle_of(since(14)),
@@ -709,8 +785,28 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
         })
         .collect();
     let event_count = events.get("count").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let done_on: HashMap<&str, Date> = all
+        .iter()
+        .filter(|t| t.status == Status::Done)
+        .filter_map(|t| Some((t.id.as_str(), utc(t.completed?))))
+        .collect();
+    let (series, scope) =
+        chart::burndown_with_scope(events, &members, &done_on, burndown_days, today);
+    let known_from = since_day.map(|s| {
+        series
+            .iter()
+            .position(|p| p.date >= s)
+            .unwrap_or(series.len())
+    });
+    pulse.open_days = series
+        .iter()
+        .enumerate()
+        .map(|(i, p)| known_from.is_some_and(|k| i >= k).then_some(p.remaining))
+        .collect();
     let burndown = Burndown {
-        series: chart::burndown(events, &members, burndown_days, today),
+        series,
+        scope,
+        known_from,
         days: burndown_days,
         truncated: event_limit > 0 && event_count >= event_limit,
     };
@@ -771,6 +867,7 @@ pub fn build_sorted(src: Sources<'_>, now: Timestamp, today: Date, sort: Sort) -
         projects: projects_panel,
         burndown,
         tokens: tokens_panel,
+        activity,
     }
 }
 
@@ -950,6 +1047,8 @@ pub enum PanelId {
     /// What the open work will cost, and what it has cost.
     Effort,
     Tokens,
+    /// Tasks done per day over the last weeks, as a heatmap (D318).
+    Activity,
     /// The one rectangle of the narrow rung, drawn as whichever panel is
     /// focused (D313): the panels take turns in the space the list has.
     Slot,
@@ -962,7 +1061,9 @@ pub enum PanelId {
 /// (`the_panel_vocabulary_round_trips`), the shape `docs.rs` already uses
 /// against clap. `Slot` is absent on purpose: it is a layout artefact, not a
 /// panel anyone can ask for.
-pub const PANEL_NAMES: &[&str] = &["tasks", "projects", "burndown", "pulse", "effort", "tokens"];
+pub const PANEL_NAMES: &[&str] = &[
+    "tasks", "projects", "burndown", "pulse", "effort", "tokens", "activity",
+];
 
 /// The panel names D80 retired, and the panel each now means.
 ///
@@ -980,9 +1081,9 @@ pub const RETIRED_PANEL_NAMES: [&str; 5] = ["now", "next", "due", "blocked", "re
 /// what a reader should type. This is what it TOLERATES, so a file written
 /// against the eight-panel screen still validates instead of being refused
 /// word by word for naming panels that used to exist.
-pub const ACCEPTED_PANEL_NAMES: [&str; 11] = [
-    "tasks", "projects", "burndown", "pulse", "effort", "tokens", "now", "next", "due", "blocked",
-    "recent",
+pub const ACCEPTED_PANEL_NAMES: [&str; 12] = [
+    "tasks", "projects", "burndown", "pulse", "effort", "tokens", "activity", "now", "next", "due",
+    "blocked", "recent",
 ];
 
 impl PanelId {
@@ -996,6 +1097,7 @@ impl PanelId {
             PanelId::Effort => "effort",
             PanelId::Burndown => "burndown",
             PanelId::Tokens => "tokens",
+            PanelId::Activity => "activity",
             PanelId::Slot => return None,
         })
     }
@@ -1020,6 +1122,7 @@ impl PanelId {
                     PanelId::Pulse,
                     PanelId::Effort,
                     PanelId::Tokens,
+                    PanelId::Activity,
                 ]
                 .into_iter()
                 .find(|p| p.slug() == Some(*name))
@@ -1035,6 +1138,7 @@ impl PanelId {
             PanelId::Pulse => 4,
             PanelId::Effort => 5,
             PanelId::Tokens => 6,
+            PanelId::Activity => 7,
             PanelId::Slot => return None,
         })
     }
@@ -1047,6 +1151,7 @@ impl PanelId {
             PanelId::Effort => "EFFORT",
             PanelId::Burndown => "BURNDOWN",
             PanelId::Tokens => "TOKENS",
+            PanelId::Activity => "ACTIVITY",
             PanelId::Slot => "ANALYTICS",
         }
     }
@@ -1081,14 +1186,14 @@ pub enum Rung {
     /// One panel fills the frame, the focused one; the closing rule names
     /// the others and the number that brings each in.
     Narrow,
-    /// The list on top, PROJECTS under it, and BURNDOWN, PULSE, EFFORT and
-    /// TOKENS side by side under that.
+    /// The list on top, PROJECTS and ACTIVITY under it, and BURNDOWN, PULSE,
+    /// EFFORT and TOKENS side by side under that.
     Wide,
 }
 
 /// The smallest frame the wide arrangement is used at.
 ///
-/// Four metric panels side by side need 24 cells each to say anything, and
+/// Four metric panels side by side need 20 cells each to say anything, and
 /// the list keeps at least ten rows above the two bands under it.
 pub const WIDE_WIDTH: u16 = 96;
 pub const WIDE_HEIGHT: u16 = 28;
@@ -1132,9 +1237,11 @@ impl Screen {
 const CHROME_ROWS: u16 = 3;
 
 /// Each column's `(x, width)`, left to right, covering the full width with no
-/// gap, an uneven division's remainder spread by ratatui's `Fill`.
-pub(crate) fn column_extents(width: u16, columns: u16) -> Vec<(u16, u16)> {
-    Layout::horizontal(vec![Constraint::Fill(1); columns as usize])
+/// gap, an uneven division's remainder spread by ratatui's `Fill`. A column's
+/// weight is its share: the two panels with a time axis get a third more than
+/// a name and a number need (D318).
+pub(crate) fn column_extents(width: u16, weights: &[u16]) -> Vec<(u16, u16)> {
+    Layout::horizontal(weights.iter().map(|w| Constraint::Fill(*w)))
         .split(Rect::new(0, 0, width, 1))
         .iter()
         .map(|r| (r.x, r.width))
@@ -1157,6 +1264,24 @@ pub const METRICS: [PanelId; 4] = [
 /// own floor. Three is what a burndown needs to be a line and not a dot, and
 /// what PROJECTS needs to show more than the one project the cursor is on.
 const BAND_FLOOR: u16 = 3;
+
+/// The body rows the heatmap reads best at: a month line, seven days and the
+/// legend.
+const ACTIVITY_ROWS: u16 = 9;
+/// The body rows the metrics keep on a frame that is not tall, and the most
+/// they are given before the list has all it can fill.
+const METRIC_ROWS: u16 = 7;
+const METRIC_ROWS_TALL: u16 = 12;
+
+/// A panel's share of the width in the band it stands in.
+fn weight(id: PanelId) -> u16 {
+    match id {
+        PanelId::Burndown | PanelId::Pulse => 4,
+        PanelId::Projects => 3,
+        PanelId::Activity => 2,
+        _ => 3,
+    }
+}
 
 /// Turn a terminal size into a set of absolute rectangles, or `None` when the
 /// terminal is too small to draw on at all.
@@ -1207,11 +1332,14 @@ pub fn layout(
     })
 }
 
-/// The wide rung: three full-width bands, top to bottom — the list, PROJECTS,
-/// and the metric panels side by side.
+/// The wide rung: three full-width bands, top to bottom — the list, PROJECTS
+/// with ACTIVITY beside it, and the metric panels side by side.
 ///
 /// Every band first gets its floor, and a band that cannot have its floor is
-/// dropped from the bottom, never drawn clipped (D58). The rows left over go
+/// dropped from the bottom, never drawn clipped (D58). Then the charts get the
+/// rows they read at, the metrics before the heatmap, while the list keeps 45%
+/// of the frame (D318): on a store with a long list they never left their
+/// floor of three rows, and a chart of three rows says nothing. The rows left over go
 /// one band at a time, the focused band first and then top to bottom, each up
 /// to what its content can fill (`demand`); rows nobody can use go to the
 /// list, so the bands always end on the closing rule. A focused band other than the list stops at half the
@@ -1229,9 +1357,17 @@ fn wide(
         .filter(|id| METRICS.contains(id))
         .collect();
     let mut bands: Vec<Vec<PanelId>> = Vec::new();
-    for id in [PanelId::Tasks, PanelId::Projects] {
-        if order.contains(&id) {
-            bands.push(vec![id]);
+    for pair in [
+        &[PanelId::Tasks][..],
+        &[PanelId::Projects, PanelId::Activity],
+    ] {
+        let band: Vec<PanelId> = pair
+            .iter()
+            .copied()
+            .filter(|id| order.contains(id))
+            .collect();
+        if !band.is_empty() {
+            bands.push(band);
         }
     }
     if !metrics.is_empty() {
@@ -1251,6 +1387,34 @@ fn wide(
     }
     let mut rows: Vec<u16> = bands.iter().map(|b| floor(b)).collect();
     let mut leftover = budget - rows.iter().map(|r| r + 1).sum::<u16>();
+    // The charts' rows, out of what the list does not need for its share. A
+    // fixed order of steps, so a taller frame never takes a row away.
+    let list = bands.iter().position(|b| b.contains(&PanelId::Tasks));
+    let share = (budget * 9).div_ceil(20);
+    let mut spare = match list {
+        Some(i) => (leftover + rows[i] + 1).saturating_sub(share),
+        None => leftover,
+    };
+    let steps = [
+        (PanelId::Burndown, METRIC_ROWS),
+        (PanelId::Activity, ACTIVITY_ROWS),
+        (PanelId::Burndown, METRIC_ROWS_TALL),
+    ];
+    for (id, reads_at) in steps {
+        // A metric band is named by its place, whichever metrics are in it.
+        let at = bands.iter().position(|b| {
+            b.contains(&id) || (METRICS.contains(&id) && b.iter().any(|m| METRICS.contains(m)))
+        });
+        if let Some(i) = at {
+            let take = want(&bands[i])
+                .min(reads_at)
+                .saturating_sub(rows[i])
+                .min(spare);
+            rows[i] += take;
+            spare -= take;
+            leftover -= take;
+        }
+    }
     let focused = bands.iter().position(|b| b.contains(&focus));
     let serve: Vec<usize> = focused
         .into_iter()
@@ -1276,7 +1440,8 @@ fn wide(
     let mut y = 1u16; // row 0 is the status bar
     for (band, body) in bands.iter().zip(rows) {
         let h = body + 1;
-        let extents = column_extents(width, band.len() as u16);
+        let weights: Vec<u16> = band.iter().map(|id| weight(*id)).collect();
+        let extents = column_extents(width, &weights);
         for (id, (x, w)) in band.iter().zip(extents) {
             out.push(Placement {
                 id: *id,
@@ -1351,12 +1516,11 @@ pub fn demand(dash: &Dashboard, id: PanelId, focused: bool) -> u16 {
             };
             n(dash.tasks.total + headings + room)
         }
-        // A step line reads better the taller it is: eight rows is where a
-        // swing stops being a texture and becomes a slope.
-        PanelId::Burndown => {
-            let plot = u16::try_from(crate::chart::BURNDOWN_ROWS).unwrap_or(8);
-            plot + 1 + u16::from(dash.burndown.truncated)
-        }
+        // A line reads better the taller it is: ten rows of plot is where a
+        // swing stops being a texture and becomes a slope. Then the time axis
+        // and the figures.
+        PanelId::Burndown => METRIC_ROWS_TALL,
+        PanelId::Activity => ACTIVITY_ROWS,
         // Only the projects with work in them, plus the line that accounts for
         // the rest — and, focused, a blank, a heading and the urgent tasks.
         PanelId::Projects => {
@@ -1378,8 +1542,8 @@ pub fn demand(dash: &Dashboard, id: PanelId, focused: bool) -> u16 {
             }
         }
         PanelId::Tokens => n(dash.tokens.rows.len() + 1),
-        // Throughput, cycle time, what is aging, and the churn.
-        PanelId::Pulse => 4,
+        // The tiles, a blank row, and the three lines of facts.
+        PanelId::Pulse => 7,
         // The totals, then a bar per project that has any.
         PanelId::Effort => n(dash.effort.by_project.len() + 1),
         PanelId::Slot => 1,
