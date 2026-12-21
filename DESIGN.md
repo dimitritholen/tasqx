@@ -19083,7 +19083,7 @@ how machines merge.
 `tui::memory::body::tests::a_long_run_of_asterisks_is_text`,
 `tui::memory::body::tests::every_word_of_an_awkward_body_is_on_a_line_that_fits` and
 `tui::memory::body::tests::a_large_body_is_laid_out_in_one_pass` hold this.
-### D334 — Every GitHub release carries the desktop app's installers: the Desktop workflow attaches them to a tag's release after its own checks, and the CLI's release never waits for them (task #189; amends D230)
+
 ### D334 — Every GitHub release carries the desktop app's installers: the Desktop workflow attaches them to a tag's release after its own checks, the notes say ready only when the set is complete, and the CLI's release never waits (task #189; amends D230)
 
 **Decision.** The owner ruled on 2026-12-21 that people must be able to download
@@ -19106,19 +19106,24 @@ which holds the only list of files.
 `windows-x64.msi`, `macos-arm64.dmg`, `linux-x64.AppImage`, `linux-x64.deb` or
 `linux-x64.rpm`: the set and the names v0.17.0 got by hand.
 
-**The guarantee.** The notes never say that the installers are ready unless all
-twelve files are on the release and GitHub's own digest of each matches what was
-built, and running it again always completes the set. It is not "all or none" at
+**The guarantee.** The job writes that the installers are ready only right after
+it read that all twelve files are on the release with GitHub's own digest of each
+matching what was built, that the tag still names the commit, and that nobody
+changed the notes; running it again completes the set. It is not "all or none" at
 every instant: a run that stops halfway leaves some files, under notes that say
-the set is not complete. The order gives that: notes to pending, upload only
-what is missing or different, compare all twelve, check that the tag still names
-the commit, notes to ready. A complete release is not touched by a re-run of the
-same build.
+the installers are not confirmed yet. The order gives that: notes to pending,
+upload only what is missing or different, render the ready text, read the assets,
+the tag and the body once more, write. What a person changes on the release in
+the seconds after that read cannot be prevented, because GitHub has no
+conditional write. A complete release is not touched by a re-run of the same
+build.
 
 **The notes.** The section stands between two HTML comments, and only what is
 between them is replaced. Notes without them have the "Tasqx Desktop" section
-replaced up to the next heading. The body is read again just before it is
-written, and the run stops when someone edited it meanwhile.
+replaced up to the next heading, of either Markdown form. The run stops when
+someone edited the body between its two reads. The pending text says what the
+workflow has confirmed and not what is there, so it is also true when all files
+arrived and the run stopped before it could say so.
 
 **The CLI's release does not wait.** `release.yml` publishes with the pending
 section. `attach` waits until that release is published; a draft does not count.
@@ -19130,7 +19135,7 @@ moment the notes change, and nothing after it.
 
 **The update notice stays as it is.** It says that a newer version of Tasqx
 exists and links the release page, which is true from the moment the CLI's
-release is out; the page itself says when the installers are not complete.
+release is out; the page itself says when the installers are not confirmed yet.
 
 **Why.** The bundles were already built, installed and started on every tag; only
 the last step to a place where users look was missing. The desktop build is the

@@ -25,12 +25,17 @@ Both run `scripts/desktop-installers.sh`, which holds the list of files:
 - `tasqx-desktop-<tag>-macos-arm64.dmg`
 - `tasqx-desktop-<tag>-linux-x64.AppImage`, `.deb` and `.rpm`
 
-**What you can rely on.** The notes never say that the installers are ready
-unless all six, with their checksums, are on the release and match what was
-built. Before the first file changes, the notes say that the set is not
-complete. A run that fails or is cancelled can leave some files behind, under
+**What you can rely on.** The job writes that the installers are ready only
+right after it read that all six, with their checksums, are on the release and
+match what was built, that the tag still names their commit, and that the notes
+are as it found them. Before the first file changes, the notes say that the
+installers are not confirmed yet. A run that fails or is cancelled can leave some files behind, under
 those notes. The CLI's release goes out in every case. The section sits between
 two HTML comments in the notes: edit around them, not between them.
+
+**Do not edit a release while its Desktop run is going**, neither the notes nor
+the files. GitHub cannot refuse a write because something changed a second
+earlier, so your edit and the job's can overwrite each other. Edit after the run.
 
 To repair a release, look at the Desktop run:
 
@@ -44,8 +49,8 @@ To repair a release, look at the Desktop run:
   gh workflow run desktop.yml --ref main -f tag=v1.2.3
   ```
 
-  Without `-f tag=…` a manual run builds and publishes nothing, also when you
-  start it on a tag. With a tag, on any other branch than `main`, it stops at
+  Without `-f tag=…` a manual run builds, checks and names the installers and
+  keeps them as artifacts. It publishes nothing, also when you start it on a tag. With a tag, on any other branch than `main`, it stops at
   once. One run per tag works at a time and one waits; a third replaces the one
   that waits.
 

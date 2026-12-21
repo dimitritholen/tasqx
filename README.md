@@ -115,7 +115,8 @@ and what the scripts promise are in the
 
 Tasqx Desktop is a window over the same tasks. It needs the CLI from above, with
 `tasqx daemon` running; without it the app shows Offline. Take one file from the
-[Releases page](https://github.com/dimitritholen/tasqx/releases):
+[Releases page](https://github.com/dimitritholen/tasqx/releases), from a release
+whose notes list it under "Tasqx Desktop":
 
 | System | The name ends in |
 |---|---|
@@ -127,7 +128,7 @@ Tasqx Desktop is a window over the same tasks. It needs the CLI from above, with
 The files are not signed, so Windows and macOS warn about them.
 [Getting Started](docs/wiki/Getting-Started.md#the-desktop-app) shows how to go
 past that, the install command for each Linux, and what it means when the newest
-release has no installers yet.
+release does not list its installers yet.
 
 ### 2. Connect your agent
 

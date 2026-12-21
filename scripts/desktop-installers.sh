@@ -17,10 +17,12 @@
 # RELEASE_COMMIT is the commit the installers must come from: `commit` answers
 # it once, before anything is built, and `stage` and `attach` hold to it.
 #
-# What `attach` guarantees: the notes never say the installers are ready unless
-# all twelve files are on the release and verified, and running it again always
-# completes the set. An upload that stops halfway leaves files under notes that
-# say the set is not complete. A release that is complete is not touched.
+# What `attach` guarantees: it writes that the installers are ready only right
+# after reading that all twelve files are on the release as built, that the tag
+# still names their commit and that nobody changed the notes. An upload that
+# stops halfway leaves files under notes that do not confirm them, and running
+# it again completes the set. A release that is complete is not touched. GitHub
+# has no conditional write, so an edit in the seconds after that read can win.
 # It creates no release and no tag.
 set -euo pipefail
 
@@ -145,6 +147,12 @@ compare() {
     done <"$work/names"
 }
 
+check_ready() {
+    compare
+    [ ! -s "$work/todo" ] || fail "not on the release as built: $(tr '\n' ' ' <"$work/todo")"
+    check_commit
+}
+
 # shellcheck disable=SC2016 # awk's own $0
 # Exits 3 when the markers are not one matched pair.
 rewrite='
@@ -155,7 +163,9 @@ rewrite='
     marked && skip { next }
     !marked && !done && bare == "## Tasqx Desktop" { put(); print ""; skip = 1; next }
     !marked && skip && (bare ~ /^#+ / || bare ~ /^\*\*Full Changelog\*\*/) { skip = 0 }
-    !marked && skip { next }
+    # A heading can also be a paragraph with a line of = or - under it.
+    !marked && skip && held != "" && bare ~ /^ ? ? ?(=+|-+)[ \t]*$/ { printf "%s", held; skip = 0 }
+    !marked && skip { held = bare ~ /^[ \t]*$/ ? "" : held $0 "\n"; next }
     { print }
     END {
         if (bad || (marked && (skip || !done))) exit 3
@@ -167,6 +177,8 @@ read_body() { gh release view "$tag" --repo "$repo" --json body --jq .body; }
 # write_notes pending|ready: replace the generated section and nothing else.
 # It stands between two markers. Notes without them (v0.17.0) have the section
 # replaced from its heading to the next one; notes with neither get it last.
+# The text is rendered first, so that nothing stands between the last look at
+# the release and the write.
 write_notes() {
     local body marked=0 begin='<!-- tasqx-desktop:begin -->' end='<!-- tasqx-desktop:end -->'
     body="$(read_body)" || fail "cannot read the notes of $tag"
@@ -174,11 +186,12 @@ write_notes() {
     if [[ "$body" == *"$begin"* || "$body" == *"$end"* ]]; then marked=1; fi
     awk -v section="$work/section" -v begin="$begin" -v end="$end" -v marked="$marked" \
         "$rewrite" <<<"$body" >"$work/new" || fail "the markers in the notes of $tag are not one pair; repair them by hand"
+    if [ "$1" = ready ]; then check_ready; fi
+    [ "$(read_body)" = "$body" ] || fail "someone edited the notes of $tag just now; re-run this job"
     if [ "$(cat "$work/new")" = "$body" ]; then
         echo "the notes already say: $1"
         return 0
     fi
-    [ "$(read_body)" = "$body" ] || fail "someone edited the notes of $tag just now; re-run this job"
     gh release edit "$tag" --repo "$repo" --notes-file "$work/new" >/dev/null
     echo "the notes now say: $1"
 }
@@ -196,11 +209,7 @@ attach() {
         write_notes pending
         while read -r name; do files+=("$dir/$name"); done <"$work/todo"
         gh release upload "$tag" "${files[@]}" --repo "$repo" --clobber
-        compare
-        [ ! -s "$work/todo" ] || fail "not on the release as built: $(tr '\n' ' ' <"$work/todo")"
     fi
-    # Building and uploading took time: is it still this tag's commit?
-    check_commit
     write_notes ready
 }
 

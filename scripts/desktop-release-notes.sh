@@ -3,12 +3,13 @@
 # Print the "Tasqx Desktop" section of a release's notes, between the markers
 # desktop-installers.sh finds it by (D334).
 #
-#   scripts/desktop-release-notes.sh pending v1.2.3   until the set is complete
+#   scripts/desktop-release-notes.sh pending v1.2.3   until the set is confirmed
 #   scripts/desktop-release-notes.sh ready v1.2.3     once all of it is verified
 #
 # release.yml publishes the `pending` text, because it does not wait for the
 # desktop build. That text has to be true while the build runs, after it
-# failed, and beside a set of files that is only half there.
+# failed, beside half a set of files, and beside a whole one when the run
+# stopped before it could confirm it.
 set -euo pipefail
 
 mode="${1:-}"
@@ -25,11 +26,10 @@ if [ "$mode" = pending ]; then
     cat <<END
 ## Tasqx Desktop
 
-The desktop app's installers are not complete on this release. They are built
-apart from the command-line files, and this text is replaced when all of them
-are here and checked. Do not use a \`tasqx-desktop-\` file below before that. The
-[Desktop runs](${repo}/actions/workflows/desktop.yml) show whether the build is
-still going or has failed.
+The desktop app's installers are not confirmed yet. They are built apart from
+the command-line files, and a check of all of them comes last. Use a
+\`tasqx-desktop-\` file from this release once this section lists it. The
+[Desktop runs](${repo}/actions/workflows/desktop.yml) show how far that is.
 END
 else
     f="tasqx-desktop-${tag}"
@@ -53,7 +53,9 @@ Installers for the desktop app are among the files below. Take one:
   then "Run anyway". On macOS, Gatekeeper refuses the first start: close that
   message, then choose "Open Anyway" under System Settings, Privacy & Security.
 - The [guide](${guide}) has the install commands and the Linux versions the app
-  was started on. There is no build for Intel Macs, ARM Windows or ARM Linux.
+  was started on. If the AppImage stops with a FUSE error, start it with
+  \`APPIMAGE_EXTRACT_AND_RUN=1\` in front.
+- There is no build for Intel Macs, ARM Windows or ARM Linux.
 - Each file has a \`.sha256\` beside it.
 END
 fi
