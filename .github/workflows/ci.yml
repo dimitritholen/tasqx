@@ -81,7 +81,7 @@ jobs:
         # users download had never had a single test run against it. That is
         # not hypothetical: the v0.2.0 release run itself exposed a macOS-only
         # daemon bug, where a BSD-derived kernel hands an accepted socket the
-        # listener's O_NONBLOCK and Linux does not (daemon.rs, "BSD-derived
+        # listener's O_NONBLOCK and Linux does not (daemon/connection.rs, "BSD-derived
         # kernels"). It was found by shipping, which is the most expensive
         # place to find anything.
         #

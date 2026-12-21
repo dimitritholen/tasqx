@@ -9,7 +9,7 @@
 //! This module is the pure/testable half: it turns a task's correlation metadata
 //! plus a window into a [`AttributionResult`], and knows how to select a per-tool
 //! parser ([`parser_for`]), which files to read, and how confident to be. The
-//! daemon (`daemon::attribution_tick`) owns the thread, the clock, the engine
+//! daemon (`daemon::token_attribution::attribution_tick`) owns the thread, the clock, the engine
 //! lock discipline, and the retry policy; the idempotent *write* lives in
 //! `engine::tokens` ([`crate::engine::Engine::token_attribute`]). The event log
 //! is the dedupe record, exactly like reminders: a `tokens.attributed` event

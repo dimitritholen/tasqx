@@ -3,9 +3,10 @@
 //!
 //! - No production code calls `eprintln!`: diagnostics go through
 //!   `tasqx_core::log`, so a host can collect them (task #56).
-//! - The daemon and its OTLP receiver spawn no bare `thread::spawn`: each of
-//!   their threads goes through `log::spawn`, which carries the daemon's sink
-//!   into the thread for `log::line` (task #88).
+//! - The daemon (`src/daemon.rs` and every file under `src/daemon/`) and its
+//!   OTLP receiver spawn no bare `thread::spawn`: each of their threads goes
+//!   through `log::spawn`, which carries the daemon's sink into the thread for
+//!   `log::line` (task #88).
 
 use std::path::Path;
 
@@ -75,9 +76,23 @@ fn the_engine_never_names_the_mcp_module() {
     );
 }
 
+/// A `tests.rs`, or a file in a folder `tests`: loaded only under `cfg(test)`,
+/// which the file itself does not say.
+fn is_test_source(path: &Path) -> bool {
+    path.ancestors().any(|p| {
+        p.file_name()
+            .is_some_and(|n| n == "tests" || n == "tests.rs")
+    })
+}
+
 #[test]
 fn every_daemon_and_otlp_thread_carries_the_daemon_sink() {
-    let files = [src().join("daemon.rs"), src().join("otlp.rs")];
+    let mut files: Vec<_> = rust_files(&src().join("daemon"))
+        .into_iter()
+        .filter(|p| !is_test_source(p))
+        .collect();
+    assert!(!files.is_empty(), "no sources found under src/daemon");
+    files.extend([src().join("daemon.rs"), src().join("otlp.rs")]);
     let found = spawn_offenders(&files);
     assert!(
         found.is_empty(),

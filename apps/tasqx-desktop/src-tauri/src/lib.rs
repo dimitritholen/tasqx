@@ -147,7 +147,7 @@ fn platform_default_socket() -> String {
 
 /// Open a client stream. Unix connects to the socket path; Windows opens the
 /// named pipe for overlapped read and write (see `pipe`), waiting out a busy
-/// pipe as `connect_stream` in crates/tasqx-core/src/daemon.rs does through
+/// pipe as `connect_stream` in crates/tasqx-core/src/daemon/socket.rs does through
 /// `interprocess`. A bare name is given the `\\.\pipe\` prefix the daemon
 /// listens on.
 #[cfg(unix)]

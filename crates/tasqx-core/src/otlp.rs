@@ -81,7 +81,7 @@ use crate::http::{
 use crate::log::Logger;
 use crate::tokens::UsageSample;
 
-/// Hard cap on an OTLP request body, mirroring `daemon::MAX_FRAME_BYTES`: a
+/// Hard cap on an OTLP request body, mirroring `daemon::frame::MAX_FRAME_BYTES`: a
 /// client that declares a huge `Content-Length` (or streams forever) must never
 /// make the receiver allocate without bound. Real OTLP exports are a few KiB.
 const MAX_BODY_BYTES: usize = 1 << 20;
@@ -142,7 +142,7 @@ pub struct OtlpSample {
 /// tell a busy receiver from a silent one — an OTLP client holds no daemon
 /// connection and no subscription — and the only thing D5 could then ask is
 /// whether the port is *configured*, which is true forever and pins the daemon
-/// open for good. See `daemon::telemetry_since_idle_began`.
+/// open for good. See `daemon::idle::telemetry_since_idle_began`.
 pub(crate) fn run_receiver(
     engine: Arc<Mutex<Engine>>,
     port: u16,

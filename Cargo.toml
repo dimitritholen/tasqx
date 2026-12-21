@@ -24,7 +24,7 @@ edition = "2021"
 # fields:
 #   1.82  `Option::is_none_or` (crates/tasqx-cli/src/render.rs).
 #   1.88  ratatui 0.30 plus its darling / instability / time build-dependencies.
-#   1.95  `AtomicUsize::try_update` (crates/tasqx-core/src/daemon.rs). This one is
+#   1.95  `AtomicUsize::try_update` (crates/tasqx-core/src/daemon/admission.rs). This one is
 #         in this crate's OWN source, so nothing in the dependency graph
 #         announces it and no scan of `rust-version` fields can see it — the
 #         failure is `E0658: use of unstable library feature
@@ -87,7 +87,7 @@ codegen-units = 1
 # caught panic into a generic internal-error envelope, not a stack trace.
 strip = "symbols"
 # DELIBERATELY NO `panic = "abort"`, however standard it looks in a release
-# profile. crates/tasqx-core/src/daemon.rs uses `catch_unwind` so that one
+# profile. crates/tasqx-core/src/daemon/connection.rs uses `catch_unwind` so that one
 # connection handler's panic cannot kill the daemon serving every other client,
 # and crates/tasqx-cli/src/tui.rs uses it to restore the terminal out of raw
 # mode before re-raising. Aborting would convert both into immediate process

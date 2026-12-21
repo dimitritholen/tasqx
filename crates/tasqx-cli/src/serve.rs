@@ -429,7 +429,7 @@ fn watch_stream(conn: daemon::Conn, socket: &str, filter: &str, ctx: &Ctx) -> Re
 ///
 /// `dropped` is the load-bearing one (#249): the daemon computes exactly how
 /// many events a congested subscriber lost and puts the count *in* the gap
-/// frame, because — `daemon.rs`'s own words — a silent drop leaves "nothing in
+/// frame, because — `daemon/hub.rs`'s own words — a silent drop leaves "nothing in
 /// the stream to attribute the difference to". This renderer used to read
 /// `op` and `short_id` and nothing else, so the attribution died at the last
 /// hop: a script tallying the stream learned it lost events and could not
@@ -780,7 +780,7 @@ pub(crate) fn mcp_stdio_loop(
                 Ok(text) if text.trim().is_empty() => continue,
                 Ok(text) => match serde_json::from_str::<Value>(text.trim()) {
                     // Contain a dispatch panic the way the daemon does
-                    // (daemon.rs, `handle_conn`): this server runs unsupervised
+                    // (daemon/connection.rs, `handle_conn`): this server runs unsupervised
                     // inside an agent's process, so a panic reachable from any
                     // tool call — today the recurrence overflow, tomorrow
                     // whatever a new verb introduces — must cost that one call,

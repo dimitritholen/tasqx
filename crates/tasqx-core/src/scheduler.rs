@@ -146,9 +146,9 @@ impl ReminderScheduler {
     /// The soonest scheduled instant, if any.
     ///
     /// Not a deadline the loop sleeps to: the daemon ticks on a fixed
-    /// `daemon::REMINDER_TICK_MS` regardless, which is why a reminder can fire
+    /// `daemon::reminders::REMINDER_TICK_MS` regardless, which is why a reminder can fire
     /// up to one tick late and why that latency is a constant rather than a
-    /// property of the heap. What reads it is `daemon::reminder_loop`, which
+    /// property of the heap. What reads it is `daemon::reminders::reminder_loop`, which
     /// republishes it after every tick so the idle-shutdown check (D5) can ask
     /// whether leaving now would strand a delivery.
     pub fn peek_at(&self) -> Option<Timestamp> {
