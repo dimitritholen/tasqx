@@ -778,12 +778,11 @@ crates/tasqx-core/src/engine/transfer/tests/removals.rs	lines	56	removables_on_t
 crates/tasqx-core/src/engine/transfer/tests/rev_guard.rs	lines	56	store_import_merge_skips_the_rev_guard
 crates/tasqx-core/src/engine/transfer/tests/rev_guard.rs	lines	60	store_import_merge_takes_scalars_from_the_later_modified_side
 crates/tasqx-core/src/engine/transfer/tests/rev_guard.rs	lines	51	store_import_without_merge_still_replaces_wholesale_and_guards_rev
-crates/tasqx-core/src/engine/undo.rs	file	1354
-crates/tasqx-core/src/engine/undo.rs	lines	122	impl Engine::event_revert_with
-crates/tasqx-core/src/engine/undo.rs	lines	45	revert_dependency_remove
-crates/tasqx-core/src/engine/undo.rs	lines	47	revert_done
-crates/tasqx-core/src/engine/undo.rs	lines	63	revert_modify
-crates/tasqx-core/src/engine/undo.rs	lines	49	revert_stop
+crates/tasqx-core/src/engine/undo/clock.rs	lines	49	revert_stop
+crates/tasqx-core/src/engine/undo/completion.rs	lines	47	revert_done
+crates/tasqx-core/src/engine/undo/modify.rs	lines	63	revert_modify
+crates/tasqx-core/src/engine/undo/relations.rs	lines	45	revert_dependency_remove
+crates/tasqx-core/src/engine/undo/revert.rs	lines	122	impl Engine::event_revert_with
 crates/tasqx-core/src/engine/vectors.rs	file	1208
 crates/tasqx-core/src/engine/vectors.rs	lines	53	embed_missing
 crates/tasqx-core/src/engine/vectors.rs	lines	96	impl Engine::try_reconcile

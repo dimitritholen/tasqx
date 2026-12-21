@@ -1,0 +1,149 @@
+//! The clock: reopening a stopped interval, taking a correction back.
+
+use super::revert::event_field;
+use super::*;
+
+/// Reopen the interval a `task.stop` closed: back to `active`, with the seconds
+/// that stop folded into `tracked_seconds` taken off again.
+///
+/// **What this restores exactly, and what it does not.** `tracked_seconds`
+/// returns to its pre-stop value to the second — that is the number every report
+/// and every `--tracked` metric reads, and it is exact because the payload
+/// carries the very figure that was added. The reconstructed `active_since` is
+/// derived as *event instant minus tracked*, which can sit up to a second later
+/// than the original: `task.stop` computes its elapsed seconds against its own
+/// `now()` and `insert_event` takes a second reading for the row's `ts`, and
+/// `seconds_between` truncates to whole seconds either way. The log does not
+/// record the interval's start, so this is the closest the store can honestly
+/// get, and the sub-second drift lands on a field nothing sums.
+///
+/// Refuses when the task is not `pending`. Nothing can have happened since (this
+/// is the newest event), so a task in any other state means the store was
+/// changed underneath the log — by an external SQLite writer, a restore, a
+/// half-migrated file — and reopening an interval on it would be inventing
+/// tracked time on a row this event says nothing about.
+pub(super) fn revert_stop(
+    tx: &Transaction,
+    task: &Task,
+    payload: &Value,
+    event_ts: &str,
+) -> Result<Value, ApiError> {
+    let tracked = event_field(opt_str(payload, "tracked"))?.ok_or_else(|| {
+        ApiError::conflict(
+            "this `stop` event carries no `tracked` duration, so the log does not say how \
+             much time the interval contributed and undo cannot take it back off the total. \
+             Nothing was changed; `tasqx start <ref>` opens a fresh interval.",
+        )
+    })?;
+    let elapsed = duration_secs(&tracked).ok_or_else(|| {
+        ApiError::conflict(format!(
+            "this `stop` event records `tracked` as {tracked:?}, which is not a duration this \
+             build can read, so undo cannot say how many seconds to take back. Nothing was \
+             changed."
+        ))
+    })?;
+
+    if task.status != Status::Pending {
+        return Err(ApiError::conflict(format!(
+            "#{} is {} — `undo` reopens the interval `stop` closed, which is only meaningful on \
+             the pending task that stop left behind, and something has changed it since. Nothing \
+             was undone.",
+            task.short_id,
+            task.status.as_str()
+        )));
+    }
+    if task.tracked_seconds < elapsed {
+        return Err(ApiError::conflict(format!(
+            "#{} has {}s of tracked time but this `stop` contributed {elapsed}s, so taking the \
+             interval back would leave a negative total — the row has been edited outside the \
+             log. Nothing was undone.",
+            task.short_id, task.tracked_seconds
+        )));
+    }
+
+    let started = parse_ts(event_ts)
+        .and_then(|t| Timestamp::from_second(t.as_second() - elapsed).ok())
+        .ok_or_else(|| {
+            ApiError::internal(format!(
+                "cannot rebuild the interval start from event timestamp {event_ts:?} minus \
+                 {elapsed}s"
+            ))
+        })?
+        .to_string();
+
+    tx.execute(
+        "UPDATE tasks SET status='active', active_since=?1, tracked_seconds=?2 WHERE id=?3",
+        params![started, task.tracked_seconds - elapsed, task.id],
+    )?;
+    Ok(json!({
+        "status": "active",
+        "tracked": tracked,
+        "interval_started": started,
+    }))
+}
+
+/// Refuse to reopen an interval while another task is running (D6): nothing can
+/// have started since, so a running task means the store was changed outside
+/// the log.
+pub(super) fn require_no_other_active(tx: &Transaction, task: &Task) -> Result<(), ApiError> {
+    // D236 amends D6: single-active is per holder, so only another running
+    // clock of the SAME holder stands in the way.
+    let owner = crate::engine::task::clock_owner(tx, &task.id)?;
+    let mut stmt =
+        tx.prepare("SELECT id, short_id FROM tasks WHERE status = 'active' AND id != ?1")?;
+    let rows = stmt.query_map(params![task.id], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+    })?;
+    for row in rows {
+        let (id, n) = row?;
+        if crate::engine::task::clock_owner(tx, &id)? == owner {
+            return Err(ApiError::conflict(format!(
+                "#{n} is running on {owner}'s clock, and one holder runs one task at a time \
+                 (D6, per holder since D236), so #{} cannot be put back to active. Nothing was \
+                 changed; `tasqx stop {n}` first.",
+                task.short_id
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Take back a `task.adjust_tracked`: subtract the payload's `delta_seconds`
+/// from both the total and the net adjustment it was added to (D166).
+///
+/// Any status, as the adjustment itself allows. Refuses when the subtraction
+/// would leave a negative total — nothing can have happened since, so that
+/// means the row was edited outside the log.
+pub(super) fn revert_adjust_tracked(
+    tx: &Transaction,
+    task: &Task,
+    payload: &Value,
+) -> Result<Value, ApiError> {
+    let delta = event_field(opt_i64(payload, "delta_seconds"))?.ok_or_else(|| {
+        ApiError::conflict(
+            "this `adjust_tracked` event carries no `delta_seconds`, so the log does not say \
+             how much the correction moved the total. Nothing was changed; `tasqx adjust` \
+             corrects it again.",
+        )
+    })?;
+    let total = task.tracked_seconds.saturating_sub(delta);
+    if total < 0 {
+        return Err(ApiError::conflict(format!(
+            "#{} has {}s of tracked time, and taking back this {delta}s adjustment would leave \
+             a negative total — the row has been edited outside the log. Nothing was undone.",
+            task.short_id, task.tracked_seconds
+        )));
+    }
+    tx.execute(
+        "UPDATE tasks SET tracked_seconds=?1, tracked_adjustment_seconds=?2 WHERE id=?3",
+        params![
+            total,
+            task.tracked_adjustment_seconds.saturating_sub(delta),
+            task.id
+        ],
+    )?;
+    Ok(json!({
+        "delta": signed_iso_duration(delta),
+        "tracked": iso_duration(total),
+    }))
+}

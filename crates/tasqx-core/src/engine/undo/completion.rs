@@ -1,0 +1,100 @@
+//! A completion, with the next instance it spawned.
+
+use super::status::put_back_status;
+use super::*;
+
+/// Reopen what a `task.done` closed (D215): the status it left, the interval it
+/// folded in, the criteria it proved, and the next instance it spawned.
+///
+/// Refuses when the completion recorded a token measurement (evidence of spend
+/// undo does not retract, rule 3) or when the spawned instance was touched.
+pub(super) fn revert_done(
+    tx: &Transaction,
+    task: &Task,
+    payload: &Value,
+    spawn: Option<&str>,
+) -> Result<Value, ApiError> {
+    if task.status != Status::Done {
+        return Err(ApiError::conflict(format!(
+            "#{} is {} — `undo` reopens the task `done` completed, and something has changed it \
+             since. Nothing was undone.",
+            task.short_id,
+            task.status.as_str()
+        )));
+    }
+    if !payload["tokens"].is_null() {
+        return Err(ApiError::conflict(format!(
+            "this completion of #{} also recorded a token measurement, and undo does not retract \
+             one (a measurement is the only record of what a turn cost). Nothing was changed; \
+             `tasqx reopen {}` reopens the task and `token.remove` over the API retracts the \
+             measurement.",
+            task.short_id, task.short_id
+        )));
+    }
+    let started = payload["interval_started"].as_str();
+    let from = payload["from"].as_str().unwrap_or(if started.is_some() {
+        "active"
+    } else {
+        "pending"
+    });
+    let completed = payload["completed"].as_str();
+    let elapsed = completed
+        .and_then(parse_ts)
+        .map_or(0, |c| seconds_between(started, c));
+
+    // The spawned instance goes first so a refusal leaves everything alone.
+    let removed = spawn.map(|id| remove_untouched_spawn(tx, id)).transpose()?;
+    let mut restored = put_back_status(tx, task, from, started, elapsed)?;
+
+    if let Some(before) = payload["checks_before"].as_array() {
+        for c in before {
+            tx.execute(
+                "UPDATE checks SET state=?1, evidence=?2, modified=?3 WHERE id=?4",
+                params![
+                    c["state"].as_str(),
+                    c["evidence"].as_str(),
+                    now(),
+                    c["id"].as_str()
+                ],
+            )?;
+        }
+        restored["checks"] = json!(before.len());
+    }
+    if let Some(short) = removed {
+        restored["removed_spawn"] = json!(short);
+    }
+    Ok(restored)
+}
+
+/// Delete the next instance a completion spawned, if nothing has touched it:
+/// one event (its own `add`), revision 1, no dependency edge either way.
+/// Returns its short_id; the counter is never lowered (D4).
+fn remove_untouched_spawn(tx: &Transaction, id: &str) -> Result<i64, ApiError> {
+    let (short, rev): (i64, i64) = tx.query_row(
+        "SELECT short_id, rev FROM tasks WHERE id = ?1",
+        params![id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let events: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM events WHERE entity_id = ?1 AND op <> 'briefed'",
+        params![id],
+        |r| r.get(0),
+    )?;
+    let edges: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM dependencies WHERE task_id = ?1 OR depends_on_id = ?1",
+        params![id],
+        |r| r.get(0),
+    )?;
+    if rev != 1 || events != 1 || edges != 0 {
+        return Err(ApiError::conflict(format!(
+            "completing this task spawned #{short}, and #{short} has been touched since, so \
+             removing it would lose work. Nothing was changed; `tasqx reopen <ref>` reopens the \
+             completed task and leaves #{short} alone."
+        )));
+    }
+    tx.execute("DELETE FROM annotations WHERE task_id = ?1", params![id])?;
+    tx.execute("DELETE FROM checks WHERE task_id = ?1", params![id])?;
+    tx.execute("DELETE FROM task_tags WHERE task_id = ?1", params![id])?;
+    tx.execute("DELETE FROM tasks WHERE id = ?1", params![id])?;
+    Ok(short)
+}
