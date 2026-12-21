@@ -18,6 +18,7 @@
 // ponytail: no install manifest, so an outdated copy reads as `differs`; a
 // hash of each shipped version would tell "old" from "edited" if that matters.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -116,22 +117,34 @@ impl Tool {
     }
 }
 
-/// The file `bin` names on `PATH`: an `.exe` on Windows (D159's ceiling, no
-/// `.cmd` shim). The first one that can be executed, as the system's own
-/// lookup picks it, or else the first there is, whose launch says what is wrong.
+/// The file `bin` names on `PATH`. On Windows an `.exe` anywhere on it, or else
+/// the `.cmd` shim npm, pnpm and Volta install (D326); an `.exe` keeps winning,
+/// so a machine that has both runs the client it always ran. The first one that
+/// can be executed, as the system's own lookup picks it, or else the first
+/// there is, whose launch says what is wrong.
 fn find(bin: &str) -> Option<PathBuf> {
-    let name = if cfg!(windows) {
-        format!("{bin}.exe")
+    find_in(bin, &std::env::var_os("PATH")?)
+}
+
+fn find_in(bin: &str, path: &OsStr) -> Option<PathBuf> {
+    let names = if cfg!(windows) {
+        vec![format!("{bin}.exe"), format!("{bin}.cmd")]
     } else {
-        bin.to_string()
+        vec![bin.to_string()]
     };
-    let path = std::env::var_os("PATH")?;
     let files = || {
-        std::env::split_paths(&path)
-            .map(|d| d.join(&name))
-            .filter(|f| f.is_file())
+        names.iter().flat_map(|name| {
+            std::env::split_paths(path)
+                .map(move |d| d.join(name))
+                .filter(|f| f.is_file())
+        })
     };
     files().find(|f| executable(f)).or_else(|| files().next())
+}
+
+/// Whether `f` is a batch file, which only runs through `cmd.exe`.
+fn is_shim(f: &Path) -> bool {
+    f.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd"))
 }
 
 #[cfg(unix)]
@@ -338,21 +351,32 @@ pub struct Home {
     pub given: bool,
 }
 
-/// What to launch for `tool`. With `--home`, the very file `find` detected:
-/// Windows looks beside `tasqx.exe` before `PATH`, and a relative `PATH` entry
-/// means something else once the tool starts in the home (D316).
-fn program(tool: &Tool, home: &Home) -> Result<PathBuf, String> {
-    if !home.given {
+/// What to launch for `tool`, which `find` detected as `found`. With `--home`,
+/// that very file: Windows looks beside `tasqx.exe` before `PATH`, and a
+/// relative `PATH` entry means something else once the tool starts in the home
+/// (D316). A shim is that very file without `--home` too, because Windows adds
+/// only `.exe` to a bare name (D326).
+fn program(tool: &Tool, home: &Home, found: Option<PathBuf>) -> Result<PathBuf, String> {
+    if !home.given && !found.as_deref().is_some_and(is_shim) {
         return Ok(tool.bin.into());
     }
-    let found = find(tool.bin).ok_or_else(|| format!("failed: `{}` is not on PATH", tool.bin))?;
+    let found = found.ok_or_else(|| format!("failed: `{}` is not on PATH", tool.bin))?;
     std::path::absolute(&found).map_err(|e| format!("failed: {}: {e}", found.display()))
 }
 
 /// `program`, with its home set to setup's, so `--home` reaches the profile
 /// the tool writes as well as the one setup reads (D316).
 fn command(tool: &Tool, home: &Home, program: &Path) -> Result<std::process::Command, String> {
+    // The standard library starts a `.cmd` through the system's `cmd.exe` and
+    // quotes the arguments for it, or refuses one it cannot pass intact, so no
+    // command line is put together here (D326).
     let mut c = std::process::Command::new(program);
+    if is_shim(program) {
+        // A shim runs a bare `node`, which `cmd.exe` looks for in the current
+        // directory first: a `node.exe` in the project setup was started in
+        // must not run in its place.
+        c.env("NoDefaultCurrentDirectoryInExePath", "1");
+    }
     // Codex puts its config under $CODEX_HOME when set, which would split what
     // setup reads (`<home>/.codex`) from where `codex mcp add` writes.
     c.env_remove("CODEX_HOME");
@@ -398,7 +422,7 @@ fn command(tool: &Tool, home: &Home, program: &Path) -> Result<std::process::Com
 
 /// Runs `<tool> <argv>` under setup's home.
 fn cli(tool: &Tool, home: &Home, argv: &[&str]) -> Result<(), String> {
-    let mut c = command(tool, home, &program(tool, home)?)?;
+    let mut c = command(tool, home, &program(tool, home, find(tool.bin))?)?;
     match c.args(argv).output() {
         Ok(out) if out.status.success() => Ok(()),
         Ok(out) => Err(format!(
@@ -793,7 +817,11 @@ mod tests {
             let c = command(tool, &home, Path::new(tool.bin)).unwrap();
             assert_eq!(c.get_current_dir(), given.then_some(tmp.as_path()));
             if !given {
-                assert_eq!(program(tool, &home).unwrap(), Path::new(tool.bin));
+                let exe = Path::new("bin").join(format!("{}.exe", tool.bin));
+                assert_eq!(
+                    program(tool, &home, Some(exe)).unwrap(),
+                    Path::new(tool.bin)
+                );
             }
             let mut v: Vec<_> = c
                 .get_envs()
@@ -832,6 +860,107 @@ mod tests {
             base.sort();
             assert_eq!(envs(tool, true), base, "{} with --home", tool.id);
         }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Not a test of anything: the program the shim below runs. It writes the
+    /// arguments after `--` to the file `TASQX_TEST_ARGV` names, NUL-separated.
+    #[cfg(windows)]
+    #[test]
+    fn write_the_argv_a_shim_was_given() {
+        let Some(to) = std::env::var_os("TASQX_TEST_ARGV") else {
+            return;
+        };
+        let argv: Vec<String> = std::env::args().skip_while(|a| a != "--").skip(1).collect();
+        std::fs::write(to, argv.join("\0")).unwrap();
+    }
+
+    /// Task #157 (D326): what a shim hands on is what setup passed, whatever
+    /// `cmd.exe` would make of it, from a directory whose own name holds a
+    /// space, an ampersand and a percent sign; with `--home` and without.
+    #[cfg(windows)]
+    #[test]
+    fn a_shim_passes_every_argument_on_unchanged() {
+        let argv = [
+            "mcp",
+            "two words",
+            r#"say "hi""#,
+            "100%",
+            "%PATH%",
+            "%~dp0",
+            "a&b",
+            r#""&echo injected&""#,
+            "a|b<c>d",
+            "^caret^",
+            "bang!PATH!",
+            "(paren)",
+            r"C:\Program Files\x\",
+            "",
+            "--scope",
+        ];
+        let tmp = std::env::temp_dir().join(format!("tasqx-shim-{}", std::process::id()));
+        let bin = tmp.join("npm & 100% tools");
+        std::fs::create_dir_all(&bin).unwrap();
+        let me = std::env::current_exe().unwrap();
+        std::fs::write(
+            bin.join("codex.cmd"),
+            format!(
+                "@echo off\r\nset \"TASQX_TEST_ARGV=%~dp0argv.txt\"\r\n\"{}\" --exact \
+                 setup::tests::write_the_argv_a_shim_was_given -- %*\r\n",
+                me.display()
+            ),
+        )
+        .unwrap();
+        for given in [true, false] {
+            let home = Home {
+                dir: tmp.join("home"),
+                given,
+            };
+            let found = find_in("codex", bin.as_os_str());
+            let shim = program(&CODEX, &home, found).unwrap();
+            assert_eq!(shim, bin.join("codex.cmd"), "given {given}");
+            let out = command(&CODEX, &home, &shim)
+                .unwrap()
+                .args(argv)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "given {given}: {out:?}");
+            let got = std::fs::read_to_string(bin.join("argv.txt")).unwrap();
+            assert_eq!(got.split('\0').collect::<Vec<_>>(), argv, "given {given}");
+            std::fs::remove_file(bin.join("argv.txt")).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A shim's bare `node` is looked up on `PATH`, not in the directory setup
+    /// was started in, where a project can hold a file by that name.
+    #[cfg(windows)]
+    #[test]
+    fn a_shim_does_not_run_a_program_from_the_current_directory() {
+        let tmp = std::env::temp_dir().join(format!("tasqx-planted-{}", std::process::id()));
+        let project = tmp.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let shim = tmp.join("codex.cmd");
+        std::fs::write(&shim, "@\"tasqx-planted\" %*\r\n").unwrap();
+        std::fs::write(
+            project.join("tasqx-planted.cmd"),
+            "@echo ran > \"%~dp0ran.txt\"\r\n",
+        )
+        .unwrap();
+        let home = Home {
+            dir: tmp.join("home"),
+            given: false,
+        };
+        let mut c = command(&CODEX, &home, &shim).unwrap();
+        // Said by setup, not inherited: some agent hosts export it already.
+        assert!(
+            c.get_envs()
+                .any(|(k, v)| k == "NoDefaultCurrentDirectoryInExePath" && v.is_some()),
+            "{c:?}"
+        );
+        let out = c.current_dir(&project).output().unwrap();
+        assert!(!project.join("ran.txt").exists(), "{out:?}");
+        assert!(!out.status.success(), "{out:?}");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

@@ -13660,7 +13660,8 @@ scope and, without the `--` between the command and its arguments, reads `--scop
 flag and registers nothing.
 
 **Rejected:** listing all three tools whether or not they are installed (two screens' worth of rows
-that can only print a command); a Windows `.cmd` shim lookup (D159's ceiling stands).
+that can only print a command); a Windows `.cmd` shim lookup (D159's ceiling stands;
+reversed by D326).
 A tool without skills would get the `mcp` item only, with its workflow guidance in `AGENTS.md` /
 `GEMINI.md`; none of the three needs that today.
 
@@ -18433,3 +18434,33 @@ press. A press let go within 20 milliseconds is not told from a release the
 terminal made up, so a quick second press after it is refused, which fails safe.
 And the gate ends with the screen: a launching Enter that is held on also answers
 the question which agent to run, when there is one.
+### D326 — On Windows setup finds and runs a client that is only a `.cmd` shim, through the standard library's batch-file launch, and an `.exe` still wins (task #157; amends D159, D224 and D316)
+
+**Decision.** On Windows a tool is on offer when `<bin>.exe` or `<bin>.cmd` is on `PATH`.
+
+- *Which one.* An `.exe` anywhere on `PATH` wins over a `.cmd`, even one in an earlier entry. A
+  machine with both keeps the client setup ran before.
+- *Launch.* A shim is launched by the absolute path setup found, with `--home` and without it,
+  because Windows adds only `.exe` to a bare name. An `.exe` without `--home` is still launched by
+  its bare name (D316).
+- *Arguments.* `std::process::Command` recognises the `.cmd`, starts the system's own `cmd.exe` and
+  quotes each argument for it, or refuses one it cannot pass intact. Setup builds no command line.
+- *Home.* D316 holds unchanged: the shim, and the `node` it starts, get the same variables, the same
+  directory and the same absolute `PATH`.
+- *Current directory.* A shim is started with `NoDefaultCurrentDirectoryInExePath=1`. npm's shim runs
+  a bare `node`, and `cmd.exe` looks in the current directory before `PATH`, so without it a
+  `node.exe` in the project setup was started in would run.
+
+**Why.** `npm install -g` puts a `codex.cmd` on `PATH` and no `codex.exe`. With all three clients
+installed that way, `tasqx setup --list` said no agent tool was found and told the reader to run the
+`npm install` they had already run; `--only codex:mcp` said `codex` was not on `PATH`.
+
+**Rejected:** the first match in `PATH` order, as a shell would pick. It could switch a machine from
+its native client to a shim. **Rejected:** all of `PATHEXT`. The installers in use write `.exe` or
+`.cmd`, and `tasqx work` looks for the same two. **Rejected:** reading the shim to start `node`
+directly, which would tie setup to npm's text.
+
+**Where:** `crates/tasqx-cli/src/setup.rs` (`find_in`, `program`, `command`; the test
+`a_shim_passes_every_argument_on_unchanged` sends spaces, quotes, percent signs and ampersands
+through a real shim), `crates/tasqx-cli/tests/setup.rs`
+(`home_keeps_every_registration_inside_it_for_npm_shims`).
