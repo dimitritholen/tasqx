@@ -22,10 +22,10 @@
 
 use serde_json::Value;
 
-use super::{
-    h3, lead, note, p, page_close, page_open, param_table, pre_plain, ref_section, snippet, tabs,
-    term_block, Param,
-};
+use super::chrome::{page_close, page_open};
+use super::params::{param_table, Param};
+use super::parts::{h3, lead, note, p, pre_plain, ref_section, tabs};
+use super::term::{snippet, term_block};
 use crate::html::esc;
 
 pub(super) fn page() -> String {
@@ -191,7 +191,7 @@ pub(super) fn page() -> String {
             ]
         })
         .collect();
-    s.push_str(&super::table_owned(&["Method", "Why not"], &rows));
+    s.push_str(&super::grid::table_owned(&["Method", "Why not"], &rows));
 
     s.push_str(&page_close("mcp"));
     s
@@ -240,7 +240,7 @@ fn index_table() -> String {
             ]
         })
         .collect();
-    super::table_owned(&["Tool", "Scope", "Methods", "Does"], &rows)
+    super::grid::table_owned(&["Tool", "Scope", "Methods", "Does"], &rows)
 }
 
 /// One tool: the description a model reads, its actions, its arguments, and
@@ -283,7 +283,7 @@ fn tool_section(tool: &'static tasqx_core::mcp::ToolDoc) -> String {
                 ]
             })
             .collect();
-        left.push_str(&super::table_owned(
+        left.push_str(&super::grid::table_owned(
             &["Action", "Method", "Scope", "Earlier tool"],
             &rows,
         ));

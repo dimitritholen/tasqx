@@ -34,14 +34,14 @@ use std::sync::LazyLock;
 
 use clap::{Arg, ArgAction, Command as ClapCommand};
 
+use super::chrome::{page_close, page_open};
+use super::grid::{table, table_owned};
+use super::params::{param_table, Param};
+use super::parts::{h3, lead, p, pre_plain, ref_section};
+use super::term::{snippet, term_block, term_screen};
+use super::verbs::{ADD_FIELDS, DOCUMENTED_CLEAR_FIELDS, GLOBAL_FLAGS, VERBS};
 use crate::docs::cmddoc::{CmdDoc, Example, Topic, COMMAND_REF};
 use crate::html::esc;
-
-use super::{
-    h3, lead, p, page_close, page_open, param_table, pre_plain, ref_section, snippet, table,
-    table_owned, term_block, term_screen, Param, ADD_FIELDS, DOCUMENTED_CLEAR_FIELDS, GLOBAL_FLAGS,
-    VERBS,
-};
 
 /// The capture manifest, embedded so the command shown above a screen is the
 /// command that was captured.
@@ -287,7 +287,7 @@ fn global_flags() -> String {
     s.push_str(&p("These work on every subcommand."));
     let split: Vec<(String, String)> = GLOBAL_FLAGS
         .iter()
-        .map(|(flag, _)| super::split_flag(flag))
+        .map(|(flag, _)| super::params::split_flag(flag))
         .collect();
     let rows: Vec<Param> = split
         .iter()
@@ -329,7 +329,7 @@ fn verb_index() -> String {
                 ),
                 aliases.to_string(),
                 method_cell(method),
-                md(super::verb_summary(verb)),
+                md(super::verbs::verb_summary(verb)),
             ]
         })
         .collect();
@@ -476,7 +476,7 @@ fn verb_section(d: &CmdDoc, sub: &ClapCommand) -> String {
             .find(|(v, _)| *v == d.verb)
             .map(|(_, r)| *r)
         {
-            wide.push_str(&super::note(&format!(
+            wide.push_str(&super::parts::note(&format!(
                 "No captured screen: {} Every other block of output on this page is a \
                  recording of this build running against the demo store (D149).",
                 md(reason),
@@ -488,7 +488,7 @@ fn verb_section(d: &CmdDoc, sub: &ClapCommand) -> String {
     verb_block(&section_id(&[d.verb]), d.verb, &left, &right, &wide)
 }
 
-/// [`super::ref_section`] plus a full-width row under the two columns.
+/// [`super::parts::ref_section`] plus a full-width row under the two columns.
 ///
 /// The template is otherwise identical, and
 /// [`tests::a_verb_block_with_no_wide_row_is_the_reference_template`] asserts

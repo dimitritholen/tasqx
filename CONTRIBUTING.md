@@ -189,7 +189,8 @@ These checks are advisory, not blocking:
 ## Things that fail the build for non-obvious reasons
 
 - **Docs drift is a compile error.** `tasqx docs` renders its pages from the
-  `VERBS`/`METHODS` tables in `crates/tasqx-cli/src/docs.rs`. Tests assert those
+  `VERBS`/`METHODS` tables in `crates/tasqx-cli/src/docs/verbs.rs` and
+  `docs/methods.rs`. Tests assert those
   tables equal four other lists:
   - clap's subcommand and alias tables
   - `core.capabilities`

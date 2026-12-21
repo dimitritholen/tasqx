@@ -4406,7 +4406,7 @@ mod tests {
     /// tool or say why not, and a reason that stops being true — the method is
     /// exposed after all, or deleted — fails here rather than sitting on as a
     /// note nobody re-reads. The repo already runs this shape over the docs
-    /// pages (`docs.rs`'s `VERBS`/`METHODS` guards); this is the same guard
+    /// pages (the `VERBS`/`METHODS` guards under `docs/`); this is the same guard
     /// pointed at the tool table.
     #[test]
     fn every_dispatch_method_is_exposed_or_listed_as_deliberately_unexposed() {

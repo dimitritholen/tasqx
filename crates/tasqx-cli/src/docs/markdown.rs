@@ -28,11 +28,11 @@
 //! enforces it. They render as their own text with the URL in a `<code>` beside
 //! it, which is what a reader needs and what a copy of the file keeps working.
 
+use pulldown_cmark::{CodeBlockKind, CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use pulldown_cmark::{CodeBlockKind, CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
-
+use super::parts::{pre_plain, slug};
 use crate::html::esc;
 
 /// The site's own pages, in reading order: `(file, section, sidebar label)`.
@@ -335,13 +335,13 @@ const NOT_A_PAGE: &[(&str, &str)] = &[(
 pub(super) struct MdPage {
     /// The hash route: `wiki-finding-tasks`, `guide-token-accounting`.
     pub(super) id: String,
-    /// The [`super::SECTIONS`] entry it is filed under.
+    /// The [`super::pages::SECTIONS`] entry it is filed under.
     pub(super) section: &'static str,
     /// The file's `# ` heading, raw (the caller escapes it).
     pub(super) title: String,
     /// The sidebar entry, as markup: [`SITE`]'s label, or the title escaped.
     pub(super) label: String,
-    /// The rendered body, **without** the title: [`super::page_open`] emits the
+    /// The rendered body, **without** the title: [`super::chrome::page_open`] emits the
     /// `h2`, so a page has exactly one.
     pub(super) body: String,
 }
@@ -349,7 +349,7 @@ pub(super) struct MdPage {
 /// Every markdown page, rendered once.
 ///
 /// Rendering parses every embedded file, and does it once per process rather
-/// than once per [`super::PAGES`] lookup — `page_open` and the sidebar both walk the
+/// than once per [`super::pages::PAGES`] lookup — `page_open` and the sidebar both walk the
 /// table, and `generate` is called by three tests on top of the binary.
 pub(super) static PAGES: LazyLock<Vec<MdPage>> = LazyLock::new(build);
 
@@ -516,7 +516,7 @@ fn render(
                 } else {
                     let end = heading_end(&events, i, file);
                     let text = inline_text(&events[i + 1..end]);
-                    let anchor = format!("{}{}", heading_prefix(page_id), super::slug(&text));
+                    let anchor = format!("{}{}", heading_prefix(page_id), slug(&text));
                     let tag = shifted(*level);
                     // `unique` is applied to the whole id, not the slug, so two
                     // pages may both have a "tasqx why" heading.
@@ -524,7 +524,7 @@ fn render(
                     out.push(html(format!("<{tag} id=\"{anchor}\">")));
                     // The `#h-…` ids this heading inherited from a site page
                     // that merged into this one: empty anchors, same place.
-                    let slug = super::slug(&text);
+                    let slug = slug(&text);
                     for (old, ..) in MERGED_HEADINGS
                         .iter()
                         .filter(|(_, f, s)| *f == file && *s == slug)
@@ -665,15 +665,15 @@ fn render(
             // input that a hand could put a `<script>` in.
             // The one comment that is read: `<!-- generated: NAME -->` is a
             // block the page cannot hold as text — a table or a grammar
-            // rendered from the code it documents — and [`super::generated`]
+            // rendered from the code it documents — and [`super::generated::generated`]
             // builds it. GitHub shows nothing there; an unknown name stops the
             // build, like an unresolved link.
             Event::Html(s) if s.trim().starts_with(GENERATED) => {
                 lead = false;
                 let name = s.trim()[GENERATED.len()..].trim_end_matches("-->").trim();
-                out.push(html(super::generated(name).unwrap_or_else(|| {
-                    panic!("{file}: no generated block named `{name}`")
-                })));
+                out.push(html(super::generated::generated(name).unwrap_or_else(
+                    || panic!("{file}: no generated block named `{name}`"),
+                )));
             }
             // `<!-- fixture: NAME -->` above a ```console session: the site
             // shows the captured screen NAME in place of the typed output;
@@ -707,7 +707,7 @@ fn render(
     (title, body)
 }
 
-/// The marker of a [`super::generated`] block.
+/// The marker of a [`super::generated::generated`] block.
 const GENERATED: &str = "<!-- generated:";
 
 /// The marker of a fence whose output is a captured screen.
@@ -719,9 +719,9 @@ const FIXTURE: &str = "<!-- fixture:";
 fn fixture_block(name: &str, text: &str) -> String {
     let cmd: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("$ ")).collect();
     if cmd.is_empty() {
-        return super::term_screen_bare(name);
+        return super::term::term_screen_bare(name);
     }
-    super::term_screen(&cmd.join("\n"), name)
+    super::term::term_screen(&cmd.join("\n"), name)
 }
 
 /// An already-built fragment of the site's own markup, handed to the renderer
@@ -803,7 +803,7 @@ fn code_block(lang: &str, text: &str) -> String {
     let text = text.trim_end_matches('\n');
     match lang {
         "console" => console_block(text),
-        "" => super::pre_plain(text),
+        "" => pre_plain(text),
         other => pre_lang(other, text),
     }
 }
@@ -818,7 +818,7 @@ fn code_block(lang: &str, text: &str) -> String {
 fn console_block(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     if !lines.iter().any(|l| l.starts_with("$ ")) {
-        return super::snippet(text, "");
+        return super::term::snippet(text, "");
     }
     let mut out = String::new();
     let mut cmd: Vec<&str> = Vec::new();
@@ -844,16 +844,16 @@ fn flush(out: &mut String, cmd: &mut Vec<&str>, output: &mut Vec<&str>) {
     if cmd.is_empty() {
         // Output with no command above it: terminal text, not a session.
         if !printed.is_empty() {
-            out.push_str(&super::term_block(&esc(printed)));
+            out.push_str(&super::term::term_block(&esc(printed)));
         }
     } else {
-        out.push_str(&super::snippet(&cmd.join("\n"), printed));
+        out.push_str(&super::term::snippet(&cmd.join("\n"), printed));
     }
     cmd.clear();
     output.clear();
 }
 
-/// [`super::pre_plain`] with the fence's language on it, so a JSON block is not
+/// [`super::parts::pre_plain`] with the fence's language on it, so a JSON block is not
 /// silently the same thing as a block of output.
 fn pre_lang(lang: &str, text: &str) -> String {
     format!(
@@ -863,7 +863,7 @@ fn pre_lang(lang: &str, text: &str) -> String {
     )
 }
 
-/// The opening half of [`super::note`] (or its `warn`/`Careful` twin), for a blockquote
+/// The opening half of [`super::parts::note`] (or its `warn`/`Careful` twin), for a blockquote
 /// whose own paragraphs are the body. Kept identical to them by
 /// [`tests::a_callout_opens_the_same_way_the_pages_own_callouts_do`].
 fn callout_open(kind: &str, tag: &str) -> String {
@@ -1270,7 +1270,7 @@ mod tests {
     #[test]
     fn an_unlabelled_fence_is_a_plain_block() {
         let html = code_block("", "PROJECT  CLOSED\nwork  4\n");
-        assert_eq!(html, super::super::pre_plain("PROJECT  CLOSED\nwork  4"));
+        assert_eq!(html, pre_plain("PROJECT  CLOSED\nwork  4"));
     }
 
     /// A table is the site's grid inside the scroller, or a wide one takes the
@@ -1316,7 +1316,7 @@ mod tests {
     /// the page's own callout builder rather than restated.
     #[test]
     fn a_callout_opens_the_same_way_the_pages_own_callouts_do() {
-        assert!(super::super::note("x").starts_with(&callout_open("note", "Note")));
+        assert!(super::super::parts::note("x").starts_with(&callout_open("note", "Note")));
     }
 
     /// Raw HTML in a source file is shown as text, never as markup: these files
@@ -1383,7 +1383,7 @@ mod tests {
     fn a_generated_comment_becomes_its_block() {
         let (_, body) = render_one("wiki-x", "# T\n\n<!-- generated: filter-grammar -->\n");
         assert!(
-            body.contains(&super::super::pre_plain(tasqx_core::filter::GRAMMAR)),
+            body.contains(&pre_plain(tasqx_core::filter::GRAMMAR)),
             "{body}"
         );
     }
