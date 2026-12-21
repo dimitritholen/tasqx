@@ -1,6 +1,6 @@
 //! The thin verb handlers: each `run_*` translates one clap command into one
 //! JSON-API call and hands the (result, rendering) pair back to the Exit
-//! terminal in lib.rs. Thin is the property — anything that starts deciding
+//! terminal in `entry`. Thin is the property — anything that starts deciding
 //! here instead of in core is a second dispatch path, which is the wrong
 //! turn CLAUDE.md warns about.
 

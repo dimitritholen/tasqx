@@ -137,7 +137,8 @@ fn a_bare_tasqx_with_json_still_returns_the_task_list_result() {
 ///
 /// Stdout here is a pipe, so the table prints whether or not `TASQX_DASHBOARD`
 /// is read; this pins the off-path output only. The environment layer itself is
-/// pinned by `the_escape_hatch_is_read_from_the_environment` in `lib.rs`.
+/// pinned by `the_escape_hatch_is_read_from_the_environment` in
+/// `src/tests/dashboard.rs`.
 #[test]
 fn the_dashboard_can_be_switched_off_from_the_environment() {
     let (cfg, db) = scratch("envoff");

@@ -1,8 +1,8 @@
 //! The serving surfaces: `tasqx daemon`, `watch`'s subscribe-and-repaint
 //! loop, the `api` stdio one-shot, and the MCP stdio server with its panic
 //! containment. Everything here owns stdout as a self-framed protocol or
-//! never returns; the emit seam it writes through stays in lib.rs, where the
-//! Exit terminal lives.
+//! never returns; the emit seam it writes through is `output`, and the Exit
+//! terminal is in `entry`.
 
 use std::io::{BufRead, IsTerminal, Read, Write};
 use std::process::exit;

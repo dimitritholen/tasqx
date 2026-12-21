@@ -2888,6 +2888,22 @@ mod tests {
         );
     }
 
+    /// The text of every `.rs` file under `dir`, but tests and `skip`.
+    fn scan_sources(dir: &std::path::Path, skip: &[&str]) -> Vec<String> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(dir).expect("read the source folder") {
+            let path = entry.expect("read a folder entry").path();
+            let stem = path.file_stem().unwrap_or_default();
+            let skipped = stem == "tests" || skip.iter().any(|s| stem == *s);
+            if path.is_dir() && !skipped {
+                out.extend(scan_sources(&path, skip));
+            } else if !skipped && path.extension().is_some_and(|e| e == "rs") {
+                out.push(std::fs::read_to_string(&path).expect("read a source file"));
+            }
+        }
+        out
+    }
+
     /// Every `TASQX_*` variable the code reads must be declared in SETTINGS or
     /// listed here as a deliberate exception. Without this, an env var that
     /// overrides behaviour can exist with nothing documenting it — which is
@@ -2899,8 +2915,7 @@ mod tests {
     /// variable, and both escaped this scan for the sole reason that they do
     /// not spell `TASQX_` — the guide documented them only after a human
     /// noticed. A non-prefixed variable the code reads must now be documented
-    /// on the page or named an exception here. The scan also covers `tui.rs`
-    /// and `tokens.rs`, which did not exist when the source list was drawn up.
+    /// on the page or named an exception here.
     #[test]
     fn every_env_var_is_either_a_registered_setting_or_a_named_exception() {
         // Not settings: these select a whole store/transport rather than tuning
@@ -2948,7 +2963,7 @@ mod tests {
             // spelled without the prefix to dodge the scan, because dodging a
             // drift guard is how the things it hunts get in.
             "TASQX_PANIC_PROBE_CHILD",
-            // The same fork marker for `in_config_child` (lib.rs), which
+            // The same fork marker for `in_config_child`, which
             // re-runs a config test in a process of its own (#94).
             "TASQX_CONFIG_CHILD",
             // The capture pin (D149): an RFC 3339 instant that both
@@ -2991,40 +3006,25 @@ mod tests {
         // cursor, set by the registration script on every Tab and read by the
         // note-line rewrite in `complete::prepassed` (D241). No person sets it.
         const SHELL_PROTOCOL: &[&str] = &["_CLAP_COMPLETE_INDEX"];
-        // Hand-kept, and that is the guard's own weak spot: `complete.rs` was
-        // absent until the completion feature added two variables to it, and
-        // for the length of that branch `TASQX_NO_COMPLETE_LOOKUP` existed with
-        // nothing documenting it and nothing noticing — the exact state
-        // TASQX_FORCE_COLOR was in when this test was written. It surfaced only
-        // because a comment in `lib.rs` came to mention `$TASQX_COMPLETE`. A
-        // file added tomorrow has the same hole; the list is here rather than
-        // derived because `include_str!` needs a literal path.
-        let sources = [
-            include_str!("lib.rs"),
-            include_str!("theme.rs"),
-            include_str!("config.rs"),
-            include_str!("tui.rs"),
-            include_str!("tokens.rs"),
-            include_str!("complete.rs"),
-            // Added with the `completions` verb, which is the first code in the
-            // crate to read a variable it does not own (`$SHELL`,
-            // `$XDG_CONFIG_HOME`). `complete/candidates.rs` is here for nothing
-            // it does today and everything it might: it is the file a provider
-            // author edits, and the hole this list keeps having is a file
-            // nobody added.
-            include_str!("complete/activation.rs"),
-            include_str!("complete/candidates.rs"),
-            // The hole this list keeps having is a file nobody added, and
-            // `clock.rs` is the newest file that reads a variable (D149).
-            include_str!("clock.rs"),
+        // They read variables no page lists yet. The rest of `src/` is walked.
+        const NOT_SCANNED: &[&str] = &[
+            "command",
+            "config_cmd",
+            "docs",
+            "selftest",
+            "setup",
+            "sync",
+            "work",
         ];
+        let sources = scan_sources(std::path::Path::new("src"), NOT_SCANNED);
+        assert!(!sources.is_empty(), "the walk found no source under src/");
 
         // TASQX_* rule: a textual scan, comments included — a prefixed mention
         // is either a real variable or documentation of one, and both must
         // resolve to something registered or excepted.
         let mut found: Vec<String> = Vec::new();
-        for src in sources {
-            let mut rest = src;
+        for src in &sources {
+            let mut rest = src.as_str();
             while let Some(i) = rest.find("TASQX_") {
                 let tail = &rest[i..];
                 let end = tail
@@ -3058,9 +3058,9 @@ mod tests {
         // variable in order to explain it, and comments are where NO_COLOR
         // appears most.
         let mut read_vars: Vec<String> = Vec::new();
-        for src in sources {
+        for src in &sources {
             for pat in ["env::var(\"", "env::var_os(\""] {
-                let mut rest = src;
+                let mut rest = src.as_str();
                 while let Some(i) = rest.find(pat) {
                     let tail = &rest[i + pat.len()..];
                     if let Some(end) = tail.find('"') {

@@ -1680,7 +1680,7 @@ pub enum FileOutcome {
     Rejected(String),
 }
 
-// Both readers now live in `config_cmd.rs`/`lib.rs` (#193, completing D46): the
+// Both readers now live in `config_cmd.rs`/`context.rs` (#193, completing D46): the
 // render path (`build_ctx`) warns and continues, `theme show` refuses a
 // rejection the way it already refuses an unknown *name*, and `theme list`
 // marks a file it could not load rather than offering it plain.
