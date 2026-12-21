@@ -21,6 +21,7 @@ mod pulse;
 mod status;
 mod styles;
 mod tasks;
+mod tasks_window;
 mod tiles;
 mod tokens;
 
@@ -29,6 +30,7 @@ use ratatui::text::{Line, Span};
 
 use super::model::{Dashboard, PanelId};
 use crate::theme::{Caps, Theme};
+use crate::tui::reader::{Card, Paper};
 use activity::activity_body;
 use burndown::burndown_body;
 use effort::effort_body;
@@ -36,11 +38,11 @@ use fit::clip;
 use projects::projects_body;
 use pulse::pulse_body;
 use styles::{styles, Styles};
-use tasks::tasks_body;
+use tasks::{tasks_body, tasks_open};
 use tokens::tokens_body;
 
 pub use status::status_line;
-pub use tasks::tasks_range;
+pub use tasks::{tasks_range, Seen};
 
 /// Where the reader is in this panel, and whether this panel is the one they
 /// are reading.
@@ -97,6 +99,35 @@ impl PanelCtx<'_> {
     fn unicode(&self) -> bool {
         self.caps.unicode
     }
+}
+
+/// The open task: its answer, the line its text starts on in the layout the
+/// last frame gave it (`before`: its lines, and how many showed), and what it
+/// is drawn with.
+pub(super) struct Open<'a> {
+    pub(super) card: &'a Card,
+    pub(super) scroll: usize,
+    pub(super) before: (usize, usize),
+    pub(super) paper: Paper<'a>,
+}
+
+/// The TASKS panel with the task under the cursor open, and what of it is on
+/// screen.
+pub(super) fn open_tasks(
+    dash: &Dashboard,
+    size: Size,
+    cursor: Cursor,
+    open: &Open,
+) -> (Vec<Line<'static>>, Seen) {
+    let ctx = PanelCtx {
+        s: styles(open.paper.theme, open.paper.caps),
+        w: size.width as usize,
+        height: size.height,
+        theme: open.paper.theme,
+        caps: open.paper.caps,
+        braille: false,
+    };
+    tasks_open(dash, &ctx, cursor, open)
 }
 
 /// Build one panel's body.

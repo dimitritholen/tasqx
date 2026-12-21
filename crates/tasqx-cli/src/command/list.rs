@@ -128,7 +128,7 @@ pub(crate) struct Next {
 /// task.get, then task.start).
 ///
 /// Each row is the row `tasqx list` prints. j/k or the arrows move, enter
-/// opens the task's `tasqx show` card (esc goes back), and `s` starts the
+/// opens the task under its own row (esc goes back), and `s` starts the
 /// task under the cursor. `/` searches: a fuzzy subsequence match over id,
 /// title, project and tags, whitespace splitting it into terms that all
 /// have to match; enter or esc keeps the filter, and esc in the list clears

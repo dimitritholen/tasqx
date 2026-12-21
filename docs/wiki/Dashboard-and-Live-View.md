@@ -62,7 +62,7 @@ and 14 rows high.
 | Key | What it does |
 |---|---|
 | `j`, `k` or the arrows | Move down and up |
-| `enter` | Read the task under the cursor |
+| `enter` | Read the task under its own row. `esc` puts the list back |
 | `p` | Open [`pick`](Working-on-Tasks.md#tasqx-pick), where you can start a task |
 | `N` | Open your [notes](Notes.md#the-notes-browser) |
 | `s` | Sort by urgency, due date or last change |

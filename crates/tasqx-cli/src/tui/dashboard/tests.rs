@@ -208,8 +208,8 @@ fn cell_text(buf: &Buffer, x: u16, y: u16, w: u16, h: u16) -> String {
 const SIZES: [(u16, u16); 6] = [(160, 44), (120, 32), (96, 28), (80, 24), (60, 16), (56, 14)];
 
 /// A `task.get` payload for the fixture's blocked task, waiting on two others.
-fn blocked_card() -> model::TaskDetail {
-    model::TaskDetail::from_json(&json!({
+fn blocked_card() -> serde_json::Value {
+    json!({
         "short_id": 2, "id": "019fd213-0000-7000-8000-000000000002",
         "title": "the blocked one", "project": "work",
         "status": "pending", "priority": "M", "urgency": 2.0, "blocked": true,
@@ -224,8 +224,7 @@ fn blocked_card() -> model::TaskDetail {
         ],
         "tags": ["api"],
         "annotations": [{ "created": "2026-08-02T09:00:00Z", "body": "waiting on the API freeze" }],
-    }))
-    .expect("the fixture payload must parse")
+    })
 }
 
 /// The title the width tests read: long enough that no frame shows it whole

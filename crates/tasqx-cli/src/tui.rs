@@ -34,6 +34,7 @@ pub(crate) mod notes_screen;
 pub mod pick;
 pub(crate) mod pick_screen;
 mod printed;
+pub(crate) mod reader;
 mod restore;
 mod search_line;
 mod session;

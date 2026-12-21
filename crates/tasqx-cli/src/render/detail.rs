@@ -15,6 +15,7 @@ mod wrap;
 
 pub use brief::task_brief;
 pub use plain::task_detail;
+pub(crate) use rows::{detail_rows, DetailField, DetailRow};
 pub(crate) use status::{rail_role, status_is_unrecognized};
 pub(crate) use values::instant_value;
 pub(crate) use wrap::{keep_ranked, prose, wrap_hanging, wrap_pieces, wrap_words};

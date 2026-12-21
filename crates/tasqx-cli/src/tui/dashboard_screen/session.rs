@@ -43,6 +43,7 @@ pub(crate) fn run_dashboard(be: &mut Backend, ctx: &Ctx) -> Result<Option<String
     let (data, mark) = marked_data(be, days)?;
     let mut app = App::new(data, dashboard_panels(), days, dashboard_auto_refresh());
     app.braille = crate::theme::draws_braille();
+    app.time_format = ctx.time_format;
 
     // ONE terminal session for the whole visit (D58, #31). `p` and `N` used
     // to close it, let `pick` or the notes browser open their own, and open it
@@ -76,6 +77,23 @@ pub(crate) fn run_dashboard(be: &mut Backend, ctx: &Ctx) -> Result<Option<String
         .map(|(_, r)| Some(r)),
         Leave::Quit => Ok(picked),
     }
+}
+
+/// The open task as a refresh finds it: read by its own UUID, or closed and
+/// said when it is gone (D341).
+fn read_open_again(be: &mut Backend, app: &mut tui::dashboard::App) -> Result<(), ApiError> {
+    let Some((short_id, id)) = app.reading() else {
+        return Ok(());
+    };
+    match be.call("task.get", &json!({ "ref": id })) {
+        Ok(task) => app.reread(task),
+        Err(e) if e.code == tasqx_core::ErrorCode::NotFound => {
+            app.close_detail();
+            app.say(tui::pick::gone(short_id, "opened"));
+        }
+        Err(e) => return Err(e),
+    }
+    Ok(())
 }
 
 /// How a dashboard session ended.
@@ -115,6 +133,7 @@ pub(crate) fn dashboard_session<T: tui::Term>(
         |be: &mut Backend, app: &mut tui::dashboard::App| -> Result<Option<String>, ApiError> {
             let (data, mark) = marked_data(be, app.window_days())?;
             app.replace(data);
+            read_open_again(be, app)?;
             Ok(mark)
         };
     loop {
@@ -204,12 +223,7 @@ pub(crate) fn dashboard_session<T: tui::Term>(
             },
             Some(Action::Detail { short_id, id }) => {
                 match be.call("task.get", &json!({ "ref": id })) {
-                    Ok(v) => match tui::dashboard::model::TaskDetail::from_json(&v) {
-                        Some(card) => app.show_detail(card),
-                        None => app.say(format!(
-                            "#{short_id} came back in a shape this build cannot read"
-                        )),
-                    },
+                    Ok(task) => app.show_detail(task),
                     // A row can be gone by the time the key arrives —
                     // auto-refresh redraws on a timer and another terminal can
                     // finish the task in between. Expected, so it is a line in

@@ -1,9 +1,10 @@
 //! The key tables and the help they fill.
 
 use crate::tui::help::{self, Section};
+use crate::tui::reader::keys::{BACK, ENDS, LINE, PAGE};
 use crate::tui::{Hint, Key};
 
-/// Ctrl-C, on the dashboard and on its card alike: one entry, so the help
+/// Ctrl-C, on the dashboard and on an open task alike: one entry, so the help
 /// lists it once.
 const CTRL_C: Key = Key {
     keys: "ctrl-c",
@@ -13,7 +14,7 @@ const CTRL_C: Key = Key {
     // progress"), so it backs out of the picker rather than quitting
     // the dashboard underneath it (#229 item 10).
     // In `pick` (D124) ctrl-c goes back here, like `q`; Esc there clears a
-    // search first and on the card goes back to the list, so it is not
+    // search first and on an open task goes back to the list, so it is not
     // the key to name.
     help: "close (inside pick, go back to the dashboard)",
     footer: None,
@@ -154,41 +155,15 @@ pub const KEYS: &[Key] = &[
     CTRL_C,
 ];
 
-/// The detail card's keys, which replace [`KEYS`] on the strip while a card
-/// is open: the card is modal, so a dashboard key would do nothing there.
-pub const DETAIL_KEYS: &[Key] = &[
-    Key {
-        keys: "j / k / down / up",
-        help: "scroll the card",
-        footer: Some(Hint {
-            keys: "j/k",
-            word: "scroll",
-            rank: 1,
-        }),
-    },
-    Key {
-        keys: "pgdn / pgup",
-        help: "scroll the card a page",
-        footer: Some(Hint {
-            keys: "pgdn",
-            word: "page",
-            rank: 3,
-        }),
-    },
-    Key {
-        keys: "esc / q",
-        help: "close the card",
-        footer: Some(Hint {
-            keys: "esc",
-            word: "back",
-            rank: 0,
-        }),
-    },
-    CTRL_C,
-    help::HELP_KEY,
-];
+/// The keys while a task is open, which replace [`KEYS`] on the strip: an open
+/// task is modal, so a dashboard key would do nothing there. `pick`'s, without
+/// its start: the dashboard only reads.
+pub const DETAIL_KEYS: &[Key] = &[LINE, PAGE, ENDS, BACK, CTRL_C, help::HELP_KEY];
 
-/// What `?` shows on the dashboard: its own keys, the card's, and the two of
+/// The same when all of the text is on screen: nothing to scroll.
+pub const DETAIL_FIT_KEYS: &[Key] = &[BACK, CTRL_C, help::HELP_KEY];
+
+/// What `?` shows on the dashboard: its own keys, the open task's, and the two of
 /// `pick`'s that mean something else there, because `p` lands in it (D302).
 pub(crate) const HELP: help::Help = help::Help {
     screen: "dashboard",
@@ -199,7 +174,7 @@ pub(crate) const HELP: help::Help = help::Help {
             only: &[],
         },
         Section {
-            title: "On a task's card",
+            title: "Reading a task",
             keys: DETAIL_KEYS,
             only: &[],
         },
@@ -218,19 +193,15 @@ pub(crate) const HELP: help::Help = help::Help {
         ),
         (
             "moving",
-            "j / k and g / G move the cursor of the focused panel only; the \
-             other panels keep their place.",
+            "j / k and g / G move the focused panel's cursor; the others keep their place.",
         ),
         (
             "refresh",
-            "r reads the store now. With auto-refresh on (R, and the strip says \
-             which) the screen checks for changes every few seconds; w changes \
-             the days the burndown and the pulse cover, and reads again.",
+            "with auto-refresh on (R) the screen checks for changes every few seconds.",
         ),
         (
             "enter",
-            "on a task opens its card here; on a project leaves and prints that \
-             project's list.",
+            "on a task opens it under its row; on a project it leaves and prints that list.",
         ),
     ],
 };

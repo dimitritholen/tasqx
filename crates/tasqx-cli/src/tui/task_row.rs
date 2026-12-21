@@ -29,7 +29,7 @@ mod title;
 pub(crate) use draw::lines;
 #[cfg(test)]
 pub(crate) use facts::Edge;
-pub(crate) use facts::Facts;
+pub(crate) use facts::{late, Facts};
 pub(crate) use fit::{height, Columns, Fit};
 pub(crate) use look::{Ground, Look};
 pub(crate) use text::{cells, cut, cut_head, fill, head};

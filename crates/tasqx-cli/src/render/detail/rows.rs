@@ -1,4 +1,4 @@
-//! The rows a task detail names: one walk for both layouts.
+//! The rows a task detail names: one walk for every layout.
 
 use jiff::Timestamp;
 use serde_json::Value;
@@ -32,9 +32,9 @@ pub(crate) enum DetailField {
 /// One row of a task detail: the label spelling both layouts print, the
 /// rendered value, and which fact it is.
 pub(crate) struct DetailRow {
-    pub(super) label: &'static str,
-    pub(super) field: DetailField,
-    pub(super) value: String,
+    pub(crate) label: &'static str,
+    pub(crate) field: DetailField,
+    pub(crate) value: String,
 }
 
 /// The rows a task detail names, in order, CONDITIONS INCLUDED — one walk for

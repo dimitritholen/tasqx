@@ -2,6 +2,7 @@
 //! a session writes (so a test can say no screen left the alternate screen),
 //! and a script of events on a clock of its own.
 
+pub(crate) mod harbor;
 mod key_table;
 mod recording;
 mod script;

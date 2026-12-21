@@ -471,7 +471,8 @@ underneath it.
 Trade a few visible neighbours for detail. Keep the title in place and
 scroll the body. Near the bottom move only enough to show the detail.
 Esc restores the previous viewport, filter and row. Never draw the same
-task a second time behind a card.
+task a second time behind a card. Built (`DESIGN.md` D341) in `tui::reader`,
+for the dashboard and `pick`.
 
 ### Let the focused mode own the keys
 

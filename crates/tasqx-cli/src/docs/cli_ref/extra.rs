@@ -71,7 +71,7 @@ fn pick_keys() -> String {
         ("In the list:", pick::LIST_KEYS),
         ("In the list, with a search kept:", pick::LIST_FILTERED_KEYS),
         ("In the search:", pick::SEARCH_KEYS),
-        ("On a task's card:", pick::DETAIL_KEYS),
+        ("Reading a task:", pick::DETAIL_KEYS),
     ];
     modes
         .iter()

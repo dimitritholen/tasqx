@@ -65,12 +65,23 @@ pub(crate) struct Fit {
 }
 
 impl Fit {
+    /// Where the title column starts, which is where whatever stands under a
+    /// task stands too.
+    pub(crate) fn indent(&self) -> usize {
+        CURSOR + self.cols.id_w + ID_GAP
+    }
+
+    /// Whether the selected row had to cut `f`'s title.
+    pub(crate) fn cuts_title(&self, f: &Facts) -> bool {
+        let (w, _) = self.title_w();
+        title_lines(&f.title, w, self.title_lines + 1, false).len() > self.title_lines
+    }
+
     /// The title column's width, and whether the edge column is drawn. The
     /// edge gives way only when keeping it would leave the title less than
     /// [`MIN_TITLE`] cells: past that, the row is a deadline with no task.
     pub(super) fn title_w(&self) -> (usize, bool) {
-        let lead = CURSOR + self.cols.id_w + ID_GAP;
-        let rest = self.width.saturating_sub(lead);
+        let rest = self.width.saturating_sub(self.indent());
         let edge = self.cols.edge_w + EDGE_GAP;
         let (title, edge_on) = if self.cols.edge_w > 0 && rest >= edge + MIN_TITLE {
             (rest - edge, true)

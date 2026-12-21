@@ -30,6 +30,20 @@ pub(crate) fn list_cues(sort: model::Sort, auto: bool, room: usize, unicode: boo
     .unwrap_or_default()
 }
 
+/// The first and last task on screen. With a task open the frame has said
+/// which are left around its text.
+fn list_range(app: &App, list: ratatui::layout::Size) -> (usize, usize) {
+    match &app.detail {
+        Some(open) => open.seen.get().range,
+        None => panels::tasks_range(
+            &app.dash,
+            list.width,
+            list.height,
+            app.cursor_of(PanelId::Tasks),
+        ),
+    }
+}
+
 /// What the narrow rung's closing rule says: where the list is, and the
 /// number that brings in each panel not on screen (D313).
 ///
@@ -46,12 +60,7 @@ pub(crate) fn narrow_cues(
     let mut units: Vec<String> = Vec::new();
     let has = |id: PanelId| app.order.contains(&id) && app.focus != id;
     if app.focus == PanelId::Tasks && app.dash.tasks.total > 0 {
-        let (first, last) = panels::tasks_range(
-            &app.dash,
-            list.width,
-            list.height,
-            app.cursor_of(PanelId::Tasks),
-        );
+        let (first, last) = list_range(app, list);
         units.push(format!("{first}{dash}{last} of {}", app.dash.tasks.total));
     }
     if has(PanelId::Tasks) {

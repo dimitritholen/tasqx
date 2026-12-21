@@ -41,6 +41,11 @@ where the binaries, checksums and installers are.
   keep readable rows on a wide window, which the task list gives up when it is
   long.
   `chart.*` and `heat.*` are new theme roles.
+- **`enter` opens a task under its own row** (D341), on the dashboard and in
+  `pick`. It used to cover the list with a card. Now the task keeps its place,
+  with its status, project, deadline, estimate and latest annotation under it
+  and the rest by scrolling, and Esc puts the list back as it was. While a task
+  is open the keys are the same on both screens.
 - **A search says whether you are typing it or have applied it** (D320). In
   `pick`, `memory list` and `notes`, a search you keep now reads `filter
   applied · 5 of 14` on the header, where only a missing caret told it from one

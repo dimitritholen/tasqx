@@ -78,7 +78,7 @@ fn ink_style(ink: Ink, sty: &dyn Fn(&str) -> RtStyle) -> RtStyle {
     }
 }
 
-fn doc_spans(line: &DocLine, sty: &dyn Fn(&str) -> RtStyle) -> Vec<Span<'static>> {
+pub(crate) fn doc_spans(line: &DocLine, sty: &dyn Fn(&str) -> RtStyle) -> Vec<Span<'static>> {
     line.iter()
         .map(|(ink, text)| Span::styled(text.clone(), ink_style(*ink, sty)))
         .collect()

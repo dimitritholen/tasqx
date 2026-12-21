@@ -548,7 +548,7 @@ tasqx [GLOBAL-FLAGS] [VERB] [REF...] [ARGS / FILTER] [--flags]
 | `unarchive` | — | `tasqx unarchive old` (D215) — puts an archived project back into rotation; not archived → exit 5, unknown → exit 4. |
 | `archive` | — | `tasqx archive old` — takes a project out of rotation; the tasks are untouched and `projects --all` still lists it. Unknown → exit 4, already archived → exit 5. Archiving the *current default* clears the default, and the printed line says which of the two happened (D22). |
 | `tag`/`untag` | — | `tasqx tag 42 blocking` / `tasqx untag 42 blocking`. A tag is written the same way as in `add`/`modify` sugar — `+api` and `api` name one tag — and untagging a tag the task does not have is exit 4 that removes nothing (D52). The bare-ref form `tasqx 42 +blocking` is deferred with ref-first dispatch (**D260**). |
-| `pick` | `p`, `fzf` | `tasqx pick [filter]` — the task browser (**D124**): the dashboard's task row on a full screen (**D312**), `/` for a fuzzy search (subsequence, per field, a term found whole ranking first; typed and applied read differently, **D320**), enter to read a task's `show` card, and one key with an effect: `s` **starts** the task under the cursor. Leaving without starting one exits 0 — a browser you close is not a failed run (**D128**) — while a filter matching nothing still exits 4, having started nothing either way. It needs a terminal on stdin *and* stdout, so it refuses in a pipe (exit 2) rather than being composable — see D55 for why that killed the "print the ref" form the mockup drew. |
+| `pick` | `p`, `fzf` | `tasqx pick [filter]` — the task browser (**D124**): the dashboard's task row on a full screen (**D312**), `/` for a fuzzy search (subsequence, per field, a term found whole ranking first; typed and applied read differently, **D320**), enter to read a task under its own row (**D341**), and one key with an effect: `s` **starts** the task under the cursor. Leaving without starting one exits 0 — a browser you close is not a failed run (**D128**) — while a filter matching nothing still exits 4, having started nothing either way. It needs a terminal on stdin *and* stdout, so it refuses in a pipe (exit 2) rather than being composable — see D55 for why that killed the "print the ref" form the mockup drew. |
 | `agenda` | `ag`, `cal` | `tasqx agenda [filter] [--days N]` — `list` ordered by time and grouped by day. Each task sits on the EARLIER of its `due` and `scheduled`; overdue first, always; 14 days ahead by default. Tasks with neither date, and tasks past the horizon, are counted under the table rather than dropped (D53). |
 | `undo` | `u` | Reverses the newest event by appending a compensating one — the log is never rewritten. Twelve operations are undoable (`done`, `cancel` — `decline` included, `modify`, `tag`, `stop`, `untag`, `undep`, `annotate`, `annotate --edit`, `annotate --move`, `adjust`, `accept`; D215, D238); every other one exits 5 naming itself and the verb that does take it back. No ref, and no redo (D54). |
 
@@ -578,7 +578,7 @@ Fuzzy verb *correction* — a prompt on ambiguity, auto-correct on a unique pref
 | `tasqx unannotate 42 <id>` | `annotation.remove` | Hard-deletes the body, keeps a tombstone; unknown/already-removed id → exit 4. Not undo-reversible (D113). |
 | `tasqx dep 42 43` | `dependency.add` | Cycle → exit 5 (`conflict`). |
 | `tasqx memory add/search/show/rm/import` | `memory.add` / `memory.search` / `memory.get` / `memory.remove` / `memory.import` | D41, `show` from D71. `search` ranks by meaning and by words, `--mode` and `--min-similarity` from D196. `import`: one doc per `.md` file, one transaction, same `source` replaces in place and bumps its rev (D143), unless title and body are already what is stored, which leaves the doc alone and reports it `unchanged` (D221); a source names one doc, so a batch naming one twice is refused and `add`/`update` refuse a source another doc holds (D174). |
-| `tasqx pick [filter]` | `task.list` → `task.get` → `task.start` | Fetches every candidate with the same default filter as `list` (`@working`), reads a task's card when the user opens it, then starts the one the user selects with `s`. One verb with an effect, not a menu of them (D55, D124). |
+| `tasqx pick [filter]` | `task.list` → `task.get` → `task.start` | Fetches every candidate with the same default filter as `list` (`@working`), reads a task when the user opens it, then starts the one the user selects with `s`. One verb with an effect, not a menu of them (D55, D124). |
 | `tasqx agenda [filter] [--days N]` | `task.list` | No `agenda` method: the grouping, the horizon and the earlier-of-two-dates ordering are all rendering over fields the row already carries (D53). The filter defaults to every OPEN status, not `@working` — a future `scheduled` parks a task in `backlog`, which `@working` excludes. |
 | `tasqx report <name>` | `report.summary` | Feeds charts (§8) and HTML export. |
 | `tasqx docs` | *(none — no store)* | Generates the §8a user guide and opens it. Pure static content; never touches the store (D15). |
@@ -764,8 +764,8 @@ selected task's whole title with a context line under it. Without a
 search the header carries `list`'s summary instead (`14 tasks · 2 overdue · #49
 running`). The search is a fuzzy **subsequence** match, per field, so `wac` finds
 "Write API conformance tests", and whitespace splits it into terms that all have
-to match. `⏎` opens the task's `show` card, and `s` **starts** the task under the
-cursor, from the list or the card; that is the only key with an effect. The
+to match. `⏎` opens the task under its own row (**D341**), and `s` **starts** the
+task under the cursor, from the list or while reading it; that is the only key with an effect. The
 `^s`/`^d`/`^e` dispatch keys and the ref-printing `⏎` the first mockup drew are
 **not** built, and D55 says why: the screen refuses unless stdin *and* stdout are
 terminals, so `tasqx pick | tasqx done` — the whole point of printing a ref —
@@ -1596,7 +1596,7 @@ None is a prerequisite for the v1 contract freeze; all are additive.
 | Deferred | Ruling | Status & why it is safe to defer |
 |---|---|---|
 | **Git-first sync** | **D3** (§12) | **Not built.** Sync is a pure *consumer* of the append-only event log, which has shipped and is written transactionally with every mutation (the load-bearing invariant). Because the log is already the record of truth, the git backend (`store.export` → commit → merge, per-field LWW) can land later without a migration, and the CRDT-per-field upgrade after that is additive on top. Deferring costs nothing structural; building it now would freeze a conflict policy against zero real-world merge evidence. The evidence is now being gathered one door down: `store.import --merge` (**D185**) applies D3's per-field LWW to a task a second live store already holds — unioning its notes, checks, tags and edges, taking each scalar field group from the side whose latest event touched it, and counting tracked time from the union of both event logs (**D189**), and applying the removals either log holds where they are the last word on a row (**D197**) — so the policy, read off the event log as D3 prescribes, is exercised over the export document before any backend is committed to. The first backend to ship is not git but a connector (**D198**), driven by `tasqx sync` (**D201**) over that same merge. |
-| **Full ratatui TUI** | §2 / D26 / **D58** | **Foundation built; `config edit`, `pick` (D55, the task browser since **D124**) and the memory browser (D121) ship on it; the dashboard is ruled (D58) and shipped, its legibility pass is ruled (D62) and its per-project board is ruled (**D80**) and shipped in part — PROJECTS, TASKS, BURNDOWN, PULSE, EFFORT, TOKENS and, since **D318**, ACTIVITY; the board's row actions (`s`/`d`/`t`/`p`/`u`), D62's scope strip and D80's filter chips are deferred (**D260**), and so are editing and completing *in place*.** The `tui` module ships the part that is genuinely hard to get right — terminal lifecycle, capability gating, theme→ratatui style mapping, and the size floor: below 40x12 (the dashboard: 56x14) an open screen draws only `window too small` and takes no key but its way out, while the launch rules of D58 and D121 are unchanged (**D285**); and every screen grounds itself in the theme's `surface.*` roles, a canvas, a band under the selected row and a key strip, which a theme without them leaves on the terminal's own colours (**D301**); every screen's key strip and its `?` help are drawn from one key table per mode (**D302**); the dashboard's task list keeps the full width, with PROJECTS and the metrics under it on a wide screen and taking turns in its space on a narrow one (**D313**), and its charts drawn to whatever rectangle they get (**D318**) — and its screens are pure state machines (key in, intent out) so they stay testable in a repo that fails the build on a warning. The dashboard is the third such screen: an overview whose row cursor opens a task's card, and whose row actions — the write methods every other surface already sends (D80, superseding D58's read-only ruling) — are deferred (D260). Browsing shipped as `pick` (D124): navigate, search, read a task's card and start it. What remains deferred — the row actions, the scope strip, the filter chips, editing and completing in place — is more keys on these screens, not a second foundation. The daemon, socket/named-pipe transport and live `task.changed` push are exercised by `tasqx watch`, and D58's refresh reuses that same data path. Nothing in the JSON API freeze depends on any of it. |
+| **Full ratatui TUI** | §2 / D26 / **D58** | **Foundation built; `config edit`, `pick` (D55, the task browser since **D124**) and the memory browser (D121) ship on it; the dashboard is ruled (D58) and shipped, its legibility pass is ruled (D62) and its per-project board is ruled (**D80**) and shipped in part — PROJECTS, TASKS, BURNDOWN, PULSE, EFFORT, TOKENS and, since **D318**, ACTIVITY; the board's row actions (`s`/`d`/`t`/`p`/`u`), D62's scope strip and D80's filter chips are deferred (**D260**), and so are editing and completing *in place*.** The `tui` module ships the part that is genuinely hard to get right — terminal lifecycle, capability gating, theme→ratatui style mapping, and the size floor: below 40x12 (the dashboard: 56x14) an open screen draws only `window too small` and takes no key but its way out, while the launch rules of D58 and D121 are unchanged (**D285**); and every screen grounds itself in the theme's `surface.*` roles, a canvas, a band under the selected row and a key strip, which a theme without them leaves on the terminal's own colours (**D301**); every screen's key strip and its `?` help are drawn from one key table per mode (**D302**); the dashboard's task list keeps the full width, with PROJECTS and the metrics under it on a wide screen and taking turns in its space on a narrow one (**D313**), and its charts drawn to whatever rectangle they get (**D318**) — and its screens are pure state machines (key in, intent out) so they stay testable in a repo that fails the build on a warning. The dashboard is the third such screen: an overview whose row cursor opens a task under its own row (**D341**), and whose row actions — the write methods every other surface already sends (D80, superseding D58's read-only ruling) — are deferred (D260). Browsing shipped as `pick` (D124): navigate, search, read a task and start it. What remains deferred — the row actions, the scope strip, the filter chips, editing and completing in place — is more keys on these screens, not a second foundation. The daemon, socket/named-pipe transport and live `task.changed` push are exercised by `tasqx watch`, and D58's refresh reuses that same data path. Nothing in the JSON API freeze depends on any of it. |
 | **CLI ref grammar extras** | §5, **D260** (§12) | **Not built.** A `REF` is a `short_id` or a UUID: ranges (`40-45`), comma lists (`42,47`), `@active`/`@last` (and the bare `start`/`stop` that would resume them), ref-first dispatch (`tasqx 42 done`, `tasqx 42 +blocking`) and fuzzy verb correction are deferred. Each is client-side parsing over methods that already take one ref, so it can land later without an API change; until then a mistyped verb is refused with clap's own list of similar subcommands. |
 | **Plugins & hooks** | §6 (6a plugin API, 6b hooks + custom subcommands) | **Not built.** MCP proves read/write capability filtering but deliberately does not authenticate plugins: its scope is operator-selected configuration for a local stdio child (D7). A plugin loader therefore still needs a real trust and credential design. Shipping one now would freeze an ABI before there is a second consumer. |
 | **No-daemon OS-scheduler notification path** | **§9b** | **Not built.** §9a (the daemon min-heap path) ships and covers every user who has a daemon, TUI, or `watch` running. §9b would add per-OS scheduler integration (launchd / Task Scheduler / systemd timers) for users who want reminders with *no* long-lived process — three OS-specific integrations, each with its own failure modes, for a strictly narrower audience. `reminder.fire` is already an additive public method with an idempotent `reminded` event, so the scheduler path can call the same API later with no core change. |
@@ -4409,6 +4409,7 @@ The cursor is not a new idea being introduced here.
 It is the mechanism D58 assumed, and its absence is why that lazy `task.get` was unreachable.
 
 **`⏎` opens a read, so D58's read-only ruling survives intact.**
+(**Amended by D341**: the read opens under the row, not over the list.)
 The detail overlay shows what `task.get` returns and nothing more — no `d`, no `s`, no edit — and it
 is modal on the terms `?` established: any key closes it, `ctrl-c` excepted.
 It is what makes BLOCKED worth a panel for the first time, because "why is this blocked" is a
@@ -7265,7 +7266,8 @@ no screen.
   that moves it, and `q` is called `leave` because from the dashboard it goes back there. On a
   terminal without Unicode the bar spells its arrows as words, and the `s` refusal its
   dash as `-`.
-- **(b) Enter reads, `s` starts.** Enter opens the task's `show` card: `render::task_detail`,
+- **(b) Enter reads, `s` starts.** (**The card is replaced by D341**: the task opens
+  under its own row. What each key does stands.) Enter opens the task's `show` card: `render::task_detail`,
   the renderer `tasqx show` calls (D122), over a `task.get` read made each time the card
   opens, so a failed read is tried again and a card never outlives the list around it.
   There `j`/`k`/space/`b`/`g`/`G` scroll and Esc or `q` goes back. `s` starts the task
@@ -7393,6 +7395,7 @@ left the test vacuous, which is D121's lesson.
   different columns, and the cursor row's title is bold. The dashboard's TASKS panel
   draws the same pair.
 - **The dashboard's own `⏎` overlay** (D62) is still a card of its own, not D122's.
+  (**Both are one reader since D341**.)
 - **Dates are UTC calendar days,** as on every surface (`due_cell`). The card is rendered
   against the instant the screen opened, so a screen left open past midnight keeps its
   day words until it is reopened.
@@ -19821,3 +19824,50 @@ changes and is imported again, or until someone sets the source.
 `memory_doc/import_source.rs`, `engine/memory/source_identity.rs`,
 `engine/transfer/import/doc_rows.rs`, `engine/transfer/import/removals.rs`,
 `engine/merge_removals.rs`, `crates/tasqx-cli/src/verbs/memory_superseded.rs`.
+
+### D341 — A task opens under its own row, on the dashboard and in `pick` alike, and Esc puts the list back (tasks #68 and #180; amends D62's overlay, D124(b) and D302's tables)
+
+**Decision.** `enter` opened a card over the dashboard and a full screen in
+`pick`. The card stood over the list it came from, with a second copy of the
+title over the highlighted row, and a long task gave up its first line to a
+scroll. Both are one reader now (`tui::reader`), drawn in the list.
+
+- **Where.** The text stands under the selected row, in the title's column. The
+  row keeps its place while the lines under it hold the whole text, or half the
+  list. Nearer the bottom the list moves up by what the text is missing, up to
+  two thirds of the list. A longer text scrolls inside its lines, and the row
+  stays. On the dashboard only the text's own panel changes.
+- **What, and in which order.** Status, project, deadline and estimate on one
+  line; what blocks the task; the latest annotation with its age or clock; the
+  checks; the other facts; the older annotations, newest first, under the
+  number `annotate` takes; and last what the store keeps about the row
+  (created, modified, rev, tokens). The title is repeated only when the row had
+  to cut it. The facts come from the walk `show` prints from, so the two cannot
+  name different ones.
+- **Keys.** The same on both screens: `j`/`k`, space and `b`, `g`/`G`, and Esc,
+  `q`, backspace or left for back. The strip offers the scrolling keys only when
+  there is text to scroll to, and says which lines are on screen. `pick` adds
+  `s`; the dashboard only reads.
+- **One task.** The reader is opened, read again and closed by the UUID
+  (D320), so a refresh takes the text along with its task, also to a new
+  number a merge gave it. When a refresh finds the task gone from the list the
+  reader closes, the nearest row is selected and the strip says
+  `#42 is no longer in this list`, with the number the task had last. In
+  `pick` the row of a task that is gone leaves the list. Nothing is done to the
+  task that took its place until the next key.
+- **The place in the text.** A refresh that leaves the text as long as it was
+  keeps the reader on their line. A resize, or a refresh that makes the text
+  longer or shorter, keeps their share of it, and the end while they were at
+  the end: a line number names another place once the text wraps again. The
+  place is where the frame put the reader, so an offset past a text that
+  shrank does not come back when it grows.
+
+**Differs from the approved capture** (`terminal-style.md`) in one place: the
+capture's first line has no estimate, because the row above it says it. The
+text says it too. The row of a running task drops the estimate when it is short
+of room, and `pick`'s row can be older than the text.
+
+**Rejected: always moving the row to the top.** Every task then shows as much as
+fits, and every `enter` moves the whole list. **Rejected: letting `/`, `s`-the-sort
+and `p` work while a task is open.** Each would have to say what happens to the
+text, and Esc is one key away.

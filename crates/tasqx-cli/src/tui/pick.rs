@@ -1,23 +1,21 @@
 //! The task browser: `tasqx pick` (DESIGN.md §10, D55, D124).
 //!
 //! The memory browser's shape (D121) over the working set. `j`/`k` move, `/`
-//! opens a fuzzy search on the header line, Enter opens the task's `show` card
-//! (D122), and `s` starts the task — the one key here with an effect on the
+//! opens a fuzzy search on the header line, Enter opens the task under its own row
+//! (D341), and `s` starts the task — the one key here with an effect on the
 //! store. The key bar on the bottom row is generated from the table for the
 //! mode the screen is in, so it cannot advertise a key the screen ignores.
 //!
 //! Every row is the dashboard's task row ([`tui::task_row`](super::task_row), D312): ID, title
 //! and a right edge for the running clock, a blocker or the deadline, with the
-//! selected task's whole title and a context line under it. The card is
-//! `show`'s: the printed renderer paints, and [`tui::painted_line`](super::painted_line) carries
-//! what it painted into the frame. There is no second layout of a task here
-//! to drift from the first.
+//! selected task's whole title and a context line under it. The
+//! open task is the [`reader`](super::reader)'s, which the dashboard draws too.
 //!
 //! Same split as every screen on the `tui` foundation (D26): [`App`] folds one
 //! key into state and answers with an [`Action`] the caller performs, and
 //! [`render`] draws `&App` into a `Frame` and decides nothing. The one thing
 //! the screen cannot do for itself is read a task from the store, so it asks:
-//! [`App::wanted`] names the task whose card it needs and the caller answers
+//! [`App::wanted`] names the task it needs read and the caller answers
 //! with [`App::set_detail`].
 //!
 //! # Why `s` starts, and why that ends the session

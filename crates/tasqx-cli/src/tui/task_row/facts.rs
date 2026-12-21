@@ -69,6 +69,21 @@ pub(crate) struct Facts {
     pub(super) edge: Edge,
 }
 
+/// Whether the deadline of one `task.list` / `task.get` row has passed.
+///
+/// Core's one definition of overdue (D131), and a proposal in triage is never
+/// late: nobody has agreed to its date (D238). The same rule
+/// `dashboard::model::Task::is_overdue` applies.
+pub(crate) fn late(v: &Value, now: Timestamp) -> bool {
+    let status = v.get("status").and_then(Value::as_str).unwrap_or("");
+    let due = v.get("due").and_then(Value::as_str);
+    render::status_is_open(status)
+        && status != tasqx_core::types::Status::Triage.as_str()
+        && due
+            .and_then(|d| d.parse::<Timestamp>().ok())
+            .is_some_and(|d| tasqx_core::filter::overdue_at(d, now))
+}
+
 impl Facts {
     /// The facts of one `task.list` / `task.get` row at `now`. Every string
     /// goes through the shared sanitiser here, as `pick::Row` and the
@@ -76,15 +91,8 @@ impl Facts {
     pub(crate) fn from_json(v: &Value, now: Timestamp) -> Self {
         let text = |key: &str| v.get(key).and_then(Value::as_str);
         let ts = |key: &str| text(key).and_then(|s| s.parse::<Timestamp>().ok());
-        let status = text("status").unwrap_or("");
-        let open = render::status_is_open(status);
         let due = ts("due");
-        // Core's one definition of overdue (D131), and a proposal in triage
-        // is never late: nobody has agreed to its date (D238). The same rule
-        // `dashboard::model::Task::is_overdue` applies.
-        let overdue = open
-            && status != tasqx_core::types::Status::Triage.as_str()
-            && due.is_some_and(|d| tasqx_core::filter::overdue_at(d, now));
+        let overdue = late(v, now);
         let blocked = v.get("blocked").and_then(Value::as_bool).unwrap_or(false);
         let since = ts("active_since");
         let due_words = due.map(|d| render::due_cell(d, now));
