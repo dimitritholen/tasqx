@@ -419,6 +419,13 @@ $ TASQX_DB=$PWD/target/scratch.db TASQX=target/debug/tasqx \
       scripts/docs-capture.sh --check --no-daemon             # what CI runs
 ```
 
+The script gives the same bytes on Linux and in Git Bash on Windows, where
+[psmux](https://github.com/psmux/psmux) stands in for tmux. The two write the same pane as
+different escape sequences, and the Windows console drops the colour of a blank
+cell, so the script rewrites every full-screen capture into one spelling.
+It needs LF line endings under `docs/` and `docs-fixtures/`, because both are
+compiled into the binary, and names the files to convert when it finds CRLF.
+
 Two consequences for anyone changing a screen:
 
 - **A screen change is a fixture change in the same commit.** The `docs-fixtures`
