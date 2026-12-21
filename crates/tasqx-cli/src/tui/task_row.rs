@@ -38,6 +38,8 @@ const EDGE_GAP: usize = 2;
 const CURSOR: usize = 2;
 /// The narrowest title worth drawing before the edge gives way.
 const MIN_TITLE: usize = 8;
+/// The widest project column; a longer name is cut.
+const MAX_PROJECT: usize = 16;
 
 /// The one fact the right edge carries, most urgent first: a running clock
 /// outranks a blocker (the reader is working on it now), a blocker outranks a
@@ -191,11 +193,14 @@ fn run_secs(start: Timestamp, now: Timestamp) -> i64 {
 pub(crate) struct Columns {
     pub id_w: usize,
     pub edge_w: usize,
+    /// The project column between the title and the edge: none, unless
+    /// [`Fit::with_projects`] gave it one.
+    pub project_w: usize,
 }
 
 impl Columns {
     pub(crate) fn of<'a>(rows: impl IntoIterator<Item = &'a Facts>) -> Self {
-        let mut c = Columns { id_w: 0, edge_w: 0 };
+        let mut c = Columns::default();
         for f in rows {
             c.id_w = c.id_w.max(cells(&format!("#{}", f.short_id)));
             c.edge_w = c.edge_w.max(f.edge.width());
@@ -298,6 +303,7 @@ pub(crate) struct Look {
     warn: Style,
     overdue: Style,
     running: Style,
+    project: Style,
 }
 
 impl Look {
@@ -317,6 +323,7 @@ impl Look {
             warn: role("warn"),
             overdue: role("overdue"),
             running: role("timer.active"),
+            project: role("project"),
             canvas: Signals::of(theme, caps, None),
             band: Signals::of(theme, caps, Some("surface.context")),
         }
@@ -355,11 +362,37 @@ impl Fit {
         let lead = CURSOR + self.cols.id_w + ID_GAP;
         let rest = self.width.saturating_sub(lead);
         let edge = self.cols.edge_w + EDGE_GAP;
-        if self.cols.edge_w > 0 && rest >= edge + MIN_TITLE {
+        let (title, edge_on) = if self.cols.edge_w > 0 && rest >= edge + MIN_TITLE {
             (rest - edge, true)
         } else {
-            (rest.max(1), false)
+            (rest, false)
+        };
+        let project = match self.cols.project_w {
+            0 => 0,
+            w => w + EDGE_GAP,
+        };
+        (title.saturating_sub(project).max(1), edge_on)
+    }
+
+    /// This layout with a project column, for a list that spans several
+    /// projects and has no cursor to name the selected one (`watch`, D321).
+    /// Rows of one project get none. Without `always`, the column is taken only
+    /// when every title still fits beside it.
+    pub(crate) fn with_projects(mut self, rows: &[Facts], always: bool) -> Self {
+        let mut names: Vec<&str> = rows.iter().filter_map(|f| f.project.as_deref()).collect();
+        names.sort_unstable();
+        names.dedup();
+        if names.len() < 2 {
+            return self;
         }
+        let widest = names.into_iter().map(cells).max().unwrap_or(0);
+        let mut with = self;
+        with.cols.project_w = widest.min(MAX_PROJECT);
+        let (title_w, _) = with.title_w();
+        if always || rows.iter().all(|f| cells(&f.title) <= title_w) {
+            self = with;
+        }
+        self
     }
 }
 
@@ -639,6 +672,14 @@ pub(crate) fn lines(
             fill(text, title_w, unicode),
             if marked { look.chosen } else { look.plain },
         ));
+        if i == 0 && fit.cols.project_w > 0 {
+            let name = f.project.as_deref().unwrap_or("");
+            spans.push(Span::raw(" ".repeat(EDGE_GAP)));
+            spans.push(Span::styled(
+                fill(name, fit.cols.project_w, unicode),
+                look.project,
+            ));
+        }
         if i == 0 && edge_on && !edge_text.is_empty() {
             let pad = fit.cols.edge_w.saturating_sub(cells(&edge_text));
             spans.push(Span::raw(" ".repeat(EDGE_GAP + pad)));
@@ -919,7 +960,8 @@ mod tests {
             cols,
             Columns {
                 id_w: 3,
-                edge_w: 11
+                edge_w: 11,
+                project_w: 0
             }
         );
         let fit = fit(76, cols);

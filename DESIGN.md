@@ -18572,15 +18572,39 @@ that text would be the one screen no check can see going stale.
 - *Bytes.* A frame is synchronized output on (`?2026h`), wrap off, cursor home,
   then each line at its own row number followed by clear-to-end-of-line, then
   clear-below, wrap on, synchronized output off. There is no clear before a
-  frame and no newline in one. A cell is only ever written over, so a terminal
-  that ignores `?2026` sees no blank either. A line stops one cell short of
-  the edge: a glyph in the last cell leaves the cursor on it, and the clear
-  would erase it.
-- *When.* A frame whose bytes are already on screen is not written. Pushes
-  that arrive together are one frame, of the last answer.
+  frame and no newline in one, so there is no explicit full-screen blanking. A
+  terminal that ignores `?2026` draws a frame as it reads it, old cells beside
+  new ones, and where a narrow glyph lands on half of a wide one the other half
+  is blank until the next glyph. A line stops one cell short of the edge: a
+  glyph in the last cell leaves the cursor on it, and the clear would erase it.
+- *When.* A frame whose bytes are already on screen is not written, unless
+  the window changed under it. On Unix `SIGWINCH` tells of a change even when
+  the size reads the same again. Windows sends no such signal without reading
+  the keyboard, so a window that shrinks and comes back within a tenth of a
+  second is put right by the next frame that differs, and at the latest after
+  a minute, when a frame is written again whatever it says. Pushes that arrive
+  together are one frame, of the last answer; a count of dropped events is
+  carried along until a frame has shown it.
+- *The way out.* One owner (`serve::watch::terminal`) writes every byte and
+  gives the screen back. It is armed before the alternate screen opens, and
+  each end goes through it once: a return, a failed or partial write, Ctrl-C, a
+  panic on either thread. It resets colour, wrap, synchronized output, the
+  cursor and the buffer, and refuses frames after that. `emit_open` is not used
+  here: it ends the process on a write error, and that runs no destructor.
 - *Threads.* One thread owns the connection and hands over each answer;
   the other draws. A read of the pipe blocks, and a window changes size
   without one.
+- *The clock.* The queue is read again once a minute without a push, over the
+  same connection (`Conn::wait_frame`) and apart from painting: a filter such
+  as `due.before:tomorrow` and the urgency order change at midnight and with
+  age, and the daemon pushes only what somebody changed. On a store of 5,000
+  tasks that read costs the daemon about 4 ms.
+- *Reconnecting.* The failed connection is closed first. One backoff (0.2 s
+  doubling to 10 s) covers connecting, subscribing and reading the list, and
+  starts over only once all three have worked. A connection lost during the
+  very first read takes the same path, through a pipe too. A `subscribe`
+  answered with anything but `ok: true` is a failure, for every client of
+  `Conn::subscribe`: nobody was registered, and the view must not read `live`.
 - *A lost daemon* is said in the frame, with the time the tasks were read, not
   on stderr, which wrote into the middle of the screen. A request that dies
   with the connection reconnects too (#236.5 covered only the wait for a
@@ -18594,12 +18618,21 @@ that text would be the one screen no check can see going stale.
   range line is there, blank, when everything fits, and carries the notes
   about dropped events and a lost daemon. The summary counts every task the
   daemon sent, not the rows on screen, so a late task below the fold is said.
+- *Projects.* A queue that spans more than one project names each task's
+  project in a column of its own, before the right edge, in the `project`
+  colour: from 120 columns always, in a narrower window only when every title
+  still fits beside it. The order stays by urgency over all of them, and the
+  edge stays with deadlines and exceptions. One project, which is what a
+  `project:` filter gives, is not repeated on every row.
 - *Any size.* D285's floor does not apply: its reason is a key that acts on a
   row nobody can see, and `watch` takes none. A side pane of a few lines gives
   up the label, the range's own line (it moves into the strip), the header and
-  last the strip, and always keeps a task.
+  last the strip, and always keeps a task. A pane of a few columns gives up a
+  row's margins for the task's ID.
 - *Pipes* keep the table and the line per event as they were. A terminal that
-  takes no escapes (`TERM=dumb`) is given the same stream.
+  takes no escapes (`TERM=dumb`) is given the same stream, and so is a Windows
+  console that refuses VT processing: it is given colour codes elsewhere, but
+  would show cursor movement as text.
 
 **Why.** The width was read once at start-up, so narrowing the pane folded the
 rows and the frame outgrew the window, which is the defect D102 closed for the
@@ -18610,7 +18643,9 @@ needs none, and it is the same few lines on every terminal.
 The table spent its width on a gauge, a project and tags, so 80 columns cut a
 title to fourteen characters, and nothing said that rows were missing or how to
 leave. D102 kept `task_table` because it was the one renderer the other
-surfaces shared; for a queue on a screen that is now `task_row`. The gauge, the
-project and the tags are in `list`.
-`serve::watch::tests::no_cell_is_ever_blank_between_two_frames` plays a frame
-one glyph at a time and holds every cell to the old frame or the new one.
+surfaces shared; for a queue on a screen that is now `task_row`. The gauge and
+the tags are in `list`; the project came back on a mixed queue, because there a
+title alone does not say whose it is (D265).
+`serve::watch::tests::between_two_frames_only_half_a_wide_glyph_is_ever_blanked`
+plays a frame one glyph at a time and holds every cell to the old frame, the
+new one, or the orphaned half of a wide glyph.

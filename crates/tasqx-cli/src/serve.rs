@@ -8,7 +8,7 @@ use std::io::{BufRead, IsTerminal, Read, Write};
 use std::process::exit;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tasqx_core::{daemon, handle_envelope, McpServer, Scope};
@@ -23,9 +23,13 @@ use crate::config_cmd::{
     config_mcp_add_status, config_otlp_port,
 };
 use crate::theme::Ctx;
-use crate::{clock, config, emit, emit_open, render, tui, CmdOutcome};
+use crate::{clock, config, emit, emit_open, render, CmdOutcome};
 
 mod watch;
+#[cfg(test)]
+mod watch_feed_tests;
+
+use watch::terminal::{Leave, Terminal};
 
 /// `tasqx daemon`: open one Engine and serve the local socket until Ctrl-C.
 /// Diagnostics go to stderr; the socket carries the newline-delimited JSON API.
@@ -112,26 +116,63 @@ pub(crate) fn run_daemon(socket_flag: Option<&str>, db: Option<&str>) {
 const WATCH_RECONNECT_INITIAL_DELAY: Duration = Duration::from_millis(200);
 const WATCH_RECONNECT_MAX_DELAY: Duration = Duration::from_secs(10);
 
-/// Block until a new subscribed connection to `socket` is up, retrying with
-/// exponential backoff: the pane is meant to be left open for a day, so a
-/// daemon restart, an upgrade, or `daemon.idle_timeout` firing must not kill
-/// the view permanently (#236.5). `waiting` hears each delay before it is
-/// slept. Returns only on success; the only way out otherwise is the user
-/// asking (Ctrl-C / SIGTERM, which end the process the same way they always
-/// have: this loop installs no handler of its own and simply gets
-/// interrupted).
-fn watch_reconnect(socket: &str, mut waiting: impl FnMut(Duration)) -> daemon::Conn {
+/// How often `watch` on a terminal reads the queue again without a push: what
+/// a filter and the urgency order say moves with the clock (`due.before:tomorrow`
+/// over midnight), and the daemon pushes only what somebody changed.
+const WATCH_REFRESH: Duration = Duration::from_secs(60);
+
+/// Block until a new connection to `socket` is up, subscribed, and has
+/// answered with a fresh queue, retrying with exponential backoff: the pane is
+/// meant to be left open for a day, so a daemon restart, an upgrade, or
+/// `daemon.idle_timeout` firing must not kill the view permanently (#236.5).
+/// `wait` hears each delay and sleeps it.
+///
+/// One backoff covers all three steps, so a daemon that takes the subscription
+/// and drops the read is retried no faster than one that is not there. The
+/// caller drops its failed connection first, and each one that fails here is
+/// dropped before the wait. Returns an error only when the daemon refuses the
+/// question; otherwise the way out is the user asking (Ctrl-C / SIGTERM).
+fn watch_reconnect(
+    socket: &str,
+    filter: &str,
+    mut wait: impl FnMut(Duration),
+) -> Result<(daemon::Conn, Value), String> {
     let mut delay = WATCH_RECONNECT_INITIAL_DELAY;
     loop {
         if let Some(mut conn) = daemon::try_connect(socket) {
             if conn.subscribe().is_ok() {
-                return conn;
+                match watch_fetch(&mut conn, filter) {
+                    Ok(result) => return Ok((conn, result)),
+                    Err(Fetch::Refused(e)) => return Err(e),
+                    Err(Fetch::Lost) => {}
+                }
             }
         }
-        waiting(delay);
-        std::thread::sleep(delay);
+        wait(delay);
         delay = (delay * 2).min(WATCH_RECONNECT_MAX_DELAY);
     }
+}
+
+/// The queue read for the first time over the connection `watch` opened with.
+/// `None` when that connection died under it, which is then retried like any
+/// later loss; an error only when the daemon refused the question.
+fn watch_first(
+    mut conn: daemon::Conn,
+    filter: &str,
+) -> Result<Option<(daemon::Conn, Value)>, String> {
+    match watch_fetch(&mut conn, filter) {
+        Ok(result) => Ok(Some((conn, result))),
+        Err(Fetch::Refused(e)) => Err(e),
+        Err(Fetch::Lost) => Ok(None),
+    }
+}
+
+/// Whether `watch` draws a screen, or streams lines. A legacy Windows console
+/// gets colour codes from every command (`Caps::ansi`) whether or not it took
+/// VT; a screen drawn there would be a page of escapes, so it asks for `vt`
+/// itself.
+fn watch_draws(stdout_tty: bool, ansi: bool, vt: impl FnOnce() -> bool) -> bool {
+    stdout_tty && ansi && vt()
 }
 
 /// `tasqx watch [filter]`: subscribe to a daemon and re-render on every push.
@@ -176,12 +217,15 @@ pub(crate) fn run_watch(socket_flag: Option<&str>, no_daemon: bool, filter: &[St
         tasqx_core::filter::from_argv(filter)
     };
 
-    // #206: both halves return instead of calling `exit`, so the terminal
-    // path's `WatchScreen` guard is dropped, and the alternate screen left,
-    // before the error is printed and the process ends. `exit` runs no
-    // destructors, and a message printed inside the alternate screen goes
-    // away with it.
-    let done = if std::io::stdout().is_terminal() && ctx.caps.ansi {
+    // #206: both halves return instead of calling `exit`, so the terminal is
+    // given back before the error is printed and the process ends. `exit`
+    // runs no destructors, and a message printed inside the alternate screen
+    // goes away with it.
+    let done = if watch_draws(
+        std::io::stdout().is_terminal(),
+        ctx.caps.ansi,
+        crate::theme::stdout_takes_vt,
+    ) {
         watch_screen(conn, &socket, &filter_str, ctx)
     } else {
         watch_stream(conn, &socket, &filter_str, ctx)
@@ -198,100 +242,173 @@ pub(crate) fn run_watch(socket_flag: Option<&str>, no_daemon: bool, filter: &[St
 /// `watch` on a terminal: a thread owns the connection and hands over each
 /// answer, and this one draws. Reading a push blocks, and a window changes
 /// size without one (task #32).
-fn watch_screen(
-    mut conn: daemon::Conn,
-    socket: &str,
-    filter: &str,
-    ctx: &Ctx,
-) -> Result<(), String> {
+///
+/// Everything written goes through one [`Terminal`], and so does every way
+/// out: a return drops [`Leave`], and the interrupt and the panic hook take
+/// the screen back through it too. All three are in place before the first
+/// byte is written. There is no raw mode: `watch` reads nothing from stdin,
+/// and raw mode would only turn off the interrupt that ends it.
+fn watch_screen(conn: daemon::Conn, socket: &str, filter: &str, ctx: &Ctx) -> Result<(), String> {
+    let term = Terminal::new(std::io::stdout());
+    let _leave = Leave(term.clone());
+    // Before the first read as well, so an interrupt during it is the same
+    // clean stop. Best-effort: with a handler already installed (nothing else
+    // in this process sets one before `watch` runs), Ctrl-C falls back to the
+    // OS default.
+    let stop = term.clone();
+    let _ = ctrlc::set_handler(move || stop.leave_and(|| exit(0)));
+    let (hook, prev) = (term.clone(), std::panic::take_hook());
+    std::panic::set_hook(Box::new(move |info| {
+        hook.leave_in_panic();
+        prev(info);
+    }));
+
     // Read before the alternate screen opens, so a filter the daemon refuses
     // is answered on the screen the command was typed on.
-    let result = match watch_fetch(&mut conn, filter) {
-        Ok(r) => r,
-        Err(Fetch::Lost(e) | Fetch::Refused(e)) => return Err(e),
+    let (conn, result) = watch_first(conn, filter)?.unzip();
+    let view = watch::View {
+        filter: filter.to_string(),
+        read: result.is_some().then(clock::now),
+        lost: result.is_none(),
+        result: result.unwrap_or(Value::Null),
+        dropped: 0,
+        told: false,
     };
-    let _screen =
-        WatchScreen::enter().map_err(|e| format!("could not enter the alternate screen: {e}"))?;
+    term.enter()
+        .map_err(|e| format!("could not enter the alternate screen: {e}"))?;
     let (tx, rx) = std::sync::mpsc::channel();
     {
         let (socket, filter) = (socket.to_string(), filter.to_string());
-        std::thread::spawn(move || watch_feed(conn, &socket, &filter, &tx));
+        std::thread::spawn(move || watch_feed(conn, &socket, &filter, WATCH_REFRESH, &tx));
     }
-    let view = watch::View {
-        filter: filter.to_string(),
-        result,
-        note: None,
-        read: clock::now(),
-        lost: false,
-    };
+    // Set by the terminal's own notice of a new size, where there is one: a
+    // window that came back to the size it had between two looks is told apart
+    // from one that never moved.
+    let moved = Arc::new(AtomicBool::new(false));
+    #[cfg(unix)]
+    let _ = signal_hook::flag::register(signal_hook::consts::SIGWINCH, Arc::clone(&moved));
     // A terminal that will not say its size keeps the last one it said.
     let mut last = (80, 24);
-    let size = move || {
+    let look = move || {
+        let moved = moved.swap(false, Ordering::SeqCst);
         last = ratatui::crossterm::terminal::size().unwrap_or(last);
-        last
+        (last, moved)
     };
-    watch::follow(ctx, view, &rx, size, clock::now, emit_open)
+    watch::follow(ctx, view, &rx, look, clock::now, |f| term.draw(f))
 }
 
-/// The connection's side of [`watch_screen`]: one [`watch::Update`] per push,
-/// until nobody is listening.
+/// The connection's side of [`watch_screen`]: one [`watch::Update`] per push
+/// and one every `refresh`, until nobody is listening. No connection means the
+/// one it had is lost, and closed: reaching the daemon again comes first.
 fn watch_feed(
-    mut conn: daemon::Conn,
+    mut conn: Option<daemon::Conn>,
     socket: &str,
     filter: &str,
+    refresh: Duration,
     tx: &std::sync::mpsc::Sender<watch::Update>,
 ) {
     use watch::Update;
-    // Whether the queue must be read again, and the push's note.
-    let mut stale: Option<Option<String>> = None;
+    let mut read = Instant::now();
     loop {
-        let lost = match stale.take() {
-            Some(note) => match watch_fetch(&mut conn, filter) {
+        let Some(live) = conn.as_mut() else {
+            let update = match watch_reconnect(socket, filter, std::thread::sleep) {
+                Ok((fresh, result)) => {
+                    conn = Some(fresh);
+                    read = Instant::now();
+                    Update::Queue { result, dropped: 0 }
+                }
+                Err(e) => Update::Refused(e),
+            };
+            if tx.send(update).is_err() || conn.is_none() {
+                return;
+            }
+            continue;
+        };
+        let update = match watch_news(live, refresh.saturating_sub(read.elapsed())) {
+            News::Nothing => continue,
+            News::Lost => Update::Lost,
+            News::Stale { dropped } => match watch_fetch(live, filter) {
                 Ok(result) => {
-                    if tx.send(Update::Queue { result, note }).is_err() {
-                        return;
-                    }
-                    false
+                    read = Instant::now();
+                    Update::Queue { result, dropped }
                 }
                 Err(Fetch::Refused(e)) => {
                     let _ = tx.send(Update::Refused(e));
                     return;
                 }
-                Err(Fetch::Lost(_)) => true,
-            },
-            None => match conn.next_frame() {
-                Ok(Some(daemon::Frame::Event(evt))) => {
-                    stale = Some(dropped_note(&evt));
-                    false
-                }
-                // A stray response (none expected here) is harmless.
-                Ok(Some(daemon::Frame::Response(_))) => false,
-                Ok(None) | Err(_) => true,
+                Err(Fetch::Lost) => Update::Lost,
             },
         };
-        if lost {
-            if tx.send(Update::Lost).is_err() {
-                return;
-            }
-            conn = watch_reconnect(socket, |_| {});
-            // The working set may have moved while disconnected.
-            stale = Some(None);
+        if let Update::Lost = update {
+            // Closed before the next one is opened: a daemon that stopped
+            // answering still counts it against its limit.
+            conn = None;
+        }
+        if tx.send(update).is_err() {
+            return;
         }
     }
 }
 
-/// `watch` through a pipe: the table once, then one line per event.
-fn watch_stream(
-    mut conn: daemon::Conn,
-    socket: &str,
-    filter: &str,
-    ctx: &Ctx,
-) -> Result<(), String> {
-    if !watch_table(&mut conn, filter, ctx)? {
-        return Ok(());
+/// What a wait on a subscribed connection came to.
+enum News {
+    /// A frame that says nothing about the queue.
+    Nothing,
+    /// The queue must be read again: somebody changed something, `dropped` of
+    /// those changes were not pushed one by one, or the clock moved on.
+    Stale {
+        dropped: i64,
+    },
+    Lost,
+}
+
+/// Wait for a push, but no longer than `limit`.
+fn watch_news(conn: &mut daemon::Conn, limit: Duration) -> News {
+    match conn.wait_frame(limit) {
+        Ok(false) => News::Stale { dropped: 0 },
+        Ok(true) => match conn.next_frame() {
+            Ok(Some(daemon::Frame::Event(evt))) => News::Stale {
+                dropped: evt
+                    .pointer("/data/dropped")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0),
+            },
+            // A stray response (none expected here) is harmless.
+            Ok(Some(daemon::Frame::Response(_))) => News::Nothing,
+            Ok(None) | Err(_) => News::Lost,
+        },
+        Err(_) => News::Lost,
     }
+}
+
+/// `watch` through a pipe: the table once, then one line per event.
+fn watch_stream(conn: daemon::Conn, socket: &str, filter: &str, ctx: &Ctx) -> Result<(), String> {
+    // As `list` prints it. `false` when the reader closed the pipe.
+    let table = |result: &Value| emit_open(&render::task_table(ctx, result, clock::now()));
+    let mut conn = match watch_first(conn, filter)? {
+        Some((_, result)) if !table(&result) => return Ok(()),
+        first => first.map(|(conn, _)| conn),
+    };
     loop {
-        match conn.next_frame() {
+        let Some(live) = conn.as_mut() else {
+            eprintln!("tasqx watch: connection lost; reconnecting…");
+            let (fresh, result) = watch_reconnect(socket, filter, |delay| {
+                eprintln!(
+                    "tasqx watch: daemon unreachable at {socket}; reconnecting in {:.1}s…",
+                    delay.as_secs_f64()
+                );
+                std::thread::sleep(delay);
+            })?;
+            eprintln!("tasqx watch: reconnected to {socket}");
+            // The working set may have moved while disconnected; the whole
+            // table again is the only way to know it is current.
+            if !table(&result) {
+                return Ok(());
+            }
+            conn = Some(fresh);
+            continue;
+        };
+        match live.next_frame() {
             Ok(Some(daemon::Frame::Event(evt))) => {
                 let data = evt.get("data").cloned().unwrap_or(Value::Null);
                 if !emit_open(&format!("{}\n", watch_stream_line(&data))) {
@@ -302,78 +419,9 @@ fn watch_stream(
             }
             // A stray response (none expected here) is harmless; ignore it.
             Ok(Some(daemon::Frame::Response(_))) => {}
-            Ok(None) | Err(_) => {
-                eprintln!("tasqx watch: connection lost; reconnecting…");
-                conn = watch_reconnect(socket, |delay| {
-                    eprintln!(
-                        "tasqx watch: daemon unreachable at {socket}; reconnecting in {:.1}s…",
-                        delay.as_secs_f64()
-                    );
-                });
-                eprintln!("tasqx watch: reconnected to {socket}");
-                // The working set may have moved while disconnected; the whole
-                // table again is the only way to know it is current.
-                if !watch_table(&mut conn, filter, ctx)? {
-                    return Ok(());
-                }
-            }
+            Ok(None) | Err(_) => conn = None,
         }
     }
-}
-
-/// RAII entry into the alternate screen for `watch`'s TTY path (#206).
-///
-/// Deliberately thin, the way `tui::with_terminal` is kept thin: no
-/// decisions, no rendering, just the enter/leave calls — everything either
-/// one touches (the panic hook, the restore latch, the escape sequences) is
-/// already tested in `tui.rs`, reused rather than duplicated here.
-///
-/// Unlike `tui::with_terminal`, this never calls `enable_raw_mode`: `watch`
-/// reads nothing from stdin, so raw mode would only turn OFF Ctrl-C's normal
-/// SIGINT delivery for no benefit — worse, it would turn `watch`'s usual way
-/// out into a hang. A `ctrlc` handler covers that interrupt instead (mirroring
-/// `run_daemon`'s), restoring the screen before exiting, since the OS's
-/// default SIGINT action — like `std::process::exit` — runs no `Drop` either.
-struct WatchScreen;
-
-impl WatchScreen {
-    fn enter() -> std::io::Result<Self> {
-        tui::install_panic_hook();
-        ratatui::crossterm::execute!(
-            std::io::stdout(),
-            ratatui::crossterm::terminal::EnterAlternateScreen,
-            ratatui::crossterm::cursor::Hide
-        )?;
-        tui::IN_RAW_MODE.store(true, Ordering::SeqCst);
-        // Best-effort: if a handler is already installed (unusual — nothing
-        // else in this process sets one before `watch` runs), Ctrl-C falls
-        // back to the OS default and the panic-hook/Drop paths below still
-        // cover every other exit.
-        let _ = ctrlc::set_handler(|| {
-            tui::restore_once(&tui::IN_RAW_MODE, &mut std::io::stdout());
-            exit(0);
-        });
-        Ok(WatchScreen)
-    }
-}
-
-impl Drop for WatchScreen {
-    fn drop(&mut self) {
-        tui::restore_once(&tui::IN_RAW_MODE, &mut std::io::stdout());
-    }
-}
-
-/// The status note for a pushed event that carries the daemon's dropped-event
-/// count (#249), or `None` when it carries none.
-fn dropped_note(evt: &Value) -> Option<String> {
-    evt.pointer("/data/dropped")
-        .and_then(Value::as_i64)
-        .map(|d| {
-            format!(
-                "{d} event(s) dropped while this view was not keeping up; \
-                 the repaint is current"
-            )
-        })
 }
 
 /// One non-TTY `watch` line per push: `op=` plus whichever attribution fields
@@ -402,7 +450,7 @@ pub(crate) fn watch_stream_line(data: &Value) -> String {
 /// Why [`watch_fetch`] has no answer.
 enum Fetch {
     /// The connection died under the request; another may still answer it.
-    Lost(String),
+    Lost,
     /// The daemon answered, with an error: asking again changes nothing.
     Refused(String),
 }
@@ -412,7 +460,7 @@ fn watch_fetch(conn: &mut daemon::Conn, filter: &str) -> Result<Value, Fetch> {
     let params = json!({ "filter": filter, "sort": ["-urgency"] });
     let mut env = conn
         .request("task.list", &params)
-        .map_err(|e| Fetch::Lost(format!("task.list: {e}")))?;
+        .map_err(|_| Fetch::Lost)?;
     if env.get("ok") != Some(&Value::Bool(true)) {
         return Err(Fetch::Refused(format!(
             "daemon error: {}",
@@ -424,19 +472,6 @@ fn watch_fetch(conn: &mut daemon::Conn, filter: &str) -> Result<Value, Fetch> {
         .as_object_mut()
         .and_then(|o| o.remove("result"))
         .unwrap_or(Value::Null))
-}
-
-/// Print the working set as `list` does, for [`watch_stream`]. `Ok(false)`
-/// when the reader closed the pipe.
-fn watch_table(conn: &mut daemon::Conn, filter: &str, ctx: &Ctx) -> Result<bool, String> {
-    match watch_fetch(conn, filter) {
-        Ok(result) => Ok(emit_open(&render::task_table(
-            ctx,
-            &result,
-            crate::clock::now(),
-        ))),
-        Err(Fetch::Lost(e) | Fetch::Refused(e)) => Err(e),
-    }
 }
 
 /// #184: probe for a live daemon on the ambient `$TASQX_SOCK` and, when one
@@ -955,8 +990,6 @@ pub(crate) fn run_board(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     #[test]
     fn a_fixed_port_keeps_its_token_private_and_a_free_port_writes_none() {
         let dir = std::env::temp_dir().join(format!("tasqx-pr637-token-{}", std::process::id()));
@@ -992,19 +1025,6 @@ mod tests {
     }
 
     use super::*;
-
-    /// #249: a push that says it dropped events carries the exact count into
-    /// the note the frame shows, and one that dropped nothing gets none.
-    #[test]
-    fn a_dropped_count_becomes_the_frames_note() {
-        let evt = json!({ "event": "task.changed.gap", "data": { "op": "gap", "dropped": 3 } });
-        let note = dropped_note(&evt).expect("a dropped count gets a note");
-        assert!(note.contains("3 event(s) dropped"), "{note}");
-        assert_eq!(
-            dropped_note(&json!({ "event": "task.changed", "data": { "op": "add" } })),
-            None
-        );
-    }
 
     /// #228.6: `tasqx api` on a bare terminal used to give no prompt and no
     /// output while it blocked on `read_to_string` — indistinguishable from a

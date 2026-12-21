@@ -583,6 +583,15 @@ fn enable_vt(_handle: u32) -> bool {
     true
 }
 
+/// Whether stdout takes cursor movement and erases, not only the colour codes
+/// `Caps::ansi` promises: a legacy Windows console is given those and shows
+/// everything else as text. For a screen that writes its own escapes (`watch`).
+pub(crate) fn stdout_takes_vt() -> bool {
+    vt_for(std::io::stdout().is_terminal(), || {
+        enable_vt(STD_OUTPUT_HANDLE)
+    })
+}
+
 /// Whether there is a Windows console here that draws 24-bit colour.
 fn console_draws_rgb() -> bool {
     windows_version().is_some_and(|(major, build)| build_draws_rgb(major, build))
