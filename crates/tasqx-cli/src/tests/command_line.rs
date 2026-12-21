@@ -2,7 +2,7 @@
 
 use clap::Parser;
 
-use crate::command::{Cli, Command};
+use crate::command::{Add, Cli, Command, Modify};
 use crate::docs::cmddoc;
 use crate::introspect::parse_argv;
 use crate::tests::add_of;
@@ -156,7 +156,7 @@ fn remind_flag_accepts_a_leading_hyphen_offset() {
         ),
     ] {
         match add_of(&argv) {
-            Command::Add { remind, .. } => {
+            Command::Add(Add { remind, .. }) => {
                 assert_eq!(remind.as_deref(), Some(want), "argv: {argv:?}")
             }
             _ => panic!("expected an add command"),
@@ -168,7 +168,7 @@ fn remind_flag_accepts_a_leading_hyphen_offset() {
 #[test]
 fn remind_flag_is_optional() {
     match add_of(&["tasqx", "add", "Ship it", "--due", "friday"]) {
-        Command::Add { remind, .. } => assert_eq!(remind, None),
+        Command::Add(Add { remind, .. }) => assert_eq!(remind, None),
         _ => panic!("expected an add command"),
     }
 }
@@ -235,13 +235,13 @@ fn modify_flags_accept_leading_hyphen_values() {
         ),
     ] {
         match add_of(&argv) {
-            Command::Modify {
+            Command::Modify(Modify {
                 due,
                 scheduled,
                 wait,
                 remind,
                 ..
-            } => {
+            }) => {
                 assert_eq!(due.as_deref(), want_due, "due — argv: {argv:?}");
                 assert_eq!(
                     scheduled.as_deref(),
@@ -269,7 +269,7 @@ fn add_date_flags_accept_leading_hyphen_values() {
         "--scheduled",
         "-2d",
     ]) {
-        Command::Add { due, scheduled, .. } => {
+        Command::Add(Add { due, scheduled, .. }) => {
             assert_eq!(due.as_deref(), Some("-1d"));
             assert_eq!(scheduled.as_deref(), Some("-2d"));
         }
@@ -281,9 +281,9 @@ fn add_date_flags_accept_leading_hyphen_values() {
 fn modify_aliases_all_resolve() {
     for verb in ["modify", "mod", "m", "edit"] {
         match add_of(&["tasqx", verb, "42", "--priority", "H"]) {
-            Command::Modify {
+            Command::Modify(Modify {
                 r#ref, priority, ..
-            } => {
+            }) => {
                 assert_eq!(r#ref, "42");
                 assert_eq!(priority.as_deref(), Some("H"), "verb: {verb}");
             }
@@ -322,9 +322,9 @@ fn modify_collects_clear_fields_and_sugar() {
         "--clear",
         "recurrence",
     ]) {
-        Command::Modify {
+        Command::Modify(Modify {
             r#ref, rest, clear, ..
-        } => {
+        }) => {
             assert_eq!(r#ref, "42");
             assert_eq!(rest, vec!["New", "title", "due:friday"]);
             assert_eq!(clear, vec!["remind".to_string(), "recurrence".to_string()]);
@@ -361,7 +361,7 @@ fn modify_takes_expected_rev_for_optimistic_concurrency() {
         "--expected-rev",
         "7",
     ]) {
-        Command::Modify { expected_rev, .. } => assert_eq!(expected_rev, Some(7)),
+        Command::Modify(Modify { expected_rev, .. }) => assert_eq!(expected_rev, Some(7)),
         _ => panic!("expected a modify command"),
     }
 }

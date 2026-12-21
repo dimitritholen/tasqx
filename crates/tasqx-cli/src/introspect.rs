@@ -3,7 +3,7 @@
 
 use clap::error::ErrorKind;
 
-use crate::command::{cli_command, Cli, Command};
+use crate::command::{cli_command, Add, Cli, Command, Modify};
 use crate::{argv, sugar, tui, CLEARABLE};
 
 /// Every subcommand clap knows, derived from the parser rather than listed, so
@@ -91,8 +91,8 @@ pub fn parse_argv(argv: &[String]) -> Result<(), clap::Error> {
         Err(e) => return Err(e),
     };
     let words = match cli.command {
-        Some(Command::Add { title, .. }) => title,
-        Some(Command::Modify { rest, .. }) => rest,
+        Some(Command::Add(Add { title, .. })) => title,
+        Some(Command::Modify(Modify { rest, .. })) => rest,
         _ => return Ok(()),
     };
     sugar::parse_add(

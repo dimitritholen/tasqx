@@ -2,7 +2,7 @@
 //! and notes.
 
 use crate::backend::Backend;
-use crate::command::Command;
+use crate::command::{Add, Command, Modify};
 use crate::theme::Ctx;
 use crate::verbs::{
     self, run_add, run_annotate, run_dep, run_modify, run_tag, run_unannotate, ModifyArgs,
@@ -11,7 +11,7 @@ use crate::{sugar, CmdOutcome};
 
 pub(super) fn add(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     match command {
-        Command::Add {
+        Command::Add(Add {
             title,
             project,
             priority,
@@ -25,7 +25,7 @@ pub(super) fn add(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
             tags,
             triage,
             discovered_from,
-        } => run_add(
+        }) => run_add(
             be,
             ctx,
             title,
@@ -53,7 +53,7 @@ pub(super) fn add(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
 
 pub(super) fn modify(mut command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     let flags = modify_flags(&mut command);
-    let Command::Modify {
+    let Command::Modify(Modify {
         r#ref,
         rest,
         clear,
@@ -61,7 +61,7 @@ pub(super) fn modify(mut command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOu
         holder,
         force_claim,
         ..
-    } = command
+    }) = command
     else {
         unreachable!("not routed here")
     };
@@ -79,7 +79,7 @@ pub(super) fn modify(mut command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOu
 
 /// Take the flags `modify` shares with the sugar parser out of `command`.
 fn modify_flags(command: &mut Command) -> sugar::AddFlags {
-    let Command::Modify {
+    let Command::Modify(Modify {
         project,
         priority,
         tags,
@@ -92,7 +92,7 @@ fn modify_flags(command: &mut Command) -> sugar::AddFlags {
         tracked,
         budget_tokens,
         ..
-    } = command
+    }) = command
     else {
         unreachable!("not routed here")
     };
