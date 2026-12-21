@@ -23,8 +23,8 @@ use super::conn_state::CLIENT_SEND_TIMEOUT;
 #[cfg(windows)]
 const CLIENT_WATCHDOG_INTERVAL: Duration = Duration::from_millis(100);
 
-/// One connection: a reader loop (this thread) + a writer thread draining a
-/// single channel, so responses and pushes never interleave.
+/// The thread that cuts a connection's blocked I/O on Windows, where a named
+/// pipe has no timeouts of its own. It ends when the connection sets `done`.
 #[cfg(windows)]
 pub(super) fn start_connection_watchdog(
     recv: &RecvHalf,
