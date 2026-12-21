@@ -1,12 +1,20 @@
 //! The append-only event log as the daemon follows it: how far it is, and the
 //! broadcast of what is new.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
 use serde_json::{json, Map, Value};
 
 use super::lock_recover;
-use super::shared::Shared;
+use super::shared::{report_fatal, Shared};
 use crate::engine::Engine;
 use crate::error::ApiError;
+
+/// Poll interval for detecting external (out-of-daemon) writes.
+const POLL_MS: u64 = 400;
 
 /// One `events` row joined to its task, as [`pump`] reads it before turning it
 /// into a `task.changed` notification.
@@ -111,6 +119,23 @@ fn pump_locked(sh: &Shared) -> Result<(), ApiError> {
         }
     }
     Ok(())
+}
+
+/// The background poller: pumps what a write outside the daemon appended.
+pub(super) fn poll_loop(sh: Shared, shutdown: Arc<AtomicBool>) {
+    while !shutdown.load(Ordering::Relaxed) {
+        if let Err(e) = pump(&sh) {
+            report_fatal(&sh, "event poller", &e);
+            return;
+        }
+        // Sleep in small steps so shutdown stays responsive.
+        for _ in 0..(POLL_MS / 50).max(1) {
+            if shutdown.load(Ordering::Relaxed) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
 }
 
 #[cfg(test)]
