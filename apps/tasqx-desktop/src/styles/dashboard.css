@@ -35,20 +35,14 @@
   .dash-side > :last-child {
     grid-column: 1 / -1;
   }
-}
 
-/* On the smallest window the figure and its label share a line, so the queue starts in sight. */
-@container (max-width: 640px) {
-  .dash-side {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
+  /* In two rows of tiles the figure and its label share a line, so the queue starts high. */
   .card-row .card {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: auto auto 1fr;
     align-items: baseline;
-    column-gap: var(--space-2);
+    gap: 0 var(--space-2);
     min-height: 96px;
     padding-top: var(--space-2);
   }
@@ -78,6 +72,12 @@
   .card-row .spark {
     align-self: end;
     height: 36px;
+  }
+}
+
+@container (max-width: 640px) {
+  .dash-side {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

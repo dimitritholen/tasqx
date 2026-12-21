@@ -42,6 +42,11 @@ test('at the 640x480 floor two tasks of the queue are in sight under the tiles',
   expect(await bottom(second)).toBeLessThanOrEqual(await floor(page));
 });
 
+test('at 1024x700 the two rows of tiles are as low as in the design, so the queue starts high', async ({ page }) => {
+  await dashboard(page, 1024, 700);
+  for (const tile of await page.locator('.card-row .card').all()) expect((await tile.boundingBox())!.height).toBeLessThanOrEqual(100);
+});
+
 test('at 1280x800 the activity starts in sight', async ({ page }) => {
   await dashboard(page, 1280, 800);
   const first = page.getByRole('region', { name: 'Activity' }).getByRole('listitem').first();
@@ -49,7 +54,7 @@ test('at 1280x800 the activity starts in sight', async ({ page }) => {
 });
 
 test('a long title in a tile gets two lines before it is cut', async ({ page }) => {
-  for (const [width, height] of [[1280, 800], [640, 480]] as const) {
+  for (const [width, height] of [[1280, 800], [1024, 700], [640, 480]] as const) {
     await dashboard(page, width, height);
     const lead = page.getByRole('button', { name: '1 Overdue' }).getByText(LONG);
     const lines = await lead.evaluate((el) => el.clientHeight / Number.parseFloat(getComputedStyle(el).lineHeight));

@@ -27,12 +27,14 @@ export function KeyStrip({ mode, keys, status }: { mode: StripMode | null; keys:
   return (
     <div className="keystrip" data-testid="key-strip">
       {mode && <span className={cx('keystrip-mode', mode.warn && 'keystrip-mode-warn')}>{mode.label}</span>}
-      {keys.map((hint) => (
-        <span className={cx('keystrip-key', hint.esc && 'keystrip-esc')} key={`${hint.keys}-${hint.label}`}>
-          <b>{keyLabel(hint.keys)}</b>
-          {hint.label}
-        </span>
-      ))}
+      <span className="keystrip-keys">
+        {keys.map((hint) => (
+          <span className={cx('keystrip-key', hint.esc && 'keystrip-esc')} key={`${hint.keys}-${hint.label}`}>
+            <b>{keyLabel(hint.keys)}</b>
+            {hint.label}
+          </span>
+        ))}
+      </span>
       {status && <span className="keystrip-status">{status}</span>}
     </div>
   );
