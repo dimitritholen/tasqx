@@ -2,7 +2,7 @@
 //! its flags into one call.
 
 use crate::backend::Backend;
-use crate::command::{Cli, Command, Memory};
+use crate::command::{Cli, Command, Memory, Work};
 use crate::config_cmd::run_config;
 use crate::dispatch::{capture, lifecycle, read, records, store};
 use crate::exit::Exit;
@@ -15,7 +15,7 @@ pub(super) fn run(cli: Cli, be: &mut Backend, ctx: &Ctx) -> Exit {
         None => run_list(be, ctx, ListArgs::default()),
         Some(Command::Config { action }) => run_config(be, ctx, &action, cli.theme.as_deref()),
         // `screens::gate` declared it: the agent it launched owned stdout.
-        Some(Command::Work { r#ref, agent }) => match work::run_work(be, ctx, r#ref, agent) {
+        Some(Command::Work(Work { r#ref, agent })) => match work::run_work(be, ctx, r#ref, agent) {
             Ok(_) => return Exit::SelfFramed,
             Err(e) => Err(e),
         },

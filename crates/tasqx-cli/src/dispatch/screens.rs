@@ -6,7 +6,7 @@ use std::process::exit;
 use tasqx_core::ApiError;
 
 use crate::backend::Backend;
-use crate::command::{Cli, Command, Memory, MemoryAction, Notes};
+use crate::command::{Cli, Command, Memory, MemoryAction, Notes, Work};
 use crate::exit::Exit;
 use crate::output::emit;
 use crate::theme::Ctx;
@@ -70,7 +70,7 @@ pub(super) fn gate(cli: &Cli, ctx: &Ctx) -> Result<Window, ApiError> {
     }
     // `work` refuses above the store-open for the same reason: a question it
     // cannot ask off a terminal creates no database (D245).
-    if let Some(Command::Work { r#ref, agent }) = &cli.command {
+    if let Some(Command::Work(Work { r#ref, agent })) = &cli.command {
         // For its note under `--json`; `verb::run` frames the exit itself.
         let _ = Exit::self_framed("work", cli.json);
         let interactive = tui::is_interactive(&ctx.caps);

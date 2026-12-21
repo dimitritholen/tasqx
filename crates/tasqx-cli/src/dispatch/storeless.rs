@@ -2,7 +2,7 @@
 //! guide, and the screens of static text.
 
 use crate::backend::open_backend;
-use crate::command::{Board, Cli, Command, Daemon, Mcp, McpAction, Watch};
+use crate::command::{Board, Cli, Command, Daemon, Hook, Mcp, McpAction, Watch};
 use crate::config_cmd::run_theme;
 use crate::docs::open::{run_docs, run_manual};
 use crate::exit::Exit;
@@ -30,7 +30,7 @@ pub(super) fn unthemed(cli: &Cli) -> Option<Exit> {
             Some(exit)
         }
         // D248: no store, no theme; exit 0 whatever happens.
-        Command::Hook { agent } => {
+        Command::Hook(Hook { agent }) => {
             let exit = Exit::self_framed("hook", cli.json);
             work::run_hook(agent);
             Some(exit)
