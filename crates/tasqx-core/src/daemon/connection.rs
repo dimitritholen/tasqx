@@ -30,6 +30,8 @@ use crate::dispatch::handle_envelope;
 #[cfg(unix)]
 const CLIENT_IO_POLL_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// One connection: a reader loop (this thread) + a writer thread draining a
+/// single channel, so responses and pushes never interleave.
 pub(super) fn handle_conn(stream: Stream, sh: Shared, _permit: ClientPermit) {
     // The accept loop's listener is nonblocking, and BSD-derived kernels
     // (macOS) hand every accepted socket the listener's O_NONBLOCK flag —
