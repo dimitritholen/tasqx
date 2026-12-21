@@ -3,9 +3,11 @@
 use ratatui::crossterm::event::KeyCode;
 
 use super::{all_panels, caps, cell_text, draw_at, ferry_queue, key, FERRY};
+use crate::render;
 use crate::theme::Caps;
+use crate::tui::dashboard::chrome::interior;
 use crate::tui::dashboard::model::{Dashboard, PanelId};
-use crate::tui::dashboard::{interior, render, App};
+use crate::tui::dashboard::App;
 
 /// The TASKS panel's body at `w`×`h`, one string per line, with the cursor
 /// `down` rows from the top, under the configured panels or TASKS alone.

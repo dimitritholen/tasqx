@@ -209,19 +209,17 @@ crates/tasqx-cli/src/tui/browser.rs	file	523
 crates/tasqx-cli/src/tui/browser.rs	lines	43	impl RowInk<'_>::row
 crates/tasqx-cli/src/tui/browser.rs	lines	53	wrap_line
 crates/tasqx-cli/src/tui/browser.rs	args	6	key_strip
-crates/tasqx-cli/src/tui/dashboard.rs	file	1672
-crates/tasqx-cli/src/tui/dashboard.rs	lines	119	draw_chrome
-crates/tasqx-cli/src/tui/dashboard.rs	lines	124	draw_detail
-crates/tasqx-cli/src/tui/dashboard.rs	lines	47	draw_footer
-crates/tasqx-cli/src/tui/dashboard.rs	lines	148	impl App::on_key
-crates/tasqx-cli/src/tui/dashboard.rs	lines	73	narrow_cues
-crates/tasqx-cli/src/tui/dashboard.rs	args	6	draw_detail
-crates/tasqx-cli/src/tui/dashboard.rs	args	6	draw_overlay_scrolled
 crates/tasqx-cli/src/tui/dashboard/charts.rs	file	507
 crates/tasqx-cli/src/tui/dashboard/charts.rs	lines	66	plot
 crates/tasqx-cli/src/tui/dashboard/charts.rs	args	6	plot
 crates/tasqx-cli/src/tui/dashboard/charts.rs	nesting	4	plot
 crates/tasqx-cli/src/tui/dashboard/charts.rs	nesting	4	tests::both_lines_are_unbroken
+crates/tasqx-cli/src/tui/dashboard/chrome.rs	lines	119	draw_chrome
+crates/tasqx-cli/src/tui/dashboard/cues.rs	lines	73	narrow_cues
+crates/tasqx-cli/src/tui/dashboard/detail.rs	lines	124	draw_detail
+crates/tasqx-cli/src/tui/dashboard/detail.rs	args	6	draw_detail
+crates/tasqx-cli/src/tui/dashboard/detail.rs	args	6	draw_overlay_scrolled
+crates/tasqx-cli/src/tui/dashboard/draw.rs	lines	47	draw_footer
 crates/tasqx-cli/src/tui/dashboard/json.rs	file	487
 crates/tasqx-cli/src/tui/dashboard/json.rs	lines	92	document
 crates/tasqx-cli/src/tui/dashboard/model/build.rs	lines	184	build_sorted
@@ -235,6 +233,7 @@ crates/tasqx-cli/src/tui/dashboard/model/tests.rs	file	1139
 crates/tasqx-cli/src/tui/dashboard/model/tests.rs	lines	50	a_task_due_today_at_midnight_is_today_and_not_overdue
 crates/tasqx-cli/src/tui/dashboard/model/tests.rs	nesting	5	a_taller_terminal_never_shrinks_a_panel
 crates/tasqx-cli/src/tui/dashboard/model/tests.rs	nesting	5	every_placement_is_inside_the_frame_and_overlaps_nothing
+crates/tasqx-cli/src/tui/dashboard/on_key.rs	lines	148	impl App::on_key
 crates/tasqx-cli/src/tui/dashboard/panels.rs	args	7	body
 crates/tasqx-cli/src/tui/dashboard/panels/activity.rs	lines	149	activity_body
 crates/tasqx-cli/src/tui/dashboard/panels/activity.rs	nesting	4	activity_body

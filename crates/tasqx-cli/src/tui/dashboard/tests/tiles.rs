@@ -7,8 +7,9 @@ use serde_json::json;
 use super::{
     all_panels, body_lines, caps, chart_body, chart_store, dash, draw_at, rows_of, strings,
 };
-use crate::tui::dashboard::model::{Dashboard, PanelId};
-use crate::tui::dashboard::{model, panels, render, App};
+use crate::render;
+use crate::tui::dashboard::model::{self, Dashboard, PanelId};
+use crate::tui::dashboard::{panels, App};
 
 /// PULSE at the narrowest a metric column gets keeps every figure and the
 /// trend whole, and no line runs past the panel.

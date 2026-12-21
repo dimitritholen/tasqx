@@ -24,16 +24,15 @@ mod task_rows;
 mod tiles;
 
 use jiff::civil::date;
-use model::Sources;
+use model::{Dashboard, PanelId, Sources};
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::KeyEventState;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
 use ratatui::Terminal;
 use serde_json::json;
 
 use super::*;
-use crate::theme;
-use crate::theme::ColorDepth;
+use crate::theme::{self, Caps, ColorDepth};
 
 fn caps() -> Caps {
     Caps {

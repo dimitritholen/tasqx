@@ -4,9 +4,10 @@ use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
 use super::{all_panels, all_text, app, ascii_caps, caps, cell_text, draw_at, SIZES};
-use crate::theme;
+use crate::tui::dashboard::chrome::{interior, left_chrome, rule_label};
+use crate::tui::dashboard::draw::draw_panel;
 use crate::tui::dashboard::model::PanelId;
-use crate::tui::dashboard::{draw_panel, interior, left_chrome, render, rule_label};
+use crate::{render, theme};
 
 /// (1) Each panel's rule is at the exact position the layout gave it.
 ///

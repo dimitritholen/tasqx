@@ -3,8 +3,9 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
 
 use super::{all_panels, all_text, app, blocked_card, caps, draw_at, key};
-use crate::tui::dashboard::model::PanelId;
-use crate::tui::dashboard::{model, Action, App, DETAIL_KEYS, KEYS};
+use crate::tui::dashboard::keys::DETAIL_KEYS;
+use crate::tui::dashboard::model::{self, PanelId};
+use crate::tui::dashboard::{Action, App, KEYS};
 
 /// Every binding the screen answers to appears in the help, and every help line
 /// names a binding that works. The docs-drift idiom, inside the TUI.

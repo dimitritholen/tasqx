@@ -8,9 +8,10 @@ use serde_json::json;
 use super::{
     all_panels, app, ascii_caps, caps, cell_text, dash, deadline_heavy, draw_at, key, task_rows,
 };
-use crate::theme;
-use crate::tui::dashboard::model::PanelId;
-use crate::tui::dashboard::{interior, model, panels, render, App};
+use crate::tui::dashboard::chrome::interior;
+use crate::tui::dashboard::model::{self, PanelId};
+use crate::tui::dashboard::{panels, App};
+use crate::{render, theme};
 
 /// `k` at the top must not underflow. A panic here happens inside a raw-mode
 /// alternate screen, where the message is wiped before it can be read.
