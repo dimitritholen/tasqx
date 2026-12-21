@@ -88,8 +88,8 @@ export interface SummaryData {
   completed: number;
   /** How many tasks `@working` lists. */
   working: number;
-  /** The first open deadline still ahead: when it passes, the overdue count is out of date (D328). */
-  nextDue: string | null;
+  /** The first open deadline or completion still ahead: when it passes, a count is out of date (D328). */
+  nextMoment: string | null;
 }
 
 /** The Memory Explorer's results, whichever of `memory.search`/`.list` answered. */
@@ -176,7 +176,7 @@ function initialState(): DashboardState {
     projects: idle<Project[]>([]),
     tasks: idle<TaskRow[]>([]),
     taskPage: { total: 0, offset: 0, next_offset: null, store_empty: false, query: null, at: null },
-    summary: idle<SummaryData>({ report: null, blocked: 0, completed: 0, working: 0, nextDue: null }),
+    summary: idle<SummaryData>({ report: null, blocked: 0, completed: 0, working: 0, nextMoment: null }),
     selected: idle<TaskDetail | null>(null),
     memoryResults: idle<MemoryResults>({ rows: [], matched: null, storeEmpty: false, filters: DEFAULT_MEMORY_FILTERS }),
     memorySelection: null,

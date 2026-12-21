@@ -88,7 +88,7 @@ function reads(transport: ScriptedTransport): string[] {
     );
 }
 const NEXT_DUE = 'due.after:now (status:pending or status:active or status:backlog)';
-const COUNTS = [`total ${NEXT_DUE}`, 'report.summary', 'total @blocked', 'total completed', 'total @working'];
+const COUNTS = [`total ${NEXT_DUE}`, 'total completed', 'report.summary', 'total @blocked', 'total completed', 'total @working'];
 
 /** A daemon with state: `task.list` leaves out what is not open, `task.get` what does not exist. */
 function daemon(rows: TaskDetail[]): { tasks: Map<number, TaskDetail>; script: Script } {
@@ -98,7 +98,9 @@ function daemon(rows: TaskDetail[]): { tasks: Map<number, TaskDetail>; script: S
     tasks,
     script: {
       'task.list': (params: Record<string, unknown>) =>
-        params['filter'] === '@blocked'
+        params['filter'] === 'completed.after:now'
+          ? taskList([])
+          : params['filter'] === '@blocked'
           ? taskList(open().filter((row) => row.blocked))
           : String(params['filter']).startsWith('completed.after:')
             ? taskList([...tasks.values()].filter((row) => row.status === 'done'))
@@ -521,13 +523,21 @@ describe('attachEvents', () => {
 });
 
 describe('time passes without an event (D328)', () => {
-  const due = (iso: string | null) => (params: Record<string, unknown>) =>
-    String(params['filter']).startsWith('due.after:now') ? taskList(iso === null ? [] : [taskRow({ short_id: 1, due: iso })]) : taskList(PAGE, { total: 2 });
+  const ahead = (due: string[], completed: string[] = []) => (params: Record<string, unknown>) => {
+    const filter = String(params['filter']);
+    if (filter.startsWith('due.after:now')) return taskList(due.map((iso) => taskRow({ short_id: 1, due: iso })));
+    if (filter === 'completed.after:now') return taskList(completed.map((iso) => taskRow({ short_id: 1, status: 'done', completed: iso })));
+    return taskList(PAGE, { total: 2 });
+  };
+  const start = new Date(2026, 11, 21, 12, 0).getTime();
+  const inMinutes = (n: number) => new Date(start + n * 60_000).toISOString();
 
-  it('re-reads the counts, the page and the charts as the next deadline passes, and not before', async () => {
-    const start = new Date(2026, 11, 21, 12, 0).getTime();
+  it.each([
+    ['deadline passes', ahead([inMinutes(10)], [inMinutes(30)])],
+    ['completion dated ahead comes', ahead([inMinutes(20)], [inMinutes(30), inMinutes(10), inMinutes(15)])],
+  ])('re-reads the counts, the page and the charts as the next %s, and not before', async (_, list) => {
     vi.setSystemTime(start);
-    const { transport, store, detach } = await live({ 'task.list': due(new Date(start + 600_000).toISOString()) });
+    const { transport, store, detach } = await live({ 'task.list': list });
     const redrawn = vi.fn();
     store.reads.watch('charts', redrawn);
 
@@ -540,9 +550,8 @@ describe('time passes without an event (D328)', () => {
   });
 
   it('re-reads when the day ends, here or in UTC: then a date is late and the seven days move', async () => {
-    const start = new Date(2026, 11, 21, 12, 0).getTime();
     vi.setSystemTime(start);
-    const { transport, detach } = await live({ 'task.list': due(null) });
+    const { transport, detach } = await live({ 'task.list': ahead([]) });
     await vi.advanceTimersByTimeAsync(addDays(startOfDay(start), 1) - start + 1000);
     expect(reads(transport).filter((read) => read === 'report.summary').length).toBeGreaterThanOrEqual(1);
     detach();

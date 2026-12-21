@@ -54,7 +54,7 @@ export function baselineScript(page: TaskListResult, overrides: Script = {}): Sc
     'task.list': (params: Record<string, unknown>) => {
       if (params['filter'] === BLOCKED_FILTER) return taskList([], { total: BLOCKED_TOTAL });
       if (params['limit'] === 1 && params['filter'] === WORKING_FILTER) return taskList([], { total: WORKING_TOTAL });
-      if (String(params['filter']).startsWith('due.after:now')) return taskList([]);
+      if (/^(due|completed)\.after:now/.test(String(params['filter']))) return taskList([]);
       if (String(params['filter']).startsWith('completed.after:')) return taskList([taskRow({ short_id: 99, status: 'done' })], { total: COMPLETED_TOTAL });
       return page;
     },

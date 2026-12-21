@@ -225,7 +225,7 @@ describe('DashboardStore', () => {
       blocked: 6,
       completed: 918,
       working: 5,
-      nextDue: null,
+      nextMoment: null,
     });
 
     expect(selectCards(store.getState())).toMatchObject({
