@@ -346,15 +346,14 @@ crates/tasqx-cli/src/tui/settings/sync_page.rs	lines	51	form_list
 crates/tasqx-cli/src/tui/settings/sync_page.rs	lines	47	question_list
 crates/tasqx-cli/src/tui/settings/tests.rs	lines	42	enter_on_a_bool_toggles_and_asks_for_exactly_that_value_to_be_saved
 crates/tasqx-cli/src/tui/settings/tests.rs	lines	46	in_mode
-crates/tasqx-cli/src/tui/setup.rs	file	1116
-crates/tasqx-cli/src/tui/setup.rs	lines	79	body_lines
-crates/tasqx-cli/src/tui/setup.rs	lines	75	context
-crates/tasqx-cli/src/tui/setup.rs	lines	54	count_line
-crates/tasqx-cli/src/tui/setup.rs	lines	101	render
-crates/tasqx-cli/src/tui/setup.rs	lines	43	tests::the_focused_item_says_its_effect_its_access_and_its_target
-crates/tasqx-cli/src/tui/setup.rs	args	6	body_lines
-crates/tasqx-cli/src/tui/setup.rs	nesting	4	tests::a_message_leaves_the_count_and_the_range_visible
-crates/tasqx-cli/src/tui/setup.rs	nesting	5	tests::every_size_keeps_the_focused_row_its_state_and_its_consequence
+crates/tasqx-cli/src/tui/setup/body.rs	lines	79	body_lines
+crates/tasqx-cli/src/tui/setup/body.rs	args	6	body_lines
+crates/tasqx-cli/src/tui/setup/context.rs	lines	75	context
+crates/tasqx-cli/src/tui/setup/draw.rs	lines	54	count_line
+crates/tasqx-cli/src/tui/setup/draw.rs	lines	101	render
+crates/tasqx-cli/src/tui/setup/tests.rs	lines	43	the_focused_item_says_its_effect_its_access_and_its_target
+crates/tasqx-cli/src/tui/setup/tests.rs	nesting	4	a_message_leaves_the_count_and_the_range_visible
+crates/tasqx-cli/src/tui/setup/tests.rs	nesting	5	every_size_keeps_the_focused_row_its_state_and_its_consequence
 crates/tasqx-cli/src/tui/task_row/context.rs	lines	88	context_units
 crates/tasqx-cli/src/tui/task_row/draw.rs	lines	89	lines
 crates/tasqx-cli/src/tui/task_row/draw.rs	args	6	lines
