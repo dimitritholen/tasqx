@@ -340,12 +340,15 @@ impl Engine {
         Ok(out)
     }
 
-    /// `note.remove` — delete a note for good. Outside `undo`: the event
-    /// records that it went, not what it said.
+    /// `note.remove` — delete a note for good, guarded by `expected_rev` when
+    /// given, in the transaction that deletes it (#166). Outside `undo`: the
+    /// event records that it went, not what it said.
     pub fn note_remove(&self, p: &Value) -> Result<Value, ApiError> {
         let r = note_ref(p)?;
+        let expected_rev = opt_i64(p, "expected_rev")?;
         let tx = self.begin_mutation()?;
         let note = note_lookup(&tx, r)?;
+        note_rev_guard(&note, expected_rev)?;
         let id = note["id"].as_str().unwrap_or_default().to_string();
         tx.execute("DELETE FROM notes WHERE id = ?1", params![id])?;
         insert_event(

@@ -670,7 +670,8 @@ const METHODS: [(&str, &[&str], &str); 64] = [
         "note.remove",
         &["id"],
         "<code>{id, short_id, removed}</code> — deletes the note for good; \
-         <code>event.revert</code> refuses it (D241).",
+         <code>event.revert</code> refuses it (D241). <code>expected_rev</code> mismatched is a \
+         <code>conflict</code>, and the note stays.",
     ),
     (
         "note.promote",

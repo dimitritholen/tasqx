@@ -1753,7 +1753,8 @@ pub(super) const fn remove_note() -> ToolSpec {
             json!({
                 "type": "object",
                 "properties": {
-                    "id": { "type": "string", "description": "The note's uuid or short id." }
+                    "id": { "type": "string", "description": "The note's uuid or short id." },
+                    "expected_rev": { "type": "integer", "description": "Remove only at this `_rev`; else a `conflict`." }
                 },
                 "required": ["id"]
             })

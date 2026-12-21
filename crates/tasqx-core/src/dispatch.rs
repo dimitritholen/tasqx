@@ -430,7 +430,7 @@ pub const PARAMS: &[(&str, &[&str], bool)] = &[
         &["id", "body", "project", "status", "expected_rev"],
         false,
     ),
-    ("note.remove", &["id"], false),
+    ("note.remove", &["id", "expected_rev"], false),
     (
         "note.promote",
         &["id", "to", "title", "expected_rev"],
