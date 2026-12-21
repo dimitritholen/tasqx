@@ -457,7 +457,8 @@ scoop install tasqx</code></pre></div><h3 id="h-with-the-installer-script">With 
 <p>Windows (the first statement makes older PowerShell able to download at all):</p>
 <div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; irm https://raw.githubusercontent.com/dimitritholen/tasqx/main/install.ps1 | iex</code></pre></div>
 <p>Prebuilt archives for Linux, macOS and Windows are also on the project's GitHub
-Releases page.</p>
+Releases page, and so are the installers of the
+<a href="#wiki-getting-started--the-desktop-app">desktop app</a>.</p>
 <h3 id="h-or-build-from-source">Or build from source</h3><div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>git clone https://github.com/dimitritholen/tasqx.git
 cd tasqx
 cargo install --path crates/tasqx-cli --force</code></pre></div>
@@ -684,6 +685,39 @@ provides. There is no musl build — an older distro builds from source.</li>
 <p>All of it applies to the package-manager routes too: the Homebrew formula and
 the Scoop manifest are generated per release from the same published checksums
 and point at the same unsigned archives.</p>
+<h3 id="wiki-getting-started--the-desktop-app">The desktop app</h3>
+<p>Tasqx Desktop shows the same tasks in a window. It has no store of its own: it
+talks to a running daemon. <a href="#wiki-getting-started--install">Install the CLI</a> first, then keep this
+running in a terminal:</p>
+<div class="snip"><div class="snip-h"><span class="dollar">$</span><button class="copy" type="button">Copy</button></div><pre class="cmd"><code>tasqx daemon</code></pre></div>
+<p>Without a daemon the app shows Offline, and the address it tried.</p>
+<p>The installers are on the
+Releases page (<code>https://github.com/dimitritholen/tasqx/releases</code>). Each name
+starts with <code>tasqx-desktop-</code> and the version. Take the one for your system:</p>
+<div class="tw"><table class="grid"><thead><tr><th id="wiki-getting-started-tbl0-h0">System</th><th id="wiki-getting-started-tbl0-h1">The name ends in</th><th id="wiki-getting-started-tbl0-h2">Good to know</th></tr></thead><tbody>
+<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Windows (x64)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>windows-x64-setup.exe</code></td><td data-label="Good to know" headers="wiki-getting-started-tbl0-h2">Installs for you alone, without administrator rights</td></tr>
+<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Windows (x64), for every user</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>windows-x64.msi</code></td><td data-label="Good to know" headers="wiki-getting-started-tbl0-h2">Asks for administrator rights</td></tr>
+<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">macOS (Apple silicon)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>macos-arm64.dmg</code></td><td data-label="Good to know" headers="wiki-getting-started-tbl0-h2">Open it and drag the app to Applications</td></tr>
+<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Debian, Ubuntu (x64)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>linux-x64.deb</code></td><td data-label="Good to know" headers="wiki-getting-started-tbl0-h2"><code>sudo apt install ./&lt;file&gt;</code></td></tr>
+<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Fedora, openSUSE (x64)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>linux-x64.rpm</code></td><td data-label="Good to know" headers="wiki-getting-started-tbl0-h2"><code>sudo dnf install ./&lt;file&gt;</code></td></tr>
+<tr><td data-label="System" headers="wiki-getting-started-tbl0-h0">Other Linux (x64)</td><td data-label="The name ends in" headers="wiki-getting-started-tbl0-h1"><code>linux-x64.AppImage</code></td><td data-label="Good to know" headers="wiki-getting-started-tbl0-h2"><code>chmod +x &lt;file&gt;</code>, then run it</td></tr>
+</tbody></table></div>
+<p>There is no build for Intel Macs, ARM Windows or ARM Linux. Releases before
+v0.17.0 have no installers. If a newer one has no <code>tasqx-desktop-</code> file, its
+notes say why.</p>
+<p>Nobody has signed these files, so your system warns about them:</p>
+<ul>
+<li><strong>Windows</strong> (SmartScreen) says "Windows protected your PC". Choose
+<strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+<li><strong>macOS</strong> (Gatekeeper) refuses the first start, because Apple has not checked
+the app. Close that message, open System Settings, Privacy &amp; Security, scroll
+down and choose <strong>Open Anyway</strong>. You do this once per version.</li>
+</ul>
+<p>Each file has a <code>.sha256</code> beside it. As with the CLI, it shows that the download
+is whole, not who built it.</p>
+<p>The app never updates itself. Settings has <strong>Check for a newer release</strong>, off
+until you turn it on, which links the release page. To update, install the new
+file over the old one.</p>
 <h3 id="wiki-getting-started--the-whole-loop-is-four-commands">The whole loop is four commands</h3>
 <ul>
 <li><code>tasqx init work</code>: create a project — just a name, no folder</li>
@@ -717,16 +751,16 @@ In a script or pipe it prints the task table instead. See
 <p>The complete guide, in your terminal. <code>tasqx manual</code> shows the table of
 contents; <code>tasqx manual &lt;command&gt;</code> or <code>tasqx manual &lt;topic&gt;</code> opens one section.
 <code>projects</code> and <code>daemon</code> are both a command and a topic, and open both pages.</p>
-<div class="tw"><table class="grid"><thead><tr><th id="wiki-getting-started-tbl0-h0">Command</th><th id="wiki-getting-started-tbl0-h1">What it does</th></tr></thead><tbody>
-<tr><td data-label="Command" headers="wiki-getting-started-tbl0-h0"><code>tasqx manual</code></td><td data-label="What it does" headers="wiki-getting-started-tbl0-h1">Table of contents</td></tr>
-<tr><td data-label="Command" headers="wiki-getting-started-tbl0-h0"><code>tasqx manual add</code></td><td data-label="What it does" headers="wiki-getting-started-tbl0-h1">Everything about <code>add</code></td></tr>
-<tr><td data-label="Command" headers="wiki-getting-started-tbl0-h0"><code>tasqx manual filters</code></td><td data-label="What it does" headers="wiki-getting-started-tbl0-h1">The filter language</td></tr>
+<div class="tw"><table class="grid"><thead><tr><th id="wiki-getting-started-tbl1-h0">Command</th><th id="wiki-getting-started-tbl1-h1">What it does</th></tr></thead><tbody>
+<tr><td data-label="Command" headers="wiki-getting-started-tbl1-h0"><code>tasqx manual</code></td><td data-label="What it does" headers="wiki-getting-started-tbl1-h1">Table of contents</td></tr>
+<tr><td data-label="Command" headers="wiki-getting-started-tbl1-h0"><code>tasqx manual add</code></td><td data-label="What it does" headers="wiki-getting-started-tbl1-h1">Everything about <code>add</code></td></tr>
+<tr><td data-label="Command" headers="wiki-getting-started-tbl1-h0"><code>tasqx manual filters</code></td><td data-label="What it does" headers="wiki-getting-started-tbl1-h1">The filter language</td></tr>
 </tbody></table></div><h4 id="wiki-getting-started--tasqx-docs">tasqx docs</h4>
 <p>The same guide as one self-contained HTML page, opened in your browser. No
 external requests, nothing tracked — it's generated from the binary itself.</p>
-<div class="tw"><table class="grid"><thead><tr><th id="wiki-getting-started-tbl1-h0">Command</th><th id="wiki-getting-started-tbl1-h1">What it does</th></tr></thead><tbody>
-<tr><td data-label="Command" headers="wiki-getting-started-tbl1-h0"><code>tasqx docs</code></td><td data-label="What it does" headers="wiki-getting-started-tbl1-h1">Open in the browser</td></tr>
-<tr><td data-label="Command" headers="wiki-getting-started-tbl1-h0"><code>tasqx docs --out guide.html</code></td><td data-label="What it does" headers="wiki-getting-started-tbl1-h1">Write the file instead</td></tr>
+<div class="tw"><table class="grid"><thead><tr><th id="wiki-getting-started-tbl2-h0">Command</th><th id="wiki-getting-started-tbl2-h1">What it does</th></tr></thead><tbody>
+<tr><td data-label="Command" headers="wiki-getting-started-tbl2-h0"><code>tasqx docs</code></td><td data-label="What it does" headers="wiki-getting-started-tbl2-h1">Open in the browser</td></tr>
+<tr><td data-label="Command" headers="wiki-getting-started-tbl2-h0"><code>tasqx docs --out guide.html</code></td><td data-label="What it does" headers="wiki-getting-started-tbl2-h1">Write the file instead</td></tr>
 </tbody></table></div><h4 id="wiki-getting-started--tasqx-about">tasqx about</h4>
 <p>Who made tasqx, where to find it, and what build you are on. Five labelled
 rows: the author, his LinkedIn, the project on GitHub, the build this binary

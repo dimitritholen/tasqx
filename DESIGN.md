@@ -13899,6 +13899,8 @@ Unsigned macOS bundles are ad-hoc signed (`bundle.macOS.signingIdentity: "-"`), 
 `codesign --verify --deep --strict` passes on them; `APPLE_SIGNING_IDENTITY` overrides it.
 The workflow's token is `contents: read` and no step tags or creates a release, so it cannot
 publish; `release.yml` stays the only workflow that does.
+(**Amended by D334**: a run for a tag attaches the installers to that tag's release, from one job
+that can write; `release.yml` is still the only workflow that creates one.)
 
 **No updater (D10 stands).**
 D160's "opt-in signature-verified updates" and "rollback" are withdrawn for the desktop app as they
@@ -19081,3 +19083,58 @@ how machines merge.
 `tui::memory::body::tests::a_long_run_of_asterisks_is_text`,
 `tui::memory::body::tests::every_word_of_an_awkward_body_is_on_a_line_that_fits` and
 `tui::memory::body::tests::a_large_body_is_laid_out_in_one_pass` hold this.
+### D334 — Every GitHub release carries the desktop app's installers: the Desktop workflow attaches them to a tag's release after its own checks, and the CLI's release never waits for them (task #189; amends D230)
+
+**Decision.** The owner ruled on 2026-12-21 that people must be able to download
+an installer under Releases, unsigned and with the warning that brings.
+`.github/workflows/desktop.yml` keeps its one build matrix and gains two jobs.
+
+- `installers` takes the bundles of all three legs, gives them their release
+  names and writes a `.sha256` beside each (`scripts/desktop-installers.sh`). It
+  runs with the read-only token on every run that builds, pull requests
+  included. It fails when a file is missing, has another version or
+  architecture than its name would say, or when the legs built different
+  commits.
+- `attach` uploads them and puts the "Tasqx Desktop" section last in the notes
+  (`scripts/desktop-attach.sh`). It is the only job with `contents: write`, its
+  actions are pinned by commit, and it runs only for a `v*` tag or a manual run
+  for a tag, never for a pull request. It compares the commit the files were
+  built from with the commit the tag names, and GitHub's own digest of each file
+  with its checksum.
+
+**The files.** `tasqx-desktop-<tag>-` and then `windows-x64-setup.exe`,
+`windows-x64.msi`, `macos-arm64.dmg`, `linux-x64.AppImage`, `linux-x64.deb` or
+`linux-x64.rpm`: the set and the names v0.17.0 got by hand. All six are attached
+or none.
+
+**The CLI's release does not wait.** `release.yml` publishes with a section that
+says the installers are not there yet and links the Desktop runs. `attach` waits
+for that release, then replaces the section. When the desktop build fails, the
+CLI's release is out, the section stands on the release page and the run is red.
+
+**By hand.** `workflow_dispatch` takes a `tag`. It checks out `refs/tags/<tag>`,
+reads the signing secrets as the tag's own run would, replaces files of the same
+name and rewrites the section, so a second run leaves the same release. Runs for
+one tag queue instead of cancelling each other.
+
+**The update notice stays as it is.** It says that a newer version of Tasqx
+exists and links the release page, which is true from the moment the CLI's
+release is out; the page itself says when the installers are still missing.
+
+**Why.** The bundles were already built, installed and started on every tag; only
+the last step to a place where users look was missing. The desktop build is the
+less certain of the two, so it hangs from the CLI's release and not the other
+way round.
+
+**Rejected:** a build in `release.yml`, a second matrix that drifts from the
+checked one. **Rejected:** a `workflow_run` workflow, which runs with the default
+branch's code and a write token after every build. **Rejected:** a universal
+macOS build for now. It costs a second compile and twice the download, and the
+Apple silicon runner does not prove that the Intel half starts; Intel Mac users
+have the CLI. **Rejected:** attaching the systems that did pass, which leaves a
+release that looks complete to whoever does not count.
+
+**Where:** `.github/workflows/desktop.yml` (`installers`, `attach`),
+`.github/workflows/release.yml`, `scripts/desktop-installers.sh`,
+`scripts/desktop-attach.sh`, `scripts/desktop-release-notes.sh`,
+`scripts/desktop-setup-check.sh`, `crates/tasqx-cli/tests/desktop_installers.rs`.

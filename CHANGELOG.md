@@ -8,6 +8,12 @@ where the binaries, checksums and installers are.
 
 ### Added
 
+- **Every release carries installers for the desktop app** (D334): Windows,
+  macOS on Apple silicon, and Linux, each with a `.sha256`. They are not signed,
+  so your system warns about them;
+  [Getting Started](docs/wiki/Getting-Started.md#the-desktop-app) says which file
+  to take and how to go past the warning. The app needs the tasqx CLI with
+  `tasqx daemon` running.
 - **The dashboard has an ACTIVITY panel** (D318): tasks done per day as a
   calendar heatmap, beside PROJECTS on a wide window and on `7` on a narrow
   one. If you set `dashboard.panels` yourself, add `activity` to see it.
