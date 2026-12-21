@@ -148,8 +148,8 @@ impl Engine {
 
         // Every op in the closed set is written against a task row (the
         // constants in `ops.rs` are checked against the real writers, entity included,
-        // by the guard in tests/engine.rs), so this resolve cannot be reached
-        // with a project or doc id.
+        // by the guard in tests/engine/source_scans.rs), so this resolve cannot be
+        // reached with a project or doc id.
         let task = self.task_by_id_on(&tx, &entity_id)?;
 
         let restored = match op.as_str() {

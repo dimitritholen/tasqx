@@ -61,7 +61,7 @@
 //! **And the second cost, which is easier to miss.** "The newest event" is not
 //! the same as "the last command you typed". A verb that changed nothing writes
 //! no event — that is the rule every mutation here follows and the one the
-//! whole-surface guard in tests/engine.rs enforces — so a command that answered
+//! whole-surface guard in tests/engine/source_scans.rs enforces — so a command that answered
 //! ok while doing nothing is invisible to undo, which then reverses the change
 //! BEFORE it. Two verbs reach that state deliberately: `dependency.remove` on an
 //! edge that is not there (a documented no-op, relationships/dependencies.rs) and `task.start`

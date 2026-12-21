@@ -1,6 +1,6 @@
 //! The shared Rust source reader for these guards over tasqx-core's own code
 //! (task #95): `visibility.rs`, `source_guard.rs`, the
-//! handler and event-op scans in `engine.rs`, the roster in
+//! handler and event-op scans in `engine/source_scans.rs`, the roster in
 //! `src/engine_sources.rs`, and the key, raw-accessor, lock and snapshot
 //! guards in the `dispatch`, `params`, `engine`, `task`, `tokens`,
 //! `transfer` and `relationships` unit tests, which include it from `lib.rs`

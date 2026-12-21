@@ -123,8 +123,8 @@ pub(super) fn write_claim(
         )?;
     }
     let mut payload = json!({ "holder": holder, "expires": expires });
-    // One literal per op: the undo vocabulary guard (tests/engine.rs) reads
-    // each `insert_event` op as a string literal.
+    // One literal per op: the undo vocabulary guard (tests/engine/source_scans.rs)
+    // reads each `insert_event` op as a string literal.
     crate::storage::as_actor(Some(holder.to_string()), || match op {
         ClaimOp::Claim => insert_event(tx, Entity::Task, &task.id, "claim", &payload),
         ClaimOp::Renew => insert_event(tx, Entity::Task, &task.id, "renew", &payload),
