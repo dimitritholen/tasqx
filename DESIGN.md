@@ -18349,7 +18349,7 @@ draws all of them over an empty, a one-day, an idle, a busy and an absurdly
 large store at every size, and
 `theme::tests::the_heatmaps_steps_are_told_apart_in_every_builtin` holds the
 ramp.
-### D320 — A search is typed or applied and says which, a query that matches nothing can be taken back whole (task #70; amends D124's search line and key bar)
+
 ### D320 — A search is typed or applied and says which, a query that matches nothing can be taken back whole, and `work`'s chooser names the launch before Enter (tasks #70 and #72; amends D124's search line and key bar, D245's chooser)
 
 **Decision.**
@@ -18381,22 +18381,29 @@ ramp.
   `enter launch` in the chooser. What moves the cursor gives way first.
 - *The task is its UUID.* The card, the start and the launch, with its claim,
   start, stop, release and session records, all go by the UUID of the row that
-  was drawn. The short id is what the screen shows and the agent is told. When
+  was drawn, and so do the `tasqx stop` and `tasqx release` a failed cleanup
+  prints. The short id is what the screen shows and the agent is told. When
   that task is gone the screen stays, does nothing, and says so:
   `#2 no longer exists; nothing started` (or `opened`, or `launched`).
 - *The remembered task, too.* A screen that replaces its rows tells `ListState`
   where the remembered item went, by ID. Untold, a changed number of rows
   forgets it.
-- *A held Enter acts once.* The Enter that applies a search never goes on to
-  launch or to open a card, however long it is held. The next Enter acts when
-  Enter was let go in between, or another key was pressed. So a deliberate
-  double press works on a terminal that reports releases, as Windows Terminal
-  does. One that reports none, or makes one up right behind every press, needs a
-  pause instead: 1.2 seconds after the press, 0.6 after a repeat, longer than
-  the slowest repeat Windows offers. A refused Enter says
-  `Let go of enter, then press it again to launch #4`. The chooser opens with
-  Enter taken as down, because the Enter that ran `tasqx work` can still be
-  held. `pick` does not: a card opened by mistake costs an Esc.
+- *A held Enter launches nothing.* In `work`'s chooser the Enter that applies a
+  search never goes on to launch, however long it is held. The next Enter
+  launches when Enter was let go in between, or after a pause: 1.2 seconds after
+  the press, 0.6 after a repeat, longer than the slowest repeat Windows offers.
+  So a deliberate double press works at once on a terminal that reports
+  releases, as Windows Terminal does. There another key pressed in between does
+  not count, because Enter can still be down under it; on a terminal that has
+  reported no release it does count. The pause also lets the reader back in when
+  the release went to another window. A refused Enter says
+  `Let go of enter, then press it again to launch #4`, or, where no release has
+  been reported, `Wait a moment, then press enter again to launch #4`. The
+  chooser opens with Enter taken as down, because the Enter that ran
+  `tasqx work` can still be held.
+- *`pick` has no such gate.* Enter there reads a card, one Esc away, so a held
+  Enter opens it and does nothing more, and search, Enter, Enter is never made
+  to wait.
 - *AltGr types (task #168).* While a query is typed, Ctrl and Alt together with
   a character are that character; Ctrl alone stays a chord. The rule is
   `tui::ctrl_chord`. In the list any Ctrl is a chord, so Ctrl-Alt-S starts
@@ -18420,7 +18427,9 @@ would do for every terminal, but would refuse a quick double press everywhere.
 The pause counts only time spent waiting for a key, because repeats queued
 behind a slow frame look far apart on the clock.
 
-**Limits.** Where no releases are reported, a keyboard set to wait more than 1.2
-seconds before it repeats, or to repeat slower than every 0.6, still passes as a
-second press. And the gate ends with the screen: a launching Enter that is held
-on also answers the question which agent to run, when there is one.
+**Limits.** All rare, and accepted. A keyboard set to wait more than 1.2 seconds
+before it repeats, or to repeat slower than every 0.6, still passes as a second
+press. A press let go within 20 milliseconds is not told from a release the
+terminal made up, so a quick second press after it is refused, which fails safe.
+And the gate ends with the screen: a launching Enter that is held on also answers
+the question which agent to run, when there is one.

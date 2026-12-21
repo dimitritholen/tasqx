@@ -681,40 +681,35 @@ pub(crate) mod tests {
         untouched(&mut be);
     }
 
-    /// Review of D320: Windows reports a repeat as a press, so an Enter held
-    /// on the search opened the card (and, in `work`, launched an agent). It
-    /// ends the search and stops there; a second press opens the card.
+    /// In `pick` Enter reads, so it is never refused (D320): a quick second
+    /// press opens the card, on a terminal without releases too. Held on, it
+    /// opens that card and does nothing more.
     #[test]
-    fn an_enter_held_on_the_search_opens_no_card_and_a_second_press_does() {
+    fn enter_after_a_search_opens_the_card_at_once_and_held_does_no_more() {
         use crate::tui::testing::{Recording, Script};
         use ratatui::crossterm::event::KeyCode::Enter;
         let ms = std::time::Duration::from_millis;
         let mut be = Backend::Local(tasqx_core::Engine::open_in_memory().expect("store"));
         be.call("task.add", &json!({ "title": "ferry fares" }))
             .unwrap();
+        let before = be.call("task.get", &json!({ "ref": "1" })).unwrap();
         let ctx = Ctx::new(crate::theme::load("nord", None), crate::theme::Caps::PLAIN);
-        let query = || "/ferry".chars().fold(Script::new(), Script::ch);
-        let held = || {
-            query()
-                .key(ms(0), Enter)
-                .key(ms(500), Enter)
-                .key(ms(33), Enter)
-        };
-        for (keys, card) in [
-            (held(), false),
-            (held().up(ms(5), Enter).tap(ms(700), Enter), true),
-            (query().tap(ms(0), Enter).tap(ms(120), Enter), true),
-        ] {
+        for presses in [2, 40] {
+            let mut keys = "/ferry".chars().fold(Script::new(), Script::ch);
+            for _ in 0..presses {
+                keys = keys.key(ms(33), Enter);
+            }
             let mut app = open_pick(&mut be, &ctx, &[], None, crate::clock::now()).unwrap();
             let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
-            let mut keys = keys;
             let end = pick_loop(&mut term, &mut keys, &mut be, &mut app);
             assert!(end.is_err(), "the screen closed: {end:?}");
+            assert_eq!(keys.remaining(), 0);
             let text = text_of(&app, 80, 24);
-            assert_eq!(app.mode() == tui::list::Mode::Detail, card, "{text}");
-            let said = text.contains("Let go of enter, then press it again to read #1");
-            assert_eq!(said, !card, "{text}");
+            assert_eq!(app.mode(), tui::list::Mode::Detail, "{text}");
+            assert!(text.contains("ferry fares"), "{text}");
         }
+        let after = be.call("task.get", &json!({ "ref": "1" })).unwrap();
+        assert_eq!(after, before);
     }
 
     #[test]

@@ -23,8 +23,6 @@ where the binaries, checksums and installers are.
   keep readable rows on a wide window, which the task list gives up when it is
   long.
   `chart.*` and `heat.*` are new theme roles.
-### Changed
-
 - **A search says whether you are typing it or have applied it** (D320). In
   `pick`, `memory list` and `notes`, a search you keep now reads `filter
   applied · 5 of 14` on the header, where only a missing caret told it from one
@@ -35,16 +33,17 @@ where the binaries, checksums and installers are.
 - **`tasqx work` says that Enter launches before you press it** (D320). Its
   chooser is titled `work`, with `CHOOSE A TASK TO LAUNCH` over the tasks. It
   used to carry `pick`'s name and heading.
-- **Holding Enter down no longer launches an agent or opens a card** (D320).
-  `/ferry` and an Enter held a moment too long applied the search and then acted
-  on the best match. Now the key has to be let go and pressed again. On a
-  terminal that does not report when a key is let go, wait a second in between.
+- **Holding Enter down no longer launches an agent** (D320). In `tasqx work`,
+  `/ferry` and an Enter held a moment too long applied the search and then
+  launched on the best match. Now the key has to be let go and pressed again. On
+  a terminal that does not report when a key is let go, wait a second in between.
 
 ### Fixed
 
 - **`pick` and `tasqx work` act on the task they showed, or on none** (D320).
   They went by its number, which can pass to another task while the screen is
-  open. A task that is gone is now reported, and nothing is started.
+  open. A task that is gone is now reported, and nothing is started. The
+  commands `tasqx work` prints when it cannot clean up name the task by UUID.
 - **AltGr characters can be typed in `pick`'s search on Windows** (D320), such
   as `@`, `\` and `{` on many European layouts.
 - **A long search in Arabic or Chinese no longer hides the count** (D320) on a
