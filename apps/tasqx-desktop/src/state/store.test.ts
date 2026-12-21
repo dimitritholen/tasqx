@@ -99,6 +99,59 @@ describe('DashboardStore', () => {
     expect(store.getState().selected.error?.message).toBe('no task 404');
   });
 
+  describe('an answer for a task the selection has left (D307)', () => {
+    /** `task.get` answers by hand, so a reply can land after the selection moved. */
+    async function held() {
+      const answers: ((value: unknown) => void)[] = [];
+      const it = await connected({ 'task.get': () => new Promise((resolve) => answers.push(resolve)) });
+      const answer = async (at: number, value: unknown): Promise<void> => {
+        await vi.waitFor(() => expect(answers.length).toBeGreaterThan(at));
+        answers[at]!(value);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      };
+      return { ...it, answer };
+    }
+
+    it.each([
+      ['its detail', () => taskDetail({ short_id: 1 })],
+      ['its refusal', () => fails('not_found', 'no task 1')],
+    ])('%s does not replace the task now open', async (_name, late) => {
+      const { store, answer } = await held();
+      void store.selectTask(1);
+      void store.selectTask(2);
+      await answer(1, taskDetail({ short_id: 2 }));
+      await answer(0, late());
+      expect(store.getState().selected.data?.short_id).toBe(2);
+      expect(store.getState().selected.error).toBeNull();
+    });
+
+    it.each([
+      ['its older notes', () => taskDetail({ short_id: 1, annotations: [note('b')] })],
+      ['their refusal', () => fails('not_found', 'no task 1')],
+    ])('%s do not replace the task now open', async (_name, late) => {
+      const { store, answer } = await held();
+      void store.selectTask(1);
+      await answer(0, taskDetail({ short_id: 1, annotations: [note('a')], annotations_next_offset: 1 }));
+      void store.loadOlderAnnotations();
+      void store.selectTask(2);
+      await answer(2, taskDetail({ short_id: 2 }));
+      await answer(1, late());
+      expect(store.getState().selected.data?.short_id).toBe(2);
+      expect(store.getState().selected.error).toBeNull();
+    });
+
+    it('a failed reload of its draft is not reported on the task now open', async () => {
+      const { store, answer } = await held();
+      void store.selectTask(1);
+      await answer(0, taskDetail({ short_id: 1 }));
+      void store.reloadDraft(1);
+      void store.selectTask(2);
+      await answer(2, taskDetail({ short_id: 2 }));
+      await answer(1, fails('not_found', 'no task 1'));
+      expect(store.getState().selected.error).toBeNull();
+    });
+  });
+
   it('says so rather than throwing when nothing is connected', async () => {
     const store = new DashboardStore();
 
@@ -450,6 +503,27 @@ describe('DashboardStore notes', () => {
     await store.runNotesQuery(DEFAULT_NOTE_FILTERS);
     await store.loadMoreNotes();
     expect(store.getState().notes.data.notes.map((note) => note.short_id)).toEqual([3, 2, 1]);
+  });
+
+  it('a reload repeats the filters last asked for, answered or not (#105, D307)', async () => {
+    const answers: ((value: unknown) => void)[] = [];
+    const { transport, store } = await connected({
+      'core.capabilities': NOTE_CAPABILITIES,
+      'note.list': () => new Promise((resolve) => answers.push(resolve)),
+    });
+    // The first read is still out: a note captured now needs a read after it.
+    void store.runNotesQuery(DEFAULT_NOTE_FILTERS);
+    const reload = store.reloadNotes();
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]!(noteList([noteRow({ short_id: 1 })]));
+    await reload;
+    expect(store.getState().notes.data.notes).toHaveLength(1);
+
+    // Show moved to archived and has no answer yet when an event reloads.
+    void store.runNotesQuery({ ...DEFAULT_NOTE_FILTERS, status: 'archived' });
+    void store.reloadNotes();
+    await vi.waitFor(() => expect(answers).toHaveLength(4));
+    expect(transport.calls.at(-1)?.params).toMatchObject({ status: 'archived' });
   });
 
   it('reloads nothing before a first read has set the filters', async () => {

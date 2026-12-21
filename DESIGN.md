@@ -18098,8 +18098,15 @@ when the address wants another: a filter or selection changed during a sync
 is read once on return to live, and a refused one is not asked again. A page
 query the daemon refuses (`bad_request`, `not_found`) does not fail the
 baseline either: the refusal shows in the list and the window goes live,
-because a retry would be refused the same way for ever. The open task's row
-and its detail are read apart, so an event newer than either re-reads both.
+because a retry would be refused the same way for ever. Either refusal shows
+once, under the filter field in the daemon's words, with the rows that stay
+labelled as the last result that loaded and no Retry.
+
+A refresh belongs to what caused it, never to what is on screen when it runs:
+an event re-reads the task it names, and a reload repeats the query last asked
+for, answered or not. An answer, or a failure, reaches the inspector only
+while the task it was read for is still the one selected.
+
 The no-match state offers a new task carrying the filter's one plain
 `project:` and its plain `+tags`, and nothing else, and only from a filter
 whose every term applies: one with a quote, a group or an `or` offers a blank

@@ -206,9 +206,14 @@ export class DashboardStore {
    * The page query and the task last asked of the daemon, answered or not
    * (D307). The route can move while a sync is in flight and no read may
    * leave; what was asked, not where the route is, says a read is still due.
-   * A failed read was asked, so it is not asked again by itself.
+   * A failed read was asked, so it is not asked again by itself. The Notes
+   * list keeps its filters here for the same reason (#105).
    */
-  readonly asked: { page: string | null; sel: number | null } = { page: null, sel: null };
+  readonly asked: { page: string | null; sel: number | null; notes: NoteFilters | null } = {
+    page: null,
+    sel: null,
+    notes: null,
+  };
   /** The same guard for `graph.query`: only the newest load or expansion lands. */
   private graphSeq = 0;
   /** The same guard for `note.list`. */
@@ -337,10 +342,20 @@ export class DashboardStore {
     }
     this.startLoading('selected');
     try {
-      this.setSelected(await taskGet(client, shortId));
+      this.showDetail(await taskGet(client, shortId));
     } catch (err) {
-      this.fail('selected', err);
+      this.failDetail(shortId, err);
     }
+  }
+
+  /** A detail lands only while its own task is the one selected (D307). */
+  private showDetail(detail: TaskDetail): void {
+    if (this.state.route.sel === detail.short_id) this.setSelected(detail);
+  }
+
+  /** So does a failure to read one: it says nothing about the task now open. */
+  private failDetail(shortId: number, err: unknown): void {
+    if (this.state.route.sel === shortId) this.fail('selected', err);
   }
 
   /** Append the next page of notes, oldest page last, as "Show older" asks. */
@@ -351,23 +366,26 @@ export class DashboardStore {
     this.startLoading('selected');
     try {
       const next = await taskGet(client, current.short_id, current.annotations_next_offset);
-      this.setSelected({ ...next, annotations: [...current.annotations, ...next.annotations] });
+      // A copy read meanwhile has its own first page; this one no longer follows it.
+      if (this.state.selected.data !== current) return;
+      this.showDetail({ ...next, annotations: [...current.annotations, ...next.annotations] });
     } catch (err) {
-      this.fail('selected', err);
+      this.failDetail(current.short_id, err);
     }
   }
 
   /**
    * Re-read one task after an event said it changed — the event carries no
-   * fields, so the row has to come from `task.get`. Throws what the daemon
-   * said, so the caller can treat a vanished task as a reason to reload.
+   * fields, so the row has to come from `task.get`. The row takes it, and the
+   * inspector too if it shows this task by then. Throws what the daemon said,
+   * so the caller can treat a vanished task as a reason to reload.
    */
-  async refetchTask(shortId: number, intoSelection: boolean): Promise<void> {
+  async refetchTask(shortId: number): Promise<void> {
     const client = this.client;
     if (client === null) return;
     const detail = await taskGet(client, shortId);
     this.patchRow(detail);
-    if (intoSelection && this.state.route.sel === shortId) this.setSelected(detail);
+    this.showDetail(detail);
   }
 
   /** Open an editor on the selected task, as last read; an existing draft is kept. */
@@ -391,7 +409,7 @@ export class DashboardStore {
   /** Reload: let the draft go and show the server's copy. */
   async reloadDraft(shortId: number): Promise<void> {
     this.discardDraft(shortId);
-    await this.refetchTask(shortId, true).catch((err: unknown) => this.fail('selected', err));
+    await this.refetchTask(shortId).catch((err: unknown) => this.failDetail(shortId, err));
   }
 
   /**
@@ -430,12 +448,12 @@ export class DashboardStore {
       });
       // Show what the server holds now, or learn that it holds nothing.
       if (error.code === 'conflict' || error.code === 'not_found') {
-        await this.refetchTask(shortId, true).catch((refetch: unknown) => this.fail('selected', refetch));
+        await this.refetchTask(shortId).catch((refetch: unknown) => this.failDetail(shortId, refetch));
       }
       return;
     }
     this.discardDraft(shortId);
-    await this.refetchTask(shortId, true).catch((err: unknown) => this.fail('selected', err));
+    await this.refetchTask(shortId).catch((err: unknown) => this.failDetail(shortId, err));
   }
 
   /**
@@ -445,7 +463,7 @@ export class DashboardStore {
    */
   async taskAction(shortId: number, method: string, params: Record<string, unknown> = {}): Promise<void> {
     await this.requireClient().request(method, { ref: shortId, ...params });
-    await this.refetchTask(shortId, true);
+    await this.refetchTask(shortId);
   }
 
   /** `task.add`; the caller selects the new task, events bring it onto the page. */
@@ -621,6 +639,7 @@ export class DashboardStore {
   /** `note.list` for the Notes screen; a superseded answer drops itself, as runMemoryQuery's does. */
   async runNotesQuery(filters: NoteFilters, limit = NOTES_PAGE): Promise<void> {
     const seq = ++this.notesSeq;
+    this.asked.notes = filters;
     const client = this.client;
     if (client === null) {
       this.fail('notes', new ApiError('transport_unavailable', 'transport unavailable: not connected'));
@@ -695,12 +714,16 @@ export class DashboardStore {
   }
 
   /**
-   * Repeat the last `note.list`, every loaded page in one read from the top, so
-   * a write after Load more keeps the user's place; nothing before a first read.
+   * Repeat the last `note.list` asked for, every loaded page in one read from
+   * the top, so a write after Load more keeps the user's place; nothing before
+   * a first read. The last one asked, not answered: a newer Show or search may
+   * still be out, and this read supersedes it (#105).
    */
   async reloadNotes(): Promise<void> {
-    const { filters, notes } = this.state.notes.data;
-    if (filters !== null) await this.runNotesQuery(filters, Math.max(NOTES_PAGE, notes.length));
+    const filters = this.asked.notes;
+    const { filters: answered, notes } = this.state.notes.data;
+    if (filters === null) return;
+    await this.runNotesQuery(filters, filters === answered ? Math.max(NOTES_PAGE, notes.length) : NOTES_PAGE);
   }
 
   selectNote(note: Note | null): void {

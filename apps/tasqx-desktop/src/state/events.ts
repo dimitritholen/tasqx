@@ -58,13 +58,20 @@ export function attachEvents(
   const scheduleNotesRefresh = debounced(() => void store.reloadNotes().catch(() => undefined));
 
   // The open task: every event for it, whatever its op, re-reads the row and
-  // the inspector together. A draft is not touched — the new server copy lands
-  // beside it and the conflict panel compares the two.
-  const scheduleSelectedRefresh = debounced(() => {
-    const open = store.getState().selected.data;
-    if (open === null) return;
-    store.refetchTask(open.short_id, true).catch(() => schedulePageRefresh());
+  // the inspector together, once per burst. The ids come from the events, not
+  // from the selection when the timer fires, which may have moved on (D307). A
+  // draft is not touched — the new server copy lands beside it and the
+  // conflict panel compares the two.
+  const changed = new Set<number>();
+  const scheduleChangedRefresh = debounced(() => {
+    const ids = [...changed];
+    changed.clear();
+    ids.forEach(reread);
   });
+
+  function reread(shortId: number): void {
+    store.refetchTask(shortId).catch(() => schedulePageRefresh());
+  }
 
   function handle(event: EventFrame): void {
     // A gap or a frame it cannot read never reaches here: the controller turns
@@ -87,31 +94,26 @@ export function attachEvents(
 
   /** The row, detail or page a task event makes stale, by the revision rule. */
   function refreshRows(event: EventFrame, shortId: number | undefined): void {
-    const state = store.getState();
     if (shortId === undefined) {
       schedulePageRefresh();
       return;
     }
+    const state = store.getState();
     const row = selectRow(state, shortId);
+    const open = state.route.sel === shortId;
+    // The two copies the window may hold are read apart, so either may be the
+    // one behind; an open task whose detail has not landed is behind as well.
+    const detail = open && state.selected.data?.short_id === shortId ? state.selected.data : undefined;
+    const held = [...(row === undefined ? [] : [row._rev]), ...(open ? [detail?._rev] : [])];
+    if (held.some((rev) => applyEvent({ rev }, event) !== 'ignore')) {
+      if (open) {
+        changed.add(shortId);
+        scheduleChangedRefresh();
+      } else reread(shortId);
+    }
     // The open task need not be on the page under it — the dashboard's working
-    // set drops a task the moment it is done, and the inspector is still
-    // showing it. Follow the selection whether or not it has a row.
-    const selected = state.selected.data;
-    if (selected !== null && selected.short_id === shortId) {
-      // The row and the detail are read apart, so either may be the one behind:
-      // a refresh reads the page first and the open task last (D307).
-      const rev = Math.min(selected._rev, row?._rev ?? selected._rev);
-      if (applyEvent({ rev }, event) !== 'ignore') scheduleSelectedRefresh();
-      if (row === undefined) schedulePageRefresh();
-      return;
-    }
-    if (row === undefined) {
-      schedulePageRefresh();
-      return;
-    }
-    if (applyEvent({ rev: row._rev }, event) === 'ignore') return;
-    // Not the open task: only the table shows it, so the row alone is re-read.
-    store.refetchTask(shortId, false).catch(() => schedulePageRefresh());
+    // set drops a task the moment it is done, and the inspector still shows it.
+    if (row === undefined) schedulePageRefresh();
   }
 
   const off = controller.onEvent(handle);

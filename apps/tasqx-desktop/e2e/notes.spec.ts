@@ -80,9 +80,9 @@ test('archive hides a note from Open, and unarchive brings it back', async ({ pa
   await expect(note(page, 'archive me please')).toBeVisible();
 });
 
-// Task #105: the reload a note event schedules re-runs the last ANSWERED
-// filter, so a Show change inside its 300 ms debounce is superseded and the
-// list stays on the old filter. Two things make the order certain:
+// Task #105: the reload a note event schedules once re-ran the last ANSWERED
+// filter, so a Show change inside its 300 ms debounce was superseded and the
+// list stayed on the old filter. Two things make the order certain:
 // - the paused page clock holds both debounces, so the Show query's 250 ms
 //   timer fires before the event's 300 ms one;
 // - the archived query is held at the bridge until the clock has run past the
@@ -128,8 +128,6 @@ test('a note event never undoes a newer filter', async ({ page }) => {
   release();
   await page.clock.resume();
 
-  // Everything above is the healthy setup; only the outcome is the bug.
-  test.fail(true, 'task #105: the event reload supersedes the newer Show query');
   await expect(note(page, 'archived in the window')).toBeVisible({ timeout: 5_000 });
 });
 
