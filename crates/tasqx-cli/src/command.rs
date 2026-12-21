@@ -13,6 +13,7 @@ mod parsers;
 mod projects;
 mod shared_args;
 mod task;
+mod triage;
 
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand, ValueHint};
@@ -29,6 +30,7 @@ pub(crate) use memory::MemoryAction;
 pub(crate) use projects::{Archive, Init, Projects, Unarchive, Use};
 pub(crate) use shared_args::{CorrelationArgs, SelfReportArgs};
 pub(crate) use task::{Add, Modify};
+pub(crate) use triage::{Accept, Decline, Duplicate, Triage};
 
 #[derive(Parser)]
 #[command(
@@ -259,52 +261,10 @@ pub(super) enum Command {
         action: GitAction,
     },
     Cancel(Cancel),
-    /// The triage inbox, oldest first: proposals waiting to be accepted,
-    /// declined or marked a duplicate, with the tool that filed each and the
-    /// task it was found on (D238).
-    #[command(after_help = crate::docs::cmddoc::after_help("triage"))]
-    Triage,
-    /// Accept a task in triage: it becomes pending (maps to task.triage).
-    #[command(after_help = crate::docs::cmddoc::after_help("accept"))]
-    Accept {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-    },
-    /// Decline a task in triage: it is cancelled, the reason kept as a note
-    /// (maps to task.triage).
-    #[command(after_help = crate::docs::cmddoc::after_help("decline"))]
-    Decline {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// Why it was declined; stored as a note on the task.
-        #[arg(long)]
-        reason: Option<String>,
-        /// The claim holder acting, for a task claimed with `claim --holder` (D236).
-        #[arg(long, value_name = "ID")]
-        holder: Option<String>,
-        /// Act although another holder has a live claim on it (D236).
-        #[arg(long)]
-        force_claim: bool,
-    },
-    /// Mark a task in triage a duplicate of another: it is cancelled, its
-    /// notes move to the original and the two are linked (maps to task.triage).
-    #[command(after_help = crate::docs::cmddoc::after_help("duplicate"))]
-    Duplicate {
-        /// short_id or UUID.
-        #[arg(add = crate::complete::candidates::task_ids())]
-        r#ref: String,
-        /// The task it repeats.
-        #[arg(long, value_name = "ID", add = crate::complete::candidates::task_ids())]
-        of: String,
-        /// The claim holder acting, for a task claimed with `claim --holder` (D236).
-        #[arg(long, value_name = "ID")]
-        holder: Option<String>,
-        /// Act although another holder has a live claim on it (D236).
-        #[arg(long)]
-        force_claim: bool,
-    },
+    Triage(Triage),
+    Accept(Accept),
+    Decline(Decline),
+    Duplicate(Duplicate),
     Reopen(Reopen),
     Undo(Undo),
     /// Show one task's recorded events, newest first (maps to event.list).

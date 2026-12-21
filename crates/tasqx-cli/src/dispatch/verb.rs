@@ -37,7 +37,7 @@ fn route(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
         C::Claim { .. } | C::Release { .. } => lifecycle::claim(command, be, ctx),
         C::Done { .. } | C::Cancel { .. } => lifecycle::close(command, be, ctx),
         C::Reopen { .. } => lifecycle::close(command, be, ctx),
-        C::Triage | C::Accept { .. } => lifecycle::triage(command, be, ctx),
+        C::Triage(_) | C::Accept { .. } => lifecycle::triage(command, be, ctx),
         C::Decline { .. } | C::Duplicate { .. } => lifecycle::triage(command, be, ctx),
         C::Undo(_) => run_undo(be, ctx),
         C::List { .. } | C::Agenda { .. } => read::choose(command, be, ctx),
