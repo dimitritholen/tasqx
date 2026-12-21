@@ -48,6 +48,12 @@ pub(super) fn lock_path(store: &Path) -> PathBuf {
     beside(store, ".sync.lock")
 }
 
+/// The record of a setup under way (D337), there only while one runs or after
+/// one was killed.
+pub(super) fn journal_path(store: &Path) -> PathBuf {
+    beside(store, ".sync.setup")
+}
+
 /// This store's remote and its last successful sync. `sync setup` writes the
 /// connector with no version; a sync fills the other two in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,7 +89,7 @@ pub(crate) fn read_state(path: &Path) -> Result<Option<State>, ApiError> {
 
 /// The file's bytes, `None` when it does not exist, and any other failure an
 /// error naming the file.
-fn read_if_present(path: &Path) -> Result<Option<Vec<u8>>, ApiError> {
+pub(super) fn read_if_present(path: &Path) -> Result<Option<Vec<u8>>, ApiError> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),

@@ -1,69 +1,92 @@
-//! One store's sync, setup and disconnect run one at a time (D337).
+//! A store's sync, setup and disconnect run one at a time, and so does
+//! everything that changes a connector's settings beside it (D337).
 
 use std::fs::{File, TryLockError};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use tasqx_core::{ApiError, ErrorCode};
+use tasqx_core::{remote, ApiError, ErrorCode};
 
+use super::connector::remote_error;
 use super::io_error;
+use super::journal;
 use super::state::lock_path;
 
-/// How long a sync, a setup or a disconnect waits for another one of the same
-/// store to end before it is refused.
+/// How long a sync, a setup or a disconnect waits for a lock before it is
+/// refused.
 pub(crate) const WAIT: Duration = Duration::from_secs(5);
 
 /// How often a waiting one tries again.
 const POLL: Duration = Duration::from_millis(50);
 
-/// The operating system's exclusive lock on `<store>.sync.lock`, held for the
-/// whole of a sync, a setup or a disconnect of that store and released when
+/// The operating system's exclusive lock on a lock file, released when
 /// dropped, or by the system when the process ends, however it ends.
 ///
-/// The file itself is never removed: a process waiting on it would then hold
-/// a lock on a file nobody else opens any more, beside one that the next
+/// There are two, always taken in this order: the store's
+/// (`<store>.sync.lock`), then the connector's (`remotes/<name>.lock`). The
+/// files themselves are never removed: a process waiting on one would then
+/// hold a lock on a file nobody else opens any more, beside one that the next
 /// process creates and locks too.
 pub(crate) struct SyncLock {
     _file: File,
 }
 
 impl SyncLock {
-    /// Take the lock, waiting up to [`WAIT`]. Refused, it is a retryable
-    /// `conflict` whose message ends in `refused`: what was not done.
-    pub(crate) fn take(store: &Path, refused: &str) -> Result<SyncLock, ApiError> {
-        SyncLock::take_within(store, WAIT, refused)
+    /// The store's lock, held for the whole of a sync, a setup or a
+    /// disconnect. Once it is held, a setup that was stopped halfway is put
+    /// back from its journal, so whatever runs next starts from a whole
+    /// connection. Refused, it is a retryable `conflict` ending in `refused`.
+    pub(crate) fn store(store: &Path, refused: &str) -> Result<SyncLock, ApiError> {
+        let lock = take(&lock_path(store), WAIT, "this store's sync", refused)?;
+        journal::recover(store, refused)?;
+        Ok(lock)
     }
 
-    fn take_within(store: &Path, wait: Duration, refused: &str) -> Result<SyncLock, ApiError> {
-        let path = lock_path(store);
-        let file = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path)
-            .map_err(io_error(format!("cannot open {}", path.display())))?;
-        let started = Instant::now();
-        loop {
-            match file.try_lock() {
-                Ok(()) => return Ok(SyncLock { _file: file }),
-                Err(TryLockError::WouldBlock) if started.elapsed() < wait => {
-                    std::thread::sleep(POLL);
-                }
-                Err(TryLockError::WouldBlock) => return Err(busy(wait, refused)),
-                Err(TryLockError::Error(e)) => {
-                    return Err(io_error(format!("cannot lock {}", path.display()))(e))
-                }
+    /// The lock on the settings the connector `name` keeps in `remotes/<name>`
+    /// beside the store, which every store in that directory syncing through
+    /// `name` shares (#229). Taken with the store's held, never before it.
+    pub(crate) fn connector(store: &Path, name: &str, refused: &str) -> Result<SyncLock, ApiError> {
+        let dir = remote::state_dir(store, name).map_err(remote_error)?;
+        let path = dir.with_file_name(format!("{name}.lock"));
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(io_error(format!("cannot create {}", parent.display())))?;
+        }
+        let what = format!("a store that shares the `{name}` connector's settings with this one");
+        take(&path, WAIT, &what, refused)
+    }
+}
+
+/// Lock `path`, waiting up to `wait` for whoever holds it; `what` names the
+/// holder in the refusal.
+fn take(path: &Path, wait: Duration, what: &str, refused: &str) -> Result<SyncLock, ApiError> {
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .map_err(io_error(format!("cannot open {}", path.display())))?;
+    let started = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(SyncLock { _file: file }),
+            Err(TryLockError::WouldBlock) if started.elapsed() < wait => {
+                std::thread::sleep(POLL);
+            }
+            Err(TryLockError::WouldBlock) => return Err(busy(wait, what, refused)),
+            Err(TryLockError::Error(e)) => {
+                return Err(io_error(format!("cannot lock {}", path.display()))(e))
             }
         }
     }
 }
 
-fn busy(wait: Duration, refused: &str) -> ApiError {
+fn busy(wait: Duration, what: &str, refused: &str) -> ApiError {
     ApiError::new(
         ErrorCode::Conflict,
         format!(
-            "sync: another tasqx is syncing, setting up or disconnecting this store's sync and \
-             did not finish within {} seconds, so {refused}; try again once it has",
+            "sync: another tasqx is syncing, setting up or disconnecting {what} and did not \
+             finish within {} seconds, so {refused}; try again once it has",
             wait.as_secs()
         ),
         Some(serde_json::json!({ "retryable": true })),
@@ -78,10 +101,10 @@ mod tests {
     #[test]
     fn a_second_holder_waits_then_is_refused_and_gets_it_once_the_first_lets_go() {
         let store = scratch("lock").join("tasks.db");
-        let first = SyncLock::take(&store, "nothing was synced").unwrap();
+        let first = SyncLock::store(&store, "nothing was synced").unwrap();
         let started = Instant::now();
         let wait = Duration::from_millis(200);
-        let e = SyncLock::take_within(&store, wait, "nothing was set up").err();
+        let e = take(&lock_path(&store), wait, "x", "nothing was set up").err();
         let e = e.expect("held");
         assert!(started.elapsed() >= wait, "it waited");
         assert_eq!(e.code, ErrorCode::Conflict);
@@ -90,7 +113,37 @@ mod tests {
             .message
             .ends_with("so nothing was set up; try again once it has"));
         drop(first);
-        SyncLock::take_within(&store, Duration::ZERO, "nothing was set up").unwrap();
+        take(
+            &lock_path(&store),
+            Duration::ZERO,
+            "x",
+            "nothing was set up",
+        )
+        .unwrap();
         assert!(lock_path(&store).is_file(), "the file stays");
+    }
+
+    /// Review round 1: with `WAIT` at zero every other test still passed.
+    #[test]
+    fn a_lock_let_go_within_the_wait_is_taken_and_not_refused() {
+        let store = scratch("lock-wait").join("tasks.db");
+        let first = SyncLock::store(&store, "nothing was synced").unwrap();
+        let letting_go = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            drop(first);
+        });
+        SyncLock::store(&store, "nothing was set up").expect("it waits for the holder");
+        letting_go.join().unwrap();
+    }
+
+    #[test]
+    fn the_connector_lock_sits_beside_its_folder_and_is_one_for_two_stores() {
+        let dir = scratch("lock-connector");
+        let a = SyncLock::connector(&dir.join("a.db"), "dir", "nothing was set up").unwrap();
+        assert!(dir.join("remotes").join("dir.lock").is_file());
+        let path = dir.join("remotes").join("dir.lock");
+        let e = take(&path, Duration::ZERO, "x", "nothing was set up").err();
+        assert_eq!(e.expect("one lock for both").code, ErrorCode::Conflict);
+        drop(a);
     }
 }

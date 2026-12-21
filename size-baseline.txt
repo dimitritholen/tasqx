@@ -769,8 +769,8 @@ crates/tasqx-core/src/engine/vectors/tests/ranking.rs	lines	57	hits_are_ordered_
 crates/tasqx-core/src/engine/vectors/tests/ranking.rs	lines	80	the_filter_matches_the_lexical_arms
 crates/tasqx-core/src/engine/vectors/tests/storing.rs	lines	55	another_model_s_rows_are_ignored_and_swept_only_once_unused
 crates/tasqx-core/src/error.rs	file	392
-crates/tasqx-core/src/exec.rs	file	317
-crates/tasqx-core/src/exec.rs	lines	87	run
+crates/tasqx-core/src/exec.rs	file	312
+crates/tasqx-core/src/exec.rs	lines	79	run
 crates/tasqx-core/src/filter/error.rs	lines	60	impl std::fmt::Display for FilterError::fmt
 crates/tasqx-core/src/filter/predicate.rs	lines	51	predicate
 crates/tasqx-core/src/filter/tests/refusals.rs	lines	61	every_refusal_keeps_its_exact_message
