@@ -565,8 +565,7 @@ pub(super) static FACADES: &[Facade] = &[
         name: "tasqx_remove",
         description: "Delete one thing, permanently: a `memory` doc, a `note`, an \
             `annotation` (its body is scrubbed, D113), a `check`, a `dependency` edge, or \
-            `tag`s from a task. It is permanent: `undo` restores only a `tag` or a \
-            `dependency`. `ref` names the task for the last four; `id` names the thing.",
+            `tag`s from a task. `undo` restores only a `tag` or a `dependency`. `ref` names the task for the last four; `id` names the thing.",
         select: Select::Key {
             key: "object",
             default: None,
@@ -597,7 +596,7 @@ pub(super) static FACADES: &[Facade] = &[
                 "What to delete: a doc or note id, an annotation or check id (never a \
                  position, so a retry is safe), or the prerequisite task.",
             ),
-            ("tags", "`tag`: the tags to take off; all of them must be on the task."),
+            ("tags", "Tags to take off; all must be on the task."),
         ],
         extra: &[],
         claim: false,

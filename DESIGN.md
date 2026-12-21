@@ -18971,6 +18971,7 @@ explained.
 **Where:** `crates/tasqx-cli/src/selftest.rs`, and under `selftest/`:
 `clients.rs` (the rules), `rules.rs`, `exchange.rs`, `served.rs`, `report.rs` and
 `screen.rs`; `crates/tasqx-cli/tests/mcp_selftest.rs`.
+
 ### D322 — One selected item gets the preview, a note opens in place, a removal question belongs to one note, and a document is read with its structure (tasks #74, #75, #76)
 
 **Decision.** The notes and memory browsers take `pick`'s layout (D312): a

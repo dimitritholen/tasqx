@@ -1754,7 +1754,7 @@ pub(super) const fn remove_note() -> ToolSpec {
                 "type": "object",
                 "properties": {
                     "id": { "type": "string", "description": "The note's uuid or short id." },
-                    "expected_rev": { "type": "integer", "description": "Remove only at this `_rev`; else a `conflict`." }
+                    "expected_rev": { "type": "integer", "description": "Remove only at this `_rev`." }
                 },
                 "required": ["id"]
             })
