@@ -3713,6 +3713,11 @@ mod tests {
         (dir, std::env::join_paths(dirs).unwrap())
     }
 
+    /// Held by a test that runs a sync: its work directory is named after the
+    /// process and the attempt, so two at once in one process share it. Only a
+    /// test ever has two.
+    static ONE_SYNC: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// Submitting the connect form performs the SAME write `tasqx sync setup`
     /// does: `<store>.sync.json` names the connector, `<store>.sync.key`
     /// holds the passphrase at 0600, both byte-for-byte what the CLI path
@@ -3721,6 +3726,7 @@ mod tests {
     /// terminal.
     #[test]
     fn the_form_submit_writes_the_same_state_and_key_file_as_sync_setup() {
+        let _one = ONE_SYNC.lock().unwrap_or_else(|e| e.into_inner());
         let (dir, path_var) = sync_tui_scratch("submit");
         // `Connector::find` reads the real `PATH`; there is no injection
         // point for it, so this ADDS to the process' PATH rather than
@@ -3850,6 +3856,122 @@ mod tests {
             after.len(),
             "the remote directory itself is untouched"
         );
+    }
+
+    /// Every file under `dir` with its bytes.
+    fn bytes_under(dir: &std::path::Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        let mut out = std::collections::BTreeMap::new();
+        for e in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            if e.is_dir() {
+                out.extend(bytes_under(&e));
+            } else {
+                out.insert(e.clone(), std::fs::read(&e).unwrap());
+            }
+        }
+        out
+    }
+
+    /// #78: the disconnect question against a real store and a real folder
+    /// remote, through the screen's own loop. Cancelled, not one byte of the
+    /// store's sync files, the connector's state or the remote changes.
+    /// Confirmed, exactly the two files the question names are gone, and what
+    /// it says stays is there: the remote's snapshots and the connector's own
+    /// settings.
+    #[test]
+    fn cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files() {
+        use crate::tui::testing::{Recording, Script};
+        use ratatui::crossterm::event::KeyCode;
+        let _one = ONE_SYNC.lock().unwrap_or_else(|e| e.into_inner());
+        let (dir, path_var) = sync_tui_scratch("question");
+        std::env::set_var("PATH", &path_var);
+        let store = dir.join("tasks.db");
+        let mut be = Backend::Local(tasqx_core::Engine::open(store.to_str().unwrap()).unwrap());
+        let ctx = Ctx::new(theme::load("nord", None), theme::Caps::PLAIN);
+        let remote = dir.join("remote");
+        std::fs::create_dir_all(&remote).unwrap();
+        let values = tasqx_core::remote::Values::from([(
+            "path".to_string(),
+            remote.to_string_lossy().into_owned(),
+        )]);
+        submit_sync_setup(&mut be, &ctx, "dir", values, "correct horse".into()).expect("set up");
+        sync_now_line(&mut be, &ctx).expect("sync once, so the remote holds a snapshot");
+
+        let watched = |dir: &std::path::Path| {
+            let mut all = bytes_under(&dir.join("remote"));
+            all.extend(bytes_under(&dir.join("remotes")));
+            for path in [sync::state_path(&store), sync::key_path(&store)] {
+                if let Ok(bytes) = std::fs::read(&path) {
+                    all.insert(path, bytes);
+                }
+            }
+            all
+        };
+        let before = watched(&dir);
+        let mut press = |answer: KeyCode| {
+            let mut app = tui::settings::App::new(
+                vec![build_row(
+                    config::find("dashboard.enabled").unwrap(),
+                    "true".into(),
+                    "default".into(),
+                    &[],
+                )],
+                crate::config_cmd::sync_info(&mut be),
+            );
+            let mut input = Script::new()
+                .ch('d')
+                .key(std::time::Duration::ZERO, answer)
+                .ch('q');
+            let mut term = ratatui::Terminal::new(Recording::new(80, 24)).unwrap();
+            crate::config_cmd::settings_loop(
+                &mut term,
+                &mut input,
+                &mut app,
+                theme::Caps::PLAIN,
+                None,
+                &mut be,
+                &ctx,
+            )
+            .unwrap();
+            app.sync.connector
+        };
+        for cancel in [KeyCode::Esc, KeyCode::Char('n'), KeyCode::Enter] {
+            assert_eq!(press(cancel).as_deref(), Some("dir"), "{cancel:?}");
+            assert_eq!(watched(&dir), before, "{cancel:?} changed something");
+        }
+
+        assert_eq!(press(KeyCode::Char('Y')), None);
+        let mut left = before.clone();
+        left.remove(&sync::state_path(&store))
+            .expect("a state file");
+        left.remove(&sync::key_path(&store)).expect("a key file");
+        assert_eq!(
+            watched(&dir),
+            left,
+            "it removed more, or less, than it says"
+        );
+        assert!(
+            left.contains_key(&dir.join("remotes").join("dir").join("config.json")),
+            "the connector's settings stay, as the question says"
+        );
+        assert!(left.keys().any(|p| p.starts_with(&remote)));
+    }
+
+    /// D323: a sync state file that is there and cannot be read is a problem
+    /// with its reason, never a store that was not set up.
+    #[test]
+    fn a_broken_sync_state_is_reported_and_not_read_as_not_set_up() {
+        let (dir, _) = sync_tui_scratch("broken");
+        let store = dir.join("tasks.db");
+        let mut be = Backend::Local(tasqx_core::Engine::open(store.to_str().unwrap()).unwrap());
+        assert_eq!(
+            crate::config_cmd::sync_info(&mut be),
+            tui::settings::SyncInfo::default()
+        );
+        std::fs::write(sync::state_path(&store), "{").unwrap();
+        let why = crate::config_cmd::sync_info(&mut be)
+            .problem
+            .expect("a reason");
+        assert!(why.contains("not a valid sync state"), "{why}");
     }
 
     /// `config get`/`list`/`edit` rendered a FAILED `core.capabilities` call as

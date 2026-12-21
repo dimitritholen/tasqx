@@ -67,19 +67,27 @@ passphrase on every other machine that should join this remote.
 
 ## `config edit`'s Sync section
 
-`tasqx config edit` shows a Sync section below the settings: the connector in
-use, the last version synced and how long ago, and whether a passphrase is
-set up.
+`tasqx config edit` shows a SYNC line below the settings: the connector in
+use, how long ago it last synced (or `never synced`), and the version. It says
+so when no passphrase is saved, and when a sync file is there but cannot be
+read.
 
-- `c` — connect: lists the `tasqx-remote-*` connectors found on your `PATH`,
-  and once you pick one, shows its fields as a form (label, help text, a
-  masked field for a secret), then the passphrase twice. This is the same
+- `c` — connect: lists the `tasqx-remote-*` connectors found on your `PATH`
+  and says what the highlighted one is for. Once you pick one, it shows its
+  fields as a form (label, a masked field for a secret, and the help of the
+  field you are in), then the passphrase twice. Tab and Shift+Tab move between
+  the fields; Esc closes the form and drops what you typed. This is the same
   write `tasqx sync setup` makes — there's exactly one way "set up" happens
   either screen uses.
 - `s` — sync now: runs the same sync `tasqx sync` runs and reports one line.
-- `d` — disconnect: after a confirmation, removes this store's sync setup
-  (the connector record and the passphrase file). The remote itself is
-  untouched — another machine still synced to it keeps working.
+- `d` — disconnect: names the connector and the last sync, says what goes and
+  what stays, and waits for `y` or `Y`; any other key keeps sync. It removes
+  this store's sync setup (the connector record and the passphrase file). The
+  remote itself is untouched — another machine still synced to it keeps
+  working, and the snapshots in it still open only with that passphrase. What
+  the connector saved for itself stays on this machine too: its settings in
+  `remotes/<name>/` beside the store and, for `r2`, the Secret Access Key in
+  your OS keyring.
 
 ## tasqx sync
 

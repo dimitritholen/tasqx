@@ -18653,3 +18653,50 @@ title alone does not say whose it is (D265).
 `serve::watch::tests::between_two_frames_only_half_a_wide_glyph_is_ever_blanked`
 plays a frame one glyph at a time and holds every cell to the old frame, the
 new one, or the orphaned half of a wide glyph.
+### D323 — In `config edit` the mode owns the screen: a setting's help stands under it, a value shown is a value in force, and the disconnect question says what stays as well as what goes (tasks #77, #78 and #132, the approved TUI design of D278; amends D26 and D233)
+
+**Decision.**
+
+- *Columns.* SETTING, VALUE and SOURCE are labelled and fitted by
+  `columns::fit`. A value is cut with an ellipsis only when the window cannot
+  hold it, and a source is drawn whole or not at all. The selected setting has
+  its help under it, on the context band, after the full value and the source
+  when its row could not hold them. Nothing about a setting is in the footer.
+- *What is shown is in force.* `App` no longer changes a row before the write:
+  Enter asks for the save, and the row follows the value `config::resolve`
+  gives back. A refused write leaves the old value and the old colours. When an
+  environment variable or a flag outranks the file, the message names the
+  value written and the value that wins.
+- *Theme preview.* The title says which theme is being previewed; only the
+  candidate has the cursor and the saved theme is labelled `current`. Under
+  `--theme`, which outranks a preview, the list says there is none.
+- *Sync.* The SYNC line belongs to the list and drops whole facts when narrow.
+  A state or key file that is there and cannot be read is `unreadable`, never
+  `not set up`. The connector list, the form and the disconnect question each
+  replace the list and its help, and a message left over from before is
+  cleared. `describe` carries no purpose, so `config edit` describes the two
+  connectors tasqx ships and says of any other only that it is not one of them;
+  the protocol is unchanged. Choosing a connector on a connected store says
+  that it takes the place of the current one.
+- *The form.* The focused field has the cursor, a caret and its help; its last
+  field's strip reads `enter connect`. A long path keeps its end in view, with
+  the whole of it underneath. ctrl+alt with a character types it, because that
+  is how Windows reports AltGr.
+- *Disconnecting* names the connector and the last sync, then four facts taken
+  from `disconnect_sync`: the store's sync record and saved passphrase go; the
+  remote is not touched; the tasks stay; and so does what the connector saved
+  itself, which is `remotes/<name>/` and, for `r2`, the secret in the OS
+  keyring. It adds that the snapshots open only with that passphrase. `y` and
+  `Y` confirm, as before.
+
+**Why.** `dashboard.panels` ran into its source as `effortconfig.toml`. The
+theme list had two cursors, and the connector list and the disconnect question
+stood over the help of the terminal theme. The question said the passphrase
+goes and the remote stays, and nothing of the connector's settings and
+credential, which a person who disconnects to take a machine out of use needs
+to know. Removing those as well would need a verb the connector protocol
+(D198) does not have, so the screen says it instead. A corrupt
+`<store>.sync.json` read as "not set up", which D201's own reader refuses to
+say because it sends the user to set up again.
+`tests::cancelling_a_disconnect_changes_nothing_and_confirming_removes_two_files`
+checks the question against a real folder remote, byte for byte.

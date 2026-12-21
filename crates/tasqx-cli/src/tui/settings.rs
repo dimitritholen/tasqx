@@ -66,8 +66,8 @@ pub enum Mode {
     /// (D201), collected here off this form instead (D233).
     SyncForm(SyncForm),
     /// `d` (disconnect): confirm before removing `<store>.sync.json` and
-    /// `<store>.sync.key`. The question names what goes and that the
-    /// remote is not touched ([`confirm_body`]).
+    /// `<store>.sync.key`. The question says what goes, what stays and that
+    /// the remote is not touched ([`confirm_body`]).
     SyncConfirmDisconnect,
 }
 
@@ -174,6 +174,10 @@ pub struct SyncInfo {
     /// the same rule `sync --status` follows.
     pub synced_relative: Option<String>,
     pub encrypted: bool,
+    /// Why the state or the passphrase could not be read. A file that is
+    /// there and unreadable is not "not set up": saying so would send the
+    /// reader to connect again over a setup that may only need its file fixed.
+    pub problem: Option<String>,
 }
 
 /// An intent for the caller to carry out. `App` never writes anything itself.
@@ -378,7 +382,9 @@ impl App {
                 Some(Action::SyncListConnectors)
             }
             KeyCode::Char('s') => {
-                if self.sync.connector.is_none() {
+                // An unreadable state is still asked for: the sync itself
+                // reports what is wrong with the file.
+                if self.sync.connector.is_none() && self.sync.problem.is_none() {
                     self.warn("sync is not set up; press c to connect");
                     None
                 } else {
@@ -387,10 +393,15 @@ impl App {
                 }
             }
             KeyCode::Char('d') => {
-                if self.sync.connector.is_none() {
-                    self.warn("sync is not set up");
-                } else {
-                    self.mode = Mode::SyncConfirmDisconnect;
+                match (&self.sync.connector, &self.sync.problem) {
+                    (Some(_), _) => {
+                        // The question owns the screen: a result left over
+                        // from before it is not part of it.
+                        self.status.clear();
+                        self.mode = Mode::SyncConfirmDisconnect;
+                    }
+                    (None, Some(why)) => self.warn(why.clone()),
+                    (None, None) => self.warn("sync is not set up"),
                 }
                 None
             }
@@ -451,11 +462,18 @@ impl App {
             KeyCode::Backspace => {
                 let i = form.cursor;
                 form.value_mut(i).pop();
+                form.error = None;
                 None
             }
-            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+            // Windows reports AltGr as ctrl+alt, and on a German or Belgian
+            // keyboard that is how the backslash of a path is typed.
+            KeyCode::Char(c)
+                if !key.modifiers.contains(KeyModifiers::CONTROL)
+                    || key.modifiers.contains(KeyModifiers::ALT) =>
+            {
                 let i = form.cursor;
                 form.value_mut(i).push(c);
+                form.error = None;
                 None
             }
             KeyCode::Enter => {
@@ -570,6 +588,14 @@ impl App {
         self.sync = SyncInfo::default();
         self.mode = Mode::Browse;
         self.say("disconnected; the remote itself is untouched");
+    }
+
+    /// The disconnect could not remove a file. `info` is what the store says
+    /// now: the first file may be gone while the second is not.
+    pub fn sync_disconnect_failed(&mut self, info: SyncInfo, message: String) {
+        self.sync = info;
+        self.mode = Mode::Browse;
+        self.warn(format!("not fully disconnected: {message}"));
     }
 
     /// Enter on the selected row: toggle, open a picker, or explain why not.
@@ -874,9 +900,25 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
             position = draw_settings(app, &look, frame, labels, list);
         }
         Mode::SyncPick { names, cursor } => {
-            connector_list(names, *cursor, &look).draw(frame, body, &look)
+            connector_list(&app.sync, names, *cursor, body.width, &look).draw(frame, body, &look)
         }
-        Mode::SyncForm(form) => form_list(form, body.width, &look).draw(frame, body, &look),
+        Mode::SyncForm(form) => {
+            let mut list = body;
+            if gap > 0 {
+                let what = replaces(&app.sync, &form.connector)
+                    .unwrap_or_else(|| connector_purpose(&form.connector).0);
+                let lines = wrap_body(&what, (body.width as usize).saturating_sub(4));
+                let [top, _, rest] = Layout::vertical([
+                    Constraint::Length(lines.len() as u16),
+                    Constraint::Length(1),
+                    Constraint::Min(1),
+                ])
+                .areas(body);
+                draw_words(frame, top, lines, sty("muted"));
+                list = rest;
+            }
+            form_list(form, list.width, &look).draw(frame, list, &look)
+        }
         Mode::SyncConfirmDisconnect => draw_confirm(&app.sync, &look, frame, body),
     }
 
@@ -1145,6 +1187,9 @@ fn keys_for(mode: &Mode) -> &'static [Key] {
         Mode::Browse => BROWSE_KEYS,
         Mode::Pick { .. } => PICK_KEYS,
         Mode::SyncPick { .. } => SYNC_PICK_KEYS,
+        // On the last field Enter submits, and the strip says so before the
+        // keystroke.
+        Mode::SyncForm(form) if form.cursor + 1 == form.len() => FORM_LAST_KEYS,
         Mode::SyncForm(_) => FORM_KEYS,
         Mode::SyncConfirmDisconnect => CONFIRM_KEYS,
     }
@@ -1336,6 +1381,24 @@ pub const FORM_KEYS: &[Key] = &[
     LEAVE_NOW,
 ];
 
+/// [`FORM_KEYS`] on the last field, where Enter submits and Tab has nowhere
+/// to go.
+pub const FORM_LAST_KEYS: &[Key] = &[
+    FORM_BACK,
+    Key {
+        keys: "enter",
+        help: "connect with what the form holds",
+        footer: Some(Hint {
+            keys: "enter",
+            word: "connect",
+            rank: 0,
+        }),
+    },
+    FORM_ERASE,
+    FORM_CLOSE,
+    LEAVE_NOW,
+];
+
 /// The disconnect question's keys: `y` disconnects, any other key keeps sync.
 pub const CONFIRM_KEYS: &[Key] = &[
     Key {
@@ -1413,12 +1476,15 @@ const SYNC_LABEL: &str = "SYNC  ";
 /// Facts go from the right until the line fits in `room`.
 fn sync_facts(sync: &SyncInfo, room: usize, mid: &str, unicode: bool) -> String {
     let mut facts: Vec<String> = Vec::new();
-    match &sync.connector {
-        None => facts.extend(["not set up".to_string(), "c connects".to_string()]),
-        Some(name) => {
+    match (&sync.connector, &sync.problem) {
+        (None, None) => facts.extend(["not set up".to_string(), "c connects".to_string()]),
+        (None, Some(why)) => facts.push(format!("unreadable: {why}")),
+        (Some(name), problem) => {
             facts.push(name.clone());
             facts.push(last_sync(sync));
-            if !sync.encrypted {
+            if let Some(why) = problem {
+                facts.push(format!("passphrase unreadable: {why}"));
+            } else if !sync.encrypted {
                 facts.push("no passphrase saved, c connects again".to_string());
             }
             if let Some(v) = &sync.version {
@@ -1439,8 +1505,52 @@ fn last_sync(sync: &SyncInfo) -> String {
     }
 }
 
-/// The connectors found on PATH.
-fn connector_list(names: &[String], cursor: usize, look: &Look) -> Listing {
+/// What a connector is for and what it will ask, before it is asked: the
+/// protocol's `describe` names a connector's fields and not its purpose
+/// (D198), so the two tasqx ships are described here and any other says only
+/// what is known about it.
+fn connector_purpose(name: &str) -> (String, String) {
+    match name {
+        "dir" => (
+            "Keeps encrypted snapshots in a folder every machine can reach: a network share, \
+             or one that Dropbox, iCloud Drive or Syncthing keeps in step."
+                .to_string(),
+            "Asks for the folder, then a sync passphrase, twice.".to_string(),
+        ),
+        "r2" => (
+            "Keeps encrypted snapshots in a Cloudflare R2 bucket you have created.".to_string(),
+            "Asks for the account, the bucket and an R2 API token, then a sync passphrase, twice."
+                .to_string(),
+        ),
+        _ => (
+            format!("tasqx-remote-{name}, a connector that does not come with tasqx."),
+            "Enter asks it what it needs; nothing is saved yet.".to_string(),
+        ),
+    }
+}
+
+/// What connecting `name` does to a store that already syncs (one remote per
+/// store, D201).
+fn replaces(sync: &SyncInfo, name: &str) -> Option<String> {
+    let now = sync.connector.as_deref()?;
+    Some(if now == name {
+        format!(
+            "This store already syncs through {name}. Connecting again replaces its settings \
+             and the saved passphrase."
+        )
+    } else {
+        format!("This store syncs through {now} now. Connecting {name} takes its place.")
+    })
+}
+
+/// The connectors found on PATH, the highlighted one saying what it is for.
+fn connector_list(
+    sync: &SyncInfo,
+    names: &[String],
+    cursor: usize,
+    width: u16,
+    look: &Look,
+) -> Listing {
     let mut list = Listing::new();
     list.push(
         vec![Span::styled(
@@ -1464,6 +1574,12 @@ fn connector_list(names: &[String], cursor: usize, look: &Look) -> Listing {
             if on { Ground::Selected } else { Ground::Plain },
         );
         if on {
+            let (what, asks) = connector_purpose(name);
+            list.explain(&what, 5, width, look);
+            list.explain(&asks, 5, width, look);
+            if let Some(note) = replaces(sync, name) {
+                list.explain(&note, 5, width, look);
+            }
             list.mark = first;
             list.entry = first..list.lines.len();
         }
@@ -1537,6 +1653,9 @@ fn form_list(form: &SyncForm, width: u16, look: &Look) -> Listing {
             if on { Ground::Selected } else { Ground::Plain },
         );
         if on {
+            if !form.is_secret(i) && render::width(&typed) > room {
+                list.explain(&format!("Value: {typed}"), 5, width, look);
+            }
             list.explain(&field_help(form), 5, width, look);
             list.mark = first;
             list.entry = first..list.lines.len();
@@ -1545,21 +1664,39 @@ fn form_list(form: &SyncForm, width: u16, look: &Look) -> Listing {
     list
 }
 
+/// What disconnecting does, as `config_cmd::disconnect_sync` does it: it
+/// removes `<store>.sync.json` and `<store>.sync.key` and resolves no
+/// connector. So the remote keeps its snapshots, and the connector keeps what
+/// `configure` had it save: its state directory (`remotes/<name>/`) and, for
+/// `r2`, the secret in the OS keyring.
 fn confirm_body(sync: &SyncInfo) -> Vec<(&'static str, String)> {
+    let name = sync.connector.as_deref().unwrap_or_default();
+    let mut target = format!("{name}, {}", last_sync(sync));
+    if let Some(v) = &sync.version {
+        target.push_str(&format!(" (version {v})"));
+    }
+    let has_key = sync.encrypted || sync.problem.is_some();
     vec![
-        (
-            "Connected",
-            format!(
-                "{}, {}",
-                sync.connector.as_deref().unwrap_or_default(),
-                last_sync(sync)
-            ),
-        ),
+        ("Connected", target),
         (
             "Removes",
-            "this store's sync state and passphrase".to_string(),
+            if has_key {
+                "this store's sync record and its saved passphrase".to_string()
+            } else {
+                "this store's sync record; no passphrase is saved".to_string()
+            },
         ),
-        ("Remote", "untouched".to_string()),
+        (
+            "Remote",
+            "not touched: every snapshot in it stays".to_string(),
+        ),
+        (
+            "Keeps",
+            format!(
+                "your tasks, and what the {name} connector saved on this machine: its settings \
+                 and any credential"
+            ),
+        ),
     ]
 }
 
@@ -1601,6 +1738,16 @@ fn draw_confirm(sync: &SyncInfo, look: &Look, frame: &mut Frame, area: Rect) {
                 Span::styled(render::pad(label, LABEL_W), muted),
                 Span::styled(text, plain),
             ]));
+        }
+    }
+    if sync.encrypted {
+        lines.push(Line::raw(""));
+        for text in wrap_body(
+            "The snapshots open only with this passphrase. Be sure you know it before it is \
+             removed here.",
+            room,
+        ) {
+            lines.push(line(vec![Span::styled(text, plain)]));
         }
     }
     let height = area.height as usize;
@@ -2659,6 +2806,7 @@ mod tests {
             version: None,
             synced_relative: None,
             encrypted: true,
+            problem: None,
         });
         assert_eq!(a.mode, Mode::Browse);
         assert_eq!(a.sync.connector.as_deref(), Some("dir"));
@@ -2683,6 +2831,7 @@ mod tests {
                 version: Some("abcd1234".to_string()),
                 synced_relative: Some("today".to_string()),
                 encrypted: true,
+                problem: None,
             },
             "synced, pushed abcd1234".to_string(),
         );
@@ -2753,7 +2902,7 @@ mod tests {
         let buf = draw(&a);
         let text = all_text(&buf);
         assert!(text.contains("Disconnect this store from dir?"), "{text}");
-        assert!(text.contains("untouched"), "{text}");
+        assert!(text.contains("not touched"), "{text}");
     }
 
     /// D301: under slate (the default `draw` previews) the selected row is
@@ -2842,6 +2991,7 @@ mod tests {
             ("pick", PICK_KEYS, Input::Keys),
             ("sync pick", SYNC_PICK_KEYS, Input::Keys),
             ("form", FORM_KEYS, Input::Text),
+            ("form end", FORM_LAST_KEYS, Input::Text),
             ("confirm", CONFIRM_KEYS, Input::Any),
         ] {
             let a = in_mode(mode);
@@ -3102,6 +3252,197 @@ mod tests {
         );
     }
 
+    /// #78: the highlighted connector says what it is for, and the setting
+    /// behind the list says nothing.
+    #[test]
+    fn the_connector_list_guides_and_drops_the_setting_help() {
+        for (w, h) in SIZES {
+            let mut a = app();
+            a.on_key(press(KeyCode::Char('c')));
+            a.sync_names_found(vec!["dir".into(), "r2".into(), "harbor".into()]);
+            for says in [
+                "in a folder every machine can reach",
+                "in a Cloudflare R2 bucket",
+                "tasqx-remote-harbor, a connector that does not come with tasqx",
+            ] {
+                let buf = draw_at(&a, w, h);
+                let text = one_line(&buf);
+                assert!(text.contains(says), "{w}x{h}: {text}");
+                assert!(!text.contains("Terminal theme"), "{w}x{h}: {text}");
+                assert_eq!(markers(&buf), 1);
+                a.on_key(press(KeyCode::Down));
+            }
+        }
+    }
+
+    /// One remote per store (D201): choosing another one says what it takes
+    /// the place of, before anything is written.
+    #[test]
+    fn connecting_over_a_connected_store_says_it_replaces_it() {
+        let mut a = in_mode("sync pick");
+        let text = one_line(&draw_at(&a, 80, 24));
+        assert!(text.contains("Connecting r2 takes its place"), "{text}");
+        a.on_key(press(KeyCode::Up));
+        let text = one_line(&draw_at(&a, 80, 24));
+        assert!(text.contains("already syncs through dir"), "{text}");
+    }
+
+    /// #78: folder, passphrase and confirmation stay on screen together, the
+    /// focused one alone is marked and explained, and the last says that Enter
+    /// connects.
+    #[test]
+    fn the_dir_form_keeps_its_fields_together_and_marks_the_focused_one() {
+        let labels = ["Folder", "Sync passphrase", "Confirm passphrase"];
+        let help = ["enter path", "Encrypts every snapshot", "once more"];
+        for (w, h) in SIZES {
+            let mut a = app();
+            let folder = remote::Field {
+                label: "Folder".into(),
+                ..field("path", false)
+            };
+            a.sync_form_ready("dir".into(), vec![folder]);
+            for at in 0..3 {
+                let buf = draw_at(&a, w, h);
+                for l in labels {
+                    row_of(&buf, l);
+                }
+                assert_eq!(markers(&buf), 1);
+                assert!(line_at(&buf, row_of(&buf, "▸")).contains(labels[at]));
+                assert!(one_line(&buf).contains(help[at]), "{}", all_text(&buf));
+                assert_eq!(
+                    line_at(&buf, h - 1).contains("enter connect"),
+                    at == 2,
+                    "{}",
+                    line_at(&buf, h - 1)
+                );
+                a.on_key(press(KeyCode::Tab));
+            }
+            a.on_key(press(KeyCode::BackTab));
+            let buf = draw_at(&a, w, h);
+            assert!(line_at(&buf, row_of(&buf, "▸")).contains(labels[1]));
+        }
+    }
+
+    /// A form longer than the window follows its cursor; the focused field
+    /// used to be drawn below the fold.
+    #[test]
+    fn a_form_longer_than_the_window_keeps_the_focused_field_on_screen() {
+        let mut a = app();
+        let fields = (0..9).map(|i| field(&format!("f{i}"), false)).collect();
+        a.sync_form_ready("x".into(), fields);
+        for i in 0..9 {
+            let buf = draw_at(&a, 40, 12);
+            assert!(line_at(&buf, row_of(&buf, "▸")).contains(&format!("F{i}")));
+            a.on_key(press(KeyCode::Down));
+        }
+    }
+
+    /// A folder wider than the field keeps its end and the caret in view, with
+    /// the whole path underneath; Esc drops everything typed.
+    #[test]
+    fn a_long_folder_shows_its_end_and_esc_discards_the_form() {
+        let mut a = app();
+        a.sync_form_ready("dir".into(), vec![field("path", false)]);
+        let path = "/srv/machines/shared/everyone/harbor/planning/tasqx-sync";
+        for c in path.chars() {
+            a.on_key(press(KeyCode::Char(c)));
+        }
+        let buf = draw_at(&a, 56, 16);
+        let row = line_at(&buf, row_of(&buf, "▸"));
+        assert!(row.contains("tasqx-sync▏") && row.contains('…'), "{row}");
+        assert!(all_text(&buf).replace(['\n', ' '], "").contains(path));
+        assert_eq!(a.on_key(press(KeyCode::Esc)), None);
+        a.sync_form_ready("dir".into(), vec![field("path", false)]);
+        assert!(!all_text(&draw_at(&a, 56, 16)).contains("tasqx-sync"));
+    }
+
+    /// Windows reports AltGr as ctrl+alt: a backslash typed on a German
+    /// keyboard is a character of the path.
+    #[test]
+    fn altgr_types_into_the_form() {
+        let mut a = app();
+        a.sync_form_ready("dir".into(), vec![field("path", false)]);
+        let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+        a.on_key(KeyEvent::new(KeyCode::Char('\\'), altgr));
+        let Mode::SyncForm(form) = &a.mode else {
+            panic!("left the form");
+        };
+        assert_eq!(form.fields[0].value, "\\");
+    }
+
+    /// #78: at every supported size the question names the target and its last
+    /// sync, what goes, what stays and the remote, with no setting help and no
+    /// result left over from before it.
+    #[test]
+    fn the_disconnect_question_says_what_goes_and_what_stays() {
+        for (w, h) in SIZES {
+            for synced in [None, Some("2d ago".to_string())] {
+                let mut a = app();
+                a.sync = SyncInfo {
+                    connector: Some("dir".into()),
+                    version: synced.as_ref().map(|_| "abcd1234".into()),
+                    synced_relative: synced.clone(),
+                    encrypted: true,
+                    problem: None,
+                };
+                a.sync_now_failed("the link dropped".into());
+                a.on_key(press(KeyCode::Char('d')));
+                let text = one_line(&draw_at(&a, w, h));
+                let last = match synced {
+                    None => "dir, never synced",
+                    Some(_) => "dir, synced 2d ago (version abcd1234)",
+                };
+                for says in [
+                    "Disconnect this store from dir?",
+                    last,
+                    "sync record and its saved passphrase",
+                    "not touched",
+                    "what the dir connector saved",
+                    "open only with this passphrase",
+                    "y/Y disconnect",
+                    "esc cancel",
+                ] {
+                    // The words, whatever line they wrapped onto.
+                    assert!(text.contains(says), "{w}x{h}: {says:?} not in {text}");
+                }
+                assert!(!text.contains("Terminal theme"), "{text}");
+                assert!(!text.contains("link dropped"), "{text}");
+            }
+        }
+    }
+
+    /// Only y and Y disconnect. Every other key keeps sync and says so.
+    #[test]
+    fn only_y_and_shift_y_disconnect() {
+        for c in (' '..='~').filter(|c| !matches!(c, 'y' | 'Y')) {
+            let mut a = in_mode("confirm");
+            assert_eq!(a.on_key(press(KeyCode::Char(c))), None, "{c:?}");
+            assert_eq!(a.mode, Mode::Browse, "{c:?}");
+            assert_eq!(a.status, "kept sync through dir");
+        }
+        for c in ['y', 'Y'] {
+            let mut a = in_mode("confirm");
+            let act = a.on_key(press(KeyCode::Char(c)));
+            assert_eq!(act, Some(Action::SyncDisconnect));
+        }
+    }
+
+    /// A sync state that cannot be read is not "not set up": the line says
+    /// unreadable, `s` asks the sync for the reason, and `d` gives it.
+    #[test]
+    fn an_unreadable_sync_state_is_not_reported_as_not_set_up() {
+        let mut a = app();
+        a.sync.problem = Some("sync: tasks.db.sync.json is not a valid sync state".into());
+        let text = one_line(&draw_at(&a, 80, 24));
+        assert!(text.contains("SYNC unreadable: sync:"), "{text}");
+        assert!(!text.contains("not set up"), "{text}");
+        assert_eq!(a.on_key(press(KeyCode::Char('d'))), None);
+        assert_eq!(a.mode, Mode::Browse);
+        assert!(a.status.contains("not a valid sync state"));
+        let act = a.on_key(press(KeyCode::Char('s')));
+        assert_eq!(act, Some(Action::SyncNow));
+    }
+
     /// The Sync line drops whole facts from the right, never half a word.
     #[test]
     fn the_sync_line_drops_whole_facts() {
@@ -3110,6 +3451,7 @@ mod tests {
             version: Some("abcd1234".into()),
             synced_relative: Some("today".into()),
             encrypted: true,
+            problem: None,
         };
         let fit = |room| sync_facts(&sync, room, "  ·  ", true);
         assert_eq!(fit(60), "dir  ·  synced today  ·  version abcd1234");

@@ -37,6 +37,14 @@ where the binaries, checksums and installers are.
   `/ferry` and an Enter held a moment too long applied the search and then
   launched on the best match. Now the key has to be let go and pressed again. On
   a terminal that does not report when a key is let go, wait a second in between.
+### Changed
+
+- **`tasqx config edit` says things where you act on them** (D323). The help
+  of a setting stands under it instead of in the footer. While you try a theme
+  only the candidate has the cursor, and the saved one is marked `current`.
+  Choosing a connector says what it is for, the connect form explains the field
+  you are in, and the disconnect question says what is removed, what stays on
+  this machine and that the remote is not touched.
 
 ### Fixed
 
@@ -48,6 +56,10 @@ where the binaries, checksums and installers are.
   as `@`, `\` and `{` on many European layouts.
 - **A long search in Arabic or Chinese no longer hides the count** (D320) on a
   narrow window, or breaks the screen.
+- **`config edit` ran a long `dashboard.panels` into its source**
+  (`effortconfig.toml`), and showed a new value for a setting whose write had
+  failed (D323). A sync file that cannot be read is now reported as that, not
+  as "not set up", and characters typed with AltGr reach the connect form.
 - **`tasqx setup --home DIR` writes user config under `DIR` only** (D316). On
   Windows, `codex mcp add` wrote the registration to your real
   `~/.codex/config.toml`, because Codex there does not take its home from the
