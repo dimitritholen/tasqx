@@ -52,6 +52,8 @@ use crate::theme::Ctx;
 
 mod answers;
 mod connector;
+mod lock;
+mod previous;
 mod prompt;
 mod run_loop;
 mod seal;
@@ -62,6 +64,7 @@ mod state;
 mod tests;
 
 pub(crate) use connector::{connector_at, describe, short_version};
+pub(crate) use lock::SyncLock;
 pub(crate) use setup::{apply_setup, setup};
 pub(crate) use state::{key_path, read_key, read_state, state_path, store_path};
 
@@ -76,6 +79,7 @@ fn io_error(what: String) -> impl FnOnce(std::io::Error) -> ApiError {
 /// `tasqx sync`.
 pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
     let store = store_path(be)?;
+    let _lock = SyncLock::take(&store, "nothing was synced")?;
     let Some(name) = read_state(&state_path(&store))?.map(|s| s.connector) else {
         return Err(not_set_up());
     };

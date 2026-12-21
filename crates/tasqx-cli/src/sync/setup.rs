@@ -14,6 +14,8 @@ use super::answers::{
     ADVISED_PASSPHRASE_CHARS,
 };
 use super::connector::{connector_at, describe, remote_error, without_secrets};
+use super::lock::SyncLock;
+use super::previous::Previous;
 use super::prompt;
 use super::state::{key_path, read_state, state_path, store_path, write_key, write_state, State};
 
@@ -85,6 +87,10 @@ pub(crate) fn setup(be: &mut Backend, ctx: &Ctx, name: &str, set: &[String]) -> 
 ///
 /// `secret` holds the keys of the fields that were asked for as secrets, from
 /// the `describe` the user answered: asked again, the connector may say less.
+///
+/// It holds the store's [`SyncLock`] throughout, and reads the state, the key
+/// and the connector's settings before it changes any of them; one that fails
+/// after `configure` puts back what was there (D337).
 pub(crate) fn apply_setup(
     store: &Path,
     name: &str,
@@ -93,11 +99,43 @@ pub(crate) fn apply_setup(
     given: remote::Values,
     passphrase: String,
 ) -> Result<(), ApiError> {
+    let _lock = SyncLock::take(store, "nothing was set up")?;
+    let old = read_state(&state_path(store))?;
+    let connector_dir = remote::state_dir(store, name).map_err(remote_error)?;
+    let previous = Previous::read(&connector_dir, &key_path(store), name)?;
+    configure(connector, name, secret, &given).map_err(|e| previous.put_back(e, false))?;
+    // The same remote set up again keeps its last sync. Another connector, or
+    // this one pointed at another folder or bucket, starts with none, since
+    // that version names a different remote.
+    let unchanged = previous
+        .connector_unchanged()
+        .map_err(|e| previous.put_back(e, false))?;
+    let (version, synced_at) = match old {
+        Some(old) if old.connector == name && unchanged => (old.version, old.synced_at),
+        _ => (None, None),
+    };
+    write_key(&key_path(store), &passphrase).map_err(|e| previous.put_back(e, false))?;
+    let state = State {
+        connector: name.to_string(),
+        version,
+        synced_at,
+    };
+    write_state(&state_path(store), &state).map_err(|e| previous.put_back(e, true))
+}
+
+/// `configure`, with what the connector says cleaned of the secrets in
+/// `given`: a refusal is `bad_request`.
+fn configure(
+    connector: &Connector,
+    name: &str,
+    secret: &[String],
+    given: &remote::Values,
+) -> Result<(), ApiError> {
     let secrets: Vec<&str> = secret
         .iter()
         .filter_map(|key| given.get(key).map(String::as_str))
         .collect();
-    let configured = connector.configure(&given).map_err(|e| {
+    let configured = connector.configure(given).map_err(|e| {
         // From the error itself: `remote_error` takes the control characters
         // out, and a secret has to be looked for before that too.
         let message = without_secrets(&format!("sync: {e}"), &secrets);
@@ -111,23 +149,6 @@ pub(crate) fn apply_setup(
             "{name} refused these settings: {}",
             without_secrets(&error, &secrets)
         ))),
-        remote::Configured::Ok => {
-            // The same connector set up again keeps its last sync; another one
-            // starts with none, since that version names a different remote.
-            let path = state_path(store);
-            let (version, synced_at) = match read_state(&path)? {
-                Some(old) if old.connector == name => (old.version, old.synced_at),
-                _ => (None, None),
-            };
-            write_key(&key_path(store), &passphrase)?;
-            write_state(
-                &path,
-                &State {
-                    connector: name.to_string(),
-                    version,
-                    synced_at,
-                },
-            )
-        }
+        remote::Configured::Ok => Ok(()),
     }
 }

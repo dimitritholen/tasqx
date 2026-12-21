@@ -32,9 +32,20 @@ pub(crate) fn store_path(be: &mut Backend) -> Result<PathBuf, ApiError> {
 /// it, so it follows `$TASQX_DB` exactly as the store does and two stores in
 /// one directory keep two states.
 pub(crate) fn state_path(store: &Path) -> PathBuf {
+    beside(store, ".sync.json")
+}
+
+/// The file beside the store named after it with `suffix`.
+fn beside(store: &Path, suffix: &str) -> PathBuf {
     let mut name = store.file_name().unwrap_or_default().to_os_string();
-    name.push(".sync.json");
+    name.push(suffix);
     store.with_file_name(name)
+}
+
+/// The file whose lock a sync, a setup and a disconnect of this store hold
+/// (D337). Empty; only its lock matters.
+pub(super) fn lock_path(store: &Path) -> PathBuf {
+    beside(store, ".sync.lock")
 }
 
 /// This store's remote and its last successful sync. `sync setup` writes the
@@ -95,9 +106,7 @@ pub(super) fn write_state(path: &Path, state: &State) -> Result<(), ApiError> {
 /// `.sync.json`, never inside it, so the state file can be read, printed or
 /// copied without carrying the key.
 pub(crate) fn key_path(store: &Path) -> PathBuf {
-    let mut name = store.file_name().unwrap_or_default().to_os_string();
-    name.push(".sync.key");
-    store.with_file_name(name)
+    beside(store, ".sync.key")
 }
 
 /// The passphrase, or `None` when there is no key file or it is empty. A key
