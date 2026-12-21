@@ -1,16 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import { useRef } from 'react';
 
-import { useConnection } from '../api';
-import type { ApiClient } from '../api/client';
 import { LINK_RELATIONS } from '../api/types';
-import type { LinkAddResult, MemorySearchResult, TaskDetail, TaskListResult } from '../api/types';
+import type { LinkAddResult, TaskDetail } from '../api/types';
 import { relationSays } from '../state/neighbours';
 import { useStore } from '../state/store';
+import { isReference, taskRef } from '../state/taskRef';
 import { Icon } from '../ui/icons';
-import type { IconName } from '../ui/icons';
 import { Button, Field } from '../ui/primitives';
-import { isChord, Refusal, usePaneText, useWrite, useWrites } from './paneWrites';
+import { PaneInput, useFieldFocus, usePaneText } from './PaneField';
+import { inlineKeys, NotTaken, Refusal, tellApart, useWrite, useWrites } from './paneWrites';
+import { useMatches } from './useMatches';
+import type { Matches } from './useMatches';
 
 /**
  * Tying the task to something (#114): a dependency either way, or a stored
@@ -18,85 +18,28 @@ import { isChord, Refusal, usePaneText, useWrite, useWrites } from './paneWrites
  * id or picked from what matches the words typed (D329).
  */
 
-type Kind = { value: string; says: string };
+type Kind = { value: string; says: string; method: 'dependency.add' | 'link.add' };
 
 const DEPENDENCIES: Kind[] = [
-  { value: 'blocked-by', says: 'blocked by' },
-  { value: 'blocks', says: 'blocks' },
+  { value: 'blocked-by', says: 'blocked by', method: 'dependency.add' },
+  { value: 'blocks', says: 'blocks', method: 'dependency.add' },
 ];
-const LINKS: Kind[] = LINK_RELATIONS.flatMap((relation) => [
-  { value: `out:${relation}`, says: relationSays(relation, false) },
-  { value: `in:${relation}`, says: relationSays(relation, true) },
+const LINKS = LINK_RELATIONS.flatMap((relation): Kind[] => [
+  { value: `out:${relation}`, says: relationSays(relation, false), method: 'link.add' },
+  { value: `in:${relation}`, says: relationSays(relation, true), method: 'link.add' },
 ]);
-
-/** `#12` or `12` is a short id; anything else goes to the daemon as written. */
-export function taskRef(text: string): number | string {
-  const bare = text.replace(/^#/, '');
-  return /^\d+$/.test(bare) ? Number(bare) : bare;
-}
-
-const REFERENCE = /^(#?\d+|(task|memory|annotation|project):.+|[0-9a-f]{8}-[0-9a-f-]{27})$/i;
-
-type Match = { ref: number | string; title: string; icon: IconName };
+const KINDS = [...DEPENDENCIES, ...LINKS];
 
 /** `memory.search` has no prefix match, so half a word finds a task and no document. */
 const WHOLE_WORDS = ' Documents are found by whole words.';
 
-const SEARCH_AFTER_MS = 150;
-const MATCHES = 5;
-
-async function search(client: ApiClient, words: string, links: boolean): Promise<Match[]> {
-  // Each word quoted, so that none of them reads as a filter term.
-  const filter = words
-    .replaceAll('"', ' ')
-    .split(/\s+/)
-    .filter((word) => word !== '')
-    .map((word) => `"${word}"`)
-    .join(' ');
-  if (filter === '') return [];
-  const [tasks, docs] = await Promise.all([
-    client.request<TaskListResult>('task.list', { filter, limit: MATCHES + 1 }),
-    links && client.supports('memory.search')
-      ? client.request<MemorySearchResult>('memory.search', { query: words, scope: 'docs', limit: MATCHES })
-      : null,
-  ]);
-  return [
-    ...tasks.tasks.map((row): Match => ({ ref: row.short_id, title: row.title, icon: 'tasks' })),
-    ...(docs?.hits ?? []).map((hit): Match => ({ ref: `memory:${hit.id}`, title: hit.title, icon: 'memory' })),
-  ];
-}
-
-/** What matches the words typed; null while it is not known, or when an id was typed instead. */
-function useMatches(task: TaskDetail, text: string, links: boolean): { matches: Match[] | null; failed: boolean } {
-  const { client, state: connection } = useConnection();
-  const { state } = useStore();
-  const [found, setFound] = useState<{ asked: string; matches: Match[]; failed: boolean } | null>(null);
-  const live = connection.status === 'live';
-  const words = text.trim();
-  const asked = `${links ? 'links' : 'tasks'} ${words}`;
-  const wanted = live && words.length > 1 && !REFERENCE.test(words);
-  useEffect(() => {
-    if (!wanted) return;
-    let current = true;
-    const timer = setTimeout(() => {
-      search(client, words, links).then(
-        (matches) => current && setFound({ asked, matches, failed: false }),
-        () => current && setFound({ asked, matches: [], failed: true }),
-      );
-    }, SEARCH_AFTER_MS);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [asked, client, links, wanted, words]);
-  if (!wanted || found?.asked !== asked) return { matches: null, failed: false };
-  const projects = links
-    ? state.projects.data
-        .filter(({ name }) => name.toLowerCase().includes(words.toLowerCase()))
-        .slice(0, MATCHES)
-        .map(({ name }): Match => ({ ref: `project:${name}`, title: name, icon: 'projects' }))
-    : [];
-  return { matches: [...found.matches.filter(({ ref }) => ref !== task.short_id), ...projects], failed: found.failed };
+/** What the search found, in words: how much of it is shown and what could not be searched. */
+function searchSays({ shown, more, failed }: Matches, links: boolean): string {
+  const missing = failed.length === 0 ? '' : `${failed.join(' and ')} could not be searched. `;
+  const words = links && !failed.includes('Documents') ? WHOLE_WORDS : '';
+  if (shown.length === 0) return `${missing || 'Nothing matches. '}An id like #12 always works.${words}`;
+  if (more > 0) return `${missing}These are ${shown.length} of ${shown.length + more}; another word narrows it. Pick one to add it.${words}`;
+  return `${missing}Pick one to add it.${words}`;
 }
 
 export function TaskLinkForm({
@@ -112,52 +55,45 @@ export function TaskLinkForm({
 }) {
   const id = task.short_id;
   const { store } = useStore();
-  const { offers, writable } = useWrites();
-  const { busy, error, run } = useWrite();
-  const kinds = [...(offers('dependency.add') ? DEPENDENCIES : []), ...(offers('link.add') ? LINKS : [])];
-  const [chosen, setKind] = usePaneText(`${id}:link-kind`);
-  const [text, setText] = usePaneText(`${id}:link`);
-  const kind = kinds.find(({ value }) => value === chosen) ?? kinds[0]!;
-  const isLink = kind.value.includes(':');
-  const { matches, failed } = useMatches(task, text, isLink);
-  const field = useRef<HTMLTextAreaElement>(null);
+  const { offers, can, paused } = useWrites();
+  const { busy, error, run } = useWrite(task.id, 'link');
+  const [chosen, setKind] = usePaneText(task, 'link-kind');
+  const [text, setText] = usePaneText(task, 'link');
+  const offered = KINDS.filter(({ method }) => offers(method));
+  // What was chosen stays chosen on a daemon that no longer takes it, and then only reads.
+  const kind = KINDS.find(({ value }) => value === chosen) ?? offered[0] ?? KINDS[0]!;
+  const kinds = offered.includes(kind) ? offered : [kind, ...offered];
+  const enabled = can(kind.method);
+  const isLink = kind.method === 'link.add';
+  const matches = useMatches(task, text, isLink);
+  const extras = tellApart((matches?.shown ?? []).map(({ shortId, title, node }) => ({ body: `${shortId ?? ''} ${title}`, detail: node.slice(-8) })));
+  const field = useFieldFocus(autoFocus);
   const list = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    if (autoFocus) field.current?.focus();
-  }, [autoFocus]);
 
+  /** `other` is a number or an id as it was typed, or the `type:<uuid>` of the match picked. */
   async function send(other: number | string): Promise<void> {
-    if (!writable) return;
+    if (!enabled) return;
     say(null);
-    const sent = await run(async () => {
-      if (kind.value === 'blocked-by') await store.taskAction(id, 'dependency.add', { depends_on: other });
-      else if (kind.value === 'blocks') await store.taskAction(id, 'dependency.add', { ref: other, depends_on: id });
-      else {
+    await run(async () => {
+      if (!isLink) {
+        const end = typeof other === 'string' ? other.replace(/^task:/, '') : other;
+        const ends = kind.value === 'blocks' ? { ref: end, depends_on: task.id } : { ref: task.id, depends_on: end };
+        await store.task.write(task.id, 'dependency.add', ends);
+      } else {
         const [end, relation] = kind.value.split(':');
-        const ends = end === 'out' ? { from: id, to: other } : { from: other, to: id };
-        const link = await store.linkAction<LinkAddResult>(id, 'link.add', { ...ends, relation });
+        const self = `task:${task.id}`;
+        const ends = end === 'out' ? { from: self, to: other } : { from: other, to: self };
+        const link = await store.task.write<LinkAddResult>(task.id, 'link.add', { ...ends, relation });
         if (!link.created) say('That link was there already.');
       }
+      store.task.sent(task.id, 'link', text);
+      field.current?.focus();
     });
-    if (!sent) return;
-    // Typed on while the write was out: that is the next one, so it stays.
-    if (store.getState().paneText[`${id}:link`]?.text === text) setText(null);
-    field.current?.focus();
-  }
-
-  function onKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      onEscape();
-    } else if (event.key !== 'Tab' && !isChord(event)) {
-      // On a match, `d` would complete the task being linked.
-      event.stopPropagation();
-    }
   }
 
   function submit(): void {
     const typed = text.trim();
-    if (REFERENCE.test(typed)) void send(taskRef(typed));
+    if (isReference(typed)) void send(taskRef(typed));
     // Words name nothing for certain: the reader picks.
     else list.current?.querySelector('button')?.focus();
   }
@@ -166,14 +102,14 @@ export function TaskLinkForm({
     <form
       className="pane-add pane-link-form"
       aria-label={`Link #${id}`}
-      onKeyDown={onKeyDown}
+      onKeyDown={inlineKeys(onEscape)}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
       <Field label={`How #${id} relates`}>
-        <select value={kind.value} disabled={!writable} onChange={(event) => setKind(event.target.value)}>
+        <select value={kind.value} disabled={!enabled && offered.length === 0} onChange={(event) => setKind(event.target.value)}>
           {kinds.map(({ value, says }) => (
             <option key={value} value={value}>
               {says}
@@ -181,35 +117,36 @@ export function TaskLinkForm({
           ))}
         </select>
       </Field>
-      <div className="pane-field" data-off={writable ? undefined : 'true'}>
-        <textarea
-          ref={field}
-          rows={1}
-          aria-label={isLink ? 'Task, document or project' : 'Task'}
-          placeholder={!writable ? 'Paused while offline' : isLink ? '#12, or words to search for' : '#12, or words from its title'}
-          value={text}
-          readOnly={!writable}
-          onChange={(event) => setText(event.target.value === '' ? null : event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            submit();
-          }}
-        />
-        {REFERENCE.test(text.trim()) && (
-          <Button size="sm" type="submit" disabled={!writable} aria-busy={busy || undefined}>
+      <PaneInput
+        field={field}
+        label={isLink ? 'Task, document or project' : 'Task'}
+        placeholder={!enabled ? paused : isLink ? '#12, or words to search for' : '#12, or words from its title'}
+        value={text}
+        enabled={enabled}
+        onChange={setText}
+        onSend={submit}
+      >
+        {isReference(text.trim()) && (
+          <Button size="sm" type="submit" disabled={!enabled} aria-busy={busy || undefined}>
             Add
           </Button>
         )}
-      </div>
-      {matches !== null && matches.length > 0 && (
+      </PaneInput>
+      <NotTaken method={kind.method} />
+      {matches !== null && matches.shown.length > 0 && (
         <ul ref={list} className="pane-list" aria-label="Matches">
-          {matches.map((match) => (
-            <li key={match.ref} className="pane-link">
-              <button type="button" className="pane-link-open" title={match.title} onClick={() => void send(match.ref)}>
+          {matches.shown.map((match, at) => (
+            <li key={match.node} className="pane-link">
+              <button
+                type="button"
+                className="pane-link-open"
+                aria-label={extras[at] === '' ? undefined : `${match.title}${extras[at]!}`}
+                disabled={!enabled}
+                onClick={() => void send(match.node)}
+              >
                 <Icon name={match.icon} size={14} />
                 <span className="pane-link-title">
-                  {typeof match.ref === 'number' && <span className="mono muted">#{match.ref}</span>} {match.title}
+                  {match.shortId !== null && <span className="mono muted">#{match.shortId}</span>} {match.title}
                 </span>
               </button>
             </li>
@@ -217,13 +154,7 @@ export function TaskLinkForm({
         </ul>
       )}
       <p className="pane-hint" role="status">
-        {failed
-          ? 'The search did not answer. An id like #12 still works.'
-          : matches === null
-            ? null
-            : matches.length === 0
-              ? `Nothing matches.${isLink ? WHOLE_WORDS : ''} An id like #12 always works.`
-              : `Pick one to add it.${isLink ? WHOLE_WORDS : ''}`}
+        {matches === null ? null : searchSays(matches, isLink)}
       </p>
       <Refusal error={error} />
     </form>

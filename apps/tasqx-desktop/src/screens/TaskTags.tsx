@@ -2,7 +2,8 @@ import type { TaskDetail } from '../api/types';
 import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import { PaneAsk, useAsk } from './PaneAsk';
-import { AddField, ItemButton, useDisclosure, usePaneText, useWrites } from './paneWrites';
+import { AddField, usePaneText } from './PaneField';
+import { ItemButton, useDisclosure, useWrites } from './paneWrites';
 
 /** The task's tags, added and removed one at a time (`tag.add`, `tag.remove`; #107). */
 
@@ -18,15 +19,15 @@ export function TaskTags({ task }: { task: TaskDetail }) {
   const id = task.short_id;
   const { store } = useStore();
   const { offers, writable } = useWrites();
-  const [typed] = usePaneText(`${id}:tag`);
+  const [typed] = usePaneText(task, 'tag');
   const adding = useDisclosure(typed !== '');
-  const ask = useAsk((tag) => task.tags.includes(tag));
+  const ask = useAsk(task.id, 'tag', (tag) => !task.tags.includes(tag));
   return (
     <div data-focus-group="tags">
       <span className="pane-tags">
         {task.tags.map((tag) => (
           <span className="tag" key={tag} data-item>
-            +{tag}
+            <span className="tag-name">+{tag}</span>
             {offers('tag.remove') && (
               <button
                 type="button"
@@ -58,9 +59,10 @@ export function TaskTags({ task }: { task: TaskDetail }) {
           key={ask.key}
           ask={ask}
           label={`Remove tag +${ask.key}`}
+          method="tag.remove"
           verb="Remove tag"
           done={`Removed +${ask.key}.`}
-          send={async () => void (await store.taskAction(id, 'tag.remove', { tags: [ask.key] }))}
+          send={async () => void (await store.task.write(task.id, 'tag.remove', { ref: task.id, tags: [ask.key] }))}
         >
           <p>
             Remove <span className="mono">+{ask.key}</span> from #{id}?
@@ -69,15 +71,16 @@ export function TaskTags({ task }: { task: TaskDetail }) {
       )}
       {adding.open && (
         <AddField
-          task={id}
+          task={task}
           kind="tag"
+          method="tag.add"
           label="New tag"
           placeholder="+tag"
           autoFocus={adding.byHand}
           onEscape={adding.close}
           send={async (text) => {
             const tags = splitTags(text);
-            if (tags.length > 0) await store.taskAction(id, 'tag.add', { tags });
+            if (tags.length > 0) await store.task.write(task.id, 'tag.add', { ref: task.id, tags });
           }}
         />
       )}

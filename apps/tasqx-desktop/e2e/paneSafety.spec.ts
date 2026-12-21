@@ -1,0 +1,172 @@
+import type { Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { expect, inspector, scratchApp, test } from './harness';
+
+/** The task pane never writes to another task or item than the one it showed, and never loses text (D329). */
+
+const LONG =
+  'Move every customer on a legacy monthly plan to the new pricing without changing what they pay before their next renewal date';
+
+const world = scratchApp((seed) => {
+  seed.cli('init', 'alpha');
+  seed.cli('add', 'First task', 'project:alpha'); // #1
+  seed.cli('add', LONG, 'project:alpha'); // #2
+  seed.cli('annotate', '2', 'one finding');
+});
+
+interface Shown {
+  id: string;
+  short_id: number;
+  title: string;
+  annotations: { body: string }[];
+}
+
+const show = (ref: string) => world.app.json<Shown>('show', ref);
+const bodies = (ref: string) => show(ref).annotations.map((note) => note.body);
+
+/** Add a task from the terminal and open it in the pane. */
+async function opened(page: Page, title: string): Promise<string> {
+  const id = String(world.app.json<{ short_id: number }>('add', title).short_id);
+  await world.app.open(page, `#/tasks?sel=${id}`);
+  await page.keyboard.press('i');
+  await expect(inspector(page).getByRole('heading', { level: 2, name: title })).toBeVisible();
+  return id;
+}
+
+/** Holds the next request for `method` until it is let go; `count` is how many were sent. */
+async function hold(page: Page, method: string) {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  const calls = { count: 0, release };
+  await page.route('**/__tasqx/send**', async (route) => {
+    if (!(route.request().postData() ?? '').includes(`"method":"${method}"`)) return route.continue();
+    calls.count += 1;
+    await held;
+    return route.continue();
+  });
+  return calls;
+}
+
+test('a task that takes the number of the one in the pane gets nothing that was meant for the other', async ({ page }) => {
+  // A task that comes back and is then taken back is the one way a number is let go.
+  const first = world.app.json<{ short_id: number }>('add', 'Goes away', '--due', 'tomorrow', '--repeat', 'every 3 days').short_id;
+  world.app.cli('done', String(first));
+  const id = String(first + 1);
+  await world.app.open(page, `#/tasks?sel=${id}`);
+  await page.keyboard.press('i');
+  await expect(inspector(page).getByRole('heading', { level: 2, name: 'Goes away' })).toBeVisible();
+  const panel = inspector(page);
+  const field = panel.getByLabel('Add an annotation');
+  await field.fill('meant for the first one');
+
+  const like = world.app.json<{ tasks: Shown[] }>('export').tasks.find((task) => task.short_id === 1);
+  world.app.cli('undo');
+  const file = join(world.app.daemon.scratch, `reuse-${randomUUID()}.json`);
+  writeFileSync(file, JSON.stringify([{ ...like, id: randomUUID(), short_id: Number(id), title: 'Has its number now' }]));
+  world.app.cli('import', file);
+  expect(show(id).title).toBe('Has its number now');
+
+  await page.evaluate(() => (location.hash = '#/tasks?sel=1'));
+  await expect(panel.getByRole('heading', { level: 2, name: 'First task' })).toBeVisible();
+  await page.evaluate((sel) => (location.hash = `#/tasks?sel=${sel}`), id);
+  await expect(panel.getByRole('heading', { level: 2, name: 'Has its number now' })).toBeVisible();
+  // The text is there to copy, under the task it was typed for, and not in this one's field.
+  await expect(panel.getByText(`This was an annotation for #${id} “Goes away”, which is gone.`)).toBeVisible();
+  await expect(panel.getByText('meant for the first one')).toBeVisible();
+  await expect(field).toHaveValue('');
+  await field.fill('for the second');
+  await field.press('Enter');
+  await expect(field).toHaveValue('');
+  await expect(panel.getByRole('region', { name: 'Annotations' }).getByText('for the second')).toBeVisible();
+  expect(bodies(id)).toEqual(['for the second']);
+});
+
+test('an annotation that changes while its removal is on the way is not erased, and is asked about again', async ({ page }) => {
+  const id = await opened(page, 'Races the terminal');
+  world.app.cli('annotate', id, 'as it was read');
+  const panel = inspector(page);
+  await panel.getByRole('button', { name: 'Remove annotation: as it was read' }).click();
+  const calls = await hold(page, 'annotation.remove');
+  await panel.getByRole('button', { name: 'Remove annotation', exact: true }).click();
+  await expect.poll(() => calls.count).toBe(1);
+  world.app.cli('annotate', id, '--edit', '1', 'rewritten in the terminal');
+  calls.release();
+
+  const ask = panel.getByRole('group', { name: /^Remove annotation/ });
+  await expect(ask).toContainText('It changed while you were reading');
+  await expect(ask).toContainText('rewritten in the terminal');
+  expect(bodies(id)).toEqual(['rewritten in the terminal']);
+
+  await ask.getByRole('button', { name: 'I have read it' }).click();
+  await ask.getByRole('button', { name: 'Remove annotation' }).click();
+  await expect(panel.getByText('Removed the annotation.')).toBeVisible();
+  expect(bodies(id)).toEqual([]);
+});
+
+test('an annotation still on its way is not sent twice by closing and reopening the pane', async ({ page }) => {
+  const id = await opened(page, 'Sent once');
+  const panel = inspector(page);
+  const calls = await hold(page, 'annotation.add');
+  await panel.getByLabel('Add an annotation').fill('only once');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => calls.count).toBe(1);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await page.keyboard.press('i');
+  const field = panel.getByLabel('Add an annotation');
+  await expect(field).toHaveValue('only once');
+  await field.press('Enter');
+  calls.release();
+  await expect(field).toHaveValue('');
+  await expect(panel.getByText('only once')).toBeVisible();
+  expect(calls.count).toBe(1);
+  expect(bodies(id)).toEqual(['only once']);
+});
+
+for (const size of [
+  { width: 1024, height: 700 },
+  { width: 640, height: 480 },
+]) {
+  test(`with text at 200% at ${size.width}x${size.height} the pane says which task it is, and the safe answer is in reach`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await world.app.open(page, '#/tasks?sel=2');
+    await page.keyboard.press('i');
+    const panel = inspector(page);
+    await expect(panel.getByRole('heading', { level: 2 })).toBeVisible();
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      const now = getComputedStyle(root);
+      const sizes = [...document.styleSheets]
+        .flatMap((sheet) => [...sheet.cssRules])
+        .flatMap((rule) => (rule instanceof CSSStyleRule ? [...rule.style] : []))
+        .filter((name) => name.startsWith('--fs-'));
+      for (const name of new Set(sizes)) root.style.setProperty(name, `${2 * parseFloat(now.getPropertyValue(name))}px`);
+    });
+
+    const inside = async (name: string) => {
+      const button = (await panel.getByRole('button', { name, exact: true }).boundingBox())!;
+      const pane = (await panel.boundingBox())!;
+      const close = (await panel.getByRole('button', { name: 'Close pane' }).boundingBox())!;
+      expect(button.y).toBeGreaterThan(close.y + close.height);
+      expect(button.y + button.height).toBeLessThanOrEqual(pane.y + pane.height + 1);
+      expect(button.x + button.width).toBeLessThanOrEqual(pane.x + pane.width);
+    };
+    await panel.getByRole('button', { name: 'More actions for #2' }).click();
+    await panel.getByRole('menuitem', { name: 'Cancel task…' }).click();
+    await expect(panel.getByRole('button', { name: 'Keep it open' })).toBeFocused();
+    await inside('Keep it open');
+    await page.keyboard.press('Escape');
+
+    await panel.getByRole('button', { name: 'Remove annotation: one finding' }).click();
+    await inside('Keep');
+    // Scrolled this far down, the head is gone and the row above still names the task.
+    await expect(panel.getByRole('heading', { level: 2 })).not.toBeInViewport();
+    await expect(panel.getByText('#2', { exact: true }).first()).toBeInViewport();
+    await expect(panel.getByRole('button', { name: 'Close pane' })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  });
+}

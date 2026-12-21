@@ -1,9 +1,10 @@
 import { refreshCounts, refreshPage, refreshProjects } from '../api/baseline';
 import { staleAfter } from '../api/changes';
 import type { Stale } from '../api/changes';
-import { applyEvent, type ConnectionController } from '../api/connection';
+import type { ConnectionController } from '../api/connection';
 import { isTaskChangedEvent, type EventFrame } from '../api/envelope';
 import { debounced } from './debounce';
+import { isBehind } from './isBehind';
 import type { DashboardStore } from './store';
 import { watchTurn } from './turn';
 
@@ -37,7 +38,7 @@ export function attachEvents(controller: ConnectionController, store: DashboardS
   // compares the two.
   let subject: number | null = null;
   const open = debounced(() => {
-    if (subject !== null && store.getRoute().sel === subject) void store.revalidateOpen(subject);
+    if (subject !== null && store.getRoute().sel === subject) void store.task.refresh();
   });
   const refresh = new Map(Object.entries(refreshers(controller, store)).map(([what, read]) => [what, debounced(read)]));
 
@@ -46,7 +47,7 @@ export function attachEvents(controller: ConnectionController, store: DashboardS
     // here: the controller turns those into a resync.
     if (!isTaskChangedEvent(event)) return;
     for (const what of staleAfter(event.data) ?? []) {
-      if (what === 'open' || (what === 'detail' && isBehind(store, event))) {
+      if (what === 'open' || (what === 'detail' && isBehind(store.getState(), event))) {
         subject = store.getRoute().sel;
         open.call();
       } else refresh.get(what)?.call();
@@ -55,16 +56,4 @@ export function attachEvents(controller: ConnectionController, store: DashboardS
 
   const offs = [controller.onEvent(handle), watchTurn(controller, store), open.cancel, ...[...refresh.values()].map((one) => one.cancel)];
   return () => offs.forEach((off) => off());
-}
-
-/**
- * Whether the event names the open task and its detail does not hold the
- * change yet. The page has no revision to compare: a row this window
- * re-read after its own write is current on a page it should have left.
- */
-function isBehind(store: DashboardStore, event: EventFrame): boolean {
-  const { route, selected } = store.getState();
-  if (!isTaskChangedEvent(event) || route.sel === null || event.data.short_id !== route.sel) return false;
-  const rev = selected.data?.short_id === route.sel ? selected.data._rev : undefined;
-  return applyEvent({ rev }, event) !== 'ignore';
 }

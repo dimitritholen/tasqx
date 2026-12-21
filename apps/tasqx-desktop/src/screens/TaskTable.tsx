@@ -347,6 +347,7 @@ export function TaskTable({ label, empty, preview }: { label: string; empty?: Re
                 aria-rowindex={state.taskPage.offset + at + 2}
                 aria-selected={selected}
                 data-short-id={row.short_id}
+                data-task-id={row.id}
                 tabIndex={at === Math.max(stop, 0) ? 0 : -1}
                 onClick={() => setSelection(row.short_id)}
                 onFocus={() => {

@@ -27,7 +27,7 @@ describe('annotations in the task pane (#112)', () => {
     await it.user.keyboard(' and more{Control>}{Enter}{/Control}');
     expect(await within(pane()).findByText('first finding and more')).toHaveClass('note-body');
     expect(it.transport.calls.find((call) => call.method === 'annotation.update')?.params).toEqual({
-      ref: 2,
+      ref: 'uuid-2',
       annotation_id: 'n1',
       body: 'first finding and more',
       expected_rev: 7,
@@ -44,8 +44,12 @@ describe('annotations in the task pane (#112)', () => {
     expect(within(pane()).queryByRole('textbox', { name: 'Annotation' })).toBeNull();
     await waitFor(() => expect(button('Edit annotation: first finding')).toHaveFocus());
     await it.user.keyboard('{Enter}!{Escape}');
+    expect(within(pane()).queryByRole('textbox', { name: 'Annotation' })).toBeNull();
+    expect(pane()).toBeInTheDocument();
+    expect(within(pane()).getByText(/Your unsaved edit of this is kept/)).toBeInTheDocument();
+    await waitFor(() => expect(button('Edit annotation: first finding')).toHaveFocus());
+    await it.user.keyboard('{Enter}');
     expect(field()).toHaveValue('first finding!');
-    expect(field()).not.toHaveFocus();
     await act(() => it.store.selectTask(1));
     await act(() => it.store.selectTask(2));
     expect(field()).toHaveValue('first finding!');
@@ -114,12 +118,12 @@ describe('annotations in the task pane (#112)', () => {
     await it.user.keyboard(' mine');
     server.task = noted([NOTES[1]!], { _rev: 8, annotations_removed: [{ id: 'n1', removed: DETAIL.created }] });
     changed(it, 'annotation.remove');
-    const orphan = await within(pane()).findByRole('group', { name: 'Unsaved annotation' });
+    const orphan = await within(pane()).findByRole('group', { name: 'Unsent text' });
     expect(orphan).toHaveTextContent('was removed elsewhere');
     expect(orphan).toHaveTextContent('first finding mine');
     await it.user.click(within(orphan).getByRole('button', { name: 'Add as a new annotation' }));
-    await waitFor(() => expect(within(pane()).queryByRole('group', { name: 'Unsaved annotation' })).toBeNull());
-    expect(it.transport.calls.find((call) => call.method === 'annotation.add')?.params).toEqual({ ref: 2, body: 'first finding mine' });
+    await waitFor(() => expect(within(pane()).queryByRole('group', { name: 'Unsent text' })).toBeNull());
+    expect(it.transport.calls.find((call) => call.method === 'annotation.add')?.params).toEqual({ ref: 'uuid-2', body: 'first finding mine' });
   });
 
   it('moves the last one to another task and says which', async () => {
@@ -136,7 +140,7 @@ describe('annotations in the task pane (#112)', () => {
     expect(button('Move annotation: first finding')).toHaveFocus();
     await it.user.keyboard('{Enter}#12{Enter}');
     expect(await within(pane()).findByText('Moved to #12 The API.')).toBeInTheDocument();
-    expect(it.transport.calls.find((call) => call.method === 'annotation.move')?.params).toEqual({ ref: 2, annotation_id: 'n1', to: 12 });
+    expect(it.transport.calls.find((call) => call.method === 'annotation.move')?.params).toEqual({ ref: 'uuid-2', annotation_id: 'n1', to: 12 });
     expect(within(pane()).queryByText('first finding')).toBeNull();
   });
 
@@ -166,7 +170,7 @@ describe('annotations in the task pane (#112)', () => {
     await it.user.click(button('I have read it'));
     await it.user.click(button('Remove annotation'));
     await waitFor(() =>
-      expect(it.transport.calls.find((call) => call.method === 'annotation.remove')?.params).toEqual({ ref: 2, annotation_id: 'n1' }),
+      expect(it.transport.calls.find((call) => call.method === 'annotation.remove')?.params).toEqual({ ref: 'uuid-2', annotation_id: 'n1', expected_rev: 8 }),
     );
   });
 

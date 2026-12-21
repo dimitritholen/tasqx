@@ -4,7 +4,7 @@ import type { TaskDetail } from '../api/types';
 /**
  * A task edit in progress (D160): the values as the user is typing them, the
  * values and `_rev` they were read at, and what the last save attempt said.
- * Drafts live in the store, keyed by short id, so a resync, a reconnect or a
+ * Drafts live in the store, keyed by uuid, so a resync, a reconnect or a
  * trip to another screen cannot drop one; only Save, Reload or Discard does.
  */
 
@@ -27,6 +27,8 @@ export const EDIT_LABELS: Record<EditField, string> = {
 };
 
 export interface TaskDraft {
+  id: string;
+  /** What to call the task; it is not what a save writes to. */
   shortId: number;
   /** The revision `base` was read at — what the save sends as `expected_rev`. */
   baseRev: number;
@@ -49,7 +51,7 @@ export function editValues(task: TaskDetail): EditValues {
 
 export function newDraft(task: TaskDetail): TaskDraft {
   const base = editValues(task);
-  return { shortId: task.short_id, baseRev: task._rev, base, values: base, saving: false, error: null, conflict: false, gone: false };
+  return { id: task.id, shortId: task.short_id, baseRev: task._rev, base, values: base, saving: false, error: null, conflict: false, gone: false };
 }
 
 /** The `set` a save sends: only the fields the user moved, `''` as a clear. */
@@ -64,7 +66,7 @@ export function draftChanges(draft: TaskDraft): Record<string, string | null> {
 
 /** The server already holds a newer revision than the draft was read at. */
 export function isStale(draft: TaskDraft, server: TaskDetail | null): boolean {
-  return server !== null && server.short_id === draft.shortId && server._rev > draft.baseRev;
+  return server !== null && server.id === draft.id && server._rev > draft.baseRev;
 }
 
 export interface CompareRow {

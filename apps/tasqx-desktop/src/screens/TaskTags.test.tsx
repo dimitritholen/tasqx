@@ -18,7 +18,7 @@ describe('tags in the task pane (#107)', () => {
     await it.user.click(button('Add a tag'));
     await it.user.keyboard('+Launch mobile{Enter}');
     expect(await within(pane()).findByRole('button', { name: 'Remove tag +launch' })).toBeInTheDocument();
-    expect(it.transport.calls.find((call) => call.method === 'tag.add')?.params).toEqual({ ref: 2, tags: ['Launch', 'mobile'] });
+    expect(it.transport.calls.find((call) => call.method === 'tag.add')?.params).toEqual({ ref: 'uuid-2', tags: ['Launch', 'mobile'] });
     expect(within(pane()).getByLabelText('New tag')).toHaveValue('');
   });
 
@@ -45,7 +45,7 @@ describe('tags in the task pane (#107)', () => {
     await it.user.click(button('Remove tag'));
     await waitFor(() => expect(within(pane()).getByText('Removed +launch.')).toBeInTheDocument());
     expect(it.transport.calls.filter((call) => call.method === 'tag.remove').map((call) => call.params)).toEqual([
-      { ref: 2, tags: ['launch'] },
+      { ref: 'uuid-2', tags: ['launch'] },
     ]);
     await waitFor(() => expect(button('Remove tag +mobile')).toHaveFocus());
   });

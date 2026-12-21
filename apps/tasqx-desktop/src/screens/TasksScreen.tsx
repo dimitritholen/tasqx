@@ -311,15 +311,16 @@ export function TasksScreen() {
           if (!rowActionsFocused(sel) || pressPaneKey('s')) return;
           const row = state.tasks.data.find((candidate) => candidate.short_id === sel);
           if (row === undefined || !writable) return;
-          void store.taskAction(row.short_id, row.status === 'active' ? 'task.stop' : 'task.start').catch(() => undefined);
+          void store.task.press(row.id, row.status === 'active' ? 'task.stop' : 'task.start');
         },
       },
       {
         keys: 'd',
         run: () => {
           if (!rowActionsFocused(sel) || pressPaneKey('d')) return;
-          if (sel === null || !writable) return;
-          void store.taskAction(sel, 'task.done').catch(() => undefined);
+          const row = state.tasks.data.find((candidate) => candidate.short_id === sel);
+          if (row === undefined || !writable) return;
+          void store.task.press(row.id, 'task.done');
         },
       },
     ],

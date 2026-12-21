@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
 
 import type { ApiClient } from '../api/client';
-import { ApiError } from '../api/envelope';
+import { ApiError, toApiError } from '../api/envelope';
 import type {
   GraphEdgeRow,
   GraphQueryResult,
@@ -31,7 +31,8 @@ import {
 } from './memory';
 import { noteListParams, NOTES_PAGE, type NoteFilters } from './notes';
 import { graphDataOf, graphQueryParams, mergeGraphData, promoteInGraphData } from './graph';
-import { draftChanges, newDraft, type EditField, type TaskDraft } from './edit';
+import type { TaskDraft } from './edit';
+import { ANNOTATIONS_PAGE, OpenTask, type PaneText, type PaneWrite } from './openTask';
 import type { GraphData, GraphPins, GraphRequest } from './graph';
 import { LiveReads } from './liveReads';
 import { OPEN_STATUSES } from './open';
@@ -54,13 +55,6 @@ export interface RouteState {
 
 /** The working set, most urgent first: what the app opens on. */
 export const DEFAULT_ROUTE: RouteState = { filter: '@working', sort: ['-urgency'], page: 0, sel: null };
-
-/**
- * How many notes one `task.get` brings back. Without a limit the daemon returns
- * the whole history in one page (D63) and `annotations_next_offset` is always
- * null, so "Show older" would have nothing to show.
- */
-export const ANNOTATIONS_PAGE = 20;
 
 /** Data that survives its own failure, plus what the failure was. */
 export interface Slice<T> {
@@ -151,16 +145,12 @@ export interface DashboardState {
   graphPins: GraphPins;
   /** A node to centre the camera on; `seq` makes a repeat focus a new request. */
   graphFocus: { id: string; seq: number } | null;
-  /** Task edits in progress, by short id; nothing but the user drops one. */
-  drafts: Record<number, TaskDraft>;
-  /** Unsent text of the task pane's other fields, by task and field (D329). */
+  /** Task edits in progress, by uuid; nothing but the user drops one. */
+  drafts: Record<string, TaskDraft>;
+  /** Unsent text of the task pane's other fields, by `paneKey` (D329). */
   paneText: Record<string, PaneText>;
-}
-
-/** What someone typed into the pane, and what the thing it edits said when they began. */
-export interface PaneText {
-  text: string;
-  base?: string;
+  /** The pane's writes that are out or were refused, by `paneKey`. */
+  paneWrites: Record<string, PaneWrite>;
 }
 
 /** The slices a call can be in flight on. */
@@ -199,13 +189,8 @@ function initialState(): DashboardState {
     graphFocus: null,
     drafts: {},
     paneText: {},
+    paneWrites: {},
   };
-}
-
-/** A transport hiccup is not an API error; give it a code rather than a string. */
-function toApiError(err: unknown): ApiError {
-  if (err instanceof ApiError) return err;
-  return new ApiError('internal', err instanceof Error ? err.message : String(err));
 }
 
 export class DashboardStore {
@@ -233,6 +218,13 @@ export class DashboardStore {
   private graphSeq = 0;
   /** The same guard for `note.list`. */
   private notesSeq = 0;
+  /** The selected task: its reads, its writes and what was typed for it. */
+  readonly task = new OpenTask({
+    read: () => this.state,
+    set: (patch) => this.set(patch),
+    client: () => this.client,
+    patchRow: (row) => this.patchRow(row),
+  });
 
   getState(): DashboardState {
     return this.state;
@@ -310,7 +302,7 @@ export class DashboardStore {
   /** Replace one page row in place; a row not on this page is left alone. */
   patchRow(row: TaskRow): void {
     const rows = this.state.tasks.data;
-    const at = rows.findIndex((candidate) => candidate.short_id === row.short_id);
+    const at = rows.findIndex((candidate) => candidate.id === row.id);
     if (at < 0) return;
     const next = [...rows];
     next[at] = row;
@@ -324,208 +316,7 @@ export class DashboardStore {
   async selectTask(shortId: number | null): Promise<void> {
     this.setRoute({ sel: shortId });
     this.asked.sel = shortId;
-    if (shortId === null) {
-      this.setSelected(null);
-      return;
-    }
-    const client = this.client;
-    if (client === null) {
-      this.fail('selected', new ApiError('transport_unavailable', 'transport unavailable: not connected'));
-      return;
-    }
-    this.startLoading('selected');
-    try {
-      this.showDetail(await taskGet(client, shortId));
-    } catch (err) {
-      this.failDetail(shortId, err);
-    }
-  }
-
-  /** A detail lands only while its own task is the one selected (D307). */
-  private showDetail(detail: TaskDetail): void {
-    if (this.state.route.sel === detail.short_id) this.setSelected(detail);
-  }
-
-  /** So does a failure to read one: it says nothing about the task now open. */
-  private failDetail(shortId: number, err: unknown): void {
-    if (this.state.route.sel === shortId) this.fail('selected', err);
-    const draft = this.state.drafts[shortId];
-    if (draft !== undefined && toApiError(err).code === 'not_found') this.setDraft(shortId, { ...draft, gone: true });
-  }
-
-  /**
-   * Re-read the open task after an event that may have changed or removed it.
-   * A task that only left the list still answers and stays open; one that no
-   * longer exists is said to be gone (D307). Any other failure keeps the copy
-   * on screen: the connection has its own word for a daemon it cannot reach.
-   */
-  async revalidateOpen(shortId: number): Promise<void> {
-    try {
-      await this.refetchTask(shortId);
-    } catch (err) {
-      if (toApiError(err).code === 'not_found') this.failDetail(shortId, err);
-    }
-  }
-
-  /** Append the next page of notes, oldest page last, as "Show older" asks. */
-  async loadOlderAnnotations(): Promise<void> {
-    const current = this.state.selected.data;
-    const client = this.client;
-    if (current === null || client === null || current.annotations_next_offset === null) return;
-    this.startLoading('selected');
-    try {
-      const next = await taskGet(client, current.short_id, current.annotations_next_offset);
-      // A copy read meanwhile has its own first page; this one no longer follows it.
-      if (this.state.selected.data !== current) return;
-      this.showDetail({ ...next, annotations: [...current.annotations, ...next.annotations] });
-    } catch (err) {
-      this.failDetail(current.short_id, err);
-    }
-  }
-
-  /**
-   * Re-read one task. Its row takes the answer, and the inspector too if it
-   * shows this task by then. Throws what the daemon said.
-   */
-  async refetchTask(shortId: number): Promise<void> {
-    const client = this.client;
-    if (client === null) return;
-    // As many notes as the pane has loaded: a refresh must not fold away the
-    // older ones someone is reading or editing (D329).
-    const open = this.state.selected.data;
-    const loaded = open?.short_id === shortId ? open.annotations.length : 0;
-    const detail = await taskGet(client, shortId, undefined, Math.max(ANNOTATIONS_PAGE, loaded));
-    this.patchRow(detail);
-    this.showDetail(detail);
-  }
-
-  /** Open an editor on the selected task, as last read; an existing draft is kept. */
-  editTask(shortId: number): void {
-    const task = this.state.selected.data;
-    if (task === null || task.short_id !== shortId || this.state.drafts[shortId] !== undefined) return;
-    this.setDraft(shortId, newDraft(task));
-  }
-
-  /** Keep, or with null drop, one pane field's text. */
-  setPaneText(key: string, value: PaneText | null): void {
-    const paneText = { ...this.state.paneText };
-    if (value === null) delete paneText[key];
-    else paneText[key] = value;
-    this.set({ paneText });
-  }
-
-  setDraftValue(shortId: number, field: EditField, value: string): void {
-    const draft = this.state.drafts[shortId];
-    if (draft !== undefined) this.setDraft(shortId, { ...draft, values: { ...draft.values, [field]: value } });
-  }
-
-  discardDraft(shortId: number): void {
-    const drafts = { ...this.state.drafts };
-    delete drafts[shortId];
-    this.set({ drafts });
-  }
-
-  /** Reload: let the draft go and show the server's copy. */
-  async reloadDraft(shortId: number): Promise<void> {
-    this.discardDraft(shortId);
-    await this.refetchTask(shortId).catch((err: unknown) => this.failDetail(shortId, err));
-  }
-
-  /**
-   * `task.modify` with the fields the user moved and, where the daemon takes
-   * it, `expected_rev` — the draft's own base unless the user chose to write
-   * over the revision the conflict showed them. Only a success drops the
-   * draft and moves the task (re-read, never patched from the draft); any
-   * refusal keeps every keystroke and records the daemon's words.
-   */
-  async saveDraft(shortId: number, overRev?: number): Promise<void> {
-    const draft = this.state.drafts[shortId];
-    if (draft === undefined || draft.saving) return;
-    const set = draftChanges(draft);
-    if (Object.keys(set).length === 0) {
-      this.discardDraft(shortId);
-      return;
-    }
-    this.setDraft(shortId, { ...draft, saving: true, error: null });
-    try {
-      const client = this.requireClient();
-      await client.request('task.modify', {
-        ref: shortId,
-        set,
-        ...(client.supportsParam('task.modify', 'expected_rev') ? { expected_rev: overRev ?? draft.baseRev } : {}),
-      });
-    } catch (err) {
-      const error = toApiError(err);
-      const current = this.state.drafts[shortId];
-      if (current === undefined) return;
-      this.setDraft(shortId, {
-        ...current,
-        saving: false,
-        error,
-        conflict: current.conflict || error.code === 'conflict',
-        gone: error.code === 'not_found',
-      });
-      // Show what the server holds now, or learn that it holds nothing.
-      if (error.code === 'conflict' || error.code === 'not_found') {
-        await this.refetchTask(shortId).catch((refetch: unknown) => this.failDetail(shortId, refetch));
-      }
-      return;
-    }
-    this.discardDraft(shortId);
-    await this.refetchTask(shortId).catch((err: unknown) => this.failDetail(shortId, err));
-  }
-
-  /**
-   * One write that takes no `expected_rev` (start, stop, done, reopen, a
-   * check, a note, a blocker), then a re-read of the task. Throws what the
-   * daemon said of the write so the caller can show it verbatim. A failed
-   * re-read is not a failed write: said as one, it would be sent again (D329).
-   */
-  taskAction<T = unknown>(shortId: number, method: string, params: Record<string, unknown> = {}): Promise<T> {
-    return this.linkAction<T>(shortId, method, { ref: shortId, ...params });
-  }
-
-  /** `taskAction` for a write that names its ends itself and takes no `ref`: `link.add`, `link.remove`. */
-  async linkAction<T = unknown>(shortId: number, method: string, params: Record<string, unknown>): Promise<T> {
-    const client = this.requireClient();
-    try {
-      return await client.request<T>(method, params);
-    } finally {
-      // After a refusal too: `not_found` and `conflict` mean the pane is behind.
-      await this.revalidateOpen(shortId);
-    }
-  }
-
-  /**
-   * `taskAction` against the copy on screen: where the daemon takes one, the
-   * write carries that copy's revision, so what changed after the reader
-   * decided refuses it instead of being written over (D329). The revision is
-   * the whole task's, so a refusal can be about something else on it: a newer
-   * copy that `same` still holds for is written to without asking.
-   */
-  async guardedAction<T = unknown>(
-    task: TaskDetail,
-    method: string,
-    params: Record<string, unknown> = {},
-    same: (now: TaskDetail) => boolean = () => false,
-  ): Promise<T> {
-    let read = task;
-    for (;;) {
-      const guard = this.client?.supportsParam(method, 'expected_rev') === true ? { expected_rev: read._rev } : {};
-      try {
-        return await this.taskAction<T>(task.short_id, method, { ...params, ...guard });
-      } catch (err) {
-        const now = this.state.selected.data;
-        const newer = now !== null && now.id === task.id && now._rev > read._rev;
-        if (!(err instanceof ApiError) || err.code !== 'conflict' || !newer || !same(now)) throw err;
-        read = now;
-      }
-    }
-  }
-
-  /** `task.add`; the caller selects the new task, events bring it onto the page. */
-  createTask(fields: Record<string, unknown>): Promise<{ short_id: number }> {
-    return this.requireClient().request<{ short_id: number }>('task.add', fields);
+    await this.task.load(shortId);
   }
 
   /**
@@ -958,10 +749,6 @@ export class DashboardStore {
     return this.client;
   }
 
-  private setDraft(shortId: number, draft: TaskDraft): void {
-    this.set({ drafts: { ...this.state.drafts, [shortId]: draft } });
-  }
-
   private setSlice<K extends SliceKey>(key: K, patch: Partial<DashboardState[K]>): void {
     this.set({ [key]: { ...this.state[key], ...patch } } as Partial<DashboardState>);
   }
@@ -979,10 +766,10 @@ export function splitNodeId(nodeId: string): [string, string] {
 }
 
 /** The one `task.get` shape everything uses, so paging stays consistent. */
-function taskGet(client: ApiClient, shortId: number, annotationsOffset?: number, limit = ANNOTATIONS_PAGE): Promise<TaskDetail> {
+function taskGet(client: ApiClient, shortId: number, annotationsOffset?: number): Promise<TaskDetail> {
   return client.request<TaskDetail>('task.get', {
     ref: shortId,
-    annotations_limit: limit,
+    annotations_limit: ANNOTATIONS_PAGE,
     ...(annotationsOffset === undefined ? {} : { annotations_offset: annotationsOffset }),
   });
 }

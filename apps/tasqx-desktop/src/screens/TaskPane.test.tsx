@@ -13,13 +13,13 @@ describe('what the pane says', () => {
     const { script, server } = daemon();
     server.task = { ...DETAIL, priority: 'H', urgency: 18.2, tags: ['launch'], estimate: 'PT6H' };
     await open(script);
-    expect(within(pane()).getByText('#2')).toBeInTheDocument();
+    expect(within(pane()).getAllByText('#2')).not.toHaveLength(0);
     expect(title()).toHaveTextContent('Ship the pricing page');
     expect(within(pane()).getByText('pending')).toHaveClass('chip');
     expect(within(pane()).getByRole('meter', { name: 'Urgency' })).toHaveAttribute('aria-valuetext', 'H 18.2');
     expect(within(pane()).getByText('Estimate').nextElementSibling).toHaveTextContent('6h');
     expect(within(pane()).getByText('Tags').nextElementSibling).toHaveTextContent('+launch');
-    for (const absent of ['Due', 'Scheduled', 'Wait']) expect(within(pane()).queryByText(absent)).toBeNull();
+    for (const absent of ['Due', 'Scheduled', 'Wait', 'Modified']) expect(within(pane()).queryByText(absent)).toBeNull();
   });
 
   it('counts the current run apart from the tracked total, which holds it already', async () => {
@@ -130,7 +130,7 @@ describe('what was typed', () => {
     expect(it.transport.countOf('annotation.add')).toBe(0);
     await it.user.type(composer(), '{Enter}');
     await waitFor(() => expect(it.transport.countOf('annotation.add')).toBe(1));
-    expect(it.transport.calls.find((call) => call.method === 'annotation.add')?.params).toEqual({ ref: 2, body: 'one\ntwo' });
+    expect(it.transport.calls.find((call) => call.method === 'annotation.add')?.params).toEqual({ ref: 'uuid-2', body: 'one\ntwo' });
   });
 });
 

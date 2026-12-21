@@ -107,6 +107,11 @@ export class ApiError extends Error {
   }
 }
 
+/** A failure that is not an API error, a transport hiccup, gets a code rather than a string. */
+export function toApiError(err: unknown): ApiError {
+  return err instanceof ApiError ? err : new ApiError('internal', err instanceof Error ? err.message : String(err));
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

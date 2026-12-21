@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 
 import { useConnection } from '../api';
 import type { ApiClient } from '../api/client';
-import type { ApiError } from '../api/envelope';
+import { ApiError, toApiError } from '../api/envelope';
 import type { GraphQueryResult, TaskDetail } from '../api/types';
 import { neighbourQuery, neighbours } from '../state/neighbours';
 import type { Neighbour } from '../state/neighbours';
+import { guardOn } from '../state/openTask';
+import type { OpenTask } from '../state/openTask';
 import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
@@ -13,7 +15,8 @@ import { Button } from '../ui/primitives';
 import { openGraphNode } from './GraphInspector';
 import { PaneAsk, useAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';
-import { ItemButton, PaneSection, Refusal, toError, useDisclosure, usePaneText, useWrites } from './paneWrites';
+import { usePaneText } from './PaneField';
+import { ItemButton, PaneSection, Refusal, tellApart, useDisclosure, useWrites } from './paneWrites';
 import { setSelection } from './route';
 import { TaskLinkForm } from './TaskLinkForm';
 
@@ -48,7 +51,7 @@ function useTaskGraph(task: TaskDetail): Answer & { retry: () => void } {
         answered.set(client, graph);
         setAnswer({ graph, error: null });
       },
-      (err: unknown) => current && setAnswer((was) => ({ ...was, error: toError(err) })),
+      (err: unknown) => current && setAnswer((was) => ({ ...was, error: toApiError(err) })),
     );
     return () => {
       current = false;
@@ -57,17 +60,29 @@ function useTaskGraph(task: TaskDetail): Answer & { retry: () => void } {
   return { ...answer, retry: () => setAsked((times) => times + 1) };
 }
 
-/** The write that undoes a row; the ends of a dependency are where it is stored. */
-function removal(task: number, row: Neighbour): [method: string, params: Record<string, unknown>] {
-  if (row.kind === 'link') return ['link.remove', { id: row.linkId }];
-  const [blocked, blocker] = row.kind === 'blocks' ? [row.shortId, task] : [task, row.shortId];
-  return ['dependency.remove', { ref: blocked, depends_on: blocker }];
+/**
+ * The write that undoes a row. A link goes by its own id, and no other can
+ * have it. A dependency is stored on the task it blocks and guarded by that
+ * one's revision: when that is the other end, it is read first, and has to be
+ * the task the question named.
+ */
+async function removeRow(desk: OpenTask, task: TaskDetail, row: Neighbour): Promise<void> {
+  if (row.kind === 'link') {
+    await desk.write(task.id, 'link.remove', { id: row.linkId });
+    return;
+  }
+  const incoming = row.kind === 'blocks';
+  const blocked = incoming ? await desk.read(row.id!) : task;
+  const [title, blocker] = incoming ? [row.title, task] : [task.title, { id: row.id, short_id: row.shortId! }];
+  const seen = (now: TaskDetail) => (now.title === title && now.depends_on.includes(blocker.short_id) ? 'as asked' : undefined);
+  if (seen(blocked) === undefined) throw new ApiError('conflict', `#${blocked.short_id} changed since it was read`);
+  await desk.write(task.id, 'dependency.remove', { ref: blocked.id, depends_on: blocker.id }, guardOn(blocked, seen));
 }
 
-function LinkRow({ task, row, graph, ask }: { task: number; row: Neighbour; graph: GraphQueryResult | null; ask: Ask }) {
+function LinkRow({ task, row, extra, graph, ask }: { task: TaskDetail; row: Neighbour; extra: string; graph: GraphQueryResult | null; ask: Ask }) {
   const { store } = useStore();
   const { offers, writable } = useWrites();
-  const [method, params] = removal(task, row);
+  const method = row.kind === 'link' ? 'link.remove' : 'dependency.remove';
   const what = row.kind === 'link' ? 'link' : 'dependency';
   const name = [row.shortId === null ? null : `#${row.shortId}`, row.title].filter((part) => part !== null).join(' ');
   function open(): void {
@@ -76,17 +91,18 @@ function LinkRow({ task, row, graph, ask }: { task: number; row: Neighbour; grap
   }
   return (
     <li className="pane-link" data-item>
-      <button type="button" className="pane-link-open" title={row.title ?? undefined} onClick={open}>
+      <button type="button" className="pane-link-open" aria-label={extra === '' ? undefined : `${name} ${row.says}${extra}`} onClick={open}>
         <Icon name={NODE_ICONS[row.node?.type ?? 'task'] ?? 'tasks'} size={14} />
         <span className="pane-link-title">
           {row.shortId !== null && <span className="mono muted">#{row.shortId}</span>} {row.title}
         </span>{' '}
         <span className="pane-kind">{row.says}</span>
       </button>
-      {offers(method) && (
+      {/* Known by its number alone, it could be another task by the time the write lands. */}
+      {offers(method) && (row.kind === 'link' || row.id !== null) && (
         <ItemButton
           icon="trash"
-          label={`Remove ${what}: ${row.says} ${name}`}
+          label={`Remove ${what}: ${row.says} ${name}${extra}`}
           danger
           disabled={!writable}
           onClick={() => ask.ask(row.key, `That ${what}`)}
@@ -95,15 +111,17 @@ function LinkRow({ task, row, graph, ask }: { task: number; row: Neighbour; grap
       {ask.key === row.key && (
         <PaneAsk
           ask={ask}
-          label={`Remove ${what}: ${row.says} ${name}`}
+          label={`Remove ${what}: ${row.says} ${name}${extra}`}
+          subject={JSON.stringify([row.says, name])}
+          method={method}
           verb={`Remove ${what}`}
           done={`Removed the ${what}.`}
-          send={async () => void (await store.linkAction(task, method, params))}
+          send={() => removeRow(store.task, task, row)}
         >
           <p>
             Remove this {what}?{' '}
             <strong>
-              #{task} {row.says} {name}.
+              #{task.short_id} {row.says} {name}.
             </strong>{' '}
             {row.kind === 'link' ? 'Both ends stay; undo does not bring the link back.' : 'Both tasks stay.'}
           </p>
@@ -114,15 +132,16 @@ function LinkRow({ task, row, graph, ask }: { task: number; row: Neighbour; grap
 }
 
 export function TaskLinks({ task }: { task: TaskDetail }) {
-  const id = task.short_id;
   const { offers, writable } = useWrites();
   const { graph, error, retry } = useTaskGraph(task);
-  const [typed] = usePaneText(`${id}:link`);
+  const [typed] = usePaneText(task, 'link');
   const adding = useDisclosure(typed !== '');
   const rows = neighbours(task, graph);
-  const ask = useAsk((key) => rows.some((row) => row.key === key));
+  // A graph that was cut short does not say that a link it leaves out is gone.
+  const ask = useAsk(task.id, 'link', (key) => !rows.some((row) => row.key === key) && !(graph?.truncated === true && key.startsWith('link:')));
+  const extras = tellApart(rows.map(({ says, title, shortId, key }) => ({ body: `${says} ${shortId ?? ''} ${title ?? ''}`, detail: key.slice(-8) })));
   const canAdd = offers('dependency.add') || offers('link.add');
-  if (rows.length === 0 && error === null && !canAdd && ask.said === null) return null;
+  if (rows.length === 0 && error === null && !canAdd && ask.said === null && !adding.open) return null;
   return (
     <PaneSection
       name="linked"
@@ -145,8 +164,8 @@ export function TaskLinks({ task }: { task: TaskDetail }) {
     >
       {rows.length > 0 && (
         <ul className="pane-list">
-          {rows.map((row) => (
-            <LinkRow key={row.key} task={id} row={row} graph={graph} ask={ask} />
+          {rows.map((row, at) => (
+            <LinkRow key={row.key} task={task} row={row} extra={extras[at]!} graph={graph} ask={ask} />
           ))}
         </ul>
       )}

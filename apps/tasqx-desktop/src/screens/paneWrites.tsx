@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
+import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 
 import { useConnection } from '../api';
 import type { ApiClient } from '../api/client';
-import { ApiError } from '../api/envelope';
+import type { ApiError } from '../api/envelope';
+import { paneKey } from '../state/openTask';
 import { useStore } from '../state/store';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
-import { Button, cx } from '../ui/primitives';
+import { cx } from '../ui/primitives';
 
 /**
  * What every part of the task pane that writes is made of (D329): whether a
  * write is offered and possible now, one write at a time with its refusal in
- * the daemon's words, a section with a place to say what happened, and text
- * fields whose contents outlive the pane.
+ * the daemon's words, a section with a place to say what happened, and the
+ * keys of a form that opens in place. `PaneField` has the text fields.
  */
 
 /** Whether the connected daemon publishes a method; the UI offers nothing it does not. */
@@ -29,23 +30,36 @@ const published = new WeakMap<ApiClient, Map<string, boolean>>();
  * `offers`: show the control. While offline that is what the daemon offered
  * when last seen, so the pane keeps its shape and its controls read as paused.
  * `writable`: the control may be used now. Offline is read-only (D307).
+ * `can`: both at once, for a form or a question that was already open when the
+ * daemon behind it changed; `paused` says why it cannot.
  */
-export function useWrites(): { writable: boolean; offers: (method: string) => boolean } {
+export function useWrites(): {
+  writable: boolean;
+  offers: (method: string) => boolean;
+  can: (method: string) => boolean;
+  paused: string;
+} {
   const { client, state } = useConnection();
   const writable = state.status === 'live';
+  const offers = (method: string): boolean => {
+    let known = published.get(client);
+    if (known === undefined) published.set(client, (known = new Map()));
+    if (writable) known.set(method, client.supports(method));
+    return known.get(method) ?? false;
+  };
   return {
     writable,
-    offers: (method) => {
-      let known = published.get(client);
-      if (known === undefined) published.set(client, (known = new Map()));
-      if (writable) known.set(method, client.supports(method));
-      return known.get(method) ?? false;
-    },
+    offers,
+    can: (method) => writable && offers(method),
+    paused: writable ? 'This daemon does not take it' : 'Paused while offline',
   };
 }
 
-export function toError(err: unknown): ApiError {
-  return err instanceof ApiError ? err : new ApiError('internal', err instanceof Error ? err.message : String(err));
+/** Under a form that was open when the daemon behind it changed; the head already says it when it is offline. */
+export function NotTaken({ method }: { method: string }) {
+  const { writable, offers } = useWrites();
+  if (!writable || offers(method)) return null;
+  return <p className="pane-hint">The daemon now connected does not take this. What you typed is kept.</p>;
 }
 
 /** `code message`, as ErrorState spells it. */
@@ -67,36 +81,26 @@ export function Refusal({ error, children }: { error: ApiError | null; children?
 }
 
 /**
- * A busy flag and the last refusal around one async write. A second press
- * while one is out does nothing; the control is not disabled for it, because
- * a disabled control loses keyboard focus.
+ * One write of a task's field: whether it is out, and the last refusal. Both
+ * live in the store, so closing the pane and opening it again neither sends
+ * the same thing twice nor loses what the daemon said (D329). A second press
+ * while one is out does nothing; the control is not disabled for it, because a
+ * disabled control loses keyboard focus.
  */
-export function useWrite(): {
+export function useWrite(
+  task: string,
+  field: string,
+): {
   busy: boolean;
   error: ApiError | null;
   clear: () => void;
   run: (write: () => Promise<void>) => Promise<boolean>;
 } {
-  const out = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-  async function run(write: () => Promise<void>): Promise<boolean> {
-    if (out.current) return false;
-    out.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      await write();
-      return true;
-    } catch (err) {
-      setError(toError(err));
-      return false;
-    } finally {
-      out.current = false;
-      setBusy(false);
-    }
-  }
-  return { busy, error, clear: () => setError(null), run };
+  const { state, store } = useStore();
+  const { busy = false, error = null } = state.paneWrites[paneKey(task, field)] ?? {};
+  // A refusal that was on screen has been read; one that came after the pane closed has not.
+  useEffect(() => () => store.task.settle(task, field), [field, store, task]);
+  return { busy, error, clear: () => store.task.settle(task, field), run: (write) => store.task.once(task, field, write) };
 }
 
 /**
@@ -137,10 +141,22 @@ export function PaneSection({
 
 const EXCERPT = 40;
 
-/** Enough of a text to tell its control from the next one's. */
+/** The first line of a text, short enough to name a control by. */
 export function excerpt(body: string): string {
   const line = body.trim().split('\n', 1)[0]!;
   return line.length > EXCERPT ? `${line.slice(0, EXCERPT).trimEnd()}…` : line;
+}
+
+/**
+ * What to add to each name so that no two controls share one: nothing where
+ * the excerpt is its own, else its detail (when it was written, its place).
+ */
+export function tellApart(items: { body: string; detail: string }[]): string[] {
+  const names = items.map(({ body }) => excerpt(body));
+  const twins = (at: number, all: string[]) => all.indexOf(all[at]!) !== all.lastIndexOf(all[at]!);
+  const detailed = items.map(({ detail }, at) => (twins(at, names) ? `, ${detail}` : ''));
+  const whole = names.map((name, at) => name + detailed[at]!);
+  return detailed.map((extra, at) => (twins(at, whole) ? `${extra}, ${at + 1}` : extra));
 }
 
 /** A small icon button on an item; its name says which item. */
@@ -181,112 +197,22 @@ export function ItemButton({
   );
 }
 
-/** Text typed in the pane, kept in the store under `key` until it is sent or dropped. */
-export function usePaneText(key: string): [string, (text: string | null) => void] {
-  const { state, store } = useStore();
-  return [state.paneText[key]?.text ?? '', (text) => store.setPaneText(key, text === null ? null : { text })];
-}
-
 /** Ctrl, ⌘ or Alt is held: the window's or the system's key, never one of ours (D307). */
 export function isChord(event: KeyboardEvent): boolean {
   return event.ctrlKey || event.metaKey || event.altKey;
 }
 
-/** Enter sends; Shift+Enter and an input method's Enter do not. */
-function sendsOnEnter(event: KeyboardEvent<HTMLElement>): boolean {
-  return event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing;
-}
-
 /**
- * One field that adds a thing. What was typed is cleared only once the daemon
- * took it, belongs to this task alone, and survives closing the pane, a
- * refresh and an outage.
+ * The keys of a form or a question that opened in place, for all of it and not
+ * only its text field: Esc dismisses it alone, and a bare letter on one of its
+ * buttons is not a command for the task behind it.
  */
-export function AddField({
-  task,
-  kind,
-  label,
-  placeholder,
-  verb = 'Add',
-  send,
-  paneKey,
-  onEscape,
-  autoFocus,
-}: {
-  task: number;
-  kind: string;
-  label: string;
-  placeholder: string;
-  /** What its button does. */
-  verb?: string;
-  send: (text: string) => Promise<void>;
-  /** The one-key command that focuses this field, shown at its end. */
-  paneKey?: string;
-  /** Close the field; without it Esc leaves the field as any text field (D307). */
-  onEscape?: () => void;
-  autoFocus?: boolean;
-}) {
-  const key = `${task}:${kind}`;
-  const { store } = useStore();
-  const { writable } = useWrites();
-  const [text, setText] = usePaneText(key);
-  const { busy, error, run } = useWrite();
-  const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (autoFocus) field.current?.focus();
-  }, [autoFocus]);
-
-  async function submit(): Promise<void> {
-    const value = text.trim();
-    if (value === '' || !writable) return;
-    // Typed on while the write was out: that is the next one, so it stays.
-    if (await run(() => send(value))) if (store.getState().paneText[key]?.text === text) setText(null);
-  }
-
-  return (
-    <form
-      className="pane-add"
-      onSubmit={(event: FormEvent) => {
-        event.preventDefault();
-        void submit();
-      }}
-    >
-      <div className="pane-field" data-off={writable ? undefined : 'true'}>
-        <textarea
-          ref={field}
-          rows={1}
-          aria-label={label}
-          aria-keyshortcuts={paneKey}
-          data-pane-key={paneKey}
-          placeholder={writable ? placeholder : 'Paused while offline'}
-          value={text}
-          readOnly={!writable}
-          onChange={(event) => setText(event.target.value === '' ? null : event.target.value)}
-          onKeyDown={(event) => {
-            if (sendsOnEnter(event)) {
-              event.preventDefault();
-              void submit();
-            } else if (event.key === 'Escape' && onEscape !== undefined) {
-              event.stopPropagation();
-              onEscape();
-            }
-          }}
-        />
-        {text.trim() === '' ? (
-          paneKey !== undefined && writable && (
-            <kbd className="kbd" aria-hidden="true">
-              {paneKey}
-            </kbd>
-          )
-        ) : (
-          <Button size="sm" type="submit" disabled={!writable} aria-busy={busy || undefined}>
-            {verb}
-          </Button>
-        )}
-      </div>
-      <Refusal error={error} />
-    </form>
-  );
+export function inlineKeys(onEscape: () => void): (event: KeyboardEvent) => void {
+  return (event) => {
+    if (event.key === 'Tab' || isChord(event)) return;
+    event.stopPropagation();
+    if (event.key === 'Escape') onEscape();
+  };
 }
 
 /** A thing that opens in place from a button: Esc or Close shuts it and focus goes back to the button. */

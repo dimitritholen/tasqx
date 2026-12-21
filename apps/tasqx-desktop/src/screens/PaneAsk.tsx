@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import { Button } from '../ui/primitives';
-import { Refusal, useWrite, useWrites } from './paneWrites';
+import { inlineKeys, NotTaken, Refusal, useWrite, useWrites } from './paneWrites';
 
 /**
  * The one way the task pane asks before it destroys something (D329): in
@@ -23,26 +23,31 @@ export interface Ask {
 }
 
 /**
- * `present` says whether an item is still there to be asked about, by its id;
- * `wentFirst` how to say that it is not.
+ * `gone` says whether an item is known to be no longer there, by its id: one
+ * that is only not loaded is not. `wentFirst` says that it went without us.
  */
 export function useAsk(
-  present: (key: string) => boolean,
+  task: string,
+  group: string,
+  gone: (key: string) => boolean,
   wentFirst = (label: string) => `${label} was already gone; nothing was removed.`,
 ): Ask {
   const [asked, setAsked] = useState<{ key: string; label: string } | null>(null);
   const [said, say] = useState<string | null>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const write = useWrite();
-  // Not while our own write is out: then it is us the item is leaving for.
-  const gone = asked !== null && !present(asked.key) && !write.busy;
-  return {
-    key: asked === null || gone ? null : asked.key,
+  const write = useWrite(task, `ask-${group}:${asked?.key ?? ''}`);
+  // For good: an undo that brings the item back does not bring the question
+  // back. Not while our own write is out: then it is us the item leaves for.
+  if (asked !== null && !write.busy && gone(asked.key)) {
+    setAsked(null);
     // A write that lost its connection may have been what removed it.
-    said: !gone ? said : write.error?.code === 'transport_unavailable' ? `${asked.label} is gone.` : wentFirst(asked.label),
+    say(write.error?.code === 'transport_unavailable' ? `${asked.label} is gone.` : wentFirst(asked.label));
+  }
+  return {
+    key: asked?.key ?? null,
+    said,
     ask: (key, label) => {
       opener.current = document.activeElement as HTMLElement | null;
-      write.clear();
       say(null);
       setAsked({ key, label });
     },
@@ -62,6 +67,7 @@ export function PaneAsk({
   ask,
   label,
   subject = '',
+  method,
   verb,
   keepLabel = 'Keep',
   done,
@@ -73,6 +79,8 @@ export function PaneAsk({
   label: string;
   /** What the reader was shown of the item. If it changes, the question is asked again. */
   subject?: string;
+  /** What it calls: the answer is off while the daemon does not offer it. */
+  method: string;
   verb: string;
   keepLabel?: string;
   /** Said once it is done. */
@@ -80,45 +88,52 @@ export function PaneAsk({
   send: () => Promise<string | void>;
   children: ReactNode;
 }) {
-  const { writable } = useWrites();
+  const { can } = useWrites();
   const [read, setRead] = useState(subject);
   const keep = useRef<HTMLButtonElement>(null);
   const changed = read !== subject;
-  // The harmless answer has the focus, and gets it back when the question changes.
+  const { busy, error, run } = ask.write;
+  // The harmless answer has the focus, and gets it back when the question
+  // changes. The question comes into view with it; if both do not fit, the answer does.
   useEffect(() => {
-    keep.current?.focus();
+    keep.current?.focus({ preventScroll: true });
+    keep.current?.closest('.pane-ask')?.scrollIntoView?.({ block: 'nearest' });
+    keep.current?.scrollIntoView?.({ block: 'nearest' });
   }, [changed]);
 
-  async function confirm(): Promise<void> {
-    let said: string | void;
-    if (await ask.write.run(async () => void (said = await send()))) ask.say(said! ?? done);
-  }
-
-  function onKeyDown(event: KeyboardEvent): void {
-    // `d` here would complete the task the question is about.
-    if (event.key !== 'Tab') event.stopPropagation();
-    if (event.key === 'Escape') ask.keep();
-  }
-
   return (
-    <div className="pane-ask" role="group" aria-label={label} onKeyDown={onKeyDown}>
+    <div className="pane-ask" role="group" aria-label={label} onKeyDown={inlineKeys(ask.keep)}>
       {children}
       {changed && (
         <p className="pane-ask-changed" role="alert">
           It changed while you were reading. This is how it is now.
         </p>
       )}
-      <Refusal error={ask.write.error} />
+      {/* A conflict over what the reader saw is the line above, in words. */}
+      <Refusal error={changed && error?.code === 'conflict' ? null : error} />
+      <NotTaken method={method} />
       <div className="edit-buttons">
         <button ref={keep} type="button" className="btn btn-secondary btn-sm" onClick={ask.keep}>
           {keepLabel}
         </button>
         {changed ? (
-          <Button size="sm" onClick={() => setRead(subject)}>
+          <Button
+            size="sm"
+            onClick={() => {
+              ask.write.clear();
+              setRead(subject);
+            }}
+          >
             I have read it
           </Button>
         ) : (
-          <Button size="sm" variant="danger" disabled={!writable} aria-busy={ask.write.busy || undefined} onClick={() => void confirm()}>
+          <Button
+            size="sm"
+            variant="danger"
+            disabled={!can(method)}
+            aria-busy={busy || undefined}
+            onClick={() => void run(async () => ask.say((await send()) ?? done))}
+          >
             {verb}
           </Button>
         )}

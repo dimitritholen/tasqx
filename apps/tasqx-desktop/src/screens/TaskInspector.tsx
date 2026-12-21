@@ -8,8 +8,11 @@ import { useFocusKeeper, usePaneKeys } from './paneFocus';
 import { PaneSection, useWrites } from './paneWrites';
 import { TaskChecks } from './TaskChecks';
 import { TaskEditor } from './TaskEditing';
-import { TaskFacts, TaskHeader } from './TaskHeader';
+import { CancelAsk, isClosed, useCancelAsk } from './TaskCancel';
+import { TaskFacts } from './TaskFacts';
+import { TaskHeader } from './TaskHeader';
 import type { MenuItem } from './TaskHeader';
+import { LeftForGoneTask } from './TaskLeft';
 import { TaskLinks } from './TaskLinks';
 import { NoteComposer, TaskNotes } from './TaskNotes';
 
@@ -66,28 +69,40 @@ function openIn(root: RefObject<HTMLElement | null>, what: string): void {
 
 function TaskView({ task, loading, root }: { task: TaskDetail; loading: boolean; root: RefObject<HTMLElement | null> }) {
   const { offers } = useWrites();
-  usePaneKeys(root, task.short_id);
+  const cancel = useCancelAsk(task);
+  usePaneKeys(root, task.id);
   const more: MenuItem[] = [];
   if (offers('tag.add')) more.push({ label: 'Add a tag', run: () => openIn(root, 'tag') });
   if (offers('check.add')) more.push({ label: 'Add a check', run: () => openIn(root, 'check') });
   if (offers('dependency.add') || offers('link.add')) more.push({ label: 'Add a blocker or link', run: () => openIn(root, 'link') });
+  if (offers('task.cancel') && !isClosed(task)) {
+    more.push({ label: 'Cancel task…', danger: true, run: () => cancel.ask('cancel', `#${task.short_id}`) });
+  }
   return (
     <>
       <TaskHeader task={task} more={more} />
       <div className="pane-b">
+        {/* Here and not in the head: the head does not scroll, and the answers have to stay in reach. */}
+        <div className="pane-cancel" data-focus-group="actions">
+          {cancel.key !== null && <CancelAsk task={task} ask={cancel} />}
+          <p className="pane-said" role="status">
+            {cancel.said}
+          </p>
+        </div>
+        <LeftForGoneTask sel={task.short_id} task={task} />
         <TaskFacts task={task} />
         <TaskChecks task={task} />
         <TaskLinks task={task} />
         <GitRefs refs={task.git_refs ?? []} />
         <TaskNotes task={task} busy={loading} />
-        <NoteComposer task={task.short_id} />
+        <NoteComposer task={task} />
       </div>
     </>
   );
 }
 
 /** Opening the form puts focus in its first field; leaving it gives focus back to Edit. */
-function useEditFocus(root: RefObject<HTMLElement | null>, sel: number | null, editing: boolean): void {
+function useEditFocus(root: RefObject<HTMLElement | null>, sel: string | number | null, editing: boolean): void {
   const was = useRef({ sel, editing });
   useLayoutEffect(() => {
     const before = was.current;
@@ -104,15 +119,18 @@ export function TaskInspector() {
   const { data, loading, error } = state.selected;
   const { sel } = state.route;
   const root = useRef<HTMLDivElement>(null);
-  const draft = sel === null ? undefined : state.drafts[sel];
   const task = data !== null && data.short_id === sel ? data : null;
+  // Until something answers to the number again, it is the task it was typed for.
+  const draft = task !== null ? state.drafts[task.id] : Object.values(state.drafts).find((each) => each.shortId === sel);
+  // Which task this is, whatever number it goes by.
+  const subject = task?.id ?? draft?.id ?? sel;
   useFocusKeeper(root);
-  useEditFocus(root, sel, draft !== undefined);
+  useEditFocus(root, subject, draft !== undefined);
   // The next task starts at its top, not where the last one was scrolled to.
   useEffect(() => {
     const body = root.current?.querySelector('.pane-b');
     for (const scroller of [root.current, body]) if (scroller != null) scroller.scrollTop = 0;
-  }, [sel]);
+  }, [subject]);
 
   const waiting = sel !== null && draft === undefined && error === null && task === null;
   let content: ReactNode;
@@ -126,14 +144,17 @@ export function TaskInspector() {
     // Asking again cannot bring a task back, and it takes no more actions; one
     // that only left the list still answers and is shown as it is now (D307).
     content = (
-      <EmptyState
-        title={`No task #${sel}`}
-        message={
-          <>
-            It was removed elsewhere, or never existed. <span className="mono">{error.code}</span> {error.message}
-          </>
-        }
-      />
+      <>
+        <EmptyState
+          title={`No task #${sel}`}
+          message={
+            <>
+              It was removed elsewhere, or never existed. <span className="mono">{error.code}</span> {error.message}
+            </>
+          }
+        />
+        <LeftForGoneTask sel={sel} task={null} />
+      </>
     );
   } else if (error !== null) {
     content = <ErrorState title={`Could not load #${sel}`} error={error} onRetry={() => void store.selectTask(sel)} />;
@@ -141,18 +162,25 @@ export function TaskInspector() {
     content = <LoadingPane id={sel} />;
   } else {
     // Keyed on the task: a refusal or an open field never carries over to the next one.
-    content = <TaskView key={task.short_id} task={task} loading={loading} root={root} />;
+    content = <TaskView key={task.id} task={task} loading={loading} root={root} />;
   }
   return (
     <div
       ref={root}
       className="task-pane"
       tabIndex={-1}
-      data-subject={sel ?? undefined}
+      data-subject={subject ?? undefined}
       // Row actions act on what the pane shows: never on a task that is still being edited, read or gone.
       data-task-subject={task !== null && draft === undefined && error === null ? task.short_id : undefined}
       aria-busy={waiting || loading || undefined}
     >
+      {/* On a short window the pane scrolls whole: this stays, and says which task the keys act on. */}
+      {(task !== null || draft !== undefined) && (
+        <div className="pane-bar" aria-hidden="true">
+          <span className="pane-id">#{sel}</span>
+          <span className="pane-bar-title">{task?.title ?? draft?.base.title}</span>
+        </div>
+      )}
       {content}
     </div>
   );

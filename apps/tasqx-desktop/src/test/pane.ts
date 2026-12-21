@@ -33,8 +33,11 @@ export function daemon(overrides: Script = {}): { script: Script; server: { task
   const script = baselineScript(PAGE, {
     'core.capabilities': CAPABILITIES,
     'graph.query': graphResult('task:uuid-2', [], []),
-    'task.get': (params: Record<string, unknown>) =>
-      params['ref'] === 2 ? server.task : taskDetail({ short_id: Number(params['ref']), title: `Task ${String(params['ref'])}` }),
+    // By number or by uuid, as the daemon answers either.
+    'task.get': (params: Record<string, unknown>) => {
+      const id = Number(String(params['ref']).replace(/^\D+/, ''));
+      return id === 2 ? server.task : taskDetail({ short_id: id, title: `Task ${id}` });
+    },
     ...overrides,
   });
   return { script, server };

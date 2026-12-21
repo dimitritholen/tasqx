@@ -1,6 +1,7 @@
 import { connected } from '../test/connected';
 import { fails, taskDetail, taskList, taskRow } from '../test/scripted';
-import { ANNOTATIONS_PAGE, DashboardStore, selectCards, selectRow, type DashboardState } from './store';
+import { ANNOTATIONS_PAGE } from './openTask';
+import { DashboardStore, selectCards, selectRow, type DashboardState } from './store';
 
 function note(id: string): { id: string; body: string; created: string } {
   return { id, body: `note ${id}`, created: '2026-09-18T08:00:00.000Z' };
@@ -96,7 +97,7 @@ describe('DashboardStore', () => {
       const { store, answer } = await held();
       void store.selectTask(1);
       await answer(0, taskDetail({ short_id: 1, annotations: [note('a')], annotations_next_offset: 1 }));
-      void store.loadOlderAnnotations();
+      void store.task.loadOlder();
       void store.selectTask(2);
       await answer(2, taskDetail({ short_id: 2 }));
       await answer(1, late());
@@ -108,7 +109,8 @@ describe('DashboardStore', () => {
       const { store, answer } = await held();
       void store.selectTask(1);
       await answer(0, taskDetail({ short_id: 1 }));
-      void store.reloadDraft(1);
+      store.edits.open(store.getState().selected.data!);
+      void store.edits.reload('uuid-1');
       void store.selectTask(2);
       await answer(2, taskDetail({ short_id: 2 }));
       await answer(1, fails('not_found', 'no task 1'));
@@ -124,40 +126,27 @@ describe('DashboardStore', () => {
     expect(store.getState().selected.error?.code).toBe('transport_unavailable');
   });
 
-  it('loadOlderAnnotations appends the next page and stops at the last one', async () => {
+  it('"Show older" reaches one page further back, and stops at the last one', async () => {
+    const all = Array.from({ length: 45 }, (_, at) => note(`n${String(at).padStart(2, '0')}`));
     const { transport, store } = await connected({
-      'task.get': (params: Record<string, unknown>) =>
-        params['annotations_offset'] === 2
-          ? taskDetail({
-              short_id: 7,
-              annotations: [note('c')],
-              annotations_total: 3,
-              annotations_offset: 2,
-              annotations_next_offset: null,
-            })
-          : taskDetail({
-              short_id: 7,
-              annotations: [note('a'), note('b')],
-              annotations_total: 3,
-              annotations_offset: 0,
-              annotations_next_offset: 2,
-            }),
+      'task.get': (params: Record<string, unknown>) => {
+        const page = all.slice(-Number(params['annotations_limit']));
+        return taskDetail({ short_id: 7, annotations: page, annotations_total: 45, annotations_next_offset: page.length < 45 ? page.length : null });
+      },
     });
+    const limits = () => transport.calls.map((call) => [call.params?.['ref'], call.params?.['annotations_limit']]);
     await store.selectTask(7);
+    await store.task.loadOlder();
+    expect(store.getState().selected.data?.annotations).toHaveLength(2 * ANNOTATIONS_PAGE);
 
-    await store.loadOlderAnnotations();
-
-    expect(transport.calls.at(-1)?.params).toEqual({
-      ref: 7,
-      annotations_limit: ANNOTATIONS_PAGE,
-      annotations_offset: 2,
-    });
-    expect(store.getState().selected.data?.annotations.map((row) => row.id)).toEqual(['a', 'b', 'c']);
-    expect(store.getState().selected.data?.annotations_next_offset).toBeNull();
+    // A refresh, and a new annotation with it, keeps the oldest one that was loaded.
+    all.push(note('n45'));
+    await store.task.refreshById('uuid-7');
+    expect(store.getState().selected.data?.annotations[0]?.id).toBe('n00');
 
     // Nothing left to page: the button's last press must not call again.
-    await store.loadOlderAnnotations();
-    expect(transport.countOf('task.get')).toBe(2);
+    await store.task.loadOlder();
+    expect(limits()).toEqual([[7, 20], ['uuid-7', 40], ['uuid-7', 40], ['uuid-7', 60]]);
   });
 
   it('patches one page row in place and ignores a row that is not on the page', async () => {

@@ -6,11 +6,15 @@ import viz from './viz.css?raw';
 import components from './components.css?raw';
 import keystrip from './keystrip.css?raw';
 import screens from './screens.css?raw';
-import inspector from './inspector.css?raw';
+import head from './inspector.css?raw';
+import pane from './pane.css?raw';
 import shell from './shell.css?raw';
 
 /** The dashboard's and the Charts screen's sheets (D328). */
 const charts = viz + marks + dashboard + chartsScreen;
+
+/** The task pane's styles are two files: its frame, and what is in it. */
+const inspector = pane + head;
 
 test('body sits on the canvas and uses the UI font at body size', () => {
   expect(base).toMatch(/body\s*\{[^}]*background:\s*var\(--color-canvas\)/);
