@@ -32,3 +32,6 @@ td:first-child > code, td > a > code { padding: 0; background: none; }
 .arch text.sub { fill: var(--muted); font-size: 11px; font-weight: 400; }
 .arch text.hub { fill: var(--acc); }
 picture img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line2); border-radius: 8px; }
+/* On a phone a picture keeps its own size, so its text stays readable, and scrolls sideways. */
+picture { display: block; overflow-x: auto; }
+@media screen and (max-width: 40rem) { picture img { max-width: none; } }
