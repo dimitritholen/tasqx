@@ -6941,7 +6941,7 @@ fn update_memory_passes_a_null_project_through_to_clear_it() {
         .iter()
         .find(|t| t["name"] == "tasqx_update_memory")
         .unwrap();
-    // D292: one type, for strict clients. `""` clears it on the new
+    // D292: one type, never a list of two. `""` clears it on the new
     // `tasqx_memory` update; the earlier tool refuses it as it always did.
     assert_eq!(
         tool["inputSchema"]["properties"]["project"]["type"],

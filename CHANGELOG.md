@@ -16,6 +16,24 @@ where the binaries, checksums and installers are.
   config it named, and Gemini could migrate the settings of the directory you
   ran setup in. Each tool is now pointed at `DIR` and started there. Links
   inside `DIR` are followed. Setup without `--home` behaves as before.
+- **MCP tools accept `null` for a property a call does not use** (D325). A
+  host that converts the tool schemas for OpenAI strict mode sends every
+  property, with `null` for the unused ones. On the tools that hold several
+  actions nearly every such call was refused. The schemas themselves are
+  unchanged and are not strict ones.
+- **A `null` project no longer clears a memory doc's project through
+  `tasqx_memory`** (D325). `"project": ""` is the clear. The older
+  `tasqx_update_memory` and the JSON API are unchanged.
+- **`tasqx_modify_task` says what a filled-in `set` did not clear** (D325). A
+  `null` in `set` still clears a field, but when `set` names every field the
+  nulls are read as unused, and `nulls_hint` lists the fields that kept their
+  value.
+- **Refused check references name `check` or `id`**, the arguments the tools
+  take, not the older `check_id` and `position`.
+- **`tasqx_browse` `list_projects` pages like the other lists** (D325). It
+  takes `limit` and `offset`, answers `total` and `next_offset`, and stays
+  inside the response budget. The `project.list` method takes the same two
+  parameters, and still answers every project when you name no `limit`.
 
 ## 0.17.0
 
@@ -147,7 +165,7 @@ one transaction.
     `limit` (below).
   - Under `--legacy-tools`, a shared name such as `tasqx_add_task` lists its
     earlier flat keys beside the new ones.
-- **Strict-client schemas** (D292, #23). No tool schema uses a type array, a
+- **Plainer tool schemas** (D292, #23). No tool schema uses a type array, a
   `null` type, `oneOf` or a property-less object. A `ref` is a string, and
   `tasqx_memory` `update` clears `project` with `""`.
 - **One pagination contract** (D292, #26). Paged reads take `limit` and `offset`
