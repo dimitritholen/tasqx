@@ -147,7 +147,7 @@ pub(super) fn required_node_ref<'a>(p: &'a Value, key: &str) -> Result<&'a Value
 /// The table and column are literals chosen by the match, never caller text.
 /// An annotation `annotation.remove` tombstoned (D113) does not count: every
 /// other reader of `annotations` treats `removed IS NULL` as "the row is
-/// here" (`task/annotations.rs`'s listings, `relationships.rs`'s own guards), and a node
+/// here" (`task/annotations.rs`'s listings, `relationships/`'s own guards), and a node
 /// existence check that disagreed would let `link.add` and `store.import`
 /// (D181) attach an edge to a row that is a corpse everywhere else — an edge
 /// D181's own export then drops on the next round trip, so import refuses it
