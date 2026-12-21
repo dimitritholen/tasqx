@@ -56,6 +56,13 @@ fn only_the_attach_job_can_write_and_only_for_a_tag_push_or_from_the_default_bra
     assert!(attach.join(" ").contains(condition), "{attach:?}");
     // Which skips it when a check failed, or the tag had no commit.
     assert!(attach.contains(&"needs: [changes, installers]".to_string()));
+    // A manual run on `main` builds the tag it names; beside the token that
+    // writes it runs its own scripts, so no checkout here takes a ref.
+    let checkouts = |l: &&String| l.contains("uses: actions/checkout@");
+    assert_eq!(attach.iter().filter(checkouts).count(), 1);
+    for key in ["ref:", "repository:", "git "] {
+        assert!(!attach.iter().any(|l| l.contains(key)), "{key} in attach");
+    }
     for action in attach.iter().filter_map(|l| l.split_once("uses: ")) {
         let sha = action.1.split(['@', ' ']).nth(1).unwrap_or("");
         assert!(
@@ -87,6 +94,34 @@ fn no_expression_is_pasted_into_a_desktop_script() {
     assert!(seen >= 15, "found {seen} expressions; fix this guard");
 }
 
+/// v0.17.0 is the one release the workflow can rebuild whose commit has no
+/// such script. Any other run without it has to fail.
+#[test]
+fn only_v0_17_0_goes_without_the_setup_check() {
+    let build = job(&read(".github/workflows/desktop.yml"), "build");
+    let step = build.iter().position(|l| l == "- name: Setup.exe check");
+    let step = &build[step.expect("no Setup.exe check")..];
+    assert_eq!(
+        step[1],
+        "if: env.DESKTOP == 'true' && matrix.os == 'windows-latest' && \
+         (inputs.tag != 'v0.17.0' || hashFiles('scripts/desktop-setup-check.sh') != '')"
+    );
+    assert!(step.contains(&"run: bash scripts/desktop-setup-check.sh".to_string()));
+}
+
+/// Where a reader takes a file, the text has to give the same condition the
+/// pending notes do, and the way around a system without FUSE.
+#[test]
+fn the_download_texts_name_the_condition_and_the_way_around_fuse() {
+    let flat = |path: &str| read(path).split_whitespace().collect::<Vec<_>>().join(" ");
+    let wiki = flat("docs/wiki/Getting-Started.md");
+    assert!(flat("README.md").contains("from a release whose notes list it"));
+    assert!(wiki.contains("Use them once the \"Tasqx Desktop\" section of the release notes lists"));
+    for text in [wiki, flat("scripts/desktop-release-notes.sh")] {
+        assert!(text.contains("APPIMAGE_EXTRACT_AND_RUN=1"));
+    }
+}
+
 #[test]
 fn the_cli_release_does_not_wait_for_the_desktop_build() {
     let release = job(&read(".github/workflows/release.yml"), "release");
@@ -97,3 +132,8 @@ fn the_cli_release_does_not_wait_for_the_desktop_build() {
 #[cfg(unix)]
 #[path = "desktop_installers/scripts.rs"]
 mod scripts;
+
+/// `desktop-setup-check.sh`, with stand-ins for what only Windows has.
+#[cfg(unix)]
+#[path = "desktop_installers/setup_check.rs"]
+mod setup_check;

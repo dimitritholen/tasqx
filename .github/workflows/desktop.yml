@@ -426,10 +426,11 @@ jobs:
         run: bash scripts/desktop-release-check.sh --no-suite
 
       # The .msi is what the release checks install; the setup.exe is what the
-      # release notes name first. Only a manual run for a tag older than the
-      # script goes without; anywhere else a missing script is a red step.
+      # release notes name first. Only v0.17.0, the one release this workflow
+      # can rebuild that is older than the script, goes without; for any other
+      # tag, branch or pull request a missing script is a red step.
       - name: Setup.exe check
-        if: env.DESKTOP == 'true' && matrix.os == 'windows-latest' && (inputs.tag == '' || hashFiles('scripts/desktop-setup-check.sh') != '')
+        if: env.DESKTOP == 'true' && matrix.os == 'windows-latest' && (inputs.tag != 'v0.17.0' || hashFiles('scripts/desktop-setup-check.sh') != '')
         timeout-minutes: 8
         working-directory: .
         shell: bash
@@ -472,7 +473,7 @@ jobs:
   # the default branch that names one. Its two actions are pinned by commit
   # because they run beside that token. When a check above failed it does not
   # run: the run is red, and the release page keeps the text release.yml put
-  # there, that the installers are not complete.
+  # there, that the installers are not confirmed.
   attach:
     name: attach the installers to the release
     needs: [changes, installers]
@@ -488,6 +489,7 @@ jobs:
       run:
         working-directory: .
     steps:
+      # No `ref`: the workflow's own commit, never the code of the tag.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false

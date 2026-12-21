@@ -126,12 +126,14 @@ On Linux we started the v0.17.0 packages on Debian 12 and 13, Ubuntu 22.04,
 24.04 and 26.04, Fedora 41 and 43, openSUSE Leap 16.0 and openSUSE Tumbleweed.
 Other versions may work. The AppImage carries the libraries of the system it was built
 on and needs glibc 2.43, so it does not start on Debian 13, Ubuntu 24.04 or
-Fedora 43. Take the `.deb` or `.rpm` there.
+Fedora 43. Take the `.deb` or `.rpm` there. If it stops with a FUSE error, start
+it with `APPIMAGE_EXTRACT_AND_RUN=1 ./<file>`; it then unpacks itself first.
 
 There is no build for Intel Macs, ARM Windows or ARM Linux. Releases before
 v0.17.0 have no installers. On a newer release they arrive some time after the
-command-line files. Until all of them are there, the release notes say that the
-set is not complete; take the release before it, or come back later.
+command-line files. Use them once the "Tasqx Desktop" section of the release
+notes lists them. While it says that they are not confirmed yet, take the release
+before it, or come back later.
 
 Nobody has signed these files, so your system warns about them:
 

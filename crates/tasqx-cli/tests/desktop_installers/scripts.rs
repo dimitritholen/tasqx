@@ -25,7 +25,8 @@ const SUFFIXES: [&str; 6] = [
 /// draft; `fail-at` ends an upload before its nth file; `drop-sums` loses the
 /// checksums; `cut` stores every file short; `moves-after` and `edited-after`
 /// count the reads after which the tag has moved or the notes were edited;
-/// `no-edit` refuses the notes.
+/// `no-edit` refuses the notes; `lost-at-read` and `moved-at-read` count the
+/// reads of the notes after which a checksum is deleted or the tag has moved.
 const GH: &str = r#"#!/bin/sh
 printf '%s\n' "$*" >> "$STUB/log"
 hash() { if command -v sha256sum >/dev/null; then sha256sum <"$1"; else shasum -a 256 <"$1"; fi | cut -c1-64; }
@@ -45,6 +46,8 @@ case "$*" in
     done
     exit 0 ;;
 *"--json body"*)
+    if [ -e "$STUB/lost-at-read" ] && ! left lost-at-read; then rm -f "$STUB"/assets/*.deb.sha256; fi
+    if [ -e "$STUB/moved-at-read" ] && ! left moved-at-read; then cp "$STUB/moved" "$STUB/commit"; fi
     if [ -e "$STUB/edited-after" ] && ! left edited-after; then echo "- by hand" >> "$STUB/body"; fi
     cat "$STUB/body" ;;
 "api repos/o/r/commits/refs/tags/v1.2.3 "*)
@@ -167,7 +170,7 @@ impl Rig {
         assert!(ok, "{out}");
         assert_eq!(self.files("gh/assets"), self.files("installers"));
         assert!(self.body().contains(&self.section("ready")), "{out}");
-        assert!(!self.body().contains("are not complete"));
+        assert!(!self.body().contains("not confirmed yet"));
         out
     }
 
@@ -325,6 +328,34 @@ fn a_tag_that_moves_is_caught_before_the_upload_and_after_it() {
     rig.attach_fails_then_completes(&[("moves-after", "1")], "v1.2.3 moved");
 }
 
+/// Two reads of the notes go with the pending text. The third is what the
+/// ready text is made from, so what changes there is only seen by a look at
+/// the files and the tag that comes after it.
+#[test]
+fn the_files_and_the_tag_are_read_again_after_the_ready_text_is_rendered() {
+    let rig = Rig::staged("lost");
+    rig.attach_fails_then_completes(&[("lost-at-read", "2")], ".deb.sha256");
+    let rig = Rig::staged("late");
+    rig.attach_fails_then_completes(&[("moved-at-read", "2")], "v1.2.3 moved");
+}
+
+/// All twelve files can be there while the notes still say pending: the last
+/// write failed. So the text speaks of what is confirmed, not of what is there.
+#[test]
+fn the_pending_text_is_also_true_beside_a_whole_set() {
+    let rig = Rig::staged("whole");
+    rig.put("gh/body", &rig.section("pending"));
+    rig.put("gh/no-edit", "");
+    let (ok, out) = rig.run(&["attach", "installers"]);
+    assert!(!ok && out.contains("HTTP 500"), "{out}");
+    let body = rig.body();
+    assert_eq!(rig.files("gh/assets").len(), 12);
+    assert!(body.contains("not confirmed yet") && body.contains("once this section lists it"));
+    for claim in ["complete", "missing", "failed", "still going"] {
+        assert!(!body.contains(claim), "{claim:?} in {body}");
+    }
+}
+
 #[test]
 fn it_waits_for_the_release_to_be_published() {
     let rig = Rig::staged("wait");
@@ -373,6 +404,15 @@ fn only_the_generated_section_of_the_notes_changes() {
         (
             format!("a\n\n## Tasqx Desktop\n\nby hand"),
             format!("a\n\n{ready}"),
+        ),
+        // The other form of a heading, over one line and over two.
+        (
+            format!("a\n\n## Tasqx Desktop\n\nby hand\n\nDeployment\n----------\nkeep"),
+            format!("a\n\n{ready}\nDeployment\n----------\nkeep"),
+        ),
+        (
+            format!("a\n\n## Tasqx Desktop\n\nby hand\n\nTwo\r\nlines\r\n===\r\nkeep"),
+            format!("a\n\n{ready}\nTwo\r\nlines\r\n===\r\nkeep"),
         ),
         ("a".to_string(), format!("a\n\n{ready}")),
     ] {

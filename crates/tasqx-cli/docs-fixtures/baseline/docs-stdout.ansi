@@ -707,11 +707,13 @@ starts with <code>tasqx-desktop-</code> and the version. Take the one for your s
 24.04 and 26.04, Fedora 41 and 43, openSUSE Leap 16.0 and openSUSE Tumbleweed.
 Other versions may work. The AppImage carries the libraries of the system it was built
 on and needs glibc 2.43, so it does not start on Debian 13, Ubuntu 24.04 or
-Fedora 43. Take the <code>.deb</code> or <code>.rpm</code> there.</p>
+Fedora 43. Take the <code>.deb</code> or <code>.rpm</code> there. If it stops with a FUSE error, start
+it with <code>APPIMAGE_EXTRACT_AND_RUN=1 ./&lt;file&gt;</code>; it then unpacks itself first.</p>
 <p>There is no build for Intel Macs, ARM Windows or ARM Linux. Releases before
 v0.17.0 have no installers. On a newer release they arrive some time after the
-command-line files. Until all of them are there, the release notes say that the
-set is not complete; take the release before it, or come back later.</p>
+command-line files. Use them once the "Tasqx Desktop" section of the release
+notes lists them. While it says that they are not confirmed yet, take the release
+before it, or come back later.</p>
 <p>Nobody has signed these files, so your system warns about them:</p>
 <ul>
 <li><strong>Windows</strong> (SmartScreen) says "Windows protected your PC". Choose

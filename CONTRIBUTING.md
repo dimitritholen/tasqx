@@ -257,7 +257,7 @@ The tag runs `.github/workflows/release.yml`:
   above the generated notes.
 - It does not wait for the desktop app. The same tag runs `desktop.yml`, which
   attaches the installers once its checks pass (D334). Until then the release
-  notes say they are missing. When that run is red, see
+  notes say they are not confirmed yet. When that run is red, see
   [`docs/maintainers/desktop-release.md`](docs/maintainers/desktop-release.md#installers-on-a-release).
 - It opens pull requests that bump the Homebrew tap and the Scoop bucket. Each
   merges itself once that repository's own CI has installed the new version. See

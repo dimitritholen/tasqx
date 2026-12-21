@@ -85,5 +85,6 @@ if ! $had_data; then
         if rm -rf "$data" 2>/dev/null; then break; fi
         sleep 1
     done
+    [ ! -e "$data" ] || fail "uninstalled, but the app's data is still in $data"
 fi
 echo "ok    uninstalled clean"
