@@ -132,15 +132,6 @@ impl std::fmt::Debug for Action {
     }
 }
 
-/// Whether `key` is Ctrl-C, which leaves from every mode. Not with Alt:
-/// ctrl+alt is AltGr on Windows, and with it `c` is a character like any other.
-pub(crate) fn interrupts(key: &KeyEvent) -> bool {
-    key.kind == KeyEventKind::Press
-        && key.code == KeyCode::Char('c')
-        && key.modifiers.contains(KeyModifiers::CONTROL)
-        && !key.modifiers.contains(KeyModifiers::ALT)
-}
-
 /// Whether Ctrl or Alt is down, which makes a key another key than its letter.
 fn chorded(key: &KeyEvent) -> bool {
     key.modifiers
@@ -298,7 +289,7 @@ impl App {
             return None;
         }
         // Ctrl-C is an unconditional exit at every level, including mid-edit.
-        if interrupts(&key) {
+        if crate::tui::keys::interrupts(&key) {
             return Some(Action::Quit);
         }
         // Open, the help takes every other key and acts on nothing behind it.

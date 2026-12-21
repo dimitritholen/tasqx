@@ -17,8 +17,8 @@ use super::sync_page::{
 };
 use super::{App, Mode};
 use crate::theme::{Caps, Theme};
+use crate::tui::browser::wrap_body;
 use crate::tui::help;
-use crate::tui::notes::wrap_body;
 use crate::tui::task_row::Ground;
 use crate::tui::{first_visible, key_bar, rt_style, Surface};
 

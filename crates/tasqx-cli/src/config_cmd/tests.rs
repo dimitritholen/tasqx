@@ -489,6 +489,7 @@ fn a_y_pressed_again_after_a_pause_is_an_answer_without_releases() {
 #[test]
 fn a_disconnect_that_fails_on_the_second_file_is_finished_by_d() {
     use crate::tui::testing::Script;
+    use ratatui::crossterm::event::KeyCode;
     let mut s = Screen::connected("second-file");
     let state = sync::state_path(&s.store);
     let mut app = s.app();
@@ -497,7 +498,8 @@ fn a_disconnect_that_fails_on_the_second_file_is_finished_by_d() {
     // Neither read nor removed as a file, as under another program's lock.
     std::fs::remove_file(&state).unwrap();
     std::fs::create_dir(&state).unwrap();
-    s.run(&mut app, Script::new().key(PAUSE, YES)).unwrap_err();
+    s.run(&mut app, Script::new().key(PAUSE, KeyCode::Char('y')))
+        .unwrap_err();
     assert_eq!(s.files(), (true, false), "the passphrase goes first");
     let said = app.status.clone();
     assert!(said.contains("sync record is still there"), "{said}");
@@ -507,7 +509,7 @@ fn a_disconnect_that_fails_on_the_second_file_is_finished_by_d() {
 
     std::fs::remove_dir(&state).unwrap();
     std::fs::write(&state, r#"{"connector":"dir"}"#).unwrap();
-    let again = Script::new().ch('d').key(PAUSE, YES);
+    let again = Script::new().ch('d').key(PAUSE, KeyCode::Char('y'));
     s.run(&mut app, again).unwrap_err();
     assert_eq!(s.files(), (false, false), "{}", app.status);
 }

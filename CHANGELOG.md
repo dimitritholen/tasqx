@@ -64,8 +64,8 @@ where the binaries, checksums and installers are.
 
 - **The notes browser previews the selected note and opens it in place**
   (D322). The other notes stay one line each. `x` asks its question next to
-  the note, only a plain `y` removes, and `Kept note #N.` says so when you
-  keep it.
+  the note, only a plain `y` pressed after the question was on screen removes,
+  not one held down, and `Kept note #N.` says so when you keep it.
 - **The memory browser previews the selected document at every width** (D322):
   under its title, or beside the list from 96 columns up. An open document
   keeps its step numbers, nesting and checkboxes, heading levels look
@@ -150,7 +150,6 @@ where the binaries, checksums and installers are.
   the command could fail with a broken pipe on Linux or an invalid argument on
   macOS instead. On Windows a command that sent a long text waited 30 seconds
   and then reported that the daemon did not answer.
-  inside `DIR` are followed.
 - **`tasqx setup` finds clients installed through npm on Windows** (D326). npm
   installs `claude`, `codex` and `gemini` as `.cmd` files, and setup looked only
   for an `.exe`, so it said no agent tool was found. An `.exe` on `PATH` still

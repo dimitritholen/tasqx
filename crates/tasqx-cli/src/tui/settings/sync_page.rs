@@ -8,7 +8,7 @@ use super::screen::{words, Listing, Look};
 use super::sync::{SyncField, SyncForm, SyncInfo};
 use crate::columns;
 use crate::render;
-use crate::tui::notes::wrap_body;
+use crate::tui::browser::wrap_body;
 use crate::tui::task_row::Ground;
 
 pub(super) const SYNC_LABEL: &str = "SYNC  ";

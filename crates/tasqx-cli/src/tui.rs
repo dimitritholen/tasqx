@@ -21,6 +21,7 @@ pub mod dashboard;
 pub(crate) mod dashboard_screen;
 pub(crate) mod fuzzy;
 pub(crate) mod help;
+pub(crate) mod keys;
 pub(crate) mod list;
 pub(crate) mod memo;
 pub mod memory;
@@ -685,28 +686,6 @@ impl Input for Crossterm {
     fn windows_console(&self) -> bool {
         cfg!(windows)
     }
-}
-
-/// How long the keys must have been still before a question takes an answer:
-/// longer than the gaps inside a paste or a held key's repeats, shorter than
-/// anybody reads a question in.
-const STILL: std::time::Duration = std::time::Duration::from_millis(120);
-
-/// Drop what was typed before the question now on screen could be read, so
-/// only a fresh key answers it (D322). A paste reaches most terminals'
-/// programs as key presses, and one `xyxy` used to ask and answer twice. Call
-/// it after the frame that shows the question, then draw again: a resize may
-/// be among what was dropped. Whether `ctrl-c` was, which always leaves.
-pub(crate) fn fresh_answer(input: &mut dyn Input) -> io::Result<bool> {
-    use ratatui::crossterm::event::{Event, KeyCode, KeyModifiers};
-    let mut leave = false;
-    while let Some(event) = input.next(Some(STILL))? {
-        if let Event::Key(k) = event {
-            let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-            leave |= ctrl && k.code == KeyCode::Char('c');
-        }
-    }
-    Ok(leave)
 }
 
 /// Whether every one of `lines` stands whole on a row of the frame just drawn.

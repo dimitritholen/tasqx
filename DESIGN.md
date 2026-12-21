@@ -17735,6 +17735,7 @@ is held only to uniqueness.
 on the next pair of reservations that lands out of order.
 **Rejected: a custom merge driver that sorts §12.** It would need every clone to configure it, and
 GitHub ignores it as it ignores `union`.
+
 ### D313 — The dashboard's task list keeps the full width: wide, PROJECTS and the metrics sit under it; narrow, the panels take turns in its space (task #66, wave 2 of the owner's TUI redesign ruling of 2026-12-20; amends D58's slot and D80's two columns)
 
 **Decision.** The dashboard has two arrangements, and the task list gets
@@ -17786,6 +17787,7 @@ need it. A narrow screen gave the list most of a column and the slot the
 rest, so neither had room to read. Now it costs one key to switch, and
 whatever is on screen can be read. Folding the slot into focus also
 removes the second state (`slot`) that had to agree with it.
+
 ### D314 — `initialize` writes nothing: the freshness sweep runs at the session's first tool or prompt call; a session launched outside any checkout takes its project from the client's first MCP root (task #27; amends D180's #791 sweep, D182's `initialize` door, D218 and D306)
 **Decision:** `initialize` answers from what is stored. The memory-freshness sweep (D180, #791)
 runs once per write-scoped session, at its first `tools/call` or `prompts/get`, before that call
@@ -17860,6 +17862,7 @@ and needed a timer to send `notifications/cancelled` with nothing else on the wi
 `a_roots_reply_after_its_deadline_is_ignored_and_nothing_is_sent_for_it`,
 `a_reply_to_a_superseded_roots_request_is_ignored`,
 `an_id_less_error_reply_is_dropped_and_leaves_the_roots_request_open`).
+
 ### D312 — The selected task gets room for its whole title, deadline and context, and a running task's clock is this run's wherever focus is (tasks #65 and #71, wave 2a of the owner's TUI redesign ruling of 2026-12-20; amends D80, D124, D166's use on the row, and D117's reach to the dashboard)
 
 **Decision.** The dashboard's TASKS panel, `pick` and the `work` chooser
@@ -17987,6 +17990,7 @@ dotfiles home.
 **Where:** `crates/tasqx-cli/src/setup.rs` (`Tool::home_var`, `find`, `program`, `command`),
 `crates/tasqx-cli/tests/setup.rs` (`home_keeps_every_registration_inside_it_on_windows`, which
 runs fake CLIs that resolve their homes by each tool's own rule).
+
 ### D317 — A Windows console that says nothing about colour is drawn in truecolor, and each signal on the dashboard has a colour of its own (task #153; amends D301's detection and palette, D312's bare rows and its context line)
 
 **Decision.**
@@ -18055,6 +18059,7 @@ the detection, and
 `dashboard::tests::the_default_theme_puts_each_signal_in_its_own_colour` the
 screen. `theme::tests::every_builtins_words_read_as_the_terminal_shows_them`
 holds every built-in to 4.5:1 with faint counted in.
+
 ### D307 — The desktop shell, sidebar, top bar and task table wear the slate/mint design: named tokens in both themes, the pane starts closed, three widths, and a table that never scrolls sideways (task #133, wave 1; amends D160's layout, palette and offline banner, keeps D303)
 
 **Decision.** `apps/tasqx-desktop/src/styles/tokens.css` names every colour,
@@ -18270,6 +18275,7 @@ Losing a refusal nobody read for 5 seconds is better than keeping its pipe: the 
 limit that exists to bound what the daemon holds.
 **Where:** `crates/tasqx-core/src/daemon.rs` (`RefusedClients`, `discard_input`, `Bounded`,
 `closed_by_peer`, `Conn::refusal_behind`, `refusal`), and the tests beside them.
+
 ### D318 — The dashboard's charts: a braille burndown with scope, stat tiles, bars, and an activity heatmap, with rows of their own (task #154; amends D313's division of the rows, D80's panel list and its burndown, and D317's palette)
 
 **Decision.** The owner picked the styles from a gallery of nine on 2026-12-21,
@@ -18691,7 +18697,8 @@ new one, or the orphaned half of a wide glyph.
   The `y` that disconnects is held to more, because it removes something: where
   a terminal reports no release, or makes one up behind every press, a pause
   has to tell a second press from a repeat, by the rule and the code of
-  `work`'s Enter (D320, `tui::list::KeyGate`). A refused `y` says to let go of
+  `work`'s Enter (D320, `tui::list::KeyGate`). The notes browser's `x` reads its
+  keys the same way (`tui::keys`, D322). A refused `y` says to let go of
   it. Outside the form a key with Ctrl or Alt is not its letter.
 - *A theme that cannot be drawn cannot be chosen.* A file that is gone or is
   not valid TOML is said with its reason in the list, the screen stays in the
@@ -19007,13 +19014,19 @@ not fit, and the key strip. Both draw their rows with one kit in `tui::browser`
 - *An answer follows a question that was seen.* The question's rows are
   reserved before any other row gets one, at every size, and wrap for a long
   number. `y` counts only after a frame whose buffer holds the whole question
-  (`tui::shows`), and input is dropped until none has come for 120 ms after
-  that frame (`tui::fresh_answer`), so a burst such as `xyxy` removes nothing.
-  A resize or a reload needs a new frame. Below the size that holds the
-  question, nothing can be removed. `work`'s `EnterGate` (D320) is not this: it
-  tells a held Enter from a second press on a screen already drawn, for as long
-  as the key is down, and lets every other key through. Here any key typed too
-  early must go, and Enter is no answer.
+  (`tui::shows`), and what was typed before that frame is dropped, so a pasted
+  `xyxy` removes nothing. A resize or a reload needs a new frame. Below the size
+  that holds the question, nothing can be removed.
+- *A held key is no answer.* The notes browser reads its keys through the one
+  reader `config edit` has (`tui::keys::Keys`, D323), which knows a repeat from a
+  press on each of D320's kinds of terminal. While the question stands a repeat
+  does nothing, so a held `x` asks once, and a held `y` leaves the question
+  open and says to let go of it. A new `y` works at once where a release is
+  reported, and after D320's pause where none is. There `x` itself also ends a
+  `y` held since before it, as D320 has it: a keyboard repeats only the last key
+  pressed, so a `y` behind `x` is a new one. A first version waited for
+  120 ms without a key instead: a `y` that repeated slower than that removed the
+  note, and a deliberate `y` that came sooner was lost.
 - *The words are held too (#166).* `note.remove` takes an optional
   `expected_rev`, compared in the transaction that deletes, and the browser
   sends it. An import can replace a note's words under the same `_rev`, so the
@@ -19060,6 +19073,8 @@ how machines merge.
 `tui::notes::removal::tests::a_refresh_under_the_question_never_removes_another_note`,
 `tui::notes_screen::tests::any_other_answer_removes_nothing`,
 `tui::notes_screen::tests::a_burst_of_keys_answers_no_question`,
+`tui::notes_screen::tests::a_held_y_removes_nothing`,
+`tui::notes_screen::tests::a_deliberate_y_removes_the_note`,
 `tui::memory::body::tests::steps_keep_their_numbers_their_nesting_and_their_boxes`,
 `tui::notes::tests::search::a_broader_search_keeps_the_note_that_still_matches`,
 `tui::memory::body::tests::a_long_run_of_asterisks_is_text`,
