@@ -19447,6 +19447,12 @@ can be added as a new one. Editing is not offered on a body the daemon cut
 short, because saving it would cut the note. Removing quotes the note and says
 that its text is erased and that undo does not bring it back (D113).
 
+**Checks (#113)** keep the one-press mark for a pass, and get a form that marks
+open, passed or failed with evidence. `check.set` keeps the old evidence when
+none is sent and cannot clear it, so a pass over a failure would carry the
+proof that it failed. A check that is not passed and has evidence is therefore
+marked in the form, which says whether the evidence stays or is replaced.
+
 **Why.** The pane was the last part of the shell in the old look, with three
 input fields always open and a column of dashes. Two of its faults were
 measured on the old code: a note that had been written was shown as failed

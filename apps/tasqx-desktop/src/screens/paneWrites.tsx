@@ -135,6 +135,14 @@ export function PaneSection({
   );
 }
 
+const EXCERPT = 40;
+
+/** Enough of a text to tell its control from the next one's. */
+export function excerpt(body: string): string {
+  const line = body.trim().split('\n', 1)[0]!;
+  return line.length > EXCERPT ? `${line.slice(0, EXCERPT).trimEnd()}…` : line;
+}
+
 /** A small icon button on an item; its name says which item. */
 export function ItemButton({
   icon,

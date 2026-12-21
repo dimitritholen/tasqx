@@ -312,7 +312,7 @@ describe('task actions', () => {
     await waitFor(() => expect(it.transport.countOf('dependency.add')).toBe(1));
     const writes = it.transport.calls.filter((call) => call.method !== 'task.get');
     expect(writes.slice(-4)).toEqual([
-      { method: 'check.set', params: { ref: 2, check_id: 'c1', state: 'passed' } },
+      { method: 'check.set', params: { ref: 2, check_id: 'c1', state: 'passed', expected_rev: 7 } },
       { method: 'annotation.add', params: { ref: 2, body: 'looked at it' } },
       { method: 'check.add', params: { ref: 2, body: 'it renders 50 rows' } },
       { method: 'dependency.add', params: { ref: 2, depends_on: 1 } },
