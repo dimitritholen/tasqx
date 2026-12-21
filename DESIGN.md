@@ -18776,25 +18776,46 @@ checks the question against a real folder remote, byte for byte.
 - *`tasqx mcp instructions` routes like every read* (D204), and takes
   `--socket`. `mcp serve` still refuses it (D73). A daemon older than the
   method refuses it as unknown. The CLI then reads the store that daemon names
-  (D74). When it names none the command is refused, because the local store
-  could hold another workspace's rulings.
+  (D74), opened for reading only: a missing file is an error, and nothing is
+  created or migrated, because the store is the daemon's. When it names none
+  the command is refused, because the local store could hold another
+  workspace's rulings.
 - *No MCP tool.* A session already has the text from the handshake and the
   prompt, and a tool costs every prompt its `tools/list` entry.
-- *A report over MCP that passes the budget keeps the groups that fit*, the
-  first in its own order, and adds three keys: `groups_omitted` counts the
-  rest, `omitted_groups` names them within 4,096 bytes, and `groups_hint` says
-  how to read them (name them in `filter`, or send fewer `metrics`). A group
-  over the budget on its own is left out and never hides the ones after it. An
-  answer that fits is unchanged. The CLI and the JSON API answer every group.
-- *Every tool answer passes one last check.* Whatever its own path did not fit
-  is cut there, from both ends inwards, with the bytes left out named in place.
-  A write's echo then carries `response_cut`, which says that the call
-  succeeded and that the store holds every byte. A refusal keeps its code, its
-  start and its end, and is measured with both copies of its message. A
-  protocol error that quotes the client is cut the same way.
+- *What the budget counts.* The response budget is about what the model reads,
+  so it counts the decoded text blocks of a tool's answer, for a success and a
+  refusal alike. JSON-RPC framing, the escaping of a text block inside it, the
+  request id and `structuredContent`, which repeats a refusal for a program,
+  are transport: a client takes them off before the model sees the text, and
+  counting them would cut an answer for bytes no model pays for. Protocol
+  replies such as `ping` and `tools/list` are not tool answers.
+- *A report over MCP that passes the budget keeps the groups that fit*, in its
+  own order, and adds three keys: `groups_omitted` counts the rest,
+  `omitted_groups` names them within 4,096 bytes, and `groups_hint` says how to
+  read them. Each group is tried on its own, so one that does not fit never
+  hides a smaller one after it. The hint's example keeps the caller's own
+  filter, says when a name was shortened, and names the `tasqx api` call that
+  answers every group, because a group too large for a tool has no other way
+  back. An answer that fits is unchanged. The CLI and the JSON API answer every
+  group.
+- *A write's echo leaves whole fields out, and never shortens one.* The largest
+  text or list goes first until the answer fits. `response_cut` says that the
+  call succeeded, names each field left out with its size or its number of
+  entries, counts the failed checks among them, and gives the `tasqx api` call
+  that returns it.
+- *A body is only ever cut to a prefix, and a prefix written back is refused.*
+  `get_note` is cut by its serialized size as `get_memory` is (D305), and names
+  the `max_body_bytes` that reads it whole. The guards of D241 and D305 are as
+  they were. An annotation gets the note's guard where a default read cuts it,
+  past 16,384 bytes. Task titles, check texts and project descriptions are
+  never shortened, so they have nothing to guard.
+- *A refusal keeps its code, its start and its end*, with the bytes left out
+  named in between. So does a protocol error that quotes the client.
+- *A read with nothing left to cut is refused* (D292) and names the `tasqx api`
+  call that answers it. For a task it also counts the failed checks.
 - *D148's escape stands.* A caller who raises `max_body_bytes` past the default
   on a read is still answered as asked.
-- *`row_lever` compares serialized sizes*, the bytes the budget counts.
+- *`row_lever` compares serialized sizes*, the bytes of the text block.
 
 **Why.**
 A report is an aggregate over groups, not a list, so it had no page and no
@@ -18802,8 +18823,12 @@ bound, and `outcomes` by project over a few hundred projects passed the budget
 several times over.
 
 The other answers were bounded one path at a time, so a write echoing a long
-name and a refusal quoting a long argument had no bound at all. A check at the
-one exit covers the next path too.
+name and a refusal quoting a long argument had no bound at all.
+
+A shortened text reads like the stored one. A note cut in the middle was
+written back unchanged and replaced 35,000 bytes with 8,219, with no undo. A
+field that is absent cannot be written back, and needs no marker, no second cut
+and no guard.
 
 There is one JSON API and every surface is its client, but the rulings had a
 second path. Only an MCP host could read them, so a hook, the desktop app or
@@ -18819,6 +18844,9 @@ the default project is used, as D235 already does for `stale_refs`.
 
 - *Two methods, one per packing.* They differ only in what happens past the
   limit, which is what a limit parameter says.
+- *One generic cut that shortens every string and list to a cap.* It was built
+  first. It cut stored bodies past their guard, and dropped check ids without
+  naming the list.
 - *Refusing an oversized echo.* The write has already landed, and an agent
   that reads an error repeats it.
 - *Paging the reports.* It needs new properties in `tools/list`, which every

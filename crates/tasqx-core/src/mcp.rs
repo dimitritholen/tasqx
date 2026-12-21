@@ -253,7 +253,7 @@ struct Present {
     /// Add the task's memory half unless the caller sent
     /// `include_memory: false`.
     start_memory: bool,
-    /// Cut a doc body further until the answer fits the budget (D305).
+    /// Cut a doc or note body further until the answer fits the budget (D305).
     fit_body: bool,
 }
 
@@ -289,16 +289,8 @@ enum CutBodyRead {
     Note,
     /// `memory.get`, the `get_memory` action (D305).
     Doc,
-}
-
-impl CutBodyRead {
-    /// The method, the `tasqx_browse` action and the noun a refusal names.
-    const fn parts(self) -> (&'static str, &'static str, &'static str) {
-        match self {
-            CutBodyRead::Note => ("note.get", "get_note", "note"),
-            CutBodyRead::Doc => ("memory.get", "get_memory", "doc"),
-        }
-    }
+    /// `task.get`, whose view cuts each annotation (D148, D332).
+    Annotation,
 }
 
 /// Whose `_rev` an omitted `expected_rev` is pinned to.
@@ -1927,16 +1919,7 @@ impl<'e> McpServer<'e> {
     /// (D309, the spec's own example). Everything else is a CallToolResult:
     /// bad arguments, scope denials, and core `ApiError`s all surface as
     /// `isError: true` text results the model can read and recover from.
-    ///
-    /// Every answer, refusals included, leaves through [`budget::fit_answer`]
-    /// (D332).
     fn tools_call(&self, params: &Value) -> Result<Value, String> {
-        self.answer_call(params)
-            .map(|answer| budget::fit_answer(&params["arguments"], answer))
-    }
-
-    /// [`Self::tools_call`] before its answer is held to the budget.
-    fn answer_call(&self, params: &Value) -> Result<Value, String> {
         let name = match params.get("name").and_then(Value::as_str) {
             Some(n) => n,
             None => return Err("Invalid params: tools/call is missing the tool `name`".into()),
@@ -2202,60 +2185,74 @@ impl<'e> McpServer<'e> {
         }
     }
 
-    /// Refuse a note or doc `body` that is a strict prefix of the stored one:
-    /// a cut read written back (D241 addendum, D305).
+    /// Refuse a `body` that a cut read answered and that would replace the
+    /// longer stored one (D241 addendum, D305, D332). Every cut read answers a
+    /// prefix, so a note is refused a strict prefix of itself: it has no undo.
+    /// An annotation has one, and is refused only where a default read cuts
+    /// it, so trimming an ordinary note still works. `note.update` and
+    /// `annotation.update` themselves stay unguarded for a deliberate
+    /// shortening.
+    ///
+    /// For a doc ANY shorter body needs the caller's `replace_body: true`
+    /// (D305): a doc read can also be a slice from the middle, and only the
+    /// caller knows whether it read the whole.
     fn refuse_cut_body(&self, spec: &ToolSpec, args: &Value) -> Result<(), Value> {
-        // D241 addendum: this transport cuts note bodies, and a note has no
-        // undo, so a cut read written back would lose the tail for good. A
-        // body that is a strict prefix of the stored one is refused here;
-        // `note.update` itself stays unguarded for a deliberate shortening.
-        let Some(read) = spec.prep.refuse_cut_body else {
+        let (Some(read), Some(body)) = (spec.prep.refuse_cut_body, args["body"].as_str()) else {
             return Ok(());
         };
-        let (method, action, noun) = read.parts();
-        let Some(obj) = args.as_object() else {
+        let Some(stored) = self.stored_body(read, args) else {
             return Ok(());
         };
-        let (Some(id), Some(body)) = (obj.get("id"), obj.get("body").and_then(Value::as_str))
-        else {
-            return Ok(());
-        };
-        let held = dispatch(self.engine, method, &json!({ "id": id })).ok();
-        let Some(stored) = held.as_ref().and_then(|n| n["body"].as_str()) else {
-            return Ok(());
-        };
-        if stored.len() <= body.len() {
-            return Ok(());
-        }
-        // D305: for a doc ANY shorter body needs the caller's
-        // `replace_body: true`. A doc read is cut by the default cap, by the
-        // budget the session's own `stale_refs` spend, or by a slice the
-        // caller asked for, and a write-back of any of them drops the rest;
-        // only the caller knows whether it read the whole.
+        let whole = whole_cap(stored.len() as u64);
+        let cut = stored.len() > body.len() && stored.starts_with(body);
         let refused = match read {
-            CutBodyRead::Note => stored.starts_with(body).then(|| {
+            CutBodyRead::Note if cut => format!(
+                "this body is a prefix of the stored note — probably a cut read; read it whole \
+                 with tasqx_browse get_note (max_body_bytes = {whole}) and resend"
+            ),
+            CutBodyRead::Annotation if cut && stored.len() as u64 > ANNOTATION_BODY_CAP => format!(
+                "this body is a prefix of the stored annotation — probably a cut read; read it \
+                 whole with tasqx_get_task (max_body_bytes = {whole}) and resend"
+            ),
+            CutBodyRead::Doc
+                if stored.len() > body.len() && args["replace_body"] != json!(true) =>
+            {
                 format!(
-                    "this body is a prefix of the stored note — probably a cut read; read it \
-                     whole with tasqx_browse {action} (max_body_bytes = {}) and resend",
-                    stored.len()
+                    "this body is shorter than the stored doc ({} of {} bytes) — the read \
+                     was probably a slice. Pass `replace_body: true` to replace the whole body, \
+                     or read it whole with tasqx_browse get_memory (max_body_bytes = {whole}) \
+                     and resend",
+                    body.len(),
+                    stored.len(),
                 )
-            }),
-            CutBodyRead::Doc => (obj.get("replace_body").and_then(Value::as_bool) != Some(true))
-                .then(|| {
-                    format!(
-                        "this body is shorter than the stored {noun} ({} of {} bytes) — the read \
-                         was probably a slice. Pass `replace_body: true` to replace the whole body, \
-                         or read it whole with tasqx_browse {action} (max_body_bytes = {}) and resend",
-                        body.len(),
-                        stored.len(),
-                        stored.len()
-                    )
-                }),
+            }
+            _ => return Ok(()),
         };
-        match refused {
-            Some(message) => Err(tool_error("conflict", message)),
-            None => Ok(()),
-        }
+        Err(tool_error("conflict", refused))
+    }
+
+    /// The whole stored body the update in `args` would replace, or `None`
+    /// when there is none to read: the update itself then refuses.
+    fn stored_body(&self, read: CutBodyRead, args: &Value) -> Option<String> {
+        let (method, params) = match read {
+            CutBodyRead::Note => ("note.get", json!({ "id": args["id"] })),
+            CutBodyRead::Doc => ("memory.get", json!({ "id": args["id"] })),
+            CutBodyRead::Annotation => ("task.get", json!({ "ref": args["ref"] })),
+        };
+        let held = dispatch(self.engine, method, &params).ok()?;
+        let body = match read {
+            CutBodyRead::Annotation => {
+                let id = args["annotation_id"].as_str()?;
+                let rows = held["annotations"].as_array()?;
+                let row = rows
+                    .iter()
+                    .find(|a| id.len() >= 8 && a["id"].as_str().is_some_and(|a| a.starts_with(id)));
+                row.or_else(|| rows.get(id.parse::<usize>().ok()?.checked_sub(1)?))?["body"]
+                    .as_str()
+            }
+            _ => held["body"].as_str(),
+        };
+        body.map(str::to_string)
     }
 
     /// Supply the transport's page (and, for tasks, the default row) to a
@@ -2548,10 +2545,13 @@ impl<'e> McpServer<'e> {
             return self.fit_list_to_budget(result, &prepared.args, rows_key);
         }
         if matches!(spec.method, "report.summary" | "report.outcomes") {
-            return budget::fit_report(&prepared.args, result);
+            return budget::fit_report(spec.method, &prepared.args, result);
         }
         if spec.present.fit_body {
-            return Self::fit_body_to_budget(&prepared.args, result);
+            return match fit_body(spec.method, &prepared.args, result) {
+                Ok(read) => tool_ok(&read),
+                Err(refusal) => refusal,
+            };
         }
         // D186: the same addendum on the task a caller just created,
         // scoped to the project it actually landed in (`task.add`'s
@@ -2585,7 +2585,11 @@ impl<'e> McpServer<'e> {
                 result["memory"] = memory;
             }
         }
-        tool_ok(&result)
+        tool_ok(&budget::fit_echo(
+            spec.method,
+            result,
+            RESPONSE_BUDGET_BYTES,
+        ))
     }
 
     // D153: the closing card, drawn from the task as it is
@@ -2624,7 +2628,8 @@ impl<'e> McpServer<'e> {
                 result["short_id"]
             );
         }
-        tool_ok_with_view(card, &result)
+        let room = RESPONSE_BUDGET_BYTES.saturating_sub(card.len());
+        tool_ok_with_view(card, &budget::fit_echo("task.done", result, room))
     }
 
     /// The three rendered surfaces: the brief, the pick and the task detail,
@@ -2665,6 +2670,15 @@ impl<'e> McpServer<'e> {
                     now: crate::clock::now(),
                 };
                 let view = crate::markdown::task_next(&result, &opts);
+                let json = match prepared.include_json {
+                    true => budget::json_size(&result),
+                    false => 0,
+                };
+                // Small by construction but for a huge title (D332).
+                if view.len() + json > RESPONSE_BUDGET_BYTES {
+                    let lever = budget::api_call("task.next", &prepared.args);
+                    return too_large(view.len() + json, "this pick, with its titles,", &lever);
+                }
                 if prepared.include_json {
                     tool_ok_with_view(view, &result)
                 } else {
@@ -2918,11 +2932,7 @@ impl<'e> McpServer<'e> {
             return if fits(&view) {
                 close(&view)
             } else {
-                too_large(
-                    finish(&view).len(),
-                    "the task's own fields",
-                    TASK_FIELDS_LEVER,
-                )
+                task_too_large(finish(&view).len(), "the task's own fields", &first)
             };
         }
         let mut best: Option<String> = None;
@@ -2964,11 +2974,7 @@ impl<'e> McpServer<'e> {
         match best {
             Some(best) => close(&best),
             None if raised || fits(&view) => close(&view),
-            None => too_large(
-                finish(&view).len(),
-                "the task's own fields",
-                TASK_FIELDS_LEVER,
-            ),
+            None => task_too_large(finish(&view).len(), "the task's own fields", &first),
         }
     }
 
@@ -3100,11 +3106,8 @@ impl<'e> McpServer<'e> {
                 if fits(&floor) {
                     close(&floor)
                 } else {
-                    too_large(
-                        finish(&floor).len(),
-                        "the brief with no memory and no annotations",
-                        TASK_FIELDS_LEVER,
-                    )
+                    let what = "the brief with no memory and no annotations";
+                    task_too_large(finish(&floor).len(), what, &first["task"])
                 }
             }
         }
@@ -3207,14 +3210,6 @@ impl<'e> McpServer<'e> {
             }
         }
         tool_ok(&best.unwrap_or(first))
-    }
-
-    /// Fit a `memory.get` answer to [`RESPONSE_BUDGET_BYTES`] (D305).
-    fn fit_body_to_budget(args: &Value, first: Value) -> Value {
-        match fit_doc(args, first) {
-            Ok(doc) => tool_ok(&doc),
-            Err(refusal) => refusal,
-        }
     }
 
     /// The captured clientInfo as one display string, `"<name> <version>"`
@@ -3574,8 +3569,10 @@ fn row_lever(rows_key: &str, offset: u64, row: &Value) -> String {
                 "description"
             };
             format!(
-                "project `{id}` is too large because of its `{over}`; `offset: {}` reads on past it",
-                offset + 1
+                "project `{id}` is too large because of its `{over}`; `offset: {}` reads on past it; \
+                 to read it whole, {}",
+                offset + 1,
+                budget::api_call("project.list", &json!({ "limit": 1, "offset": offset }))
             )
         }
         _ => format!("read doc `{id}` with `tasqx_browse` `get_memory`"),
@@ -3614,15 +3611,30 @@ fn counted_hit(hit: &Value, result: &Value, page: &[Value]) -> bool {
     result["relaxed"] == json!(true) && !page.iter().any(by_meaning)
 }
 
-/// The lever for a task whose own fields are over the budget.
-const TASK_FIELDS_LEVER: &str = "read the columns you need with `tasqx_list_tasks`, naming them \
-     in `fields` and the task in `filter`";
+/// A task whose own fields are over the budget: no tool answers it, and its
+/// failed checks are counted here because nothing else says so (D332).
+fn task_too_large(bytes: usize, what: &str, task: &Value) -> Value {
+    let checks = match budget::failed_note(&task["checks"]) {
+        none if none.is_empty() => none,
+        failed => format!(
+            " with its {} checks{failed},",
+            task["checks"].as_array().map_or(0, Vec::len)
+        ),
+    };
+    let read = json!({ "ref": task["short_id"] });
+    let lever = format!(
+        "read its short columns with `tasqx_list_tasks`, naming them in `fields`; for all of \
+         it, {}",
+        budget::api_call("task.get", &read)
+    );
+    too_large(bytes, &format!("{what}{checks}"), &lever)
+}
 
-/// D292: an answer with nothing left to cut under [`RESPONSE_BUDGET_BYTES`],
-/// refused naming `what` is over and the `lever` that makes it fit.
-/// `memory.get`'s answer cut to [`RESPONSE_BUDGET_BYTES`] by its real
-/// serialized size (D305), or the `response_too_large` refusal when not even
-/// one character of body fits beside the doc's own fields.
+/// A `memory.get` or `note.get` answer cut to [`RESPONSE_BUDGET_BYTES`] by its
+/// real serialized size (D305, D332), always to a prefix of the stored body,
+/// which [`McpServer::refuse_cut_body`] knows again when it is written back; or
+/// the `response_too_large` refusal when not even one character of body fits
+/// beside its own fields.
 ///
 /// The default cap is [`ANNOTATION_BODY_CAP`] BYTES of body, and the budget is
 /// bytes of escaped JSON: quotes, backslashes and control characters grow on
@@ -3631,11 +3643,12 @@ const TASK_FIELDS_LEVER: &str = "read the columns you need with `tasqx_list_task
 /// slice's character boundaries instead, each candidate measured, and it never
 /// re-reads the store: a shorter cut of this slice is the slice the engine
 /// would answer for that cap. Any cut is a correct answer, because it names
-/// `next_body_offset`, the read that continues where it stopped.
+/// `next_body_offset`, the read that continues where it stopped; a note has no
+/// offset, so it names the `max_body_bytes` that reads it whole.
 ///
 /// A caller who raised `max_body_bytes` past the default asked for the bytes
 /// on purpose, D148's escape, and is answered as asked.
-fn fit_doc(args: &Value, first: Value) -> Result<Value, Value> {
+fn fit_body(method: &str, args: &Value, first: Value) -> Result<Value, Value> {
     let size = |r: &Value| serde_json::to_string(r).map_or(0, |s| s.len());
     let raised = args
         .get("max_body_bytes")
@@ -3653,7 +3666,11 @@ fn fit_doc(args: &Value, first: Value) -> Result<Value, Value> {
         let mut doc = first.clone();
         doc["body"] = json!(&body[..k]);
         doc["body_truncated"] = json!(true);
-        doc["next_body_offset"] = json!(start + k as u64);
+        if method == "note.get" {
+            doc["read_whole"] = json!(format!("max_body_bytes: {}", whole_cap(total)));
+        } else {
+            doc["next_body_offset"] = json!(start + k as u64);
+        }
         doc["body_bytes"] = json!(total);
         doc
     };
@@ -3670,8 +3687,11 @@ fn fit_doc(args: &Value, first: Value) -> Result<Value, Value> {
     {
         return Err(too_large(
             floor.as_ref().map_or_else(|| size(&first), size),
-            "this doc's own fields, such as its title,",
-            "read it with `tasqx memory show`, which has no payload limit",
+            "its own fields, such as its title,",
+            &format!(
+                "{}, which has no payload limit",
+                budget::api_call(method, &json!({ "id": first["id"] }))
+            ),
         ));
     }
     let (mut lo, mut hi) = (0usize, ends.len() - 1);
@@ -3686,6 +3706,14 @@ fn fit_doc(args: &Value, first: Value) -> Result<Value, Value> {
     Ok(cut(ends[lo]))
 }
 
+/// The `max_body_bytes` that reads a body of `bytes` whole: past the default
+/// cap, because only a raised one is answered past the budget (D148).
+fn whole_cap(bytes: u64) -> u64 {
+    bytes.max(ANNOTATION_BODY_CAP + 1)
+}
+
+/// D292: an answer with nothing left to cut under [`RESPONSE_BUDGET_BYTES`],
+/// refused naming `what` is over and the `lever` that makes it fit.
 fn too_large(bytes: usize, what: &str, lever: &str) -> Value {
     tool_error_with_data(
         "response_too_large",
@@ -3717,7 +3745,8 @@ fn tool_error(code: &str, message: impl Into<String>) -> Value {
 /// block is unchanged, so nothing that already parses `content[0].text` is
 /// affected.
 fn tool_error_with_data(code: &str, message: impl Into<String>, data: Option<Value>) -> Value {
-    let message = message.into();
+    // D332: only a refusal that quotes a huge argument is this long.
+    let message = budget::cut_middle(&message.into(), RESPONSE_BUDGET_BYTES / 2);
     let mut error = json!({ "code": code, "message": message });
     if let Some(d) = data {
         error["data"] = d;
