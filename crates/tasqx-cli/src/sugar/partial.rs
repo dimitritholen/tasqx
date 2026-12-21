@@ -35,7 +35,7 @@ pub(crate) fn value_key_spellings() -> Vec<&'static str> {
 /// moved once.
 ///
 /// The whitespace and quoting cases `tokenize_argv` handles are deliberately
-/// not considered here: `complete::candidates::deliverable_as_one_word` has
+/// not considered here: `candidates::shell_word::deliverable_as_one_word` has
 /// already excluded every name containing either, so a word reaching this
 /// function is one `tokenize` would hand over intact.
 pub(crate) fn parsed_value_of(word: &str) -> Option<&str> {

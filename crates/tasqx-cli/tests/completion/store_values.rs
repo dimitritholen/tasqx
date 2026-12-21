@@ -270,7 +270,7 @@ fn the_capture_sugar_dispatcher_answers_by_prefix() {
 ///
 /// The last assertion is what makes this test honest: the project is read back
 /// out of the store first, so a seeding failure cannot masquerade as the
-/// withholding under test. Read `candidates::deliverable_as_one_word` for why
+/// withholding under test. Read `shell_word::deliverable_as_one_word` for why
 /// the alternatives are worse; the short version is that the candidate would
 /// arrive at the command line as `--project home renovation`, which clap reads
 /// as the project `home` plus two title words, at exit 0.
