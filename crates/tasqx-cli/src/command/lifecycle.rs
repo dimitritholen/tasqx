@@ -1,0 +1,153 @@
+//! The verbs that move a task: its clock, its claim and its end, and `undo`.
+
+use clap::Args;
+
+use crate::command::shared_args::{CorrelationArgs, SelfReportArgs};
+
+/// Start a task timer (maps to task.start).
+#[derive(Args)]
+#[command(alias = "s", after_help = crate::docs::cmddoc::after_help("start"))]
+pub(crate) struct Start {
+    /// short_id or UUID.
+    #[arg(add = crate::complete::candidates::task_ids())]
+    pub(crate) r#ref: String,
+    /// Keep other active tasks running (opt out of single-active).
+    #[arg(long)]
+    pub(crate) keep: bool,
+    /// Start as this claim holder, to start a task claimed with `claim --holder`.
+    /// The clock itself stays anonymous, as a shell's always was (D236).
+    #[arg(long, value_name = "ID")]
+    pub(crate) holder: Option<String>,
+    #[command(flatten)]
+    pub(crate) correlation: CorrelationArgs,
+}
+
+/// Stop the task timer (maps to task.stop).
+#[derive(Args)]
+#[command(alias = "st", after_help = crate::docs::cmddoc::after_help("stop"))]
+pub(crate) struct Stop {
+    /// short_id or UUID.
+    #[arg(add = crate::complete::candidates::task_ids())]
+    pub(crate) r#ref: String,
+    /// Act as this claim holder, for a task claimed with `claim --holder` (D236).
+    #[arg(long, value_name = "ID")]
+    pub(crate) holder: Option<String>,
+    /// Override another holder's live claim; the event records whose (D236).
+    #[arg(long)]
+    pub(crate) force_claim: bool,
+}
+
+/// Claim a task so other agents skip it (maps to task.claim).
+///
+/// D236: a lease, default 30m and at most 24h. Claiming again renews it;
+/// an expired lease is anyone's. While it is live, another holder's
+/// `start` is refused and the task leaves their `next` and `@working`.
+#[derive(Args)]
+#[command(after_help = crate::docs::cmddoc::after_help("claim"))]
+pub(crate) struct Claim {
+    /// short_id or UUID.
+    #[arg(add = crate::complete::candidates::task_ids())]
+    pub(crate) r#ref: String,
+    /// How long the lease runs: 30m, 2h (estimate's grammar). Default 30m, at most 24h.
+    #[arg(long, value_name = "DURATION")]
+    pub(crate) lease: Option<String>,
+    /// Who holds it. Default `user`, the shell; an agent's own id otherwise.
+    #[arg(long, value_name = "ID")]
+    pub(crate) holder: Option<String>,
+}
+
+/// Give a claim up (maps to task.release).
+///
+/// D236: only the holder releases. `done` and `cancel` release it too.
+#[derive(Args)]
+#[command(after_help = crate::docs::cmddoc::after_help("release"))]
+pub(crate) struct Release {
+    /// short_id or UUID.
+    #[arg(add = crate::complete::candidates::task_ids())]
+    pub(crate) r#ref: String,
+    /// The holder giving it up. Default `user`, the shell.
+    #[arg(long, value_name = "ID")]
+    pub(crate) holder: Option<String>,
+    /// Release a claim someone else holds, e.g. one a dead session left behind.
+    #[arg(long)]
+    pub(crate) force_claim: bool,
+}
+
+/// Correct a task's tracked time by a signed duration (maps to task.adjust_tracked).
+#[derive(Args)]
+#[command(after_help = crate::docs::cmddoc::after_help("adjust"))]
+pub(crate) struct Adjust {
+    /// short_id or UUID.
+    #[arg(add = crate::complete::candidates::task_ids())]
+    pub(crate) r#ref: String,
+    /// Signed duration: -2h25m takes time off, +30m (or 30m) adds it.
+    #[arg(allow_hyphen_values = true)]
+    pub(crate) delta: String,
+    /// Why the time is being corrected (required; kept in the event log).
+    #[arg(long)]
+    pub(crate) reason: String,
+}
+
+/// Complete a task (maps to task.done).
+#[derive(Args)]
+#[command(alias = "d", alias = "x", alias = "complete", after_help = crate::docs::cmddoc::after_help("done"))]
+pub(crate) struct Done {
+    /// short_id or UUID.
+    #[arg(add = crate::complete::candidates::task_ids())]
+    pub(crate) r#ref: String,
+    /// Complete the task even though some of its dependencies are still
+    /// open (recorded; `report --outcomes` counts it under FORCED).
+    #[arg(long)]
+    pub(crate) force: bool,
+    /// The claim holder completing it, for a task claimed with `claim --holder` (D236).
+    #[arg(long, value_name = "ID")]
+    pub(crate) holder: Option<String>,
+    /// Override another holder's live claim; the event records whose (D236).
+    #[arg(long)]
+    pub(crate) force_claim: bool,
+    #[command(flatten)]
+    pub(crate) correlation: CorrelationArgs,
+    #[command(flatten)]
+    pub(crate) self_report: SelfReportArgs,
+}
+
+/// Cancel a task (maps to task.cancel).
+#[derive(Args)]
+#[command(
+    alias = "delete",
+    alias = "del",
+    alias = "rm",
+    after_help = crate::docs::cmddoc::after_help("cancel")
+)]
+pub(crate) struct Cancel {
+    /// short_id or UUID.
+    #[arg(add = crate::complete::candidates::task_ids())]
+    pub(crate) r#ref: String,
+    /// The claim holder cancelling it, for a task claimed with `claim --holder` (D236).
+    #[arg(long, value_name = "ID")]
+    pub(crate) holder: Option<String>,
+    /// Cancel it although another holder has a live claim on it (D236).
+    #[arg(long)]
+    pub(crate) force_claim: bool,
+}
+
+/// Reopen a done/cancelled task (maps to task.reopen).
+#[derive(Args)]
+#[command(after_help = crate::docs::cmddoc::after_help("reopen"))]
+pub(crate) struct Reopen {
+    /// short_id or UUID.
+    #[arg(add = crate::complete::candidates::task_ids())]
+    pub(crate) r#ref: String,
+}
+
+/// Undo the last thing this store recorded (maps to event.revert).
+///
+/// Deliberately argument-free. The core undoes the NEWEST event and nothing
+/// else, because that is the only position from which its inverses are exact
+/// rather than plausible (see `engine/undo.rs`); a `<ref>` here would look
+/// like a courtesy and would silently reach past whatever happened
+/// elsewhere. Twelve operations are undoable and every other one refuses by
+/// name, saying what does take it back.
+#[derive(Args)]
+#[command(alias = "u", after_help = crate::docs::cmddoc::after_help("undo"))]
+pub(crate) struct Undo;

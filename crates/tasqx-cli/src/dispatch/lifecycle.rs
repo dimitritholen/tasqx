@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::backend::Backend;
-use crate::command::Command;
+use crate::command::{Adjust, Cancel, Claim, Command, Done, Release, Reopen, Start, Stop};
 use crate::theme::Ctx;
 use crate::verbs::{
     self, run_adjust, run_claim, run_claimed_ref, run_done, run_simple_ref, run_start,
@@ -13,17 +13,17 @@ use crate::{render, CmdOutcome};
 
 pub(super) fn clock(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     match command {
-        Command::Start {
+        Command::Start(Start {
             r#ref,
             keep,
             holder,
             correlation,
-        } => run_start(be, ctx, r#ref, keep, holder, &correlation),
-        Command::Stop {
+        }) => run_start(be, ctx, r#ref, keep, holder, &correlation),
+        Command::Stop(Stop {
             r#ref,
             holder,
             force_claim,
-        } => run_claimed_ref(
+        }) => run_claimed_ref(
             be,
             ctx,
             "task.stop",
@@ -32,27 +32,27 @@ pub(super) fn clock(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome
             force_claim,
             render::stopped,
         ),
-        Command::Adjust {
+        Command::Adjust(Adjust {
             r#ref,
             delta,
             reason,
-        } => run_adjust(be, ctx, r#ref, delta, reason),
+        }) => run_adjust(be, ctx, r#ref, delta, reason),
         _ => unreachable!("not routed here"),
     }
 }
 
 pub(super) fn claim(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     match command {
-        Command::Claim {
+        Command::Claim(Claim {
             r#ref,
             lease,
             holder,
-        } => run_claim(be, ctx, r#ref, lease, holder),
-        Command::Release {
+        }) => run_claim(be, ctx, r#ref, lease, holder),
+        Command::Release(Release {
             r#ref,
             holder,
             force_claim,
-        } => run_claimed_ref(
+        }) => run_claimed_ref(
             be,
             ctx,
             "task.release",
@@ -67,14 +67,14 @@ pub(super) fn claim(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome
 
 pub(super) fn close(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     match command {
-        Command::Done {
+        Command::Done(Done {
             r#ref,
             force,
             holder,
             force_claim,
             correlation,
             self_report,
-        } => run_done(
+        }) => run_done(
             be,
             ctx,
             r#ref,
@@ -83,16 +83,16 @@ pub(super) fn close(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome
             &correlation,
             &self_report,
         ),
-        Command::Cancel {
+        Command::Cancel(Cancel {
             r#ref,
             holder,
             force_claim,
-        } => {
+        }) => {
             let mut params = json!({ "ref": r#ref });
             verbs::claim_params(&mut params, holder, force_claim);
             run_simple_ref(be, ctx, "task.cancel", params)
         }
-        Command::Reopen { r#ref } => {
+        Command::Reopen(Reopen { r#ref }) => {
             run_simple_ref(be, ctx, "task.reopen", json!({ "ref": r#ref }))
         }
         _ => unreachable!("not routed here"),
