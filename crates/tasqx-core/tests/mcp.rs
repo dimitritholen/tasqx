@@ -59,18 +59,11 @@ fn tool_text(result: &Value) -> Value {
     serde_json::from_str(text).unwrap_or(Value::String(text.to_string()))
 }
 
-/// Parse the machine-readable JSON block of a tools/call result.
-///
-/// `tasqx_get_task` leads with the rendered markdown view and carries its JSON
-/// behind it, so for that one tool the JSON is the LAST block, not the first.
-/// Every other tool returns a single block, where first and last coincide —
-/// which is why this is a separate helper and `tool_text` still pins "block
-/// zero is the JSON" for all of them.
-fn tool_json(result: &Value) -> Value {
-    let text = result["result"]["content"]
-        .as_array()
-        .and_then(|c| c.last())
-        .and_then(|b| b["text"].as_str())
-        .expect("tools/call result carries text content");
-    serde_json::from_str(text).unwrap_or(Value::String(text.to_string()))
-}
+// Parse the machine-readable JSON block of a tools/call result.
+//
+// `tasqx_get_task` leads with the rendered markdown view and carries its JSON
+// behind it, so for that one tool the JSON is the LAST block, not the first.
+// Every other tool returns a single block, where first and last coincide —
+// which is why this is a separate helper and `tool_text` still pins "block
+// zero is the JSON" for all of them.
+use common::json_of as tool_json;
