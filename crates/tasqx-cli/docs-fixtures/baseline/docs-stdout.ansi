@@ -1669,7 +1669,7 @@ and 14 rows high.</p>
 <table class="grid"><thead><tr><th>Key</th><th>What it does</th></tr></thead><tbody>
 <tr><td><code>j</code>, <code>k</code> or the arrows</td><td>Move down and up</td></tr>
 <tr><td><code>enter</code></td><td>Read the task under its own row. <code>esc</code> puts the list back</td></tr>
-<tr><td><code>p</code></td><td>Open <a href="#wiki-working-on-tasks--tasqx-pick"><code>pick</code></a>, where you can start a task</td></tr>
+<tr><td><code>p</code></td><td>Open <a href="#wiki-working-on-tasks--tasqx-pick"><code>pick</code></a> on the task you were on. <code>s</code> there starts a task and brings you back to it</td></tr>
 <tr><td><code>N</code></td><td>Open your <a href="#wiki-notes--the-notes-browser">notes</a></td></tr>
 <tr><td><code>s</code></td><td>Sort by urgency, due date or last change</td></tr>
 <tr><td><code>w</code></td><td>Change the number of days in the charts</td></tr>

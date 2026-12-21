@@ -21,8 +21,9 @@ pub enum Action {
     Quit,
     /// Hand over to `pick`, the task browser (D124), scoped to
     /// [`App::focused_scope`] — the filter DSL tokens for the row the cursor
-    /// was on, or empty on a panel with no natural scope.
-    Pick(Vec<String>),
+    /// was on, or empty on a panel with no natural scope — and with the task
+    /// selected in the list, its number and UUID, which `pick` keeps (#69).
+    Pick(crate::tui::pick::Ask),
     /// Leave the screen and print the working-set table into the scrollback,
     /// scoped the same way as [`Action::Pick`].
     List(Vec<String>),
@@ -223,7 +224,9 @@ impl App {
     /// A screen that jumped back to the top on every interval would be
     /// unreadable with auto-refresh on.
     pub fn replace(&mut self, dash: Dashboard) {
+        self.pin_task();
         self.dash = dash;
+        self.regroup();
         self.close_if_unlisted();
     }
 }

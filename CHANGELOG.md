@@ -49,6 +49,14 @@ where the binaries, checksums and installers are.
   with its status, project, deadline, estimate and latest annotation under it
   and the rest by scrolling, and Esc puts the list back as it was. While a task
   is open the keys are the same on both screens.
+- **`p` on the dashboard opens `pick` on the task you were on** (D342), when it
+  is in that list, and otherwise says which task is not. A project with nothing
+  to pick opens an empty list instead of doing nothing. Leaving brings the
+  dashboard back as it was, its order included; a start comes back with the
+  cursor on the running task. `s start` stands on the key bar only on a task
+  that can start, as the task reads when you open it: one done or claimed
+  elsewhere since the list was read is not offered. `tasqx --json pick` names
+  the started task by the number it has now.
 - **A search says whether you are typing it or have applied it** (D320). In
   `pick`, `memory list` and `notes`, a search you keep now reads `filter
   applied · 5 of 14` on the header, where only a missing caret told it from one

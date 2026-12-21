@@ -221,7 +221,7 @@ crates/tasqx-cli/src/tui/dashboard/model/task.rs	lines	43	impl Task::from_json
 crates/tasqx-cli/src/tui/dashboard/model/tests/geometry.rs	nesting	5	a_taller_terminal_never_shrinks_a_panel
 crates/tasqx-cli/src/tui/dashboard/model/tests/geometry.rs	nesting	5	every_placement_is_inside_the_frame_and_overlaps_nothing
 crates/tasqx-cli/src/tui/dashboard/model/tests/mappers.rs	lines	50	a_task_due_today_at_midnight_is_today_and_not_overdue
-crates/tasqx-cli/src/tui/dashboard/on_key.rs	lines	116	impl App::on_key
+crates/tasqx-cli/src/tui/dashboard/on_key.rs	lines	108	impl App::on_key
 crates/tasqx-cli/src/tui/dashboard/panels.rs	args	7	body
 crates/tasqx-cli/src/tui/dashboard/panels/activity.rs	lines	149	activity_body
 crates/tasqx-cli/src/tui/dashboard/panels/activity.rs	nesting	4	activity_body
@@ -252,7 +252,7 @@ crates/tasqx-cli/src/tui/dashboard/tests/panel_text.rs	lines	71	a_project_name_i
 crates/tasqx-cli/src/tui/dashboard/tests/task_rows.rs	lines	47	the_selected_task_shows_its_whole_title_deadline_and_context
 crates/tasqx-cli/src/tui/dashboard/tests/task_rows.rs	args	6	tasks_body_in
 crates/tasqx-cli/src/tui/dashboard_screen/gate.rs	args	6	dashboard_active
-crates/tasqx-cli/src/tui/dashboard_screen/session.rs	lines	100	dashboard_session
+crates/tasqx-cli/src/tui/dashboard_screen/session.rs	lines	95	dashboard_session
 crates/tasqx-cli/src/tui/dashboard_screen/session.rs	args	7	dashboard_session
 crates/tasqx-cli/src/tui/dashboard_screen/tests.rs	lines	57	moving_refreshing_and_returning_from_pick_write_no_tracking_event
 crates/tasqx-cli/src/tui/dashboard_screen/tests.rs	lines	49	pick_and_notes_open_on_the_dashboards_own_terminal
@@ -299,7 +299,7 @@ crates/tasqx-cli/src/tui/pick/tests/keys.rs	nesting	4	an_applied_filter_names_it
 crates/tasqx-cli/src/tui/pick/tests/rows.rs	lines	41	a_list_taller_than_the_terminal_scrolls_the_marker_into_view
 crates/tasqx-cli/src/tui/pick/tests/rows.rs	lines	50	at_sixty_columns_every_line_is_fitted_not_clipped
 crates/tasqx-cli/src/tui/pick/tests/selected_task.rs	lines	42	the_selected_task_shows_its_whole_title_deadline_and_context
-crates/tasqx-cli/src/tui/pick_screen.rs	file	350
+crates/tasqx-cli/src/tui/pick_screen.rs	file	330
 crates/tasqx-cli/src/tui/pick_screen/tests.rs	lines	52	a_number_that_passed_to_another_task_is_neither_read_nor_started
 crates/tasqx-cli/src/tui/pick_screen/tests.rs	lines	46	a_running_clock_read_from_a_reopened_store_moves_at_every_redraw
 crates/tasqx-cli/src/tui/printed.rs	lines	85	painted_line

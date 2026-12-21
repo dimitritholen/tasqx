@@ -1,11 +1,10 @@
 //! What each key does, in the list, the search and the reader.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use serde_json::Value;
 
 use super::app::{Action, App};
+use crate::tui;
 use crate::tui::list::Mode;
-use crate::{render, tui};
 
 impl App {
     /// Fold one key into the state.
@@ -35,6 +34,7 @@ impl App {
             return None;
         }
         match self.ls.mode {
+            Mode::List if self.rows.is_empty() => self.empty_key(key.code),
             Mode::List => self.list_key(key, ctrl),
             Mode::Search => {
                 let rows = &self.rows;
@@ -46,33 +46,30 @@ impl App {
         }
     }
 
-    /// Start the task under the cursor — when `task.start` would.
+    /// Ask to start the task under the cursor.
     ///
-    /// A filter can list closed and parked work (`pick project:web`, and the
-    /// dashboard's `p` from PROJECTS), and `s` on a done row used to leave
-    /// the screen to be refused by the engine: exit 5 from `pick`, and the
-    /// whole dashboard gone when `pick` was opened from it. The row's status
-    /// is in hand, so the refusal happens here, in words, and the reader
-    /// stays where they were.
+    /// Whether it can start is decided on the read the caller makes just
+    /// before the write ([`App::recheck`]), never on an answer the screen
+    /// already holds: a task done or claimed elsewhere can be undone or
+    /// released while the screen is open, and a refusal from an older answer
+    /// would then refuse a task that starts (D342). The answers the screen
+    /// holds only decide whether the strip offers `s`.
     fn start(&mut self) -> Option<Action> {
         let row = self.selected()?;
-        let status = row
-            .task
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or("pending");
-        if matches!(status, "pending" | "active") {
-            return Some(Action::Start {
-                short_id: row.short_id,
-                id: row.id.clone(),
-            });
+        Some(Action::Start {
+            short_id: row.short_id,
+            id: row.id.clone(),
+        })
+    }
+
+    /// A key over a scope that holds no task: there is nothing to move in, to
+    /// search or to start (D342).
+    fn empty_key(&mut self, code: KeyCode) -> Option<Action> {
+        match code {
+            KeyCode::Char('?') => self.help.open(),
+            KeyCode::Esc | KeyCode::Char('q') => return Some(Action::Cancel),
+            _ => {}
         }
-        let dash = if self.caps.unicode { "—" } else { "-" };
-        self.status = Some(format!(
-            "#{} is {} {dash} only a pending or running task can start",
-            row.short_id,
-            render::san(status)
-        ));
         None
     }
 

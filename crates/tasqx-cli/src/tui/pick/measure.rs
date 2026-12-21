@@ -125,6 +125,14 @@ impl App {
         (self.text().len(), self.view())
     }
 
+    /// [`App::laid_out`] while the text shown is task `id`'s, else nothing.
+    pub(super) fn laid_out_for(&self, id: &str) -> (usize, usize) {
+        match &self.detail {
+            Some(card) if card.id == id => self.laid_out(),
+            _ => (0, 0),
+        }
+    }
+
     pub(super) fn max_scroll(&self) -> usize {
         if self.ls.mode != Mode::Detail {
             return 0;

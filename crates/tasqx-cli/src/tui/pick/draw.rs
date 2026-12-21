@@ -61,8 +61,16 @@ fn draw_bar(app: &App, warn: Style, surface: &tui::Surface, frame: &mut Frame) {
         .place()
         .map(|p| (app.ls.scroll, p.view, app.text().len()));
     surface.paint_strip(frame, foot);
+    // `s` is offered on a task it would start (task #69); on any other it
+    // says why it does not.
+    let starts = app.selected().is_some() && app.refusal().is_none();
+    let keys: Vec<tui::Key> = keys_for(app)
+        .iter()
+        .filter(|k| k.keys != "s" || starts)
+        .copied()
+        .collect();
     let spans = tui::key_bar(
-        keys_for(app),
+        &keys,
         area.width,
         position,
         surface.key,

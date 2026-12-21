@@ -5,8 +5,8 @@ use std::io;
 use std::rc::Rc;
 
 use ratatui::backend::{Backend, ClearType, CrosstermBackend, WindowSize};
-use ratatui::buffer::Cell;
-use ratatui::layout::{Position, Size};
+use ratatui::buffer::{Buffer, Cell};
+use ratatui::layout::{Position, Rect, Size};
 
 use crate::tui::basic_sgr::BasicSgr;
 
@@ -20,6 +20,9 @@ pub(crate) struct Recording {
     /// `n` on: a window resized between two reads of its size.
     queries: std::cell::Cell<usize>,
     later: Option<(usize, Size)>,
+    /// What is on the screen now, and how many cells each frame sent.
+    shown: Buffer,
+    drawn: Vec<usize>,
 }
 
 /// The bytes written, shared with the backend that writes them.
@@ -45,6 +48,8 @@ impl Recording {
             size: Size::new(width, height),
             queries: std::cell::Cell::new(0),
             later: None,
+            shown: Buffer::empty(Rect::new(0, 0, width, height)),
+            drawn: Vec::new(),
         }
     }
 
@@ -65,6 +70,16 @@ impl Recording {
     pub(crate) fn bytes(&self) -> Vec<u8> {
         self.tape.0.borrow().clone()
     }
+
+    /// The rows on the screen, whichever screen drew them last.
+    pub(crate) fn rows(&self) -> Vec<String> {
+        super::harbor::rows_of(&self.shown)
+    }
+
+    /// The cells each frame sent, oldest first.
+    pub(crate) fn drawn(&self) -> &[usize] {
+        &self.drawn
+    }
 }
 
 impl Backend for Recording {
@@ -73,7 +88,14 @@ impl Backend for Recording {
     where
         I: Iterator<Item = (u16, u16, &'a Cell)>,
     {
-        self.inner.draw(content)
+        let cells: Vec<_> = content.collect();
+        self.drawn.push(cells.len());
+        for (x, y, cell) in &cells {
+            if let Some(at) = self.shown.cell_mut((*x, *y)) {
+                *at = (*cell).clone();
+            }
+        }
+        self.inner.draw(cells.into_iter())
     }
     fn hide_cursor(&mut self) -> io::Result<()> {
         self.inner.hide_cursor()
@@ -88,6 +110,7 @@ impl Backend for Recording {
         self.inner.set_cursor_position(position)
     }
     fn clear(&mut self) -> io::Result<()> {
+        self.shown.reset();
         self.inner.clear()
     }
     fn clear_region(&mut self, clear_type: ClearType) -> io::Result<()> {

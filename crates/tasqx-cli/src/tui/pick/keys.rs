@@ -3,7 +3,7 @@
 use super::app::App;
 use super::choose_keys::{CHOOSE_FILTERED_KEYS, CHOOSE_KEYS};
 use super::detail_keys::{DETAIL_FIT_KEYS, DETAIL_KEYS};
-use super::list_keys::{LIST_EMPTY_KEYS, LIST_FILTERED_KEYS, LIST_KEYS};
+use super::list_keys::{LIST_EMPTY_KEYS, LIST_FILTERED_KEYS, LIST_KEYS, SCOPE_EMPTY_KEYS};
 use super::search_keys::{SEARCH_EMPTY_KEYS, SEARCH_KEYS};
 use crate::tui::help::Section;
 use crate::tui::list::Mode;
@@ -16,6 +16,7 @@ use crate::tui::{self, Key};
 pub(super) fn keys_for(app: &App) -> &'static [Key] {
     let empty = app.ls.matches.is_empty();
     match app.ls.mode {
+        Mode::List if app.rows.is_empty() => SCOPE_EMPTY_KEYS,
         Mode::List if empty => LIST_EMPTY_KEYS,
         Mode::List if app.choose && !app.ls.query.is_empty() => CHOOSE_FILTERED_KEYS,
         Mode::List if app.choose => CHOOSE_KEYS,

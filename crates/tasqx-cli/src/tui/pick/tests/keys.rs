@@ -8,7 +8,7 @@ use crate::theme;
 use crate::tui::list::Mode;
 use crate::tui::pick::choose_keys::{CHOOSE_FILTERED_KEYS, CHOOSE_KEYS};
 use crate::tui::pick::detail_keys::DETAIL_FIT_KEYS;
-use crate::tui::pick::list_keys::LIST_EMPTY_KEYS;
+use crate::tui::pick::list_keys::{LIST_EMPTY_KEYS, SCOPE_EMPTY_KEYS};
 use crate::tui::pick::search_keys::SEARCH_EMPTY_KEYS;
 use crate::tui::pick::{App, DETAIL_KEYS, LIST_FILTERED_KEYS, LIST_KEYS, SEARCH_KEYS};
 use crate::tui::{self, Key};
@@ -443,4 +443,35 @@ fn an_applied_filter_names_its_way_out_at_every_width() {
             }
         }
     }
+}
+
+/// Task #69: the bar follows the selection. `s start` is there on a task that
+/// would start and not on one that is done, in the list and while reading.
+#[test]
+fn the_bar_offers_s_only_on_a_task_that_would_start() {
+    let mut done = task(43, "Publish API docs", "w", "M", 6.0, &[]);
+    done["status"] = serde_json::json!("done");
+    let open = task(42, "Ship the freeze", "w", "H", 11.8, &[]);
+    let mut a = super::app_of(vec![open, done.clone()]);
+    let bar = |a: &App| line_at(&draw(a, 100, 12), 11);
+    assert!(bar(&a).contains("s start"), "{}", bar(&a));
+    a.on_key(press(KeyCode::Char('j')));
+    assert!(!bar(&a).contains("s start"), "{}", bar(&a));
+    a.on_key(press(KeyCode::Enter));
+    a.set_detail(&uid(43), Ok(done));
+    assert!(!bar(&a).contains("s start"), "{}", bar(&a));
+}
+
+/// Task #69: a scope with no task in it takes the way out and the help, says so
+/// on the bar, and answers nothing else.
+#[test]
+fn an_empty_scope_answers_only_the_keys_on_its_bar() {
+    let keys = tui::testing::Input::Keys;
+    tui::testing::assert_table_agrees("empty scope", SCOPE_EMPTY_KEYS, keys, &|ev| {
+        let mut a = super::app_of(Vec::new());
+        let action = a.on_key(ev);
+        action.is_some() || a.help_open() || a.mode() != Mode::List || a.status.is_some()
+    });
+    let bar = line_at(&draw(&super::app_of(Vec::new()), 100, 12), 11);
+    assert_eq!(bar.trim(), "? keys   q leave");
 }

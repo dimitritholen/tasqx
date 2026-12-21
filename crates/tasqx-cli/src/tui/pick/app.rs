@@ -71,6 +71,11 @@ pub struct App {
     /// Whether an Enter is the reader's or the keyboard's: asked in the
     /// chooser only (D320).
     pub(super) enter: KeyGate,
+    /// Who `s` starts the task as (D236): another holder's claim refuses it.
+    pub(super) me: String,
+    /// The newest answer read for each task, by UUID: what the strip offers
+    /// `s` on. A row's own answer is the list's, which is older.
+    pub(super) fresh: std::collections::HashMap<String, Value>,
 }
 
 impl App {
@@ -107,6 +112,8 @@ impl App {
             summary: Memo::default(),
             help: tui::help::State::default(),
             enter: KeyGate::new(KeyCode::Enter),
+            me: tasqx_core::engine::task::SHELL_HOLDER.to_string(),
+            fresh: std::collections::HashMap::new(),
         }
     }
 
@@ -116,8 +123,26 @@ impl App {
     pub fn choosing(mut self, preselect: Option<&str>) -> Self {
         self.choose = true;
         self.enter.arm();
-        if let Some(i) = preselect.and_then(|id| self.rows.iter().position(|r| r.id == id)) {
-            self.ls.cursor = i;
+        if let Some(id) = preselect {
+            self.select(id);
+        }
+        self
+    }
+
+    /// Put the cursor on the task whose UUID is `id`, before any search; says
+    /// whether it is listed.
+    fn select(&mut self, id: &str) -> bool {
+        let at = self.rows.iter().position(|r| r.id == id);
+        self.ls.cursor = at.unwrap_or(self.ls.cursor);
+        at.is_some()
+    }
+
+    /// Open on the task another screen had selected (its number and UUID), or
+    /// on the first one when it is not among these, which `said` puts on the
+    /// key bar until the next key.
+    pub fn coming_from(mut self, (short_id, id): (i64, &str), said: bool) -> Self {
+        if !self.select(id) && said && !self.rows.is_empty() {
+            self.status = Some(format!("#{short_id} is not in this list"));
         }
         self
     }
@@ -139,6 +164,12 @@ impl App {
         self.ls.size = (width, height);
         let now = self.laid_out();
         self.ls.scroll = tui::reader::anchor(self.ls.scroll, before, now);
+    }
+
+    /// Start as `holder`, the chooser the rows were read for.
+    pub fn held_by(mut self, holder: &str) -> Self {
+        self.me = holder.to_string();
+        self
     }
 
     pub fn rows(&self) -> &[Row] {
@@ -190,9 +221,16 @@ impl App {
 
     /// The `task.get` answer for the task whose UUID is `id`, or the sentence
     /// saying why there is none.
+    /// A text read again keeps the reader's share of it, and its end while
+    /// they were at the end.
     pub fn set_detail(&mut self, id: &str, task: Result<Value, String>) {
+        if let Ok(task) = &task {
+            self.fresh.insert(id.to_string(), task.clone());
+        }
+        let before = self.laid_out_for(id);
         self.detail = Some(Card::new(id, task));
-        self.ls.scroll = self.ls.scroll.min(self.max_scroll());
+        let now = self.laid_out();
+        self.ls.scroll = tui::reader::anchor(self.ls.scroll, before, now);
     }
 
     /// The selected task turned out to be gone when the screen went to act on

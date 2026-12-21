@@ -32,6 +32,7 @@
 //! answer.
 
 mod app;
+mod ask;
 mod choose_keys;
 mod detail_keys;
 mod draw;
@@ -41,8 +42,10 @@ mod measure;
 mod on_key;
 mod row;
 mod search_keys;
+mod startable;
 
 pub use app::{Action, App};
+pub use ask::Ask;
 pub use detail_keys::DETAIL_KEYS;
 pub use draw::render;
 pub use list_keys::{LIST_FILTERED_KEYS, LIST_KEYS};

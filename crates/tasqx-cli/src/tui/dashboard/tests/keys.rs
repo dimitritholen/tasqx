@@ -204,13 +204,21 @@ fn cycling_the_window_asks_for_a_refresh() {
     assert_eq!(a.window_days(), 7, "the window cycles");
 }
 
+/// The scope `p` carries.
+fn scope_of(action: Option<Action>) -> Vec<String> {
+    match action {
+        Some(Action::Pick(ask)) => ask.filter,
+        other => panic!("p asked for {other:?}"),
+    }
+}
+
 #[test]
 fn the_intents_the_loop_has_to_act_on_are_returned_not_swallowed() {
     let mut a = app();
     // `Now` has no natural scope, so both intents carry an empty filter.
     assert_eq!(
-        a.on_key(key(KeyCode::Char('p'))),
-        Some(Action::Pick(vec![]))
+        scope_of(a.on_key(key(KeyCode::Char('p')))),
+        Vec::<String>::new()
     );
     assert_eq!(
         a.on_key(key(KeyCode::Char('l'))),
@@ -240,8 +248,8 @@ fn l_and_p_from_the_projects_panel_carry_the_row_under_the_cursor() {
         "l from PROJECTS must scope to the row under the cursor"
     );
     assert_eq!(
-        a.on_key(key(KeyCode::Char('p'))),
-        Some(Action::Pick(vec!["project:\"work\"".to_string()])),
+        scope_of(a.on_key(key(KeyCode::Char('p')))),
+        vec!["project:\"work\"".to_string()],
         "p from PROJECTS must scope to the row under the cursor"
     );
 }
@@ -405,7 +413,7 @@ fn projects_enter_lists_and_p_picks_in_that_project_and_coming_back_keeps_the_ro
         a.on_key(key(KeyCode::Enter)),
         Some(Action::List(scope.clone()))
     );
-    assert_eq!(a.on_key(key(KeyCode::Char('p'))), Some(Action::Pick(scope)));
+    assert_eq!(scope_of(a.on_key(key(KeyCode::Char('p')))), scope);
     // Back from pick the loop reads the store again and hands the new data in.
     a.replace(harbor());
     a.on_key(key(KeyCode::Char('1')));

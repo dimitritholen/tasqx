@@ -197,3 +197,17 @@ pub const LIST_EMPTY_KEYS: &[Key] = &[
         }),
     },
 ];
+
+/// The list's keys when the scope itself holds no task: the way out.
+pub const SCOPE_EMPTY_KEYS: &[Key] = &[
+    tui::help::HELP_KEY,
+    Key {
+        keys: "q / esc / ctrl-c",
+        help: "leave, starting nothing",
+        footer: Some(Hint {
+            keys: "q",
+            word: "leave",
+            rank: 0,
+        }),
+    },
+];
