@@ -203,9 +203,9 @@ export function DashboardSummary({ cards }: { cards: Cards }) {
 }
 
 /** Each screen's keys as the strip and the ? sheet show them. Write keys leave the strip while offline.
- *  `dayKeys`: a chart has focus, and takes the arrows. */
-export function screenKeys(screen: Screen, dayKeys = false): KeyHint[] {
-  if (dayKeys) return [{ keys: '←/→', label: 'day' }, ...screenKeys(screen)];
+ *  `chart`: the arrows of the chart that has the focus. */
+export function screenKeys(screen: Screen, chart?: KeyHint[]): KeyHint[] {
+  if (chart) return [...chart, ...screenKeys(screen)];
   if (screen === 'tasks') {
     return [
       { keys: 'j/k', label: 'move' },
