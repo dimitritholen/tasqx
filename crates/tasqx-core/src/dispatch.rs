@@ -41,7 +41,12 @@ pub const API_VERSION: &str = "1";
 /// `tasks` is required, so a misspelled `taskss` is still refused, by absence.
 pub const PARAMS: &[(&str, &[&str], bool)] = &[
     ("project.create", &["name", "description"], false),
-    ("project.list", &["include_archived"], false),
+    (
+        "project.list",
+        // D325: the page every other list has.
+        &["include_archived", "limit", "offset"],
+        false,
+    ),
     ("project.use", &["name"], false),
     ("project.archive", &["name"], false),
     ("project.unarchive", &["name"], false),

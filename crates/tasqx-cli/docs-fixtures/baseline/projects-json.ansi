@@ -1,5 +1,6 @@
 {
   "count": 5,
+  "next_offset": null,
   "projects": [
     {
       "archived": false,
@@ -37,5 +38,6 @@
       "name": "website"
     }
   ],
-  "store_empty": false
+  "store_empty": false,
+  "total": 5
 }

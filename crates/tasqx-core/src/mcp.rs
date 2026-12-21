@@ -3697,13 +3697,14 @@ fn paged_rows(method: &str) -> Option<&'static str> {
         "memory.search" => Some("hits"),
         "memory.list" => Some("docs"),
         "note.list" => Some("notes"),
+        "project.list" => Some("projects"),
         _ => None,
     }
 }
 
 /// What fits one oversized row of `rows_key`: a narrower projection, or the
 /// read that fetches that row on its own, named by its id.
-fn row_lever(rows_key: &str, row: &Value) -> String {
+fn row_lever(rows_key: &str, offset: u64, row: &Value) -> String {
     let id = row["id"].as_str().unwrap_or_default();
     match (rows_key, row["kind"].as_str()) {
         ("tasks", _) => "pass `fields` naming fewer columns (`short_id` and `status` always fit), \
@@ -3715,6 +3716,11 @@ fn row_lever(rows_key: &str, row: &Value) -> String {
         ("hits", Some("annotation")) => {
             format!("read annotation `{id}` on its task with `tasqx_get_task`")
         }
+        // No read answers one project, and nothing narrows its description.
+        ("projects", _) => format!(
+            "the description of project `{id}` is what is over; `offset: {}` reads on past it",
+            offset + 1
+        ),
         _ => format!("read doc `{id}` with `tasqx_browse` `get_memory`"),
     }
 }
@@ -3728,7 +3734,7 @@ fn row_too_large(rows_key: &str, offset: u64, bytes: usize, row: &Value) -> Valu
         format!(
             "the row at offset {offset} is {bytes} bytes alone, over the {RESPONSE_BUDGET_BYTES}-byte \
              response budget: {}.",
-            row_lever(rows_key, row)
+            row_lever(rows_key, offset, row)
         ),
         Some(json!({
             "offset": offset,

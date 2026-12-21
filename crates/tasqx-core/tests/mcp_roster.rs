@@ -1565,3 +1565,81 @@ fn a_cut_search_page_keeps_has_more_to_counted_matches() {
     assert_eq!(out["has_more"], false, "only partial hits were cut");
     assert!(out["next_offset"].is_u64(), "the partials stay reachable");
 }
+
+// ---- the project list's pages (D325) ---------------------------------------
+
+/// `list_projects` was the one list with no `limit`, `offset`, `total` or
+/// `next_offset`, and no byte bound: a store with a few hundred projects
+/// answered past the budget. Walking `next_offset` reads each one once.
+#[test]
+fn the_project_list_pages_like_every_other_list() {
+    let e = engine();
+    let description = "d".repeat(200);
+    let mut want = Vec::new();
+    for i in 0..200 {
+        let name = format!("proj-{i:03}");
+        ok(
+            &e,
+            "project.create",
+            json!({ "name": name, "description": description }),
+        );
+        want.push(name);
+    }
+    let server = McpServer::new(&e, Scope::Read);
+    let page = |args: Value| {
+        let got = call(&server, 1, "tasqx_browse", args);
+        assert!(!is_error(&got), "{got}");
+        let size = text_of(&got).len();
+        assert!(size <= 24_576, "a project page answered {size} B");
+        json_of(&got)
+    };
+    let mut seen: Vec<String> = Vec::new();
+    let mut offset = json!(0);
+    while !offset.is_null() {
+        let out = page(json!({ "action": "list_projects", "offset": offset }));
+        assert_eq!(out["total"], 200);
+        let rows = out["projects"].as_array().unwrap();
+        assert_eq!(out["count"], rows.len());
+        assert!(!rows.is_empty(), "a page that never advances");
+        seen.extend(rows.iter().map(|r| r["name"].as_str().unwrap().to_string()));
+        offset = out["next_offset"].clone();
+    }
+    assert_eq!(seen, want);
+
+    let two = page(json!({ "action": "list_projects", "limit": 2, "offset": 3 }));
+    assert_eq!(two["count"], 2);
+    assert_eq!(two["projects"][0]["name"], "proj-003");
+    assert_eq!(two["next_offset"], 5);
+    let none = page(json!({ "action": "list_projects", "limit": 0 }));
+    assert_eq!((&none["count"], &none["total"]), (&json!(0), &json!(200)));
+    assert!(none["next_offset"].is_null(), "{none}");
+
+    // Every other client still gets the whole list when it names no limit.
+    let whole = ok(&e, "project.list", json!({}));
+    assert_eq!(whole["projects"].as_array().unwrap().len(), 200);
+    assert!(whole["next_offset"].is_null());
+}
+
+/// A project whose own description is over the budget is refused naming the
+/// offset that reads on, not a doc read that would never find it.
+#[test]
+fn an_oversized_project_row_names_the_way_past_it() {
+    let e = engine();
+    ok(
+        &e,
+        "project.create",
+        json!({ "name": "a", "description": "d".repeat(30_000) }),
+    );
+    ok(&e, "project.create", json!({ "name": "b" }));
+    let server = McpServer::new(&e, Scope::Read);
+    let got = call(
+        &server,
+        1,
+        "tasqx_browse",
+        json!({ "action": "list_projects" }),
+    );
+    assert!(is_error(&got), "{got}");
+    let text = text_of(&got);
+    assert!(text.contains("`offset: 1`"), "{text}");
+    assert!(!text.contains("get_memory"), "{text}");
+}

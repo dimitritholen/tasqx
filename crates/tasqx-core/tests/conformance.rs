@@ -645,6 +645,9 @@ const R_PROJECT_CREATE: Shape = &[&[
 
 const R_PROJECT_LIST: Shape = &[&[
     req("count", Ty::Int),
+    // D325, additive: the page every other list has.
+    req("total", Ty::Int),
+    nul("next_offset", Ty::Int),
     // Whether the STORE has ever held a task, regardless of this call's
     // `include_archived` — the fact that tells a fresh store apart from one
     // whose projects are simply all archived (#233).
