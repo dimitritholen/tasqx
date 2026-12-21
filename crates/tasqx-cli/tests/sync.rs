@@ -14,7 +14,7 @@
 //! every package's binaries before it runs any test — and copies it into a
 //! `bin` directory of the test's own that goes first on `PATH`. The retry,
 //! conflict and mid-push-failure paths need a remote that misbehaves on cue;
-//! those are unit tests over a fake remote in `src/sync.rs`.
+//! those are unit tests over a fake remote in `src/sync/tests.rs`.
 
 mod common;
 
