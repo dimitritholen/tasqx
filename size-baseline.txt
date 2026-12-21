@@ -607,11 +607,11 @@ crates/tasqx-core/src/daemon/token_attribution/tests/rebuild_and_retry.rs	lines	
 crates/tasqx-core/src/daemon/watchdog/tests.rs	lines	68	both_platform_teardown_paths_consult_the_shared_policy
 crates/tasqx-core/src/datetime/duration.rs	lines	104	duration_if_positive
 crates/tasqx-core/src/datetime/when.rs	lines	64	parse_when
-crates/tasqx-core/src/dispatch.rs	file	958
-crates/tasqx-core/src/dispatch.rs	lines	44	check_params
+crates/tasqx-core/src/dispatch.rs	file	557
 crates/tasqx-core/src/dispatch.rs	lines	70	dispatch
-crates/tasqx-core/src/dispatch.rs	lines	51	tests::keys_read_per_fn_in
-crates/tasqx-core/src/dispatch.rs	nesting	4	tests::keys_read_per_fn_in
+crates/tasqx-core/src/dispatch/params.rs	lines	44	check_params
+crates/tasqx-core/src/dispatch/tests.rs	lines	51	keys_read_per_fn_in
+crates/tasqx-core/src/dispatch/tests.rs	nesting	4	keys_read_per_fn_in
 crates/tasqx-core/src/embed/chunk.rs	file	724
 crates/tasqx-core/src/engine/event_log.rs	lines	82	impl Engine::event_list
 crates/tasqx-core/src/engine/field_merge.rs	file	471

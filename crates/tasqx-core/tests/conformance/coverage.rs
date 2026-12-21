@@ -10,7 +10,7 @@ use tasqx_core::{dispatch, Engine, API_VERSION, PARAMS};
 /// The floor, derived from the dispatch table rather than counted by hand.
 ///
 /// `PARAMS` is the runtime method table `core.capabilities` publishes and the
-/// params gate enforces, and dispatch.rs's own guard already proves it matches
+/// params gate enforces, and the guard in dispatch/tests.rs already proves it matches
 /// the `dispatch` match arm-for-arm. So set equality here means: every method
 /// this build serves is shape-frozen, and every shape here freezes a method
 /// that exists.

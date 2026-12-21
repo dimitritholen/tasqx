@@ -93,7 +93,7 @@ impl Engine {
         // `storage::event_id_floor` for why the obvious column is the wrong one.
         //
         // Read as literally `opt_when(p, "from", ...)`: the D33 drift guard in
-        // `dispatch.rs` finds the keys an engine method reads by scanning this
+        // `dispatch/tests.rs` finds the keys an engine method reads by scanning this
         // source for `(p,"` and `p.get("`, so spelling it any other way makes
         // the key invisible to the guard and reddens it blaming PARAMS.
         if let Some(when) = opt_when(p, "from", crate::clock::now())? {
