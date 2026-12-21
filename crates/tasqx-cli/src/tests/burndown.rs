@@ -6,7 +6,7 @@ use tasqx_core::{dispatch, Engine};
 use crate::command::{Chart, ChartKind, Command};
 use crate::tests::add_of;
 use crate::theme::Ctx;
-use crate::tui::dashboard_screen::{burndown_members, events_since};
+use crate::tui::dashboard_screen::{burndown_members, events_since, lifecycle_events_since};
 use crate::verbs::run_chart;
 use crate::{chart, theme};
 
@@ -333,4 +333,24 @@ fn the_chart_scope_is_every_task_not_one_page() {
         Some(open),
         "burndown ends on the open count"
     );
+}
+
+/// #170: the burndown reads the moves that open and close tasks and nothing
+/// else, so a flood of tags cannot push a task's own close off the page.
+#[test]
+fn the_burndown_reads_only_the_moves_that_open_and_close_tasks() {
+    let e = Engine::open_in_memory().unwrap();
+    e.task_add(&json!({ "title": "a" })).unwrap();
+    e.tag_add(&json!({ "ref": "1", "tags": ["x"] })).unwrap();
+    e.task_done(&json!({ "ref": "1" })).unwrap();
+    e.task_reopen(&json!({ "ref": "1" })).unwrap();
+
+    let events = lifecycle_events_since(&e, chart::today(), 2).unwrap();
+    let ops: Vec<&str> = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|ev| ev["op"].as_str())
+        .collect();
+    assert_eq!(ops, ["reopen", "done"], "newest first, no add and no tag");
 }

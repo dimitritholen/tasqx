@@ -172,6 +172,13 @@ pub(super) const STORE: &[ParamDoc] = &[
         "<code>append</code> lists the events newest first in the order the store appended them, instead of by their time-ordered id, which an imported or synced event can break (D256). Refused together with <code>from</code>, which bounds the id range.",
     ),
     (
+        "event.list",
+        "ops",
+        "array of strings",
+        "",
+        "Only events of these operations, such as <code>[\"done\", \"reopen\"]</code>. An empty list is refused, not read as a filter matching nothing.",
+    ),
+    (
         "git.event",
         "event",
         "string",

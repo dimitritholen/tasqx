@@ -5,7 +5,7 @@ use tasqx_core::Engine;
 
 use crate::command::ChartKind;
 use crate::theme::Ctx;
-use crate::tui::dashboard_screen::{burndown_members, events_since};
+use crate::tui::dashboard_screen::{burndown_members, events_since, lifecycle_events_since};
 use crate::{chart, CmdOutcome};
 
 /// `tasqx chart <kind>`: read the event log and render a native terminal chart.
@@ -87,7 +87,7 @@ pub(crate) fn run_chart(engine: &Engine, ctx: &Ctx, kind: Option<ChartKind>) -> 
             // a cleared burndown, which is a wrong answer wearing the costume of
             // a right one.
             let (members, label) = burndown_members(engine, &filter)?;
-            let events = events_since(engine, anchor, days_n + 1)?;
+            let events = lifecycle_events_since(engine, anchor, days_n + 1)?;
             let series = chart::burndown(&events, &members, days_n, anchor);
             let data = series
                 .iter()

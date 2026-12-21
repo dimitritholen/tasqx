@@ -5,7 +5,8 @@ use super::*;
 impl Engine {
     /// `event.list` — the audit log, newest first. Params: `limit` (default 50),
     /// at most one scope — either `ref` (one task) or `entity` (a whole
-    /// [`Entity`] class) — and an optional `from` lower bound (D59).
+    /// [`Entity`] class) — an optional `from` lower bound (D59), and `ops`,
+    /// the operations to keep.
     ///
     /// `entity` is validated against the closed vocabulary rather than passed
     /// into the `WHERE` clause; the comment below records why an empty list was
@@ -65,29 +66,8 @@ impl Engine {
         }
 
         // Optional scoping: `ref` (a task) or `entity` (a type name).
-        if let Some(r) = p.get("ref") {
-            let task = self.resolve_ref_value(r)?;
-            preds.push(format!("entity_id = ?{}", binds.len() + 1));
-            binds.push(SqlValue::Text(task.id));
-        } else if let Some(ent) = opt_str(p, "entity")? {
-            // `entity` is a CLOSED, compile-time vocabulary — the writers can
-            // only ever spell `Entity::ALL` — so a value outside it is a caller
-            // error, not a query that legitimately found nothing. Passed raw
-            // into `WHERE entity = ?1`, `entity: "tsak"` was `{count: 0}` at
-            // `ok: true`, and an empty audit log reads as an answer.
-            //
-            // `ref` above stays a lookup rather than a vocabulary check because
-            // a task id is an OPEN runtime set — and `resolve_ref_value` already
-            // returns `not_found` for one that names nothing.
-            let ent = Entity::parse(&ent).ok_or_else(|| {
-                ApiError::bad_request(format!(
-                    "unknown entity {ent:?} (expected one of: {})",
-                    Entity::accepted()
-                ))
-            })?;
-            preds.push(format!("entity = ?{}", binds.len() + 1));
-            binds.push(SqlValue::Text(ent.as_str().to_string()));
-        }
+        self.scope_predicate(p, &mut preds, &mut binds)?;
+        ops_predicate(p, &mut preds, &mut binds)?;
 
         // `from`, filtered on the time-ordered `id` rather than on `ts` — see
         // `storage::event_id_floor` for why the obvious column is the wrong one.
@@ -167,4 +147,63 @@ impl Engine {
         answer["events"] = Value::Array(out);
         Ok(answer)
     }
+
+    /// The `ref` or `entity` scope, when one is named.
+    fn scope_predicate(
+        &self,
+        p: &Value,
+        preds: &mut Vec<String>,
+        binds: &mut Vec<SqlValue>,
+    ) -> Result<(), ApiError> {
+        if let Some(r) = p.get("ref") {
+            let task = self.resolve_ref_value(r)?;
+            preds.push(format!("entity_id = ?{}", binds.len() + 1));
+            binds.push(SqlValue::Text(task.id));
+        } else if let Some(ent) = opt_str(p, "entity")? {
+            // `entity` is a CLOSED, compile-time vocabulary — the writers can
+            // only ever spell `Entity::ALL` — so a value outside it is a caller
+            // error, not a query that legitimately found nothing. Passed raw
+            // into `WHERE entity = ?1`, `entity: "tsak"` was `{count: 0}` at
+            // `ok: true`, and an empty audit log reads as an answer.
+            //
+            // `ref` above stays a lookup rather than a vocabulary check because
+            // a task id is an OPEN runtime set — and `resolve_ref_value` already
+            // returns `not_found` for one that names nothing.
+            let ent = Entity::parse(&ent).ok_or_else(|| {
+                ApiError::bad_request(format!(
+                    "unknown entity {ent:?} (expected one of: {})",
+                    Entity::accepted()
+                ))
+            })?;
+            preds.push(format!("entity = ?{}", binds.len() + 1));
+            binds.push(SqlValue::Text(ent.as_str().to_string()));
+        }
+        Ok(())
+    }
+}
+
+/// `ops` (#170): only these operations, so a reader that wants closes and
+/// reopens is not handed a page that tags and notes filled. An empty list
+/// would match nothing, which is a mistake rather than a question.
+fn ops_predicate(
+    p: &Value,
+    preds: &mut Vec<String>,
+    binds: &mut Vec<SqlValue>,
+) -> Result<(), ApiError> {
+    if opt_array(p, "ops")?.is_none() {
+        return Ok(());
+    }
+    let ops = opt_str_array(p, "ops")?;
+    if ops.is_empty() {
+        return Err(ApiError::bad_request(
+            "`ops` is empty, so it would match no event; name at least one operation or omit it",
+        ));
+    }
+    let first = binds.len() + 1;
+    let marks: Vec<String> = (first..first + ops.len())
+        .map(|i| format!("?{i}"))
+        .collect();
+    preds.push(format!("op IN ({})", marks.join(", ")));
+    binds.extend(ops.into_iter().map(SqlValue::Text));
+    Ok(())
 }

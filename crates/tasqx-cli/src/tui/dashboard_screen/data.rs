@@ -49,7 +49,8 @@ pub(crate) fn dashboard_data(
     let from = today.saturating_sub((days as i64 + 1).days());
     let events = be.call(
         "event.list",
-        &json!({ "limit": EVENT_LIMIT, "from": format!("{from}T00:00:00Z") }),
+        &json!({ "limit": EVENT_LIMIT, "from": format!("{from}T00:00:00Z"),
+                 "ops": chart::LIFECYCLE_OPS }),
     )?;
 
     Ok(tui::dashboard::model::build(
@@ -125,13 +126,25 @@ pub(crate) fn events_since(
     anchor: jiff::civil::Date,
     days_back: usize,
 ) -> Result<Value, ApiError> {
+    dispatch(engine, "event.list", &since(anchor, days_back))
+}
+
+/// [`events_since`], cut to the closes and reopens a burndown replays, so
+/// tags and notes cannot fill the page (D339).
+pub(crate) fn lifecycle_events_since(
+    engine: &Engine,
+    anchor: jiff::civil::Date,
+    days_back: usize,
+) -> Result<Value, ApiError> {
+    let mut params = since(anchor, days_back);
+    params["ops"] = json!(chart::LIFECYCLE_OPS);
+    dispatch(engine, "event.list", &params)
+}
+
+fn since(anchor: jiff::civil::Date, days_back: usize) -> Value {
     use jiff::ToSpan;
     let from = anchor.saturating_sub((days_back as i64).days());
-    dispatch(
-        engine,
-        "event.list",
-        &json!({ "limit": 100000, "from": format!("{from}T00:00:00Z") }),
-    )
+    json!({ "limit": 100000, "from": format!("{from}T00:00:00Z") })
 }
 
 /// Resolve the task ids a burndown/throughput/heatmap chart covers, plus a
