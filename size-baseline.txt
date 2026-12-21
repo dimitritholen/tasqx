@@ -20,18 +20,17 @@ crates/tasqx-cli/src/backend.rs	lines	52	store_location
 crates/tasqx-cli/src/backend.rs	args	6	ambient_socket_note
 crates/tasqx-cli/src/backend.rs	nesting	4	db_path_resolved
 crates/tasqx-cli/src/backend.rs	nesting	4	open_backend
-crates/tasqx-cli/src/chart.rs	file	2724
-crates/tasqx-cli/src/chart.rs	lines	45	heatmap
-crates/tasqx-cli/src/chart.rs	lines	45	plot_step_line
-crates/tasqx-cli/src/chart.rs	lines	93	render_burndown_sized
-crates/tasqx-cli/src/chart.rs	lines	62	render_heatmap
-crates/tasqx-cli/src/chart.rs	lines	58	render_throughput
-crates/tasqx-cli/src/chart.rs	lines	67	tests::throughput_rows_line_their_columns_up_whatever_the_bars_do
-crates/tasqx-cli/src/chart.rs	lines	76	throughput
-crates/tasqx-cli/src/chart.rs	args	6	lay_ideal
-crates/tasqx-cli/src/chart.rs	nesting	4	heatmap
-crates/tasqx-cli/src/chart.rs	nesting	4	render_heatmap
-crates/tasqx-cli/src/chart.rs	nesting	5	throughput
+crates/tasqx-cli/src/chart/burndown_draw.rs	lines	93	render_burndown_sized
+crates/tasqx-cli/src/chart/heatmap.rs	lines	45	heatmap
+crates/tasqx-cli/src/chart/heatmap.rs	nesting	4	heatmap
+crates/tasqx-cli/src/chart/heatmap_draw.rs	lines	62	render_heatmap
+crates/tasqx-cli/src/chart/heatmap_draw.rs	nesting	4	render_heatmap
+crates/tasqx-cli/src/chart/step_line.rs	lines	45	plot_step_line
+crates/tasqx-cli/src/chart/step_line.rs	args	6	lay_ideal
+crates/tasqx-cli/src/chart/throughput.rs	lines	76	throughput
+crates/tasqx-cli/src/chart/throughput.rs	nesting	5	throughput
+crates/tasqx-cli/src/chart/throughput_draw.rs	lines	58	render_throughput
+crates/tasqx-cli/src/chart/throughput_draw/tests.rs	lines	67	throughput_rows_line_their_columns_up_whatever_the_bars_do
 crates/tasqx-cli/src/command.rs	file	1347
 crates/tasqx-cli/src/command/tests.rs	lines	42	every_path_shaped_arg_declares_how_to_complete_it
 crates/tasqx-cli/src/complete.rs	file	1391
