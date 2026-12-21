@@ -1,6 +1,6 @@
 //! A doc body, as lines.
 
-use std::collections::HashMap;
+mod inline;
 
 use tasqx_core::frontmatter;
 use unicode_segmentation::UnicodeSegmentation;
@@ -8,6 +8,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::render;
 use crate::tui::browser::{expand_tabs, wrap_body};
 use crate::tui::task_row::{self, cells};
+use inline::inline;
 
 /// What a run of body text is, so `render` can give it a role.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -339,115 +340,6 @@ fn list_marker(line: &str, unicode: bool) -> Option<(String, &str)> {
     let after = &line[digits..];
     ((1..=9).contains(&digits) && (after.starts_with(". ") || after.starts_with(") ")))
         .then(|| (line[..digits + 2].to_string(), after[2..].trim_start()))
-}
-
-/// `code`, `**strong**` and `*emphasis*` spans, without their markers. A
-/// marker with no partner is text, and so is a `*` between two words or
-/// numbers.
-///
-/// Where the last closer of each kind stands is found first, so an opener with
-/// none after it is known to be text without another look at the rest.
-fn inline(text: &str) -> Vec<(Ink, &str)> {
-    let mut last = Closers::default();
-    let mut at = 0;
-    while let Some((i, run)) = next_run(text, at) {
-        at = i + run.len();
-        if run.starts_with('`') {
-            last.ticks.insert(run.len(), i);
-        } else if closes(text, i, run) {
-            last.stars.insert(run.len().min(3), i);
-        }
-    }
-    let mut out: Vec<(Ink, &str)> = Vec::new();
-    // Where the plain text not yet passed on begins, and where to look next.
-    let (mut plain, mut at) = (0, 0);
-    while let Some((i, run)) = next_run(text, at) {
-        at = i + run.len();
-        let Some((ink, inner, end)) = span(text, i, run, &last) else {
-            continue;
-        };
-        if plain < i {
-            out.push((Ink::Text, &text[plain..i]));
-        }
-        if ink == Ink::Code {
-            out.push((ink, inner));
-        } else {
-            out.extend(inline(inner).into_iter().map(|(i, t)| match i {
-                Ink::Text => (ink, t),
-                i => (i, t),
-            }));
-        }
-        (plain, at) = (end, end);
-    }
-    if plain < text.len() {
-        out.push((Ink::Text, &text[plain..]));
-    }
-    out
-}
-
-/// The start of the last run of each length that can close a span: ticks by
-/// their exact number, stars as one, two, or three and more.
-#[derive(Default)]
-struct Closers {
-    ticks: HashMap<usize, usize>,
-    stars: HashMap<usize, usize>,
-}
-
-/// The next run of one marker from byte `at`, and where it starts.
-fn next_run(text: &str, at: usize) -> Option<(usize, &str)> {
-    let i = at + text[at..].find(['`', '*'])?;
-    let rest = &text[i..];
-    let after = rest.trim_start_matches(char::from(rest.as_bytes()[0]));
-    Some((i, &rest[..rest.len() - after.len()]))
-}
-
-/// Whether a run of stars at `i` can end a span: text right before it, and no
-/// word right after.
-fn closes(text: &str, i: usize, run: &str) -> bool {
-    let before = text[..i].chars().next_back();
-    let after = text[i + run.len()..].chars().next();
-    before.is_some_and(|c| !c.is_whitespace()) && !after.is_some_and(char::is_alphanumeric)
-}
-
-/// The span the run at `i` opens: its ink, the text inside, and where it
-/// ends.
-fn span<'a>(text: &'a str, i: usize, run: &str, last: &Closers) -> Option<(Ink, &'a str, usize)> {
-    let n = run.len();
-    let from = i + n;
-    let mut at = from;
-    if run.starts_with('`') {
-        last.ticks.get(&n).filter(|&&l| l > i)?;
-        loop {
-            let (end, close) = next_run(text, at)?;
-            at = end + close.len();
-            if close == run {
-                return Some((Ink::Code, &text[from..end], at));
-            }
-        }
-    }
-    // Three open strong text around emphasis.
-    let (n, ink) = if n >= 2 {
-        (2, Ink::Strong)
-    } else {
-        (1, Ink::Emph)
-    };
-    let word = text[..i].chars().next_back();
-    let opens = text[from..].chars().next();
-    let closed = [n, 3]
-        .iter()
-        .any(|k| last.stars.get(k).is_some_and(|&l| l > i));
-    if word.is_some_and(char::is_alphanumeric) || opens.is_none_or(char::is_whitespace) || !closed {
-        return None;
-    }
-    loop {
-        let (end, close) = next_run(text, at)?;
-        at = end + close.len();
-        let long_enough = close.len() == n || close.len() >= 3;
-        if close.starts_with('*') && long_enough && closes(text, end, close) {
-            // The marks nearest the edge are this span's.
-            return Some((ink, &text[i + n..at - n], at));
-        }
-    }
 }
 
 /// A run of one ink inside a word, and whether a word starts with it. Runs

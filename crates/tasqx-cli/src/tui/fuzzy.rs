@@ -42,13 +42,13 @@ pub(crate) fn score_terms(fields: &[String], weights: &[i64], terms: &[&str]) ->
     Some(total)
 }
 
-/// The candidates among `0..len`, best first. A stable sort, so rows that
+/// The candidates among `0..len` with their scores, best first. A stable sort, so rows that
 /// score the same keep the order the caller handed in, which makes that
 /// order the tiebreak for free.
-pub(crate) fn rank(len: usize, score: impl Fn(usize) -> Option<i64>) -> Vec<usize> {
+fn rank(len: usize, score: impl Fn(usize) -> Option<i64>) -> Vec<(usize, i64)> {
     let mut scored: Vec<(usize, i64)> = (0..len).filter_map(|i| score(i).map(|s| (i, s))).collect();
     scored.sort_by_key(|(_, s)| std::cmp::Reverse(*s));
-    scored.into_iter().map(|(i, _)| i).collect()
+    scored
 }
 
 /// Re-rank `0..len` against `query`, keeping `cursor` on the item it was on.
@@ -57,27 +57,29 @@ pub(crate) fn rank(len: usize, score: impl Fn(usize) -> Option<i64>) -> Vec<usiz
 /// silently re-aims it at whatever item now sits there, and Enter opens one
 /// the reader never highlighted (D55). The anchored item is found again; only
 /// when it has left the matches does the cursor fall back to the top (0, also on an
-/// empty list, so it never underflows). No terms keeps the caller's own order;
-/// ties keep it too (see [`rank`]). `score` takes an index and the lowercased
-/// terms.
+/// empty list, so it never underflows). Ties keep the caller's own order (see
+/// [`rank`]). `score` takes an index and the lowercased terms, none of them for
+/// an empty query, so what else a screen filters on belongs in it (D322).
+///
+/// Answers how many matches share the best score; they come first.
 pub(crate) fn refilter(
     len: usize,
     query: &str,
     score: impl Fn(usize, &[&str]) -> Option<i64>,
     matches: &mut Vec<usize>,
     cursor: &mut usize,
-) {
+) -> usize {
     let anchor = matches.get(*cursor).copied();
     let needle = query.to_lowercase();
     let terms: Vec<&str> = needle.split_whitespace().collect();
-    *matches = if terms.is_empty() {
-        (0..len).collect()
-    } else {
-        rank(len, |i| score(i, &terms))
-    };
+    let found = rank(len, |i| score(i, &terms));
+    let best = found.first().map(|&(_, s)| s);
+    let tied = found.partition_point(|&(_, s)| Some(s) == best);
+    *matches = found.into_iter().map(|(i, _)| i).collect();
     *cursor = anchor
         .and_then(|a| matches.iter().position(|&i| i == a))
         .unwrap_or(0);
+    tied
 }
 
 /// How well does `needle`'s characters fit inside `haystack`, in order but
@@ -175,7 +177,7 @@ mod tests {
 
     #[test]
     fn ties_keep_the_order_they_came_in() {
-        assert_eq!(rank(4, |i| (i != 2).then_some(7)), vec![0, 1, 3]);
+        assert_eq!(rank(4, |i| (i != 2).then_some(7)), [(0, 7), (1, 7), (3, 7)]);
     }
 
     /// Names `["ab", "ba", "cab", "xyz"]`, scored by the term as a substring.

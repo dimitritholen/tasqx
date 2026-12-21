@@ -18985,13 +18985,18 @@ not fit, and the key strip. Both draw their rows with one kit in `tui::browser`
   read as they do in `pick` (#70, #168). With a filter applied, `enter open`
   and `esc clear` stay in the strip down to 40 columns. When the notes are read
   again, the place a query dropped follows its note by id (`rows_replaced`).
+- *One selection.* The query and what else a screen filters on (archived,
+  links only) are one score in one pass, so the remembered place is judged by
+  both. While the remembered item is away the highlight is the best match, as
+  D320 says, and among equals it stays where it is. Notes that match are all
+  equal, so a broader search never moves the cursor off one that still matches.
 - *A note opens in place.* Enter expands the body under its own row, in the
   list, with the neighbours above it when there is room for them. The row keeps
-  the note's first line; its state joins the facts. The body keeps trailing
-  spaces, blank lines and indentation, and wraps on grapheme clusters in the
-  cells ratatui draws (D312). Only the
-  actions that apply to that note are named. Esc is back on that row with the
-  same search and scroll.
+  the note's first line; its state joins the facts. The body keeps blank lines,
+  indentation, and trailing spaces up to the right edge: past it they would take
+  a row that shows nothing. It wraps on grapheme clusters in the cells ratatui
+  draws (D312). Only the actions that apply to that note are named. Esc is back
+  on that row with the same search and scroll.
 - *Removal (#75).* `x` puts the question and "This cannot be undone." under the
   note's own text, in the list and in the reader. The question holds the
   note's id and the `_rev` that was read, never a row number: a list read
@@ -19018,7 +19023,7 @@ not fit, and the key strip. Both draw their rows with one kit in `tui::browser`
   item its nesting (at most a third of the width) and its checkbox, and
   wrapped lines hang under the text. Code, tables and links wrap and are never
   cut. Only paired markers are taken out, so `2*3*4` and `#42` stay as
-  written. What is not recognised is shown as it stands. A fence closes on one
+  written, and so does a run of more than three asterisks. What is not recognised is shown as it stands. A fence closes on one
   at least as long, of the same character, and its info string is shown;
   a line underlined with `=` or `-` is a heading; four columns of indent are
   code before they are a list item; a frontmatter key takes at most a third of
@@ -19027,7 +19032,7 @@ not fit, and the key strip. Both draw their rows with one kit in `tui::browser`
   and the pane. Source, full ID and creation date follow the body, under a
   rule, and scroll with it.
 - *Layout is linear in the text.* An unpaired marker does not search the rest
-  of the paragraph again, and a tab does not measure its line again. The last
+  of the paragraph again, spans nest three deep at most, and a tab does not measure its line again. The last
   layout of the memory pane, of the memory reader and of the open note is kept
   until its text or width changes. In a release build at 56x16, median of
   three, before and after this pass:
@@ -19056,5 +19061,7 @@ how machines merge.
 `tui::notes_screen::tests::any_other_answer_removes_nothing`,
 `tui::notes_screen::tests::a_burst_of_keys_answers_no_question`,
 `tui::memory::body::tests::steps_keep_their_numbers_their_nesting_and_their_boxes`,
+`tui::notes::tests::search::a_broader_search_keeps_the_note_that_still_matches`,
+`tui::memory::body::tests::a_long_run_of_asterisks_is_text`,
 `tui::memory::body::tests::every_word_of_an_awkward_body_is_on_a_line_that_fits` and
 `tui::memory::body::tests::a_large_body_is_laid_out_in_one_pass` hold this.
