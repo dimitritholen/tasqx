@@ -4,36 +4,36 @@
 use serde_json::json;
 
 use crate::backend::Backend;
-use crate::command::{Command, SyncAction};
+use crate::command::{Archive, Command, Init, Projects, SyncAction, Unarchive, Use};
 use crate::theme::Ctx;
 use crate::verbs::{run_call, run_export, run_import, run_init};
 use crate::{render, sync, CmdOutcome};
 
 pub(super) fn project(command: Command, be: &mut Backend, ctx: &Ctx) -> CmdOutcome {
     match command {
-        Command::Init { name, desc } => run_init(be, ctx, name, desc),
-        Command::Use { name } => run_call(
+        Command::Init(Init { name, desc }) => run_init(be, ctx, name, desc),
+        Command::Use(Use { name }) => run_call(
             be,
             ctx,
             "project.use",
             &json!({ "name": name }),
             render::default_switched,
         ),
-        Command::Archive { name } => run_call(
+        Command::Archive(Archive { name }) => run_call(
             be,
             ctx,
             "project.archive",
             &json!({ "name": name }),
             render::project_archived,
         ),
-        Command::Unarchive { name } => run_call(
+        Command::Unarchive(Unarchive { name }) => run_call(
             be,
             ctx,
             "project.unarchive",
             &json!({ "name": name }),
             render::project_unarchived,
         ),
-        Command::Projects { all } => run_call(
+        Command::Projects(Projects { all }) => run_call(
             be,
             ctx,
             "project.list",
