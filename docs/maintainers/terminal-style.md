@@ -488,7 +488,8 @@ Closing help must consume the key, even if it is also a command.
 - **Watch.** Show a read-only queue with deadlines and a visible range
   when rows fall below the fold. Omit the cursor and editing commands.
   Built (`DESIGN.md` D321): `pick`'s layout with `live` in the header, the
-  range above the strip and `ctrl-c stop` in it.
+  range above the strip, `ctrl-c stop` in it, and a project column on a
+  mixed queue.
 
 ### Show the consequence beside the choice
 

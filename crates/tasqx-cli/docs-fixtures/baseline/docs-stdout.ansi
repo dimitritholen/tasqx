@@ -1791,9 +1791,13 @@ hint: start one with `tasqx daemon` (add `--socket nope` to match)</code></pre><
 <p>On a terminal it fills the window and follows it when you resize it: the
 filter and a summary at the top, then one line per task, most urgent first,
 with its running clock, <code>blocked</code>, <code>! overdue</code> or its deadline at the right.
+A queue over several projects names each task's project beside that, from 120
+columns or when every title fits next to it.
 When the queue is longer than the window, the line above the bottom says which
 part you see (<code>1–11 of 44</code>). The top right says <code>live</code>, or <code>reconnecting…</code>
-while the daemon is away; the last tasks stay on screen until it is back.
+while the daemon is away; the last tasks stay on screen until it is back. The
+queue is also read again every minute, so a filter such as
+<code>due.before:tomorrow</code> stays right past midnight.
 Through a pipe it prints the table once and
 then streams one line per event — so it composes with everything else in your
 shell:</p>

@@ -111,11 +111,17 @@ where the binaries, checksums and installers are.
 - **`tasqx watch` follows a resized window and no longer flickers** (D321). It
   kept the width it started with, so a narrowed pane folded its rows, and it
   cleared the screen before every repaint.
+- **`tasqx watch` keeps up with the clock and gives the terminal back** (D321).
+  It reads the queue again every minute, so a filter such as
+  `due.before:tomorrow` is right after midnight. A daemon that goes away during
+  the first read is waited for. A failed write no longer leaves the shell
+  in the alternate screen with a hidden cursor.
 - **`tasqx watch` shows a compact queue** (D321): whole titles where they fit,
   the running clock, `blocked`, `! overdue` or the deadline at the right, which
   part of a long queue is on screen, whether the view is live, and how to
-  leave. The gauge, project and tags are in `tasqx list`. Its piped output is
-  unchanged.
+  leave. A queue over several projects names each task's project from 120
+  columns, or narrower when every title fits beside it. The gauge and tags are
+  in `tasqx list`. Its piped output is unchanged.
 
 ## 0.17.0
 

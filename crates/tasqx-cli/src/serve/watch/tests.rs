@@ -123,6 +123,15 @@ impl Screen {
                 self.x = self.w - n;
             }
         }
+        // Half a wide glyph cannot stay: writing over one half blanks the
+        // other, as a real terminal does.
+        let (row, end) = (&mut self.cells[self.y], self.x + n);
+        if row[self.x].0.is_empty() {
+            row[self.x - 1].0 = " ".into();
+        }
+        if end < self.w && row[end].0.is_empty() {
+            row[end].0 = " ".into();
+        }
         self.cells[self.y][self.x] = (g.to_string(), self.sgr.clone());
         for i in 1..n {
             self.cells[self.y][self.x + i] = (String::new(), self.sgr.clone());
@@ -181,8 +190,9 @@ fn view(result: Value) -> View {
     View {
         filter: "@working".into(),
         result,
-        note: None,
-        read: at(NOW),
+        dropped: 0,
+        told: false,
+        read: Some(at(NOW)),
         lost: false,
     }
 }
@@ -210,23 +220,37 @@ fn a_frame_writes_over_the_last_one_and_never_clears_the_screen() {
         assert!(f.ends_with("\x1b[?7h\x1b[?2026l"), "{size:?}");
         assert!(!f.contains("\x1b[2J"), "{size:?}: a clear per frame");
         assert!(!f.contains('\n'), "{size:?}: a newline can scroll");
-        assert_eq!(f.matches("\x1b[J").count(), 1, "{size:?}");
+        // A window with no cell to spare fills its lines and clears nothing.
+        let spare = size.0 >= 5;
+        assert_eq!(f.matches("\x1b[J").count(), usize::from(spare), "{size:?}");
         let lines = 1 + f.matches(";1H").count();
-        assert_eq!(f.matches("\x1b[K").count(), lines, "{size:?}");
+        let clears = if spare { lines } else { 0 };
+        assert_eq!(f.matches("\x1b[K").count(), clears, "{size:?}");
         assert!(lines <= size.1.into(), "{size:?}: {lines} lines");
     }
 }
 
-/// The proof there is no flicker: played one glyph at a time, a second frame
-/// never shows a cell that is in neither the frame before it nor the one it is
-/// drawing. That holds on a terminal that ignores synchronized output too.
+/// What a terminal that ignores synchronized output shows: played one glyph at
+/// a time, a second frame only ever holds cells of the frame before it and of
+/// the one it is drawing, with one exception. The half of a wide glyph that
+/// was not written over yet is blank until the next glyph lands. Nothing
+/// else is blanked, and no part of the screen is cleared first.
 #[test]
-fn no_cell_is_ever_blank_between_two_frames() {
+fn between_two_frames_only_half_a_wide_glyph_is_ever_blanked() {
     let ctx = slate();
     let mut fewer = queue(44);
     fewer["tasks"].as_array_mut().unwrap().remove(1);
     let mut noted = view(queue(44));
-    noted.note = Some("3 events dropped".into());
+    noted.dropped = 3;
+    // The wide glyphs' cells taken over by narrow ones, and the other way
+    // round.
+    let renamed = |title: &str| {
+        let mut q = queue(44);
+        for t in q["tasks"].as_array_mut().unwrap() {
+            t["title"] = json!(title);
+        }
+        view(q)
+    };
     let mut lost = view(queue(44));
     lost.lost = true;
     let frames = [
@@ -237,7 +261,12 @@ fn no_cell_is_ever_blank_between_two_frames() {
         view(queue(3)),
         view(queue(0)),
         view(queue(44)),
+        renamed("界Zee, 東京 berth"),
+        renamed("abZee, Tokyo berth"),
+        renamed("a界ee, 東京 berth"),
+        renamed("界Zee, 東京 berth"),
     ];
+    let mut halves = 0;
     for (w, h) in SIZES {
         let mut screen = Screen::new(w.into(), h.into());
         screen.feed(&frame(&ctx, &frames[0], at(NOW), (w, h)), |_| {});
@@ -246,11 +275,23 @@ fn no_cell_is_ever_blank_between_two_frames() {
             let old = screen.cells.clone();
             let mut done = Screen::new(w.into(), h.into());
             done.feed(&bytes, |_| {});
+            let mut x_was = usize::MAX;
             screen.feed(&bytes, |s| {
+                // A glyph moves the cursor and touches its own row only; a
+                // sequence may touch them all.
+                let glyph = s.x != x_was && s.x > 0;
+                x_was = s.x;
                 for (y, row) in s.cells.iter().enumerate() {
+                    if glyph && y != s.y {
+                        continue;
+                    }
                     for (x, c) in row.iter().enumerate() {
+                        let wide = old[y][x].0.is_empty()
+                            || old[y].get(x + 1).is_some_and(|c| c.0.is_empty());
+                        let half = c.0 == " " && wide;
+                        halves += usize::from(half && *c != done.cells[y][x]);
                         assert!(
-                            *c == old[y][x] || *c == done.cells[y][x],
+                            *c == old[y][x] || *c == done.cells[y][x] || half,
                             "{w}x{h} frame {n}: ({x},{y}) showed {c:?} on the way from {:?} \
                              to {:?}",
                             old[y][x],
@@ -262,6 +303,7 @@ fn no_cell_is_ever_blank_between_two_frames() {
             assert_eq!(screen.cells, done.cells, "{w}x{h} frame {n}: left-overs");
         }
     }
+    assert!(halves > 0, "no wide glyph was split, so nothing was shown");
 }
 
 /// A script of window sizes for [`follow`]: each tick reads the next, and the
@@ -283,16 +325,16 @@ fn run_sizes(ctx: &Ctx, v: View, sizes: &[(u16, u16)]) -> (Vec<String>, Screen) 
                 tx = None;
             }
             screen.borrow_mut().resize(s.0.into(), s.1.into());
-            s
+            (s, false)
         },
         || at(NOW),
         |bytes| {
             screen.borrow_mut().feed(bytes, |_| {});
             wrote.push(bytes.to_string());
-            true
+            Ok(true)
         },
     );
-    assert_eq!(end, Ok(()));
+    assert_eq!(end, Err(FEED_GONE.into()));
     (wrote, screen.into_inner())
 }
 
@@ -331,10 +373,11 @@ fn a_narrowed_pane_cuts_titles_with_an_ellipsis() {
     assert!(row.contains('…'), "{row}");
 }
 
-/// A window dragged narrower after its size was read, before the frame lands:
-/// no line folds and nothing scrolls, so the next look puts it right.
+/// A window made smaller after its size was read, before the frame lands: no
+/// line folds and nothing scrolls. The lines past the last row do land on it,
+/// one over the other, and the frame of the next look leaves nothing of them.
 #[test]
-fn a_frame_for_a_wider_window_neither_folds_nor_scrolls() {
+fn a_frame_for_a_larger_window_neither_folds_nor_scrolls() {
     let ctx = slate();
     let late = frame(&ctx, &view(queue(44)), at(NOW), (120, 36));
     let mut screen = Screen::new(50, 10);
@@ -348,6 +391,55 @@ fn a_frame_for_a_wider_window_neither_folds_nor_scrolls() {
             || first.chars().take(20).eq(whole.lines()[0].chars().take(20)),
         "the top line scrolled away: {first}"
     );
+    assert!(
+        screen.lines()[9].starts_with(" ctrl-c stop"),
+        "the last line is the late frame's own last line: {}",
+        screen.text()
+    );
+    let next = frame(&ctx, &view(queue(44)), at(NOW), (50, 10));
+    screen.feed(&next, |_| {});
+    let mut clean = Screen::new(50, 10);
+    clean.feed(&next, |_| {});
+    assert_eq!(screen.cells, clean.cells);
+}
+
+/// Task #32: a window that shrank and came back between two looks reads the
+/// same size and has lost its right half. Being told it moved is enough to
+/// draw it again; where nothing tells, a frame that has stood for a minute is.
+#[test]
+fn a_window_that_moved_and_came_back_is_drawn_again() {
+    let writes = |moved: [bool; 4], seconds: [i64; 4]| {
+        let (tx, rx) = mpsc::channel();
+        let (mut tx, mut n, mut wrote) = (Some(tx), 0, Vec::new());
+        let _ = follow(
+            &slate(),
+            view(queue(5)),
+            &rx,
+            || {
+                n += 1;
+                if n == 4 {
+                    tx = None;
+                }
+                ((80, 24), moved[n - 1])
+            },
+            {
+                let mut i = 0;
+                move || {
+                    i += 1;
+                    at(NOW) + jiff::SignedDuration::from_secs(seconds[i - 1])
+                }
+            },
+            |b| {
+                wrote.push(b.to_string());
+                Ok(true)
+            },
+        );
+        wrote.len()
+    };
+    assert_eq!(writes([false; 4], [0; 4]), 1);
+    assert_eq!(writes([false, true, false, false], [0; 4]), 2);
+    assert_eq!(writes([false; 4], [0, 30, 59, 60]), 2);
+    assert_eq!(writes([false; 4], [0, 60, 61, 119]), 2);
 }
 
 /// Nothing changed, nothing written: a pane left open is still.
@@ -364,51 +456,93 @@ fn a_burst_of_pushes_is_drawn_once() {
     for n in 2..=40 {
         tx.send(Update::Queue {
             result: queue(n),
-            note: None,
+            dropped: 0,
         })
         .unwrap();
     }
     drop(tx);
     let mut wrote = Vec::new();
-    follow(
+    let _ = follow(
         &slate(),
         view(queue(1)),
         &rx,
-        || (80, 24),
+        || ((80, 24), false),
         || at(NOW),
         |b| {
             wrote.push(b.to_string());
-            true
+            Ok(true)
         },
-    )
-    .unwrap();
+    );
     assert_eq!(wrote.len(), 2, "the first paint and the burst");
     assert!(wrote[1].contains("40 tasks"), "{}", wrote[1]);
 }
 
-/// The reader going away and the daemon refusing both end the loop.
+/// The reader going away is a clean end. The daemon refusing, a terminal that
+/// cannot be written to and a feed that died are errors, each with its own
+/// words.
 #[test]
-fn the_loop_ends_with_its_terminal_or_with_a_refusal() {
-    let (tx, rx) = mpsc::channel();
-    let gone = follow(
-        &slate(),
-        view(queue(1)),
-        &rx,
-        || (80, 24),
-        || at(NOW),
-        |_| false,
+fn the_loop_ends_with_its_terminal_its_feed_or_a_refusal() {
+    let ends = |update: Option<Update>, write: fn() -> std::io::Result<bool>| {
+        let (tx, rx) = mpsc::channel();
+        if let Some(u) = update {
+            tx.send(u).unwrap();
+        }
+        drop(tx);
+        let look = || ((80, 24), false);
+        follow(&slate(), view(queue(1)), &rx, look, || at(NOW), |_| write())
+    };
+    assert_eq!(ends(None, || Ok(false)), Ok(()));
+    let full = ends(None, || Err(std::io::Error::other("disk full")));
+    assert_eq!(full, Err("cannot write to stdout: disk full".into()));
+    let refused = Update::Refused("daemon error: no".into());
+    assert_eq!(
+        ends(Some(refused), || Ok(true)),
+        Err("daemon error: no".into())
     );
-    assert_eq!(gone, Ok(()));
-    tx.send(Update::Refused("daemon error: no".into())).unwrap();
-    let refused = follow(
-        &slate(),
-        view(queue(1)),
-        &rx,
-        || (80, 24),
-        || at(NOW),
-        |_| true,
-    );
-    assert_eq!(refused, Err("daemon error: no".into()));
+    assert_eq!(ends(None, || Ok(true)), Err(FEED_GONE.into()));
+}
+
+/// A push right behind the one that carried the gap took the count with it
+/// before any frame had shown it (#249). It is kept, and added to, until one
+/// has; a frame of a daemon that is lost does not count, nor does one with no
+/// line for it.
+#[test]
+fn a_dropped_count_is_kept_until_a_frame_has_said_it() {
+    let last = |h: u16, bursts: Vec<Vec<Update>>| {
+        let (tx, rx) = mpsc::channel();
+        let (mut tx, mut bursts) = (Some(tx), bursts.into_iter());
+        let screen = RefCell::new(Screen::new(120, h.into()));
+        let _ = follow(
+            &slate(),
+            view(queue(3)),
+            &rx,
+            || {
+                match bursts.next() {
+                    Some(b) => b
+                        .into_iter()
+                        .for_each(|u| tx.as_ref().unwrap().send(u).unwrap()),
+                    None => tx = None,
+                }
+                ((120, h), false)
+            },
+            || at(NOW),
+            |b| {
+                screen.borrow_mut().feed(b, |_| {});
+                Ok(true)
+            },
+        );
+        screen.into_inner().text()
+    };
+    let gap = |dropped| Update::Queue {
+        result: queue(3),
+        dropped,
+    };
+    let said = last(24, vec![vec![gap(3), gap(0), gap(2), gap(0)]]);
+    assert!(said.contains(" 5 event(s) dropped"), "{said}");
+    let lost = last(24, vec![vec![gap(3), Update::Lost], vec![gap(0)]]);
+    assert!(lost.contains(" 3 event(s) dropped"), "{lost}");
+    let over = last(24, vec![vec![gap(3)], vec![gap(0)]]);
+    assert!(!over.contains("dropped"), "said once: {over}");
 }
 
 /// The colours a terminal is sent are the ones its depth has: 24-bit, the
@@ -549,6 +683,73 @@ fn a_short_pane_drops_chrome_before_tasks() {
     }
 }
 
+/// A window too narrow for the row's margins gives them up before the ID, and
+/// then the `#` before the number: with a task to show, there is always
+/// something of it to see.
+#[test]
+fn the_smallest_window_still_names_a_task() {
+    for (w, h, first) in [
+        (1, 1, "3"),
+        (2, 1, "38"),
+        (3, 1, "#38"),
+        (4, 2, "#38"),
+        (6, 2, "#38"),
+        (7, 2, "   #38"),
+    ] {
+        let lines = drawn(&slate(), &view(harbor()), w, h);
+        assert_eq!(lines[0], first, "{w}x{h}");
+    }
+}
+
+/// A queue over several projects says whose each task is: always at 120
+/// columns, and in a narrower window only when no title pays for it. The edge
+/// keeps its place, the order stays by urgency, and one project is not
+/// repeated on every row.
+#[test]
+fn a_mixed_queue_names_each_tasks_project_where_there_is_room() {
+    let mut mixed = harbor();
+    mixed["tasks"][1]["project"] = json!("atlas");
+    mixed["tasks"][3]["project"] = Value::Null;
+    let wide = drawn(&slate(), &view(mixed.clone()), 120, 36);
+    let all = wide.join("\n");
+    let col = |l: &str, word: &str| {
+        let at = l.rfind(word).unwrap_or_else(|| panic!("{word}: {all}"));
+        render::width(&l[..at])
+    };
+    assert_eq!(col(&wide[3], "harbor"), col(&wide[4], "atlas"), "{all}");
+    assert!(wide[3].ends_with("  harbor    ! overdue"), "{all}");
+    assert!(wide[4].ends_with("  atlas         ▶ 12m"), "{all}");
+    assert!(wide[6].ends_with(&format!("{:14}blocked", "")), "{all}");
+    assert!(wide[5].contains("harbor connection drops  "), "{all}");
+
+    // One title needs the whole 80 columns, so nobody's is cut for a label.
+    let one = drawn(&slate(), &view(harbor()), 80, 24);
+    assert_eq!(drawn(&slate(), &view(mixed.clone()), 80, 24), one);
+    mixed["tasks"][2]["title"] = json!("Keep the timetable available offline");
+    let short = drawn(&slate(), &view(mixed.clone()), 80, 24);
+    assert!(short[4].ends_with("  atlas         ▶ 12m"), "{}", short[4]);
+    assert!(!drawn(&slate(), &view(mixed), 56, 16)[4].contains("atlas"));
+
+    assert!(!drawn(&slate(), &view(harbor()), 120, 36)[3].contains("harbor"));
+}
+
+/// The project is drawn in the project colour and is a word, so it reads
+/// without one. A long name is cut, not the title.
+#[test]
+fn a_project_label_has_the_project_colour_and_a_bound() {
+    let mut mixed = harbor();
+    mixed["tasks"][1]["project"] = json!("winter-timetable-2026-north");
+    let ctx = slate();
+    let mut s = Screen::new(120, 36);
+    s.feed(&frame(&ctx, &view(mixed), at(NOW), (120, 36)), |_| {});
+    let line = &s.lines()[4];
+    assert!(line.contains("  winter-timetabl…  "), "{line}");
+    let x = render::width(&line[..line.find("winter").unwrap()]);
+    let ground = Surface::of(&ctx.theme, &ctx.caps).canvas;
+    let want = sgr(ground.patch(tui::rt_style(ctx.theme.role("project"), &ctx.caps)));
+    assert_eq!(format!("\x1b[{}m", s.cells[4][x].1), want);
+}
+
 /// A lost daemon and a dropped push are said in words on the line above the
 /// keys, the range stays, and the header stops claiming to be live.
 #[test]
@@ -562,11 +763,23 @@ fn a_view_that_is_not_live_says_so_and_from_when_it_is() {
         " 1–19 of 44   connection lost; tasks as of 09:00 UTC"
     );
     let mut v = view(queue(3));
-    v.note = Some("3 event(s) dropped while this view was not keeping up".into());
-    let lines = drawn(&slate(), &v, 56, 16);
+    v.dropped = 3;
+    let lines = drawn(&slate(), &v, 100, 16);
     assert_eq!(
         lines[14],
-        " 3 event(s) dropped while this view was not keeping up"
+        " 3 event(s) dropped while this view was not keeping up; the repaint is current"
+    );
+    // Lost before the first answer: nothing was read, so nothing is counted
+    // and the store is not called empty.
+    let mut v = view(Value::Null);
+    (v.lost, v.read) = (true, None);
+    let all = drawn(&slate(), &v, 80, 24).join("\n");
+    assert!(all.starts_with(" watch   @working "), "{all}");
+    assert!(all.contains("reconnecting…"), "{all}");
+    assert!(all.contains(" connection lost; no tasks read yet"), "{all}");
+    assert!(
+        !all.contains("No tasks") && !all.contains("0 tasks"),
+        "{all}"
     );
 }
 
@@ -608,11 +821,11 @@ fn a_running_clock_moves_without_a_push() {
     let times = ["09:00:00", "09:00:30", "09:01:00"];
     let mut n = 0;
     let mut wrote = Vec::new();
-    follow(
+    let _ = follow(
         &slate(),
         view(harbor()),
         &rx,
-        || (80, 24),
+        || ((80, 24), false),
         || {
             let t = at(&format!("2026-09-16T{}Z", times[n.min(2)]));
             n += 1;
@@ -623,10 +836,9 @@ fn a_running_clock_moves_without_a_push() {
         },
         |b| {
             wrote.push(b.to_string());
-            true
+            Ok(true)
         },
-    )
-    .unwrap();
+    );
     assert_eq!(wrote.len(), 2, "12m, then 13m");
     assert!(wrote[0].contains("▶ 12m") && wrote[1].contains("▶ 13m"));
 }

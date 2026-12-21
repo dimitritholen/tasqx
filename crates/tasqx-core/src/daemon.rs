@@ -2761,6 +2761,45 @@ pub(crate) fn silent_daemon(socket: &str, hold: Duration) -> io::Result<thread::
     }))
 }
 
+/// A daemon at `socket` that says what a test tells it to: it serves `conns`
+/// connections, one after the other, and hands each request to `answer` with
+/// the connection's number. The frames `answer` returns are sent, a response
+/// under the request's id; `None` hangs up. The next connection is accepted
+/// only once the last one is closed, so a client that keeps a failed one open
+/// is never served again.
+#[cfg(feature = "test-support")]
+pub(crate) fn scripted_daemon(
+    socket: &str,
+    conns: usize,
+    mut answer: impl FnMut(usize, &Value) -> Option<Vec<Value>> + Send + 'static,
+) -> io::Result<thread::JoinHandle<()>> {
+    let listener = bind(socket)?;
+    Ok(crate::log::spawn(move || {
+        for n in 0..conns {
+            let Ok(stream) = listener.accept() else {
+                return;
+            };
+            let mut stream = BufReader::new(stream);
+            let mut line = String::new();
+            while stream.read_line(&mut line).is_ok_and(|n| n > 0) {
+                let request: Value = serde_json::from_str(&line).unwrap_or_default();
+                line.clear();
+                let Some(frames) = answer(n, &request) else {
+                    break;
+                };
+                for mut frame in frames {
+                    if frame.get("event").is_none() {
+                        frame["id"] = request["id"].clone();
+                    }
+                    if writeln!(stream.get_mut(), "{frame}").is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    }))
+}
+
 /// Try to connect to a daemon at `socket`. Returns `None` immediately (no
 /// hang) if nothing is listening — the CLI uses this to fall back to the
 /// in-process path.
@@ -2892,6 +2931,42 @@ impl Conn {
             return Ok(Some(Frame::Response(v)));
         }
         self.read_wire_frame()
+    }
+
+    /// Wait up to `limit` for [`Conn::next_frame`] to have something to say,
+    /// the end of the connection included; `false` when nothing came. A caller
+    /// with work of its own to do on a clock waits here instead of in the read.
+    ///
+    /// Nothing is taken off the wire, so an expired wait loses nothing and
+    /// leaves the connection as it was, where an expired request spends it.
+    pub fn wait_frame(&mut self, limit: Duration) -> io::Result<bool> {
+        self.spent()?;
+        if !self.pending_events.is_empty()
+            || !self.pending_responses.is_empty()
+            || !self.reader.buffer().is_empty()
+        {
+            return Ok(true);
+        }
+        let deadline = Instant::now().checked_add(limit);
+        #[cfg(windows)]
+        let ticket = deadline.map(|deadline| self.arm(deadline)).transpose()?;
+        self.set_deadline(deadline);
+        let outcome = self.reader.fill_buf().map(|_| ());
+        self.set_deadline(None);
+        #[cfg(windows)]
+        drop(ticket);
+        match outcome {
+            Ok(()) => Ok(true),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                ) =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// Send a request envelope and return the correlated response envelope,
@@ -3050,8 +3125,19 @@ impl Conn {
     }
 
     /// Subscribe to live `task.changed` pushes on this connection.
+    ///
+    /// An answer that is not `ok: true` is an error: nobody was registered, so
+    /// no push will come, and a caller that waits for one waits for good.
     pub fn subscribe(&mut self) -> io::Result<()> {
-        self.request("subscribe", &json!({})).map(|_| ())
+        let answer = self.request("subscribe", &json!({}))?;
+        if answer.get("ok") == Some(&Value::Bool(true)) {
+            return Ok(());
+        }
+        let message = answer
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .unwrap_or("the daemon did not accept the subscription");
+        Err(io::Error::other(message.to_string()))
     }
 }
 
@@ -3666,6 +3752,63 @@ mod tests {
             matches!(after, Ok(0) | Err(io::ErrorKind::ConnectionReset)) && line.is_empty(),
             "no second request reached the daemon: {after:?} {line:?}"
         );
+    }
+
+    /// A daemon that answers `subscribe` with a refusal has registered nobody:
+    /// no push will come and nothing will end the wait for one. Read as
+    /// success, it left `watch` calling a dead feed live.
+    #[test]
+    fn a_refused_subscribe_is_an_error() {
+        let socket = client_test_socket("subscribe-refused");
+        let server = scripted_daemon(&socket, 1, |_, _| {
+            Some(vec![
+                json!({ "ok": false, "error": { "message": "no feed here" } }),
+            ])
+        })
+        .expect("bind");
+        let mut conn = try_connect(&socket).expect("connect");
+        let err = conn
+            .subscribe()
+            .expect_err("a refusal is not a subscription");
+        assert!(err.to_string().contains("no feed here"), "{err}");
+        drop(conn);
+        server.join().expect("server thread");
+    }
+
+    /// A wait that runs out says so and costs nothing: the connection still
+    /// answers, a push that came later is still read whole, and the end of the
+    /// connection ends a wait at once.
+    #[test]
+    fn a_wait_for_a_push_ends_on_time_and_leaves_the_connection_usable() {
+        let socket = client_test_socket("wait-frame");
+        let server = scripted_daemon(&socket, 1, |_, request| match request["method"].as_str() {
+            Some("task.list") => Some(vec![
+                json!({ "ok": true, "result": 1 }),
+                json!({ "event": "task.changed", "data": { "op": "add" } }),
+            ]),
+            _ => None,
+        })
+        .expect("bind");
+        with_deadline("wait_frame", {
+            move || {
+                let mut conn = try_connect(&socket).expect("connect");
+                for _ in 0..3 {
+                    let started = Instant::now();
+                    assert!(!conn.wait_frame(Duration::from_millis(60)).expect("wait"));
+                    assert!(started.elapsed() >= Duration::from_millis(60));
+                }
+                let answer = conn.request("task.list", &json!({})).expect("still usable");
+                assert_eq!(answer["result"], 1);
+                assert!(conn.wait_frame(Duration::from_secs(4)).expect("wait"));
+                assert!(matches!(conn.next_frame(), Ok(Some(Frame::Event(_)))));
+                conn.send_line(r#"{"method":"hang.up"}"#).expect("send");
+                let started = Instant::now();
+                let ended = conn.wait_frame(Duration::from_secs(4));
+                assert!(!matches!(ended, Ok(false)), "the end is news: {ended:?}");
+                assert!(started.elapsed() < Duration::from_secs(2));
+            }
+        });
+        server.join().expect("server thread");
     }
 
     /// The deadline is one instant for the whole request, not an allowance

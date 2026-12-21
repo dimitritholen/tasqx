@@ -4,7 +4,7 @@
 //! Not a ratatui screen, and not a second renderer beside one (D102): there is
 //! no `Terminal`, no widget tree and no cell diff here. The rows come from the
 //! renderers the other screens use, as styled lines, and [`paint`] writes those
-//! lines over the ones already there. Nothing is cleared before it is
+//! lines over the ones already there. The screen is never cleared before it is
 //! redrawn, so there is no blank frame to see.
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -20,16 +20,33 @@ use crate::theme::Ctx;
 use crate::tui::task_row::{self, Columns, Facts, Fit, Look};
 use crate::tui::{self, Hint, Key, Surface};
 
+pub(super) mod terminal;
+
 /// How often the loop looks at the window's size. `watch` reads no keys, so no
 /// resize event reaches it; a tenth of a second follows a dragged edge, and a
 /// look that finds nothing new writes nothing.
 const TICK: Duration = Duration::from_millis(100);
 
+/// How long a frame may stand before it is written again unchanged, in
+/// seconds. A window that shrinks and comes back between two looks has lost
+/// cells, and where no signal says so (Windows) this is what puts them back.
+const STANDS: i64 = 60;
+
+/// A window this wide shows each task's project, whatever its title loses.
+const WIDE: usize = 120;
+
+/// Below this width a line uses the last cell too: there is no room to spare.
+const NARROW: usize = 5;
+
+/// What [`follow`] answers when the connection's thread is gone without a word:
+/// it panicked, and the panic is already on the normal screen.
+const FEED_GONE: &str = "the thread that reads the queue stopped";
+
 /// What the connection's thread tells the loop.
 pub(super) enum Update {
-    /// The queue as the daemon answered it, and what to say about the push
-    /// that asked for it.
-    Queue { result: Value, note: Option<String> },
+    /// The queue as the daemon answered it, and how many changes were dropped
+    /// before the push that asked for it (#249).
+    Queue { result: Value, dropped: i64 },
     /// The daemon went away; the thread is trying to reach it again.
     Lost,
     /// The daemon refused the question. There is nothing more to draw.
@@ -41,17 +58,27 @@ pub(super) struct View {
     /// What was asked for: the filter, as the daemon was sent it.
     pub filter: String,
     pub result: Value,
-    pub note: Option<String>,
-    /// When `result` was read.
-    pub read: Timestamp,
+    /// Changes the daemon dropped because this view was not keeping up.
+    pub dropped: i64,
+    /// Whether a frame has said so. Until one has, the count is carried over
+    /// to the next answer.
+    pub told: bool,
+    /// When `result` was read. `None` before the first answer.
+    pub read: Option<Timestamp>,
     pub lost: bool,
+}
+
+/// Whether a window of `h` lines has the line that carries the range and the
+/// notes.
+fn has_range_line(h: usize) -> bool {
+    h >= 5
 }
 
 /// One line of a frame and the ground it lies on.
 type Row = (Line<'static>, Style);
 
 /// `watch` answers one key. It reads none: the terminal turns this one into
-/// the interrupt [`super::WatchScreen`] leaves on.
+/// the interrupt that [`super::watch_screen`] handles.
 const KEYS: &[Key] = &[Key {
     keys: "ctrl-c",
     help: "stop watching",
@@ -81,7 +108,7 @@ fn rows(ctx: &Ctx, view: &View, now: Timestamp, w: usize, h: usize) -> Vec<Row> 
     let total = view.result["total"].as_u64().unwrap_or(0) as usize;
     let total = total.max(count);
 
-    let (header, label, range_line, strip) = (h >= 3, h >= 8, h >= 5, h >= 2);
+    let (header, label, range_line, strip) = (h >= 3, h >= 8, has_range_line(h), h >= 2);
     let top = usize::from(header) + 2 * usize::from(label);
     let room = h - top - usize::from(range_line) - usize::from(strip);
     let shown = count.min(room);
@@ -115,15 +142,26 @@ fn rows(ctx: &Ctx, view: &View, now: Timestamp, w: usize, h: usize) -> Vec<Row> 
         title_lines: 1,
         context: false,
         project: false,
-    };
+    }
+    .with_projects(&facts, w >= WIDE);
+    let whole_ids = 3 + fit.cols.id_w <= line_cells(w);
     let look = Look::of(&ctx.theme, &ctx.caps);
     for f in &facts[..shown] {
+        if !whole_ids {
+            // Too narrow for the row's margins and its ID: the ID, or as much
+            // of its number as there is room for.
+            let id = format!("#{}", f.short_id);
+            let id = if id.len() > w { &id[1..] } else { &id };
+            let id = Span::styled(id.to_string(), sty("muted"));
+            out.push((Line::from(id), surface.canvas));
+            continue;
+        }
         for (mut line, _) in task_row::lines(f, false, false, &fit, &look, unicode) {
             line.spans.insert(0, Span::raw(" "));
             out.push((line, surface.canvas));
         }
     }
-    if count == 0 && room > 0 {
+    if count == 0 && room > 0 && view.read.is_some() {
         let msg = format!("No tasks match {}.", render::san(&view.filter));
         let msg = render::truncate(&msg, w.saturating_sub(4), unicode);
         out.push((
@@ -143,15 +181,23 @@ fn rows(ctx: &Ctx, view: &View, now: Timestamp, w: usize, h: usize) -> Vec<Row> 
             spans.push(Span::styled(range, sty("muted")));
             spans.push(Span::raw("   "));
         }
-        let note = if view.lost {
-            let t = view.read.to_zoned(jiff::tz::TimeZone::UTC).time();
-            Some(format!(
-                "connection lost; tasks as of {:02}:{:02} UTC",
-                t.hour(),
-                t.minute()
-            ))
-        } else {
-            view.note.clone()
+        let note = match view.read.filter(|_| view.lost) {
+            Some(read) => {
+                let t = read.to_zoned(jiff::tz::TimeZone::UTC).time();
+                Some(format!(
+                    "connection lost; tasks as of {:02}:{:02} UTC",
+                    t.hour(),
+                    t.minute()
+                ))
+            }
+            None if view.lost => Some("connection lost; no tasks read yet".to_string()),
+            None => (view.dropped > 0).then(|| {
+                format!(
+                    "{} event(s) dropped while this view was not keeping up; \
+                     the repaint is current",
+                    view.dropped
+                )
+            }),
         };
         if let Some(n) = note {
             spans.push(Span::styled(
@@ -226,6 +272,15 @@ fn header_line(
             day_grouped: false,
         },
     );
+    // Before the first answer there is nothing to count.
+    let summary = match view.read {
+        Some(_) => summary,
+        None => render::truncate(
+            &render::san(&view.filter),
+            w.saturating_sub(lead + 3 + state_w + 1),
+            unicode,
+        ),
+    };
     // Measured after the fact as well: a count is never dropped (rule 2), so
     // in a narrow pane the summary can want more than its share.
     let mut used = lead;
@@ -244,16 +299,16 @@ fn header_line(
 /// over the old one and the rest of it cleared, then everything below cleared.
 ///
 /// Between `?2026h` and `?2026l` a terminal that knows synchronized output
-/// shows the whole frame at once; one that does not ignores both, and still
-/// never sees a cleared screen, because a cell is only ever written over.
+/// shows the whole frame at once. One that does not ignores both and draws as
+/// it reads: it never sees a cleared screen, but where a frame puts a narrow
+/// glyph over half of a wide one, the other half is blank until the next glyph.
 /// Automatic wrap is off for the frame, so a window narrowed after its size
-/// was read cuts a line instead of folding it, and each line is placed by its
-/// row number, so one made shorter does not scroll.
+/// was read cuts a line instead of folding it. Each line is placed by its row
+/// number, so one made shorter does not scroll; the lines past its end land on
+/// its last one, until the next look draws the frame that fits.
 fn paint(rows: &[Row], w: usize) -> String {
     let mut out = String::from("\x1b[?2026h\x1b[?7l\x1b[H");
-    // The last cell of a line is left to the clear: a glyph written there
-    // leaves the cursor on it, and the clear would take it away again.
-    let room = w.saturating_sub(1);
+    let room = line_cells(w);
     for (y, (line, ground)) in rows.iter().enumerate() {
         if y > 0 {
             out.push_str(&format!("\x1b[{};1H", y + 1));
@@ -267,10 +322,26 @@ fn paint(rows: &[Row], w: usize) -> String {
         }
         out.push_str(&sgr(*ground));
         out.push_str(&" ".repeat(room - used));
-        out.push_str("\x1b[K");
+        if room < w {
+            out.push_str("\x1b[K");
+        }
     }
-    out.push_str("\x1b[J\x1b[0m\x1b[?7h\x1b[?2026l");
+    if room < w {
+        out.push_str("\x1b[J");
+    }
+    out.push_str("\x1b[0m\x1b[?7h\x1b[?2026l");
     out
+}
+
+/// The cells a line of a `w`-cell window may use. The last one is left to the
+/// clear: a glyph written there leaves the cursor on it, and the clear would
+/// take it away again. A window too narrow to spare it goes without clears.
+fn line_cells(w: usize) -> usize {
+    if w < NARROW {
+        w
+    } else {
+        w - 1
+    }
 }
 
 /// `style` as one SGR sequence that starts from nothing. The 16 basic colours
@@ -305,55 +376,86 @@ fn frame(ctx: &Ctx, view: &View, now: Timestamp, (w, h): (u16, u16)) -> String {
     paint(&rows(ctx, view, now, w.into(), h.into()), w.into())
 }
 
+/// The last frame written.
+struct Drawn {
+    size: (u16, u16),
+    /// When it was last made, to the second: the words move no faster.
+    second: i64,
+    /// When it was last written.
+    written: i64,
+    bytes: String,
+}
+
 /// Draw `view`, then again whenever the queue, the window or the words on
-/// screen change, until the reader leaves (`Ok`) or the daemon refuses.
+/// screen change, until the reader leaves (`Ok`), the daemon refuses, or the
+/// terminal or the connection's thread fails.
 ///
-/// `size` and `now` are read before every frame, never once at the start.
-/// `write` answers whether the terminal is still there. A frame whose bytes
-/// are the ones already on screen is not written, unless the window changed
-/// size under it.
+/// `look` answers the window's size and whether it was told of a change since
+/// it was last asked, which counts even when the size reads the same. It and
+/// `now` are read before every frame, never once at the start. A frame whose
+/// bytes are the ones already on screen is not written, unless the window
+/// changed under it or it has stood for [`STANDS`].
+///
+/// `write` answers whether the reader is still there, as [`terminal::Terminal::draw`]
+/// does.
 pub(super) fn follow(
     ctx: &Ctx,
     mut view: View,
     updates: &Receiver<Update>,
-    mut size: impl FnMut() -> (u16, u16),
+    mut look: impl FnMut() -> ((u16, u16), bool),
     mut now: impl FnMut() -> Timestamp,
-    mut write: impl FnMut(&str) -> bool,
+    mut write: impl FnMut(&str) -> std::io::Result<bool>,
 ) -> Result<(), String> {
-    let mut drawn: Option<((u16, u16), i64, String)> = None;
+    let mut drawn: Option<Drawn> = None;
     let mut fresh = true;
     loop {
-        let (at, t) = (size(), now());
-        // The words move with the clock at a second's resolution at most.
-        let due = drawn
-            .as_ref()
-            .is_none_or(|(s, sec, _)| *s != at || *sec != t.as_second());
-        if fresh || due {
-            let bytes = frame(ctx, &view, t, at);
-            let same = drawn
+        let ((size, moved), t) = (look(), now());
+        let second = t.as_second();
+        if fresh
+            || moved
+            || drawn
                 .as_ref()
-                .is_some_and(|(s, _, b)| *s == at && *b == bytes);
-            if !same && !write(&bytes) {
-                return Ok(());
+                .is_none_or(|d| d.size != size || d.second != second)
+        {
+            let bytes = frame(ctx, &view, t, size);
+            let written = drawn
+                .as_ref()
+                .filter(|d| !moved && d.size == size && d.bytes == bytes)
+                .map(|d| d.written)
+                .filter(|w| (second - w).abs() < STANDS);
+            if written.is_none() {
+                match write(&bytes) {
+                    Ok(true) => {}
+                    Ok(false) => return Ok(()),
+                    Err(e) => return Err(format!("cannot write to stdout: {e}")),
+                }
             }
-            drawn = Some((at, t.as_second(), bytes));
+            view.told |= !view.lost && has_range_line(size.1.into());
+            drawn = Some(Drawn {
+                size,
+                second,
+                written: written.unwrap_or(second),
+                bytes,
+            });
             fresh = false;
         }
         let mut next = match updates.recv_timeout(TICK) {
             Ok(u) => Some(u),
             Err(RecvTimeoutError::Timeout) => None,
-            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(RecvTimeoutError::Disconnected) => return Err(FEED_GONE.to_string()),
         };
         // A burst of pushes is one frame: the last answer holds them all.
         while let Some(u) = next {
             fresh = true;
             match u {
-                Update::Queue { result, note } => {
+                Update::Queue { result, dropped } => {
+                    let untold = if view.told { 0 } else { view.dropped };
                     view = View {
                         filter: view.filter,
                         result,
-                        note,
-                        read: now(),
+                        dropped: untold + dropped,
+                        told: false,
+                        read: Some(now()),
                         lost: false,
                     }
                 }

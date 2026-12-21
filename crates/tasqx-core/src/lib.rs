@@ -169,6 +169,17 @@ pub mod test_support {
         crate::daemon::silent_daemon(socket, hold)
     }
 
+    /// A daemon at `socket` that serves `conns` connections in turn and
+    /// answers each request with the frames `answer` returns for it, or hangs
+    /// up on `None`. For client tests in other crates.
+    pub fn scripted_daemon(
+        socket: &str,
+        conns: usize,
+        answer: impl FnMut(usize, &serde_json::Value) -> Option<Vec<serde_json::Value>> + Send + 'static,
+    ) -> std::io::Result<std::thread::JoinHandle<()>> {
+        crate::daemon::scripted_daemon(socket, conns, answer)
+    }
+
     /// [`Engine::otlp_ingest`](crate::Engine), which is `pub(crate)` because
     /// its argument type is: a default build cannot name `OtlpSample`.
     pub fn otlp_ingest(
