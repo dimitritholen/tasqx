@@ -414,12 +414,23 @@ pub(super) const fn list_projects() -> ToolSpec {
         idempotent: true,
         prep: Prep::NONE,
         present: Present::NONE,
-        description: "List projects. By default excludes archived projects.",
+        description: "List projects by name, paged like `tasqx_list_tasks` (D325). Excludes \
+            archived ones by default.",
         schema: LazyLock::new(|| {
             json!({
                 "type": "object",
                 "properties": {
-                    "include_archived": { "type": "boolean" }
+                    "include_archived": { "type": "boolean" },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Projects to return; default all. Over MCP, cut to the byte budget."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Projects to skip; pass the last `next_offset`."
+                    }
                 }
             })
         }),

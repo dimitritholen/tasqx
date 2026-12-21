@@ -183,10 +183,13 @@ impl Engine {
     // ---- project.list --------------------------------------------------------
 
     /// `project.list` — every project by name. Param: `include_archived`
-    /// (default `false`). Each row carries a `default` flag read from the same
+    /// (default `false`), `limit` (default every project) and `offset`, answered
+    /// by `total` and `next_offset` like every other list (D325). Each row carries a `default` flag read from the same
     /// config key `core.capabilities` reports, so the two cannot disagree.
     pub fn project_list(&self, p: &Value) -> Result<Value, ApiError> {
         let include_archived = opt_bool(p, "include_archived")?.unwrap_or(false);
+        let limit = opt_u64(p, "limit")?;
+        let offset = opt_u64(p, "offset")?.unwrap_or(0);
         let sql = if include_archived {
             "SELECT id, name, description, archived FROM projects ORDER BY name"
         } else {
@@ -212,8 +215,20 @@ impl Engine {
         for r in rows {
             out.push(r?);
         }
+        let total = out.len() as u64;
+        let as_len = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+        let out: Vec<Value> = out
+            .into_iter()
+            .skip(as_len(offset))
+            .take(limit.map_or(usize::MAX, as_len))
+            .collect();
+        let reached = offset.saturating_add(out.len() as u64);
+        // A count-only page ends the walk (D292).
+        let more = limit != Some(0) && reached < total;
         Ok(json!({
             "count": out.len(),
+            "total": total,
+            "next_offset": more.then_some(reached),
             // See `task_list`'s field of the same name (#233): a fresh store
             // and an `include_archived:false` read that hid every project
             // both come back with an empty `projects` array, and only this

@@ -90,7 +90,9 @@ pub const R_PROJECT_CREATE: &[FieldDoc] = &[
 
 /// `project.list`'s result.
 pub const R_PROJECT_LIST: &[FieldDoc] = &[
-    f("count", "integer", "How many projects came back."),
+    f("count", "integer", "How many projects came back in this page."),
+    f("total", "integer", "How many projects there are in all, `limit` and `offset` aside; archived ones only with `include_archived`."),
+    n("next_offset", "integer", "The `offset` that reads the next page; null on the last one, and for `limit: 0` (D325)."),
     f("store_empty", "boolean", "Whether the store has ever held a task at all — how \"nothing yet\" is told apart from \"nothing matched\"."),
     f("projects", "array", "One row per project, sorted by name."),
 ];

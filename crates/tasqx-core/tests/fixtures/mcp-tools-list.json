@@ -348,7 +348,7 @@
           "readOnlyHint": true,
           "title": "tasqx_browse"
         },
-        "description": "Browse docs, notes and projects without a query. Pages carry `total` and `next_offset` (D292).",
+        "description": "List or read docs, notes and projects; `next_offset` pages a list (D292).",
         "inputSchema": {
           "properties": {
             "action": {
@@ -384,7 +384,7 @@
               "type": "boolean"
             },
             "limit": {
-              "description": "Rows per page. (list_memory, list_notes)",
+              "description": "Rows per page. (list_memory, list_notes, list_projects)",
               "minimum": 0,
               "type": "integer"
             },
@@ -398,7 +398,7 @@
               "type": "integer"
             },
             "offset": {
-              "description": "Pass the previous `next_offset`. (list_memory, list_notes)",
+              "description": "The last `next_offset`. (list_memory, list_notes, list_projects)",
               "minimum": 0,
               "type": "integer"
             },
@@ -786,7 +786,7 @@
           "readOnlyHint": true,
           "title": "tasqx_browse"
         },
-        "description": "Browse docs, notes and projects without a query. Pages carry `total` and `next_offset` (D292).",
+        "description": "List or read docs, notes and projects; `next_offset` pages a list (D292).",
         "inputSchema": {
           "properties": {
             "action": {
@@ -822,7 +822,7 @@
               "type": "boolean"
             },
             "limit": {
-              "description": "Rows per page. (list_memory, list_notes)",
+              "description": "Rows per page. (list_memory, list_notes, list_projects)",
               "minimum": 0,
               "type": "integer"
             },
@@ -836,7 +836,7 @@
               "type": "integer"
             },
             "offset": {
-              "description": "Pass the previous `next_offset`. (list_memory, list_notes)",
+              "description": "The last `next_offset`. (list_memory, list_notes, list_projects)",
               "minimum": 0,
               "type": "integer"
             },
