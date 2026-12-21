@@ -40,37 +40,33 @@ export function savedViews(cards: Cards, screen: Screen, filter: string | undefi
 }
 
 /**
- * Each running task with its own Stop (core allows several). Only rows the
- * loaded page holds can be named; the summary's count says how many run in
- * all, so a timer off this page is counted, never invented.
+ * Each running task with its own Stop (core allows several). `active` says how
+ * many run in all: a timer that is not among `running` is counted, never invented.
  */
 export function RunningCard({
-  rows,
+  running,
   active,
+  now,
+  stands,
   writable,
-  offlineSince,
   onStop,
 }: {
-  rows: TaskRow[];
+  running: TaskRow[];
   active: number;
+  now: number;
+  /** Set when `now` is the last time this was known to be so. */
+  stands: boolean;
   writable: boolean;
-  offlineSince: number | null;
   onStop: (shortId: number) => void;
 }) {
-  const now = useNow(30_000);
-  const running = rows.filter((row) => row.status === 'active' && row.active_since !== null);
-  if (active === 0 && running.length === 0) return null;
-  const total = Math.max(active, running.length);
+  if (active === 0) return null;
   const lead = running[0];
-  const seen = offlineSince !== null;
   return (
-    <section className={cx('running-card', seen && 'running-card-seen')} aria-label={`Running, ${total}`}>
+    <section className={cx('running-card', stands && 'running-card-seen')} aria-label={`Running, ${active}`}>
       <div className="running-top">
         <Icon name="play" />
-        <span className="running-label">{seen ? `Last seen ${clock(offlineSince)}` : `Running · ${total}`}</span>
-        {lead && (
-          <span className="running-clock">{elapsed((seen ? offlineSince : now) - Date.parse(lead.active_since!))}</span>
-        )}
+        <span className="running-label">{stands ? `Last seen ${clock(now)}` : `Running · ${active}`}</span>
+        {lead && <span className="running-clock">{elapsed(now - Date.parse(lead.active_since!))}</span>}
       </div>
       {running.map((row) => (
         <div className="running-task" key={row.short_id}>
@@ -93,11 +89,11 @@ export function RunningCard({
           </div>
         </div>
       ))}
-      {total > running.length && (
+      {active > running.length && (
         <a className="running-more" href={formatRoute({ screen: 'tasks', query: { filter: 'status:active' } })}>
           {running.length === 0
-            ? `Show ${total === 1 ? 'the running task' : `the ${total} running`}`
-            : `${total - running.length} more running`}
+            ? `Show ${active === 1 ? 'the running task' : `the ${active} running`}`
+            : `${active - running.length} more running`}
         </a>
       )}
     </section>
@@ -203,9 +199,9 @@ export function DashboardSummary({ cards }: { cards: Cards }) {
 }
 
 /** Each screen's keys as the strip and the ? sheet show them. Write keys leave the strip while offline.
- *  `chart`: the arrows of the chart that has the focus. */
+ *  `chart`: the arrows of the chart that has the focus, last because the strip drops keys from the end. */
 export function screenKeys(screen: Screen, chart?: KeyHint[]): KeyHint[] {
-  if (chart) return [...chart, ...screenKeys(screen)];
+  if (chart) return [...screenKeys(screen), ...chart];
   if (screen === 'tasks') {
     return [
       { keys: 'j/k', label: 'move' },

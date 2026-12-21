@@ -2,7 +2,8 @@ import { ApiError } from '../api/envelope';
 import type { TaskRow } from '../api/types';
 import { lastDays, WEEK_DAYS } from '../state/days';
 import { ago, deadline, elapsed, isOverdue } from '../state/due';
-import { burnUp, dailyCounts } from '../state/history';
+import { burnUp, donePerDay, sum } from '../state/history';
+import { isBlocked } from '../state/open';
 import { PANEL_DAYS } from '../state/panels';
 import type { DashSet } from '../state/panels';
 import type { CardId } from './cards';
@@ -22,18 +23,12 @@ export type TileFacts = {
   approximate?: string;
 };
 
-/** Why the days before today cannot be drawn: a part is never drawn as the whole (D328). */
-function gapOf(events: DashSet['events']): string | null {
-  if (events instanceof ApiError) return 'history did not load';
-  return events.cut ? 'too many changes for a trend' : null;
-}
-
-/** Open work at the end of each day, by the same count as the burn-up on Charts; today is the tile's own. */
+/** Open work at the end of each day, by the same count as the burn-up on Charts; today is the tile's own. A part of the log is never drawn as the whole (D328). */
 function openFacts({ tasks, events }: DashSet, days: number[]): TileFacts {
-  const gap = gapOf(events);
-  if (gap !== null || events instanceof ApiError) return { gap: gap ?? undefined };
+  if (events instanceof ApiError) return { gap: 'history did not load' };
+  if (events.cut) return { gap: 'too many changes for a trend' };
   const burn = burnUp(tasks, events.rows, days);
-  const series = burn.days.map((day) => day.active + day.notStarted);
+  const series = burn.days.map((day) => day.active + day.notRunning);
   return { caption: `${signed(series.at(-1)! - series[0]!)} in ${PANEL_DAYS} days`, trend: { series, tone: 'sky', shape: 'steps' }, approximate: unloggedNote(burn) ?? undefined };
 }
 
@@ -49,9 +44,8 @@ export function tileFacts(set: DashSet | undefined, now: number): Partial<Record
     rows.reduce<TaskRow | undefined>((best, row) => (best === undefined || key(row) < key(best) ? row : best), undefined);
   const running = first(tasks.filter((row) => row.status === 'active' && row.active_since !== null), (row) => since(row.active_since));
   const late = first(tasks.filter((row) => isOverdue(row, at)), (row) => deadline(row.due));
-  const blocked = first(tasks.filter((row) => row.blocked), (row) => -row.urgency);
-  const done = dailyCounts(tasks.map((row) => row.completed), days);
-  const sum = (part: number[]) => part.reduce((total, n) => total + n, 0);
+  const blocked = first(tasks.filter(isBlocked), (row) => -row.urgency);
+  const done = donePerDay(tasks, days, at);
   return {
     open: openFacts(set, days),
     active: running && { caption: `#${running.short_id} · ${elapsed(now - since(running.active_since))}`, lead: running.title },

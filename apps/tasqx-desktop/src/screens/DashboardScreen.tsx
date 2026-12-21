@@ -4,8 +4,8 @@ import { count as counted } from '../charts/scale';
 import { formatRoute } from '../shell/router';
 import { loadDash } from '../state/panels';
 import type { DashSet } from '../state/panels';
-import { useStore } from '../state/store';
-import { DASH, useCards } from '../state/useCards';
+import { selectCards, useStore } from '../state/store';
+import { DASH } from '../state/useShell';
 import { drawnAt, useLiveRead } from '../state/useLiveRead';
 import { useNow } from '../state/useNow';
 import { Activity } from './ActivityPanel';
@@ -37,17 +37,18 @@ function useDashSet(sort: string[]) {
   const { store } = useStore();
   return useLiveRead<DashSet>(DASH, sort.join(), 'charts', (client) => {
     const { data: held } = store.reads.get<DashSet>(DASH);
-    return loadDash(client, sort, held !== undefined && !(held.events instanceof ApiError));
+    return loadDash(client, sort, held === undefined || held.events instanceof ApiError);
   });
 }
 
 export function DashboardScreen() {
   const { sort } = useScreenRoute();
-  const { tasks, taskPage } = useStore().state;
+  const { state } = useStore();
+  const { tasks, taskPage } = state;
   const clock = useNow(30_000);
   const read = useDashSet(sort);
-  const cards = useCards();
   const { data: set } = read;
+  const cards = set?.cards ?? selectCards(state);
   const now = drawnAt(read, clock);
 
   // Until the first set is in, the page and the summary of the same sync stand in for it.
@@ -60,10 +61,10 @@ export function DashboardScreen() {
       <div className="dash-body">
         <Queue order={orderOf(sort)} own={set?.cards ? { rows: set.queue, now } : undefined} total={cards.working} />
         <div className="dash-side">
-          <DashPanel title="Projects" side="open tasks" read={read} asked="task.list" failed="Could not load the projects" skeleton={5}>
+          <DashPanel title="Projects" side="open tasks" read={read} failed="Could not load the projects" skeleton={5}>
             {(data) => <Projects set={data} />}
           </DashPanel>
-          <DashPanel title="Done per day" side={`${cards.completed} in the last 7 days`} read={read} asked="task.list" failed="Could not load what was done" skeleton={5}>
+          <DashPanel title="Done per day" side={`${cards.completed} in the last 7 days`} read={read} failed="Could not load what was done" skeleton={5}>
             {(data) => <DonePerDay set={data} />}
           </DashPanel>
           <Activity now={clock} />

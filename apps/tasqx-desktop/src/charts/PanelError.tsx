@@ -8,9 +8,10 @@ import { Icon } from '../ui/icons';
 import { Button } from '../ui/primitives';
 
 /** A panel whose read failed with nothing to show instead: what was asked, the daemon's words, and what to do. */
-export function PanelError({ title, asked, error, onRetry }: { title: string; asked: string; error: ApiError; onRetry: () => void }) {
+export function PanelError({ title, error, onRetry }: { title: string; error: ApiError; onRetry: () => void }) {
   const [copied, setCopied] = useState<boolean | null>(null);
-  const details = `${asked} → ${error.code}: ${error.message}`;
+  const asked = error.asked === undefined ? '' : `${error.asked} → `;
+  const details = `${asked}${error.code}: ${error.message}`;
   return (
     <div className="panel-error" role="alert">
       <h3>
@@ -18,7 +19,8 @@ export function PanelError({ title, asked, error, onRetry }: { title: string; as
         {title}
       </h3>
       <p className="panel-error-said">
-        {asked} → <b>{error.code}</b>: {error.message}
+        {asked}
+        <b>{error.code}</b>: {error.message}
       </p>
       <div className="panel-error-actions">
         <Button variant="primary" onClick={onRetry}>

@@ -36,6 +36,10 @@ function toCapabilities(value: unknown): Capabilities {
   };
 }
 
+/** `event.list entity=task limit=10000`: the method and its plain values. A filter is left out: it is long, and its own error quotes it. */
+const said = (method: string, params: Record<string, unknown>): string =>
+  [method, ...Object.entries(params).flatMap(([key, value]) => (key === 'filter' || typeof value === 'object' ? [] : [`${key}=${String(value)}`]))].join(' ');
+
 /**
  * One reader (transport.onLine -> handleLine), one writer (request -> send),
  * one in-flight map keyed by id. A response is matched by its id and never by
@@ -63,6 +67,8 @@ export class ApiClient {
    */
   async connect(): Promise<{ socket: string }> {
     this.detach();
+    // Nothing of the old connection can be answered now, and what waits for it must know.
+    this.failInflight('a new connection replaced this one');
     this.nonce = `c${++connectionSeq}`;
     this.counter = 0;
     this.capabilities = null;
@@ -98,9 +104,14 @@ export class ApiClient {
   }
 
   async request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-    this.gate(method, params);
-    const id = this.nextId();
-    return this.send<T>(id, { tasqx: '1', id, method, params });
+    try {
+      this.gate(method, params);
+      const id = this.nextId();
+      return await this.send<T>(id, { tasqx: '1', id, method, params });
+    } catch (err) {
+      if (err instanceof ApiError) err.asked = said(method, params);
+      throw err;
+    }
   }
 
   async loadCapabilities(): Promise<Capabilities> {

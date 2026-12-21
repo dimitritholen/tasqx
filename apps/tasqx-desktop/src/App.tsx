@@ -17,7 +17,7 @@ import { useUpdateCheckOnStart } from './shell/updates';
 import { attachEvents } from './state/events';
 import { DashboardStore, StoreContext, useStore } from './state/store';
 import type { Cards, DashboardState } from './state/store';
-import { useCards } from './state/useCards';
+import { useShell } from './state/useShell';
 import { version } from '../package.json';
 import {
   ChartsScreen,
@@ -119,7 +119,7 @@ function ConnectedApp() {
     [controller, refresh],
   );
 
-  const cards = useCards();
+  const { cards, running, now, stands } = useShell();
   const chartKeys = useChartKeys();
   // The baseline has landed at least once in this window: there is a copy to show.
   const hasCopy = dashboard.summary.data.report !== null;
@@ -138,10 +138,11 @@ function ConnectedApp() {
         savedViews={savedViews(cards, route.screen, filterOf(route.query), hasCopy)}
         running={
           <RunningCard
-            rows={dashboard.tasks.data}
+            running={running}
             active={cards.active}
+            now={now}
+            stands={stands}
             writable={state.status === 'live'}
-            offlineSince={state.status === 'live' ? null : state.offlineSince}
             onStop={(shortId) => void store.taskAction(shortId, 'task.stop').catch(() => undefined)}
           />
         }

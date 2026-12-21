@@ -4,9 +4,9 @@ import type { ReactNode } from 'react';
 import type { TaskRow } from '../api/types';
 import { DataTable } from '../charts/DataTable';
 import { Spark } from '../charts/Spark';
-import { addDays, lastDays, lastSpan, WEEK_DAYS } from '../state/days';
+import { lastDays, WEEK_DAYS } from '../state/days';
 import { calendarDay, elapsed } from '../state/due';
-import { dailyCounts, medianLead } from '../state/history';
+import { donePerDay, medianLead, sum } from '../state/history';
 import type { BurnDay } from '../state/history';
 import { cx } from '../ui/primitives';
 
@@ -17,20 +17,16 @@ interface Week {
   lead: number | null;
 }
 
-const sum = (counts: number[]) => counts.reduce((total, n) => total + n, 0);
-
 /** What was finished over blocks of seven days ending today: the last block is the dashboard's tile. */
 function weekly(tasks: TaskRow[], weeks: number, at: number) {
-  const done = tasks.filter((task) => task.status === 'done');
-  const both = dailyCounts(done.map((task) => task.completed), lastDays(at, 2 * weeks * WEEK_DAYS));
   const half = weeks * WEEK_DAYS;
-  const blocks = lastDays(at, half).filter((_, day) => day % WEEK_DAYS === 0);
-  const byWeek: Week[] = blocks.map((from, week) => ({
-    from,
-    done: sum(both.slice(half + week * WEEK_DAYS, half + (week + 1) * WEEK_DAYS)),
-    lead: medianLead(done, { from, to: addDays(from, WEEK_DAYS) }),
-  }));
-  return { perWeek: sum(both.slice(half)) / weeks, before: sum(both.slice(0, half)) / weeks, byWeek, lead: medianLead(done, lastSpan(at, half)) };
+  const days = lastDays(at, 2 * half);
+  const done = donePerDay(tasks, days, at);
+  const byWeek = Array.from({ length: weeks }, (_, week): Week => {
+    const [from, to] = [half + week * WEEK_DAYS, half + (week + 1) * WEEK_DAYS];
+    return { from: days[from]!, done: sum(done.slice(from, to)), lead: medianLead(tasks, days.slice(from, to), at) };
+  });
+  return { perWeek: sum(done.slice(half)) / weeks, before: sum(done.slice(0, half)) / weeks, byWeek, lead: medianLead(tasks, days.slice(half), at) };
 }
 
 /** The three figures under the burn-up, each with its trend, and the numbers of all three. */

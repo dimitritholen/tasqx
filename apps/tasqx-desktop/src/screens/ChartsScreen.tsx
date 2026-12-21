@@ -8,7 +8,7 @@ import type { Query } from '../shell/router';
 import { useShortcuts } from '../shell/shortcuts';
 import { loadCharts } from '../state/chartSet';
 import type { ChartSet } from '../state/chartSet';
-import { lastSpan, WEEK_DAYS } from '../state/days';
+import { firstDay, WEEK_DAYS } from '../state/days';
 import { isOpen } from '../state/open';
 import { useStore } from '../state/store';
 import { drawnAt, useHeld, useLiveRead } from '../state/useLiveRead';
@@ -48,10 +48,10 @@ function useChartSet(weeks: number | null, now: number) {
   const live = useConnection().state.status === 'live';
   const shown = useHeld<ChartSet>('charts').data;
   // Offline the range stays the one that was read, past midnight too.
-  const first = weeks === null ? null : lastSpan(live ? now : (shown?.at ?? now), weeks * WEEK_DAYS).from;
+  const first = weeks === null ? null : firstDay(live ? now : (shown?.at ?? now), weeks * WEEK_DAYS);
   const read = useLiveRead<ChartSet>('charts', String(first), 'charts', (client) => {
     const { data: held } = store.reads.get<ChartSet>('charts');
-    return loadCharts(client, first, held?.events !== undefined && held.first === first && !(held.events instanceof ApiError));
+    return loadCharts(client, first, held?.events === undefined || held.first !== first || held.events instanceof ApiError);
   });
   return { read, events: read.data?.first === first ? read.data?.events : undefined };
 }
@@ -97,7 +97,7 @@ interface PictureProps {
 /** Nothing read yet: why, or that it is on its way. */
 function NoSet({ read }: { read: LiveRead<ChartSet> }) {
   const { state } = useConnection();
-  if (read.error !== null) return <PanelError title="Could not load the charts" asked="task.list" error={read.error} onRetry={read.retry} />;
+  if (read.error !== null) return <PanelError title="Could not load the charts" error={read.error} onRetry={read.retry} />;
   if (state.status === 'disconnected') return <EmptyState title="Not connected" message="Connect to the tasqx daemon to draw the charts." />;
   return (
     <div className="viz-loading" aria-busy="true">

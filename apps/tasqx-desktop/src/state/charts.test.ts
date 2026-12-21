@@ -120,16 +120,16 @@ describe('the flow chart reads', () => {
   const rows = (count: number) => ({ events: Array.from({ length: count }, (_, at) => ({ id: String(at) })) });
 
   test('tasks and events land as one set, and a full event read is one that was cut', async () => {
-    expect(await loadCharts(client(() => rows(3)), day, false)).toMatchObject({ tasks: [{ short_id: 1 }], events: { cut: false } });
-    expect(await loadCharts(client(() => rows(READ_LIMIT)), day, false)).toMatchObject({ events: { cut: true } });
+    expect(await loadCharts(client(() => rows(3)), day, true)).toMatchObject({ tasks: [{ short_id: 1 }], events: { cut: false } });
+    expect(await loadCharts(client(() => rows(READ_LIMIT)), day, true)).toMatchObject({ events: { cut: true } });
   });
 
   test('without its events the first set still has its tasks; a later one is refused, so the whole one before it stays', async () => {
     const down = client(() => {
       throw new ApiError('internal', 'disk full');
     });
-    expect(await loadCharts(down, day, false)).toMatchObject({ tasks: [{ short_id: 1 }], events: { code: 'internal' } });
-    await expect(loadCharts(down, day, true)).rejects.toMatchObject({ code: 'internal' });
+    expect(await loadCharts(down, day, true)).toMatchObject({ tasks: [{ short_id: 1 }], events: { code: 'internal' } });
+    await expect(loadCharts(down, day, false)).rejects.toMatchObject({ code: 'internal' });
   });
 });
 

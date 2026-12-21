@@ -1,7 +1,7 @@
 import type { EventRow, TaskRow } from '../api/types';
 import { taskRow } from '../test/scripted';
-import { addDays, doneFilter, lastSpan, startOfDay } from './days';
-import { burnUp, dailyCounts, medianLead } from './history';
+import { addDays, doneFilter, firstDay, startOfDay } from './days';
+import { burnUp, donePerDay, medianLead } from './history';
 
 /** Local noon, `days` days before 21 Dec 2026: far from midnight in any zone. */
 const at = (days: number, hour = 12) => new Date(2026, 11, 21 - days, hour).toISOString();
@@ -22,7 +22,7 @@ const DAYS = (count: number) => Array.from({ length: count }, (_, i) => addDays(
 
 /** What one task was at the end of each of the last `count` days: null when it was not in the count. */
 function life(task: ReturnType<typeof row>, events: EventRow[], count: number): (string | null)[] {
-  return burnUp([task], events, DAYS(count)).days.map((day) => (day.done ? 'done' : day.active ? 'active' : day.notStarted ? 'open' : null));
+  return burnUp([task], events, DAYS(count)).days.map((day) => (day.done ? 'done' : day.active ? 'active' : day.notRunning ? 'open' : null));
 }
 
 describe('a task on earlier days', () => {
@@ -97,10 +97,10 @@ describe('burnUp', () => {
       ev('c', 'add', 1, { status: 'pending' }),
     ];
     const { days } = burnUp(tasks, events, DAYS(3));
-    expect(days.map(({ done, active, notStarted, scope }) => ({ done, active, notStarted, scope }))).toEqual([
-      { done: 0, active: 0, notStarted: 3, scope: 3 },
-      { done: 1, active: 1, notStarted: 1, scope: 3 },
-      { done: 1, active: 1, notStarted: 1, scope: 3 },
+    expect(days.map(({ done, active, notRunning, scope }) => ({ done, active, notRunning, scope }))).toEqual([
+      { done: 0, active: 0, notRunning: 3, scope: 3 },
+      { done: 1, active: 1, notRunning: 1, scope: 3 },
+      { done: 1, active: 1, notRunning: 1, scope: 3 },
     ]);
   });
 
@@ -112,8 +112,8 @@ describe('burnUp', () => {
 describe('burnUp counts a task by what it is at the end of each day', () => {
   const lines = (task: TaskRow, events: EventRow[], count: number) => {
     const { days } = burnUp([task], events, DAYS(count));
-    expect(days.every((day) => day.scope - day.done === day.active + day.notStarted)).toBe(true);
-    return days.map((day) => [day.done, day.active + day.notStarted]);
+    expect(days.every((day) => day.scope - day.done === day.active + day.notRunning)).toBe(true);
+    return days.map((day) => [day.done, day.active + day.notRunning]);
   };
 
   it('done before the range, reopened in it and finished again: done from its last completion', () => {
@@ -145,7 +145,7 @@ describe('the last day is the snapshot', () => {
     const tomorrow = { ...row('a', 'done', 9), completed: at(-1) };
     const unborn = { ...row('b', 'pending', 0), created: at(-1) };
     const { days } = burnUp([tomorrow, unborn], [ev('a', 'done', -1, { from: 'active' }), ev('b', 'add', -1)], DAYS(2));
-    expect(days.at(-1)).toMatchObject({ done: 1, notStarted: 1, scope: 2 });
+    expect(days.at(-1)).toMatchObject({ done: 1, notRunning: 1, scope: 2 });
   });
 
   it('counts a proposal accepted and put back as open only on the days it was', () => {
@@ -153,35 +153,40 @@ describe('the last day is the snapshot', () => {
       ev('a', 'accept', 2, { from: 'triage' }),
       ev('a', 'undo', 0, { reverted_op: 'accept', restored: { status: 'triage' } }),
     ];
-    expect(burnUp([row('a', 'triage', 9)], events, DAYS(4)).days.map((day) => day.notStarted)).toEqual([0, 1, 1, 0]);
+    expect(burnUp([row('a', 'triage', 9)], events, DAYS(4)).days.map((day) => day.notRunning)).toEqual([0, 1, 1, 0]);
   });
 });
 
 describe('the last 7 days', () => {
-  it('run from local midnight six days before today to the end of today', () => {
-    expect(lastSpan(NOW, 7)).toEqual({ from: new Date(2026, 11, 15).getTime(), to: new Date(2026, 11, 22).getTime() });
+  it('run from local midnight six days before today', () => {
+    expect(firstDay(NOW, 7)).toBe(new Date(2026, 11, 15).getTime());
   });
 
-  it('are what the filter asks the daemon for: strictly between the instants just outside them', () => {
-    const [, after, before] = /^completed\.after:(\S+) completed\.before:(\S+)$/.exec(doneFilter(NOW))!;
+  it('are what the filter asks the daemon for: strictly after the last instant before them, up to now', () => {
+    const [, after] = /^completed\.after:(\S+) completed\.before:now$/.exec(doneFilter(NOW))!;
     expect(after).toMatch(/\.999999999Z$/);
-    expect(Date.parse(after!) + 1).toBe(lastSpan(NOW, 7).from);
-    expect(Date.parse(before!)).toBe(lastSpan(NOW, 7).to);
+    expect(Date.parse(after!) + 1).toBe(firstDay(NOW, 7));
   });
 });
 
-describe('dailyCounts and medianLead', () => {
-  it('counts local days, and an instant outside them nowhere', () => {
-    expect(dailyCounts([at(0, 1), at(0, 23), at(2, 0), at(3), null], DAYS(3))).toEqual([1, 0, 2]);
+describe('donePerDay and medianLead', () => {
+  const finished = (...completed: (string | null)[]) => completed.map((one) => ({ completed: one, created: at(9) }));
+
+  it('count local days, and what was finished outside them, or not, nowhere', () => {
+    expect(donePerDay(finished(at(0, 1), at(0, 11), at(2, 0), at(3), null), DAYS(3), NOW)).toEqual([1, 0, 2]);
   });
 
-  it('takes the middle lead time of what was finished, and none when nothing was', () => {
+  it('take the middle lead time of what was finished, and none when nothing was', () => {
     const DAY = 86_400_000;
-    expect(medianLead([row('a', 'done', 9, 8), row('b', 'done', 9, 6), row('c', 'done', 9, 1)], lastSpan(NOW, 20))).toBe(3 * DAY);
-    expect(medianLead([row('a', 'done', 9, 8), row('b', 'done', 9, 6)], lastSpan(NOW, 20))).toBe(2 * DAY);
-    // Dated ahead of this clock: in no window.
-    expect(medianLead([row('a', 'done', 9, -2)], lastSpan(NOW, 20))).toBeNull();
-    expect(medianLead([row('a', 'pending', 9)], lastSpan(NOW, 20))).toBeNull();
+    expect(medianLead([row('a', 'done', 9, 8), row('b', 'done', 9, 6), row('c', 'done', 9, 1)], DAYS(20), NOW)).toBe(3 * DAY);
+    expect(medianLead([row('a', 'done', 9, 8), row('b', 'done', 9, 6)], DAYS(20), NOW)).toBe(2 * DAY);
+    expect(medianLead([row('a', 'pending', 9)], DAYS(20), NOW)).toBeNull();
+  });
+
+  it('end at now: what is dated later, today or after it, is not finished yet', () => {
+    const later = finished(new Date(NOW).toISOString(), new Date(NOW + 1).toISOString(), at(-2));
+    expect(donePerDay(later, DAYS(2), NOW)).toEqual([0, 1]);
+    expect(medianLead(later.slice(1), DAYS(2), NOW)).toBeNull();
   });
 });
 

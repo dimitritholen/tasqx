@@ -3,20 +3,17 @@ import { ApiError } from '../api/envelope';
 import { BurnUpChart } from '../charts/BurnUpChart';
 import { PanelError } from '../charts/PanelError';
 import type { ChartSet } from '../state/chartSet';
-import { lastSpan, WEEK_DAYS } from '../state/days';
 import type { Burn, BurnDay } from '../state/history';
 import type { LiveRead } from '../state/useLiveRead';
 import { Button, Panel, Skeleton } from '../ui/primitives';
 import { QUARTER, setWeeks } from './chartsRoute';
 import { unloggedNote } from './unloggedNote';
 
-export type FlowRead = LiveRead<ChartSet>;
-
 interface BurnUpProps {
   burn: Burn | null;
   events: ChartSet['events'];
   at: number;
-  read: FlowRead;
+  read: LiveRead<ChartSet>;
   weeks: number;
   /** What the scope is called, or null for every project. */
   scope: string | null;
@@ -33,25 +30,17 @@ export function BurnUpPanel({ burn, events, at, read, weeks, scope }: BurnUpProp
       // A task is drawn where it is now; which project it was in on an earlier day is not replayed.
       actions={<span className="panel-side">{scope === null ? 'all projects' : `the tasks now in ${scope}`}</span>}
     >
-      {burn !== null ? <BurnUp days={burn.days} at={at} weeks={weeks} /> : <NoHistory events={events} at={at} read={read} weeks={weeks} />}
+      {burn !== null ? <BurnUp days={burn.days} at={at} weeks={weeks} /> : <NoHistory events={events} read={read} weeks={weeks} />}
       {note !== null && <p className="panel-none">{note}.</p>}
     </Panel>
   );
 }
 
-function NoHistory({ events, at, read, weeks }: Pick<BurnUpProps, 'events' | 'at' | 'read' | 'weeks'>) {
+function NoHistory({ events, read, weeks }: Pick<BurnUpProps, 'events' | 'read' | 'weeks'>) {
   const { status } = useConnection().state;
   // Told to try again, the old failure is no longer the answer.
   const error = read.error ?? (events instanceof ApiError && read.fresh ? events : null);
-  if (error !== null)
-    return (
-      <PanelError
-        title="Could not load the history"
-        asked={`event.list entity=task from=${new Date(lastSpan(at, weeks * WEEK_DAYS).from).toISOString().slice(0, 10)}`}
-        error={error}
-        onRetry={read.retry}
-      />
-    );
+  if (error !== null) return <PanelError title="Could not load the history" error={error} onRetry={read.retry} />;
   if (events === undefined || events instanceof ApiError)
     return (
       <div className="viz-loading" aria-busy="true">
@@ -89,7 +78,7 @@ function BurnUp({ days, at, weeks }: { days: BurnDay[]; at: number; weeks: numbe
           <i className="swatch swatch-mint" aria-hidden="true" /> done {last.done}
         </span>
         <span className="viz-legend-sum">
-          open {last.active + last.notStarted}: {last.active} active, {last.notStarted} not started
+          open {last.active + last.notRunning}: {last.active} active, {last.notRunning} not running
         </span>
       </p>
       {drawn ? <BurnUpChart days={days} now={at} /> : weeks < QUARTER && <Button onClick={() => setWeeks(QUARTER)}>Show the quarter</Button>}

@@ -9,10 +9,10 @@ import { trackedAgainstEstimate } from '../state/chartSet';
 import type { ChartSet } from '../state/chartSet';
 import { lastDays, WEEK_DAYS } from '../state/days';
 import { elapsed } from '../state/due';
-import { burnUp, dailyCounts } from '../state/history';
+import { burnUp, donePerDay } from '../state/history';
+import type { LiveRead } from '../state/useLiveRead';
 import { Panel } from '../ui/primitives';
 import { BurnUpPanel } from './BurnUpPanel';
-import type { FlowRead } from './BurnUpPanel';
 import { SelectButton } from './ChartViews';
 import { FlowFigures } from './FlowFigures';
 
@@ -35,7 +35,7 @@ interface FlowProps {
   scope: string | null;
   weeks: number;
   now: number;
-  read: FlowRead;
+  read: LiveRead<ChartSet>;
   onSelect: (shortId: number) => void;
 }
 
@@ -55,7 +55,7 @@ export function FlowView({ set, events, tasks, scope, weeks, now, read, onSelect
 
 function Finished({ tasks, at }: { tasks: TaskRow[]; at: number }) {
   const days = useMemo(() => squareDays(at), [at]);
-  const counts = useMemo(() => dailyCounts(tasks.map((task) => (task.status === 'done' ? task.completed : null)), days), [days, tasks]);
+  const counts = useMemo(() => donePerDay(tasks, days, at), [at, days, tasks]);
   return (
     <Panel title="Activity" className="viz-panel" actions={<span className="panel-side">tasks finished, by day</span>}>
       <ActivitySquares days={days} counts={counts} now={at} />

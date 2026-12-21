@@ -90,6 +90,8 @@ export type ParsedFrame =
 export class ApiError extends Error {
   readonly code: ErrorCode;
   readonly data?: Record<string, unknown>;
+  /** The request this answers, as a person would type it: set by the client, so a failure names its own. */
+  asked?: string;
 
   constructor(code: ErrorCode, message: string, data?: Record<string, unknown>) {
     super(message);

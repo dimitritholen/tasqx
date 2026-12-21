@@ -184,7 +184,7 @@ export class ConnectionController {
     this.clearHeartbeat();
     this.buffering = false;
     this.buffer = [];
-    this.set({ status: 'disconnected', stale: true, stopped: true, nextRetryAt: null });
+    this.set({ status: 'disconnected', stale: true, stopped: true, nextRetryAt: null, offlineSince: this.state.offlineSince ?? this.now() });
     await this.client.close();
   }
 

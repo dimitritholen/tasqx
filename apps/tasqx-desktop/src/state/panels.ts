@@ -5,8 +5,9 @@ import type { EventListResult, EventRow, ProjectListResult, TaskListResult, Task
 import { unnamedTasks } from './activity';
 import type { TaskName } from './activity';
 import { isOverdue } from './due';
-import { addDays, completedSince, isIn, lastSpan, WEEK_DAYS } from './days';
-import { isOpen } from './open';
+import { addDays, completedSince, firstDay, lastDays, WEEK_DAYS } from './days';
+import { donePerDay, sum } from './history';
+import { isBlocked, isOpen } from './open';
 import type { Cards } from './store';
 
 /**
@@ -45,14 +46,14 @@ export async function loadEvents(client: ApiClient, from: number): Promise<Event
 }
 
 /**
- * The events half of a set. Without them the first set still has its tasks to
- * show; a later one is refused whole, and the set before it stays (D328).
+ * The events half of a set. `tasksAlone`: a set without them may land, for its
+ * tasks. That is so until there is a set with events to keep (D328).
  */
-export async function eventsOrError(client: ApiClient, from: number, replacesWhole: boolean): Promise<Events | ApiError> {
+export async function eventsOrError(client: ApiClient, from: number, tasksAlone: boolean): Promise<Events | ApiError> {
   try {
     return await loadEvents(client, from);
   } catch (err) {
-    if (replacesWhole || !(err instanceof ApiError)) throw err;
+    if (!tasksAlone || !(err instanceof ApiError)) throw err;
     return err;
   }
 }
@@ -75,11 +76,11 @@ export interface DashSet {
  * change the events tell of is then in the tasks, and one that lands between
  * them is pushed, which reads both again.
  */
-export async function loadDash(client: ApiClient, sort: string[], replacesWhole: boolean): Promise<DashSet> {
+export async function loadDash(client: ApiClient, sort: string[], tasksAlone: boolean): Promise<DashSet> {
   // From the day before, where a replay of the first day starts.
-  const from = addDays(lastSpan(Date.now(), PANEL_DAYS).from, -1);
+  const from = addDays(firstDay(Date.now(), PANEL_DAYS), -1);
   const [events, { projects }] = await Promise.all([
-    eventsOrError(client, from, replacesWhole),
+    eventsOrError(client, from, tasksAlone),
     client.request<ProjectListResult>('project.list', { include_archived: true }),
   ]);
   const { tasks, next_offset, store_empty } = await client.request<TaskListResult>('task.list', {
@@ -107,9 +108,9 @@ function countCards(tasks: TaskRow[], working: number, at: number): Cards {
     open: count(isOpen),
     active: count((task) => task.status === 'active'),
     overdue: count((task) => isOverdue(task, at)),
-    blocked: count((task) => task.blocked),
+    blocked: count(isBlocked),
     triage: count((task) => task.status === 'triage'),
-    completed: count((task) => isIn(task.completed, lastSpan(at, WEEK_DAYS))),
+    completed: sum(donePerDay(tasks, lastDays(at, WEEK_DAYS), at)),
     working,
   };
 }

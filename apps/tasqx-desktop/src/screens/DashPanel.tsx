@@ -9,7 +9,6 @@ export function DashPanel<T>({
   title,
   side,
   read,
-  asked,
   failed,
   skeleton,
   children,
@@ -17,7 +16,6 @@ export function DashPanel<T>({
   title: string;
   side?: ReactNode;
   read: LiveRead<T>;
-  asked: string;
   failed: string;
   skeleton: number;
   children: (data: T) => ReactNode;
@@ -27,7 +25,7 @@ export function DashPanel<T>({
       {read.data !== undefined ? (
         children(read.data)
       ) : read.error !== null ? (
-        <PanelError title={failed} asked={asked} error={read.error} onRetry={read.retry} />
+        <PanelError title={failed} error={read.error} onRetry={read.retry} />
       ) : (
         <SkeletonLines rows={skeleton} />
       )}

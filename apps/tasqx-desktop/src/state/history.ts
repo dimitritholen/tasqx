@@ -1,6 +1,6 @@
 import type { EventRow, TaskRow } from '../api/types';
-import { addDays, isIn, startOfDay } from './days';
-import type { Span } from './days';
+import { addDays, startOfDay } from './days';
+import { isOpen } from './open';
 
 /**
  * What the store looked like on earlier days, for the charts (D328). The
@@ -63,9 +63,9 @@ export interface BurnDay {
   /** Done at the end of this day, and not already done before the first one. */
   done: number;
   active: number;
-  /** Open, and pending or in the backlog. */
-  notStarted: number;
-  /** done + active + notStarted. */
+  /** Open, and no timer on it: never started, or stopped again. */
+  notRunning: number;
+  /** done + active + notRunning. */
   scope: number;
 }
 
@@ -77,7 +77,11 @@ export interface Burn {
   removed: number;
 }
 
-const COUNTED: Record<string, 'done' | 'active' | 'notStarted'> = { done: 'done', active: 'active', pending: 'notStarted', backlog: 'notStarted' };
+/** Which part of a day a status is counted in; none for a proposal and a cancelled task. */
+function partOf(status: string | null): 'done' | 'active' | 'notRunning' | undefined {
+  if (status === 'done' || status === 'active') return status;
+  return status !== null && isOpen({ status }) ? 'notRunning' : undefined;
+}
 
 /**
  * The burn-up (D328): under the scope, the tasks in it that are done at the end
@@ -93,7 +97,7 @@ export function burnUp(tasks: PastTask[], events: EventRow[], days: number[]): B
   const ends = [from, ...days.map((day) => addDays(day, 1))].map((next) => next - 1);
   const changes = changesOf(events);
   const imported = new Set(events.filter((event) => event.op === 'import').map((event) => event.entity_id));
-  const burn: Burn = { days: days.map((day) => ({ day, done: 0, active: 0, notStarted: 0, scope: 0 })), unlogged: 0, removed: 0 };
+  const burn: Burn = { days: days.map((day) => ({ day, done: 0, active: 0, notRunning: 0, scope: 0 })), unlogged: 0, removed: 0 };
   for (const task of tasks) {
     const own = changes.get(task.id) ?? [];
     changes.delete(task.id);
@@ -108,7 +112,7 @@ export function burnUp(tasks: PastTask[], events: EventRow[], days: number[]): B
 /** Add one task's life to the days. `again`: when it was finished in these days. */
 function count(days: BurnDay[], [start, ...life]: (string | null)[], again = Number.POSITIVE_INFINITY): void {
   life.forEach((status, at) => {
-    const kind = status === null ? undefined : COUNTED[status];
+    const kind = partOf(status);
     const last = at === days.length - 1;
     const old = kind === 'done' && start === 'done' && again >= (last ? Number.POSITIVE_INFINITY : days[at + 1]!.day);
     if (kind === undefined || old) return;
@@ -142,30 +146,46 @@ function loggedLife(task: PastTask, own: Change[], ends: number[]): (string | nu
 /** The same from its dates alone: open from the day it was made, done from the day it was finished. */
 function datedLife(task: PastTask, ends: number[]): (string | null)[] {
   return ends.map((end, at) => {
-    if (at === ends.length - 1 || COUNTED[task.status] === undefined) return task.status;
+    if (at === ends.length - 1 || partOf(task.status) === undefined) return task.status;
     if (Date.parse(task.created) > end) return null;
     return task.completed !== null && Date.parse(task.completed) <= end ? 'done' : 'pending';
   });
 }
 
-/** How many of `instants` fall on each of `days`. */
-export function dailyCounts(instants: (string | null)[], days: number[]): number[] {
-  const at = new Map(days.map((day, index) => [day, index]));
-  const counts = days.map(() => 0);
-  for (const instant of instants) {
-    const index = instant === null ? undefined : at.get(startOfDay(Date.parse(instant)));
-    if (index !== undefined) counts[index]! += 1;
+type Finished = Pick<TaskRow, 'completed' | 'created'>;
+
+/**
+ * What was finished by `now`, and only while it is: a reopened task has no
+ * `completed`. One dated later, by a clock that runs ahead, is not finished yet
+ * (D328). Every figure and plot of finished work counts from here.
+ */
+const finishedBy = (tasks: Finished[], now: number) =>
+  tasks.flatMap(({ created, completed }) => {
+    const at = completed === null ? Number.NaN : Date.parse(completed);
+    return at <= now ? [{ at, lead: at - Date.parse(created) }] : [];
+  });
+
+/** How many tasks were finished on each of `days`, up to `now`. */
+export function donePerDay(tasks: Finished[], days: number[], now: number): number[] {
+  const counts = new Map(days.map((day) => [day, 0]));
+  for (const { at } of finishedBy(tasks, now)) {
+    const day = startOfDay(at);
+    const count = counts.get(day);
+    if (count !== undefined) counts.set(day, count + 1);
   }
-  return counts;
+  return [...counts.values()];
 }
 
-/** The middle time from created to completed, in ms, of what was completed in `span`. */
-export function medianLead(tasks: PastTask[], span: Span): number | null {
-  const leads = tasks
-    .filter((task) => isIn(task.completed, span))
-    .map((task) => Date.parse(task.completed!) - Date.parse(task.created))
+/** The middle time from created to completed, in ms, of what was finished on `days`, up to `now`. */
+export function medianLead(tasks: Finished[], days: number[], now: number): number | null {
+  const [from, to] = [days[0]!, addDays(days.at(-1)!, 1)];
+  const leads = finishedBy(tasks, now)
+    .filter(({ at }) => at >= from && at < to)
+    .map(({ lead }) => lead)
     .sort((a, b) => a - b);
   if (leads.length === 0) return null;
   const mid = leads.length >> 1;
   return leads.length % 2 === 1 ? leads[mid]! : (leads[mid - 1]! + leads[mid]!) / 2;
 }
+
+export const sum = (counts: number[]): number => counts.reduce((total, n) => total + n, 0);

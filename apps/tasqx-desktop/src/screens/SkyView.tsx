@@ -2,7 +2,7 @@ import { lazy, Suspense, useMemo, useState } from 'react';
 
 import type { TaskRow } from '../api/types';
 import { useTheme } from '../shell/theme';
-import { NO_PROJECT } from '../state/open';
+import { projectName } from '../state/open';
 import { buildSky } from '../state/sky';
 import { EmptyState, Skeleton } from '../ui/primitives';
 import { Figure, SelectButton } from './ChartViews';
@@ -61,7 +61,7 @@ export function SkyView({ tasks, onSelect }: { tasks: TaskRow[]; onSelect(shortI
                   <td>
                     <SelectButton task={task} onSelect={onSelect} />
                   </td>
-                  <td>{task.project ?? NO_PROJECT}</td>
+                  <td>{projectName(task.project)}</td>
                   <td>{task.status}</td>
                   <td>{task.urgency.toFixed(1)}</td>
                 </tr>

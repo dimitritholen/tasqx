@@ -26,15 +26,34 @@ describe('LiveReads', () => {
     expect(reads.get('k')).toEqual({ data: 2, fresh: true, error: null });
   });
 
-  it('a read whose screen has gone lands nowhere, and does not hold up the next one', async () => {
+  it('a read whose question has gone is finished and lands nowhere; only the last question follows it', async () => {
     const reads = new LiveReads();
     const old = deferred<number>();
-    const first = reads.run('k', () => old.promise);
-    reads.drop('k');
-    await reads.run('k', async () => 2);
+    const asked: string[] = [];
+    const seen: unknown[] = [];
+    reads.subscribe(() => seen.push(reads.get('k').data));
+    void reads.run('k', () => (asked.push('first'), old.promise));
+    let last = Promise.resolve();
+    for (const name of ['second', 'third']) {
+      reads.drop('k');
+      last = reads.run('k', async () => (asked.push(name), 2));
+    }
+    expect(asked).toEqual(['first']);
     old.resolve(1);
-    await first;
-    expect(reads.get('k').data).toBe(2);
+    await last;
+    expect(asked).toEqual(['first', 'third']);
+    expect(seen).toEqual([2]);
+  });
+
+  it('a read that is dropped with nothing after it asks nothing more', async () => {
+    const reads = new LiveReads();
+    const old = deferred<number>();
+    const done = reads.run('k', () => old.promise);
+    void reads.run('k', async () => 2);
+    reads.drop('k');
+    old.resolve(1);
+    await done;
+    expect(reads.get('k').data).toBeUndefined();
   });
 
   it('what it holds is no longer fresh once the screen left, until a new answer lands', async () => {
@@ -55,7 +74,7 @@ describe('LiveReads', () => {
     const reads = new LiveReads();
     await reads.run('k', async () => 1);
     await reads.run('k', () => Promise.reject(new ApiError('internal', 'disk full')));
-    expect(reads.get('k')).toMatchObject({ data: 1, error: { code: 'internal', message: 'disk full' } });
+    expect(reads.get('k')).toMatchObject({ data: 1, fresh: false, error: { code: 'internal', message: 'disk full' } });
   });
 
   it('an event re-reads what is on screen for its kind, and nothing that has left it', () => {
