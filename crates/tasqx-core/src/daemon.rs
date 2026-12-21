@@ -2805,6 +2805,36 @@ pub(crate) fn scripted_daemon(
     }))
 }
 
+/// A stand-in for a daemon of another version: bind `socket` now, then on its
+/// own thread accept one connection and answer each request with `answer`'s
+/// `result` or error, until the client hangs up.
+#[cfg(feature = "test-support")]
+pub(crate) fn answering_daemon(
+    socket: &str,
+    answer: impl Fn(&str, &Value) -> Result<Value, crate::error::ApiError> + Send + 'static,
+) -> io::Result<thread::JoinHandle<()>> {
+    let listener = bind(socket)?;
+    Ok(crate::log::spawn(move || {
+        let Ok(stream) = listener.accept() else {
+            return;
+        };
+        let (recv, mut send) = stream.split();
+        for line in BufReader::new(recv).lines().map_while(Result::ok) {
+            let req: Value = serde_json::from_str(&line).expect("a request envelope");
+            let method = req["method"].as_str().unwrap_or_default();
+            let env = match answer(method, &req["params"]) {
+                Ok(result) => {
+                    json!({ "tasqx": "1", "id": req["id"], "ok": true, "result": result })
+                }
+                Err(e) => crate::dispatch::error_envelope(req["id"].clone(), &e),
+            };
+            if writeln!(send, "{env}").is_err() {
+                return;
+            }
+        }
+    }))
+}
+
 /// Try to connect to a daemon at `socket`. Returns `None` immediately (no
 /// hang) if nothing is listening — the CLI uses this to fall back to the
 /// in-process path.

@@ -706,6 +706,12 @@ const UNEXPOSED_METHODS: &[(&str, &str)] = &[
          calling the engine, not an agent's to trigger across the wire.",
     ),
     (
+        "memory.rulings",
+        "an MCP session already has them: `initialize` and the `session` prompt carry this \
+         method's own answer (D306, D332). A tool would send the same bytes again and cost \
+         every prompt its `tools/list` entry.",
+    ),
+    (
         "otlp.status",
         "an operator diagnostic for a machine-local, opt-in receiver (#18) — is telemetry \
          reaching THIS daemon on THIS machine — not a fact about any task an agent is \
@@ -1225,11 +1231,7 @@ pub fn instructions(scope: Scope) -> String {
     parts.join("\n\n")
 }
 
-/// The byte budget of the standing-rulings section `initialize` appends to
-/// [`instructions`] (#96, D157): header, entries and footer or warning, not
-/// the separating blank line. `instructions` is charged on every prompt, so
-/// the budget is the design, not a safety margin.
-pub const STANDING_RULINGS_BUDGET: usize = 3_072;
+pub use crate::engine::STANDING_RULINGS_BUDGET;
 
 /// The byte bound of the WHOLE `initialize` `instructions` string (D252):
 /// rulings header, entries, footer, the freshness line and the D141 text.
@@ -1254,237 +1256,73 @@ pub struct HandshakeInstructions {
     pub bytes: usize,
 }
 
-fn one_line(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+/// The `memory.rulings` params that pack the rulings for a handshake (D252,
+/// D332): the caller's directory, and the bytes [`MCP_INSTRUCTIONS_CAP`]
+/// leaves once the freshness line `refresh`, the D141 text and the blank line
+/// before them are reserved. A directory that is not UTF-8 cannot be named in
+/// JSON and is left out.
+pub fn handshake_rulings_params(
+    workdir: Option<&std::path::Path>,
+    scope: Scope,
+    refresh: Option<&str>,
+) -> Value {
+    let room = MCP_INSTRUCTIONS_CAP.saturating_sub(handshake_tail(scope, refresh).len() + 2);
+    json!({ "workdir": workdir_param(workdir), "max_bytes": room })
 }
 
-/// One standing or topical entry: `\n- title`, plus ` [stale_refs...]` and the
-/// first paragraph's gist (at most 240 bytes) when `with_gist`.
-fn ruling_entry(d: &crate::engine::SessionDoc, refs: &[String], with_gist: bool) -> String {
-    let title = one_line(&d.title);
-    let rest = crate::frontmatter::block(&d.body).map_or(d.body.as_str(), |(_, r)| r);
-    let para: Vec<&str> = rest
-        .lines()
-        .skip_while(|l| l.trim().is_empty())
-        .take_while(|l| !l.trim().is_empty())
-        .collect();
-    let mut gist = one_line(&para.join(" "));
-    if gist.len() > 240 {
-        let mut cut = 240;
-        while !gist.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        gist.truncate(cut);
-        gist.push('…');
-    }
-    // D235: cited code gone from this working tree is named, even on
-    // the title-only fallback, so a ruling about it is not followed blind.
-    // The title-only fallback counts them instead of naming them,
-    // so it stays a list of titles inside the budget.
-    let stale = match (refs.len(), with_gist) {
-        (0, _) => String::new(),
-        (_, true) => format!(" [stale_refs: {}]", refs.join(", ")),
-        (n, false) => format!(" [stale_refs: {n}]"),
-    };
-    if with_gist && !gist.is_empty() {
-        format!("\n- {title}{stale}: {gist}")
-    } else {
-        format!("\n- {title}{stale}")
-    }
+/// `workdir` as a JSON param, or `None` when JSON cannot name it.
+fn workdir_param(workdir: Option<&std::path::Path>) -> Option<&str> {
+    workdir
+        .and_then(std::path::Path::to_str)
+        .filter(|d| !d.is_empty())
 }
 
-/// The standing header; empty with nothing standing, so a topical-only section
-/// never reads as though it carried rulings (PR #48 review).
-fn standing_header(r: &crate::engine::SessionRulings) -> String {
-    const FOLLOW: &str = "Follow them: they were recorded by the user or an earlier \
-        session and hold until cleared.";
-    if r.standing.is_empty() {
-        return String::new();
-    }
-    match &r.project {
-        Some((name, source)) => {
-            format!("Standing rulings for project {name} ({source}). {FOLLOW}\n")
-        }
-        None => format!("Standing rulings (no project inferred, unscoped only). {FOLLOW}\n"),
-    }
-}
-
-/// Topical fill (D157), appended to `out` while `out` stays within `limit`
-/// bytes. It sits under its own heading so it never reads as a ruling (PR #48
-/// review), and a section where nothing fit gains nothing.
-fn push_topical(out: &mut String, r: &crate::engine::SessionRulings, limit: usize) {
-    // Topical docs exist only when a project was inferred.
-    let name = r.project.as_ref().map_or("", |(n, _)| n.as_str());
-    // #686: when no standing header precedes it, this heading opens the
-    // section and carries the inference source the standing header would.
-    let basis = match &r.project {
-        Some((_, source)) if r.standing.is_empty() => format!("{source}; "),
-        _ => String::new(),
-    };
-    let topical_header =
-        format!("\n\nRecent notes for project {name} ({basis}context, not rulings):");
-    let footer = |left: usize| {
-        format!("\n{left} more docs for project {name}; tasqx_search_memory reaches them.")
-    };
-    let total = r.topical_total;
-    let mut shown = 0;
-    let mut header_written = false;
-    for d in &r.topical {
-        let e = ruling_entry(d, &[], true);
-        let left_after = total - shown - 1;
-        let reserve = if left_after > 0 {
-            footer(left_after).len()
-        } else {
-            0
-        };
-        // PR #48 review: the heading costs budget too, reserved before
-        // the first topical entry the same way the footer is reserved.
-        let header_cost = if header_written {
-            0
-        } else {
-            topical_header.len()
-        };
-        if out.len() + header_cost + e.len() + reserve > limit {
-            break;
-        }
-        if !header_written {
-            out.push_str(&topical_header);
-            header_written = true;
-        }
-        out.push_str(&e);
-        shown += 1;
-    }
-    // The previous entry reserved this footer's room; only when not even
-    // the first topical entry fit can it overflow, and then it is left off.
-    let f = footer(total - shown);
-    if shown < total && out.len() + f.len() <= limit {
-        out.push_str(&f);
+/// What follows the rulings in the handshake: the freshness line `refresh`,
+/// then the D141 text.
+fn handshake_tail(scope: Scope, refresh: Option<&str>) -> String {
+    match refresh {
+        Some(line) => format!("{line}\n\n{}", instructions(scope)),
+        None => instructions(scope),
     }
 }
 
 /// The complete `initialize` `instructions` string, bounded by
-/// [`MCP_INSTRUCTIONS_CAP`] (D252): the standing rulings first, then the
-/// overflow footer, the freshness line `refresh` and the D141 text, so a
-/// client that cuts the tail eats generic guidance, never a rule.
-///
-/// Packing runs over D157's rank order in two passes after the footer and the
-/// fixed blocks are reserved. Pass 1 lists titles while they fit; a title
-/// larger than the whole allowance is skipped and counted, later ones are still
-/// considered. Pass 2 upgrades the listed titles to their gist in rank order
-/// and stops at the first that does not fit (D246's prefix rule). Whatever is
-/// left out is counted in the footer with the call that lists it. Callable
-/// from the CLI: it needs an engine and the caller's `workdir`, not a server.
-///
-/// A project name too long for the header and the exact-name footer to share
-/// the allowance gets a fixed notice without it instead, so the bound holds.
+/// [`MCP_INSTRUCTIONS_CAP`] (D252), from the `memory.rulings` answer to
+/// [`handshake_rulings_params`]: the standing rulings first, then the
+/// freshness line `refresh` and the D141 text, so a client that cuts the tail
+/// eats generic guidance, never a rule. It takes the answer, not an engine,
+/// so a caller can read the rulings through a daemon (D332).
+pub fn handshake_from_rulings(
+    rulings: &Value,
+    scope: Scope,
+    refresh: Option<&str>,
+) -> HandshakeInstructions {
+    let tail = handshake_tail(scope, refresh);
+    let text = match rulings["section"].as_str() {
+        Some(section) => format!("{section}\n\n{tail}"),
+        None => tail,
+    };
+    let count = |key: &str| rulings[key].as_u64().unwrap_or(0) as usize;
+    HandshakeInstructions {
+        bytes: text.len(),
+        text,
+        shown: count("shown"),
+        gist: count("gist"),
+        omitted: count("omitted"),
+    }
+}
+
+/// [`handshake_from_rulings`] over `engine`: `memory.rulings` read through
+/// [`dispatch`], as every other client reads it (D332).
 pub fn handshake_instructions(
     engine: &Engine,
     workdir: Option<&std::path::Path>,
     scope: Scope,
     refresh: Option<&str>,
 ) -> Result<HandshakeInstructions, crate::error::ApiError> {
-    let (r, stale_refs, _) = engine.session_rulings_with_refs(workdir, None)?;
-    let mut tail = String::new();
-    if let Some(line) = refresh {
-        tail = format!("{line}\n\n");
-    }
-    tail.push_str(&instructions(scope));
-    let mut out = String::new();
-    let (mut shown, mut gist, mut omitted) = (0, 0, 0);
-    if !r.standing.is_empty() || !r.topical.is_empty() {
-        // The separator before `tail` is part of what the rulings must leave.
-        let allowance = MCP_INSTRUCTIONS_CAP.saturating_sub(tail.len() + 2);
-        let header = standing_header(&r);
-        let titles: Vec<String> = r
-            .standing
-            .iter()
-            .zip(&stale_refs)
-            .map(|(d, refs)| ruling_entry(d, refs, false))
-            .collect();
-        let total = titles.len();
-        let footer = |n: usize| {
-            let filter = match &r.project {
-                Some((p, _)) => format!(
-                    r#"{{"project":{},"standing":true,"include_unscoped":true,"include_preview":true}}"#,
-                    serde_json::to_string(p).unwrap_or_default()
-                ),
-                None => r#"{"standing":true,"unscoped_only":true,"include_preview":true}"#.into(),
-            };
-            format!(
-                "\n{n} more standing rulings do not fit this handshake. List them with \
-                 tasqx_browse list_memory {filter} (page with next_offset), then get_memory for a body."
-            )
-        };
-        let everything = header.len() + titles.iter().map(String::len).sum::<usize>();
-        let reserve = if everything > allowance {
-            footer(total).len()
-        } else {
-            0
-        };
-        let room = allowance.saturating_sub(reserve);
-        if reserve > 0 && header.len() + reserve > allowance {
-            // A project name so long that the header and the exact-name
-            // footer cannot share the allowance: a fixed notice that names
-            // no project replaces both, and every ruling counts as omitted.
-            omitted = total;
-            out = format!(
-                "{total} standing rulings do not fit this handshake. List them with \
-                 tasqx_browse list_memory {{\"standing\":true,\"include_preview\":true}} (page with \
-                 next_offset, then get_memory for a body); it lists every scope, so keep \
-                 this project's rulings and the unscoped ones."
-            );
-        } else {
-            // Pass 1: titles in rank order; one too large is skipped, not a stop.
-            let mut used = header.len();
-            let mut picked = Vec::new();
-            for (i, t) in titles.iter().enumerate() {
-                if used + t.len() <= room {
-                    used += t.len();
-                    picked.push(i);
-                }
-            }
-            omitted = total - picked.len();
-            shown = picked.len();
-            // Pass 2: gists in rank order, stopping at the first that does not fit.
-            let mut upgraded = vec![false; total];
-            for &i in &picked {
-                let full = ruling_entry(&r.standing[i], &stale_refs[i], true);
-                let extra = full.len().saturating_sub(titles[i].len());
-                if used + extra > room {
-                    break;
-                }
-                used += extra;
-                upgraded[i] = true;
-                gist += 1;
-            }
-            out.push_str(&header);
-            for &i in &picked {
-                if upgraded[i] {
-                    out.push_str(&ruling_entry(&r.standing[i], &stale_refs[i], true));
-                } else {
-                    out.push_str(&titles[i]);
-                }
-            }
-            if omitted > 0 {
-                out.push_str(&footer(omitted));
-            } else if gist == shown {
-                push_topical(&mut out, &r, room);
-            }
-        }
-        out = out.trim_start_matches('\n').to_string();
-    }
-    let text = if out.is_empty() {
-        tail
-    } else {
-        format!("{out}\n\n{tail}")
-    };
-    Ok(HandshakeInstructions {
-        bytes: text.len(),
-        text,
-        shown,
-        gist,
-        omitted,
-    })
+    let params = handshake_rulings_params(workdir, scope, refresh);
+    let rulings = dispatch(engine, "memory.rulings", &params)?;
+    Ok(handshake_from_rulings(&rulings, scope, refresh))
 }
 
 /// D306: the one prompt, named so a host's slash command reads as what it
@@ -1949,7 +1787,7 @@ impl<'e> McpServer<'e> {
                 );
             } else {
                 self.swept.set(true);
-                *self.refresh_line.borrow_mut() = refresh_line_from(result, false);
+                *self.refresh_line.borrow_mut() = refresh_line(result, false);
             }
         }
         self
@@ -2070,80 +1908,17 @@ impl<'e> McpServer<'e> {
         refresh_line_of(self.engine, dry_run)
     }
 
-    /// The standing-rulings section `initialize` appends (#96, D157), or
-    /// `None` when there is nothing to show. `initialize` passes no `task` and
-    /// sends nothing when this errs: the handshake must never fail on account of
-    /// this section. A caller that knows its task passes the task's ref (D246).
-    ///
-    /// Standing docs are never dropped: when their gists overflow
-    /// [`STANDING_RULINGS_BUDGET`] the first ones keep their gist while the
-    /// budget lasts and every other title is still listed, with a warning to
-    /// consolidate. With a task, the rulings it pins come first and always
-    /// in full, then the rest by relevance to it (D246). Topical fill, when
-    /// any is shown, sits under its own "Recent notes ... (context, not
-    /// rulings)" heading, after every standing entry (PR #48 review) — it
-    /// never reads as one. It names no write tool, since read-only sessions
-    /// receive it too.
+    /// The standing-rulings section (#96, D157) as `memory.rulings` packs it
+    /// without a `max_bytes`, or `None` when there is nothing to show. A
+    /// caller that knows its task passes the task's ref (D246).
     pub fn rulings_section(
         engine: &Engine,
         workdir: Option<&std::path::Path>,
         task: Option<&Value>,
     ) -> Result<Option<String>, crate::error::ApiError> {
-        let (r, stale_refs, pinned) = engine.session_rulings_with_refs(workdir, task)?;
-        if r.standing.is_empty() && r.topical.is_empty() {
-            return Ok(None);
-        }
-        let mut out = standing_header(&r);
-        let entry = ruling_entry;
-        let standing: Vec<String> = r
-            .standing
-            .iter()
-            .zip(&stale_refs)
-            .map(|(d, refs)| entry(d, refs, true))
-            .collect();
-        let standing_len: usize = standing.iter().map(String::len).sum();
-        if out.len() + standing_len > STANDING_RULINGS_BUDGET {
-            // D246: the first rulings keep their gist while the budget lasts, the
-            // pinned ones whatever it costs; every other one is its title.
-            let total = r.standing.len();
-            let footer = |gists: usize| {
-                format!(
-                    "\n{total} standing rulings exceed the {STANDING_RULINGS_BUDGET}-byte session \
-                     budget, so the first {gists} carry their gist and the rest only their title; \
-                     list them with `tasqx memory list --standing` and merge or clear some."
-                )
-            };
-            let titles: Vec<String> = r
-                .standing
-                .iter()
-                .zip(&stale_refs)
-                .map(|(d, refs)| entry(d, refs, false))
-                .collect();
-            // What is left for gists once every title and the longest footer fit.
-            let mut room = STANDING_RULINGS_BUDGET.saturating_sub(
-                out.len() + titles.iter().map(String::len).sum::<usize>() + footer(total).len(),
-            );
-            let mut gists = 0;
-            for (i, (full, title)) in standing.iter().zip(&titles).enumerate() {
-                let extra = full.len().saturating_sub(title.len());
-                if i < pinned || (gists == i && extra <= room) {
-                    room = room.saturating_sub(extra);
-                    out.push_str(full);
-                    gists += 1;
-                } else {
-                    out.push_str(title);
-                }
-            }
-            out.push_str(&footer(gists));
-            return Ok(Some(out));
-        }
-        out.extend(standing);
-        push_topical(&mut out, &r, STANDING_RULINGS_BUDGET);
-        // A topical-only section opens on the heading's own separator, which
-        // `initialize_result` already supplies; and a section where nothing
-        // fit is no section at all, so the instructions stay byte-identical.
-        let out = out.trim_start_matches('\n');
-        Ok((!out.is_empty()).then(|| out.to_string()))
+        let params = json!({ "workdir": workdir_param(workdir), "ref": task });
+        let answer = dispatch(engine, "memory.rulings", &params)?;
+        Ok(answer["section"].as_str().map(str::to_string))
     }
 
     /// Execute a `tools/call`. A call that names no tool, or a tool this server
@@ -4030,15 +3805,16 @@ fn readable_id(msg: &Value) -> Option<Value> {
 /// refreshed and missed nothing or failed. D314: a free function so the sweep
 /// thread can run it on its own connection.
 fn refresh_line_of(engine: &Engine, dry_run: bool) -> Option<String> {
-    refresh_line_from(
+    refresh_line(
         engine.memory_refresh(&json!({ "dry_run": dry_run })),
         dry_run,
     )
 }
 
-/// The freshness line a `memory.refresh` outcome makes; an error is logged
-/// and makes none.
-fn refresh_line_from(
+/// The freshness line (D180) a `memory.refresh` outcome makes; an error is
+/// logged and makes none. `dry_run` says whether the sweep was one, which the
+/// line's wording follows.
+pub fn refresh_line(
     result: Result<Value, crate::error::ApiError>,
     dry_run: bool,
 ) -> Option<String> {

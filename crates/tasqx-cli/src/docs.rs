@@ -173,7 +173,7 @@ const VERBS: [(&str, &str, &str); 60] = [
     ("daemon", "—", "(serves all)"),
     ("watch", "—", "task.list + push"),
     ("board", "—", "task.list + push + lifecycle verbs"),
-    ("mcp", "—", "(subset)"),
+    ("mcp", "—", "memory.rulings + (subset)"),
     ("setup", "—", "— (no store)"),
     ("docs", "—", "— (no store)"),
     ("manual", "<code>man</code>", "— (no store)"),
@@ -185,7 +185,7 @@ const VERBS: [(&str, &str, &str); 60] = [
 /// returns)`. Single source, same reason as [`VERBS`]. Only the REQUIRED names
 /// live here; the page lists every accepted name from `tasqx_core::PARAMS`. A
 /// "one of" pair (`check_id` or `position`) lists both.
-const METHODS: [(&str, &[&str], &str); 63] = [
+const METHODS: [(&str, &[&str], &str); 64] = [
     (
         "project.create",
         &["name"],
@@ -602,6 +602,17 @@ const METHODS: [(&str, &[&str], &str); 63] = [
          <code>dry_run</code> reports the same answer and writes nothing.",
     ),
     (
+        "memory.rulings",
+        &[],
+        "<code>{project, inference, section, shown, gist, omitted, bytes, budget}</code> — the \
+         standing rulings that hold in <code>workdir</code> (the caller's directory), packed as \
+         one text, <code>section</code> (D332). It is what an MCP session's handshake and \
+         <code>tasqx mcp instructions</code> carry, for a client that is not an MCP host. \
+         <code>ref</code> puts a task's pinned docs first and ranks the rest for it (D246). \
+         <code>max_bytes</code> bounds the text and counts what it leaves out in \
+         <code>omitted</code>; without it every ruling is listed.",
+    ),
+    (
         "memory.list",
         &[],
         "<code>{count, total, next_offset, docs}</code> — the same paging shape as \
@@ -920,7 +931,7 @@ pub(crate) const GLOBAL_FLAGS: [(&str, &str); 5] = [
     ),
     (
         "<code>--socket &lt;addr&gt;</code>",
-        "Socket / named pipe of a daemon. Overrides <code>$TASQX_SOCK</code>. Refused by <code>api</code>, <code>mcp</code>, <code>chart</code> and <code>report --html</code>, which open the store in-process and cannot honour it (D73).",
+        "Socket / named pipe of a daemon. Overrides <code>$TASQX_SOCK</code>. Refused by <code>api</code>, <code>mcp serve</code>, <code>chart</code> and <code>report --html</code>, which open the store in-process and cannot honour it (D73).",
     ),
     (
         "<code>--no-daemon</code>",
@@ -2619,11 +2630,11 @@ mod tests {
         // `report.outcomes` (D137) did, 11 -> 12 when `link.list` (D160) did,
         // 12 -> 13 when `memory.refresh` (#789) did, 13 -> 14 when `task.next`
         // (D213) did, 14 -> 15 when `task.triage_list` (D238) did, 15 -> 16 when
-        // `note.list` (D241) did, and a floor that drifts
+        // `note.list` (D241) did, 16 -> 17 when `memory.rulings` (D332) did, and a floor that drifts
         // below the truth is a guard that has stopped guarding.
         assert_eq!(
-            checked, 16,
-            "expected to check all 16 bare-callable return shapes; a row that stopped being \
+            checked, 17,
+            "expected to check all 17 bare-callable return shapes; a row that stopped being \
              checkable is coverage lost silently"
         );
     }

@@ -11,11 +11,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use tasqx_core::{daemon, handle_envelope, McpServer, Scope};
+use tasqx_core::{daemon, handle_envelope, ApiError, McpServer, Scope};
 
 use crate::backend::{
     ambient_socket_note, api_error_from_env, daemon_retired_marker, db_path_read_only, open_engine,
-    open_engine_at, resolve_socket,
+    open_engine_at, resolve_socket, Backend,
 };
 use crate::command::McpAction;
 use crate::config_cmd::{
@@ -622,26 +622,31 @@ fn scope_of(s: &str) -> Scope {
 }
 
 /// D253: the handshake string for the current directory and the packer's own
-/// counts. The freshness line comes from a dry sweep (a diagnostic never
-/// writes) and says "would be refreshed": the docs are packed as stored,
-/// before that refresh.
-pub(crate) fn mcp_instructions(scope: &str) -> CmdOutcome {
+/// counts, read through `be` like every other read (D204, D332). The freshness
+/// line comes from a dry sweep (a diagnostic never writes) and says "would be
+/// refreshed": the docs are packed as stored, before that refresh.
+pub(crate) fn mcp_instructions(be: &mut Backend, scope: &str) -> CmdOutcome {
+    use tasqx_core::mcp;
     let scope = scope_of(scope);
-    let engine = open_engine()?;
     let workdir = std::env::current_dir().ok();
-    let refresh = McpServer::new(&engine, scope).memory_refresh_line_dry(true);
-    let project = engine.session_rulings(workdir.as_deref())?.project;
-    let h = tasqx_core::mcp::handshake_instructions(
-        &engine,
-        workdir.as_deref(),
-        scope,
-        refresh.as_deref(),
-    )?;
+    let refresh = if scope.allows_write() {
+        mcp::refresh_line(be.call("memory.refresh", &json!({ "dry_run": true })), true)
+    } else {
+        None
+    };
+    let params = mcp::handshake_rulings_params(workdir.as_deref(), scope, refresh.as_deref());
+    let rulings = match be.call("memory.rulings", &params) {
+        Err(e) if lacks_rulings(&e) => {
+            tasqx_core::dispatch(&daemon_store(be)?, "memory.rulings", &params)?
+        }
+        answer => answer?,
+    };
+    let h = mcp::handshake_from_rulings(&rulings, scope, refresh.as_deref());
     let cap = tasqx_core::mcp::MCP_INSTRUCTIONS_CAP;
     let json = serde_json::json!({
         "instructions": h.text,
-        "project": project.as_ref().map(|p| &p.0),
-        "inference": project.as_ref().map(|p| p.1),
+        "project": rulings["project"],
+        "inference": rulings["inference"],
         "shown": h.shown, "gist": h.gist, "omitted": h.omitted,
         "bytes": h.bytes, "cap": cap,
     });
@@ -661,6 +666,26 @@ pub(crate) fn mcp_instructions(scope: &str) -> CmdOutcome {
         human.push_str("note: docs are shown as stored, before that refresh.\n");
     }
     Ok((json, human))
+}
+
+/// A daemon from before D332 answers `memory.rulings` as an unknown method.
+fn lacks_rulings(e: &ApiError) -> bool {
+    e.code == tasqx_core::ErrorCode::BadRequest
+        && e.message.starts_with("unknown method: memory.rulings")
+}
+
+/// The daemon's own store opened here, for a method the daemon is too old to
+/// answer. One that cannot name its store is refused: any other file could
+/// hold another workspace's rulings.
+fn daemon_store(be: &mut Backend) -> Result<tasqx_core::Engine, ApiError> {
+    let named = be.call("core.capabilities", &json!({}))?;
+    match named["store"].as_str() {
+        Some(store) => tasqx_core::Engine::open(store),
+        None => Err(ApiError::bad_request(
+            "the daemon is too old to answer memory.rulings and cannot name its store; restart \
+             it, or pass --no-daemon to read the local store",
+        )),
+    }
 }
 
 /// Run the MCP stdio server under the operator-selected capability scope.

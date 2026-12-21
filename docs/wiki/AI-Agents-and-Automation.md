@@ -44,7 +44,8 @@ AI tools like Claude Code connect to external systems.
 - `tasqx mcp instructions`: the `instructions` string `initialize` would send
   from this directory, then a counts line (rulings shown, with gist, omitted,
   bytes against the 2,800-byte cap); `--json` gives the same as fields. Take
-  `--scope write` to see the write-scoped text.
+  `--scope write` to see the write-scoped text. It reads through a running
+  daemon like any other read.
 
 ```console
 tasqx mcp serve

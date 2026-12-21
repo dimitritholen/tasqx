@@ -894,6 +894,27 @@ const PARAM_DOCS: &[(&str, &str, &str, &str, &str)] = &[
         "The tool proposing the task, kept on its `add` event for `tasqx triage` (D238). The MCP server fills it from the handshake when omitted.",
     ),
     (
+        "memory.rulings",
+        "workdir",
+        "string",
+        "",
+        "The caller's working directory, absolute. It names the project, and `stale_refs` in the text are checked against its git toplevel. Omitted, the default project is used.",
+    ),
+    (
+        "memory.rulings",
+        "ref",
+        "integer or string",
+        "",
+        "A task (short_id or UUID): the docs it pins come first, then the rulings most relevant to it (D246).",
+    ),
+    (
+        "memory.rulings",
+        "max_bytes",
+        "integer",
+        "",
+        "The most bytes `section` may take. Rulings that do not fit are left out, counted in `omitted` and named by a closing line. Omitted, every ruling is listed, and past 3,072 bytes the later ones by title only.",
+    ),
+    (
         "memory.search",
         "workdir",
         "string",
@@ -1848,6 +1869,13 @@ const EXAMPLES: &[Example] = &[
         fixture: "",
         response: r#"{"id":"mf1","ok":true,"result":{"checked":3,"missing":[{"id":"091eb5ff-05d5-4cb2-ba2f-0afdc77f7935","origin_path":"/home/you/repo/docs/retired.md","source":"docs/retired.md"}],"refreshed":[{"id":"eb864f1e-e68a-4d96-af89-597bd0d2d52e","source":"docs/release.md"}],"rekey_blocked":[],"rekeyed":[{"from":"README.md","id":"c1a2b3d4-05d5-4cb2-ba2f-0afdc77f7935","to":"repo/README.md"}],"unchanged":1},"tasqx":"1"}"#,
         why: "the answer is whatever the files under the store's own imports look like right now, so a captured one would describe the capturing machine's disk rather than the method.",
+    },
+    Example {
+        method: "memory.rulings",
+        request: r#"{"tasqx":"1","id":"mr2","method":"memory.rulings","params":{"workdir":"/home/you/infra","max_bytes":1200}}"#,
+        fixture: "",
+        response: r#"{"id":"mr2","ok":true,"result":{"budget":1200,"bytes":203,"gist":1,"inference":"working directory","omitted":0,"project":"infra","section":"Standing rulings for project infra (working directory). Follow them: they were recorded by the user or an earlier session and hold until cleared.\n\n- Deploy window: Never deploy to production on a Friday.","shown":1},"tasqx":"1"}"#,
+        why: "the answer depends on the directory it is asked from, so a captured one would name the capturing machine's checkout.",
     },
     Example {
         method: "memory.list",

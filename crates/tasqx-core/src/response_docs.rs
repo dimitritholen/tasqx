@@ -1476,6 +1476,18 @@ pub const IMPORTED_DOC_ROW: &[FieldDoc] = &[
     f("_rev", "integer", "The row's revision counter, bumped by every write. Send it back as `expected_rev` to make a change conditional."),
 ];
 
+/// `memory.rulings`' result (D332).
+pub const R_MEMORY_RULINGS: &[FieldDoc] = &[
+    n("project", "string", "The project the rulings are for, read off `workdir`, else the default project. Null when neither names one, and then only unscoped rulings are listed."),
+    n("inference", "string", "How the project was found: `working directory` or `default project`."),
+    n("section", "string", "The packed text: the standing rulings, then recent notes of the project while there is room. Null when there is nothing to show, or when `max_bytes` is too small for even the notice that rulings were left out; `omitted` tells the two apart."),
+    f("shown", "integer", "How many standing rulings `section` lists, by title at least."),
+    f("gist", "integer", "How many of those carry their first paragraph."),
+    f("omitted", "integer", "How many standing rulings `section` leaves out. Always 0 without `max_bytes`."),
+    f("bytes", "integer", "The size of `section` in bytes."),
+    f("budget", "integer", "The byte budget it was packed to: `max_bytes`, or the default. Only `max_bytes` is a hard bound."),
+];
+
 /// `memory.refresh`'s result (#789).
 pub const R_MEMORY_REFRESH: &[FieldDoc] = &[
     f(
@@ -2280,6 +2292,7 @@ pub fn result_shape(method: &str) -> &'static [(&'static str, &'static [FieldDoc
             ("result.refreshed[]", REFRESHED_DOC_ROW),
             ("result.missing[]", MISSING_DOC_ROW),
         ],
+        "memory.rulings" => &[("result", R_MEMORY_RULINGS)],
         "memory.list" => &[
             ("result", R_MEMORY_LIST),
             ("result.docs[]", MEMORY_LIST_ROW),
