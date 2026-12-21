@@ -31,11 +31,10 @@ crates/tasqx-cli/src/chart/throughput.rs	nesting	5	throughput
 crates/tasqx-cli/src/chart/throughput_draw.rs	lines	58	render_throughput
 crates/tasqx-cli/src/chart/throughput_draw/tests.rs	lines	67	throughput_rows_line_their_columns_up_whatever_the_bars_do
 crates/tasqx-cli/src/command/tests.rs	lines	42	every_path_shaped_arg_declares_how_to_complete_it
-crates/tasqx-cli/src/complete.rs	file	1391
-crates/tasqx-cli/src/complete.rs	lines	46	tests::escaping_drift
 crates/tasqx-cli/src/complete/activation.rs	file	467
 crates/tasqx-cli/src/complete/candidates/tests.rs	lines	48	every_sugar_positional_offers_sugar
 crates/tasqx-cli/src/complete/candidates/tests.rs	lines	42	every_task_id_positional_offers_ids
+crates/tasqx-cli/src/complete/tests.rs	lines	46	escaping_drift
 crates/tasqx-cli/src/config/tests/value_sets.rs	lines	64	every_setting_reports_a_bad_value_the_way_the_old_parser_did
 crates/tasqx-cli/src/config/tests/value_sets.rs	lines	146	every_setting_round_trips_through_one_parser
 crates/tasqx-cli/src/config/write.rs	lines	62	write_value
