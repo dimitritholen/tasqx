@@ -109,16 +109,14 @@ crates/tasqx-cli/src/render/agenda.rs	lines	62	agenda_select
 crates/tasqx-cli/src/render/agenda.rs	lines	78	agenda_text
 crates/tasqx-cli/src/render/agenda.rs	nesting	4	agenda_text
 crates/tasqx-cli/src/render/agenda/tests.rs	lines	46	list_and_agenda_spell_the_same_day_the_same_way
-crates/tasqx-cli/src/render/detail.rs	file	1256
-crates/tasqx-cli/src/render/detail.rs	lines	242	detail_rows
-crates/tasqx-cli/src/render/detail.rs	lines	176	task_brief
-crates/tasqx-cli/src/render/detail.rs	lines	45	task_detail
-crates/tasqx-cli/src/render/detail.rs	lines	242	task_detail_card
-crates/tasqx-cli/src/render/detail.rs	nesting	6	task_brief
-crates/tasqx-cli/src/render/detail.rs	nesting	5	task_detail_card
-crates/tasqx-cli/src/render/detail/tests.rs	file	1045
-crates/tasqx-cli/src/render/detail/tests.rs	lines	44	detail_matrix
-crates/tasqx-cli/src/render/detail/tests.rs	lines	46	the_card_prints_checks_and_notes_below_the_facts_one_per_line
+crates/tasqx-cli/src/render/detail/brief.rs	lines	176	task_brief
+crates/tasqx-cli/src/render/detail/brief.rs	nesting	6	task_brief
+crates/tasqx-cli/src/render/detail/card.rs	lines	242	task_detail_card
+crates/tasqx-cli/src/render/detail/card.rs	nesting	5	task_detail_card
+crates/tasqx-cli/src/render/detail/card/tests.rs	lines	46	the_card_prints_checks_and_notes_below_the_facts_one_per_line
+crates/tasqx-cli/src/render/detail/plain.rs	lines	45	task_detail
+crates/tasqx-cli/src/render/detail/rows.rs	lines	242	detail_rows
+crates/tasqx-cli/src/render/detail/test_support.rs	lines	44	detail_matrix
 crates/tasqx-cli/src/render/echo/card.rs	lines	86	draw
 crates/tasqx-cli/src/render/echo/fit/tests.rs	lines	50	context_drops_whole_from_the_right_and_the_change_never_does
 crates/tasqx-cli/src/render/echo/imported.rs	lines	172	imported
