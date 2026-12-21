@@ -755,7 +755,7 @@ pub fn members_of(tasks: &Value) -> Vec<Member> {
 /// and the guess was "open". Three reachable paths made that guess wrong —
 ///
 /// * `store.import` writes one `import` event per task, for done tasks too
-///   (`engine/transfer.rs`), and the export carries no history, so an imported
+///   (`engine/transfer/import.rs`), and the export carries no history, so an imported
 ///   done task's only lifecycle row is a birth that nothing ever closes;
 /// * a task added *and* finished before the window has no events in it at all,
 ///   and `member_ids` came from an unbounded `task.list` while the events came

@@ -3183,7 +3183,7 @@ fn cases() -> Vec<Case> {
                 // key beside `tracked_seconds` and `active_since`, and this
                 // fixture seeded no measurement at all — so the key appeared on
                 // no exported row, and its absence from the frozen shape above
-                // was invisible: renaming `out["tokens"]` in transfer.rs left
+                // was invisible: renaming `out["tokens"]` in export/task_rows.rs left
                 // this entire suite green (review finding).
                 //
                 // AFTER the re-import above, not before, and the order is the

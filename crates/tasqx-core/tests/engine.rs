@@ -100,10 +100,10 @@ fn production_sources_drop_standalone_test_modules_and_nothing_else() {
         .map(|(name, _)| name)
         .collect();
     let dropped: Vec<_> = all.iter().filter(|name| !real.contains(name)).collect();
-    assert_eq!(
-        dropped,
-        ["engine/similar/tests.rs", "engine/vectors/tests.rs"]
-    );
+    let is_test = |name: &&String| name.ends_with("/tests.rs") || name.contains("/tests/");
+    let tests: Vec<_> = all.iter().filter(is_test).collect();
+    assert!(!tests.is_empty(), "the walk found no test module");
+    assert_eq!(dropped, tests);
 }
 
 /// A `#[cfg(test)] mod tests;` that does not name `dir/tests.rs` must not drop

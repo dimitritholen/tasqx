@@ -1748,7 +1748,7 @@ mod tests {
     /// so a row committed between two of the scan's reads (a daemon
     /// attribution tick, a `token.add`) could be deleted without ever having
     /// been scanned. Structural, for the same reason as `store_export`'s twin
-    /// guard in transfer.rs: the interleaving point is inside SQLite, and
+    /// guard in transfer/tests/export.rs: the interleaving point is inside SQLite, and
     /// rusqlite's `hooks` feature — the only way to drive a write from
     /// between two of our reads — is not compiled in.
     ///
