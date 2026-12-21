@@ -2,8 +2,7 @@
 
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style as RtStyle};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::text::Span;
 use ratatui::Frame;
 
 use super::keys::HELP;
@@ -11,7 +10,7 @@ use super::removal::draw_answer;
 use super::{App, Show};
 use crate::render;
 use crate::theme::{Caps, Theme};
-use crate::tui::browser::{range, Row, RowInk};
+use crate::tui::browser::{key_strip, range, Row, RowInk};
 use crate::tui::list::Mode;
 use crate::tui::{self, line_at, rt_style, task_row, Hint, Key};
 
@@ -61,11 +60,6 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
         line_at(frame, area, area.bottom() - 2, area.x, spans);
     }
 
-    let foot = Rect {
-        y: area.bottom() - 1,
-        height: 1,
-        ..area
-    };
     let position = (app.ls.mode == Mode::Detail && app.confirm.is_none())
         .then(|| (app.ls.scroll, app.reader().body, app.body_lines().len()));
     // `a` is named for what it will do to the note under the cursor.
@@ -86,16 +80,7 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
             }),
         })
         .collect();
-    surface.paint_strip(frame, foot);
-    let spans = tui::key_bar(
-        &keys,
-        area.width,
-        position,
-        surface.key,
-        surface.keys,
-        app.unicode,
-    );
-    frame.render_widget(Paragraph::new(Line::from(spans)), foot);
+    key_strip(frame, area, &surface, &keys, position, app.unicode);
 }
 
 /// What the list holds, in words: the question asked (rule 8), and only the

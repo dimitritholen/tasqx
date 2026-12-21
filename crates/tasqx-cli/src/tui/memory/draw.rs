@@ -2,8 +2,7 @@
 
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style as RtStyle};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::text::Span;
 use ratatui::Frame;
 
 use super::body::{DocLine, Ink};
@@ -11,7 +10,7 @@ use super::keys::{keys_for, HELP};
 use super::{App, Doc};
 use crate::render;
 use crate::theme::{Caps, Theme};
-use crate::tui::browser::{fit_units, range, Row, RowInk};
+use crate::tui::browser::{fit_units, key_strip, range, Row, RowInk};
 use crate::tui::list::Mode;
 use crate::tui::{self, line_at, rt_style, task_row};
 
@@ -51,25 +50,11 @@ pub fn render(app: &App, theme: &Theme, caps: &Caps, frame: &mut Frame) {
     // The key bar: always the bottom row, always the table for the mode on
     // screen. A bar that said `j/k move` while j was typing into the query
     // would be describing a different screen.
-    let foot = Rect {
-        y: area.bottom() - 1,
-        height: 1,
-        ..area
-    };
     // Where the reader is in a long doc: `tui::key_bar` measures it first,
     // so the hints give way to it (the one bar `pick`'s card uses too).
     let position =
         (app.ls.mode == Mode::Detail).then(|| (app.ls.scroll, app.detail_rows(), app.detail_len()));
-    surface.paint_strip(frame, foot);
-    let spans = tui::key_bar(
-        &keys_for(app),
-        area.width,
-        position,
-        surface.key,
-        surface.keys,
-        app.unicode,
-    );
-    frame.render_widget(Paragraph::new(Line::from(spans)), foot);
+    key_strip(frame, area, &surface, &keys_for(app), position, app.unicode);
 }
 
 fn ink_style(ink: Ink, sty: &dyn Fn(&str) -> RtStyle) -> RtStyle {

@@ -3,7 +3,8 @@
 
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style as RtStyle};
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -62,6 +63,42 @@ pub const SEARCH_KEYS: &[Key] = &[
         footer: None,
     },
 ];
+
+/// Whether a row of a key table only moves: with nowhere to go, the strip
+/// leaves it out.
+pub(crate) fn moves_only(keys: &str) -> bool {
+    matches!(
+        keys,
+        "j / k / down / up" | "space / b / pgdn / pgup" | "g / G / home / end" | "up / down"
+    )
+}
+
+/// The key bar: always the bottom row of `area`, `position` measured first so
+/// the hints give way to it.
+pub(crate) fn key_strip(
+    frame: &mut Frame,
+    area: Rect,
+    surface: &tui::Surface,
+    keys: &[Key],
+    position: Option<(usize, usize, usize)>,
+    unicode: bool,
+) {
+    let foot = Rect {
+        y: area.bottom() - 1,
+        height: 1,
+        ..area
+    };
+    surface.paint_strip(frame, foot);
+    let spans = tui::key_bar(
+        keys,
+        area.width,
+        position,
+        surface.key,
+        surface.keys,
+        unicode,
+    );
+    frame.render_widget(Paragraph::new(Line::from(spans)), foot);
+}
 
 /// The columns of one list, laid out as the task row's are (D312): a margin,
 /// the cursor cell, the ID when the list has one, the text, and the right
@@ -348,6 +385,54 @@ fn wrap_line(line: &str, width: usize, out: &mut Vec<String>) {
     // Spaces at the end, up to the edge: past it there is nothing to see.
     now.push_str(task_row::head(gap, width.saturating_sub(used)).0);
     out.push(now);
+}
+
+/// What the tests of both browsers press and read.
+#[cfg(test)]
+pub(crate) mod testing {
+    use crate::theme::{Caps, Theme};
+    use ratatui::buffer::Buffer;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::Frame;
+
+    pub(crate) fn press(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    pub(crate) fn row(buf: &Buffer, y: u16) -> String {
+        (0..buf.area().width)
+            .map(|x| buf[(x, y)].symbol())
+            .collect()
+    }
+
+    pub(crate) fn all(buf: &Buffer) -> String {
+        (0..buf.area().height)
+            .map(|y| row(buf, y))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// The row the cursor glyph is on.
+    fn marked(buf: &Buffer) -> u16 {
+        (0..buf.area().height)
+            .find(|&y| (0..buf.area().width).any(|x| buf[(x, y)].symbol() == "\u{25b8}"))
+            .expect("a cursor row")
+    }
+
+    /// D301: under slate the list sits on the canvas, the cursor row on the
+    /// mint band, and the key bar on its strip.
+    pub(crate) fn assert_slate(render: impl FnOnce(&Theme, &Caps, &mut Frame)) {
+        let th = crate::theme::load("slate", None);
+        let caps = Caps {
+            depth: crate::theme::ColorDepth::Truecolor,
+            ansi: true,
+            unicode: true,
+        };
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 24)).unwrap();
+        term.draw(|f| render(&th, &caps, f)).unwrap();
+        let buf = term.backend().buffer().clone();
+        crate::tui::testing::assert_slate_ground(&buf, marked(&buf), 0..40, 23);
+    }
 }
 
 #[cfg(test)]

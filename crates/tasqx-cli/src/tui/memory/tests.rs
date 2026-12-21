@@ -3,6 +3,7 @@
 use super::body::lead_of;
 use super::keys::{DETAIL_KEYS, LIST_KEYS};
 use super::*;
+use crate::tui::browser::testing::{all, assert_slate, press, row};
 use crate::tui::browser::SEARCH_KEYS;
 use ratatui::buffer::Buffer;
 use ratatui::style::Modifier;
@@ -53,10 +54,6 @@ fn app() -> App {
     a
 }
 
-fn press(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
-}
-
 fn typed(a: &mut App, text: &str) {
     for c in text.chars() {
         a.on_key(press(KeyCode::Char(c)));
@@ -65,19 +62,6 @@ fn typed(a: &mut App, text: &str) {
 
 fn draw(a: &App, w: u16, h: u16) -> Buffer {
     crate::tui::list::draw(w, h, |th, caps, f| render(a, th, caps, f))
-}
-
-fn row(buf: &Buffer, y: u16) -> String {
-    (0..buf.area().width)
-        .map(|x| buf[(x, y)].symbol())
-        .collect()
-}
-
-fn all(buf: &Buffer) -> String {
-    (0..buf.area().height)
-        .map(|y| row(buf, y))
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// The count on the search line is a number and never gives way (rule 2),
@@ -464,28 +448,12 @@ fn a_body_is_sanitised_on_the_way_in() {
     );
 }
 
-/// The row the cursor glyph is on.
-fn marked(buf: &Buffer) -> u16 {
-    (0..buf.area().height)
-        .find(|&y| (0..buf.area().width).any(|x| buf[(x, y)].symbol() == "\u{25b8}"))
-        .expect("a cursor row")
-}
-
 /// D301: under slate the list sits on the canvas, the cursor row on the
 /// mint band, and the key bar on its strip.
 #[test]
 fn under_slate_the_cursor_row_is_the_band_and_the_keys_a_strip() {
     let a = app();
-    let th = crate::theme::load("slate", None);
-    let caps = crate::theme::Caps {
-        depth: crate::theme::ColorDepth::Truecolor,
-        ansi: true,
-        unicode: true,
-    };
-    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 24)).unwrap();
-    term.draw(|f| render(&a, &th, &caps, f)).unwrap();
-    let buf = term.backend().buffer().clone();
-    crate::tui::testing::assert_slate_ground(&buf, marked(&buf), 0..40, 23);
+    assert_slate(|th, caps, f| render(&a, th, caps, f));
 }
 
 /// Heading levels look different from each other without any colour.
