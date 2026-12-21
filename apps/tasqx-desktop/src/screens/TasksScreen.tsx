@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useConnection } from '../api';
-import { pageKey } from '../api/baseline';
+import { isRefusedQuery, pageKey } from '../api/baseline';
+import type { ApiError } from '../api/envelope';
 import { setLayout } from '../shell/layout';
 import { usePane, useEscapeFallback } from '../shell/pane';
 import { useRoute } from '../shell/router';
@@ -57,7 +58,7 @@ export const FILTER_INPUT_ID = 'tasks-filter';
  * card or the back button remounts it on the new term instead of leaving a
  * half-typed one behind.
  */
-function FilterField({ filter, error }: { filter: string; error?: string }) {
+function FilterField({ filter, error }: { filter: string; error?: ApiError }) {
   const [draft, setDraft] = useState(filter);
   const view = viewOf(filter);
   const errorId = useId();
@@ -110,7 +111,7 @@ function FilterField({ filter, error }: { filter: string; error?: string }) {
         <p className="filter-error" id={errorId} role="alert">
           <Icon name="alert" />
           <span>
-            <span className="mono">task.list → bad_request:</span> {error}
+            <span className="mono">task.list → {error.code}:</span> {error.message}
           </span>
         </p>
       )}
@@ -314,7 +315,7 @@ export function TasksScreen() {
   useEscapeFallback(clearFilter);
 
   const blockedShown = tasks.data.filter((row) => row.blocked).length;
-  const badFilter = tasks.error?.code === 'bad_request' ? tasks.error.message : undefined;
+  const badFilter = isRefusedQuery(tasks.error) ? tasks.error : undefined;
   const empty = taskPage.store_empty ? (
     <StoreEmpty onNew={() => newTask()} canWrite={writable && canCreate} />
   ) : tasks.loading || badFilter !== undefined ? null : (

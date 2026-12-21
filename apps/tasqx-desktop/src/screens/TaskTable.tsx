@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 
 import { useConnection, useRefresh } from '../api';
+import { isRefusedQuery } from '../api/baseline';
 import type { TaskDetail, TaskRow } from '../api/types';
 import { usePane } from '../shell/pane';
 import { calendarDay, dueCell, elapsed, URGENCY_FULL, urgencyBand, urgencyCells } from '../state/due';
@@ -274,7 +275,10 @@ export function TaskTable({ label, empty }: { label: string; empty?: ReactNode }
     rowRefs.current[next]?.focus();
   }
 
-  if (error !== null && rows.length === 0) {
+  // A refused filter is not a failed load: Retry would be refused the same way,
+  // and the screen that owns the field says so there (D307).
+  const saidByField = empty !== undefined && isRefusedQuery(error);
+  if (error !== null && rows.length === 0 && !saidByField) {
     return <ErrorState title="Could not load tasks" error={error} onRetry={refresh} />;
   }
   if (!skeleton && rows.length === 0) {

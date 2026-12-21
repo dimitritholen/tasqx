@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 
 import { PAGE_SIZE } from '../api/baseline';
+import { ApiError } from '../api/envelope';
 import { baselineScript, live } from '../test/harness';
 import { fails, taskDetail, taskList, taskRow } from '../test/scripted';
 import { NO_PREFILL, prefillOf, routeStateOf, screenRouteState, toggleSort } from './route';
@@ -257,6 +258,60 @@ describe('TasksScreen', () => {
     // The rows that last loaded stay, and say that is what they are (D307).
     expect(screen.getByText('Showing the last result that loaded, kept until the filter is fixed.')).toBeInTheDocument();
     expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
+  });
+
+  it('a filter naming an unknown project says so under the field, over labelled rows, after a refresh too (#145, D307)', async () => {
+    // Codex review round 4, finding 2: not_found kept the old rows on screen
+    // under the new filter with nothing to say they did not match it.
+    const message = 'project not found: missing';
+    const it = await live(
+      baselineScript(PAGE, {
+        'task.list': (params: Record<string, unknown>) =>
+          params['filter'] === 'project:missing' ? fails('not_found', message) : PAGE,
+      }),
+      '#/tasks',
+    );
+    const shown = async () => {
+      const bar = document.querySelector('.filter-group') as HTMLElement;
+      await waitFor(() => expect(within(bar).getByRole('alert')).toHaveTextContent(`task.list → not_found: ${message}`));
+      expect(screen.getByLabelText('Filter')).toBeInvalid();
+      expect(screen.getByText('Showing the last result that loaded, kept until the filter is fixed.')).toBeInTheDocument();
+      expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
+    };
+    await act(async () => {
+      window.location.hash = '#/tasks?filter=project%3Amissing';
+    });
+    await shown();
+
+    it.transport.clearCalls();
+    await act(async () => it.controller.resync('refresh'));
+    await waitFor(() => expect(it.controller.getState().status).toBe('live'));
+    await shown();
+    expect(pageCalls(it.transport)).toHaveLength(1);
+  });
+
+  it.each([
+    ['bad_request', 'unknown filter token "statuz:open"'],
+    ['not_found', 'project not found: missing'],
+  ] as const)('a %s refusal with no rows to keep is said once, with no Retry that cannot help (#144, D307)', async (code, message) => {
+    await live(
+      baselineScript(PAGE, {
+        'task.list': (params: Record<string, unknown>) => (params['filter'] === 'refused' ? fails(code, message) : PAGE),
+      }),
+      '#/tasks?filter=refused',
+    );
+    await waitFor(() => expect(screen.getAllByText(new RegExp(message))).toHaveLength(1));
+    expect(screen.queryByText('Could not load tasks')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.queryByText('No task matches this filter')).toBeNull();
+  });
+
+  it('a failure that is not about the filter still offers Retry (#144)', async () => {
+    const it = await live(baselineScript(taskList([])), '#/tasks');
+    act(() => it.store.fail('tasks', new ApiError('internal', 'sqlite: database is locked')));
+    expect(screen.getByText('Could not load tasks')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Filter')).toBeValid();
   });
 
   it('offers the eight sort keys both ways round and re-reads the page', async () => {
