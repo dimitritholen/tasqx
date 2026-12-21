@@ -781,8 +781,9 @@ pub fn members_of(tasks: &Value) -> Vec<Member> {
 ///
 /// Replay is ordered by parsed `Timestamp`. It cannot be ordered by the `ts`
 /// string (jiff's fractional second is variable-length, so text order is not
-/// time order — see `storage::event_id_floor`) and cannot be ordered by event
-/// id, which the callers do not carry into this function.
+/// time order — see `storage::event_id_floor`), and not by event id alone,
+/// which comes from a clock read of its own. The id breaks a tie: events that
+/// share a timestamp happened in the order of their ids.
 ///
 /// **The intra-day rule is unchanged from D59**: the state at the end of day D
 /// is the state before the first event of the next day that has one. What is
@@ -864,7 +865,7 @@ pub(crate) fn lifecycle_moves<'a>(
 
     // Births are deliberately
     // absent — `Member::created` carries existence.
-    let mut moves: HashMap<&str, Vec<(Timestamp, Lifecycle)>> = HashMap::new();
+    let mut moves: HashMap<&str, Vec<(Timestamp, &str, Lifecycle)>> = HashMap::new();
     for ev in events_of(result) {
         let Some(id) = entity_id_of(ev) else { continue };
         let Some(&id) = ids.get(id) else { continue };
@@ -891,12 +892,18 @@ pub(crate) fn lifecycle_moves<'a>(
             },
             _ => continue,
         };
-        moves.entry(id).or_default().push((at, state));
-    }
-    for v in moves.values_mut() {
-        v.sort_by_key(|(at, _)| *at);
+        let event = ev.get("id").and_then(Value::as_str).unwrap_or("");
+        moves.entry(id).or_default().push((at, event, state));
     }
     moves
+        .into_iter()
+        .map(|(id, mut v)| {
+            // `event.list` answers newest first, so events that share a
+            // timestamp arrive in reverse; their ids ascend as they were written.
+            v.sort_unstable_by_key(|(at, event, _)| (*at, *event));
+            (id, v.into_iter().map(|(at, _, to)| (at, to)).collect())
+        })
+        .collect()
 }
 
 /// Whether `m` was open at the end of day `d`.
@@ -1642,11 +1649,6 @@ mod tests {
         }
     }
 
-    /// The intra-day rule, stated rather than left to iteration order.
-    ///
-    /// The old reducer bucketed to a `Date` and then took a min over a HashMap,
-    /// so a task closed and reopened on the same day resolved arbitrarily. The
-    /// last event of the calendar day decides that day.
     /// Scope is open work plus finished work, so a task somebody cancelled is
     /// in neither, even when it was reopened since: the kind of close is what
     /// the day is judged by, however the cancellation was written.
@@ -1681,6 +1683,40 @@ mod tests {
         assert_eq!(scope(modified), [1, 0, 0, 1, 1]);
     }
 
+    /// `event.list` answers newest first, so events that share a timestamp
+    /// arrive in reverse. Their ids say which came last: here a task done,
+    /// reopened and cancelled in one instant, which leaves the scope.
+    #[test]
+    fn events_at_one_instant_replay_in_the_order_of_their_ids() {
+        let ev = |n: u8, op: &str, d: u8| {
+            json!({ "id": format!("019fd213-0000-7000-8000-{n:012}"), "op": op,
+                    "entity": "task", "entity_id": "a", "payload": {},
+                    "ts": format!("2026-07-{d:02}T09:00:00Z") })
+        };
+        let evs = vec![
+            ev(4, "reopen", 17),
+            ev(3, "cancel", 15),
+            ev(2, "reopen", 15),
+            ev(1, "done", 15),
+        ];
+        let members = [member("a", (2026, 7, 14), true)];
+        let (open, scope) = burndown_with_scope(
+            &result(evs),
+            &members,
+            &Default::default(),
+            5,
+            Date::constant(2026, 7, 18),
+        );
+        let open: Vec<u32> = open.iter().map(|p| p.remaining).collect();
+        assert_eq!(open, [1, 0, 0, 1, 1]);
+        assert_eq!(scope, [1, 0, 0, 1, 1]);
+    }
+
+    /// The intra-day rule, stated rather than left to iteration order.
+    ///
+    /// The old reducer bucketed to a `Date` and then took a min over a HashMap,
+    /// so a task closed and reopened on the same day resolved arbitrarily. The
+    /// last event of the calendar day decides that day.
     #[test]
     fn burndown_resolves_intra_day_events_by_the_last_event_of_the_day() {
         let by = series_by_date(

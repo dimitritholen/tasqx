@@ -73,8 +73,8 @@ header that counts what matters
   - **Pulse** is three figures, each with how it moved and its days as a small
     chart: tasks done in seven days, tasks open, and the median time from
     creation to done over fourteen days. The small charts start at zero. Days
-    are UTC days, so the first can differ by one from the header's `done/week`,
-    which is the last 168 hours.
+    are UTC days. The header's `done/week` counts the same seven, while
+    `done_week` in `--json` is the last 168 hours.
   - **Projects** and **effort** compare projects with a bar each: open tasks,
     and the estimate left on them. A project with no estimate says `no est`.
   - **Activity** is tasks done per day, a week per column and a weekday per

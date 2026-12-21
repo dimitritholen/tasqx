@@ -18287,12 +18287,12 @@ for the terminal dashboard only.
   beside it tells the change. A tile's bars count what its number counts: the
   seven UTC days, today among them, for done, and the fourteen in pairs for
   the cycle time; a tile too narrow for all of them draws none. OPEN covers the
-  window `w` picks. The `done_week` of the JSON and of the header stays the
-  last 168 hours. The cycle time is compared with every finished task, and a
-  fortnight with nothing finished has no median: the older one is named after
-  the dash. Under them, the facts that are no series: the oldest task,
-  the backlog's change, done in 14 and 30 days. Too low or narrow for tiles,
-  each metric is one line.
+  window `w` picks. The header's `done/week` is the same seven days; the
+  JSON's `done_week` stays the last 168 hours. The cycle time is compared with
+  every finished task, and a fortnight with nothing finished has no median: the
+  older one is named after the dash. Under them, the facts that are no series:
+  the oldest task, the backlog's change, done in 14 and 30 days. Too low or
+  narrow for tiles, each metric is one line.
 - *Projects and effort.* A name column, a bar to an eighth of a cell, a
   right-aligned value. A line of the ground runs under every whole cell of a
   bar, so bars in adjacent rows do not merge into one shape: the cell is a
