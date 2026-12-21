@@ -512,7 +512,7 @@ fn prepassed(raw: Vec<OsString>) -> (Vec<OsString>, bool) {
 /// Both recognise one of these by ANSWERING [`RESTORE_PROBE`] rather than by any
 /// label it wears; see that constant for why the recognition has to be
 /// behavioural.
-// Live on both halves now: `command.rs` builds `add`'s title and `modify`'s
+// Live on both halves now: `command/task.rs` builds `add`'s title and `modify`'s
 // rest with this, and every positional in `argv::FILTER_COMMANDS` with this or
 // with [`escaped_word_completer_at`]. `escaping_drift` no longer tolerates an
 // unattached one.
@@ -960,7 +960,7 @@ mod tests {
     /// # The fixture must never stand in for a MISSING or BROKEN shipped one
     ///
     /// `Arg::add` REPLACES: extensions are keyed by `TypeId`, so installing this
-    /// wrapper over a completer `command.rs` already attached discards it, and
+    /// wrapper over a completer `command/list.rs` already attached discards it, and
     /// every test below then measures the fixture. That is not hypothetical — it
     /// was measured. With a bare `ArgValueCompleter` attached to `List::filter`,
     /// the two seam tests below stayed green across three forced rebuilds while
@@ -998,7 +998,7 @@ mod tests {
                      tests would go on passing against a surface that offers \
                      nothing; `Some(false)` means it was replaced with a bare \
                      `ArgValueCompleter`, which is the defect the seam exists to \
-                     prevent. Fix `command.rs`, not this assertion."
+                     prevent. Fix `command/list.rs`, not this assertion."
                 );
                 a.add(escaped_word_completer(|current| {
                     ["-needs", "+home", "project:work"]

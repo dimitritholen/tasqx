@@ -131,6 +131,12 @@ fn flatten_display_names(cmd: &mut clap::Command, name: &str) {
     }
 }
 
+// Every verb, in the order `--help` and the completions list them. A verb's help
+// text, aliases and flags are on the struct of its name, in the file under
+// `command/` that the `pub(crate) use` lines above give.
+//
+// A line comment, not a doc one: clap would print a doc comment on this enum as
+// the description in `tasqx --help`.
 #[derive(Subcommand)]
 pub(super) enum Command {
     Init(Init),
@@ -190,7 +196,6 @@ pub(super) enum Command {
     Mcp(Mcp),
     Docs(Docs),
     About(About),
-
     Manual(Manual),
     Completions(Completions),
     Setup(Setup),
