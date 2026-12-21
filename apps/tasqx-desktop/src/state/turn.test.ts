@@ -43,14 +43,32 @@ describe('time passes without an event (D328)', () => {
     detach();
   });
 
-  it('re-reads when the day ends, here or in UTC: then a date is late and the seven days move', async () => {
-    vi.setSystemTime(start);
-    const { transport, detach } = await live({ 'task.list': ahead([]) });
-    await vi.advanceTimersByTimeAsync(addDays(startOfDay(start), 1) - start + 1000);
-    expect(reads(transport).filter((read) => read === 'report.summary').length).toBeGreaterThanOrEqual(1);
-    detach();
-    transport.clearCalls();
-    await vi.advanceTimersByTimeAsync(2 * 86_400_000);
-    expect(reads(transport)).toEqual([]);
+  // The two ends are one moment in UTC, where CI runs, so the zones are set here: only elsewhere is each seen alone.
+  describe.each(['UTC', 'America/Los_Angeles', 'Asia/Kolkata'])('in %s', (zone) => {
+    const own = process.env['TZ'];
+    beforeEach(() => {
+      process.env['TZ'] = zone;
+    });
+    afterEach(() => {
+      if (own === undefined) delete process.env['TZ'];
+      else process.env['TZ'] = own;
+    });
+
+    it.each([
+      ['here', (noon: number) => addDays(startOfDay(noon), 1)],
+      ['in UTC', (noon: number) => new Date(noon).setUTCHours(24, 0, 0, 0)],
+    ])('re-reads when the day ends %s: then a date is late and the seven days move', async (_, endOfDay) => {
+      const end = endOfDay(new Date(2026, 11, 21, 12, 0).getTime());
+      vi.setSystemTime(end - 2000);
+      const { transport, detach } = await live({ 'task.list': ahead([]) }, { heartbeatMs: 0 });
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(reads(transport)).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(reads(transport).filter((read) => read === 'report.summary')).toHaveLength(1);
+      detach();
+      transport.clearCalls();
+      await vi.advanceTimersByTimeAsync(2 * 86_400_000);
+      expect(reads(transport)).toEqual([]);
+    });
   });
 });
