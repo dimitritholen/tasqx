@@ -89,10 +89,12 @@ function paints(page: Page, selector: string): Promise<Paint[]> {
         const [r, g, b, a = 1] = parse(value);
         return css(seen(el, [r!, g!, b!], a * Number(part)));
       };
+      // A line under a pixel wide is no edge, whatever its colour.
+      const line = (value: string, width: string, part?: string) => (Number.parseFloat(width) >= 1 ? paint(value, part) : ground);
       return {
         fill: paint(style.fill, style.fillOpacity),
-        stroke: paint(style.stroke, style.strokeOpacity),
-        outline: style.outlineStyle === 'none' ? ground : paint(style.outlineColor),
+        stroke: line(style.stroke, style.strokeWidth, style.strokeOpacity),
+        outline: style.outlineStyle === 'none' ? ground : line(style.outlineColor, style.outlineWidth),
         ground,
       };
     });
@@ -133,6 +135,15 @@ const MARKS: Record<string, Mark[]> = {
   ],
 };
 
+/** Marks on Charts that lie over the drawing: each is read against every fill beside it as well. */
+const OVER: [...Mark, over: string][] = [
+  ['.viz-scope', 'stroke', '.viz-scope-area'],
+  ['.viz-mint', 'stroke', '.viz-scope-area'],
+  ['.viz-mint', 'stroke', '.viz-done-area'],
+  ['.meter-fill', 'fill', '.meter-track'],
+  ['.viz-square', 'stroke', '.viz-cell'],
+];
+
 for (const theme of ['dark', 'light'] as const) {
   test(`${theme}: every mark a chart is read by is drawn at 3:1 on its panel, blends included`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('tasqx.desktop.theme', value), theme);
@@ -141,10 +152,11 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(page.getByRole('slider')).toHaveCount(address === '#/charts' ? 2 : 1);
       await readable(page, marks);
     }
-    // The meter's fill is read against its own track, and a heat step by its edge on the empty cell.
-    const [fill, track, cell] = await Promise.all(['.meter-fill', '.meter-track', '.viz-cell'].map(async (each) => (await paints(page, each))[0]));
-    expect(ratio(fill!.fill, track!.fill), 'meter on its track').toBeGreaterThanOrEqual(3);
-    for (const square of await paints(page, '.viz-square')) expect(ratio(square.stroke, cell!.fill), 'heat step on its cell').toBeGreaterThanOrEqual(3);
+    for (const [mark, by, over] of OVER) {
+      const [marks, grounds] = await Promise.all([paints(page, mark), paints(page, over)]);
+      expect(grounds.length, over).toBeGreaterThan(0);
+      for (const one of marks) for (const { fill } of grounds) expect(ratio(one[by], fill), `${mark} on ${over}`).toBeGreaterThanOrEqual(3);
+    }
   });
 
   test(`${theme}: the focus and the chosen point of a chart are drawn at 3:1`, async ({ page }) => {

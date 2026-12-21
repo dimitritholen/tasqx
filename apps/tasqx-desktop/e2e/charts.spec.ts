@@ -71,11 +71,29 @@ test('the flow replays each day from the events', async ({ page }) => {
   await expect(chart).toHaveAccessibleName(/to today: 1 done, 2 open$/);
   await chart.focus();
   // #3 was added three days ago, started a day later and done yesterday.
-  const said = [/today, scope 3, done 1, active 0, not started 2$/, /scope 1, done 1, active 0, not started 0$/, /scope 1, done 0, active 1, not started 0$/, /scope 1, done 0, active 0, not started 1$/, /scope 0,/];
+  const said = [/today, scope 3, done 1, active 0, not running 2$/, /scope 1, done 1, active 0, not running 0$/, /scope 1, done 0, active 1, not running 0$/, /scope 1, done 0, active 0, not running 1$/, /scope 0,/];
   for (const words of said) {
     await expect(chart).toHaveAttribute('aria-valuetext', words);
     await page.keyboard.press('ArrowLeft');
   }
+});
+
+test('with text twice the size on the smallest window, a chart’s keys give way and the connection word stays whole', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await world.app.open(page, '#/charts');
+  await page.addStyleTag({ content: ':root, :root[data-theme] { --fs-label: 22px !important; --fs-meta: 24px !important; }' });
+  await page.getByRole('slider', { name: /^Done per day/ }).focus();
+  const strip = page.getByTestId('key-strip');
+  const word = (await strip.getByText('● live').boundingBox())!;
+  expect(word.x).toBeGreaterThanOrEqual(0);
+  expect(word.x + word.width).toBeLessThanOrEqual(640);
+  // A key that does not fit is gone, not cut in half.
+  const cut = await strip.locator('.keystrip-key').evaluateAll((keys) => {
+    const bar = document.querySelector('.keystrip')!.getBoundingClientRect();
+    const status = document.querySelector('.keystrip-status')!.getBoundingClientRect();
+    return keys.map((key) => key.getBoundingClientRect()).filter((box) => box.top < bar.bottom && box.right > status.left).length;
+  });
+  expect(cut).toBe(0);
 });
 
 test('labels twice the size thin out and stay apart, inside the plot', async ({ page }) => {

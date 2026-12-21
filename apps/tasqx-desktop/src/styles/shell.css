@@ -607,6 +607,22 @@ html[data-theme='system'] .brand-on-light {
   overflow: hidden;
 }
 
+/* The keys share what the mode and the connection leave; one that does not fit wraps out of sight, whole. */
+.keystrip-keys {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  gap: var(--keystrip-height) 22px;
+  align-content: flex-start;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.keystrip-key {
+  line-height: var(--keystrip-height);
+}
+
 .keystrip b {
   margin-right: 6px;
   color: var(--text-key);
@@ -628,7 +644,6 @@ html[data-theme='system'] .brand-on-light {
   display: flex;
   align-items: center;
   gap: 18px;
-  margin-left: auto;
 }
 
 .strip-live {
@@ -637,10 +652,6 @@ html[data-theme='system'] .brand-on-light {
 
 .app-shell[data-viewport='floor'] .keystrip-esc {
   order: -1;
-}
-
-.app-shell[data-viewport='floor'] .keystrip-mode {
-  order: -2;
 }
 
 /* --- Command palette and keys sheet -------------------------------------- */
