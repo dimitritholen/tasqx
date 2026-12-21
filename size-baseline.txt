@@ -551,10 +551,9 @@ crates/tasqx-cli/tests/required_strings.rs	lines	52	every_door_refuses_every_bla
 crates/tasqx-cli/tests/required_strings.rs	lines	79	the_argv_door_stores_a_title_byte_for_byte_like_the_json_door
 crates/tasqx-cli/tests/required_strings.rs	lines	60	the_argv_doors_refuse_a_whitespace_only_title
 crates/tasqx-cli/tests/required_strings.rs	lines	44	the_shell_stripped_spelling_writes_but_does_not_read
-crates/tasqx-cli/tests/setup.rs	file	1593
-crates/tasqx-cli/tests/setup.rs	lines	67	home_keeps_every_registration_inside_it
-crates/tasqx-cli/tests/setup.rs	lines	42	list_reads_the_mcp_registration_from_claude_json
-crates/tasqx-cli/tests/setup.rs	nesting	5	home_keeps_every_registration_inside_it
+crates/tasqx-cli/tests/setup/home_flag.rs	lines	67	home_keeps_every_registration_inside_it
+crates/tasqx-cli/tests/setup/home_flag.rs	nesting	5	home_keeps_every_registration_inside_it
+crates/tasqx-cli/tests/setup/mcp_registration.rs	lines	42	list_reads_the_mcp_registration_from_claude_json
 crates/tasqx-cli/tests/show_brief_card.rs	lines	49	next_card_reads_the_full_task_via_task_get
 crates/tasqx-cli/tests/show_brief_card.rs	lines	44	why_card_prints_the_card_then_the_arithmetic
 crates/tasqx-cli/tests/skill_workflow.rs	lines	50	word

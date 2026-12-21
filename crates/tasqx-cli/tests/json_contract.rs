@@ -208,7 +208,7 @@ fn cases(tmp: &str) -> Vec<(Case, Vec<String>)> {
         c("docs", &["docs", "--no-open", "--stdout"]),
         c("completions", &["completions", "bash"]),
         // `--list` only reads, and `--home` keeps it off the developer's own
-        // `~/.claude`; installing is `tests/setup.rs`'s business.
+        // `~/.claude`; installing is `tests/setup/`'s business.
         c("setup", &["setup", "--list", "--home", "SETUP_HOME"]),
         // `closed` only adds a note, so no later case sees a status it moved.
         c("git", &["git", "event", "closed", "--branch", "task/1-x"]),

@@ -174,7 +174,7 @@ mod script {
     }
 
     /// Write an executable from a child `sh`, so this multi-threaded test
-    /// binary never holds a write fd on it (ETXTBSY; see `setup.rs`).
+    /// binary never holds a write fd on it (ETXTBSY; see `setup/support.rs`).
     fn write_script(path: &Path, text: &str) {
         let ok = Command::new("sh")
             .args([
