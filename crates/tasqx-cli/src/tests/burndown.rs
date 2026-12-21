@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 use tasqx_core::{dispatch, Engine};
 
-use crate::command::{ChartKind, Command};
+use crate::command::{Chart, ChartKind, Command};
 use crate::tests::add_of;
 use crate::theme::Ctx;
 use crate::tui::dashboard_screen::{burndown_members, events_since};
@@ -173,7 +173,7 @@ fn chart_burndown_project_flag_scopes_the_same_as_the_filter_term() {
     let ctx = Ctx::new(theme::default_theme(), theme::Caps::PLAIN);
     let run = |argv: &[&str]| -> Value {
         match add_of(argv) {
-            Command::Chart { kind } => run_chart(&e, &ctx, kind).expect("chart ran").0,
+            Command::Chart(Chart { kind }) => run_chart(&e, &ctx, kind).expect("chart ran").0,
             _ => panic!("expected Command::Chart from argv: {argv:?}"),
         }
     };

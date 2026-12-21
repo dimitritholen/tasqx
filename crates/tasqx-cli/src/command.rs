@@ -12,6 +12,7 @@ mod machine;
 mod memory;
 mod parsers;
 mod projects;
+mod report;
 mod shared_args;
 mod show;
 mod task;
@@ -22,7 +23,7 @@ use clap::{Parser, Subcommand, ValueHint};
 
 use crate::VERSION;
 
-pub(crate) use actions::{ChartKind, CheckAction, GitAction, NoteAction, TokensAction};
+pub(crate) use actions::{CheckAction, GitAction, NoteAction, TokensAction};
 pub(crate) use annotate::{Annotate, Unannotate};
 pub(crate) use lifecycle::{Adjust, Cancel, Claim, Done, Release, Reopen, Start, Stop, Undo};
 pub(crate) use links::{Dep, Tag, Undep, Untag};
@@ -30,6 +31,7 @@ pub(crate) use list::{Agenda, List, Next, Pick};
 pub(crate) use machine::{ConfigAction, McpAction, SyncAction, ThemeAction};
 pub(crate) use memory::MemoryAction;
 pub(crate) use projects::{Archive, Init, Projects, Unarchive, Use};
+pub(crate) use report::{Chart, ChartKind, Dashboard, Report};
 pub(crate) use shared_args::{CorrelationArgs, SelfReportArgs};
 pub(crate) use show::{Brief, History, Show, Why};
 pub(crate) use task::{Add, Modify};
@@ -165,115 +167,8 @@ pub(super) enum Command {
     Archive(Archive),
     Unarchive(Unarchive),
     Projects(Projects),
-    /// Grouped summary report (maps to report.summary), or a self-contained
-    /// HTML review with `--html` (DESIGN.md §8).
-    #[command(after_help = crate::docs::cmddoc::after_help("report"))]
-    Report {
-        /// Optional group_by (project|status|priority) then optional filter DSL.
-        // Hyphen-tolerant because the tail is filter DSL and `-tag` is part of
-        // it — via the `argv` pre-pass, not `allow_hyphen_values`, which would
-        // swallow `--html`; see `List::filter`.
-        //
-        // `report_words()` and not `filter_words()`: this is the one filter
-        // positional whose FIRST word may be something else, and `report_params`
-        // is where that is decided. Offering only filter tokens would leave the
-        // three axes — a closed vocabulary the tool knows exactly — unoffered at
-        // the position they are legal in.
-        #[arg(add = crate::complete::candidates::report_words())]
-        args: Vec<String>,
-        /// Emit a single self-contained HTML report (inline CSS + SVG, no
-        /// external requests) instead of the terminal table.
-        #[arg(long)]
-        html: bool,
-        /// Write the HTML report to this file (default: stdout). Requires --html.
-        ///
-        /// `requires` because only the `--html` branch of `execute` ever reads
-        /// it: the terminal-table branch destructures it away with `..`, so
-        /// `report --out r.html` used to print the table, write no file, and
-        /// exit 0. Under a CI redirect that reads as a report that was written.
-        /// Same silent omission `--all` below is guarded against.
-        #[arg(
-            long,
-            value_name = "PATH",
-            value_hint = ValueHint::FilePath,
-            requires = "html"
-        )]
-        out: Option<String>,
-        /// Count cancelled tasks too. By default a report excludes cancelled
-        /// tasks, unless the filter itself names a status (DESIGN D24).
-        ///
-        /// With `--html` it puts cancelled tasks in the page's search index
-        /// (D212); the outcomes section counts cancellations either way, and
-        /// the band, standup, grid and chart keep D24's exclusion.
-        #[arg(long)]
-        all: bool,
-        /// Window `tracked_total`/the token buckets to work done or spend
-        /// measured at or after this instant, instead of each task's lifetime
-        /// total — same date grammar as `--due` (D97).
-        ///
-        /// A different axis from `completed.after:` in the filter DSL above:
-        /// that selects tasks by completion date, this bounds WHEN the tracked
-        /// time or token measurement itself landed, regardless of whether or
-        /// when its task completed.
-        ///
-        /// With `--html` the pair is the page's period instead (D212): the
-        /// band, the grid and the outcomes count what happened in it, against
-        /// the same span before it. Default: the 7 days ending today.
-        ///
-        /// `allow_hyphen_values` for the same reason as `--due` above: a
-        /// signed relative offset (`--since -7d`) is a leading-hyphen value.
-        #[arg(long, value_name = "WHEN", allow_hyphen_values = true)]
-        since: Option<String>,
-        /// The other end of `--since`'s window: excludes anything at or after
-        /// this instant.
-        #[arg(long, value_name = "WHEN", allow_hyphen_values = true)]
-        until: Option<String>,
-        /// Show the four token buckets (cache read/write, in, out) as their
-        /// own columns instead of the single largest-bucket cell (#212,
-        /// D48a) — comma-separated, from the same vocabulary
-        /// `report.summary`'s `metrics` param accepts. Naming a non-token
-        /// metric here is accepted but has no effect: COUNT/EST/OVERDUE/
-        /// TRACKED already always show, and this flag only changes the
-        /// TOKENS display.
-        ///
-        /// Refused alongside `--html` (D212): the page has no columns to
-        /// choose, and a flag it accepted and ignored is the silent no-op
-        /// `--out` above is guarded against.
-        #[arg(
-            long,
-            value_delimiter = ',',
-            value_parser = tasqx_core::engine::SUMMARY_METRICS,
-            conflicts_with = "html"
-        )]
-        metrics: Option<Vec<String>>,
-        /// Report outcomes instead of counts (D137): rework, estimate
-        /// calibration, cost, silent completions and abandoned work, over the
-        /// tasks that CLOSED.
-        ///
-        /// A second method under one verb rather than a verb of its own,
-        /// because a reader asking "how is this going" reaches for `report`
-        /// either way — the same shape `--html` already has.
-        ///
-        /// With `--html` it names a section the page always carries (D212),
-        /// so it is accepted and changes nothing there. Rejected alongside
-        /// `--all`: that is D24's cancelled-work escape hatch, which
-        /// `report.outcomes` has no use for — there a cancellation is a
-        /// measured outcome, not noise.
-        #[arg(long, conflicts_with_all = ["all", "metrics"])]
-        outcomes: bool,
-        /// Embed annotation bodies in the HTML page (newest three per task),
-        /// behind a toggle. Off by default (D212): the page is a file meant
-        /// to be shared, and bodies are where client detail lives.
-        #[arg(long, requires = "html")]
-        with_notes: bool,
-    },
-    /// Native terminal charts from the event log (DESIGN.md §8).
-    #[command(after_help = crate::docs::cmddoc::after_help("chart"))]
-    Chart {
-        /// Which chart; bare `chart` draws `throughput`.
-        #[command(subcommand)]
-        kind: Option<ChartKind>,
-    },
+    Report(Report),
+    Chart(Chart),
     /// Theme tools: list built-ins or preview a theme's roles (DESIGN.md §8).
     #[command(after_help = crate::docs::cmddoc::after_help("theme"))]
     Theme {
@@ -400,25 +295,7 @@ pub(super) enum Command {
         status: bool,
     },
     Next(Next),
-    /// Open the dashboard: an overview screen over the working set, deadlines,
-    /// blocked work, projects, burndown and token spend (DESIGN.md §12-D58).
-    ///
-    /// The same screen a bare `tasqx` opens on a terminal, spelled explicitly —
-    /// so it works when the bare invocation is switched off, and so scripts can
-    /// ask for the panels as data with `--json`.
-    ///
-    /// Needs a terminal of at least 56x14, and says so rather than drawing a
-    /// half screen. `--json` needs neither: it opens nothing.
-    #[command(alias = "dash", after_help = crate::docs::cmddoc::after_help("dashboard"))]
-    Dashboard {
-        /// Which panels `--json` answers with, comma-separated
-        /// (now,next,due,blocked,recent,projects,burndown,tokens). Narrows
-        /// `dashboard.panels` for this call only, and only on the `--json`
-        /// path — the interactive screen still reads `dashboard.panels` from
-        /// config (#152).
-        #[arg(long, value_name = "LIST")]
-        panels: Option<String>,
-    },
+    Dashboard(Dashboard),
     Pick(Pick),
     /// Launch your agent CLI (claude or codex) bound to a task (maps to
     /// task.brief, task.claim, task.start, then task.stop and task.release).
@@ -646,7 +523,7 @@ impl Command {
             // `report`'s tail is spelled `args`: it carries an optional
             // group_by word before the filter DSL, and the escape applies to
             // the whole tail either way.
-            Command::Report { args, .. } => Some(args),
+            Command::Report(Report { args, .. }) => Some(args),
             _ => None,
         }
     }
