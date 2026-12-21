@@ -5,9 +5,9 @@ use serde_json::{json, Value};
 
 use super::{all_text, app, caps, draw, line_at, now, press, task};
 use crate::theme::{self, Ctx};
-use crate::tui;
 use crate::tui::list::Mode;
-use crate::tui::pick::{render, App};
+use crate::tui::pick::App;
+use crate::{render, tui};
 
 /// The card is read once per task, and Esc goes back to the row it came from.
 #[test]

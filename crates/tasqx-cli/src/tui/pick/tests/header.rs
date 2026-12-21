@@ -6,7 +6,8 @@ use serde_json::json;
 use super::{
     all_text, app, app_of, app_tasks, app_with, ascii, draw, line_at, press, search, task, typed,
 };
-use crate::tui::pick::{render, App};
+use crate::render;
+use crate::tui::pick::App;
 
 /// Rule 8 on the header: the filter that was asked, and the facts the reader
 /// cannot count at a glance — not `4/4`.
