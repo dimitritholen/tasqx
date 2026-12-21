@@ -11,8 +11,11 @@ import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { openGraphNode } from './GraphInspector';
-import { AddField, ItemButton, PaneSection, Refusal, toError, useDisclosure, usePaneText, useWrites } from './paneWrites';
+import { PaneAsk, useAsk } from './PaneAsk';
+import type { Ask } from './PaneAsk';
+import { ItemButton, PaneSection, Refusal, toError, useDisclosure, usePaneText, useWrites } from './paneWrites';
 import { setSelection } from './route';
+import { TaskLinkForm } from './TaskLinkForm';
 
 /** What the task is tied to: blockers both ways, and its stored links (D329). */
 
@@ -54,8 +57,19 @@ function useTaskGraph(task: TaskDetail): Answer & { retry: () => void } {
   return { ...answer, retry: () => setAsked((times) => times + 1) };
 }
 
-function LinkRow({ row, graph }: { row: Neighbour; graph: GraphQueryResult | null }) {
+/** The write that undoes a row; the ends of a dependency are where it is stored. */
+function removal(task: number, row: Neighbour): [method: string, params: Record<string, unknown>] {
+  if (row.kind === 'link') return ['link.remove', { id: row.linkId }];
+  const [blocked, blocker] = row.kind === 'blocks' ? [row.shortId, task] : [task, row.shortId];
+  return ['dependency.remove', { ref: blocked, depends_on: blocker }];
+}
+
+function LinkRow({ task, row, graph, ask }: { task: number; row: Neighbour; graph: GraphQueryResult | null; ask: Ask }) {
   const { store } = useStore();
+  const { offers, writable } = useWrites();
+  const [method, params] = removal(task, row);
+  const what = row.kind === 'link' ? 'link' : 'dependency';
+  const name = [row.shortId === null ? null : `#${row.shortId}`, row.title].filter((part) => part !== null).join(' ');
   function open(): void {
     if (row.node !== null && graph !== null && row.node.type !== 'task') void openGraphNode(store, graph, row.node);
     else if (row.shortId !== null) setSelection(row.shortId);
@@ -69,36 +83,57 @@ function LinkRow({ row, graph }: { row: Neighbour; graph: GraphQueryResult | nul
         </span>{' '}
         <span className="pane-kind">{row.says}</span>
       </button>
+      {offers(method) && (
+        <ItemButton
+          icon="trash"
+          label={`Remove ${what}: ${row.says} ${name}`}
+          danger
+          disabled={!writable}
+          onClick={() => ask.ask(row.key, `That ${what}`)}
+        />
+      )}
+      {ask.key === row.key && (
+        <PaneAsk
+          ask={ask}
+          label={`Remove ${what}: ${row.says} ${name}`}
+          verb={`Remove ${what}`}
+          done={`Removed the ${what}.`}
+          send={async () => void (await store.linkAction(task, method, params))}
+        >
+          <p>
+            Remove this {what}?{' '}
+            <strong>
+              #{task} {row.says} {name}.
+            </strong>{' '}
+            {row.kind === 'link' ? 'Both ends stay; undo does not bring the link back.' : 'Both tasks stay.'}
+          </p>
+        </PaneAsk>
+      )}
     </li>
   );
 }
 
-/** `#12` or `12` is a short id; anything else goes to the daemon as written. */
-export function taskRef(text: string): number | string {
-  const bare = text.replace(/^#/, '');
-  return /^\d+$/.test(bare) ? Number(bare) : bare;
-}
-
 export function TaskLinks({ task }: { task: TaskDetail }) {
   const id = task.short_id;
-  const { store } = useStore();
   const { offers, writable } = useWrites();
   const { graph, error, retry } = useTaskGraph(task);
-  const [typed] = usePaneText(`${id}:blocker`);
+  const [typed] = usePaneText(`${id}:link`);
   const adding = useDisclosure(typed !== '');
   const rows = neighbours(task, graph);
-  const canAdd = offers('dependency.add');
-  if (rows.length === 0 && error === null && !canAdd) return null;
+  const ask = useAsk((key) => rows.some((row) => row.key === key));
+  const canAdd = offers('dependency.add') || offers('link.add');
+  if (rows.length === 0 && error === null && !canAdd && ask.said === null) return null;
   return (
     <PaneSection
       name="linked"
       label="Linked"
       count={rows.length === 0 ? undefined : rows.length}
+      said={ask.said}
       action={
         canAdd && (
           <ItemButton
             icon="plus"
-            label="Add a blocker"
+            label="Add a blocker or link"
             opens="link"
             buttonRef={adding.opener}
             expanded={adding.open}
@@ -111,7 +146,7 @@ export function TaskLinks({ task }: { task: TaskDetail }) {
       {rows.length > 0 && (
         <ul className="pane-list">
           {rows.map((row) => (
-            <LinkRow key={row.key} row={row} graph={graph} />
+            <LinkRow key={row.key} task={id} row={row} graph={graph} ask={ask} />
           ))}
         </ul>
       )}
@@ -126,17 +161,7 @@ export function TaskLinks({ task }: { task: TaskDetail }) {
           </div>
         </Refusal>
       )}
-      {adding.open && (
-        <AddField
-          task={id}
-          kind="blocker"
-          label="New blocker"
-          placeholder="#12"
-          autoFocus={adding.byHand}
-          onEscape={adding.close}
-          send={async (text) => void (await store.taskAction(id, 'dependency.add', { depends_on: taskRef(text) }))}
-        />
-      )}
+      {adding.open && <TaskLinkForm task={task} autoFocus={adding.byHand} onEscape={adding.close} say={ask.say} />}
     </PaneSection>
   );
 }

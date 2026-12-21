@@ -6,7 +6,7 @@ import { Icon } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { PaneAsk, useAsk } from './PaneAsk';
 import type { Ask } from './PaneAsk';
-import { AddField, excerpt, ItemButton, PaneSection, Refusal, useDisclosure, usePaneText, useWrite, useWrites } from './paneWrites';
+import { AddField, excerpt, isChord, ItemButton, PaneSection, Refusal, useDisclosure, usePaneText, useWrite, useWrites } from './paneWrites';
 
 /**
  * The task's checks (D138): claims tasqx stores and never runs. Each is marked
@@ -89,9 +89,9 @@ function MarkForm({ task, check, focus, onClose }: { task: TaskDetail; check: Ch
       role="group"
       aria-label={`Mark check: ${check.body}`}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape') return;
-        event.stopPropagation();
-        onClose();
+        // On one of its buttons `d` would complete the task the check is on.
+        if (event.key !== 'Tab' && !isChord(event)) event.stopPropagation();
+        if (event.key === 'Escape') onClose();
       }}
     >
       <div className="pane-field" data-off={writable ? undefined : 'true'}>

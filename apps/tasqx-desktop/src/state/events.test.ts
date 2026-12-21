@@ -237,7 +237,7 @@ describe('attachEvents', () => {
     detach();
   });
 
-  it('refreshes the project list on a project event and ignores doc and link ones', async () => {
+  it('refreshes the project list on a project event, and nothing for a doc or a link while no task is open', async () => {
     const { transport, detach } = await live();
 
     transport.pushEvent({ entity: 'project', op: 'use', entity_id: 'p1' });

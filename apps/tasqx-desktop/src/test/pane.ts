@@ -13,8 +13,8 @@ export const EPOCH = '2026-09-01T09:00:00.000Z';
 
 const CAPABILITIES = {
   ...EDIT_CAPABILITIES,
-  methods: [...EDIT_CAPABILITIES.methods, 'graph.query'],
-  params: { ...EDIT_CAPABILITIES.params, 'graph.query': ['root', 'depth', 'relation_types'] },
+  methods: [...EDIT_CAPABILITIES.methods, 'graph.query', 'memory.search'],
+  params: { ...EDIT_CAPABILITIES.params, 'graph.query': ['root', 'depth', 'relation_types'], 'memory.search': ['query', 'scope', 'limit'] },
 };
 
 export function check(id: string, body: string, state: Check['state'] = 'open'): Check {

@@ -66,7 +66,7 @@ describe('what the pane says', () => {
     ]);
     expect(it.transport.calls.find((call) => call.method === 'graph.query')?.params).toMatchObject({ root, depth: 1 });
 
-    await it.user.click(within(linked).getByRole('button', { name: /Renew the certificate/ }));
+    await it.user.click(within(linked).getByRole('button', { name: /^#1 Renew the certificate/ }));
     await waitFor(() => expect(window.location.hash).toContain('sel=1'));
   });
 
@@ -76,7 +76,7 @@ describe('what the pane says', () => {
     const it = await open(script);
     const linked = within(pane()).getByRole('region', { name: 'Linked' });
     expect(await within(linked).findByRole('alert')).toHaveTextContent('internal sqlite: database is locked');
-    expect(within(linked).getByRole('button', { name: /#9/ })).toBeInTheDocument();
+    expect(within(linked).getByRole('button', { name: /^#9/ })).toBeInTheDocument();
     it.transport.script['graph.query'] = graphResult('task:uuid-2', [graphNode('task:uuid-9', { short_id: 9, label: 'Accessibility pass' })], []);
     await it.user.click(within(linked).getByRole('button', { name: 'Retry' }));
     expect(await within(linked).findByText(/Accessibility pass/)).toBeInTheDocument();
@@ -185,7 +185,7 @@ describe('focus in the pane', () => {
     const { script, server } = daemon();
     server.task = { ...DETAIL, blocks: [1] };
     const it = await open(script);
-    await it.user.click(within(pane()).getByRole('button', { name: /#1/ }));
+    await it.user.click(within(pane()).getByRole('button', { name: /^#1/ }));
     await waitFor(() => expect(title()).toHaveTextContent('Task 1'));
     await waitFor(() => expect(title()).toHaveFocus());
 

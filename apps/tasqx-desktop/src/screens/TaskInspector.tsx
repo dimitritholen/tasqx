@@ -70,7 +70,7 @@ function TaskView({ task, loading, root }: { task: TaskDetail; loading: boolean;
   const more: MenuItem[] = [];
   if (offers('tag.add')) more.push({ label: 'Add a tag', run: () => openIn(root, 'tag') });
   if (offers('check.add')) more.push({ label: 'Add a check', run: () => openIn(root, 'check') });
-  if (offers('dependency.add')) more.push({ label: 'Add a blocker', run: () => openIn(root, 'link') });
+  if (offers('dependency.add') || offers('link.add')) more.push({ label: 'Add a blocker or link', run: () => openIn(root, 'link') });
   return (
     <>
       <TaskHeader task={task} more={more} />
