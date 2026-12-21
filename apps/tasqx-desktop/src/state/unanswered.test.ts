@@ -28,50 +28,56 @@ async function editing() {
   transport.script['task.modify'] = silence;
   transport.script['task.get'] = silence;
   const write = () => store.getState().paneWrites[paneKey('uuid-2', FORM)];
-  return { transport, store, type, write };
+  const open = () => store.getState().unanswered['uuid-2'] !== undefined;
+  return { transport, store, type, write, open };
 }
 
 it('is said at its own deadline, not after the read that follows it', async () => {
-  const { store, write } = await editing();
+  const { store, write, open } = await editing();
   void store.edits.save('uuid-2');
   await vi.advanceTimersByTimeAsync(29_900);
   expect(write()).toMatchObject({ busy: true });
+  expect(open()).toBe(false);
   await vi.advanceTimersByTimeAsync(200);
-  expect(write()).toMatchObject({ busy: false, open: true, error: { message: expect.stringContaining('may already be saved') as string } });
+  expect(write()).toBeUndefined();
+  expect(open()).toBe(true);
 });
 
 it('outlives Discard and reopening, before the deadline and after it', async () => {
-  const { store, type, write } = await editing();
+  const { store, type, write, open } = await editing();
   void store.edits.save('uuid-2');
   store.edits.discard('uuid-2');
   type('Later');
   await vi.advanceTimersByTimeAsync(30_000);
-  expect(write()).toEqual({ busy: false, error: null, open: true });
+  expect(write()).toBeUndefined();
+  expect(open()).toBe(true);
   store.edits.discard('uuid-2');
-  expect(write()).toMatchObject({ open: true });
+  expect(open()).toBe(true);
   store.fields.settle('uuid-2', FORM);
-  expect(write()).toMatchObject({ open: true });
+  expect(open()).toBe(true);
 });
 
 it('stays open through a refusal, and ends with a save that is answered or when the reader has read it', async () => {
-  const { transport, store, type, write } = await editing();
+  const { transport, store, type, write, open } = await editing();
   void store.edits.save('uuid-2');
   await vi.advanceTimersByTimeAsync(30_000);
   transport.script['task.get'] = taskDetail({ short_id: 2, title: 'Sent', _rev: 8 });
   transport.script['task.modify'] = fails('conflict', 'it moved on');
   await store.edits.save('uuid-2');
-  expect(write()).toMatchObject({ busy: false, open: true, error: { code: 'conflict' } });
+  expect(write()).toMatchObject({ busy: false, error: { code: 'conflict' } });
+  expect(open()).toBe(true);
   transport.script['task.modify'] = { short_id: 2, _rev: 9 };
+  // Another write that is answered says nothing of this one.
+  await store.fields.submitOnce('uuid-2', 'tag', () => Promise.resolve());
+  expect(open()).toBe(true);
   await store.edits.save('uuid-2', 8);
-  expect(write()).toBeUndefined();
+  expect(open()).toBe(false);
 
   type('Again');
   transport.script['task.modify'] = silence;
   void store.edits.save('uuid-2');
   await vi.advanceTimersByTimeAsync(30_000);
-  store.fields.read('uuid-2');
-  expect(write()).toMatchObject({ open: true });
-  store.fields.settle('uuid-2', FORM);
-  store.fields.read('uuid-2');
-  expect(write()).toBeUndefined();
+  store.fields.checked('uuid-2');
+  expect(open()).toBe(false);
+  expect(store.getState().drafts['uuid-2']?.values.title).toBe('Again');
 });

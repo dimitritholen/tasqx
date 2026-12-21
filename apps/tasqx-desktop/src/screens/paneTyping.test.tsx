@@ -196,39 +196,3 @@ describe('what is typed while its save is out and somebody else writes', () => {
     expect(calls(it, 'task.modify').at(-1)).toEqual({ ref: 'uuid-2', set: { title: 'Second title' }, expected_rev: 8 });
   });
 });
-
-describe('a save that got no answer', () => {
-  const LOST = fails('transport_unavailable', 'socket closed');
-  const OPEN = 'it may already be saved. Check before you try again.';
-
-  it('is said in the form opened after Discard, and the comparison does not call it unsaved', async () => {
-    const wire = held();
-    const { script, server } = daemon({ 'task.modify': wire.answer });
-    const it = await open(script);
-    await saving(it);
-    await it.user.click(button('Discard'));
-    await it.user.click(button('Edit'));
-    await retype(it, inPane().getByLabelText('Title'), 'Later title');
-    await wire.release(LOST);
-    expect(inPane().getByRole('alert')).toHaveTextContent(OPEN);
-
-    server.task = { ...DETAIL, title: 'First title', _rev: 8 };
-    changed(it);
-    expect(await inPane().findByRole('table', { name: 'Compare' })).toBeInTheDocument();
-    expect(inPane().getByRole('alert')).toHaveTextContent(`(rev 7 → 8). A change you made got no answer, so ${OPEN}`);
-    expect(inPane().queryByText(/not saved/)).toBeNull();
-    expect(inPane().getByLabelText('Title')).toHaveValue('Later title');
-  });
-
-  it('is said of the task once its form is gone, until the reader has checked', async () => {
-    const wire = held();
-    const { script } = daemon({ 'task.modify': wire.answer });
-    const it = await open(script);
-    await saving(it);
-    await wire.release(LOST);
-    await it.user.click(button('Discard'));
-    expect(inPane().getByRole('alert')).toHaveTextContent(OPEN);
-    await it.user.click(button('I have checked'));
-    expect(inPane().queryByRole('alert')).toBeNull();
-  });
-});

@@ -43,6 +43,11 @@ export function useWrites(): {
   };
 }
 
+/** Whether a write of this task got no answer, so that it may be saved. */
+export function useUnanswered(task: string): boolean {
+  return useStore().state.unanswered[task] !== undefined;
+}
+
 /**
  * One write of a task's field: whether it is out, and the last refusal. Both
  * live in the store, so closing the pane and opening it again neither sends
@@ -56,14 +61,12 @@ export function useWrite(
 ): {
   busy: boolean;
   error: ApiError | null;
-  /** An earlier one may be saved. */
-  open: boolean;
   clear: () => void;
   run: (write: () => Promise<string | void>) => Promise<boolean>;
 } {
   const { state, store } = useStore();
-  const { busy = false, error = null, open = false } = state.paneWrites[paneKey(task, field)] ?? {};
+  const { busy = false, error = null } = state.paneWrites[paneKey(task, field)] ?? {};
   // A refusal that was on screen has been read; one that came after the pane closed has not.
   useEffect(() => () => store.fields.settle(task, field), [field, store, task]);
-  return { busy, error, open, clear: () => store.fields.settle(task, field), run: (write) => store.fields.submitOnce(task, field, write) };
+  return { busy, error, clear: () => store.fields.settle(task, field), run: (write) => store.fields.submitOnce(task, field, write) };
 }

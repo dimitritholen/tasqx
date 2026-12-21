@@ -34,7 +34,7 @@ import { graphDataOf, graphQueryParams, mergeGraphData, promoteInGraphData } fro
 import type { TaskDraft } from './edit';
 import { EditDrafts } from './editDrafts';
 import { ANNOTATIONS_PAGE, OpenTask } from './openTask';
-import { PaneFields, type PaneHost, type PaneText, type PaneWrite } from './paneFields';
+import { NO_FIELDS, PaneFields, type FieldsState, type PaneHost } from './paneFields';
 import type { GraphData, GraphPins, GraphRequest } from './graph';
 import { LiveReads } from './liveReads';
 import { OPEN_STATUSES } from './open';
@@ -124,7 +124,7 @@ function idleMemoryDetail(): MemoryDetail {
   return { doc: null, task: null, links: [] };
 }
 
-export interface DashboardState {
+export interface DashboardState extends FieldsState {
   route: RouteState;
   projects: Slice<Project[]>;
   tasks: Slice<TaskRow[]>;
@@ -149,10 +149,6 @@ export interface DashboardState {
   graphFocus: { id: string; seq: number } | null;
   /** Task edits in progress, by uuid; nothing but the user drops one. */
   drafts: Record<string, TaskDraft>;
-  /** Unsent text of the task pane's other fields, by `paneKey` (D329). */
-  paneText: Record<string, PaneText>;
-  /** The pane's writes that are out or were refused, by `paneKey`. */
-  paneWrites: Record<string, PaneWrite>;
 }
 
 /** The slices a call can be in flight on. */
@@ -190,8 +186,7 @@ function initialState(): DashboardState {
     graphPins: {},
     graphFocus: null,
     drafts: {},
-    paneText: {},
-    paneWrites: {},
+    ...NO_FIELDS,
   };
 }
 

@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 
 import { useStore } from '../state/store';
 import { Button, Field } from '../ui/primitives';
-import { Refusal } from './paneParts';
+import { Refusal, Unanswered } from './paneParts';
 import { useWrite } from './paneWrites';
 import { NO_PREFILL, setSelection } from './route';
 import type { Prefill } from './route';
@@ -94,6 +94,7 @@ export function NewTaskForm(props: NewTaskFormProps) {
         </Button>
       </div>
       <Refusal error={error} />
+      <Unanswered task="new" />
     </form>
   );
 }
