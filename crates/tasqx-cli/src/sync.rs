@@ -84,8 +84,88 @@ fn remote_error(e: remote::Error) -> ApiError {
     match e {
         remote::Error::NotFound { .. } => ApiError::not_found(e.to_string(), None),
         remote::Error::BadName { .. } => ApiError::bad_request(e.to_string()),
-        other => ApiError::internal(format!("sync: {other}")),
+        // It quotes the connector: its stderr, or its reply.
+        other => ApiError::internal(crate::render::san_multiline(&format!("sync: {other}"))),
     }
+}
+
+/// What the text of a connector is given in place of a secret.
+const HIDDEN: &str = "[hidden]";
+
+/// `text` that may quote a connector which was just sent `secrets`: without
+/// them, and without control characters. A connector is another program, and
+/// its message is shown on a screen, printed, and put in `--json` (D323).
+///
+/// A secret is looked for as it was typed, as JSON and Rust quote it, and as
+/// what is left of it where a long stderr was cut (`…`). It is looked for
+/// before the control characters go and again after, since taking one out can
+/// put a secret back together. One of under four characters is part of
+/// ordinary words, so a message holding it is withheld whole.
+fn without_secrets(text: &str, secrets: &[&str]) -> String {
+    use crate::render::san_multiline;
+    let mut forms: Vec<String> = Vec::new();
+    for s in secrets.iter().flat_map(|s| [*s, s.trim()]) {
+        let json = serde_json::to_string(s).unwrap_or_default();
+        let quoted = format!("{s:?}");
+        for form in [
+            s,
+            json.get(1..json.len().saturating_sub(1))
+                .unwrap_or_default(),
+            &quoted[1..quoted.len() - 1],
+        ] {
+            for form in [form.to_string(), san_multiline(form)] {
+                if !form.is_empty() && !forms.contains(&form) {
+                    forms.push(form);
+                }
+            }
+        }
+    }
+    // The longest first, so no form leaves the rest of a longer one behind.
+    forms.sort_by_key(|f| std::cmp::Reverse(f.len()));
+    let hide = |mut text: String| {
+        for form in &forms {
+            text = text.replace(form.as_str(), HIDDEN);
+        }
+        for form in &forms {
+            for (at, _) in form.char_indices().skip(1) {
+                let rest = &form[at..];
+                if rest.chars().count() < 4 {
+                    break;
+                }
+                text = text.replace(&format!("…{rest}"), &format!("…{HIDDEN}"));
+            }
+        }
+        text
+    };
+    let bare = san_multiline(text);
+    if forms
+        .iter()
+        .any(|f| f.chars().count() < 4 && (text.contains(f.as_str()) || bare.contains(f.as_str())))
+    {
+        return "its message repeats a secret it was given, so it is not shown".to_string();
+    }
+    hide(san_multiline(&hide(text.to_string())))
+}
+
+/// `describe`, with what it says to a person cleaned of control characters. A
+/// field's key goes back to the connector as it is, so one that holds any is
+/// refused rather than changed.
+pub(crate) fn describe(connector: &Connector) -> Result<remote::Description, ApiError> {
+    use crate::render::{san, san_multiline};
+    let mut d = connector.describe().map_err(remote_error)?;
+    d.version = san(&d.version);
+    for f in &mut d.fields {
+        if f.key.chars().any(char::is_control) {
+            return Err(ApiError::internal(format!(
+                "sync: the connector's setting {:?} has a control character in its name",
+                f.key
+            )));
+        }
+        f.label = san(&f.label);
+        f.help = san_multiline(&f.help);
+        f.help_url = f.help_url.as_deref().map(san);
+    }
+    Ok(d)
 }
 
 fn io_error(what: String) -> impl FnOnce(std::io::Error) -> ApiError {
@@ -441,7 +521,7 @@ pub(crate) fn store_path(be: &mut Backend) -> Result<PathBuf, ApiError> {
         .ok_or_else(|| {
             ApiError::bad_request(
                 "sync: cannot tell which file this store is (an in-memory store, or a daemon \
-                 older than D74), so there is nowhere to keep its sync state",
+                 too old to say), so there is nowhere to keep its sync state",
             )
         })
 }
@@ -453,7 +533,11 @@ pub(crate) fn connector_at(store: &Path, name: &str) -> Result<Connector, ApiErr
 
 /// The first eight characters of a version, for a person to compare.
 pub(crate) fn short_version(v: &str) -> String {
-    v.trim_matches('"').chars().take(8).collect()
+    crate::render::san(v)
+        .trim_matches('"')
+        .chars()
+        .take(8)
+        .collect()
 }
 
 // ---------------------------------------------------------------- commands
@@ -476,7 +560,11 @@ pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
         timeout: remote::TRANSFER_TIMEOUT,
         ..Limits::default()
     });
-    let synced = run_loop(be, &connector, &std::env::temp_dir(), &key)?;
+    // A snapshot's version is the connector's word, and an error can name it.
+    let synced = run_loop(be, &connector, &std::env::temp_dir(), &key).map_err(|e| {
+        let message = crate::render::san_multiline(&e.message);
+        ApiError { message, ..e }
+    })?;
     let state = State {
         connector: name,
         version: Some(synced.version),
@@ -485,7 +573,7 @@ pub(crate) fn run(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
     write_state(&state_path(&store), &state)?;
     let result = json!({
         "connector": state.connector,
-        "version": state.version,
+        "version": state.version.as_deref().map(crate::render::san),
         "pushed": synced.pushed,
         "attempts": synced.attempts,
         "snapshots_merged": synced.tally.snapshots,
@@ -513,7 +601,10 @@ pub(crate) fn status(be: &mut Backend, ctx: &Ctx) -> crate::CmdOutcome {
         "set_up": state.is_some(),
         "encrypted": encrypted,
         "connector": state.as_ref().map(|s| s.connector.clone()),
-        "version": state.as_ref().and_then(|s| s.version.clone()),
+        "version": state
+            .as_ref()
+            .and_then(|s| s.version.as_deref())
+            .map(crate::render::san),
         "synced_at": state.as_ref().and_then(|s| s.synced_at.clone()),
     });
     let text = crate::render::sync_status(ctx, &result, crate::clock::now());
@@ -533,7 +624,7 @@ pub(crate) fn setup(be: &mut Backend, ctx: &Ctx, name: &str, set: &[String]) -> 
     }
     let store = store_path(be)?;
     let connector = connector_at(&store, name)?;
-    let description = connector.describe().map_err(remote_error)?;
+    let description = describe(&connector)?;
     let interactive = {
         use std::io::IsTerminal;
         std::io::stdin().is_terminal()
@@ -575,6 +666,10 @@ pub(crate) fn setup(be: &mut Backend, ctx: &Ctx, name: &str, set: &[String]) -> 
 /// very same two things off its own widgets — a second copy of this write is
 /// exactly how a screen and its command end up disagreeing about what "set up"
 /// means.
+///
+/// What the connector says of these settings is cleaned here, for both: a
+/// refusal is `bad_request`, and nothing else it can answer is. The passphrase
+/// is not among the secrets looked for, because no connector is ever sent it.
 pub(crate) fn apply_setup(
     ctx: &Ctx,
     store: &Path,
@@ -584,9 +679,25 @@ pub(crate) fn apply_setup(
     given: remote::Values,
     passphrase: String,
 ) -> crate::CmdOutcome {
-    match connector.configure(&given).map_err(remote_error)? {
+    let secrets: Vec<&str> = description
+        .fields
+        .iter()
+        .filter(|f| f.secret)
+        .filter_map(|f| given.get(&f.key).map(String::as_str))
+        .collect();
+    let configured = connector.configure(&given).map_err(|e| {
+        // From the error itself: `remote_error` takes the control characters
+        // out, and a secret has to be looked for before that too.
+        let message = without_secrets(&format!("sync: {e}"), &secrets);
+        ApiError {
+            message,
+            ..remote_error(e)
+        }
+    })?;
+    match configured {
         remote::Configured::Rejected(error) => Err(ApiError::bad_request(format!(
-            "{name} refused these settings: {error}"
+            "{name} refused these settings: {}",
+            without_secrets(&error, &secrets)
         ))),
         remote::Configured::Ok => {
             // The same connector set up again keeps its last sync; another one
@@ -994,6 +1105,39 @@ mod tests {
             *self.snapshots.borrow_mut() = vec![(version.clone(), bytes)];
             Ok(PushOutcome::Pushed { version })
         }
+    }
+
+    /// A connector repeats what it was sent, in its refusal, its stderr or a
+    /// panic: as it was, quoted, over lines, with escapes inside, or cut.
+    #[test]
+    fn a_connector_s_message_loses_the_secrets_it_was_sent() {
+        let secret = "s3cr\"et\\key=";
+        for said in [
+            format!("bad key {secret}!"),
+            format!("bad key {}!", serde_json::to_string(secret).unwrap()),
+            format!("panicked: {secret:?}"),
+            "bad s3cr\x1b\"et\\key= key".to_string(),
+            format!("…{} and more", &secret[4..]),
+        ] {
+            let got = without_secrets(&said, &[secret]);
+            assert!(got.contains(HIDDEN), "{said:?} -> {got:?}");
+            assert!(!got.contains("et\\key") && !got.contains("s3cr"), "{got:?}");
+        }
+        assert_eq!(
+            without_secrets("no such bucket", &[secret]),
+            "no such bucket"
+        );
+        assert!(!without_secrets("a\x1b[2Jb\u{9b}", &[]).contains('\x1b'));
+        // Too short to take out of a sentence: the sentence goes.
+        let short = without_secrets("it is an ab", &["ab"]);
+        assert!(
+            !short.contains("ab") || short.contains("not shown"),
+            "{short}"
+        );
+        assert_eq!(without_secrets("fine", &["ab"]), "fine");
+        // Two secrets, one inside the other: nothing of the longer is left.
+        let got = without_secrets("abcdefgh", &["abcd", "abcdefgh"]);
+        assert_eq!(got, HIDDEN);
     }
 
     #[test]
